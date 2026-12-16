@@ -1,0 +1,46 @@
+{
+  "format_version": 2,
+  "id": "20261007T120000Z",
+  "scenario": "demo",
+  "revision": "rev-1",
+  "source": {
+    "tree": "8f9d2e1c0b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+    "commit": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+    "clean": true
+  },
+  "started": "2026-10-07T12:00:00Z",
+  "start": {
+    "monotonic_ns": 4761299449337,
+    "at": "2026-10-07T12:00:00.5Z"
+  },
+  "notes": [
+    "defender:/home/agent/workspace not copied: no such path"
+  ],
+  "node_exits": [
+    {
+      "node": "attacker",
+      "exit_code": 1,
+      "at": "2026-10-07T12:00:02Z"
+    }
+  ],
+  "conditioning_changes": [
+    {
+      "node": "rtu",
+      "iface": "eth1",
+      "outbound": {
+        "delay_ns": 300000000,
+        "jitter_ns": 20000000,
+        "rate_bits_per_sec": 256000
+      },
+      "inbound": {
+        "loss_percent": 1.5,
+        "corrupt_percent": 0.1
+      },
+      "at": "2026-10-07T12:00:01Z"
+    }
+  ],
+  "closed": {
+    "at": "2026-10-07T12:00:03Z",
+    "reason": "destroy"
+  }
+}

@@ -1,0 +1,3 @@
+{"time":"2026-10-07T12:00:00Z","monotonic_ns":4760799449337,"values":{"flow":{"value":2,"seq":1},"level":{"value":0.5,"seq":1}}}
+{"time":"2026-10-07T12:00:01Z","monotonic_ns":4761799449337,"values":{"flow":{"value":2,"seq":2},"level":{"value":0.75,"seq":2}}}
+{"time":"2026-10-07T12:00:02Z","monotonic_ns":4762799449337,"values":{"flow":{"value":2,"seq":3},"level":{"value":0.25,"seq":3}}}

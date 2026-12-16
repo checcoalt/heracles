@@ -1,0 +1,93 @@
+# heracles-sdk: the Python client of the backend's public API (sdk/python).
+# heracles.v1 is generated from proto/ by scripts/gen-python-sdk.sh; never edit it.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "heracles-sdk"
+version = "0.0.0"
+description = "Python client of the Heracles control-plane API, for experiment controllers."
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+# The floors are the versions the generated bindings require (tests/test_packaging.py).
+dependencies = [
+    "grpcio>=1.81.1,<2",
+    "protobuf>=6.33.5,<7",
+]
+
+[project.urls]
+Repository = "https://github.com/checcoalt/heracles"
+
+# Test and generation tools resolved by uv; the gate's static tools are installed separately.
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "mypy>=1.11",
+    "grpcio-tools>=1.66,<2",
+    "types-protobuf>=5.27",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/heracles"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+# Generated from proto/ by grpcio-tools: never hand-edited, not linted.
+extend-exclude = ["src/heracles/v1"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "ANN", "D", "RUF", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert and run the example scripts with the test's own interpreter
+"tests/**" = ["S101", "S603"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+files = ["src/heracles", "tests"]
+# The generated bindings are checked by their generator, not by mypy
+exclude = ["src/heracles/v1/"]
+# The generated stubs and grpc are unannotated: calls into them are the SDK's boundary.
+untyped_calls_exclude = ["grpc", "heracles.v1"]
+
+# The generated gRPC stubs carry no annotations of their own.
+[[tool.mypy.overrides]]
+module = ["heracles.v1.*", "grpc", "grpc.*"]
+ignore_errors = true
+ignore_missing_imports = true
+follow_untyped_imports = true
+
+[tool.vulture]
+paths = ["src/heracles"]
+exclude = ["src/heracles/v1/"]
+min_confidence = 80
+
+[tool.coverage.run]
+branch = true
+source = ["heracles"]
+omit = ["src/heracles/v1/*"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+# Mutation testing (scripts/mutation-quality.sh), a periodic check.
+[tool.mutmut]
+paths_to_mutate = ["src/heracles/"]
+tests_dir = ["tests/"]

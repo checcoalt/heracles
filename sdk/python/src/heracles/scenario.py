@@ -1,0 +1,184 @@
+"""A handle on one scenario, so its id is named once."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+from heracles.connection import Connection
+from heracles.episode import Episode
+from heracles.errors import NotFoundError, ScenarioNotFoundError
+from heracles.run import Pruned, Run, delete_runs, list_runs
+from heracles.v1 import control_pb2, management_pb2
+
+_log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Status:
+    """A scenario's lifecycle phase and the run it is writing."""
+
+    #: ``starting``, ``running``, ``pausing``, ``paused``, ``stopping``, ``stopped`` or
+    #: ``failed``; empty when it is not running.
+    phase: str
+    #: The run of the current deploy; empty when it is not running.
+    run_id: str
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One reason the scenario cannot deploy as it stands, from ``Scenario.check``."""
+
+    #: The stable snake_case id of the rule, such as ``secret_unset`` or ``image_missing``.
+    code: str
+    #: ``node``, ``bus``, ``image`` or ``scenario``.
+    target_kind: str
+    #: The node name, bus name or image reference; empty for the scenario.
+    target_name: str
+    #: What narrows the target, such as a secret's path or ``vm.disk``; often empty.
+    target_field: str
+    #: The configuration section the problem is fixed in; empty when none.
+    section: str
+    #: The problem in one sentence.
+    message: str
+    #: What to do, in one sentence.
+    remedy: str
+
+    @classmethod
+    def from_proto(cls, msg: control_pb2.ScenarioProblem) -> Problem:
+        """Build the problem from a ``heracles.v1.ScenarioProblem`` message."""
+        kind = control_pb2.ProblemTargetKind.Name(msg.target.kind)
+        return cls(
+            code=msg.code,
+            target_kind=_enum_word(kind, "PROBLEM_TARGET_KIND_"),
+            target_name=msg.target.name,
+            target_field=msg.target.field,
+            section=msg.section,
+            message=msg.message,
+            remedy=msg.remedy,
+        )
+
+
+@dataclass(frozen=True)
+class NodeSignal:
+    """One signal a node's code declares, from ``Scenario.node_signals``."""
+
+    name: str
+    #: ``input`` (read from the field bus), ``output`` (published on it) or
+    #: ``memory`` (an OpenPLC %M variable).
+    direction: str
+    #: An OpenPLC variable's located address, such as ``%ID0``; empty otherwise.
+    address: str
+    #: The IEC or FMI type; empty when the code does not say.
+    type: str
+    #: The file it was read from, relative to the scenario's ``src/``.
+    source: str
+
+    @classmethod
+    def from_proto(cls, msg: management_pb2.NodeSignal) -> NodeSignal:
+        """Build the signal from a ``heracles.v1.NodeSignal`` message."""
+        direction = management_pb2.SignalDirection.Name(msg.direction)
+        return cls(
+            name=msg.name,
+            direction=_enum_word(direction, "SIGNAL_DIRECTION_"),
+            address=msg.address,
+            type=msg.type,
+            source=msg.source,
+        )
+
+
+class Scenario:
+    """One scenario of a backend.
+
+    Args:
+        conn: The backend's stubs and deadlines.
+        scenario_id: The scenario's id.
+    """
+
+    def __init__(self, conn: Connection, scenario_id: str) -> None:
+        """Bind the handle to one scenario; nothing is read until asked."""
+        self._conn = conn
+        self.id = scenario_id
+
+    def revision(self) -> str:
+        """Return the scenario's current source revision, which a deploy must name.
+
+        Raises:
+            ScenarioNotFoundError: When the backend lists no such scenario.
+        """
+        listing = self._conn.call(self._conn.control.List, control_pb2.ListRequest())
+        for summary in listing.summaries:
+            if summary.id == self.id:
+                return str(summary.revision)
+        raise ScenarioNotFoundError(f"scenario {self.id!r} not found")
+
+    def status(self) -> Status:
+        """Return the scenario's phase and run; both empty when it is not running."""
+        request = control_pb2.StatusRequest(scenario_id=self.id)
+        try:
+            r = self._conn.call(self._conn.control.Status, request)
+        except NotFoundError:
+            _log.debug("scenario not running", extra={"scenario_id": self.id})
+            return Status(phase="", run_id="")
+        return Status(phase=r.phase, run_id=r.run_id)
+
+    def check(self) -> list[Problem]:
+        """Return what would stop the scenario from deploying; empty when nothing would."""
+        request = control_pb2.CheckScenarioRequest(scenario_id=self.id)
+        response = self._conn.call(self._conn.control.CheckScenario, request)
+        return [Problem.from_proto(p) for p in response.problems]
+
+    def node_signals(self, node: str) -> list[NodeSignal]:
+        """Return the signals ``node`` declares in its code, read from the sources at rest."""
+        request = management_pb2.ListNodeSignalsRequest(scenario_id=self.id, node=node)
+        response = self._conn.call(self._conn.management.ListNodeSignals, request)
+        return [NodeSignal.from_proto(s) for s in response.signals]
+
+    def episode(self, *, record: bool = True) -> Episode:
+        """Prepare one deploy, run by entering the returned context manager.
+
+        Args:
+            record: Whether the deploy opens an observer run; a scenario with an
+                actor node records regardless.
+        """
+        return Episode(self, self._conn, record=record)
+
+    def put_file(self, path: str, content: bytes) -> str:
+        """Write a file into the scenario's ``src/files/``, e.g. a policy a node seeds.
+
+        Args:
+            path: Relative to ``src/files/``; a ``seed_files`` entry names the
+                same file as ``src: files/<path>``.
+            content: The file's bytes, at most ``management.max_file_bytes``.
+
+        Returns:
+            The scenario's new source revision.
+
+        Raises:
+            ScenarioNotFoundError: When the backend lists no such scenario.
+            SourceConflictError: When the sources changed between reading the
+                revision and writing the file.
+            InvalidArgumentError: When the path or the size is refused.
+        """
+        request = management_pb2.UploadScenarioFileRequest(
+            scenario_id=self.id, path=path, content=content, expected_revision=self.revision()
+        )
+        return str(self._conn.call(self._conn.management.UploadScenarioFile, request).revision)
+
+    def runs(self) -> list[Run]:
+        """List the scenario's recorded runs, newest first."""
+        return list_runs(self._conn, self.id)
+
+    def run(self, run_id: str) -> Run:
+        """Name one run of the scenario; nothing is read until asked."""
+        return Run(self._conn, self.id, run_id)
+
+    def delete_runs(self, run_ids: list[str]) -> Pruned:
+        """Delete runs of the scenario by id; nothing is deleted if any is refused."""
+        return delete_runs(self._conn, [(self.id, run_id) for run_id in run_ids], None)
+
+
+def _enum_word(name: str, prefix: str) -> str:
+    """Return a proto enum value's name as a lower-case word; empty for the unspecified one."""
+    word = name.removeprefix(prefix).lower()
+    return "" if word == "unspecified" else word

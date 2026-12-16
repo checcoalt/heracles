@@ -1,0 +1,157 @@
+"""Tests of the client and the Scenario handle against a fake backend."""
+
+from __future__ import annotations
+
+import socket
+from datetime import UTC, datetime
+
+import grpc
+import pytest
+
+import heracles
+from conftest import Backend
+from heracles import ScenarioNotFoundError
+
+
+def test_client_lists_scenarios_and_runs(backend: Backend) -> None:
+    """The client lists scenario ids and every scenario's runs."""
+    with heracles.connect(backend.target) as h:
+        assert h.scenarios() == ["demo"]
+        assert [r.run_id for r in h.runs()] == ["20261007T120000Z"]
+
+
+def test_delete_runs_older_than_is_global(backend: Backend) -> None:
+    """A bulk delete by age names no run and carries the time."""
+    cutoff = datetime(2026, 10, 8, tzinfo=UTC)
+    with heracles.connect(backend.target) as h:
+        h.delete_runs_older_than(cutoff)
+    request = backend.control.deletes[0]
+    assert list(request.runs) == []
+    assert request.older_than.ToDatetime(tzinfo=UTC) == cutoff
+
+
+def test_adopted_channel_stays_open(backend: Backend) -> None:
+    """A client built on a caller's channel leaves it open when closed."""
+    channel = grpc.insecure_channel(backend.target)
+    client = heracles.Heracles(channel=channel)
+    assert client.channel is channel
+    client.close()
+    assert heracles.Heracles(channel=channel).scenarios() == ["demo"]
+    channel.close()
+
+
+def test_revision_and_unknown_scenario(backend: Backend) -> None:
+    """A listed scenario has a revision; an unlisted one is ScenarioNotFoundError."""
+    h = heracles.Heracles(backend.target)
+    assert h.scenario("demo").revision() == "rev-7"
+    with pytest.raises(ScenarioNotFoundError):
+        h.scenario("missing").revision()
+
+
+def test_status_of_a_stopped_scenario_is_empty(backend: Backend) -> None:
+    """A scenario that is not running has no phase and no run, not an error."""
+    status = heracles.Heracles(backend.target).scenario("demo").status()
+    assert (status.phase, status.run_id) == ("", "")
+
+
+def test_put_file_names_the_current_revision(backend: Backend) -> None:
+    """A file goes to src/files/ at the scenario's revision; the new one comes back."""
+    revision = (
+        heracles.Heracles(backend.target).scenario("demo").put_file("attacker/policy.json", b"{}")
+    )
+    assert revision == "rev-8"
+    upload = backend.management.uploads[0]
+    assert (upload.path, upload.content, upload.expected_revision) == (
+        "attacker/policy.json",
+        b"{}",
+        "rev-7",
+    )
+
+
+def test_runs_and_delete_runs(backend: Backend) -> None:
+    """A scenario lists its runs and deletes some by id."""
+    scenario = heracles.Heracles(backend.target).scenario("demo")
+    assert [r.run_id for r in scenario.runs()] == ["20261007T120000Z"]
+    pruned = scenario.delete_runs(["a", "b"])
+    assert pruned.deleted == (("demo", "a"), ("demo", "b"))
+
+
+def test_check_returns_typed_problems(backend: Backend) -> None:
+    """Each problem carries its rule, its target, the section to fix and the remedy."""
+    problems = heracles.Heracles(backend.target).scenario("demo").check()
+    assert problems == [
+        heracles.Problem(
+            code="secret_unset",
+            target_kind="node",
+            target_name="plc",
+            target_field="env.TOKEN",
+            section="secrets",
+            message="plc has no value for env.TOKEN",
+            remedy="Set the secret.",
+        ),
+        heracles.Problem(
+            code="empty",
+            target_kind="",
+            target_name="",
+            target_field="",
+            section="",
+            message="no nodes",
+            remedy="Add a node.",
+        ),
+    ]
+
+
+def test_node_signals_are_typed(backend: Backend) -> None:
+    """A node's declared signals come back with direction, address, type and source."""
+    signals = heracles.Heracles(backend.target).scenario("demo").node_signals("plc")
+    assert signals == [
+        heracles.NodeSignal(
+            name="level_in",
+            direction="input",
+            address="%ID0",
+            type="REAL",
+            source="files/plc/program.st",
+        ),
+        heracles.NodeSignal(
+            name="valve", direction="", address="", type="", source="scenario.yaml"
+        ),
+    ]
+
+
+def test_node_signals_of_an_unknown_node(backend: Backend) -> None:
+    """A node the scenario does not declare is NotFoundError."""
+    with pytest.raises(heracles.NotFoundError):
+        heracles.Heracles(backend.target).scenario("demo").node_signals("ghost")
+
+
+def test_unary_calls_carry_the_call_deadline(backend: Backend) -> None:
+    """A unary call reaches the backend with the client's call timeout as its deadline."""
+    heracles.Heracles(backend.target).scenarios()
+    assert backend.control.deadlines["List"] == pytest.approx(heracles.CALL_TIMEOUT, abs=2)
+    heracles.connect(backend.target, call_timeout=2.0).scenarios()
+    assert backend.control.deadlines["List"] == pytest.approx(2.0, abs=1)
+
+
+def test_no_call_deadline_waits_as_long_as_it_takes(backend: Backend) -> None:
+    """call_timeout=None sends no deadline."""
+    heracles.Heracles(backend.target, call_timeout=None).scenarios()
+    assert backend.control.deadlines["List"] > 1e9
+
+
+def test_a_call_past_its_deadline_is_deadline_exceeded(backend: Backend) -> None:
+    """A backend slower than the call timeout fails the call with DeadlineExceededError."""
+    backend.control.list_delay = 0.5
+    with pytest.raises(heracles.DeadlineExceededError):
+        heracles.connect(backend.target, call_timeout=0.1).scenarios()
+
+
+def test_an_unreachable_backend_is_unavailable() -> None:
+    """Nothing listening at the target is UnavailableError, the one a retry loop catches."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with (
+        pytest.raises(heracles.UnavailableError),
+        heracles.connect(f"127.0.0.1:{port}", call_timeout=5.0) as h,
+    ):
+        h.scenarios()
