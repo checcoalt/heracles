@@ -1,0 +1,56 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Checkbox.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Checkbox
+
+In code: `Checkbox` with `label`, `description`, `indeterminate`, `invalid` and `disabledReason`; group several in a `ChoiceGroup`.
+
+A choice that is on or off, alone or in a group where any number can be chosen.
+
+## Anatomy
+
+`hs-check` is a `<label>` holding the native `<input type="checkbox" class="hs-check__input">`
+(transparent, over the box, so click, Space and screen readers stay native), the drawn
+`hs-check__box` with a tick and a dash, then `hs-check__text` with the label and an optional
+`hs-check__desc`. A group is a `<fieldset class="hs-choices">` with a `<legend>`, one hint or error
+line and the `hs-choices__list`. Children of a parent checkbox go in `hs-choices__nested`.
+
+## States
+
+| State              | How                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Unchecked, checked | `:checked`: the box fills with `accent-fill` and shows the tick.                                                                 |
+| Indeterminate      | `input.indeterminate = true` (script only): the box fills and shows a dash. Only for a parent whose children are partly checked. |
+| Hover, focus       | `:hover` darkens the edge; `:focus-visible` draws the focus ring around the box.                                                 |
+| Disabled           | `disabled` on the input: box, label and description turn `text-disabled`. A hint (`hs-check__hint`) says why.                    |
+| Group error        | `is-invalid` on the fieldset, the message in `hs-field__error` under the legend, linked from the fieldset.                       |
+
+## Behavior
+
+- **Keyboard:** Tab moves between checkboxes, Space toggles. Clicking the label toggles too.
+- **Parent and children:** the parent is checked when all children are, indeterminate when some
+  are, clear when none are. Clicking the parent checks or clears all children.
+- **Applying:** a checkbox in a form changes form state only; the form's button applies it. A
+  setting that applies at once is a Switch.
+- **Validation:** a group with a minimum is checked on submit; the error clears as soon as the
+  minimum is met.
+- **Growth:** the box is centered on the first line of the label and grows with the text; long
+  labels wrap under themselves, never under the box.
+- **Narrow containers:** an inline group (`hs-choices--inline`) lays out in a row and stacks below
+  30em of its own text size.
+- **Target:** the whole label is the target, at least 24 px tall.
+
+## Rules
+
+- Labels are positive statements ("Capture packets", not "Do not capture packets").
+- A single required checkbox (accepting terms) is rare in Heracles; prefer a confirm dialog for
+  destructive choices.
+- Use a group legend that names the question ("Capture traffic on"); options are short nouns.
+- Stack groups by default; inline only for 2 or 3 short options.
+
+## The consumer provides
+
+The label and description, the `name` and `value`, the checked state, the group legend and its
+hint or error, and the parent and child wiring.

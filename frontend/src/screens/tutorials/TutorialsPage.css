@@ -1,0 +1,132 @@
+/* The tutorials pages: frame, the chapter links inside a path, and the loading placeholders. */
+
+/* A chapter title in a path: the whole title is the link, read as content. */
+.sc-tut-step-link {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.sc-tut-step-link:hover {
+  text-decoration: underline;
+}
+
+.sc-tut-step-link:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-sm);
+}
+
+/* A section header: the description, then where the reader stands in it. */
+.sc-tut-section-text {
+  display: block;
+}
+
+.sc-tut-section-next {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.sc-tut-section-count {
+  display: block;
+  width: calc(var(--size-sidebar) * 2 / 3);
+}
+
+.sc-tut-overall {
+  max-width: calc(var(--size-sidebar) * 1.6);
+}
+
+.sc-tut-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sc-tut-skeleton__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+/* Chapter: the subtitle and notes under the header. */
+.sc-tut-subtitle {
+  margin: calc(-1 * var(--space-4)) 0 0;
+  max-width: var(--size-measure);
+  color: var(--text-secondary);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.sc-tut-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+/* Chapter body: one column; from about 62rem of content width the side panel joins on the right. */
+.sc-tut-chapter {
+  container-type: inline-size;
+}
+
+.sc-tut-chapter__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+.sc-tut-chapter__prose {
+  min-width: 0;
+  max-width: var(--size-measure);
+}
+
+.sc-tut-chapter__side {
+  display: none;
+}
+
+@container (min-width: 62rem) {
+  .sc-tut-chapter__grid {
+    grid-template-columns: minmax(0, 1fr) var(--size-sidebar);
+  }
+
+  .sc-tut-chapter__toc-narrow {
+    display: none;
+  }
+
+  .sc-tut-chapter__side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    align-self: start;
+    position: sticky;
+    top: var(--space-6);
+  }
+}
+
+/* Chapter end: done state, then previous and next as two large links. */
+.sc-tut-end {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--size-measure);
+  padding-top: var(--space-6);
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-tut-end__done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sc-tut-end__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--success-fg);
+  font-weight: var(--weight-medium);
+}

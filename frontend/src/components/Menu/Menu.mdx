@@ -1,0 +1,56 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Menu.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Menu
+
+In code: `Menu` with `label`, `entries` (kinds `item`, `check`, `separator`, `group`), `icon`, `iconOnly`, `variant` and `size`. The list opens in the top layer, so no container clips it.
+
+A short list of actions opened from a button, for actions that do not deserve a place of their
+own.
+
+## Anatomy
+
+`hs-menu-anchor` wraps the trigger (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls`) and
+the `hs-menu` list (`role="menu"`). Each `hs-menu__item` is a `menuitem` or `menuitemcheckbox` with
+an icon column (a tick for checkable items), the label with an optional `hs-menu__desc`, and an
+optional `hs-menu__shortcut`. `hs-menu__group` labels a section; `hs-menu__sep` divides sections. The
+menu is at least `size-menu-min` (12rem) wide and at most twice that.
+
+## States
+
+| State       | How                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------ |
+| Highlighted | pointer over or keyboard focus: `bg-hover`; keyboard focus adds the inset focus ring.                        |
+| Checkable   | `aria-checked` toggles the tick; the menu stays open so several can be set.                                  |
+| Disabled    | `aria-disabled="true"`: still focusable, with a description that says why. Activating it repeats the reason. |
+| Destructive | `--danger`: label and icon in `danger-fg`, always last, after a separator.                                   |
+
+## Behavior
+
+- **Opening:** click, Enter or Space opens it on the first item; Down opens on the first, Up on
+  the last.
+- **Moving:** Up and Down move and wrap; Home and End jump; typing a letter jumps to the next item
+  that starts with it.
+- **Closing:** choosing an action, Esc (focus returns to the trigger), Tab (focus moves on), or a
+  click outside.
+- **Layer and placement:** the menu is a manual popover, so it renders in the top layer and no
+  scrolling panel, table or dialog clips it. It opens below the trigger, aligned to its end, and
+  flips above or to the start when it would leave the window. Scrolling the page closes it, since
+  it does not follow its trigger. In code, CSS anchor positioning replaces the placement script
+  where the browser supports it.
+- **Growth:** labels wrap; the shortcut column stays on the first line.
+
+## Rules
+
+- Up to about 7 items, in at most 3 groups; more is a page or a dialog.
+- Labels are verbs ("Duplicate", "Open shell"); a destructive item names its object ("Delete node").
+- A destructive item that cannot be undone opens a confirmation Dialog; one that can be undone acts
+  at once and offers Undo in a Toast.
+- Never put the only way to an action in a menu if it is used often: give it a button.
+- Shortcuts shown in a menu must work everywhere the menu's object has focus.
+
+## The consumer provides
+
+The trigger's label, the items with their icons, descriptions, shortcuts, states and handlers.

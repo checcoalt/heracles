@@ -1,0 +1,87 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './TopologyCanvas.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Canvas engine
+
+What turns the topology pieces into one editor. The brief is "Scenario editor, piece 8: canvas
+engine"; the approved mockup is the page "7. Canvas engine" of the scenario editor canvas.
+
+## Structure
+
+- **State, apart from any view** (`useCanvas`): the content (nodes, links, buses, drawings) with its
+  undo history, the selection, the viewport and the view size, and every operation: select, move,
+  delete, copy, paste, duplicate, align, distribute, wrap in an area, link, undo and redo.
+- **Pure logic, each with its tests**: `viewport` (zoom range and steps, zoom at a point, pan, fit),
+  `selection` (box selection, Shift and Ctrl, reading order, nearest item in a direction), `align`
+  (align and distribute on the grid), `history` (steps with labels, live changes settled into one
+  step, 100 steps), `clipboard` with `ipv4` (copies with free names and addresses), `linking` (where
+  a link can end, new interface names).
+- **The view** (`TopologyCanvas`): the viewport over `AnnotatedScene`, which draws the topology and
+  its drawings and edits the drawings; the canvas owns the content and passes it down, so one history
+  covers nodes, links and drawings. Nodes and pins are found by `data-node` and `data-pin`, so the
+  node component needs no engine callbacks.
+
+## Mouse
+
+- A drag on the empty canvas draws a selection box: what lies wholly inside is selected; Shift adds,
+  Ctrl toggles. A click on the empty canvas clears the selection.
+- Space and drag, or the middle button, pans; the wheel or trackpad scrolls; Ctrl and the wheel zooms
+  at the pointer.
+- A drag on a node moves it (and the rest of the selection) on the 20 px grid, snapping to other
+  nodes' edges and centers and to equal gaps, with accent guides; Alt moves off the grid. Links
+  follow. The move is one undo step ("move of plc-1").
+- A drag from an Ethernet or Wi-Fi pin draws a link; the pins that can take it ring in accent.
+  Dropped on a node, the link ends on its first free port of that medium or on a new interface
+  (eth3). A drop that cannot link says why.
+
+## Keyboard
+
+- The canvas is one Tab stop: Tab enters it on the item that had focus last (the first in reading
+  order the first time) and the next Tab leaves it, however many nodes it holds. Pins and the
+  action bar repeat the node's menu for the pointer and are not stops.
+- Page Down and Page Up go through nodes and drawings in reading order (rows from the top, left to
+  right), Home and End to the first and the last; focus selects.
+- Alt and an arrow jumps to the nearest node that way; the arrows move the selection a grid step,
+  Shift five.
+- L on a node opens "Link plc-1 eth2 to": a filter and the nodes that can take the link (free port or
+  new interface), those that cannot listed with the reason; Enter draws it; Esc closes.
+- Delete removes the selection with its links. Ctrl+C, Ctrl+V and Ctrl+D copy, paste and duplicate;
+  a toast says what changed ("Pasted 2 nodes. plc-2 got 10.10.0.12."). Ctrl+Z and Ctrl+Shift+Z undo
+  and redo. Ctrl+A selects all. Ctrl+0 is 100 percent, Ctrl+1 fits, Ctrl+plus and minus step.
+
+## Zoom
+
+25 to 200 percent; the buttons and keys step through 25, 50, 75, 100, 150 and 200, the wheel moves
+in between. Under 60 percent nodes draw as their symbol. Fit frames everything with a margin and
+never zooms past 100 percent. The canvas bar uses the same steps and shows what Undo and Redo do.
+
+## Selection bar
+
+Two nodes or more: the count in words, Align (with Distribute from three nodes), Wrap in area,
+Duplicate and Delete, over the selection; hidden while dragging.
+
+## Deployed
+
+Selection, navigation and zoom only: no moves, links, deletes, pastes or selection bar.
+
+## Context menus
+
+The catalog's ContextMenu, on right click or the Menu key and Shift+F10. A node's menu (Configure;
+Logs and Shell while deployed; Duplicate, Copy, Save to My nodes; Delete) acts on the selection, and
+a node outside it becomes the selection first. The empty canvas's menu: Paste here (at that point),
+Add node here, Select all, Fit. Every item also has a key or a button elsewhere; while deployed the
+topology actions say why they are unavailable.
+
+## Links and buses
+
+A link is selected by a click on its line (a wide invisible stroke takes the pointer); Delete removes
+it and frees both interfaces, Enter or a double click opens the dialog of a wired link, Esc clears
+it. From the keyboard, the Menu key on a linked pin opens that link's menu. A bus's label is a
+button that opens its dialog.
+
+## Not here yet
+
+- The clipboard is shared by the editors of one browser tab, not across tabs.
+- CAN bus pins do not draw links: a node joins a bus from its Interfaces tab.

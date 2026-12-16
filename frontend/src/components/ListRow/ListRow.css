@@ -1,0 +1,357 @@
+/*
+ * List and ListRow. The list owns the columns and every row shares them (subgrid), so columns line
+ * up from row to row; every row is as tall as the tallest one. Columns leave as the list narrows.
+ */
+.hs-list-frame {
+  container: list / inline-size;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.hs-list {
+  display: grid;
+  grid-template-columns:
+    [icon] auto [main] minmax(0, 1fr) [data] minmax(0, 14rem) [status] auto [time] auto
+    [actions] auto [end];
+  grid-auto-rows: 1fr;
+  column-gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hs-row {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  border-top: var(--size-border-thin) solid var(--border-divider);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-row:first-child {
+  border-top: 0;
+}
+
+.hs-row:hover {
+  background: var(--bg-hover);
+}
+
+/* The title's focus ring is drawn on the whole row, which its click area covers. */
+.hs-row:has(.hs-row__open:focus-visible) {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.hs-row__grid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+}
+
+.hs-row__icon {
+  grid-column: icon;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control-md);
+  height: var(--size-control-md);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+.hs-row__icon .hs-icon {
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+}
+
+.hs-row__main {
+  grid-column: main;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  min-width: 0;
+}
+
+.hs-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hs-row__open,
+.hs-row__title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.hs-row__title {
+  cursor: auto;
+}
+
+.hs-row__open:focus-visible {
+  outline: none;
+}
+
+.hs-row__open:hover {
+  text-decoration: underline;
+  text-underline-offset: var(--space-half);
+}
+
+/* The title's click area covers the row; the other controls sit above it. */
+.hs-row__open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.hs-row__meta,
+.hs-row__detail,
+.hs-row__data,
+.hs-row__data-compact,
+.hs-row__status,
+.hs-row__actions {
+  position: relative;
+}
+
+.hs-row__meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+}
+
+/* Meta stays on the title's line: an id keeps one line and the slot fades out where it is cut. */
+.hs-row__meta .hs-id__value {
+  white-space: nowrap;
+}
+
+.hs-row__description {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  overflow-wrap: anywhere;
+}
+
+/* Description and detail text wrap to two lines at most; the end of the second fades when cut. */
+.hs-row__description,
+.hs-row__detail-text {
+  max-height: 2lh;
+  overflow: hidden;
+}
+
+/* stylelint-disable color-no-hex, scale-unlimited/declaration-strict-value -- a mask only reads alpha */
+.hs-row__open.is-clamped,
+.hs-row__title.is-clamped,
+.hs-row__meta.is-clamped {
+  mask-image: linear-gradient(to right, #000 calc(100% - 4ch), transparent);
+}
+
+.hs-row__description.is-clamped,
+.hs-row__detail-text.is-clamped {
+  mask-image: linear-gradient(#000, #000), linear-gradient(to right, #000 calc(100% - 6ch), transparent);
+  mask-size:
+    100% calc(100% - 1lh),
+    100% 1lh;
+  mask-position: top, bottom;
+  mask-repeat: no-repeat;
+}
+/* stylelint-enable color-no-hex, scale-unlimited/declaration-strict-value */
+
+.hs-row__detail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-row__detail-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hs-row__detail > :not(.hs-row__detail-text) {
+  flex: none;
+}
+
+.hs-row__detail--warning {
+  color: var(--warning-fg);
+}
+
+.hs-row__detail--danger {
+  color: var(--danger-fg);
+}
+
+.hs-row__data {
+  grid-column: data;
+  min-width: 0;
+}
+
+.hs-row__data-compact {
+  display: none;
+  min-width: 0;
+}
+
+.hs-row__status {
+  grid-column: status;
+  min-width: 0;
+}
+
+/*
+ * The status column is as wide as the widest badge, and every badge fills it, so all states share
+ * one width. The slot stops being a size container here (one has no width of its own); it becomes
+ * one again on the narrowest lists, where the badge collapses to its icon.
+ */
+.hs-row__status .hs-status-slot {
+  display: flex;
+  container-type: normal;
+}
+
+.hs-row__status .hs-status {
+  flex: 1;
+  justify-content: center;
+}
+
+.hs-row__time {
+  grid-column: time;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  white-space: nowrap;
+}
+
+/*
+ * The time and actions columns are auto, so every row shares the widest one. Inside the actions
+ * the first button stretches to that width: run buttons of every row are one size, menus line up.
+ */
+.hs-row__actions {
+  grid-column: actions;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.hs-row--skeleton .hs-row__main {
+  gap: var(--space-2);
+}
+
+/* The time leaves first. */
+@container list (max-width: 60em) {
+  .hs-list {
+    grid-template-columns:
+      [icon] auto [main] minmax(0, 1fr) [data] minmax(0, 12rem) [status] auto
+      [actions] auto [end];
+  }
+
+  .hs-row__time {
+    display: none;
+  }
+}
+
+/*
+ * Then the data turns compact, under the title. The status column keeps a width: a collapsible
+ * StatusBadge sits in a size container, which has no width of its own.
+ */
+@container list (max-width: 46em) {
+  .hs-list {
+    grid-template-columns: [icon] auto [main] minmax(0, 1fr) [status] auto [actions] auto [end];
+  }
+
+  .hs-row__data {
+    display: none;
+  }
+
+  /* The counts follow the title, so the description below them fills the free height. */
+  .hs-row__data-compact {
+    display: block;
+    order: 1;
+    margin-block: var(--space-1);
+  }
+
+  .hs-row__description,
+  .hs-row__detail {
+    order: 2;
+  }
+}
+
+/* Then only title, status and the menu stay. */
+@container list (max-width: 30em) {
+  .hs-list {
+    grid-template-columns: [main] minmax(0, 1fr) [status] var(--size-control-sm) [actions] auto [end];
+    column-gap: var(--space-2);
+
+    /* Names wrap here, so a long one must not make every row as tall as itself. */
+    grid-auto-rows: auto;
+  }
+
+  .hs-row__grid {
+    padding: var(--space-3);
+  }
+
+  /* The name tells the rows apart: it wraps instead of being cut, and the id goes under it. */
+  .hs-row__head {
+    flex-wrap: wrap;
+    row-gap: var(--space-half);
+  }
+
+  .hs-row__open,
+  .hs-row__title {
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+
+  .hs-row__icon,
+  .hs-row__data-compact,
+  .hs-row__actions > :not(:last-child) {
+    display: none;
+  }
+
+  .hs-row__status .hs-status-slot {
+    container-type: inline-size;
+  }
+
+  .hs-row__actions {
+    grid-template-columns: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-row:has(.hs-row__open:focus-visible) {
+    outline-color: Highlight;
+  }
+}

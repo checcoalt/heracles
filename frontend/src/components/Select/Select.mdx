@@ -1,0 +1,56 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Select.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Select
+
+A labelled choice of one value from a short, fixed list, shown closed until the user opens it.
+
+## Anatomy
+
+The same `hs-field` as TextField: label, `hs-control hs-select` box with a native `<select>` and the
+`hs-select__chevron` icon, then one hint or error line linked with `aria-describedby`. The native
+select keeps the platform list, type-ahead and screen-reader behavior.
+
+**Toolbar size.** `size="sm"` gives the 32 px control with label-size text, for a toolbar or a dense
+row next to small buttons; `hideLabel` keeps the label for screen readers only, when the
+placeholder or the value already says what the field is (a log search, a level filter). Forms keep
+the default size and a visible label.
+
+## States
+
+| State          | How                                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Nothing chosen | A first `<option value="">` with a prompt ("Choose a protocol"); the select carries `is-placeholder` and shows it in `text-secondary`. |
+| Hover, focus   | `:hover`, `:focus-within` on the box, as in TextField.                                                                                 |
+| Error          | `is-invalid` on the box, `aria-invalid="true"` on the select, the message in `hs-field__error`.                                        |
+| Disabled       | `is-disabled` and `disabled`; the hint says why.                                                                                       |
+| Code values    | `hs-control--mono` when the options are identifiers or versions.                                                                       |
+| Optional       | "(optional)" in the label and a first option that names the default ("Use the default (Info)").                                        |
+
+## Behavior
+
+- **Keyboard:** Tab focuses it; Space, Enter or Alt+Down opens the list; typing jumps to the first
+  match; Esc closes the list without changing the value.
+- **Validation:** a required select is checked on submit and, once it has shown an error, again on
+  blur. Choosing a value never shows an error by itself.
+- **Change:** choosing a value changes only the form state; nothing is applied until the form is
+  submitted. A choice that applies at once belongs in a Switch or a segmented control.
+- **Growth:** the box grows with the text size; the value is padded clear of the chevron, so it never
+  overlaps it. The closed control shows the chosen value on one line: keep option labels short.
+- **Narrow containers:** the select fills its column and shrinks with it down to the shortest option.
+- **Theme:** `color-scheme` follows the theme, so the opened list matches it.
+
+## Rules
+
+- Use a Select for 4 to about 15 options. Fewer than 4: radios, so every choice is visible. More, or
+  when the user knows what to type: a searchable combobox (to come).
+- Order options by frequency or by a natural order (severity, size); alphabetical only for long
+  lists of names.
+- Never use a select for yes or no: that is a checkbox or a switch.
+- The prompt option asks for an action ("Choose a protocol"), never repeats the label.
+
+## The consumer provides
+
+The label, the options and their values, the prompt or default option, the hint or error text.

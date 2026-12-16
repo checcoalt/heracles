@@ -1,0 +1,207 @@
+/* Button */
+.hs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--size-target-min);
+  min-height: var(--size-control-md);
+  padding: var(--space-1) var(--space-4);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid transparent;
+  border-radius: var(--radius-md);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-medium);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--easing-standard),
+    border-color var(--duration-fast) var(--easing-standard);
+}
+
+.hs-btn:focus-visible,
+.hs-btn.is-focus {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-btn--primary {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+.hs-btn--primary:hover,
+.hs-btn--primary.is-hover {
+  background: var(--accent-fill-hover);
+}
+
+.hs-btn--primary:active,
+.hs-btn--primary.is-active {
+  background: var(--accent-fill-pressed);
+}
+
+.hs-btn--secondary {
+  background: var(--bg-surface);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+.hs-btn--secondary:hover,
+.hs-btn--secondary.is-hover {
+  background: var(--bg-hover);
+  border-color: var(--border-control-hover);
+}
+
+.hs-btn--secondary:active,
+.hs-btn--secondary.is-active {
+  background: var(--bg-raised);
+  border-color: var(--border-control-hover);
+}
+
+.hs-btn--ghost {
+  background: transparent;
+  color: var(--text-primary);
+}
+
+/*
+ * Ghost washes are translucent, so hover and pressed show on any surface, a hovered row
+ * included. An open menu keeps its trigger pressed.
+ */
+.hs-btn--ghost:hover,
+.hs-btn--ghost.is-hover {
+  background: var(--bg-control-hover);
+}
+
+.hs-btn--ghost:active,
+.hs-btn--ghost.is-active,
+.hs-btn--ghost[aria-expanded='true'],
+.hs-btn--ghost[aria-pressed='true'] {
+  background: var(--bg-control-pressed);
+}
+
+.hs-btn--danger {
+  background: var(--danger-fill);
+  color: var(--text-on-danger);
+}
+
+.hs-btn--danger:hover,
+.hs-btn--danger.is-hover,
+.hs-btn--danger:active,
+.hs-btn--danger.is-active {
+  background: var(--danger-fill-hover);
+}
+
+/* aria-disabled keeps the button focusable, so its reason is announced. */
+.hs-btn[aria-disabled='true'],
+.hs-btn:disabled {
+  background: var(--bg-raised);
+  border-color: var(--border-divider);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.hs-btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+.hs-btn--sm {
+  min-height: var(--size-control-sm);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--type-label-size);
+}
+
+.hs-btn--sm .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-btn--lg {
+  min-height: var(--size-control-lg);
+  padding: var(--space-2) var(--space-6);
+}
+
+.hs-btn--icon {
+  width: var(--size-control-md);
+  padding: 0;
+}
+
+.hs-btn--icon.hs-btn--sm {
+  width: var(--size-control-sm);
+}
+
+.hs-btn-unavailable {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+}
+
+.hs-btn-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.hs-btn-reason .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  margin-top: var(--space-half);
+}
+
+/* Beside: the reason before the button, both centered on one line. */
+.hs-btn-unavailable--beside {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.hs-btn-unavailable--beside .hs-btn-reason {
+  align-items: center;
+  margin-top: 0;
+}
+
+.hs-btn-unavailable--beside .hs-btn-reason .hs-icon {
+  margin-top: 0;
+}
+
+/* Windows high contrast: system colors replace fills, so edges must exist. */
+@media (forced-colors: active) {
+  .hs-btn {
+    border: var(--size-border-thin) solid;
+  }
+}
+
+/* A toggle button that is on keeps the selected fill, so its state shows without hover. */
+.hs-btn[aria-pressed='true'] {
+  background: var(--bg-selected);
+  border-color: var(--accent-fg);
+}
+
+/* Collapsible: in a narrow size container (a list row, for example) the button drops to its icon.
+   em follows the container's text size, so 200% text collapses sooner. */
+@container (max-width: 34em) {
+  .hs-btn--collapsible {
+    width: var(--size-control-md);
+    padding: 0;
+  }
+
+  .hs-btn--collapsible .hs-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- visually hidden pattern */
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

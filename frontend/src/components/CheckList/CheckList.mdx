@@ -1,0 +1,60 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './CheckList.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# CheckList
+
+Checks and their outcomes: a status icon and word, the label, what was found, who needs it and, in
+the detailed form, what the outcome blocks and the commands that fix it.
+
+In code: `<CheckList items={problems} onRerun={rerun} idPrefix="check-" />` and
+`<CheckList items={passed} density="compact" onRerun={rerun} />`
+
+## When to use
+
+- Readiness checks with a fix the user applies: Diagnostics' host checks, a deploy preflight.
+- Not for the run state of scenarios or nodes: use StatusBadge.
+- Not for the steps of a running task: use Steps.
+
+## Forms
+
+| Density              | How                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| `detailed` (default) | a card per check: icon, heading, outcome, scope Tag, detail, impact, remedy in a shell CodeBlock. |
+| `compact`            | one row per check: outcome, label, detail with the scope Tag, an icon-only Re-run.                |
+
+Use `detailed` for checks that need attention and `compact` for those that passed.
+
+## Outcomes
+
+| Status     | Look                                   |
+| ---------- | -------------------------------------- |
+| `passed`   | circle check and Passed, `success-fg`. |
+| `warning`  | triangle and Warning, `warning-fg`.    |
+| `failed`   | circle x and Failed, `danger-fg`.      |
+| `info`     | circle i and Info, secondary text.     |
+| `checking` | spinner and Checking, secondary text.  |
+
+Every outcome is an icon and a word, so it never rests on color alone.
+
+## Behavior
+
+- **Re-run:** with `onRerun`, each item has Re-run; while it runs (`checking`) the outcome says
+  Checking, the button leaves, the item is `aria-busy`, and its impact and remedy hide until the
+  new outcome lands. The detail stays as last reported. The other items stay usable.
+- **Anchors:** with `idPrefix`, each item's DOM id is the prefix plus its id, so another page can
+  link to one check.
+- **Narrow container:** the remedy takes the full width and compact rows stack (outcome and label,
+  then the detail).
+
+## Content
+
+- The detail says what was found in one or two sentences, with the names the user will type.
+- The impact says what the outcome blocks: "Blocks every deploy.", "Blocks only wifi scenarios."
+- The remedy holds commands, one per line, with `#` comments for steps outside the shell.
+
+## The consumer provides
+
+The items in the order to show them, the density, the Re-run handler, an id prefix for anchors and
+the heading level.

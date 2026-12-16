@@ -1,0 +1,51 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Banner.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Banner
+
+In code: `Banner` with `tone`, `title`, `children` (the detail), `actions`, `onDismiss` (info and success only) and `live` (for a banner that appears after the page loads).
+
+A persistent message about a page or a region, placed in the flow at its top. It stays until its
+cause goes away or the user dismisses it.
+
+## Anatomy
+
+`hs-banner` is a three-column grid: the status icon, `hs-banner__content` (the text, with a bold
+`hs-banner__title` sentence and an optional `hs-banner__detail`, then `hs-banner__actions`), and an
+optional close button. The left edge is 4 px in the status color; the background is the status tint.
+
+## Variants
+
+| Variant           | Use                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Neutral (default) | a fact about the page that changes what the user can do ("This scenario is read only"). Accent tint and the info icon. |
+| `--success`       | the outcome of a long task the user may have left ("Imported 36 nodes"), when a toast could have been missed.          |
+| `--warning`       | a risk the user can still avoid ("1.2 GB of free memory").                                                             |
+| `--danger`        | something is broken and blocks work on this page ("Docker is not reachable").                                          |
+
+## Behavior
+
+- **Placement:** at the top of the page or region it is about, never floating. At most one banner
+  per region; when several conditions hold, show the most severe.
+- **Announcement:** a banner that appears while the page is open uses `role="alert"` for danger and
+  `role="status"` otherwise, so it is read once without moving focus. A banner present at page load
+  is not announced.
+- **Actions:** one or two buttons that fix the cause (Retry, Duplicate). An action that takes time
+  shows the busy state in its button; the result replaces the banner.
+- **Dismissing:** only success and neutral banners can be dismissed; warning and danger stay until
+  the condition ends. Dismissing moves focus to the region's heading.
+- **Narrow containers:** the actions sit beside the text when there is room and move under it when
+  there is not (flex wrap at a 20em text basis). Text always wraps; nothing is truncated.
+
+## Rules
+
+- The title says what is happening; the detail says what it means and what to do.
+- Never use a banner for something that needs an answer before going on: that is a Dialog.
+- Never use a banner for a quick confirmation: that is a Toast.
+
+## The consumer provides
+
+The variant, the text, the actions and their handlers, whether it can be dismissed, and where focus
+goes after dismissal if not the region heading.

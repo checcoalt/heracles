@@ -1,0 +1,34 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './TileChoice.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# TileChoice
+
+One choice of a few, each shown as a tile with a picture and its name.
+
+In code: `<TileChoice label="Theme" tiles={tiles} value={theme} onChange={setTheme} />`
+
+## When to use
+
+- Two to six options whose difference is easier to see than to read: themes, layouts.
+- Not for options told apart by their names alone: use a SegmentedControl (short names, two to
+  five) or radios in a ChoiceGroup.
+
+## Behavior
+
+- A radio group: one Tab stop, the arrow keys move the choice, Space picks the focused tile.
+- The chosen tile has a thick accent edge and a check icon, so the state never rests on color
+  alone; forced colors draw it with the system highlight.
+- The tiles fill the container and wrap: about 8.5em each, one per line in a narrow container.
+
+## Content
+
+- Every tile has a `label`; the picture is decorative and hidden from screen readers.
+- `description` adds a short second line.
+- `hideLabel` hides the group's name when the context shows it (a SettingRow).
+
+## ThemePreview
+
+`<ThemePreview theme="light" />` draws a miniature window with that theme's own tokens (it sets
+`data-theme` on itself). `system` shows dark and light split on a diagonal.

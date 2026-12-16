@@ -1,0 +1,109 @@
+/* Page defaults and the pieces every component shares: hidden text, icons, the spinner. */
+
+/* The scrollbar's room is always kept, so a page never shifts sideways when it starts to scroll. */
+html {
+  text-size-adjust: 100%;
+  scrollbar-gutter: stable;
+  background: var(--bg-canvas);
+}
+
+/* Scrollbars in the app's style: a slim rounded thumb in the control border color on a clear
+   track, brighter on hover. Chromium and Safari use the pseudo-elements; Firefox the standard
+   properties. Forced colors keep the system scrollbars. */
+::-webkit-scrollbar {
+  width: var(--size-scrollbar);
+  height: var(--size-scrollbar);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: var(--space-half) solid transparent;
+  border-radius: var(--radius-full);
+  background: var(--border-control);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-control-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--text-secondary);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
+  }
+}
+
+body {
+  min-height: 100vh;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--type-body-weight);
+}
+
+a {
+  color: var(--text-link);
+}
+
+/* Hidden on screen, still read by screen readers and used as the accessible name. */
+.hs-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- visually hidden pattern */
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hs-icon {
+  flex: none;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+}
+
+.hs-spinner {
+  animation: hs-spin var(--duration-spin) linear infinite;
+}
+
+@keyframes hs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-spinner {
+    animation: none;
+  }
+}
+
+/* The frame of a page: one column, capped in width, with the same gutters on every page. */
+.hs-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--size-page);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-8) var(--space-16);
+}
+
+@media (max-width: 37.4375em) {
+  .hs-page {
+    padding: var(--space-4);
+  }
+}

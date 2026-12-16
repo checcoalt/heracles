@@ -1,0 +1,54 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Tabs.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Tabs
+
+In code: `Tabs` with `label`, `tabs` (`id`, `label`, `count`, `countTone`, `disabledReason`, `panel`), `selected`, `onSelect` and `actions`. Tabs that do not fit move into a More menu.
+
+Switch between views of one object at the same level: a scenario's overview, nodes, links,
+problems. Not for steps in a sequence (use a stepper) and not for navigation between pages (use
+the app navigation).
+
+## Anatomy
+
+`hs-tabs` holds `hs-tabs__list` (`role="tablist"`, with an accessible name) of `hs-tab` buttons
+(`role="tab"`, `aria-selected`, `aria-controls`) and one `hs-tabs__panel` per tab (`role="tabpanel"`,
+`aria-labelledby`, `tabindex="0"`). A tab may end with `hs-tab__count`; `--danger` fills it red for
+problems. `hs-tabs__more` holds the More menu for tabs that do not fit, and `hs-tabs__actions`
+the optional buttons at the end of the bar that act on the whole set (Download, Maximize); they
+keep their room, and tabs move into More before they do.
+
+## States
+
+| State    | How                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| Selected | primary text and a 2 px `accent-fg` line on the bottom edge; never color alone, the line is the cue. |
+| Hover    | `bg-hover` behind the tab.                                                                           |
+| Focus    | the focus ring inside the tab.                                                                       |
+| Disabled | `aria-disabled="true"`: still focusable, with the reason in its tooltip.                             |
+
+## Behavior
+
+- **Keyboard:** the tab list is one Tab stop, on the selected tab. Left and Right move to the
+  previous or next tab and select it at once (automatic activation), wrapping at the ends; Home and
+  End jump. Tab then moves into the panel. Use manual activation (Enter or Space selects) only when
+  a panel takes more than about a second to show.
+- **Overflow:** tabs that do not fit move from the end into a More menu at the end of the list, in
+  the same order; the selected tab always stays visible. Choosing a tab from More selects it, and
+  it takes the place of the last visible tab. Never wrap tabs to a second row, never scroll them.
+- **State:** the selected tab is part of the page address, so reload and back return to it.
+- **Counts:** a count changes in place; a screen reader hears it with the tab name ("Problems, 2
+  problems"), not as an announcement.
+- **Growth:** at 200% text more tabs move into More; labels never truncate.
+
+## Rules
+
+- Two to about seven tabs; labels are one or two nouns.
+- The first tab is the most used view.
+- A disabled tab must say why; if it can never be used in this context, leave it out.
+
+## The consumer provides
+
+The tab labels, counts, which one is selected, the panels, and the list's accessible name.

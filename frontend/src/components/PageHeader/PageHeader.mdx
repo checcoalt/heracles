@@ -1,0 +1,16 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './PageHeader.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# PageHeader
+
+The top of a page: its title, one line that sums the page up, and the page's actions.
+
+In code: `<PageHeader title="Scenarios" summary="47 scenarios, 2 running" actions={...} />`
+
+## Rules
+
+- The title is the page's only h1 and sets the browser tab's title ("Scenarios - Heracles").
+- The summary states facts, not a tagline: counts and states.
+- Actions: the primary last, at most one primary. They wrap under the title when room runs out.

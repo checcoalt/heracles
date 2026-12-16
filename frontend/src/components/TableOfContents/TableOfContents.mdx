@@ -1,0 +1,35 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './TableOfContents.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# TableOfContents
+
+In code: `TableOfContents` with `items` (`id`, `text`, `depth`), `current`, `label`, `collapsible`
+and `maxDepth`; `useCurrentHeading(ids)` gives the id of the section in view.
+
+The sections of one long page, such as a page of the user guide, as links to their headings.
+
+## Anatomy
+
+A `nav` named by its label ("On this page"), a caption heading and a list of links on a thin rail;
+level-3 and level-4 entries are indented. As a disclosure (`collapsible`), the label is the summary and the list
+opens under it.
+
+## Behavior
+
+- The current entry has `aria-current="location"`: its stretch of the rail, its text and a tint
+  turn to the accent. Hovered entries tint and mark the rail too. `useCurrentHeading` picks the last
+  heading that has passed the top quarter of the window.
+- Links are plain anchors to the heading ids, so the browser scrolls and the address can be shared.
+- Without entries it renders nothing.
+
+## Rules
+
+- Beside the content on wide windows, sticky; as a disclosure under the title where the column is
+  narrow. Never both.
+- Show level 2 and 3 by default; deeper levels make the list as long as the page.
+
+## The consumer provides
+
+The headings (from Prose's `parseMarkdown`), the current id and the layout around it.

@@ -1,0 +1,309 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Banner, Button, useToast } from '../../components';
+import { DuplicateDialog, EditDetailsDialog, ExportDialog } from '../../features/scenarios/dialogs';
+import type { ScenarioSummary } from '../../features/scenarios/types';
+import { isDeployed } from './editorRun';
+import { ScenarioEditor } from './ScenarioEditor';
+import { useEditorRun } from './useEditorRun';
+import { useNodeOps } from './useNodeOps';
+import { useNodeTerminal } from './terminal/useNodeTerminal';
+import type { RunCalls } from '../../api/run';
+import type { ShellConnector } from './terminal/types';
+import type { Autosave } from './useAutosave';
+import { useScenarioSync } from './useScenarioSync';
+import { useCanvas, type CanvasModel } from './canvas/useCanvas';
+import type { OpenScenario } from '../../api/topology';
+import { FilesPanel } from './files/FilesPanel';
+import { useScenarioFiles } from './files/useScenarioFiles';
+import { buffersToWire, scenarioFilesApi } from '../../api/scenarioFiles';
+import type { EditingCalls } from '../../api/editing';
+import { useEditingSession } from './useEditingSession';
+import { scenarioVcsApi } from '../../api/vcs';
+import { useVcs } from './vcs/useVcs';
+import { VersionControlPanel } from './vcs/VersionControlPanel';
+import { FileChangeDialog } from './vcs/FileChangeDialog';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { useResource } from '../../hooks/useResource';
+
+export interface ScenarioEditorScreenProps {
+  scenario: ScenarioSummary;
+  /** The scenario as opened: its canvas and library, and how the canvas stays in sync. */
+  opened: OpenScenario;
+  /** The run and node calls: runApi, or sampleRunCalls() in stories and tests. */
+  runCalls: RunCalls;
+  /** Opens node shells: shellConnector(scenario.id), or fakeShell in stories and tests. */
+  connectShell: ShellConnector;
+  /** Reads the scenario again: a branch switch, a pull or a link replaced its sources. */
+  onReload: () => void;
+  /** The editing-session calls: editingApi, or a stand-in in stories and tests. */
+  editing: EditingCalls;
+  /** The More menu's scenario calls: scenariosApi, or sampleScenarioCalls() in stories and tests. */
+  manage: ScenarioManageCalls;
+}
+
+/** The calls behind Edit details, Duplicate and Export archive in the editor's More menu. */
+export interface ScenarioManageCalls {
+  /** Lists the scenarios, for the ids a duplicate cannot take. */
+  load: () => Promise<readonly ScenarioSummary[]>;
+  /** Saves the description and the icon at `s.revision`; resolves to the revision it produced. */
+  edit: (s: ScenarioSummary, v: { description: string; icon: string }) => Promise<unknown>;
+  /** Copies the scenario under a new id and name. */
+  duplicate: (s: ScenarioSummary, copy: { id: string; name: string }) => Promise<void>;
+  /** Downloads the scenario as an archive, with its secrets only when asked. */
+  exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
+}
+
+/**
+ * The editor at /scenarios/:id. The canvas, the library, the files and the run come from the
+ * backend. The canvas is saved as it changes and stays in sync with other clients: their saves
+ * are merged in as they happen, and a save that meets one merges it instead of refusing.
+ */
+export function ScenarioEditorScreen({
+  scenario: initial,
+  opened,
+  runCalls,
+  connectShell,
+  onReload,
+  editing,
+  manage,
+}: ScenarioEditorScreenProps) {
+  const navigate = useNavigate();
+  // "?panel=problems" opens the editor on its Problems, as a refused deploy elsewhere offers.
+  const [search] = useSearchParams();
+  const startPanel = search.get('panel') === 'problems' ? 'problems' : undefined;
+  const toast = useToast();
+  const [scenario, setScenario] = useState(initial);
+  const engine = useCanvas(opened.model, scenario.id);
+  const filesApi = useMemo(
+    () => scenarioFilesApi(initial.id, opened.revisions),
+    [initial.id, opened.revisions],
+  );
+  const scenarioFiles = useScenarioFiles(filesApi);
+  const vcsCalls = useMemo(
+    () => scenarioVcsApi(initial.id, opened.revisions),
+    [initial.id, opened.revisions],
+  );
+  const vcs = useVcs(vcsCalls, {
+    // A branch switch, pull or link that replaced the sources makes everything shown stale.
+    onSourcesChange: (c) => {
+      if (c.replaced) onReload();
+    },
+  });
+  const autosave = useScenarioSync(opened, engine, () => {
+    scenarioFiles.panel.onRetry?.();
+    vcs.refresh();
+  });
+  // The Git letters follow what this tab saves: the canvas, or a file.
+  const { refresh: refreshVcs } = vcs;
+  useEffect(() => {
+    if (autosave.save === 'saved') refreshVcs();
+  }, [autosave.save, scenarioFiles.panel.files, refreshVcs]);
+  // The file whose change is open, from its Git letter in the Files panel.
+  const [changeOf, setChangeOf] = useState<string>();
+  // What this tab holds unsaved, so a delete or unlink made elsewhere waits for it.
+  const work = useMemo(
+    () => ({ canvasSaved: autosave.save === 'saved', buffers: buffersToWire(scenarioFiles.buffers) }),
+    [autosave.save, scenarioFiles.buffers],
+  );
+  useEditingSession(editing, initial.id, work);
+  const [open, setOpen] = useState<'details' | 'duplicate' | 'export'>();
+  // The run, its problems and its Deploy and Build logs, through ControlService.
+  const editorRun = useEditorRun({
+    scenario: scenario.id,
+    calls: runCalls,
+    initial: { phase: initial.phase, ...(initial.failure && { failure: initial.failure }) },
+    // A deploy or build runs what is on screen: the canvas is saved first.
+    revision: async () => {
+      await autosave.settle();
+      return opened.revision();
+    },
+    nodeCount: engine.model.nodes.length,
+    saved: autosave.save === 'saved',
+    notify: toast,
+  });
+  const { run } = editorRun;
+  const ops = useNodeOps({
+    scenario: scenario.id,
+    calls: runCalls,
+    phase: run.phase,
+    nodes: editorRun.nodes,
+    refresh: editorRun.refresh,
+    notify: toast,
+  });
+  // Node logs and shells open as terminal tabs beside the Deploy and Build logs.
+  const terminal = useNodeTerminal(scenario.id, editorRun.tabs, runCalls.logs, ops.running);
+  // The tab names the scenario; the next page sets its own title, so nothing is restored.
+  usePageTitle(scenario.name || scenario.id);
+  const close = () => {
+    setOpen(undefined);
+  };
+  return (
+    <>
+      <ScenarioEditor
+        key={scenario.id}
+        scenario={{ id: scenario.id, name: scenario.name }}
+        save={autosave.save}
+        online={autosave.problem?.kind !== 'offline'}
+        notice={<SaveNotice autosave={autosave} />}
+        {...(vcs.branch ? { branch: vcs.branch } : {})}
+        run={run}
+        actions={{ ...editorRun.actions, onRetryConnection: autosave.retry }}
+        problems={editorRun.problems}
+        onRetryCheck={editorRun.onRetryCheck}
+        library={opened.library}
+        terminalTabs={terminal.tabs}
+        terminalNodes={engine.model.nodes.map((n) => ({
+          name: n.node.name,
+          running: ops.running(n.node.name),
+        }))}
+        onOpenTerminalTab={terminal.onOpenTab}
+        onCloseTerminalTab={terminal.onCloseTab}
+        connectShell={connectShell}
+        onStopNode={ops.onStopNode}
+        onStartNode={ops.onStartNode}
+        engine={engine}
+        snapshots={ops.snapshots}
+        onDownloadLogs={ops.onDownloadLogs}
+        files={scenarioFiles.paths}
+        hasImages={scenarioFiles.hasImages}
+        protocolLibrary={opened.protocols}
+        onSecrets={(name, typed) => {
+          // Kept by the node's id, so a rename before the save does not lose them.
+          const node = engine.model.nodes.find((n) => n.node.name === name)?.node;
+          opened.setSecrets(node?.id ?? name, typed);
+        }}
+        runtimeOf={ops.runtimeOf}
+        onMore={(a) => {
+          if (a === 'details' || a === 'duplicate' || a === 'export') setOpen(a);
+        }}
+        panels={{
+          files: (
+            <FilesPanel
+              {...scenarioFiles.panel}
+              files={scenarioFiles.panel.files.map((f) => {
+                const git = vcs.gitMarks.get(f.path);
+                return git ? { ...f, git } : f;
+              })}
+              deployed={isDeployed(run.phase)}
+              onShowChange={setChangeOf}
+            />
+          ),
+          vcs: <VersionControlPanel {...vcs.panel} />,
+        }}
+        onOpenTutorial={() => {
+          void navigate('/tutorials');
+        }}
+        {...(startPanel && { initial: { panel: startPanel } })}
+      />
+      {changeOf !== undefined && (
+        <FileChangeDialog
+          path={changeOf}
+          load={() => vcsCalls.diffFile(`files/${changeOf}`)}
+          onClose={() => {
+            setChangeOf(undefined);
+          }}
+        />
+      )}
+      {open === 'details' && (
+        <EditDetailsDialog
+          open
+          onClose={close}
+          scenario={scenario}
+          iconId={scenario.icon ?? ''}
+          onSaved={async (v) => {
+            const details = { description: v.description, icon: v.icon };
+            // A write of this tab like a canvas save: the canvas then saves at the revision it made.
+            await opened.revisions.write(await opened.revision(), async (expected) => {
+              const made = await manage.edit({ ...scenario, revision: expected }, details);
+              return typeof made === 'string' ? made : expected;
+            });
+            close();
+            setScenario((s) => ({ ...s, ...details }));
+            toast({ text: `Saved the details of ${scenario.name}.` });
+          }}
+        />
+      )}
+      {open === 'duplicate' && (
+        <EditorDuplicate
+          scenario={scenario}
+          manage={manage}
+          revision={opened.revision}
+          onClose={close}
+          onDuplicated={(copy) => {
+            close();
+            toast({
+              tone: 'success',
+              text: `Duplicated ${scenario.name} as ${copy.id}.`,
+              action: {
+                label: 'Open',
+                onClick: () => {
+                  void navigate(`/scenarios/${copy.id}`);
+                },
+              },
+            });
+          }}
+        />
+      )}
+      {open === 'export' && (
+        <ExportDialog
+          open
+          onClose={close}
+          scenario={scenario}
+          onExported={async (file, includeSecrets) => {
+            await manage.exportArchive(scenario.id, includeSecrets);
+            close();
+            toast({ tone: 'success', text: `Exported ${file}.`, detail: 'It is in your downloads folder.' });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Duplicate from the editor: the ids already taken are read when it opens. */
+function EditorDuplicate({
+  scenario,
+  manage,
+  revision,
+  onClose,
+  onDuplicated,
+}: {
+  scenario: ScenarioSummary;
+  manage: ScenarioManageCalls;
+  /** The revision the canvas stands at, which the copy is taken from. */
+  revision: () => Promise<string>;
+  onClose: () => void;
+  onDuplicated: (copy: { id: string; name: string }) => void;
+}) {
+  const list = useResource(manage.load);
+  const taken = useMemo(() => new Set((list.data ?? []).map((s) => s.id)), [list.data]);
+  return (
+    <DuplicateDialog
+      open
+      onClose={onClose}
+      scenario={scenario}
+      taken={taken}
+      onDuplicated={async (copy) => {
+        await manage.duplicate({ ...scenario, revision: await revision() }, copy);
+        onDuplicated(copy);
+      }}
+    />
+  );
+}
+
+/** Why the canvas is not being saved, with the way out; nothing while saves go through. */
+function SaveNotice({ autosave }: { autosave: Autosave<CanvasModel> }) {
+  const p = autosave.problem;
+  if (p?.kind !== 'refused') return null;
+  return (
+    <Banner
+      tone="danger"
+      live
+      title="Your last change could not be saved."
+      actions={<Button label="Retry" size="sm" onClick={autosave.retry} />}
+    >
+      {p.reason}
+    </Banner>
+  );
+}

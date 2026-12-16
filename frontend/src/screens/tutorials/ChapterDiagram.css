@@ -1,0 +1,4 @@
+/* The drawing's host inside a Figure: the Figure sizes the SVG to the column. */
+.sc-tut-diagram {
+  display: block;
+}

@@ -1,0 +1,139 @@
+/* My nodes: the page frame, the row cells, and the dialogs' small pieces. */
+
+/* The function: a dot in the category color, then its name. */
+.sc-mn-fn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.sc-mn-fn__dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--category-custom-fg);
+}
+
+.sc-mn-fn__dot--field {
+  background: var(--category-field-fg);
+}
+
+.sc-mn-fn__dot--control {
+  background: var(--category-control-fg);
+}
+
+.sc-mn-fn__dot--network {
+  background: var(--category-network-fg);
+}
+
+.sc-mn-fn__dot--services {
+  background: var(--category-services-fg);
+}
+
+.sc-mn-fn__dot--endpoints {
+  background: var(--category-endpoints-fg);
+}
+
+.sc-mn-fn__dot--engineering {
+  background: var(--category-engineering-fg);
+}
+
+.sc-mn-fn__dot--attack {
+  background: var(--category-attack-fg);
+}
+
+.sc-mn-fn__dot--defense {
+  background: var(--category-defense-fg);
+}
+
+.sc-mn-fn__dot--debugging {
+  background: var(--category-debugging-fg);
+}
+
+/* Function and runtime side by side in the data column; they wrap in a narrow one. */
+.sc-mn-row-data {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sc-mn-row-data--compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--text-secondary);
+}
+
+.sc-mn-runtime {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sc-mn-runtime__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.sc-mn-runtime__kind .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.sc-mn-runtime__source {
+  overflow: hidden;
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dialogs: plain paragraphs and the scenarios a type is used in. */
+.sc-mn-dialog-text {
+  margin: 0;
+}
+
+.sc-mn-dialog-hint {
+  margin: 0;
+  font-size: var(--type-data-size);
+  color: var(--text-secondary);
+}
+
+/* The editor: the page, then the save bar pinned under it. */
+.sc-mn-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.sc-mn-editor > .sc-mn-page {
+  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
+  padding-bottom: var(--space-8);
+}
+
+.sc-mn-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: var(--size-measure);
+}
+
+/* The error summary takes focus on a failed save; the banner draws the ring. */
+.sc-mn-summary:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-md);
+}
+
+.sc-mn-summary__list {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-5);
+}

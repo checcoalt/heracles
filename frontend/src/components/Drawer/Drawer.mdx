@@ -1,0 +1,48 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Drawer.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Drawer
+
+In code: `Drawer` with the props of `Dialog` (except `size`) plus `meta`; `Pane` with `title`, `meta`, `onClose`, `footer`, `side`, `size` and `children`.
+
+Details or a short edit of one item, shown beside the page so the user keeps the list in view:
+a node's properties, a capture's metadata, a link's settings.
+
+## Anatomy
+
+A Dialog with `hs-drawer`: full height at the end edge of the window, `size-drawer` wide (the full
+width on compact windows). Header with the title and a close button, an optional meta row (status,
+type), a body that scrolls, and a footer with the actions when it edits. The Pane (`hs-pane`) is the
+same content placed beside the page instead of over it. Its header can carry `icon`, the same icon
+as the button that opens it, before the title; a firm line separates the header (and its meta
+row) from the body that scrolls.
+
+## Behavior
+
+- **Opening:** it slides in from the end edge; focus moves to its title. Under reduced motion it
+  appears at once.
+- **Modal drawer:** the page behind is inert and dimmed. Esc, the close button and a click on the
+  page close it; focus returns to the element that opened it.
+- **Unsaved changes:** closing with changes shows the discard guard in place of the footer, as in
+  Dialog; nothing stacks on top.
+- **Pane:** on wide windows the screen may place the same content in a Pane beside the list; the
+  page stays usable, and choosing another row replaces the Pane's content. Which one a screen uses
+  is decided with the window classes, not here. A Pane stands against the end edge by default;
+  `side="start"` puts it against the start edge (a tool library), and `size="narrow"` gives it the
+  sidebar's width, for a list of short names.
+- **Growth:** the body scrolls; the header and footer stay. At 200% text on a medium window the
+  drawer takes the full width.
+
+## Rules
+
+- Use a Drawer for details and short edits that keep the context; a task with several steps or a
+  decision that blocks the page is a Dialog; a large editor is a page.
+- One drawer at a time; opening another item replaces its content.
+- The title names the item, not the action ("plc-1", not "Edit node").
+- Actions follow Dialog: text-only buttons in the footer, primary last.
+
+## The consumer provides
+
+The title, the meta row, the body, the footer actions, whether it is dirty, and the close handler.

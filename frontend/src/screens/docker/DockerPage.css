@@ -1,0 +1,79 @@
+/* The Docker page: its frame, the table cells it composes and the build cache panel. */
+.sc-docker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* A name with a secondary line under it, in a table cell. */
+.sc-docker-named {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-half);
+  min-width: 0;
+}
+
+.sc-docker-sub {
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  overflow-wrap: anywhere;
+}
+
+.sc-docker-scenario {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.sc-docker-scenario a {
+  color: var(--text-link);
+  font-weight: var(--weight-medium);
+}
+
+.sc-docker-code {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+}
+
+.sc-docker-text {
+  margin: 0;
+  max-width: var(--size-measure);
+}
+
+.sc-docker-cache {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-6);
+  padding: var(--space-5);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.sc-docker-cache__text {
+  flex: 1 1 24em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* The selected resources a bulk removal keeps, each with its reason. */
+.sc-docker-kept {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-docker-kept li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+}

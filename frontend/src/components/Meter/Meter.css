@@ -1,0 +1,176 @@
+/* Meter: one value against a capacity, with an optional warning threshold. */
+.hs-meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-meter__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--type-label-weight);
+}
+
+.hs-meter__head > .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  flex: none;
+}
+
+.hs-meter__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hs-meter__warning {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--warning-fg);
+}
+
+.hs-meter__warning > .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-meter__figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+}
+
+.hs-meter__figure-skeleton {
+  display: block;
+}
+
+.hs-meter__value {
+  font-family: var(--type-h3-family);
+  font-size: var(--type-h3-size);
+  line-height: var(--type-h3-line);
+  font-weight: var(--type-h3-weight);
+  letter-spacing: var(--type-h3-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-meter__detail,
+.hs-meter__note {
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-meter__note {
+  margin: 0;
+}
+
+/* The full track is the capacity; the marker sits at the warning threshold. */
+.hs-meter__track {
+  position: relative;
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--bg-sunken);
+
+  /* The track's edge, so the capacity reads in every theme, high contrast included. */
+  outline: var(--size-border-thin) solid var(--border-divider);
+  outline-offset: calc(-1 * var(--size-border-thin));
+}
+
+.hs-meter__fill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
+}
+
+.hs-meter__marker {
+  position: absolute;
+  inset-block: calc(-1 * var(--space-1));
+  width: var(--size-border-thick);
+  transform: translateX(-50%);
+  background: var(--text-secondary);
+}
+
+.hs-meter--warning .hs-meter__fill {
+  background: var(--warning-fg);
+}
+
+.hs-meter--stale .hs-meter__value,
+.hs-meter--stale .hs-meter__detail {
+  color: var(--text-secondary);
+}
+
+.hs-meter--stale .hs-meter__fill {
+  background: var(--text-secondary);
+}
+
+/* Compact: no frame, the figure at label size on the label's line, a thinner track. */
+.hs-meter--compact {
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.hs-meter--compact .hs-meter__figure {
+  gap: var(--space-1);
+  color: var(--text-primary);
+}
+
+.hs-meter--compact .hs-meter__figure-skeleton {
+  flex: 0 0 30%;
+}
+
+.hs-meter--compact .hs-meter__value {
+  font: inherit;
+  letter-spacing: normal;
+}
+
+.hs-meter--compact .hs-meter__detail {
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.hs-meter--compact .hs-meter__track {
+  height: var(--space-1);
+}
+
+.hs-meter--compact .hs-meter__marker {
+  inset-block: calc(-1 * var(--space-1) / 2);
+}
+
+@media (forced-colors: active) {
+  .hs-meter {
+    border-color: CanvasText;
+  }
+
+  .hs-meter__track {
+    outline: var(--size-border-thin) solid CanvasText;
+  }
+
+  .hs-meter__fill,
+  .hs-meter__marker {
+    background: CanvasText;
+  }
+}

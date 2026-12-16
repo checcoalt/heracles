@@ -1,0 +1,47 @@
+/* Tooltip: one floating label, inverted, placed by script next to its trigger. */
+.hs-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-tooltip);
+  max-width: 32ch;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  white-space: pre-line;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--duration-fast) var(--easing-enter);
+}
+
+/* A line with a color dot before its text, as in a legend. */
+.hs-tooltip__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.hs-tooltip__dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  box-shadow: 0 0 0 var(--size-border-thin) var(--bg-surface);
+}
+
+.hs-tooltip.is-open {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Windows high contrast: system colors replace fills, so edges must exist. */
+@media (forced-colors: active) {
+  .hs-tooltip {
+    border: var(--size-border-thin) solid;
+  }
+}

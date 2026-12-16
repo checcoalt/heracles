@@ -1,0 +1,143 @@
+/* Toast: a short confirmation in a corner region, announced without moving focus. */
+.hs-toasts {
+  position: fixed;
+  right: var(--space-6);
+  bottom: var(--space-6);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  width: min(var(--size-toast), 100% - 2 * var(--space-6));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.hs-toast {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: start;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  animation: hs-toast-in var(--duration-base) var(--easing-enter);
+}
+
+@keyframes hs-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+
+/*
+ * Leaving: a short fade, then the toast's height and the gap above it close, so the others slide
+ * into place instead of jumping. --hs-toast-h is the toast's height, set when it starts leaving.
+ */
+.hs-toast.is-leaving {
+  overflow: hidden;
+  pointer-events: none;
+  animation: hs-toast-out calc(var(--duration-slow) + var(--duration-base)) var(--easing-standard) forwards;
+}
+
+@keyframes hs-toast-out {
+  0% {
+    max-height: var(--hs-toast-h);
+    opacity: 1;
+  }
+
+  50% {
+    max-height: var(--hs-toast-h);
+    margin-block-start: 0;
+    opacity: 0;
+  }
+
+  100% {
+    max-height: 0;
+    margin-block-start: calc(-1 * var(--space-2));
+    padding-block: 0;
+    border-width: 0;
+    opacity: 0;
+  }
+}
+
+/*
+ * The first line is as tall as the small buttons beside it (close, action): icon, text and
+ * buttons all center on it, and a detail line wraps below.
+ */
+.hs-toast > .hs-icon {
+  margin-top: calc((var(--size-control-sm) - var(--size-icon-md)) / 2);
+  color: var(--text-secondary);
+}
+
+.hs-toast--success > .hs-icon {
+  color: var(--success-fg);
+}
+
+.hs-toast--danger {
+  border-color: var(--danger-fg);
+}
+
+.hs-toast--danger > .hs-icon {
+  color: var(--danger-fg);
+}
+
+.hs-toast__content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.hs-toast__text {
+  flex: 1 1 12em;
+  margin: 0;
+  padding-top: calc((var(--size-control-sm) - 1lh) / 2);
+  overflow-wrap: anywhere;
+}
+
+.hs-toast__detail {
+  display: block;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-toast__more {
+  pointer-events: auto;
+}
+
+@media (max-width: 37.4375em) {
+  .hs-toasts {
+    right: var(--space-3);
+    left: var(--space-3);
+    bottom: var(--space-3);
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-toast {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-toast {
+    border-color: CanvasText;
+  }
+}

@@ -1,0 +1,104 @@
+/* Timeline: time-stamped events in order, joined by a rail through their icons. */
+.hs-timeline {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-primary);
+}
+
+.hs-timeline__event {
+  position: relative;
+  display: grid;
+  grid-template-columns: 6em var(--size-icon-md) minmax(0, 1fr);
+  grid-template-areas: 'time mark body';
+  column-gap: var(--space-2);
+  padding-bottom: var(--space-3);
+}
+
+/* The rail from this icon to the next one. */
+.hs-timeline__event:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--size-icon-md) + var(--space-1));
+  bottom: var(--space-half);
+  left: calc(6em + var(--space-2) + var(--size-icon-md) / 2 - var(--size-border-thin));
+  width: var(--size-border-thick);
+  background: var(--border-divider);
+}
+
+.hs-timeline__time {
+  grid-area: time;
+  color: var(--text-secondary);
+  font-family: var(--type-code-family);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.hs-timeline__mark {
+  grid-area: mark;
+  display: flex;
+  color: var(--text-secondary);
+}
+
+.hs-timeline__mark .hs-icon {
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+}
+
+.hs-timeline__event--accent .hs-timeline__mark {
+  color: var(--accent-fg);
+}
+
+.hs-timeline__event--success .hs-timeline__mark {
+  color: var(--success-fg);
+}
+
+.hs-timeline__event--warning .hs-timeline__mark {
+  color: var(--warning-fg);
+}
+
+.hs-timeline__event--danger .hs-timeline__mark {
+  color: var(--danger-fg);
+}
+
+.hs-timeline__body {
+  grid-area: body;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hs-timeline__title {
+  font-weight: var(--weight-medium);
+}
+
+.hs-timeline__detail {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Narrow: the time sits above the title, so the text keeps its width. */
+@container (max-width: 24em) {
+  .hs-timeline__event {
+    grid-template-columns: var(--size-icon-md) minmax(0, 1fr);
+    grid-template-areas:
+      'mark time'
+      'mark body';
+  }
+
+  .hs-timeline__event:not(:last-child)::before {
+    left: calc(var(--size-icon-md) / 2 - var(--size-border-thin));
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-timeline__event:not(:last-child)::before {
+    background: CanvasText;
+  }
+}

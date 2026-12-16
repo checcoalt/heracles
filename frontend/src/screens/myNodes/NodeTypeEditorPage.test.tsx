@@ -1,0 +1,190 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { SAMPLE_PACKAGES_TYPE, SAMPLE_NODE_TYPES } from '../../features/nodeTypes/sampleNodeTypes';
+import { renderMyNodes } from './testing';
+
+/** Waits for the focus moves the editor schedules. */
+const frame = () =>
+  new Promise((r) => {
+    requestAnimationFrame(r);
+  });
+
+describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
+  it('shows the type in tabs, with a breadcrumb back to the list', () => {
+    renderMyNodes('/my-nodes/weak-ssh-host');
+    expect(screen.getByRole('heading', { level: 1, name: 'Weak-Credential SSH Host' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'My nodes' })).toBeTruthy();
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(tabs).toEqual(['General', 'Image', 'Network', 'Storage', 'Resources', 'Security', 'Execution']);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Id' }).readOnly).toBe(true);
+  });
+
+  it('turns Execution off for a Dockerfile, which owns the command', () => {
+    renderMyNodes('/my-nodes/weak-ssh-host');
+    expect(screen.getByRole('tab', { name: /Execution/ }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('picks capabilities from a searchable list and saves them as cap_add', async () => {
+    const { store } = renderMyNodes('/my-nodes/weak-ssh-host?tab=security');
+    const box = screen.getByRole('combobox', { name: 'Added capabilities' });
+    expect(screen.getByText(/turn on the ones it needs\. 1 on\./)).toBeTruthy();
+    await userEvent.type(box, 'net_raw');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: /Remove NET_BIND_SERVICE/ }));
+    expect(screen.getByText(/1 on\./)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findAllByText(/Saved Weak-Credential SSH Host/);
+    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.capAdd).toEqual(['NET_RAW']);
+  });
+
+  it('edits ports, mounts and variables as columns, stored as the same strings', async () => {
+    const { store } = renderMyNodes('/my-nodes/dvwa?tab=network');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Host, row 1' }).value).toBe('8080');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Protocol, row 1' }).value).toBe('tcp');
+    await userEvent.click(screen.getByRole('tab', { name: 'Storage' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add mount' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Host path, row 1' }), 'data');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Container path, row 1' }), '/srv');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mode, row 1' }), 'ro');
+    await userEvent.click(screen.getByRole('tab', { name: 'Execution' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add variable' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name, row 1' }), 'TZ');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Value, row 1' }), 'a=b');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findAllByText(/Saved DVWA/);
+    const image = store.snapshot().types.find((t) => t.id === 'dvwa')?.image;
+    expect(image?.mounts).toEqual(['data:/srv:ro']);
+    expect(image?.env).toEqual(['TZ=a=b']);
+    expect(image?.ports).toEqual(['8080:80/tcp']);
+  });
+
+  it('counts changes, saves them, and keeps them across tabs', async () => {
+    const { store } = renderMyNodes('/my-nodes/dvwa');
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'DVWA');
+    await userEvent.click(screen.getByRole('tab', { name: 'Network' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('DVWA');
+    expect(screen.getByText('1 unsaved change')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved DVWA.', { ignore: '[aria-live]' });
+    expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.name).toBe('DVWA');
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+  });
+
+  it('on a failed save lists the errors, counts them on their tab, and links to the field', async () => {
+    renderMyNodes('/my-nodes/dvwa');
+    await userEvent.click(screen.getByRole('tab', { name: 'Network' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Protocol, row 1' }), '{End}x');
+    await userEvent.click(screen.getByRole('tab', { name: 'General' }));
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await frame();
+    expect(screen.getByText('2 fields need a fix before saving:')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Network/ }).textContent).toContain('1');
+    await userEvent.click(screen.getByRole('link', { name: 'Network: published port 1' }));
+    await frame();
+    expect(screen.getByRole('tab', { name: /Network/ }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Protocol, row 1' }));
+  });
+
+  it('shows a field error when the field is left, not while typing', async () => {
+    renderMyNodes('/my-nodes/dvwa');
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    await userEvent.clear(name);
+    expect(screen.queryByText('Enter a name.')).toBeNull();
+    await userEvent.tab();
+    expect(screen.getByText('Enter a name.')).toBeTruthy();
+  });
+
+  it('asks before leaving with unsaved changes', async () => {
+    const { router } = renderMyNodes('/my-nodes/dvwa');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+    void router.navigate('/my-nodes');
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(router.state.location.pathname).toBe('/my-nodes/dvwa');
+    void router.navigate('/my-nodes');
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(router.state.location.pathname).toBe('/my-nodes');
+  });
+
+  it('creates a virtual machine: the id follows the name, the disk is required', async () => {
+    const { router, store } = renderMyNodes('/my-nodes/new?runtime=vm');
+    expect(screen.getByText('Not created yet')).toBeTruthy();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Siemens HMI panel');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Id' }).value).toBe('siemens_hmi_panel');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('link', { name: 'Guest: disk' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('tab', { name: /Guest/ }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Disk' }));
+    await userEvent.click(screen.getByRole('option', { name: /win10-hmi\.qcow2/, hidden: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Created Siemens HMI panel.');
+    expect(router.state.location.pathname).toBe('/my-nodes/siemens_hmi_panel');
+    expect(store.snapshot().types.find((t) => t.id === 'siemens_hmi_panel')?.vm?.disk).toBe(
+      'win10-hmi.qcow2',
+    );
+  });
+
+  it('starts a virtual machine on the disk VM images passes', () => {
+    renderMyNodes('/my-nodes/new?vm=plc-s7.qcow2');
+    expect(screen.getByRole('heading', { level: 1, name: 'New virtual machine' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Guest' })).toBeTruthy();
+    return userEvent.click(screen.getByRole('tab', { name: 'Guest' })).then(() => {
+      expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Disk' }).value).toBe('plc-s7.qcow2');
+    });
+  });
+
+  it('edits the launch traits: kernel boot hides the disk controller and checks the arguments', async () => {
+    const { store } = renderMyNodes('/my-nodes/rtems?tab=guest');
+    expect(screen.getByRole('radio', { name: /A kernel file/ })).toHaveProperty('checked', true);
+    expect(screen.queryByRole('group', { name: 'Disk controller' })).toBeNull();
+    const args = screen.getByRole<HTMLInputElement>('textbox', { name: /Kernel arguments/ });
+    expect(args.value).toBe('--console=/dev/com1');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /CPU model/ }).placeholder).toBe(
+      'qemu32,+nx,+pae',
+    );
+    await userEvent.click(screen.getByRole('radio', { name: 'KVM' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /CPU model/ }).placeholder).toBe('host');
+    await userEvent.click(screen.getByRole('radio', { name: /From a disk/ }));
+    expect(screen.getByRole('group', { name: 'Disk controller' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /Kernel arguments/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findAllByText(/Saved RTEMS RTOS PLC/);
+    expect(store.snapshot().types.find((t) => t.id === 'rtems')?.vm).toMatchObject({
+      boot: 'disk',
+      accel: 'kvm',
+      kernelArgs: '',
+    });
+  });
+
+  it('refuses a stale save and offers to reload or overwrite', async () => {
+    renderMyNodes('/my-nodes/dvwa', { editor: { elsewhere: 'conflict' } });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('This type changed since you opened it.');
+    await userEvent.click(screen.getByRole('button', { name: 'Overwrite with mine' }));
+    // The toast, not the live region that repeats its text for screen readers.
+    await screen.findByText(/Saved DVWA/, { ignore: '[aria-live]' });
+  });
+
+  it('says when an id is unknown, or a built-in type', () => {
+    renderMyNodes('/my-nodes/plc_old');
+    expect(screen.getByText('No custom type "plc_old"')).toBeTruthy();
+  });
+
+  it('shows a built-in id without a form', () => {
+    renderMyNodes('/my-nodes/kali');
+    expect(screen.getByText('"kali" is a built-in type')).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+
+  it('shows a package-list image read-only, as its file', () => {
+    renderMyNodes('/my-nodes/snort_sensor', { types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE] });
+    expect(screen.getByText('Read-only here.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});

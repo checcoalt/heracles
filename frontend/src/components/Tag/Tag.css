@@ -1,0 +1,39 @@
+/* Tag: a short property of a record as a word, with an optional icon and a tone. */
+.hs-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-line);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.hs-tag > .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  flex: none;
+}
+
+.hs-tag--muted {
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}
+
+.hs-tag--accent {
+  color: var(--accent-fg);
+}
+
+.hs-tag--warning {
+  color: var(--warning-fg);
+}
+
+.hs-tag--danger {
+  color: var(--danger-fg);
+}
+
+.hs-tag--success {
+  color: var(--success-fg);
+}

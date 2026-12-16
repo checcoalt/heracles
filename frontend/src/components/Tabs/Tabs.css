@@ -1,0 +1,134 @@
+/* Tabs: views of one object at the same level. The selected tab carries a 2 px accent line. */
+.hs-tabs {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-family: var(--type-body-family);
+}
+
+.hs-tabs__bar {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.hs-tabs__list {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.hs-tabs__list > [hidden] {
+  display: none;
+}
+
+.hs-tab {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control-lg);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hs-tab::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: calc(-1 * var(--size-border-thin));
+  left: 0;
+  height: var(--size-border-thick);
+  background: transparent;
+}
+
+.hs-tab:hover,
+.hs-tab.is-hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.hs-tab:focus-visible,
+.hs-tab.is-focus {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.hs-tab[aria-selected='true'] {
+  color: var(--text-primary);
+}
+
+.hs-tab[aria-selected='true']::after {
+  background: var(--accent-fg);
+}
+
+.hs-tab[aria-disabled='true'] {
+  color: var(--text-disabled);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+/* A count after the label, such as the number of nodes or open problems. */
+.hs-tab__count {
+  min-width: var(--size-icon-md);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  text-align: center;
+}
+
+.hs-tab__count--danger {
+  background: var(--danger-fill);
+  color: var(--text-on-danger);
+}
+
+.hs-tabs__more {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.hs-tabs__panel {
+  padding: var(--space-4) 0;
+  color: var(--text-primary);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-tabs__panel:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+@media (forced-colors: active) {
+  .hs-tab[aria-selected='true']::after {
+    background: Highlight;
+  }
+}
+
+/* Actions at the end of the bar, for the whole set of tabs. */
+.hs-tabs__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}

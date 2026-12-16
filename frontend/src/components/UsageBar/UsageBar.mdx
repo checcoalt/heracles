@@ -1,0 +1,41 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './UsageBar.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# UsageBar
+
+How a total splits into parts: one row per part with its name, its own bar and its amount. Every
+bar is drawn on the same scale (the largest part fills its track), so the parts compare by length
+and each bar sits next to its own name. A part can carry a reclaimable share, drawn hatched at its
+end.
+
+In code: `<UsageBar label="Space used by Docker" segments={parts} format={formatBytes} onSelect={openTab} />`
+
+## When to use
+
+- Space or capacity split into a few parts (two to six): Docker's resources, VM images, the disk
+  check in Diagnostics.
+- Not for a value over time (use a chart) and not for the progress of a task (use Progress).
+
+## Behavior
+
+- The headline sums the parts; with reclaimable shares it adds "of which ... reclaimable" and the
+  key explains the hatch.
+- A part with `value: null` takes no measurable space: its row has an empty track and its text.
+- A used or reclaimable share under 1.5% of the largest part would draw as a notch: it joins its
+  sibling. Its amount is always printed in the row, so the bar is never the only way to read it.
+- With `onSelect` every row is a button, such as one that opens the part's tab.
+- In a container under 36em the name and amount share a line and the bar goes under them.
+- Loading keeps the part names and replaces the amounts and the bar with placeholders.
+
+## Accessibility
+
+- The bars are hidden from assistive technology: each row's text carries the same data. The hatch
+  is a pattern, so the reclaimable share does not rest on color.
+- Not one stacked bar: in a single bar of one color, parts run into each other and a legend under
+  it cannot line up with them.
+
+## Content
+
+- `label` names what is measured: "Space used by Docker". Part labels are nouns, in sentence case.

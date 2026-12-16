@@ -1,0 +1,112 @@
+import type { ReactNode } from 'react';
+import type { IconComponent } from '../../icons';
+import './SectionNav.css';
+
+export interface SectionNavItem {
+  id: string;
+  label: string;
+  icon?: IconComponent;
+  /** A count beside the label, such as unsaved changes; zero or none shows nothing. */
+  count?: number;
+  /** Heading of the group the item belongs to; consecutive items with one heading share it. */
+  group?: string;
+  /** Makes the item a link (for in-page anchors); otherwise it is a button calling onSelect. */
+  href?: string;
+}
+
+export interface SectionNavProps {
+  /** Names the navigation for screen readers: "Settings sections", "Contents". */
+  label: string;
+  items: readonly SectionNavItem[];
+  /** The id of the item in view; none while, for example, search results replace the sections. */
+  current?: string | undefined;
+  /** "page" for a section that replaces the content, "location" for an anchor in a long page. */
+  currentKind?: 'page' | 'location';
+  onSelect?: (id: string) => void;
+  /** Words for a count: "2 unsaved". Default: the number alone. */
+  countLabel?: (count: number) => string;
+  /** Content above the list, such as a search field. */
+  header?: ReactNode;
+}
+
+interface Group {
+  heading: string | undefined;
+  items: SectionNavItem[];
+}
+
+/** Splits the items into runs that share a heading, keeping their order. */
+function groupItems(items: readonly SectionNavItem[]): Group[] {
+  const groups: Group[] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    if (last && last.heading === item.group) last.items.push(item);
+    else groups.push({ heading: item.group, items: [item] });
+  }
+  return groups;
+}
+
+/** A vertical list of the sections of a page or a document, with the current one marked. */
+export function SectionNav({
+  label,
+  items,
+  current,
+  currentKind = 'page',
+  onSelect,
+  countLabel = String,
+  header,
+}: SectionNavProps) {
+  return (
+    <nav className="hs-section-nav" aria-label={label}>
+      {header}
+      {groupItems(items).map((g, gi) => (
+        <div className="hs-section-nav__group" key={g.heading ?? `group-${String(gi)}`}>
+          {g.heading && <p className="hs-section-nav__heading">{g.heading}</p>}
+          <ul className="hs-section-nav__list">
+            {g.items.map((item) => {
+              const Icon = item.icon;
+              const isCurrent = item.id === current;
+              const body = (
+                <>
+                  {Icon && <Icon className="hs-icon" aria-hidden />}
+                  <span className="hs-section-nav__label" title={item.label}>
+                    {item.label}
+                  </span>
+                  {/* The space keeps the label and the count apart in the accessible name. */}
+                  {item.count ? (
+                    <>
+                      {' '}
+                      <span className="hs-section-nav__count">{countLabel(item.count)}</span>
+                    </>
+                  ) : null}
+                </>
+              );
+              return (
+                <li key={item.id}>
+                  {item.href ? (
+                    <a
+                      className="hs-section-nav__item"
+                      href={item.href}
+                      aria-current={isCurrent ? currentKind : undefined}
+                      onClick={() => onSelect?.(item.id)}
+                    >
+                      {body}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="hs-section-nav__item"
+                      aria-current={isCurrent ? currentKind : undefined}
+                      onClick={() => onSelect?.(item.id)}
+                    >
+                      {body}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}

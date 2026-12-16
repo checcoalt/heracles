@@ -1,0 +1,326 @@
+/* Accordion: sections that the user opens and closes, built on details and summary. */
+.hs-accordion {
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+.hs-accordion__item {
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.hs-accordion__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: var(--size-control-lg);
+  padding: var(--space-2) var(--space-2);
+  box-sizing: border-box;
+  list-style: none;
+  cursor: pointer;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.hs-accordion__summary::-webkit-details-marker {
+  display: none;
+}
+
+.hs-accordion__summary:hover,
+.hs-accordion__summary.is-hover {
+  background: var(--bg-hover);
+}
+
+.hs-accordion__summary:focus-visible,
+.hs-accordion__summary.is-focus {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.hs-accordion__chevron {
+  flex: none;
+  margin-top: calc((var(--type-body-line) * 1em - var(--size-icon-md)) / 2);
+  color: var(--text-secondary);
+  transition: transform var(--duration-fast) var(--easing-standard);
+}
+
+.hs-accordion__item[open] > .hs-accordion__summary .hs-accordion__chevron {
+  transform: rotate(90deg);
+}
+
+.hs-accordion__title {
+  flex: 1 1 12em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hs-accordion__aside {
+  display: inline-flex;
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-regular);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-body-line);
+  color: var(--text-secondary);
+}
+
+.hs-accordion__description {
+  flex: 1 0 100%;
+  padding-left: calc(var(--size-icon-md) + var(--space-2));
+  box-sizing: border-box;
+  font-weight: var(--weight-regular);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.hs-accordion__aside .is-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--danger-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.hs-accordion__aside .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-accordion__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-2) var(--space-5) calc(var(--space-2) * 2 + var(--size-icon-md));
+}
+
+.hs-accordion__body > p {
+  margin: 0;
+  max-width: var(--size-measure);
+}
+
+.hs-accordion__tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-accordion__chevron {
+    transition: none;
+  }
+}
+
+/* Card: one framed card per section, with one compact header row: chevron, title, tag, summary. */
+.hs-accordion--card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: none;
+}
+
+.hs-accordion--card > .hs-accordion__item {
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.hs-accordion--card .hs-accordion__summary {
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+}
+
+/* The card clips its corners, so the focus ring goes on the card, which follows the radius. */
+.hs-accordion--card > .hs-accordion__item:has(> .hs-accordion__summary:focus-visible),
+.hs-accordion--card > .hs-accordion__item:has(> .hs-accordion__summary.is-focus) {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-accordion--card .hs-accordion__summary:focus-visible,
+.hs-accordion--card .hs-accordion__summary.is-focus {
+  outline: none;
+}
+
+.hs-accordion--card .hs-accordion__chevron {
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  margin-top: 0;
+}
+
+.hs-accordion--card .hs-accordion__title {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--type-code-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.hs-accordion__tag {
+  flex: none;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-weight: var(--weight-regular);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.hs-accordion--card .hs-accordion__aside {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.hs-accordion__sep {
+  display: inline-block;
+  width: var(--space-3);
+}
+
+.hs-accordion--card .hs-accordion__body {
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+/* Section: one framed card per page section. Heading and summary share the first row; the
+   description runs under them. A narrow container moves the summary under the description. */
+.hs-accordion--section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-top: none;
+  container-type: inline-size;
+}
+
+.hs-accordion--section > .hs-accordion__item {
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.hs-accordion--section > .hs-accordion__item:has(> .hs-accordion__summary:focus-visible),
+.hs-accordion--section > .hs-accordion__item:has(> .hs-accordion__summary.is-focus) {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-accordion--section .hs-accordion__summary:focus-visible,
+.hs-accordion--section .hs-accordion__summary.is-focus {
+  outline: none;
+}
+
+.hs-accordion--section .hs-accordion__summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'chevron title aside'
+    '. description description';
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.hs-accordion--section .hs-accordion__chevron {
+  grid-area: chevron;
+  margin-top: 0;
+}
+
+.hs-accordion--section .hs-accordion__title {
+  grid-area: title;
+  font-family: var(--type-h3-family);
+  font-size: var(--type-h3-size);
+  line-height: var(--type-h3-line);
+  font-weight: var(--type-h3-weight);
+}
+
+.hs-accordion--section .hs-accordion__aside {
+  grid-area: aside;
+  margin-left: 0;
+}
+
+.hs-accordion--section .hs-accordion__description {
+  grid-area: description;
+  padding-left: 0;
+  max-width: var(--size-measure);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-accordion--section .hs-accordion__body {
+  padding: var(--space-2) var(--space-5) var(--space-5)
+    calc(var(--space-5) + var(--size-icon-md) + var(--space-3));
+}
+
+@container (max-width: 36em) {
+  .hs-accordion--section .hs-accordion__summary {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'chevron title'
+      '. description'
+      '. aside';
+  }
+
+  .hs-accordion--section .hs-accordion__aside {
+    justify-content: flex-start;
+  }
+
+  .hs-accordion--section .hs-accordion__body {
+    padding-left: var(--space-5);
+  }
+}
+
+/* Compact: small titles on one line and tight rows, for a narrow tool panel. Headers are as tall
+   as the rows inside: a small control plus a step above and below. */
+.hs-accordion--compact .hs-accordion__summary {
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: calc(var(--size-control-sm) + 2 * var(--space-1));
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.hs-accordion--compact .hs-accordion__chevron {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  margin-top: 0;
+}
+
+.hs-accordion--compact .hs-accordion__title {
+  flex: 1 1 auto;
+}
+
+/* Rows inside a compact section start under the title, with the same space above and below. */
+.hs-accordion--compact .hs-accordion__body {
+  --hs-accordion-indent: calc(var(--space-2) + var(--size-icon-sm) + var(--space-2));
+
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}

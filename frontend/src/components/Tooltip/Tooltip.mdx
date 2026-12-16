@@ -1,0 +1,40 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Tooltip.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Tooltip
+
+A short label that appears next to a control on hover or keyboard focus, for icon-only buttons and collapsed labels.
+
+## When to use it
+
+- To name an icon-only button, or a button or badge whose label collapsed in a narrow container.
+- To add one short sentence about what a control does, when the label alone may not be enough.
+
+Never put essential information, actions, links or errors in a tooltip: they must be on the page.
+Errors go under their field (`TextField`).
+
+## Behavior
+
+- **Opens** after `duration-tooltip` (500 ms) of hover, or at once on keyboard focus
+  (`:focus-visible`), never on a mouse click alone.
+- **Stays** while the pointer is on the trigger or on the tooltip itself, so it can be read and
+  magnified (WCAG 1.4.13).
+- **Closes** on Esc without moving focus, on blur, on pointer leave after `duration-fast`, and on scroll.
+- **Moving between triggers** while one is open shows the next one at once.
+- **Placement:** above the trigger, centred; below when there is no room above; always inside the
+  window. Maximum width 32 characters; longer text wraps.
+- **Touch:** there is no hover, so a tooltip is never the only way to learn a name: icon-only
+  buttons have `aria-label`, collapsed labels stay in the DOM.
+
+## Accessibility
+
+The tooltip repeats text the trigger already exposes (its `aria-label`, its visually hidden label,
+or an `aria-describedby` description), so the floating element is `aria-hidden` and screen readers
+do not hear it twice.
+
+## The consumer provides
+
+`data-tip` with the text on the trigger, and `data-tip-when="collapsed"` when it should appear only
+while the trigger's label is hidden. One shared tooltip element and script serve the whole page.

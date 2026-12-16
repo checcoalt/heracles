@@ -1,0 +1,292 @@
+/* Scenario files panel: actions, filter, the tree of src/files and its counts. */
+.sc-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 100%;
+  border-radius: var(--radius-md);
+}
+
+/* The whole panel takes files from the computer for the top folder. */
+.sc-files.is-drop-target {
+  outline: var(--size-border-thick) dashed var(--border-focus);
+  outline-offset: var(--space-1);
+}
+
+.sc-files__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sc-files__drop:empty {
+  display: none;
+}
+
+.sc-files__drop {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--size-border-thin) dashed var(--border-focus);
+  border-radius: var(--radius-md);
+  background: var(--accent-tint);
+  color: var(--text-primary);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-files__tree,
+.sc-files__group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-files__item {
+  outline: none;
+}
+
+/* A small gap between rows, so a highlighted row never touches its neighbor. */
+.sc-files__item + .sc-files__item,
+.sc-files__group {
+  margin-top: var(--space-half);
+}
+
+.sc-files__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-control-sm);
+  padding: 0 var(--space-2) 0 calc(var(--space-2) + (var(--sc-files-level, 1) - 1) * var(--space-4));
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  cursor: default;
+  user-select: none;
+}
+
+.sc-files__row:hover {
+  background: var(--bg-hover);
+}
+
+.sc-files__item[aria-selected='true'] > .sc-files__row {
+  background: var(--bg-selected);
+}
+
+.sc-files__item:focus-visible > .sc-files__row {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+/* A folder that takes the dragged entry or files. */
+.sc-files__item.is-drop-target > .sc-files__row {
+  outline: var(--size-border-thick) dashed var(--border-focus);
+  outline-offset: calc(-1 * var(--size-border-thick));
+  background: var(--accent-tint);
+}
+
+.sc-files__chev {
+  display: inline-flex;
+  flex: none;
+  width: var(--size-icon-sm);
+  color: var(--text-secondary);
+}
+
+.sc-files__chev .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.sc-files__icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.sc-files__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-files__marks {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.sc-files__user {
+  padding: 0 var(--space-1);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.sc-files__size {
+  min-width: 7ch;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-caption-size);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sc-files__git {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-family: var(--type-code-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+/* The empty slot of a file without changes keeps the sizes in one column. */
+span.sc-files__git {
+  cursor: default;
+}
+
+.sc-files__git:not(span):hover {
+  background: var(--bg-control-hover);
+}
+
+.sc-files__git--modified {
+  color: var(--warning-fg);
+}
+
+.sc-files__git--added {
+  color: var(--success-fg);
+}
+
+.sc-files__git--deleted {
+  color: var(--danger-fg);
+}
+
+/* The name field takes the row's name slot; its error sits under it. */
+.sc-files__rename {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
+
+.sc-files__rename .hs-control {
+  min-height: var(--size-control-sm);
+}
+
+.sc-files__error {
+  color: var(--danger-fg);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  white-space: normal;
+}
+
+/* The summary stays at the bottom of the pane while the list scrolls above it. */
+.sc-files__footer {
+  position: sticky;
+  bottom: calc(-1 * var(--space-4));
+  margin: 0;
+  margin-top: auto;
+  margin-bottom: calc(-1 * var(--space-4));
+  padding-block: var(--space-2) var(--space-4);
+  border-top: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-files__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* File editor: the path as a code title, a dot while edits are unsaved. */
+.sc-fe__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--type-code-family);
+  font-size: var(--type-body-size);
+}
+
+.sc-fe__dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--warning-fg);
+}
+
+.sc-fe {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.sc-fe__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-fe__unsaved {
+  color: var(--warning-fg);
+}
+
+.sc-fe__editor {
+  display: flex;
+  flex-direction: column;
+  height: min(60dvh, calc(var(--space-16) * 8));
+}
+
+.sc-fe__editor > .hs-editor {
+  flex: 1;
+}
+
+.sc-fe__status {
+  display: flex;
+  flex: 1 1 12em;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+@media (forced-colors: active) {
+  .sc-files__item[aria-selected='true'] > .sc-files__row {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+
+  .sc-files__git {
+    color: ButtonText;
+  }
+
+  .sc-fe__dot {
+    background: CanvasText;
+  }
+}

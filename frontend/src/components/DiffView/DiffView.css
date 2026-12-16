@@ -1,0 +1,91 @@
+/* DiffView: a unified diff, one table row per line, added and removed lines tinted. */
+.hs-diff {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  min-width: 0;
+  overflow: auto;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+}
+
+.hs-diff:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-diff__table {
+  min-width: 100%;
+  border-collapse: collapse;
+  color: var(--text-primary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+}
+
+.hs-diff__table td {
+  padding: 0 var(--space-2);
+  vertical-align: top;
+}
+
+.hs-diff__num {
+  min-width: 3ch;
+  color: var(--text-secondary);
+  text-align: right;
+  user-select: none;
+}
+
+.hs-diff__sign {
+  width: 1ch;
+  user-select: none;
+}
+
+.hs-diff__text {
+  width: 100%;
+  white-space: pre;
+}
+
+.hs-diff__line--hunk td {
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+.hs-diff__line--added td {
+  background: var(--success-tint);
+}
+
+.hs-diff__line--added .hs-diff__sign {
+  color: var(--syntax-inserted);
+}
+
+.hs-diff__line--removed td {
+  background: var(--danger-tint);
+}
+
+.hs-diff__line--removed .hs-diff__sign {
+  color: var(--syntax-deleted);
+}
+
+.hs-diff__line--note td {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.hs-diff__empty {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+@media (forced-colors: active) {
+  .hs-diff {
+    border-color: CanvasText;
+  }
+
+  /* The sign column carries the change; tints are gone in forced colors. */
+  .hs-diff__line--added .hs-diff__sign,
+  .hs-diff__line--removed .hs-diff__sign {
+    color: CanvasText;
+  }
+}

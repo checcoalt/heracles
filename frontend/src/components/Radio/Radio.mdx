@@ -1,0 +1,46 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Radio.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Radio
+
+In code: `RadioGroup` with `legend`, `options` (each with an optional `description` and `disabledReason`), `value`, `onChange`, `hint`, `error` and `inline`.
+
+A group where exactly one option is chosen, with every option visible.
+
+## Anatomy
+
+The same `hs-check` markup as Checkbox with `hs-check--radio` and `<input type="radio">`; the box is
+round and shows a dot. Radios always sit in a `<fieldset class="hs-choices">` with a `<legend>`, and
+all options share one `name`.
+
+## States
+
+| State                | How                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| Unselected, selected | `:checked`: the circle fills with `accent-fill` and shows the dot.                              |
+| Hover, focus         | as Checkbox.                                                                                    |
+| Disabled option      | `disabled` on that radio, with an `hs-check__hint` that says why ("Needs a host with KVM").     |
+| Group error          | `is-invalid` on the fieldset, the message under the legend. Only when no option is preselected. |
+
+## Behavior
+
+- **Keyboard:** the group is one Tab stop. Tab enters on the selected option (or the first);
+  Up/Left and Down/Right move and select at once; Tab leaves the group. Disabled options are skipped.
+- **Default:** preselect the safest or most common option, so the group is valid from the start.
+  Leave none selected only when the user must make an explicit choice, and then validate on submit.
+- **Applying:** a radio group changes form state only; the form's button applies it.
+- **Growth and narrow containers:** as Checkbox; an inline group stacks below 30em.
+
+## Rules
+
+- Use radios for 2 to about 5 options that the user should compare; more: a Select.
+- A description under an option explains its consequence, not its name.
+- Never a single radio, and never radios for on or off: that is a checkbox or a switch.
+- Order options from the recommended or most common to the least.
+
+## The consumer provides
+
+The legend, the options with labels, descriptions and values, the shared `name`, the selected value,
+and the hint or error.

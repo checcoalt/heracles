@@ -1,0 +1,63 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Dialog.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Dialog
+
+In code: `Dialog` with `open`, `onClose`, `title` (text, or a node for a title with a mark), `size`, `dirty`, `dirtyName`, `onSaveAndClose`, `busy`, `busyNote` and `footer`. Pass `footer` as a function to get the guarded close for Cancel; mark the element to focus first with `data-autofocus`.
+
+A modal window for a short task, a confirmation, or information needed to continue. Everything
+else is a page, a side panel or an inline message.
+
+## Anatomy
+
+A native `<dialog class="hs-dialog">` opened with `showModal()`: header (`hs-dialog__title`, an h2
+that names the task, and the close button), `hs-dialog__body` (the only part that scrolls), and
+`hs-dialog__footer` with an optional `hs-dialog__footer-note` and the actions, primary last.
+`hs-dialog__guard` is the discard guard, hidden until needed. Widths: `--sm` (`size-dialog-sm`, 28rem)
+for confirmations, default (`size-dialog-md`, 36rem) for short forms, `--lg` (`size-dialog-lg`,
+48rem) for reviews and wide forms, `--full` (the window less a margin) for content that needs
+every pixel, such as an enlarged Figure, usually with `footer={null}`. On compact windows (under
+600 px) it fills the screen.
+
+## States
+
+| State           | How                                                                                                                                                                                                                              |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open            | `showModal()`: the page behind is inert, the backdrop is `bg-backdrop`, the dialog fades and rises `space-2` in `duration-base` (no motion under reduced motion).                                                                |
+| Long content    | the body scrolls between a fixed header and footer; `is-scrolled` draws a divider under the header.                                                                                                                              |
+| Unsaved changes | closing shows the guard in place of the footer: "Discard your changes to plc-1?", Keep editing (focused) and Discard; with `onSaveAndClose`, "Save your changes to plc-1 before closing?" and Save and close as the main action. |
+| Saving          | the primary button is `aria-busy`, Cancel is `aria-disabled`, the footer note says what happens, and closing waits.                                                                                                              |
+| Error           | a server error is a danger Banner at the top of the body; field errors stay inline under their fields.                                                                                                                           |
+
+## Behavior
+
+- **Focus:** opening moves focus into the dialog: to the first field of a form, or to Cancel for a
+  destructive confirmation, so Enter never deletes by accident. Tab stays inside. Closing returns
+  focus to the control that opened it, also when the page unmounts the dialog instead of closing it.
+  If that control is gone (a menu item), the page moves focus to the menu button.
+- **Closing:** Esc, the close button, Cancel and a click on the backdrop all close it, unless it
+  holds unsaved changes (guard) or is saving (they wait).
+- **One at a time:** a dialog never opens another dialog. A second question goes in the same
+  dialog, as the guard does.
+- **Confirming a destructive action:** the title asks the question with the object ("Delete
+  dam-testbed?"), the body states what is lost and whether it can be undone, the button repeats the
+  verb ("Delete scenario"). When the action can be undone, skip the dialog and offer Undo in a toast.
+- **Growth:** the dialog takes the width it is given up to its size, and the height of its content
+  up to the window minus `space-6` on each side; 200% text makes the body scroll, never the page.
+
+## Rules
+
+- Use a dialog only for a critical warning, information required to continue, or a short distinct
+  task. Never for news, tips or anything that can wait.
+- Keep the task flat: no tabs, steps or navigation inside. Longer flows are a page.
+- Button labels are verbs that say what happens ("Save node", "Delete scenario"), never "OK" or "Yes".
+- No buttons that look like the close button; Cancel is always a secondary button.
+- Footer buttons are text only, with no icons; a busy button shows only the spinner (see Button,
+  Icons in buttons).
+
+## The consumer provides
+
+The title, the body, the actions and their handlers, whether the content is dirty, and the error
+text. The component owns focus, closing, the guard and the busy state.

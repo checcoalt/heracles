@@ -1,0 +1,89 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './FilesPanel.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Scenario editor: Scenario files panel
+
+The content of the editor's right slot when Scenario files is open: the frame's Pane gives the
+title and Close. It shows the files under the scenario's `src/files/`, what uses each one, its Git
+state, and opens text files in the file editor.
+
+## Structure
+
+- **Actions:** Upload, New file and New folder, each with its icon. They act on the focused folder,
+  or the folder of the focused file, else on `src/files/` itself.
+- **Filter:** a search field, "Filter by name", with a search prefix.
+- **Tree** (`role="tree"`): folders first, then files, each sorted by name. A folder row has its
+  chevron and a closed or open folder icon; a file row has a file icon, the names of the nodes that
+  use it as small mono chips, its size (B, KiB, MiB), and its Git state since the last commit as a
+  letter: M (modified, warning color), A (added, success color), D (deleted, danger color). The word
+  is the letter's tooltip and part of its accessible name; a click on the letter calls
+  `onShowChange(path)` to open that change in Version control.
+- **Footer:** "8 files, 4 used by nodes. 2 changes not committed."; with a filter, "2 of 8 files
+  match. Esc clears the filter."
+
+## Behavior
+
+- **Keyboard** (the tree pattern, one tab stop): Up and Down move, Home and End jump, Right opens a
+  closed folder or moves into an open one, Left closes an open folder or moves to the parent, Enter
+  opens a file (or toggles a folder), F2 renames in place, Delete deletes.
+- **Filter:** it matches file names, keeps the folders of the matches open and shows "No file
+  matches" with Clear filter when none does. Esc in the field clears it.
+- **Rename in place:** the name field replaces the row's name, with the name before the extension
+  selected. Enter applies, Esc cancels. The name is checked on blur and on Enter, never while
+  typing: not empty, no slash, not a name the folder already has (any case). The error shows under
+  the field. A valid blur applies the name; an unchanged one cancels. New file and New folder use
+  the same field at the top of their folder.
+- **Drag:** a file or folder dragged onto a folder (or onto a file, standing for its folder) moves
+  there; moving a folder into itself or onto a name the folder has is refused with a toast. Files
+  from the computer show the target folder outlined and the line "Drop to upload 2 files into
+  plc/" above the tree; the panel's empty room stands for `src/files/`.
+- **Delete:** a file a node uses asks first, in a Dialog that names each user and what stops
+  working ("plant-1 runs it as its plant script. After deleting, plant-1 will not deploy until you
+  pick another plant script.") and says "It stays in the scenario's Git history.". A file nobody
+  uses, or an empty folder, goes at once with a toast offering Undo. A folder that is not empty is
+  not deleted: a toast says so and how many entries to move or delete first.
+- **Uploads:** a file past `maxUploadBytes` is refused with a toast naming the file, its size and
+  the limit. An upload over existing names asks to replace them; the old versions stay in the Git
+  history.
+- **Empty:** "No files yet", what goes in `src/files/`, and Upload files (primary).
+- **Loading and errors:** a status for screen readers at once, the skeleton after one second; an
+  error Banner with the cause and Retry.
+
+## File editor
+
+A double click or Enter on a text file opens `FileEditorDialog`, a large Dialog; on a binary file it
+calls `onDownload(path)` instead.
+
+- **Title:** the path, in the code font, with a dot after it while edits are unsaved. The line under
+  it gives the language, the size and who uses it, and "Unsaved edits" in words.
+- **Body:** `CodeEditor` from the catalog: a native text area over the same text colored by
+  highlight.js, with line numbers. The language comes from the file name (`languageOf`).
+- **Footer:** the caret position ("Ln 12, Col 41") and, while deployed, "Running: plant-1 reads it at
+  its next deploy."; Close and Save (primary, also Ctrl+S).
+- **Unsaved edits:** Close, Esc or the header's Close ask, through the Dialog's guard, "Save your
+  changes to plc/plant.py before closing?" with Keep editing, Discard and Save and close. While the
+  file changed elsewhere, the guard offers Discard only: Reload or Keep editing comes first.
+- **Changed elsewhere:** when `changedElsewhere` names the open file, a warning Banner offers Reload
+  (the other version, dropping the edits) and Keep editing (keep them; Save then writes over the
+  other version). Until one is chosen, Save is unavailable and says "Reload or keep editing first."
+- **Save failure:** a danger Banner with the cause; the dialog stays open with the edits.
+- **Reading the text:** `readFile` is asynchronous. Until it answers the dialog shows the path and,
+  after a second, a skeleton; a failed read shows `LoadFailedNotice` with Retry inside the dialog.
+  When `changedElsewhere` names the open file, the other version is read first, then the warning
+  shows, so Reload always has it.
+- **Unsaved work:** `onBufferChange` reports where the open text stands (dirty, saving, error, or
+  clean once saved or closed), for the editing session.
+
+## Data
+
+The panel reads `ListScenarioFiles` (paths relative to `src/files/`, sizes), the nodes that use each
+file and their role, and the Git state of each file from version control. Its callbacks map to
+the management API: `onUpload` to `UploadScenarioFile`, `onCreateFile` to `PutScenarioFile` with
+empty text, `onCreateFolder` to `MakeScenarioDirectory`, `onRename` (renames and moves) to
+`RenameScenarioFile`, `onDelete` to `DeleteScenarioFile`, `readFile` and `onSave` to
+`GetScenarioFile` and `PutScenarioFile`, `onDownload` to `DownloadScenarioFile`. `useScenarioFiles`
+wires them for a scenario, every write at the scenario's shared source revision; the backend cannot
+restore a deleted file, so it keeps the bytes in the tab and Undo uploads them again.
+`useLocalFiles` keeps the same operations in browser state for the stories and the tests.

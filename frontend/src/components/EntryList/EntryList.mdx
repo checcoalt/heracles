@@ -1,0 +1,39 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './EntryList.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# EntryList
+
+In code: `EntryList` with `label`, `noun`, `values`, `onChange`, `onBlurEntry`, `hint`,
+`placeholder`, `mono`, `optional`, `errors` (one per entry), `error` (the whole list) and
+`readOnlyReason`.
+
+A list of one-line entries the user adds, edits and removes: published ports, mounts, environment
+variables, command arguments, allowed destinations.
+
+## Anatomy
+
+A fieldset: the label as its legend, one control per entry with a Remove button, each entry's
+error under it, the hint with the format under the entries, then Add. The controls are the same `hs-control` boxes
+as TextField.
+
+## Behavior
+
+- **Add** appends an empty entry and focuses it. **Remove** takes the entry out and focuses the
+  next one, or Add when none is left.
+- **Names:** each entry is named "port 2", its Remove button "Remove port 2".
+- **Validation:** the form checks an entry when it loses focus (`onBlurEntry`) and every entry on
+  submit, and passes the messages back in `errors`. An empty entry is an error ("Fill this in, or
+  remove it"), never dropped silently while the form is open.
+- **Read only:** no Add and no Remove; the entries are read-only controls and the reason is said
+  once, under the list. An empty read-only list says None.
+- **Growth:** entries keep one line; long values scroll inside their box. At 200% text the Remove
+  button stays beside its entry.
+
+## Rules
+
+- Use an EntryList for a list of short values of one format; a free text with several lines is a
+  Textarea.
+- Put the format in the hint, with an example; the placeholder only repeats the example.
+- Never disable Add to cap the list; say the limit in the hint and check it on submit.

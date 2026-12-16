@@ -1,0 +1,129 @@
+/* TileChoice: a radio group drawn as tiles, each a picture over its name. */
+.hs-tiles {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hs-tiles__legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-line);
+  color: var(--text-primary);
+}
+
+.hs-tiles__hint {
+  margin: var(--space-2) 0 0;
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  color: var(--text-secondary);
+}
+
+.hs-tiles__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5em), 1fr));
+  gap: var(--space-3);
+}
+
+.hs-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--easing-standard);
+}
+
+.hs-tile:hover {
+  border-color: var(--border-control-hover);
+}
+
+/* The native radio keeps keyboard and screen reader behavior; the tile draws its state. */
+.hs-tile__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.hs-tile:has(.hs-tile__input:checked) {
+  border-color: var(--accent-fill);
+}
+
+/* A second ring inside the border makes the chosen edge thick without moving the content. */
+.hs-tile:has(.hs-tile__input:checked)::after {
+  position: absolute;
+  inset: 0;
+  border: var(--size-border-thin) solid var(--accent-fill);
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+.hs-tile:has(.hs-tile__input:focus-visible) {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-tile__preview {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+
+.hs-tile__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  padding-right: var(--space-6);
+  min-width: 0;
+}
+
+.hs-tile__label {
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-line);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.hs-tile__desc {
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  color: var(--text-secondary);
+}
+
+.hs-tile__check {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  padding: var(--space-half);
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+  visibility: hidden;
+}
+
+.hs-tile:has(.hs-tile__input:checked) .hs-tile__check {
+  visibility: visible;
+}
+
+@media (forced-colors: active) {
+  .hs-tile:has(.hs-tile__input:checked) {
+    outline: var(--size-border-thick) solid Highlight;
+  }
+}

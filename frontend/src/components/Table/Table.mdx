@@ -1,0 +1,70 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Table.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Table
+
+In code: `Table` with `caption`, `columns` (`cell`, `sortValue`, `numeric`, `priority`), `rows`, `rowId`, `rowName`, `countLabel`, `actions`, `bulkActions`, `selected`, `onSelectedChange`, `rowActions`, `state`, `empty` and `error`.
+
+Rows of records to scan, compare, sort and act on: scenarios, nodes, images, snapshots.
+
+## Anatomy
+
+`hs-table-wrap` is a focusable, labelled region that scrolls on both axes and is the container for
+the column priorities. Inside, `hs-table` has a `caption`, a sticky header of `th scope="col"`, and
+rows whose first content cell is a `th scope="row"` (usually an Identifier). Optional columns:
+`is-check` (row selection), `is-num` (right aligned, tabular figures), `is-actions` (a Menu
+trigger). Sortable headers hold one `hs-sort` button and carry `aria-sort`. Above the table,
+`hs-bulkbar--idle` shows the row count and the table's own actions; while rows are selected,
+`hs-bulkbar` takes its place at the same height, so the rows never move under the pointer. `hs-empty` replaces the rows for loading, empty and
+error.
+
+## States
+
+| State      | How                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Hover      | the row takes `bg-hover`.                                                                                                  |
+| Selected   | `aria-selected="true"`: `bg-selected`, the box checked; the header box shows all, some (dash) or none.                     |
+| Sorted     | the sorted column shows an up or down chevron; other sortable columns show a neutral icon on hover or focus.               |
+| Loading    | after about a second, three skeleton rows under the real header; the body is `aria-busy`. Under a second, nothing changes. |
+| Empty      | first use: what the table is for and the actions to fill it.                                                               |
+| No results | names the filter ("No scenarios match 'plc'") and offers Clear filter.                                                     |
+| Error      | `role="alert"`: what failed, what to do, and Retry, which gets the focus.                                                  |
+| Row busy   | `rowBusy` returns a word ("Removing"): it replaces the row Menu with a spinner and the word, the row is `aria-busy`.       |
+
+## Behavior
+
+- **Sorting:** one column at a time. A click sorts ascending, a second click descending; text sorts
+  alphabetically, numbers and dates by value. The new order is announced once.
+- **Selection:** a click on a box toggles one row; Shift+click selects the range from the last
+  clicked row; the header box selects or clears all visible rows. Selection survives sorting; a
+  row filtered out leaves the selection, so bulk actions never touch rows the user cannot see.
+  While the table loads or has failed, the header box is disabled and the bulk bar gives way to
+  the table bar. The bulk bar shows the count and the actions that apply to all
+  selected rows; Clear selection returns focus to the header box.
+- **Row work:** while an action runs on one row (a removal), `rowBusy` shows its word in place of
+  the Menu, so the action cannot start twice; the rest of the table stays usable.
+- **Row actions:** the last cell opens a Menu; a row is never clickable as a whole unless the table
+  opens a detail view, and then its name is the link.
+- **Keyboard:** the region is one Tab stop for scrolling with the arrows; boxes, sort buttons and
+  row menus are reached with Tab in reading order.
+- **Narrow container:** columns marked `data-priority="low"` leave below 40em, `medium` below 28em;
+  the name, status and actions always stay. Under compact windows, screens swap the table for a list.
+- **Long content:** identifiers wrap or truncate in the middle; numbers never wrap.
+- **Large sets:** over about 100 rows, paginate or virtualize; the header stays and the row count
+  is announced.
+
+## Rules
+
+- Left align text, right align numbers and their headers; one number format per column. Cells are
+  centered vertically, so a two-line cell (a name over its image) keeps the row's other cells level.
+- Column headers are nouns; units go in the header ("Size (MB)"), not in every cell.
+- Status is a plain StatusBadge, never color alone.
+- Every state message says what happened and what to do next, with at most two actions.
+
+## The consumer provides
+
+The caption, the count (`countLabel`; leave it out when a FilterBar above already counts the rows),
+columns with their priority, sortability and alignment, rows with stable keys,
+selection and the bulk actions, the row Menu, and the loading, empty and error content.

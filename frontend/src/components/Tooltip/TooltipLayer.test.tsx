@@ -1,0 +1,54 @@
+import { act, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TooltipLayer } from './TooltipLayer';
+
+/** A trigger with a tooltip and an icon inside, as an icon-only button has. */
+function setup() {
+  const view = render(
+    <>
+      <TooltipLayer />
+      <button type="button" data-tip="Open the shell">
+        <svg data-testid="icon" />
+      </button>
+    </>,
+  );
+  const button = view.getByRole('button');
+  const icon = view.getByTestId('icon');
+  const tip = view.container.querySelector('.hs-tooltip');
+  if (!(tip instanceof HTMLElement)) throw new Error('no tooltip layer');
+  return { button, icon, tip };
+}
+
+describe('TooltipLayer', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows after the delay when the pointer moves from the padding onto the icon', () => {
+    const { button, icon, tip } = setup();
+    fireEvent.pointerOver(button);
+    fireEvent.pointerOut(button, { relatedTarget: icon });
+    fireEvent.pointerOver(icon, { relatedTarget: button });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(tip.classList.contains('is-open')).toBe(true);
+    expect(tip.textContent).toBe('Open the shell');
+  });
+
+  it('hides once the pointer leaves the trigger', () => {
+    const { button, tip } = setup();
+    fireEvent.pointerOver(button);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    fireEvent.pointerOut(button, { relatedTarget: document.body });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(tip.classList.contains('is-open')).toBe(false);
+  });
+});

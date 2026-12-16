@@ -1,0 +1,38 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './PartsTable.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# PartsTable
+
+In code: `PartsTable` with the EntryTable props (`label`, `noun`, `columns`, `hint`, `optional`,
+`error`, `readOnlyReason`) plus `values` (the stored strings), `onChange`, `split`, `join`,
+`errors` (one per entry), `errorColumn` and `onBlurEntry`. Split and join helpers for ports,
+mounts, environment variables and seed files are in `format/entryParts.ts`.
+
+A list stored as one string per entry ("8080:80/tcp") but edited as table rows, one column per
+part. The stored strings and the checks that read them stay as they are.
+
+## Anatomy
+
+An EntryTable: same legend, hint, headings, bare cells, Remove per row and Add.
+
+## Behavior
+
+- **Typing:** the rows keep what the user typed. A half-typed part ("r" on its way to "ro") stays in
+  its column; the joined string is stored on every key.
+- **Outside changes:** when the strings change from elsewhere (Discard, a reload), the rows are
+  split again from them.
+- **Errors:** each entry has one message; `errorColumn` says which cell shows it, the first column
+  by default. The message is listed under the table as "Row 2, Protocol: ...".
+- **Blur:** `onBlurEntry` gets the entry's index when any of its cells loses focus.
+
+## Rules
+
+- Use a PartsTable when the stored format is one string per entry; when the data already has
+  fields, use an EntryTable.
+- An empty row must join to an empty string, so it is reported as an empty entry.
+
+## The consumer provides
+
+The columns, the split and join functions, the strings with their change handler, and the errors.

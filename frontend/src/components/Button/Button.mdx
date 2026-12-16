@@ -1,0 +1,113 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Button.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Button
+
+In code: `variant`, `size`, `icon`, `iconOnly`, `collapsible`, `busy` and `disabledReason` set the
+classes and attributes described below; `type` defaults to `button`.
+
+Starts an action: one primary per view, secondary and ghost for the rest, danger only for actions that destroy something.
+
+## Variants
+
+| Variant   | Class               | Use                                                            |
+| --------- | ------------------- | -------------------------------------------------------------- |
+| Primary   | `hs-btn--primary`   | The one main action of the view: "Deploy scenario", "Save".    |
+| Secondary | `hs-btn--secondary` | Other actions beside it: "Import", "Export".                   |
+| Ghost     | `hs-btn--ghost`     | Low-weight actions in toolbars and dialogs: "Cancel", close.   |
+| Danger    | `hs-btn--danger`    | Destroys data or stops work: "Delete scenario". Confirm first. |
+
+Sizes: `hs-btn--sm` (32 px, 14 px text) in dense toolbars, default 36 px, `hs-btn--lg` (44 px) for
+the main call to action of an empty state or a dialog. `hs-btn--icon` makes a square icon-only button.
+
+## States
+
+- Hover, pressed and keyboard focus come from `:hover`, `:active` and `:focus-visible`. The focus ring
+  is `border-focus`, 2 px at a 2 px offset, on every variant.
+- **Disabled:** set `aria-disabled="true"`, not `disabled`, so the button stays focusable, and show
+  the reason in a `hs-btn-reason` paragraph linked with `aria-describedby`. The click handler must
+  ignore the click. Prefer an enabled button that explains the problem on click.
+- **Loading:** set `aria-busy="true"`, replace the leading icon with the spinner, keep the label
+  ("Deploying" is better than an empty button). The width does not change.
+
+## Content
+
+- Verb plus object, sentence case: "Deploy scenario", "Delete node". Never "OK" or "Submit".
+- Icons lead the label, never follow it; when to use one is in Icons in buttons below.
+- Icon-only buttons need `aria-label` and a matching `title` tooltip.
+
+## Icons in buttons
+
+Where the button sits decides first, then its action. The first bullet that matches wins.
+
+- **Dialog footers are text only.** The title asks the question and the label carries the verb, so
+  an icon adds nothing; the destructive button stands out by color and verb. The only icon there is
+  the spinner while the action runs. The same holds for a drawer footer and the SaveBar, which
+  confirm or dismiss too. A viewer drawer whose footer only acts on what it shows (Copy, Download
+  log) follows the bullets below. (CNT-01, VIS-02)
+- **Messages are text only.** A Banner, a Toast or an inline status already leads with its tone
+  icon; a second icon in its action competes with it ("Retry", "Reconnect", "Build images").
+  (CNT-01, VIS-02)
+- **Empty states:** the call to action that fills the view carries its action's icon ("New
+  scenario", "Upload files", "Link to GitHub", "Open the first tutorial"); recovery actions are text
+  only ("Retry", "Clear filters", "Back to scenarios"). (FBK-20)
+- **Cancel, Close and in-app navigation are text only everywhere:** "Cancel", "Cancel deploy",
+  "Keep editing", "Back to My nodes", "All observed runs", "Open Server". A button that leaves the
+  app carries the external-link icon ("Open on the web", "Open GitHub"). (VIS-07, CNT-03)
+- **Elsewhere, a button gets an icon** when it sits in a toolbar, a page header, a panel bar or a
+  row (it may collapse to the icon alone), or when its action has a universal, recurring symbol
+  (Deploy, Import, Export, Delete, Duplicate, Edit, Retry, Refresh, Undo, Mark as done). A labelled
+  Menu trigger is a button here ("Import", "Add interface", "Align"). Any other button is text only:
+  never invent a symbol for "Verify now" or "Mark as not done". (CNT-03, VIS-09)
+- **All or none in a group:** buttons side by side either all have an icon or none has. When one of
+  them must be text only (Cancel, a way back), the whole group is text only. A button that shows a
+  value instead of an action, such as the zoom level, is exempt. (STR-01, VIS-05)
+- **One action, one icon:** an action uses the same icon everywhere in the app, in buttons and in
+  menu items. (STR-01)
+
+  | Action                                                     | Icon                                                        |
+  | ---------------------------------------------------------- | ----------------------------------------------------------- |
+  | Delete, or remove an object (a record, a card, a resource) | `TrashIcon`                                                 |
+  | Remove a value from a field (a chip, a chosen file, a row) | `CloseIcon`, icon only                                      |
+  | Close, dismiss, clear (a search, a selection)              | `CloseIcon`                                                 |
+  | Copy to the clipboard                                      | `CopyIcon`                                                  |
+  | Duplicate                                                  | `DuplicateIcon` (the copy symbol with a plus)               |
+  | Deploy, Deploy again                                       | `DeployIcon`                                                |
+  | Resume; Pause; Stop                                        | `PlayIcon`; `PauseIcon`; `StopIcon`                         |
+  | Configure                                                  | `SettingsIcon`                                              |
+  | Edit; Mark as done                                         | `EditIcon`; `CheckIcon`                                     |
+  | Logs, open a log; Shell, terminal                          | `LogIcon`; `TerminalIcon`                                   |
+  | Download, Export; Upload, Import                           | `DownloadIcon`; `UploadIcon`                                |
+  | Add, New                                                   | `PlusIcon`; `NewFileIcon`, `NewFolderIcon`, `NewBranchIcon` |
+  | Retry, Re-run; Refresh                                     | `RerunIcon`; `RefreshIcon`                                  |
+  | Undo, reset to the saved value; Restore a snapshot         | `UndoIcon`; `RestoreIcon`                                   |
+  | Sign in to or connect GitHub                               | `GitHubLogo`                                                |
+  | Open outside the app                                       | `ExternalIcon`                                              |
+
+- **Icons lead the label.** A trailing glyph is a state indicator, not an action icon: the sort
+  arrow of a column, a disclosure chevron, the Next chevron of a Pager.
+- **Icon only** is for dense toolbars, row actions and field adornments, with a symbol from the
+  table or one its group explains (zoom, align, lock). `label` gives the accessible name and the
+  tooltip; never leave it out. (A11-01, A11-06, CNT-03)
+
+## Behavior
+
+- **Keyboard:** Enter and Space activate. The button is a real `<button>` (or an `<a>` when it
+  navigates); never a clickable `div`.
+- **Busy:** while `aria-busy="true"` the handler ignores further clicks, so a double click deploys
+  once. The label changes to the running verb ("Deploying") and returns when the work ends; the
+  outcome is reported elsewhere (a toast or the status badge), not by the button.
+- **Disabled:** a click on an `aria-disabled` button does nothing; its reason stays visible.
+- **Wrapping:** the label wraps onto two lines rather than being cut; the button grows in height
+  (its minimum stays 36 px). This keeps 200% text working.
+- **Collapse:** buttons marked `hs-btn--collapsible` drop to their icon when their nearest size
+  container (a list row, for example) is narrower than 34em of its own text size. The label moves
+  into a visually hidden `hs-btn__label`, so it stays the accessible name, and a tooltip shows it on
+  hover and focus (`data-tip-when="collapsed"`). The primary action never collapses. Collapse depends on the
+  container, never on the window or on hover.
+
+## The consumer provides
+
+The label, the icon (an `hs-icon` SVG), the click handler, and for a disabled button the reason text.

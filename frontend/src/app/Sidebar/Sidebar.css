@@ -1,0 +1,298 @@
+/* Sidebar: the app's navigation, a full column on expanded windows, a rail on medium ones and a
+   bar on compact ones. The current page has the selected fill and an accent edge, not color alone. */
+.hs-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: var(--size-sidebar);
+  height: 100vh;
+  padding: var(--space-4) var(--space-3);
+  border-right: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-surface);
+  position: sticky;
+  top: 0;
+}
+
+.hs-sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control-lg);
+  padding: 0 var(--space-2);
+}
+
+.hs-sidebar__mark {
+  width: var(--size-control-md);
+  height: var(--size-control-md);
+}
+
+.hs-sidebar__mark-ink {
+  fill: var(--text-primary);
+}
+
+.hs-sidebar__mark-node {
+  fill: var(--accent-fg);
+}
+
+.hs-sidebar__mark-link {
+  fill: none;
+  stroke: var(--accent-fg);
+}
+
+.hs-sidebar__name {
+  font-family: var(--type-h3-family);
+  font-size: var(--type-h3-size);
+  line-height: var(--type-h3-line);
+  font-weight: var(--type-h3-weight);
+  letter-spacing: var(--type-h3-tracking);
+}
+
+.hs-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hs-sidebar__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-control-lg);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+
+.hs-sidebar__item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.hs-sidebar__item:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.hs-sidebar__item[aria-current='page'] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+}
+
+/* The accent edge marks the current page without relying on the fill. */
+.hs-sidebar__item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset: var(--space-2) auto var(--space-2) 0;
+  width: var(--size-border-thick);
+  border-radius: var(--radius-full);
+  background: var(--accent-fg);
+}
+
+.hs-sidebar__divider {
+  height: var(--size-border-thin);
+  margin: var(--space-2) var(--space-3);
+  background: var(--border-divider);
+}
+
+/* The help link keeps to the foot of the column. */
+.hs-sidebar__footer {
+  margin-top: auto;
+}
+
+/* With footer links, they take the free space and the button follows them. */
+.hs-sidebar__footer + .hs-sidebar__toggle {
+  margin-top: 0;
+}
+
+/* The collapse button: a row like the links, at the foot under the footer links, in the same
+   place in both states; it exists only where the column can expand. */
+.hs-sidebar__toggle {
+  width: 100%;
+  margin-top: auto;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Collapsed by choice on a large window: the same rail as on medium windows. */
+.hs-sidebar--collapsed {
+  width: var(--size-rail);
+  align-items: center;
+  padding: var(--space-4) var(--space-2);
+}
+
+.hs-sidebar--collapsed .hs-sidebar__brand {
+  flex-direction: column;
+  padding: 0;
+}
+
+.hs-sidebar--collapsed .hs-sidebar__toggle {
+  width: var(--size-control-lg);
+}
+
+.hs-sidebar--collapsed .hs-sidebar__item {
+  justify-content: center;
+  width: var(--size-control-lg);
+  padding: 0;
+}
+
+.hs-sidebar--collapsed .hs-sidebar__name,
+.hs-sidebar--collapsed .hs-sidebar__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Medium windows: always the rail, without the toggle; names become tooltips. */
+@media (max-width: 74.9375em) {
+  .hs-sidebar {
+    width: var(--size-rail);
+    align-items: center;
+    padding: var(--space-4) var(--space-2);
+  }
+
+  .hs-sidebar__brand {
+    padding: 0;
+  }
+
+  .hs-sidebar__item {
+    justify-content: center;
+    width: var(--size-control-lg);
+    padding: 0;
+  }
+
+  .hs-sidebar__name,
+  .hs-sidebar__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .hs-sidebar__toggle {
+    display: none;
+  }
+}
+
+/* The Menu button exists only in the compact bar. */
+.hs-sidebar__menu {
+  display: none;
+}
+
+/* Compact windows: a bar across the top with the mark and a Menu button; the links open under it
+   with their names, one per row. */
+@media (max-width: 37.4375em) {
+  .hs-sidebar {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--space-2);
+    width: auto;
+    height: auto;
+    padding: var(--space-2) var(--space-3);
+    border-right: 0;
+    border-bottom: var(--size-border-thin) solid var(--border-divider);
+  }
+
+  .hs-sidebar__brand {
+    flex: 1 1 100%;
+    padding: 0;
+  }
+
+  .hs-sidebar__menu {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--size-control-lg);
+    margin-left: auto;
+    padding: var(--space-2) var(--space-3);
+    border: var(--size-border-thin) solid var(--border-control);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+  }
+
+  .hs-sidebar__menu:hover {
+    background: var(--bg-hover);
+  }
+
+  .hs-sidebar__menu:focus-visible {
+    outline: var(--size-focus-width) solid var(--border-focus);
+    outline-offset: var(--size-focus-offset);
+  }
+
+  .hs-sidebar__list {
+    display: none;
+    flex: 1 1 100%;
+  }
+
+  .hs-sidebar.is-menu-open .hs-sidebar__list {
+    display: flex;
+  }
+
+  /* In the open menu every link shows its name, as in the full column. */
+  .hs-sidebar__item {
+    justify-content: flex-start;
+    width: auto;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .hs-sidebar__label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  .hs-sidebar__footer {
+    margin-top: 0;
+  }
+
+  /* The rail a page forces (the scenario editor) is the same bar here: mark and Menu on one row,
+     and the open menu shows the names. */
+  .hs-sidebar--collapsed {
+    width: auto;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .hs-sidebar--collapsed .hs-sidebar__brand {
+    flex-direction: row;
+  }
+
+  .hs-sidebar--collapsed .hs-sidebar__item {
+    justify-content: flex-start;
+    width: auto;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .hs-sidebar--collapsed .hs-sidebar__label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-sidebar__item[aria-current='page'] {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}

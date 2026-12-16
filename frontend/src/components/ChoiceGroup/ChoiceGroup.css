@@ -1,0 +1,68 @@
+/* A group of checkboxes or radios: fieldset, legend, the options, then the hint or the error. The list
+   lays out in a row when there is room and stacks below 30em of its own text size. */
+.hs-choices {
+  container-type: inline-size;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hs-choices__legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+}
+
+.hs-choices__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.hs-choices--inline .hs-choices__list {
+  flex-flow: row wrap;
+  column-gap: var(--space-6);
+}
+
+/* Equal columns, so options with descriptions line up instead of wrapping where they happen to. */
+.hs-choices--cols-2 .hs-choices__list,
+.hs-choices--cols-3 .hs-choices__list {
+  display: grid;
+  gap: var(--space-2) var(--space-6);
+}
+
+.hs-choices--cols-2 .hs-choices__list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hs-choices--cols-3 .hs-choices__list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (max-width: 30em) {
+  .hs-choices--inline .hs-choices__list {
+    flex-direction: column;
+  }
+
+  .hs-choices--cols-2 .hs-choices__list,
+  .hs-choices--cols-3 .hs-choices__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.hs-choices.is-invalid .hs-check__box {
+  border-color: var(--danger-fg);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- a second edge built from tokens */
+  box-shadow: inset 0 0 0 var(--size-border-thin) var(--danger-fg);
+}
+
+.hs-choices .hs-field__hint,
+.hs-choices .hs-field__error {
+  margin: 0;
+}

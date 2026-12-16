@@ -1,0 +1,44 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Callout.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Callout
+
+In code: `Callout` with `kind` (`note`, `tip`, `warning`, `danger`), an optional `title` and the
+content as `children`.
+
+A boxed aside inside reading content, such as a page of the user guide or a tutorial chapter. In
+Markdown it is a GitHub alert: a block quote starting with `[!NOTE]`, `[!TIP]`, `[!WARNING]` or
+`[!CAUTION]` (danger); Prose renders it with the kind's name as the title.
+
+## Anatomy
+
+`hs-callout` is a two-column grid: the kind's icon, then `hs-callout__body` with the bold
+`hs-callout__title` (the kind's name when no title is given) and the content. The background is the
+kind's tint; there is no border, so it reads as part of the text.
+
+## Variants
+
+| Kind      | Use                                                                 |
+| --------- | ------------------------------------------------------------------- |
+| `note`    | context worth knowing that the text around it does not depend on.   |
+| `tip`     | a faster or better way to do what the text describes.               |
+| `warning` | something that can go wrong or cost time if ignored.                |
+| `danger`  | an action that loses data or affects more than the user may expect. |
+
+## Behavior
+
+- It is an `aside` named by its title, so screen readers can skip it or jump to it.
+- Content keeps its own spacing: paragraphs, lists and code blocks stack with the body gap.
+- In forced colors it gains a border, since the tint disappears.
+
+## Rules
+
+- Not for the state of a page or a region (Docker not reachable, a failed save): that is a Banner.
+- One idea per callout. A title that says the point is better than the kind's name alone.
+- Use the strongest kind sparingly: a page with three warnings has none.
+
+## The consumer provides
+
+The kind, the title and the content.

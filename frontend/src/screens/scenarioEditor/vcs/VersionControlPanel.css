@@ -1,0 +1,323 @@
+/* Version control panel: where the scenario stands, then the steps or the history; and its two
+   review dialogs. */
+.sc-vcs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Where the scenario stands: branch, repository and sync, apart from the work below. */
+.sc-vcs__where {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-vcs__repo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.sc-vcs__sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The sync state in words, after a dot in its tone. */
+.sc-vcs__state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-vcs__state-dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--success-fg);
+}
+
+.sc-vcs__state--todo .sc-vcs__state-dot {
+  background: var(--warning-fg);
+}
+
+.sc-vcs__state--problem .sc-vcs__state-dot {
+  background: var(--danger-fg);
+}
+
+.sc-vcs__checked {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+/* What a step shows to act on: its list, its field and its button, one under the other. */
+.sc-vcs__work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.sc-vcs__outgoing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--type-label-size);
+}
+
+@media (forced-colors: active) {
+  .sc-vcs__state-dot {
+    background: CanvasText;
+  }
+}
+
+.sc-vcs__mono,
+.sc-vcs__path {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  overflow-wrap: anywhere;
+}
+
+.sc-vcs__branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The branch selector names the branch in the code font. */
+.sc-vcs__branch .hs-btn__label {
+  font-family: var(--type-code-family);
+}
+
+.sc-vcs__from {
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+}
+
+.sc-vcs__refusal {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--warning-fg);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-vcs__refusal .hs-icon {
+  flex: none;
+}
+
+.sc-vcs__none {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+}
+
+.sc-vcs__changes,
+.sc-vcs__history,
+.sc-vcs-review__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-vcs__change {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-vcs__change-path {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sc-vcs__from-path {
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+}
+
+.sc-vcs__summary {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-caption-size);
+}
+
+.sc-vcs__kind {
+  flex: none;
+  width: 1.5ch;
+  font-family: var(--type-code-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-semibold);
+  text-align: center;
+}
+
+.sc-vcs__kind--modified {
+  color: var(--warning-fg);
+}
+
+.sc-vcs__kind--added {
+  color: var(--success-fg);
+}
+
+.sc-vcs__kind--deleted {
+  color: var(--danger-fg);
+}
+
+.sc-vcs__kind--renamed {
+  color: var(--accent-fg);
+}
+
+.sc-vcs__commit {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+.sc-vcs__dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-top: calc((var(--type-label-line) * 1em - var(--space-2)) / 2 + var(--space-half));
+  border: var(--size-border-thick) solid var(--text-secondary);
+  border-radius: var(--radius-full);
+}
+
+.sc-vcs__dot--here {
+  border-color: var(--accent-fg);
+  background: var(--accent-fg);
+}
+
+.sc-vcs__commit-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-vcs__commit-meta {
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+}
+
+.sc-vcs__commit-meta .sc-vcs__mono {
+  font-size: var(--type-caption-size);
+}
+
+.sc-vcs__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Commit review: the changes beside the diff of the selected one. */
+.sc-vcs-review {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(12em, 1fr) 2.5fr;
+  gap: var(--space-4);
+  min-height: 0;
+}
+
+.sc-vcs-review__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+}
+
+.sc-vcs-review__change {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sc-vcs-review__change:hover {
+  background: var(--bg-hover);
+}
+
+.sc-vcs-review__change[aria-current='true'] {
+  background: var(--bg-selected);
+}
+
+.sc-vcs-review__change:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.sc-vcs-review__diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sc-vcs-review__diff .hs-diff {
+  max-height: calc(var(--type-code-line) * 18em);
+}
+
+.sc-vcs-review__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--type-label-size);
+}
+
+@media (max-width: 47.9375em) {
+  .sc-vcs-review {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (forced-colors: active) {
+  .sc-vcs__kind {
+    color: CanvasText;
+  }
+
+  .sc-vcs__dot--here {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .sc-vcs-review__change[aria-current='true'] {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}

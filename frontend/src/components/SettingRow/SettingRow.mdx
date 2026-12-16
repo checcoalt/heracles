@@ -1,0 +1,33 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './SettingRow.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# SettingRow
+
+One setting: its words and key on the left, its control on the right; stacked when narrow.
+
+In code: `<SettingRow label="Stop timeout" settingKey="deployment.stop_timeout" control={<TextField ... />} />`
+
+## When to use
+
+- A list of settings read one by one, each with a description and a key a person may look up in a
+  file or the docs (Settings, the options of a node type).
+- Not for a form that is filled in once, top to bottom: use the form controls alone, in a column.
+
+## Anatomy
+
+- `label` in words and an optional `description`.
+- `settingKey`: the key in its file, copyable (Identifier). A preference kept outside a file has
+  none: give it a Tag that says where it lives ("This browser").
+- `tags`: Unsaved, After restart, Set or Not set on the host. Tags with a tone carry an icon.
+- `control`: one control. Its visible label is hidden, since the row shows the same words; give it
+  the same label, so screen readers still name it. Its error shows under it.
+- `footnote`: the saved value and Reset while it is a draft, or the running value while it waits
+  for a restart.
+- `stacked` puts the control under the words at full width, for a wide control (a TileChoice).
+- `draft` adds an accent edge, so changed rows stand out when scanning.
+
+## Layout
+
+The row is its own container: below 34em the control moves under the words.

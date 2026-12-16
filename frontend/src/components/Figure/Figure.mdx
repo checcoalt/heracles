@@ -1,0 +1,38 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Figure.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Figure
+
+In code: `Figure` with `label`, `caption`, `children` (the drawing) and `expandable` (on by
+default).
+
+A diagram or picture in reading content, such as a tutorial chapter or a guide page. Prose wraps
+its images in it; the tutorials wrap their chapter diagrams.
+
+## Anatomy
+
+A quiet frame as wide as the column, the drawing scaled to that width with its proportions, a
+small expand mark at the top right, and an optional caption under the frame.
+
+## Behavior
+
+- **Expand:** the button in the frame's corner, named `Expand: label`, opens the drawing nearly
+  full window in a Dialog (`size="full"`) titled with the label, with no footer. A click anywhere
+  on the drawing does the same. The drawing itself stays readable content, so the words inside it
+  are not the button's label. Esc or Close returns focus to the button.
+- **Pointer:** the frame shows a zoom-in cursor and a stronger border on hover; the expand mark
+  brightens.
+- **Screen readers:** the drawing is named by the label; its own text is hidden so it is not read
+  twice.
+- **Growth:** the drawing follows the column; at 200% text only the caption grows.
+
+## Rules
+
+- Give every figure a label that says what it shows, not "Diagram".
+- Turn expand off only for small pictures that gain nothing from enlarging.
+
+## The consumer provides
+
+The label, the drawing, and an optional caption.

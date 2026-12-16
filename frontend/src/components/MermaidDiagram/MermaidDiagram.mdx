@@ -1,0 +1,36 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './MermaidDiagram.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# MermaidDiagram
+
+In code: `MermaidDiagram` with `source` (Mermaid syntax) and `label` (what it shows).
+
+A diagram written as text, drawn in the browser: the `mermaid` code blocks of the documentation.
+Prose hands them over through `renderCode`.
+
+## Anatomy
+
+A Figure holding the drawn SVG (the corner button enlarges it), then a "Diagram source" disclosure
+with the source in a CodeBlock.
+
+## Behavior
+
+- Mermaid loads on the first diagram of a session, as its own chunk; pages without one never load it.
+- Colors come from the Signal tokens of the theme the diagram sits in (`theme: 'base'`, rgb values),
+  and the diagram is drawn again when the theme changes.
+- Mermaid runs with `securityLevel: 'strict'`: labels cannot carry HTML or scripts.
+- "Drawing the diagram" shows while it draws. When the source does not parse, the reason and the
+  source show in its place, so the content is never lost.
+- The source disclosure is the text alternative: a screen reader user opens it to read the diagram.
+
+## Rules
+
+- Keep diagrams small enough to read at the column's width; split a large one in two.
+- Name the diagram by what it shows, not by its kind.
+- Never use a diagram for what a list or a table says as well.
+
+## The consumer provides
+
+The source and the label.

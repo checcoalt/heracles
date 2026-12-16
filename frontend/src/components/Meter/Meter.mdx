@@ -1,0 +1,59 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Meter.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Meter
+
+One value against a capacity: a label, the figure in text, a bar and an optional warning threshold.
+
+In code: `<Meter label="Memory" value={used} max={total} valueText="11.2 GiB" detail="used of 31.3 GiB (36%)" warnAt={total * 0.9} />`
+
+## When to use
+
+- A level that has a known maximum: host CPU, memory, a disk's used space, a quota.
+- Not for a total split into parts (Docker's space by kind): use UsageBar, which scales its bars to
+  the largest part and has no capacity.
+- Not for the progress of a task: use Progress.
+
+## Anatomy
+
+`hs-meter` holds the head (optional icon, label, the warning word), the figure (`hs-meter__value`
+and `hs-meter__detail`), the track with its fill and the threshold marker, an optional note, and
+the consumer's children.
+
+## States
+
+| State   | How                                                                                  |
+| ------- | ------------------------------------------------------------------------------------ |
+| Default | the fill in `accent-fill` over the sunken track.                                     |
+| Warning | from `warnAt` on: the fill in `warning-fg` and the warning word with its icon.       |
+| Stale   | the last figures known: figure and fill in secondary text; the note says since when. |
+| Unknown | `value: null`: an empty track; the figure says why ("Not measured").                 |
+| Loading | a placeholder in place of the figure; the label stays.                               |
+
+## Compact
+
+`variant="compact"` drops the frame, padding and background, puts the figure at label size on the
+label's line and thins the track: for a stack of meters in a small overlay, such as Host resources on
+the editor canvas. Warning, stale and loading behave as in the card.
+
+## Behavior
+
+- `warning` decides the warning in place of the threshold, for a level that must hold for a while
+  (host CPU warns after three samples in a row); the marker stays at `warnAt`.
+- The figure is always text: the bar repeats it, never replaces it.
+- The track is a `role="meter"` with the value text, so screen readers read the same words. An
+  unknown or loading amount has no meter: the figure says why.
+- What to warn about decides the bar: for free disk space, draw the used space and set `warnAt` at
+  capacity minus the minimum free, so the bar fills toward the problem.
+
+## Rules
+
+- The warning word names the problem ("High", "Low space"), in one or two words.
+- Same track look as UsageBar, so the two read as one family.
+
+## The consumer provides
+
+The label, the value and capacity, the figure and detail text, the threshold and its word, and
+whether the figures are stale, with a note saying why.

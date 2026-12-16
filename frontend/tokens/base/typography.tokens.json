@@ -1,0 +1,204 @@
+{
+  "font": {
+    "family": {
+      "display": {
+        "$type": "fontFamily",
+        "$value": ["Geist", "system-ui", "sans-serif"]
+      },
+      "sans": {
+        "$type": "fontFamily",
+        "$value": ["Geist", "system-ui", "sans-serif"]
+      },
+      "mono": {
+        "$type": "fontFamily",
+        "$value": ["Geist Mono", "ui-monospace", "monospace"]
+      }
+    },
+    "weight": {
+      "regular": {
+        "$type": "fontWeight",
+        "$value": 400
+      },
+      "medium": {
+        "$type": "fontWeight",
+        "$value": 500
+      },
+      "semibold": {
+        "$type": "fontWeight",
+        "$value": 600
+      }
+    }
+  },
+  "typography": {
+    "display": {
+      "$type": "typography",
+      "$description": "Hero numbers and empty-state titles; once per screen at most.",
+      "$value": {
+        "fontFamily": "{font.family.display}",
+        "fontSize": {
+          "value": 2.5,
+          "unit": "rem"
+        },
+        "lineHeight": 1.1,
+        "fontWeight": "{font.weight.semibold}",
+        "letterSpacing": {
+          "value": -0.8,
+          "unit": "px"
+        }
+      }
+    },
+    "h1": {
+      "$type": "typography",
+      "$description": "Page title, one per page.",
+      "$value": {
+        "fontFamily": "{font.family.display}",
+        "fontSize": {
+          "value": 2,
+          "unit": "rem"
+        },
+        "lineHeight": 1.15,
+        "fontWeight": "{font.weight.semibold}",
+        "letterSpacing": {
+          "value": -0.64,
+          "unit": "px"
+        }
+      }
+    },
+    "h2": {
+      "$type": "typography",
+      "$description": "Section title.",
+      "$value": {
+        "fontFamily": "{font.family.display}",
+        "fontSize": {
+          "value": 1.5,
+          "unit": "rem"
+        },
+        "lineHeight": 1.2,
+        "fontWeight": "{font.weight.semibold}",
+        "letterSpacing": {
+          "value": -0.24,
+          "unit": "px"
+        }
+      }
+    },
+    "h3": {
+      "$type": "typography",
+      "$description": "Panel, card and dialog title.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": {
+          "value": 1.25,
+          "unit": "rem"
+        },
+        "lineHeight": 1.3,
+        "fontWeight": "{font.weight.semibold}",
+        "letterSpacing": {
+          "value": 0.0,
+          "unit": "px"
+        }
+      }
+    },
+    "lead": {
+      "$type": "typography",
+      "$description": "Page subtitle and intro paragraphs.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": {
+          "value": 1.125,
+          "unit": "rem"
+        },
+        "lineHeight": 1.5,
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0.0,
+          "unit": "px"
+        }
+      }
+    },
+    "body": {
+      "$type": "typography",
+      "$description": "Default text, form labels and controls.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": {
+          "value": 1,
+          "unit": "rem"
+        },
+        "lineHeight": 1.45,
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
+    "label": {
+      "$type": "typography",
+      "$description": "Dense-data labels: table headers, node cards, chips.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": {
+          "value": 0.875,
+          "unit": "rem"
+        },
+        "lineHeight": 1.4,
+        "fontWeight": "{font.weight.medium}",
+        "letterSpacing": {
+          "value": 0.0,
+          "unit": "px"
+        }
+      }
+    },
+    "data": {
+      "$type": "typography",
+      "$description": "Dense-data values: table cells, node cards, metadata.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": {
+          "value": 0.875,
+          "unit": "rem"
+        },
+        "lineHeight": 1.45,
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0.0,
+          "unit": "px"
+        }
+      }
+    },
+    "code": {
+      "$type": "typography",
+      "$description": "Identifiers, addresses, paths, logs and terminals.",
+      "$value": {
+        "fontFamily": "{font.family.mono}",
+        "fontSize": {
+          "value": 0.875,
+          "unit": "rem"
+        },
+        "lineHeight": 1.5,
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0.0,
+          "unit": "px"
+        }
+      }
+    },
+    "caption": {
+      "$type": "typography",
+      "$description": "Uppercase overlines only, never running text.",
+      "$value": {
+        "fontFamily": "{font.family.sans}",
+        "fontSize": {
+          "value": 0.75,
+          "unit": "rem"
+        },
+        "lineHeight": 1.4,
+        "fontWeight": "{font.weight.semibold}",
+        "letterSpacing": {
+          "value": 0.72,
+          "unit": "px"
+        }
+      }
+    }
+  }
+}

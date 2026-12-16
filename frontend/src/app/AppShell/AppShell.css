@@ -1,0 +1,40 @@
+/* The frame: navigation beside the page on medium and wider windows, above it on compact ones. */
+.hs-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.hs-shell__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.hs-shell__main:focus {
+  outline: none;
+}
+
+/* The skip link appears only when it has keyboard focus. */
+.hs-shell__skip {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: var(--z-tooltip);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+  font-weight: var(--weight-medium);
+  transform: translateY(-200%);
+}
+
+.hs-shell__skip:focus-visible {
+  transform: none;
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+@media (max-width: 37.4375em) {
+  .hs-shell {
+    flex-direction: column;
+  }
+}

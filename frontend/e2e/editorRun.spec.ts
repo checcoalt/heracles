@@ -1,0 +1,102 @@
+import { expect, test, type Route } from '@playwright/test';
+import { standInBackend, streamBody } from './backend';
+
+// The run of the editor through ControlService: these journeys need the screen wired to
+// useEditorRun, useNodeOps and useNodeTerminal over runApi; before that they fail.
+
+/** One event of a deploy stream, as protobuf JSON carries it. */
+const event = (message: string, level = 'EVENT_LEVEL_INFO') => ({
+  kind: 'EVENT_KIND_INFO',
+  level,
+  component: 'orchestration',
+  message,
+  time: '2026-12-16T10:00:00Z',
+});
+
+/** Answers a server-streaming call with `messages`, then `end`. */
+async function stream(route: Route, messages: object[], end: object = {}): Promise<void> {
+  await route.fulfill({
+    status: 200,
+    contentType: 'application/connect+json',
+    body: streamBody(messages, end),
+  });
+}
+
+test('Deploy streams its events into the Deploy tab and the scenario runs', async ({ page }) => {
+  let deployed = false;
+  let request: { expectedRevision?: string; record?: boolean } = {};
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': {
+      fromBody: () =>
+        deployed
+          ? {
+              scenarioId: 'modbus-lab',
+              phase: 'running',
+              nodes: [{ name: 'plc-1', state: 'running', ip: '10.0.0.2' }],
+            }
+          : { scenarioId: 'modbus-lab' },
+    },
+  });
+  await page.route('**/heracles.v1.ControlService/Deploy', async (route) => {
+    // A streaming call's body is enveloped: a flag byte and a 4-byte length before the JSON.
+    request = JSON.parse(
+      (route.request().postDataBuffer() ?? Buffer.alloc(5)).subarray(5).toString(),
+    ) as typeof request;
+    deployed = true;
+    await stream(route, [event('deploying nodes'), event('node plc-1 started')]);
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await page.getByRole('button', { name: /^Deploy/ }).click();
+  await expect(page.getByText('node plc-1 started')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop scenario' })).toBeVisible();
+  expect(request.expectedRevision).toBe('r1');
+});
+
+test('A deploy Docker cannot serve says so', async ({ page }) => {
+  await standInBackend(page, {
+    'ControlService/CheckScenario': { problems: [] },
+    'ControlService/Status': { scenarioId: 'modbus-lab' },
+  });
+  await page.route('**/heracles.v1.ControlService/Deploy', (route) =>
+    stream(route, [], {
+      error: {
+        code: 'unavailable',
+        message: 'Cannot connect to the Docker daemon.',
+        // DependencyUnavailable { dependency: DEPENDENCY_DOCKER }, as protobuf bytes in base64.
+        details: [{ type: 'heracles.v1.DependencyUnavailable', value: 'CAE' }],
+      },
+    }),
+  );
+  await page.goto('/scenarios/modbus-lab');
+  await page.getByRole('button', { name: /^Deploy/ }).click();
+  await expect(page.getByText('Could not deploy modbus-lab.')).toBeVisible();
+  await expect(
+    page.locator('.hs-toast').getByText(/Docker is not reachable: Cannot connect to the Docker daemon/),
+  ).toBeVisible();
+});
+
+test('The problems CheckScenario reports block the deploy', async ({ page }) => {
+  let deploys = 0;
+  await standInBackend(page, {
+    'ControlService/Status': { scenarioId: 'modbus-lab' },
+    'ControlService/CheckScenario': {
+      problems: [
+        {
+          code: 'image_missing',
+          target: { kind: 'PROBLEM_TARGET_KIND_IMAGE', name: 'node-runner' },
+          message: 'The node-runner image is not built.',
+          remedy: 'Build the images, then deploy again.',
+        },
+      ],
+    },
+  });
+  await page.route('**/heracles.v1.ControlService/Deploy', async (route) => {
+    deploys += 1;
+    await stream(route, []);
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await page.getByRole('button', { name: /^Deploy/ }).click();
+  await expect(page.getByText('The node-runner image is not built.')).toBeVisible();
+  expect(deploys).toBe(0);
+});

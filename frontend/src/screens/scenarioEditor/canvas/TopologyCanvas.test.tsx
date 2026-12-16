@@ -1,0 +1,290 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LINKS, NEAR_BUSES, NEAR_NODES } from '../topology/sampleTopology';
+import { TopologyCanvas } from './TopologyCanvas';
+import { clearClipboard, useCanvas, type CanvasModel } from './useCanvas';
+
+const MODEL: CanvasModel = {
+  nodes: NEAR_NODES.map((n) => ({ ...n, selected: false })),
+  links: LINKS,
+  buses: NEAR_BUSES,
+  drawings: [],
+};
+
+/** The canvas with its state printed, so tests read positions, selection and history. */
+function Harness({ readOnly = false, onNotice }: { readOnly?: boolean; onNotice?: (t: string) => void }) {
+  const canvas = useCanvas(MODEL, 'swat-s1');
+  return (
+    <>
+      <TopologyCanvas
+        canvas={canvas}
+        label="Topology"
+        readOnly={readOnly}
+        {...(onNotice ? { onNotice } : {})}
+      />
+      <output data-testid="state">
+        {JSON.stringify({
+          sel: canvas.selection.nodes,
+          at: Object.fromEntries(canvas.model.nodes.map((n) => [n.node.name, [n.x, n.y]])),
+          links: canvas.model.links.length,
+          names: canvas.model.nodes.map((n) => n.node.name),
+          zoom: canvas.viewport.zoom,
+          undo: canvas.undoLabel ?? '',
+          link: canvas.selectedLink ?? '',
+        })}
+      </output>
+    </>
+  );
+}
+
+interface State {
+  sel: string[];
+  at: Record<string, [number, number]>;
+  links: number;
+  names: string[];
+  zoom: number;
+  undo: string;
+  link: string;
+}
+
+/** The harness's printed state. */
+function state(): State {
+  return JSON.parse(screen.getByTestId('state').textContent) as State;
+}
+
+/** A node's body button. */
+function body(name: string): HTMLElement {
+  const el = document.querySelector<HTMLElement>(`[data-node="${name}"] .sc-topo-node__body`);
+  if (!el) throw new Error(`no ${name}`);
+  return el;
+}
+
+/** An open menu by its label; jsdom never shows a popover, so its accessible name is not computed. */
+function menuNamed(label: string): HTMLElement {
+  const el = document.querySelector<HTMLElement>(`[role="menu"][aria-label="${label}"]`);
+  if (!el) throw new Error(`no menu ${label}`);
+  return el;
+}
+
+/** A pointer gesture from one view point to another; the view sits at the page origin in jsdom. */
+function drag(target: Element, from: [number, number], to: [number, number], init: PointerEventInit = {}) {
+  fireEvent.pointerDown(target, { button: 0, clientX: from[0], clientY: from[1], ...init });
+  fireEvent.pointerMove(window, { clientX: (from[0] + to[0]) / 2, clientY: (from[1] + to[1]) / 2, ...init });
+  fireEvent.pointerMove(window, { clientX: to[0], clientY: to[1], ...init });
+  fireEvent.pointerUp(window, { clientX: to[0], clientY: to[1] });
+}
+
+describe('TopologyCanvas', () => {
+  beforeEach(() => {
+    clearClipboard();
+  });
+
+  it('selects the nodes a box wholly covers, and offers the selection bar', () => {
+    render(<Harness />);
+    const scene = document.querySelector('.sc-topo-scene');
+    if (!scene) throw new Error('no scene');
+    drag(scene, [10, 250], [560, 350]);
+    expect(state().sel).toEqual(['plc-1', 'hmi-1']);
+    expect(screen.getByRole('toolbar', { name: 'Selection' }).textContent).toContain('2 nodes selected');
+  });
+
+  it('selects on click, adds with Shift, and toggles with Ctrl', () => {
+    render(<Harness />);
+    fireEvent.pointerDown(body('plc-1'), { button: 0 });
+    fireEvent.pointerUp(window);
+    fireEvent.pointerDown(body('hmi-1'), { button: 0, shiftKey: true });
+    fireEvent.pointerUp(window);
+    expect(state().sel).toEqual(['plc-1', 'hmi-1']);
+    fireEvent.pointerDown(body('plc-1'), { button: 0, ctrlKey: true });
+    fireEvent.pointerUp(window);
+    expect(state().sel).toEqual(['hmi-1']);
+  });
+
+  it('moves a dragged node on the grid as one undo step', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    drag(body('flow-3'), [600, 500], [737, 525]);
+    expect(state().at['flow-3']).toEqual([720, 500]);
+    expect(state().undo).toBe('Undo move of flow-3');
+    body('flow-3').focus();
+    await user.keyboard('{Control>}z{/Control}');
+    expect(state().at['flow-3']).toEqual([580, 480]);
+  });
+
+  it('moves the selection with the arrows, a grid step or five with Shift', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    body('ecu-1').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(state().at['ecu-1']).toEqual([320, 480]);
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(state().at['ecu-1']).toEqual([320, 580]);
+  });
+
+  it('goes through nodes in reading order with Page Down, selecting each, and jumps with Alt and an arrow', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    body('sw-1').focus();
+    await user.keyboard('{PageDown}');
+    expect(document.activeElement).toBe(body('plc-1'));
+    expect(state().sel).toEqual(['plc-1']);
+    await user.keyboard('{PageUp}');
+    expect(body('sw-1').matches(':focus')).toBe(true);
+    await user.keyboard('{End}{Home}{PageDown}');
+    expect(body('plc-1').matches(':focus')).toBe(true);
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
+    expect(document.activeElement).toBe(body('hmi-1'));
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    expect(document.activeElement).toBe(body('ecu-1'));
+  });
+
+  it('deletes the selected node with its links', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    body('ap-1').focus();
+    await user.keyboard('{Delete}');
+    expect(state().names).not.toContain('ap-1');
+    expect(state().links).toBe(LINKS.length - 2);
+    expect(state().undo).toBe('Undo delete of ap-1');
+  });
+
+  it('copies and pastes with a free name and says what changed', async () => {
+    const user = userEvent.setup();
+    const onNotice = vi.fn();
+    render(<Harness onNotice={onNotice} />);
+    body('hmi-1').focus();
+    await user.keyboard('{Control>}c{/Control}{Control>}v{/Control}');
+    expect(state().names).toContain('hmi-2');
+    expect(state().sel).toEqual(['hmi-2']);
+    expect(onNotice).toHaveBeenCalledWith(expect.stringMatching(/^Pasted 1 node\./));
+  });
+
+  it('links from the keyboard: L lists the nodes that can take the link, Enter draws it', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    body('plc-1').focus();
+    await user.keyboard('l');
+    const picker = screen.getByRole('dialog', { name: 'Link plc-1 eth2' });
+    expect(picker.textContent).toContain('ecu-1');
+    await user.type(screen.getByRole('combobox', { name: 'Filter nodes' }), 'sw');
+    await user.keyboard('{Enter}');
+    expect(state().links).toBe(LINKS.length + 1);
+    expect(state().undo).toMatch(/^Undo link of plc-1 eth2 to sw-1 /);
+    expect(document.activeElement).toBe(body('plc-1'));
+  });
+
+  it('draws a link by dragging from a pin onto a node', () => {
+    render(<Harness />);
+    const pin = document.querySelector('[data-node="plc-1"] [data-pin="eth2"]');
+    if (!pin) throw new Error('no pin');
+    const target = document.querySelector('[data-node="hmi-1"]');
+    document.elementFromPoint = () => target;
+    drag(pin, [160, 260], [400, 300]);
+    expect(state().links).toBe(LINKS.length + 1);
+  });
+
+  it('zooms with Ctrl and the wheel and pans with the wheel alone', () => {
+    render(<Harness />);
+    const root = screen.getByRole('region', { name: 'Topology' });
+    act(() => {
+      root.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: -400, ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(state().zoom).toBeGreaterThan(1);
+    const world = root.querySelector<HTMLElement>('.sc-canvas__world');
+    const before = world?.style.transform;
+    act(() => {
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+    });
+    expect(world?.style.transform).not.toBe(before);
+  });
+
+  it('keeps a deployed topology still: no moves, deletes or selection bar', async () => {
+    const user = userEvent.setup();
+    render(<Harness readOnly />);
+    body('ecu-1').focus();
+    await user.keyboard('{ArrowRight}{Delete}');
+    expect(state().at['ecu-1']).toEqual([300, 480]);
+    expect(state().names).toContain('ecu-1');
+    fireEvent.pointerDown(body('ecu-1'), { button: 0 });
+    fireEvent.pointerDown(body('flow-3'), { button: 0, shiftKey: true });
+    fireEvent.pointerUp(window);
+    expect(screen.queryByRole('toolbar', { name: 'Selection' })).toBeNull();
+  });
+
+  it('keeps keys pressed in a menu away from the canvas', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    fireEvent.contextMenu(body('ecu-1'), { clientX: 320, clientY: 500 });
+    const before = state().at['ecu-1'];
+    await user.keyboard('{ArrowDown}');
+    expect(state().at['ecu-1']).toEqual(before);
+  });
+
+  it('opens a node menu on right click with the node selected, and acts on the selection', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    fireEvent.contextMenu(body('ecu-1'), { clientX: 320, clientY: 500 });
+    const menu = menuNamed('Actions for ecu-1');
+    expect(state().sel).toEqual(['ecu-1']);
+    expect(within(menu).getByRole('menuitem', { name: /Configure/, hidden: true })).toBeTruthy();
+    await user.click(within(menu).getByRole('menuitem', { name: /Delete/, hidden: true }));
+    expect(state().names).not.toContain('ecu-1');
+  });
+
+  it('opens the canvas menu from the keyboard, with Paste here waiting for a copy', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const root = screen.getByRole('region', { name: 'Topology' });
+    root.focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    const menu = menuNamed('Canvas actions');
+    const paste = within(menu).getByRole('menuitem', { name: /Paste here/, hidden: true });
+    expect(paste.getAttribute('aria-disabled')).toBe('true');
+    expect(paste.textContent).toContain('Copy nodes or drawings first.');
+  });
+
+  it('shows the topology actions as unavailable in a deployed node menu', () => {
+    render(<Harness readOnly />);
+    fireEvent.contextMenu(body('ecu-1'), { clientX: 320, clientY: 500 });
+    const menu = menuNamed('Actions for ecu-1');
+    const del = within(menu).getByRole('menuitem', { name: /Delete/, hidden: true });
+    expect(del.getAttribute('aria-disabled')).toBe('true');
+    expect(del.textContent).toContain('Stop the scenario to change the topology.');
+  });
+
+  it('selects a link by its line, deletes it with Delete, and offers it in a right-click menu', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const before = state().links;
+    const hit = document.querySelector<SVGPathElement>('[data-link]');
+    if (!hit) throw new Error('no link hit target');
+    const key = hit.dataset.link ?? '';
+    fireEvent.pointerDown(hit, { button: 0, pointerId: 1 });
+    expect(state().link).toBe(key);
+    fireEvent.contextMenu(hit, { clientX: 300, clientY: 200 });
+    expect(menuNamed('Link actions').textContent).toContain('Delete link');
+    // Esc closes the menu without reaching the canvas, so the link stays selected.
+    await user.keyboard('{Escape}');
+    expect(state().link).toBe(key);
+    screen.getByRole('region', { name: 'Topology' }).focus();
+    await user.keyboard('{Delete}');
+    expect(state().links).toBe(before - 1);
+    expect(state().undo).toMatch(/^Undo delete of link /);
+  });
+
+  it('opens an interface from its pin with a double click', () => {
+    const onOpenInterface = vi.fn();
+    function WithPins() {
+      const canvas = useCanvas(MODEL, 'swat-s1');
+      return <TopologyCanvas canvas={canvas} label="Topology" onOpenInterface={onOpenInterface} />;
+    }
+    render(<WithPins />);
+    const pin = document.querySelector<HTMLElement>('[data-node="plc-1"] [data-pin="eth1"]');
+    if (!pin) throw new Error('no eth1 pin on plc-1');
+    fireEvent.doubleClick(pin);
+    expect(onOpenInterface).toHaveBeenCalledWith('plc-1', 'eth1');
+  });
+});

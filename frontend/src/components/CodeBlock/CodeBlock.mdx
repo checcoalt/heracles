@@ -1,0 +1,51 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './CodeBlock.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# CodeBlock
+
+Monospace text that keeps its lines, under a caption bar with a Copy button that copies all of it.
+
+In code: `<CodeBlock code={fixHint} variant="shell" />` or `<CodeBlock language="yaml" code={yaml} caption="node.yaml" />`
+
+## When to use
+
+- Text the user reads exactly or pastes elsewhere: a command to run on the host (Diagnostics' fix
+  commands), a file or a fragment of one (a node's YAML, an observed run's request), a tutorial's
+  code.
+- Not for one value inside a sentence or a table cell: use Identifier.
+- Not for a live or long log with levels: use LogView.
+
+## Variants
+
+| Variant          | How                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| `code` (default) | the caption names the language or the file ("YAML", "config.toml"); without one it says Code.         |
+| `shell`          | the caption defaults to "Run on the host"; lines that start with `#` are comments, in secondary text. |
+
+## States
+
+| State        | How                                                                                    |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Default      | caption, Copy, the text on the sunken ground.                                          |
+| Copied       | the button says Copied with a tick in `success-fg` for 2 s; a status line says Copied. |
+| Copy refused | a line under the bar says to select the text and press Ctrl+C.                         |
+| Long line    | the line scrolls sideways inside the block, never the page.                            |
+| Capped       | with `maxLines`, longer text scrolls inside the block.                                 |
+
+## Behavior
+
+- **Copy** copies the text exactly as given, comments included: a shell ignores them, and they
+  explain the command where it is pasted.
+- **Keyboard:** the text area is focusable and named by the caption, so arrow keys scroll it.
+- **Growth:** at 200% text the caption wraps and the text scrolls; nothing is cut.
+
+## Rules
+
+- ASCII only in the text, as everywhere.
+- One task per block: a fix that needs two steps in different places gets two blocks.
+
+## The consumer provides
+
+The text, the variant, a caption when it is not a shell command, and an optional height cap.

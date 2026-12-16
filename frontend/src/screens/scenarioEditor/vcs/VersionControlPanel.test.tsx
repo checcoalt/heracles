@@ -1,0 +1,404 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../../components';
+import { SampleGitHubProvider, mockSession } from '../../../features/github';
+import {
+  AHEAD_WITH_CHANGES,
+  BEHIND,
+  DIVERGED_UNREACHABLE,
+  LOCAL_ONLY,
+  NOT_LINKED,
+  ON_BASE,
+  READY_TO_PUSH,
+  UP_TO_DATE,
+  SAMPLE_PULL_REQUESTS,
+} from './sampleVcs';
+import { sampleRepositoryBrowse } from '../../../features/scenarios/sampleScenarios';
+import type { CommitResult, VcsStatus } from './types';
+import { VersionControlPanel, type VersionControlPanelProps } from './VersionControlPanel';
+import { branchNameProblem } from './vcsText';
+
+const noop = () => undefined;
+
+function renderPanel(
+  status: VcsStatus,
+  props: Partial<VersionControlPanelProps> = {},
+  session: 'authorized' | 'unauthenticated' = 'authorized',
+) {
+  const wrap = (children: ReactNode) => (
+    <ToastProvider>
+      <SampleGitHubProvider initial={mockSession(session)} userDelayMs={10}>
+        {children}
+      </SampleGitHubProvider>
+    </ToastProvider>
+  );
+  return render(
+    wrap(
+      <VersionControlPanel
+        status={status}
+        onSwitchBranch={noop}
+        onCreateBranch={noop}
+        onFetch={noop}
+        onPull={noop}
+        onPush={noop}
+        pullRequests={SAMPLE_PULL_REQUESTS}
+        browse={sampleRepositoryBrowse()}
+        onCommit={() => 'committed'}
+        onLinkGitHub={noop}
+        onLinkLocal={noop}
+        {...props}
+      />,
+    ),
+  );
+}
+
+/** Opens the branch menu and waits for it to take focus. */
+async function openBranchMenu(name: string) {
+  const trigger = screen.getByRole('button', { name });
+  await userEvent.click(trigger);
+  const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+  if (!menu) throw new Error('no menu');
+  return menu;
+}
+
+describe('vcs text', () => {
+  it('refuses branch names Git does not take', () => {
+    expect(branchNameProblem('', [])).toBe('Enter a name for the branch.');
+    expect(branchNameProblem('my branch', [])).toMatch(/no spaces/);
+    expect(branchNameProblem('a..b', [])).toMatch(/no two dots/);
+    expect(branchNameProblem('-x', [])).toMatch(/Start and end/);
+    expect(branchNameProblem('main', ['main'])).toBe('There is already a branch named main.');
+    expect(branchNameProblem('try/new-setpoints', ['main'])).toBeUndefined();
+  });
+});
+
+/** The step names in order, each with its state word for screen readers. */
+const stepStates = () =>
+  [
+    ...screen
+      .getByRole('list', { name: 'From your changes to a pull request' })
+      .querySelectorAll(':scope > li .hs-step__title'),
+  ].map((t) => t.textContent);
+
+describe('VersionControlPanel steps', () => {
+  it('shows where the scenario stands and makes Commit the step to do with changes pending', () => {
+    renderPanel(AHEAD_WITH_CHANGES);
+    expect(screen.getByText('from main')).toBeTruthy();
+    expect(screen.getByText('octo-lab/swat-s1')).toBeTruthy();
+    expect(screen.getByText('4 changes not in a commit')).toBeTruthy();
+    expect(stepStates()).toEqual([
+      'In progress: Commit',
+      'Not started: Publish to GitHub',
+      'Not started: Propose to main',
+    ]);
+    const changes = screen.getByRole('list', { name: '4 changes not committed' });
+    expect(within(changes).getAllByRole('listitem')[3]?.textContent).toBe(
+      'RRenamed: files/notes/README.mdfrom files/README.mdrenamed',
+    );
+    const primaries = document.querySelectorAll('.hs-btn--primary');
+    expect(primaries).toHaveLength(1);
+    expect(primaries[0]?.textContent).toBe('Review and commit');
+  });
+
+  it('moves to Publish once committed, with the commits it will send', () => {
+    renderPanel(READY_TO_PUSH);
+    expect(screen.getByText('1 commit only on this machine')).toBeTruthy();
+    expect(stepStates()[0]).toBe('Done: Commit');
+    expect(
+      within(screen.getByRole('list', { name: 'Commits to send' })).getAllByRole('listitem'),
+    ).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Review and push' }).className).toContain('hs-btn--primary');
+  });
+
+  it('asks to pull first when GitHub is ahead', async () => {
+    const onPull = vi.fn();
+    renderPanel(BEHIND, { onPull });
+    expect(screen.getByText('GitHub has 2 newer commits')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Pull 2 commits' }));
+    expect(onPull).toHaveBeenCalledOnce();
+  });
+
+  it('puts a problem with GitHub first in the sync line', () => {
+    renderPanel(DIVERGED_UNREACHABLE);
+    expect(screen.getByText('GitHub not reachable, as of 14:02')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Pull/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /push/i })).toBeNull();
+  });
+
+  it('offers a pull request once the work branch is published, and opens it as previewed', async () => {
+    const create = vi.fn(() =>
+      Promise.resolve({ number: 7, url: 'https://github.com/o/r/pull/7', reused: false }),
+    );
+    renderPanel(UP_TO_DATE, { pullRequests: { preview: SAMPLE_PULL_REQUESTS.preview, create } });
+    expect(screen.getByText('Up to date with GitHub')).toBeTruthy();
+    expect(stepStates().slice(0, 2)).toEqual(['Done: Commit', 'Done: Publish to GitHub']);
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    const dialog = screen.getByRole('dialog', { name: 'Open a pull request' });
+    const title = await within(dialog).findByRole('textbox', { name: 'Title' });
+    expect((title as HTMLInputElement).value).toBe('Tune the inlet valve model');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open pull request' }));
+    expect(create).toHaveBeenCalledWith(
+      { binding: 'b1', headSha: 'aaaa', baseSha: 'bbbb' },
+      { title: 'Tune the inlet valve model', body: 'Two commits from Heracles.' },
+    );
+    expect(await screen.findByText('Opened pull request #7')).toBeTruthy();
+  });
+
+  it('shows the pull request already open instead of opening another', async () => {
+    const open = { number: 3, url: 'https://github.com/o/r/pull/3', title: 'Earlier work' };
+    renderPanel(UP_TO_DATE, {
+      pullRequests: {
+        preview: async () => ({ ...(await SAMPLE_PULL_REQUESTS.preview()), open }),
+        create: SAMPLE_PULL_REQUESTS.create,
+      },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    expect(await screen.findByRole('link', { name: 'Earlier work' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+  });
+
+  it('asks to check GitHub when the remote was never verified', () => {
+    renderPanel({
+      ...UP_TO_DATE,
+      ...(UP_TO_DATE.remote && { remote: { ...UP_TO_DATE.remote, freshness: 'unknown' } }),
+    });
+    expect(screen.getByText('Not checked with GitHub yet')).toBeTruthy();
+    expect(screen.getByText('Check GitHub to compare this branch with its copy there.')).toBeTruthy();
+  });
+
+  it('on the base branch, proposing starts with a new branch', async () => {
+    renderPanel(ON_BASE);
+    expect(screen.getByText('You are on main: start a branch to propose changes to it.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'New branch' }));
+    expect(screen.getByRole('dialog', { name: 'New branch from main' })).toBeTruthy();
+  });
+
+  it('skips publishing and proposing for a repository on this machine only', () => {
+    renderPanel(LOCAL_ONLY);
+    expect(stepStates().slice(1)).toEqual(['Skipped: Publish to GitHub', 'Skipped: Propose to main']);
+    expect(screen.queryByRole('button', { name: 'Check GitHub' })).toBeNull();
+  });
+
+  it('asks to connect a GitHub account before publishing', async () => {
+    renderPanel(READY_TO_PUSH, {}, 'unauthenticated');
+    expect(screen.getByText('Connect a GitHub account to check and send commits.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check GitHub' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Connect GitHub account' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('shows the history in its own tab', async () => {
+    renderPanel(AHEAD_WITH_CHANGES);
+    await userEvent.click(screen.getByRole('tab', { name: /History/ }));
+    const history = screen.getByRole('list', { name: 'History of tune-valve' });
+    expect(within(history).getAllByText('Only here')).toHaveLength(1);
+    expect(within(history).getAllByText('On GitHub')).toHaveLength(3);
+  });
+
+  it('offers the two ways to link when not under version control', () => {
+    renderPanel(NOT_LINKED);
+    expect(screen.getByText('Not under version control')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Link to GitHub' }).className).toContain('hs-btn--primary');
+  });
+
+  it('links to a local repository once the path, branch and folder are chosen', async () => {
+    const onLinkLocal = vi.fn();
+    renderPanel(NOT_LINKED, { onLinkLocal });
+    await userEvent.click(screen.getByRole('button', { name: 'Link to a local repository' }));
+    const dialog = screen.getByRole('dialog', { name: 'Link to a local repository' });
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Repository path' }),
+      '/home/you/labs/plants',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Find scenarios' }));
+    await within(dialog).findByText(/^On main:/);
+    const folder = within(dialog).getByRole('textbox', { name: 'Scenario folder' });
+    await userEvent.clear(folder);
+    await userEvent.type(folder, 'scenarios/new-lab');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Link' }));
+    expect(onLinkLocal).toHaveBeenCalledWith({
+      path: '/home/you/labs/plants',
+      branch: 'main',
+      scenarioPath: 'scenarios/new-lab',
+    });
+    expect(await screen.findByText('The scenario is under version control.')).toBeTruthy();
+  });
+
+  it('keeps the link dialog open with the reason when the backend refuses', async () => {
+    const onLinkLocal = vi.fn(() => Promise.reject(new Error('The folder holds another scenario.')));
+    renderPanel(NOT_LINKED, { onLinkLocal });
+    await userEvent.click(screen.getByRole('button', { name: 'Link to a local repository' }));
+    const dialog = screen.getByRole('dialog', { name: 'Link to a local repository' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Repository path' }), '/r');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Find scenarios' }));
+    // The branch's scenarios are listed: the first is the folder proposed, filled in a moment later.
+    await within(dialog).findByText(/^On main:/);
+    const folder = within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Scenario folder' });
+    await waitFor(() => {
+      expect(folder.value).not.toBe('');
+    });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Link' }));
+    expect(await within(dialog).findByText('The folder holds another scenario.')).toBeTruthy();
+  });
+
+  it('tells a failed action in a toast', async () => {
+    const onFetch = vi.fn(() => Promise.reject(new Error('GitHub is not reachable.')));
+    renderPanel(UP_TO_DATE, { onFetch });
+    await userEvent.click(screen.getByRole('button', { name: 'Check GitHub' }));
+    expect(await screen.findByText('Could not check GitHub.')).toBeTruthy();
+    expect(screen.getByText('GitHub is not reachable.')).toBeTruthy();
+  });
+
+  it('shows Retry when the state could not be read', async () => {
+    const onRetry = vi.fn();
+    renderPanel(AHEAD_WITH_CHANGES, { error: 'Timed out.', onRetry });
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('VersionControlPanel branches', () => {
+  it('lists branches with where they live and refuses to switch with changes, saying why', async () => {
+    const onSwitchBranch = vi.fn();
+    renderPanel(AHEAD_WITH_CHANGES, { onSwitchBranch });
+    const menu = await openBranchMenu('tune-valve');
+    expect(within(menu).getByText('base, on GitHub')).toBeTruthy();
+    expect(within(menu).getByText('2 commits only here')).toBeTruthy();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
+    expect(onSwitchBranch).not.toHaveBeenCalled();
+    expect(screen.getByText(/switching needs the 4 changes committed first/).getAttribute('role')).toBe(
+      'alert',
+    );
+  });
+
+  it('switches when everything is committed', async () => {
+    const onSwitchBranch = vi.fn();
+    renderPanel(UP_TO_DATE, { onSwitchBranch });
+    const menu = await openBranchMenu('tune-valve');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
+    expect(onSwitchBranch).toHaveBeenCalledWith('main');
+  });
+
+  it('validates a new branch name on blur and on submit', async () => {
+    const onCreateBranch = vi.fn();
+    renderPanel(UP_TO_DATE, { onCreateBranch });
+    const menu = await openBranchMenu('tune-valve');
+    await userEvent.click(
+      within(menu).getByRole('menuitem', { name: 'New branch from tune-valve', hidden: true }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'New branch from tune-valve' });
+    const field = within(dialog).getByRole('textbox', { name: 'Branch name' });
+    await userEvent.type(field, 'my branch');
+    expect(within(dialog).queryByText(/no spaces/)).toBeNull();
+    await userEvent.tab();
+    expect(within(dialog).getByText(/no spaces/)).toBeTruthy();
+    await userEvent.clear(field);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create branch' }));
+    expect(within(dialog).getByText('Enter a name for the branch.')).toBeTruthy();
+    await userEvent.type(field, 'try-setpoints{Enter}');
+    expect(onCreateBranch).toHaveBeenCalledWith('try-setpoints');
+  });
+});
+
+describe('VersionControlPanel commit review', () => {
+  it('requires a message, shows the diff of the selected change, and commits the prepared changes', async () => {
+    const onCommit = vi.fn((): CommitResult => 'committed');
+    renderPanel(AHEAD_WITH_CHANGES, {
+      onCommit,
+      onPrepareCommit: () => ({ id: 'prep-1', branch: 'tune-valve', changes: AHEAD_WITH_CHANGES.changes }),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    const dialog = screen.getByRole('dialog', { name: 'Commit 4 changes to tune-valve' });
+    expect(within(dialog).getByText('Recorded locally; Push sends them to GitHub later.')).toBeTruthy();
+    expect(within(dialog).getByRole('region', { name: 'Changes to files/plc/plant.py' })).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: /plc2\.st/ }));
+    expect(within(dialog).getByRole('region', { name: 'Changes to files/plc/plc2.st' })).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Commit 4 changes' }));
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(within(dialog).getByText(/Write a message that says what changed/)).toBeTruthy();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Commit message' }), 'Tune the valve');
+    expect(within(dialog).queryByText(/Write a message that says what changed/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Commit 4 changes' }));
+    expect(onCommit).toHaveBeenCalledWith('prep-1', 'Tune the valve');
+    expect(screen.queryByRole('dialog', { name: 'Commit 4 changes to tune-valve' })).toBeNull();
+  });
+
+  it('keeps the message typed in the panel and gives back the edited one on Cancel', async () => {
+    renderPanel(AHEAD_WITH_CHANGES);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Commit message' }), 'First');
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    const dialog = screen.getByRole('dialog');
+    const field = within(dialog).getByRole('textbox', { name: 'Commit message' });
+    expect((field as HTMLTextAreaElement).value).toBe('First');
+    await userEvent.type(field, ' draft');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Commit message' }).value).toBe(
+      'First draft',
+    );
+  });
+
+  it('refuses a stale commit and prepares it again on Review again', async () => {
+    let n = 0;
+    const onPrepareCommit = vi.fn(() => ({
+      id: `prep-${String(++n)}`,
+      branch: 'tune-valve',
+      changes: AHEAD_WITH_CHANGES.changes,
+    }));
+    const onCommit = vi.fn((id: string): CommitResult => (id === 'prep-1' ? 'stale' : 'committed'));
+    renderPanel(AHEAD_WITH_CHANGES, { onCommit, onPrepareCommit, initial: { message: 'Tune' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Commit 4 changes' }));
+    expect(within(dialog).getByText('The scenario changed since you reviewed it.')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Commit 4 changes' }));
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(within(dialog).getByText('Review the changes again first.')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Review again' }));
+    expect(onPrepareCommit).toHaveBeenCalledTimes(2);
+    expect(within(dialog).queryByText('The scenario changed since you reviewed it.')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Commit 4 changes' }));
+    expect(onCommit).toHaveBeenLastCalledWith('prep-2', 'Tune');
+  });
+});
+
+describe('VersionControlPanel push', () => {
+  it('previews the commits it will send, then pushes', async () => {
+    const onPush = vi.fn();
+    renderPanel(READY_TO_PUSH, { onPush });
+    await userEvent.click(screen.getByRole('button', { name: 'Review and push' }));
+    const dialog = screen.getByRole('dialog', { name: 'Push 1 commit to GitHub' });
+    const list = within(dialog).getByRole('list', { name: 'Commits to push' });
+    expect(within(list).getByText('Tune the inlet valve model')).toBeTruthy();
+    expect(onPush).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Push 1 commit' }));
+    expect(onPush).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog', { name: 'Push 1 commit to GitHub' })).toBeNull();
+  });
+
+  it('prepares the commit with the secrets in clear only when asked, and warns in the review', async () => {
+    const onPrepareCommit = vi.fn((includeSecrets: boolean) => ({
+      id: 'prep-1',
+      branch: 'tune-valve',
+      changes: AHEAD_WITH_CHANGES.changes,
+      ...(includeSecrets && { includeSecrets }),
+    }));
+    renderPanel(AHEAD_WITH_CHANGES, { onPrepareCommit, initial: { message: 'Tune' } });
+    await userEvent.click(screen.getByRole('checkbox', { name: /Include secrets/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    expect(onPrepareCommit).toHaveBeenCalledWith(true);
+    expect(within(screen.getByRole('dialog')).getByText('This commit holds secrets in clear')).toBeTruthy();
+  });
+
+  it('warns of a push that may not have reached GitHub and verifies it', async () => {
+    const remote = AHEAD_WITH_CHANGES.remote;
+    if (!remote) throw new Error('sample without a remote');
+    const onReconcile = vi.fn(() => Promise.resolve('The push reached GitHub.'));
+    renderPanel({ ...AHEAD_WITH_CHANGES, remote: { ...remote, uncertain: 'push' } }, { onReconcile });
+    expect(screen.getByText('The last push may not have reached GitHub.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Verify on GitHub' }));
+    expect(onReconcile).toHaveBeenCalledOnce();
+    expect(await screen.findByText('The push reached GitHub.')).toBeTruthy();
+  });
+});

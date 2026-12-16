@@ -1,0 +1,675 @@
+/* Topology: nodes at two zooms, their pins, the pin card, links, buses and the static scene. */
+
+/* Category color of a node, for its tile, icon and selection. */
+.sc-topo-cat--field {
+  --sc-cat: var(--category-field-fg);
+}
+
+.sc-topo-cat--control {
+  --sc-cat: var(--category-control-fg);
+}
+
+.sc-topo-cat--network {
+  --sc-cat: var(--category-network-fg);
+}
+
+.sc-topo-cat--services {
+  --sc-cat: var(--category-services-fg);
+}
+
+.sc-topo-cat--endpoints {
+  --sc-cat: var(--category-endpoints-fg);
+}
+
+.sc-topo-cat--engineering {
+  --sc-cat: var(--category-engineering-fg);
+}
+
+.sc-topo-cat--attack {
+  --sc-cat: var(--category-attack-fg);
+}
+
+.sc-topo-cat--defense {
+  --sc-cat: var(--category-defense-fg);
+}
+
+.sc-topo-cat--debugging {
+  --sc-cat: var(--category-debugging-fg);
+}
+
+.sc-topo-cat--custom {
+  --sc-cat: var(--category-custom-fg);
+}
+
+/* Node: a fixed box per zoom, so rows keep their rhythm. */
+.sc-topo-node {
+  position: relative;
+  height: calc(var(--space-16) + var(--space-4));
+  font-family: var(--type-data-family);
+  color: var(--text-primary);
+}
+
+.sc-topo-node--card {
+  width: calc(var(--space-16) * 3 + var(--space-12));
+}
+
+.sc-topo-node--symbol {
+  width: calc(var(--space-16) + var(--space-4));
+}
+
+.sc-topo-node__body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 var(--space-5);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--easing-standard),
+    box-shadow var(--duration-fast) var(--easing-standard);
+}
+
+.sc-topo-node:hover .sc-topo-node__body {
+  border-color: var(--border-control-hover);
+}
+
+.sc-topo-node.is-selected .sc-topo-node__body {
+  border-color: var(--sc-cat);
+  outline: var(--size-border-thin) solid var(--sc-cat);
+  outline-offset: 0;
+  box-shadow: 0 0 var(--space-4) color-mix(in srgb, var(--sc-cat) 35%, transparent);
+}
+
+.sc-topo-node__body:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* The icon tile: 40 px on the card; far away the whole symbol is the tile, twice as large. */
+.sc-topo-node__tile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-10);
+  height: var(--space-10);
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  border: var(--size-border-thin) solid color-mix(in srgb, var(--sc-cat) 35%, transparent);
+  background: color-mix(in srgb, var(--sc-cat) 18%, transparent);
+}
+
+.sc-topo-node__icon {
+  width: var(--size-icon-lg);
+  height: var(--size-icon-lg);
+  color: var(--sc-cat);
+}
+
+.sc-topo-node--symbol .sc-topo-node__body {
+  justify-content: center;
+  padding: 0;
+  border-color: color-mix(in srgb, var(--sc-cat) 35%, transparent);
+  border-radius: calc(var(--radius-md) * 2);
+  background: color-mix(in srgb, var(--sc-cat) 18%, var(--bg-surface));
+}
+
+.sc-topo-node--symbol .sc-topo-node__tile {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: none;
+}
+
+.sc-topo-node--symbol .sc-topo-node__icon {
+  width: calc(var(--size-icon-lg) * 2);
+  height: calc(var(--size-icon-lg) * 2);
+}
+
+/* An AI actor: a badge on the tile's corner. */
+.sc-topo-node__actor {
+  position: absolute;
+  right: calc(-1 * var(--space-1));
+  bottom: calc(-1 * var(--space-1));
+  display: grid;
+  place-items: center;
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  box-shadow: 0 0 0 var(--size-border-thick) var(--bg-surface);
+}
+
+.sc-topo-node__actor .hs-icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.sc-topo-node__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  min-width: 0;
+}
+
+.sc-topo-node__name {
+  overflow: hidden;
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-code-line);
+  white-space: nowrap;
+}
+
+.sc-topo-node__type {
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-label-line);
+  white-space: nowrap;
+}
+
+/* Far away: the name and state under the symbol. */
+.sc-topo-node__label {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-half);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.sc-topo-node__more {
+  position: absolute;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-caption-size);
+  transform: translate(-50%, -50%);
+}
+
+/* The node's actions, above it, on hover, focus or selection. */
+.sc-topo-node__actions {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-6));
+  display: flex;
+  gap: var(--space-half);
+  padding: var(--space-half);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+}
+
+/* Too near the top of the view for the bar to fit above: it goes under the node. */
+.sc-topo-node--actions-below .sc-topo-node__actions {
+  top: calc(100% + var(--space-6));
+  bottom: auto;
+}
+
+/* Fanned signals: the linked ones beside their group, named, then how many are left. */
+.sc-topo-node__fan {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transform: translateY(-50%);
+  font-family: var(--type-code-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sc-topo-node__fan--start {
+  right: calc(100% + var(--space-6));
+  align-items: flex-end;
+}
+
+.sc-topo-node__fan--end {
+  left: calc(100% + var(--space-6));
+}
+
+/* The labels touch, so what lies under them (a neighbor node) does not show between two of them. */
+.sc-topo-node__fan li {
+  display: flex;
+  padding: var(--space-half) var(--space-1);
+  background: var(--bg-canvas);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sc-topo-node__fan--end li {
+  flex-direction: row-reverse;
+}
+
+.sc-topo-node__fan-mark {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-2);
+  background: var(--text-secondary);
+  transform: rotate(45deg) scale(0.75);
+}
+
+.sc-topo-node__fan-rest {
+  color: var(--text-secondary);
+}
+
+/* Pin: a 24 px target around a 10 px mark, centered on its point of the edge. */
+.sc-topo-pin {
+  position: absolute;
+  z-index: var(--z-raised);
+  display: grid;
+  place-items: center;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  margin: calc(var(--size-target-min) / -2) 0 0 calc(var(--size-target-min) / -2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  cursor: crosshair;
+}
+
+.sc-topo-pin:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: 0;
+}
+
+.sc-topo-mark {
+  width: calc(var(--space-2) + var(--space-half));
+  height: calc(var(--space-2) + var(--space-half));
+  overflow: visible;
+  transition: transform var(--duration-fast) var(--easing-standard);
+}
+
+.sc-topo-mark circle,
+.sc-topo-mark rect {
+  fill: var(--bg-canvas);
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.sc-topo-mark.is-linked circle,
+.sc-topo-mark.is-linked rect {
+  fill: currentcolor;
+}
+
+.sc-topo-mark .sc-topo-mark__monitor {
+  fill: none;
+  stroke-dasharray: 2 2;
+}
+
+.sc-topo-mark--ethernet {
+  color: var(--canvas-ethernet);
+}
+
+.sc-topo-mark--wifi {
+  color: var(--canvas-wifi);
+}
+
+.sc-topo-mark--can {
+  color: var(--canvas-can);
+}
+
+.sc-topo-mark--signal {
+  color: var(--text-secondary);
+}
+
+.sc-topo-pin:hover .sc-topo-mark,
+.sc-topo-pin.is-open .sc-topo-mark {
+  transform: scale(1.4);
+}
+
+/* While a link is dragged: a halo on pins that can take it, struck through on those that cannot. */
+.sc-topo-pin.is-valid::before {
+  position: absolute;
+  inset: var(--space-half);
+  border: var(--size-border-thick) solid var(--accent-fg);
+  border-radius: var(--radius-full);
+  background: var(--accent-tint);
+  content: '';
+}
+
+.sc-topo-pin.is-invalid .sc-topo-mark {
+  color: var(--border-control);
+}
+
+.sc-topo-pin.is-invalid::after {
+  position: absolute;
+  width: var(--space-4);
+  height: var(--size-border-thick);
+  background: var(--text-secondary);
+  content: '';
+  transform: rotate(-45deg);
+}
+
+.sc-topo-pin__count {
+  position: absolute;
+  top: 50%;
+  color: var(--text-secondary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  transform: translateY(-50%);
+}
+
+.sc-topo-pin__count--start {
+  right: calc(100% - var(--space-1));
+}
+
+.sc-topo-pin__count--end {
+  left: calc(100% - var(--space-1));
+}
+
+/* Pin card: read only, in the top layer, a notch pointing at its pin. */
+.sc-topo-card {
+  position: fixed;
+  inset: auto;
+  width: calc(var(--space-16) * 4 + var(--space-8));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-caption-size);
+}
+
+.sc-topo-card::after {
+  position: absolute;
+  left: calc(var(--sc-notch, var(--space-4)) - var(--space-1) - var(--space-half));
+  width: var(--space-3);
+  height: var(--space-3);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-raised);
+  content: '';
+  transform: rotate(45deg);
+}
+
+.sc-topo-card[data-side='above']::after {
+  bottom: calc(-1 * var(--space-1) - var(--space-half));
+  border-top: 0;
+  border-left: 0;
+}
+
+.sc-topo-card[data-side='below']::after {
+  top: calc(-1 * var(--space-1) - var(--space-half));
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.sc-topo-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-topo-card__name {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  font-weight: var(--weight-medium);
+}
+
+.sc-topo-card__medium {
+  color: var(--text-secondary);
+}
+
+.sc-topo-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.sc-topo-card__status .hs-icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.sc-topo-card__status--neutral,
+.sc-topo-card__status--progress {
+  color: var(--text-secondary);
+}
+
+.sc-topo-card__status--success {
+  color: var(--success-fg);
+}
+
+.sc-topo-card__status--warning {
+  color: var(--warning-fg);
+}
+
+.sc-topo-card__body {
+  padding: var(--space-2) var(--space-3);
+}
+
+.sc-topo-card__value {
+  font-family: var(--type-code-family);
+  overflow-wrap: anywhere;
+}
+
+.sc-topo-card__value--muted {
+  color: var(--text-secondary);
+}
+
+.sc-topo-card__value--warning {
+  color: var(--warning-fg);
+}
+
+.sc-topo-card__foot {
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--size-border-thin) solid var(--border-divider);
+  color: var(--text-secondary);
+}
+
+/* Links: the medium in both color and line. */
+.sc-topo-link path {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.sc-topo-link--ethernet path {
+  stroke: var(--canvas-ethernet);
+}
+
+.sc-topo-link--wifi path {
+  stroke: var(--canvas-wifi);
+  stroke-dasharray: 7 5;
+}
+
+.sc-topo-link--can path {
+  stroke: var(--canvas-can);
+  stroke-width: 6;
+}
+
+.sc-topo-link--can .sc-topo-link__core {
+  stroke: var(--bg-canvas);
+  stroke-width: 2;
+}
+
+.sc-topo-link.is-selected path:not(.sc-topo-link__core) {
+  stroke: var(--accent-fg);
+}
+
+/* Under the pointer a link is thicker, so it can be followed where it runs beside others. */
+.sc-topo-link.is-hover path:not(.sc-topo-link__core) {
+  stroke-width: 4;
+}
+
+.sc-topo-link--signal {
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 1.5;
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+}
+
+/* CAN bus: a bar its members tap, its name and rate under it. */
+.sc-topo-bus {
+  position: absolute;
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--canvas-can);
+}
+
+.sc-topo-bus__label {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  display: flex;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-caption-size);
+  white-space: nowrap;
+}
+
+/*
+ * Scene: the dot grid, then its layers from the bottom: areas and boundaries, buses, links, flows,
+ * nodes, notes and labels, the selected node, the node under the pointer or with focus (with its
+ * signal labels and its action bar), and the outlines of a drag. Layers without a number here
+ * stack in document order under the first numbered one.
+ */
+.sc-topo-scene {
+  --sc-layer-node: 1;
+  --sc-layer-over: 2;
+  --sc-layer-node-selected: 3;
+  --sc-layer-node-active: 4;
+  --sc-layer-top: 5;
+
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--canvas-grid) 1px, transparent 1px);
+  background-size: var(--space-5) var(--space-5);
+}
+
+.sc-topo-scene__links,
+.sc-topo-scene__hits {
+  position: absolute;
+  inset: 0;
+
+  /* A link may leave the scene's box, toward a node placed left of or above its origin. */
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* The pointer target of a link: wider than the line, never painted. */
+.sc-topo-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: var(--space-3);
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.sc-topo-scene__node {
+  position: absolute;
+  z-index: var(--sc-layer-node);
+}
+
+.sc-topo-scene__node:has(.sc-topo-node.is-selected) {
+  z-index: var(--sc-layer-node-selected);
+}
+
+/* The node in use comes forward with its signal labels and its action bar, over its neighbors. */
+.sc-topo-scene__node:hover,
+.sc-topo-scene__node:focus-within {
+  z-index: var(--sc-layer-node-active);
+}
+
+.sc-topo-scene__chip {
+  position: absolute;
+  padding: 0 var(--space-1);
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  font-family: var(--type-code-family);
+  font-size: var(--type-caption-size);
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-topo-node__body,
+  .sc-topo-mark {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .sc-topo-mark circle,
+  .sc-topo-mark rect {
+    stroke: CanvasText;
+  }
+
+  .sc-topo-node.is-selected .sc-topo-node__body {
+    border-color: Highlight;
+  }
+
+  /* The trunk is a filled bar: its fill is dropped here, so it is drawn as an edge. */
+  .sc-topo-bus {
+    border: var(--size-border-thin) solid CanvasText;
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
+.sc-topo-bus__label--button {
+  /* A target of at least 24 px, as tall as a pin's. */
+  min-height: var(--size-target-min);
+  align-items: center;
+  cursor: pointer;
+}
+
+.sc-topo-bus__label--button:hover {
+  color: var(--text-primary);
+}
+
+.sc-topo-bus__label--button:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* An invisible bridge under the action bar, over the upper half of the gap, so the pointer keeps the
+   node's hover on its way up; the lower half stays clear for the top pins. */
+.sc-topo-node__actions::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: var(--space-3);
+}

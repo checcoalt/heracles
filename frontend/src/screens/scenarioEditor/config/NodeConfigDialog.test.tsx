@@ -1,0 +1,239 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { SAMPLE_MODEL } from '../canvas/sampleModel';
+import { NodeConfigDialog } from './NodeConfigDialog';
+import { SecretField } from './SecretField';
+
+const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
+if (!plc) throw new Error('the sample has no OpenPLC');
+const CTX = {
+  aps: [],
+  buses: ['can-a'],
+  files: ['plc/plc1.st'],
+  dnsNodes: [],
+  protocols: [{ id: 'modbus_tcp', label: 'Modbus TCP', address: '{space}:{offset}' }],
+};
+const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`), hidden: true });
+
+// It mounts the whole dialog: slow under a loaded test run.
+describe('NodeConfigDialog', { timeout: 15_000 }, () => {
+  it('saves a renamed node with its program', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog
+        node={plc}
+        taken={new Set(['sw-1'])}
+        ctx={CTX}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    const name = screen.getByRole('textbox', { name: 'Name', hidden: true });
+    await user.clear(name);
+    await user.type(name, 'plc-7');
+    await user.click(tab('OpenPLC'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Program', hidden: true }), 'plc/plc1.st');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next, secrets] = onSave.mock.calls[0] as [typeof plc, Record<string, string>];
+    expect(next.name).toBe('plc-7');
+    expect(next.config?.openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
+    expect(secrets).toEqual({});
+  });
+
+  it('refuses a taken name and marks the tab it is on', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog
+        node={plc}
+        taken={new Set(['sw-1'])}
+        ctx={CTX}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(tab('Interfaces'));
+    await user.click(tab('Overview'));
+    const name = screen.getByRole('textbox', { name: 'Name', hidden: true });
+    await user.clear(name);
+    await user.type(name, 'sw-1');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText('A node is already named sw-1.')).toBeTruthy();
+  });
+
+  it('opens on the tab a problem names, and counts the problem there', () => {
+    render(
+      <NodeConfigDialog
+        node={plc}
+        taken={new Set()}
+        ctx={CTX}
+        initialTab="Signals"
+        problems={[
+          {
+            code: 'signal_two_writers',
+            target: { kind: 'node', name: plc.name },
+            section: 'Signals',
+            problem: 'x',
+            remedy: 'y',
+          },
+        ]}
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(tab('Signals').getAttribute('aria-selected')).toBe('true');
+    expect(tab('Signals').textContent).toContain('1');
+  });
+
+  it('records a typed secret as set, never as a value in the node', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const ap = SAMPLE_MODEL.nodes.find((n) =>
+      n.node.interfaces.some((i) => i.medium === 'wifi' && i.role === 'ap'),
+    )?.node;
+    if (!ap) throw new Error('the sample has no access point');
+    render(
+      <NodeConfigDialog node={ap} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Interfaces'));
+    const wlan = ap.interfaces.find((i) => i.medium === 'wifi');
+    // Interface cards are native details: open the radio's by its title.
+    const title = screen.getAllByText(wlan?.name ?? 'wlan0').find((el) => el.closest('summary'));
+    if (!title) throw new Error('no card for the radio');
+    await user.click(title);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Mode', hidden: true }), 'wpa2-psk');
+    const replace = screen.queryByRole('button', { name: 'Replace Passphrase', hidden: true });
+    if (replace) await user.click(replace);
+    await user.type(screen.getByLabelText(/Passphrase/, { selector: 'input' }), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next, secrets] = onSave.mock.calls[0] as [typeof ap, Record<string, string>];
+    expect(secrets).toEqual({ [`${wlan?.name ?? 'wlan0'}.passphrase`]: 'hunter22' });
+    expect(JSON.stringify(next)).not.toContain('hunter22');
+    expect(next.interfaces.find((i) => i.name === wlan?.name)?.passphraseSet).toBe(true);
+  });
+
+  it('is read only while deployed, its Overview opening with the running node', () => {
+    render(
+      <NodeConfigDialog
+        node={plc}
+        taken={new Set()}
+        ctx={CTX}
+        deployed
+        runtime={{ state: 'Running', facts: [['eth1', '10.10.0.11/24']] }}
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    expect(tab('Overview').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Running')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /^Runtime/, hidden: true })).toBeNull();
+    expect(screen.getByText('Running. Stop the scenario to change the configuration.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
+  });
+
+  it('keeps a half-typed cell in its column in the files table', async () => {
+    const user = userEvent.setup();
+    render(
+      <NodeConfigDialog
+        node={plc}
+        taken={new Set()}
+        ctx={CTX}
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(tab('Container'));
+    await user.click(screen.getByRole('button', { name: 'Add file', hidden: true }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Path in the container, row 1', hidden: true }),
+      '/etc/x',
+    );
+    const cell = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name, hidden: true });
+    expect(cell('File in src/files, row 1').value).toBe('');
+    expect(cell('Path in the container, row 1').value).toBe('/etc/x');
+  });
+});
+
+describe('SecretField Generate', () => {
+  it('fills a new random value, shows it once to be copied, and sends it with the save', async () => {
+    const onChange = vi.fn();
+    function Harness() {
+      const [v, setV] = useState<string>();
+      return (
+        <SecretField
+          label="Passphrase"
+          isSet={false}
+          value={v}
+          generate={() => 'Gen3rated'}
+          onChange={(x) => {
+            setV(x);
+            onChange(x);
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Generate Passphrase' }));
+    expect(onChange).toHaveBeenLastCalledWith('Gen3rated');
+    const field = screen.getByLabelText(/Passphrase/, { selector: 'input' });
+    expect(field).toHaveProperty('type', 'text');
+    expect(screen.getByText('Copy it now: it is not shown again once saved.')).toBeTruthy();
+    await userEvent.type(field, 'x');
+    expect(field).toHaveProperty('type', 'password');
+  });
+});
+
+describe('SecretField set', () => {
+  /** A field whose stored value is set, with what it last sent. */
+  function Harness({
+    clearable,
+    onChange,
+  }: {
+    clearable?: boolean;
+    onChange: (v: string | undefined) => void;
+  }) {
+    const [v, setV] = useState<string>();
+    return (
+      <SecretField
+        label="API key"
+        isSet
+        value={v}
+        {...(clearable && { clearable })}
+        onChange={(x) => {
+          setV(x);
+          onChange(x);
+        }}
+      />
+    );
+  }
+
+  it('shows "Set", never the placeholder, and keeps it until a value is typed', async () => {
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    expect(screen.getByText('Set')).toBeTruthy();
+    expect(screen.queryByText('[REDACTED]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear API key' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace API key' }));
+    const field = screen.getByLabelText(/API key/, { selector: 'input' });
+    expect((field as HTMLInputElement).value).toBe('');
+    await userEvent.type(field, 'k');
+    await userEvent.clear(field);
+    // An emptied field keeps the stored value rather than clearing it.
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('clears an optional secret only on Clear, and Undo keeps it', async () => {
+    const onChange = vi.fn();
+    render(<Harness clearable onChange={onChange} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear API key' }));
+    expect(onChange).toHaveBeenLastCalledWith('');
+    expect(screen.getByText('Cleared when you save')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep API key' }));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(screen.getByText('Set')).toBeTruthy();
+  });
+});

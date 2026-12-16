@@ -1,0 +1,35 @@
+/* MermaidDiagram: a drawn diagram, then its source behind a disclosure. */
+.hs-mermaid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Mermaid caps each drawing at its natural width; it stays centered in the column. */
+.hs-mermaid__svg svg {
+  margin-inline: auto;
+}
+
+.hs-mermaid__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-mermaid__source > summary {
+  inline-size: fit-content;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-mermaid__source > summary:hover {
+  color: var(--text-primary);
+}
+
+.hs-mermaid__source[open] > summary {
+  margin-block-end: var(--space-2);
+}

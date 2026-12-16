@@ -1,0 +1,68 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './TextField.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# TextField
+
+A labelled single-line input with an optional hint and an inline error message under it.
+
+## Anatomy
+
+`hs-field` holds, in order: the `hs-field__label` (a real `<label for>`), the `hs-control` box with
+its `<input>` and optional `hs-control__affix` prefix or suffix, then one message line, either a
+`hs-field__hint` or a `hs-field__error`, linked with `aria-describedby`.
+
+**Toolbar size.** `size="sm"` gives the 32 px control with label-size text, for a toolbar or a dense
+row next to small buttons; `hideLabel` keeps the label for screen readers only, when the
+placeholder or the value already says what the field is (a log search, a level filter). Forms keep
+the default size and a visible label.
+
+## States
+
+| State        | How                                                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hover, focus | `:hover`, `:focus-within`; the focus ring wraps the whole box.                                                                                                                      |
+| Error        | `is-invalid` on the box, `aria-invalid="true"` on the input, the message in `hs-field__error` with the alert icon. The edge doubles to 2 px in `danger-fg` without moving the text. |
+| Disabled     | `is-disabled` on the box and `disabled` on the input; the hint says why and how to unlock it.                                                                                       |
+| Read only    | `is-readonly` and `readonly`: the value can be selected and copied.                                                                                                                 |
+| Code         | `hs-control--mono` for identifiers, addresses, ports and values.                                                                                                                    |
+
+## Label, placeholder and hint
+
+One order for every form control, single or grouped (EntryList, EntryTable, ChoiceGroup,
+TileChoice, SegmentedControl): the label on top, the control, then the hint under it. The error
+takes the hint's place. A setting in a SettingRow is the one exception: its description sits
+beside the control, under the setting's name, because the row is read as a sentence.
+
+- **Label:** always visible; hidden only in a toolbar whose placeholder and value say it.
+- **Placeholder:** an example value ("10.10.0.11/24") or what a search covers ("Name or
+  category"). It disappears on the first key, so it never carries an instruction, a format rule
+  or what an empty field means.
+- **Hint:** the format the value must follow, what an empty field means ("Empty takes the host
+  default."), or what the value is for. One sentence, no links.
+
+## Behavior
+
+- **Validation:** on blur and again on submit, never while typing. An empty field is not checked
+  on blur until it has had a value or an error. On submit, focus moves to the first invalid field.
+- **Error lifecycle:** the error replaces the hint in the same line and is removed on the next
+  blur or submit that passes.
+- **Success:** the form reports the result in a `role="status"` line or a toast, not in the field.
+- **Growth:** the box has a 36 px minimum and grows with the text, so 200% text never clips. Hint and
+  error lines wrap.
+- **Narrow containers:** the field fills its column; prefix and suffix keep their size and the input
+  shrinks. Side-by-side fields are a form layout decision, not the field's.
+
+## Rules
+
+- Validate when the user leaves the field and again on submit, never while typing.
+- The error says what is wrong and what to do, in plain words: "Another provider already uses this
+  id. Pick a new one."
+- Mark the optional fields with "(optional)" in the label; required is the default and is not marked.
+- Units go in a suffix (`ms`, `TCP`), never inside the value.
+- Placeholders show an example ("e.g. swat-stage1"), never the label or an instruction.
+
+## The consumer provides
+
+The label, the input's `id`, `name` and value handling, the hint or error text and when to show it.

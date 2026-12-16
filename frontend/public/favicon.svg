@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <style>
+    .ink { fill: #1c1c28; }
+    .link { stroke: #7a58f2; }
+    .node { fill: #7a58f2; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #f2f2f7; }
+      .link { stroke: #b39dff; }
+      .node { fill: #b39dff; }
+    }
+  </style>
+  <g class="ink">
+    <rect x="37" y="28" width="46" height="12" />
+    <rect x="48" y="40" width="24" height="120" />
+    <rect x="37" y="160" width="46" height="12" />
+    <rect x="117" y="28" width="46" height="12" />
+    <rect x="128" y="40" width="24" height="120" />
+    <rect x="117" y="160" width="46" height="12" />
+  </g>
+  <line class="link" x1="72" y1="100" x2="128" y2="100" stroke-width="8" stroke-dasharray="9,7" />
+  <circle class="node" cx="72" cy="100" r="11" />
+  <circle class="node" cx="128" cy="100" r="11" />
+</svg>

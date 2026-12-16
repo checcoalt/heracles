@@ -1,0 +1,518 @@
+{
+  "color": {
+    "bg": {
+      "canvas": {
+        "$type": "color",
+        "$value": "{color.neutral.1000}",
+        "$description": "App background behind every surface."
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "{color.neutral.1000}",
+        "$description": "Panels, cards, sidebars, dialogs, inputs."
+      },
+      "raised": {
+        "$type": "color",
+        "$value": "#0E0E14",
+        "$description": "A surface on a surface: table header, icon tile, menu."
+      },
+      "sunken": {
+        "$type": "color",
+        "$value": "{color.neutral.1000}",
+        "$description": "Wells: code blocks, terminals frame, empty canvas."
+      },
+      "hover": {
+        "$type": "color",
+        "$value": "#1C1C28",
+        "$description": "Hover fill of rows, menu items and ghost buttons."
+      },
+      "selected": {
+        "$type": "color",
+        "$value": "#2A2248",
+        "$description": "Selected row, active navigation item, pressed toggle."
+      },
+      "backdrop": {
+        "$type": "color",
+        "$value": "#000000D9",
+        "$description": "Scrim behind a modal dialog."
+      },
+      "control-hover": {
+        "$type": "color",
+        "$value": "#FFFFFF2E",
+        "$description": "Hover wash of a borderless control (ghost button, menu trigger); translucent, so it shows on any surface, a hovered row included."
+      },
+      "control-pressed": {
+        "$type": "color",
+        "$value": "#FFFFFF4D",
+        "$description": "Pressed and open wash of a borderless control: stronger than its hover."
+      }
+    },
+    "text": {
+      "primary": {
+        "$type": "color",
+        "$value": "{color.neutral.0}",
+        "$description": "Body text and titles."
+      },
+      "secondary": {
+        "$type": "color",
+        "$value": "{color.neutral.150}",
+        "$description": "Supporting text, metadata, placeholders, hints."
+      },
+      "disabled": {
+        "$type": "color",
+        "$value": "{color.neutral.400}",
+        "$description": "Text of a disabled control (exempt from 4.5:1, kept near 3:1)."
+      },
+      "link": {
+        "$type": "color",
+        "$value": "{color.violet.350}",
+        "$description": "Inline links in running text."
+      },
+      "on-accent": {
+        "$type": "color",
+        "$value": "{color.neutral.1000}",
+        "$description": "Text and icons on accent.fill."
+      },
+      "on-danger": {
+        "$type": "color",
+        "$value": "{color.neutral.1000}",
+        "$description": "Text and icons on danger.fill."
+      }
+    },
+    "border": {
+      "control": {
+        "$type": "color",
+        "$value": "{color.neutral.100}",
+        "$description": "Edge of inputs, selects, secondary buttons, checkboxes (3:1)."
+      },
+      "control-hover": {
+        "$type": "color",
+        "$value": "{color.neutral.0}",
+        "$description": "Control edge on hover."
+      },
+      "divider": {
+        "$type": "color",
+        "$value": "{color.neutral.400}",
+        "$description": "Separators between rows and panels; never a control edge."
+      },
+      "focus": {
+        "$type": "color",
+        "$value": "#FFE500",
+        "$description": "Keyboard focus ring (3:1 on every surface)."
+      },
+      "graphic": {
+        "$type": "color",
+        "$value": "#00000000",
+        "$description": "Edge of a category dot or bar segment. Category colors are the same in every theme, so in the light theme the pale ones (lime, yellow, green, cyan, gray) need this edge to meet 3:1; elsewhere it is transparent."
+      }
+    },
+    "accent": {
+      "fg": {
+        "$type": "color",
+        "$value": "{color.violet.350}",
+        "$description": "Interactive text and icons: links, selected tab, active icon."
+      },
+      "fill": {
+        "$type": "color",
+        "$value": "{color.violet.350}",
+        "$description": "Primary button and checked controls; one per view."
+      },
+      "fill-hover": {
+        "$type": "color",
+        "$value": "{color.violet.200}",
+        "$description": "Primary button on hover."
+      },
+      "fill-pressed": {
+        "$type": "color",
+        "$value": "{color.violet.100}",
+        "$description": "Primary button while pressed."
+      },
+      "tint": {
+        "$type": "color",
+        "$value": "#C9B8FF2E",
+        "$description": "Background of a selected item that also shows accent.fg."
+      }
+    },
+    "danger": {
+      "fg": {
+        "$type": "color",
+        "$value": "{color.red.300}",
+        "$description": "Error text, error icons, invalid field edge."
+      },
+      "fill": {
+        "$type": "color",
+        "$value": "{color.red.300}",
+        "$description": "Destructive button."
+      },
+      "fill-hover": {
+        "$type": "color",
+        "$value": "{color.red.200}",
+        "$description": "Destructive button on hover."
+      },
+      "tint": {
+        "$type": "color",
+        "$value": "#FF8A9A29",
+        "$description": "Error banner and status-badge background."
+      }
+    },
+    "warning": {
+      "fg": {
+        "$type": "color",
+        "$value": "{color.amber.200}",
+        "$description": "Warning text and icons; degraded state."
+      },
+      "tint": {
+        "$type": "color",
+        "$value": "#FFD98A24",
+        "$description": "Warning banner and status-badge background."
+      }
+    },
+    "success": {
+      "fg": {
+        "$type": "color",
+        "$value": "{color.green.300}",
+        "$description": "Success text and icons; running and healthy state."
+      },
+      "tint": {
+        "$type": "color",
+        "$value": "#5CF2B024",
+        "$description": "Success banner and status-badge background."
+      }
+    },
+    "category": {
+      "field": {
+        "fg": {
+          "$type": "color",
+          "$value": "#2DF317",
+          "$description": "Field devices: sensors, actuators, plant models. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "control": {
+        "fg": {
+          "$type": "color",
+          "$value": "#1BE4F6",
+          "$description": "Controllers: PLCs, RTUs, safety systems. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "network": {
+        "fg": {
+          "$type": "color",
+          "$value": "#BD2DFD",
+          "$description": "Network gear: switches, routers, links. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "services": {
+        "fg": {
+          "$type": "color",
+          "$value": "#FE8614",
+          "$description": "Servers: historian, SCADA, DNS, brokers. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "endpoints": {
+        "fg": {
+          "$type": "color",
+          "$value": "#E8CA17",
+          "$description": "Workstations, HMIs and user hosts. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "engineering": {
+        "fg": {
+          "$type": "color",
+          "$value": "#FC12B9",
+          "$description": "Engineering workstations and their tools. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "attack": {
+        "fg": {
+          "$type": "color",
+          "$value": "#FD122E",
+          "$description": "Attacker nodes (red team). Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "defense": {
+        "fg": {
+          "$type": "color",
+          "$value": "#0E95FC",
+          "$description": "Defender nodes (blue team). Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "debugging": {
+        "fg": {
+          "$type": "color",
+          "$value": "#A3E635",
+          "$description": "Probes, capture and consoles. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      },
+      "custom": {
+        "fg": {
+          "$type": "color",
+          "$value": "#B4B4BE",
+          "$description": "Node types the user made. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+        }
+      }
+    },
+    "canvas": {
+      "grid": {
+        "$type": "color",
+        "$value": "{color.neutral.600}",
+        "$description": "Dot grid of the topology canvas."
+      },
+      "link": {
+        "$type": "color",
+        "$value": "{color.neutral.150}",
+        "$description": "Topology links at rest; the medium is told by color plus line style (solid Ethernet, dashed Wi-Fi, double CAN)."
+      },
+      "ethernet": {
+        "$type": "color",
+        "$value": "#5BA4FF",
+        "$description": "Pins and links of the Ethernet medium on the topology canvas; the line style repeats the medium (solid)."
+      },
+      "wifi": {
+        "$type": "color",
+        "$value": "#FF7AD6",
+        "$description": "Pins and links of the Wi-Fi medium on the topology canvas; the line style repeats the medium (dashed)."
+      },
+      "can": {
+        "$type": "color",
+        "$value": "#FFD98A",
+        "$description": "Pins and links of the CAN medium on the topology canvas; the line style repeats the medium (double)."
+      }
+    },
+    "terminal": {
+      "bg": {
+        "$type": "color",
+        "$value": "{color.neutral.1000}"
+      },
+      "fg": {
+        "$type": "color",
+        "$value": "{color.neutral.0}"
+      },
+      "dim": {
+        "$type": "color",
+        "$value": "{color.neutral.150}"
+      },
+      "red": {
+        "$type": "color",
+        "$value": "{color.red.300}"
+      },
+      "green": {
+        "$type": "color",
+        "$value": "{color.green.300}"
+      },
+      "yellow": {
+        "$type": "color",
+        "$value": "{color.amber.200}"
+      },
+      "blue": {
+        "$type": "color",
+        "$value": "{color.blue.200}"
+      },
+      "magenta": {
+        "$type": "color",
+        "$value": "{color.magenta.200}"
+      },
+      "cyan": {
+        "$type": "color",
+        "$value": "{color.cyan.200}"
+      },
+      "header": {
+        "$type": "color",
+        "$value": "{color.violet.350}"
+      }
+    },
+    "syntax": {
+      "keyword": {
+        "$type": "color",
+        "$value": "{color.magenta.200}",
+        "$description": "Code: keywords and built-ins (if, def, FROM, true). At least 4.5:1 on bg.sunken."
+      },
+      "string": {
+        "$type": "color",
+        "$value": "{color.green.300}",
+        "$description": "Code: strings and YAML values in quotes. At least 4.5:1 on bg.sunken."
+      },
+      "number": {
+        "$type": "color",
+        "$value": "{color.amber.200}",
+        "$description": "Code: numbers and literals. At least 4.5:1 on bg.sunken."
+      },
+      "comment": {
+        "$type": "color",
+        "$value": "{color.text.secondary}",
+        "$description": "Code: comments; also italic, so not by color alone. At least 4.5:1 on bg.sunken."
+      },
+      "key": {
+        "$type": "color",
+        "$value": "{color.violet.350}",
+        "$description": "Code: YAML and JSON keys, TOML keys, attributes. At least 4.5:1 on bg.sunken."
+      },
+      "variable": {
+        "$type": "color",
+        "$value": "{color.cyan.200}",
+        "$description": "Code: variables and shell substitutions ($HOME). At least 4.5:1 on bg.sunken."
+      },
+      "function": {
+        "$type": "color",
+        "$value": "{color.blue.200}",
+        "$description": "Code: function and section names, titles. At least 4.5:1 on bg.sunken."
+      },
+      "punctuation": {
+        "$type": "color",
+        "$value": "{color.text.secondary}",
+        "$description": "Code: punctuation and operators. At least 4.5:1 on bg.sunken."
+      },
+      "deleted": {
+        "$type": "color",
+        "$value": "{color.red.300}",
+        "$description": "Code: removed lines of a diff (also marked by their - sign). At least 4.5:1 on bg.sunken."
+      },
+      "inserted": {
+        "$type": "color",
+        "$value": "{color.green.300}",
+        "$description": "Code: added lines of a diff (also marked by their + sign). At least 4.5:1 on bg.sunken."
+      }
+    },
+    "annotation": {
+      "neutral": {
+        "fg": {
+          "$type": "color",
+          "$value": "#A6ABB3",
+          "$description": "Lines and text of neutral canvas drawings (areas, boundaries, flows, notes, labels); 3:1 as graphics and 4.5:1 as text on the canvas backgrounds."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "#A6ABB329",
+          "$description": "Fill of neutral canvas drawings; text on it stays at 4.5:1."
+        }
+      },
+      "blue": {
+        "fg": {
+          "$type": "color",
+          "$value": "#60D4FE",
+          "$description": "Lines and text of blue canvas drawings (areas, boundaries, flows, notes, labels); 3:1 as graphics and 4.5:1 as text on the canvas backgrounds."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "#60D4FE29",
+          "$description": "Fill of blue canvas drawings; text on it stays at 4.5:1."
+        }
+      },
+      "green": {
+        "fg": {
+          "$type": "color",
+          "$value": "#12CB76",
+          "$description": "Lines and text of green canvas drawings (areas, boundaries, flows, notes, labels); 3:1 as graphics and 4.5:1 as text on the canvas backgrounds."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "#12CB7629",
+          "$description": "Fill of green canvas drawings; text on it stays at 4.5:1."
+        }
+      },
+      "amber": {
+        "fg": {
+          "$type": "color",
+          "$value": "#CDA629",
+          "$description": "Lines and text of amber canvas drawings (areas, boundaries, flows, notes, labels); 3:1 as graphics and 4.5:1 as text on the canvas backgrounds."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "#CDA62929",
+          "$description": "Fill of amber canvas drawings; text on it stays at 4.5:1."
+        }
+      },
+      "red": {
+        "fg": {
+          "$type": "color",
+          "$value": "#FAB8A8",
+          "$description": "Lines and text of red canvas drawings (areas, boundaries, flows, notes, labels); 3:1 as graphics and 4.5:1 as text on the canvas backgrounds."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "#FAB8A829",
+          "$description": "Fill of red canvas drawings; text on it stays at 4.5:1."
+        }
+      },
+      "violet": {
+        "fg": {
+          "$type": "color",
+          "$value": "#C28EFB",
+          "$description": "Lines and text of violet canvas drawings (areas, boundaries, flows, notes, labels); 3:1 as graphics and 4.5:1 as text on the canvas backgrounds."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "#C28EFB29",
+          "$description": "Fill of violet canvas drawings; text on it stays at 4.5:1."
+        }
+      }
+    }
+  },
+  "shadow": {
+    "sm": {
+      "$type": "shadow",
+      "$value": {
+        "color": "#00000000",
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 0,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
+    "md": {
+      "$type": "shadow",
+      "$value": {
+        "color": "#00000000",
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 0,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    },
+    "lg": {
+      "$type": "shadow",
+      "$value": {
+        "color": "#00000000",
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 0,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    }
+  }
+}

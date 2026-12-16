@@ -1,0 +1,42 @@
+/* Identifier: a machine value (name, address, image, hash) in mono, with an optional copy
+   button. Long values wrap at any character, or, with --truncate, keep their start and end and
+   fade the middle; the fade replaces an ellipsis character. */
+.hs-id {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: bottom;
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+  color: var(--text-primary);
+}
+
+.hs-id__value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hs-id--truncate .hs-id__value {
+  display: inline-flex;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.hs-id--truncate .hs-id__start {
+  min-width: 2ch;
+  overflow: hidden;
+  /* stylelint-disable-next-line color-no-hex, scale-unlimited/declaration-strict-value -- a mask only reads alpha */
+  mask-image: linear-gradient(to right, #000 calc(100% - 2ch), transparent);
+}
+
+.hs-id--truncate .hs-id__end {
+  flex: none;
+}
+
+.hs-id__copy.is-copied {
+  color: var(--success-fg);
+}

@@ -1,0 +1,53 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './MyNodes.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# My nodes
+
+The user's own node types: container images and virtual machines that the canvas palette offers
+next to the built-in ones. Two routes: the list at `/my-nodes`, and the editor at `/my-nodes/:id`
+(`/my-nodes/new?runtime=image|vm` for a new type). Mockup and decisions: the My Nodes section of
+the frontend redesign brief.
+
+## List
+
+- One ListRow per type, sorted by name: icon, name (the link), id, description; the function as a
+  dot in its category color; the runtime and its source (image, first `FROM` line, or disk);
+  "Used in N scenarios"; a menu with Edit, Duplicate, View YAML and Delete.
+- FilterBar: search over names, ids and descriptions; Runtime and Function filters.
+- **New node type** is a menu, Container image or Virtual machine: the runtime is chosen before
+  the form opens and never changes after.
+- States: rows skeleton after 1 s; first use; no results with Clear filters; load failed with
+  Retry; refresh failed (rows kept, warning Banner); backend not reachable (danger Banner).
+
+## Editor
+
+- A full page with a Breadcrumb back to the list, a PageHeader (View YAML, More actions with
+  Duplicate and Delete), Tabs, and the SaveBar.
+- Tabs by runtime. Image: General, Image, Network, Storage, Resources, Security, Execution. VM:
+  General, Guest, Resources, Readiness, Network. Execution is off for a Dockerfile, which owns
+  CMD, ENV and USER. On a narrow page the tabs that do not fit go into More.
+- Edits are kept across tabs; the SaveBar counts changed fields and saves them together.
+- Validation on leaving a field and on Save. A failed Save shows an error summary above the tabs,
+  focused, with one link per error that opens its tab and focuses the field; each tab counts its
+  errors.
+- The id follows the name on a new type until edited, and is read-only after creation.
+- Leaving with unsaved changes asks first (in-app navigation and page unload).
+- Other writers: a stale save offers Reload theirs or Overwrite with mine; a change on disk with
+  no local edits reloads in place and says so; a deleted file says Save creates it again.
+- A package-list image is shown read-only, as its YAML. An unknown id says so; a built-in id
+  offers Duplicate.
+
+## Dialogs
+
+- Delete: an unused type asks once; a used one lists the scenarios and their node counts and asks
+  for the id typed exactly. A VM's disk stays in VM images.
+- Duplicate: name and id (the id follows the name until edited); the copy opens in the editor.
+- View YAML: the file as saved, read-only, in a drawer.
+
+## Not yet wired
+
+The page runs on a sample library (`sampleNodeTypes.ts`) through a small store; the backend's
+ListNodeTypes, WatchNodeTypes, Create, Update (with `expected_revision`) and Delete replace it.
+Usage per type needs the planned `Summary.node_types`.

@@ -1,0 +1,32 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './SearchResults.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# SearchResults
+
+In code: `SearchResults` with `groups` (`id`, `title`, `context`, `hits`) and `renderLink`; each hit
+has an `href`, a `heading` and a `snippet` as runs of text (`TextRun`), the matches marked.
+
+The results of a full-text search, grouped by where they are: the pages of the user guide.
+
+## Anatomy
+
+One section per group, named by its level-2 title and context ("Glossary in Reference"), then a
+list of links. Each link shows the section heading and, under it, a snippet in secondary text. The
+matching words are `mark` elements on the accent tint (Mark in forced colors).
+
+## Behavior
+
+- The whole hit is one link, so it is one Tab stop and one target.
+- The consumer announces the count ("6 results in 3 pages") in a status region above it, and
+  handles no results with an EmptyState.
+
+## Rules
+
+- Mark every occurrence of every word searched, in the heading and the snippet.
+- Order groups by their best hit and hits by relevance; never alphabetically.
+
+## The consumer provides
+
+The groups and hits (the search itself), the count, the empty and failed states, and router links.

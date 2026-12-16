@@ -1,0 +1,186 @@
+import type {
+  LocalSource,
+  RemoteSource,
+  RepositoryBrowse,
+} from '../../../features/scenarios/dialogs/repositories';
+
+/** How a file changed since the last commit; mirrors `heracles.v1.ChangeKind`. */
+export type ChangeKind = 'added' | 'deleted' | 'modified' | 'renamed';
+
+/** One change the next commit records; mirrors `heracles.v1.Change` with a short summary. */
+export interface VcsChange {
+  /** Relative to the scenario's src/ folder: "files/plc/plant.py", "scenario.yaml". */
+  path: string;
+  kind: ChangeKind;
+  /** The old path of a rename. */
+  fromPath?: string;
+  /** "+4 -2", "new", "topology". */
+  summary: string;
+  /** The unified diff of a text change; absent for a binary file. */
+  patch?: string;
+}
+
+/** A commit of the branch's history. */
+export interface VcsCommit {
+  hash: string;
+  message: string;
+  author: string;
+  at: Date;
+  /** The publication repository on GitHub has it. */
+  onGitHub: boolean;
+}
+
+/** A branch the scenario can show: the base it came from, or a work branch. */
+export interface VcsBranch {
+  name: string;
+  role: 'base' | 'work';
+  /** The branch exists on GitHub. */
+  onGitHub: boolean;
+  /** Commits only this machine has. */
+  localOnly: number;
+}
+
+/**
+ * Whether the remote state is known; mirrors `heracles.v1.RemoteFreshness`, with UNVERIFIABLE
+ * reported as unreachable.
+ */
+export type Freshness = 'current' | 'stale' | 'unknown' | 'unreachable';
+
+/** The branch against its copy on GitHub; mirrors `heracles.v1.RelationKind`. */
+export type Relation = 'same' | 'ahead' | 'behind' | 'diverged';
+
+/** The publication repository on GitHub and how the branch compares with it. */
+export interface VcsRemote {
+  /** "owner/name". */
+  repository: string;
+  freshness: Freshness;
+  /** When GitHub last answered; when it is not reachable, when it was last tried. */
+  checkedAt?: Date;
+  relation: Relation;
+  /** Commits here that GitHub lacks. */
+  ahead: number;
+  /** Commits on GitHub that are not here. */
+  behind: number;
+  /**
+   * A push or a pull request creation that ended without a known outcome: it may have reached
+   * GitHub. Until it is verified, another one is refused.
+   */
+  uncertain?: 'push' | 'pull request';
+}
+
+/** The version control state of a scenario; mirrors `heracles.v1.VersionControlStatus`. */
+export interface VcsStatus {
+  /** The scenario is linked to a Git repository. */
+  linked: boolean;
+  /** The scenario's id, as the history names it. */
+  scenario: string;
+  /** The branch the scenario shows. */
+  branch: string;
+  /** The branch the scenario came from: "main". */
+  base: string;
+  branches: readonly VcsBranch[];
+  changes: readonly VcsChange[];
+  /** The current branch's commits, newest first. */
+  history: readonly VcsCommit[];
+  /** Commits of the current branch that its base lacks; a pull request can merge them. */
+  aheadOfBase: number;
+  /** Absent for a local repository with no GitHub link. */
+  remote?: VcsRemote;
+}
+
+/** A commit ready for confirmation: exactly the changes it records; mirrors `Preparation`. */
+export interface Preparation {
+  id: string;
+  branch: string;
+  changes: readonly VcsChange[];
+  /** The commit records the secrets this host stores in clear, not the placeholder. */
+  includeSecrets?: boolean;
+}
+
+/** How a commit ended: recorded, or refused because the scenario changed since the review. */
+export type CommitResult = 'committed' | 'stale';
+
+/**
+ * The status with the preconditions every mutation presents: the source revision and binding
+ * state it was read at, and the heads the client saw.
+ */
+export interface VcsView {
+  status: VcsStatus;
+  revision: string;
+  /** Binding.state; empty when not linked. */
+  binding: string;
+  /** The selected branch's head. */
+  head: string;
+  /** The selected branch on the publication repository as last fetched; empty when unknown. */
+  publicationHead: string;
+}
+
+/** What a mutation did to the sources: a new revision to adopt, or sources to read again. */
+export interface SourcesChange {
+  revision: string;
+  /** src/ was replaced: everything the editor shows must be read again. */
+  replaced: boolean;
+}
+
+/** What a pull request from the work branch would propose; mirrors `GitHubPullRequestPreview`. */
+export interface PullRequestPreview {
+  /** The GitHub account the pull request is opened as. */
+  account: string;
+  /** "owner/name:branch" of each side. */
+  head: string;
+  base: string;
+  commits: number;
+  files: number;
+  /** Why a new pull request cannot be opened from here. */
+  blocked?: string;
+  /** The pair's pull request already open. */
+  open?: { number: number; url: string; title: string };
+  title: string;
+  body: string;
+  /** What Create confirms: the binding and both heads the preview read. */
+  confirm: { binding: string; headSha: string; baseSha: string };
+}
+
+/** The pull request opened, or the open one reused. */
+export interface PullRequestResult {
+  number: number;
+  url: string;
+  reused: boolean;
+}
+
+/**
+ * The VersionControlService calls of one scenario. Every write presents the view it was decided
+ * on, so a state that moved since is refused instead of acted on.
+ */
+export interface VcsCalls {
+  /** The status, branches and history (GetStatus, ListBranches, GetHistory). */
+  load: () => Promise<VcsView>;
+  switchBranch: (view: VcsView, name: string) => Promise<SourcesChange>;
+  /** Creates a branch from the current head and selects it. */
+  createBranch: (view: VcsView, name: string) => Promise<SourcesChange>;
+  /** Reads GitHub again (FetchRemote). */
+  fetch: () => Promise<void>;
+  /** Fast-forwards to the publication repository's copy as last fetched (Pull). */
+  pull: (view: VcsView) => Promise<SourcesChange>;
+  /** Re-reads what a push sends, then pushes exactly that (PreviewPush, Push). */
+  push: (view: VcsView) => Promise<void>;
+  /**
+   * Asks GitHub what became of an uncertain push or pull request creation (ReconcilePush,
+   * ReconcileGitHubPullRequest), and resolves to what it found, in a sentence.
+   */
+  reconcile: () => Promise<string>;
+  /** Stages a commit of the saved sources (PrepareCommit), with the secrets in clear when asked. */
+  prepare: (view: VcsView, includeSecrets: boolean) => Promise<Preparation & SourcesChange>;
+  commit: (preparationId: string, message: string) => Promise<CommitResult>;
+  linkLocal: (view: VcsView, to: LocalSource) => Promise<SourcesChange>;
+  linkGitHub: (view: VcsView, to: RemoteSource) => Promise<SourcesChange>;
+  previewPullRequest: () => Promise<PullRequestPreview>;
+  createPullRequest: (
+    confirm: PullRequestPreview['confirm'],
+    text: { title: string; body: string },
+  ) => Promise<PullRequestResult>;
+  /** One source file's change since the last commit (DiffFile); undefined when it has none. */
+  diffFile: (path: string) => Promise<VcsChange | undefined>;
+  /** The reads of the link dialogs. */
+  browse: RepositoryBrowse;
+}

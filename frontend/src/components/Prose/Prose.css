@@ -1,0 +1,227 @@
+/* Prose: reading content compiled from Markdown, such as a guide page or a tutorial chapter. */
+.hs-prose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-prose > *,
+.hs-prose li > *,
+.hs-prose blockquote > * {
+  margin: 0;
+}
+
+.hs-prose p,
+.hs-prose ul,
+.hs-prose ol,
+.hs-prose blockquote {
+  max-inline-size: var(--size-measure);
+}
+
+.hs-prose__heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  scroll-margin-block-start: var(--space-6);
+}
+
+h2.hs-prose__heading {
+  margin-block-start: var(--space-8);
+  padding-block-start: var(--space-6);
+  border-block-start: var(--size-border-thin) solid var(--border-divider);
+  font-family: var(--type-h2-family);
+  font-size: var(--type-h2-size);
+  font-weight: var(--type-h2-weight);
+  line-height: var(--type-h2-line);
+  letter-spacing: var(--type-h2-tracking);
+}
+
+h3.hs-prose__heading,
+h4.hs-prose__heading {
+  margin-block-start: var(--space-5);
+  font-family: var(--type-h3-family);
+  font-size: var(--type-h3-size);
+  font-weight: var(--type-h3-weight);
+  line-height: var(--type-h3-line);
+  letter-spacing: var(--type-h3-tracking);
+}
+
+h4.hs-prose__heading {
+  font-size: var(--type-body-size);
+}
+
+.hs-prose > .hs-prose__heading:first-child {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: none;
+}
+
+/* A heading and what follows it read as one unit: less space under it than above. */
+.hs-prose > .hs-prose__heading + * {
+  margin-block-start: calc(-1 * var(--space-2));
+}
+
+.hs-prose strong {
+  font-weight: var(--weight-semibold);
+}
+
+/* The section link shows on hover and on keyboard focus. */
+.hs-prose__anchor {
+  display: inline-flex;
+  color: var(--text-secondary);
+  opacity: 0;
+}
+
+.hs-prose__heading:hover .hs-prose__anchor,
+.hs-prose__anchor:focus-visible {
+  opacity: 1;
+}
+
+.hs-prose__anchor .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-prose a {
+  color: var(--text-link);
+  text-decoration-line: underline;
+  text-decoration-thickness: var(--size-border-thin);
+  text-underline-offset: 0.2em;
+}
+
+.hs-prose a:hover {
+  text-decoration-thickness: var(--size-border-thick);
+}
+
+.hs-prose a:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-sm);
+}
+
+.hs-prose__external {
+  display: inline-block;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  margin-inline-start: var(--space-half);
+  vertical-align: middle;
+}
+
+.hs-prose ul,
+.hs-prose ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-6);
+}
+
+/* Items keep their marker: a list item must stay display: list-item. */
+.hs-prose li {
+  padding-inline-start: var(--space-1);
+}
+
+/* Markers in the accent: bullets and numbers guide the eye without competing with the text. */
+.hs-prose li::marker {
+  color: var(--accent-fg);
+}
+
+.hs-prose ol > li::marker {
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-prose li > * + * {
+  margin-block-start: var(--space-2);
+}
+
+.hs-prose__code {
+  padding: 0 var(--space-1);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  overflow-wrap: anywhere;
+}
+
+.hs-prose blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-inline-start: var(--size-border-thick) solid var(--accent-fg);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.hs-prose hr {
+  inline-size: 100%;
+  margin-block: var(--space-4);
+  border: 0;
+  border-block-start: var(--size-border-thin) solid var(--border-divider);
+}
+
+.hs-prose__image {
+  max-inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius-md);
+}
+
+/* Wide tables scroll inside their own box; the box takes focus so a keyboard can scroll it. */
+.hs-prose__table-wrap {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+}
+
+.hs-prose__table-wrap:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-prose__table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-prose__table th,
+.hs-prose__table td {
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  vertical-align: top;
+  border-block-end: var(--size-border-thin) solid var(--border-divider);
+}
+
+.hs-prose__table th {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.hs-prose__table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+/* Code in a table cell is a value to read, not a word in a sentence: no frame. */
+.hs-prose__table .hs-prose__code {
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+.hs-prose__table tbody tr:last-child td {
+  border-block-end: 0;
+}

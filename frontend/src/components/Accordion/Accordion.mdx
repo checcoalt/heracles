@@ -1,0 +1,57 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Accordion.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Accordion
+
+In code: `Accordion` with `sections` (`id`, `title`, `description`, `tag`, `aside`, `errors`, `children`), `defaultOpen` or the controlled `open` with `onOpenChange`, `expandAll`, and `variant` (`plain`, `card`, `section` or `compact`).
+
+Sections that the user opens and closes, to keep a long form or a long page scannable: node
+settings, advanced options, groups of facts.
+
+## Anatomy
+
+`hs-accordion`: a list of native `details` items. Each `summary` has a chevron, the title, and side
+text that summarizes the closed content ("2 interfaces") or counts its errors, and optionally a
+description line under the title that says what the section holds. The body is
+indented under the title. An optional Expand all / Collapse all button sits above.
+
+## Behavior
+
+- **Keys:** each header is one Tab stop; Enter or Space opens and closes it. Several sections can be
+  open at once; opening one never closes another.
+- **Errors:** on submit every section is checked. Sections with errors open, their headers count
+  the errors with an icon and a word, and focus moves to the first wrong field. Side text returns
+  to its summary when the errors are fixed.
+- **Find in page:** content of closed sections is still found by the browser's search, which opens
+  them (native `details`).
+- **Expand all:** the button says what it will do and changes to Collapse all when every section is
+  open.
+- **Card:** `variant="card"` gives every section its own card, stacked with a small gap, and one
+  compact header row: chevron, the title in code font, an optional `tag` ("Ethernet", "server"),
+  then the summary on one line with an ellipsis. The description has no line of its own: it follows
+  the summary on the same line. Used for configured items, such as interfaces and protocols.
+- **Section:** `variant="section"` gives every page section its own card: the title at heading
+  size with the summary (a progress bar, a count) on the right of the same row, and the description
+  wrapping under them. Under 36em of width the summary moves under the description. Used for a
+  page made of sections, such as the tutorials catalog.
+- **Compact:** `variant="compact"` keeps each title on one line at label size, with tight rows and
+  no body indent, for a narrow tool panel such as the scenario editor's node library.
+- **Controlled:** an owner that keeps the open sections (remembered between visits, opened by a
+  search) passes `open` and `onOpenChange`; it then also decides what opens on errors.
+- **Motion:** the chevron turns; no height animation. Under reduced motion it changes at once.
+- **Growth:** long titles wrap; the side text moves under the title in a narrow container.
+
+## Rules
+
+- Use sections when the user needs only some of them; content that everyone reads stays open on
+  the page.
+- Open the first section, or the one with the most used content, by default.
+- Never nest an accordion inside another.
+- A required field never hides in a closed section without its header saying so.
+
+## The consumer provides
+
+The sections (title, description, side text, content, open by default or the open set), and the
+error count per section.

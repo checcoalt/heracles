@@ -1,0 +1,26 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './FilterBar.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# FilterBar
+
+Search, filters and sort over one list, then the filters in effect and the number of results.
+
+In code: `<FilterBar label="Filter scenarios" search={q} onSearch={setQ} filters={...} sort={...} active={...} shown={8} total={47} noun="scenarios" />`
+
+## Layout
+
+- One row that wraps: the search grows, filters follow, sort sits at the end.
+- Under it: the count, the filters in effect as chips, and Clear filters.
+
+## Behavior
+
+- The whole bar is a search landmark with the given name.
+- The count reads "47 scenarios" when nothing narrows the list and "Showing 8 of 47 scenarios"
+  otherwise; it is a polite status, announced as it changes.
+- Every filter in effect, the search excluded, shows as a chip that removes it.
+- Clear filters appears only when something narrows the list, and clears the search too.
+- The list filters as the user types; there is no Apply button.
+- With `countVisible={false}` the count is only announced, for a list that
+  prints its own count next to its actions (a Table's bar), so the page shows one count, not two.

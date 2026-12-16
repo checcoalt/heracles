@@ -1,0 +1,48 @@
+/* FilterBar: search, filters and sort over one list, then the filters in effect and the count. */
+.hs-filterbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.hs-filterbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+}
+
+/* The row fills the width: the search takes about twice a filter's share, filters split the rest. */
+.hs-filterbar__row > * {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.hs-filterbar__row > .hs-filterbar__search {
+  flex: 2 1 18rem;
+}
+
+.hs-filterbar__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--size-control-sm);
+}
+
+.hs-filterbar__count {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-filterbar__active {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

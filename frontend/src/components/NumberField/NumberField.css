@@ -1,0 +1,24 @@
+/* NumberField: a number with its unit and optional steppers. */
+.hs-number {
+  padding-right: var(--space-1);
+}
+
+.hs-number input {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-number__steppers {
+  display: flex;
+  gap: var(--space-half);
+  margin-left: var(--space-1);
+  padding-left: var(--space-1);
+  border-left: var(--size-border-thin) solid var(--border-divider);
+}
+
+.hs-number__steppers .hs-btn {
+  min-height: var(--size-target-min);
+  min-width: var(--size-target-min);
+  padding: 0;
+}

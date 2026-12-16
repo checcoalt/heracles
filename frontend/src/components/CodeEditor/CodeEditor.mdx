@@ -1,0 +1,33 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './CodeEditor.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# CodeEditor
+
+A text editor for code and configuration files: line numbers, syntax colors while typing, and
+the caret position for a status line.
+
+In code: `<CodeEditor label="plc/plant.py" value={text} onChange={setText} language="python" onCursorChange={setAt} />`
+
+## How it works
+
+- A native `textarea` lies over a layer that shows the same text colored by highlight.js (the
+  grammars of CodeBlock). The text area's own text is transparent; typing, selection, undo, spell
+  check and screen readers are the browser's own, so nothing is re-implemented.
+- Lines never wrap; the whole editor scrolls in both directions and the line numbers stay at the
+  start edge.
+- Tab moves focus, so the editor never traps the keyboard. Indent with spaces.
+- In forced colors the colored layer hides and the text area shows its text in the system color.
+
+## When to use
+
+- Editing a whole text file in a large Dialog, such as a scenario file.
+- Not for a short value or a one-line command: use TextField. Not for showing code the user does
+  not change: use CodeBlock.
+
+## Helpers
+
+- `languageOf(path)` picks the language from a file name (`.py`, `.yaml`, `Dockerfile`, ...);
+  `languageLabel(language)` names it ("Python", "Plain text").
+- `cursorAt(text, offset)` gives the line and column, counted from 1.

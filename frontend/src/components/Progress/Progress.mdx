@@ -1,0 +1,59 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Progress.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Progress
+
+In code: `Progress` with `label`, `value` (0 to 1, none when unknown), `valueText`, `tone`, `action` and `compact` (value over a short bar, label for screen readers only); `Steps` with `label`, `variant` (`activity` or `path`) and `steps` (`title`, a node so a path can link it, `state`, `detail`, `time`, `actions`).
+
+Shows that work is going on and how far it has got: a bar for work with a known size, a moving
+band when the size is unknown, and steps for long work in stages, such as build and deploy.
+
+## Anatomy
+
+`hs-progress` holds a head (`hs-progress__label`, and `hs-progress__value` with the value in words)
+and the track (`role="progressbar"`, labelled by the head, with `aria-valuenow` when the size is
+known) holding `hs-progress__fill`. `--indeterminate` turns the fill into a moving band; `--success`
+and `--danger` color the end state. `hs-steps` is an ordered list of `hs-step` rows: a state icon,
+the title (with the state as hidden text), an optional detail and actions, and the time spent.
+
+## States
+
+| State         | How                                                                                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Determinate   | the fill grows to the value; the value is also in words ("23 of 36 nodes").                                                                                                         |
+| Indeterminate | a band moves along the track; under reduced motion the track is a still tint.                                                                                                       |
+| Done          | green fill and "Done".                                                                                                                                                              |
+| Failed        | red fill, "Stopped at 41%"; in steps, the failed step says what failed, why and what to do, with Retry and Show log; later steps read "Skipped".                                    |
+| Step states   | done (green check), current (spinner, `aria-current="step"`, its live detail), pending (empty circle), failed (red cross), skipped.                                                 |
+| Path          | `variant="path"`, for a reader's way through content such as tutorial chapters: the current step is a ring with a dot, titles read in the primary color, the connector is unbroken. |
+
+## Behavior
+
+- **By expected wait:** under 1 s show nothing; 1 to 10 s a spinner or the indeterminate band;
+  over 10 s a determinate bar or steps, with a time and a Cancel.
+- **Announcements:** finished steps and the end are announced once each in a status region; the
+  percentage is not announced as it changes.
+- **Cancel:** sits in the progress head, next to what it cancels, in a slot reserved with
+  `--with-action` so nothing moves when it appears. It asks first when work already done stays
+  (started nodes keep running), then stops at the next safe point; the bar reads "Cancelling after
+  this step" until then, and the end message says what was not run. A cancel that arrives during
+  the last step cannot skip anything: the work ends as done, and the message says so.
+- **The starting button:** while the work runs it stays in place, marked `aria-disabled`, and its
+  tooltip says a run is already going; a second click starts nothing.
+- **Failure:** focus moves to Retry on the failed step; the log is one click away.
+- **Leaving:** long work goes on when the user leaves the page; the result arrives as a Toast and
+  in the notification history.
+- **Growth:** step titles and details wrap; times stay on the first line.
+
+## Rules
+
+- Never show a percentage that does not move with real work; when the size is unknown, use the band.
+- Name the work in the label ("Deploy dam-testbed"), not "Loading".
+- Do not reset a bar to zero within the same task: split it into steps instead.
+
+## The consumer provides
+
+The label, the value or none, the steps with their states, details, times and actions, and the
+cancel handler.

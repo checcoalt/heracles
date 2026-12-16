@@ -1,0 +1,53 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './StatusBadge.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# StatusBadge
+
+Shows the state of a scenario, node or link with an icon and a word, never with color alone.
+
+## States
+
+Starting, Running, Pausing, Paused, Stopping, Stopped and Failed are the backend's session
+phases (`orchestration/session`), with the same names.
+
+| State    | Class                 | Icon         | Meaning                                                                        |
+| -------- | --------------------- | ------------ | ------------------------------------------------------------------------------ |
+| Running  | `hs-status--running`  | circle check | Up and healthy.                                                                |
+| Degraded | `hs-status--degraded` | triangle     | Up, with a problem that needs attention. Not a scenario phase.                 |
+| Failed   | `hs-status--failed`   | circle x     | Stopped by an error.                                                           |
+| Starting | `hs-status--starting` | spinner      | Building and starting; the spinner stops under reduced motion, the word stays. |
+| Pausing  | `hs-status--pausing`  | spinner      | On its way to Paused.                                                          |
+| Stopping | `hs-status--stopping` | spinner      | On its way to Stopped.                                                         |
+| Stopped  | `hs-status--stopped`  | square       | Not running, by choice.                                                        |
+| Paused   | `hs-status--paused`   | two bars     | Frozen; state is kept.                                                         |
+| Unknown  | `hs-status--unknown`  | question     | No data yet, or the backend is unreachable.                                    |
+
+Accent violet never appears here: it means "interactive", not a state.
+
+## Variants
+
+The default badge has a tinted background, for lists and headers. `hs-status--plain` drops the
+background and padding, for node cards and dense table rows.
+
+## Behavior
+
+- **Live updates:** the badge changes in place. When a change matters to the user (Failed after
+  Running), announce it once through the page's status region or a toast, not by making the badge
+  itself a live region (a table of badges would flood a screen reader).
+- **Narrow slots:** inside `hs-status-slot` (a table cell, a card corner), the badge keeps only its
+  icon below 7.5em of its own text size. Every state has a different icon shape, so the icon alone is
+  still readable; the word stays in a visually hidden `hs-status__label` for screen readers and shows
+  in a tooltip on hover. Keyboard users get the word in the row's detail view.
+- **Reduced motion:** the Deploying spinner stops; the word carries the state.
+
+## Rules
+
+- Text and icon pass 4.5:1 on `bg-surface`, `bg-raised` and `bg-hover` in every theme (checked).
+- A badge is not a button. If clicking it should do something, put the action elsewhere.
+- In a table, the status column is fixed width so rows line up.
+
+## The consumer provides
+
+The state, mapped from the backend's value; the label text is fixed per state.

@@ -1,0 +1,16 @@
+{
+  "threshold": 2,
+  "minTokens": 60,
+  "format": ["typescript", "tsx", "css"],
+  "ignore": [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.stories.tsx",
+    "**/sample*.ts",
+    "src/styles/tokens.css",
+    "src/icons/brandList.ts",
+    "src/api/generated/**"
+  ],
+  "reporters": ["consoleFull"],
+  "gitignore": true
+}

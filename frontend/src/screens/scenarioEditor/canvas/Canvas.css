@@ -1,0 +1,170 @@
+/* The editing canvas: a viewport over the topology, its gestures and its floating bars. */
+
+.sc-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  outline: none;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--canvas-grid) 1px, transparent 1px);
+  touch-action: none;
+}
+
+.sc-canvas.is-panning {
+  cursor: grab;
+}
+
+.sc-canvas__world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+/* The scene paints its own grid; the canvas grid shows through instead, so it covers the whole view.
+   The canvas is the only edge that clips: the scene's box is just where its coordinates start, and
+   a drawing or a node may sit left of or above it. */
+.sc-canvas__world .sc-topo-scene {
+  overflow: visible;
+  background: transparent;
+}
+
+.sc-canvas__overlay {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sc-canvas__overlay line {
+  stroke: var(--accent-fg);
+  stroke-width: 1;
+}
+
+.sc-canvas__overlay line.is-gap {
+  stroke-dasharray: 2 3;
+}
+
+.sc-canvas__overlay line.is-link {
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+.sc-canvas__box {
+  position: absolute;
+  border: var(--size-border-thick) dashed var(--accent-fg);
+  border-radius: var(--radius-sm);
+  background: var(--bg-selected);
+  pointer-events: none;
+}
+
+.sc-canvas__bar {
+  position: absolute;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+}
+
+.sc-canvas__count {
+  padding: 0 var(--space-2);
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-label-line);
+}
+
+.sc-canvas__sep {
+  align-self: stretch;
+  width: var(--size-border-thin);
+  margin: var(--space-1) var(--space-half);
+  background: var(--border-divider);
+}
+
+.sc-canvas__picker {
+  position: absolute;
+  top: var(--space-4);
+  left: 50%;
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: calc(var(--size-sidebar) + var(--space-8));
+  padding: var(--space-2);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  transform: translateX(-50%);
+}
+
+.sc-canvas__picker-title {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) 0;
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-caption-line);
+  color: var(--text-secondary);
+}
+
+.sc-canvas__filter {
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font-size: var(--type-label-size);
+  color: var(--text-primary);
+}
+
+.sc-canvas__filter:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-border-thin);
+}
+
+.sc-canvas__options {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-canvas__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  cursor: pointer;
+}
+
+.sc-canvas__option.is-active {
+  background: var(--bg-hover);
+}
+
+.sc-canvas__option[aria-disabled='true'] {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.sc-canvas__mono {
+  font-family: var(--font-mono);
+  font-size: var(--type-code-size);
+}
+
+.sc-canvas__note {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  color: var(--text-secondary);
+}

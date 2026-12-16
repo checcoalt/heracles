@@ -1,0 +1,78 @@
+/* The Problems panel: one row per problem that blocks the deploy. */
+
+.sc-problems {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sc-problems__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+}
+
+.sc-problems__list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-problems__row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-3) 0;
+  border-block-end: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-problems__icon {
+  margin-block-start: var(--space-half);
+  color: var(--danger-fg);
+}
+
+.sc-problems__body {
+  display: grid;
+  gap: var(--space-half);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sc-problems__body:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.sc-problems__target {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.sc-problems__kind {
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+}
+
+.sc-problems__name {
+  font-family: var(--type-code-family);
+  font-size: var(--type-label-size);
+}
+
+.sc-problems__msg {
+  font-size: var(--type-label-size);
+}
+
+.sc-problems__fix {
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+}

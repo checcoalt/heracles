@@ -1,0 +1,63 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Prose.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Prose
+
+In code: `parseMarkdown(source, options)` turns Markdown into a `ProseDocument` (`title`, `blocks`,
+`headings`); `Prose` renders the `blocks`, with `renderLink` for links that stay in the app,
+`renderCode` for a code language the consumer draws itself, and `anchors` for section links.
+
+Reading content written in Markdown: the pages of the user guide (compiled at build time) and the
+chapters of the tutorials (parsed at run time). One parser and one renderer, so both read the same.
+
+## The Markdown subset
+
+The same subset mkdocs publishes on the documentation site, so one source serves both:
+
+- CommonMark: paragraphs, headings 1 to 4, emphasis, inline code, links, lists, block quotes,
+  fenced code, rules, line breaks.
+- GFM tables and autolinks.
+- GitHub alerts: a block quote whose first line is `[!NOTE]`, `[!TIP]`, `[!WARNING]` or
+  `[!CAUTION]`. They render as Callout (CAUTION as danger) and read the same on GitHub.
+- An image only as a paragraph of its own; diagrams are `mermaid` code blocks,
+  drawn by the consumer through `renderCode`, or SVG files. Images render in a Figure:
+  column-wide, and expandable nearly full window.
+
+Anything else (raw HTML, headings 5 and 6, footnotes, task lists, strikethrough, other alert
+kinds) throws `MarkdownSubsetError` with its line, so a page that would render differently on the
+site and in the app fails its build instead.
+
+## Anatomy
+
+`hs-prose` stacks its blocks with one gap. Paragraphs, lists and quotes stop at the reading measure
+(`--size-measure`, 70 characters). Headings carry the id mkdocs gives them; with `anchors`, a link
+icon after the heading copies nothing but points at the section, and shows on hover and focus.
+Code goes through CodeBlock: `sh`, `bash`, `shell` and `console` as a shell block, other languages
+with their name as the caption. Tables scroll inside a focusable box named "Table N".
+
+The type sets a clear rhythm: each level-2 heading opens a new part with a divider and more space
+above it, and sits close to its first paragraph. Links are underlined in the link color and
+thicken on hover. List bullets and numbers take the accent color. Inline code has a thin frame;
+inside tables it drops it, since a cell's code is a value, not a word in a sentence. Quotes sit on
+a surface with an accent bar. Table headings are small and secondary, and rows highlight on hover.
+
+## Behavior
+
+- External links open a new tab, with an icon and the words "(opens in a new tab)" for screen
+  readers.
+- Internal links go through `renderLink`, so the app can use its router.
+- A level-1 heading on the first line is the document's title: the consumer shows it, Prose does
+  not.
+
+## Rules
+
+- Write the title as the first line; never a second level-1 heading.
+- Use headings for structure, not emphasis: the table of contents and search are built from them.
+- Keep diagrams as SVG next to the page, with alt text that says what they show.
+
+## The consumer provides
+
+The parsed blocks, a router link for internal links, the drawing of any special code language, and
+the title and the table of contents around it.

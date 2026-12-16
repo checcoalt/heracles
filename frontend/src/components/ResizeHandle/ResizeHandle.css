@@ -1,0 +1,57 @@
+/* ResizeHandle: a thin edge line with a wider grab area; it lights up on hover, drag and focus. */
+.hs-resize {
+  position: relative;
+  flex: none;
+  z-index: var(--z-raised);
+  background: var(--border-divider);
+  touch-action: none;
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+
+.hs-resize--x {
+  width: var(--size-border-thin);
+  cursor: col-resize;
+}
+
+.hs-resize--y {
+  height: var(--size-border-thin);
+  cursor: row-resize;
+}
+
+/* A grab area wider than the line it draws. */
+.hs-resize::before {
+  content: '';
+  position: absolute;
+}
+
+.hs-resize--x::before {
+  inset: 0 calc(-1 * var(--space-1));
+}
+
+.hs-resize--y::before {
+  inset: calc(-1 * var(--space-1)) 0;
+}
+
+.hs-resize:hover,
+.hs-resize:active,
+.hs-resize:focus-visible {
+  background: var(--accent-fg);
+  box-shadow: 0 0 0 var(--size-border-thin) var(--accent-fg);
+}
+
+.hs-resize:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-resize {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-resize {
+    background: CanvasText;
+  }
+}

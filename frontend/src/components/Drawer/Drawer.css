@@ -1,0 +1,99 @@
+/* Drawer: a dialog that slides in from the end edge and keeps the page beside it in view. */
+.hs-dialog.hs-drawer {
+  width: min(var(--size-drawer), 100% - var(--space-8));
+  height: 100%;
+  max-height: 100%;
+  margin: 0 0 0 auto;
+  border-width: 0 0 0 var(--size-border-thin);
+  border-radius: 0;
+}
+
+/* Compact windows: the drawer takes the full width. */
+@media (max-width: 37.4375em) {
+  .hs-dialog.hs-drawer {
+    width: 100%;
+    border-left-width: 0;
+  }
+}
+
+.hs-drawer[open] {
+  animation: hs-drawer-in var(--duration-base) var(--easing-enter);
+}
+
+@keyframes hs-drawer-in {
+  from {
+    transform: translateX(var(--space-8));
+    opacity: 0;
+  }
+}
+
+/* In a row the badge has no width of its own, so it keeps its word instead of collapsing. */
+.hs-drawer__meta .hs-status-slot {
+  container-type: normal;
+}
+
+.hs-drawer__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-6) var(--space-3);
+}
+
+/* Pane: the same content placed beside the page instead of over it, on wide windows. */
+.hs-pane {
+  display: flex;
+  flex-direction: column;
+  width: var(--size-drawer);
+  max-width: 100%;
+  box-sizing: border-box;
+  border-left: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-raised);
+}
+
+.hs-pane--start {
+  border-right: var(--size-border-thin) solid var(--border-divider);
+  border-left: 0;
+}
+
+.hs-pane--narrow {
+  width: calc(var(--size-sidebar) + var(--space-12));
+}
+
+/* The header stands apart from what scrolls under it: centered on one line, a firm line below. */
+.hs-pane > .hs-dialog__header {
+  align-items: center;
+  padding-block: var(--space-4);
+  border-bottom: var(--size-border-thin) solid var(--border-control);
+}
+
+/* With a meta row, the divider moves under it, so title and meta read as one header. */
+.hs-pane > .hs-dialog__header:has(+ .hs-drawer__meta) {
+  padding-bottom: var(--space-2);
+  border-bottom: 0;
+}
+
+.hs-pane > .hs-drawer__meta {
+  padding-bottom: var(--space-4);
+  border-bottom: var(--size-border-thin) solid var(--border-control);
+}
+
+.hs-pane > .hs-dialog__body {
+  padding-top: var(--space-4);
+}
+
+/* The pane's icon, the one on the button that opens it, in the secondary color. */
+.hs-pane__icon {
+  margin-inline-end: calc(var(--space-2) - var(--space-3));
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-drawer[open] {
+    animation: none;
+  }
+}
+
+.hs-dialog__title:focus {
+  outline: none;
+}

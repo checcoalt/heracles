@@ -1,0 +1,89 @@
+/* StatusBadge */
+.hs-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-half) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+}
+
+.hs-status .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-status--running {
+  background: var(--success-tint);
+  color: var(--success-fg);
+}
+
+.hs-status--degraded {
+  background: var(--warning-tint);
+  color: var(--warning-fg);
+}
+
+.hs-status--failed {
+  background: var(--danger-tint);
+  color: var(--danger-fg);
+}
+
+.hs-status--starting,
+.hs-status--pausing,
+.hs-status--stopping {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.hs-status--stopped,
+.hs-status--paused {
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+.hs-status--unknown {
+  background: transparent;
+  border: var(--size-border-thin) dashed var(--border-control);
+  color: var(--text-secondary);
+}
+
+.hs-status--plain {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* A status slot (a table cell, a card corner) that keeps only the icon when it is narrow. */
+.hs-status-slot {
+  container-type: inline-size;
+  font-size: var(--type-label-size);
+}
+
+@container (max-width: 7.5em) {
+  .hs-status-slot .hs-status {
+    padding: var(--space-half);
+  }
+
+  .hs-status-slot .hs-status__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- visually hidden pattern */
+    /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- visually hidden pattern */
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Windows high contrast: system colors replace fills, so edges must exist. */
+@media (forced-colors: active) {
+  .hs-status {
+    border: var(--size-border-thin) solid;
+  }
+}

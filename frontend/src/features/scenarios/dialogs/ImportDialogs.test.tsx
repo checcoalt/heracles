@@ -1,0 +1,255 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../../components';
+import { sampleImportCalls } from '../sampleScenarios';
+import {
+  ImportArchiveDialog,
+  ImportGitHubDialog,
+  ImportRepositoryDialog,
+  RestoreDialog,
+  recoveryDescription,
+} from './ImportDialogs';
+import type { ImportCalls } from './repositories';
+
+const taken = new Set(['swat-stage1']);
+
+/** Stand-in calls with spies on the imports. */
+function spied(): ImportCalls {
+  const calls = sampleImportCalls();
+  return {
+    ...calls,
+    importLocal: vi.fn(() => Promise.resolve()),
+    importGitHub: vi.fn(() => Promise.resolve()),
+    importArchive: vi.fn(() => Promise.resolve()),
+    restore: vi.fn(() => Promise.resolve()),
+  };
+}
+
+function wrap(node: React.ReactNode) {
+  return render(<ToastProvider>{node}</ToastProvider>);
+}
+
+/** Types the repository, finds its scenarios and waits for the branch's list. */
+async function find(dialog: HTMLElement, label: string, text: string) {
+  await userEvent.type(within(dialog).getByRole('textbox', { name: label }), text);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Find scenarios' }));
+  await within(dialog).findByText(/^3 on main/, {}, { timeout: 3000 });
+  // The id field comes with the scenario chosen.
+  await within(dialog).findByRole('textbox', { name: 'Id' });
+}
+
+describe('ImportRepositoryDialog', () => {
+  it('finds the scenarios of a branch and imports the chosen one under the suggested id', async () => {
+    const calls = spied();
+    const onImported = vi.fn();
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={onImported}
+        calls={calls}
+        inspect={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await find(dialog, 'Repository path', '/home/you/labs/plants');
+    expect(within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Id' }).value).toBe('swat-stage2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(calls.importLocal).toHaveBeenCalledWith(
+      { path: '/home/you/labs/plants', branch: 'main', scenarioPath: 'scenarios/swat-stage2' },
+      'swat-stage2',
+      undefined,
+    );
+    expect(onImported).toHaveBeenCalledWith({ id: 'swat-stage2', name: 'swat-stage2', replaced: false });
+  });
+
+  it('says when the branch holds no scenario', async () => {
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={spied()}
+        inspect={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Repository path' }), '/empty');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Find scenarios' }));
+    expect(await within(dialog).findByText(/No scenario on main/, {}, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it('replaces a taken id only with what the replaced scenario loses read and its id typed', async () => {
+    const calls = spied();
+    const inspect = vi.fn(() =>
+      Promise.resolve({
+        risks: [{ title: 'Uncommitted changes', detail: '2 files.' }],
+        token: 't9',
+        revision: 'r9',
+      }),
+    );
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={inspect}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await find(dialog, 'Repository path', '/r');
+    const id = within(dialog).getByRole('textbox', { name: 'Id' });
+    await userEvent.clear(id);
+    await userEvent.type(id, 'swat-stage1');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Replace swat-stage1/ }));
+    expect(inspect).toHaveBeenCalledWith('swat-stage1');
+    expect(await within(dialog).findByText('Uncommitted changes')).toBeTruthy();
+    await userEvent.type(within(dialog).getByLabelText('Type swat-stage1 to confirm'), 'swat-stage1');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Replace swat-stage1' }));
+    expect(calls.importLocal).toHaveBeenCalledWith(expect.anything(), 'swat-stage1', {
+      token: 't9',
+      revision: 'r9',
+    });
+  });
+
+  it('keeps the dialog open with the reason when the import is refused', async () => {
+    const calls = spied();
+    calls.importLocal = () => Promise.reject(new Error('The repository is a shallow clone.'));
+    const onImported = vi.fn();
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={onImported}
+        calls={calls}
+        inspect={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await find(dialog, 'Repository path', '/r');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(await within(dialog).findByText('The repository is a shallow clone.')).toBeTruthy();
+    expect(onImported).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImportGitHubDialog', () => {
+  it('imports from owner/name once signed in', async () => {
+    const calls = spied();
+    wrap(
+      <ImportGitHubDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={vi.fn()}
+        signedIn
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Repository' }), 'not a repo');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Find scenarios' }));
+    expect(within(dialog).getByText(/Enter the repository as owner\/name/)).toBeTruthy();
+    await userEvent.clear(within(dialog).getByRole('textbox', { name: 'Repository' }));
+    await find(dialog, 'Repository', 'octo-lab/labs');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(calls.importGitHub).toHaveBeenCalledWith(
+      { owner: 'octo-lab', name: 'labs', branch: 'main', scenarioPath: 'scenarios/swat-stage2' },
+      'swat-stage2',
+      undefined,
+    );
+  });
+
+  it('asks to connect an account first', () => {
+    const onSignIn = vi.fn();
+    wrap(
+      <ImportGitHubDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={spied()}
+        inspect={vi.fn()}
+        signedIn={false}
+        onSignIn={onSignIn}
+      />,
+    );
+    expect(screen.getByText('Connect a GitHub account first')).toBeTruthy();
+  });
+});
+
+describe('ImportArchiveDialog', () => {
+  it('refuses a taken id: an archive never replaces a scenario', async () => {
+    const calls = spied();
+    wrap(<ImportArchiveDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = screen.getByRole('dialog');
+    const file = new File(['x'], 'swat-stage1.tar.gz', { type: 'application/gzip' });
+    await userEvent.upload(within(dialog).getByLabelText('Archive'), file);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(within(dialog).getByText('swat-stage1 is already a scenario. Choose another id.')).toBeTruthy();
+    expect(within(dialog).queryByRole('radio', { name: /Replace/ })).toBeNull();
+    expect(calls.importArchive).not.toHaveBeenCalled();
+  });
+
+  it('uploads the archive under the id suggested by its name', async () => {
+    const calls = spied();
+    const onImported = vi.fn();
+    wrap(<ImportArchiveDialog open onClose={vi.fn()} taken={taken} onImported={onImported} calls={calls} />);
+    const dialog = screen.getByRole('dialog');
+    const file = new File(['x'], 'water-plant.tar.gz', { type: 'application/gzip' });
+    await userEvent.upload(within(dialog).getByLabelText('Archive'), file);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(calls.importArchive).toHaveBeenCalledWith(
+      file,
+      'water-plant',
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(onImported).toHaveBeenCalledWith({ id: 'water-plant', name: 'water-plant', replaced: false });
+  });
+});
+
+describe('RestoreDialog', () => {
+  it('lists the recovery archives and restores the chosen one under a new id', async () => {
+    const calls = spied();
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    await userEvent.click(within(dialog).getByRole('radio', { name: /mqtt-old/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
+    expect(calls.restore).toHaveBeenCalledWith('mqtt-old-20261130T080000Z.tar.gz', 'mqtt-old');
+  });
+
+  it('says when no recovery folder is configured', async () => {
+    const calls = spied();
+    calls.recoveries = () => Promise.resolve({ configured: false, archives: [] });
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    expect(await screen.findByText('No recovery folder is configured')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+  });
+
+  it('describes an archive by what removed it, when, and its size', () => {
+    const now = new Date('2026-12-16T10:00:00Z');
+    expect(
+      recoveryDescription(
+        {
+          name: 'a',
+          scenario: 'a',
+          reason: 'delete',
+          createdAt: new Date('2026-12-14T10:00:00Z'),
+          sizeBytes: 2048,
+          branches: 1,
+          damaged: false,
+        },
+        now,
+      ),
+    ).toMatch(/^Deleted .*, 1 branch, 2\.0 KiB$/);
+  });
+});

@@ -1,0 +1,39 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './FieldGroup.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# FieldGroup
+
+In code: `FieldGroup` with `children` (the fields), `columns` (1 to 4, default 1), `legend` and
+`action`.
+
+The one way to lay out form fields. Every form, panel and dialog uses it, so fields keep the same
+spacing everywhere; screens never define their own field rows, grids or stacks.
+
+## Anatomy
+
+A grid of fields with 20 px between rows and 16 px between columns. With `legend`, it is a
+fieldset whose small uppercase title sits 12 px above the fields. With `action`, a control sits
+after the fields, its top level with their inputs.
+
+## Behavior
+
+- **Columns:** `columns={2}` or `3` puts that many fields per row while the container is at least
+  28rem wide, and stacks them below. `columns={4}` drops to two per row under 52rem and to one
+  under 28rem. The width is the container's, not the window's, so the same group works in a page,
+  a panel or a dialog.
+- **Alignment:** fields align at the top, so a hint or an error under one field never moves its
+  neighbor.
+- **Growth:** at 200% text the container is narrower in rem, so groups stack sooner.
+
+## Rules
+
+- One per row is the default; put fields side by side only when they are short and read together
+  (User and Process limit, Older than and Unit).
+- Use `legend` for fields that answer one question, such as a set of checkboxes.
+- Use `action` only for a control that acts on the fields, such as looking up a repository.
+
+## The consumer provides
+
+The fields, the number of columns, and the legend or action when needed.

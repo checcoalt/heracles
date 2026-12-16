@@ -1,0 +1,163 @@
+import { expect, test } from '@playwright/test';
+import { standInBackend } from './backend';
+
+// Passes once ScenarioEditorScreen renders the wired Version control panel (useVcs) in place of
+// SampleVcsPanel, and passes the branch badge from it.
+
+const PATCH =
+  'diff --git a/src/files/plc/plant.py b/src/files/plc/plant.py\n--- a/src/files/plc/plant.py\n+++ b/src/files/plc/plant.py\n@@ -1 +1 @@\n-INFLOW = 0.02\n+INFLOW = 0.025\n';
+
+/** A scenario on its work branch "tune", one file changed, published to GitHub. */
+const LINKED = {
+  'GitHubService/GetSession': {
+    session: {
+      epoch: 'e1',
+      stateVersion: '1',
+      integration: { state: 'GIT_HUB_INTEGRATION_STATE_READY' },
+      status: 'GIT_HUB_AUTH_STATUS_AUTHORIZED',
+      account: { id: '1', login: 'octo', profileUrl: 'https://github.com/octo' },
+      sessionPollIntervalMs: '60000',
+    },
+    csrfToken: 'csrf-1',
+  },
+  'VersionControlService/GetStatus': {
+    revision: 'r1',
+    linked: true,
+    binding: {
+      scenarioPath: 'scenarios/swat',
+      baseBranch: 'main',
+      workBranch: 'tune',
+      state: 'b1',
+      remote: {
+        base: { id: '1', owner: 'octo', name: 'labs' },
+        publication: { id: '1', owner: 'octo', name: 'labs' },
+      },
+    },
+    current: { hash: 'c2c2c2c2c2' },
+    changes: [{ path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', fromSize: '20', toSize: '21' }],
+    remote: {
+      publicationHead: 'c2c2c2c2c2',
+      freshness: 'REMOTE_FRESHNESS_CURRENT',
+      verifiedAt: '2026-12-15T10:00:00Z',
+      publication: { known: true, kind: 'RELATION_KIND_SAME' },
+      base: { known: true, kind: 'RELATION_KIND_AHEAD', localOnly: 1 },
+    },
+  },
+  'VersionControlService/ListBranches': {
+    branches: [{ name: 'main' }, { name: 'tune' }],
+    baseBranch: 'main',
+    workBranch: 'tune',
+  },
+  'VersionControlService/GetHistory': {
+    commits: [
+      {
+        hash: 'c2c2c2c2c2',
+        message: 'Add the historian',
+        authorName: 'Octo',
+        authoredAt: '2026-12-15T09:00:00Z',
+      },
+    ],
+  },
+};
+
+test('The editor shows the branch, and commits the reviewed changes with their diff', async ({ page }) => {
+  let committed: unknown;
+  await standInBackend(page, {
+    ...LINKED,
+    'VersionControlService/PrepareCommit': {
+      preparationId: 'p1',
+      revision: 'r2',
+      branch: 'tune',
+      changes: [{ path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', textual: true }],
+      patch: PATCH,
+    },
+    'VersionControlService/Commit': {
+      fromBody: (body) => {
+        committed = body;
+        return { commit: { hash: 'c3c3c3c3c3' } };
+      },
+    },
+  });
+  await page.goto('/scenarios/swat-stage1');
+  await page.getByRole('button', { name: 'Version control: branch tune, 1 change' }).click();
+  await expect(page.getByText('1 change not in a commit')).toBeVisible();
+  await page.getByRole('button', { name: 'Review and commit' }).click();
+  const review = page.getByRole('dialog', { name: 'Commit 1 change to tune' });
+  await expect(review.getByText('INFLOW = 0.025')).toBeVisible();
+  await review.getByRole('textbox', { name: 'Commit message' }).fill('Raise the inflow');
+  await review.getByRole('button', { name: 'Commit 1 change' }).click();
+  // The toast, not its copy in the live region that a screen reader hears.
+  await expect(page.locator('.hs-toast__text', { hasText: 'Committed 1 change to tune' })).toBeVisible();
+  expect(committed).toEqual({ scenarioId: 'swat-stage1', preparationId: 'p1', message: 'Raise the inflow' });
+});
+
+test('A file Git letter shows its change since the last commit', async ({ page }) => {
+  let asked: unknown;
+  await standInBackend(page, {
+    ...LINKED,
+    'ManagementService/ListScenarioFiles': {
+      entries: [
+        { path: 'plc', isDir: true },
+        { path: 'plc/plant.py', sizeBytes: '21' },
+      ],
+      revision: 'r1',
+    },
+    'VersionControlService/DiffFile': {
+      fromBody: (body) => {
+        asked = body;
+        return {
+          revision: 'r1',
+          change: { path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', textual: true, patch: PATCH },
+        };
+      },
+    },
+  });
+  await page.goto('/scenarios/swat-stage1');
+  await page.getByRole('button', { name: 'Scenario files' }).click();
+  // The folder opens to show the file and its letter.
+  const tree = page.getByRole('tree', { name: 'Files in src/files' });
+  await tree.getByRole('treeitem', { name: /plc/ }).first().click();
+  await page.getByRole('button', { name: 'Modified: show the change since the last commit' }).click();
+  const dialog = page.getByRole('dialog', { name: 'plc/plant.py' });
+  await expect(dialog.getByText('INFLOW = 0.025')).toBeVisible();
+  expect(asked).toEqual({ scenarioId: 'swat-stage1', path: 'files/plc/plant.py' });
+});
+
+test('Version control opens a pull request with the title the preview suggests', async ({ page }) => {
+  let created: unknown;
+  await standInBackend(page, {
+    ...LINKED,
+    'VersionControlService/GetStatus': { ...LINKED['VersionControlService/GetStatus'], changes: [] },
+    'VersionControlService/PreviewGitHubPullRequest': {
+      account: 'octo',
+      head: { repository: { owner: 'octo', name: 'labs' }, branch: 'tune', sha: 'hs' },
+      base: { repository: { owner: 'octo', name: 'labs' }, branch: 'main', sha: 'bs' },
+      commits: [{ hash: 'c2c2c2c2c2' }],
+      changes: [{ path: 'scenarios/swat/src/files/plc/plant.py' }],
+      suggestedTitle: 'Add the historian',
+      bindingState: 'b1',
+    },
+    'VersionControlService/CreateGitHubPullRequest': {
+      fromBody: (body) => {
+        created = body;
+        return {
+          outcome: 'GIT_HUB_PULL_REQUEST_OUTCOME_CREATED',
+          pullRequest: { number: 9, url: 'https://github.com/octo/labs/pull/9' },
+        };
+      },
+    },
+  });
+  await page.goto('/scenarios/swat-stage1');
+  await page.getByRole('button', { name: 'Version control: branch tune, No changes' }).click();
+  await page.getByRole('button', { name: 'Open a pull request' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Open a pull request' });
+  await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Add the historian');
+  await dialog.getByRole('button', { name: 'Open pull request' }).click();
+  await expect(page.locator('.hs-toast__text', { hasText: 'Opened pull request #9' })).toBeVisible();
+  expect(created).toMatchObject({
+    scenarioId: 'swat-stage1',
+    expectedBinding: 'b1',
+    headSha: 'hs',
+    baseSha: 'bs',
+  });
+});

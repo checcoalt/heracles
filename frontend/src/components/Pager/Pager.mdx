@@ -1,0 +1,27 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Pager.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Pager
+
+In code: `Pager` with `previous` and `next` (`href`, `label`), `renderLink` for router links and
+`label` for the navigation's name.
+
+Links to the page before and the page after, at the end of a page that belongs to a sequence: the
+user guide, a tutorial.
+
+## Anatomy
+
+A `nav` with two cards side by side: "Previous" with the page's name on the start side, "Next" on
+the end side. A missing one leaves its side empty, so the other keeps its place. Below 28rem of
+container width they stack.
+
+## Rules
+
+- Only for a reading sequence.
+- The label is the target page's title, never "Next page" alone.
+
+## The consumer provides
+
+The two targets and, in the app, the router link.

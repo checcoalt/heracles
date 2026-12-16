@@ -1,0 +1,33 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Timeline.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Timeline
+
+Time-stamped events in the order they happened: the time, an icon for the kind of event, a title
+and one line of detail, joined by a rail.
+
+In code: `<Timeline label="Run timeline" events={events} />`
+
+## When to use
+
+- What happened during a run, a deploy or a session, read top to bottom: an observed run's
+  events, a scenario's event log.
+- Not for the stages of work in progress with a state each: use Steps.
+- Not for a stream of log lines: use LogView.
+
+## Content
+
+- The time in the format the context needs: the clock time inside one day ("10:14:55"), the date
+  and time across days. Give `dateTime` whenever the time is a moment; a word such as "now" has
+  none.
+- The title names the event in a few words, sentence case. The detail is one sentence: who, what,
+  how much.
+- The tone colors the icon only: accent for a milestone, warning or danger for a problem. The title
+  always says it too, so color is never the only cue.
+
+## Behavior
+
+- In a container narrower than 24em the time moves above the title.
+- The list is an ordered list named by `label`; each event is one list item.

@@ -1,0 +1,59 @@
+/* SaveBar: pinned to the bottom of its scroll container while there are unsaved changes. */
+.hs-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  border-top: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  container-type: inline-size;
+}
+
+.hs-save-bar__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  box-sizing: border-box;
+  max-width: var(--size-page);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-8);
+}
+
+.hs-save-bar__inner > .hs-banner {
+  flex-basis: 100%;
+}
+
+.hs-save-bar__text {
+  display: flex;
+  flex: 1 1 14em;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hs-save-bar__count {
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-body-line);
+  color: var(--text-primary);
+}
+
+.hs-save-bar__hint {
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.hs-save-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@container (max-width: 30em) {
+  .hs-save-bar__inner {
+    padding: var(--space-3) var(--space-4);
+  }
+}

@@ -1,0 +1,28 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './LogView.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# LogView
+
+A log in the style of the CLI: time, the level spelled out on five columns in its color (as the backend console writes it), the component, the
+message and quoted key=value attributes (see `docs/cli-output.md`).
+
+In code: `<LogView label="deploy.log" lines={lines} live />`
+
+## When to use
+
+- Showing records the backend logged: a deploy log, a node's output.
+- Not for a single error: that is a Banner or a field error, in plain words.
+
+## Behavior
+
+- Lines wrap by default; "Wrap lines" is a toggle that keeps each record on one line with
+  horizontal scrolling.
+- A live log follows its end; scrolling up stops following and shows "Follow" to come back.
+- The log is a focusable region, so the keyboard can scroll it.
+- New lines of a live log are announced politely; a finished log is not announced.
+
+## Content
+
+- Colors come from the terminal tokens; the level tag carries the meaning, never the color alone.

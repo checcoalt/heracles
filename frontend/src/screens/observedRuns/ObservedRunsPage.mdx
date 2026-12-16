@@ -1,0 +1,45 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './ObservedRunsPage.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Observed Runs
+
+An inventory of what the observer recorded: every scenario's runs in one table, how each one
+ended, the space they take, and the way to download or delete them. The data already sits in the
+scenario folders; the page is for checking runs, downloading them when the backend runs on another
+machine, and freeing space. The brief is the "Screen: Observed Runs" section of the redesign brief;
+the approved mockup is layout A with the run page.
+
+## The list
+
+- PageHeader with Refresh and Clean up.
+- UsageBar: space by scenario; a legend entry filters the table to that scenario.
+- FilterBar: search (scenario, run id, commit) with Scenario, Outcome and Started filters.
+- Table, newest first: Started (a link to the run page, the run id under it), Scenario (a link to
+  the editor), Outcome (a Tag plus flags: truncated, node exits, notes, actors), Duration, Source,
+  Size. Selecting rows offers Delete.
+- The row menu: Open run, Download run (tar.gz), Copy run id, Open the scenario, Delete run.
+
+## The run page
+
+- Route `/observed-runs/:scenario/:run`, with a Breadcrumb back to the list; the tab is in `?tab=`.
+- PageHeader with Delete, Copy run id and Download run; the outcome Tags under it.
+- Overview: banners for recording, cut short and truncated; Facts; the Timeline; what was not
+  collected; the SDK snippet and the run's folder on the backend machine.
+- Files: an Accordion per kind of data with each file's size and Download.
+- Model calls, only for a run with actor nodes: a SegmentedControl per actor over a Table of its
+  calls (time, provider, status, duration, bytes). The bodies download, never render.
+- A run of a newer format opens on Files; Overview says why it is unavailable.
+
+## Behavior
+
+- A run still recording is never deleted: its Delete carries the reason, and a selection with one
+  deletes the others and names it in the dialog.
+- Clean up previews the runs older than an age (1, 7, 30 days or a typed amount) in all scenarios
+  or one, and deletes exactly those runs, so the result matches the preview.
+- A failed delete keeps the dialog open with the reason; nothing is deleted.
+- While a run records, the list and the run page refresh every 5 seconds when the page is seen.
+- A whole-run download shows a progress bar with Cancel under the header; the outcome is a toast.
+- A failed first load names the backend, with Retry focused; a failed refresh keeps the list and
+  shows a warning banner with the time of the last listing.

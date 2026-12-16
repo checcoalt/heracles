@@ -1,0 +1,29 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Tag.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Tag
+
+A short property of a record shown as a word, with an optional icon and a tone.
+
+In code: `<Tag label="Dangling" tone="warning" icon={WarningIcon} />`
+
+## When to use
+
+- A property that sorts or filters records, in a table cell or a card: In use, Unused, Dangling,
+  Built in.
+- Not for the run state of a scenario, a node or a container: use StatusBadge.
+- Not for a value the user added and can remove: use Chip.
+
+## Tones
+
+- `neutral` (default) reads as plain text; `muted` as secondary text, for the less notable value
+  of a pair (In use, Unused).
+- `accent` marks the current or chosen one of a set, such as This branch.
+- `warning`, `danger` and `success` color the word and the icon. Give them an icon, so the meaning
+  never rests on color alone.
+
+## Content
+
+- One or two words, sentence case. The word says the property, not an action.

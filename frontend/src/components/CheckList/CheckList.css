@@ -1,0 +1,191 @@
+/* CheckList: checks and their outcomes, as cards (detailed) or rows (compact). */
+.hs-checklist {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-checklist--detailed {
+  gap: var(--space-3);
+}
+
+.hs-checklist__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--type-label-weight);
+}
+
+.hs-checklist__status > .hs-icon,
+.hs-checklist__icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  flex: none;
+}
+
+.hs-checklist__status--passed,
+.hs-checklist__icon--passed {
+  color: var(--success-fg);
+}
+
+.hs-checklist__status--warning,
+.hs-checklist__icon--warning {
+  color: var(--warning-fg);
+}
+
+.hs-checklist__status--failed,
+.hs-checklist__icon--failed {
+  color: var(--danger-fg);
+}
+
+.hs-checklist__status--info,
+.hs-checklist__icon--info,
+.hs-checklist__status--checking,
+.hs-checklist__icon--checking {
+  color: var(--text-secondary);
+}
+
+/* Detailed: a card per check. */
+.hs-checklist__item--detailed {
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  scroll-margin-top: var(--space-6);
+}
+
+.hs-checklist__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.hs-checklist__icon {
+  margin-top: calc((var(--type-body-line) * 1em - var(--size-icon-sm)) / 2);
+}
+
+.hs-checklist__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hs-checklist__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.hs-checklist__item--detailed .hs-checklist__label {
+  margin: 0;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.hs-checklist__item--detailed .hs-checklist__detail {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.hs-checklist__impact {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.hs-checklist__action {
+  flex: none;
+}
+
+/* The remedy lines up with the text, past the status icon. */
+.hs-checklist__remedy {
+  padding: 0 var(--space-4) var(--space-4) calc(var(--space-4) + var(--size-icon-sm) + var(--space-3));
+}
+
+/* Compact: one row per check, status, label, detail and action in fixed columns. */
+.hs-checklist__item--compact {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 14em) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-control-lg);
+  padding: var(--space-1) var(--space-4);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  scroll-margin-top: var(--space-6);
+}
+
+.hs-checklist__item--compact:last-child {
+  border-bottom: 0;
+}
+
+.hs-checklist__item--compact .hs-checklist__label {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.hs-checklist__item--compact .hs-checklist__detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 40em) {
+  .hs-checklist__remedy {
+    padding-left: var(--space-4);
+  }
+
+  .hs-checklist__item--compact {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  .hs-checklist__item--compact .hs-checklist__status {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .hs-checklist__item--compact .hs-checklist__label {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .hs-checklist__item--compact .hs-checklist__detail {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .hs-checklist__item--compact .hs-checklist__action {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-checklist__item--detailed {
+    border-color: CanvasText;
+  }
+}

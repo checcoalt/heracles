@@ -1,0 +1,283 @@
+import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
+import type { CustomNodeType, ImageSpec, Runtime, VmSpec } from './types';
+import { kernelArgsError } from './vmTraits';
+
+/**
+ * The editor's working copy of a type. It holds both an image and a vm part, so nothing typed
+ * is lost while the form is open; only the part of its runtime is saved.
+ */
+export interface Draft {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  runtime: Runtime;
+  url: string;
+  resolver: string;
+  image: ImageSpec;
+  vm: VmSpec;
+}
+
+/** The editor tabs, by runtime, in display order. */
+export const IMAGE_TABS = [
+  'general',
+  'image',
+  'network',
+  'storage',
+  'resources',
+  'security',
+  'execution',
+] as const;
+export const VM_TABS = ['general', 'guest', 'resources', 'readiness', 'network'] as const;
+export type TabId = (typeof IMAGE_TABS)[number] | (typeof VM_TABS)[number];
+
+/** The tab's label: "general" gives "General". */
+export function tabLabel(tab: TabId): string {
+  return tab.charAt(0).toUpperCase() + tab.slice(1);
+}
+
+/** The tabs of a runtime. */
+export function tabsOf(runtime: Runtime): readonly TabId[] {
+  return runtime === 'image' ? IMAGE_TABS : VM_TABS;
+}
+
+/** A blank draft for a new type of `runtime`. */
+export function newDraft(runtime: Runtime): Draft {
+  return {
+    id: '',
+    name: '',
+    description: '',
+    icon: runtime === 'image' ? 'Box' : 'Monitor',
+    category: 'custom',
+    runtime,
+    url: '',
+    resolver: '',
+    image: EMPTY_IMAGE,
+    vm: EMPTY_VM,
+  };
+}
+
+/** The draft of a stored type. */
+export function toDraft(t: CustomNodeType): Draft {
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    icon: t.icon,
+    category: t.category,
+    runtime: t.runtime,
+    url: t.url,
+    resolver: t.resolver,
+    image: t.image ?? EMPTY_IMAGE,
+    vm: t.vm ?? EMPTY_VM,
+  };
+}
+
+/** The type a draft saves as: only its runtime's part, entries trimmed, empty rows left out. */
+export function fromDraft(d: Draft, base: Pick<CustomNodeType, 'revision'>): CustomNodeType {
+  const clean = (list: readonly string[]) => list.map((s) => s.trim()).filter((s) => s !== '');
+  const common = {
+    id: d.id.trim(),
+    name: d.name.trim(),
+    description: d.description.trim(),
+    icon: d.icon,
+    category: d.category,
+    runtime: d.runtime,
+    url: d.url.trim(),
+    resolver: d.resolver.trim(),
+    revision: base.revision,
+  };
+  if (d.runtime === 'vm') {
+    const v = d.vm;
+    const kernel = v.boot === 'kernel';
+    // A kernel boot has no disk bus, and setting one is refused: it keeps the default.
+    return {
+      ...common,
+      vm: {
+        ...v,
+        kernelArgs: kernel ? v.kernelArgs.trim() : '',
+        diskBus: kernel ? 'virtio' : v.diskBus,
+        cpuModel: v.cpuModel.trim(),
+      },
+    };
+  }
+  const i = d.image;
+  // A Dockerfile owns CMD, ENV and USER: the descriptor must not set them.
+  const owns = i.source !== 'ref';
+  return {
+    ...common,
+    image: {
+      ...i,
+      ref: i.source === 'ref' ? i.ref.trim() : '',
+      dockerfile: i.source === 'dockerfile' ? i.dockerfile : '',
+      ports: clean(i.ports),
+      mounts: clean(i.mounts),
+      allow: i.egress === 'allowlist' && !i.actor ? clean(i.allow) : [],
+      egress: i.actor ? 'none' : i.egress,
+      capAdd: clean(i.capAdd).map((c) => c.toUpperCase()),
+      cpu: i.cpu.trim(),
+      cpuset: i.cpuset.trim(),
+      user: owns ? '' : i.user.trim(),
+      cmd: owns ? [] : clean(i.cmd),
+      env: owns ? [] : clean(i.env),
+    },
+  };
+}
+
+/** The id a name suggests: "Siemens HMI panel" gives "siemens_hmi_panel". */
+export function idFromName(name: string): string {
+  const id = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^[^a-z]+/, '')
+    .replace(/_+$/, '');
+  return id.slice(0, 63).replace(/_+$/, '');
+}
+
+// The backend's rule for the id of an authored type.
+const ID_RE = /^[a-z][a-z0-9_]{0,62}$/;
+const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// hostPath (absolute or relative), absolute containerPath, optional mode.
+const MOUNT_RE = /^([^\0:]+):(\/[^\0:]*)(?::(ro|rw))?$/;
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const NODE_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const CPUSET_RE = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
+
+/** Whether `s` is a whole port number in 1-65535. */
+function isPort(s: string | undefined): boolean {
+  if (s === undefined || !/^\d+$/.test(s)) return false;
+  const n = Number(s);
+  return n >= 1 && n <= 65535;
+}
+
+/** Why `spec` is not "hostPort:containerPort[/tcp|udp]", or undefined when it is. */
+export function portError(spec: string): string | undefined {
+  const [main = '', proto, extra] = spec.trim().split('/');
+  if (extra !== undefined || (proto !== undefined && proto !== 'tcp' && proto !== 'udp'))
+    return 'Use tcp or udp after the slash, as in 8080:80/tcp.';
+  const parts = main.split(':');
+  if (parts.length !== 2 || !isPort(parts[0]) || !isPort(parts[1]))
+    return 'Write the host port, a colon, then the container port, as in 8080:80/tcp.';
+  return undefined;
+}
+
+/** Why `mount` is not "hostPath:containerPath[:ro|rw]", or undefined when it is. */
+export function mountError(mount: string): string | undefined {
+  const m = MOUNT_RE.exec(mount.trim());
+  if (!m) return 'Write the host path, a colon, then an absolute container path, as in data:/srv:ro.';
+  if (!(m[1] ?? '').startsWith('/') && m[3] === 'rw')
+    return 'A path from the scenario is always read-only; remove :rw.';
+  return undefined;
+}
+
+/** Why `target` is not a resolver (an IPv4 address or a node name), or undefined when it is. */
+export function resolverError(target: string): string | undefined {
+  const t = target.trim();
+  if (t === '' || IPV4_RE.test(t) || NODE_RE.test(t)) return undefined;
+  return 'Use an IPv4 address, such as 1.1.1.1, or the name of a dns node.';
+}
+
+/** What the checks need beyond the draft. */
+export interface CheckContext {
+  /** The draft creates a type: its id is checked. */
+  isNew: boolean;
+  /** The ids already in the library. */
+  taken: ReadonlySet<string>;
+}
+
+/** Every problem of the draft, keyed by field: "name", "image.ports.1", "vm.disk". */
+export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> {
+  const e: Record<string, string> = {};
+  const each = (key: string, list: readonly string[], check: (v: string) => string | undefined) => {
+    list.forEach((v, i) => {
+      const msg = v.trim() === '' ? 'Fill this in, or remove it.' : check(v);
+      if (msg) e[`${key}.${String(i)}`] = msg;
+    });
+  };
+  if (!d.name.trim()) e.name = 'Enter a name.';
+  if (ctx.isNew) {
+    if (!d.id) e.id = 'Enter an id.';
+    else if (!ID_RE.test(d.id))
+      e.id = 'Start with a lowercase letter; then use lowercase letters, digits and _.';
+    else if (ctx.taken.has(d.id)) e.id = 'A type with this id already exists.';
+  }
+  if (d.url.trim() && !/^https?:\/\/\S+$/.test(d.url.trim()))
+    e.url = 'Start the address with http:// or https://.';
+  const r = resolverError(d.resolver);
+  if (r) e.resolver = r;
+  if (d.runtime === 'vm') {
+    if (!d.vm.disk)
+      e['vm.disk'] =
+        d.vm.boot === 'kernel' ? 'Choose the kernel file.' : 'Choose the disk the guest boots from.';
+    const args = d.vm.boot === 'kernel' ? kernelArgsError(d.vm.kernelArgs) : undefined;
+    if (args) e['vm.kernelArgs'] = args;
+    return e;
+  }
+  const i = d.image;
+  if (i.source === 'ref' && !i.ref.trim()) e['image.ref'] = 'Enter an image, such as nginx:1.27.';
+  if (i.source === 'dockerfile' && !i.dockerfile.trim())
+    e['image.dockerfile'] = 'Write the Dockerfile, or load one from a file.';
+  each('image.ports', i.ports, portError);
+  each('image.mounts', i.mounts, mountError);
+  if (!i.actor && i.egress === 'allowlist') {
+    if (i.allow.length === 0) e['image.allow'] = 'Add at least one host:port, or choose None.';
+    each('image.allow', i.allow, (v) => {
+      const at = v.lastIndexOf(':');
+      return at > 0 && isPort(v.slice(at + 1)) ? undefined : 'Write a host, a colon, then a port.';
+    });
+  }
+  if (i.cpu.trim() && !(Number(i.cpu) > 0)) e['image.cpu'] = 'Use a number above 0, such as 0.5.';
+  if (i.cpuset.trim() && !CPUSET_RE.test(i.cpuset.trim()))
+    e['image.cpuset'] = 'List cores and ranges, as in 0,2-3.';
+  if (i.source === 'ref') {
+    each('image.env', i.env, (v) => (ENV_RE.test(v.trim()) ? undefined : 'Write KEY=value.'));
+    each('image.cmd', i.cmd, () => undefined);
+  }
+  return e;
+}
+
+/** The tab a field key belongs to. */
+export function tabOf(key: string, runtime: Runtime): TabId {
+  const [part = '', field = ''] = key.split('.');
+  if (['name', 'id', 'icon', 'category', 'description'].includes(part)) return 'general';
+  if (part === 'url' || part === 'resolver') return 'network';
+  if (part === 'vm') {
+    if (field === 'cpu' || field === 'memoryMib') return 'resources';
+    return field === 'readyPort' ? 'readiness' : 'guest';
+  }
+  if (runtime === 'vm') return 'general';
+  const byField: Record<string, TabId> = {
+    source: 'image',
+    ref: 'image',
+    dockerfile: 'image',
+    ports: 'network',
+    actor: 'network',
+    egress: 'network',
+    allow: 'network',
+    mounts: 'storage',
+    cpu: 'resources',
+    memoryMib: 'resources',
+    cpuset: 'resources',
+    readonlyRootfs: 'security',
+    capAdd: 'security',
+    user: 'security',
+    pidsLimit: 'security',
+    cmd: 'execution',
+    env: 'execution',
+  };
+  return byField[field] ?? 'general';
+}
+
+/** The fields of two drafts that differ, as keys such as "name" or "image.ports". */
+export function changedFields(a: Draft, b: Draft): string[] {
+  const out: string[] = [];
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  for (const k of ['id', 'name', 'description', 'icon', 'category', 'url', 'resolver'] as const)
+    if (a[k] !== b[k]) out.push(k);
+  const part = a.runtime === 'vm' ? 'vm' : 'image';
+  const pa = a[part] as unknown as Record<string, unknown>;
+  const pb = b[part] as unknown as Record<string, unknown>;
+  for (const k of Object.keys(pa)) if (!same(pa[k], pb[k])) out.push(`${part}.${k}`);
+  return out;
+}

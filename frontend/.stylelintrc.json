@@ -1,0 +1,68 @@
+{
+  "extends": ["stylelint-config-standard"],
+  "plugins": ["stylelint-declaration-strict-value"],
+  "rules": {
+    "selector-class-pattern": "^(hs|sc)-[a-z0-9-]+(__[a-z0-9-]+)?(--[a-z0-9-]+)?$|^is-[a-z-]+$|^sb-[a-z-]+$|^show-[a-z-]+$",
+    "keyframes-name-pattern": "^hs-[a-z-]+$",
+    "scale-unlimited/declaration-strict-value": [
+      [
+        "/color$/",
+        "background",
+        "fill",
+        "stroke",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "line-height",
+        "letter-spacing",
+        "/^(padding|margin|gap|row-gap|column-gap)/",
+        "border-radius",
+        "box-shadow",
+        "z-index",
+        "transition-duration",
+        "animation-duration"
+      ],
+      {
+        "ignoreValues": [
+          "0",
+          "auto",
+          "inherit",
+          "initial",
+          "unset",
+          "none",
+          "normal",
+          "transparent",
+          "currentColor",
+          "Canvas",
+          "CanvasText",
+          "Highlight",
+          "HighlightText",
+          "GrayText",
+          "ButtonText",
+          "ButtonBorder",
+          "LinkText",
+          "currentcolor"
+        ],
+        "ignoreFunctions": true,
+        "message": "Use a design token variable for \"${property}\" (found \"${value}\")."
+      }
+    ],
+    "media-feature-range-notation": "prefix",
+    "color-no-hex": true,
+    "color-named": "never",
+    "function-disallowed-list": [
+      "rgb",
+      "rgba",
+      "hsl",
+      "hsla",
+      "hwb",
+      "lab",
+      "lch",
+      "oklab",
+      "oklch",
+      "color"
+    ],
+    "no-descending-specificity": null
+  },
+  "ignoreFiles": ["src/styles/tokens.css"]
+}

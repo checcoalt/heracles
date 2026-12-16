@@ -1,0 +1,71 @@
+/* ThemePreview: each window sets data-theme, so its tokens are that theme's own. */
+.hs-theme-preview {
+  display: flex;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+}
+
+.hs-theme-preview__window {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  background: var(--bg-canvas);
+}
+
+/* System: the light half is cut on a diagonal over the dark one. */
+.hs-theme-preview--split {
+  position: relative;
+}
+
+.hs-theme-preview--split > .hs-theme-preview__window:last-child {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.hs-theme-preview__side {
+  flex: none;
+  width: 22%;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.hs-theme-preview__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.hs-theme-preview__line {
+  display: block;
+  height: 0.35em;
+  width: 80%;
+  border-radius: var(--radius-full);
+  background: var(--text-secondary);
+}
+
+.hs-theme-preview__line--title {
+  width: 55%;
+  background: var(--text-primary);
+}
+
+.hs-theme-preview__line--short {
+  width: 45%;
+}
+
+.hs-theme-preview__accent {
+  display: block;
+  height: 0.7em;
+  width: 40%;
+  margin-top: auto;
+  border-radius: var(--radius-sm);
+  background: var(--accent-fill);
+}

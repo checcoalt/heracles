@@ -1,0 +1,78 @@
+/* FieldGroup: form fields one per row or side by side, stacking in a narrow container. */
+.hs-fieldgroup {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hs-fieldgroup__legend {
+  margin: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-caption-tracking);
+  text-transform: uppercase;
+}
+
+/* A fieldset puts its legend outside the flex flow; this keeps the gap under it. */
+.hs-fieldgroup--set > .hs-fieldgroup__legend {
+  margin-block-end: var(--space-3);
+}
+
+.hs-fieldgroup__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-5) var(--space-4);
+}
+
+.hs-fieldgroup__grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hs-fieldgroup__grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.hs-fieldgroup__grid--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@container (max-width: 52rem) {
+  .hs-fieldgroup__grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 28rem) {
+  .hs-fieldgroup__grid--2,
+  .hs-fieldgroup__grid--3,
+  .hs-fieldgroup__grid--4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* An action beside the fields: its top is level with the inputs, below their labels. */
+.hs-fieldgroup__with-action {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.hs-fieldgroup__with-action > .hs-fieldgroup__grid {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.hs-fieldgroup__action {
+  flex: none;
+  margin-block-start: calc(var(--type-body-size) * var(--type-body-line) + var(--space-1));
+}

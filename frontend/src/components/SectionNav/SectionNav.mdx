@@ -1,0 +1,33 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './SectionNav.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# SectionNav
+
+A vertical list of the sections of a page or a document, with the current one marked.
+
+In code: `<SectionNav label="Settings sections" items={items} current={group} onSelect={setGroup} />`
+
+## When to use
+
+- A page with many sections that shows one at a time (Settings, My Nodes): items are buttons,
+  the current one is `aria-current="page"`.
+- A long document with anchors (the Docs contents index): items carry `href`, set
+  `currentKind="location"` and move `current` with the section in view.
+- Not for the app's main navigation: that is the Sidebar. Not for two to five peer views of one
+  record: use Tabs.
+
+## Content
+
+- Labels in sentence case and on one line: write them to fit the pane (about 20 characters at the
+  sidebar width). A longer one is cut with an ellipsis and shows whole on hover, as a last resort.
+- `count` for something the user must notice in a section, such as unsaved changes; give
+  `countLabel` the words ("2 unsaved"), since a bare number means nothing to a screen reader.
+- `group` adds a caption-style heading over consecutive items.
+- `header` holds what belongs to the navigation, such as a search field.
+
+## Layout
+
+The component fills its container's width. In a narrow window the page swaps it for a Select of
+the same sections; it has no compact form of its own.

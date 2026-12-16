@@ -1,0 +1,93 @@
+/* LogView: a log in the CLI's style, on the terminal colors of the theme. */
+.hs-log {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--terminal-bg);
+  overflow: hidden;
+}
+
+.hs-log__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-raised);
+}
+
+.hs-log__label {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-weight: var(--weight-medium);
+}
+
+.hs-log__count {
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  font-weight: var(--weight-regular);
+}
+
+.hs-log__lines {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  color: var(--terminal-fg);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+}
+
+.hs-log__lines:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.hs-log__line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hs-log__lines--nowrap .hs-log__line {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.hs-log__time {
+  color: var(--terminal-dim);
+}
+
+/* Colors as in the backend console (docs/cli-output.md). */
+.hs-log__component {
+  color: var(--terminal-magenta);
+}
+
+.hs-log__level--trace {
+  color: var(--terminal-dim);
+}
+
+.hs-log__level--debug {
+  color: var(--terminal-cyan);
+}
+
+.hs-log__level--info {
+  color: var(--terminal-green);
+}
+
+.hs-log__level--warn {
+  color: var(--terminal-yellow);
+}
+
+.hs-log__level--error {
+  color: var(--terminal-red);
+  font-weight: var(--weight-semibold);
+}

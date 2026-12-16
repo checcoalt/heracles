@@ -1,0 +1,52 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Identifier.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Identifier
+
+In code: `Identifier` with `value`, `truncate`, `keep` and `copy`.
+
+A machine value shown so it can be read exactly and copied: node and scenario names, addresses,
+MACs, ports, image references, hashes, file names.
+
+## Anatomy
+
+`hs-id` holds `hs-id__value` in the code style (Geist Mono) and an optional `hs-id__copy` button.
+With `hs-id--truncate`, the value is split into `hs-id__start` and `hs-id__end` (the last 10
+characters by default); the full value is also in a visually hidden span, so screen readers always
+read all of it.
+
+## States
+
+| State        | How                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default      | the whole value, wrapping at any character when the line is full.                                                                                                   |
+| Truncated    | one line: the start shrinks and fades out over its last 2 characters, the end stays whole. The fade replaces an ellipsis character, which the interface never uses. |
+| Copied       | the copy icon turns to a tick in `success-fg` for 2 s and a `role="status"` line says "Copied plc-1."                                                               |
+| Copy refused | the browser blocked the clipboard: the tooltip and the status line say "Could not copy. Select the text and press Ctrl+C."                                          |
+
+## Behavior
+
+- **Wrap first:** an identifier wraps by default; truncate only where the layout is one line by
+  design (table cells, node cards, breadcrumbs). Never truncate a value the user must compare by
+  its middle; keep the end, where versions, hashes and indexes differ.
+- **Full value:** hovering a truncated value shows it in a tooltip; the copy button's tooltip
+  carries it too, so keyboard users reach it by focusing the button. The copied text is always the
+  full value.
+- **Selection:** the text stays selectable; double click selects the whole value.
+- **Growth:** at 200% text the value wraps or truncates in the same slot; the copy button keeps its
+  target size.
+
+## Rules
+
+- Show identifiers in mono and never translate, capitalize or abbreviate them.
+- The copy button is there when the value is used elsewhere (a shell, a config file); read-only
+  labels (the scenario name in a page title) have none.
+- Units and roles go outside the value: "10.0.1.20" with the label "Address", never "IP: 10.0.1.20"
+  inside it.
+
+## The consumer provides
+
+The value, whether it truncates and how many trailing characters to keep, and whether it has a copy
+button.

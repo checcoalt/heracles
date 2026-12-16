@@ -1,0 +1,234 @@
+/* The Settings page: navigation pane beside one group, the save bar under both. */
+.sc-settings {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.sc-settings__page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-6);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--size-page);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-8) var(--space-16);
+}
+
+/* The same gutters as every other page: they narrow only on a compact window. */
+.sc-settings.is-narrow .sc-settings__page {
+  padding: var(--space-6) var(--space-8) var(--space-12);
+}
+
+@media (max-width: 37.4375em) {
+  .sc-settings__page,
+  .sc-settings.is-narrow .sc-settings__page {
+    padding: var(--space-4);
+  }
+}
+
+.sc-settings__split {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-10);
+}
+
+.sc-settings__nav {
+  position: sticky;
+  top: var(--space-6);
+  flex: none;
+  width: var(--size-sidebar);
+}
+
+.sc-settings__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  max-width: var(--size-measure);
+}
+
+/* Narrow windows: the search and a Section select stay at the top while the group scrolls. */
+.sc-settings__top {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  background: var(--bg-canvas);
+}
+
+.sc-settings__group-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sc-settings__group-title {
+  margin: 0;
+  font-family: var(--type-h2-family);
+  font-size: var(--type-h2-size);
+  font-weight: var(--type-h2-weight);
+  line-height: var(--type-h2-line);
+  letter-spacing: var(--type-h2-tracking);
+  color: var(--text-primary);
+}
+
+.sc-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sc-settings__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.sc-settings__section-title {
+  margin: 0;
+  font-family: var(--type-h3-family);
+  font-size: var(--type-h3-size);
+  font-weight: var(--type-h3-weight);
+  line-height: var(--type-h3-line);
+  letter-spacing: var(--type-h3-tracking);
+  color: var(--text-primary);
+}
+
+.sc-settings__note {
+  margin: 0;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  color: var(--text-secondary);
+}
+
+.sc-settings__muted {
+  color: var(--text-secondary);
+}
+
+/* Rows keep a margin when a search link or a save error scrolls them into view. */
+.sc-settings__row {
+  scroll-margin-top: var(--space-16);
+}
+
+.sc-settings__adv {
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-settings__adv-summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-target-min);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: var(--type-label-line);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.sc-settings__adv-summary:hover {
+  color: var(--text-primary);
+}
+
+.sc-settings__adv-summary:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-sm);
+}
+
+/* Image pins: the override cell holds the field and its tags. */
+.sc-settings__pin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 12em;
+  scroll-margin-top: var(--space-16);
+}
+
+.sc-settings__pin .hs-field__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sc-settings__pin-tags,
+.sc-settings__map-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.sc-settings__map {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+/* Review list and the keys waiting for a restart. */
+.sc-settings__review-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+}
+
+.sc-settings__review {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-settings__review-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-settings__review-values {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: var(--space-half);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sc-settings__review-values code {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.sc-settings__loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: var(--space-16);
+}

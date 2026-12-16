@@ -1,0 +1,346 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { TerminalTab } from '../types';
+import {
+  BACKEND_RESTARTED,
+  FAILED_TABS,
+  RUNNING_TABS,
+  SAMPLE_DEPLOY_NODES,
+  SAMPLE_NODES,
+  nodeTab,
+  sampleShellHistory,
+  useSampleTerminal,
+} from './sampleTerminal';
+import { TerminalDock, type TerminalDockProps } from './TerminalDock';
+
+/** The dock with its own open, tab and node-tab state, as the editor drives it. */
+function Dock({
+  base = RUNNING_TABS,
+  open: startOpen = true,
+  onOpenTab,
+  onCloseTab,
+  ...rest
+}: Partial<TerminalDockProps> & { base?: readonly TerminalTab[] }) {
+  const [open, setOpen] = useState(startOpen);
+  const [selected, setSelected] = useState<string>();
+  const sample = useSampleTerminal(base);
+  return (
+    <TerminalDock
+      tabs={sample.tabs}
+      open={open}
+      onOpenChange={setOpen}
+      maximized={false}
+      onMaximizedChange={() => undefined}
+      selected={selected}
+      onSelect={setSelected}
+      summary="Running, 4 tabs"
+      nodes={SAMPLE_NODES}
+      deployNodes={SAMPLE_DEPLOY_NODES}
+      onOpenTab={(node, kind) => {
+        sample.onOpenTab(node, kind);
+        onOpenTab?.(node, kind);
+      }}
+      onCloseTab={(id) => {
+        sample.onCloseTab(id);
+        onCloseTab?.(id);
+      }}
+      onDownload={() => undefined}
+      {...rest}
+    />
+  );
+}
+
+/** Runs the animation frames the dock waits for before it moves focus. */
+async function frames() {
+  await act(async () => {
+    await new Promise((r) => requestAnimationFrame(r));
+  });
+}
+
+/** The n-th element found, or a failure. */
+function nth(found: readonly HTMLElement[], n: number): HTMLElement {
+  const el = found[n];
+  if (!el) throw new Error(`no element ${String(n)}`);
+  return el;
+}
+
+const selectedTab = (list: HTMLElement) => within(list).getByRole('tab', { selected: true });
+
+describe('TerminalDock tabs', () => {
+  it('keeps Deploy and Build first; the arrows, Home and End move and select', async () => {
+    render(<Dock />);
+    const list = screen.getByRole('tablist', { name: 'Terminal tabs' });
+    const names = within(list)
+      .getAllByRole('tab')
+      .map((t) => t.textContent);
+    expect(names[0]).toMatch(/^Deploy/);
+    expect(names[1]).toMatch(/^Build/);
+    selectedTab(list).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(selectedTab(list).textContent).toMatch(/^Build/);
+    expect(document.activeElement).toBe(selectedTab(list));
+    await userEvent.keyboard('{End}');
+    expect(selectedTab(list).textContent).toMatch(/^plc-1 shell/);
+    await userEvent.keyboard('{ArrowRight}');
+    expect(selectedTab(list).textContent).toMatch(/^Deploy/);
+    await userEvent.keyboard('{ArrowLeft}{Home}');
+    expect(selectedTab(list).textContent).toMatch(/^Deploy/);
+  });
+
+  it('counts warnings and errors on a tab without changing its name', () => {
+    render(<Dock base={FAILED_TABS} />);
+    const tab = screen.getByRole('tab', { name: 'Deploy (failed)' });
+    expect(tab.textContent).toContain('2 warnings');
+    expect(tab.textContent).toContain('2 errors');
+    expect(document.getElementById(tab.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      '2 warnings, 2 errors',
+    );
+  });
+
+  it('closes a node tab with Delete or its x, never Deploy, and moves focus to the next tab', async () => {
+    const onCloseTab = vi.fn();
+    render(<Dock onCloseTab={onCloseTab} />);
+    const list = screen.getByRole('tablist');
+    selectedTab(list).focus();
+    await userEvent.keyboard('{Delete}');
+    expect(onCloseTab).not.toHaveBeenCalled();
+    await userEvent.keyboard('{End}{ArrowLeft}{Delete}');
+    expect(onCloseTab).toHaveBeenCalledWith('plc-1-logs');
+    await frames();
+    expect(document.activeElement?.textContent).toMatch(/^plc-1 shell/);
+    const close = screen.getByRole('tab', { name: 'plc-1 shell' }).querySelector('.sc-term-tab__close');
+    if (!close) throw new Error('no close');
+    await userEvent.click(close);
+    expect(onCloseTab).toHaveBeenLastCalledWith('plc-1-shell');
+    expect(screen.queryByRole('tab', { name: 'plc-1 shell' })).toBeNull();
+  });
+
+  it('moves a tab to the other group from the tab menu, and back', async () => {
+    render(<Dock />);
+    await userEvent.click(screen.getByRole('tab', { name: 'plc-1 shell' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tab actions' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move to the other group', hidden: true }));
+    const right = screen.getByRole('tablist', { name: 'Terminal tabs, right group' });
+    expect(
+      within(right)
+        .getAllByRole('tab')
+        .map((t) => t.textContent),
+    ).toEqual([expect.stringMatching(/^plc-1 shell/)]);
+    await frames();
+    expect(document.activeElement).toBe(within(right).getByRole('tab'));
+    const [, rightMenu] = screen.getAllByRole('button', { name: 'Tab actions' });
+    if (!rightMenu) throw new Error('no right menu');
+    await userEvent.click(rightMenu);
+    await userEvent.click(
+      nth(screen.getAllByRole('menuitem', { name: 'Move to the other group', hidden: true }), 1),
+    );
+    expect(screen.queryByRole('tablist', { name: 'Terminal tabs, right group' })).toBeNull();
+  }, 15_000);
+
+  it('says why Deploy cannot move or close', async () => {
+    render(<Dock />);
+    await userEvent.click(screen.getByRole('button', { name: 'Tab actions' }));
+    const move = screen.getByRole('menuitem', { name: /Move to the other group/, hidden: true });
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    expect(move.textContent).toContain('Deploy stays in the first group.');
+    expect(screen.getByRole('menuitem', { name: /Close tab/, hidden: true }).textContent).toContain(
+      'Deploy stays open.',
+    );
+  });
+
+  it('resizes the groups from the splitter with the arrows, Shift for a larger step', async () => {
+    render(<Dock initial={{ second: ['plc-1-shell'] }} />);
+    const splitter = screen.getByRole('separator', { name: 'Resize the groups' });
+    expect(splitter.getAttribute('aria-valuenow')).toBe('50');
+    splitter.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(splitter.getAttribute('aria-valuenow')).toBe('52');
+    await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+    expect(splitter.getAttribute('aria-valuenow')).toBe('42');
+    await userEvent.keyboard('{End}');
+    expect(splitter.getAttribute('aria-valuenow')).toBe('80');
+  });
+
+  it('drops a dragged node tab beside the only group', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Dock />);
+      const tab = screen.getByRole('tab', { name: 'plc-1 logs' });
+      const data = new Map<string, string>();
+      const dataTransfer = {
+        setData: (k: string, v: string) => data.set(k, v),
+        getData: (k: string) => data.get(k) ?? '',
+        get types() {
+          return [...data.keys()];
+        },
+        effectAllowed: 'none',
+        dropEffect: 'none',
+      };
+      fireEvent.dragStart(tab, { dataTransfer });
+      act(() => {
+        vi.runAllTimers();
+      });
+      const zone = screen.getByText('Open beside').parentElement;
+      if (!zone) throw new Error('no drop zone');
+      fireEvent.dragOver(zone, { dataTransfer });
+      fireEvent.drop(zone, { dataTransfer });
+      const right = screen.getByRole('tablist', { name: 'Terminal tabs, right group' });
+      expect(within(right).getByRole('tab').textContent).toMatch(/^plc-1 logs/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('TerminalDock open for a node', () => {
+  it('lists running nodes, keeps the VM with its reasons, and opens a tab in the group', async () => {
+    const onOpenTab = vi.fn();
+    render(<Dock onOpenTab={onOpenTab} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    const vm = screen.getByRole('menuitem', { name: /eng-ws logs/, hidden: true });
+    expect(vm.getAttribute('aria-disabled')).toBe('true');
+    expect(vm.textContent).toContain('Its logs are the QEMU console');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'hmi-1 logs', hidden: true }));
+    expect(onOpenTab).toHaveBeenCalledWith('hmi-1', 'logs');
+    expect(screen.getByRole('tab', { name: 'hmi-1 logs', selected: true })).toBeTruthy();
+  });
+
+  it('selects a tab already open instead of opening it again', async () => {
+    const onOpenTab = vi.fn();
+    render(<Dock onOpenTab={onOpenTab} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'plc-1 logs', hidden: true }));
+    expect(onOpenTab).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: 'plc-1 logs', selected: true })).toBeTruthy();
+  });
+});
+
+describe('TerminalDock log tools', () => {
+  it('focuses the search with Ctrl+F, counts matches, steps with Enter and Shift+Enter, Esc clears', async () => {
+    render(<Dock />);
+    screen.getByRole('tab', { name: 'Deploy' }).focus();
+    await userEvent.keyboard('{Control>}f{/Control}');
+    const search = screen.getAllByRole('searchbox', { name: 'Search the log' })[0] as HTMLInputElement;
+    expect(document.activeElement).toBe(search);
+    await userEvent.keyboard('plc-1');
+    expect(screen.getByText('1 of 3')).toBeTruthy();
+    await userEvent.keyboard('{Enter}{Enter}');
+    expect(screen.getByText('3 of 3')).toBeTruthy();
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+    expect(screen.getByText('2 of 3')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Match case' }));
+    await userEvent.clear(search);
+    await userEvent.type(search, 'PLC-1');
+    expect(screen.getByText('No matches')).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    expect(search.value).toBe('');
+  });
+
+  it('filters by level and component and says how many lines it hides', async () => {
+    render(<Dock />);
+    const log = screen.getByRole('log', { name: /Deploy log/ });
+    const before = log.querySelectorAll('.hs-log__line').length;
+    await userEvent.selectOptions(nth(screen.getAllByRole('combobox', { name: 'Level' }), 0), 'warn');
+    expect(log.querySelectorAll('.hs-log__line')).toHaveLength(1);
+    expect(screen.getByText(`${String(before - 1)} lines hidden`)).toBeTruthy();
+    await userEvent.selectOptions(nth(screen.getAllByRole('combobox', { name: 'Level' }), 0), 'all');
+    await userEvent.selectOptions(nth(screen.getAllByRole('combobox', { name: 'Component' }), 0), 'qemu');
+    expect(log.querySelectorAll('.hs-log__line')).toHaveLength(1);
+  });
+
+  it('filters the deploy log to a step, shown as a chip that clears it', async () => {
+    render(<Dock base={FAILED_TABS} />);
+    const steps = screen.getByRole('navigation', { name: 'Deploy steps' });
+    const plc = within(steps).getByRole('button', { name: /plc-1.*Failed: image not built/ });
+    expect(within(steps).getByRole('button', { name: /lit-101.*Stopped/ })).toBeTruthy();
+    expect(within(steps).getByRole('button', { name: /historian.*Not started/ })).toBeTruthy();
+    await userEvent.click(plc);
+    expect(plc.getAttribute('aria-pressed')).toBe('true');
+    const log = screen.getByRole('log', { name: /Deploy log/ });
+    expect(log.querySelectorAll('.hs-log__line')).toHaveLength(3);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Node: plc-1' }));
+    expect(plc.getAttribute('aria-pressed')).toBe('false');
+    expect(log.querySelectorAll('.hs-log__line').length).toBeGreaterThan(3);
+  });
+
+  it('turns Follow off when the log scrolls up and back on when pressed', async () => {
+    render(<Dock />);
+    const follow = nth(screen.getAllByRole('button', { name: 'Follow' }), 0);
+    expect(follow.getAttribute('aria-pressed')).toBe('true');
+    const log = screen.getByRole('log', { name: /Deploy log/ });
+    Object.defineProperty(log, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(log, 'clientHeight', { value: 200, configurable: true });
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    expect(follow.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(follow);
+    expect(follow.getAttribute('aria-pressed')).toBe('true');
+    expect(log.scrollTop).toBe(1000);
+  });
+
+  it('marks matches in a container log and has no level or component filter there', async () => {
+    render(<Dock />);
+    await userEvent.click(screen.getByRole('tab', { name: 'plc-1 logs' }));
+    const panel = screen.getByRole('tabpanel', { name: 'plc-1 logs' });
+    expect(within(panel).queryByRole('combobox')).toBeNull();
+    await userEvent.type(within(panel).getByRole('searchbox'), 'modbus');
+    expect(within(panel).getByText('1 of 3')).toBeTruthy();
+    expect(panel.querySelectorAll('mark')).toHaveLength(3);
+    expect(panel.querySelector('.sc-term-mark--current')?.textContent).toBe('Modbus');
+  });
+
+  it('downloads a log as the backend console writes it', async () => {
+    const onDownload = vi.fn();
+    render(<Dock onDownload={onDownload} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Download the full log' }));
+    const [name, text] = onDownload.mock.calls[0] as [string, string];
+    expect(name).toBe('deploy.log');
+    expect(text.split('\n')[0]).toBe(
+      '14:02:11.204 INFO  [orchestration] "deploy started" scenario_id=swat-s1 nodes=6',
+    );
+  });
+});
+
+describe('TerminalDock states', () => {
+  it('shows the state and the problem counts when closed', async () => {
+    render(<Dock base={FAILED_TABS} open={false} />);
+    const dock = screen.getByRole('region', { name: 'Terminal' });
+    expect(dock.textContent).toContain('Running, 4 tabs');
+    expect(dock.textContent).toContain('2 warnings');
+    expect(dock.textContent).toContain('2 errors');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the terminal' }));
+    expect(screen.getByRole('tab', { name: 'Deploy (failed)' })).toBeTruthy();
+  });
+
+  it('says there is no deployment yet when there are no tabs', () => {
+    render(<Dock base={[]} />);
+    expect(screen.getByText('No deployment yet')).toBeTruthy();
+  });
+
+  it('keeps a disconnected shell readable with the reason and Reconnect', async () => {
+    render(
+      <Dock
+        base={[nodeTab('plc-1', 'shell', { text: sampleShellHistory('plc-1'), closed: BACKEND_RESTARTED })]}
+      />,
+    );
+    expect(screen.getByText(BACKEND_RESTARTED)).toBeTruthy();
+    expect(document.querySelector('.sc-term-shell--closed')?.textContent).toContain('ps -o pid,comm');
+    await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(screen.queryByText(BACKEND_RESTARTED)).toBeNull();
+    expect(screen.getByText('leaves the terminal')).toBeTruthy();
+  });
+
+  it('says a stopped node keeps its text and takes no input', () => {
+    render(
+      <Dock
+        base={[nodeTab('plc-1', 'logs', { stopped: true }), nodeTab('plc-1', 'shell', { stopped: true })]}
+        initial={{ second: ['plc-1-shell'] }}
+      />,
+    );
+    expect(screen.getAllByText('plc-1 stopped.')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+    expect(screen.queryByText('leaves the terminal')).toBeNull();
+  });
+});

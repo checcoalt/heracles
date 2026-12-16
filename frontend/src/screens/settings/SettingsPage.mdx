@@ -1,0 +1,45 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './SettingsPage.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Settings page
+
+Finds and changes one value: browser preferences, and config.toml through GetConfig and PutConfig.
+
+## Layout
+
+- Navigation pane (SectionNav) with the search on top and the ten groups, each counting its
+  unsaved changes; the content shows one group at `/settings/<group>`, capped at a reading width.
+- Below 56rem of page width the pane gives way to a sticky search and a Section select.
+- Each table of a group shows its everyday keys; tuning keys sit under an Advanced disclosure.
+  Search covers every key, advanced ones included, by name, key, description and value.
+
+## Two kinds of setting
+
+- **This browser**: Theme and Keep notifications. They apply at once, need no save and work with
+  the backend down (Tag "This browser").
+- **Backend**: every config.toml key. Edits are drafts across the page; the SaveBar counts them,
+  with Review changes, Discard and Save (one PutConfig). A saved value applies at the next restart:
+  its row says "After restart" with the running value, and a Banner counts them with Show them.
+
+## Data model
+
+GetConfig is flattened to dotted keys. Map entries are keys too: `hardware.ports.<name>`,
+`deployment.build_args.<image>.<ARG>`. Removing an entry is a removal at save. Hardware maps are edited as `name=value` lists and
+expanded into entry updates and removals when saved.
+
+## Behavior
+
+- Validation on blur and on Save; Save with an invalid value focuses it and saves nothing.
+- A refused save keeps the drafts, shows the reason on the bar and, when the backend names the
+  key, on the setting, with Go to the setting.
+- Discard asks first above 3 changes, else discards with Undo.
+- Leaving the page with drafts asks to Save, Discard or Stay; closing the tab warns.
+- The actor providers and their failover belong to each actor node, in the node inspector.
+- The GitHub group embeds `GitHubAccountSection` from the app's `GitHubProvider`.
+
+## Not wired yet
+
+The route, the sidebar entry and the toast provider's `keepAll` (read through
+`useKeepNotifications`) need `routes.tsx` and `AppShell`, owned by the shell.

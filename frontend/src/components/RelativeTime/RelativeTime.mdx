@@ -1,0 +1,37 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './RelativeTime.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# RelativeTime
+
+A moment as words relative to now, inside a `time` element whose machine value is the ISO date and
+whose tooltip is the full local date and time.
+
+In code: `<RelativeTime value={scenario.updatedAt} />`
+
+## Scale
+
+| Age                       | Reads                                |
+| ------------------------- | ------------------------------------ |
+| under a minute            | Just now                             |
+| under an hour             | 12 min ago                           |
+| today                     | 3 h ago                              |
+| the previous calendar day | Yesterday                            |
+| under a week              | 4 days ago                           |
+| under five weeks          | 2 weeks ago                          |
+| older                     | 1 Oct, with the year when it differs |
+
+## Behavior
+
+- The words refresh every minute.
+- A moment more than a minute ahead, which only a skewed clock produces, reads "In the future".
+- With `ahead`, for a moment meant to come such as an expiry, it reads "In 12 min", "In 3 h",
+  "Tomorrow", "In 4 days", then the date.
+- A value that is not a date reads "Unknown time".
+
+## Label
+
+- `label` names what happened at that moment and goes before it: `label="Updated"` gives
+  "Updated 12 min ago" and "Updated yesterday", in the text and the tooltip. Use it wherever the
+  moment alone could mean several things (created, updated, started).

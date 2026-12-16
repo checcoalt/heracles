@@ -1,0 +1,70 @@
+/* The editor's short dialogs. */
+
+.sc-dlg__text {
+  margin: 0 0 var(--space-4);
+  color: var(--text-primary);
+  font-size: var(--type-body-size);
+}
+
+.sc-dlg__stack {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.sc-dlg__sub {
+  margin: var(--space-5) 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
+
+.sc-dlg__snaps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-dlg__snaps li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--type-label-size);
+}
+
+.sc-dlg__mono {
+  font-family: var(--type-code-family);
+}
+
+.sc-dlg__dim {
+  color: var(--text-secondary);
+}
+
+.sc-dlg__loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+}
+
+/* The shortcuts list: the keys in one column, what they do beside them. */
+.sc-dlg__keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  margin: 0;
+}
+
+.sc-dlg__key {
+  display: contents;
+}
+
+.sc-dlg__key dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--type-label-size);
+}

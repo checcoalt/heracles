@@ -1,0 +1,43 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Textarea.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Textarea
+
+In code: `Textarea` with `label`, `value`, `limit` (soft), `mono`, `optional`, `hint`, `error` and `disabledReason`. Ctrl+Enter submits its form.
+
+Multi-line free text: descriptions, change notes, environment variables, short scripts.
+
+## Anatomy
+
+A TextField with `hs-control--multiline`: the label, the `textarea`, and a foot line with the hint
+or the error on the left and, when there is a limit, the count on the right ("38 of 500"). The
+mono variant (`hs-control--mono`) is for code and settings.
+
+## Behavior
+
+- **Size:** starts at 3 lines and grows with the text up to 12 lines (`field-sizing: content`,
+  with a script fallback), then scrolls. The user can also drag it taller.
+- **Keys:** Enter adds a line. The form submits with its button; Ctrl+Enter (Cmd+Enter on macOS)
+  submits from inside the field.
+- **Limit:** the count updates as the user types, the one live check FRM allows. It turns red past
+  the limit; typing is never blocked and pasted text is never cut. The count is announced only
+  when 20 characters are left and when the text is over the limit, not on every key.
+- **Validation:** on leaving the field and on submit, like TextField. An error shown earlier clears
+  as soon as the text is valid again.
+- **Disabled and read only:** as TextField; a disabled field says why in its hint.
+- **Growth:** at 200% text the field and its foot line reflow; the count moves under the message
+  when the line is too short for both.
+
+## Rules
+
+- Use a Textarea only when the answer can take more than one line; a name or an address is a
+  TextField.
+- Size the starting height to the expected answer, never to one line.
+- State the limit before the user reaches it, as the count; never only in the error.
+- Placeholder text never replaces the label or the hint.
+
+## The consumer provides
+
+The label, the value and its change handler, the limit if any, the hint, and the error text.

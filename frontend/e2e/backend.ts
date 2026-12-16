@@ -1,0 +1,376 @@
+import { readFileSync } from 'node:fs';
+import type { Page, Route } from '@playwright/test';
+
+/** One answer of the stand-in backend: the JSON body of a Connect unary call, or a failure. */
+type Answer =
+  | object
+  | { error: { code: string; message: string; details?: { type: string; value: string }[] }; status: number };
+
+/** The host checks the stand-in backend reports: one blocking problem, one warning, the rest passing. */
+const CHECKS = [
+  {
+    id: 'docker_daemon',
+    label: 'Docker daemon',
+    status: 'ok',
+    detail: 'Docker 27.3 answers.',
+    group: 'core',
+  },
+  {
+    id: 'wireless_stack',
+    label: 'Wireless stack',
+    status: 'error',
+    detail: 'mac80211_hwsim is not loaded.',
+    fixHint: 'sudo modprobe mac80211_hwsim',
+    group: 'core',
+  },
+  {
+    id: 'kvm',
+    label: 'KVM',
+    status: 'warning',
+    detail: '/dev/kvm is not readable.',
+    fixHint: 'sudo usermod -aG kvm $USER',
+    group: 'capabilities',
+    scope: 'vm nodes',
+  },
+  { id: 'disk_space', label: 'Disk space', status: 'ok', detail: '120 GiB free.', group: 'core' },
+];
+
+const USAGE = {
+  cpuPercent: 21.5,
+  cpuCores: [0, 1, 2, 3].map((index) => ({ index, percent: 15 + index * 4 })),
+  memUsedBytes: '12000000000',
+  memTotalBytes: '33000000000',
+};
+
+const DOCKER = {
+  containers: [
+    {
+      id: 'c1',
+      name: 'heracles-swat-plc-1',
+      image: 'heracles/openplc:latest',
+      state: 'running',
+      status: 'Up 2 hours',
+      createdAt: '1797000000',
+      isHeracles: true,
+      sizeBytes: '2048',
+      scenarioId: 'swat-stage1',
+      node: 'plc-1',
+    },
+    {
+      id: 'c3',
+      name: 'heracles-dam-plc-2',
+      image: 'heracles/openplc:latest',
+      state: 'paused',
+      status: 'Up 3 hours (Paused)',
+      createdAt: '1797000000',
+      isHeracles: true,
+      sizeBytes: '2048',
+      scenarioId: 'dam-testbed',
+      node: 'plc-2',
+    },
+    {
+      id: 'c2',
+      name: 'postgres-dev',
+      image: 'postgres:17',
+      state: 'exited',
+      status: 'Exited (0) 3 days ago',
+      createdAt: '1796000000',
+      sizeBytes: '4096',
+    },
+  ],
+  images: [
+    {
+      id: 'sha256:aa',
+      repository: 'heracles/openplc',
+      tag: 'latest',
+      sizeBytes: '900000000',
+      createdAt: '1797000000',
+      isHeracles: true,
+      inUse: true,
+    },
+  ],
+  volumes: [{ name: 'pgdata', driver: 'local', sizeBytes: '50000000' }],
+  networks: [{ id: 'n1', name: 'bridge', driver: 'bridge', builtin: true }],
+  buildCache: { records: 12, sizeBytes: '300000000', reclaimableBytes: '120000000' },
+};
+
+const RUNS = [
+  {
+    scenarioId: 'swat-stage1',
+    runId: '20261215T101500Z',
+    started: '2026-12-15T10:15:00Z',
+    closed: '2026-12-15T11:00:00Z',
+    closeReason: 'destroy',
+    sizeBytes: '52428800',
+    formatVersion: 2,
+    start: { at: '2026-12-15T10:15:02Z' },
+  },
+  {
+    scenarioId: 'dam-testbed',
+    runId: '20261215T120000Z',
+    started: '2026-12-15T12:00:00Z',
+    inProgress: true,
+    sizeBytes: '1048576',
+    formatVersion: 2,
+  },
+];
+
+const SCENARIOS = [
+  {
+    id: 'swat-stage1',
+    name: 'SWaT Stage 1',
+    description: 'Raw water intake.',
+    nodeCount: 12,
+    linkCount: 18,
+    phase: 'running',
+    updatedAt: '2026-12-15T10:00:00Z',
+    nodeTypes: [{ type: 'openplc', category: 'control', count: 3 }],
+  },
+  {
+    id: 'modbus-lab',
+    name: 'Modbus lab',
+    nodeCount: 3,
+    linkCount: 2,
+    phase: 'stopped',
+    updatedAt: '2026-12-12T10:00:00Z',
+  },
+  {
+    id: 'dam-testbed',
+    name: 'Dam testbed',
+    nodeCount: 36,
+    linkCount: 52,
+    phase: 'paused',
+    updatedAt: '2026-12-13T10:00:00Z',
+  },
+  {
+    id: 'ospf-lab',
+    name: 'OSPF routing lab',
+    nodeCount: 3,
+    linkCount: 4,
+    phase: 'failed',
+    failure: 'Router r2 did not start.',
+    updatedAt: '2026-12-14T10:00:00Z',
+  },
+];
+
+const VM_LIBRARY = {
+  images: [
+    {
+      name: 'debian12.qcow2',
+      sizeBytes: '2000000000',
+      format: 'VM_IMAGE_FORMAT_QCOW2',
+      formatText: 'qcow2 v3',
+      virtualSizeBytes: '20000000000',
+      usableAs: ['VM_IMAGE_ROLE_DISK'],
+      modifiedAt: '2026-12-10T08:00:00Z',
+      usedBy: [{ kind: 'VM_IMAGE_USER_KIND_SCENARIO', id: 'swat-stage1', name: 'SWaT Stage 1' }],
+    },
+    {
+      name: 'windows.vmdk',
+      sizeBytes: '9000000000',
+      format: 'VM_IMAGE_FORMAT_VMDK',
+      formatText: 'VMware disk (vmdk)',
+      problem: 'VMware disk (vmdk) is not a format QEMU boots here: convert it to qcow2.',
+      fix: 'VM_IMAGE_FIX_CONVERT',
+      modifiedAt: '2026-12-11T08:00:00Z',
+    },
+  ],
+  freeBytes: '120000000000',
+  totalBytes: '500000000000',
+  folder: '/home/op/.heracles/vm',
+  maxUploadBytes: '4294967296',
+  kvmUsable: true,
+};
+
+const TUTORIALS = {
+  sections: [
+    {
+      id: 'getting-started',
+      title: 'Getting Started',
+      description: 'The first scenario, step by step.',
+      chapters: [
+        {
+          slug: 'tour',
+          title: 'A Tour of Heracles',
+          subtitle: 'What is where',
+          topics: ['basics'],
+          markdown:
+            '## Goal\n\nSee the pages.\n\n![Diagram of process, control](tour.svg)\n\n## Steps\n\nOpen Scenarios.\n',
+        },
+      ],
+    },
+  ],
+};
+
+// "<svg ...><text>tank</text></svg>" in base64, as protobuf JSON carries bytes.
+const TOUR_SVG = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><text x="4" y="24">tank</text></svg>',
+).toString('base64');
+
+// The sample canvas as the backend sends it, generated by src/api/topology.fixture.test.ts.
+const TOPOLOGY: object = JSON.parse(
+  readFileSync(new URL('./fixtures/sampleTopology.json', import.meta.url), 'utf8'),
+) as object;
+
+// The sample PLC reads the plant's levels and drives its valves; the plant does the reverse.
+const PLC_SIGNALS = {
+  inputs: ['LIT101', 'FIT101', 'AIT201', 'LIT301', 'FIT301', 'PIT501'],
+  outputs: ['MV101', 'P101', 'MV201'],
+};
+
+/** The signals a node of the sample declares: the PLC and the plant, the other nodes none. */
+function nodeSignals(body: unknown): Answer {
+  const node = (body as { node?: string }).node;
+  const side = (names: string[], direction: string) => names.map((name) => ({ name, direction }));
+  if (node === 'plc-1')
+    return {
+      signals: [
+        ...side(PLC_SIGNALS.inputs, 'SIGNAL_DIRECTION_INPUT'),
+        ...side(PLC_SIGNALS.outputs, 'SIGNAL_DIRECTION_OUTPUT'),
+      ],
+    };
+  if (node === 'flow-3')
+    return {
+      signals: [
+        ...side(PLC_SIGNALS.inputs.slice(0, 3), 'SIGNAL_DIRECTION_OUTPUT'),
+        ...side(PLC_SIGNALS.outputs.slice(0, 2), 'SIGNAL_DIRECTION_INPUT'),
+      ],
+    };
+  return { signals: [] };
+}
+
+/** What each call answers by default, by "Service/Method". */
+const ANSWERS: Record<string, Stub> = {
+  'DiagnosticsService/RunAll': { checks: CHECKS },
+  'DiagnosticsService/RunCheck': {
+    ...CHECKS[1],
+    status: 'ok',
+    detail: 'mac80211_hwsim is loaded.',
+    fixHint: '',
+  },
+  'HostUsageService/Sample': USAGE,
+  'ControlService/List': { summaries: SCENARIOS },
+  'ControlService/ListDockerResources': DOCKER,
+  'GitHubService/GetSession': {
+    session: {
+      epoch: 'e1',
+      stateVersion: '1',
+      integration: { state: 'GIT_HUB_INTEGRATION_STATE_READY' },
+      status: 'GIT_HUB_AUTH_STATUS_UNAUTHENTICATED',
+      sessionPollIntervalMs: '60000',
+    },
+    csrfToken: 'c',
+  },
+  'ManagementService/GetTopology': TOPOLOGY,
+  'ManagementService/ListProtocolTypes': {
+    types: [
+      {
+        id: 'modbus_tcp',
+        ui: { label: 'Modbus TCP' },
+        signals: { address: { template: '{space}:{offset}:{direction}:{dtype}:{scale}' } },
+      },
+    ],
+  },
+  'ManagementService/ListNodeSignals': { fromBody: nodeSignals },
+  'ManagementService/PutTopology': { revision: 'r2' },
+  'ManagementService/ListNodeTypes': {
+    types: [
+      { id: 'kali', category: 'attack', node: { runtime: 'RUNTIME_IMAGE', ui: { label: 'Kali' } } },
+      {
+        id: 'dvwa',
+        category: 'custom',
+        revision: 'r1',
+        node: {
+          runtime: 'RUNTIME_IMAGE',
+          category: 'attack',
+          image: { ref: 'vulnerables/web-dvwa:latest' },
+          ui: { label: 'DVWA', description: 'A vulnerable web app.' },
+        },
+      },
+    ],
+  },
+  'ControlService/GetConfig': {
+    config: { deployment: { stopTimeout: '10s', pullAlways: true }, logging: { level: 'info' } },
+    running: { deployment: { stopTimeout: '5s', pullAlways: true }, logging: { level: 'info' } },
+  },
+  'ManagementService/InspectVMImage': {
+    image: { format: 'VM_IMAGE_FORMAT_QCOW2', formatText: 'qcow2 v3', usableAs: ['VM_IMAGE_ROLE_DISK'] },
+  },
+  'TutorialService/ListTutorials': TUTORIALS,
+  'TutorialService/GetChapterImages': {
+    images: [{ name: 'tour.svg', mediaType: 'image/svg+xml', content: TOUR_SVG }],
+  },
+  'ManagementService/ListVMImages': VM_LIBRARY,
+  'ManagementService/DeleteVMImage': {},
+  'ControlService/ListObservedRuns': { runs: RUNS },
+  'ControlService/ListObservedFiles': {
+    files: [
+      { path: 'run.json', sizeBytes: '512' },
+      { path: 'model/red-team/exchanges.jsonl', sizeBytes: '2048' },
+    ],
+  },
+  'ControlService/DeleteObservedRuns': {
+    deleted: [{ scenarioId: 'swat-stage1', runId: '20261215T101500Z' }],
+    spaceReclaimedBytes: '52428800',
+  },
+  'ControlService/PruneDocker': { deleted: 1, spaceReclaimedBytes: '120000000' },
+  'ControlService/RemoveDockerContainer': {},
+};
+
+/** A Connect server stream in JSON: each message enveloped, then the end-of-stream envelope. */
+export function streamBody(messages: object[], end: object = {}): Buffer {
+  const envelope = (flags: number, msg: object) => {
+    const json = Buffer.from(JSON.stringify(msg));
+    const head = Buffer.alloc(5);
+    head.writeUInt8(flags, 0);
+    head.writeUInt32BE(json.length, 1);
+    return Buffer.concat([head, json]);
+  };
+  return Buffer.concat([...messages.map((m) => envelope(0, m)), envelope(2, end)]);
+}
+
+/** Fulfils a Connect unary call with JSON, as the backend does. */
+async function answer(route: Route, body: Answer): Promise<void> {
+  if ('error' in body) {
+    await route.fulfill({
+      status: body.status,
+      contentType: 'application/json',
+      body: JSON.stringify(body.error),
+    });
+    return;
+  }
+  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+/**
+ * Stands in for the backend: every Connect call gets a fixed answer, so the journeys never depend
+ * on a running backend, which needs privileges a test runner does not have. `overrides` replaces
+ * single answers; a call nobody answers fails as "unimplemented", so a missing stub shows.
+ */
+/** How to answer from the request's body, for a call whose answer depends on it. */
+interface FromBody {
+  fromBody: (body: unknown) => Answer;
+}
+
+/** An answer, or how to build one from the request. */
+type Stub = Answer | FromBody;
+
+/** Whether a stub builds its answer from the request. */
+function fromBody(stub: Stub): stub is FromBody {
+  return typeof (stub as Partial<FromBody>).fromBody === 'function';
+}
+
+export async function standInBackend(page: Page, overrides: Record<string, Stub> = {}): Promise<void> {
+  const answers: Partial<Record<string, Stub>> = { ...ANSWERS, ...overrides };
+  await page.route('**/heracles.v1.*/*', async (route) => {
+    const key = /heracles\.v1\.([A-Za-z]+\/[A-Za-z]+)/.exec(route.request().url())?.[1] ?? '';
+    const unknown: Answer = { status: 501, error: { code: 'unimplemented', message: `no stub for ${key}` } };
+    const stub = answers[key] ?? unknown;
+    await answer(route, fromBody(stub) ? stub.fromBody(route.request().postDataJSON() as unknown) : stub);
+  });
+}
+
+/** A backend that is down: every call fails before it gets an answer. */
+export async function backendDown(page: Page): Promise<void> {
+  await page.route('**/heracles.v1.*/*', (route) => route.abort('connectionrefused'));
+}

@@ -1,0 +1,34 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './CategoryMix.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# CategoryMix
+
+The nodes of a scenario, or of any set of nodes, by library category: a bar with one segment per
+category and the counts with their category names.
+
+In code: `<CategoryMix counts={[{ category: 'control', count: 3 }]} />`
+
+## Color
+
+- Each category has its own token, `category.<name>.fg`, in all three themes: field green, control
+  cyan, network violet, services orange, endpoints yellow, engineering fuchsia, attack red,
+  defense azure, debugging lime, custom gray. An unknown category is drawn as custom and listed
+  last.
+- The colors are graphics (segments, dots, icon tiles), never text: they meet 3:1 on the surface,
+  and the category name is always written next to them, so color is never the only cue.
+- Hovering a segment names its category and count; "+N more" lists the counts that do not fit,
+  each with its color dot.
+
+## Variants
+
+- Default: the bar and the counts, for a list row's data column or a detail panel.
+- `compact`: the counts only, for narrow rows and cells.
+- `maxLines` (default 2): the lines the counts may take; the rest fold into "+N more".
+- No nodes: the words "No nodes".
+
+## Accessibility
+
+The bar is decorative; the counts are a list named "Nodes by category", which is what assistive
+technology reads.

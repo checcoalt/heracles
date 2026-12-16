@@ -1,0 +1,114 @@
+/* The VM images page: its frame, the drop target and the pieces its rows compose. */
+.sc-vm-page {
+  border-radius: var(--radius-lg);
+}
+
+/* A file dragged over the page: the whole page is the target. */
+.sc-vm-page.is-dropping {
+  outline: var(--size-border-thick) dashed var(--border-focus);
+  outline-offset: calc(-1 * var(--space-2));
+}
+
+.sc-vm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sc-vm-stack:focus-visible {
+  outline: var(--size-border-thick) solid var(--border-focus);
+  outline-offset: var(--space-1);
+}
+
+.sc-vm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.sc-vm-text {
+  margin: 0;
+  max-width: var(--size-measure);
+}
+
+.sc-vm-sub {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+/* "Unused" lines up with the label of a small ghost button, the Used by trigger of other rows. */
+.sc-vm-unused {
+  padding-inline: var(--space-3);
+}
+
+.sc-vm-size {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sc-vm-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.sc-vm-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  white-space: nowrap;
+}
+
+/* A row's status: the tags, or only an icon when the list is narrow. */
+.sc-vm-status__icon {
+  display: none;
+}
+
+.sc-vm-status__icon.is-warning {
+  color: var(--warning-fg);
+}
+
+@container list (max-width: 30em) {
+  .sc-vm-status__full {
+    display: none;
+  }
+
+  .sc-vm-status__icon {
+    display: inline-flex;
+  }
+}
+
+/* What the upload dialog found in the file. */
+.sc-vm-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Who uses an image: a link and its kind on each line. */
+.sc-vm-users {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-vm-users li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.sc-vm-users a {
+  color: var(--text-link);
+  font-weight: var(--weight-medium);
+}

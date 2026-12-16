@@ -1,0 +1,473 @@
+/* Scenario editor: the frame (header, library, canvas, terminal, panels) and its own small pieces. */
+.sc-ed {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: calc(var(--space-16) * 6);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+
+  /* The activity rail on the right: one control and its margins. */
+  --sc-ed-rail: calc(var(--size-control-md) + var(--space-3));
+}
+
+/* Header: where the scenario sits, its state, and the actions of the run phase. */
+.sc-ed-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--space-12);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
+  box-sizing: border-box;
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-surface);
+}
+
+.sc-ed-header > * {
+  flex-shrink: 0;
+}
+
+/* Compact: the name takes a row of its own and the state and actions the next, so nothing is pushed
+   out of the window at 320 px or at 400% zoom. */
+.sc-ed--compact .sc-ed-header {
+  flex-wrap: wrap;
+  height: auto;
+  row-gap: var(--space-1);
+  padding-block: var(--space-2);
+}
+
+.sc-ed--compact .sc-ed-header__where {
+  flex: 1 1 100%;
+}
+
+.sc-ed-header__where {
+  flex-shrink: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sc-ed-header__up {
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sc-ed-header__up:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.sc-ed-header__sep {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+/* The name is what the header is for: the id beside it gives way first, then the name ends in an
+   ellipsis rather than a hard cut. */
+.sc-ed-header__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--type-body-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-body-line);
+  white-space: nowrap;
+}
+
+.sc-ed-header__id {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  white-space: nowrap;
+}
+
+.sc-ed-header__save,
+.sc-ed-header__progress,
+.sc-ed-header__recording {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--type-label-size);
+  white-space: nowrap;
+}
+
+.sc-ed-header__save {
+  color: var(--text-secondary);
+}
+
+.sc-ed-header__save--warning {
+  color: var(--warning-fg);
+}
+
+/* The count of problems that block the deploy, in danger color with its icon and the word. */
+.sc-ed-header__problems {
+  flex: none;
+  color: var(--danger-fg);
+}
+
+.sc-ed-header__capture {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--danger-fg);
+  font-size: var(--type-label-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sc-ed-header__check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--type-label-size);
+  white-space: nowrap;
+}
+
+.sc-ed-header__check--error {
+  color: var(--warning-fg);
+}
+
+.sc-ed-header__progress {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-ed-header__recording {
+  font-weight: var(--weight-medium);
+}
+
+.sc-ed-header__recording .hs-icon {
+  color: var(--danger-fg);
+  fill: currentcolor;
+}
+
+.sc-ed-header__branch {
+  flex: none;
+  font-family: var(--type-code-family);
+}
+
+.sc-ed-header__record {
+  flex: none;
+  font-size: var(--type-label-size);
+}
+
+.sc-ed-header__spacer {
+  flex: 1;
+}
+
+.sc-ed-header__skeleton {
+  display: block;
+  width: calc(var(--space-16) * 4);
+}
+
+/* A message about the whole editor, under the header. */
+.sc-ed__notice {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+/* Body: library, the work column (canvas over terminal), the right panel and its activity bar. */
+.sc-ed__body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sc-ed__side {
+  display: flex;
+  flex: none;
+
+  /* Never so wide that it covers all the canvas. */
+  max-width: calc(100% - var(--space-16) * 3);
+  min-height: 0;
+}
+
+/* On medium editors the panels lie over the canvas. */
+.sc-ed__side--overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-overlay);
+  box-shadow: var(--shadow-lg);
+}
+
+.sc-ed__side--start.sc-ed__side--overlay {
+  left: 0;
+}
+
+.sc-ed__side--end.sc-ed__side--overlay {
+  right: var(--sc-ed-rail);
+}
+
+/* On a compact editor a panel may take nearly all the width: it is closed with one press. */
+.sc-ed--compact .sc-ed__side {
+  max-width: calc(100% - var(--space-12));
+}
+
+.sc-ed__work {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sc-ed__canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.sc-ed__canvas--grid {
+  background-image: radial-gradient(var(--canvas-grid) 1px, transparent 1px);
+  background-size: var(--space-5) var(--space-5);
+}
+
+.sc-ed--terminal-max .sc-ed__canvas {
+  display: none;
+}
+
+.sc-ed__loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.sc-ed__placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+}
+
+.sc-ed__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-8);
+}
+
+/* Over the canvas, at its top: why the topology cannot change, or why the deploy failed. */
+.sc-ed__lock,
+.sc-ed__failure {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  z-index: var(--z-raised);
+  width: max-content;
+  max-width: min(var(--size-dialog-lg), calc(100% - var(--space-8)));
+  transform: translateX(-50%);
+}
+
+.sc-ed__lock {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.sc-ed__lock .hs-icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.sc-ed__failure {
+  width: min(var(--size-dialog-lg), calc(100% - var(--space-8)));
+}
+
+/* The activity bar: one button per right-hand panel. */
+.sc-ed__activity {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+
+  /* As wide as its buttons, which grow with the text size. */
+  width: var(--sc-ed-rail);
+  padding: var(--space-2) 0;
+  box-sizing: border-box;
+  border-left: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-surface);
+}
+
+/* Canvas bar: the canvas's tools, floating at its bottom. */
+.sc-ed-canvasbar {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 50%;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.sc-ed-canvasbar__sep {
+  flex: none;
+  width: var(--size-border-thin);
+  height: var(--space-5);
+  background: var(--border-divider);
+}
+
+.sc-ed-canvasbar__zoom {
+  min-width: calc(var(--space-16) + var(--space-1));
+  justify-content: center;
+  font-family: var(--type-code-family);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Library: the search, then the node types by category. */
+.sc-ed-library {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sc-ed-library__types {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-ed-type {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--size-control-md);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--hs-accordion-indent, var(--space-2));
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  text-align: left;
+  cursor: grab;
+}
+
+.sc-ed-type:hover {
+  background: var(--bg-hover);
+}
+
+.sc-ed-type:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* The row whose card is open. */
+.sc-ed-type[aria-expanded='true'] {
+  background: var(--bg-selected);
+}
+
+/* While deployed a row still opens its card, but cannot be dragged. */
+.sc-ed-type[draggable='false'] {
+  cursor: pointer;
+}
+
+.sc-ed-type__tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid currentcolor;
+  border-radius: var(--radius-md);
+  color: var(--category-custom-fg);
+}
+
+.sc-ed-type__tile--field {
+  color: var(--category-field-fg);
+}
+
+.sc-ed-type__tile--control {
+  color: var(--category-control-fg);
+}
+
+.sc-ed-type__tile--network {
+  color: var(--category-network-fg);
+}
+
+.sc-ed-type__tile--services {
+  color: var(--category-services-fg);
+}
+
+.sc-ed-type__tile--endpoints {
+  color: var(--category-endpoints-fg);
+}
+
+.sc-ed-type__tile--engineering {
+  color: var(--category-engineering-fg);
+}
+
+.sc-ed-type__tile--attack {
+  color: var(--category-attack-fg);
+}
+
+.sc-ed-type__tile--defense {
+  color: var(--category-defense-fg);
+}
+
+.sc-ed-type__tile--debugging {
+  color: var(--category-debugging-fg);
+}
+
+@media (forced-colors: active) {
+  .sc-ed-type__tile {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+}
+
+/* Resizable side panels: the panel fills the width its handle set. */
+.sc-ed__side > .hs-pane {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}

@@ -1,0 +1,64 @@
+/* The scenario card a chapter embeds, and its short form in the side panel. */
+.sc-tut-tryit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+
+.sc-tut-tryit.is-compact {
+  margin: 0;
+}
+
+.sc-tut-tryit__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sc-tut-tryit__name {
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.sc-tut-tryit__description {
+  color: var(--text-primary);
+}
+
+.sc-tut-tryit__meta {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.sc-tut-tryit__needs {
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-primary);
+}
+
+.sc-tut-tryit__needs ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-6);
+}
+
+.sc-tut-tryit__needs-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--warning-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.sc-tut-tryit__loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}

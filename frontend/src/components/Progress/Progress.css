@@ -1,0 +1,209 @@
+/* Progress: a bar for work with a known size, a moving band for unknown size, and steps for long
+   multi-stage work such as build and deploy. */
+.hs-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-family: var(--type-body-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.hs-progress__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* A progress with an action (Cancel) reserves the action's height, so the head never jumps. */
+.hs-progress--with-action .hs-progress__head {
+  align-items: center;
+  min-height: var(--size-control-sm);
+}
+
+.hs-progress__head .hs-btn {
+  margin-left: auto;
+}
+
+.hs-progress__label {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+
+.hs-progress__value {
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-progress__track {
+  position: relative;
+  height: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--bg-sunken);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- an inner edge built from tokens */
+  box-shadow: inset 0 0 0 var(--size-border-thin) var(--border-control);
+}
+
+.hs-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-fill);
+  transition: width var(--duration-base) var(--easing-standard);
+}
+
+.hs-progress--danger .hs-progress__fill {
+  background: var(--danger-fill);
+}
+
+.hs-progress--success .hs-progress__fill {
+  background: var(--success-fg);
+}
+
+.hs-progress--indeterminate .hs-progress__fill {
+  width: 30%;
+  animation: hs-progress-band calc(var(--duration-spin) * 2) var(--easing-standard) infinite;
+}
+
+@keyframes hs-progress-band {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(340%);
+  }
+}
+
+/* Steps: one row per stage, with its state, its time and, on failure, what to do. */
+.hs-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  color: var(--text-primary);
+}
+
+.hs-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--size-icon-md) minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+  padding-bottom: var(--space-4);
+}
+
+/* Only the title shares its row with the time; the detail and the actions use the full width. */
+.hs-step__title {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.hs-step__detail,
+.hs-step__actions {
+  grid-column: 2 / -1;
+}
+
+/* The connector between two step icons. */
+.hs-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--size-icon-md) + var(--space-1));
+  bottom: var(--space-1);
+  left: calc(var(--size-icon-md) / 2 - var(--size-border-thin));
+  width: var(--size-border-thick);
+  background: var(--border-divider);
+}
+
+.hs-step.is-done:not(:last-child)::before {
+  background: var(--success-fg);
+}
+
+.hs-step > .hs-icon {
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: calc((var(--type-body-line) * 1em - var(--size-icon-md)) / 2);
+  color: var(--text-secondary);
+}
+
+.hs-step.is-done > .hs-icon {
+  color: var(--success-fg);
+}
+
+.hs-step.is-current > .hs-icon {
+  color: var(--accent-fg);
+}
+
+/* On a path every title reads as content, not as a dimmed pending step. */
+.hs-steps--path .hs-step.is-pending .hs-step__title {
+  color: var(--text-primary);
+}
+
+/* On a path the connector runs from one marker to the next without a gap. */
+.hs-steps--path .hs-step:not(:last-child)::before {
+  top: calc((var(--type-body-line) * 1em + var(--size-icon-md)) / 2);
+  bottom: calc((var(--size-icon-md) - var(--type-body-line) * 1em) / 2);
+}
+
+.hs-step.is-failed > .hs-icon {
+  color: var(--danger-fg);
+}
+
+.hs-step__body {
+  display: contents;
+}
+
+.hs-step.is-pending .hs-step__title {
+  color: var(--text-secondary);
+}
+
+.hs-step.is-current .hs-step__title {
+  font-weight: var(--weight-medium);
+}
+
+.hs-step__detail {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  overflow-wrap: anywhere;
+}
+
+.hs-step.is-failed .hs-step__detail {
+  color: var(--danger-fg);
+}
+
+.hs-step__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.hs-step__time {
+  grid-column: 3;
+  grid-row: 1;
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-body-line);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact: the value right-aligned over a short bar; the label is for screen readers only. */
+.hs-progress--compact {
+  gap: var(--space-1);
+}
+
+.hs-progress--compact .hs-progress__head {
+  justify-content: flex-end;
+}
+
+.hs-progress--compact .hs-progress__track {
+  height: var(--space-1);
+}

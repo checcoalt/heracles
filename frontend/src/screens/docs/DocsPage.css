@@ -1,0 +1,216 @@
+/* The Docs page: the bar with search, then contents, the page and its sections side by side. */
+.sc-docs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/*
+ * The bar's buttons line up with the search input, not with the whole field: they sit one label
+ * line (plus the label gap) down, so their top and height match the control.
+ */
+.sc-docs-bar {
+  --sc-docs-label-offset: calc(var(--type-body-size) * var(--type-body-line) + var(--space-1));
+
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-surface);
+}
+
+.sc-docs-bar__search {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: 1 1 18rem;
+  max-width: 28rem;
+  min-width: 0;
+}
+
+.sc-docs-bar__search > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sc-docs-bar__clear,
+.sc-docs-bar__actions {
+  margin-top: var(--sc-docs-label-offset);
+}
+
+.sc-docs-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/*
+ * Where the search and the actions cannot share a row, the search takes the whole first row and
+ * the buttons (Contents first) share the second, aligned with each other.
+ */
+@container (max-width: 52rem) {
+  .sc-docs-bar__search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .sc-docs-bar__contents {
+    order: 1;
+  }
+
+  .sc-docs-bar__actions {
+    order: 2;
+    margin-top: 0;
+    margin-inline-start: 0;
+  }
+}
+
+.sc-docs-body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-8) var(--space-16);
+}
+
+/* A long contents list scrolls on its own, so its end is reachable while the page stays put. */
+.sc-docs-contents {
+  flex: 0 0 16rem;
+  position: sticky;
+  top: var(--space-6);
+  max-block-size: calc(100dvh - 2 * var(--space-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  /* Room for the focus ring of the first and last items inside the scrolling box. */
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+
+.sc-docs-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sc-docs-toc {
+  flex: 0 0 14rem;
+  position: sticky;
+  top: var(--space-6);
+}
+
+.sc-docs--narrow .sc-docs-bar,
+.sc-docs--narrow .sc-docs-body {
+  padding-inline: var(--space-5);
+}
+
+.sc-docs-article,
+.sc-docs-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 46rem;
+}
+
+.sc-docs-article__title,
+.sc-docs-results__title {
+  margin: 0;
+  font-family: var(--type-h1-family);
+  font-size: var(--type-h1-size);
+  font-weight: var(--type-h1-weight);
+  line-height: var(--type-h1-line);
+  letter-spacing: var(--type-h1-tracking);
+}
+
+.sc-docs-results__title {
+  font-family: var(--type-h2-family);
+  font-size: var(--type-h2-size);
+  font-weight: var(--type-h2-weight);
+  line-height: var(--type-h2-line);
+  letter-spacing: var(--type-h2-tracking);
+}
+
+.sc-docs-results__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
+.sc-docs-article > .hs-pager {
+  margin-block-start: var(--space-6);
+  padding-block-start: var(--space-6);
+  border-block-start: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-docs-note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.sc-docs-code {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  overflow-wrap: anywhere;
+}
+
+/* The title and sections take focus after a move inside the guide; that focus needs no ring. */
+.sc-docs-article [tabindex='-1']:focus {
+  outline: none;
+}
+
+/* The bar has its own Clear search button, the same in every browser. */
+.sc-docs-bar__search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+/* The parts of the documentation above the contents: a vertical switch, the pressed one marked. */
+.sc-docs-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  padding: var(--space-1);
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-md);
+}
+
+.sc-docs-parts__item {
+  min-height: var(--size-control-sm);
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-body-line);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sc-docs-parts__item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sc-docs-parts__item:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.sc-docs-parts__item[aria-pressed='true'] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+@media (forced-colors: active) {
+  .sc-docs-parts__item[aria-pressed='true'] {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}

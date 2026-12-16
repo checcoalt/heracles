@@ -1,0 +1,88 @@
+/* Banner: a persistent message about a page or a region, placed at its top, in the flow. */
+.hs-banner {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-left-width: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--accent-tint);
+  border-left-color: var(--accent-fg);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-banner > .hs-icon {
+  margin-top: calc((var(--type-body-line) * 1em - var(--size-icon-md)) / 2);
+  color: var(--accent-fg);
+}
+
+.hs-banner--success {
+  background: var(--success-tint);
+  border-left-color: var(--success-fg);
+}
+
+.hs-banner--success > .hs-icon {
+  color: var(--success-fg);
+}
+
+.hs-banner--warning {
+  background: var(--warning-tint);
+  border-left-color: var(--warning-fg);
+}
+
+.hs-banner--warning > .hs-icon {
+  color: var(--warning-fg);
+}
+
+.hs-banner--danger {
+  background: var(--danger-tint);
+  border-left-color: var(--danger-fg);
+}
+
+.hs-banner--danger > .hs-icon {
+  color: var(--danger-fg);
+}
+
+.hs-banner__content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.hs-banner__text {
+  flex: 1 1 20em;
+  min-width: 0;
+  margin: 0;
+}
+
+.hs-banner__title {
+  font-weight: var(--weight-semibold);
+}
+
+.hs-banner__detail {
+  color: var(--text-secondary);
+}
+
+.hs-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.hs-banner__close {
+  margin: calc(-1 * var(--space-1)) 0;
+}
+
+@media (forced-colors: active) {
+  .hs-banner {
+    border-color: CanvasText;
+  }
+}

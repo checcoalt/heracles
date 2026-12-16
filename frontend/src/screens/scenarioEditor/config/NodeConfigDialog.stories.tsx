@@ -1,0 +1,125 @@
+import type { Meta, StoryObj } from '@storybook/react';
+import { SAMPLE_MODEL } from '../canvas/sampleModel';
+import { NodeConfigDialog, useNodeConfig, type NodeConfigDialogProps } from './NodeConfigDialog';
+import { tabLabel } from './nodeConfig';
+import { SAMPLE_PROTOCOLS } from './sampleConfig';
+import { ALL_TABS, SHOWCASE_NODE } from './showcaseNode';
+
+const byType = (type: string) => {
+  const n = SAMPLE_MODEL.nodes.find((x) => x.node.type === type)?.node;
+  if (!n) throw new Error(`no ${type} in the sample`);
+  return n;
+};
+const CTX = {
+  aps: [{ node: 'ap-1', iface: 'wlan0', ssid: 'plant-wifi', security: 'wpa2-psk' }],
+  buses: ['can-a'],
+  files: ['plc/plc1.st', 'plc/plant.py'],
+  dnsNodes: [],
+  protocols: SAMPLE_PROTOCOLS,
+};
+
+const meta = {
+  title: 'Screens/Scenario editor/Node configuration',
+  component: NodeConfigDialog,
+  args: {
+    node: byType('OpenPLC'),
+    taken: new Set(['sw-1']),
+    ctx: CTX,
+    onSave: () => undefined,
+    onClose: () => undefined,
+  },
+} satisfies Meta<typeof NodeConfigDialog>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** An OpenPLC: Overview, Interfaces, OpenPLC, Signals, Protocols, Container, Security. */
+export const OpenPlc: Story = {};
+
+/** An access point: its radio card, role first. */
+export const AccessPoint: Story = { args: { node: byType('Access point'), initialTab: 'Interfaces' } };
+
+/** A VM node: the guest, its resources and readiness. */
+export const VirtualMachine: Story = { args: { node: byType('HMI') } };
+
+/** A switch: one Network tab with its groups. */
+export const Network: Story = { args: { node: byType('Switch'), initialTab: 'Network' } };
+
+/** Opened from a problem: the tab it names, with its count. */
+export const FromProblem: Story = {
+  args: {
+    initialTab: 'Signals',
+    problems: [
+      {
+        code: 'signal_two_writers',
+        target: { kind: 'node', name: 'plc-1' },
+        section: 'Signals',
+        problem: 'P101.cmd has two writers.',
+        remedy: 'Keep one.',
+      },
+    ],
+  },
+};
+
+/** While deployed: read only, the Overview opening with the running node. */
+export const Deployed: Story = {
+  args: {
+    deployed: true,
+    onStop: () => undefined,
+    runtime: {
+      state: 'Running',
+      since: 'for 12 min',
+      facts: [
+        ['eth1', '10.10.0.11/24'],
+        ['container', 'heracles-swat-s1-plc-1'],
+      ],
+      cpuPercent: 8,
+      memoryMib: 182,
+      memoryLimitMib: 512,
+    },
+  },
+};
+
+/** Every tab of the dialog laid out one under the other, each with the fields it shows. */
+function AllTabs(props: NodeConfigDialogProps) {
+  const c = useNodeConfig(props);
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gap: 'var(--space-8)',
+        maxWidth: '52rem',
+        margin: '0 auto',
+        padding: 'var(--space-6)',
+      }}
+    >
+      {c.tabs.map((id) => (
+        <section
+          key={id}
+          style={{
+            display: 'grid',
+            gap: 'var(--space-4)',
+            paddingBlockEnd: 'var(--space-6)',
+            borderBlockEnd: 'var(--size-border-thin) solid var(--border-divider)',
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: 'var(--type-h3-size)' }}>{tabLabel(id)}</h2>
+          {c.content(id)}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Showcase: every tab of the dialog on one node, each field filled, one under the other. No real
+ * node kind has them all (the runner tabs, Network, VM and Hardware exclude each other); it is
+ * here to judge the layouts.
+ */
+export const Showcase: Story = {
+  args: {
+    node: SHOWCASE_NODE,
+    tabs: ALL_TABS,
+    ctx: { ...CTX, files: ['plc/plc1.st', 'plc/plant.py', 'ctrl/pid.py'], dnsNodes: ['dns-1'] },
+  },
+  render: (args) => <AllTabs {...args} />,
+};

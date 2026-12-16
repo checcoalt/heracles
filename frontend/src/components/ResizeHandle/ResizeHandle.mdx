@@ -1,0 +1,42 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './ResizeHandle.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# ResizeHandle
+
+In code: `ResizeHandle` with `label`, `controls` (the panel's id), `axis` (`x` sets a width, `y` a
+height), `grow` (1 when moving right or down enlarges the panel, -1 otherwise), `size`, `min`,
+`max`, `initial` and `onChange`; and `usePanelSize(key, initial, min, max)`, which keeps the size
+in this browser between visits.
+
+The edge of every panel that opens beside or under the main area: the node library, files, the
+YAML and details panels, version control, problems, the terminal dock.
+
+## Anatomy
+
+A thin line in the divider color along the panel's edge, with a grab area 8 px wider than the line.
+On hover, while dragging and on focus it turns to the accent; on focus it also shows the focus
+ring. The cursor says which way it moves.
+
+## Behavior
+
+- **Pointer:** drag to resize; the panel follows the pointer and stops at its bounds.
+- **Keyboard:** Tab reaches the handle (`role="separator"`, with its size as the value). The arrows
+  along its axis move it 16 px, 64 px with Shift; Home and End go to the bounds; Enter returns to
+  the default.
+- **Double click:** returns to the default.
+- **Memory:** with `usePanelSize`, each panel keeps its size in this browser; a saved size outside
+  new bounds is brought back within them.
+- **Motion:** the color change is instant under reduced motion.
+
+## Rules
+
+- Every panel that opens beside or under the canvas has one, on the edge next to the canvas.
+- Set bounds that keep the panel usable (its controls fit at `min`) and the canvas visible at
+  `max`.
+- Name it after the panel: "Resize the node library".
+
+## The consumer provides
+
+The panel's id, size and bounds, the default, and where the size is kept.

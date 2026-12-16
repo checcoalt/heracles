@@ -1,0 +1,190 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { standInBackend, streamBody } from './backend';
+
+const TOPOLOGY = JSON.parse(
+  readFileSync(new URL('./fixtures/sampleTopology.json', import.meta.url), 'utf8'),
+) as object;
+
+// A stopped scenario: a deployed one opens with the canvas read-only.
+
+test('The editor shows the canvas the backend sends and saves an edit at its revision', async ({ page }) => {
+  const saves: { expectedRevision?: string; topology?: { nodes?: { name: string }[] } }[] = [];
+  await standInBackend(page, {});
+  await page.route('**/heracles.v1.ManagementService/PutTopology', async (route) => {
+    saves.push(route.request().postDataJSON() as (typeof saves)[number]);
+    await route.fulfill({ json: { revision: `r${String(saves.length + 1)}` } });
+  });
+  await page.goto('/scenarios/modbus-lab');
+  const plc = page.locator('[data-node="plc-1"] .sc-topo-node__body');
+  await expect(plc).toBeVisible();
+  // Select the node and delete it: the canvas saves a moment later, at the revision it read.
+  await plc.click();
+  // Under load the click can land while the canvas still settles: Delete waits for the selection.
+  await expect(plc).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('[data-node="plc-1"]')).toHaveCount(0);
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0]?.expectedRevision).toBe('r1');
+  expect(saves[0]?.topology?.nodes?.some((n) => n.name === 'plc-1')).toBe(false);
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+});
+
+/** The sample topology with one more node, as another client would have saved it. */
+function withNode(name: string, revision: string): object {
+  const t = JSON.parse(JSON.stringify(TOPOLOGY)) as {
+    nodes: object[];
+    layout: Record<string, object>;
+    revision: string;
+  };
+  t.nodes.push({ id: name, name, runtime: 'RUNTIME_IMAGE', category: 'endpoint' });
+  t.layout[name] = { x: 1200, y: 600 };
+  t.revision = revision;
+  return t;
+}
+
+test('A save that meets another client save merges both, with no question asked', async ({ page }) => {
+  const saves: { expectedRevision?: string; topology?: { nodes?: { name: string }[] } }[] = [];
+  let theirs = false;
+  await standInBackend(page, {
+    // Once the other client has saved, the backend holds its version.
+    'ManagementService/GetTopology': { fromBody: () => (theirs ? withNode('ids-9', 'r5') : TOPOLOGY) },
+  });
+  await page.route('**/heracles.v1.ManagementService/PutTopology', async (route) => {
+    const body = route.request().postDataJSON() as (typeof saves)[number];
+    saves.push(body);
+    if (body.expectedRevision === 'r1') {
+      theirs = true;
+      await route.fulfill({
+        status: 409,
+        json: { code: 'aborted', message: 'scenario changed since revision r1' },
+      });
+      return;
+    }
+    await route.fulfill({ json: { revision: 'r6' } });
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await page.locator('[data-node="plc-1"] .sc-topo-node__body').click();
+  await page.keyboard.press('Delete');
+  await expect.poll(() => saves.length).toBe(2);
+  // No save in between ever drops the other client's node.
+  await page.waitForTimeout(2000);
+  expect(saves).toHaveLength(2);
+  const [, merged] = saves;
+  expect(merged.expectedRevision).toBe('r5');
+  const names = merged.topology?.nodes?.map((n) => n.name) ?? [];
+  // Mine (plc-1 deleted) and theirs (ids-9 added) are both in the save.
+  expect(names).toContain('ids-9');
+  expect(names).not.toContain('plc-1');
+  await expect(page.locator('[data-node="ids-9"]')).toBeVisible();
+  await expect(page.getByText(/saved somewhere else/)).toHaveCount(0);
+});
+
+test('A save made by another client appears in the open canvas', async ({ page }) => {
+  let saved = false;
+  await standInBackend(page, {
+    'ManagementService/GetTopology': { fromBody: () => (saved ? withNode('hist-2', 'r2') : TOPOLOGY) },
+  });
+  // The watch answers once the page asks, after the other client saved.
+  await page.route('**/heracles.v1.ManagementService/WatchScenario', async (route) => {
+    saved = true;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/connect+json',
+      body: streamBody([{ revision: 'r1' }, { revision: 'r2', parts: ['SCENARIO_SOURCE_PART_DESCRIPTOR'] }]),
+    });
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await expect(page.locator('[data-node="hist-2"]')).toBeVisible();
+  await expect(page.locator('[data-node="plc-1"]')).toBeVisible();
+});
+
+test('Undo after a save made by another client takes back my step and keeps theirs', async ({ page }) => {
+  const saves: { topology?: { nodes?: { name: string }[] } }[] = [];
+  let remote = false;
+  // The other client saved over this tab's save: plc-1 gone, hist-2 added.
+  const theirs = withNode('hist-2', 'r3') as { nodes: { name: string }[] };
+  theirs.nodes = theirs.nodes.filter((n) => n.name !== 'plc-1');
+  await standInBackend(page, {
+    'ManagementService/GetTopology': { fromBody: () => (remote ? theirs : TOPOLOGY) },
+  });
+  await page.route('**/heracles.v1.ManagementService/PutTopology', async (route) => {
+    saves.push(route.request().postDataJSON() as (typeof saves)[number]);
+    await route.fulfill({ json: { revision: `r${String(saves.length + 1 + (remote ? 1 : 0))}` } });
+  });
+  // The watch tells of the other save only once this tab's own is in.
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((r) => (release = r));
+  await page.route('**/heracles.v1.ManagementService/WatchScenario', async (route) => {
+    await released;
+    remote = true;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/connect+json',
+      body: streamBody([{ revision: 'r3', parts: ['SCENARIO_SOURCE_PART_DESCRIPTOR'] }]),
+    });
+  });
+  await page.goto('/scenarios/modbus-lab');
+  const plc = page.locator('[data-node="plc-1"] .sc-topo-node__body');
+  await plc.click();
+  await expect(plc).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Delete');
+  await expect.poll(() => saves.length).toBe(1);
+  release();
+  await expect(page.locator('[data-node="hist-2"]')).toBeVisible();
+  // Undo brings plc-1 back; hist-2, the other client's, stays.
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('[data-node="plc-1"]')).toBeVisible();
+  await expect(page.locator('[data-node="hist-2"]')).toBeVisible();
+  await expect.poll(() => saves.length).toBe(2);
+  const names = (saves[1]?.topology?.nodes ?? []).map((n) => n.name);
+  expect(names).toEqual(expect.arrayContaining(['plc-1', 'hist-2']));
+});
+
+test('A node setting saved in its dialog reaches the backend with the canvas', async ({ page }) => {
+  const saves: { topology?: { nodes?: { name: string; gateway?: string }[] } }[] = [];
+  await standInBackend(page, {});
+  await page.route('**/heracles.v1.ManagementService/PutTopology', async (route) => {
+    saves.push(route.request().postDataJSON() as (typeof saves)[number]);
+    await route.fulfill({ json: { revision: `r${String(saves.length + 1)}` } });
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await page.locator('[data-node="plc-1"] .sc-topo-node__body').dblclick();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Interfaces' }).click();
+  await dialog.getByRole('textbox', { name: 'Gateway' }).fill('10.10.0.1');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saves.length).toBeGreaterThan(0);
+  const plc = saves.at(-1)?.topology?.nodes?.find((n) => n.name === 'plc-1');
+  expect(plc?.gateway).toBe('10.10.0.1');
+});
+
+test('Configure link opens the link fields in the card, saved with the node', async ({ page }) => {
+  const saves: { topology?: { links?: { aToB?: { delay?: string } }[] } }[] = [];
+  await standInBackend(page, {});
+  await page.route('**/heracles.v1.ManagementService/PutTopology', async (route) => {
+    saves.push(route.request().postDataJSON() as (typeof saves)[number]);
+    await route.fulfill({ json: { revision: `r${String(saves.length + 1)}` } });
+  });
+  await page.goto('/scenarios/modbus-lab');
+  await page.locator('[data-node="plc-1"] .sc-topo-node__body').dblclick();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Interfaces' }).click();
+  const toggle = dialog.getByRole('button', { name: 'Configure link' }).first();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // One dialog only: the fields open inside the card.
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await dialog
+    .getByRole('textbox', { name: /^Delay/ })
+    .first()
+    .fill('20');
+  await dialog
+    .getByRole('textbox', { name: /^Delay/ })
+    .first()
+    .blur();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saves.length).toBeGreaterThan(0);
+  const delays = (saves.at(-1)?.topology?.links ?? []).map((l) => l.aToB?.delay).filter(Boolean);
+  expect(delays).toContain('0.020s');
+});

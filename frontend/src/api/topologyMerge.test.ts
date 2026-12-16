@@ -1,0 +1,161 @@
+import { clone, create } from '@bufbuild/protobuf';
+import { describe, expect, it } from 'vitest';
+import {
+  AnchorSide,
+  NodeLayoutSchema,
+  NodeSchema,
+  Runtime,
+  TopologySchema,
+  type Topology,
+} from './generated/heracles/v1/topology_pb';
+import { mergeTopology, same } from './topologyMerge';
+
+const BASE = create(TopologySchema, {
+  revision: 'r1',
+  nodes: [
+    { name: 'plc-1', runtime: Runtime.OPENPLC, env: ['A=1'], interfaces: [{ name: 'eth0' }] },
+    { name: 'hmi-1', runtime: Runtime.IMAGE, interfaces: [{ name: 'eth0' }] },
+  ],
+  links: [{ a: { node: 'plc-1', iface: 'eth0' }, b: { node: 'hmi-1', iface: 'eth0' } }],
+  layout: { 'plc-1': { x: 0, y: 0 }, 'hmi-1': { x: 300, y: 0 } },
+  annotations: [
+    {
+      shape: {
+        case: 'arrow',
+        value: { id: 'f1', protocol: 'Modbus', startAnchor: { node: 'plc-1', side: AnchorSide.RIGHT } },
+      },
+    },
+  ],
+});
+
+/** A copy of the base changed by `edit`, at `revision`. */
+function edited(revision: string, edit: (t: Topology) => void): Topology {
+  const t = clone(TopologySchema, BASE);
+  t.revision = revision;
+  edit(t);
+  return t;
+}
+
+/** The node of a topology by name. */
+function node(t: Topology, name: string) {
+  return t.nodes.find((n) => n.name === name);
+}
+
+describe('mergeTopology', () => {
+  it('keeps changes made to different nodes on each side', () => {
+    const mine = edited('r1', (t) => {
+      (t.layout['plc-1'] ?? { x: 0 }).x = 40;
+    });
+    const theirs = edited('r2', (t) => {
+      (t.layout['hmi-1'] ?? { y: 0 }).y = 90;
+    });
+    const merged = mergeTopology(BASE, mine, theirs);
+    expect(merged.layout['plc-1']?.x).toBe(40);
+    expect(merged.layout['hmi-1']?.y).toBe(90);
+    expect(merged.revision).toBe('r2');
+  });
+
+  it('keeps changes to different fields of the same node, and takes mine on the same field', () => {
+    const mine = edited('r1', (t) => {
+      const n = node(t, 'plc-1');
+      if (n) n.env = ['A=2'];
+    });
+    const theirs = edited('r2', (t) => {
+      const n = node(t, 'plc-1');
+      if (n) {
+        n.cmd = ['run'];
+        n.env = ['A=3'];
+      }
+    });
+    const n = node(mergeTopology(BASE, mine, theirs), 'plc-1');
+    expect(n?.cmd).toEqual(['run']);
+    expect(n?.env).toEqual(['A=2']);
+  });
+
+  it('keeps a node one side changed while the other deleted it', () => {
+    const mine = edited('r1', (t) => {
+      t.nodes = t.nodes.filter((n) => n.name !== 'hmi-1');
+      t.links = [];
+    });
+    const theirs = edited('r2', (t) => {
+      const n = node(t, 'hmi-1');
+      if (n) n.env = ['KIOSK=1'];
+    });
+    const merged = mergeTopology(BASE, mine, theirs);
+    expect(node(merged, 'hmi-1')?.env).toEqual(['KIOSK=1']);
+    // The link was only deleted, not changed, by the side that deleted it: it goes.
+    expect(merged.links).toEqual([]);
+  });
+
+  it('deletes what one side deleted and the other left alone, with the links to it', () => {
+    const mine = edited('r1', (t) => {
+      t.nodes = t.nodes.filter((n) => n.name !== 'hmi-1');
+      delete t.layout['hmi-1'];
+    });
+    const merged = mergeTopology(
+      BASE,
+      mine,
+      edited('r2', () => undefined),
+    );
+    expect(merged.nodes.map((n) => n.name)).toEqual(['plc-1']);
+    expect(merged.links).toEqual([]);
+    expect(Object.keys(merged.layout)).toEqual(['plc-1']);
+  });
+
+  it('follows a rename on one side into the other side edits and references', () => {
+    // Nodes saved with ids: a rename keeps the id.
+    const withIds = edited('r1', (t) => {
+      t.nodes.forEach((n) => Object.assign(n, { id: n.name }));
+    });
+    const mine = edited('r1', (t) => {
+      t.nodes.forEach((n) => Object.assign(n, { id: n.name }));
+      const n = node(t, 'plc-1');
+      if (n) n.name = 'plc-main';
+      t.layout['plc-main'] = t.layout['plc-1'] ?? create(NodeLayoutSchema);
+      delete t.layout['plc-1'];
+      if (t.links[0]?.a) t.links[0].a.node = 'plc-main';
+      const f = t.annotations[0]?.shape;
+      if (f?.case === 'arrow' && f.value.startAnchor) f.value.startAnchor.node = 'plc-main';
+    });
+    const theirs = edited('r2', (t) => {
+      t.nodes.forEach((n) => Object.assign(n, { id: n.name }));
+      const n = node(t, 'plc-1');
+      if (n) n.env = ['A=9'];
+      (t.layout['plc-1'] ?? { y: 0 }).y = 70;
+    });
+    const merged = mergeTopology(withIds, mine, theirs);
+    expect(node(merged, 'plc-main')?.env).toEqual(['A=9']);
+    expect(node(merged, 'plc-1')).toBeUndefined();
+    expect(merged.layout['plc-main']?.y).toBe(70);
+    expect(merged.links[0]?.a?.node).toBe('plc-main');
+    const f = merged.annotations[0]?.shape;
+    expect(f?.case === 'arrow' && f.value.startAnchor?.node).toBe('plc-main');
+  });
+
+  it('keeps what each side added', () => {
+    const mine = edited('r1', (t) => {
+      t.nodes.push(create(NodeSchema, { name: 'ids-1' }));
+    });
+    const theirs = edited('r2', (t) => {
+      t.signals.push({ $typeName: 'heracles.v1.Signal', id: 'LIT101' });
+    });
+    const merged = mergeTopology(BASE, mine, theirs);
+    expect(merged.nodes.map((n) => n.name)).toEqual(['plc-1', 'hmi-1', 'ids-1']);
+    expect(merged.signals.map((s) => s.id)).toEqual(['LIT101']);
+  });
+
+  it('gives back theirs when mine did not change anything', () => {
+    const theirs = edited('r2', (t) => {
+      (t.layout['hmi-1'] ?? { x: 0 }).x = 1;
+    });
+    expect(same(mergeTopology(BASE, clone(TopologySchema, BASE), theirs), theirs)).toBe(true);
+  });
+});
+
+describe('same', () => {
+  it('reads an unset field as equal to its zero value only where protobuf does', () => {
+    expect(same({ a: 1n }, { a: 1n })).toBe(true);
+    expect(same(new Uint8Array([1]), new Uint8Array([1]))).toBe(true);
+    expect(same([1, 2], [2, 1])).toBe(false);
+  });
+});

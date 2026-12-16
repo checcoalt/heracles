@@ -1,0 +1,108 @@
+/* GitHub sign-in and account: the device-flow steps, the code and the account summary. */
+.sc-gh-intro {
+  margin: 0 0 var(--space-4);
+  color: var(--text-secondary);
+}
+
+.sc-gh-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding-left: var(--space-5);
+}
+
+.sc-gh-steps > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sc-gh-steps__title {
+  font-weight: var(--weight-medium);
+}
+
+.sc-gh-steps__hint {
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+}
+
+/* The code is the one thing to read on this screen: large, spaced, in the code font. */
+.sc-gh-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sc-gh-code__value {
+  padding: var(--space-2) var(--space-4);
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font-family: var(--type-data-family);
+  font-size: var(--type-h2-size);
+  line-height: var(--type-h2-line);
+  font-weight: var(--weight-medium);
+}
+
+.sc-gh-waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.sc-gh-problems {
+  margin: 0;
+  padding-left: var(--space-5);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+}
+
+.sc-gh-account {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sc-gh-account__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sc-gh-account__name {
+  display: flex;
+  flex-direction: column;
+}
+
+.sc-gh-account__login {
+  font-weight: var(--weight-medium);
+}
+
+.sc-gh-account__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sc-gh-account__text {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* The account mark: initials, since Heracles does not load the GitHub avatar. */
+.sc-gh-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control-lg);
+  height: var(--size-control-lg);
+  border-radius: var(--radius-full);
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}

@@ -1,0 +1,37 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './IconPicker.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# IconPicker
+
+One icon chosen from the whole Lucide set, such as a scenario's icon. The value is the Lucide name
+the API stores ("GlassWater"); empty means the default icon.
+
+In code: `<IconPicker label="Icon" value={icon} onChange={setIcon} />`
+
+## When to use
+
+- Choosing a decorative icon for something the user names: a scenario, a custom node type.
+- Not for choosing among options that have meanings: use Radio or Select, which say what they mean.
+
+## Behavior
+
+- Collapsed it is a field: the chosen icon and its name, then a chevron.
+- Opening shows a search field with focus and a grid of icons; the set (about 2,200 icons) loads
+  on first open, as its own chunk, with a progress bar meanwhile.
+- The search matches every word against the icon's name, its old Lucide names and Lucide's tags
+  (from `lucide-static/tags.json`, pinned to the same version as `lucide-react`): "water" finds
+  Droplet too. The grid shows
+  at most 240 icons and says how many match; typing narrows them.
+- Focus stays in the search field: the arrow keys move through the grid (up and down by a row),
+  Enter chooses, a click chooses, Esc closes and returns focus to the field.
+- Each icon has its name for assistive technology and as a tooltip; the chosen one has the accent
+  edge.
+- The layer opens below the field, or above it when there is more room, and is placed again as
+  the grid grows or shrinks.
+
+## Rendering a stored icon
+
+`useNamedIcon(name)` gives the component of a stored name, loading the set on first use and giving
+the default icon until then.

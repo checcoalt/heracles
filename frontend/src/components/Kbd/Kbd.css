@@ -1,0 +1,40 @@
+/* Kbd: a key or a key combination, as the user presses it. */
+.hs-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-half);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.hs-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--size-icon-md) + var(--space-1));
+  padding: 0 var(--space-1);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-control);
+  border-bottom-width: var(--size-border-thick);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  white-space: nowrap;
+}
+
+.hs-kbd .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+@media (forced-colors: active) {
+  .hs-kbd {
+    border-color: CanvasText;
+  }
+}

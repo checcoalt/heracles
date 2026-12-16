@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.tsx",
+    "src/**/*.stories.tsx",
+    "src/**/*.test.{ts,tsx}",
+    "e2e/*.spec.ts",
+    "build/guide/plugin.ts",
+    "src/components/index.ts",
+    "src/icons/index.ts",
+    "src/docsSite/main.tsx",
+    "build/guide/site.config.ts",
+    "build/guide/check.ts"
+  ],
+  "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "build/**/*.ts"],
+  "exclude": ["types"],
+  "ignoreExportsUsedInFile": true,
+  "includeEntryExports": false,
+  "ignore": ["src/api/generated/**"],
+  "ignoreDependencies": ["@bufbuild/protoc-gen-es"]
+}

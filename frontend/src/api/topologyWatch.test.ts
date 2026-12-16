@@ -1,0 +1,54 @@
+import { create } from '@bufbuild/protobuf';
+import { describe, expect, it, vi } from 'vitest';
+import { ScenarioSourcePart } from './generated/heracles/v1/management_pb';
+import { TopologySchema } from './generated/heracles/v1/topology_pb';
+
+// The backend client, driven by each test: the order of a save's answer and its watch event.
+const backend = vi.hoisted(() => ({
+  putTopology: vi.fn(),
+  getTopology: vi.fn(),
+  watchScenario: vi.fn(),
+  listNodeTypes: vi.fn(() => Promise.resolve({ types: [] })),
+  listProtocolTypes: vi.fn(() => Promise.resolve({ types: [] })),
+}));
+vi.mock('./client', async (real) => ({
+  ...(await real<typeof import('./client')>()),
+  managementClient: backend,
+}));
+
+const { openScenario } = await import('./topology');
+
+/** A promise and the function that resolves it. */
+function deferred<T>() {
+  let resolve: (v: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+describe('the scenario watch', () => {
+  it('does not report this tab own save when its event arrives before the save answers', async () => {
+    backend.getTopology.mockResolvedValue(create(TopologySchema, { revision: 'r1' }));
+    const answer = deferred<{ revision: string }>();
+    backend.putTopology.mockReturnValue(answer.promise);
+    const event = deferred<undefined>();
+    backend.watchScenario.mockImplementation(async function* () {
+      await event.promise;
+      yield { revision: 'r2', parts: [ScenarioSourcePart.DESCRIPTOR] };
+      yield { revision: 'r3', parts: [ScenarioSourcePart.DESCRIPTOR] };
+    });
+    const opened = await openScenario('lab');
+    const changed = vi.fn();
+    opened.watch(changed);
+    const saving = opened.save(opened.model);
+    // The event of the save comes first, then its answer.
+    event.resolve(undefined);
+    await new Promise((r) => setTimeout(r, 0));
+    answer.resolve({ revision: 'r2' });
+    await saving;
+    await vi.waitFor(() => {
+      expect(changed).toHaveBeenCalled();
+    });
+    // Only the save made elsewhere is reported.
+    expect(changed.mock.calls.map((c) => c[0] as string)).toEqual(['r3']);
+  });
+});

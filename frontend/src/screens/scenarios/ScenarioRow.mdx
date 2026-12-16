@@ -1,0 +1,30 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './ScenarioRow.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# ScenarioRow
+
+One scenario in the Scenarios list. It belongs to the Scenarios page, not to the catalog: it is a
+ListRow filled with a scenario's data and actions.
+
+## Content
+
+- Title: the scenario's name, the link to its editor. Meta: its id, and a repository mark when it
+  is linked to GitHub.
+- Description, or "No description".
+- Data: the CategoryMix of its nodes; compact under 46em.
+- Status: the phase as a StatusBadge, collapsing to its icon in a narrow slot.
+- Time: the last change, as RelativeTime.
+
+## Actions
+
+- One run action, by phase: Deploy (stopped, failed), Stop (running, degraded), Cancel
+  (deploying), Resume (paused).
+- The menu: the same run action, Edit details, Duplicate, Export, Open on GitHub when linked, then
+  Delete.
+
+## Phases
+
+- Starting: the detail shows the step and how far it is ("Building images, 3 of 8").
+- Failed: the detail shows why, in the danger color, with Show log.

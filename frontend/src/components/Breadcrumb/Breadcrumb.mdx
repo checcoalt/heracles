@@ -1,0 +1,35 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Breadcrumb.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Breadcrumb
+
+In code: `Breadcrumb` with `trail` (`label`, `href`) and `current`.
+
+Where the current page sits in the hierarchy, with a link to every level above it.
+
+## Anatomy
+
+`hs-crumbs` is a `nav` labelled "Breadcrumb" with an ordered list. Every level but the last is an
+`hs-crumbs__link`, followed by an SVG chevron; the last is `hs-crumbs__current` with
+`aria-current="page"`. When levels do not fit, a More button with a Menu holds the middle ones.
+
+## Behavior
+
+- **Overflow:** when the path does not fit, levels from the second one on move into the More menu,
+  in order; the first level and the current page always stay.
+- **Long names:** each level is at most `size-crumb-max` wide; a longer name fades out at its end
+  (no ellipsis character), and the full name is the page title.
+- **Keyboard:** each link and the More button are Tab stops; the current page is not.
+- **Growth:** at 200% text more levels move into More.
+
+## Rules
+
+- Show it only on pages at least two levels deep; the first level is the section ("Scenarios").
+- Names match the page titles they lead to.
+- It complements the app navigation, it never replaces it.
+
+## The consumer provides
+
+The levels with their names and addresses.

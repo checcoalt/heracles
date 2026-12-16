@@ -1,0 +1,164 @@
+import { Button, FieldGroup, NumberField } from '../../../components';
+import { CopyIcon } from '../../../icons';
+import type { SceneLink } from '../topology/TopologyScene';
+import type { Conditioning } from '../topology/types';
+
+const LOCKED = 'Stop the scenario to change the conditioning.';
+
+/** Whether two conditionings set the same values. */
+export function sameConditioning(a: Conditioning, b: Conditioning): boolean {
+  const keys: (keyof Conditioning)[] = [
+    'delayMs',
+    'jitterMs',
+    'lossPercent',
+    'corruptPercent',
+    'rateBitsPerSec',
+  ];
+  return keys.every((k) => (a[k] ?? undefined) === (b[k] ?? undefined));
+}
+
+/** The value with `key` set, or without it when emptied. */
+function withField(c: Conditioning, key: keyof Conditioning, v: number | null): Conditioning {
+  const rest = Object.fromEntries(Object.entries(c).filter(([k]) => k !== key));
+  return v === null ? rest : { ...rest, [key]: v };
+}
+
+interface DirectionProps {
+  title: string;
+  value: Conditioning;
+  onChange: (next: Conditioning) => void;
+  errors: Partial<Record<keyof Conditioning, string>>;
+  locked: boolean;
+}
+
+/** One direction's five fields; empty is clean. */
+function Direction({ title, value, onChange, errors, locked }: DirectionProps) {
+  const set = (key: keyof Conditioning) => (v: number | null) => {
+    onChange(withField(value, key, v));
+  };
+  const lock = locked ? { disabledReason: LOCKED } : {};
+  return (
+    <fieldset className="sc-cfg-dir">
+      <legend className="sc-cfg-dir__title">{title}</legend>
+      <NumberField
+        label="Delay"
+        unit="ms"
+        unitName="milliseconds"
+        min={0}
+        max={60000}
+        optional
+        value={value.delayMs ?? null}
+        onChange={set('delayMs')}
+        {...lock}
+      />
+      <NumberField
+        label="Jitter"
+        unit="ms"
+        unitName="milliseconds"
+        min={0}
+        max={60000}
+        optional
+        value={value.jitterMs ?? null}
+        onChange={set('jitterMs')}
+        error={errors.jitterMs}
+        {...lock}
+      />
+      <NumberField
+        label="Loss"
+        unit="%"
+        unitName="percent"
+        min={0}
+        decimals={1}
+        max={100}
+        optional
+        value={value.lossPercent ?? null}
+        onChange={set('lossPercent')}
+        {...lock}
+      />
+      <NumberField
+        label="Corruption"
+        unit="%"
+        unitName="percent"
+        min={0}
+        decimals={1}
+        max={100}
+        optional
+        value={value.corruptPercent ?? null}
+        onChange={set('corruptPercent')}
+        {...lock}
+      />
+      <NumberField
+        label="Rate"
+        unit="kbit/s"
+        unitName="kilobits per second"
+        min={1}
+        max={10000000}
+        optional
+        hint="Empty is line rate."
+        value={value.rateBitsPerSec === undefined ? null : value.rateBitsPerSec / 1000}
+        onChange={(v) => {
+          onChange(withField(value, 'rateBitsPerSec', v === null ? null : v * 1000));
+        }}
+        {...lock}
+      />
+    </fieldset>
+  );
+}
+
+export interface LinkFieldsProps {
+  link: SceneLink;
+  aToB: Conditioning;
+  bToA: Conditioning;
+  onChange: (aToB: Conditioning, bToA: Conditioning) => void;
+  /** Per direction, the message of each field; shown after a save was tried. */
+  errors?: {
+    aToB: Partial<Record<keyof Conditioning, string>>;
+    bToA: Partial<Record<keyof Conditioning, string>>;
+  };
+  /** While deployed the fields are read only, with the reason. */
+  readOnly?: boolean;
+}
+
+/**
+ * What each direction of a wired link does to its frames, side by side, with a way to copy one
+ * direction into the other. The link dialog and the interface card of the node dialog both use it.
+ */
+export function LinkFields({ link, aToB, bToA, onChange, errors, readOnly = false }: LinkFieldsProps) {
+  const forward = `${link.a.node} to ${link.b.node}`;
+  const backward = `${link.b.node} to ${link.a.node}`;
+  return (
+    <>
+      <FieldGroup columns={2}>
+        <Direction
+          title={forward}
+          value={aToB}
+          onChange={(next) => {
+            onChange(next, bToA);
+          }}
+          errors={errors?.aToB ?? {}}
+          locked={readOnly}
+        />
+        <Direction
+          title={backward}
+          value={bToA}
+          onChange={(next) => {
+            onChange(aToB, next);
+          }}
+          errors={errors?.bToA ?? {}}
+          locked={readOnly}
+        />
+      </FieldGroup>
+      {!readOnly && (
+        <Button
+          label={`Copy ${forward} into the other direction`}
+          icon={CopyIcon}
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onChange(aToB, aToB);
+          }}
+        />
+      )}
+    </>
+  );
+}

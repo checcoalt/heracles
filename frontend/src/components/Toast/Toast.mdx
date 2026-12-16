@@ -1,0 +1,53 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Toast.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Toast
+
+In code: mount one `ToastProvider` in the app shell and call `useToast()` to show a toast. `keepAll` is the user's setting that keeps every toast until it is closed.
+
+A short, non-blocking message about something that just happened, shown in a corner region and
+announced without moving focus.
+
+## Anatomy
+
+`hs-toasts` is an `<ol aria-label="Notifications">` fixed at the bottom right (full width with
+`space-3` margins on compact windows), `size-toast` (24rem) wide. Each `hs-toast` has an icon,
+`hs-toast__content` (text, optional `hs-toast__detail`, optional action) and a Dismiss button. Two
+visually hidden live regions announce new toasts: `role="status"` for most, `role="alert"` for errors.
+
+## Variants and lifetime
+
+| Variant                         | Lifetime                                                              |
+| ------------------------------- | --------------------------------------------------------------------- |
+| Confirmation (`--success`)      | hides after 6 s; the timer waits while the pointer or focus is on it. |
+| With an action (Undo, Show log) | stays until the user acts or dismisses it.                            |
+| Error (`--danger`)              | stays until dismissed, and says what failed and what to do.           |
+
+A Settings option, "Keep notifications until I close them", turns off every timer (FRM-07).
+
+## Behavior
+
+- **Focus:** a toast never takes focus. Its buttons are in the tab order at the end of the page,
+  and every toast action is also reachable elsewhere (Undo is also Ctrl+Z; the log is also in the
+  runtime bar).
+- **Stack:** newest at the bottom, at most 3 visible; older ones fold behind "Show N more". A toast
+  that repeats one already shown replaces it instead of stacking.
+- **Record:** a toast is never the only place a result appears; the notification history keeps
+  every toast of the session.
+- **Motion:** it fades and rises `space-2` in `duration-base` and leaves with a fade in
+  `duration-fast`; under reduced motion it only appears and disappears.
+- **Growth:** text wraps; the action moves under the text when the toast is narrow or text is at
+  200%.
+
+## Rules
+
+- One sentence, past tense, naming the object: "Saved plc-1.", "Deleted 3 links."
+- No toast for actions whose result is already visible where the user is looking.
+- Errors that block the page are a Banner; errors in a form stay on the fields.
+
+## The consumer provides
+
+The variant, the text and detail, the action and its handler, and whether it should stay. The
+component owns the timer, the stack and the announcement.

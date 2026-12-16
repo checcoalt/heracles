@@ -1,0 +1,55 @@
+/* Select: a native select inside the TextField box, with its own chevron. */
+.hs-select {
+  position: relative;
+  padding: 0;
+}
+
+.hs-select select {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(var(--size-control-md) - 2 * var(--size-border-thin));
+  padding: var(--space-1) calc(var(--space-3) + var(--size-icon-md) + var(--space-2)) var(--space-1)
+    var(--space-3);
+  border: 0;
+  border-radius: inherit;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  appearance: none;
+  cursor: pointer;
+}
+
+.hs-select select:invalid,
+.hs-select select.is-placeholder {
+  color: var(--text-secondary);
+}
+
+.hs-select.hs-control--sm select {
+  min-height: calc(var(--size-control-sm) - 2 * var(--size-border-thin));
+  padding-block: 0;
+  font-size: var(--type-label-size);
+}
+
+.hs-select option {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+}
+
+.hs-select .hs-select__chevron {
+  position: absolute;
+  right: var(--space-3);
+  pointer-events: none;
+  color: var(--text-secondary);
+}
+
+.hs-select.is-disabled select {
+  cursor: not-allowed;
+}
+
+.hs-select.hs-control--mono select {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+}

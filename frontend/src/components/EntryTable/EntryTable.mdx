@@ -1,0 +1,45 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './EntryTable.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# EntryTable
+
+In code: `EntryTable` with `label`, `noun`, `columns` (`key`, `label`, `placeholder`, `mono`,
+`width`), `rows`, `onChange`, `onBlurCell`, `hint`, `optional`, `errors` (per row, per column key),
+`error` (the whole table) and `readOnlyReason`.
+
+Rows of a few short fields the user adds, edits and removes: DNS records, static routes, VLANs,
+firewall rules, signals. It is the multi-column sibling of EntryList, with the same behavior and
+wording.
+
+## Anatomy
+
+A fieldset: the label as its legend, a table, then the hint with the format under it. Column headings are
+small and secondary; each cell holds a bare control that reads as text and shows its border on
+hover and focus. A narrow last column holds each row's Remove button. Messages for wrong cells are
+listed under the table, then Add.
+
+## Behavior
+
+- **Add** appends an empty row and focuses its first cell. **Remove** takes the row out and focuses
+  the next row's first cell, or Add when none is left.
+- **Names:** each cell is named "Target, row 2", each Remove button "Remove record 2".
+- **Validation:** the form checks a cell when it loses focus (`onBlurCell`) and every cell on
+  submit. A wrong cell keeps its red border and is marked invalid; its message, "Row 2, Target:
+  ...", is listed under the table and linked to the cell.
+- **Read only:** no Add and no Remove; the cells are read-only and the reason is said once.
+- **Growth:** the columns keep their share of the width (`width` sets one); long values stay on one
+  line and scroll inside their cell. At 200% text the table keeps its columns.
+
+## Rules
+
+- Use an EntryTable when each entry has two to four short parts; one part is an EntryList, a long
+  record is a dialog per entry.
+- Put the format in the hint, with an example; the placeholders only repeat it.
+- Never disable Add to cap the table; say the limit in the hint and check it on submit.
+
+## The consumer provides
+
+The label, the noun, the columns, the rows with their change handler, the blur handler, and the
+errors.

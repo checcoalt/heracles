@@ -1,0 +1,135 @@
+/* CodeEditor: a transparent text area over the same text, colored; the whole box scrolls. */
+.hs-editor {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  display: flex;
+  min-height: calc(var(--type-code-line) * 12em);
+  max-height: 100%;
+  overflow: auto;
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  color: var(--text-primary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+}
+
+.hs-editor:focus-within {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* The numbers stay in view while the code scrolls sideways. */
+.hs-editor__gutter {
+  position: sticky;
+  left: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
+  box-sizing: border-box;
+  border-right: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-sunken);
+  color: var(--text-secondary);
+  text-align: right;
+  user-select: none;
+}
+
+/* Both layers sit in one grid cell, so the text area takes the colored text's size. */
+.hs-editor__area {
+  display: grid;
+  flex: 1;
+  min-width: max-content;
+}
+
+.hs-editor__layer,
+.hs-editor__input {
+  grid-area: 1 / 1;
+  margin: 0;
+  padding: var(--space-3);
+  box-sizing: border-box;
+  border: 0;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+  white-space: pre;
+  tab-size: 4;
+  overflow: hidden;
+}
+
+.hs-editor__layer {
+  pointer-events: none;
+}
+
+.hs-editor__input {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text-primary);
+}
+
+.hs-editor__input::selection {
+  background: var(--accent-tint);
+}
+
+.hs-editor__tok--keyword {
+  color: var(--syntax-keyword);
+}
+
+.hs-editor__tok--string {
+  color: var(--syntax-string);
+}
+
+.hs-editor__tok--number {
+  color: var(--syntax-number);
+}
+
+/* Comments are italic too, so they read as comments without color. */
+.hs-editor__tok--comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.hs-editor__tok--key {
+  color: var(--syntax-key);
+}
+
+.hs-editor__tok--variable {
+  color: var(--syntax-variable);
+}
+
+.hs-editor__tok--function {
+  color: var(--syntax-function);
+}
+
+.hs-editor__tok--punctuation {
+  color: var(--syntax-punctuation);
+}
+
+.hs-editor__tok--deleted {
+  color: var(--syntax-deleted);
+}
+
+.hs-editor__tok--inserted {
+  color: var(--syntax-inserted);
+}
+
+@media (forced-colors: active) {
+  /* System colors only: the colored layer gives way to the text area's own text. */
+  .hs-editor {
+    border-color: CanvasText;
+  }
+
+  .hs-editor__layer {
+    visibility: hidden;
+  }
+
+  .hs-editor__input {
+    color: CanvasText;
+  }
+}

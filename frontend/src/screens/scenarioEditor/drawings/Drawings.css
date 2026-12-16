@@ -1,0 +1,509 @@
+/* Drawings on the topology: areas, boundaries, flows, notes, labels and images. */
+
+.sc-draw-root {
+  position: relative;
+  outline: none;
+}
+
+.sc-draw-band {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Notes and labels sit over the nodes; the outlines of a drag over everything in the scene. */
+.sc-draw-band--over {
+  z-index: var(--sc-layer-over);
+}
+
+.sc-draw-band--top {
+  z-index: var(--sc-layer-top);
+}
+
+/* The slot only holds a ref to its drawing; the drawing positions itself in the band. */
+.sc-draw-slot {
+  display: contents;
+}
+
+.sc-draw {
+  position: absolute;
+  box-sizing: border-box;
+  color: var(--sc-draw-fg);
+  pointer-events: auto;
+  outline: none;
+}
+
+.sc-draw:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.sc-draw.is-selected:not(.sc-draw--boundary, .sc-draw--flow) {
+  outline: var(--size-focus-width) solid var(--accent-fg);
+  outline-offset: var(--size-focus-offset);
+}
+
+.sc-draw__lock {
+  position: absolute;
+  top: calc(-1 * var(--space-3));
+  right: calc(-1 * var(--space-3));
+  display: inline-flex;
+  padding: var(--space-half);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.sc-draw__placeholder {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+/* Area: a tinted region; only its label and edge take the pointer. */
+.sc-draw--area {
+  border: var(--size-border-thick) solid var(--sc-draw-fg);
+  border-radius: var(--radius-lg);
+  background: var(--sc-draw-tint);
+  pointer-events: none;
+}
+
+.sc-draw--area.is-dashed {
+  border-style: dashed;
+}
+
+.sc-draw-area__edge {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+}
+
+.sc-draw-area__edge--n,
+.sc-draw-area__edge--s {
+  left: 0;
+  right: 0;
+  height: var(--space-2);
+}
+
+.sc-draw-area__edge--n {
+  top: calc(-1 * var(--space-1));
+}
+
+.sc-draw-area__edge--s {
+  bottom: calc(-1 * var(--space-1));
+}
+
+.sc-draw-area__edge--e,
+.sc-draw-area__edge--w {
+  top: 0;
+  bottom: 0;
+  width: var(--space-2);
+}
+
+.sc-draw-area__edge--e {
+  right: calc(-1 * var(--space-1));
+}
+
+.sc-draw-area__edge--w {
+  left: calc(-1 * var(--space-1));
+}
+
+.sc-draw-area__label {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-3);
+  max-width: calc(100% - var(--space-6));
+  overflow: hidden;
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-caption-line);
+  letter-spacing: var(--type-caption-tracking);
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sc-draw-fg);
+  pointer-events: auto;
+  cursor: move;
+}
+
+/* Boundary and flow: lines in an SVG; a wide transparent stroke takes the pointer. */
+.sc-draw--boundary,
+.sc-draw--flow {
+  pointer-events: none;
+}
+
+.sc-draw__svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.sc-draw__line {
+  fill: none;
+  stroke: var(--sc-draw-fg);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sc-draw__line.is-dashed {
+  stroke-dasharray: 6 5;
+  stroke-linecap: butt;
+}
+
+.sc-draw--boundary .sc-draw__line {
+  stroke-dasharray: 10 6;
+}
+
+.sc-draw__head {
+  fill: var(--sc-draw-fg);
+}
+
+.sc-draw__halo {
+  fill: none;
+  stroke: var(--accent-fg);
+  stroke-width: 8;
+  stroke-opacity: 0.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sc-draw__hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: move;
+}
+
+.sc-draw--boundary:focus-visible,
+.sc-draw--flow:focus-visible {
+  outline-offset: calc(-1 * var(--space-3));
+}
+
+.sc-draw__tag {
+  position: absolute;
+  padding: var(--space-half) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-label-line);
+  white-space: nowrap;
+  color: var(--sc-draw-fg);
+  transform: translateY(-100%);
+  pointer-events: auto;
+  cursor: move;
+}
+
+.sc-draw__tag--flow {
+  border: var(--size-border-thin) solid var(--sc-draw-fg);
+  background: var(--bg-raised);
+
+  /* Centered on the point halfway along the arrow. */
+  transform: translate(-50%, -50%);
+}
+
+/* Note: a card over the nodes. */
+.sc-draw--note {
+  display: flex;
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  border: var(--size-border-thin) solid var(--sc-draw-fg);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-raised);
+  background-image: linear-gradient(var(--sc-draw-tint), var(--sc-draw-tint));
+  box-shadow: var(--shadow-sm);
+  cursor: move;
+}
+
+.sc-draw-note__text {
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Label: a short tag, its width set by its text. */
+.sc-draw--label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 var(--space-3);
+  border: var(--size-border-thin) solid var(--sc-draw-fg);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  cursor: move;
+}
+
+.sc-draw-label__text {
+  font-family: var(--font-mono);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+  white-space: nowrap;
+  color: var(--sc-draw-fg);
+}
+
+.sc-draw-label__detail {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+/* Image: a picture from src/files. */
+.sc-draw--image {
+  overflow: hidden;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  cursor: move;
+}
+
+.sc-draw-image__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* In-place text. */
+.sc-draw-edit {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: calc(var(--space-16) * 2);
+  padding: var(--space-half) var(--space-1);
+  border: var(--size-border-thin) solid var(--border-focus);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  font: inherit;
+  color: var(--text-primary);
+  text-transform: none;
+  letter-spacing: normal;
+  resize: none;
+  outline: none;
+}
+
+/* Selection, guides and creation. */
+.sc-draw-handle {
+  position: absolute;
+  width: var(--space-6);
+  height: var(--space-6);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+.sc-draw-handle::after {
+  position: absolute;
+  inset: calc(50% - var(--space-1) - 1px);
+  border: var(--size-border-thick) solid var(--accent-fg);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  content: '';
+}
+
+.sc-draw-handle--n,
+.sc-draw-handle--s {
+  cursor: ns-resize;
+}
+
+.sc-draw-handle--e,
+.sc-draw-handle--w {
+  cursor: ew-resize;
+}
+
+.sc-draw-handle--nw,
+.sc-draw-handle--se {
+  cursor: nwse-resize;
+}
+
+.sc-draw-handle--ne,
+.sc-draw-handle--sw {
+  cursor: nesw-resize;
+}
+
+.sc-draw-handle--end {
+  cursor: crosshair;
+}
+
+.sc-draw-handle--end::after {
+  border-radius: var(--radius-full);
+}
+
+.sc-draw-handle--end.is-mid {
+  cursor: move;
+}
+
+.sc-draw-handle--end.is-mid::after {
+  border-radius: var(--radius-sm);
+  background: var(--accent-fg);
+}
+
+.sc-draw-guides {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sc-draw-guides line {
+  stroke: var(--accent-fg);
+  stroke-width: 1;
+}
+
+.sc-draw-guides line.is-gap {
+  stroke-dasharray: 2 3;
+}
+
+.sc-draw-guides line.is-preview {
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+.sc-draw-anchor {
+  position: absolute;
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--size-border-thick) solid var(--accent-fg);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  transform: translate(-50%, -50%);
+}
+
+.sc-draw-carried {
+  position: absolute;
+  border-radius: var(--radius-md);
+  outline: var(--size-border-thick) dashed var(--accent-fg);
+  outline-offset: var(--space-1);
+}
+
+.sc-draw-readout {
+  position: absolute;
+  margin: var(--space-2) 0 0 var(--space-2);
+  padding: var(--space-half) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent-fg);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  color: var(--bg-canvas);
+  white-space: nowrap;
+}
+
+.sc-draw-create {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.sc-draw-preview {
+  position: absolute;
+  border: var(--size-border-thick) dashed var(--accent-fg);
+  border-radius: var(--radius-md);
+  background: var(--bg-selected);
+}
+
+.sc-draw-hint {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  z-index: var(--z-raised);
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  white-space: nowrap;
+  color: var(--text-primary);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* The floating bar, above the selection (or below it near the top). */
+.sc-draw-bar-slot {
+  position: absolute;
+  z-index: var(--z-raised);
+  transform: translateY(-100%);
+  pointer-events: auto;
+}
+
+.sc-draw-bar-slot[data-below] {
+  transform: none;
+}
+
+.sc-draw-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  white-space: nowrap;
+}
+
+.sc-draw-bar__sep {
+  align-self: stretch;
+  width: var(--size-border-thin);
+  margin: var(--space-1) var(--space-half);
+  background: var(--border-divider);
+}
+
+.sc-draw-bar__note {
+  padding: 0 var(--space-2);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  color: var(--text-secondary);
+}
+
+.sc-draw-swatches {
+  display: flex;
+  gap: var(--space-half);
+  padding: 0 var(--space-1);
+}
+
+.sc-draw-swatch {
+  position: relative;
+  width: var(--size-control-md);
+  height: var(--size-control-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: pointer;
+}
+
+.sc-draw-swatch::before {
+  display: block;
+  width: var(--space-5);
+  height: var(--space-5);
+  margin: auto;
+  border-radius: var(--radius-full);
+  background: var(--sc-swatch);
+  content: '';
+}
+
+.sc-draw-swatch[aria-checked='true']::after {
+  position: absolute;
+  inset: var(--space-half);
+  border: var(--size-border-thick) solid var(--sc-swatch);
+  border-radius: var(--radius-full);
+  content: '';
+}
+
+.sc-draw-swatch:hover {
+  background: var(--bg-hover);
+}
+
+.sc-draw-swatch:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-border-thin);
+}

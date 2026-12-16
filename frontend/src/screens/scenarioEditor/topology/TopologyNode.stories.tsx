@@ -1,0 +1,76 @@
+import type { Meta, StoryObj } from '@storybook/react';
+import { ACTOR, PLC, SWITCH } from './sampleTopology';
+import { TopologyNode } from './TopologyNode';
+import type { NodeInterface } from './types';
+
+/** Room around the node for its pins, fanned signals, actions and cards. */
+function Stage({ children }: { children: React.ReactNode }) {
+  return <div style={{ padding: '6rem 9rem 4rem' }}>{children}</div>;
+}
+
+const meta = {
+  title: 'Screens/Scenario editor/Topology/TopologyNode',
+  component: TopologyNode,
+  decorators: [
+    (S) => (
+      <Stage>
+        <S />
+      </Stage>
+    ),
+  ],
+  args: {
+    node: PLC,
+    zoom: 'card',
+    onOpen: () => undefined,
+    onLogs: () => undefined,
+    onShell: () => undefined,
+  },
+} satisfies Meta<typeof TopologyNode>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** Near zoom, stopped: the type under the name. */
+export const Card: Story = {};
+
+/** Running and selected: category border and glow, signals fanned out, actions above. */
+export const CardRunningSelected: Story = { args: { status: 'running', selected: true } };
+
+/** A deploy in progress: the state replaces the type. */
+export const CardStarting: Story = { args: { status: 'starting' } };
+
+/** Failed: icon and word. */
+export const CardFailed: Story = { args: { status: 'failed' } };
+
+/** An AI actor: the badge on the tile; deployed and selected, Transcript joins the actions. */
+export const Actor: Story = {
+  args: { node: ACTOR, status: 'running', selected: true, onTranscript: () => undefined },
+};
+
+/** More interfaces than the edge holds: the last slot folds the rest into +N. */
+export const ManyInterfaces: Story = {
+  args: {
+    node: {
+      ...SWITCH,
+      name: 'core-sw',
+      interfaces: Array.from({ length: 10 }, (_, i): NodeInterface => ({
+        name: `eth${String(i + 1)}`,
+        medium: 'ethernet',
+        edge: 'bottom',
+        ...(i % 3 === 0 ? { linkedTo: 'x' } : {}),
+      })),
+    },
+  },
+};
+
+/** While a link is dragged: eth2 can take it, can0 cannot. */
+export const DragTargets: Story = { args: { targets: { eth2: 'valid', can0: 'invalid', eth1: 'invalid' } } };
+
+/** Far zoom: the symbol, the card's icon tile at twice its size, name and state under it. */
+export const Symbol: Story = { args: { zoom: 'symbol' } };
+
+/** Far zoom while running. */
+export const SymbolRunning: Story = { args: { zoom: 'symbol', status: 'running' } };
+
+/** Far zoom with more than three interfaces on an edge. */
+export const SymbolManyInterfaces: Story = { args: { zoom: 'symbol', node: SWITCH } };

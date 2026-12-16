@@ -1,0 +1,104 @@
+/* IconPicker: the chosen icon as a field; open, a search over every Lucide icon in a grid. */
+.hs-iconpicker {
+  display: flex;
+}
+
+.hs-iconpicker__trigger {
+  width: 100%;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.hs-iconpicker__trigger[aria-expanded='true'] {
+  border-color: var(--border-focus);
+}
+
+.hs-iconpicker__trigger:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-iconpicker__current {
+  color: var(--accent-fg);
+}
+
+.hs-iconpicker__name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hs-iconpicker__layer[popover] {
+  position: fixed;
+  inset: auto;
+  display: none;
+  width: min(var(--size-dialog-sm), 100vw - 2 * var(--space-4));
+  margin: 0;
+  padding: var(--space-3);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.hs-iconpicker__layer[popover]:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.hs-iconpicker__count {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-iconpicker__grid {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--size-control-md), 1fr));
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  max-height: calc(var(--size-control-md) * 7);
+  min-height: var(--size-control-md);
+  overflow-y: auto;
+}
+
+.hs-iconpicker__option {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: var(--size-border-thin) solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.hs-iconpicker__option:hover,
+.hs-iconpicker__option.is-active {
+  background: var(--bg-control-hover);
+  color: var(--text-primary);
+}
+
+.hs-iconpicker__option.is-active {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.hs-iconpicker__option[aria-selected='true'] {
+  border-color: var(--accent-fg);
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+}
+
+@media (forced-colors: active) {
+  .hs-iconpicker__option[aria-selected='true'],
+  .hs-iconpicker__option.is-active {
+    border-color: Highlight;
+  }
+}

@@ -1,0 +1,96 @@
+/* SettingRow: words and key beside the control in a wide container, stacked in a narrow one. */
+.hs-setting {
+  padding: var(--space-4) 0;
+  border-top: var(--size-border-thin) solid var(--border-divider);
+  container-type: inline-size;
+}
+
+.hs-setting__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 18em);
+  gap: var(--space-2) var(--space-6);
+  align-items: start;
+}
+
+.hs-setting.is-draft {
+  padding-left: var(--space-3);
+  border-left: var(--size-border-thick) solid var(--accent-fill);
+}
+
+.hs-setting__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.hs-setting__label {
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-body-line);
+  color: var(--text-primary);
+}
+
+.hs-setting__desc {
+  margin: 0;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  color: var(--text-secondary);
+}
+
+.hs-setting__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.hs-setting__control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The row's label names the control on screen; the control keeps its own for screen readers. */
+.hs-setting__control .hs-field__label,
+.hs-setting__control .hs-check__text,
+.hs-setting__control .hs-segmented > legend,
+.hs-setting__control .hs-tiles__legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hs-setting__control .hs-switch {
+  grid-template-columns: auto;
+  justify-content: start;
+}
+
+.hs-setting__footnote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.hs-setting--stacked .hs-setting__grid {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-3);
+}
+
+/* The row is the container, so the grid stacks when the row itself is narrow. */
+@container (max-width: 34em) {
+  .hs-setting__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

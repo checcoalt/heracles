@@ -1,0 +1,312 @@
+{
+  "nodes": [
+    {
+      "name": "sw-1",
+      "runtime": "RUNTIME_IMAGE",
+      "category": "network",
+      "interfaces": [
+        {
+          "name": "eth1"
+        },
+        {
+          "name": "eth2"
+        },
+        {
+          "name": "eth3"
+        },
+        {
+          "name": "eth4"
+        }
+      ]
+    },
+    {
+      "name": "plc-1",
+      "runtime": "RUNTIME_IMAGE",
+      "category": "control",
+      "openplc": {
+        "program": "swat.st"
+      },
+      "interfaces": [
+        {
+          "name": "eth1",
+          "address": "10.10.0.11/24",
+          "mac": "02:42:0a:0a:00:0b"
+        },
+        {
+          "name": "eth2"
+        }
+      ]
+    },
+    {
+      "name": "hmi-1",
+      "runtime": "RUNTIME_VM",
+      "category": "engineering",
+      "interfaces": [
+        {
+          "name": "eth1",
+          "address": "10.10.0.21/24"
+        }
+      ]
+    },
+    {
+      "name": "ap-1",
+      "runtime": "RUNTIME_IMAGE",
+      "category": "network",
+      "interfaces": [
+        {
+          "name": "eth1"
+        },
+        {
+          "name": "wlan0",
+          "radio": {
+            "role": "RADIO_ROLE_AP",
+            "ssid": "plant-wifi",
+            "security": {
+              "mode": "SECURITY_MODE_OPEN"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ecu-1",
+      "runtime": "RUNTIME_IMAGE",
+      "category": "control"
+    },
+    {
+      "name": "flow-3",
+      "runtime": "RUNTIME_IMAGE",
+      "plant": {},
+      "category": "field",
+      "interfaces": [
+        {
+          "name": "wlan0",
+          "radio": {
+            "role": "RADIO_ROLE_STATION",
+            "ssid": "plant-wifi"
+          }
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "a": {
+        "node": "sw-1",
+        "iface": "eth1"
+      },
+      "b": {
+        "node": "plc-1",
+        "iface": "eth1"
+      }
+    },
+    {
+      "a": {
+        "node": "sw-1",
+        "iface": "eth3"
+      },
+      "b": {
+        "node": "hmi-1",
+        "iface": "eth1"
+      }
+    },
+    {
+      "a": {
+        "node": "sw-1",
+        "iface": "eth4"
+      },
+      "b": {
+        "node": "ap-1",
+        "iface": "eth1"
+      }
+    },
+    {
+      "a": {
+        "node": "ap-1",
+        "iface": "wlan0"
+      },
+      "b": {
+        "node": "flow-3",
+        "iface": "wlan0"
+      }
+    }
+  ],
+  "layout": {
+    "sw-1": {
+      "x": 300,
+      "y": 60,
+      "interfaces": [
+        {
+          "name": "eth1",
+          "placement": "bottom"
+        },
+        {
+          "name": "eth2",
+          "placement": "bottom"
+        },
+        {
+          "name": "eth3",
+          "placement": "bottom"
+        },
+        {
+          "name": "eth4",
+          "placement": "bottom"
+        }
+      ]
+    },
+    "plc-1": {
+      "x": 20,
+      "y": 260,
+      "interfaces": [
+        {
+          "name": "eth1",
+          "placement": "top"
+        },
+        {
+          "name": "eth2",
+          "placement": "top"
+        },
+        {
+          "name": "can0",
+          "placement": "bottom",
+          "bus": "can-a"
+        }
+      ]
+    },
+    "hmi-1": {
+      "x": 300,
+      "y": 260,
+      "interfaces": [
+        {
+          "name": "eth1",
+          "placement": "top"
+        }
+      ]
+    },
+    "ap-1": {
+      "x": 580,
+      "y": 260,
+      "interfaces": [
+        {
+          "name": "eth1",
+          "placement": "top"
+        },
+        {
+          "name": "wlan0",
+          "placement": "bottom"
+        }
+      ]
+    },
+    "ecu-1": {
+      "x": 300,
+      "y": 480,
+      "interfaces": [
+        {
+          "name": "can0",
+          "placement": "top",
+          "bus": "can-a"
+        }
+      ]
+    },
+    "flow-3": {
+      "x": 580,
+      "y": 480,
+      "interfaces": [
+        {
+          "name": "wlan0",
+          "placement": "top"
+        }
+      ]
+    }
+  },
+  "buses": [
+    {
+      "name": "can-a",
+      "kind": "BUS_KIND_CAN",
+      "members": [
+        "plc-1",
+        "ecu-1"
+      ]
+    }
+  ],
+  "annotations": [
+    {
+      "zone": {
+        "id": "area-l1",
+        "y": 220,
+        "w": 560,
+        "h": 140,
+        "color": "blue",
+        "label": "Purdue level 1"
+      }
+    },
+    {
+      "zone": {
+        "id": "area-wireless",
+        "x": 560,
+        "y": 220,
+        "w": 300,
+        "h": 380,
+        "color": "violet",
+        "label": "Wireless cell",
+        "dashed": true
+      }
+    },
+    {
+      "boundary": {
+        "id": "boundary-itot",
+        "y1": 200,
+        "x2": 540,
+        "y2": 200,
+        "color": "amber",
+        "label": "IT / OT"
+      }
+    },
+    {
+      "arrow": {
+        "id": "flow-attack",
+        "x1": 860,
+        "y1": 60,
+        "x2": 300,
+        "y2": 60,
+        "color": "red",
+        "dashed": true,
+        "protocol": "Modbus/TCP writes",
+        "endAnchor": {
+          "node": "sw-1",
+          "side": "ANCHOR_SIDE_RIGHT"
+        }
+      }
+    },
+    {
+      "subnetLabel": {
+        "id": "label-lan",
+        "x": 20,
+        "y": 120,
+        "w": 120,
+        "h": 40,
+        "color": "neutral",
+        "label": "10.10.0.0/24",
+        "sublabel": "VLAN 10"
+      }
+    },
+    {
+      "text": {
+        "id": "note-scan",
+        "x": 20,
+        "y": 480,
+        "w": 240,
+        "h": 80,
+        "color": "amber",
+        "text": "PLC scan 100 ms. Keep the CAN bitrate at 500 kbit/s."
+      }
+    }
+  ],
+  "revision": "r1",
+  "busLayout": {
+    "can-a": {
+      "x": 40,
+      "y": 420
+    }
+  }
+}

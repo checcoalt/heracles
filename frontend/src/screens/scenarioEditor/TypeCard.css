@@ -1,0 +1,190 @@
+/* Type card: a library type's details beside the library, with a notch pointing at its row. */
+.sc-ed-tcard {
+  position: fixed;
+  inset: auto;
+  width: calc(var(--space-16) * 5);
+  max-height: calc(100dvh - var(--space-5));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.sc-ed-tcard:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* The notch on the start edge, level with the row's middle. */
+.sc-ed-tcard::before {
+  position: absolute;
+  top: calc(var(--sc-notch, var(--space-5)) - var(--space-1) - var(--space-half));
+  left: calc(-1 * var(--space-1) - var(--space-half));
+  width: var(--space-3);
+  height: var(--space-3);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-top: 0;
+  border-right: 0;
+  background: var(--bg-raised);
+  content: '';
+  transform: rotate(45deg);
+}
+
+.sc-ed-tcard__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+/* The same 40 px tile as the topology card. */
+.sc-ed-tcard__tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-10);
+  height: var(--space-10);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid color-mix(in srgb, var(--sc-cat) 35%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--sc-cat) 18%, transparent);
+  color: var(--sc-cat);
+}
+
+.sc-ed-tcard__tile .hs-icon {
+  width: var(--size-icon-lg);
+  height: var(--size-icon-lg);
+}
+
+.sc-ed-tcard__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.sc-ed-tcard__name {
+  margin: 0;
+  font-size: var(--type-body-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-body-line);
+}
+
+.sc-ed-tcard__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.sc-ed-tcard__dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--sc-cat);
+}
+
+.sc-ed-tcard__sep {
+  padding: 0 var(--space-1);
+}
+
+.sc-ed-tcard__body {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: calc(100dvh - var(--space-16) * 3);
+  padding: var(--space-3);
+  overflow: auto;
+}
+
+.sc-ed-tcard__text {
+  margin: 0;
+}
+
+.sc-ed-tcard__text--muted {
+  color: var(--text-secondary);
+}
+
+.sc-ed-tcard code {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+}
+
+.sc-ed-tcard__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sc-ed-tcard__label {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-label-line);
+}
+
+.sc-ed-tcard__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-ed-tcard__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-half) var(--space-2);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-full);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.sc-ed-tcard__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-ed-tcard__hint,
+.sc-ed-tcard__reason {
+  flex: 1;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.sc-ed-tcard__reason {
+  color: var(--text-primary);
+}
+
+@media (forced-colors: active) {
+  .sc-ed-tcard__tile {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .sc-ed-tcard__dot {
+    background: CanvasText;
+  }
+}

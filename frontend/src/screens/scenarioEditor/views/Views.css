@@ -1,0 +1,163 @@
+/* View overlays: small cards in the canvas corners. */
+
+.sc-views {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sc-view {
+  position: absolute;
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: calc(var(--size-sidebar) + var(--space-4));
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+}
+
+.sc-view--top-end {
+  top: var(--space-4);
+  right: var(--space-4);
+}
+
+.sc-view--bottom-end {
+  right: var(--space-4);
+  bottom: var(--space-4);
+}
+
+.sc-view--bottom-start {
+  bottom: var(--space-4);
+  left: var(--space-4);
+}
+
+/* The end column: host resources at the top, the minimap at the bottom, never overlapping. */
+.sc-views__end {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  bottom: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  pointer-events: none;
+}
+
+.sc-views__end .sc-view {
+  position: static;
+  min-height: 0;
+}
+
+.sc-views__end .sc-view--top-end {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  flex: 0 1 auto;
+  overflow-y: auto;
+}
+
+.sc-views__end .sc-view--bottom-end {
+  flex: none;
+  margin-top: auto;
+}
+
+/* On a medium editor the canvas bar spans most of the width: the bottom cards sit above it. */
+.sc-views--medium .sc-views__end,
+.sc-views--medium .sc-view--bottom-start {
+  bottom: calc(var(--space-4) * 2 + var(--size-control-lg));
+}
+
+.sc-view__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-right: calc(-1 * var(--space-2));
+}
+
+.sc-view__title {
+  margin: 0;
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-label-line);
+  color: var(--text-primary);
+}
+
+.sc-view__meters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sc-minimap {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.sc-minimap.is-dragging {
+  cursor: grabbing;
+}
+
+.sc-minimap__area {
+  stroke-width: 2;
+}
+
+.sc-minimap__view {
+  fill: var(--bg-selected);
+  stroke: var(--accent-fg);
+  cursor: grab;
+}
+
+.sc-legend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-legend--pins {
+  padding-top: var(--space-2);
+  border-top: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-legend__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  color: var(--text-primary);
+}
+
+.sc-legend__none {
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  color: var(--text-secondary);
+}
+
+.sc-legend__sample {
+  flex: none;
+  overflow: visible;
+}
+
+.sc-legend__pin {
+  display: inline-flex;
+  justify-content: center;
+  width: var(--space-10);
+}
+
+.sc-legend__pin .sc-topo-mark {
+  width: var(--space-3);
+  height: var(--space-3);
+}

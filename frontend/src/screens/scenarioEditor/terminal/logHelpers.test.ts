@@ -1,0 +1,231 @@
+import { describe, expect, it, vi } from 'vitest';
+import { consoleLine, logText, type LogLine } from '../../../components';
+import type { TerminalTab } from '../types';
+import { deriveSteps, formatElapsed, timeMs } from './deploySteps';
+import { afterClose, clampSplit, isFixed, nodeTabId, shownIn, splitAfterKey, splitGroups } from './layout';
+import { componentsOf, countOf, filterLines, inStep, problemCounts } from './logFilter';
+import { findIn, findMatches, matchLabel, searchParts, stepMatch } from './logSearch';
+import { logFileName } from './logText';
+import { NO_NODE_RUNNING, nodeMenuEntries } from './nodeMenu';
+import { FAILED_TABS, RUNNING_TABS, SAMPLE_DEPLOY_NODES } from './sampleTerminal';
+
+const line = (
+  level: LogLine['level'],
+  component: string,
+  message: string,
+  attrs: Record<string, string> = {},
+): LogLine => ({
+  time: '14:00:00.000',
+  level,
+  component,
+  message,
+  attrs,
+});
+
+const LINES: LogLine[] = [
+  line('debug', 'deployment', 'plan ready'),
+  line('info', 'ethernet', 'network created', { network: 'lan' }),
+  line('info', 'deployment', 'node started', { node: 'plc-1' }),
+  line('warn', 'docker', 'image old', { node: 'plc-1' }),
+  line('error', 'deployment', 'node failed', { node: 'hmi-1', err: 'image not built' }),
+];
+
+describe('filterLines', () => {
+  it('keeps a level and those above it, and counts what it hides', () => {
+    expect(filterLines(LINES, { level: 'all', component: '', step: '' })).toEqual({
+      lines: LINES,
+      hidden: 0,
+    });
+    const warn = filterLines(LINES, { level: 'warn', component: '', step: '' });
+    expect(warn.lines.map((l) => l.level)).toEqual(['warn', 'error']);
+    expect(warn.hidden).toBe(3);
+    expect(filterLines(LINES, { level: 'error', component: '', step: '' }).lines).toHaveLength(1);
+  });
+
+  it('filters by component, and by step without counting the step in hidden', () => {
+    const comp = filterLines(LINES, { level: 'all', component: 'deployment', step: '' });
+    expect(comp.lines).toHaveLength(3);
+    expect(comp.hidden).toBe(2);
+    const step = filterLines(LINES, { level: 'info', component: '', step: 'plc-1' });
+    expect(step.lines.map((l) => l.message)).toEqual(['node started', 'image old']);
+    expect(step.hidden).toBe(0);
+  });
+
+  it('puts network lines without a node in the networks step', () => {
+    expect(LINES.filter((l) => inStep(l, 'networks')).map((l) => l.message)).toEqual(['network created']);
+  });
+
+  it('lists components sorted and counts problems', () => {
+    expect(componentsOf(LINES)).toEqual(['deployment', 'docker', 'ethernet']);
+    expect(problemCounts(LINES)).toEqual({ warnings: 1, errors: 1 });
+    expect(countOf(1, 'warning')).toBe('1 warning');
+    expect(countOf(14, 'line')).toBe('14 lines');
+  });
+});
+
+describe('search', () => {
+  it('finds matches without overlap, with or without case', () => {
+    expect(findIn('aaaa', 'aa', false)).toEqual([
+      { start: 0, end: 2 },
+      { start: 2, end: 4 },
+    ]);
+    expect(findIn('PLC plc', 'plc', false)).toHaveLength(2);
+    expect(findIn('PLC plc', 'plc', true)).toEqual([{ start: 4, end: 7 }]);
+    expect(findIn('anything', '', false)).toEqual([]);
+  });
+
+  it('searches the component, the message and the attributes as LogView writes them', () => {
+    expect(searchParts(LINES[3] ?? line('info', '', ''))).toEqual(['[docker]', '"image old"', ' node=plc-1']);
+    const matches = findMatches(LINES.map(searchParts), 'plc-1', false);
+    expect(matches.map((m) => [m.line, m.part])).toEqual([
+      [2, 2],
+      [3, 2],
+    ]);
+  });
+
+  it('steps through matches with wrap-around and labels them', () => {
+    expect(stepMatch(3, 4, 1)).toBe(0);
+    expect(stepMatch(0, 4, -1)).toBe(3);
+    expect(stepMatch(0, 0, 1)).toBe(0);
+    expect(matchLabel(2, 4)).toBe('3 of 4');
+    expect(matchLabel(9, 4)).toBe('4 of 4');
+    expect(matchLabel(0, 0)).toBe('No matches');
+  });
+});
+
+describe('deriveSteps', () => {
+  it('reads times and formats durations', () => {
+    expect(timeMs('14:02:11.204')).toBe(((14 * 60 + 2) * 60 + 11) * 1000 + 204);
+    expect(timeMs('1:00:00.5')).toBe(3_600_500);
+    expect(timeMs('later')).toBeUndefined();
+    expect(formatElapsed(612)).toBe('0.6s');
+    expect(formatElapsed(65_000)).toBe('1m 05s');
+  });
+
+  it('lists the networks, the nodes in order, and the planned nodes still waiting', () => {
+    const deploying = RUNNING_TABS[0]?.lines.slice(0, 9) ?? [];
+    const steps = deriveSteps(deploying, { nodes: SAMPLE_DEPLOY_NODES, busy: true, failed: false });
+    expect(steps.map((s) => [s.id, s.state])).toEqual([
+      ['networks', 'done'],
+      ['lit-101', 'done'],
+      ['hmi-1', 'done'],
+      ['plc-1', 'running'],
+      ['historian', 'waiting'],
+      ['eng-ws', 'waiting'],
+      ['kali-1', 'waiting'],
+    ]);
+    expect(steps[1]?.took).toBe('0.6s');
+  });
+
+  it('gives a failed node its cause and stops the started ones after a rollback', () => {
+    const steps = deriveSteps(FAILED_TABS[0]?.lines ?? [], {
+      nodes: SAMPLE_DEPLOY_NODES,
+      busy: false,
+      failed: true,
+    });
+    const plc = steps.find((s) => s.id === 'plc-1');
+    expect(plc).toMatchObject({ state: 'failed', cause: 'image not built' });
+    expect(steps.find((s) => s.id === 'lit-101')?.state).toBe('stopped');
+    expect(steps.find((s) => s.id === 'historian')).toMatchObject({ state: 'waiting', notStarted: true });
+  });
+
+  it('marks a node still starting when the deploy ended as stopped, and a network error as failed', () => {
+    const steps = deriveSteps(
+      [
+        line('error', 'ethernet', 'network create failed', { err: 'address in use' }),
+        line('info', 'deployment', 'node starting', { node: 'a' }),
+      ],
+      { busy: false, failed: true },
+    );
+    expect(steps[0]).toMatchObject({ state: 'failed', cause: 'address in use' });
+    expect(steps[1]?.state).toBe('stopped');
+    expect(deriveSteps([], { busy: false, failed: false })).toEqual([{ id: 'networks', state: 'waiting' }]);
+  });
+});
+
+describe('logText', () => {
+  it('writes lines like the backend console, ASCII only', () => {
+    expect(
+      consoleLine(line('info', 'orchestration', 'scenario deployed', { scenario_id: 'demo', nodes: '3' })),
+    ).toBe('14:00:00.000 INFO  [orchestration] "scenario deployed" scenario_id=demo nodes=3');
+    expect(consoleLine(line('error', 'x', 'failed', { err: 'image not built', empty: '' }))).toBe(
+      '14:00:00.000 ERROR [x] failed err="image not built" empty=',
+    );
+    expect(consoleLine({ time: 't', level: 'warn', message: 'm' })).toBe('t WARN  m');
+    expect(logText([])).toBe('');
+    expect(logText([line('debug', 'c', 'm')])).toBe('14:00:00.000 DEBUG [c] m\n');
+  });
+
+  it('names a download after its tab', () => {
+    expect(logFileName('Deploy')).toBe('deploy.log');
+    expect(logFileName('plc-1 shell')).toBe('plc-1-shell.log');
+    expect(logFileName('***')).toBe('terminal.log');
+  });
+});
+
+describe('layout', () => {
+  const tab = (id: string, kind: TerminalTab['kind']): TerminalTab => ({ id, label: id, kind, lines: [] });
+  const TABS = [
+    tab('a-logs', 'logs'),
+    tab('build', 'build'),
+    tab('deploy', 'deploy'),
+    tab('a-shell', 'shell'),
+  ];
+
+  it('keeps Deploy and Build first in the first group, and moves node tabs to the second', () => {
+    expect(nodeTabId('plc-1', 'shell')).toBe('plc-1-shell');
+    expect(isFixed(tab('deploy', 'deploy'))).toBe(true);
+    const [left, right] = splitGroups(TABS, ['a-shell', 'deploy', 'gone']);
+    expect(left.map((t) => t.id)).toEqual(['deploy', 'build', 'a-logs']);
+    expect(right.map((t) => t.id)).toEqual(['a-shell']);
+  });
+
+  it('makes a lone second group the only one', () => {
+    const [left, right] = splitGroups([tab('a-logs', 'logs')], ['a-logs']);
+    expect(left.map((t) => t.id)).toEqual(['a-logs']);
+    expect(right).toEqual([]);
+  });
+
+  it('shows the wanted tab or the first, and picks a neighbour after a close', () => {
+    expect(shownIn(TABS, 'build')?.id).toBe('build');
+    expect(shownIn(TABS, 'nope')?.id).toBe('a-logs');
+    expect(afterClose(TABS, 'build')).toBe('deploy');
+    expect(afterClose(TABS, 'a-shell')).toBe('deploy');
+    expect(afterClose(TABS, 'nope')).toBeUndefined();
+  });
+
+  it('moves the splitter by key within its bounds', () => {
+    expect(clampSplit(5)).toBe(20);
+    expect(clampSplit(50.4)).toBe(50);
+    expect(splitAfterKey(50, 'ArrowRight', false)).toBe(52);
+    expect(splitAfterKey(50, 'ArrowLeft', true)).toBe(40);
+    expect(splitAfterKey(79, 'ArrowUp', true)).toBe(80);
+    expect(splitAfterKey(50, 'Home', false)).toBe(20);
+    expect(splitAfterKey(50, 'End', false)).toBe(80);
+    expect(splitAfterKey(50, 'Enter', false)).toBeUndefined();
+  });
+});
+
+describe('nodeMenuEntries', () => {
+  it('offers logs and shell per running node, with the reasons of those that cannot open', () => {
+    const onOpen = vi.fn();
+    const entries = nodeMenuEntries(
+      [
+        { name: 'plc-1', running: true },
+        { name: 'vm', running: true, logsUnavailable: 'Its logs are the QEMU console.' },
+        { name: 'off', running: false },
+      ],
+      onOpen,
+    );
+    const items = entries.filter((e) => e.kind === 'item');
+    expect(items.map((e) => e.label)).toEqual(['plc-1 logs', 'plc-1 shell', 'vm logs', 'vm shell']);
+    expect(items[2]?.disabledReason).toBe('Its logs are the QEMU console.');
+    items[1]?.onSelect?.();
+    expect(onOpen).toHaveBeenCalledWith('plc-1', 'shell');
+  });
+
+  it('says why nothing opens while no node runs', () => {
+    const [only] = nodeMenuEntries([{ name: 'a', running: false }], () => undefined);
+    expect(only).toMatchObject({ kind: 'item', disabledReason: NO_NODE_RUNNING });
+  });
+});

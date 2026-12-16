@@ -1,0 +1,82 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './AnnotatedScene.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Drawings and view overlays
+
+What a user draws over a topology to explain it, and the overlays of the View menu. The brief is
+"Scenario editor, piece 6: drawings and view overlays" of the redesign brief; the approved mockup
+is the page "5. Drawings and views" of the scenario editor canvas.
+
+## The six tools (`TOOLS`)
+
+| Tool     | Key | For                                                                   |
+| :------- | :-- | :-------------------------------------------------------------------- |
+| Area     | A   | A labeled region behind the nodes: a Purdue level, a DMZ. Areas nest. |
+| Boundary | B   | A dashed line with a label where trust changes.                       |
+| Flow     | F   | An orthogonal arrow with a label; its ends attach to node sides.      |
+| Note     | T   | A text card on top of everything.                                     |
+| Label    | G   | A short tag such as a subnet; a second line is its detail.            |
+| Image    | I   | A picture from src/files; offered only when there is one.             |
+
+Pick a tool from the Draw menu or by its key and drag; a click places the default size; Enter
+places it in the middle of the scene; Esc leaves the tool. A hint says how while a tool is on.
+Text kinds start editing as soon as they are placed. N (the library) and L (a keyboard link) are
+the canvas's other single keys.
+
+## Colors
+
+Six annotation colors, the same in every theme: `--annotation-<name>-fg` for lines and text,
+`--annotation-<name>-tint` for fills. The palette is quieter than the category and medium colors,
+so drawings never compete with nodes or states. A new drawing takes the last color used for its kind.
+
+## Layers
+
+Fixed, bottom to top: images, areas, boundaries, links, flows, nodes, notes and labels
+(`LAYER`, `BAND`). A drawing never covers a node. A nested area paints over the area around it.
+Bring forward and Send back (`]` and `[`, or the More menu) move a drawing only among its own kind,
+and say when it is already first or last.
+
+## Moving, resizing, aligning
+
+- **Select**: click, or Tab (focus selects). An area takes the pointer only on its label and edge,
+  so a drag inside it reaches the canvas.
+- **Move**: drag, or the arrows (a grid step; Shift, five). An area carries the nodes and drawings
+  wholly inside it, outlined while dragging; Alt moves it alone. Flows attached to a node follow it.
+- **Align**: while dragging, a drawing snaps to the edges and centers of nodes and other drawings
+  within 6 px, or to equal gaps between two neighbors, with accent guides; otherwise to the 20 px grid.
+- **Resize**: eight handles on areas, notes and images; edges snap to the grid, the size shows while
+  dragging, Shift keeps proportions, Alt resizes from the center; Alt and the arrows resize by a grid
+  step from the keyboard. Never below two grid steps.
+- **Flows and boundaries**: drag an end; a flow end over a node shows its four anchors and attaches
+  to the nearest side. The middle handle (or dragging an attached flow's line) reroutes the middle
+  run. Shift keeps a boundary level or upright.
+- **Text**: double click or Enter edits in place; Enter commits (Ctrl+Enter in notes and labels),
+  Esc cancels and keeps the old text.
+
+## The floating bar (`DrawingBar`)
+
+Above the selection (below it near the top edge): color swatches (one tab stop, arrows choose),
+a Style menu (Solid or Dashed for areas and flows, One way or Both ways for flows), the file for images, Fit to
+nodes for an area that touches nodes, Lock in place, More (Edit text, Bring forward, Send back) and
+Delete. A locked drawing selects but has no handles, and the bar says it must be unlocked in place
+of Delete.
+
+## View overlays (`ViewOverlays`)
+
+Each in its own corner, closable, its choice remembered in this browser:
+
+- **Host resources** (`HostResources`), top right: CPU, memory and free disk as Meters, every 2 s.
+  A meter warns in words past 90 percent, and the disk when free space falls under the deploy
+  minimum; a failed reading keeps the last values, dimmed, with their time.
+- **Minimap** (`Minimap`), bottom right, only when something lies outside the view: areas as tints,
+  nodes in their category color, the view as an accent box. Click jumps, dragging the box pans, the
+  wheel zooms. A pointer aid, hidden from screen readers.
+- **Legend** (`LinkLegend`), bottom left: the media on the canvas with their color and line, signal
+  wires, and the pin states.
+
+## Not here yet
+
+The canvas engine (pan, zoom, the two node zooms, keyboard linking, undo) arrives with its own
+piece; until then `AnnotatedScene` works at zoom 100 and keeps its own state.

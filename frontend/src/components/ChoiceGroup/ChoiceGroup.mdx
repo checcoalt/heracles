@@ -1,0 +1,22 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './ChoiceGroup.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# ChoiceGroup
+
+A fieldset for a set of checkboxes: the legend names the question, then the options,
+then the hint or the error under them. `RadioGroup` is built on it.
+
+## Behavior
+
+- The legend is the group's name for screen readers, and the hint or error is its description.
+- An error marks every box and is checked on submit, not on each click; it clears as soon as the
+  choice is valid.
+- `inline` lays the options in a row while there is room; under 30em of its own text size the
+  group stacks them. It is a container, so it follows its own width, not the window's.
+
+## Content
+
+- The legend is a question or a noun phrase: "Nodes to restart", not "Select nodes:".
+- Order options by use or by a natural order, never alphabetically by accident.

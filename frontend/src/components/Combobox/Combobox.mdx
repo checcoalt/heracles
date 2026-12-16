@@ -1,0 +1,50 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Combobox.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Combobox
+
+In code: `Combobox` with `label`, `options` (`id`, `label`, `group`, `meta`, `disabledReason`), `value`, `onChange`, `noun`, `optional`, `hint`, `error` and `loading`.
+
+A text field that filters a list of options as the user types: choosing one node out of many,
+an image from a registry, a protocol from a long list.
+
+## Anatomy
+
+`hs-combo`: the label, a control with a search icon, the `input` (`role="combobox"`) and a toggle
+button that shows every option, then a `listbox` with optional group headers, options
+(`hs-option`: tick, label, meta) and a note line for no match or loading.
+
+## Behavior
+
+- **Filtering:** each character filters the list by substring; the matching part is marked in
+  bold and underlined, not by color alone. Groups with no match disappear. The count of results is
+  announced.
+- **Keys:** Down and Up open the list and move the active option (`aria-activedescendant`); focus
+  stays in the field. Enter chooses the active option. Esc closes the list; a second Esc clears the
+  text. Tab closes the list without choosing.
+- **Pointer:** a click on an option chooses it; the toggle button shows every option whatever the
+  text says.
+- **Unavailable options:** stay in the list with their reason as meta text ("Not running"); choosing
+  one says why it cannot be chosen.
+- **No match:** the note names the text and says what to do ("No node matches "plcx". Check the
+  name or clear the search.").
+- **Loading:** remote options show "Searching" with a spinner after one second, never before.
+- **Validation:** on leaving the field: text that matches no available option gets an error that
+  names it. Free text is accepted only when the consumer says so.
+- **Layer:** the list is a manual popover in the top layer, placed under the field (above it when
+  there is no room), as wide as the field. Scrolling the page closes it.
+- **Growth:** long option names wrap; the list scrolls after 8 rows.
+
+## Rules
+
+- Use a Combobox past about 15 options, or when the options come from a search. Under that, a
+  Select; under 5, a Radio group or a SegmentedControl.
+- Keep the options in a stable order (groups, then name); never reorder while the user moves.
+- Never auto-choose the first match on blur.
+
+## The consumer provides
+
+The options (value, label, meta, group, unavailable reason), the chosen value and its handler,
+whether free text is allowed, and the search function for remote options.

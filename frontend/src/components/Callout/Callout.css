@@ -1,0 +1,65 @@
+/* Callout: a note, tip, warning or danger set apart inside reading content. */
+.hs-callout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--accent-tint);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.hs-callout > .hs-icon {
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  margin-top: calc((var(--type-body-line) * 1em - var(--size-icon-md)) / 2);
+  color: var(--accent-fg);
+}
+
+.hs-callout--tip {
+  background: var(--success-tint);
+}
+
+.hs-callout--tip > .hs-icon {
+  color: var(--success-fg);
+}
+
+.hs-callout--warning {
+  background: var(--warning-tint);
+}
+
+.hs-callout--warning > .hs-icon {
+  color: var(--warning-fg);
+}
+
+.hs-callout--danger {
+  background: var(--danger-tint);
+}
+
+.hs-callout--danger > .hs-icon {
+  color: var(--danger-fg);
+}
+
+.hs-callout__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hs-callout__body > * {
+  margin: 0;
+}
+
+.hs-callout__title {
+  font-weight: var(--weight-semibold);
+}
+
+@media (forced-colors: active) {
+  .hs-callout {
+    border: var(--size-border-thin) solid CanvasText;
+  }
+}

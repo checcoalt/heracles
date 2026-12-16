@@ -1,0 +1,42 @@
+/* Scenarios page dialogs: risk lists and small layout pieces shared by them. */
+.sc-risks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-risks__item {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: var(--space-1) solid var(--warning-fg);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+}
+
+.sc-risks__title {
+  font-weight: var(--weight-medium);
+}
+
+.sc-risks__detail {
+  color: var(--text-secondary);
+}
+
+.sc-risks__empty {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.sc-dialog-text {
+  margin: 0;
+}
+
+.sc-log {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}

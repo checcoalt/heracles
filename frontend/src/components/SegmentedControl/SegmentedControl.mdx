@@ -1,0 +1,43 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './SegmentedControl.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# SegmentedControl
+
+In code: `SegmentedControl` with `label`, `hideLabel`, `segments` (`value`, `label`, `icon`, `disabled`), `value`, `onChange` and `hint`.
+
+Two to five exclusive options shown side by side, for a choice that changes a view at once: the
+view of a scenario (graph, table, logs), a time range.
+
+## Anatomy
+
+`hs-segmented`: a `radiogroup` labelled by its visible or hidden label. The track fills the container's
+width and splits it into equal segments, one per option; each segment is a real radio with a face
+(optional icon and word). The chosen face takes the selected background, the accent color and a
+heavier weight, not only a color.
+
+## Behavior
+
+- **Keys:** Tab reaches the group once, on the chosen option; Left and Right (Up and Down) move
+  the choice and apply it at once, as radios do.
+- **Applying:** the change applies immediately, with no Save; if applying can take more than a
+  moment, the content below shows its own loading state.
+- **Unavailable option:** disabled, and the reason is the hint under the control ("Logs appear once
+  the scenario runs").
+- **Narrow container:** the icon version keeps only its icons under 22em; each word moves into the
+  tooltip and stays the accessible name. Words that do not fit their segment end with an ellipsis and
+  stay whole in the accessible name.
+- **Growth:** at 200% text the segments keep equal widths; long words end with an ellipsis.
+
+## Rules
+
+- Use it for 2 to 5 short options that switch a view. Settings saved with a form use a Radio group;
+  more options use a Select.
+- Every option has a word; icons only add to it.
+- Do not use it for actions: a segment never does something, it shows something.
+
+## The consumer provides
+
+The label, the options (value, word, optional icon, unavailable reason), the chosen value, and the
+change handler.

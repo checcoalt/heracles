@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { Button, Dialog, FieldGroup, RadioGroup, TextField } from '../../../components';
+import { SettingsIcon } from '../../../icons';
+import { CAN_BITRATES } from '../canvas/links';
+import type { SceneBus } from '../topology/TopologyScene';
+import './config.css';
+
+export interface BusDialogProps {
+  bus: SceneBus;
+  /** Why a name cannot be used; undefined when it can. */
+  nameError: (name: string) => string | undefined;
+  readOnly?: boolean;
+  onSave: (next: { name: string; bitrate: string }) => void;
+  /** Configure a member: open that node's dialog. */
+  onOpenNode?: (name: string) => void;
+  onClose: () => void;
+}
+
+const LOCKED = 'Stop the scenario to change the bus.';
+
+/** A CAN bus's dialog: its name, its bitrate and its members. A draft until Save. */
+export function BusDialog({ bus, nameError, readOnly = false, onSave, onOpenNode, onClose }: BusDialogProps) {
+  const initialRate = CAN_BITRATES.find((r) => r.text === bus.bitrate)?.value ?? '500000';
+  const [name, setName] = useState(bus.name);
+  const [rate, setRate] = useState(initialRate);
+  const [touched, setTouched] = useState(false);
+  const dirty = name !== bus.name || rate !== initialRate;
+  const error = nameError(name);
+  const lock = readOnly ? { disabledReason: LOCKED } : {};
+
+  const save = () => {
+    setTouched(true);
+    if (error) return;
+    onSave({ name, bitrate: CAN_BITRATES.find((r) => r.value === rate)?.text ?? '500 kbit/s' });
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open
+      size="sm"
+      title={
+        <span className="sc-cfg-title">
+          CAN bus {bus.name}
+          {dirty && <span className="sc-cfg-title__dot" aria-hidden />}
+        </span>
+      }
+      dirty={dirty}
+      dirtyName={bus.name}
+      {...(readOnly ? {} : { onSaveAndClose: save })}
+      onClose={onClose}
+      footer={(requestClose) =>
+        readOnly ? (
+          <Button label="Close" onClick={requestClose} />
+        ) : (
+          <>
+            <Button label="Cancel" onClick={requestClose} />
+            <Button label="Save" variant="primary" onClick={save} />
+          </>
+        )
+      }
+    >
+      <FieldGroup columns={2}>
+        <TextField
+          label="Name"
+          mono
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value.trim());
+          }}
+          onBlur={() => {
+            setTouched(true);
+          }}
+          error={touched ? error : undefined}
+          {...lock}
+        />
+        <RadioGroup
+          inline
+          legend="Bitrate"
+          options={CAN_BITRATES.map((r) => ({
+            value: r.value,
+            label: r.label,
+            ...(readOnly ? { disabledReason: LOCKED } : {}),
+          }))}
+          value={rate}
+          onChange={setRate}
+        />
+      </FieldGroup>
+      <h3 className="sc-cfg-sub">Members</h3>
+      <ul className="sc-cfg-members">
+        {bus.taps.map((t) => (
+          <li key={`${t.node}.${t.iface}`}>
+            <span className="sc-cfg-mono">
+              {t.node} {t.iface}
+            </span>
+            {onOpenNode && (
+              <Button
+                label={`Configure ${t.node}`}
+                icon={SettingsIcon}
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  onOpenNode(t.node);
+                }}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="sc-cfg-hint">Link or unlink members from their node&apos;s Interfaces tab.</p>
+    </Dialog>
+  );
+}

@@ -1,0 +1,61 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './TopologyNode.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Topology: node, pins, links
+
+How the scenario editor draws a topology: nodes at two zoom levels, their interface and signal
+pins, the read-only pin card, orthogonal links and CAN buses. The brief is "Scenario editor, piece 2:
+node, pins, interfaces" of the redesign brief; the approved mockup is the page "2. Node, pins and
+interfaces" of the scenario editor canvas.
+
+## Node (`TopologyNode`)
+
+- **Far zoom (`symbol`)**, under 60 percent: 80 by 80, the card's icon tile at twice its size (radius
+  twice `radius-md`, the category tint and edge, a 48 px icon); the name and the run state under it.
+- **Near zoom (`card`)**: 240 by 80, the same height, so rows keep their rhythm when zooming. Dark
+  surface, `radius-md` corners like the buttons, the icon on a 40 px tile tinted with the category
+  color, then the name and, below, the type when stopped or the run state (StatusBadge, plain) while
+  deployed. No category stripe. Selected: border, outline and glow in the category color.
+- **Actions**, on hover, keyboard focus inside the node, or selection: Configure; Logs and Shell while
+  deployed; Transcript for a deployed AI actor (bot badge on the tile).
+- **Keyboard**: the body is a button; Enter or double click opens the configuration; then each pin.
+
+## Pins (`NodePin`)
+
+- Interfaces are 10 px circles in their medium color (`--canvas-ethernet`, `--canvas-wifi`,
+  `--canvas-can`), filled when linked, a ring when free; a Wi-Fi monitor radio is a dashed ring. The
+  Wi-Fi role is not drawn: it is in the card.
+- They sit on the top or bottom edge, per interface, on grid slots 20 px apart, centered (an even
+  count leans half a step to the start). An edge holds 7 pins on the card and 3 on the symbol; past
+  that the last slot reads "+N".
+- Signals are neutral diamonds on the sides, one per group with its count; hovering, focusing or
+  selecting the node fans out the linked signals (at most four, then "+N more").
+- Each pin is a 24 px button around its mark, named "eth1, Ethernet, linked to sw-1 eth1". While a link
+  is dragged, a pin that can take it gets an accent halo; one that cannot is dimmed and struck.
+
+## Pin card (`PinCard`)
+
+Read only: no buttons, so it never traps the pointer. It opens 300 ms after the pointer reaches a
+pin, at once on keyboard focus, and closes on leave, blur or Esc; the pin points at it with
+`aria-describedby`. It opens away from the node (above a top pin, below a bottom one, flipping when
+there is no room) in the top layer, with a notch at the pin. Header: the mark, the name, the medium and
+role, the state (Linked, Free, Up, Starting, Down, Not associated, Capture only, Live). Body: only the
+fields the interface sets, values in mono, "No address" when there is none, secrets only as "set";
+deployed, the live state. Foot: what a double click does, or what to do about a problem. The content
+comes from `interfaceFacts` and `signalFacts`.
+
+## Links and buses (`TopologyScene`, `geometry`)
+
+- Orthogonal: each end leaves its edge perpendicular for at least one grid step; the horizontal run
+  sits on a grid lane between facing pins, or beyond both when they face the same way; corners are
+  rounded at 10 px, less on short segments. Aligned facing pins give a straight link.
+- Colored and drawn by medium: Ethernet solid, Wi-Fi dashed from pin to pin, a double line into a CAN
+  bus; signal wires dotted, one per pair of nodes with its count. A selected link turns accent.
+- A CAN bus is a bar in the CAN color, its name and bitrate under it; members tap it vertically.
+
+## Not yet here
+
+Dragging nodes and links, alignment guides, lane offsets between parallel links, and the zoom switch
+belong to the canvas piece; this one draws what it is given.

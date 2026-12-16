@@ -1,0 +1,91 @@
+/* FileDrop: one file, dropped or chosen, then shown with its size or its upload progress. */
+.hs-filedrop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  border: var(--size-border-thin) dashed var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  text-align: center;
+  transition:
+    border-color var(--duration-fast) var(--easing-standard),
+    background var(--duration-fast) var(--easing-standard);
+}
+
+.hs-filedrop.is-over {
+  border-color: var(--border-focus);
+  background: var(--accent-tint);
+}
+
+.hs-filedrop.is-invalid {
+  border-color: var(--danger-fg);
+}
+
+.hs-filedrop__icon {
+  width: var(--size-icon-lg);
+  height: var(--size-icon-lg);
+}
+
+.hs-filedrop__text {
+  margin: 0;
+}
+
+/* The visible "choose a file" is the label of the hidden input: one click target, keyboard via the input. */
+.hs-filedrop__choose {
+  color: var(--text-link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.hs-filedrop:has(input:focus-visible) {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-filedrop--chosen {
+  flex-flow: row wrap;
+  justify-content: flex-start;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-style: solid;
+  border-color: var(--border-divider);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  text-align: start;
+}
+
+.hs-filedrop__file {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hs-filedrop__name {
+  overflow-wrap: anywhere;
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+}
+
+.hs-filedrop__size {
+  color: var(--text-secondary);
+  font-size: var(--type-data-size);
+}
+
+.hs-filedrop__progress {
+  flex: 1 1 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-filedrop {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-filedrop.is-over {
+    border-color: Highlight;
+  }
+}

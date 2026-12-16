@@ -1,0 +1,80 @@
+/* EmptyState: one message in place of content that is missing, filtered out or failed; a table
+   uses it in place of its rows. */
+.hs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  color: var(--text-secondary);
+}
+
+.hs-empty > .hs-icon {
+  width: var(--size-icon-lg);
+  height: var(--size-icon-lg);
+}
+
+.hs-empty__title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-semibold);
+}
+
+.hs-empty p {
+  max-width: var(--size-measure);
+  margin: 0;
+}
+
+.hs-empty--danger > .hs-icon {
+  color: var(--danger-fg);
+}
+
+/* Skeleton: a placeholder shape while content loads for longer than about a second. */
+.hs-skeleton {
+  display: block;
+  height: calc(var(--type-data-line) * 1em * 0.7);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--bg-sunken) 30%, var(--bg-hover) 50%, var(--bg-sunken) 70%);
+  background-size: 300% 100%;
+  animation: hs-skeleton calc(var(--duration-spin) * 2) linear infinite;
+}
+
+@keyframes hs-skeleton {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-skeleton {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-skeleton {
+    border: var(--size-border-thin) solid GrayText;
+  }
+}
+
+.hs-empty--compact {
+  padding: var(--space-6) var(--space-4);
+}
+
+.hs-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}

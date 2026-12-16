@@ -1,0 +1,142 @@
+/* The Diagnostics page: its frame, the host meters and the check groups. */
+.sc-diag-group,
+.sc-diag-host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sc-diag-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.sc-diag-h2 {
+  margin: 0;
+  font-family: var(--type-h3-family);
+  font-size: var(--type-h3-size);
+  line-height: var(--type-h3-line);
+  font-weight: var(--type-h3-weight);
+  letter-spacing: var(--type-h3-tracking);
+}
+
+.sc-diag-h2:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.sc-diag-count {
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}
+
+.sc-diag-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.sc-diag-note.is-warning {
+  color: var(--warning-fg);
+}
+
+.sc-diag-note > .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.sc-diag-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16em, 1fr));
+  gap: var(--space-3);
+}
+
+/* Per-core bars: one column per core, its height the core's share. */
+.sc-diag-cores {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sc-diag-cores__bars {
+  display: flex;
+  gap: var(--space-half);
+  height: var(--space-6);
+}
+
+.sc-diag-cores__bar {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  outline: var(--size-border-thin) solid var(--border-divider);
+  outline-offset: calc(-1 * var(--size-border-thin));
+}
+
+.sc-diag-cores__fill {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--accent-fill);
+}
+
+.sc-diag-cores__caption {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+/* The placeholders of the first run, before the checks have names. */
+.sc-diag-skeleton {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.sc-diag-skeleton > li {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 14em) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-control-lg);
+  padding: var(--space-1) var(--space-4);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-diag-skeleton > li:last-child {
+  border-bottom: 0;
+}
+
+@media (forced-colors: active) {
+  .sc-diag-cores__bar {
+    outline: var(--size-border-thin) solid CanvasText;
+  }
+
+  .sc-diag-cores__fill {
+    background: CanvasText;
+  }
+}
+
+.sc-diag-verdict:focus {
+  outline: none;
+}
+
+.sc-diag-verdict:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-lg);
+}

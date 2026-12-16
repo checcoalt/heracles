@@ -1,0 +1,111 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it } from 'vitest';
+import { Table, type Column } from './Table';
+
+interface Row {
+  id: string;
+  name: string;
+  nodes: number;
+}
+const ROWS: Row[] = [
+  { id: '1', name: 'charlie', nodes: 5 },
+  { id: '2', name: 'alpha', nodes: 30 },
+  { id: '3', name: 'bravo', nodes: 12 },
+];
+const COLUMNS: Column<Row>[] = [
+  { id: 'name', header: 'Name', cell: (r) => r.name, sortValue: (r) => r.name },
+  { id: 'nodes', header: 'Nodes', numeric: true, cell: (r) => r.nodes, sortValue: (r) => r.nodes },
+];
+
+function Harness({ rows = ROWS, state }: { rows?: Row[]; state?: 'ready' | 'error' }) {
+  const [sel, setSel] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <>
+      <span data-testid="sel">{[...sel].sort().join(',')}</span>
+      <Table
+        caption="Scenarios"
+        columns={COLUMNS}
+        rows={rows}
+        rowId={(r) => r.id}
+        rowName={(r) => r.name}
+        countLabel={(n) => `${String(n)} scenarios`}
+        selected={sel}
+        onSelectedChange={setSel}
+        bulkActions={() => null}
+        state={state ?? 'ready'}
+        error={<button type="button">Retry</button>}
+      />
+    </>
+  );
+}
+
+const names = () =>
+  screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((r) => within(r).getAllByRole('cell')[1]?.textContent);
+
+describe('Table', () => {
+  it('sorts by a column, then the other way', async () => {
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(names()).toEqual(['alpha', 'bravo', 'charlie']);
+    expect(screen.getByRole('columnheader', { name: /Name/ }).getAttribute('aria-sort')).toBe('ascending');
+    await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(names()).toEqual(['charlie', 'bravo', 'alpha']);
+  });
+
+  it('selects a range with Shift, and all from the header', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('checkbox', { name: 'Select charlie' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select bravo' }));
+    await user.keyboard('{/Shift}');
+    expect(screen.getByTestId('sel').textContent).toBe('1,2,3');
+    expect(screen.getByRole('status').textContent).toBe('3 selected');
+    await user.click(screen.getByRole('checkbox', { name: 'Select all scenarios' }));
+    expect(screen.getByTestId('sel').textContent).toBe('');
+  });
+
+  it('drops rows that leave from the selection', async () => {
+    const { rerender } = render(<Harness />);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select alpha' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select bravo' }));
+    rerender(<Harness rows={ROWS.filter((r) => r.name !== 'alpha')} />);
+    expect(screen.getByTestId('sel').textContent).toBe('3');
+  });
+
+  it('focuses the way out of an error', () => {
+    render(<Harness state="error" />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Retry' }));
+  });
+
+  it("replaces a busy row's actions with its word", () => {
+    render(
+      <Table
+        caption="Scenarios"
+        columns={COLUMNS}
+        rows={ROWS}
+        rowId={(r) => r.id}
+        rowName={(r) => r.name}
+        rowActions={() => [{ kind: 'item', label: 'Delete', onSelect: () => undefined }]}
+        rowBusy={(r) => (r.id === '2' ? 'Removing' : undefined)}
+      />,
+    );
+    const busy = screen.getByRole('status');
+    expect(busy.textContent).toBe('Removing alpha');
+    expect(busy.closest('tr')?.getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Actions for alpha' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Actions for bravo' })).toBeTruthy();
+  });
+
+  it('leaves the bar out when there is neither a count nor actions', () => {
+    const { container } = render(
+      <Table caption="Scenarios" columns={COLUMNS} rows={ROWS} rowId={(r) => r.id} rowName={(r) => r.name} />,
+    );
+    expect(container.querySelector('.hs-bulkbar')).toBeNull();
+  });
+});

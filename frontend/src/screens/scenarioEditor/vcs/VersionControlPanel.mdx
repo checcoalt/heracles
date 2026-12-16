@@ -1,0 +1,69 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './VersionControlPanel.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Scenario editor: Version control panel
+
+The content of the editor's right slot when Version control is open: the frame's Pane gives the
+title and Close. On top, where the scenario stands; below, the work in Git's own order, as numbered
+steps; the history in its own tab.
+
+## Structure
+
+- **Where it stands:** a Menu button with the current branch in the code font, then "from main" for
+  a work branch. The menu lists the base and work branches with where they live ("base, on GitHub",
+  "2 commits only here"), a tick on the current one, and "New branch from tune-valve". Under it the
+  repository in the code font (only with GitHub), the sync line in words after a dot in its tone
+  ("4 changes not in a commit", "1 commit only on this machine", "GitHub has 2 newer commits", "Up
+  to date with GitHub"; a problem with GitHub comes first), with Check GitHub beside it, and
+  "Checked 2 min ago".
+- **Next steps:** `Steps` in the path variant, three steps:
+  1. **Commit:** with changes, the list (letter M, A, D, R, read as a word; the path from `src/`;
+     a short summary), the Commit message and Review and commit. Without: done, "no changes".
+  2. **Publish to GitHub:** Connect GitHub account when signed out; Try again when GitHub is not
+     reachable; the warning Banner when both sides changed (Heracles does not merge); Pull N
+     commits when GitHub is ahead; the commits to send and Review and push when this branch is
+     ahead; done when up to date. Waiting while changes are not committed; skipped with no GitHub
+     repository.
+  3. **Propose to main:** Open a pull request once the work branch is published and ahead of main.
+     On main itself: "start a branch to propose changes to it" with New branch. Skipped with no
+     GitHub repository.
+- **History** tab, with the commit count: a dot (filled in the accent color for a commit only
+  here), the message, the short hash, the author, the relative time, and a Tag "Only here" (accent)
+  or "On GitHub" (muted).
+
+## Behavior
+
+- **One primary button:** only the step to do now has it; the steps after it say what unlocks them.
+- **Switching** with changes not committed is refused, not disabled: the menu item stays
+  available and choosing it shows, as an alert under the branch, "main is not shown: switching
+  needs the 4 changes committed first."
+- **New branch** asks the name in a small Dialog, checked on blur and on Create (empty, characters
+  Git refuses, two dots, a leading or trailing dot, dash or slash, an existing branch).
+- **Not linked:** the EmptyState "Not under version control" with Link to GitHub (primary; signs in
+  first, then links) and Link to a local repository (works offline).
+- **Push** opens the push preview: the destination and every commit it will send, newest first,
+  with Cancel and Push N commits.
+- **Commit review** (`CommitReviewDialog`, large): "Commit 4 changes to tune-valve", "Recorded
+  locally; Push sends them to GitHub later.", the prepared changes on the left, the unified diff of
+  the selected one on the right (`DiffView`: colored added and removed lines, old and new line
+  numbers), the message (required, checked on blur and on Commit; the panel's message carries over
+  and Cancel gives the edited one back), Cancel and Commit N changes. It commits exactly the
+  prepared changes, by their preparation id. When the scenario changed since, `onCommit` answers
+  `stale`: "The scenario changed since you reviewed it." with Review again, which prepares anew;
+  Commit says "Review the changes again first." until then.
+- **Loading and errors:** a status at once, the skeleton after one second; an error Banner with
+  the cause and Retry.
+
+## Data
+
+`VcsStatus` mirrors `VersionControlStatus`: the binding (base and work branch), the changes
+(`Change` with kind, old path and patch), the history, and `RemoteStatus` (freshness,
+`RelationKind` with the counts on each side). The callbacks map to the RPCs: `onSwitchBranch` to
+`SwitchBranch`, `onCreateBranch` to `CreateBranch`, `onFetch` to `FetchRemote`, `onPull` to `Pull`,
+`onPush` to `Push` after `PreviewPush`, `pullRequests` to `PreviewGitHubPullRequest` and
+`CreateGitHubPullRequest`, `onPrepareCommit` and `onCommit` to `PrepareCommit` and `Commit`, the
+link dialogs to `LinkRemoteScenario` and `LinkScenario` (with `browse` finding the repository).
+`useVcs` wires them to the backend through `scenarioVcsApi` (`src/api/vcs.ts`); `useLocalVcs`
+keeps them in browser state for the stories and tests.

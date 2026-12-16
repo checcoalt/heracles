@@ -1,0 +1,43 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Popover.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Popover
+
+In code: `Popover` with `label`, `icon`, `title`, `children` and `footer`; `Facts` for label and value rows. It opens in the top layer and focuses its title.
+
+Non-modal content anchored to a trigger: details of an object (an interface's addresses), a short
+form or a filter. Unlike a Tooltip it can hold interactive content; unlike a Dialog it does not
+block the page.
+
+## Anatomy
+
+`hs-popover` (`role="dialog"`, labelled by its title) with a header (`hs-popover__title` and a
+close button), a body, and an optional footer with at most two actions. The trigger has
+`aria-haspopup="dialog"`, `aria-expanded` and `aria-controls`. `hs-facts` lays out label and value
+pairs inside it.
+
+## Behavior
+
+- **Opening:** click, Enter or Space on the trigger; focus moves to the title (or to the first
+  field of a form), so a screen reader hears what opened.
+- **Focus:** not trapped; Tab moves through the popover, then on through the page.
+- **Closing:** the close button, Esc, a click outside, or scrolling the page; Esc and the close
+  button return focus to the trigger. A popover with an unsaved form asks before closing, as a
+  Dialog does.
+- **Layer and placement:** a manual popover in the top layer, so no container clips it; below the
+  trigger and aligned to its start, flipping above or to the end at the window edges. At most
+  `size-dialog-sm` wide; the body scrolls when the window is short. In code, CSS anchor
+  positioning replaces the placement script.
+- **One at a time:** opening a popover closes any other.
+
+## Rules
+
+- Use it for content the user asked for with a click; never open it on hover.
+- Keep it short: a title, a few facts or fields, one action. More is a Dialog or a page.
+- Never put the only copy of important information in a popover.
+
+## The consumer provides
+
+The trigger, the title, the body, the actions, and whether closing must be confirmed.

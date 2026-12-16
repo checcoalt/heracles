@@ -1,0 +1,98 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it } from 'vitest';
+import { NumberField, formatNumber, parseNumber } from './NumberField';
+
+function Harness() {
+  const [v, setV] = useState<number | null>(250);
+  return (
+    <>
+      <NumberField
+        label="Scan cycle"
+        unit="ms"
+        unitName="milliseconds"
+        min={10}
+        max={5000}
+        value={v}
+        onChange={setV}
+      />
+      <span data-testid="v">{String(v)}</span>
+    </>
+  );
+}
+
+describe('parseNumber', () => {
+  it('accepts spaces, separators and the unit', () => {
+    expect(parseNumber('1,000')).toBe(1000);
+    expect(parseNumber(' 250 ms ', 'ms')).toBe(250);
+    expect(parseNumber('1.5k')).toBeNull();
+  });
+});
+
+describe('NumberField', () => {
+  it('steps with the keys and stays in range', async () => {
+    render(<Harness />);
+    const input = screen.getByRole('textbox', { name: 'Scan cycle' });
+    input.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(screen.getByTestId('v').textContent).toBe('251');
+    await userEvent.keyboard('{PageDown}');
+    expect(screen.getByTestId('v').textContent).toBe('241');
+    await userEvent.keyboard('{End}');
+    expect(screen.getByTestId('v').textContent).toBe('5000');
+    await userEvent.keyboard('{ArrowUp}');
+    expect(screen.getByTestId('v').textContent).toBe('5000');
+  });
+
+  it('checks on leaving the field and never clamps typed values', async () => {
+    render(<Harness />);
+    const input = screen.getByRole('textbox', { name: 'Scan cycle' });
+    await userEvent.clear(input);
+    await userEvent.type(input, '6000');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    await userEvent.tab();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText(/6000 is out of range/)).toBeTruthy();
+    expect(screen.getByTestId('v').textContent).toBe('250');
+    await userEvent.clear(input);
+    await userEvent.type(input, '1,500 ms');
+    await userEvent.tab();
+    expect(screen.getByTestId('v').textContent).toBe('1500');
+    expect((input as HTMLInputElement).value).toBe('1500');
+  });
+
+  it('takes decimals when asked, steps by the last digit and rounds what it writes back', async () => {
+    function Loss() {
+      const [v, setV] = useState<number | null>(0.5);
+      return (
+        <>
+          <NumberField label="Loss" unit="%" min={0} max={100} decimals={1} value={v} onChange={setV} />
+          <span data-testid="v">{String(v)}</span>
+        </>
+      );
+    }
+    render(<Loss />);
+    const input = screen.getByRole('textbox', { name: 'Loss' });
+    await userEvent.click(input);
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}');
+    expect(screen.getByTestId('v').textContent).toBe('0.7');
+    await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+    expect(screen.getByTestId('v').textContent).toBe('1.7');
+    await userEvent.clear(input);
+    await userEvent.type(input, '2.25');
+    await userEvent.tab();
+    expect(screen.getByRole('textbox', { name: 'Loss' }).getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('decimals', () => {
+  it('parses and formats with the allowed fraction digits', () => {
+    expect(parseNumber('0.5', '%', 1)).toBe(0.5);
+    expect(parseNumber('.5 %', '%', 1)).toBe(0.5);
+    expect(parseNumber('0.55', '%', 1)).toBeNull();
+    expect(parseNumber('0.5')).toBeNull();
+    expect(formatNumber(0.30000000000000004, 1)).toBe('0.3');
+    expect(formatNumber(2, 1)).toBe('2');
+  });
+});

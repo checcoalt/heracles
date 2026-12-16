@@ -1,0 +1,182 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../components';
+import { DockerPage, type DockerPageProps } from './DockerPage';
+import { SAMPLE_INVENTORY, sampleDockerCalls } from './sampleInventory';
+import { DockerUnreachableError } from './types';
+
+function renderPage(props: Partial<DockerPageProps> = {}) {
+  return render(
+    <MemoryRouter initialEntries={['/docker']}>
+      <ToastProvider>
+        <DockerPage {...sampleDockerCalls()} {...props} />
+      </ToastProvider>
+    </MemoryRouter>,
+  );
+}
+
+/** Opens a row's menu and returns that menu, which jsdom keeps hidden as a popover. */
+async function openMenu(row: string) {
+  const trigger = screen.getByRole('button', { name: `Actions for ${row}` });
+  await userEvent.click(trigger);
+  const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+  if (!menu) throw new Error(`no menu for ${row}`);
+  return within(menu);
+}
+
+/** The table of the open tab. */
+const table = () => screen.getByRole('table');
+
+describe('DockerPage', { timeout: 20_000 }, () => {
+  it('shows the space used and the containers, largest first', async () => {
+    renderPage();
+    expect(await screen.findByText(/used, of which .* reclaimable/)).toBeTruthy();
+    const rows = within(table()).getAllByRole('row').slice(1);
+    expect(rows[0]?.textContent).toContain('heracles-swat-stage1-historian');
+    expect(within(table()).getAllByRole('link', { name: 'Dam testbed' }).length).toBe(4);
+  });
+
+  it('opens a kind from the usage legend', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /Build cache/ }));
+    expect(screen.getByRole('tab', { name: /Build cache/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Prune build cache' })).toBeTruthy();
+  });
+
+  it('filters by owner and clears back to all', async () => {
+    renderPage();
+    await screen.findByRole('table');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Owner' }), 'other');
+    expect(within(table()).getAllByRole('row').length).toBe(3);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'kali');
+    await userEvent.click(within(table()).getByRole('button', { name: 'Clear filters' }));
+    expect(within(table()).getAllByRole('row').length).toBe(9);
+  });
+
+  it('warns before removing a container of a running scenario, then removes it', async () => {
+    const remove = vi.fn(() => Promise.resolve());
+    renderPage({ remove });
+    await screen.findByRole('table');
+    const menu = await openMenu('heracles-dam-testbed-plc1');
+    await userEvent.click(menu.getByRole('menuitem', { name: /Remove container/, hidden: true }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove heracles-dam-testbed-plc1?' });
+    expect(within(dialog).getByText('Dam testbed is running.')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove container' }));
+    expect(remove).toHaveBeenCalledWith('containers', 'c4d6f6a34e58');
+    await waitFor(() => {
+      expect(within(table()).queryByText('heracles-dam-testbed-plc1')).toBeNull();
+    });
+    expect((await screen.findAllByText('Removed heracles-dam-testbed-plc1.')).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the row and says why when a removal fails', async () => {
+    renderPage({ remove: () => Promise.reject(new Error('Docker refused.')) });
+    await screen.findByRole('table');
+    const menu = await openMenu('portainer');
+    await userEvent.click(menu.getByRole('menuitem', { name: /Remove container/, hidden: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove container' }));
+    expect((await screen.findAllByText(/Could not remove portainer./)).length).toBeGreaterThan(0);
+    expect(within(table()).getByText('portainer')).toBeTruthy();
+  });
+
+  it('refuses to remove an image a container uses, saying why', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: /Images/ }));
+    const menu = await openMenu('heracles/frr:10.7.1');
+    const item = menu.getByRole('menuitem', { name: /Remove image/, hidden: true });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.textContent).toContain('A container uses this image.');
+  });
+
+  it('cleans up kind by kind and reports a failed one', async () => {
+    const prune = vi.fn((kind: string) =>
+      kind === 'buildCache'
+        ? Promise.reject(new Error('A build is running.'))
+        : Promise.resolve({ deleted: 2, reclaimedBytes: 1024 }),
+    );
+    renderPage({ prune });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clean up' }));
+    const dialog = screen.getByRole('dialog', { name: 'Clean up Docker' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Remove/ }));
+    expect(await within(dialog).findByText(/build cache not pruned/)).toBeTruthy();
+    expect(prune.mock.calls.map((c) => c[0])).toEqual(['containers', 'images', 'buildCache']);
+    expect(within(dialog).getByText('A build is running.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Retry failed' })).toBeTruthy();
+  });
+
+  it('asks for a kind when none is chosen', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Clean up' }));
+    const dialog = screen.getByRole('dialog', { name: 'Clean up Docker' });
+    for (const box of within(dialog).getAllByRole('checkbox', { checked: true })) await userEvent.click(box);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove selected' }));
+    expect(within(dialog).getByText('Choose at least one kind to remove.')).toBeTruthy();
+  });
+
+  it('tells a stopped daemon from a stopped backend, and focuses Retry', async () => {
+    renderPage({ load: () => Promise.reject(new DockerUnreachableError('permission denied.')) });
+    expect(await screen.findByText('Docker is not reachable')).toBeTruthy();
+    // Focus moves in an effect after the message renders.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' }).matches(':focus')).toBe(true);
+    });
+  });
+
+  it('keeps the data and shows a banner when a refresh fails', async () => {
+    let calls = 0;
+    const load = () => {
+      calls += 1;
+      return calls === 1
+        ? Promise.resolve(SAMPLE_INVENTORY)
+        : Promise.reject(new Error('Docker did not answer within 10 s.'));
+    };
+    renderPage({ load });
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Could not refresh.')).toBeTruthy();
+    expect(screen.getByRole('table')).toBeTruthy();
+  });
+
+  it('removes a selection, keeping what is in use and saying why', async () => {
+    const remove = vi.fn(() => Promise.resolve());
+    renderPage({ remove });
+    await userEvent.click(await screen.findByRole('tab', { name: /Images/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /heracles\/qemu-runner:latest/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /heracles\/frr:10.7.1/ }));
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove 2' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove 1 image?' });
+    expect(within(dialog).getByText('1 image stays:')).toBeTruthy();
+    expect(
+      within(dialog).getByText('A container uses this image. Remove that container first.'),
+    ).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove 1 image' }));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith('images', 'sha256:a41f0c92e7b1d3');
+    await waitFor(() => {
+      expect(within(table()).queryByText('heracles/qemu-runner:latest')).toBeNull();
+    });
+  });
+
+  it('counts the rows in the table bar, next to the prune', async () => {
+    const { container } = renderPage();
+    await screen.findByRole('table');
+    const bar = () => container.querySelector('.hs-bulkbar__count')?.textContent;
+    expect(bar()).toBe('8 containers');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'dam');
+    expect(bar()).toBe('Showing 4 of 8 containers');
+    expect(screen.getByRole('status', { name: '' }).textContent).toBe('Showing 4 of 8 containers');
+  });
+
+  it('returns focus to the row menu that opened a dialog', async () => {
+    renderPage();
+    await screen.findByRole('table');
+    const menu = await openMenu('portainer');
+    await userEvent.click(menu.getByRole('menuitem', { name: /Remove container/, hidden: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Actions for portainer' }));
+    });
+  });
+});

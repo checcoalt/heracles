@@ -1,0 +1,35 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Kbd.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Kbd
+
+In code: `Kbd` with `keys` (`Mod` is Ctrl or Cmd; arrows by their DOM name).
+
+A key or a key combination, as the user presses it: in menus, tooltips and help text.
+
+## Anatomy
+
+`hs-kbd` is one `kbd` with a raised bottom edge, in the code font. A combination is an outer
+`kbd.hs-keys` holding the keys, joined by a plain plus sign that is hidden from screen readers.
+Arrow keys are SVG icons with an accessible name ("Up arrow").
+
+## Behavior
+
+- **Platform:** the modifier follows the platform: Ctrl on Windows and Linux, Cmd on macOS. Words
+  are written out (Cmd, Option, Shift); never as symbols.
+- **Reading:** screen readers read the keys in order ("Ctrl Z"); the plus sign is decoration.
+- **Not interactive:** a Kbd is text; it never takes focus or acts as a button.
+- **Growth:** keys never break inside; a combination wraps between keys.
+
+## Rules
+
+- Show the shortcut next to the action it triggers (menu items, tooltips), and list them all in a
+  sheet opened with the ? key.
+- Every shortcut has a visible way to do the same thing with the pointer and with Tab.
+- Single-key shortcuts work only when focus is not in a text field, and can be turned off.
+
+## The consumer provides
+
+The keys, in order, and the platform.

@@ -1,0 +1,185 @@
+import { useId, useState, type KeyboardEvent } from 'react';
+import { MinusIcon, PlusIcon } from '../../icons';
+import '../Button/Button.css';
+import { Field, messageId } from '../Field';
+import './NumberField.css';
+
+export interface NumberFieldProps {
+  label: string;
+  value: number | null;
+  /** Called with a valid value, or null when an optional field is emptied. */
+  onChange: (value: number | null) => void;
+  min: number;
+  max: number;
+  /** A unit after the value, such as "ms"; also accepted when typed. */
+  unit?: string;
+  /** The unit in words, for the error example: "milliseconds". */
+  unitName?: string;
+  optional?: boolean;
+  hint?: string;
+  /** An error from the form; the field adds its own on leaving it. */
+  error?: string | undefined;
+  /** Shows minus and plus buttons for the pointer; the arrow keys always step. */
+  steppers?: boolean;
+  disabledReason?: string;
+  /**
+   * Fraction digits allowed, typed with a dot: 1 accepts 0.5. The arrow keys and buttons step by one
+   * unit of the last digit (0.1), Shift by 1. Default 0, a whole number.
+   */
+  decimals?: number;
+}
+
+/**
+ * Reads what the user typed: spaces, thousands separators and the unit are accepted; with
+ * `decimals`, up to that many fraction digits after a dot.
+ */
+export function parseNumber(text: string, unit?: string, decimals = 0): number | null {
+  let t = text.trim();
+  if (unit && t.toLowerCase().endsWith(unit.toLowerCase())) t = t.slice(0, -unit.length);
+  t = t.replace(/[\s,_]/g, '');
+  const pattern =
+    decimals > 0
+      ? new RegExp(`^-?(\\d+(\\.\\d{0,${String(decimals)}})?|\\.\\d{1,${String(decimals)}})$`)
+      : /^-?\d+$/;
+  return pattern.test(t) ? Number(t) : null;
+}
+
+/** The value as shown: rounded to `decimals`, without trailing zeros. */
+export function formatNumber(n: number, decimals = 0): string {
+  return decimals > 0 ? String(Number(n.toFixed(decimals))) : String(Math.round(n));
+}
+
+/** A whole number with its unit, a range, and keys to step it. */
+export function NumberField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  unit,
+  unitName,
+  optional = false,
+  hint,
+  error,
+  steppers = true,
+  disabledReason,
+  decimals = 0,
+}: NumberFieldProps) {
+  const step = 10 ** -decimals;
+  const show = (n: number) => formatNumber(n, decimals);
+  const controlId = useId();
+  const [text, setText] = useState(value === null ? '' : show(value));
+  const [own, setOwn] = useState<string>();
+  const [shown, setShown] = useState(value);
+  // A new value from outside replaces the text, as long as it is not the user's own edit.
+  if (value !== shown) {
+    setShown(value);
+    setText(value === null ? '' : show(value));
+  }
+  const err = own ?? error;
+  const range = `${String(min)} to ${String(max)}`;
+  const kind =
+    decimals > 0
+      ? `a number with up to ${String(decimals)} decimal${decimals === 1 ? '' : 's'}`
+      : 'a whole number';
+  const sample =
+    decimals > 0
+      ? show(Math.min(max, Math.max(min, value ?? min + step * 5)))
+      : String(Math.min(max, Math.max(min, value ?? min)));
+  const example = `Enter ${kind} from ${range}${unitName ? ` ${unitName}` : ''}, such as ${sample}.`;
+
+  const commit = (next: number) => {
+    const v = Number(formatNumber(Math.min(max, Math.max(min, next)), decimals));
+    setOwn(undefined);
+    setText(show(v));
+    setShown(v);
+    onChange(v);
+  };
+  const current = parseNumber(text, unit, decimals) ?? value ?? min;
+
+  const onBlur = () => {
+    if (text.trim() === '') {
+      if (optional) {
+        setOwn(undefined);
+        setShown(null);
+        onChange(null);
+      } else setOwn(`Enter a value. ${example}`);
+      return;
+    }
+    const n = parseNumber(text, unit, decimals);
+    if (n === null) setOwn(example);
+    // Out of range is an error; the value is never changed silently to fit.
+    else if (n < min || n > max) setOwn(`${String(n)} is out of range. ${example}`);
+    else commit(n);
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Whole numbers step by 1 and Shift by 10; decimals step by their last digit and Shift by 1.
+    const big = decimals > 0 ? (e.shiftKey ? 1 : step) : e.shiftKey ? 10 : 1;
+    const steps: Record<string, number> = { ArrowUp: big, ArrowDown: -big, PageUp: 10, PageDown: -10 };
+    const by = steps[e.key];
+    if (by !== undefined) commit(current + by);
+    else if (e.key === 'Home') commit(min);
+    else if (e.key === 'End') commit(max);
+    else return;
+    e.preventDefault();
+  };
+
+  const stepper = (by: number) => {
+    const atLimit = by < 0 ? current <= min : current >= max;
+    const Icon = by < 0 ? MinusIcon : PlusIcon;
+    const name = by < 0 ? 'Decrease' : 'Increase';
+    return (
+      <button
+        type="button"
+        className="hs-btn hs-btn--ghost hs-btn--icon hs-btn--sm"
+        tabIndex={-1}
+        aria-label={`${name} ${label}`}
+        aria-disabled={atLimit || disabledReason !== undefined ? true : undefined}
+        data-tip={atLimit ? `${String(by < 0 ? min : max)} is the ${by < 0 ? 'minimum' : 'maximum'}` : name}
+        onClick={() => {
+          if (!atLimit && disabledReason === undefined) commit(current + by);
+        }}
+      >
+        <Icon className="hs-icon" aria-hidden />
+      </button>
+    );
+  };
+
+  const message = err ?? disabledReason ?? hint;
+  const classes = ['hs-control', 'hs-number', err && 'is-invalid', disabledReason && 'is-disabled']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <Field controlId={controlId} label={label} optional={optional} hint={disabledReason ?? hint} error={err}>
+      <div className={classes}>
+        <input
+          id={controlId}
+          type="text"
+          inputMode={decimals > 0 ? 'decimal' : 'numeric'}
+          autoComplete="off"
+          value={text}
+          disabled={disabledReason !== undefined}
+          aria-invalid={err ? true : undefined}
+          aria-describedby={message ? messageId(controlId) : undefined}
+          onChange={(e) => {
+            setText(e.target.value);
+          }}
+          onBlur={onBlur}
+          onKeyDown={onKey}
+        />
+        {unit && (
+          <span className="hs-control__affix" aria-hidden>
+            {unit}
+          </span>
+        )}
+        {steppers && (
+          <span className="hs-number__steppers">
+            {stepper(-step)}
+            {stepper(step)}
+          </span>
+        )}
+      </div>
+    </Field>
+  );
+}

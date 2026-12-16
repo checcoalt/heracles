@@ -1,0 +1,210 @@
+import { create, type DescMessage, type Message } from '@bufbuild/protobuf';
+import {
+  AnnotationSchema,
+  BusLayoutSchema,
+  BusSchema,
+  LinkSchema,
+  NodeLayoutSchema,
+  NodeSchema,
+  SignalSchema,
+  TopologySchema,
+  type Annotation,
+  type Bus,
+  type BusLayout,
+  type Link,
+  type Node,
+  type Signal,
+  type NodeLayout,
+  type Topology,
+} from './generated/heracles/v1/topology_pb';
+
+/*
+ * Three-way merge of a scenario's topology: the version both sides started from (base), this
+ * client's (mine) and the latest saved by someone else (theirs). Elements are matched by identity:
+ * nodes by id, links by their two ends, buses by name, drawings by id, signals by id. A change made
+ * on one side only is kept; a field changed on both sides takes mine, since this client saves last;
+ * an element deleted on one side and changed on the other is kept, so no edit is lost to a delete.
+ *
+ * Names are what links, buses, the layout and drawing anchors reference, and a node can be renamed
+ * on either side. So each version is first rewritten with node ids in place of names, merged, and
+ * written back with the merged nodes' names.
+ */
+
+/** Deep equality over protobuf values: scalars, bigints, bytes, arrays, maps and messages. */
+export function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === 'bigint' || typeof b === 'bigint') return a === b;
+  if (a instanceof Uint8Array && b instanceof Uint8Array)
+    return a.length === b.length && a.every((x, i) => x === b[i]);
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    // An unset field and its zero value mean the same on the wire.
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const k of keys) {
+      if (k === '$unknown') continue;
+      if (!same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Merges one message field by field: each field, or oneof as a whole, takes the side that changed
+ * it, and mine when both did.
+ */
+function mergeFields(schema: DescMessage, base: Message, mine: Message, theirs: Message): Message {
+  const out = create(schema) as unknown as Record<string, unknown>;
+  for (const member of schema.members) {
+    const k = member.localName;
+    const b = (base as unknown as Record<string, unknown>)[k];
+    const m = (mine as unknown as Record<string, unknown>)[k];
+    const t = (theirs as unknown as Record<string, unknown>)[k];
+    out[k] = same(m, b) ? t : m;
+  }
+  return out as unknown as Message;
+}
+
+/** One element on three sides: undefined where the side does not have it. */
+function mergeOne(schema: DescMessage, b?: Message, m?: Message, t?: Message): Message | undefined {
+  if (!m && !t) return undefined;
+  if (!b) return m && t ? mergeFields(schema, create(schema), m, t) : (m ?? t);
+  // Deleted on one side: gone if the other left it alone, kept with the other's change otherwise.
+  if (!m) return t && same(t, b) ? undefined : t;
+  if (!t) return same(m, b) ? undefined : m;
+  if (same(m, b)) return t;
+  if (same(t, b)) return m;
+  return mergeFields(schema, b, m, t);
+}
+
+/** Merges three keyed collections; the result keeps mine's order, then what only theirs added. */
+function mergeKeyed<T extends Message>(
+  schema: DescMessage,
+  base: ReadonlyMap<string, T>,
+  mine: ReadonlyMap<string, T>,
+  theirs: ReadonlyMap<string, T>,
+): Map<string, T> {
+  const keys = [...mine.keys(), ...[...theirs.keys()].filter((k) => !mine.has(k))];
+  // Keys only base has were deleted on both sides.
+  const out = new Map<string, T>();
+  for (const k of keys) {
+    const merged = mergeOne(schema, base.get(k), mine.get(k), theirs.get(k));
+    if (merged) out.set(k, merged as T);
+  }
+  return out;
+}
+
+/** A node's identity: its id, or its name for a node saved before ids existed. */
+export function nodeId(n: Node): string {
+  return n.id === '' ? n.name : n.id;
+}
+
+/** A version of the topology with node ids in place of names, every collection keyed. */
+interface Normal {
+  nodes: Map<string, Node>;
+  links: Map<string, Link>;
+  layout: Map<string, NodeLayout>;
+  buses: Map<string, Bus>;
+  busLayout: Map<string, BusLayout>;
+  annotations: Map<string, Annotation>;
+  signals: Map<string, Signal>;
+}
+
+/** The annotation's id, whatever its kind. */
+function annotationId(a: Annotation): string {
+  return a.shape.value?.id ?? '';
+}
+
+/** A link's key: its two ends by node id, in a fixed order so a reversed link matches. */
+function linkKey(l: Link): string {
+  const ends = [`${l.a?.node ?? ''}.${l.a?.iface ?? ''}`, `${l.b?.node ?? ''}.${l.b?.iface ?? ''}`].sort();
+  return ends.join('|');
+}
+
+/** Rewrites an annotation's node anchors through `rename`. */
+function withAnchors(a: Annotation, rename: (n: string) => string): Annotation {
+  if (a.shape.case !== 'arrow') return a;
+  const out = create(AnnotationSchema, a);
+  if (out.shape.case !== 'arrow') return out;
+  const v = out.shape.value;
+  if (v.startAnchor) v.startAnchor = { ...v.startAnchor, node: rename(v.startAnchor.node) };
+  if (v.endAnchor) v.endAnchor = { ...v.endAnchor, node: rename(v.endAnchor.node) };
+  return out;
+}
+
+/** One version in id space. */
+function normalize(t: Topology): Normal {
+  const ids = new Map(t.nodes.map((n) => [n.name, nodeId(n)]));
+  const id = (name: string) => ids.get(name) ?? name;
+  const links = t.links.map((l) =>
+    create(LinkSchema, {
+      ...l,
+      a: l.a && { ...l.a, node: id(l.a.node) },
+      b: l.b && { ...l.b, node: id(l.b.node) },
+    }),
+  );
+  return {
+    nodes: new Map(t.nodes.map((n) => [nodeId(n), n])),
+    links: new Map(links.map((l) => [linkKey(l), l])),
+    layout: new Map(Object.entries(t.layout).map(([name, l]) => [id(name), l])),
+    buses: new Map(t.buses.map((b) => [b.name, create(BusSchema, { ...b, members: b.members.map(id) })])),
+    busLayout: new Map(Object.entries(t.busLayout)),
+    annotations: new Map(t.annotations.map((a) => [annotationId(a), withAnchors(a, id)])),
+    signals: new Map(t.signals.map((s) => [s.id, s])),
+  };
+}
+
+/**
+ * The merge of `mine` and `theirs` from their common `base`. The result carries theirs' revision:
+ * it is what a save of the merge must expect.
+ */
+export function mergeTopology(base: Topology, mine: Topology, theirs: Topology): Topology {
+  const b = normalize(base);
+  const m = normalize(mine);
+  const t = normalize(theirs);
+  const nodes = mergeKeyed(NodeSchema, b.nodes, m.nodes, t.nodes);
+  const name = (id: string) => nodes.get(id)?.name;
+  const present = (id: string) => nodes.has(id);
+
+  // References to a node that is gone go with it; the rest take the node's merged name.
+  const links = [...mergeKeyed(LinkSchema, b.links, m.links, t.links).values()].flatMap((l) =>
+    l.a && l.b && present(l.a.node) && present(l.b.node)
+      ? [
+          create(LinkSchema, {
+            ...l,
+            a: { ...l.a, node: name(l.a.node) ?? '' },
+            b: { ...l.b, node: name(l.b.node) ?? '' },
+          }),
+        ]
+      : [],
+  );
+  const layout = Object.fromEntries(
+    [...mergeKeyed(NodeLayoutSchema, b.layout, m.layout, t.layout)].flatMap(([id, l]) => {
+      const n = name(id);
+      return n === undefined ? [] : [[n, l] as const];
+    }),
+  );
+  const buses = [...mergeKeyed(BusSchema, b.buses, m.buses, t.buses).values()].map((bus) =>
+    create(BusSchema, { ...bus, members: bus.members.flatMap((id) => name(id) ?? []) }),
+  );
+  const busNames = new Set(buses.map((bus) => bus.name));
+  const busLayout = Object.fromEntries(
+    [...mergeKeyed(BusLayoutSchema, b.busLayout, m.busLayout, t.busLayout)].filter(([n]) => busNames.has(n)),
+  );
+  // An anchor to a node that is gone keeps its id: the backend drops it on save.
+  const annotations = [
+    ...mergeKeyed(AnnotationSchema, b.annotations, m.annotations, t.annotations).values(),
+  ].map((a) => withAnchors(a, (id) => name(id) ?? id));
+  const signals = [...mergeKeyed(SignalSchema, b.signals, m.signals, t.signals).values()];
+
+  return create(TopologySchema, {
+    nodes: [...nodes.values()],
+    links,
+    signals,
+    layout,
+    buses,
+    busLayout,
+    annotations,
+    revision: theirs.revision,
+  });
+}

@@ -1,0 +1,215 @@
+import {
+  Button,
+  CategoryMix,
+  Identifier,
+  ListRow,
+  Menu,
+  RelativeTime,
+  StatusBadge,
+  type CategoryCount,
+  type MenuEntry,
+} from '../../components';
+import {
+  CloseIcon,
+  DeployIcon,
+  DownloadIcon,
+  DuplicateIcon,
+  EditIcon,
+  ExternalIcon,
+  LogIcon,
+  PauseIcon,
+  PlayIcon,
+  RepositoryIcon,
+  StopIcon,
+  TrashIcon,
+  useNamedIcon,
+  type IconComponent,
+} from '../../icons';
+import type { NodeTypeCount, ScenarioActions, ScenarioSummary } from '../../features/scenarios/types';
+
+export interface ScenarioRowProps extends ScenarioActions {
+  scenario: ScenarioSummary;
+}
+
+/** The scenario's nodes summed by library category. */
+export function categoryCounts(types: readonly NodeTypeCount[]): CategoryCount[] {
+  const by = new Map<string, number>();
+  for (const t of types) by.set(t.category, (by.get(t.category) ?? 0) + t.count);
+  return [...by].map(([category, count]) => ({ category, count }));
+}
+
+const noop = () => undefined;
+
+/** The one run action the phase allows: Deploy, Stop, Resume or Cancel; busy while pausing or stopping. */
+function runAction(
+  s: ScenarioSummary,
+  a: ScenarioActions,
+): { label: string; icon: IconComponent; busy?: boolean; run: () => void } {
+  switch (s.phase) {
+    case 'running':
+      return {
+        label: 'Stop',
+        icon: StopIcon,
+        run: () => {
+          a.onStop(s.id);
+        },
+      };
+    case 'starting':
+      return {
+        label: 'Cancel',
+        icon: CloseIcon,
+        run: () => {
+          a.onCancel(s.id);
+        },
+      };
+    // A transition in progress: the action it is doing, busy, until the phase settles.
+    case 'pausing':
+      return { label: 'Pause', icon: PauseIcon, busy: true, run: noop };
+    case 'stopping':
+      return { label: 'Stop', icon: StopIcon, busy: true, run: noop };
+    case 'paused':
+      return {
+        label: 'Resume',
+        icon: PlayIcon,
+        run: () => {
+          a.onResume(s.id);
+        },
+      };
+    case 'stopped':
+    case 'failed':
+      return {
+        label: 'Deploy',
+        icon: DeployIcon,
+        run: () => {
+          a.onDeploy(s.id);
+        },
+      };
+  }
+}
+
+/** One scenario in the list: opens the editor, shows its nodes and state, runs it. */
+export function ScenarioRow({ scenario: s, ...actions }: ScenarioRowProps) {
+  const run = runAction(s, actions);
+  const icon = useNamedIcon(s.icon);
+  const nodes = s.nodeTypes.reduce((n, t) => n + t.count, 0);
+  const mix = categoryCounts(s.nodeTypes);
+  const entries: MenuEntry[] = [
+    ...(run.busy
+      ? []
+      : [
+          { kind: 'item' as const, label: run.label, icon: run.icon, onSelect: run.run },
+          { kind: 'separator' as const },
+        ]),
+    {
+      kind: 'item',
+      label: 'Edit details',
+      icon: EditIcon,
+      onSelect: () => {
+        actions.onEdit(s.id);
+      },
+    },
+    {
+      kind: 'item',
+      label: 'Duplicate',
+      icon: DuplicateIcon,
+      onSelect: () => {
+        actions.onDuplicate(s.id);
+      },
+    },
+    {
+      kind: 'item',
+      label: 'Export',
+      icon: DownloadIcon,
+      onSelect: () => {
+        actions.onExport(s.id);
+      },
+    },
+    ...(s.github
+      ? [
+          {
+            kind: 'item',
+            label: 'Open on GitHub',
+            icon: ExternalIcon,
+            href: `https://github.com/${s.github}`,
+          } as const,
+        ]
+      : []),
+    { kind: 'separator' },
+    {
+      kind: 'item',
+      label: 'Delete',
+      icon: TrashIcon,
+      danger: true,
+      onSelect: () => {
+        actions.onDelete(s.id);
+      },
+    },
+  ];
+
+  const detail =
+    s.phase === 'starting' && s.deploy ? (
+      <span>
+        {s.deploy.step}, {s.deploy.done} of {s.deploy.total}
+      </span>
+    ) : s.phase === 'failed' && s.failure ? (
+      s.failure
+    ) : undefined;
+  const showLog =
+    s.phase === 'failed' && s.failure ? (
+      <Button
+        label="Show log"
+        icon={LogIcon}
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          actions.onShowLog(s.id);
+        }}
+      />
+    ) : undefined;
+
+  return (
+    <ListRow
+      title={s.name}
+      href={`/scenarios/${s.id}`}
+      onOpen={() => {
+        actions.onOpen(s.id);
+      }}
+      icon={icon}
+      meta={
+        <>
+          <Identifier value={s.id} copy={false} />
+          {s.github && (
+            <span data-tip={`Linked to GitHub: ${s.github}`}>
+              <RepositoryIcon className="hs-icon" aria-hidden />
+              <span className="hs-visually-hidden">Linked to GitHub: {s.github}</span>
+            </span>
+          )}
+          <span className="hs-visually-hidden">
+            {nodes} {nodes === 1 ? 'node' : 'nodes'}, {s.links} {s.links === 1 ? 'link' : 'links'}
+          </span>
+        </>
+      }
+      description={s.description ?? 'No description'}
+      detail={detail}
+      detailAction={showLog}
+      detailTone={s.phase === 'failed' ? 'danger' : 'neutral'}
+      data={<CategoryMix counts={mix} />}
+      dataCompact={<CategoryMix counts={mix} compact maxLines={1} />}
+      status={<StatusBadge status={s.phase} collapsible />}
+      time={<RelativeTime value={s.updatedAt} label="Updated" />}
+      actions={
+        <>
+          <Button
+            label={run.label}
+            icon={run.icon}
+            busy={run.busy ?? false}
+            size="sm"
+            aria-label={`${run.label} ${s.name}`}
+            onClick={run.run}
+          />
+          <Menu label={`Actions for ${s.name}`} iconOnly variant="ghost" size="sm" entries={entries} />
+        </>
+      }
+    />
+  );
+}

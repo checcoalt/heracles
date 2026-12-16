@@ -1,0 +1,149 @@
+/* Combobox: a text field that filters a list of options as the user types. */
+.hs-combo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.hs-combo__toggle {
+  flex: none;
+  display: inline-flex;
+
+  /* The padding enlarges the click target into the control's own padding, never its height. */
+  margin-block: calc(-1 * var(--space-1));
+  margin-right: calc(-1 * var(--space-2));
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.hs-combo__toggle:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: 0;
+}
+
+.hs-listbox {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  max-height: calc(var(--size-control-md) * 8);
+  overflow-y: auto;
+}
+
+.hs-listbox[popover] {
+  position: fixed;
+  inset: auto;
+}
+
+.hs-listbox__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hs-listbox__group {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+  letter-spacing: var(--type-caption-tracking);
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.hs-option {
+  display: grid;
+  grid-template-columns: var(--size-icon-md) minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  align-items: start;
+  min-height: var(--size-control-md);
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.hs-option__label {
+  overflow-wrap: anywhere;
+}
+
+.hs-option__label mark {
+  background: transparent;
+  color: inherit;
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+  text-underline-offset: var(--space-half);
+}
+
+.hs-option__meta {
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-body-line);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.hs-option__tick {
+  visibility: hidden;
+  color: var(--accent-fg);
+  margin-top: calc((var(--type-body-line) * 1em - var(--size-icon-md)) / 2);
+}
+
+.hs-option[aria-selected='true'] .hs-option__tick {
+  visibility: visible;
+}
+
+.hs-option:hover,
+.hs-option.is-active {
+  background: var(--bg-hover);
+}
+
+.hs-option.is-active {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.hs-option[aria-disabled='true'] {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.hs-listbox__note {
+  display: flex;
+  margin: 0;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-listbox__note[hidden],
+.hs-listbox__group[hidden],
+.hs-option[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .hs-option.is-active,
+  .hs-option[aria-selected='true'] {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}

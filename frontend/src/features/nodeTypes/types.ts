@@ -1,0 +1,84 @@
+/** How a custom node type runs: a container from an image, or a QEMU guest. */
+export type Runtime = 'image' | 'vm';
+
+/** Where a container image comes from; `packages` is read-only here. */
+export type ImageSource = 'ref' | 'dockerfile' | 'packages';
+
+/** Outbound access beyond the simulation. */
+export type Egress = 'none' | 'internet' | 'allowlist';
+
+/**
+ * How QEMU launches the guest, as the backend names the traits. A save writes only the traits
+ * that differ from their defaults (the first value of each).
+ */
+export interface VmTraits {
+  /** disk (default): boot the disk; kernel: load the file as a kernel, with no disk. */
+  boot: 'disk' | 'kernel';
+  /** The kernel command line, only with kernel boot: printable ASCII, at most 2048 characters. */
+  kernelArgs: string;
+  /** The disk controller; a kernel boot has no disk, so it keeps the default. */
+  diskBus: 'virtio' | 'sata';
+  display: 'serial' | 'graphical';
+  accel: 'kvm' | 'emulated';
+  /** Empty for the default of the accel and arch (see defaultCpuModel). */
+  cpuModel: string;
+  arch: 'x86_64' | 'i386';
+}
+
+/** The container part of a type. */
+export interface ImageSpec {
+  source: ImageSource;
+  /** A registry reference, for `ref`. */
+  ref: string;
+  /** The Dockerfile text, for `dockerfile`. */
+  dockerfile: string;
+  /** For `packages`: the base image and the package list, shown read-only. */
+  packages?: { base: string; list: readonly string[] };
+  ports: readonly string[];
+  mounts: readonly string[];
+  actor: boolean;
+  egress: Egress;
+  allow: readonly string[];
+  /** CPU cores as typed, such as "1.5"; empty for no limit. */
+  cpu: string;
+  memoryMib: number | null;
+  cpuset: string;
+  readonlyRootfs: boolean;
+  capAdd: readonly string[];
+  user: string;
+  pidsLimit: number | null;
+  cmd: readonly string[];
+  env: readonly string[];
+}
+
+/** The virtual machine part of a type. */
+export interface VmSpec extends VmTraits {
+  /** A disk file from VM images; with kernel boot, the kernel file. */
+  disk: string;
+  firmware: 'uefi' | 'bios';
+  nic: string;
+  /** A USB image attached at boot; empty for none. */
+  usbImage: string;
+  cpu: number;
+  memoryMib: number;
+  /** The TCP port that says the guest is up; 0 waits for its DHCP lease. */
+  readyPort: number;
+}
+
+/** A custom node type as the page shows and edits it. */
+export interface CustomNodeType {
+  id: string;
+  name: string;
+  description: string;
+  /** A Lucide icon name; empty for the default. */
+  icon: string;
+  /** The library category that colors it and places it in the canvas palette. */
+  category: string;
+  runtime: Runtime;
+  url: string;
+  resolver: string;
+  image?: ImageSpec;
+  vm?: VmSpec;
+  /** Changes on every save; a save against an older one is refused. */
+  revision: string;
+}

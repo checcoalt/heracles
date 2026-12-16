@@ -1,0 +1,44 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Overlays/ContextMenu/Guidelines" />
+
+# ContextMenu
+
+Menu's list, opened at a point: on right click at the pointer, or from the keyboard (the Menu key
+or Shift+F10) at the bottom-left of the focused element.
+
+In code: `const ctx = useContextMenu()`, spread `ctx.trigger(() => ({ label, entries, title }))` on
+each target, render `ctx.menu` once. `ctx.openAt(spec, { x, y }, origin)` opens one from code. The
+component itself is `<ContextMenu at entries label title onClose returnFocus />`.
+
+## When to use
+
+- Shortcuts to actions that also exist elsewhere, on objects of a canvas or a large list. Every
+  item must have a key or a visible button too: a context menu is never the only way to an action.
+- Not for a button's list of actions (Menu), nor for choosing a value (Select, Combobox).
+
+## Anatomy
+
+The same entries as Menu (item with icon, description, shortcut, danger or a disabled reason;
+check; separator; group), plus an optional title row above them, such as "Ethernet, plc-1 eth1 to
+sw-1 eth2" for a link.
+
+## Behavior
+
+- Opens with focus on its first item; arrows, Home, End and letters move as in Menu; Enter or Space
+  chooses.
+- Esc closes and returns focus to the element it opened from; choosing returns focus there too.
+- Tab, a click outside, scrolling or resizing the window close it.
+- It flips left or up to stay inside the window, and scrolls inside when taller than the room.
+- A right click on another target moves the menu there.
+
+## The consumer provides
+
+The label that names the menu for screen readers ("Actions for plc-1"), the entries built when the
+menu opens, and the actions. Targets must be focusable for the keyboard path.
+
+## Testing
+
+jsdom never shows a popover and does not compute the accessible name of a closed-popover menu:
+tests find the menu by its `aria-label` attribute (`document.querySelector('[role="menu"]')`) and
+its items with `{ hidden: true }`.

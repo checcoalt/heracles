@@ -1,0 +1,80 @@
+/* EntryTable: a legend, a table of bare cell controls with a Remove per row, then Add. */
+.hs-entrytable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hs-entrytable > legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+.hs-entrytable .hs-field__hint,
+.hs-entrytable .hs-field__error {
+  margin: 0;
+}
+
+.hs-entrytable__table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+
+.hs-entrytable__table th {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  text-align: left;
+  font-family: var(--type-caption-family);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+}
+
+.hs-entrytable__table td {
+  padding: var(--space-2);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  vertical-align: middle;
+}
+
+.hs-entrytable__actions-col {
+  width: calc(var(--size-control-sm) + 2 * var(--space-2));
+}
+
+.hs-entrytable__actions {
+  text-align: center;
+}
+
+/* Cells read as text until the pointer or focus reaches them; an invalid cell keeps its border. */
+.hs-entrytable__table .hs-control {
+  min-height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--type-label-size);
+}
+
+.hs-entrytable__table .hs-control:not(.is-invalid, :hover, :focus-within, .is-hover, .is-focus) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.hs-entrytable__table .hs-control--mono input {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+}
+
+.hs-entrytable__none {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.hs-entrytable__add {
+  display: flex;
+}

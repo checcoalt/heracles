@@ -1,0 +1,45 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './EmptyState.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# EmptyState
+
+In code: `EmptyState` with `icon`, `title`, `children`, `actions`, `tone` and `compact`; `Skeleton` with `width` for placeholders.
+
+One message in place of content that is not there: nothing created yet, nothing matching a
+filter, a load that failed, or a place that is not available now. Tables use it in place of their
+rows.
+
+## Anatomy
+
+`hs-empty`: an icon, a title (`hs-empty__title`), one or two sentences, and at most two actions.
+`--danger` colors the icon for errors; `--compact` reduces the padding for panels and menus.
+
+## Variants
+
+| Variant       | Says                                      | Actions                               |
+| ------------- | ----------------------------------------- | ------------------------------------- |
+| First use     | what this place is for and how to fill it | the one or two ways to create content |
+| No results    | the query, quoted                         | Clear search or Clear filter          |
+| Error         | what failed and what to do                | Retry; `role="alert"`                 |
+| Not available | why, and what makes it available          | none when the user cannot act here    |
+
+## Behavior
+
+- The message replaces the content area only; headers, filters and toolbars around it stay, so
+  the user can change what led here.
+- After Clear filter, focus returns to the filter field; after Retry, to the content or to the
+  new error.
+- An error message gets `role="alert"` once; first use and no results are not announced.
+- Text wraps at the measure; at 200% text the actions stack.
+
+## Rules
+
+- No illustrations or jokes: an icon and plain words.
+- Never "No data": say what is missing ("No scenarios yet").
+- At most two actions, the primary one first.
+
+## The consumer provides
+
+The icon, the title, the text and the actions.

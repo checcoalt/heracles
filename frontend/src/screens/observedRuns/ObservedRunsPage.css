@@ -1,0 +1,156 @@
+/* Observed Runs: the list page, the run page and their dialogs. */
+.sc-runs-panel,
+.sc-runs-section,
+.sc-runs-downloads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sc-runs-section h2 {
+  margin: 0;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-semibold);
+}
+
+/* A value with a secondary line under it, in a table cell. */
+.sc-runs-named {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-half);
+  min-width: 0;
+}
+
+.sc-runs-open,
+.sc-runs-link {
+  color: var(--text-link);
+  font-weight: var(--weight-medium);
+}
+
+.sc-runs-tags,
+.sc-runs-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.sc-runs-code {
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  overflow-wrap: anywhere;
+}
+
+/* A value that must not break: a clock time, a size, a duration. */
+.sc-runs-nowrap {
+  white-space: nowrap;
+}
+
+.sc-runs-sub {
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.sc-runs-text {
+  margin: 0;
+  max-width: var(--size-measure);
+}
+
+.sc-runs-strong {
+  font-weight: var(--weight-semibold);
+}
+
+.sc-runs-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--text-secondary);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.sc-runs-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+/* The run page: the overview's two columns fold into one when the page is narrow. */
+.sc-runs-overview {
+  container-type: inline-size;
+}
+
+.sc-runs-overview__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.sc-runs-overview__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+@container (min-width: 52em) {
+  .sc-runs-overview__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.sc-runs-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sc-runs-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-runs-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.sc-runs-file__size {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-runs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* SegmentedControl is a size container: in a flex row it needs a width of its own. */
+.sc-runs-toolbar > .hs-segmented {
+  flex: 1 1 16em;
+}

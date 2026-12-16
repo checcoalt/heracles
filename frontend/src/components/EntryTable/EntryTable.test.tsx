@@ -1,0 +1,145 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { EntryTable, type EntryTableRow } from './EntryTable';
+
+const COLUMNS = [
+  { key: 'name', label: 'Name' },
+  { key: 'target', label: 'Target' },
+];
+
+/** Keeps the rows in state, as a form would. */
+function Harness({ initial = [] }: { initial?: EntryTableRow[] }) {
+  const [rows, setRows] = useState<readonly EntryTableRow[]>(initial);
+  return <EntryTable label="DNS records" noun="record" columns={COLUMNS} rows={rows} onChange={setRows} />;
+}
+
+describe('EntryTable', () => {
+  it('names each cell by column and row, and adds a row focused on its first cell', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[{ name: 'a.plant', target: '10.0.0.1' }]} />);
+    expect(screen.getByLabelText<HTMLInputElement>('Target, row 1').value).toBe('10.0.0.1');
+    await user.click(screen.getByRole('button', { name: 'Add record' }));
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(document.activeElement).toBe(screen.getByLabelText('Name, row 2'));
+    await user.type(screen.getByLabelText('Name, row 2'), 'b.plant');
+    expect(screen.getByLabelText<HTMLInputElement>('Name, row 2').value).toBe('b.plant');
+  });
+
+  it('removes a row and moves focus to Add when none is left', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[{ name: 'a.plant', target: '10.0.0.1' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Remove record 1' }));
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add record' }));
+  });
+
+  it('marks wrong cells and lists their messages by row', () => {
+    render(
+      <EntryTable
+        label="DNS records"
+        noun="record"
+        columns={COLUMNS}
+        rows={[
+          { name: 'a', target: '1' },
+          { name: 'b c', target: '2' },
+        ]}
+        onChange={() => undefined}
+        errors={[undefined, { name: 'Use letters, digits, dots and hyphens.' }]}
+      />,
+    );
+    const cell = screen.getByLabelText('Name, row 2');
+    expect(cell.getAttribute('aria-invalid')).toBe('true');
+    const msg = document.getElementById(cell.getAttribute('aria-describedby') ?? '');
+    expect(msg?.textContent).toBe('Row 2, Name: Use letters, digits, dots and hyphens.');
+    expect(screen.getByLabelText('Name, row 1').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('reports blur by row and column, and hides editing when read only', () => {
+    const blurred: string[] = [];
+    const { rerender } = render(
+      <EntryTable
+        label="DNS records"
+        noun="record"
+        columns={COLUMNS}
+        rows={[{ name: 'a', target: '1' }]}
+        onChange={() => undefined}
+        onBlurCell={(row, key) => blurred.push(`${String(row)}:${key}`)}
+      />,
+    );
+    fireEvent.blur(screen.getByLabelText('Target, row 1'));
+    expect(blurred).toEqual(['0:target']);
+    rerender(
+      <EntryTable
+        label="DNS records"
+        noun="record"
+        columns={COLUMNS}
+        rows={[{ name: 'a', target: '1' }]}
+        onChange={() => undefined}
+        readOnlyReason="The scenario is running."
+      />,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByLabelText('Name, row 1').hasAttribute('readonly')).toBe(true);
+  });
+});
+
+describe('EntryTable select columns', () => {
+  it('offers a closed set as a select, and starts a new row at its first option', async () => {
+    const onChange = vi.fn();
+    render(
+      <EntryTable
+        label="VLANs"
+        noun="rule"
+        columns={[
+          {
+            key: 'iface',
+            label: 'Interface',
+            options: [
+              { value: 'eth0', label: 'eth0' },
+              { value: 'eth1', label: 'eth1' },
+            ],
+          },
+          { key: 'ids', label: 'VLAN IDs' },
+        ]}
+        rows={[{ iface: 'eth1', ids: '10' }]}
+        onChange={onChange}
+      />,
+    );
+    const select = screen.getByRole('combobox', { name: 'Interface, row 1' });
+    expect((select as HTMLSelectElement).value).toBe('eth1');
+    await userEvent.selectOptions(select, 'eth0');
+    expect(onChange).toHaveBeenLastCalledWith([{ iface: 'eth0', ids: '10' }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(onChange).toHaveBeenLastCalledWith([
+      { iface: 'eth1', ids: '10' },
+      { iface: 'eth0', ids: '' },
+    ]);
+  });
+});
+
+describe('EntryTable redacted values', () => {
+  it('shows a stored secret as set, never its placeholder, and a typed value replaces it', async () => {
+    const onChange = vi.fn();
+    render(
+      <EntryTable
+        label="Environment"
+        noun="variable"
+        columns={[
+          { key: 'name', label: 'Name' },
+          { key: 'value', label: 'Value', redacted: '[REDACTED]' },
+        ]}
+        rows={[{ name: 'API_KEY', value: '[REDACTED]' }]}
+        onChange={onChange}
+      />,
+    );
+    const cell = screen.getByLabelText<HTMLInputElement>('Value, row 1');
+    expect(cell.value).toBe('');
+    expect(cell.type).toBe('password');
+    expect(cell.placeholder).toBe('Set, type to replace');
+    await userEvent.type(cell, 'k');
+    expect(onChange).toHaveBeenLastCalledWith([{ name: 'API_KEY', value: 'k' }]);
+  });
+});

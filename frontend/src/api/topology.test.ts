@@ -1,0 +1,280 @@
+import { create } from '@bufbuild/protobuf';
+import { durationFromMs } from '@bufbuild/protobuf/wkt';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_ICON } from '../icons/namedIcon';
+import { NodeTypeSchema } from './generated/heracles/v1/management_pb';
+import {
+  AnchorSide,
+  NodeSchema,
+  RadioRole,
+  Runtime,
+  SecurityMode,
+  TopologySchema,
+  type Node,
+} from './generated/heracles/v1/topology_pb';
+import { knownNodes, libraryFromWire, modelFromWire, modelToWire, withSignals } from './topology';
+import { nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
+
+const icon = () => DEFAULT_ICON;
+
+const PLC = create(NodeTypeSchema, {
+  id: 'openplc',
+  category: 'control',
+  node: { runtime: Runtime.OPENPLC, ui: { label: 'OpenPLC', icon: 'Cpu' }, interfaces: [{ name: 'eth0' }] },
+});
+const library = libraryFromWire([PLC], icon);
+
+const WIRE = create(TopologySchema, {
+  revision: 'r1',
+  signals: [{ id: 'level' }],
+  nodes: [
+    {
+      name: 'plc-1',
+      type: 'openplc',
+      runtime: Runtime.OPENPLC,
+      category: 'control',
+      interfaces: [{ name: 'eth0', address: '10.0.0.2/24', mac: '02:00:00:00:00:02' }],
+      env: ['MODE=demo'],
+      protocols: [{}],
+    },
+    {
+      name: 'ap-1',
+      type: 'access-point',
+      runtime: Runtime.NETWORK,
+      interfaces: [
+        { name: 'wlan0', radio: { role: RadioRole.AP, ssid: 'plant', frequencyMhz: 2437 } },
+        { name: 'eth0' },
+      ],
+    },
+  ],
+  links: [
+    {
+      a: { node: 'plc-1', iface: 'eth0' },
+      b: { node: 'ap-1', iface: 'eth0' },
+      routeOffset: 12,
+      aToB: { delay: durationFromMs(20), lossPercent: 1 },
+    },
+  ],
+  layout: {
+    'plc-1': {
+      x: 100,
+      y: 200,
+      interfaces: [
+        { name: 'eth0', placement: 'top' },
+        { name: 'can0', placement: 'bottom', bus: 'can-a' },
+      ],
+    },
+    'ap-1': { x: 400, y: 200, interfaces: [{ name: 'eth0', placement: 'bottom' }] },
+  },
+  buses: [{ name: 'can-a', members: ['plc-1', 'ap-1'], can: { bitrate: 500000 } }],
+  busLayout: { 'can-a': { x: 80, y: 420 } },
+  annotations: [
+    {
+      shape: {
+        case: 'zone',
+        value: { id: 'z1', x: 0, y: 0, w: 600, h: 400, color: 'blue', label: 'Level 1' },
+      },
+    },
+    {
+      shape: {
+        case: 'arrow',
+        value: {
+          id: 'f1',
+          x1: 100,
+          y1: 200,
+          x2: 400,
+          y2: 200,
+          color: 'red',
+          protocol: 'Modbus',
+          startAnchor: { node: 'plc-1', side: AnchorSide.RIGHT },
+          endAnchor: { node: 'ap-1', side: AnchorSide.LEFT },
+          bend: { x: 260, y: 200 },
+        },
+      },
+    },
+    { shape: { case: 'basicShape', value: { id: 's1', x: 1, y: 1, w: 2, h: 2 } } },
+    {
+      shape: {
+        case: 'text',
+        value: { id: 'n1', x: 10, y: 10, w: 100, h: 40, color: 'chartreuse', text: 'Hello' },
+      },
+    },
+  ],
+});
+
+describe('libraryFromWire', () => {
+  it('names a type by its label and lists its interfaces', () => {
+    expect(library).toEqual([
+      expect.objectContaining({
+        id: 'openplc',
+        name: 'OpenPLC',
+        category: 'control',
+        origin: 'builtin',
+        runtime: 'container',
+        interfaces: [{ name: 'eth0', medium: 'ethernet' }],
+      }),
+    ]);
+  });
+});
+
+describe('modelFromWire', () => {
+  const model = modelFromWire(WIRE, 'demo', library, icon);
+  const plc = model.nodes.find((n) => n.node.name === 'plc-1');
+
+  it('places nodes and their pins as the layout says, with the type name from the library', () => {
+    expect(plc).toMatchObject({
+      x: 100,
+      y: 200,
+      node: { type: 'OpenPLC', typeId: 'openplc', id: 'plc-1', origin: { scenario: 'demo', id: 'plc-1' } },
+    });
+    expect(plc?.node.interfaces).toEqual([
+      {
+        name: 'eth0',
+        medium: 'ethernet',
+        edge: 'top',
+        address: '10.0.0.2/24',
+        mac: '02:00:00:00:00:02',
+        linkedTo: 'ap-1 eth0',
+      },
+      { name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a' },
+    ]);
+  });
+
+  it('gives a bus member without a drawn pin one of its own', () => {
+    const ap = model.nodes.find((n) => n.node.name === 'ap-1');
+    expect(ap?.node.interfaces.find((i) => i.medium === 'can')).toEqual({
+      name: 'can0',
+      medium: 'can',
+      edge: 'bottom',
+      bus: 'can-a',
+    });
+    expect(model.buses[0]).toMatchObject({
+      name: 'can-a',
+      x: 80,
+      y: 420,
+      bitrate: '500 kbit/s',
+      taps: [
+        { node: 'plc-1', iface: 'can0' },
+        { node: 'ap-1', iface: 'can0' },
+      ],
+    });
+  });
+
+  it('reads links with their conditioning, and the drawings the canvas shows', () => {
+    expect(model.links).toEqual([
+      {
+        a: { node: 'plc-1', iface: 'eth0' },
+        b: { node: 'ap-1', iface: 'eth0' },
+        aToB: { delayMs: 20, lossPercent: 1 },
+      },
+    ]);
+    expect(model.drawings.map((d) => d.kind)).toEqual(['area', 'flow', 'note']);
+    expect(model.drawings[1]).toMatchObject({
+      from: { node: 'plc-1', side: 'right' },
+      to: { node: 'ap-1', side: 'left' },
+      mid: 260,
+    });
+    // A color this editor does not offer reads as neutral.
+    expect(model.drawings[2]?.color).toBe('neutral');
+  });
+});
+
+describe('modelToWire', () => {
+  const bodies = new Map<string, Node>([['openplc', PLC.node ?? create(NodeSchema)]]);
+
+  it('gives back what was loaded when nothing changed, drawings the canvas cannot show included', () => {
+    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const back = modelToWire(model, WIRE, knownNodes(WIRE, 'demo'), bodies);
+    // A node saved before ids existed is written with its name as id, as the backend reads it.
+    expect(back.nodes).toEqual(WIRE.nodes.map((n) => create(NodeSchema, { ...n, id: n.name })));
+    expect(back.links).toEqual(WIRE.links);
+    expect(back.signals).toEqual(WIRE.signals);
+    expect(back.buses).toEqual(WIRE.buses);
+    expect(back.annotations.map((a) => a.shape.case)).toEqual(['zone', 'arrow', 'text', 'basicShape']);
+    expect(back.layout['plc-1']?.interfaces).toEqual(WIRE.layout['plc-1']?.interfaces);
+    expect(modelFromWire(back, 'demo', library, icon)).toEqual(model);
+  });
+
+  it('saves a Wi-Fi node added from the library with the radio its type sets', () => {
+    const AP = create(NodeTypeSchema, {
+      id: 'access-point',
+      category: 'network',
+      node: {
+        runtime: Runtime.IMAGE,
+        interfaces: [
+          {
+            name: 'wlan0',
+            radio: {
+              role: RadioRole.AP,
+              ssid: 'heracles-ap',
+              frequencyMhz: 2437,
+              security: { mode: SecurityMode.WPA2_PSK, passphrase: 'heracles-lab' },
+            },
+          },
+        ],
+      },
+    });
+    const [type] = libraryFromWire([AP], icon);
+    if (!type) throw new Error('no type');
+    const empty = create(TopologySchema, { revision: 'r1' });
+    const model = modelFromWire(empty, 'demo', [type], icon);
+    const added = { ...model, nodes: [nodeFromType(type, 'ap-1', [0, 0])] };
+    const saved = modelToWire(
+      added,
+      empty,
+      new Map(),
+      new Map([['access-point', AP.node ?? create(NodeSchema)]]),
+    );
+    expect(saved.nodes[0]?.interfaces[0]?.radio).toEqual(AP.node?.interfaces[0]?.radio);
+  });
+
+  it('keeps a renamed node settings, and builds an added one from its library type', () => {
+    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const plc = model.nodes[0];
+    if (!plc) throw new Error('no node');
+    const renamed = { ...plc, node: { ...plc.node, name: 'plc-main' } };
+    const added = {
+      node: { ...plc.node, name: 'plc-2', origin: { scenario: 'other', id: 'plc-1' } },
+      x: 0,
+      y: 0,
+    };
+    const back = modelToWire(
+      { ...model, nodes: [renamed, added], links: [], buses: [] },
+      WIRE,
+      knownNodes(WIRE, 'demo'),
+      bodies,
+    );
+    expect(back.nodes[0]).toMatchObject({ name: 'plc-main', env: ['MODE=demo'] });
+    // From another scenario: its settings came with the paste; the type is its library type's.
+    expect(back.nodes[1]).toMatchObject({
+      name: 'plc-2',
+      type: 'openplc',
+      runtime: Runtime.OPENPLC,
+      env: ['MODE=demo'],
+    });
+  });
+});
+
+describe('withSignals', () => {
+  it('counts every signal and lists those another node declares the other way, with that peer', () => {
+    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const out = withSignals(
+      model,
+      new Map([
+        [
+          'plc-1',
+          [
+            { name: 'LIT101', output: false },
+            { name: 'MV101', output: true },
+            { name: 'SPARE', output: false },
+          ],
+        ],
+        ['ap-1', [{ name: 'LIT101', output: true }]],
+      ]),
+    );
+    expect(out.nodes[0]?.node.inputs).toEqual({ total: 2, signals: [{ name: 'LIT101', peer: 'ap-1' }] });
+    expect(out.nodes[0]?.node.outputs).toEqual({ total: 1, signals: [] });
+    expect(out.nodes[1]?.node.outputs).toEqual({ total: 1, signals: [{ name: 'LIT101', peer: 'plc-1' }] });
+    expect(out.nodes[1]?.node.inputs).toBeUndefined();
+  });
+});

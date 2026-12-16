@@ -1,0 +1,40 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './ListRow.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# List and ListRow
+
+Rows that open their item, with an icon, title, description, data, status, time and actions.
+
+In code: `<List label="Scenarios"><ListRow title="Modbus lab" href="/scenarios/modbus-lab" ... /></List>`
+
+## Behavior
+
+- The title is the link (or a button with `onOpen`), and its click area covers the whole row; the
+  focus ring is drawn on the row. Actions, meta and detail sit above it and work on their own.
+- `detail` replaces the description while it matters: a deploy step, an error with
+  `detailTone="danger"` and an action such as Show log, or a problem the user can fix with
+  `detailTone="warning"`, which adds a warning icon so the tone does not rest on color.
+- Every row shares the list's columns, so they line up from row to row, and every row is as tall
+  as the tallest one.
+- The description wraps over the height the row already has and never makes it taller: at least
+  one line, as many whole lines as fit, the end of the last one fading when the text goes on.
+  Assistive technology still reads all of it.
+
+## Width
+
+The list adapts to its own width (container queries), not to the window:
+
+| Row width  | What shows                                        |
+| ---------- | ------------------------------------------------- |
+| over 60em  | every column                                      |
+| 46 to 60em | the time leaves                                   |
+| 30 to 46em | `dataCompact` (or the data) moves under the title |
+| under 30em | title, status and the last action (the menu) only |
+
+So the menu must also hold every other row action.
+
+## Loading
+
+`ListRowSkeleton` rows, shown only when loading takes longer than about a second.

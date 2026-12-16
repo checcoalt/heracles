@@ -1,0 +1,35 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './DockerPage.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Docker page
+
+How much space Docker takes on the host and what can be freed, then every container, image,
+volume and network in its tab. The brief is the "Screen: Docker Manager" section of the redesign
+brief; the approved mockup is layout C of the Docker Manager canvas.
+
+## Structure
+
+- PageHeader with Refresh and Clean up (the page's one primary action).
+- UsageBar: space by kind, with the reclaimable share hatched; each legend entry opens its tab.
+- Tabs with counts: Containers, Images, Build cache, Volumes, Networks. Each list is a FilterBar
+  (search, Owner, a state or use filter) over a Table whose bar holds the count and the kind's
+  Prune on one line; selecting rows turns that line into the selection count and Remove.
+
+## Behavior
+
+- Clean up prunes the chosen kinds one after the other; closing is refused while one runs, a
+  failed kind does not stop the others, and each kind's figures update when its prune ends.
+- Remove asks first; for a live container of a running scenario it warns that the run degrades and
+  offers the scenario instead. On confirm the row shows "Removing" until the daemon answers; the
+  outcome is a toast, and a failed removal keeps its row.
+- A resource that cannot be removed keeps Remove in its row menu, with the reason. It can still be
+  selected: removing a selection removes what can go and lists what stays, with each reason.
+- A failed first load says whether Docker or the backend is down, with Retry focused; a failed
+  refresh keeps the data and shows a warning banner with the time of the last listing.
+
+## Planned API fields
+
+`scenario_id` and `node` on containers, `scenario_id` on volumes and networks, `in_use` on
+networks. Until they exist the page reads the sample inventory.

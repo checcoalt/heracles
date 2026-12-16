@@ -1,0 +1,39 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './SaveBar.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# SaveBar
+
+A bar pinned to the bottom of the page while it holds unsaved changes, with Save and Discard.
+
+In code: `<SaveBar count={drafts.size} hint="..." onSave={save} onDiscard={discard} onReview={review} />`
+
+## When to use
+
+- A page whose edits are drafts across many fields and sections, saved together (Settings, a node
+  type in My Nodes).
+- Not inside a Dialog: a dialog has its own footer.
+- Not for a value that applies at once (a theme): use a Switch or a SegmentedControl alone.
+
+## Behavior
+
+- It renders nothing while there are no changes, no save running and no error.
+- Save is never disabled: it validates and reports what is wrong, and the page moves focus to the
+  first invalid field.
+- `busy` turns Save into a spinner and removes Discard; fields stay editable, and a change made
+  while saving stays a draft.
+- `error` takes a danger Banner with what failed and, when the page can tell, a button to the
+  field. The changes are kept.
+- `onReview` adds Review changes, which should open a list of each change with its saved and new
+  value (a Drawer).
+
+## Content
+
+- `hint` says where the changes go and when they take effect, in one line.
+- The count is announced as a status, so a screen reader hears it change.
+
+## Layout
+
+It is sticky at the bottom of its scroll container and caps its content at the page width; in a
+narrow container the actions wrap under the text.

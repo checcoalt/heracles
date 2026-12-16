@@ -1,0 +1,28 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './FileDrop.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# FileDrop
+
+One file, dropped on the zone or chosen with its link, such as a scenario archive to import.
+
+In code: `<FileDrop label="Archive" accept={['.tar.gz', '.tgz']} file={file} onFile={setFile} />`
+
+## When to use
+
+- A form that needs exactly one file from the user's disk.
+- Not for several files, and not for a file the server already has: pick those from a list.
+
+## Behavior
+
+- The whole zone takes a drop; "choose a file" opens the system picker and is the keyboard path.
+- The name ending and the size are checked at once; a refused file is never kept, and the reason
+  says what to choose instead.
+- Once chosen, the zone becomes the file: its name in the code font, its size, and Remove.
+- While uploading, a progress bar replaces Remove and the file cannot change.
+- An error from the form (submit without a file) wins over the zone's own checks.
+
+## Content
+
+- The hint lists the accepted endings and the size limit unless the form gives a better one.

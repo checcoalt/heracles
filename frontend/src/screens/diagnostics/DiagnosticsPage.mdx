@@ -1,0 +1,41 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './DiagnosticsPage.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Diagnostics page
+
+Whether this host can run scenarios, what blocks a deploy and the commands that fix it, the host's
+CPU, memory and disk, and every check that passed. The brief is the "Screen: Diagnostics" section
+of the redesign brief; the approved mockup is layout A (triage) of the Diagnostics canvas.
+
+## Structure
+
+- PageHeader with Re-run all; the summary says when the checks last ran.
+- The verdict, a Banner: "N problems block every deploy" (danger), "Ready, except ..." (warning)
+  or "Ready to deploy" (success), with what to fix first.
+- Host: three Meters, CPU (with per-core bars, warns after three samples above 90 percent),
+  memory (warns above 90 percent) and the scenarios folder's free space (warns under
+  `min_free_bytes`, from the disk_space check's figures).
+- Needs attention: a detailed CheckList, errors first, then warnings, each with what it blocks
+  and its fix in a shell CodeBlock.
+- Passing and informational: an Accordion, closed, with a compact CheckList.
+
+## Behavior
+
+- Every check runs when the page opens; Re-run all runs them again with each row Checking and the
+  results kept until replaced.
+- Re-run on one check replaces its row; the outcome is announced ("Wireless stack: passed"), and a
+  check that passes moves to the closed group, focus going to the Needs attention heading.
+- Host figures are sampled one after the other while the page is visible (each sample takes the
+  backend's sample window); a failed sample keeps the last figures, marked "Not updated since",
+  and retries.
+- `/diagnostics#check-<id>` brings that check into view, opening the passing group if it is there.
+- A failed first run says the backend is not responding, with Retry focused and no host figures.
+  A failed Re-run all keeps the results under a warning Banner with the time they are from.
+
+## Data
+
+DiagnosticsService (RunAll, RunCheck) and HostUsageService (Sample). The disk meter needs the
+planned `used_bytes`, `total_bytes` and `min_free_bytes` on the disk_space result; until then it
+shows "Not measured" with the check's detail. Until the API is wired, the page runs on sample data.

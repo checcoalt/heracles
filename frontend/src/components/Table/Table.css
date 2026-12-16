@@ -1,0 +1,214 @@
+/* Table: rows of records with sortable columns, selection and row actions. */
+.hs-table-wrap {
+  container-type: inline-size;
+  position: relative;
+  min-width: 0;
+  overflow: auto;
+  border: var(--size-border-thin) solid var(--border-divider);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.hs-table-wrap:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-primary);
+}
+
+.hs-table caption {
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-semibold);
+}
+
+.hs-table th,
+.hs-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.hs-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.hs-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.hs-table .is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-table .is-check {
+  width: var(--size-control-sm);
+  padding-right: 0;
+}
+
+.hs-table .is-actions {
+  width: var(--size-control-md);
+  padding-top: 0;
+  padding-bottom: 0;
+  text-align: right;
+}
+
+/* Work running on a row takes the place of its actions, on one line. */
+.hs-table__busy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.hs-table__busy .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-table tbody tr[aria-busy='true'] > * {
+  color: var(--text-secondary);
+}
+
+.hs-table tbody tr:hover > *,
+.hs-table tbody tr.is-hover > * {
+  background: var(--bg-hover);
+}
+
+.hs-table tbody tr[aria-selected='true'] > * {
+  background: var(--bg-selected);
+}
+
+/* Sortable header: the whole label is the button; the icon shows the direction. */
+.hs-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.hs-sort:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.hs-sort:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: 0;
+}
+
+.hs-sort .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-sort__idle {
+  opacity: 0;
+}
+
+.hs-sort:hover .hs-sort__idle,
+.hs-sort:focus-visible .hs-sort__idle {
+  opacity: 1;
+}
+
+[aria-sort='ascending'] > .hs-sort,
+[aria-sort='descending'] > .hs-sort {
+  color: var(--text-primary);
+}
+
+/* Table bar: the row above a table. Its idle form holds the count and the table's actions; while
+   rows are selected the bulk form takes its place at the same height, so nothing below moves. */
+.hs-bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--size-control-lg);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--accent-tint);
+  color: var(--text-primary);
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+}
+
+.hs-bulkbar[hidden] {
+  display: none;
+}
+
+.hs-bulkbar--idle {
+  background: transparent;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.hs-bulkbar--idle .hs-bulkbar__count {
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}
+
+/* In a table the column priorities handle narrow space, so a status badge keeps its word: a
+   size container has no intrinsic width and would collapse the column. */
+.hs-table .hs-status-slot {
+  container-type: normal;
+}
+
+.hs-bulkbar__count {
+  margin-right: auto;
+  font-weight: var(--weight-medium);
+}
+
+/* Narrow container: columns marked low priority leave first, then medium. */
+@container (max-width: 40em) {
+  .hs-table [data-priority='low'] {
+    display: none;
+  }
+}
+
+@container (max-width: 28em) {
+  .hs-table [data-priority='medium'] {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-table tbody tr[aria-selected='true'] > * {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}
+
+/* The bar and the table, one block. */
+.hs-table-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}

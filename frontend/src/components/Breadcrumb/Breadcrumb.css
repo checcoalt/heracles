@@ -1,0 +1,87 @@
+/* Breadcrumb: where a page sits; every level but the current one is a link. */
+.hs-crumbs {
+  container-type: inline-size;
+  min-width: 0;
+  font-family: var(--type-body-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+}
+
+.hs-crumbs__list {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hs-crumbs__item {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Only the current page may shrink; the other levels keep their width and move into More. */
+.hs-crumbs__item:last-child {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.hs-crumbs__list.is-measuring .hs-crumbs__item:last-child {
+  flex-shrink: 0;
+}
+
+.hs-crumbs__item[hidden] {
+  display: none;
+}
+
+/* The separator is an SVG chevron after every level but the last. */
+.hs-crumbs__item > .hs-icon {
+  flex: none;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  color: var(--text-secondary);
+}
+
+.hs-crumbs__link {
+  display: inline-block;
+  max-width: var(--size-crumb-max);
+  overflow: hidden;
+  padding: var(--space-half) var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--text-link);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: var(--space-half);
+  white-space: nowrap;
+}
+
+.hs-crumbs__link:hover {
+  text-decoration-color: currentcolor;
+}
+
+.hs-crumbs__link:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: 0;
+}
+
+/* A name longer than its slot fades out at the end instead of an ellipsis character. */
+.hs-crumbs__link.is-long,
+.hs-crumbs__current.is-long {
+  /* stylelint-disable-next-line color-no-hex, scale-unlimited/declaration-strict-value -- a mask only reads alpha */
+  mask-image: linear-gradient(to right, #000 calc(100% - 2ch), transparent);
+}
+
+.hs-crumbs__current {
+  display: inline-block;
+  min-width: 0;
+  max-width: var(--size-crumb-max);
+  overflow: hidden;
+  padding: var(--space-half) var(--space-1);
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}

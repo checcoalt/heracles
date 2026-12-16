@@ -1,0 +1,585 @@
+/* Terminal dock: a bar when closed; open, one or two groups of tabs over logs and shells. */
+.sc-term {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  border-top: var(--size-border-thin) solid var(--border-divider);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.sc-term--open {
+  height: calc(var(--space-16) * 5);
+}
+
+.sc-term--max {
+  flex: 1;
+  height: auto;
+}
+
+/* Closed: the name, the state in a sentence, the problem counts, the expand button. */
+.sc-term__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control-md);
+  padding: var(--space-1) var(--space-3);
+}
+
+.sc-term__summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-term__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-medium);
+}
+
+.sc-term__empty {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow: auto;
+}
+
+/* Groups side by side, the splitter between them. */
+.sc-term__groups {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sc-term-group {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sc-term-group__panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sc-term-group__panel[hidden] {
+  display: none;
+}
+
+.sc-term__splitter {
+  position: relative;
+  flex: none;
+  z-index: var(--z-raised);
+  width: var(--size-border-thin);
+  background: var(--border-divider);
+  cursor: col-resize;
+  touch-action: none;
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+
+/* A wider pointer target than the line it draws. */
+.sc-term__splitter::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(-1 * var(--space-1));
+}
+
+.sc-term__splitter:hover,
+.sc-term__splitter:active,
+.sc-term__splitter:focus-visible {
+  background: var(--accent-fg);
+  box-shadow: 0 0 0 var(--size-border-thin) var(--accent-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-term__splitter {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .sc-term__splitter {
+    background: CanvasText;
+  }
+}
+
+.sc-term__splitter:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* Where a dragged tab lands. */
+.sc-term__drop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-raised);
+  display: grid;
+  place-items: center;
+  border: var(--size-border-thick) dashed var(--accent-fg);
+  border-radius: var(--radius-md);
+  background: var(--accent-tint);
+}
+
+.sc-term__drop-label {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-medium);
+  pointer-events: none;
+}
+
+/* Tab row: the tabs, + and the tab menu, then the dock's buttons; the same side margin as the log
+   tools under it, so their edges line up. */
+.sc-term-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: calc(var(--size-control-sm) + 2 * var(--space-1));
+  padding: 0 var(--space-2);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-term-row__tabs {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.sc-term-row__spacer {
+  flex: 1;
+}
+
+.sc-term-tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--type-label-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-label-line);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sc-term-tab::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--size-border-thick);
+  background: transparent;
+}
+
+.sc-term-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sc-term-tab:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.sc-term-tab[aria-selected='true'] {
+  color: var(--text-primary);
+}
+
+.sc-term-tab[aria-selected='true']::after {
+  background: var(--accent-fg);
+}
+
+.sc-term-tab[draggable='true'] {
+  cursor: grab;
+}
+
+.sc-term-tab__busy {
+  color: var(--accent-fg);
+}
+
+.sc-term-tab__failed {
+  color: var(--danger-fg);
+}
+
+.sc-term-tab__badge {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-caption-line);
+}
+
+.sc-term-tab__badge--warning {
+  background: var(--warning-tint);
+  color: var(--warning-fg);
+}
+
+.sc-term-tab__badge--danger {
+  background: var(--danger-tint);
+  color: var(--danger-fg);
+}
+
+.sc-term-tab__close {
+  display: inline-grid;
+  place-items: center;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  margin-right: calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.sc-term-tab__close:hover {
+  background: var(--bg-control-hover);
+  color: var(--text-primary);
+}
+
+.sc-term-tab__close .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+/* A tab's panel: the tool row over the log, the steps column beside it. */
+.sc-term-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sc-term-panel > .hs-banner {
+  flex: none;
+  margin: var(--space-2) var(--space-2) 0;
+}
+
+.sc-term-panel__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+/* A narrow log keeps most of its width: the steps column narrows. */
+@container (max-width: 40rem) {
+  .sc-term-steps {
+    max-width: 50%;
+  }
+
+  .sc-term-step__time {
+    display: none;
+  }
+}
+
+/* Tool row: search, filters, then Follow, Wrap and Download. */
+.sc-term-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-height: calc(var(--size-control-sm) + 2 * var(--space-2));
+  padding: var(--space-2);
+  box-sizing: border-box;
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.sc-term-tools__search,
+.sc-term-tools__filters,
+.sc-term-tools__end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.sc-term-tools__filters {
+  gap: var(--space-2);
+}
+
+.sc-term-tools__end {
+  margin-left: auto;
+}
+
+.sc-term-tools__search .hs-field {
+  width: calc(var(--space-16) * 3.5);
+}
+
+.sc-term-tools__count,
+.sc-term-tools__hidden {
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sc-term-tools__count {
+  min-width: var(--space-16);
+  text-align: center;
+}
+
+/* Steps column: the networks, then one row per node. */
+.sc-term-steps {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  flex: none;
+
+  /* The width its resize handle sets; the handle draws the line beside it. */
+  width: calc(var(--space-16) * 3);
+  overflow-y: auto;
+}
+
+.sc-term-steps__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+}
+
+.sc-term-step {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sc-term-step:hover {
+  background: var(--bg-hover);
+}
+
+.sc-term-step:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.sc-term-step[aria-pressed='true'] {
+  background: var(--bg-selected);
+}
+
+.sc-term-step .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.sc-term-step__name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--type-code-family);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-term-step__time {
+  color: var(--text-secondary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-term-step__state {
+  grid-column: 2 / -1;
+  color: var(--text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.sc-term-step--done .hs-icon {
+  color: var(--success-fg);
+}
+
+.sc-term-step--running .hs-icon {
+  color: var(--accent-fg);
+}
+
+.sc-term-step--waiting {
+  color: var(--text-secondary);
+}
+
+.sc-term-step--failed .hs-icon,
+.sc-term-step--failed .sc-term-step__state {
+  color: var(--danger-fg);
+}
+
+.sc-term-step--stopped .hs-icon {
+  color: var(--text-secondary);
+  fill: currentcolor;
+}
+
+/* The log: LogView without its own bar, which the tool row replaces. */
+.sc-term-log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sc-term-log > .hs-log {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+}
+
+.sc-term-log .hs-log__bar {
+  display: none;
+}
+
+.sc-term-log--nowrap .hs-log__line {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+/* Search matches in LogView, painted without touching its DOM. */
+::highlight(sc-term-match) {
+  background-color: var(--accent-tint);
+  color: var(--accent-fg);
+}
+
+::highlight(sc-term-current) {
+  background-color: var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+/* A container log: plain text on the terminal colors. */
+.sc-term-plain {
+  /* A scroll container holds its positioned content: nothing escapes to scroll an outer box. */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  line-height: var(--type-code-line);
+}
+
+.sc-term-plain:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
+.sc-term-plain__line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sc-term-plain--nowrap .sc-term-plain__line {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.sc-term-mark {
+  border-radius: var(--radius-sm);
+  background: var(--accent-tint);
+  color: var(--accent-fg);
+}
+
+.sc-term-mark--current {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+/* A shell: the terminal, a warning when the connection closed. */
+.sc-term-shell {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--terminal-bg);
+}
+
+.sc-term-shell > .hs-banner {
+  flex: none;
+  margin: var(--space-2);
+}
+
+.sc-term-shell__hint {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin: 0;
+  padding: var(--space-1) var(--space-3) 0;
+  color: var(--terminal-dim);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.sc-term-shell__host {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-1) var(--space-2);
+}
+
+.sc-term-shell__screen {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  color: var(--terminal-fg);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  white-space: pre-wrap;
+}
+
+.sc-term-shell--closed .sc-term-shell__screen {
+  color: var(--terminal-dim);
+}
+
+@media (forced-colors: active) {
+  .sc-term-tab[aria-selected='true']::after {
+    background: Highlight;
+  }
+
+  .sc-term-mark--current {
+    background: Highlight;
+    color: HighlightText;
+  }
+}

@@ -1,0 +1,119 @@
+/* SegmentedControl: two to five exclusive options side by side, equal segments filling the width. */
+.hs-segmented {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hs-segmented__track {
+  display: flex;
+  width: 100%;
+  height: var(--size-control-md);
+  padding: var(--space-half);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.hs-segment {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.hs-segment input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+
+.hs-segment__face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing-standard);
+}
+
+.hs-segment__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hs-segment__face .hs-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.hs-segment:hover .hs-segment__face,
+.hs-segment.is-hover .hs-segment__face {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.hs-segment input:checked + .hs-segment__face {
+  background: var(--bg-selected);
+  color: var(--accent-fg);
+  font-weight: var(--weight-medium);
+}
+
+.hs-segment input:focus-visible + .hs-segment__face,
+.hs-segment.is-focus .hs-segment__face {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.hs-segment input:disabled + .hs-segment__face {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+/* With icons, a narrow container keeps the icons and moves the words into the tooltip. */
+@container (max-width: 22em) {
+  .hs-segmented--icons .hs-segment__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .hs-segmented--icons .hs-segment__face {
+    padding: 0 var(--space-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-segment__face {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-segment input:checked + .hs-segment__face {
+    border-color: Highlight;
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}

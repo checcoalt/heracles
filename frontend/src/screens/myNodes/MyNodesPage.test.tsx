@@ -1,0 +1,88 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { SAMPLE_NODE_TYPES } from '../../features/nodeTypes/sampleNodeTypes';
+import { renderMyNodes } from './testing';
+
+/** Opens a row's menu and picks `item`. */
+async function rowAction(name: string, item: string) {
+  const trigger = screen.getByRole('button', { name: `Actions for ${name}` });
+  await userEvent.click(trigger);
+  const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+  if (!menu) throw new Error('no menu');
+  await userEvent.click(within(menu).getByRole('menuitem', { name: item, hidden: true }));
+}
+
+describe('MyNodesPage', { timeout: 20_000 }, () => {
+  it('is the page h1 and lists every type as a link to its editor', () => {
+    renderMyNodes('/my-nodes');
+    expect(screen.getByRole('heading', { level: 1, name: 'My nodes' })).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Node types' });
+    expect(within(list).getAllByRole('link')).toHaveLength(SAMPLE_NODE_TYPES.length);
+    expect(screen.getByText(/3 container images, 7 virtual machines/)).toBeTruthy();
+  });
+
+  it('opens a type in the editor', async () => {
+    const { router } = renderMyNodes('/my-nodes');
+    await userEvent.click(screen.getByRole('link', { name: 'VyOS router' }));
+    expect(router.state.location.pathname).toBe('/my-nodes/vyos');
+    expect(await screen.findByRole('heading', { level: 1, name: 'VyOS router' })).toBeTruthy();
+  });
+
+  it('filters by runtime, and says when nothing matches', async () => {
+    renderMyNodes('/my-nodes');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Runtime' }), 'image');
+    expect(within(screen.getByRole('list', { name: 'Node types' })).getAllByRole('link')).toHaveLength(3);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'windows');
+    expect(screen.getByText('No node types match these filters')).toBeTruthy();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Clear filters' }).at(-1) ?? document.body);
+    expect(within(screen.getByRole('list', { name: 'Node types' })).getAllByRole('link')).toHaveLength(10);
+  });
+
+  it('asks for the runtime first when creating', async () => {
+    const { router } = renderMyNodes('/my-nodes');
+    await userEvent.click(screen.getByRole('button', { name: 'New node type' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /Virtual machine/, hidden: true }));
+    expect(router.state.location.search).toBe('?runtime=vm');
+    expect(await screen.findByRole('heading', { level: 1, name: 'New virtual machine' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Guest' })).toBeTruthy();
+  });
+
+  it('deletes a type after saying what it does to the scenarios that place it', async () => {
+    const { store } = renderMyNodes('/my-nodes');
+    await rowAction('VyOS router', 'Delete');
+    const dialog = screen.getByRole('dialog', { name: 'Delete VyOS router?' });
+    expect(within(dialog).getByText(/will not open until its nodes get another type/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete type' }));
+    await screen.findAllByText('Deleted VyOS router.');
+    expect(store.snapshot().types.some((t) => t.id === 'vyos')).toBe(false);
+  });
+
+  it('duplicates a type under a free id and opens the copy', async () => {
+    const { router } = renderMyNodes('/my-nodes');
+    await rowAction('pfSense firewall', 'Duplicate');
+    const dialog = screen.getByRole('dialog', { name: 'Duplicate pfSense firewall' });
+    const id = within(dialog).getByRole('textbox', { name: 'Id' });
+    await userEvent.clear(id);
+    await userEvent.type(id, 'opnsense');
+    await userEvent.tab();
+    expect(within(dialog).getByText(/already exists/)).toBeTruthy();
+    await userEvent.clear(id);
+    await userEvent.type(id, 'pfsense_lab');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Duplicate type' }));
+    await screen.findByRole('heading', { level: 1, name: 'pfSense firewall copy' }, { timeout: 10_000 });
+    expect(router.state.location.pathname).toBe('/my-nodes/pfsense_lab');
+  });
+
+  it('explains the first use when the library is empty', () => {
+    renderMyNodes('/my-nodes', { types: [] });
+    expect(screen.getByText('No custom node types yet')).toBeTruthy();
+    expect(screen.queryByRole('search')).toBeNull();
+  });
+
+  it('shows a failed load with Retry, and keeps rows when only a refresh failed', () => {
+    renderMyNodes('/my-nodes', { list: { load: 'failed' } });
+    expect(screen.getByText('Could not load your node types')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+});

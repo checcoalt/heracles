@@ -1,0 +1,150 @@
+/* Checkbox and Radio: the native input sits invisible over the drawn box, so it keeps its
+   keyboard, click and screen-reader behavior. */
+.hs-check {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: start;
+  min-height: var(--size-target-min);
+  padding: var(--space-half) 0;
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.hs-check__input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--size-icon-sm) + 2 * var(--space-1));
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.hs-check__box {
+  display: grid;
+  place-items: center;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  margin-top: calc((var(--type-body-line) * 1em - var(--size-icon-sm)) / 2);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-on-accent);
+  transition:
+    background-color var(--duration-fast) var(--easing-standard),
+    border-color var(--duration-fast) var(--easing-standard);
+}
+
+.hs-check__box svg {
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+
+.hs-check--radio .hs-check__box {
+  border-radius: var(--radius-full);
+}
+
+.hs-check__dot {
+  width: 40%;
+  height: 40%;
+  border-radius: var(--radius-full);
+  background: currentcolor;
+  visibility: hidden;
+}
+
+.hs-check__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hs-check__desc {
+  font-family: var(--type-data-family);
+  font-size: var(--type-data-size);
+  line-height: var(--type-data-line);
+  color: var(--text-secondary);
+}
+
+.hs-check:hover .hs-check__box,
+.hs-check.is-hover .hs-check__box {
+  border-color: var(--border-control-hover);
+}
+
+.hs-check__input:focus-visible + .hs-check__box,
+.hs-check.is-focus .hs-check__box {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* Radios with no choice in their group also match :indeterminate, so that state is checkbox only. */
+.hs-check__input:checked + .hs-check__box,
+.hs-check__input[type='checkbox']:indeterminate + .hs-check__box {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+
+.hs-check:hover .hs-check__input:checked + .hs-check__box,
+.hs-check.is-hover .hs-check__input:checked + .hs-check__box {
+  border-color: var(--accent-fill-hover);
+  background: var(--accent-fill-hover);
+}
+
+.hs-check__input:checked + .hs-check__box .hs-check__tick,
+.hs-check__input[type='checkbox']:indeterminate + .hs-check__box .hs-check__dash,
+.hs-check__input:checked + .hs-check__box .hs-check__dot {
+  visibility: visible;
+}
+
+.hs-check__input[type='checkbox']:indeterminate + .hs-check__box .hs-check__tick {
+  visibility: hidden;
+}
+
+.hs-check.is-invalid .hs-check__box {
+  border-color: var(--danger-fg);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- a second edge built from tokens */
+  box-shadow: inset 0 0 0 var(--size-border-thin) var(--danger-fg);
+}
+
+.hs-check:has(.hs-check__input:disabled) {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.hs-check__input:disabled + .hs-check__box {
+  border-color: var(--border-divider);
+  background: var(--bg-raised);
+  color: var(--text-disabled);
+}
+
+.hs-check:has(.hs-check__input:disabled) .hs-check__desc {
+  color: var(--text-disabled);
+}
+
+/* Box contents overlap in one cell; the switch thumb shows a tick when on and a spinner while
+   the change is being applied. */
+.hs-check__box > * {
+  grid-area: 1 / 1;
+}
+
+.hs-check__hint {
+  grid-column: 2;
+  margin: 0;
+}
+
+@media (forced-colors: active) {
+  .hs-check__box {
+    border-color: CanvasText;
+  }
+
+  .hs-check__input:checked + .hs-check__box {
+    background: Highlight;
+  }
+}

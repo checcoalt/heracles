@@ -1,0 +1,210 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { CloseIcon, WarningIcon } from '../../icons';
+import { Button } from '../Button';
+import './Dialog.css';
+
+export interface DialogProps {
+  open: boolean;
+  /** Called when the user closes the dialog (Esc, the close button, the backdrop, Discard). */
+  onClose: () => void;
+  /** The heading; text, or a node when it carries a mark such as an unsaved-changes dot. */
+  title: ReactNode;
+  size?: 'sm' | 'md' | 'lg' | 'full';
+  /** The dialog has unsaved changes: closing asks first, inside the same dialog. */
+  dirty?: boolean;
+  /** What the guard calls the changes, as in "Discard your changes to plc-1?". */
+  dirtyName?: string;
+  /**
+   * Offers "Save and close" in the guard, as its main action. The dialog leaves the guard and calls
+   * it; the consumer saves (setting `busy`) and closes on success.
+   */
+  onSaveAndClose?: () => void;
+  /** Saving: closing is refused and the note says what is happening. */
+  busy?: boolean;
+  busyNote?: string;
+  /**
+   * The buttons at the bottom; text only, the main action last. As a function it receives the
+   * guarded close, for Cancel: it asks before discarding changes and waits while busy.
+   */
+  /** The actions; null for a view with nothing to confirm, such as an enlarged figure. */
+  footer: ReactNode | ((requestClose: () => void) => ReactNode);
+  children: ReactNode;
+  /** A drawer slides in from the end edge and opens on its title; Drawer sets it. */
+  variant?: 'dialog' | 'drawer';
+  /** A line under the title, such as a status and a type; drawers only. */
+  meta?: ReactNode;
+}
+
+const FOCUSABLE = 'input, select, textarea, button, [href], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A modal dialog on the native element: focus stays inside, the page behind is inert, and focus
+ * returns to the trigger on close. Opening focuses the element marked data-autofocus (Cancel in a
+ * confirmation), else the first field of the body, else the first footer button.
+ */
+export function Dialog({
+  open,
+  onClose,
+  title,
+  size = 'md',
+  dirty = false,
+  dirtyName,
+  onSaveAndClose,
+  busy = false,
+  busyNote,
+  footer,
+  children,
+  variant = 'dialog',
+  meta,
+}: DialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const [guard, setGuard] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  // The element that had focus before opening, so focus can return there even when the page
+  // unmounts the dialog instead of closing it (`{x && <Dialog open />}`).
+  const opener = useRef<HTMLElement | null>(null);
+  // Set while the component closes the element itself, to tell that apart from the browser closing it.
+  const closingRef = useRef(false);
+  useEffect(
+    () => () => {
+      const back = opener.current;
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (back?.isConnected && (lost || ref.current?.contains(document.activeElement))) back.focus();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) {
+      setGuard(false);
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      d.showModal();
+      // A drawer shows an object first, so it opens on its title; a dialog opens on its first field.
+      const target =
+        d.querySelector<HTMLElement>('[data-autofocus]') ??
+        (variant === 'drawer' ? d.querySelector<HTMLElement>('.hs-dialog__title') : null) ??
+        bodyRef.current?.querySelector<HTMLElement>(FOCUSABLE) ??
+        d.querySelector<HTMLElement>('.hs-dialog__footer button');
+      target?.focus();
+    } else if (!open && d.open) {
+      closingRef.current = true;
+      d.close();
+    }
+  }, [open, variant]);
+
+  useEffect(() => {
+    if (guard) ref.current?.querySelector<HTMLElement>('.hs-dialog__guard button')?.focus();
+  }, [guard]);
+
+  const requestClose = () => {
+    if (busy) return;
+    if (dirty) setGuard(true);
+    else onClose();
+  };
+
+  return (
+    <dialog
+      ref={ref}
+      className={
+        variant === 'drawer'
+          ? 'hs-dialog hs-drawer'
+          : `hs-dialog${size === 'md' ? '' : ` hs-dialog--${size}`}`
+      }
+      aria-labelledby={titleId}
+      aria-busy={busy ? true : undefined}
+      onClose={() => {
+        if (closingRef.current) {
+          closingRef.current = false;
+          return;
+        }
+        // The browser may close the element without a cancelable cancel event (a repeated Esc, or
+        // Esc before any user activation): reopen it when closing must ask or wait, else report it.
+        const d = ref.current;
+        if (d && (dirty || busy)) {
+          d.showModal();
+          if (dirty && !busy) setGuard(true);
+        } else onClose();
+      }}
+      onCancel={(e) => {
+        // Esc: never close directly; the guard or the busy rule decides.
+        e.preventDefault();
+        if (guard) setGuard(false);
+        else requestClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) requestClose();
+      }}
+    >
+      <div className="hs-dialog__header">
+        <h2 className="hs-dialog__title" id={titleId} tabIndex={variant === 'drawer' ? -1 : undefined}>
+          {title}
+        </h2>
+        <Button label="Close" variant="ghost" size="sm" iconOnly icon={CloseIcon} onClick={requestClose} />
+      </div>
+      {meta && <div className="hs-drawer__meta">{meta}</div>}
+      <div
+        ref={bodyRef}
+        className={`hs-dialog__body${scrolled ? ' is-scrolled' : ''}`}
+        onScroll={(e) => {
+          setScrolled(e.currentTarget.scrollTop > 0);
+        }}
+      >
+        {children}
+      </div>
+      {guard ? (
+        <div className="hs-dialog__guard" role="alert">
+          <p>
+            <WarningIcon className="hs-icon" aria-hidden />
+            {onSaveAndClose
+              ? dirtyName
+                ? `Save your changes to ${dirtyName} before closing?`
+                : 'Save your changes before closing?'
+              : dirtyName
+                ? `Discard your changes to ${dirtyName}?`
+                : 'Discard your changes?'}
+          </p>
+          <div className="hs-dialog__guard-actions">
+            <Button
+              label="Keep editing"
+              onClick={() => {
+                setGuard(false);
+              }}
+            />
+            <Button
+              label="Discard"
+              variant="danger"
+              onClick={() => {
+                setGuard(false);
+                onClose();
+              }}
+            />
+            {onSaveAndClose && (
+              <Button
+                label="Save and close"
+                variant="primary"
+                onClick={() => {
+                  setGuard(false);
+                  onSaveAndClose();
+                }}
+              />
+            )}
+          </div>
+        </div>
+      ) : footer === null && !busy ? null : (
+        <div className="hs-dialog__footer">
+          {busy && busyNote && (
+            <p className="hs-dialog__footer-note" role="status">
+              {busyNote}
+            </p>
+          )}
+          {typeof footer === 'function' ? footer(requestClose) : footer}
+        </div>
+      )}
+    </dialog>
+  );
+}

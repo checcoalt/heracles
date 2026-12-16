@@ -1,0 +1,55 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './Switch.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Switch
+
+In code: `Switch` with `label`, `description`, `defaultChecked`, `onToggle` and `disabledReason`. `onToggle` may return a promise: the spinner shows while it runs, and a rejection turns the switch back and shows the error's message.
+
+An on or off setting that applies at once, with no Save button.
+
+## Anatomy
+
+`hs-switch` is a `<label>` with `hs-check__text` (label and optional description) first and the
+track on the trailing edge. The native `<input type="checkbox" role="switch">` is transparent over
+the track. The thumb holds a tick, shown when on, and a spinner, shown while the change is applied.
+`hs-switch-field` wraps the switch and its hint or error line.
+
+The track is `size-control-lg` by `size-icon-lg` (44 by 24 px at default text size): as tall as a
+line of body text, so it aligns with the label's first line, with an 18 px thumb. Pointer input
+is assumed; the whole row is the target.
+
+## States
+
+| State        | How                                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Off, on      | `:checked`: the track fills with `accent-fill`, the thumb moves to the end and shows the tick, so the state never depends on color alone. |
+| Hover, focus | `:hover` darkens the edge; `:focus-visible` rings the track.                                                                              |
+| Applying     | `aria-busy="true"` on the label: the thumb shows the spinner, which stands still under reduced motion; clicks wait.                       |
+| Failed       | the switch returns to its previous position and an `hs-field__error` under it says why and what to do, linked with `aria-describedby`.    |
+| Disabled     | `disabled`, with a hint that says why.                                                                                                    |
+
+## Behavior
+
+- **Keyboard:** Tab focuses it, Space toggles. The whole row is the target.
+- **Applying:** the switch moves at once (optimistic). If the change takes longer than about 300 ms
+  it shows the spinner; on success it stays and a `role="status"` line or the page announces the new
+  state; on failure it moves back and shows the error. Focus never moves.
+- **Growth:** the track is in rem and grows with the text; the label wraps on its side, the track
+  stays aligned with the first line.
+- **Narrow containers:** the label shrinks and wraps; the track never shrinks.
+- **Motion:** the thumb slides in `duration-fast`; under reduced motion it jumps.
+
+## Rules
+
+- Use a switch only for settings that take effect immediately. Inside a form that has a submit
+  button, use a checkbox.
+- The label names the setting ("Auto-restart"), never the action ("Turn on auto-restart") and never
+  the state: on and off are shown by the switch.
+- The description says what the setting does, in one line.
+
+## The consumer provides
+
+The label and description, the current state, the function that applies the change and reports
+success or failure, and the error text.

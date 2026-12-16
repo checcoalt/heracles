@@ -1,0 +1,94 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './TerminalDock.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# Terminal dock
+
+The terminal under the scenario editor's canvas: the build and deploy logs, node container logs and
+node shells, one tab per stream. The brief is "Scenario editor, piece 7: terminal dock" of the
+redesign brief. The frame (`ScenarioEditor`) owns whether it is open and maximized, and opens it on
+the Deploy tab when a deploy starts or fails; the screen owns the tabs and their data.
+
+## Closed
+
+One bar: the terminal icon and "Terminal" (a button that opens it), the state in a sentence from
+`terminalSummary` ("Running, 4 tabs", "Deploying, 2 of 6 nodes"), the warning and error counts of the
+build and deploy logs as Tags, and the expand button. Ctrl+J opens and closes it from anywhere in the
+editor. With no tabs the open dock says "No deployment yet" and what will appear.
+
+## Tabs and groups (`TabRow`, `layout.ts`)
+
+- **Order:** Deploy and Build first, in the first group; they cannot be closed or moved. Node tabs
+  (`<node> logs`, `<node> shell`, ids from `nodeTabId`) follow in the order they were opened.
+- **A tab** shows its state (spinner while running, a danger x when failed, otherwise its kind), the
+  label and, on build and deploy logs, tinted badges "2 warnings", "1 error". Its accessible name is
+  the label and the state, "Deploy (failed)"; the badges are its description. Node tabs close with
+  their x (a pointer target only) or Delete.
+- **Keyboard:** one Tab stop per tab list; the arrows move and select, Home and End jump, Delete
+  closes a node tab and focus goes to the next tab.
+- **Two groups at most:** drag a node tab onto the right half ("Open beside"), or onto the other
+  group ("Move here"); from the keyboard, the tab menu (the More button after +) has "Move to the
+  other group" and "Close tab", with the reason when the tab is Deploy or Build. A group left empty
+  goes away.
+- **Splitter:** `role="separator"` with `aria-valuenow` in percent (20 to 80). Drag it, or focus it
+  and use the arrows (2 percent), Shift and the arrows (10), Home and End.
+- **+ ("Open for a node"):** each running node with its logs and shell. A node that cannot open one
+  stays listed, unavailable, with its reason: a VM's logs are its QEMU console. With no node running
+  one unavailable entry says to deploy first. A tab already open is selected instead.
+- **Dock buttons**, at the end of the last group's row: Download the full log (of the tab that last
+  had focus), Maximize or Restore, Hide.
+
+## Logs (`LogPanels`, `LogTools`)
+
+Build and deploy logs are LogView, which writes the records as the backend console does (time
+dim, the level spelled out and colored, the component in magenta, the message, `key=value`
+attributes). The dock hides LogView's own bar: its tool row replaces it.
+
+- **Search** ("Search the log"): Ctrl+F focuses it while focus is in the group; matches are painted
+  with the CSS Custom Highlight API (LogView's DOM stays untouched), the current one solid; "3 of 4",
+  Previous and Next, Enter and Shift+Enter, Esc clears; Match case (Aa) is a toggle. The search looks
+  at the component, the message and the attributes, not the time or level.
+- **Level filter:** All levels, INFO and up, WARN and up, ERROR only. **Component filter:** All
+  components plus those present. When they hide lines the row says "14 lines hidden".
+- **Follow** is on while the log is at its end; scrolling up turns it off, pressing it goes back to
+  the end. **Wrap** toggles line wrapping. **Download** saves the lines shown, as console text.
+- **Container logs** are plain text: search, Follow, Wrap and Download, no level or component filter.
+- Each tab keeps its own search, filters, Follow and Wrap while switching and moving tabs.
+
+## Deploy steps (`StepsColumn`, `deploySteps.ts`)
+
+A narrow column beside the Deploy log, derived from the events: "networks" first, then each node in
+the order its lines (`node=` attribute) appear, then the scenario's nodes not reached yet.
+
+| State   | Shown as                                                                |
+| :------ | :---------------------------------------------------------------------- |
+| done    | check icon in success color and the time it took                        |
+| running | spinner in accent, "Starting"                                           |
+| waiting | dimmed ring, "Waiting", or "Not started" once the deploy failed         |
+| failed  | x icon in danger color, "Failed:" and the cause (the `err` attribute)   |
+| stopped | filled square, "Stopped": a node the rollback stopped, or one cut short |
+
+Choosing a step filters the log to its lines and shows the chip "Node: plc-1" in the tool row;
+removing the chip, or choosing the step again, clears it.
+
+## Shells (`ShellView`, `shellSessions.ts`)
+
+An xterm.js terminal on the node's shell connection (`ShellConnector`: the backend WebSocket, a
+fake one in Storybook). xterm.js loads with the first shell. A session outlives its panel: switching
+tabs, moving the tab or closing the dock keeps the output and the connection; closing the tab ends
+it. Tab completes in the shell; Shift+Tab leaves the terminal, as the hint over it says.
+
+- **Connection closed:** the output stays, dimmed, under a warning bar with the reason ("The shell
+  connection closed after the backend restarted. The node is still running.") and Reconnect, which
+  opens a new shell in the same terminal under the kept output.
+- **Node stopped:** its logs and shell keep their text and lose input, under "plc-1 stopped." and
+  what that means.
+
+## Data
+
+The screen gives the tabs (`TerminalTab`: id, label, kind, busy, failed, the records of a build or
+deploy, the node, the text of a container log or a shell's earlier output, the closed reason, stopped),
+the nodes with what they can open (`TerminalNode`), the planned node names for the steps, and the
+shell connector. Opening a node tab calls `onOpenTab(node, kind)`: the screen adds a tab with the id
+`nodeTabId(node, kind)`, wired to `Logs(scenario_id, node, follow, tail)` or the node's shell socket.

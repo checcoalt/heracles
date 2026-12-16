@@ -1,0 +1,29 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+import * as Stories from './DiffView.stories';
+
+<Meta of={Stories} name="Guidelines" />
+
+# DiffView
+
+The unified diff of one file as a table: old and new line numbers, the sign, and the text, with
+added lines tinted green and removed lines tinted red.
+
+In code: `<DiffView diff={change.patch} label="Changes to plc/plant.py" />`
+
+## Behavior
+
+- The file header lines (`diff --git`, `index`, `---`, `+++`) are skipped: the caller shows the
+  path. Hunk headers stay, in secondary text, so the reader sees where each hunk starts.
+- Color is never the only cue: the `+` and `-` signs stay, and a hidden word, Added or Removed,
+  is read with each changed line. In forced colors the tints go and the signs remain.
+- Long lines scroll sideways inside the region, which takes focus so a keyboard can scroll it.
+- A diff with no hunk, such as for a binary file, shows `emptyText` instead.
+
+## When to use
+
+- Reviewing the changes a commit will record, or a change from the history.
+- Not for a short sample of a diff in documentation: use CodeBlock with the `diff` language.
+
+## Helper
+
+`parseDiff(diff)` returns the numbered lines, for screens that need their own layout.
