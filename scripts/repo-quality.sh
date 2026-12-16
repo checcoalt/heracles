@@ -107,6 +107,11 @@ if ! _is_installed npm || [[ ! -d "${REPO_ROOT}/frontend/node_modules" ]]; then
     _log_skip "Documentation (docs:check)" "needs npm and 'npm ci' in frontend/"
     SKIPPED+=("Documentation (docs:check)")
     MISSING+=("Documentation (docs:check)")
+elif want="$(node -p "require('${REPO_ROOT}/frontend/package.json').devEngines.packageManager.version")" &&
+    [[ "$(npm --version)" != "$want" ]]; then
+    # npm refuses to run in frontend/ under another version, so say which one is needed.
+    _log_failed "Documentation (docs:check)" "npm $(npm --version) found, frontend/ needs npm ${want}: npm install -g npm@${want}"
+    FAILED+=("Documentation (docs:check)")
 else
     rc=0
     _run_quiet npm --prefix "${REPO_ROOT}/frontend" run --silent docs:check || rc=$?
