@@ -1,0 +1,60 @@
+# Full quality gates in strict mode: a check skipped for a missing tool fails.
+name: quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HERACLES_QUALITY_STRICT: "1"
+      # Changed-line coverage compares against the pull request base, or the previous main.
+      QUALITY_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks and the changed-line coverage read the history.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            proto/go.sum
+            tools/*/go.sum
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+
+      - name: Install shellcheck at the pinned version
+        run: |
+          version="$(awk -F'"' '/^shellcheck *=/ { print $2 }' quality.toml)"
+          curl -sSfL "https://github.com/koalaman/shellcheck/releases/download/v${version}/shellcheck-v${version}.linux.x86_64.tar.xz" | tar -xJ
+          sudo install "shellcheck-v${version}/shellcheck" /usr/local/bin/shellcheck
+
+      - name: Go gate
+        run: bash scripts/go-quality.sh
+
+      - name: Proto gate
+        run: bash scripts/proto-quality.sh
+
+      - name: Python gate
+        run: bash scripts/python-quality.sh
+
+      - name: Repo-wide gate
+        run: bash scripts/repo-quality.sh
+
+      - name: Upload coverage profiles
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: target/coverage/
+          if-no-files-found: ignore

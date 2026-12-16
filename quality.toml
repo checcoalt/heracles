@@ -1,0 +1,30 @@
+# Quality-gate thresholds and tool versions, read only by scripts/*-quality.sh.
+# Coverage floors are ratchets: raise them as coverage grows, never lower them to pass.
+
+[quality]
+# Go statement coverage floors, in percent: whole module, every package, and the
+# statements added or changed against the diff base (QUALITY_BASE, default origin/main).
+go_total_coverage = 80.0
+go_package_coverage = 80.0
+go_diff_coverage = 80.0
+# Files dropped from the coverage denominator: code that only runs on a real host
+# with privileges or a daemon (T4), and the e2e harness lifecycle that only the
+# root-only suite runs. Comma-separated, module-relative paths.
+go_coverage_exclude = "adapters/netlink/client.go,adapters/dot11/client.go,adapters/socketcan/client.go,adapters/packetcap/client.go,cmd/heracles/main.go,harness/server.go,harness/build.go"
+# Go modules the Go gate skips: generated code, checked by the proto gate instead.
+go_module_exclude = "proto"
+# Python coverage floors, in percent, per project (a directory with pyproject.toml):
+# lines and branches of the whole project, lines of every package directory, and the
+# lines added or changed against the diff base.
+python_line_coverage = 80.0
+python_branch_coverage = 70.0
+python_package_coverage = 80.0
+python_diff_coverage = 80.0
+# Files dropped from the Python coverage denominator: code that runs only in the image
+# against a real daemon, device or library (T4). Comma-separated, repository-relative.
+python_coverage_exclude = ""
+
+[tools]
+# Tools not managed by tools/<name>/go.mod. The gate warns when the local version differs.
+shellcheck = "0.11.0"
+mkdocs_material = "9.6.21"

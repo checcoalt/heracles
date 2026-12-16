@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: If you use Heracles in your research, please cite the paper below.
+title: Heracles
+type: software
+authors:
+  - family-names: Altiero
+    given-names: Francesco
+    affiliation: University of Naples Federico II
+  - family-names: Cotroneo
+    given-names: Domenico
+    affiliation: University of North Carolina at Charlotte
+repository-code: https://github.com/checcoalt/heracles
+license: AGPL-3.0-or-later
+keywords:
+  - cyber range
+  - operational technology
+  - industrial control systems
+  - network emulation
+  - autonomous agents
+preferred-citation:
+  type: article
+  title: "Heracles: An AI-Enabled Hybrid Cyber Range for OT Security"
+  authors:
+    - family-names: Altiero
+      given-names: Francesco
+    - family-names: Cotroneo
+      given-names: Domenico
+  year: 2026
+  month: 12
+  journal: arXiv preprint
+  identifiers:
+    - type: other
+      value: "arXiv:2612.01987"
+  doi: 10.48550/arXiv.2612.01987
+  url: https://arxiv.org/abs/2612.01987

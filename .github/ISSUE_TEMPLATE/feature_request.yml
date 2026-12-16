@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a new capability or a change to an existing one.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: experiment
+    attributes:
+      label: The experiment it enables
+      description: What you want to study or run, and what Heracles cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How you would like it to work, from the point of view of a scenario author.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

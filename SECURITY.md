@@ -1,0 +1,29 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please do not open a public issue for a security vulnerability. Report it privately through GitHub:
+on the repository's **Security** tab, choose **Report a vulnerability**. Include the affected component,
+the steps to reproduce it, and its impact.
+
+We will acknowledge the report as soon as we can, keep you informed while we work on a fix, and credit you
+in the fix unless you prefer otherwise.
+
+## Supported versions
+
+Heracles has no releases yet. Security fixes go to the `main` branch.
+
+## Scope and known limits
+
+Heracles runs the nodes of a scenario as containers and virtual machines on one host. When you assess a
+report, keep in mind these documented limits, which are design choices rather than vulnerabilities:
+
+- **Shared kernel.** The containers of a scenario share the host kernel. Run experiments with untrusted
+  software, including AI agents, on a dedicated host or virtual machine.
+- **No isolation between scenarios.** Scenarios running on the same host are not isolated from each other.
+  For example, a node with Internet access may reach the subnet of another scenario.
+- **Privileged control plane.** The control plane manages containers through the host's Docker daemon,
+  which gives it administrative control over the host. Scenario nodes have no access to it.
+
+A way for a scenario node, a scenario file or an AI agent to escape these limits, for example by reaching
+the host, the Docker daemon or the control plane, is in scope.

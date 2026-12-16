@@ -1,0 +1,9 @@
+# Gate reports, coverage profiles and the built documentation site.
+target/
+# Python environments and caches.
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage

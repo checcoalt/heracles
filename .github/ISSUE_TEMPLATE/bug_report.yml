@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in Heracles does not work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest scenario or sequence of commands that shows the problem.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Heracles version
+      description: The commit hash (`git rev-parse --short HEAD`) or the release.
+    validations:
+      required: true
+  - type: textarea
+    id: host
+    attributes:
+      label: Host
+      description: Linux distribution and kernel (`uname -r`), Docker version, and whether the host is WSL2 or a virtual machine.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines. Remove credentials and any data you do not want to make public.
+      render: text

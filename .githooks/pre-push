@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs the fast quality gates for the parts of the repository the push touches.
+# CI runs the full gates; bypass once with 'git push --no-verify'.
+
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+export HERACLES_QUALITY_STRICT=1
+# shellcheck source=scripts/utils.sh
+source scripts/utils.sh
+
+# Compare against the remote branch being pushed to, falling back to origin/main.
+remote="$1"
+base="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || echo "${remote}/main")"
+export QUALITY_BASE="$base"
+changed="$(git diff --name-only "$base"...HEAD 2>/dev/null || git ls-files)"
+
+failed=()
+if grep -qE '^(backend/|tools/|quality\.toml|scripts/go-quality\.sh|scripts/utils\.sh)' <<< "$changed"; then
+    bash scripts/go-quality.sh --fast || failed+=(go)
+fi
+# Each Python project whose files changed, or all of them when the gate itself changed.
+if grep -qE '^(tools/python/|scripts/python-quality\.sh|scripts/python-coverage\.py|scripts/utils\.sh|quality\.toml)' <<< "$changed"; then
+    bash scripts/python-quality.sh --fast || failed+=(python)
+else
+    while IFS= read -r project; do
+        bash scripts/python-quality.sh --fast --dir "$project" || failed+=("python:${project}")
+    # node-runner's tests cover openplc-runner's files too.
+    done < <(grep -oE '^(runners/(node-runner|qemu-runner|openplc-runner)|sdk/python)/' <<< "$changed" \
+        | sed 's|^runners/openplc-runner/$|runners/openplc-runner/\nrunners/node-runner/|' | sort -u)
+fi
+if grep -qE '^(proto/|tools/(buf|protoc-gen-[a-z-]+)/|scripts/(proto-quality|gen-python-sdk)\.sh|scripts/utils\.sh|sdk/python/(src/heracles/v1/|uv\.lock))' <<< "$changed"; then
+    bash scripts/proto-quality.sh || failed+=(proto)
+fi
+bash scripts/repo-quality.sh --fast || failed+=(repo)
+
+if [[ ${#failed[@]} -gt 0 ]]; then
+    _log_failed "pre-push" "quality gates failed: ${failed[*]}" >&2
+    _log_more "Fix them, or bypass once with 'git push --no-verify'." >&2
+    exit 1
+fi
+_log_pass "pre-push" "quality gates passed"

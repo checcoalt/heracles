@@ -1,0 +1,17 @@
+# The Python quality gate's tools that need no project environment, pinned exactly.
+# scripts/python-quality.sh runs them with `uv run --project tools/python --frozen`.
+# mypy, pytest and import-linter run in each project's own environment, pinned by its
+# uv.lock; this mypy serves only projects without an environment (no [project] table).
+[project]
+name = "heracles-python-tools"
+version = "0"
+requires-python = ">=3.13"
+dependencies = [
+    "mypy==2.1.0",
+    "pip-audit==2.10.1",
+    "ruff==0.17.7",
+    "vulture==2.16",
+]
+
+[tool.uv]
+package = false
