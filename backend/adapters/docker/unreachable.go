@@ -1,0 +1,14 @@
+package docker
+
+import "github.com/moby/moby/client"
+
+// DaemonUnreachable reports whether err, returned by any Client method,
+// means the daemon could not be reached at all, as opposed to a request it
+// answered with an error: its socket is missing or refuses the connection,
+// the socket's permissions keep this process out, its host does not resolve
+// or does not answer the connection in time, or its TLS setup rejects the
+// client. A request the daemon accepted and never answered ends with the
+// caller's context error instead, and is not one of these.
+func DaemonUnreachable(err error) bool {
+	return client.IsErrConnectionFailed(err)
+}
