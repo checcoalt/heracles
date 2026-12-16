@@ -23,6 +23,25 @@ python_diff_coverage = 80.0
 # Files dropped from the Python coverage denominator: code that runs only in the image
 # against a real daemon, device or library (T4). Comma-separated, repository-relative.
 python_coverage_exclude = ""
+# TypeScript (frontend/) coverage floors, in percent: lines and branches of src/, lines
+# and branches of every top-level folder of src/ (name=pct; an unlisted folder takes the
+# whole-app floor), and the lines added or changed against the diff base.
+typescript_line_coverage = 83.0
+typescript_branch_coverage = 79.0
+typescript_folder_line_coverage = "api=70.0,app=44.0,components=91.0,features=81.0,format=98.0,hooks=94.0,icons=99.0,screens=83.0,storage=99.0"
+typescript_folder_branch_coverage = "api=74.0,app=69.0,components=87.0,features=82.0,format=85.0,hooks=75.0,icons=84.0,screens=77.0,storage=99.0"
+typescript_diff_coverage = 80.0
+# Files dropped from the TypeScript coverage denominator: the entry points that only a
+# browser loads. Comma-separated globs, relative to frontend/.
+typescript_coverage_exclude = "src/main.tsx,src/docsSite/**"
+# Copy-paste ceiling of src/ in percent of lines (jscpd), a ratchet: lower it as
+# duplication drops, never raise it to pass.
+typescript_duplication_ceiling = 1.3
+# eslint warnings allowed, a ratchet: the testing-library findings in tests that predate
+# its rules. Lower it as the tests are rewritten.
+typescript_warning_ceiling = 320
+# The lowest npm audit severity that fails the gate.
+typescript_audit_level = "high"
 
 [tools]
 # Tools not managed by tools/<name>/go.mod. The gate warns when the local version differs.

@@ -32,6 +32,10 @@ fi
 if grep -qE '^(proto/|tools/(buf|protoc-gen-[a-z-]+)/|scripts/(proto-quality|gen-python-sdk)\.sh|scripts/utils\.sh|sdk/python/(src/heracles/v1/|uv\.lock))' <<< "$changed"; then
     bash scripts/proto-quality.sh || failed+=(proto)
 fi
+# The frontend's tests read docs/ (help links to headings) and tutorials/.
+if grep -qE '^(frontend/|docs/|tutorials/|quality\.toml|scripts/(typescript-quality\.sh|typescript-coverage\.py|check-design-tokens\.py|utils\.sh))' <<< "$changed"; then
+    bash scripts/typescript-quality.sh --fast || failed+=(typescript)
+fi
 bash scripts/repo-quality.sh --fast || failed+=(repo)
 
 if [[ ${#failed[@]} -gt 0 ]]; then

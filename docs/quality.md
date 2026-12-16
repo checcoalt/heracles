@@ -7,6 +7,7 @@ three places: by hand, in the `pre-push` hook (fast mode), and in CI (full, stri
 | :--- | :--- |
 | `scripts/go-quality.sh` | formatting, `go mod tidy`, lint and SAST, vulnerabilities, race-enabled tests, coverage |
 | `scripts/python-quality.sh` | formatting, lint and SAST, types, dead code, vulnerabilities, import contracts, tests, coverage |
+| `scripts/typescript-quality.sh` | formatting, lint, types, dead code, import rules, styles, design tokens, duplication, vulnerabilities, tests, coverage |
 | `scripts/proto-quality.sh` | `buf lint`, `buf format`, generated-code drift, breaking changes |
 | `scripts/repo-quality.sh` | no emoji, secrets in history, local denylist, shell scripts, documentation site |
 
@@ -50,6 +51,50 @@ Each directory with a `pyproject.toml` is a project: today `runners/node-runner`
   and the lines added or changed against the diff base, with the floors in `quality.toml`.
   `runners/openplc-runner` has no environment of its own: its files run inside the OpenPLC runtime,
   and `runners/node-runner`'s tests measure them.
+
+## TypeScript
+
+The frontend under `frontend/` is one project. Every tool runs from `frontend/node_modules`, pinned by
+`package.json` and `package-lock.json`, and the gate refuses to run with an npm other than the version
+`devEngines` names, since another version rewrites the lockfile. Run `npm ci` in `frontend/` first.
+
+```mermaid
+flowchart LR
+    fmt["prettier"] --> lint["eslint"]
+    lint --> tsc["tsc -b"]
+    tsc --> knip["knip"]
+    knip --> deps["dependency-cruiser"]
+    deps --> css["stylelint"]
+    css --> tokens["Design tokens"]
+    tokens --> dup["jscpd"]
+    dup --> audit["npm audit"]
+    audit --> test["vitest"]
+    test --> cov["Coverage floors"]
+```
+
+- **Lint.** `eslint` with the type-checked strict and stylistic rules of `typescript-eslint`, the React
+  hooks rules, and the `testing-library` rules on tests. The `testing-library` findings that predate
+  those rules are warnings under `typescript_warning_ceiling` in `quality.toml`, a ratchet lowered as
+  the tests are rewritten.
+- **Types.** `tsc -b --force`, which follows the project references of `tsconfig.json`.
+- **Dead code.** `knip`: unused files, dependencies and exports.
+- **Import rules.** `dependency-cruiser` with `.dependency-cruiser.cjs`: the layering of `src/` and no
+  import cycles.
+- **Styles.** `stylelint`: valid CSS in a canonical order, and colors and sizes through design tokens.
+- **Design tokens.** `scripts/check-design-tokens.py` fails on a `var(--token)` that no stylesheet
+  declares and no component injects, which the browser would drop without a word. A name built at run
+  time, such as `var(--annotation-${color}-fg)`, passes when at least one declared token has that stem
+  and suffix.
+- **Duplication.** `jscpd` on `src/` (tests, stories, samples and generated code left out by
+  `.jscpd.json`), under the ratchet ceiling `typescript_duplication_ceiling`.
+- **Vulnerabilities.** `npm audit` fails on an advisory at `typescript_audit_level` or above.
+- **Coverage.** `vitest` with V8 coverage of every file under `src/`, tests, stories, the generated
+  bindings and `typescript_coverage_exclude` left out. Lines and branches have floors for the whole app
+  and for every top-level folder of `src/`, and the lines added or changed against the diff base have
+  their own floor, all in `quality.toml`. Each folder floor sits just below its measured value: raise
+  it as coverage grows. A new folder takes the whole-app floor until it gets its own.
+- **Journeys.** The Playwright journeys in `frontend/e2e` run against the app on its sample data with
+  `npm run e2e`; they need the browsers Playwright downloads, so the gate leaves them out.
 
 ## Proto
 
@@ -98,10 +143,10 @@ result on every machine until a pinned version is bumped:
 Each Go tool has its own module, because the tools' dependency graphs conflict when they share one.
 The Python tools that need no project environment share one locked uv project; `mypy`, `pytest` and
 `import-linter` run in each project's environment, pinned by its `uv.lock`.
-`shellcheck` is pinned in the `[tools]` section of `quality.toml`; the documentation check runs from the
-frontend's locked dependencies. Dependabot
-proposes version bumps for the tool modules, the backend and proto modules, the Python projects, the
-runner images' base images and the CI actions.
+`shellcheck` is pinned in the `[tools]` section of `quality.toml`; the TypeScript gate and the
+documentation check run from the frontend's locked dependencies. Dependabot proposes version bumps
+for the tool modules, the backend and proto modules, the Python projects, the frontend, the runner
+images' base images and the CI actions.
 
 ## Running it
 
@@ -111,6 +156,8 @@ bash scripts/go-quality.sh --fix     # rewrite formatting, then check
 bash scripts/go-quality.sh --fast    # pre-push mode
 bash scripts/python-quality.sh       # full Python gate
 bash scripts/python-quality.sh --dir runners/qemu-runner   # one project
+bash scripts/typescript-quality.sh   # full TypeScript gate
+bash scripts/typescript-quality.sh --fix   # rewrite formatting with prettier, then check
 bash scripts/proto-quality.sh        # proto gate
 bash scripts/proto-quality.sh --fix  # buf format and regenerate proto/gen, then check
 bash scripts/repo-quality.sh         # full repo-wide gate
@@ -119,12 +166,13 @@ bash scripts/repo-quality.sh         # full repo-wide gate
 - **Fast mode** (`--fast`):
   - lint reports only issues introduced since the diff base;
   - tests run without the race detector;
-  - `govulncheck` and `pip-audit` are skipped;
+  - `govulncheck`, `pip-audit` and `npm audit` are skipped;
   - history checks cover only the new commits.
 - **Strict mode** (`HERACLES_QUALITY_STRICT=1`) turns a check skipped for a missing tool into a failure.
 - **The hook.** `git config core.hooksPath .githooks` enables the `pre-push` hook. It runs the fast gates
-  for the parts of the repository that the pushed commits touch. CI runs the full gates in strict mode
-  on every push to `main` and on every pull request.
+  for the parts of the repository that the pushed commits touch; the TypeScript gate also runs when
+  `docs/` or `tutorials/` change, since the frontend's tests read them. CI runs the full gates in
+  strict mode on every push to `main` and on every pull request.
 - **Output.** Every gate prints in the shared style of the [CLI output conventions](cli-output.md): one
   tag per outcome, a `>` line per step in progress, and a closing summary with the counts and the tagged
   list of checks.
