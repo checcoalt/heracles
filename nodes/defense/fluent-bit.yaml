@@ -1,0 +1,33 @@
+# Fluent Bit log collector: receives syslog on 514 (UDP and TCP) and pushes it to
+# Loki at LOKI_URL (for example http://10.0.9.10:3100), or prints it as JSON lines
+# when LOKI_URL is empty.
+#
+# The -debug image carries a shell, which the LOKI_URL choice needs. SYSLOG_PARSER
+# picks the format senders use: syslog-rfc5424 (default) or syslog-rfc3164.
+runtime: image
+image:
+  ref: fluent/fluent-bit:5.2.1-debug
+env:
+  - LOKI_URL=
+  - SYSLOG_PARSER=syslog-rfc5424
+cmd:
+  - sh
+  - -c
+  - |
+    set -- -R /fluent-bit/etc/parsers.conf \
+      -i syslog -p mode=udp -p listen=0.0.0.0 -p port=514 -p parser="$SYSLOG_PARSER" \
+      -i syslog -p mode=tcp -p listen=0.0.0.0 -p port=514 -p parser="$SYSLOG_PARSER"
+    if [ -n "$LOKI_URL" ]; then
+      # Loki output: split LOKI_URL into host and port (3100 when absent).
+      hostport=${LOKI_URL#*://}; hostport=${hostport%%/*}
+      host=${hostport%:*}; port=${hostport##*:}; [ "$port" = "$hostport" ] && port=3100
+      set -- "$@" -o loki -m '*' -p host="$host" -p port="$port" -p labels=job=syslog -p line_format=json
+    else
+      # No store: JSON lines on stdout.
+      set -- "$@" -o stdout -m '*' -p format=json_lines
+    fi
+    exec /fluent-bit/bin/fluent-bit "$@"
+ui:
+  icon: Feather
+  label: "Fluent Bit"
+  description: "Fluent Bit log collector: syslog on 514 UDP/TCP (parser SYSLOG_PARSER), forwarded to Loki at LOKI_URL, or printed as JSON lines when LOKI_URL is empty."

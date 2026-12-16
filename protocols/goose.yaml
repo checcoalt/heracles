@@ -1,0 +1,122 @@
+# IEC 61850 GOOSE, positional mode: a publisher multicasts a dataset of typed
+# values as layer-2 frames, a subscriber receives it. See
+# runners/node-runner/src/runner/protocols/goose.py for the implementation.
+#
+# A GOOSE dataset carries no names on the wire, only an ordered list of typed
+# values, so a signal's address is its dataset position plus its value type.
+# A publisher's positions must be contiguous from 0 without duplicates; a
+# subscriber may map any members, each once (the backend and the runner check
+# this; a single address pattern cannot). `iface` must name a dedicated scenario link interface, never a
+# node's default Docker interface. A publisher tags every frame with 802.1Q.
+id: goose
+ui:
+  icon: Zap
+  label: "GOOSE"
+
+runtime:
+  module: runner.protocols.goose
+  class: GooseStack
+
+roles:
+  - id: publisher
+    label: "Publisher"
+    description: "Multicasts this node's mapped signals as a GOOSE dataset (heartbeat plus burst on change)."
+  - id: subscriber
+    label: "Subscriber"
+    description: "Receives a GOOSE dataset and writes its values into this node's mapped signals."
+
+config:
+  - key: iface
+    label: "Network interface"
+    kind: string
+    required: true
+  - key: dst_mac
+    label: "Destination MAC"
+    kind: string
+    required: true
+    default: "01:0c:cd:01:00:01"
+    # The GOOSE multicast range, 01:0c:cd:01:00:00..01:0c:cd:01:01:ff.
+    pattern: "^01:0[cC]:[cC][dD]:01:0[01]:[0-9a-fA-F]{2}$"
+  - key: appid
+    # Parsed by the runner with int(value, 0), so hex ("0x1000") or decimal
+    # without a leading zero; the backend bounds it to the GOOSE range 0..0x3FFF.
+    label: "APPID"
+    kind: string
+    required: true
+    default: "0x1000"
+    pattern: "^(0[xX][0-9a-fA-F]{1,4}|0|[1-9][0-9]{0,4})$"
+  - key: gocbref
+    label: "GoCB reference"
+    kind: string
+    required: true
+  - key: dataset_ref
+    label: "Dataset reference"
+    kind: string
+    required: true
+  - key: analog_deadband
+    # A `real` value must move by more than this to count as a change and
+    # start a retransmission burst; 0 makes any drift one, so a dataset
+    # carrying a continuously changing analog bursts every few milliseconds.
+    label: "Analog deadband"
+    kind: float
+    default: "0"
+    min: 0
+    roles: [publisher]
+  - key: vlan_id
+    # The 802.1Q VLAN id of every frame; 0 is a priority-only tag.
+    label: "VLAN id"
+    kind: integer
+    default: "0"
+    min: 0
+    max: 4094
+    roles: [publisher]
+  - key: vlan_priority
+    label: "VLAN priority"
+    kind: integer
+    default: "4"
+    min: 0
+    max: 7
+    roles: [publisher]
+  - key: go_id
+    # The GoCB's GoID every frame carries; unset, the gocbref, the
+    # standard's default value.
+    label: "GoID"
+    kind: string
+    roles: [publisher]
+  - key: conf_rev
+    # The configuration revision every frame carries; a real IED bumps it
+    # whenever its data set changes.
+    label: "Configuration revision"
+    kind: integer
+    default: "1"
+    min: 1
+    max: 4294967295
+    roles: [publisher]
+
+signals:
+  label: "Dataset values"
+  address:
+    template: "goose:{position}:{type}"
+    pattern: "^goose:\\d+:(bool|real|int|dbpos|quality|timestamp)$"
+  fields:
+    - key: position
+      label: "Position"
+      kind: integer
+      min: 0
+    - key: type
+      label: "Type"
+      kind: enum
+      default: bool
+      options:
+        - value: bool
+          label: "Bool"
+        - value: real
+          label: "Real (float32)"
+        - value: int
+          label: "Int (int32)"
+        - value: dbpos
+          label: "Dbpos (double-point position: 0 intermediate, 1 off, 2 on, 3 bad)"
+        - value: quality
+          label: "Quality (13-bit bit-string)"
+        - value: timestamp
+          label: "Timestamp (UtcTime, seconds)"

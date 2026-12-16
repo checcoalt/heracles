@@ -1,0 +1,16 @@
+# Tutorial catalog: the sections and chapters the tutorial pages list, in
+# reading order. A chapter's Markdown is chapters/<section id>/<slug>.md and
+# its number is its position in the section. The scenario templates a
+# chapter embeds are named by its heracles-scenario blocks, never here.
+# Loaded by backend/domain/tutorial.
+sections:
+  - id: getting-started
+    title: Getting Started
+    description: >-
+      Where the guided tutorials of Heracles will appear: chapters that each
+      come with a ready scenario you can open, deploy and change.
+    chapters:
+      - slug: about-the-tutorials
+        title: About the Tutorials
+        subtitle: What a guided chapter is, and what to read until the first ones are published
+        topics: [Tutorials, Scenarios, Diagnostics]

@@ -1,0 +1,17 @@
+# OpenSearch Dashboards web UI on 5601, published on the host.
+#
+# Set OPENSEARCH_HOSTS on the instance to the opensearch node's address; the
+# security plugin is off, matching the opensearch type.
+runtime: image
+image:
+  ref: opensearchproject/opensearch-dashboards:3.10.0
+env:
+  - OPENSEARCH_HOSTS=["http://opensearch:9200"]
+  - DISABLE_SECURITY_DASHBOARDS_PLUGIN=true
+published_ports:
+  - 5601:5601/tcp
+url: "http://localhost:5601"
+ui:
+  icon: LayoutDashboard
+  label: "OpenSearch Dashboards"
+  description: "OpenSearch Dashboards 3.10 on port 5601 (published). Set OPENSEARCH_HOSTS to the opensearch node's address, for example [\"http://10.0.9.20:9200\"]."

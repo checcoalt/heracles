@@ -1,0 +1,16 @@
+# InfluxDB time-series database container node.
+#
+# runtime: image referencing influxdb:2.7.12, pinned rather than :latest -- v3
+# replaces the DOCKER_INFLUXDB_INIT_* setup env vars and the Flux query
+# language Grafana's datasource depends on. A time-series database host deployed into the scenario network to
+# store process signals, telemetry, and metrics.
+runtime: image
+image:
+  ref: influxdb:2.7.12
+published_ports:
+  - 8086:8086/tcp
+url: "http://localhost:8086"
+ui:
+  label: InfluxDB
+  icon: database
+  description: "InfluxDB time-series database container for storing process signals, telemetry, and metrics."

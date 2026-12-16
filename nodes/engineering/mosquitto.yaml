@@ -1,0 +1,31 @@
+# Eclipse Mosquitto MQTT broker: the dedicated broker of a plant's MQTT
+# traffic, as an edge or SCADA server runs it, for the scenario's mqtt client
+# bindings (plain, JSON or Sparkplug B) and real MQTT devices alike.
+#
+# Mosquitto 2.0 serves only local connections unless configured, so the build
+# writes a mosquitto.conf with a listener on 1883 and no persistence; its
+# authentication is chosen at start. Seeding a plaintext users file
+# ("name:password" per line) at /mosquitto/config/users makes the broker hash
+# it with mosquitto_passwd and refuse anonymous clients; without it, the
+# broker accepts anyone, as many plant brokers do. The image's entrypoint
+# starts as root, chowns /mosquitto and drops to the mosquitto user, which
+# then opens the password file: the file is 0600 and owned by mosquitto, and
+# the node keeps CHOWN, SETUID and SETGID, which the deployer's CapDrop ALL
+# would otherwise take.
+runtime: image
+image:
+  build:
+    dockerfile: |
+      FROM eclipse-mosquitto:2.0.22
+      RUN printf '%s\n' 'listener 1883' 'persistence false' 'log_dest stdout' 'include_dir /tmp/conf.d' \
+            > /mosquitto/config/mosquitto.conf
+      CMD ["sh", "-c", "mkdir -p /tmp/conf.d && if [ -s /mosquitto/config/users ]; then cp /mosquitto/config/users /tmp/passwd && chmod 0600 /tmp/passwd && mosquitto_passwd -U /tmp/passwd && chown mosquitto:mosquitto /tmp/passwd && printf 'allow_anonymous false\\npassword_file /tmp/passwd\\n' > /tmp/conf.d/auth.conf; else printf 'allow_anonymous true\\n' > /tmp/conf.d/auth.conf; fi && exec mosquitto -c /mosquitto/config/mosquitto.conf"]
+security:
+  cap_add:
+    - CHOWN
+    - SETUID
+    - SETGID
+ui:
+  icon: Radio
+  label: "Mosquitto MQTT broker"
+  description: "Eclipse Mosquitto 2.0 MQTT broker on port 1883 for the scenario's MQTT clients (plain, JSON, Sparkplug B). Anonymous unless a users file (name:password per line) is seeded at /mosquitto/config/users."

@@ -1,0 +1,29 @@
+# Zeek network security monitor on a capture interface, typically the
+# destination of a switch's `network_device.mirrors` span port.
+#
+# Logs are JSON lines in /var/log/zeek (conn, dns, http, modbus, dnp3, ...), ready
+# for a log collector. -C ignores checksums: veth offload leaves them unset on
+# captured packets. The OT parsers of CISA's ICSNPP are not included here.
+#
+# The container starts before its links exist: the command waits for CAPTURE_IFACE.
+runtime: image
+image:
+  ref: zeek/zeek:8.0.12
+env:
+  - CAPTURE_IFACE=eth1
+cmd:
+  - sh
+  - -c
+  - |
+    until [ -e "/sys/class/net/$CAPTURE_IFACE" ]; do sleep 1; done
+    mkdir -p /var/log/zeek && cd /var/log/zeek
+    exec zeek -C -i "$CAPTURE_IFACE" local LogAscii::use_json=T
+# Packet capture in promiscuous mode on a span port.
+security:
+  cap_add:
+    - NET_RAW
+    - NET_ADMIN
+ui:
+  icon: ScanEye
+  label: "Zeek"
+  description: "Zeek 8.0 LTS network monitor on CAPTURE_IFACE (default eth1), for example a switch's mirror port. JSON logs in /var/log/zeek, including Modbus and DNP3."

@@ -1,0 +1,181 @@
+# Modbus TCP: server publishes this node's mapped signals, client polls a
+# remote's. See runners/node-runner/src/runner/protocols/modbus.py for the implementation.
+id: modbus_tcp
+ui:
+  icon: Network
+  label: "Modbus TCP"
+
+runtime:
+  module: runner.protocols.modbus
+  class: ModbusStack
+
+roles:
+  - id: server
+    label: "Server"
+    description: "Binds the endpoint and publishes this node's mapped signals to clients."
+  - id: client
+    label: "Client"
+    description: "Connects to a remote server and polls its mapped signals."
+
+config:
+  - key: host
+    # A server binds every interface unless overridden (see
+    # runner.node._DEFAULT_BIND_HOST) — its own address already comes from
+    # the node's network interfaces, not from this binding — so only a
+    # client, which must dial a specific remote, needs this field.
+    label: "Host"
+    kind: string
+    required: true
+    roles: [client]
+  - key: port
+    label: "Port"
+    kind: integer
+    required: true
+    default: "502"
+    min: 1
+    max: 65535
+  - key: device_id
+    # The unit id a client addresses. A server answers every unit id, as
+    # most Modbus TCP devices do, so the field is client-only.
+    label: "Unit id"
+    kind: integer
+    default: "1"
+    min: 0
+    max: 247
+    roles: [client]
+  - key: interval
+    # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
+    # string — runner.node parses it with float(), unlike the plant/controller
+    # step fields, which the Go side parses with time.ParseDuration.
+    label: "Poll/publish interval"
+    kind: float
+    unit: s
+    default: "1.0"
+    # The runner rejects a non-positive interval (runner.node._positive).
+    min: 0.001
+  - key: timeout
+    # Per-request client timeout in float seconds; left empty, pymodbus's own
+    # 3 s default applies. A silent peer costs one timeout per poll cycle.
+    label: "Request timeout"
+    kind: float
+    unit: s
+    min: 0.001
+    roles: [client]
+  - key: byte_order
+    # How a register value's bytes and words are ordered; real devices
+    # disagree, so a client must match the device it polls and a server the
+    # clients it emulates for. A 16-bit value only sees the byte swap.
+    label: "Byte order"
+    kind: enum
+    default: ABCD
+    options:
+      - value: ABCD
+        label: "ABCD (big-endian)"
+      - value: CDAB
+        label: "CDAB (word swap)"
+      - value: BADC
+        label: "BADC (byte swap)"
+      - value: DCBA
+        label: "DCBA (little-endian)"
+  - key: register_map
+    # Serves an openplc node at OpenPLC Runtime v4's own Modbus addresses,
+    # derived from its io map, instead of the binding's signals (which must
+    # then be empty); the backend refuses it anywhere else.
+    label: "Register map"
+    kind: enum
+    roles: [server]
+    options:
+      - value: openplc
+        label: "OpenPLC native map (openplc nodes only)"
+  # Read Device Identification (function 43/14): what the server answers
+  # when a scanner or an engineering tool asks which device it is. Unset,
+  # the runner answers as a generic device, never as the library.
+  - key: vendor_name
+    label: "Vendor name"
+    kind: string
+    roles: [server]
+  - key: product_code
+    label: "Product code"
+    kind: string
+    roles: [server]
+  - key: revision
+    label: "Revision"
+    kind: string
+    roles: [server]
+  - key: vendor_url
+    label: "Vendor URL"
+    kind: string
+    roles: [server]
+  - key: product_name
+    label: "Product name"
+    kind: string
+    roles: [server]
+  - key: model_name
+    label: "Model name"
+    kind: string
+    roles: [server]
+
+signals:
+  label: "Registers"
+  address:
+    # Direction is `input` (backend -> wire, the default) or `output` (wire ->
+    # backend, a client-writable point); `ir`/`di` have no write function code
+    # in real Modbus, so the runner and the backend reject `output` on them.
+    # A register is int16 unless typed (`auto` names the space's default:
+    # int16 for hr/ir, a bit for coil/di) and carries raw * scale; a 32-bit
+    # type spans offset and offset+1. The runner and the backend accept the
+    # qualifiers in any order; the pattern is advisory (see AddressSchema).
+    template: "{space}:{offset}:{direction}:{dtype}:{scale}"
+    pattern: "^(hr|ir|coil|di):\\d+(:(input|output|auto|bool|int16|uint16|int32|uint32|float32|[-+0-9.eE]+))*$"
+  fields:
+    - key: space
+      label: "Space"
+      kind: enum
+      options:
+        - value: hr
+          label: "Holding register"
+        - value: ir
+          label: "Input register (read-only on the wire)"
+        - value: coil
+          label: "Coil (bit)"
+        - value: di
+          label: "Discrete input (bit, read-only on the wire)"
+    - key: offset
+      label: "Offset"
+      kind: integer
+      min: 0
+      max: 65535
+    - key: direction
+      label: "Direction"
+      kind: enum
+      default: input
+      options:
+        - value: input
+          label: "Input (sent on the wire)"
+        - value: output
+          label: "Output (received from the wire, client-writable)"
+    - key: dtype
+      label: "Type"
+      kind: enum
+      default: auto
+      options:
+        - value: auto
+          label: "Auto (int16 register / bit)"
+        - value: int16
+          label: "INT16 (one register)"
+        - value: uint16
+          label: "UINT16 (one register)"
+        - value: int32
+          label: "INT32 (two registers)"
+        - value: uint32
+          label: "UINT32 (two registers)"
+        - value: float32
+          label: "FLOAT32 (two registers)"
+        - value: bool
+          label: "Bit (coil, discrete input)"
+    - key: scale
+      # Engineering value = raw register value * scale (e.g. 0.1 for a
+      # temperature in tenths of a degree); a bit takes only 1.
+      label: "Scale"
+      kind: float
+      default: "1"

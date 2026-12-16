@@ -1,0 +1,22 @@
+# Private certificate authority (smallstep step-ca) on HTTPS 9000, with an ACME
+# provisioner: certificates for OPC UA, TLS services and OpenFlow over TLS.
+#
+# The image initializes the CA at first start from DOCKER_STEPCA_INIT_* and prints
+# the generated admin password once in the log; set DOCKER_STEPCA_INIT_PASSWORD to
+# choose it. Add the node's own address to DOCKER_STEPCA_INIT_DNS_NAMES so clients
+# can verify it. NET_BIND_SERVICE: the step-ca binary carries that file capability,
+# and exec fails without it in the bounding set.
+runtime: image
+image:
+  ref: smallstep/step-ca:0.30.2
+env:
+  - DOCKER_STEPCA_INIT_NAME=Heracles Scenario CA
+  - DOCKER_STEPCA_INIT_DNS_NAMES=localhost
+  - DOCKER_STEPCA_INIT_ACME=true
+security:
+  cap_add:
+    - NET_BIND_SERVICE
+ui:
+  icon: ShieldCheck
+  label: "step-ca"
+  description: "Private CA (smallstep step-ca) on HTTPS 9000 with an ACME provisioner. Initialized at first start; add this node's address to DOCKER_STEPCA_INIT_DNS_NAMES. The admin password is printed once in the log unless DOCKER_STEPCA_INIT_PASSWORD sets it."

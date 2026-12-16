@@ -1,0 +1,30 @@
+# DNS server: the scenario's own name service, and part of its attack
+# surface -- reconnaissance by zone lookups, record poisoning, exfiltration
+# through queries -- the way a real plant or office network's DNS is. Every
+# query is logged to the container's output, so a defender can watch them.
+#
+# runtime: dns -- the deployer generates a dnsmasq command line from the
+# `dns.records` zone and runs it as the container's entrypoint (so no cmd is
+# needed here). Each record maps a name to a target: an IPv4 address, a node
+# terminating exactly one link, or "node.iface" -- resolved to that link
+# endpoint's static address at deploy time, the way a real A record carries
+# an address, not a machine. The server is authoritative for these names
+# only: any other name is NXDOMAIN, never forwarded, so the scenario stays
+# closed. A node uses this server by naming it as its `resolver` (e.g.
+# `resolver: dns-1`).
+#
+# Capabilities: SETUID/SETGID, granted by the dns runtime itself (not
+# authored here), so dnsmasq drops from root to its own unprivileged user
+# after binding port 53, as it does on any real host.
+runtime: dns
+image:
+  packages:
+    base: debian:12.15-slim
+    apt:
+      - dnsmasq
+dns:
+  records: {}
+ui:
+  icon: signpost
+  label: "DNS Server"
+  description: "The scenario's own DNS (dnsmasq): answers only for the records you list in the DNS tab (each name pointing at a node, a node.iface or an IPv4 address) and NXDOMAIN for anything else, logging every query. Point a node at it with its DNS resolver field."

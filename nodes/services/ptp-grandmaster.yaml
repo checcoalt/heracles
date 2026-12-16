@@ -1,0 +1,33 @@
+# PTP grandmaster (IEEE 1588, linuxptp): announces itself as the best clock and
+# sends Sync on the Ethernet L2 transport (Ethertype 0x88F7), as substation and
+# industrial profiles do.
+#
+# Containers share the host's clock, so the grandmaster serves the host time and
+# never steers it. Delay mechanism E2E: the scenario's Linux bridges are not PTP
+# transparent clocks and drop the P2P peer-delay address (01-80-C2-00-00-0E).
+# Software timestamps: veth interfaces have no hardware clock.
+#
+# The container starts before its links exist: the command waits for PTP_IFACE.
+runtime: image
+image:
+  packages:
+    base: debian:12.15-slim
+    apt:
+      - linuxptp
+env:
+  - PTP_IFACE=eth1
+  - PTP_PRIORITY1=100
+cmd:
+  - sh
+  - -c
+  - |
+    until [ -e "/sys/class/net/$PTP_IFACE" ]; do sleep 1; done
+    exec ptp4l -i "$PTP_IFACE" -m -2 -E -S --priority1="$PTP_PRIORITY1" --summary_interval=2
+# Raw L2 frames.
+security:
+  cap_add:
+    - NET_RAW
+ui:
+  icon: Clock
+  label: "PTP Grandmaster"
+  description: "IEEE 1588 grandmaster (linuxptp) on the Ethernet L2 transport, E2E delay, software timestamps; serves the host clock on PTP_IFACE (default eth1). Lower PTP_PRIORITY1 wins the best-master election."

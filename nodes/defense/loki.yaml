@@ -1,0 +1,10 @@
+# Grafana Loki log store on HTTP 3100, with the image's single-binary filesystem
+# config. Collectors push to http://<this node>:3100; a grafana node queries it
+# as a Loki data source.
+runtime: image
+image:
+  ref: grafana/loki:3.7.11
+ui:
+  icon: ScrollText
+  label: "Loki"
+  description: "Grafana Loki 3.7 log store on HTTP 3100 (single binary, filesystem storage). Fed by the vector or fluent-bit collectors, queried from a grafana node."

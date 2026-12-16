@@ -1,0 +1,28 @@
+# Control logic: a PLC/controller node running the author's scan-cycle script
+# on the framework's scan interval.
+#
+# runtime: controller -- the framework owns the scan cycle; the author writes
+# only scan(io, dt) using the runner's function-block library (Pid, Pt1, ...
+# see runners/node-runner/src/runner/runtimes/blocks.py). No image: the controller runs
+# the runner.
+#
+# The framework stays agnostic about the control strategy: it does not
+# generate a script. This type points at the conventional path
+# files/controller.py -- write your scan cycle there. The script reaches its
+# field-bus pins through io.bus and the values only its protocols serve through
+# io.data. The inputs/outputs below are the only source of truth for the pins:
+# saving the script in the node config modal proposes the io.bus names it reads
+# or writes that are not declared (and declared pins it no longer uses), and
+# changes nothing until each proposal is accepted, so a fresh node starts with
+# no signals at all.
+#
+# Merge note: the instance overlays whole top-level blocks, so to point at a
+# different script, the instance restates the entire `controller:` block, not
+# just the `script` field.
+runtime: controller
+controller:
+  script: files/controller.py
+  step: 200ms
+ui:
+  label: "PLC Controller"
+  description: "Control-logic skeleton running a Python scan-cycle script (scan(io, dt)) on the framework's scan interval. Requires files/controller.py, which declares its field-bus pins as module constants, INPUTS = (...) and OUTPUTS = (...), tuples or lists of string literals Heracles reads from the script and the editor shows."

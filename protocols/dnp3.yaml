@@ -1,0 +1,126 @@
+# DNP3 (IEEE 1815-2012) over TCP: an outstation serves this node's points, a
+# master polls one and commands its outputs. See
+# runners/node-runner/src/runner/protocols/dnp3_stack.py for the implementation.
+#
+# A signal's address is "<group>:<index>", then, in any order, a direction
+# and (ai/ao) a scale: bi binary input, bo binary output, ai analog input,
+# ao analog output, counter. Analogs travel as 32-bit integers carrying
+# raw * scale, as many real outstations send them. On an outstation a bo/ao
+# `output` accepts the master's commands; on a master `input` points are
+# polled and bo/ao `output` points are commanded when their value changes.
+id: dnp3
+ui:
+  icon: Zap
+  label: "DNP3"
+
+runtime:
+  module: runner.protocols.dnp3_stack
+  class: Dnp3Stack
+
+roles:
+  - id: outstation
+    label: "Outstation"
+    description: "Serves this node's points to a master, with events in classes 1 (binary), 2 (analog) and 3 (counters), and takes its commands."
+  - id: master
+    label: "Master"
+    description: "Polls an outstation (integrity and event polls) and commands its binary and analog outputs."
+
+config:
+  - key: host
+    # A master dials the outstation; an outstation binds every interface.
+    label: "Outstation host"
+    kind: string
+    required: true
+    roles: [master]
+  - key: port
+    label: "Port"
+    kind: integer
+    required: true
+    default: "20000"
+    min: 1
+    max: 65535
+  - key: outstation_address
+    label: "Outstation link address"
+    kind: integer
+    default: "10"
+    min: 0
+    max: 65519
+  - key: master_address
+    label: "Master link address"
+    kind: integer
+    default: "1"
+    min: 0
+    max: 65519
+  - key: interval
+    # Outstation: how often it samples the node's points into its database
+    # (raising events); master: its event (class 1/2/3) poll period.
+    label: "Sync/poll interval"
+    kind: float
+    unit: s
+    default: "1.0"
+    min: 0.001
+  - key: integrity_interval
+    # A master's class 0 (integrity) poll period, besides one on connecting.
+    label: "Integrity poll interval"
+    kind: float
+    unit: s
+    default: "60"
+    min: 0.001
+    roles: [master]
+  - key: command_mode
+    label: "Command mode"
+    kind: enum
+    default: direct
+    roles: [master]
+    options:
+      - value: direct
+        label: "Direct operate"
+      - value: sbo
+        label: "Select before operate"
+  - key: timeout
+    label: "Response timeout"
+    kind: float
+    unit: s
+    default: "5.0"
+    min: 0.001
+    roles: [master]
+
+signals:
+  label: "Points"
+  address:
+    template: "{group}:{index}:{direction}:{scale}"
+    pattern: "^(bi|bo|ai|ao|counter):\\d+(:(input|output|[-+0-9.eE]+))*$"
+  fields:
+    - key: group
+      label: "Group"
+      kind: enum
+      options:
+        - value: bi
+          label: "Binary input"
+        - value: bo
+          label: "Binary output"
+        - value: ai
+          label: "Analog input"
+        - value: ao
+          label: "Analog output"
+        - value: counter
+          label: "Counter"
+    - key: index
+      label: "Index"
+      kind: integer
+      min: 0
+      max: 65535
+    - key: direction
+      label: "Direction"
+      kind: enum
+      default: input
+      options:
+        - value: input
+          label: "Input (outstation: served; master: polled)"
+        - value: output
+          label: "Output (bo/ao: commanded)"
+    - key: scale
+      # Engineering value = raw * scale for ai/ao; 1 for the others.
+      label: "Scale"
+      kind: float
+      default: "1"

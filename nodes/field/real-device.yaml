@@ -1,0 +1,29 @@
+# A real device or network segment, attached to the scenario through one of the
+# host's own ports.
+#
+# runtime: hardware -- the container is only an envelope holding the network
+# namespace the port is claimed into; nothing runs inside it, so the framework
+# supplies the image (deployment/hardware.image in config.toml) and there is no
+# `image` here, the same as vm and openplc.
+#
+# `port` is a *logical* name, never an interface name: the host that runs the
+# scenario resolves it under [hardware.ports] in its own config.toml. That
+# indirection is what keeps a scenario referring to real hardware portable
+# across machines, and the same map is the allowlist -- a name the host never
+# declared cannot be claimed at all. Override it per instance to match whatever
+# the deploying host called its port.
+#
+# Merge note: the instance overlays whole top-level blocks, so an instance that
+# changes the port restates the entire `hardware:` block, not just that field.
+#
+# A real Wi-Fi access point is not a hardware node: it is an access-point radio
+# with a `port` on any node's interface (Interfaces tab, "Host radio port").
+runtime: hardware
+hardware:
+  kind: ethernet
+  port: uplink-a
+  mode: macvlan
+ui:
+  icon: Plug
+  label: "Real device"
+  description: "A physical device (a PLC, an RTU) or a whole segment behind a real switch or firewall, reached through one of the host's network ports and bridged onto this node's links. Set `port` to a logical name the deploying host declares under [hardware.ports]. Macvlan leaves the port with the host; passthrough moves the whole interface into the node, which is what layer-2 attacks and real MAC identity need."

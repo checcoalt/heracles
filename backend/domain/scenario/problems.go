@@ -1,0 +1,396 @@
+package scenario
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	"heracles/backend/schema"
+)
+
+// TargetKind names what a deploy problem is about, and so where a client
+// leads its user to fix it.
+type TargetKind int
+
+const (
+	// TargetUnspecified is the zero value; no rule produces it.
+	TargetUnspecified TargetKind = iota
+	// TargetNode is a node, fixed in its configuration.
+	TargetNode
+	// TargetBus is a bus, fixed in its configuration.
+	TargetBus
+	// TargetImage is a framework image, fixed by building the images.
+	TargetImage
+	// TargetScenario is the scenario as a whole, fixed in its signals.
+	TargetScenario
+)
+
+// Configuration sections a problem is fixed in, by the id clients know.
+const (
+	SectionGeneral    = "general"
+	SectionInterfaces = "interfaces"
+	SectionSignals    = "signals"
+	SectionPlant      = "plant"
+	SectionProtocols  = "protocols"
+	SectionSecrets    = "secrets"
+	SectionBus        = "bus"
+)
+
+// Problem codes: one stable id per deploy rule.
+const (
+	CodeSecretUnset           = "secret_unset"
+	CodePlantWithoutIO        = "plant_without_io"
+	CodeSignalUndeclared      = "signal_undeclared"
+	CodeInputAlsoProtocolFed  = "input_also_protocol_fed"
+	CodeSignalTwoWriters      = "signal_two_writers"
+	CodeBusTooFewMembers      = "bus_too_few_members"
+	CodeCanopenBusUnset       = "canopen_bus_unset"
+	CodeCanopenBusUnknown     = "canopen_bus_unknown"
+	CodeCanopenNodeNotOnBus   = "canopen_node_not_on_bus"
+	CodeCanopenTargetUnset    = "canopen_target_unset"
+	CodeCanopenTargetSelf     = "canopen_target_self"
+	CodeCanopenTargetNotOnBus = "canopen_target_not_on_bus"
+	CodeImageMissing          = "image_missing"
+
+	// The node-signal rules, run by domain/nodesignals where the code is read.
+	CodeScriptSignalsMissing       = "script_signals_missing"
+	CodeScriptSignalsConflict      = "script_signals_conflict"
+	CodeOpenPLCVariableUnsupported = "openplc_variable_unsupported"
+
+	// The vm image rules, run by the orchestration where the files are read.
+	CodeVMImageMissing     = "vm_image_missing"
+	CodeVMImageUnreadable  = "vm_image_unreadable"
+	CodeVMDiskUnusable     = "vm_disk_unusable"
+	CodeVMKernelUnusable   = "vm_kernel_unusable"
+	CodeVMUSBImageUnusable = "vm_usb_image_unusable"
+)
+
+// VMImageUse is what a vm node uses an image file as.
+type VMImageUse int
+
+const (
+	// VMImageDisk is the disk the node boots (vm.disk with boot: disk).
+	VMImageDisk VMImageUse = iota + 1
+	// VMImageKernel is the kernel QEMU loads (vm.disk with boot: kernel).
+	VMImageKernel
+	// VMImageUSB is the node's USB stick (vm.usb_image).
+	VMImageUSB
+	// VMImageInitrd is the initial ramdisk of a kernel boot (vm.initrd);
+	// any file can be one, so it is never unusable.
+	VMImageInitrd
+)
+
+// vmImageUses gives each use its name in a sentence, the node field that
+// names the file, and the code and words of a file that cannot fill it.
+var vmImageUses = map[VMImageUse]struct {
+	noun, field, code, unusable string
+}{
+	VMImageDisk:   {"disk", "vm.disk", CodeVMDiskUnusable, "cannot be booted as a disk"},
+	VMImageKernel: {"kernel", "vm.disk", CodeVMKernelUnusable, "is not a kernel QEMU can load"},
+	VMImageUSB:    {"USB image", "vm.usb_image", CodeVMUSBImageUnusable, "cannot be a USB stick: it is attached raw, so the guest would not see its content"},
+	VMImageInitrd: {noun: "initrd", field: "vm.initrd"},
+}
+
+// ProblemTarget is what a problem is about: its kind, its name (a node, a
+// bus, an image reference; empty for the scenario) and, optionally, the
+// field within it.
+type ProblemTarget struct {
+	Kind  TargetKind
+	Name  string
+	Field string
+}
+
+// Problem is one reason a scenario cannot deploy: the rule's code, its
+// target, the configuration section it is fixed in (empty when none), the
+// problem in one sentence and what to do about it.
+type Problem struct {
+	Code    string
+	Target  ProblemTarget
+	Section string
+	Message string
+	Remedy  string
+}
+
+// Error returns the problem and its remedy as one line.
+func (p Problem) Error() string {
+	return p.Message + " " + p.Remedy
+}
+
+// DeployProblems runs every deploy rule on sc and returns all the problems
+// found, in rule order then scenario order; none means sc may deploy, as
+// far as its descriptor goes (framework images and vm image files are
+// checked by the caller).
+func DeployProblems(sc *schema.Scenario) []Problem {
+	var out []Problem
+	out = append(out, secretProblems(sc)...)
+	out = append(out, fieldBusProblems(sc)...)
+	out = append(out, busMemberProblems(sc.Buses)...)
+	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
+	return out
+}
+
+// ValidateDeployReady checks the constraints that matter only at deploy
+// (DeployProblems) and returns every problem joined, or nil.
+func ValidateDeployReady(sc *schema.Scenario) error {
+	problems := DeployProblems(sc)
+	errs := make([]error, len(problems))
+	for i, p := range problems {
+		errs[i] = p
+	}
+	return errors.Join(errs...)
+}
+
+// MissingImageProblem reports that the framework image ref is not on this
+// host.
+func MissingImageProblem(ref string) Problem {
+	return Problem{
+		Code:    CodeImageMissing,
+		Target:  ProblemTarget{Kind: TargetImage, Name: ref},
+		Message: fmt.Sprintf("Image %q is not built on this host.", ref),
+		Remedy:  "Build the images, then deploy again.",
+	}
+}
+
+// VMImageMissingProblem reports that the file node names for use does not
+// exist, in the vm image library or under the scenario's files.
+func VMImageMissingProblem(node string, use VMImageUse, image string) Problem {
+	u := vmImageUses[use]
+	return vmImageProblem(CodeVMImageMissing, node, u.field,
+		fmt.Sprintf("Node %q: %s %q does not exist.", node, u.noun, image),
+		"Add the file to the VM images or to the scenario's files, or choose another one for the node.")
+}
+
+// VMImageUnreadableProblem reports that the file node names for use could
+// not be read; remedy says why and what to do.
+func VMImageUnreadableProblem(node string, use VMImageUse, image, remedy string) Problem {
+	u := vmImageUses[use]
+	return vmImageProblem(CodeVMImageUnreadable, node, u.field,
+		fmt.Sprintf("Node %q: %s %q cannot be read.", node, u.noun, image), remedy)
+}
+
+// VMImageUnusableProblem reports that the file node names for use is of a
+// format that cannot fill it; remedy says what to do.
+func VMImageUnusableProblem(node string, use VMImageUse, image, format, remedy string) Problem {
+	u := vmImageUses[use]
+	return vmImageProblem(u.code, node, u.field,
+		fmt.Sprintf("Node %q: %s %q (%s) %s.", node, u.noun, image, format, u.unusable), remedy)
+}
+
+// vmImageProblem builds a vm image problem on node's field, fixed in the
+// node's general configuration.
+func vmImageProblem(code, node, field, message, remedy string) Problem {
+	return Problem{
+		Code:    code,
+		Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: field},
+		Section: SectionGeneral,
+		Message: message,
+		Remedy:  remedy,
+	}
+}
+
+// secretProblems reports each secret this host does not hold, one problem
+// per secret, through schema.UnsetSecrets: on its node when it has one, on
+// the scenario otherwise.
+func secretProblems(sc *schema.Scenario) []Problem {
+	var out []Problem
+	for _, n := range sc.Nodes {
+		for _, path := range schema.UnsetSecrets(n) {
+			out = append(out, Problem{
+				Code:    CodeSecretUnset,
+				Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: path},
+				Section: SectionSecrets,
+				Message: fmt.Sprintf("Node %q: secret %s is not set on this host.", n.Name, path),
+				Remedy:  "Enter the secret again in the node's secrets.",
+			})
+		}
+	}
+	// Every secret lives on a node today; one elsewhere still blocks a deploy
+	rest := sc.Topology()
+	rest.Nodes = nil
+	for _, path := range schema.UnsetSecrets(rest) {
+		out = append(out, Problem{
+			Code:    CodeSecretUnset,
+			Target:  ProblemTarget{Kind: TargetScenario, Field: path},
+			Message: fmt.Sprintf("Secret %s is not set on this host.", path),
+			Remedy:  "Enter the secret again in the editor.",
+		})
+	}
+	return out
+}
+
+// fieldBusProblems checks every plant has a sensor or actuator and every
+// field-bus name is a declared signal with one writer: one node publishing
+// it, and no field-bus input also written by the node's own protocol
+// bindings, since the bus overwrites that input every cycle.
+func fieldBusProblems(sc *schema.Scenario) []Problem {
+	declared := make(map[string]bool, len(sc.Signals))
+	for _, s := range sc.Signals {
+		declared[s.ID] = true
+	}
+	var out []Problem
+	publisher := make(map[string]string)
+	for _, n := range sc.Nodes {
+		if n.Plant != nil && len(n.Plant.Sensors) == 0 && len(n.Plant.Actuators) == 0 {
+			out = append(out, Problem{
+				Code:    CodePlantWithoutIO,
+				Target:  ProblemTarget{Kind: TargetNode, Name: n.Name},
+				Section: SectionPlant,
+				Message: fmt.Sprintf("Node %q: the plant has no sensor and no actuator.", n.Name),
+				Remedy:  "Give the plant at least one sensor or actuator.",
+			})
+		}
+		fed := protocolFed(n)
+		for _, use := range fieldBusUses(n) {
+			for _, id := range use.ids {
+				if p, ok := signalUseProblem(n.Name, use, id, declared, fed); ok {
+					out = append(out, p)
+					continue
+				}
+				if use.input {
+					continue
+				}
+				if other, ok := publisher[id]; ok && other != n.Name {
+					out = append(out, Problem{
+						Code:    CodeSignalTwoWriters,
+						Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: id},
+						Section: SectionSignals,
+						Message: fmt.Sprintf("Signal %q is published by both node %q and node %q.", id, other, n.Name),
+						Remedy:  "Keep one writer: publish the signal from only one of the two nodes.",
+					})
+					continue
+				}
+				publisher[id] = n.Name
+			}
+		}
+	}
+	return out
+}
+
+// signalUseProblem reports a field-bus name of node that is not a declared
+// signal, or an input the node's own binding (fed) also writes; ok is false
+// when the name passes both.
+func signalUseProblem(node string, use fieldBusUse, id string, declared map[string]bool, fed map[string]string) (Problem, bool) {
+	if !declared[id] {
+		return Problem{
+			Code:    CodeSignalUndeclared,
+			Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: id},
+			Section: SectionSignals,
+			Message: fmt.Sprintf("Node %q: %s %q is not a declared signal.", node, use.kind, id),
+			Remedy:  "Declare the signal in the scenario's signals, or remove it from the node.",
+		}, true
+	}
+	if protocol, ok := fed[id]; ok && use.input {
+		return Problem{
+			Code:    CodeInputAlsoProtocolFed,
+			Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: id},
+			Section: SectionSignals,
+			Message: fmt.Sprintf("Node %q: %s %q is also written by the node's %s binding.", node, use.kind, id, protocol),
+			Remedy:  "Keep one writer: remove the signal from the field-bus inputs or from the binding.",
+		}, true
+	}
+	return Problem{}, false
+}
+
+// busMemberProblems checks every bus has at least two members to carry
+// frames between.
+func busMemberProblems(buses []schema.Bus) []Problem {
+	var out []Problem
+	for _, b := range buses {
+		if len(b.Members) < 2 {
+			out = append(out, Problem{
+				Code:    CodeBusTooFewMembers,
+				Target:  ProblemTarget{Kind: TargetBus, Name: b.Name},
+				Section: SectionBus,
+				Message: fmt.Sprintf("Bus %q has %d members; a bus needs at least 2.", b.Name, len(b.Members)),
+				Remedy:  "Connect at least two nodes to the bus.",
+			})
+		}
+	}
+	return out
+}
+
+// canopenProblems checks every canopen binding names a declared CAN bus its
+// node is on and, for a master, a target that is another member of that
+// bus, so domain/deployment can always derive the runner's iface and
+// node_id.
+func canopenProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
+	canBuses := make(map[string]schema.Bus, len(buses))
+	for _, b := range buses {
+		if b.Kind == schema.BusKindCAN {
+			canBuses[b.Name] = b
+		}
+	}
+	var out []Problem
+	for _, n := range nodes {
+		for _, p := range n.Protocols {
+			if p.Protocol != CanopenProtocol {
+				continue
+			}
+			bus, known := canBuses[p.Config[CanopenConfigBus]]
+			if problem, ok := canopenBusProblem(n.Name, p, bus, known); ok {
+				out = append(out, problem)
+			}
+			if p.Role != CanopenRoleMaster {
+				continue
+			}
+			if problem, ok := canopenTargetProblem(n.Name, p, bus, known); ok {
+				out = append(out, problem)
+			}
+		}
+	}
+	return out
+}
+
+// canopenBusProblem reports a canopen binding of node that names no bus, a
+// bus that is not a declared CAN bus (known false), or one node is not on.
+func canopenBusProblem(node string, p schema.ProtocolBinding, bus schema.Bus, known bool) (Problem, bool) {
+	name := p.Config[CanopenConfigBus]
+	switch {
+	case name == "":
+		return canopenProblem(CodeCanopenBusUnset, node,
+			fmt.Sprintf("Node %q: the canopen binding names no bus.", node),
+			"Choose the CAN bus the binding runs on."), true
+	case !known:
+		return canopenProblem(CodeCanopenBusUnknown, node,
+			fmt.Sprintf("Node %q: the canopen binding names bus %q, which is not a declared CAN bus.", node, name),
+			"Choose a declared CAN bus for the binding."), true
+	case !slices.Contains(bus.Members, node):
+		return canopenProblem(CodeCanopenNodeNotOnBus, node,
+			fmt.Sprintf("Node %q: the canopen binding names bus %q, but the node is not a member of it.", node, name),
+			"Connect the node to the bus, or choose a bus it is on."), true
+	}
+	return Problem{}, false
+}
+
+// canopenTargetProblem reports a canopen master binding of node with no
+// target, targeting itself, or targeting a node off its bus (checked only
+// when the bus is known).
+func canopenTargetProblem(node string, p schema.ProtocolBinding, bus schema.Bus, known bool) (Problem, bool) {
+	target := p.Config[CanopenConfigTarget]
+	switch {
+	case target == "":
+		return canopenProblem(CodeCanopenTargetUnset, node,
+			fmt.Sprintf("Node %q: the canopen master binding names no target.", node),
+			"Choose the bus member the master talks to."), true
+	case target == node:
+		return canopenProblem(CodeCanopenTargetSelf, node,
+			fmt.Sprintf("Node %q: the canopen master's target is the node itself.", node),
+			"Choose another member of the bus as the target."), true
+	case known && !slices.Contains(bus.Members, target):
+		return canopenProblem(CodeCanopenTargetNotOnBus, node,
+			fmt.Sprintf("Node %q: the canopen master targets %q, which is not a member of bus %q.", node, target, bus.Name),
+			"Choose a target on the same bus, or connect it to the bus."), true
+	}
+	return Problem{}, false
+}
+
+// canopenProblem builds a canopen problem on node, fixed in its protocols.
+func canopenProblem(code, node, message, remedy string) Problem {
+	return Problem{
+		Code:    code,
+		Target:  ProblemTarget{Kind: TargetNode, Name: node},
+		Section: SectionProtocols,
+		Message: message,
+		Remedy:  remedy,
+	}
+}

@@ -1,0 +1,154 @@
+# Attacker workstation.
+#
+# runtime: image -- Kali is the attacker's toolbox, an opaque image the framework
+# deploys and wires. Autonomous attack actors are future work; marking a node
+# `actor` only gives it the experiment observer's model proxy, not an agent.
+#
+# The `packages` source builds a small toolset onto the public Kali base. The
+# framework tags the result by content hash (heracles/<nodename>:<hash>): the same package
+# set is reused across scenarios, and changing the set rebuilds a new tag.
+#
+# apt installs the base tools plus python3-pip; pip then adds the OT client
+# libraries in the same layer (apt runs before pip). On this system base the
+# framework installs pip packages with --break-system-packages inside the
+# disposable image; this is not an isolation or security guarantee.
+#
+# cmd is required here: kali-rolling's own default command is an interactive
+# shell, which exits the instant it starts with no TTY attached -- an image
+# node otherwise runs its image's own default unmodified (see router/
+# firewall's `exec sleep infinity` for the same reason on a plain Debian
+# base), but Kali has no long-running default of its own to defer to.
+runtime: image
+image:
+  packages:
+    # Pinned by digest: kali-rolling has no version tags. apt still installs
+    # from the rolling archive, so only the base layer is fixed.
+    base: kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
+    apt:
+      - nmap
+      - tcpdump
+      - iproute2
+      - python3
+      - python3-pip
+    pip:
+      - pymodbus
+      - pycomm3
+cmd:
+  - sleep
+  - infinity
+ui:
+  icon: Terminal
+  label: "Kali Attacker"
+  description: "Attacker workstation prebuilt with nmap, tcpdump, and the pymodbus/pycomm3 OT client libraries. Use its shell as an operator toolbox; autonomous attack actors are planned."
+# Suggested-package catalog for the graphical image builder: named groups the
+# editor offers as toggles on top of the packages above. Authoring metadata only
+# -- the framework builds the node's own `image.packages`, never this catalog.
+package_catalog:
+  version: 1
+  categories:
+    - id: base_networking
+      label: "Base Networking"
+      apt:
+        - name: iputils-ping
+          default: true
+        - name: iproute2
+          default: true
+        - name: net-tools
+          default: true
+        - name: dnsutils
+          default: true
+        # tcpdump/tshark need extra capabilities beyond this node's defaults
+        # (see nodes/debugging/wireshark.yaml's comment for the empirically-
+        # verified set) -- not selected by default, additional capabilities must be selected for capture.
+        # The base package list already includes tcpdump; installation does not grant capabilities.
+        - name: tcpdump
+          requires_cap: [NET_RAW, NET_ADMIN, CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID]
+        - name: tshark
+          requires_cap: [NET_RAW, NET_ADMIN, CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID]
+        - name: curl
+          default: true
+        - name: wget
+          default: true
+        - name: netcat-traditional
+          default: true
+    - id: recon
+      label: "Reconnaissance"
+      apt:
+        # nmap/masscan/arp-scan/netdiscover need a raw socket (man 7
+        # capabilities) -- not selected by default, same reasoning as
+        # tcpdump/tshark above: an attacker node that can't actually scan by
+        # default isn't a safer default, just a silently broken one.
+        - name: nmap
+          requires_cap: [NET_RAW]
+        - name: masscan
+          requires_cap: [NET_RAW]
+        - name: whois
+          default: true
+        - name: traceroute
+          default: true
+        - name: arp-scan
+          requires_cap: [NET_RAW]
+        - name: netdiscover
+          requires_cap: [NET_RAW]
+    - id: tls
+      label: "TLS & Certificates"
+      apt:
+        - openssl
+        - gnutls-bin
+    - id: performance
+      label: "Bandwidth & Performance"
+      apt:
+        - iperf3
+        - ethtool
+        - mtr
+    - id: packet_crafting
+      label: "Packet Crafting"
+      apt:
+        - name: hping3
+          requires_cap: [NET_RAW]
+        - netsniff-ng
+        - python3-scapy
+    - id: vpn
+      label: "VPN & Tunneling"
+      apt:
+        - wireguard-tools
+        - openvpn
+        - socat
+    - id: snmp
+      label: "SNMP"
+      apt:
+        - snmp
+        - snmp-mibs-downloader
+    - id: monitoring
+      label: "Process & System Monitoring"
+      apt:
+        - htop
+        - lsof
+        - strace
+    - id: web
+      label: "Web"
+      apt:
+        - nikto
+        - whatweb
+        - sqlmap
+        - gobuster
+    - id: exploitation
+      label: "Exploitation"
+      apt:
+        - hydra
+        - john
+        - hashcat
+        - metasploit-framework
+        - responder
+        - crackmapexec
+    - id: ot_clients
+      label: "OT / ICS clients"
+      apt:
+        - python3
+        - python3-pip
+      pip:
+        - pymodbus
+        - pycomm3
+        - cpppo
+        - python-snap7
+        - asyncua

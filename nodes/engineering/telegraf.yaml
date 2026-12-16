@@ -1,0 +1,15 @@
+# Telegraf metrics collector node.
+#
+# runtime: image referencing telegraf:1.38.4, pinned rather than :latest so a
+# scenario's telegraf.conf keeps meeting the plugin options it was written
+# against. A metrics collector agent deployed into the scenario network to
+# gather process signals and telemetry.
+runtime: image
+binds:
+  - files/telegraf.conf:/etc/telegraf/telegraf.conf
+image:
+  ref: telegraf:1.38.4
+ui:
+  label: Telegraf
+  icon: activity
+  description: "Telegraf metrics collector agent for gathering OT/IT process signals and forwarding to InfluxDB."

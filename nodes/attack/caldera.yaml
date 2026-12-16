@@ -1,0 +1,47 @@
+# MITRE Caldera adversary-emulation server (C2) on 8888, with its stock plugins:
+# Magma web UI, sandcat agents, Atomic Red Team abilities. A tool the experimenter
+# drives, like kali; no autonomous agent ships with it.
+#
+# Versions are pinned: Caldera 5.3.0, Go for sandcat, which compiles its agents at
+# run time, Node to build Magma, and an Atomic Red Team commit. The clone retries
+# and forces HTTP/1.1: large clones over a container NIC with a small path MTU
+# reset under HTTP/2. Atomic Red Team comes as a tarball for the same reason.
+# --insecure keeps the default credentials of conf/default.yml (red/admin). The
+# builder plugin needs a Docker daemon and logs a load error at start; harmless.
+runtime: image
+image:
+  build:
+    dockerfile: |
+      FROM golang:1.26.12-bookworm AS go
+      FROM node:22.23.5-bookworm-slim AS node
+      FROM python:3.12.16-slim-bookworm
+      ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 PATH=/usr/local/go/bin:$PATH
+      RUN apt-get update && apt-get install -y --no-install-recommends \
+            git curl ca-certificates build-essential libmagic1 poppler-utils unzip \
+          && rm -rf /var/lib/apt/lists/*
+      COPY --from=go /usr/local/go /usr/local/go
+      COPY --from=node /usr/local/bin/node /usr/local/bin/node
+      COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+      RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+      WORKDIR /opt/caldera
+      RUN git config --global http.version HTTP/1.1 \
+          && for i in 1 2 3; do \
+               git clone --depth 1 --branch 5.3.0 --recursive --shallow-submodules \
+                 https://github.com/mitre/caldera.git . && exit 0; \
+               rm -rf .[!.]* *; sleep 5; \
+             done; exit 1
+      RUN pip3 install --no-cache-dir -r requirements.txt \
+          && cd plugins/magma && npm install && npm run build && cd ../.. \
+          && mkdir -p plugins/atomic/data/atomic-red-team \
+          && curl --fail --location --retry 5 --retry-delay 5 --retry-all-errors \
+               https://github.com/redcanaryco/atomic-red-team/archive/a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6.tar.gz \
+             | tar -xz --strip-components=1 -C plugins/atomic/data/atomic-red-team \
+          && python3 -c "import asyncio; from plugins.atomic.app.atomic_svc import AtomicService; asyncio.run(AtomicService().populate_data_directory())"
+      CMD ["python3", "server.py", "--insecure"]
+published_ports:
+  - 8888:8888/tcp
+url: http://localhost:8888
+ui:
+  icon: Swords
+  label: "Caldera C2 Server"
+  description: "MITRE Caldera 5.3.0 adversary-emulation server, UI on 8888 (default credentials red/admin), with the Magma UI, sandcat agents and Atomic Red Team abilities."

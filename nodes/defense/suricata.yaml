@@ -1,0 +1,40 @@
+# Suricata IDS on a capture interface, typically the destination of a switch's
+# `network_device.mirrors` span port, with the ET Open rules fetched at build.
+#
+# The base image declares /etc/suricata and /var/lib/suricata as volumes, which
+# discard build changes: config, rules and logs live under /opt/suricata instead.
+# A rules file seeded at /opt/suricata/etc/rules/local.rules loads with ET Open.
+# Suricata runs as root without dropping to its user, so the tree is root's.
+#
+# A build source owns its env: the capture interface is eth1, so name the sensor's
+# span link eth1. Alerts go to /opt/suricata/log/eve.json and fast.log.
+runtime: image
+image:
+  build:
+    dockerfile: |
+      FROM jasonish/suricata:8.0.8
+      RUN mkdir -p /opt/suricata/lib /opt/suricata/log /opt/suricata/etc/rules \
+          && cp -a /etc/suricata/. /opt/suricata/etc/ \
+          && touch /opt/suricata/etc/rules/local.rules \
+          && sed -i -e 's|/etc/suricata/|/opt/suricata/etc/|g' -e 's|/var/lib/suricata|/opt/suricata/lib|g' \
+                -e 's|^# threshold-file: .*|threshold-file: /opt/suricata/etc/threshold.config|' \
+                -e 's|^default-log-dir: .*|default-log-dir: /opt/suricata/log/|' \
+                -e 's|^  - suricata.rules$|  - suricata.rules\n  - /opt/suricata/etc/rules/local.rules|' \
+                /opt/suricata/etc/suricata.yaml \
+          && grep -q '^  - /opt/suricata/etc/rules/local.rules$' /opt/suricata/etc/suricata.yaml \
+          && suricata-update -D /opt/suricata/lib -c /opt/suricata/etc/suricata.yaml --no-test \
+          && test -s /opt/suricata/lib/rules/suricata.rules \
+          && chown -R root:root /opt/suricata
+      ENV CAPTURE_IFACE=eth1
+      ENTRYPOINT []
+      CMD ["sh", "-c", "until [ -e \"/sys/class/net/$CAPTURE_IFACE\" ]; do sleep 1; done; exec suricata -c /opt/suricata/etc/suricata.yaml -i \"$CAPTURE_IFACE\" -k none --set unix-command.enabled=no"]
+# Packet capture in promiscuous mode; SYS_NICE for its worker threads.
+security:
+  cap_add:
+    - NET_RAW
+    - NET_ADMIN
+    - SYS_NICE
+ui:
+  icon: ShieldAlert
+  label: "Suricata"
+  description: "Suricata 8.0 IDS with the ET Open rules fetched at build, listening on eth1 (name the span link eth1). Extra rules seeded at /opt/suricata/etc/rules/local.rules; alerts in /opt/suricata/log/eve.json."

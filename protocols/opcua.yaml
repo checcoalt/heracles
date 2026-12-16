@@ -1,0 +1,220 @@
+# OPC-UA: server publishes this node's mapped signals as address-space variable
+# nodes, client follows a remote's by subscription or polling. See
+# runners/node-runner/src/runner/protocols/opcua.py for the implementation.
+#
+# A signal's address is an OPC-UA NodeId string ("ns=2;s=Temperature",
+# "ns=2;i=1001", "nsu=urn:plant;s=Tank Level", "i=2258") suffixed with its
+# OPC UA built-in type (default `float`) and direction (default `input`), the same
+# qualifier convention ethernet_ip.yaml uses for CIP tags: `input` (backend ->
+# wire) or `output` (wire -> backend, a client-writable node). Only trailing
+# segments naming a type or direction are qualifiers, so an identifier may
+# itself contain ":" ("ns=6;s=::Program:var").
+id: opcua
+ui:
+  icon: Network
+  label: "OPC-UA"
+
+runtime:
+  module: runner.protocols.opcua
+  class: OpcuaStack
+
+roles:
+  - id: server
+    label: "Server"
+    description: "Binds the endpoint and publishes this node's mapped signals as address-space variable nodes."
+  - id: client
+    label: "Client"
+    description: "Connects to a remote server and polls its mapped nodes at the configured interval."
+
+config:
+  - key: host
+    # A server binds every interface unless overridden (see
+    # runner.node._DEFAULT_BIND_HOST) — its own address already comes from
+    # the node's network interfaces, not from this binding — so only a
+    # client, which must dial a specific remote, needs this field.
+    label: "Host"
+    kind: string
+    required: true
+    roles: [client]
+  - key: port
+    label: "Port"
+    kind: integer
+    required: true
+    default: "4840"
+    min: 1
+    max: 65535
+  - key: path
+    # The endpoint URL's path after host:port ("/plc" gives
+    # opc.tcp://host:4840/plc); empty for none, as most PLCs serve. A client
+    # must dial the same path its server binds.
+    label: "Endpoint path"
+    kind: string
+    pattern: "^(/\\S*)?$"
+  - key: namespace_uri
+    # The URI the server registers for namespace 2; each higher index an
+    # address uses gets "<uri>:<index>", so ns=N always names index N.
+    label: "Namespace URI"
+    kind: string
+    default: "urn:opcua:objects"
+    roles: [server]
+  - key: security_policy
+    # Secure by default, as Kepware, Ignition and hardened S7 servers ship:
+    # the backend issues the node a certificate from the scenario's CA (in
+    # the scenario's src/pki) and every node trusts that CA. None neither
+    # signs nor encrypts.
+    label: "Security policy"
+    kind: enum
+    default: Basic256Sha256
+    options:
+      - value: Basic256Sha256
+        label: "Basic256Sha256"
+      - value: Aes128_Sha256_RsaOaep
+        label: "Aes128_Sha256_RsaOaep"
+      - value: Aes256_Sha256_RsaPss
+        label: "Aes256_Sha256_RsaPss"
+      - value: None
+        label: "None (no signing or encryption)"
+  - key: security_mode
+    label: "Message security"
+    kind: enum
+    default: SignAndEncrypt
+    options:
+      - value: SignAndEncrypt
+        label: "Sign and encrypt"
+      - value: Sign
+        label: "Sign only"
+  - key: allow_none
+    # A common misconfiguration: the server also offers the None endpoint.
+    label: "Also offer None"
+    kind: boolean
+    default: "false"
+    roles: [server]
+  - key: auto_accept
+    # A common misconfiguration: accept any peer certificate, trusted or not.
+    label: "Accept any certificate"
+    kind: boolean
+    default: "false"
+  - key: trusted
+    # Certificates (.der or .pem, scenario-relative, comma separated) trusted
+    # beside the scenario CA: a real device's, for hardware in the loop.
+    label: "Trusted certificates"
+    kind: string
+  - key: users
+    # name:password pairs, comma separated; with users, anonymous sessions
+    # are refused.
+    label: "Users"
+    kind: string
+    secret: true
+    pattern: "^([^:,\\s]+:[^,]+)(\\s*,\\s*[^:,\\s]+:[^,]+)*$"
+    roles: [server]
+  - key: username
+    label: "Username"
+    kind: string
+    roles: [client]
+  - key: password
+    label: "Password"
+    kind: string
+    secret: true
+    roles: [client]
+  - key: mode
+    # How a client follows its input nodes: a subscription whose monitored
+    # items the server publishes every interval (what HMIs do), or a Read
+    # every interval (what some SCADA drivers do).
+    label: "Client mode"
+    kind: enum
+    default: subscription
+    roles: [client]
+    options:
+      - value: subscription
+        label: "Subscription (monitored items)"
+      - value: poll
+        label: "Poll (periodic Read)"
+  - key: interval
+    # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
+    # string — runner.node parses it with float(), unlike the plant/controller
+    # step fields, which the Go side parses with time.ParseDuration. A
+    # subscription's publishing interval, or the poll period.
+    label: "Publish/poll interval"
+    kind: float
+    unit: s
+    default: "1.0"
+    min: 0.001
+  # What the application tells its peers it is. A server announces its
+  # name and product URI in every endpoint and serves all of them under
+  # ServerStatus.BuildInfo; a client sends its name and product URI in
+  # CreateSession. Unset, a generic device's values replace the library's.
+  - key: application_name
+    label: "Application name"
+    kind: string
+  - key: product_name
+    label: "Product name"
+    kind: string
+  - key: product_uri
+    label: "Product URI"
+    kind: string
+  - key: manufacturer_name
+    label: "Manufacturer"
+    kind: string
+    roles: [server]
+  - key: software_version
+    label: "Software version"
+    kind: string
+    roles: [server]
+  - key: build_number
+    label: "Build number"
+    kind: string
+    roles: [server]
+  - key: build_date
+    label: "Build date (ISO 8601)"
+    kind: string
+    pattern: "^\\d{4}-\\d{2}-\\d{2}"
+    roles: [server]
+
+signals:
+  label: "Nodes"
+  address:
+    template: "{node_id}:{dtype}:{direction}"
+    pattern: "^(ns=\\d+;|nsu=[^;]+;)?[isgb]=.+:(boolean|sbyte|byte|int16|uint16|int32|uint32|int64|uint64|float|double):(input|output)$"
+  fields:
+    - key: node_id
+      label: "Node ID"
+      kind: string
+      pattern: "^(ns=\\d+;|nsu=[^;]+;)?[isgb]=.+$"
+    - key: dtype
+      # The node's OPC UA built-in DataType; a dotted string identifier
+      # (Tank.Level) is served inside a folder per prefix.
+      label: "Type"
+      kind: enum
+      default: float
+      options:
+        - value: boolean
+          label: "Boolean"
+        - value: sbyte
+          label: "SByte"
+        - value: byte
+          label: "Byte"
+        - value: int16
+          label: "Int16"
+        - value: uint16
+          label: "UInt16"
+        - value: int32
+          label: "Int32"
+        - value: uint32
+          label: "UInt32"
+        - value: int64
+          label: "Int64"
+        - value: uint64
+          label: "UInt64"
+        - value: float
+          label: "Float"
+        - value: double
+          label: "Double"
+    - key: direction
+      label: "Direction"
+      kind: enum
+      default: input
+      options:
+        - value: input
+          label: "Input (sent on the wire)"
+        - value: output
+          label: "Output (received from the wire, writable)"

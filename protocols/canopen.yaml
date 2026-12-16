@@ -1,0 +1,78 @@
+# CANopen over a scenario CAN bus: a slave publishes this node's mapped
+# signals over SDO, a master polls them. See
+# runners/node-runner/src/runner/protocols/canopen_stack.py for the implementation and
+# docs/issues/can-canopen-fieldbus-plan.md for the wider design.
+#
+# A master may also poll several remote node ids from one binding by
+# prefixing an address with an explicit target (`sdo:<node_id>:<index>`,
+# e.g. `sdo:6:0x2000`) instead of the binding's `target` config field --
+# a slave address must never do this (see the runner's own address parser).
+# That prefix is deliberately NOT a field below: `signals.address` is one
+# template shared by every role this protocol offers, and a slave's address
+# has no node id at all, so a single positional template cannot express
+# "optional prefix, present only for one role" without misparsing the other
+# role's addresses. A scenario that needs multi-target master polling writes
+# that prefix directly in the address string; the "Add signal" form here
+# still produces valid single-target addresses for both roles.
+id: canopen
+ui:
+  icon: Network
+  label: "CANopen"
+
+runtime:
+  module: runner.protocols.canopen_stack
+  class: CanopenStack
+
+roles:
+  - id: slave
+    label: "Slave"
+    description: "Publishes this node's mapped signals to its own Object Dictionary, served over SDO."
+  - id: master
+    label: "Master"
+    description: "Polls one remote slave's Object Dictionary over SDO."
+
+config:
+  - key: bus
+    # Authored as the name of a declared CAN bus this node is a member of; the
+    # backend resolves it into the runner's actual `iface` (vcan interface) --
+    # an author never writes an interface name.
+    label: "CAN bus"
+    kind: can_bus
+    required: true
+  - key: target
+    # The member node a master polls; the backend resolves it into the
+    # runner's numeric `node_id`, and a slave's own `node_id` is derived from
+    # its position on the bus, so neither is ever written by hand.
+    label: "Target node"
+    kind: bus_member
+    required: true
+    roles: [master]
+  - key: interval
+    # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
+    # string — runner.node parses it with float(), matching modbus_tcp and
+    # ethernet_ip.
+    label: "Poll/publish interval"
+    kind: float
+    unit: s
+    default: "1.0"
+    min: 0
+
+signals:
+  label: "Object Dictionary entries"
+  address:
+    template: "sdo:{index}:{direction}"
+    pattern: "^sdo:(0[xX][0-9a-fA-F]+|\\d+):(input|output)$"
+  fields:
+    - key: index
+      label: "Index"
+      kind: string
+      pattern: "^(0[xX][0-9a-fA-F]+|\\d+)$"
+    - key: direction
+      label: "Direction"
+      kind: enum
+      default: input
+      options:
+        - value: input
+          label: "Input (sent on the wire)"
+        - value: output
+          label: "Output (received from the wire, master-writable)"

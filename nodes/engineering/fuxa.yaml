@@ -1,0 +1,64 @@
+# FUXA (frangoteam/fuxa): open-source web SCADA/HMI, built on the project's own
+# image -- no framework runtime support needed.
+#
+# Unlike Ignition, FUXA is not something a plant/controller node scripts via a
+# protocol binding -- FUXA is itself the client: its web UI (port 1881) is
+# where an operator configures device connections pointed at other nodes'
+# servers on the scenario network, then builds views and alarms on the tags.
+#
+# The image ships no protocol driver: FUXA installs each one from npm when the
+# first device of that kind is created, which a node without egress cannot
+# do. The build therefore installs the drivers the framework's own protocol
+# stacks pair with -- OPC UA (node-opcua), Modbus TCP/RTU (modbus-serial) and
+# EtherNet/IP (st-ethernet-ip) -- at the versions FUXA's plugin registry
+# names. hexy is pinned to 0.2.x: node-opcua's dependency chain otherwise
+# pulls an ESM-only hexy that this image's Node 18 cannot require, and FUXA
+# then reports the OPC UA plugin as missing.
+#
+# FUXA keeps its project only in _appdata/project.fuxap.db and cannot load an
+# export at startup, so import-project.js does: a project export (.fuxap)
+# seeded at /etc/fuxa/project.fuxap is loaded through FUXA's own project
+# module while no database exists yet. A restart keeps the operator's edits;
+# a redeploy starts again from the seeded export. Without a seed, FUXA starts
+# with an empty project.
+# FUXA's MQTT driver settles its connect promise only on "connect" or
+# "error": a connection that times out ends with "close" alone, the device
+# stays "connecting" forever and FUXA never retries. A node's container
+# starts before the framework wires its links, and switches with STP forward
+# only after their learning delay, so the first attempt always times out.
+# The build patches that "close" handler to release the device and reject,
+# so FUXA's periodic status check retries until the broker answers; the
+# grep fails the build if a FUXA upgrade moves the patched line.
+runtime: image
+image:
+  build:
+    dockerfile: |
+      FROM frangoteam/fuxa:1.3.5
+      WORKDIR /usr/src/app/FUXA/server
+      RUN npm pkg set overrides.hexy=0.2.11 \
+          && npm install --no-save node-opcua@2.149.0 modbus-serial@8.0.19 st-ethernet-ip@2.7.5
+      RUN printf '%s\n' \
+            "const fs = require('fs');" \
+            "const path = require('path');" \
+            "const source = process.argv[2];" \
+            "const workDir = path.resolve('_appdata');" \
+            "if (!fs.existsSync(source) || fs.existsSync(path.join(workDir, 'project.fuxap.db'))) process.exit(0);" \
+            "const content = JSON.parse(fs.readFileSync(source, 'utf8').trim());" \
+            "const log = { debug() {}, info() {}, warn: console.warn, error: console.error };" \
+            "const project = require('./runtime/project');" \
+            "fs.mkdirSync(workDir, { recursive: true });" \
+            "project.init({ workDir }, log)" \
+            "  .then(() => project.setProject(content))" \
+            "  .then(() => { console.log('imported FUXA project ' + source); process.exit(0); })" \
+            "  .catch((err) => { console.error('import of ' + source + ' failed: ' + err); process.exit(1); });" \
+            > import-project.js
+      RUN sed -i '0,/client close/s/\(client close[^;]*;\)/\1 _checkWorking(false); reject(new Error("connection closed"));/' runtime/devices/mqtt/index.js \
+          && grep -q 'reject(new Error("connection closed"))' runtime/devices/mqtt/index.js
+      CMD ["sh", "-c", "node import-project.js /etc/fuxa/project.fuxap && exec node main.js"]
+published_ports:
+  - 1881:1881/tcp
+ui:
+  icon: MonitorSmartphone
+  label: "FUXA SCADA/HMI"
+  description: "FUXA (frangoteam/fuxa): open-source web-based SCADA/HMI, UI on port 1881, built with its OPC UA, Modbus and EtherNet/IP drivers. FUXA is itself the protocol client: device connections to other nodes are configured from its web UI, or seeded as a project export at /etc/fuxa/project.fuxap."
+url: http://localhost:1881

@@ -1,0 +1,21 @@
+# OpenSearch search and analytics store, single node, on HTTP 9200.
+#
+# The security plugin is off (plain HTTP, no login), as in many lab SIEMs; set
+# DISABLE_SECURITY_PLUGIN=false and OPENSEARCH_INITIAL_ADMIN_PASSWORD on the
+# instance to turn it on. node.store.allow_mmap=false avoids the host-wide
+# vm.max_map_count sysctl. The heap is 512 MiB inside a 2 GiB limit.
+runtime: image
+image:
+  ref: opensearchproject/opensearch:3.10.1
+env:
+  - discovery.type=single-node
+  - DISABLE_SECURITY_PLUGIN=true
+  - DISABLE_INSTALL_DEMO_CONFIG=true
+  - node.store.allow_mmap=false
+  - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+resources:
+  memory_mib: 2048
+ui:
+  icon: si:opensearch
+  label: "OpenSearch"
+  description: "OpenSearch 3.10 single node on HTTP 9200, security plugin off. Heavy: 512 MiB heap in a 2 GiB limit. Browse it from an opensearch-dashboards node."

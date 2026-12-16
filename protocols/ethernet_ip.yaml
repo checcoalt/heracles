@@ -1,0 +1,190 @@
+# EtherNet/IP: server publishes this node's mapped tags, client polls a
+# remote's. See runners/node-runner/src/runner/protocols/ethernet_ip.py for the
+# implementation. The server role also answers the Symbol Object tag-list
+# browse, implementing the Symbol Object subset exercised by pycomm3 tests to open,
+# browse, and read/write it. Each tag has a CIP atomic type (default REAL) and
+# a direction: `input` (backend -> wire, advertised Read Only) or `output`
+# (wire -> backend, advertised Read/Write).
+id: ethernet_ip
+ui:
+  icon: Network
+  label: "EtherNet/IP"
+
+runtime:
+  module: runner.protocols.ethernet_ip
+  class: EthernetIpStack
+
+roles:
+  - id: server
+    label: "Server"
+    description: "Binds the endpoint and publishes this node's mapped tags to clients."
+  - id: client
+    label: "Client"
+    description: "Connects to a remote server and polls its mapped tags."
+
+config:
+  - key: host
+    # A server binds every interface unless overridden (see
+    # runner.node._DEFAULT_BIND_HOST) — its own address already comes from
+    # the node's network interfaces, not from this binding — so only a
+    # client, which must dial a specific remote, needs this field.
+    label: "Host"
+    kind: string
+    required: true
+    roles: [client]
+  - key: port
+    label: "Port"
+    kind: integer
+    required: true
+    default: "44818"
+    min: 1
+    max: 65535
+  - key: interval
+    # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
+    # string — runner.node parses it with float(), unlike the plant/controller
+    # step fields, which the Go side parses with time.ParseDuration.
+    label: "Poll/publish interval"
+    kind: float
+    unit: s
+    default: "1.0"
+    min: 0.001
+
+  - key: timeout
+    # Bounds a client's connect and each request/reply, so a peer that never
+    # answers costs one timeout instead of stalling the poll and node teardown.
+    label: "Timeout"
+    kind: float
+    unit: s
+    default: "5.0"
+    min: 0.001
+    roles: [client]
+  - key: route_path
+    # Unconnected Send route as port/link pairs ("1/0": backplane, slot 0, the
+    # stack's default when the key is absent). An explicit empty value sends
+    # unrouted requests, for a device with no backplane (Micro800, drives).
+    label: "Route path"
+    kind: string
+    default: "1/0"
+    roles: [client]
+
+  - key: implicit_io
+    # Class 1 (implicit) I/O: a server also serves its tags as assemblies to
+    # scanners, a client becomes a scanner exchanging them every RPI over UDP
+    # 2222 instead of polling. Tags lay out in tag-name order, BOOL one byte.
+    label: "Implicit I/O (class 1)"
+    kind: boolean
+    default: "false"
+  - key: input_assembly
+    # The adapter's produced (T->O) assembly: its input tags.
+    label: "Input assembly"
+    kind: integer
+    default: "100"
+    min: 1
+    max: 65535
+  - key: output_assembly
+    # The adapter's consumed (O->T) assembly: its output tags.
+    label: "Output assembly"
+    kind: integer
+    default: "150"
+    min: 1
+    max: 65535
+  - key: config_assembly
+    label: "Configuration assembly"
+    kind: integer
+    default: "151"
+    min: 1
+    max: 65535
+  - key: rpi
+    # A scanner's requested packet interval, both directions.
+    label: "RPI"
+    kind: float
+    unit: ms
+    default: "50"
+    min: 10
+    roles: [client]
+  - key: timeout_multiplier
+    # The Forward Open code: the connection times out after RPI x (4 << code).
+    label: "Timeout multiplier"
+    kind: enum
+    default: "0"
+    roles: [client]
+    options:
+      - value: "0"
+        label: "x4"
+      - value: "1"
+        label: "x8"
+      - value: "2"
+        label: "x16"
+      - value: "3"
+        label: "x32"
+  # The Identity object (class 0x01) the server serves and announces in
+  # ListIdentity. Unset, it stays a ControlLogix 1756-L61 at revision 20.11,
+  # whose tag services the server emulates; the serial derives per node.
+  # Numbers take a 0x prefix. The major revision stays at most 20: Logix
+  # clients use Symbol Instance Addressing from 21 on, which is not served.
+  - key: vendor_id
+    label: "Vendor id"
+    kind: string
+    pattern: "^(0x[0-9a-fA-F]{1,4}|\\d{1,5})$"
+    roles: [server]
+  - key: device_type
+    label: "Device type"
+    kind: string
+    pattern: "^(0x[0-9a-fA-F]{1,4}|\\d{1,5})$"
+    roles: [server]
+  - key: product_code
+    label: "Product code"
+    kind: string
+    pattern: "^(0x[0-9a-fA-F]{1,4}|\\d{1,5})$"
+    roles: [server]
+  - key: revision
+    label: "Revision (major.minor, major at most 20)"
+    kind: string
+    pattern: "^\\d{1,2}\\.\\d{1,3}$"
+    roles: [server]
+  - key: serial_number
+    label: "Serial number"
+    kind: string
+    pattern: "^(0x[0-9a-fA-F]{1,8}|\\d{1,10})$"
+    roles: [server]
+  - key: product_name
+    label: "Product name"
+    kind: string
+    roles: [server]
+
+signals:
+  label: "Tags"
+  address:
+    template: "{tag}:{cip_type}:{direction}"
+    pattern: "^(?:[Pp][Rr][Oo][Gg][Rr][Aa][Mm]:[A-Za-z_][A-Za-z0-9_]*\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?(?:\\.[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?)*:(REAL|DINT|INT|SINT|BOOL):(input|output)$"
+  fields:
+    - key: tag
+      label: "Tag name"
+      kind: string
+      # Logix tag-name syntax, as runner ethernet_ip._TAG_NAME and the Go
+      # parseTagAddress enforce it.
+      pattern: "^(?:[Pp][Rr][Oo][Gg][Rr][Aa][Mm]:[A-Za-z_][A-Za-z0-9_]*\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?(?:\\.[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?)*$"
+    - key: cip_type
+      label: "CIP type"
+      kind: enum
+      default: REAL
+      options:
+        - value: REAL
+          label: "REAL (32-bit float)"
+        - value: DINT
+          label: "DINT (32-bit signed int)"
+        - value: INT
+          label: "INT (16-bit signed int)"
+        - value: SINT
+          label: "SINT (8-bit signed int)"
+        - value: BOOL
+          label: "BOOL"
+    - key: direction
+      label: "Direction"
+      kind: enum
+      default: input
+      options:
+        - value: input
+          label: "Input (sent on the wire, Read Only)"
+        - value: output
+          label: "Output (received from the wire, Read/Write)"

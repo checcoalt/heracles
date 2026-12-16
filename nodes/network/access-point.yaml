@@ -1,0 +1,35 @@
+# Simulated Wi-Fi access point: a generic Linux host carrying one wireless
+# interface whose radio is in role `ap`, ready to be associated to by a
+# station node's own radio.
+#
+# runtime: image on a debian:12.15-slim base -- the AP's radio is entirely
+# host-side (backend/adapters/dot11 runs hostapd against the node's netns;
+# see docs/interface.md), so the container itself needs no
+# special tooling, only enough to be a useful place to shell into (traffic
+# capture, routing). To bridge the AP's wireless clients onto a wired
+# segment, set the radio's `bridge` to the name formed by the node's own
+# wired links (a scenario-specific decision, so it is not authored here).
+#
+# This is the SIMULATED counterpart to `real-device`'s "Wi-Fi access point"
+# hardware mode, which claims one of the host's own radios instead --
+# see nodes/field/real-device.yaml.
+runtime: image
+image:
+  packages:
+    base: debian:12.15-slim
+    apt:
+      - iproute2
+      - iputils-ping
+interfaces:
+  - name: wlan0
+    radio:
+      role: ap
+      ssid: heracles-ap
+      frequency_mhz: 2437
+      security:
+        mode: wpa2-psk
+        passphrase: heracles-lab
+ui:
+  icon: RadioTower
+  label: "Wi-Fi Access Point"
+  description: "Linux 802.11 protocol emulation (no RF propagation model): broadcasts SSID \"heracles-ap\" on radio wlan0 for station nodes to associate with. Edit channel and security from the node config modal's Interfaces tab; a station node's own radio then links to this one on the canvas."

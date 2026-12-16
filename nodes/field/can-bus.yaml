@@ -1,0 +1,10 @@
+# CAN fieldbus: a shared broadcast medium for controller-area network communication.
+#
+# runtime: bus -- a shared fieldbus medium joining member nodes. On the canvas,
+# the CAN bus node provides dynamic connection pins to attach member nodes onto
+# the shared SocketCAN bus.
+runtime: bus
+ui:
+  icon: Activity
+  label: "CAN Bus (ISO 11898)"
+  description: "Virtual classic CAN broadcast bus with priority arbitration and configured bitrate; physical ACK, error confinement and hardware timing are not modeled. Connect plant sensors/actuators and controllers to communicate over raw SocketCAN frames."

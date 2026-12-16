@@ -1,0 +1,34 @@
+# Service proxy: one real service from outside the simulation (github.com,
+# huggingface.co, an API, a vendor update server...) exposed on this node's
+# own scenario address, at the same ports it serves on. A data-plane node
+# reaches the service through this node instead of holding egress rights of
+# its own, and the exit point is itself a node of the topology -- visible,
+# filterable and attackable like any other.
+#
+# runtime: proxy -- the deployer generates one socat listener per port and
+# runs it as the container's entrypoint (so no cmd is needed here). The
+# upstream hostname is resolved once per deploy, and that one address feeds
+# both socat and this node's egress rule: the egress is derived from the
+# proxy block, so an instance never authors `egress` (it is rejected).
+#
+# One node, one service: expose a second service with a second proxy node, so
+# each keeps its own address and a port such as 443 never collides. Keeping
+# the real ports is what keeps TLS working -- a client still dials the
+# service's real name and port; only where that name resolves changes (a DNS
+# node's record, or the client's own /etc/hosts).
+#
+# No capability: socat binds even a port below 1024 unprivileged, because
+# Docker sets net.ipv4.ip_unprivileged_port_start=0 in every container.
+runtime: proxy
+image:
+  packages:
+    base: debian:12.15-slim
+    apt:
+      - socat
+proxy:
+  upstream: github.com
+  ports: [443]
+ui:
+  icon: waypoints
+  label: "Service Proxy"
+  description: "Exposes one real external service (github.com, huggingface.co, ...) on this node's own address, at the same ports it serves on. Set the upstream and ports in the Proxy tab; the node's egress is derived from them."

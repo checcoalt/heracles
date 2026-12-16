@@ -1,0 +1,149 @@
+//go:build integration
+
+package deployment
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"heracles/backend/adapters/docker"
+	"heracles/backend/adapters/netlink"
+	"heracles/backend/adapters/nftables"
+	"heracles/backend/schema"
+)
+
+// itestBoundary builds the production EgressRules over the real host, or
+// returns nil when the test does not run as root and cannot program it.
+func itestBoundary(t *testing.T) EgressRules {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	rules, err := nftables.New(itestHome)
+	if err != nil {
+		t.Fatalf("nftables: %v", err)
+	}
+	return HostBoundary{Client: rules, Ports: netlink.New(1000)}
+}
+
+// TestManagementNetworkIsolatesNodes is a Tier-4 test for the management
+// network boundary. Two nodes, both with internet egress and no scenario link
+// between them, are deployed through the real docker client; "server" answers
+// on a TCP port. Over the one deploy:
+//
+//   - "backend reaches every node": the host connects to the server over the
+//     management network. Needs Docker only.
+//   - "nodes do not reach each other": the client cannot connect to the server
+//     on its management address, although its egress is internet. Needs root.
+//   - "isolation survives a restart": after Manager.Restart gives the server a
+//     new management port, the host reaches it again and the client still does
+//     not. Needs root.
+func TestManagementNetworkIsolatesNodes(t *testing.T) {
+	cli, err := docker.New(2 * time.Second)
+	if err != nil {
+		t.Skipf("docker unavailable: %v", err)
+	}
+	defer func() { _ = cli.Close() }()
+	ctx := context.Background()
+	if err := cli.Ping(ctx); err != nil {
+		t.Skipf("docker daemon unreachable: %v", err)
+	}
+
+	scenarioID := fmt.Sprintf("mgmt%d", time.Now().UnixNano())
+	defer func() {
+		if _, err := cli.RemoveByLabels(context.Background(), map[string]string{docker.HomeLabel: itestHome, docker.ScenarioLabel: scenarioID}); err != nil {
+			t.Errorf("final sweep: %v", err)
+		}
+	}()
+
+	cfg := itestConfig(itestImage, runnerDir(t), "", "", "")
+	cfg.Egress = itestBoundary(t)
+	enforced := cfg.Egress != nil
+	m := NewManager(cli, scenarioID, cfg)
+
+	const port = 8080
+	internet := &schema.Egress{Mode: schema.EgressInternet}
+	nodes := []schema.Node{
+		{
+			Name: "server", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}, Egress: internet,
+			Cmd: []string{"sh", "-c", fmt.Sprintf("while true; do echo pong | nc -l -p %d; done", port)},
+		},
+		{
+			Name: "client", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}, Egress: internet,
+			Cmd: []string{"sleep", "300"},
+		},
+	}
+	if err := m.Deploy(ctx, nodes, nil, nil, Layout{SpecDir: t.TempDir()}, nil); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
+	defer func() {
+		if err := m.Teardown(context.Background()); err != nil {
+			t.Errorf("Teardown: %v", err)
+		}
+	}()
+	serverID, _ := m.ContainerID("server")
+	clientID, _ := m.ContainerID("client")
+
+	// serverAddr reads the server's current management address: a restart
+	// may hand it a different one.
+	serverAddr := func(t *testing.T) string {
+		t.Helper()
+		state, err := cli.Inspect(ctx, serverID)
+		if err != nil || state.IP == "" {
+			t.Fatalf("inspect server: ip %q, err %v", state.IP, err)
+		}
+		return net.JoinHostPort(state.IP, fmt.Sprint(port))
+	}
+	hostReaches := func(t *testing.T) {
+		t.Helper()
+		addr := serverAddr(t)
+		waitUntil(t, "host reaches server at "+addr, func() bool { return hostGets(addr) == "pong" })
+	}
+	clientDoesNotReach := func(t *testing.T) {
+		t.Helper()
+		host, p, _ := net.SplitHostPort(serverAddr(t))
+		_, out, _ := cli.Exec(ctx, clientID, []string{"sh", "-c", fmt.Sprintf("nc -w 3 %s %s </dev/null", host, p)})
+		if strings.Contains(out, "pong") {
+			t.Fatalf("client reached the server over the management network")
+		}
+	}
+
+	t.Run("backend reaches every node", hostReaches)
+
+	t.Run("nodes do not reach each other", func(t *testing.T) {
+		if !enforced {
+			t.Skip("programming the management boundary needs root")
+		}
+		clientDoesNotReach(t)
+	})
+
+	t.Run("isolation survives a restart", func(t *testing.T) {
+		if !enforced {
+			t.Skip("programming the management boundary needs root")
+		}
+		if err := m.Restart(ctx, serverID, nodes); err != nil {
+			t.Fatalf("Restart: %v", err)
+		}
+		hostReaches(t)
+		clientDoesNotReach(t)
+	})
+}
+
+// hostGets dials addr from the host and returns the first line it answers,
+// or "" when it cannot connect.
+func hostGets(addr string) string {
+	conn, err := net.DialTimeout("tcp4", addr, time.Second)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	line, _ := bufio.NewReader(conn).ReadString('\n')
+	return strings.TrimSpace(line)
+}

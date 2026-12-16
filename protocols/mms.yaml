@@ -1,0 +1,84 @@
+# IEC 61850 MMS client: the SCADA-to-IED path. A client connects to an IED's
+# MMS server (a goose_icd publisher node, or a real relay) and reads or writes
+# its data attributes. See runners/node-runner/src/runner/protocols/mms.py.
+#
+# A signal's address is "mms:<LD>/<LN>.<DO>.<DA>", then, in any order, a
+# functional constraint (ST by default for an input, SP for an output; MX for
+# measurements) and a direction: `input` is read every interval, `output` is
+# written when its value changes. Each attribute's type is learned from the IED.
+id: mms
+ui:
+  icon: Zap
+  label: "IEC 61850 MMS"
+
+runtime:
+  module: runner.protocols.mms
+  class: MmsClientStack
+
+roles:
+  - id: client
+    label: "Client"
+    description: "Polls an IED's data attributes over MMS and writes its settings."
+
+config:
+  - key: host
+    label: "IED host"
+    kind: string
+    required: true
+  - key: port
+    label: "MMS port"
+    kind: integer
+    default: "102"
+    min: 1
+    max: 65535
+  - key: interval
+    label: "Poll interval"
+    kind: float
+    unit: s
+    default: "1.0"
+    min: 0.001
+
+signals:
+  label: "Data attributes"
+  address:
+    template: "mms:{reference}:{fc}:{direction}"
+    pattern: "^mms:[^:/\\s]+/[^:\\s]+(:(ST|MX|SP|SV|CF|DC|SG|SE|EX|BL|input|output))*$"
+  fields:
+    - key: reference
+      label: "Object reference"
+      kind: string
+      pattern: "^[^:/\\s]+/[^:\\s]+$"
+    - key: fc
+      label: "Functional constraint"
+      kind: enum
+      default: ST
+      options:
+        - value: ST
+          label: "ST (status)"
+        - value: MX
+          label: "MX (measurement)"
+        - value: SP
+          label: "SP (setpoint)"
+        - value: CF
+          label: "CF (configuration)"
+        - value: SG
+          label: "SG (setting group)"
+        - value: SE
+          label: "SE (setting group, editable)"
+        - value: SV
+          label: "SV (substitution)"
+        - value: DC
+          label: "DC (description)"
+        - value: EX
+          label: "EX (extended definition)"
+        - value: BL
+          label: "BL (blocking)"
+    - key: direction
+      label: "Direction"
+      kind: enum
+      default: input
+      options:
+        - value: input
+          label: "Input (read)"
+        - value: output
+          label: "Output (written)"

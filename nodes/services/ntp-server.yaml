@@ -1,0 +1,23 @@
+# NTP server (chrony) serving the host clock to the scenario on UDP 123.
+#
+# Containers share the host's clock: chronyd runs with -x, never adjusting it, and
+# "local" serves it with no upstream. A client node runs its own chronyd -x too.
+# chronyd stays root: dropping to its own user needs SETUID/SETGID.
+runtime: image
+image:
+  packages:
+    base: debian:12.15-slim
+    apt:
+      - chrony
+env:
+  - NTP_STRATUM=8
+cmd:
+  - sh
+  - -c
+  - |
+    printf 'local stratum %s\nallow all\ncmdport 0\n' "$NTP_STRATUM" > /run/chrony.conf
+    exec chronyd -d -x -u root -f /run/chrony.conf
+ui:
+  icon: Clock3
+  label: "NTP Server"
+  description: "chrony NTP server on UDP 123, serving the host clock at stratum NTP_STRATUM (default 8) without an upstream and without adjusting the shared clock."

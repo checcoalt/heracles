@@ -1,0 +1,102 @@
+# FreeRADIUS AAA server: the backend for WPA2/3-Enterprise (802.1X) radios --
+# see docs/issues/radius-enterprise.md.
+#
+# runtime: image, plain Debian FreeRADIUS -- no framework runtime support is
+# needed: the framework only deploys and wires the container, exactly like
+# router.yaml/switch.yaml/firewall.yaml. There is deliberately no dedicated
+# Heracles runtime for "RADIUS server": an authenticator (hostapd, on the AP
+# node) is a separate, existing concept, and this node is only the AAA
+# backend it talks to over the wire -- kept as its own node, not stratified
+# onto router.yaml, so compromising routing and compromising RADIUS remain
+# distinct attacker capabilities (see radius-enterprise.md §3).
+#
+# Certificates are bootstrapped at container start via FreeRADIUS's own
+# `certs/bootstrap` script (demo CA + server cert, the same one the upstream
+# package ships for exactly this purpose; run with sh, since Debian ships it
+# without the execute bit) rather than pre-baked into the
+# image, so every scenario instance gets its own certificate material instead
+# of sharing one across every scenario that uses this type. The default
+# eap.conf shipped by the Debian package already enables tls/ttls/peap
+# against those certs -- this cmd does not touch eap.conf, only clients.conf
+# (who may talk to this server) and the users file (who it will authenticate).
+#
+# Instance configuration, via env in the scenario YAML (same pattern as
+# router.yaml's NAT_IFACE):
+#   - RADIUS_SHARED_SECRET   secret the AP node authenticates with (default
+#                            "testing123", FreeRADIUS's own well-known lab
+#                            default -- deliberately weak unless the author
+#                            overrides it, a concrete target rather than a
+#                            silent no-op, same framing as WEP/hidden-SSID).
+#   - RADIUS_CLIENTS_CIDR    which NAS (AP) source addresses are accepted
+#                            (default 0.0.0.0/0 -- unrestricted is itself a
+#                            common real misconfiguration worth being able to
+#                            reproduce, not just the hardened case).
+#   - RADIUS_USERS           newline-separated "identity:password" pairs for
+#                            PEAP/TTLS-MSCHAPv2 stations. EAP-TLS stations
+#                            authenticate by certificate and need no entry
+#                            here.
+runtime: image
+image:
+  packages:
+    base: debian:12.15-slim
+    apt:
+      - freeradius
+      - freeradius-utils
+      - openssl
+# Every capability is dropped by default. Root needs DAC_OVERRIDE to read
+# the freerad-owned configuration and CHOWN to hand the bootstrapped
+# certificates to freerad; freeradius needs SETUID/SETGID to drop to it.
+security:
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - SETUID
+    - SETGID
+cmd:
+  - /bin/sh
+  - -c
+  - |
+    set -e
+    FR_DIR=/etc/freeradius/3.0
+    CERTS_DIR="$FR_DIR/certs"
+    if [ ! -f "$CERTS_DIR/server.pem" ]; then
+      ( cd "$CERTS_DIR" && sh ./bootstrap )
+    fi
+    # Seeded identities may be owner-only root files. FreeRADIUS drops to
+    # freerad before reading EAP material, so handle both seeded and generated PKI.
+    chown -R freerad:freerad "$CERTS_DIR"
+    # Debian's eap module points at the ssl-cert snakeoil pair, absent from
+    # an image installed without recommends; use the bootstrapped pair.
+    sed -i \
+      -e "s|^\(\s*private_key_file\s*=\).*|\1 $CERTS_DIR/server.pem|" \
+      -e "s|^\(\s*certificate_file\s*=\).*|\1 $CERTS_DIR/server.pem|" \
+      -e "s|^\(\s*ca_file\s*=\).*|\1 $CERTS_DIR/ca.pem|" \
+      "$FR_DIR/mods-available/eap"
+    # Log every authentication's outcome, the record an experiment reads.
+    sed -i "s|^\(\s*auth\s*=\s*\)no|\1yes|" "$FR_DIR/radiusd.conf"
+
+    SECRET="${RADIUS_SHARED_SECRET:-testing123}"
+    CIDR="${RADIUS_CLIENTS_CIDR:-0.0.0.0/0}"
+    cat >> "$FR_DIR/clients.conf" <<EOF
+    client heracles-nas {
+    	ipaddr = $CIDR
+    	secret = $SECRET
+    }
+    EOF
+
+    USERS_FILE="$FR_DIR/mods-config/files/authorize"
+    if [ -n "$RADIUS_USERS" ]; then
+      printf '%s\n' "$RADIUS_USERS" | while IFS=: read -r identity password; do
+        [ -n "$identity" ] || continue
+        {
+          printf '%s\tCleartext-Password := "%s"\n' "$identity" "$password"
+          printf '\n'
+        } >> "$USERS_FILE"
+      done
+    fi
+
+    exec freeradius -f -l stdout
+ui:
+  icon: shield-check
+  label: "FreeRADIUS Server"
+  description: "802.1X/RADIUS AAA backend for WPA2/3-Enterprise radios: authenticates stations by certificate (EAP-TLS) or credentials (PEAP/TTLS-MSCHAPv2). Set env RADIUS_SHARED_SECRET/RADIUS_CLIENTS_CIDR/RADIUS_USERS on the instance; link it to the node hosting the AP's radio."

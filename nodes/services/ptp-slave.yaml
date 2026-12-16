@@ -1,0 +1,31 @@
+# PTP slave (IEEE 1588, linuxptp), slave-only, on the Ethernet L2 transport.
+#
+# Containers share the host's clock, and steering it would move the host and every
+# other node. The slave therefore runs free-running: it follows the best master,
+# measures offset and path delay, and logs them, without adjusting any clock.
+# Link conditioning, a rogue grandmaster or a delay attack show up in the logged
+# offset and delay. Real synchronization needs a node with its own clock (a vm).
+#
+# The container starts before its links exist: the command waits for PTP_IFACE.
+runtime: image
+image:
+  packages:
+    base: debian:12.15-slim
+    apt:
+      - linuxptp
+env:
+  - PTP_IFACE=eth1
+cmd:
+  - sh
+  - -c
+  - |
+    until [ -e "/sys/class/net/$PTP_IFACE" ]; do sleep 1; done
+    exec ptp4l -i "$PTP_IFACE" -m -2 -E -S -s --free_running=1 --summary_interval=2
+# Raw L2 frames.
+security:
+  cap_add:
+    - NET_RAW
+ui:
+  icon: Timer
+  label: "PTP Slave"
+  description: "IEEE 1588 slave-only clock (linuxptp) on the Ethernet L2 transport. Free-running: it measures and logs master offset and path delay without steering the shared host clock. Listens on PTP_IFACE (default eth1)."

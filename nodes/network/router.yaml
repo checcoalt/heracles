@@ -1,0 +1,49 @@
+# Layer-3 router: routes traffic between the subnets its links attach to, with
+# optional NAT on egress.
+#
+# runtime: network -- same rationale as switch.yaml: opaque, no runner, no
+# field bus; NET_ADMIN/NET_RAW and IP forwarding are granted automatically for
+# this runtime.
+#
+# network_device: {router: true} -- router forces routing (forwarding on, no
+# bridge) even though nothing else is authored yet: an otherwise-empty
+# network_device would bridge instead (see backend/schema/network.go's
+# routes()), and a plain router between directly-attached subnets needs
+# nothing more than forwarding turned on -- every link's endpoint address
+# already puts an IP on the matching interface, so there is nothing left to
+# do for routing between them. A subnet that is NOT directly attached does
+# need a static route, authored per instance from the Networking tab (which
+# FRR's staticd installs, see the image note below); NAT is likewise opt-in and
+# authored there (the `nat` field). Convention: do not name a scenario link's
+# iface "eth0" -- reserved for Docker's own management interface.
+#
+# image: packages without a base -- builds on the framework FRR image
+# (runners/frr/Dockerfile, deployment.frr_image in config.toml). A static route
+# authored from the Device tab is installed by FRR's staticd, which this image
+# carries built to run with only NET_ADMIN/NET_RAW; validation requires this
+# image for any node with routes, so the preset starts on it.
+runtime: network
+image:
+  packages:
+    # iputils-ping/tcpdump/traceroute/arping: diagnosing routing (a static
+    # route silently rejected or never installed, an unresolved ARP for the
+    # next hop) needs to run from the router itself, not just from the
+    # endpoints either side of it.
+    # wireguard-tools: a plain router is just as likely a site-to-site VPN
+    # gateway as a firewall.yaml instance -- vpn: is a generic
+    # NetworkDeviceConfig field, not tied to the firewall role, and without
+    # this package `wg-quick up wg0` fails with "command not found".
+    apt:
+      - iproute2
+      - iptables
+      - iputils-ping
+      - tcpdump
+      - traceroute
+      - arping
+      - wireguard-tools
+network_device:
+  router: true
+ui:
+  icon: router
+  label: "Linux Router"
+  description: "Layer-3 router: forwards traffic between the subnets its links attach to. Configure NAT, static routes (installed by FRR) and DNAT from the node config modal's Networking tab."

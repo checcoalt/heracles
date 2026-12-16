@@ -1,0 +1,15 @@
+# Real OpenPLC Runtime v4 (Autonomy-Logic/openplc-runtime) with the Heracles
+# bridge, from the framework-built image (deployment.openplc_image in
+# config.toml, runners/openplc-runner/) -- no `image` here, it is forbidden for
+# runtime: openplc, same as vm.
+#
+# No `openplc:` block: a compiled program.zip and the variables it declares are
+# scenario-specific, not a reusable asset, so there is nothing generic to ship
+# here. Attach them per instance (`openplc: {program: files/..., io: {...}}`),
+# or leave the node bare and program it at runtime through the OpenPLC Editor
+# v4 desktop app over its REST API (port 8443).
+runtime: openplc
+ui:
+  icon: CircuitBoard
+  label: "OpenPLC Runtime"
+  description: "Real OpenPLC Runtime v4 running a program compiled by the OpenPLC Editor v4 (attach a program.zip to have it uploaded, compiled and started at deploy, or program it later over its REST API, HTTPS port 8443). The Heracles bridge serves its protocols and syncs the field bus through the program's located variables, each under its name in lower case (%I ones read from the field bus, %Q ones published, when the scenario declares that signal), the same way a Python controller does."

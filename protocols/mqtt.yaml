@@ -1,0 +1,192 @@
+# MQTT: a broker serves clients; a client exchanges this node's points through
+# one, a topic per point (plain or JSON payloads) or as Sparkplug B metrics.
+# See runners/node-runner/src/runner/protocols/mqtt.py for the implementation.
+#
+# A signal's address is a topic (plain, json) or a metric name (sparkplug),
+# suffixed with its type (default `double`) and direction (default `input`):
+# `input` is published by this node, `output` is received by it. A topic may
+# not hold a wildcard (+, #) nor start with $. A broker maps no points.
+id: mqtt
+ui:
+  icon: Radio
+  label: "MQTT"
+
+runtime:
+  module: runner.protocols.mqtt
+  class: MqttBrokerStack, MqttClientStack, SparkplugStack
+
+roles:
+  - id: broker
+    label: "Broker"
+    description: "Serves MQTT 3.1.1 and 5 to the scenario's clients (a mosquitto broker), as a gateway or a SCADA server with a built-in broker does."
+  - id: client
+    label: "Client"
+    description: "Connects to a broker and publishes this node's points, or receives them."
+
+config:
+  - key: host
+    # The broker a client dials; a broker binds every interface.
+    label: "Broker host"
+    kind: string
+    required: true
+    roles: [client]
+  - key: port
+    label: "Port"
+    kind: integer
+    required: true
+    default: "1883"
+    min: 1
+    max: 65535
+  - key: users
+    # name:password pairs, comma separated; with users, anonymous clients are
+    # refused. Without, the broker accepts anyone, as many plant brokers do.
+    label: "Users"
+    kind: string
+    secret: true
+    pattern: "^([^:,\\s]+:[^,]+)(\\s*,\\s*[^:,\\s]+:[^,]+)*$"
+    roles: [broker]
+  - key: version
+    # The MQTT version the client speaks, in every payload format.
+    label: "MQTT version"
+    kind: enum
+    default: "3.1.1"
+    roles: [client]
+    options:
+      - value: "3.1.1"
+        label: "3.1.1"
+      - value: "5"
+        label: "5"
+  - key: client_id
+    # Unique per broker; the node's name when left empty.
+    label: "Client id"
+    kind: string
+    roles: [client]
+  - key: username
+    label: "Username"
+    kind: string
+    roles: [client]
+  - key: password
+    label: "Password"
+    kind: string
+    secret: true
+    roles: [client]
+  - key: format
+    label: "Payload format"
+    kind: enum
+    default: plain
+    roles: [client]
+    options:
+      - value: plain
+        label: "Plain (value as text, a topic per point)"
+      - value: json
+        label: "JSON ({value, timestamp}, a topic per point)"
+      - value: sparkplug
+        label: "Sparkplug B (metrics of an edge node)"
+  - key: qos
+    label: "QoS"
+    kind: enum
+    default: "0"
+    roles: [client]
+    options:
+      - value: "0"
+        label: "0 (at most once)"
+      - value: "1"
+        label: "1 (at least once)"
+      - value: "2"
+        label: "2 (exactly once)"
+  - key: retain
+    # Retained publishes give a late subscriber the last value (plain, json).
+    label: "Retain"
+    kind: boolean
+    default: "true"
+    roles: [client]
+  - key: keepalive
+    label: "Keepalive"
+    kind: integer
+    unit: s
+    default: "60"
+    min: 1
+    roles: [client]
+  - key: interval
+    # How often the client samples its inputs and publishes the changed ones.
+    label: "Publish interval"
+    kind: float
+    unit: s
+    default: "1.0"
+    min: 0.001
+    roles: [client]
+  - key: refresh_interval
+    label: "Refresh unchanged values"
+    kind: float
+    unit: s
+    min: 0.001
+    roles: [client]
+  - key: sparkplug_role
+    # An edge node publishes its metrics and takes commands; a host
+    # application reads an edge node's metrics and commands it.
+    label: "Sparkplug part"
+    kind: enum
+    default: edge
+    roles: [client]
+    options:
+      - value: edge
+        label: "Edge node"
+      - value: host
+        label: "Host application"
+  - key: group_id
+    label: "Sparkplug group id"
+    kind: string
+    pattern: "^[^/+#]+$"
+    roles: [client]
+  - key: edge_node_id
+    # This node's id as an edge node, or the edge node a host reads.
+    label: "Sparkplug edge node id"
+    kind: string
+    pattern: "^[^/+#]+$"
+    roles: [client]
+  - key: device_id
+    # Set to carry the metrics as a device of the edge node (DBIRTH/DDATA).
+    label: "Sparkplug device id"
+    kind: string
+    pattern: "^[^/+#]*$"
+    roles: [client]
+  - key: host_id
+    # A host application's STATE id; its client id when left empty.
+    label: "Sparkplug host id"
+    kind: string
+    roles: [client]
+
+signals:
+  label: "Topics / metrics"
+  address:
+    template: "{topic}:{dtype}:{direction}"
+    pattern: "^[^$+#][^+#]*:(boolean|int32|int64|float|double):(input|output)$"
+  fields:
+    - key: topic
+      label: "Topic or metric"
+      kind: string
+      pattern: "^[^$+#][^+#]*$"
+    - key: dtype
+      label: "Type"
+      kind: enum
+      default: double
+      options:
+        - value: boolean
+          label: "Boolean"
+        - value: int32
+          label: "Int32"
+        - value: int64
+          label: "Int64"
+        - value: float
+          label: "Float"
+        - value: double
+          label: "Double"
+    - key: direction
+      label: "Direction"
+      kind: enum
+      default: input
+      options:
+        - value: input
+          label: "Input (published by this node)"
+        - value: output
+          label: "Output (received by this node)"

@@ -1,0 +1,51 @@
+# Internet gateway: a NAT router giving whatever is routed through it
+# unrestricted outbound access to the real internet, via this node's own
+# Docker management interface.
+#
+# runtime: network -- same rationale as router.yaml/firewall.yaml: opaque, no
+# runner, no field bus; NET_ADMIN/NET_RAW and IP forwarding are granted
+# automatically for this runtime.
+#
+# network_device: {router: true, nat: eth0} -- routes like router.yaml
+# between whatever subnets its own links attach to, and additionally
+# masquerades everything leaving through eth0 (Docker's own management
+# interface, never a scenario link -- see router.yaml's own convention note)
+# so a reply from the real internet finds its way back here instead of being
+# dropped as unroutable. `egress: {mode: internet}` is defaulted here, unlike
+# a generic node's egress (usually authored per instance): this type's whole
+# purpose is being an open uplink, the same way router.yaml defaults
+# `router: true` for its whole purpose -- an instance placed without egress
+# would just be a NAT config that drops every packet at the host boundary
+# (backend/adapters/nftables's DOCKER-USER hook), never actually working. An
+# author who wants a narrower grant overrides `egress` on the instance, same
+# as any other node.
+#
+# This is deliberately the broad, uncurated counterpart to a proxy node: any
+# node routed to this one reaches the whole real internet, not a fixed list
+# of destinations. Use it when the experiment itself is about open egress
+# (e.g. testing whether a defender detects unauthorized exfiltration/C2
+# through a real uplink), not as a default way to reach a handful of known
+# services.
+#
+# image: packages without a base -- builds on the framework FRR image, like
+# router.yaml, so a static route authored on an instance runs on FRR's staticd.
+runtime: network
+image:
+  packages:
+    apt:
+      - iproute2
+      - iptables
+      - iputils-ping
+      - tcpdump
+      - traceroute
+      - bind9-dnsutils
+      - curl
+network_device:
+  router: true
+  nat: eth0
+egress:
+  mode: internet
+ui:
+  icon: globe
+  label: "Internet Gateway"
+  description: "NAT router to the real internet: any node routed here (via its own gateway) reaches the real internet through this node's Docker management interface. Egress defaults to unrestricted (mode: internet) -- narrow it to an allowlist from the node config modal's Networking tab if you want a scoped uplink instead."

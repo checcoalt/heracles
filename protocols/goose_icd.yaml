@@ -1,0 +1,79 @@
+# IEC 61850 GOOSE resolved against a real data model: a publisher loads a
+# model config (a ".cfg" generated offline from an ".icd"/".cid" by the
+# upstream genconfig.jar tool), serves it over MMS and publishes its GOOSE; a
+# subscriber reads the publisher's model to learn what a control block sends
+# and receives that GOOSE, as an IED configured from the other's CID does.
+# The SCADA polling path is the separate `mms` protocol. See
+# runners/node-runner/src/runner/protocols/goose.py (GooseIcdStack).
+#
+# A signal's address is an IEC 61850 object reference; the backend only checks
+# its shape, full resolution happens against the loaded model at runtime.
+id: goose_icd
+ui:
+  icon: Zap
+  label: "GOOSE (ICD model)"
+
+runtime:
+  module: runner.protocols.goose
+  class: GooseIcdStack
+
+roles:
+  - id: publisher
+    label: "Publisher"
+    description: "Serves the IEC 61850 model loaded from its config file and publishes this node's mapped signals into it."
+  - id: subscriber
+    label: "Subscriber"
+    description: "Receives a publisher's GOOSE control block, resolved from the publisher's model, mapping its data set members by object reference."
+
+config:
+  - key: iface
+    label: "Network interface"
+    kind: string
+    required: true
+  - key: model_config
+    # A scenario-relative path to the ".cfg" asset: a publisher's own model,
+    # a subscriber's publisher's. The backend rewrites it to the fixed path
+    # it bind-mounts the file at.
+    label: "Model config file"
+    kind: string
+    required: true
+  - key: gocb
+    # The publisher's GOOSE control block, by name (gcbEvents) or reference
+    # (IED1LD0/LLN0$GO$gcbEvents); its data set, APPID, MAC and VLAN come
+    # from the model.
+    label: "GOOSE control block"
+    kind: string
+    required: true
+    roles: [subscriber]
+  - key: port
+    label: "MMS port"
+    kind: integer
+    default: "102"
+    min: 1
+    max: 65535
+    roles: [publisher]
+  # What the IED's MMS server answers to an Identify request; unset, a
+  # generic IED's, never libiec61850's own name.
+  - key: vendor_name
+    label: "MMS vendor"
+    kind: string
+    roles: [publisher]
+  - key: model_name
+    label: "MMS model"
+    kind: string
+    roles: [publisher]
+  - key: revision
+    label: "MMS revision"
+    kind: string
+    roles: [publisher]
+
+signals:
+  label: "Object references"
+  address:
+    template: "goose_icd:{reference}"
+    pattern: "^goose_icd:\\S+$"
+  fields:
+    - key: reference
+      label: "Object reference"
+      kind: string
+      pattern: "^\\S+$"

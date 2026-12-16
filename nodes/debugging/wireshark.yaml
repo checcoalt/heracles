@@ -1,0 +1,59 @@
+# Wireshark packet capture, exposed as a browser GUI.
+#
+# runtime: image on linuxserver's own published image -- Wireshark manages its
+# own desktop session and web server (KasmVNC), the same "vendor image, no
+# framework runtime support needed" shape as ignition.yaml/kali.yaml. The web
+# UI streams a real Wireshark desktop session (not a stripped-down web
+# reimplementation), so every capture filter, display filter, and follow-
+# stream view depend on the vendor image version and available capture capabilities.
+#
+# Every node loses every Linux capability by default, unconditionally (see
+# backend/domain/deployment/security.go's secureCapDrop -- there is no
+# cap_drop field to opt out of it, it always applies). cap_add grants back
+# exactly what this node needs and nothing more: NET_RAW
+# for its own directly-addressed traffic, NET_ADMIN for promiscuous-mode
+# capture (reading traffic that is not addressed to/from this node itself,
+# e.g. a switch's `network_device.mirror` span port, the point of putting
+# Wireshark on the network at all), and CHOWN/FOWNER/DAC_OVERRIDE/SETUID/
+# SETGID for the vendor image's own s6-overlay init -- linuxserver images
+# start as root and chown /config, /app, /defaults before dropping to their
+# unprivileged runtime UID; under the all-dropped default root has no chown/
+# setuid power, that step fails, and the container comes up with nginx/
+# KasmVNC never actually bound to 3000 despite the port mapping looking
+# healthy from the host. Verified empirically: dropping any one of the five
+# leaves the container silently not listening.
+#
+# allow_new_privileges is the deployer's other default worth overriding here
+# (see backend/domain/deployment/security.go's secureSecurityOpt): every node
+# gets `no-new-privileges:true`, which is right for an ordinary workload but
+# wrong for this one. The vendor image runs dumpcap as its unprivileged UID
+# (not root) and relies on dumpcap's own file capabilities (`getcap`:
+# cap_net_admin,cap_net_raw=eip) to hand it NET_RAW/NET_ADMIN at exec time --
+# exactly the privilege-escalation-via-file-capability path no-new-privileges
+# exists to block. With it on, capture fails with "You do not have permission
+# to capture on device ... CAP_NET_RAW may be required" even though the
+# container itself holds NET_RAW/NET_ADMIN in its bounding set (dumpcap as
+# root works fine; as the vendor image's own unprivileged user it does not).
+# Verified empirically by toggling just this option with the capabilities
+# above held constant. Only this node type sets it -- it is not a default to
+# drop for anything else.
+runtime: image
+image:
+  ref: lscr.io/linuxserver/wireshark:4.6.10-r1-ls338
+published_ports:
+  - 3000:3000/tcp
+url: "http://localhost:3000"
+security:
+  cap_add:
+    - NET_RAW
+    - NET_ADMIN
+    - CHOWN
+    - FOWNER
+    - DAC_OVERRIDE
+    - SETUID
+    - SETGID
+  allow_new_privileges: true
+ui:
+  icon: Radar
+  label: "Wireshark"
+  description: "Wireshark packet capture with a full desktop GUI in the browser (KasmVNC on port 3000). Grants NET_RAW/NET_ADMIN for mirror-port capture plus the capabilities the vendor image's own root-to-unprivileged init needs."

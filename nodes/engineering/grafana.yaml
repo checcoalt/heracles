@@ -1,0 +1,15 @@
+# Grafana dashboard container node.
+#
+# runtime: image referencing grafana/grafana:13.3.3. A simple container host
+# deployed into the scenario network to visualize process signals, telemetry,
+# and metrics.
+runtime: image
+image:
+  ref: grafana/grafana:13.3.3
+published_ports:
+  - 3000:3000/tcp
+url: "http://localhost:3000"
+ui:
+  label: Grafana
+  icon: layout-dashboard
+  description: "Grafana dashboard container for real-time visualization and monitoring of process signals, telemetry, and metrics."

@@ -1,0 +1,26 @@
+# Physical process: a plant node integrating the author's physics script on
+# the framework's fixed step.
+#
+# runtime: plant -- the framework owns the integration step and the field-bus
+# sync; the author writes initial() (the state), derivatives() (how it evolves)
+# and outputs() (what the plant's sensors measure; see the Getting Started
+# tutorial's tank.py for the shape). No image: the plant runs the runner.
+#
+# The framework stays agnostic about the physics: it does not generate a
+# script. This type points at the conventional path files/plant.py -- write
+# your process there. The sensor and actuator lists below are the only source
+# of truth: saving the script in the node config modal proposes the sensors
+# outputs() returns and the actuators derivatives() and outputs() read that are
+# not declared (and declared ones the script no longer uses), and changes
+# nothing until each proposal is accepted. A fresh node starts with no signals.
+#
+# Merge note: the instance overlays whole top-level blocks, so to point at a
+# different script, the instance restates the entire `plant:` block, not just
+# the `script` field.
+runtime: plant
+plant:
+  script: files/plant.py
+  step: 100ms
+ui:
+  label: "Plant Process"
+  description: "Physical-process skeleton integrating a Python plant script (initial()/derivatives()/outputs()) on the framework's fixed step. Requires files/plant.py, which declares its signals as module constants, SENSORS = (...) for what outputs() returns and ACTUATORS = (...) for what the model reads, tuples or lists of string literals Heracles reads from the script and the editor shows."

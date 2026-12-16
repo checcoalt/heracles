@@ -1,0 +1,42 @@
+# Layer-3 firewall: routes like router.yaml, but defaults FORWARD to deny and
+# only opens what the instance explicitly allows. Optionally terminates a
+# WireGuard VPN tunnel (wg0) for remote access into the protected subnets.
+#
+# runtime: network -- same rationale as switch.yaml/router.yaml: opaque, no
+# runner, no field bus; NET_ADMIN/NET_RAW and IP forwarding are granted
+# automatically for this runtime.
+#
+# network_device: {firewall: true} -- firewall forces both a default-deny
+# FORWARD chain (established/related traffic always allowed back through)
+# and routing (forwarding on, no bridge), even though nothing else is
+# authored yet: a default-deny policy is only meaningful for routed traffic,
+# so firewall implies the same forcing router.yaml's `router: true` does on
+# its own (see backend/schema/network.go's routes()/firewallBlock()).
+# Everything past this starting point -- NAT, forward_allow pairs, rate
+# limits, a WireGuard (wg0) tunnel -- is authored per instance from the node
+# config modal's Networking tab. Convention: do not name a scenario link's
+# iface "eth0" -- reserved for Docker's own management interface.
+#
+# image: packages without a base -- builds on the framework FRR image, like
+# router.yaml, so a static route authored on an instance runs on FRR's staticd.
+runtime: network
+image:
+  packages:
+    # iputils-ping/tcpdump/traceroute/arping: same rationale as router.yaml
+    # -- verifying a forward_allow/dnat/nat rule (or a dropped-and-logged
+    # packet) needs tools on the firewall itself, not just on the endpoints
+    # either side of it.
+    apt:
+      - iproute2
+      - iptables
+      - wireguard-tools
+      - iputils-ping
+      - tcpdump
+      - traceroute
+      - arping
+network_device:
+  firewall: true
+ui:
+  icon: brick-wall-fire
+  label: "Linux Firewall"
+  description: "Layer-3 firewall: routes between the subnets its links attach to with FORWARD default-deny. Configure allow rules, NAT, rate limits and an optional WireGuard (wg0) tunnel from the node config modal's Networking tab."
