@@ -1,0 +1,159 @@
+# orchestration/githubauth
+
+## Purpose
+
+`backend/orchestration/githubauth` owns the GitHub authorization of each browser session. It holds the sessions, runs the device flow of the configured GitHub App, keeps the resulting credentials and refreshes them, and hands remote operations a `Grant` that yields a valid access token. It sits in the orchestration layer. The `api` layer calls it with the session cookie and CSRF header it received (`GitHubHandler`, and the version-control handler through `Authorize`). `cmd/heracles` builds it and shuts it down. It reaches GitHub only through the `Provider` interface of [`domain/github`](../domain/github.md), which [`adapters/github`](../adapters/github.md) implements. Credentials live only in this package's memory: no method returns a token, nothing is written to disk, and a backend restart needs a new authorization.
+
+The API reference is generated from the package's doc comments.
+
+## Data model
+
+```mermaid
+classDiagram
+    class Service {
+        -settings Settings
+        -provider Provider
+        -clock Clock
+        -sessions map
+        -retired map
+        +OpenSession(cookies) Opened
+        +StartAuthorization(ctx, cookies, csrf) Started
+        +GetAuthorization(cookies, id) Attempt
+        +CancelAuthorization(cookies, csrf, id) Snapshot
+        +Logout(cookies, csrf) Snapshot
+        +VerifyAccount(ctx, cookies, csrf) Snapshot
+        +Authorize(cookies, csrf, requireCSRF) Grant
+        +Shutdown(ctx) error
+    }
+    class session {
+        -key string
+        -csrf string
+        -gen uint64
+        -lifetimeEnd Time
+        -phase phase
+    }
+    class phase {
+        <<interface>>
+        status() AuthStatus
+        lastAttempt() attempt
+    }
+    class authorizedPhase {
+        -creds Credentials
+        -credVer uint64
+        -account Account
+        -refresh refreshOp
+    }
+    class attempt {
+        -id string
+        -status AttemptStatus
+        -userCode string
+        -expiresAt Time
+    }
+    class Grant {
+        -gen uint64
+        -credVer uint64
+        +Context() Context
+        +Token(ctx) string
+        +Rejected(ctx) string
+        +Err() error
+        +Login() string
+    }
+    Service "1" o-- "*" session
+    session --> phase
+    phase <|.. unauthenticatedPhase
+    phase <|.. authorizingPhase
+    phase <|.. authorizedPhase
+    phase <|.. reauthPhase
+    authorizingPhase --> attempt
+    Grant --> session
+```
+
+| Type | Role |
+| :--- | :--- |
+| `Service` | Owns every session, the attempt and refresh workers, and the change notifier. |
+| `session` | One browser session: a hashed cookie, a CSRF token, a generation counter and one `phase`. |
+| `phase` | The authorization state as a sum type: unauthenticated, authorizing (an `attempt` runs), authorized (credentials and account), or re-authorization required. |
+| `attempt` | One device-flow attempt. The device code stays in its worker; the user code is returned only by `StartAuthorization`. |
+| `refreshOp` | The one token refresh in flight for a session, shared by every caller that needs it. |
+| `Grant` | One remote operation's hold on a session's authorization at one generation. |
+| `Snapshot`, `Attempt`, `Account`, `Integration` | The public views the API layer converts. They carry status, public account data and poll intervals, never a token or device code. |
+| `Settings` | Limits and intervals derived from `[github]` by `SettingsFrom`. |
+| `Clock`, `Timer`, `SystemClock` | The time source; tests inject the hand-driven clock of `githubauthtest`. |
+
+## Data flows
+
+### Device-flow authorization
+
+```mermaid
+sequenceDiagram
+    participant API as api GitHubHandler
+    participant S as Service
+    participant W as attempt worker
+    participant P as Provider
+    API->>S: StartAuthorization(cookie, csrf)
+    S->>S: new attempt, rotate cookie and CSRF
+    S->>W: start
+    W->>P: RequestDeviceCode
+    P-->>W: device code, user code
+    W->>S: publishCode
+    S-->>API: Started with user code and new cookie
+    loop every interval until done or expired
+        W->>P: PollAccessToken(device code)
+    end
+    W->>P: AuthenticatedUser(access token)
+    W->>S: publishAuthorized
+```
+
+`StartAuthorization` starts an attempt or joins the one in progress, and in both cases rotates the session's cookie and CSRF token. The old cookie is answered with `ErrSessionRotated` for the rotation grace. The call returns once the user code is known or the attempt has ended. The worker polls at GitHub's interval: it slows down on `slow_down`, waits out rate limits, and retries transient failures up to `retry_limit`. A failed device-code request ends the attempt without a retry. After a token arrives, the worker reads the user's identity and only then makes the session authorized. A result reaches the session only if its attempt is still the session's current one, so a response that arrives after a cancel, logout or new attempt is dropped.
+
+### Access tokens and refresh
+
+```mermaid
+flowchart TD
+    A["Grant.Token or VerifyAccount"] --> B{"expires within refresh_margin?"}
+    B -- no --> T["use current token"]
+    B -- yes --> C{"refresh token usable?"}
+    C -- no --> D{"access token still valid?"}
+    D -- yes --> T
+    D -- no --> R["re-authorization required"]
+    C -- yes --> E{"rate limit in force?"}
+    E -- "yes, token valid" --> T
+    E -- "yes, token expired" --> L["RateLimitedError"]
+    E -- no --> F["join or start the session's one refresh"]
+    F --> G{"outcome"}
+    G -- success --> N["replace both tokens"]
+    G -- "rejected or malformed" --> R
+    G -- "not processed" --> K["keep pair, defer next refresh"]
+    G -- "transient" --> U{"over refresh_retry_limit?"}
+    U -- yes --> R
+    U -- no --> K2["keep pair"]
+```
+
+At most one refresh runs per session. Concurrent callers wait for the same outcome, each only as long as its own context allows. A 401 is handled once: `Grant.Rejected` or `VerifyAccount` forces one refresh, unless another call has already replaced the credentials, and a second 401 drops the credentials. If `VerifyAccount` finds a different user id, it drops the credentials as well.
+
+### Grants
+
+`Authorize` binds a remote operation to the session's authorization at its current generation. The grant's `Context` ends with that authorization: logout, a required re-authorization, session expiry or shutdown. Its tokens are refused once a later login of the same session has replaced the authorization. A grant never leaves the backend; the remote operations of `orchestration/vcs` consume it through their `RemoteAuthorization` interface.
+
+### Session lifecycle
+
+`OpenSession` resumes the session the cookie names or creates a new one. It never adopts a value the client chose. Sessions end on idle timeout, on maximum lifetime (restarted by each rotation), on eviction or on shutdown. When the table is full, the least recently used session that is neither authorizing nor authorized is evicted. Ending a session cancels its context, and with it the session's attempt, refresh and grants.
+
+## Boundaries
+
+- **Configuration:** `SettingsFrom` reads the [`[github]`](../../../config-reference.md#github) section (`enabled`, `app_slug`, `request_timeout`, `retry_limit`, `retry_backoff`, `refresh_margin`, `refresh_retry_limit`, `session_idle_timeout`, `session_max_lifetime`, `max_sessions`, `session_poll_interval`, `attempt_poll_interval`). The integration is ready only when `enabled` is true and [`config`](../config.md)'s `GitHubExposureProblems` reports nothing: a loopback `api.address`, loopback `api.allowed_origins` and a matching `api.cors_origin`. Otherwise every session operation fails with `ErrIntegrationDisabled` or `ErrInsecureConfiguration`, and the provider is never called.
+- **Host resources:** none. All state is in memory; the only outside contact is GitHub, through the provider.
+- **Logging:** the service's root context carries its component logger, so the provider calls made by the attempt and refresh workers log through it ([`logging`](../logging.md)). `VerifyAccount` passes the caller's context to the provider. Decisions are logged at DEBUG and lost credentials at WARN. A background attempt logs its outcome at INFO, or at WARN when the device-code request fails. No line carries a token, device code, user code, cookie or CSRF token.
+
+## Invariants and errors
+
+- Credentials never leave the package. A `Snapshot` shows an attempt without its user code; only the `StartAuthorization` response carries it.
+- The cookie is 256 random bits and is stored only as its SHA-256. The CSRF token is 256 random bits and is compared in constant time. Every state-changing operation requires the CSRF token.
+- Lock order: the service lock is taken before a session's lock, and neither is held across a provider call or a wait.
+- A refresh replaces both tokens at once. An uncertain refresh keeps the old pair only up to `refresh_retry_limit` times. A refresh GitHub did not process (rate limited, or never sent) does not count toward that limit.
+- Refusals are sentinel errors (`ErrSessionRequired`, `ErrCSRFInvalid`, `ErrReauthorizationRequired`, `*RateLimitedError`, and others) without provider text; the API layer maps each to a Connect code.
+- `Shutdown` ends every session and waits for the workers within its context, reporting the context's error if they do not stop.
+
+## Tests
+
+T2 tests in `service_test.go`, `credentials_test.go` and `grant_test.go` drive a real `Service` over the hand-advanced `githubauthtest.Clock` and the scripted `githubauthtest.Provider`, without sleeping, and run under `-race`. `clock_test.go` covers `SystemClock`. The api and `cmd/heracles` tests reuse `githubauthtest` for the T3 wire tests.

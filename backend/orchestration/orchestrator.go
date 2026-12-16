@@ -1,0 +1,988 @@
+// Package orchestration is the backend's control plane (layer L3): the
+// Orchestrator behind Control builds, deploys and tears down scenarios,
+// tracks the running ones, and serves their observation, host resources and
+// configuration to the api layer.
+package orchestration
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"heracles/backend/config"
+	"heracles/backend/domain/capture"
+	"heracles/backend/domain/deployment"
+	"heracles/backend/domain/medium/canbus"
+	"heracles/backend/domain/medium/ethernet"
+	"heracles/backend/domain/medium/hardware"
+	"heracles/backend/domain/medium/wifi"
+	"heracles/backend/domain/nodesignals"
+	"heracles/backend/domain/scenario"
+	"heracles/backend/domain/scenario/storage"
+	domainvcs "heracles/backend/domain/vcs"
+	"heracles/backend/logging"
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/observer"
+	"heracles/backend/orchestration/observer/modelproxy"
+	"heracles/backend/orchestration/registry"
+	"heracles/backend/orchestration/session"
+	"heracles/backend/orchestration/sources"
+	"heracles/backend/schema"
+)
+
+// Orchestrator implements Control: it runs scenarios through the injected
+// host adapters and tracks the live ones in its registry.
+type Orchestrator struct {
+	// cfg is the configuration frozen at boot; PutConfig changes only
+	// savedCfg.
+	cfg *config.AppConfig
+	// home is the instance's home id (deployment.HomeID of the frozen
+	// scenarios directory): it scopes every container and network it owns.
+	home      string
+	deployer  deployment.Deployer
+	linker    ethernet.Linker
+	port      hardware.Port
+	host      hardware.Host
+	radio     wifi.Driver
+	canMedium canbus.Medium
+	registry  *registry.Registry[*session.Session]
+	logger    *slog.Logger
+
+	// sources serializes source access per scenario, shared with the
+	// management Library: a deploy snapshots and registers under the same
+	// lock a Delete checks the registry under.
+	sources *sources.Coordinator
+
+	egress   deployment.EgressRules
+	resolver deployment.HostResolver
+	// runs holds the observer run each running scenario writes into, and
+	// capturer is the port its link captures open through (nil captures
+	// nothing).
+	runs     *observer.Runs
+	capturer capture.Opener
+	// provenance identifies the sources each deploy snapshotted, for its run
+	// to record; nil records none.
+	provenance SourceProvenance
+	// vmImages reads the vm nodes' image files, for the checks before a
+	// deploy; installed by UseVMImages (built over this orchestrator).
+	vmImages NodeVMImages
+	// actors owns the identity tokens actor nodes present to the observer's
+	// model proxy: deploys mint them, teardowns revoke them. nil when the
+	// proxy is disabled.
+	actors *modelproxy.Registry
+	// exchanges fans the model calls the proxy records out to live
+	// watchers; nil when the proxy is disabled.
+	exchanges *modelproxy.Hub
+
+	wifiLock wifi.HostLock
+
+	// hwClaims keeps a passthrough port or a radio to one scenario at a time.
+	hwClaims *hardware.Claims
+	// devClaims keeps a hardware-in-the-loop device to one scenario at a time.
+	devClaims *deployment.DeviceClaims
+
+	// radioLinks renames and addresses radio interfaces in node namespaces.
+	radioLinks wifi.Links
+
+	putConfigMu sync.Mutex
+	configPath  string
+
+	// lifecycle orders registrations against Shutdown: a deploy registers
+	// under its read lock, Shutdown sets closed under its write lock.
+	lifecycle sync.RWMutex
+	closed    bool
+
+	// savedCfg is what PutConfig has written to config.toml, starting equal
+	// to cfg at boot; only GetConfig (the Settings UI) reads it. A restart is
+	// what makes savedCfg become cfg.
+	savedCfg atomic.Pointer[config.AppConfig]
+}
+
+// Adapters are the host-side ports an Orchestrator drives; a nil port
+// disables what needs it.
+type Adapters struct {
+	Deployer   deployment.Deployer
+	Linker     ethernet.Linker
+	Port       hardware.Port
+	Host       hardware.Host
+	Radio      wifi.Driver
+	RadioLinks wifi.Links
+	CANMedium  canbus.Medium
+	Egress     deployment.EgressRules
+	Resolver   deployment.HostResolver
+	Capturer   capture.Opener
+}
+
+// New builds an orchestrator over the frozen configuration (saved at
+// configPath), the host adapters, and the process's source coordinator.
+func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Coordinator, logger *slog.Logger) *Orchestrator {
+	o := &Orchestrator{
+		sources:    coord,
+		cfg:        cfg,
+		home:       deployment.HomeID(cfg.Paths.ScenariosDir),
+		configPath: configPath,
+		deployer:   a.Deployer,
+		linker:     a.Linker,
+		port:       a.Port,
+		host:       a.Host,
+		radio:      a.Radio,
+		radioLinks: a.RadioLinks,
+		hwClaims:   hardware.NewClaims(),
+		devClaims:  deployment.NewDeviceClaims(),
+		canMedium:  a.CANMedium,
+		egress:     a.Egress,
+		resolver:   a.Resolver,
+		capturer:   a.Capturer,
+		registry:   registry.New[*session.Session](),
+		runs:       observer.NewRuns(),
+		logger:     logging.WithComponent(logger, "orchestration"),
+	}
+	if cfg.Observer.ModelProxy.Enabled {
+		o.actors = modelproxy.NewRegistry()
+		o.exchanges = modelproxy.NewHub(cfg.Observer.ModelProxy.WatchBufferEvents)
+	}
+	o.savedCfg.Store(cfg)
+	return o
+}
+
+// SourceProvenance identifies the sources a deploy snapshotted by content
+// and commit (the version-control service). It is called under the
+// scenario's source lock the snapshot was taken under.
+type SourceProvenance interface {
+	SnapshotProvenance(ctx context.Context, id string, snap *storage.Snapshot) (domainvcs.Provenance, error)
+}
+
+// UseSourceProvenance installs the provenance every later deploy records;
+// call it once before serving (its implementation is built over o).
+func (o *Orchestrator) UseSourceProvenance(p SourceProvenance) {
+	o.provenance = p
+}
+
+// ObserverRuns returns the open observer run of every running scenario, for
+// the composition root to hand to the collectors that live outside a
+// session (the model proxy).
+func (o *Orchestrator) ObserverRuns() *observer.Runs {
+	return o.runs
+}
+
+// ActorIdentities returns the registry of actor identity tokens, for the
+// composition root to hand to the model proxy; nil when the proxy is
+// disabled.
+func (o *Orchestrator) ActorIdentities() *modelproxy.Registry {
+	return o.actors
+}
+
+// ModelExchanges returns the hub of live model-exchange watchers, for the
+// composition root to hand to the model proxy; nil when the proxy is
+// disabled.
+func (o *Orchestrator) ModelExchanges() *modelproxy.Hub {
+	return o.exchanges
+}
+
+// sessionLogging builds scenario id's logger, which publishes every record
+// through publish and writes it to dir's var/deploy.log, or to the console
+// alone when that file cannot be opened.
+func (o *Orchestrator) sessionLogging(ctx context.Context, id, dir string, publish func(Event)) session.LoggingConfig {
+	file, err := createDeployLog(ctx, dir)
+	if err != nil {
+		logging.FromContext(ctx, o.logger).Warn("cannot open scenario deploy.log", "scenario_id", id, "error", err)
+		return session.LoggingConfig{Logger: o.scenarioLogger(id, publish)}
+	}
+	return session.LoggingConfig{Logger: o.scenarioLogger(id, publish, file), DeployLogFile: file}
+}
+
+// scenarioLogger returns a logger for scenario id at the configured level,
+// writing to the console and to each of extra, that also publishes every
+// record it accepts through publish. The component is bound over the event
+// logger, so the event carries it in its own field.
+func (o *Orchestrator) scenarioLogger(id string, publish func(Event), extra ...io.Writer) *slog.Logger {
+	cfg := o.cfg.Logging
+	logger := events.NewEventLogger(logging.New(cfg.Level, cfg.Format, cfg.Color, extra...), publish)
+	return logging.WithScenario(logging.WithComponent(logger, "orchestration"), id)
+}
+
+// Orchestrator implements the client-facing Control surface.
+var _ Control = (*Orchestrator)(nil)
+
+// List summarises every scenario available to run by reading the scenarios
+// root. Each summary carries the source revision it was read at, the
+// revision a client deleting or re-describing that scenario must present,
+// the base repository of its GitHub remote, if it has one, the phase of its
+// session ("stopped" without one, or "failed" with the reason while its last
+// deploy is recorded as failed) and when its sources last changed.
+func (o *Orchestrator) List(ctx context.Context) ([]Summary, error) {
+	repo := o.sources.Repo()
+	ids, err := repo.IDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]Summary, 0, len(ids))
+	for _, id := range ids {
+		var sc *schema.Scenario
+		var remote storage.Remote
+		var updated time.Time
+		rev, err := o.sources.ReadState(ctx, id, func(st storage.SourceState) error {
+			var err error
+			if sc, err = repo.Load(ctx, id); err != nil {
+				return err
+			}
+			remote = o.linkedRemote(ctx, id)
+			updated = st.ModTime()
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("scenario %q: %w", id, err)
+		}
+		summary := session.Summarize(id, sc)
+		summary.Revision = rev
+		summary.GitHubRepository = remote.Base
+		dir, err := repo.Dir(id)
+		if err != nil {
+			return nil, fmt.Errorf("scenario %q: %w", id, err)
+		}
+		summary.Phase, summary.Failure = o.listedPhase(ctx, id, dir)
+		summary.UpdatedAt = updated
+		summaries = append(summaries, summary)
+	}
+	return summaries, nil
+}
+
+// linkedRemote returns scenario id's GitHub remote, zero when it has none
+// or when its binding cannot be read: the scenario's version-control status
+// reports that problem, so the listing goes on without it.
+func (o *Orchestrator) linkedRemote(ctx context.Context, id string) storage.Remote {
+	repo := o.sources.Repo()
+	instance, err := repo.EnsureInstance(ctx, id)
+	if err == nil {
+		var binding storage.Binding
+		if binding, err = repo.ReadBinding(ctx, id, instance); err == nil {
+			return binding.Remote
+		}
+	}
+	if !errors.Is(err, storage.ErrNotLinked) {
+		logging.FromContext(ctx, o.logger).Debug("listing scenario without its unreadable remote", "scenario_id", id, "error", err)
+	}
+	return storage.Remote{}
+}
+
+// builtImages maps cfg onto the framework images Heracles builds from a
+// context, each with its [deployment.build_args] overrides.
+func builtImages(cfg *config.AppConfig) map[deployment.FrameworkImageKey]deployment.FrameworkImage {
+	d := cfg.Deployment
+	return map[deployment.FrameworkImageKey]deployment.FrameworkImage{
+		deployment.FrameworkRunner:  {Ref: d.RunnerImage, ContextDir: d.RunnerContext, BuildArgs: d.BuildArgs.Runner},
+		deployment.FrameworkQemu:    {Ref: d.QEMUImage, ContextDir: d.QEMUContext, BuildArgs: d.BuildArgs.QEMU},
+		deployment.FrameworkFRR:     {Ref: d.FRRImage, ContextDir: d.FRRContext, BuildArgs: d.BuildArgs.FRR},
+		deployment.FrameworkOpenPLC: {Ref: d.OpenPLCImage, ContextDir: d.OpenPLCContext, Dockerfile: d.OpenPLCDockerfile, BuildArgs: d.BuildArgs.OpenPLC},
+	}
+}
+
+// deploymentConfig maps the configuration onto a deployment manager's.
+func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
+	cfg := o.cfg
+	framework := builtImages(cfg)
+	framework[deployment.FrameworkHardware] = deployment.FrameworkImage{Ref: cfg.Hardware.Image, Cmd: cfg.Hardware.IdleCmd}
+	return deployment.ManagerConfig{
+		Home:      o.home,
+		Framework: framework,
+		Hardware: deployment.HardwareConfig{
+			Devices:     cfg.Hardware.Devices,
+			HandshakeMs: cfg.Hardware.HandshakeTimeout.Milliseconds(),
+		},
+		Logging: deployment.LoggingConfig{
+			Level:                cfg.Logging.Level,
+			Format:               cfg.Logging.Format,
+			IOSnapshotIntervalMs: cfg.Logging.IOSnapshotInterval.Milliseconds(),
+		},
+		FailureLogLines:        cfg.Deployment.FailureLogLines,
+		OpenPLCStep:            cfg.Deployment.OpenPLCStep,
+		BusExchangeTimeout:     cfg.Signal.ExchangeTimeout,
+		OpenPLCCompileTimeout:  cfg.Deployment.OpenPLCCompileTimeout,
+		OpenPLCProjectMaxBytes: cfg.Deployment.OpenPLCProjectMaxBytes,
+		DefaultPidsLimit:       cfg.Deployment.DefaultPidsLimit,
+		BindMountAllowlist:     cfg.Deployment.BindMountAllowlist,
+		Egress:                 o.egress,
+		Resolver:               o.resolver,
+		DNSBlackhole:           cfg.Deployment.DNSBlackhole,
+		PublishAddress:         cfg.Deployment.PublishedPortAddress,
+		DeviceClaims:           o.devClaims,
+		PullAlways:             cfg.Deployment.PullAlways,
+		Actor:                  o.actorConfig(),
+		NetworkAttachTimeout:   cfg.Deployment.NetworkAttachTimeout,
+		NetworkAttachInterval:  cfg.Deployment.NetworkAttachInterval,
+		CleanupTimeout:         cfg.Deployment.CleanupTimeout,
+	}
+}
+
+// CompileOpenPLCProject compiles an OpenPLC Editor project archive into the
+// program archive the openplc nodes run, in a one-shot container of the
+// openplc-runner image; a Docker daemon that cannot be reached fails it
+// with ErrDockerUnreachable.
+func (o *Orchestrator) CompileOpenPLCProject(ctx context.Context, project []byte) ([]byte, error) {
+	cfg := o.deploymentConfig()
+	archive, err := deployment.NewOpenPLCCompiler(o.deployer, cfg.Framework[deployment.FrameworkOpenPLC], cfg.OpenPLCCompileTimeout, cfg.OpenPLCProjectMaxBytes, cfg.DefaultPidsLimit, cfg.FailureLogLines).Compile(ctx, project)
+	return archive, session.DockerError(err)
+}
+
+// actorConfig wires actor nodes to the model proxy, or returns nil when the
+// proxy is disabled.
+func (o *Orchestrator) actorConfig() *deployment.ActorConfig {
+	if o.actors == nil {
+		return nil
+	}
+	// Config validation already checked the listen address
+	port, _ := o.cfg.Observer.ModelProxy.Port()
+	return &deployment.ActorConfig{ProxyPort: port, Credentials: o.actors}
+}
+
+// Build builds every image scenario id's nodes need, if id is still at
+// expectedRevision, and streams the build's progress until it ends; the
+// Progress ends with ErrDockerUnreachable when the daemon could not be
+// reached.
+func (o *Orchestrator) Build(ctx context.Context, id, expectedRevision string) (Progress, error) {
+	if err := ctx.Err(); err != nil {
+		return Progress{}, err
+	}
+	repo := o.sources.Repo()
+	dir, err := repo.Dir(id)
+	if err != nil {
+		return Progress{}, fmt.Errorf("scenario %q: %w", id, err)
+	}
+	// A build reads only the descriptor and the node types it resolves, so a
+	// coordinated read at the revision the caller saw is all it consumes
+	var sc *schema.Scenario
+	if _, err := o.sources.ReadAt(ctx, id, expectedRevision, func() error {
+		var err error
+		sc, err = repo.Load(ctx, id)
+		return err
+	}); err != nil {
+		return Progress{}, fmt.Errorf("scenario %q: %w", id, err)
+	}
+	stream := make(chan Event, o.cfg.Orchestration.EventBufferSize)
+	var failure outcome
+	go o.runBuild(ctx, id, dir, sc, stream, &failure)
+	return NewProgress(stream, failure.get), nil
+}
+
+// outcome holds the error an operation running in the background ended
+// with, for the Progress its caller reads.
+type outcome struct {
+	mu  sync.Mutex
+	err error
+}
+
+// set records err as the operation's outcome.
+func (o *outcome) set(err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.err = err
+}
+
+// get returns the recorded outcome, nil until one is set.
+func (o *outcome) get() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.err
+}
+
+// runBuild builds sc's images, logging progress and outcome through the
+// scenario's logger, which writes deploy.log and sends each record on
+// stream; it closes stream when the build ends, after recording a failure,
+// marked by session.DockerError, in failure. A record finding no room once
+// ctx has ended is dropped.
+func (o *Orchestrator) runBuild(ctx context.Context, id, dir string, sc *schema.Scenario, stream chan<- Event, failure *outcome) {
+	defer close(stream)
+	send := func(e Event) {
+		e.Scenario = id
+		select {
+		case stream <- e:
+		case <-ctx.Done():
+		}
+	}
+	// The operator is trying again: the last deploy's failure is history
+	o.forgetDeployFailure(ctx, id, dir)
+	sessLog := o.sessionLogging(ctx, id, dir, send)
+	if sessLog.DeployLogFile != nil {
+		defer func() { _ = sessLog.DeployLogFile.Close() }()
+	}
+	logger := sessLog.Logger
+	mgr := deployment.NewManager(o.deployer, id, o.deploymentConfig())
+	// The build report text is the message the deploy shell shows.
+	report := func(msg string) {
+		logger.Info(msg) //nolint:sloglint // report text, not a constant
+	}
+	if err := session.DockerError(mgr.BuildImages(logging.IntoContext(ctx, logger), sc.Nodes, report)); err != nil {
+		failure.set(err)
+		logger.Error("build failed", "error", err)
+		return
+	}
+	logger.Info("build complete")
+}
+
+// eventsUntil forwards sess's events until done closes, then drains the ones
+// already buffered and closes, never before done; it stops early when ctx
+// ends, so an abandoned stream never pins a goroutine.
+func eventsUntil(ctx context.Context, sess *session.Session, done <-chan struct{}) <-chan events.Event {
+	sub, unsubscribe := sess.Events()
+	out := make(chan events.Event)
+	go func() {
+		defer close(out)
+		defer unsubscribe()
+		forward := func(e events.Event) bool {
+			select {
+			case out <- e:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e, ok := <-sub:
+				if !ok {
+					// The bus closed first: the stream still ends with done.
+					select {
+					case <-done:
+					case <-ctx.Done():
+					}
+					return
+				}
+				if !forward(e) {
+					return
+				}
+			case <-done:
+				for {
+					select {
+					case e, ok := <-sub:
+						if !ok || !forward(e) {
+							return
+						}
+					default:
+						return
+					}
+				}
+			}
+		}
+	}()
+	return out
+}
+
+// Deploy starts scenario id at expectedRevision in the background and
+// streams its events until the startup ends, recording into an observer run
+// when record is set or the scenario has an actor node. The sources are
+// snapshotted and the session registered under the source lock, so a
+// concurrent Delete either finishes first or finds the scenario running.
+// A Docker daemon that cannot be reached is ErrDockerUnreachable: returned
+// when a program's compile (CompileOpenPLCProject) meets it before the
+// session starts, the Progress's Err when the startup does.
+func (o *Orchestrator) Deploy(ctx context.Context, id, expectedRevision string, record bool) (Progress, error) {
+	if err := ctx.Err(); err != nil {
+		return Progress{}, err
+	}
+	dir, err := o.sources.Repo().Dir(id)
+	if err != nil {
+		return Progress{}, err
+	}
+	var progress Progress
+	if _, err := o.sources.SnapshotAt(ctx, id, expectedRevision, func(snap *storage.Snapshot) error {
+		var err error
+		progress, err = o.startSession(ctx, id, dir, expectedRevision, snap, record)
+		return err
+	}); err != nil {
+		return Progress{}, fmt.Errorf("scenario %q: %w", id, err)
+	}
+	return progress, nil
+}
+
+// startupFailure returns the error sess's startup failed with, nil when it
+// came up, whatever happened to it afterwards.
+func startupFailure(sess *session.Session) error {
+	err := sess.FailureErr()
+	var startup *session.StartupError
+	if !errors.As(err, &startup) {
+		return nil
+	}
+	return err
+}
+
+// ensureOpcuaPKI issues what the scenario PKI behind sc's secured OPC UA
+// bindings misses into scenario id's live src/pki, under the source lock
+// Deploy holds, and returns that directory for the deploy to mount.
+func (o *Orchestrator) ensureOpcuaPKI(id string, sc *schema.Scenario) (string, error) {
+	srcDir, err := o.sources.Repo().SrcDir(id)
+	if err != nil {
+		return "", err
+	}
+	cfg := deployment.OpcuaPKIConfig{
+		KeyBits:  o.cfg.Deployment.OpcuaKeyBits,
+		Validity: o.cfg.Deployment.OpcuaCertificateValidity,
+	}
+	dir, err := deployment.EnsureOpcuaPKI(srcDir, sc.Nodes, cfg, time.Now())
+	if err != nil {
+		return "", fmt.Errorf("opcua pki: %w", err)
+	}
+	return dir, nil
+}
+
+// startSession loads scenario id from snap, claims its media, opens its
+// observer run when record is set or an actor needs it, registers its
+// session and starts it, under Deploy's source lock. On success the session
+// owns snap and removes it after teardown; on failure the caller removes it.
+func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision string, snap *storage.Snapshot, record bool) (Progress, error) {
+	o.lifecycle.RLock()
+	defer o.lifecycle.RUnlock()
+	if o.closed {
+		return Progress{}, ErrShuttingDown
+	}
+	if o.registry.IsRunning(id) {
+		return Progress{}, ErrAlreadyRunning
+	}
+	sc, err := o.loadDeployable(ctx, snap)
+	if err != nil {
+		return Progress{}, err
+	}
+	pkiDir, err := o.ensureOpcuaPKI(id, sc)
+	if err != nil {
+		return Progress{}, err
+	}
+	wifiMgr, hwMgr, err := o.claimMedia(id, sc)
+	if err != nil {
+		return Progress{}, err
+	}
+	// An actor's model calls are recorded into the run, so it cannot go without one
+	var run *observer.Run
+	if record || sc.HasActor() {
+		if run, err = o.openRun(ctx, id, dir, revision, snap); err != nil {
+			o.wifiLock.Release(id)
+			return Progress{}, err
+		}
+	}
+	sess := session.New(o.sessionConfig(ctx, id, dir, pkiDir, sc, snap, run, wifiMgr, hwMgr))
+	runCtx, cancel := context.WithCancelCause(context.Background())
+	rs := &registry.RunningScenario[*session.Session]{Session: sess, Cancel: cancel, Done: make(chan struct{})}
+	// Under the source lock nothing else registers id since the check above
+	if !o.registry.Add(id, rs) {
+		panic(fmt.Sprintf("orchestration: scenario %q registered twice under its source lock", id))
+	}
+	// Registered first, so the listing goes from the old failure to this session
+	o.forgetDeployFailure(ctx, id, dir)
+	// Subscribe before the first event, so the deploy stream misses none
+	deployEvents := eventsUntil(ctx, sess, sess.StartupDone())
+	if run != nil {
+		o.runs.Add(id, run)
+		sess.Emit(EventInfo, "observing run "+run.ID)
+	} else {
+		sess.Emit(EventInfo, "not recording this run")
+	}
+	go o.runUntilTeardown(runCtx, id, dir, rs, run, snap)
+	return NewProgress(deployEvents, func() error { return startupFailure(sess) }), nil
+}
+
+// loadDeployable loads the scenario snap holds with its nodes' signals read
+// from their code, refusing one that is not ready to run (ErrNotDeployable):
+// a problem of its code, of its descriptor or of a vm node's image files.
+func (o *Orchestrator) loadDeployable(ctx context.Context, snap *storage.Snapshot) (*schema.Scenario, error) {
+	sc, err := o.sources.Repo().LoadSnapshot(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	// The nodes' signals come from their code, read from the same snapshot
+	problems, err := nodesignals.Resolve(ctx, sc, o.signalSources(snap.SrcDir()))
+	if err != nil {
+		return nil, err
+	}
+	errs := make([]error, len(problems))
+	for i, p := range problems {
+		errs[i] = p
+	}
+	errs = append(errs, scenario.ValidateDeployReady(sc))
+	// A vm node's files are judged in the same snapshot the deploy mounts
+	imageProblems, err := o.vmImageProblems(ctx, snap.SrcDir(), sc.Nodes)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range imageProblems {
+		errs = append(errs, p)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNotDeployable, err)
+	}
+	return sc, nil
+}
+
+// claimMedia builds scenario id's wireless and hardware managers, claiming
+// the host's single wireless stack when the scenario uses it; on failure
+// nothing stays claimed.
+func (o *Orchestrator) claimMedia(id string, sc *schema.Scenario) (*wifi.Manager, *hardware.Manager, error) {
+	cfg := o.cfg
+	wifiPlan, err := wifi.BuildPlan(sc.Nodes, sc.Links)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build wifi plan: %w", err)
+	}
+	wifiMgr := wifi.NewManager(o.radio, o.radioLinks, wifiPlan, wifi.RenameWait{Timeout: cfg.Wireless.RadioRenameTimeout, Poll: cfg.Wireless.RadioRenamePollInterval})
+	if wifiMgr.Active() {
+		if err := o.wifiLock.Claim(id); err != nil {
+			return nil, nil, err
+		}
+	}
+	hwPlan, err := hardware.BuildPlan(sc.Nodes, sc.Links, cfg.Hardware.Ports)
+	if err != nil {
+		o.wifiLock.Release(id)
+		return nil, nil, err
+	}
+	hwWait := hardware.RenameWait{Timeout: cfg.Wireless.RadioRenameTimeout, Poll: cfg.Wireless.RadioRenamePollInterval}
+	return wifiMgr, hardware.NewManager(o.port, o.host, o.radio, hwWait, hwPlan, cfg.API.Address, o.hwClaims), nil
+}
+
+// openRun opens scenario id's observer run, noting in it when its sources
+// could not be identified, which never refuses the deploy.
+func (o *Orchestrator) openRun(ctx context.Context, id, dir, revision string, snap *storage.Snapshot) (*observer.Run, error) {
+	source, sourceErr := o.identifySources(ctx, id, snap)
+	run, err := observer.Open(ctx, dir, id, revision, source, time.Now(), observer.Limits{ChunkBytes: o.cfg.Observer.ChunkBytes, MaxRunBytes: o.cfg.Observer.MaxRunBytes})
+	if err != nil {
+		return nil, err
+	}
+	if sourceErr != nil {
+		_ = run.Note(ctx, "sources not identified: "+sourceErr.Error())
+	}
+	return run, nil
+}
+
+// sessionConfig assembles scenario id's session from the configuration and
+// what startSession prepared, with a fresh event bus its logger publishes to.
+func (o *Orchestrator) sessionConfig(ctx context.Context, id, dir, pkiDir string, sc *schema.Scenario, snap *storage.Snapshot, run *observer.Run, wifiMgr *wifi.Manager, hwMgr *hardware.Manager) session.Config {
+	cfg := o.cfg
+	bus := events.NewEventBus[events.Event](cfg.Orchestration.EventBufferSize)
+	publish := func(e Event) {
+		e.Scenario = id
+		bus.Publish(e)
+	}
+	return session.Config{
+		ID:                   id,
+		Scenario:             sc,
+		Dir:                  dir,
+		SrcDir:               snap.SrcDir(),
+		PKIDir:               pkiDir,
+		Sources:              snap,
+		Deployer:             o.deployer,
+		Linker:               o.linker,
+		CANMedium:            o.canMedium,
+		WifiMgr:              wifiMgr,
+		HardwareMgr:          hwMgr,
+		Bus:                  bus,
+		Deployment:           o.deploymentConfig(),
+		VMDir:                cfg.Paths.VMDir,
+		ReadyTimeout:         cfg.Deployment.ReadinessTimeout,
+		ReadyInterval:        cfg.Deployment.ReadinessInterval,
+		Run:                  run,
+		Capturer:             o.capturer,
+		SignalSampleInterval: cfg.Observer.SignalSampleInterval,
+		ActorWorkspace:       cfg.Observer.ActorWorkspace,
+		EvidenceTimeout:      cfg.Orchestration.EvidenceTimeout,
+		MediaQueueRecords:    cfg.Observer.MediaQueueRecords,
+		SignalMaxConns:       cfg.Signal.MaxConnections,
+		SignalStartMargin:    cfg.Signal.StartMargin,
+		SignalStartTimeout:   cfg.Signal.StartTimeout,
+		CANDefaultBitrate:    cfg.CAN.DefaultBitrate,
+		CANTxQueueFrames:     cfg.CAN.TxQueueFrames,
+		CANRestart:           cfg.CAN.Restart,
+		Logging:              o.sessionLogging(ctx, id, dir, publish),
+	}
+}
+
+// runUntilTeardown runs the session until it ends, then records a deploy
+// that failed in dir, closes its run and frees every claim before the
+// registry admits a redeploy of id.
+func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, rs *registry.RunningScenario[*session.Session], run *observer.Run, snap *storage.Snapshot) {
+	// The session publishes its own failure as an event
+	runErr := rs.Session.Run(runCtx)
+
+	// Release what the deploy claimed, under a context the cancel did not end
+	ctx := logging.IntoContext(context.WithoutCancel(runCtx), o.logger)
+	// A startup cut short by Destroy or by the shutdown did not fail
+	var startup *session.StartupError
+	if errors.As(runErr, &startup) && context.Cause(runCtx) == nil {
+		o.recordDeployFailure(ctx, id, dir, rs.Session.Failure())
+	}
+	if run != nil {
+		if err := run.Close(ctx, closeReason(runCtx), time.Now()); err != nil {
+			o.logger.Warn("cannot close observer run", "scenario_id", id, "run_id", run.ID, "error", err)
+		}
+		o.runs.Remove(id)
+	}
+	o.wifiLock.Release(id)
+	if err := snap.Remove(ctx); err != nil {
+		o.logger.Warn("cannot remove deploy snapshot", "scenario_id", id, "error", err)
+	}
+	o.registry.Remove(id)
+	close(rs.Done)
+}
+
+// identifySources returns the provenance of snap for scenario id's run, nil
+// without a SourceProvenance or when identifying fails, with the failure.
+func (o *Orchestrator) identifySources(ctx context.Context, id string, snap *storage.Snapshot) (*observer.Source, error) {
+	if o.provenance == nil {
+		return nil, nil
+	}
+	p, err := o.provenance.SnapshotProvenance(ctx, id, snap)
+	if err != nil {
+		return nil, err
+	}
+	return &observer.Source{Tree: p.Tree, Commit: p.Commit, Clean: p.Clean}, nil
+}
+
+// Destroy stops running scenario id and streams its teardown events until
+// the teardown completes or ctx ends; the Progress ends with
+// ErrDockerUnreachable when the teardown could not reach the daemon.
+func (o *Orchestrator) Destroy(ctx context.Context, id string) (Progress, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return Progress{}, err
+	}
+	stream := eventsUntil(ctx, rs.Session, rs.Done)
+	rs.Cancel(errDestroyed)
+	return NewProgress(stream, rs.Session.FailureErr), nil
+}
+
+// errDestroyed and errShutdown are the causes a scenario's context is
+// cancelled with, so its observer run records why it ended.
+var (
+	errDestroyed = errors.New("scenario destroyed")
+	errShutdown  = errors.New("backend shutting down")
+)
+
+// closeReason maps why a session's context ended to its run's close reason:
+// cancelled by Destroy or by the backend's shutdown, or still live when the
+// session returned on its own (a failed deploy or a fatal medium).
+func closeReason(runCtx context.Context) observer.CloseReason {
+	cause := context.Cause(runCtx)
+	switch {
+	case errors.Is(cause, errDestroyed):
+		return observer.CloseDestroy
+	case errors.Is(cause, errShutdown):
+		return observer.CloseShutdown
+	default:
+		return observer.CloseFailed
+	}
+}
+
+// Pause freezes every node's container in a running scenario.
+func (o *Orchestrator) Pause(ctx context.Context, id string) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.Pause(ctx))
+}
+
+// Resume thaws every node's container in a paused scenario.
+func (o *Orchestrator) Resume(ctx context.Context, id string) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.Resume(ctx))
+}
+
+// Status reports a running scenario's phase, nodes and links, with the id
+// of the observer run it writes, if any.
+func (o *Orchestrator) Status(ctx context.Context, id string) (Status, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return Status{}, err
+	}
+	st := rs.Session.Status(ctx)
+	if run, ok := o.runs.Get(id); ok {
+		st.RunID = run.ID
+	}
+	return st, nil
+}
+
+// Events streams a running scenario's events until cancelled.
+func (o *Orchestrator) Events(ctx context.Context, id string) (<-chan Event, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return nil, err
+	}
+	ch, unsubscribe := rs.Session.Events()
+	go func() {
+		<-ctx.Done()
+		unsubscribe()
+	}()
+	return ch, nil
+}
+
+// Logs streams a node's container logs from a running scenario.
+func (o *Orchestrator) Logs(ctx context.Context, id, node string, follow bool, tail int) (io.ReadCloser, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := rs.Session.Logs(ctx, node, follow, tail)
+	return rc, session.DockerError(err)
+}
+
+// Metrics reports one node's observed resource usage in a running scenario.
+func (o *Orchestrator) Metrics(ctx context.Context, id, node string) (NodeMetrics, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return NodeMetrics{}, err
+	}
+	m, err := rs.Session.Metrics(ctx, node)
+	return m, session.DockerError(err)
+}
+
+// LinkDiagnostics reports the kernel packet counters for one endpoint of a link.
+func (o *Orchestrator) LinkDiagnostics(ctx context.Context, id, node, iface string) (LinkDiagnostics, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return LinkDiagnostics{}, err
+	}
+	d, err := rs.Session.LinkDiagnostics(ctx, node, iface)
+	return d, session.DockerError(err)
+}
+
+// SignalDiagnostics reports an electrical signal's current values.
+func (o *Orchestrator) SignalDiagnostics(_ context.Context, id, signalID string) (SignalDiagnostics, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return SignalDiagnostics{}, err
+	}
+	return rs.Session.SignalDiagnostics(signalID)
+}
+
+// IsRunning reports whether scenario id is currently registered as running.
+func (o *Orchestrator) IsRunning(id string) bool {
+	return o.registry.IsRunning(id)
+}
+
+// RestartNode restarts one node's container in a running scenario.
+func (o *Orchestrator) RestartNode(ctx context.Context, id, node string) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.RestartNode(ctx, node))
+}
+
+// StopNode stops one node's container in a running scenario.
+func (o *Orchestrator) StopNode(ctx context.Context, id, node string) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.StopNode(ctx, node))
+}
+
+// RemoveNode stops, removes, and rebuilds one node's container in a running scenario.
+func (o *Orchestrator) RemoveNode(ctx context.Context, id, node string) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.RemoveNode(ctx, node))
+}
+
+// ConditionLink changes the conditioning of a running scenario's wired link
+// ending at node's iface, seen from that endpoint.
+func (o *Orchestrator) ConditionLink(ctx context.Context, id, node, iface string, outbound, inbound schema.Conditioning) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.ConditionLink(ctx, node, iface, outbound, inbound))
+}
+
+// Snapshot saves a vm node's full running guest state under name.
+func (o *Orchestrator) Snapshot(ctx context.Context, id, node, name string) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.Snapshot(ctx, node, name))
+}
+
+// RestoreSnapshot loads a vm node's snapshot previously written by Snapshot.
+func (o *Orchestrator) RestoreSnapshot(ctx context.Context, id, node, name string) error {
+	rs, err := o.live(id)
+	if err != nil {
+		return err
+	}
+	return session.DockerError(rs.Session.RestoreSnapshot(ctx, node, name))
+}
+
+// ListSnapshots lists a vm node's snapshots, newest first.
+func (o *Orchestrator) ListSnapshots(ctx context.Context, id, node string) ([]SnapshotInfo, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return nil, err
+	}
+	snaps, err := rs.Session.ListSnapshots(ctx, node)
+	return snaps, session.DockerError(err)
+}
+
+// Shell opens an interactive shell inside a node's container.
+func (o *Orchestrator) Shell(ctx context.Context, id, node string) (ShellSession, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return nil, err
+	}
+	sh, err := rs.Session.Shell(ctx, node)
+	return sh, session.DockerError(err)
+}
+
+// Display opens an interactive bridge onto a vm node's guest framebuffer.
+func (o *Orchestrator) Display(ctx context.Context, id, node string) (ShellSession, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		return nil, err
+	}
+	sh, err := rs.Session.Display(ctx, node)
+	return sh, session.DockerError(err)
+}
+
+// Shutdown refuses every later Deploy with ErrShuttingDown, cancels every
+// running scenario at once, then waits for each teardown; when ctx ends
+// first it returns how many are still tearing down, wrapping ctx's error.
+func (o *Orchestrator) Shutdown(ctx context.Context) error {
+	stopping := o.close()
+	for _, rs := range stopping {
+		rs.Cancel(errShutdown)
+	}
+	for i, rs := range stopping {
+		select {
+		case <-rs.Done:
+		case <-ctx.Done():
+			return fmt.Errorf("%d of %d scenarios still tearing down: %w", len(stopping)-i, len(stopping), ctx.Err())
+		}
+	}
+	if len(stopping) > 0 {
+		o.logger.Info("stopped every scenario", "count", len(stopping))
+	}
+	return nil
+}
+
+// close marks the orchestrator closed and returns the scenarios registered
+// so far; a deploy registering meanwhile finishes first.
+func (o *Orchestrator) close() []*registry.RunningScenario[*session.Session] {
+	o.lifecycle.Lock()
+	defer o.lifecycle.Unlock()
+	o.closed = true
+	return o.registry.Entries()
+}
+
+// live returns running scenario id, or ErrNotRunning.
+func (o *Orchestrator) live(id string) (*registry.RunningScenario[*session.Session], error) {
+	rs := o.registry.Get(id)
+	if rs == nil {
+		return nil, fmt.Errorf("scenario %q: %w", id, ErrNotRunning)
+	}
+	return rs, nil
+}
