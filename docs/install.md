@@ -39,7 +39,7 @@ A registry image is pulled when missing. The published image is `linux/amd64`; o
 | Option | Effect |
 | :--- | :--- |
 | `--build` | Rebuild the image from the checkout before starting. |
-| `--vms` | Pass `/dev/kvm` through, for vm nodes. The script first checks, on the daemon's host, that the device exists. |
+| `--vms` | Pass `/dev/kvm` and `/dev/net/tun` through, for vm nodes. The script first checks, on the daemon's host, that both devices exist. |
 | `--wireless` | Let the binary load the host kernel's `mac80211_hwsim`, for wifi scenarios. The script first checks that the module is in the host's module tree. |
 | `--stop` | Stop the container and remove it. |
 
@@ -66,7 +66,7 @@ The control plane wires links into node containers and programs the host's packe
 | `-v /var/run/docker.sock` | The binary drives the daemon: containers, networks, image builds. |
 | `-v <home>:<home>`, `-e HERACLES_HOME=<home>` | The home at the same path inside and outside: node bind sources are paths the host daemon resolves. The startup `home_path` check refuses to start when they differ. |
 | `--mount /lib/modules`, read-only | The kernel module checks read the host's module tree; with `--wireless`, `modprobe` loads from it. |
-| `--device /dev/kvm` (`--vms`) | The KVM check opens it; vm nodes get it from the daemon. |
+| `--device /dev/kvm`, `--device /dev/net/tun` (`--vms`) | The virtualization check opens them; vm nodes get them from the daemon. |
 | `--cap-add SYS_MODULE`, entrypoint `heracles-wireless` (`--wireless`) | A copy of the binary whose grant adds `cap_sys_module`, raised into `modprobe` to load and unload `mac80211_hwsim` per wifi scenario. It can load any module, so it is opt-in. |
 | `--restart unless-stopped`, `--stop-timeout 90` | Restarts with the daemon; leaves time for the teardown. |
 

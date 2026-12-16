@@ -71,7 +71,7 @@ sequenceDiagram
     S->>D: build heracles:dev, or pull HERACLES_IMAGE, when missing
     S->>D: probe container for the socket gid
     opt --vms or --wireless
-        S->>D: probe container for /dev/kvm or mac80211_hwsim
+        S->>D: probe container for /dev/kvm and /dev/net/tun, or mac80211_hwsim
     end
     S->>D: docker stop within 90 s, then docker rm
     S->>D: docker run with user, groups, namespaces, caps, mounts
@@ -103,7 +103,7 @@ On a push to `main` that changes `docs/`, the documentation renderer (`frontend/
 ## Boundaries
 
 - **Configuration.** The image reads nothing at build time. At run time the binary reads `config.toml` from the home; the health check connects to `HERACLES_HEALTH_ADDRESS`, which must match `[api] address`. The build arguments of the node images are `[deployment.build_args.<image>]`.
-- **Host resources.** `docker-run.sh` uses the Docker socket, the host's network and pid namespaces, `/lib/modules` read-only, `/dev/kvm` with `--vms`, and the home, created when missing.
+- **Host resources.** `docker-run.sh` uses the Docker socket, the host's network and pid namespaces, `/lib/modules` read-only, `/dev/kvm` and `/dev/net/tun` with `--vms`, and the home, created when missing.
 - **Pins.** Base images by digest in `ARG`s; actions by commit SHA; the frontend's npm packages by its lockfile. Dependabot proposes the updates.
 - **Permissions.** Each job declares its own: `contents: read` by default, `packages: write` for the image, `contents: write` for the release, `pages: write` and `id-token: write` only for the Pages deployment. Both workflows run only in the `checcoalt/heracles` repository.
 

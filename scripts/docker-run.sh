@@ -9,7 +9,7 @@
 # Usage:
 #   bash scripts/docker-run.sh [--build] [--vms] [--wireless] [--stop]
 #     --build     build the image from this checkout first
-#     --vms       pass /dev/kvm through, for vm nodes
+#     --vms       pass /dev/kvm and /dev/net/tun through, for vm nodes
 #     --wireless  let the binary load the host kernel's mac80211_hwsim
 #     --stop      stop the container, letting it tear its scenarios down, and remove it
 #
@@ -31,6 +31,7 @@ IMAGE="${HERACLES_IMAGE:-$DEFAULT_IMAGE}"
 CONTAINER="${HERACLES_CONTAINER:-heracles}"
 DOCKER_SOCKET="/var/run/docker.sock"
 KVM_DEVICE="/dev/kvm"
+TUN_DEVICE="/dev/net/tun"
 MODULES_DIR="/lib/modules"
 MODULES_MOUNT="type=bind,source=${MODULES_DIR},target=${MODULES_DIR},readonly"
 HWSIM_MODULE="mac80211_hwsim"
@@ -92,10 +93,10 @@ socket_gid() {
         -c "stat -c '%g' '/probe/$(basename "$DOCKER_SOCKET")'" 2>&1
 }
 
-# probe_kvm checks that the daemon's host can pass /dev/kvm through.
+# probe_kvm checks that the daemon's host can pass /dev/kvm and /dev/net/tun through.
 probe_kvm() {
     docker run --rm --network none --entrypoint true \
-        --device "${KVM_DEVICE}:${KVM_DEVICE}" "$IMAGE" 2>&1
+        --device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}" "$IMAGE" 2>&1
 }
 
 # probe_hwsim checks, with the same user and capabilities as the server, that
@@ -151,12 +152,12 @@ args=(
 # Probed before the running container is replaced, so a failed probe keeps it.
 if [[ "$VMS" == "1" ]]; then
     if ! out="$(probe_kvm)"; then
-        _log_failed "vms" "${KVM_DEVICE} not available on the daemon's host"
+        _log_failed "vms" "${KVM_DEVICE} or ${TUN_DEVICE} not available on the daemon's host"
         show_output "$out"
-        _log_more "--vms passes ${KVM_DEVICE} through, it cannot create it."
+        _log_more "--vms passes ${KVM_DEVICE} and ${TUN_DEVICE} through, it cannot create them."
         exit 1
     fi
-    args+=(--device "${KVM_DEVICE}:${KVM_DEVICE}")
+    args+=(--device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}")
 fi
 if [[ "$WIRELESS" == "1" ]]; then
     if ! out="$(probe_hwsim)"; then
