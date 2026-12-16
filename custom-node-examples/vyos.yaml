@@ -1,0 +1,10 @@
+runtime: vm
+vm:
+    disk: vyos.qcow2
+    cpu: 2
+    memory_mib: 2048
+    firmware: bios
+    nic: virtio
+ui:
+    description: VyOS router/firewall as a full VM, reached only by IP. Requires a prepared vm/vyos.qcow2 disk (interfaces on DHCP, plus whatever routing/firewall you configured); the framework does not generate VyOS config.
+category: network

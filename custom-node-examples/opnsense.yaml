@@ -1,0 +1,10 @@
+runtime: vm
+vm:
+    disk: opnsense.qcow2
+    cpu: 2
+    memory_mib: 1024
+    firmware: bios
+    nic: virtio
+ui:
+    description: OPNsense firewall/router as a full VM, reached only by IP. Requires a prepared vm/opnsense.qcow2 disk (interfaces assigned, LAN on DHCP, plus whatever rules you configured); the framework does not generate OPNsense config.
+category: network

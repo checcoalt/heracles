@@ -1,0 +1,11 @@
+runtime: vm
+vm:
+    disk: pfsense.qcow2
+    disk_bus: sata
+    cpu: 2
+    memory_mib: 2048
+    firmware: bios
+    nic: e1000
+ui:
+    description: pfSense firewall/router as a full VM, reached only by IP. Requires a prepared vm/pfsense.qcow2 disk (interfaces assigned, LAN on DHCP, plus whatever rules you configured); the framework does not generate pfSense config.
+category: network

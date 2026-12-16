@@ -1,0 +1,14 @@
+runtime: vm
+vm:
+    disk: rtems.exe
+    boot: kernel
+    arch: i386
+    kernel_args: "--console=/dev/com1"
+    cpu: 1
+    memory_mib: 128
+    firmware: bios
+    nic: e1000
+ui:
+    label: RTEMS RTOS PLC
+    description: RTEMS firmware under QEMU (hardware timing and PLC fidelity are not validated), booting your own compiled pc386/x86_64 executable directly under QEMU. Requires a prebuilt vm/rtems.exe (RTEMS's pc386 BSP, with libbsd networking enabled); the framework does not build or configure your RTEMS application.
+category: control

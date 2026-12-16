@@ -1,0 +1,143 @@
+# Release on a version tag (vX.Y.Z): the Heracles image to GHCR with provenance
+# and an SBOM, the Python SDK's distributions (published to PyPI only when the
+# PYPI_API_TOKEN secret exists), and a GitHub release that carries them.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  image:
+    if: github.repository == 'checcoalt/heracles'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The full version, the major.minor series and latest; a pre-release
+      # (a tag with a hyphen) gets only its full version.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+
+      # linux/amd64 only: vm nodes need x86 KVM.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  sdk:
+    if: github.repository == 'checcoalt/heracles'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+
+      # The SDK's pyproject.toml carries 0.0.0; the tag gives the released version.
+      - name: Stamp the version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q '^version = "0.0.0"$' sdk/python/pyproject.toml
+          sed -i "s/^version = \"0.0.0\"$/version = \"${version}\"/" sdk/python/pyproject.toml
+
+      - name: Build the distributions
+        run: uv build sdk/python --out-dir dist/sdk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk
+          path: dist/sdk/
+          if-no-files-found: error
+
+  release:
+    needs: [image, sdk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk
+          path: dist/sdk
+
+      # Only once the image is pushed, and only where the secret exists.
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        if: env.PYPI_TOKEN != ''
+
+      - name: Publish the SDK to PyPI
+        if: env.PYPI_TOKEN != ''
+        run: uv publish --token "$PYPI_TOKEN" dist/sdk/*
+
+      # The notes name the image and where every source is; GitHub appends the
+      # changes since the previous tag.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cat > notes.md <<EOF
+          ## Image
+
+              docker pull ${IMAGE}:${version}
+
+          Run it with \`scripts/docker-run.sh\` from this tag's source (see docs/install.md).
+          The image is linux/amd64 and carries build provenance and an SBOM.
+
+          ## Python SDK
+
+          \`heracles-sdk\` ${version}: the wheel and source distribution are attached below.
+
+          ## Licenses and sources
+
+          Heracles is licensed under the GNU AGPL v3 or later. The source of this release is
+          the tag ${GITHUB_REF_NAME} (${REPO_URL}/tree/${GITHUB_REF_NAME}) and the source archives below; the
+          image carries the license in /opt/heracles/LICENSE. Its Debian packages (kmod, iw,
+          hostapd, wpa_supplicant and their libraries) come from Debian bookworm, whose
+          sources are at https://sources.debian.org.
+
+          The node images (node-runner, qemu-runner, frr, openplc-runner) are not published:
+          every host builds them from \`runners/\` on first use. They include GPL components:
+          OpenPLC Runtime (GPLv3), FRR (GPL-2.0-or-later) and libiec61850 (GPLv3), each pinned
+          by version and digest or commit in its Dockerfile or build script, with its upstream
+          source. Whoever distributes a built node image must offer those sources.
+          EOF
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Heracles ${version}" --notes-file notes.md --generate-notes dist/sdk/*

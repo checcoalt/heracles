@@ -1,0 +1,14 @@
+runtime: vm
+vm:
+    disk: zephyr.elf
+    boot: kernel
+    arch: i386
+    accel: emulated
+    cpu: 1
+    memory_mib: 256
+    firmware: bios
+    nic: e1000
+ui:
+    label: Zephyr RTOS PLC
+    description: Zephyr firmware under QEMU (hardware timing and PLC fidelity are not validated), booting your own compiled zephyr.elf directly under QEMU. Requires a prebuilt vm/zephyr.elf (west build -b qemu_x86, with networking and Modbus TCP enabled); the framework does not build or configure your Zephyr application.
+category: control

@@ -1,0 +1,10 @@
+runtime: vm
+vm:
+    disk: mikrotik-chr.qcow2
+    cpu: 1
+    memory_mib: 512
+    firmware: bios
+    nic: virtio
+ui:
+    description: MikroTik CHR (RouterOS) as a full VM, reached only by IP. Requires vm/mikrotik-chr.qcow2. ether1 does DHCP out of the box; any other interface or firewall/routing rule is yours to configure once inside RouterOS.
+category: network

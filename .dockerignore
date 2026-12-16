@@ -1,0 +1,47 @@
+# The image's build context, as an allowlist: everything is excluded, then each
+# path the Dockerfile copies is let back in. A new directory stays out by default.
+**
+
+!LICENSE
+!config.toml
+!backend
+!backend/**
+!proto
+!proto/**
+!frontend
+!frontend/**
+!docs
+!docs/**
+!tutorials
+!tutorials/**
+!nodes
+!nodes/**
+!protocols
+!protocols/**
+!custom-node-examples
+!custom-node-examples/**
+!runners
+!runners/.dockerignore
+!runners/node-runner
+!runners/node-runner/**
+!runners/qemu-runner
+!runners/qemu-runner/**
+!runners/frr
+!runners/frr/**
+!runners/openplc-runner
+!runners/openplc-runner/**
+
+# Local build, test and cache outputs the build stages recreate or never read.
+**/node_modules
+**/target
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+frontend/dist
+frontend/coverage
+frontend/storybook-static
+frontend/test-results
+frontend/playwright-report
+backend/heracles

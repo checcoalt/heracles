@@ -1,0 +1,14 @@
+runtime: vm
+vm:
+    disk: windows.qcow2
+    disk_bus: sata
+    display: graphical
+    cpu: 2
+    memory_mib: 4096
+    firmware: uefi
+    nic: e1000
+    ready:
+        port: 3389
+ui:
+    description: Windows HMI/workstation as a full VM, reached only by IP. Requires a prepared vm/windows.qcow2 disk (Windows already installed); the framework does not generate Windows config. Readiness is probed on RDP (3389).
+category: endpoints
