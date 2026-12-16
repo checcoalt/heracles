@@ -93,10 +93,12 @@ socket_gid() {
         -c "stat -c '%g' '/probe/$(basename "$DOCKER_SOCKET")'" 2>&1
 }
 
-# probe_kvm checks that the daemon's host can pass /dev/kvm and /dev/net/tun through.
+# probe_kvm checks that the daemon's host can pass /dev/kvm and /dev/net/tun through,
+# and prints the group that owns /dev/kvm there, which the server joins to open it.
 probe_kvm() {
-    docker run --rm --network none --entrypoint true \
-        --device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}" "$IMAGE" 2>&1
+    docker run --rm --network none --entrypoint stat \
+        --device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}" "$IMAGE" \
+        -c '%g' "$KVM_DEVICE" 2>&1
 }
 
 # probe_hwsim checks, with the same user and capabilities as the server, that
@@ -157,7 +159,7 @@ if [[ "$VMS" == "1" ]]; then
         _log_more "--vms passes ${KVM_DEVICE} and ${TUN_DEVICE} through, it cannot create them."
         exit 1
     fi
-    args+=(--device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}")
+    args+=(--device "${KVM_DEVICE}:${KVM_DEVICE}" --device "${TUN_DEVICE}:${TUN_DEVICE}" --group-add "$out")
 fi
 if [[ "$WIRELESS" == "1" ]]; then
     if ! out="$(probe_hwsim)"; then

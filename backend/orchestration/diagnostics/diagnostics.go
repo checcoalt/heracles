@@ -579,7 +579,8 @@ func (s *Service) kvmUsableUnopened(ctx context.Context) (bool, string) {
 	case err != nil:
 		return false, fmt.Sprintf("%s present but not openable by this process, and the CPU flags unreadable (%v)", dev, err)
 	case !virt:
-		return false, dev + " present but the CPU exposes no VT-x/AMD-V (nested virtualization off?)"
+		// Some hypervisors (WSL2) hide the flags while nesting works, so the device's group is the real gap.
+		return false, dev + " present but not openable by this process (it is not in the device's group), and the CPU flags show no VT-x/AMD-V"
 	}
 	missing, unreadable := s.missingModules(ctx, s.cfg.KVMModules)
 	switch {

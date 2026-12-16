@@ -564,7 +564,7 @@ func TestCheckKVM(t *testing.T) {
 			name: "no hypervisor, CPU flags unreadable", host: and(openFails(unix.ENODEV), func(h *fakeHost) { h.virtErr = errors.New("cpuinfo gone") }),
 			wantStatus: StatusWarning, wantDetail: []string{"cpuinfo gone"},
 		},
-		{name: "not openable, CPU without virtualization", host: and(openFails(unix.EPERM), func(h *fakeHost) { h.virt = false }), wantStatus: StatusWarning, wantDetail: []string{"no VT-x/AMD-V"}},
+		{name: "not openable, CPU without virtualization", host: and(openFails(unix.EPERM), func(h *fakeHost) { h.virt = false }), wantStatus: StatusWarning, wantDetail: []string{"not openable by this process", "device's group", "no VT-x/AMD-V"}},
 		{
 			name: "not openable, CPU flags unreadable", host: and(openFails(unix.EACCES), func(h *fakeHost) { h.virtErr = errors.New("cpuinfo gone") }),
 			wantStatus: StatusWarning, wantDetail: []string{"cpuinfo gone"},

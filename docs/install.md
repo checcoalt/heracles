@@ -66,7 +66,7 @@ The control plane wires links into node containers and programs the host's packe
 | `-v /var/run/docker.sock` | The binary drives the daemon: containers, networks, image builds. |
 | `-v <home>:<home>`, `-e HERACLES_HOME=<home>` | The home at the same path inside and outside: node bind sources are paths the host daemon resolves. The startup `home_path` check refuses to start when they differ. |
 | `--mount /lib/modules`, read-only | The kernel module checks read the host's module tree; with `--wireless`, `modprobe` loads from it. |
-| `--device /dev/kvm`, `--device /dev/net/tun` (`--vms`) | The virtualization check opens them; vm nodes get them from the daemon. |
+| `--device /dev/kvm`, `--device /dev/net/tun` and `--group-add` with `/dev/kvm`'s group (`--vms`) | The virtualization check opens `/dev/kvm`, which only its group may; vm nodes get both devices from the daemon. |
 | `--cap-add SYS_MODULE`, entrypoint `heracles-wireless` (`--wireless`) | A copy of the binary whose grant adds `cap_sys_module`, raised into `modprobe` to load and unload `mac80211_hwsim` per wifi scenario. It can load any module, so it is opt-in. |
 | `--restart unless-stopped`, `--stop-timeout 90` | Restarts with the daemon; leaves time for the teardown. |
 
