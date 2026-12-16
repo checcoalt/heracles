@@ -821,3 +821,22 @@ func TestAnnotationAnchorUnspecifiedSideIsInvalid(t *testing.T) {
 		}
 	}
 }
+
+// TestFromProtoNodeEmptyListsAreUnset checks every empty repeated field of a
+// node arrives as a nil list: without presence on the wire, empty means
+// "inherit the node type's list", which the domain writes as an absent key.
+func TestFromProtoNodeEmptyListsAreUnset(t *testing.T) {
+	n, err := fromProtoNode(&heraclesv1.Node{
+		Name: "box", Type: "linux", Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
+		Cmd: []string{}, Env: []string{}, Binds: []string{}, PublishedPorts: []string{},
+		SeedFiles: []*heraclesv1.SeedFile{}, Protocols: []*heraclesv1.ProtocolBinding{},
+		Interfaces: []*heraclesv1.Interface{}, ModelProviders: []*heraclesv1.ModelProvider{},
+	})
+	if err != nil {
+		t.Fatalf("fromProtoNode: %v", err)
+	}
+	if n.Cmd != nil || n.Env != nil || n.Binds != nil || n.PublishedPorts != nil ||
+		n.SeedFiles != nil || n.Protocols != nil || n.Interfaces != nil || n.ModelProviders != nil {
+		t.Fatalf("empty repeated fields must be nil, got %+v", n)
+	}
+}

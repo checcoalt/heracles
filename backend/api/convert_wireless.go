@@ -24,7 +24,7 @@ func toProtoInterfaces(ifaces []schema.Interface) []*heraclesv1.Interface {
 
 // fromProtoInterfaces is the inverse of toProtoInterfaces.
 func fromProtoInterfaces(ifaces []*heraclesv1.Interface) ([]schema.Interface, error) {
-	if ifaces == nil {
+	if len(ifaces) == 0 {
 		return nil, nil
 	}
 	out := make([]schema.Interface, len(ifaces))

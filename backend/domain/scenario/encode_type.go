@@ -10,8 +10,8 @@ import (
 )
 
 // onlyOverrides reduces a fully resolved node to its id, name, its `type:`
-// reference and only the fields whose value differs from the type's, so the
-// type stays a live reference. Fields are compared by reflection over rawNode.
+// reference and only the fields that are set and differ from the type's, so
+// the type stays a live reference. Fields are compared by reflection over rawNode.
 func onlyOverrides(full, base rawNode) rawNode {
 	out := rawNode{ID: full.ID, Name: full.Name, Type: full.Type}
 	fullV, baseV, outV := reflect.ValueOf(full), reflect.ValueOf(base), reflect.ValueOf(&out).Elem()
@@ -30,21 +30,23 @@ func onlyOverrides(full, base rawNode) rawNode {
 				outV.FieldByName("Env").Set(reflect.ValueOf(diff))
 			}
 			continue
+		case "Cmd":
+			// cmd, script and network_device exclude each other: an instance
+			// choosing script or network_device must clear the type's cmd.
+			if full.Cmd == nil && len(items(base.Cmd)) > 0 && (full.Script != "" || full.NetworkDevice != nil) {
+				out.Cmd = &[]string{}
+				continue
+			}
 		}
 		fv := fullV.Field(i)
 		if reflect.DeepEqual(fv.Interface(), baseV.Field(i).Interface()) {
 			continue
 		}
-		// A cleared override arrives as a nil pointer, which omitempty would
-		// drop (re-inheriting the type's value): write an explicit empty value.
+		// A nil list or url is unset (neither has presence on the wire): leave
+		// the key out so the type's value is inherited. Only a non-nil empty
+		// list is written as an explicit clear.
 		if fv.Kind() == reflect.Pointer && fv.IsNil() {
-			switch fv.Type().Elem().Kind() {
-			case reflect.Slice:
-				fv = reflect.New(fv.Type().Elem())
-				fv.Elem().Set(reflect.MakeSlice(fv.Type().Elem(), 0, 0))
-			case reflect.String:
-				fv = reflect.New(fv.Type().Elem())
-			}
+			continue
 		}
 		outV.Field(i).Set(fv)
 	}

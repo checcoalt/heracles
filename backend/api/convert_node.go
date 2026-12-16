@@ -202,13 +202,13 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 		Type:           n.GetType(),
 		Runtime:        runtime,
 		Image:          fromProtoImageSource(n.GetImage()),
-		Cmd:            n.GetCmd(),
+		Cmd:            unsetIfEmpty(n.GetCmd()),
 		Script:         n.GetScript(),
 		NetworkDevice:  fromProtoNetworkDevice(n.GetNetworkDevice()),
-		Env:            n.GetEnv(),
-		Binds:          n.GetBinds(),
+		Env:            unsetIfEmpty(n.GetEnv()),
+		Binds:          unsetIfEmpty(n.GetBinds()),
 		SeedFiles:      seedFilesFromProto(n.GetSeedFiles()),
-		PublishedPorts: n.GetPublishedPorts(),
+		PublishedPorts: unsetIfEmpty(n.GetPublishedPorts()),
 		Plant:          fromProtoPlant(n.GetPlant()),
 		Controller:     fromProtoController(n.GetController()),
 		VM:             vm,
@@ -229,6 +229,16 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 		Proxy:          fromProtoProxy(n.GetProxy()),
 		DNS:            fromProtoDNS(n.GetDns()),
 	}, nil
+}
+
+// unsetIfEmpty maps an empty repeated field to nil: a repeated field has no
+// presence on the wire, so empty means "unset, inherit the node type's list",
+// never an explicit clear.
+func unsetIfEmpty[T any](values []T) []T {
+	if len(values) == 0 {
+		return nil
+	}
+	return values
 }
 
 // toProtoResources converts a node's resource limits to their wire form,
@@ -761,7 +771,7 @@ func toProtoProtocolBindings(bindings []schema.ProtocolBinding) []*heraclesv1.Pr
 
 // fromProtoProtocolBindings is the inverse of toProtoProtocolBindings.
 func fromProtoProtocolBindings(bindings []*heraclesv1.ProtocolBinding) []schema.ProtocolBinding {
-	if bindings == nil {
+	if len(bindings) == 0 {
 		return nil
 	}
 	out := make([]schema.ProtocolBinding, len(bindings))
@@ -790,7 +800,7 @@ func seedFilesToProto(seeds []schema.SeedFile) []*heraclesv1.SeedFile {
 
 // seedFilesFromProto converts wire seed files to their domain shape.
 func seedFilesFromProto(seeds []*heraclesv1.SeedFile) []schema.SeedFile {
-	if seeds == nil {
+	if len(seeds) == 0 {
 		return nil
 	}
 	out := make([]schema.SeedFile, len(seeds))

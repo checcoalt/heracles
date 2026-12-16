@@ -342,31 +342,79 @@ func TestSetTopologyDropsLayoutOfAbsentNodes(t *testing.T) {
 	}
 }
 
-// TestSetTopologyWritesClearedOverrides checks a typed node that clears a
-// list or the url its type sets writes an explicit empty value, which
-// resolves back to the cleared value instead of the type's.
-func TestSetTopologyWritesClearedOverrides(t *testing.T) {
+// TestSetTopologyClearsAnEmptyList checks a typed node whose list is a
+// non-nil empty one writes an explicit clear, which resolves back to the
+// cleared list instead of the type's, while its empty url inherits the type's.
+func TestSetTopologyClearsAnEmptyList(t *testing.T) {
 	load := func(string) ([]byte, bool, error) {
 		return []byte("image: img\nbinds: [\"data:/data:ro\"]\nurl: http://x\n"), true, nil
 	}
-	node := schema.Node{Name: "a", Type: "box", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}
+	node := schema.Node{Name: "a", Type: "box", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Binds: []string{}}
 	d := NewDescriptor("s", "", "", "")
 	d.SetTopology(schema.Topology{Nodes: []schema.Node{node}}, load)
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"binds: []", `url: ""`} {
-		if !strings.Contains(string(out), s) {
-			t.Fatalf("scenario.yaml lacks %q:\n%s", s, out)
+	if !strings.Contains(string(out), "binds: []") || strings.Contains(string(out), "url:") {
+		t.Fatalf("scenario.yaml must clear binds and leave url out:\n%s", out)
+	}
+	sc, err := d.Resolve(load)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if got := sc.Nodes[0]; len(got.Binds) != 0 || got.URL != "http://x" {
+		t.Fatalf("resolved node binds %v url %q, want binds cleared and the type's url", got.Binds, got.URL)
+	}
+}
+
+// TestResolveHandWrittenEmptyURLClears checks a hand-written `url: ""` in a
+// descriptor clears the type's url, the YAML way to drop it.
+func TestResolveHandWrittenEmptyURLClears(t *testing.T) {
+	load := func(string) ([]byte, bool, error) { return []byte("image: img\nurl: http://x\n"), true, nil }
+	d, err := DecodeDescriptor([]byte("id: s\nnodes:\n  - name: a\n    type: box\n    url: \"\"\n"))
+	if err != nil {
+		t.Fatalf("DecodeDescriptor: %v", err)
+	}
+	sc, err := d.Resolve(load)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if got := sc.Nodes[0].URL; got != "" {
+		t.Fatalf("url = %q, want the type's cleared", got)
+	}
+}
+
+// TestSetTopologyNilListsInheritTheType checks a typed node whose lists are
+// nil (unset, as a repeated field without presence arrives from the API)
+// writes no key for them and resolves to the type's lists: an explicit empty
+// cmd would override the type's and the container would run the image's
+// default command instead.
+func TestSetTopologyNilListsInheritTheType(t *testing.T) {
+	const typeYAML = "runtime: image\nimage: img\ncmd: [sleep, infinity]\nenv: [A=1]\nbinds: [\"data:/data:ro\"]\n" +
+		"published_ports: [\"8080:80\"]\nseed_files:\n  - {src: files/a, dst: /a}\n"
+	load := func(string) ([]byte, bool, error) { return []byte(typeYAML), true, nil }
+	node := schema.Node{Name: "box", Type: "linux", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}
+	d := NewDescriptor("s", "", "", "")
+	d.SetTopology(schema.Topology{Nodes: []schema.Node{node}}, load)
+	out, err := d.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"cmd:", "env:", "binds:", "published_ports:", "seed_files:", "interfaces:", "protocols:"} {
+		if strings.Contains(string(out), key) {
+			t.Fatalf("scenario.yaml writes %q for an unset list:\n%s", key, out)
 		}
 	}
 	sc, err := d.Resolve(load)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if got := sc.Nodes[0]; len(got.Binds) != 0 || got.URL != "" {
-		t.Fatalf("resolved node binds %v url %q, want both cleared", got.Binds, got.URL)
+	got := sc.Nodes[0]
+	if !reflect.DeepEqual(got.Cmd, []string{"sleep", "infinity"}) || !reflect.DeepEqual(got.Env, []string{"A=1"}) ||
+		len(got.Binds) != 1 || len(got.PublishedPorts) != 1 || len(got.SeedFiles) != 1 {
+		t.Fatalf("resolved node = cmd %v env %v binds %v ports %v seeds %v, want the type's lists",
+			got.Cmd, got.Env, got.Binds, got.PublishedPorts, got.SeedFiles)
 	}
 }
 
