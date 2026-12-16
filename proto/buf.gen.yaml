@@ -1,0 +1,24 @@
+# buf code generation for the Heracles contract.
+#
+# Managed mode sets every file's Go import path from one prefix, so the
+# .proto files carry no go_package option. The Go messages and Connect
+# handlers land in proto/gen; the TypeScript bindings land in the frontend's
+# own tree, where its node_modules resolve. protoc-gen-es runs from
+# frontend/node_modules (pinned in package.json; run npm ci there first),
+# relative to proto/, where buf runs.
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: heracles/proto/gen
+plugins:
+  - local: protoc-gen-go
+    out: gen
+    opt: paths=source_relative
+  - local: protoc-gen-connect-go
+    out: gen
+    opt: paths=source_relative
+  - local: ../frontend/node_modules/.bin/protoc-gen-es
+    out: ../frontend/src/api/generated
+    opt: target=ts

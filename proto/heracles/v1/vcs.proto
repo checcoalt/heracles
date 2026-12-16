@@ -1,0 +1,1271 @@
+// Heracles scenario version-control contract, version 1.
+//
+// VersionControlService is the Git side of scenario collaboration. A
+// scenario instance keeps a private bare repository under its own
+// .heracles/git/, replicated from a local repository on the backend's
+// filesystem or fetched from GitHub. This service lets a client import a
+// scenario, link a local one, see how the saved sources differ from the
+// selected branch, prepare and record commits, create or switch branches,
+// and, with a GitHub remote, fetch, fast-forward from the publication or
+// base repository, push, and open a pull request. Local operations work
+// offline. There is no merge, rebase, force push, or reset of any kind.
+//
+// Remote operations (InspectRemoteRepository through ReconcilePush, and
+// the pull request methods) run under the GitHub authorization of the
+// calling browser session: they need the heracles_session cookie
+// (github.proto), and those that change local or remote state also the
+// X-Heracles-CSRF header. A refusal of the session
+// carries a GitHubError detail (SESSION_REQUIRED, CSRF_INVALID,
+// NOT_AUTHORIZED, REAUTHORIZATION_REQUIRED, INTEGRATION_DISABLED, ...);
+// every other refusal a VersionControlError. No token ever crosses this
+// contract. Pull and UpdateFromBase apply remote branches already fetched:
+// they use no credential and need no session.
+//
+// Three preconditions guard the mutations, each with its own refusal:
+//
+//   - expected_revision, the source revision the client last saw
+//     (management.proto, "Source revisions"), refused with ABORTED and a
+//     SourceConflict detail when stale;
+//   - expected_binding, the Binding.state the client last saw; a branch
+//     switch or link changes it even when the sources' content does not,
+//     refused with ABORTED and a VersionControlError BINDING_CHANGED;
+//   - for Commit, the preparation id, which ties the commit to exactly the
+//     content and diff the client confirmed.
+//
+// Every other refusal carries a VersionControlError detail naming its
+// reason, so a client distinguishes dirty sources from a deployed scenario
+// from an unsupported repository without parsing messages.
+syntax = "proto3";
+
+package heracles.v1;
+
+import "google/protobuf/timestamp.proto";
+import "heracles/v1/editing.proto";
+
+// VersionControlService is the client-facing surface of a scenario's local
+// version control.
+service VersionControlService {
+  // InspectRepository describes a local repository on the backend's own
+  // filesystem -- its branches and HEAD -- resolved against the configured
+  // vcs.local_repository_roots; nothing outside them is opened. With an
+  // empty path it returns only the roots and the repositories found under
+  // them. The path is the backend's filesystem, not the browser's: on a
+  // Mac that runs the backend in a Linux machine, it is a path inside that
+  // machine.
+  rpc InspectRepository(InspectRepositoryRequest) returns (InspectRepositoryResponse);
+  // ListRepositoryScenarios lists the scenarios committed on one branch of
+  // a local repository: "." when src/scenario.yaml lies at the repository
+  // root, and every directory holding one at <dir>/src/scenario.yaml.
+  rpc ListRepositoryScenarios(ListRepositoryScenariosRequest) returns (ListRepositoryScenariosResponse);
+  // ImportScenario creates a new local scenario from the committed content
+  // of a local repository: the subtree at scenario_path on branch becomes
+  // its src/, and the branch's complete history is replicated into its
+  // private storage, with branch as the base. Only committed objects are
+  // read, never a working tree; the source repository is left untouched and
+  // never referenced again. The scenario appears only once sources,
+  // storage, binding, and identity are all in place (ALREADY_EXISTS for a
+  // taken id, nothing left behind on failure). A taken id is replaced only
+  // with replacement, under the same rule as ImportRemoteScenario.
+  rpc ImportScenario(ImportScenarioRequest) returns (ImportScenarioResponse);
+  // LinkScenario links an existing local scenario to a local repository:
+  // the branch's history is replicated into the scenario's private storage
+  // and the scenario is bound to scenario_path on it. A path the branch does
+  // not hold makes the scenario a new one to commit; a path it holds must
+  // carry the same sources byte for byte, compared before anything is
+  // materialized, or the link is refused as ambiguous (LINK_AMBIGUOUS:
+  // import that scenario, or pick another path). Linking then copies the
+  // referenced shared node types into src/nodes/ (materialized_types), a
+  // source change that produces the returned revision. Requires
+  // expected_revision and a scenario that is not deployed.
+  rpc LinkScenario(LinkScenarioRequest) returns (LinkScenarioResponse);
+  // GetStatus reports the binding, the heads of the base and selected
+  // branches, and how the saved sources differ from the selected branch's
+  // tree, at one source revision. An unlinked scenario reports linked false.
+  rpc GetStatus(GetStatusRequest) returns (VersionControlStatus);
+  // DiffFile reports how one source file differs from the selected branch's
+  // head, with its unified diff when textual: the file as a commit would
+  // record it (sealed, for the descriptor and node types). It writes
+  // nothing. A file as committed reports no change.
+  rpc DiffFile(DiffFileRequest) returns (DiffFileResponse);
+  // ListBranches lists the private storage's branches with their roles.
+  rpc ListBranches(ListBranchesRequest) returns (ListBranchesResponse);
+  // GetHistory lists a branch's commits, newest first, bounded by
+  // vcs.history_page_size; an empty branch means the selected one.
+  rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
+  // CreateBranch creates a branch and selects it as the work branch. From
+  // the current head the sources stay as they are, uncommitted changes
+  // included. From the base, when the base's head differs from the current
+  // one, the sources are replaced by the base's tree, which requires them
+  // clean (DIRTY_SOURCES), the scenario not deployed (DEPLOY_ACTIVE), and
+  // current expected_revision and expected_binding. An existing name is
+  // refused (BRANCH_EXISTS); names follow git's reference rules
+  // (INVALID_BRANCH_NAME).
+  rpc CreateBranch(CreateBranchRequest) returns (BranchResponse);
+  // SwitchBranch selects a branch and replaces the sources with its tree,
+  // under the same preconditions as a creation from the base; the target
+  // must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
+  // load as a scenario, or nothing changes. Every switch writes a new
+  // binding state, so a view of the previous branch is invalidated even
+  // when the two trees are identical. Switching to the base selects no work
+  // branch: the base branch itself is then the selected branch commits and
+  // pushes go to.
+  rpc SwitchBranch(SwitchBranchRequest) returns (BranchResponse);
+  // PrepareCommit stages a commit of the saved sources on the selected
+  // branch -- the work branch, or the base branch itself while none is
+  // chosen: it copies the referenced shared node types into src/nodes/ (a
+  // source change: the returned revision replaces the client's), hashes
+  // every file's bytes into the private storage, builds the repository tree
+  // with the scenario's src/ subtree replaced and everything else preserved
+  // (the rest of the repository for a scenario at its root included), and
+  // renders a bounded diff against the branch's head. The preparation id
+  // must be presented to Commit within vcs.preparation_ttl; a backend
+  // restart invalidates every preparation. Requires something to commit
+  // (NOTHING_TO_COMMIT). A client saves every editor buffer before calling:
+  // the canvas autosave does not cover file editors.
+  rpc PrepareCommit(PrepareCommitRequest) returns (Preparation);
+  // Commit records the prepared content with message and author (explicit,
+  // or the configured vcs.author_*; AUTHOR_REQUIRED when neither names
+  // both, AUTHOR_INVALID when one could break the commit header) and
+  // advances the branch it was prepared for. Every precondition of the
+  // preparation must still hold: the revision, the binding, the branch's
+  // head (HEAD_CHANGED), and the sources' actual bytes (PREPARATION_STALE,
+  // caught even for an in-place rewrite that kept size and time). A retry
+  // of a commit whose outcome was lost returns the commit the first call
+  // recorded rather than recording a second one.
+  rpc Commit(CommitRequest) returns (CommitResponse);
+  // InspectRemoteRepository reads a GitHub repository -- identity, fork
+  // network, state, the account's role permissions -- and its branches.
+  // Session required; no CSRF (a read).
+  rpc InspectRemoteRepository(InspectRemoteRepositoryRequest) returns (RemoteRepositoryInfo);
+  // ListRemoteScenarios lists the scenarios committed on a branch of a
+  // GitHub repository from its tree listing; nothing is downloaded.
+  // Session required; no CSRF.
+  rpc ListRemoteScenarios(ListRemoteScenariosRequest) returns (ListRemoteScenariosResponse);
+  // ImportRemoteScenario creates a new local scenario from a GitHub
+  // repository: the branch's complete history (never shallow) is fetched
+  // into the new scenario's private storage and the subtree at
+  // scenario_path becomes its src/. The scenario appears only once sources,
+  // storage, binding, and identity are in place; a failure, a cancellation,
+  // or the end of the authorization leaves nothing. A publication
+  // repository, when named, must be the base or an existing fork in its
+  // network (PUBLICATION_INVALID); none is ever created. Session and CSRF.
+  rpc ImportRemoteScenario(ImportRemoteScenarioRequest) returns (ImportScenarioResponse);
+  // LinkRemoteScenario links an existing, unlinked local scenario to a
+  // GitHub repository under the rule of LinkScenario: a path the branch does
+  // not hold, or one holding exactly the local sources; anything else is
+  // LINK_AMBIGUOUS and nothing is written. Session and CSRF.
+  rpc LinkRemoteScenario(LinkRemoteScenarioRequest) returns (LinkScenarioResponse);
+  // SetPublication chooses where the selected branch is pushed: the base
+  // repository or an existing fork in its network, verified on GitHub. It
+  // writes a new binding state and forgets the previous publication's
+  // remote state; refused while a push awaits verification (PUSH_PENDING).
+  // Session and CSRF.
+  rpc SetPublication(SetPublicationRequest) returns (SetPublicationResponse);
+  // FetchRemote updates the remote-tracking references and objects (base
+  // branch from the base repository; the selected branch from the
+  // publication repository, once one is chosen) without touching the
+  // sources, the selected branch, or any local branch, and records when the
+  // remote was verified -- or when and why verifying failed. Session and
+  // CSRF.
+  rpc FetchRemote(FetchRemoteRequest) returns (VersionControlStatus);
+  // PreviewPush reads what a push of the selected branch -- the work
+  // branch, or the base branch itself while none is chosen -- would do
+  // without sending anything: destination, branch, remote head (through the
+  // receive-pack advertisement, which GitHub only answers to an
+  // authorization that may write: REMOTE_ACCESS_DENIED otherwise), the local
+  // commits to publish, the repository paths they change, and which of
+  // those lie outside the scenario. Session required; no CSRF.
+  rpc PreviewPush(PreviewPushRequest) returns (PushPreview);
+  // Push publishes the selected branch's head non-forced, from the remote
+  // head the preview showed: REMOTE_CHANGED when the remote moved since
+  // (nothing sent), PUSH_REJECTED when GitHub refused it (certain),
+  // BRANCH_PROTECTED when it refused it because the branch is protected
+  // (certain too), PUSH_UNCERTAIN when it failed after being sent (it may
+  // have been applied; every later push is PUSH_PENDING until ReconcilePush
+  // verifies the remote). Never a deletion, never a commit made here, never
+  // a merge, rebase, or reset. Session and CSRF.
+  rpc Push(PushRequest) returns (PushResponse);
+  // ReconcilePush verifies a pending push by fetching its branch: published,
+  // or not published (a new push may go ahead). When GitHub cannot be
+  // reached the push stays uncertain. Session and CSRF.
+  rpc ReconcilePush(ReconcilePushRequest) returns (PushResponse);
+  // Pull fast-forwards the selected branch to the publication repository's
+  // copy of it as last fetched. Requires the remote-tracking commit the client
+  // saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
+  // and binding, clean sources, and no deploy. Same commit: nothing changes;
+  // remote behind the head: nothing is rewound; divergence: DIVERGED with
+  // both heads and their merge base. Sources, branch, and binding move as one
+  // journaled transaction. No session: no credential is used.
+  rpc Pull(PullRequest) returns (UpdateResponse);
+  // UpdateFromBase fast-forwards the selected branch, and the local base
+  // branch, to the base repository's base branch as last fetched, under the
+  // same rules as Pull.
+  rpc UpdateFromBase(UpdateFromBaseRequest) returns (UpdateResponse);
+  // PreviewGitHubPullRequest reads what a pull request from the work branch
+  // of the publication repository to the base branch of the base repository
+  // would propose, creating nothing: both repositories re-verified by id,
+  // the branches' commits observed on GitHub, the pair's open, closed, and
+  // merged pull requests, and -- once the work is published and fetched --
+  // the proposal's commits and its changes across the whole repository,
+  // computed with the pull request's merge-base semantics. A proposal that
+  // cannot be created from here carries the reason in blocked. Session
+  // required; no CSRF (a read).
+  rpc PreviewGitHubPullRequest(PreviewGitHubPullRequestRequest) returns (GitHubPullRequestPreview);
+  // CreateGitHubPullRequest opens the pull request a preview showed, with
+  // the title and description the user confirmed. The branches are re-read
+  // first (PREVIEW_STALE when they moved), an open pull request of the pair
+  // is reused instead of duplicated, and a creation whose outcome is unknown
+  // is PULL_REQUEST_UNCERTAIN and blocks another until
+  // ReconcileGitHubPullRequest settles it. Never retried by the backend.
+  // Session and CSRF.
+  rpc CreateGitHubPullRequest(CreateGitHubPullRequestRequest) returns (GitHubPullRequestResult);
+  // ReconcileGitHubPullRequest settles a creation recorded as pending by
+  // searching the pair's pull requests: found, or not created (a new
+  // creation may go ahead). Session and CSRF.
+  rpc ReconcileGitHubPullRequest(ReconcileGitHubPullRequestRequest) returns (GitHubPullRequestResult);
+  // InspectRemoval reports what deleting or unlinking a scenario would put
+  // at risk -- uncommitted changes, local branches with the commits only
+  // this installation holds, the remote state and its reliability, remote
+  // operations still to verify -- and the token that confirms exactly this
+  // state to ManagementService.Delete or UnlinkScenario.
+  rpc InspectRemoval(InspectRemovalRequest) returns (RemovalReport);
+  // UnlinkScenario removes a scenario's Git storage, keeping its sources,
+  // after writing a verified recovery archive; it requires the token of an
+  // InspectRemoval of this state. Nothing on GitHub is touched.
+  rpc UnlinkScenario(UnlinkScenarioRequest) returns (UnlinkScenarioResponse);
+  // ListRecoveries lists the recovery archives, newest first.
+  rpc ListRecoveries(ListRecoveriesRequest) returns (ListRecoveriesResponse);
+  // RestoreRecovery brings a saved scenario back under a new id: sources,
+  // Git storage with every branch and commit, binding, and remote state,
+  // verified against the archive's manifest (RECOVERY_CORRUPT otherwise).
+  // It works offline.
+  rpc RestoreRecovery(RestoreRecoveryRequest) returns (RestoreRecoveryResponse);
+}
+
+// InspectRepositoryRequest names a local repository, or nothing.
+message InspectRepositoryRequest {
+  // path is absolute on the backend's filesystem, or relative to a
+  // configured root; empty lists only the roots.
+  string path = 1;
+}
+
+// InspectRepositoryResponse describes the roots and, when a path was given,
+// the repository.
+message InspectRepositoryResponse {
+  // roots are the configured local repository roots, absolute.
+  repeated string roots = 1;
+  // repositories are the repositories found directly under the roots.
+  repeated string repositories = 2;
+  // path is the resolved repository path; empty when none was asked.
+  string path = 3;
+  // bare reports a bare layout; false for a checkout whose .git directory
+  // is read without touching its working files.
+  bool bare = 4;
+  // head is the branch HEAD names, or empty.
+  string head = 5;
+  // branches are the local branches.
+  repeated Branch branches = 6;
+}
+
+// Branch is one branch with the commit it points to.
+message Branch {
+  string name = 1;
+  // commit is the full hex id of the branch's head.
+  string commit = 2;
+}
+
+// ListRepositoryScenariosRequest names a repository and branch to scan.
+message ListRepositoryScenariosRequest {
+  string path = 1;
+  string branch = 2;
+}
+
+// ListRepositoryScenariosResponse lists the scenario directories found.
+message ListRepositoryScenariosResponse {
+  // paths are repository paths whose src/scenario.yaml is a descriptor,
+  // e.g. "scenarios/water-plant"; "." is the repository root itself, listed
+  // first when src/scenario.yaml lies at the top level.
+  repeated string paths = 1;
+}
+
+// ImportScenarioRequest names what to import and the new scenario's id.
+message ImportScenarioRequest {
+  string repository_path = 1;
+  string branch = 2;
+  // scenario_path is the scenario's directory in the repository, "." for
+  // the repository root (never empty); its src/ becomes the new scenario's
+  // src/.
+  string scenario_path = 3;
+  // scenario_id is the new local scenario's identifier; it does not
+  // rewrite the id inside the descriptor.
+  string scenario_id = 4;
+  // replacement is present only after explicit confirmation of an occupied
+  // local id, as for ImportRemoteScenarioRequest. Absent means never
+  // overwrite.
+  ImportReplacement replacement = 5;
+}
+
+// ImportScenarioResponse is the new scenario's first revision and binding.
+message ImportScenarioResponse {
+  string revision = 1;
+  Binding binding = 2;
+  // recovery names the archive kept before replacing a linked scenario.
+  string recovery = 3;
+}
+
+// LinkScenarioRequest names the repository an existing scenario is linked
+// to.
+message LinkScenarioRequest {
+  string scenario_id = 1;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 2;
+  string repository_path = 3;
+  string branch = 4;
+  string scenario_path = 5;
+}
+
+// LinkScenarioResponse is the revision the link produced (materialization
+// included), the binding, and the type ids copied into src/nodes/.
+message LinkScenarioResponse {
+  string revision = 1;
+  Binding binding = 2;
+  repeated string materialized_types = 3;
+}
+
+// Binding is how a scenario instance is linked to its private storage. It
+// records no commit: the storage's branches are the only record of what
+// each points to.
+message Binding {
+  // scenario_path is the scenario's directory in the repository, "." for
+  // the repository root.
+  string scenario_path = 1;
+  // base_branch is the branch the scenario was imported from or linked to:
+  // where updates come from, the base of a pull request, and the selected
+  // branch itself while work_branch is empty.
+  string base_branch = 2;
+  // work_branch is the work branch selected, empty while the base branch
+  // itself is selected. Commits and pushes go to the selected branch,
+  // whichever it is.
+  string work_branch = 3;
+  // state is an opaque token every binding write regenerates; mutations
+  // present it as expected_binding.
+  string state = 4;
+  // source_repository is the local path the history was replicated from,
+  // for display only.
+  string source_repository = 5;
+  // remote is the GitHub repository the scenario was imported from or
+  // linked to; unset for a scenario linked to a local repository only.
+  RemoteBinding remote = 6;
+}
+
+// RemoteBinding is a binding's GitHub identity.
+message RemoteBinding {
+  // base is the repository the scenario comes from.
+  RemoteRepository base = 1;
+  // publication is where work branches are pushed: base itself or a fork
+  // in its network; unset until chosen.
+  RemoteRepository publication = 2;
+}
+
+// RemoteRepository identifies a GitHub repository.
+message RemoteRepository {
+  // id is GitHub's stable numeric repository id.
+  int64 id = 1;
+  string owner = 2;
+  string name = 3;
+}
+
+// GetStatusRequest names the scenario.
+message GetStatusRequest {
+  string scenario_id = 1;
+}
+
+message DiffFileRequest {
+  string scenario_id = 1;
+  // path is relative to the scenario's src/.
+  string path = 2;
+}
+
+message DiffFileResponse {
+  // revision is the source revision the diff was read at.
+  string revision = 1;
+  // change is unset when the file is as committed; its patch holds the
+  // unified diff when textual.
+  Change change = 2;
+}
+
+// VersionControlStatus is a scenario's version-control state at one
+// revision.
+message VersionControlStatus {
+  // revision is the source revision this status belongs to.
+  string revision = 1;
+  // linked is false for a scenario without a binding; the remaining fields
+  // are then unset.
+  bool linked = 2;
+  Binding binding = 3;
+  // base is the base branch's head.
+  Commit base = 4;
+  // current is the selected work branch's head, or base when none is
+  // selected.
+  Commit current = 5;
+  // changes are the saved sources' differences from current's tree:
+  // content ids and modes only, never timestamps.
+  repeated Change changes = 6;
+  // remote is what this installation last knew of the GitHub remote; unset
+  // without one. Reading it never reaches the network.
+  RemoteStatus remote = 7;
+}
+
+// RemoteFreshness says how far the remote state can be trusted.
+enum RemoteFreshness {
+  REMOTE_FRESHNESS_UNSPECIFIED = 0;
+  // Never verified.
+  REMOTE_FRESHNESS_UNKNOWN = 1;
+  // The last verification succeeded within github.remote_stale_after.
+  REMOTE_FRESHNESS_CURRENT = 2;
+  // The last verification succeeded longer ago.
+  REMOTE_FRESHNESS_STALE = 3;
+  // The last attempt to verify failed: earlier data is shown with its date,
+  // never as current.
+  REMOTE_FRESHNESS_UNVERIFIABLE = 4;
+}
+
+// RelationKind is how a local history relates to a remote one.
+enum RelationKind {
+  RELATION_KIND_UNSPECIFIED = 0;
+  RELATION_KIND_SAME = 1;
+  // The local branch has commits the remote lacks, and none missing.
+  RELATION_KIND_AHEAD = 2;
+  // The remote has commits the local branch lacks: a fast-forward.
+  RELATION_KIND_BEHIND = 3;
+  // Each has commits the other lacks: a merge, outside Heracles.
+  RELATION_KIND_DIVERGED = 4;
+}
+
+// Comparison relates a local branch to a remote one over the whole graph.
+message Comparison {
+  // known is false when there is nothing to compare with.
+  bool known = 1;
+  RelationKind kind = 2;
+  // local_only and remote_only count the commits only each side has,
+  // capped at vcs.history_page_size (the *_capped flags).
+  int32 local_only = 3;
+  int32 remote_only = 4;
+  bool local_capped = 5;
+  bool remote_capped = 6;
+  string merge_base = 7;
+}
+
+// PendingPush is a push whose outcome is not recorded yet.
+message PendingPush {
+  string branch = 1;
+  // old_commit is the remote head the push started from, empty for a new
+  // branch; new_commit the commit pushed.
+  string old_commit = 2;
+  string new_commit = 3;
+  google.protobuf.Timestamp started_at = 4;
+  // uncertain is set once the push ended without a certain outcome.
+  bool uncertain = 5;
+}
+
+// RemoteStatus is the remote state at one revision.
+message RemoteStatus {
+  // base_head is the base branch on the base repository as last fetched;
+  // empty when never fetched.
+  string base_head = 1;
+  // publication_head is the selected branch on the publication repository
+  // as last fetched or pushed; empty when absent there or never observed.
+  string publication_head = 2;
+  google.protobuf.Timestamp verified_at = 3;
+  google.protobuf.Timestamp attempted_at = 4;
+  // failure names why the last fetch failed ("unavailable", "not-found",
+  // "access-denied", "moved", "rate-limited", "limit-exceeded",
+  // "incomplete", "branch-not-found", "interrupted", "failed"); empty when
+  // it succeeded.
+  string failure = 5;
+  RemoteFreshness freshness = 6;
+  // base compares the selected branch with base_head.
+  Comparison base = 7;
+  // publication compares the selected branch with publication_head, or
+  // with base_head when that branch is not on the publication repository:
+  // local_only is the commits not yet published.
+  Comparison publication = 8;
+  // pending is a push whose outcome is not recorded; push_in_flight that
+  // this backend is sending it now. Pending and not in flight: uncertain.
+  PendingPush pending = 9;
+  bool push_in_flight = 10;
+  // pending_pull_request is a pull request creation whose outcome is not
+  // recorded; pull_request_in_flight that this backend is sending it now.
+  PendingGitHubPullRequest pending_pull_request = 11;
+  bool pull_request_in_flight = 12;
+}
+
+// PendingGitHubPullRequest is a pull request creation awaiting its outcome.
+message PendingGitHubPullRequest {
+  string head_branch = 1;
+  string head_sha = 2;
+  string base_branch = 3;
+  string base_sha = 4;
+  string title = 5;
+  google.protobuf.Timestamp started_at = 6;
+  // uncertain: the creation ended without a certain outcome.
+  bool uncertain = 7;
+}
+
+// Commit describes one commit.
+message Commit {
+  // hash is the full hex id.
+  string hash = 1;
+  repeated string parents = 2;
+  string author_name = 3;
+  string author_email = 4;
+  google.protobuf.Timestamp authored_at = 5;
+  // message is the full commit message.
+  string message = 6;
+}
+
+// ChangeKind classifies one path's change.
+enum ChangeKind {
+  CHANGE_KIND_UNSPECIFIED = 0;
+  CHANGE_KIND_ADDED = 1;
+  CHANGE_KIND_DELETED = 2;
+  CHANGE_KIND_MODIFIED = 3;
+  // A path moved, possibly with edits; Change.from_path is the old path.
+  CHANGE_KIND_RENAMED = 4;
+}
+
+// FileMode is a tree entry's Git mode.
+enum FileMode {
+  FILE_MODE_UNSPECIFIED = 0;
+  FILE_MODE_REGULAR = 1;
+  FILE_MODE_EXECUTABLE = 2;
+  FILE_MODE_SYMLINK = 3;
+  FILE_MODE_SUBMODULE = 4;
+}
+
+// Change is one path's difference between two trees, with what a client
+// can show for a binary file too: path, sizes, modes, and kind.
+message Change {
+  // path is relative to the scenario's src/.
+  string path = 1;
+  ChangeKind kind = 2;
+  FileMode from_mode = 3;
+  FileMode to_mode = 4;
+  int64 from_size = 5;
+  int64 to_size = 6;
+  // textual reports that Preparation.patch holds a unified diff for this
+  // path; false for binary content, a file over vcs.diff_max_file_bytes,
+  // or once the patch budget ran out.
+  bool textual = 7;
+  // from_path is a rename's old path.
+  string from_path = 8;
+  // patch is this path's unified diff; set only by a pull request preview
+  // and by DiffFile.
+  string patch = 9;
+}
+
+// ListBranchesRequest names the scenario.
+message ListBranchesRequest {
+  string scenario_id = 1;
+}
+
+// ListBranchesResponse lists the private storage's branches with the
+// binding's roles.
+message ListBranchesResponse {
+  repeated Branch branches = 1;
+  string base_branch = 2;
+  string work_branch = 3;
+}
+
+// GetHistoryRequest names a scenario and branch.
+message GetHistoryRequest {
+  string scenario_id = 1;
+  // branch is the branch to list; empty means the selected one.
+  string branch = 2;
+  // limit caps the commits returned; zero or above the configured page
+  // size means the page size.
+  int32 limit = 3;
+}
+
+// GetHistoryResponse lists commits newest first.
+message GetHistoryResponse {
+  repeated Commit commits = 1;
+}
+
+// BranchOrigin says where CreateBranch starts.
+enum BranchOrigin {
+  BRANCH_ORIGIN_UNSPECIFIED = 0;
+  // BRANCH_ORIGIN_CURRENT starts at the selected branch's head; the
+  // sources are kept.
+  BRANCH_ORIGIN_CURRENT = 1;
+  // BRANCH_ORIGIN_BASE starts at the base branch's head; the sources are
+  // replaced when that differs from the current head.
+  BRANCH_ORIGIN_BASE = 2;
+}
+
+// CreateBranchRequest names the new branch and its origin.
+message CreateBranchRequest {
+  string scenario_id = 1;
+  string expected_revision = 2;
+  string expected_binding = 3;
+  string name = 4;
+  BranchOrigin origin = 5;
+}
+
+// SwitchBranchRequest names the branch to select.
+message SwitchBranchRequest {
+  string scenario_id = 1;
+  string expected_revision = 2;
+  string expected_binding = 3;
+  string name = 4;
+}
+
+// BranchResponse is what a branch creation or switch produced.
+message BranchResponse {
+  string revision = 1;
+  Binding binding = 2;
+  // sources_replaced reports that src/ was replaced by the target tree, so
+  // a client must reload everything it shows.
+  bool sources_replaced = 3;
+}
+
+// PrepareCommitRequest names the scenario and the client's preconditions.
+message PrepareCommitRequest {
+  string scenario_id = 1;
+  string expected_revision = 2;
+  string expected_binding = 3;
+  // include_secrets records the authored secrets this host stores in the
+  // commit in clear. When false, each one is the "[REDACTED]" placeholder,
+  // except a model provider key marked export_key.
+  bool include_secrets = 4;
+}
+
+// Preparation is a commit ready for confirmation: exactly the content it
+// will record and the diff that content shows against the branch's head.
+message Preparation {
+  // preparation_id is the opaque id Commit must present.
+  string preparation_id = 1;
+  // revision is the source revision after materialization; the commit
+  // requires it to still be current, and the client adopts it.
+  string revision = 2;
+  Binding binding = 3;
+  // branch is the selected branch the commit goes to; parent_commit its
+  // head.
+  string branch = 4;
+  string parent_commit = 5;
+  repeated Change changes = 6;
+  // patch is the unified diff of the textual changes, in changes order.
+  string patch = 7;
+  // patch_truncated reports that vcs.diff_max_bytes cut the patch short;
+  // changes is always complete.
+  bool patch_truncated = 8;
+  // materialized_types are the type ids copied into src/nodes/ by this
+  // preparation.
+  repeated string materialized_types = 9;
+  google.protobuf.Timestamp expires_at = 10;
+}
+
+// CommitRequest confirms a preparation with its message and author.
+message CommitRequest {
+  string scenario_id = 1;
+  string preparation_id = 2;
+  string message = 3;
+  // author_name and author_email override the configured author; both or
+  // neither.
+  string author_name = 4;
+  string author_email = 5;
+}
+
+// CommitResponse is the recorded commit and the binding it landed on.
+message CommitResponse {
+  Commit commit = 1;
+  Binding binding = 2;
+}
+
+// InspectRemoteRepositoryRequest names a GitHub repository.
+message InspectRemoteRepositoryRequest {
+  string owner = 1;
+  string name = 2;
+}
+
+// GitHubRepository is what Heracles reads of a GitHub repository.
+message GitHubRepository {
+  RemoteRepository identity = 1;
+  bool private = 2;
+  bool archived = 3;
+  bool disabled = 4;
+  string default_branch = 5;
+  bool fork = 6;
+  // parent and source (the root of the fork network) are set for a fork.
+  RemoteRepository parent = 7;
+  RemoteRepository source = 8;
+  // can_pull and can_push are the account's role permissions; the GitHub
+  // App's installation may grant less, which only PreviewPush proves.
+  bool can_pull = 9;
+  bool can_push = 10;
+  string html_url = 11;
+}
+
+// RemoteRepositoryInfo is a GitHub repository and its branches.
+message RemoteRepositoryInfo {
+  GitHubRepository repository = 1;
+  repeated Branch branches = 2;
+}
+
+// ListRemoteScenariosRequest names a GitHub repository and branch.
+message ListRemoteScenariosRequest {
+  string owner = 1;
+  string name = 2;
+  string branch = 3;
+}
+
+// ListRemoteScenariosResponse lists the scenario directories found, as
+// ListRepositoryScenariosResponse does ("." first for the root).
+message ListRemoteScenariosResponse {
+  repeated string paths = 1;
+  // truncated reports that GitHub cut the listing; a scenario path may
+  // still be named explicitly.
+  bool truncated = 2;
+}
+
+// ImportRemoteScenarioRequest names what to import from GitHub.
+message ImportRemoteScenarioRequest {
+  string owner = 1;
+  string name = 2;
+  string branch = 3;
+  string scenario_path = 4;
+  string scenario_id = 5;
+  // publication_owner and publication_name name the publication
+  // repository; both empty to choose it later.
+  string publication_owner = 6;
+  string publication_name = 7;
+  // replacement is present only after explicit confirmation of an occupied
+  // local id. Download and validation finish before the existing instance
+  // is exchanged atomically; its revision, removal token and editing guards
+  // must still match at publication. Absent means never overwrite.
+  ImportReplacement replacement = 8;
+}
+
+// ImportReplacement confirms the existing local instance shown to the user.
+message ImportReplacement {
+  string expected_revision = 1;
+  string removal_token = 2;
+  string editing_session = 3;
+}
+
+// LinkRemoteScenarioRequest names the GitHub repository a scenario is
+// linked to.
+message LinkRemoteScenarioRequest {
+  string scenario_id = 1;
+  string expected_revision = 2;
+  string owner = 3;
+  string name = 4;
+  string branch = 5;
+  string scenario_path = 6;
+}
+
+// SetPublicationRequest names the publication repository.
+message SetPublicationRequest {
+  string scenario_id = 1;
+  string expected_binding = 2;
+  string owner = 3;
+  string name = 4;
+}
+
+// SetPublicationResponse is the binding written.
+message SetPublicationResponse {
+  Binding binding = 1;
+}
+
+// FetchRemoteRequest names the scenario.
+message FetchRemoteRequest {
+  string scenario_id = 1;
+}
+
+// PreviewPushRequest names the scenario.
+message PreviewPushRequest {
+  string scenario_id = 1;
+}
+
+// PushPreview is what a push would do.
+message PushPreview {
+  RemoteRepository destination = 1;
+  // branch is the selected branch the push publishes: the work branch, or
+  // the base branch itself (Binding.base_branch) while none is chosen.
+  string branch = 2;
+  // remote_head is the remote branch's head, empty when the branch does not
+  // exist there yet; local_head the commit that would be published.
+  string remote_head = 3;
+  string local_head = 4;
+  // commits are the local commits the remote lacks, newest first.
+  repeated Commit commits = 5;
+  bool commits_capped = 6;
+  // outside_changes are the paths, relative to the repository root, that
+  // those commits change outside the scenario's directory; none for a
+  // scenario at the repository root.
+  repeated Change outside_changes = 7;
+  bool outside_capped = 8;
+  // blocked is why the push cannot go ahead (UNSPECIFIED when it can):
+  // PUSH_PENDING, NOTHING_TO_PUSH, REMOTE_AHEAD, REMOTE_CHANGED, DIVERGED.
+  VersionControlReason blocked = 9;
+  string blocked_message = 10;
+  // changes are every path, relative to the repository root, that those
+  // commits change (outside_changes among them), capped by
+  // vcs.history_page_size.
+  repeated Change changes = 11;
+  bool changes_capped = 12;
+}
+
+// PushRequest confirms a push with what the preview showed.
+message PushRequest {
+  string scenario_id = 1;
+  string expected_binding = 2;
+  string expected_local_head = 3;
+  // expected_remote_head is empty for a branch the remote does not have.
+  string expected_remote_head = 4;
+}
+
+// ReconcilePushRequest names the scenario.
+message ReconcilePushRequest {
+  string scenario_id = 1;
+}
+
+// PushOutcome is how a push or its verification ended.
+enum PushOutcome {
+  PUSH_OUTCOME_UNSPECIFIED = 0;
+  // The remote branch has the commit.
+  PUSH_OUTCOME_PUBLISHED = 1;
+  // The verification found the commit absent; a new push may go ahead.
+  PUSH_OUTCOME_NOT_PUBLISHED = 2;
+  // There was no pending push to verify.
+  PUSH_OUTCOME_NOTHING_PENDING = 3;
+}
+
+// PushResponse is a push's or verification's outcome and the status after.
+message PushResponse {
+  PushOutcome outcome = 1;
+  string commit = 2;
+  VersionControlStatus status = 3;
+}
+
+// PullRequest carries a pull's preconditions.
+message PullRequest {
+  string scenario_id = 1;
+  string expected_revision = 2;
+  string expected_binding = 3;
+  // expected_head is the work branch's head the client saw.
+  string expected_head = 4;
+  // expected_target is the publication remote-tracking commit the client
+  // saw.
+  string expected_target = 5;
+}
+
+// UpdateFromBaseRequest carries an update from the base's preconditions.
+message UpdateFromBaseRequest {
+  string scenario_id = 1;
+  string expected_revision = 2;
+  string expected_binding = 3;
+  // expected_head is the selected branch's head the client saw.
+  string expected_head = 4;
+  // expected_target is the base remote-tracking commit the client saw.
+  string expected_target = 5;
+}
+
+// UpdateOutcome is what a fast-forward did.
+enum UpdateOutcome {
+  UPDATE_OUTCOME_UNSPECIFIED = 0;
+  // The selected branch already was the target.
+  UPDATE_OUTCOME_UNCHANGED = 1;
+  // The target is an ancestor of the selected branch: nothing rewound.
+  UPDATE_OUTCOME_ALREADY_AHEAD = 2;
+  // The selected branch advanced and the sources were replaced.
+  UPDATE_OUTCOME_FAST_FORWARDED = 3;
+}
+
+// UpdateResponse is a fast-forward's outcome.
+message UpdateResponse {
+  string revision = 1;
+  Binding binding = 2;
+  // sources_replaced reports that src/ was replaced: reload everything.
+  bool sources_replaced = 3;
+  UpdateOutcome outcome = 4;
+  // base_advanced reports that the local base branch advanced.
+  bool base_advanced = 5;
+}
+
+// VersionControlReason names why a version-control operation was refused.
+enum VersionControlReason {
+  VERSION_CONTROL_REASON_UNSPECIFIED = 0;
+  // The scenario has no binding (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_NOT_LINKED = 1;
+  // The scenario is linked already (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_ALREADY_LINKED = 2;
+  // The repository holds a different scenario at the path
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_LINK_AMBIGUOUS = 3;
+  // The binding changed since the client read it (ABORTED).
+  VERSION_CONTROL_REASON_BINDING_CHANGED = 4;
+  // The preparation expired, is unknown, or predates a restart
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_PREPARATION_EXPIRED = 5;
+  // The sources no longer match the prepared content (ABORTED).
+  VERSION_CONTROL_REASON_PREPARATION_STALE = 6;
+  // The sources have uncommitted changes (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_DIRTY_SOURCES = 7;
+  // The scenario is deployed in some phase (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_DEPLOY_ACTIVE = 8;
+  // The source repository is missing, unsupported, or incomplete
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_REPOSITORY_UNSUPPORTED = 9;
+  // The repository path is outside the configured roots
+  // (PERMISSION_DENIED).
+  VERSION_CONTROL_REASON_REPOSITORY_ROOT_DENIED = 10;
+  // A configured limit was exceeded (RESOURCE_EXHAUSTED).
+  VERSION_CONTROL_REASON_LIMIT_EXCEEDED = 11;
+  // The scenario's version-control area needs manual recovery
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_RECOVERY_NEEDED = 12;
+  // The operation needs a work branch distinct from the base -- a pull
+  // request -- and the base branch itself is selected (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_NO_WORK_BRANCH = 13;
+  // The sources equal the branch's head (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_NOTHING_TO_COMMIT = 14;
+  // The commit message is empty (INVALID_ARGUMENT).
+  VERSION_CONTROL_REASON_MESSAGE_REQUIRED = 15;
+  // Neither the request nor the configuration names a complete author
+  // (INVALID_ARGUMENT).
+  VERSION_CONTROL_REASON_AUTHOR_REQUIRED = 16;
+  // The branch exists (ALREADY_EXISTS).
+  VERSION_CONTROL_REASON_BRANCH_EXISTS = 17;
+  // The branch does not exist (NOT_FOUND).
+  VERSION_CONTROL_REASON_BRANCH_NOT_FOUND = 18;
+  // The name is not a valid git reference (INVALID_ARGUMENT).
+  VERSION_CONTROL_REASON_INVALID_BRANCH_NAME = 19;
+  // The scenario path is not usable (INVALID_ARGUMENT).
+  VERSION_CONTROL_REASON_INVALID_SCENARIO_PATH = 20;
+  // The target branch holds no scenario at the bound path
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET = 21;
+  // The work branch moved since the commit was prepared (ABORTED).
+  VERSION_CONTROL_REASON_HEAD_CHANGED = 22;
+  // The subtree holds a symlink, submodule, LFS pointer, or a name the
+  // supported filesystems refuse (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT = 23;
+  // The scenario has too many live preparations (RESOURCE_EXHAUSTED).
+  VERSION_CONTROL_REASON_TOO_MANY_PREPARATIONS = 24;
+  // Deleting or unlinking a linked scenario needs the token of an
+  // InspectRemoval of its state (FAILED_PRECONDITION; management.proto
+  // Delete, UnlinkScenario).
+  VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED = 25;
+  // The scenario has no GitHub remote (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_NOT_REMOTE = 26;
+  // The owner or repository name is not one GitHub accepts
+  // (INVALID_ARGUMENT).
+  VERSION_CONTROL_REASON_INVALID_REMOTE_NAME = 27;
+  // GitHub could not be reached, timed out, or failed (UNAVAILABLE).
+  VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE = 28;
+  // The repository or branch is missing or not visible to the authorization
+  // (NOT_FOUND).
+  VERSION_CONTROL_REASON_REMOTE_NOT_FOUND = 29;
+  // The authorization may not do this on the repository, e.g. no write
+  // access for the account or the GitHub App (PERMISSION_DENIED).
+  VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED = 30;
+  // GitHub answered with a redirect, never followed: the repository moved
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_REMOTE_MOVED = 31;
+  // The remote branch moved since it was read; nothing sent (ABORTED).
+  VERSION_CONTROL_REASON_REMOTE_CHANGED = 32;
+  // GitHub refused the push; certain (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_PUSH_REJECTED = 33;
+  // The push may have been applied; verify it (UNAVAILABLE).
+  VERSION_CONTROL_REASON_PUSH_UNCERTAIN = 34;
+  // A push is in flight or awaits verification (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_PUSH_PENDING = 35;
+  // The histories diverged; merge outside Heracles (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_DIVERGED = 36;
+  // The remote-tracking commit changed since it was read (ABORTED).
+  VERSION_CONTROL_REASON_TARGET_CHANGED = 37;
+  // The remote branch was never fetched or is absent (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED = 38;
+  // No publication repository is chosen (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_PUBLICATION_REQUIRED = 39;
+  // The publication repository is neither the base nor a fork of its
+  // network (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_PUBLICATION_INVALID = 40;
+  // The remote branch already has every local commit
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_NOTHING_TO_PUSH = 41;
+  // The remote branch has commits the local one lacks; pull first
+  // (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_REMOTE_AHEAD = 42;
+  // GitHub's rate limit was reached (RESOURCE_EXHAUSTED).
+  VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED = 43;
+  // The work branch's commits are not on the publication repository: push.
+  VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED = 44;
+  // The branches moved since the pull request preview: preview again.
+  VERSION_CONTROL_REASON_PREVIEW_STALE = 45;
+  // The base already holds the work branch's commits, or shares no history.
+  VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE = 46;
+  // The preview cannot show the whole proposal: open it on GitHub.
+  VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE = 47;
+  // A pull request creation is in flight or awaits verification.
+  VERSION_CONTROL_REASON_PULL_REQUEST_PENDING = 48;
+  // A creation may or may not have reached GitHub: verify it.
+  VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN = 49;
+  // GitHub refused the creation (its reasons in the message).
+  VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED = 50;
+  // The title or description is not valid.
+  VERSION_CONTROL_REASON_PULL_REQUEST_INVALID = 51;
+  // A push or pull request creation still to verify refuses a removal.
+  VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 52;
+  // The scenario changed since its removal summary: inspect again.
+  VERSION_CONTROL_REASON_REMOVAL_STALE = 53;
+  // The recovery archive could not be written; nothing was removed.
+  VERSION_CONTROL_REASON_RECOVERY_FAILED = 54;
+  // The recovery archive is damaged.
+  VERSION_CONTROL_REASON_RECOVERY_CORRUPT = 55;
+  // No such recovery archive.
+  VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND = 56;
+  // An editing session other than the caller's is open on the scenario, or
+  // the caller's own reports unsaved work (editing.proto): nothing is
+  // removed until that work is saved, its session closed, or -- for a
+  // session that cannot be reached -- released explicitly.
+  VERSION_CONTROL_REASON_EDITING_IN_PROGRESS = 57;
+  // GitHub refused the push because the branch is protected: certain, the
+  // remote branch did not move; only GitHub's branch protection or rulesets
+  // can change that (FAILED_PRECONDITION).
+  VERSION_CONTROL_REASON_BRANCH_PROTECTED = 58;
+  // The commit author holds a line break, control character, '<' or
+  // '>' (INVALID_ARGUMENT).
+  VERSION_CONTROL_REASON_AUTHOR_INVALID = 59;
+}
+
+// VersionControlError is the error detail a refused version-control
+// operation carries.
+message VersionControlError {
+  VersionControlReason reason = 1;
+  // For DIVERGED: the two heads, their merge base (empty when none), and
+  // the commits only each side has (capped).
+  string local_commit = 2;
+  string remote_commit = 3;
+  string merge_base = 4;
+  int32 local_only = 5;
+  int32 remote_only = 6;
+  // For REMOTE_RATE_LIMITED: the wait GitHub asked for, rounded up.
+  int64 retry_after_seconds = 7;
+}
+
+// PreviewGitHubPullRequestRequest names the scenario.
+message PreviewGitHubPullRequestRequest {
+  string scenario_id = 1;
+}
+
+// GitHubPullRequestSide is one side of a pull request's pair.
+message GitHubPullRequestSide {
+  RemoteRepository repository = 1;
+  string branch = 2;
+  // sha is the branch's commit observed on GitHub; empty when the branch
+  // is not there.
+  string sha = 3;
+}
+
+// GitHubPullRequestState is a pull request's state.
+enum GitHubPullRequestState {
+  GIT_HUB_PULL_REQUEST_STATE_UNSPECIFIED = 0;
+  GIT_HUB_PULL_REQUEST_STATE_OPEN = 1;
+  GIT_HUB_PULL_REQUEST_STATE_CLOSED = 2;
+  GIT_HUB_PULL_REQUEST_STATE_MERGED = 3;
+}
+
+// GitHubPullRequest is a pull request of the pair as GitHub reported it.
+message GitHubPullRequest {
+  int32 number = 1;
+  GitHubPullRequestState state = 2;
+  bool draft = 3;
+  string title = 4;
+  // url is https://github.com/<base owner>/<base name>/pull/<number>,
+  // checked by the backend against the base repository and the number.
+  string url = 5;
+  string author = 6;
+  string head_sha = 7;
+  string base_sha = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+// GitHubPullRequestPreview is what a pull request would propose.
+message GitHubPullRequestPreview {
+  // account is the GitHub account a creation is made as.
+  string account = 1;
+  GitHubPullRequestSide head = 2;
+  GitHubPullRequestSide base = 3;
+  string local_head = 4;
+  // unpublished counts the local commits the publication lacks (capped).
+  int32 unpublished = 5;
+  bool unpublished_capped = 6;
+  string merge_base = 7;
+  bool multiple_merge_bases = 8;
+  repeated Commit commits = 9;
+  bool commits_capped = 10;
+  // changes are the whole proposal's changed paths across the repository,
+  // each with its patch when textual; changes_complete is false when
+  // github.pull_request_max_files cut the list.
+  repeated Change changes = 11;
+  bool changes_complete = 12;
+  bool patch_truncated = 13;
+  // scenario_path is the scenario's directory in the repository, for an
+  // optional filter; outside_changes counts the changes outside it.
+  string scenario_path = 14;
+  int32 outside_changes = 15;
+  // uncommitted counts the saved changes not committed: never proposed.
+  int32 uncommitted = 16;
+  // open is the pair's open pull request, unset when none; others its
+  // closed and merged ones; list_truncated that the listing was cut.
+  GitHubPullRequest open = 17;
+  repeated GitHubPullRequest others = 18;
+  bool list_truncated = 19;
+  // blocked is why a new pull request cannot be created from here,
+  // UNSPECIFIED when it can.
+  VersionControlReason blocked = 20;
+  string blocked_message = 21;
+  string suggested_title = 22;
+  string suggested_body = 23;
+  // binding_state is the binding the preview read, to confirm with.
+  string binding_state = 24;
+}
+
+// CreateGitHubPullRequestRequest confirms a creation with what the
+// preview showed.
+message CreateGitHubPullRequestRequest {
+  string scenario_id = 1;
+  string expected_binding = 2;
+  string head_sha = 3;
+  string base_sha = 4;
+  string title = 5;
+  string body = 6;
+}
+
+// ReconcileGitHubPullRequestRequest names the scenario.
+message ReconcileGitHubPullRequestRequest {
+  string scenario_id = 1;
+}
+
+// GitHubPullRequestOutcome is how a creation or its verification ended.
+enum GitHubPullRequestOutcome {
+  GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED = 0;
+  // GitHub created it, or the verification found it.
+  GIT_HUB_PULL_REQUEST_OUTCOME_CREATED = 1;
+  // An open pull request of the pair already existed and is returned.
+  GIT_HUB_PULL_REQUEST_OUTCOME_REUSED = 2;
+  // Verified absent: a new creation may go ahead.
+  GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED = 3;
+  // Nothing awaited verification.
+  GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING = 4;
+}
+
+// GitHubPullRequestResult is a creation's or verification's outcome.
+message GitHubPullRequestResult {
+  GitHubPullRequestOutcome outcome = 1;
+  GitHubPullRequest pull_request = 2;
+  // head_moved: the created pull request's head is not the commit the
+  // preview showed; it is left as GitHub made it.
+  bool head_moved = 3;
+}
+
+// InspectRemovalRequest names the scenario.
+message InspectRemovalRequest {
+  string scenario_id = 1;
+  // editing_session is the caller's own editing session on the scenario,
+  // when the removal is asked from the editor; empty from the scenario list.
+  string editing_session = 2;
+}
+
+// RemovalBranch is a local branch in a removal summary.
+message RemovalBranch {
+  string name = 1;
+  string head = 2;
+  // unpublished counts the commits no remote-tracking reference and no
+  // base reaches (capped): work only this installation holds.
+  int32 unpublished = 3;
+  bool capped = 4;
+  bool selected = 5;
+  bool base = 6;
+}
+
+// RemovalReport is what a removal would put at risk.
+message RemovalReport {
+  string revision = 1;
+  // linked is false for a scenario without Git storage: no token, no
+  // recovery.
+  bool linked = 2;
+  repeated Change uncommitted = 3;
+  repeated RemovalBranch branches = 4;
+  // remote is unset for a scenario linked to a local repository. An
+  // unknown or stale remote state does not prove that anything is
+  // published.
+  RemoteStatus remote = 5;
+  // remote_pending: a push or pull request creation still to verify
+  // refuses the removal.
+  bool remote_pending = 6;
+  // recovery_dir is where the recovery archive goes; empty when none is
+  // configured, which refuses the removal.
+  string recovery_dir = 7;
+  // token confirms this state to the removal; present for every scenario,
+  // linked or not, since it covers the editing sessions too.
+  string token = 8;
+  // editing_sessions are the sessions open on the scenario, the caller's
+  // own marked as requester. Any other one refuses the removal; the
+  // caller's own does when its reported work is not clean.
+  repeated EditingSession editing_sessions = 9;
+}
+
+// UnlinkScenarioRequest confirms an unlink.
+message UnlinkScenarioRequest {
+  string scenario_id = 1;
+  string expected_revision = 2;
+  string removal_token = 3;
+  // editing_session is the caller's own editing session (editing.proto).
+  string editing_session = 4;
+}
+
+// UnlinkScenarioResponse is an unlink's outcome.
+message UnlinkScenarioResponse {
+  string revision = 1;
+  // recovery names the archive written first.
+  string recovery = 2;
+}
+
+// ListRecoveriesRequest is empty.
+message ListRecoveriesRequest {}
+
+// Recovery describes one recovery archive.
+message Recovery {
+  string name = 1;
+  int64 size = 2;
+  string scenario = 3;
+  // reason is "delete" or "unlink".
+  string reason = 4;
+  google.protobuf.Timestamp created_at = 5;
+  string revision = 6;
+  repeated Branch branches = 7;
+  // damaged: the manifest cannot be read.
+  bool damaged = 8;
+}
+
+// ListRecoveriesResponse lists the recovery archives.
+message ListRecoveriesResponse {
+  repeated Recovery recoveries = 1;
+  // configured is false when no vcs.recovery_dir is set.
+  bool configured = 2;
+}
+
+// RestoreRecoveryRequest names the archive and the new scenario id.
+message RestoreRecoveryRequest {
+  string name = 1;
+  string scenario_id = 2;
+}
+
+// RestoreRecoveryResponse is the restored scenario.
+message RestoreRecoveryResponse {
+  string revision = 1;
+  Binding binding = 2;
+}

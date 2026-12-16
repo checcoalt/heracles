@@ -1,0 +1,74 @@
+// Heracles host-readiness diagnostics contract, version 1.
+//
+// DiagnosticsService answers one question about the host itself: can this
+// machine run Heracles experiments? It probes the Docker daemon, network
+// privilege, storage and disk space, kernel modules, the clock,
+// virtualization, the CAN and wireless stacks, the hardware inventory and
+// the runtime images, and never touches a scenario. It mirrors
+// backend/orchestration/diagnostics.Service.
+syntax = "proto3";
+
+package heracles.v1;
+
+// DiagnosticsService reports whether the host satisfies the framework's
+// prerequisites. Its methods are read-only probes with no side effects on any
+// scenario.
+service DiagnosticsService {
+  // RunAll runs every registered check and returns their results in a stable,
+  // UI-friendly order.
+  rpc RunAll(RunAllRequest) returns (DiagnosticsReport);
+  // RunCheck re-runs a single check by id, for a per-row refresh. It fails with
+  // NotFound when no check carries that id.
+  rpc RunCheck(RunCheckRequest) returns (CheckResult);
+}
+
+// RunAllRequest is the (empty) request for RunAll.
+message RunAllRequest {}
+
+// RunCheckRequest names a single check to re-run.
+message RunCheckRequest {
+  // id is the stable identifier of the check to run (e.g. "docker").
+  string id = 1;
+}
+
+// DiagnosticsReport is the full set of check results from RunAll.
+message DiagnosticsReport {
+  // checks are the results in registration order.
+  repeated CheckResult checks = 1;
+}
+
+// CheckResult is the outcome of one diagnostic check.
+message CheckResult {
+  // id is the stable identifier callers use to re-run this check.
+  string id = 1;
+  // label is the human-readable check name.
+  string label = 2;
+  // status is the outcome level: "ok", "warning", "error", or "info".
+  string status = 3;
+  // detail is a short, human-readable explanation of the outcome.
+  string detail = 4;
+  // fix_hint is an optional remediation snippet, empty when none applies.
+  string fix_hint = 5;
+  // group buckets the check for the UI: "core", "capabilities", or "images".
+  string group = 6;
+  // scope names which node kinds need the check (e.g. "vm nodes"); empty for
+  // always-on checks.
+  string scope = 7;
+  // disk holds the figures of the scenarios' filesystem, for a usage bar with
+  // its threshold. Only the "disk_space" check sets it, and only when the
+  // filesystem could be read; every other check leaves it unset.
+  DiskFigures disk = 8;
+}
+
+// DiskFigures are the sizes behind the "disk_space" check, in bytes.
+message DiskFigures {
+  // used_bytes is the space an unprivileged writer cannot use: total_bytes
+  // minus the free space the check compares with threshold_bytes.
+  int64 used_bytes = 1;
+  // total_bytes is the size of the filesystem.
+  int64 total_bytes = 2;
+  // threshold_bytes is the configured minimum free space
+  // (diagnostics.min_free_bytes): the check warns when total_bytes minus
+  // used_bytes falls below it.
+  int64 threshold_bytes = 3;
+}

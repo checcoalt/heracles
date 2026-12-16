@@ -1,0 +1,103 @@
+// Heracles tutorial contract, version 1.
+//
+// TutorialService serves the tutorial catalog the backend loads at startup
+// from config.toml's [paths] tutorials_dir: the sections and chapters the
+// tutorial pages list, each chapter's Markdown, the images that Markdown
+// cites, and the scenario templates the chapters embed. It is read-only. A template becomes a scenario of the
+// person's own through ManagementService.CreateScenario's template field.
+syntax = "proto3";
+
+package heracles.v1;
+
+import "heracles/v1/topology.proto";
+
+// TutorialService reads the tutorial catalog and its scenario templates.
+service TutorialService {
+  // ListTutorials returns every section with its chapters, in reading
+  // order, each with its Markdown.
+  rpc ListTutorials(ListTutorialsRequest) returns (ListTutorialsResponse);
+  // GetChapterImages returns the images one chapter's Markdown cites, all
+  // in one answer. The server chooses the files: the plain .svg file names
+  // the Markdown cites that sit next to the chapter, read when the call is
+  // made. A cited image that is missing or over the size bound is left out,
+  // so a client must cope with a reference that has no image. The content
+  // is the file as it is on disk, not sanitized: show it through an image
+  // element (a blob or data URL), never inline it as markup. An unknown
+  // slug is NOT_FOUND.
+  rpc GetChapterImages(GetChapterImagesRequest) returns (GetChapterImagesResponse);
+  // GetTemplate returns one scenario template's metadata and topology, for
+  // a chapter to preview what trying it creates. An id no chapter embeds is
+  // NOT_FOUND.
+  rpc GetTemplate(GetTemplateRequest) returns (GetTemplateResponse);
+}
+
+// ListTutorialsRequest is the (empty) request for ListTutorials.
+message ListTutorialsRequest {}
+
+// ListTutorialsResponse is the whole catalog.
+message ListTutorialsResponse {
+  // sections are in display order.
+  repeated TutorialSection sections = 1;
+}
+
+// TutorialSection is a named group of chapters.
+message TutorialSection {
+  string id = 1;
+  string title = 2;
+  string description = 3;
+  // chapters are in reading order; a chapter's number is its position.
+  repeated TutorialChapter chapters = 4;
+}
+
+// TutorialChapter is one guided example.
+message TutorialChapter {
+  // slug is the chapter's route segment (/tutorial/<slug>).
+  string slug = 1;
+  string title = 2;
+  string subtitle = 3;
+  // topics are the filter chips the landing page offers.
+  repeated string topics = 4;
+  // markdown is the chapter's content. A fenced block whose info string is
+  // `heracles-scenario` embeds a template; its body is YAML naming it
+  // (`template: <id>`).
+  string markdown = 5;
+}
+
+// GetChapterImagesRequest names a chapter.
+message GetChapterImagesRequest {
+  // slug is the chapter's slug, as ListTutorials returns it.
+  string slug = 1;
+}
+
+// GetChapterImagesResponse is the images of one chapter.
+message GetChapterImagesResponse {
+  // images are in order of first appearance in the Markdown, each once.
+  repeated TutorialImage images = 1;
+}
+
+// TutorialImage is one image a chapter's Markdown cites.
+message TutorialImage {
+  // name is the reference exactly as the Markdown cites it, the key a
+  // client matches its image destinations against.
+  string name = 1;
+  // media_type is the content's media type; image/svg+xml today.
+  string media_type = 2;
+  // content is the file's bytes, untouched.
+  bytes content = 3;
+}
+
+// GetTemplateRequest names a template.
+message GetTemplateRequest {
+  string template_id = 1;
+}
+
+// GetTemplateResponse is a template as trying it would create it.
+message GetTemplateResponse {
+  // name, description and icon are the template's own metadata, the
+  // defaults a client proposes for the scenario it creates.
+  string name = 1;
+  string description = 2;
+  string icon = 3;
+  // topology is the template's topology; its revision is empty.
+  Topology topology = 4;
+}

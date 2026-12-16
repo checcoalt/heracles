@@ -1,0 +1,1341 @@
+// Heracles scenario topology contract, version 1.
+//
+// The wire shape of a scenario's authored nodes, links, signals, buses and
+// canvas layout: what scenario.yaml records, before deployment adds anything
+// host-side. It mirrors the data model in backend/schema field by field; a
+// oneof stands wherever the model allows exactly one of several sources. A
+// scenario's id is not part of it: the id never changes after creation.
+syntax = "proto3";
+
+package heracles.v1;
+
+import "google/protobuf/duration.proto";
+
+// Runtime is what a node executes. Mirrors schema.Runtime.
+enum Runtime {
+  RUNTIME_UNSPECIFIED = 0;
+  RUNTIME_IMAGE = 1;
+  RUNTIME_PLANT = 2;
+  RUNTIME_CONTROLLER = 3;
+  RUNTIME_NETWORK = 5;
+  RUNTIME_VM = 7;
+  RUNTIME_OPENPLC = 8;
+  RUNTIME_HARDWARE = 9;
+  RUNTIME_BUS = 10;
+  // RUNTIME_PROXY exposes one real service from outside the simulation on
+  // the node's own scenario address; see ProxyConfig.
+  RUNTIME_PROXY = 11;
+  // RUNTIME_DNS serves the scenario's own names; see DnsConfig.
+  RUNTIME_DNS = 12;
+
+  // An HMI or an agent is a RUNTIME_IMAGE node.
+  reserved 4, 6;
+  reserved "RUNTIME_HMI", "RUNTIME_AGENT";
+}
+
+// ImageSource is where a node's container image comes from. Mirrors
+// schema.ImageSource; exactly one of ref, build, or packages is set.
+message ImageSource {
+  oneof source {
+    // ref is a prebuilt image reference to pull, for example "alpine:3.20".
+    string ref = 1;
+    // build builds the image from a Dockerfile the author writes.
+    ImageBuild build = 2;
+    // packages layers extra packages on a base image.
+    ImagePackages packages = 3;
+  }
+}
+
+// ImageBuild builds a node's image from a Dockerfile the author writes,
+// with no build context: files a node needs at run time come through
+// Node.binds. Mirrors schema.ImageBuild.
+message ImageBuild {
+  reserved 2, 3, 4, 5;
+  reserved "base", "commands", "files", "context";
+  // dockerfile is the full Dockerfile text.
+  string dockerfile = 1;
+}
+
+// ImagePackages layers extra packages on a base image. Mirrors
+// schema.ImagePackages. An empty base means the framework runner image.
+message ImagePackages {
+  string base = 1;
+  repeated string apt = 2;
+  repeated string pip = 3;
+}
+
+// Plant is a physical-process spec; set only on a RUNTIME_PLANT node. Mirrors
+// schema.Plant; exactly one of script, fmu or device is set.
+message Plant {
+  oneof source {
+    // script is the path to the author's Python physics file.
+    string script = 1;
+    // fmu is the path to a Functional Mock-up Unit model.
+    string fmu = 2;
+    // device is the logical name of a real microcontroller in the host's
+    // hardware inventory, driving the process hardware-in-the-loop. Never a
+    // host device path: a scenario stays portable across hosts.
+    string device = 6;
+  }
+  // sensors are the readable process outputs published to the field bus,
+  // and actuators the writable process inputs read from it. Authored only
+  // for a device plant: a script declares them as SENSORS and ACTUATORS, an
+  // FMU as its output and input variables, and ListNodeSignals reads them.
+  // For those two they carry a legacy list still in the scenario file, read
+  // only: a write ignores them.
+  repeated string sensors = 3;
+  repeated string actuators = 4;
+  // step is the integration step.
+  google.protobuf.Duration step = 5;
+}
+
+// Controller is a control-logic spec; set only on a RUNTIME_CONTROLLER node.
+// Mirrors schema.Controller.
+message Controller {
+  // script is the path to the author's PLC script.
+  string script = 1;
+  // inputs are the field-bus signals the controller reads each scan cycle,
+  // outputs those it writes. The script declares them as INPUTS and OUTPUTS,
+  // which ListNodeSignals reads; these carry a legacy list still in the
+  // scenario file, read only: a write ignores them.
+  repeated string inputs = 2;
+  repeated string outputs = 3;
+  // step is the scan-cycle interval.
+  google.protobuf.Duration step = 4;
+}
+
+// VmBoot selects what a VM starts from. Mirrors schema.VMBoot; unspecified
+// means disk.
+enum VmBoot {
+  VM_BOOT_UNSPECIFIED = 0;
+  // VM_BOOT_DISK boots the disk image through the firmware.
+  VM_BOOT_DISK = 1;
+  // VM_BOOT_KERNEL loads the disk file as a kernel image (QEMU's -kernel).
+  VM_BOOT_KERNEL = 2;
+}
+
+// VmDiskBus is the controller a booted disk sits on. Mirrors
+// schema.VMDiskBus; unspecified means virtio.
+enum VmDiskBus {
+  VM_DISK_BUS_UNSPECIFIED = 0;
+  // VM_DISK_BUS_VIRTIO is a paravirtualized virtio block device.
+  VM_DISK_BUS_VIRTIO = 1;
+  // VM_DISK_BUS_SATA is a disk on an ICH9 AHCI controller.
+  VM_DISK_BUS_SATA = 2;
+}
+
+// VmDisplay selects the guest's console. Mirrors schema.VMDisplay;
+// unspecified means serial.
+enum VmDisplay {
+  VM_DISPLAY_UNSPECIFIED = 0;
+  // VM_DISPLAY_SERIAL is the serial console alone (VNC shows no adapter).
+  VM_DISPLAY_SERIAL = 1;
+  // VM_DISPLAY_GRAPHICAL adds a VGA adapter and a USB tablet for VNC.
+  VM_DISPLAY_GRAPHICAL = 2;
+}
+
+// VmAccel selects how the guest CPU runs. Mirrors schema.VMAccel;
+// unspecified means KVM.
+enum VmAccel {
+  VM_ACCEL_UNSPECIFIED = 0;
+  // VM_ACCEL_KVM runs the guest on the host CPU through KVM.
+  VM_ACCEL_KVM = 1;
+  // VM_ACCEL_EMULATED runs the guest under QEMU's TCG emulator.
+  VM_ACCEL_EMULATED = 2;
+}
+
+// VmArch is the guest architecture, which picks the QEMU system binary.
+// Mirrors schema.VMArch; unspecified means x86_64.
+enum VmArch {
+  VM_ARCH_UNSPECIFIED = 0;
+  // VM_ARCH_X86_64 is a 64-bit x86 guest.
+  VM_ARCH_X86_64 = 1;
+  // VM_ARCH_I386 is a 32-bit x86 guest.
+  VM_ARCH_I386 = 2;
+}
+
+// Firmware selects the guest firmware a VM boots with. Mirrors
+// schema.Firmware.
+enum Firmware {
+  FIRMWARE_UNSPECIFIED = 0;
+  FIRMWARE_UEFI = 1;
+  FIRMWARE_BIOS = 2;
+}
+
+// VmSource is a virtual-machine spec; set only on a RUNTIME_VM node. Mirrors
+// schema.VMSource.
+message VmSource {
+  // disk is the name of the guest disk image in the vm/ library.
+  string disk = 1;
+  // Field 2 was kind, the guest OS, replaced by the launch traits below.
+  reserved 2;
+  reserved "kind";
+  // cpu is the number of virtual CPUs.
+  int32 cpu = 3;
+  // memory_mib is the guest RAM in MiB.
+  int32 memory_mib = 4;
+  // firmware selects the guest firmware.
+  Firmware firmware = 5;
+  // nic is the emulated network-card model (e.g. "e1000", "virtio").
+  string nic = 6;
+  // ready_port is a TCP port to probe for readiness; 0 means probe the DHCP
+  // lease instead.
+  int32 ready_port = 7;
+  // usb_image is the name of an optional USB mass-storage image attached to
+  // the guest, resolved the same way as disk; empty means no USB device.
+  string usb_image = 8;
+  // boot selects what the VM starts from.
+  VmBoot boot = 9;
+  // kernel_args is the kernel command line of a kernel boot; empty passes
+  // none.
+  string kernel_args = 10;
+  // disk_bus is the controller the disk sits on; a kernel boot has none.
+  VmDiskBus disk_bus = 11;
+  // display selects the guest's console.
+  VmDisplay display = 12;
+  // accel selects KVM or emulation.
+  VmAccel accel = 13;
+  // cpu_model is QEMU's -cpu value; empty means the default of accel and
+  // arch: host under KVM, qemu32,+nx,+pae (i386) or qemu64 (x86_64) when
+  // emulated.
+  string cpu_model = 14;
+  // arch is the guest architecture.
+  VmArch arch = 15;
+  // initrd is the name of the optional initial ramdisk of a kernel boot,
+  // resolved the same way as disk and passed to QEMU as -initrd; empty
+  // passes none. It is refused with any other boot.
+  string initrd = 16;
+}
+
+// OpenPlcSource is an openplc node's spec; set only on a RUNTIME_OPENPLC
+// node, and optional even there (unset means an unprogrammed PLC, configured
+// later through the OpenPLC Editor, with the Heracles bridge idle). Mirrors
+// schema.OpenPLCSource.
+message OpenPlcSource {
+  // program is a scenario-local path (relative to src/) to a zip of an
+  // OpenPLC Editor v4.3 project, which the framework compiles, or of a
+  // program the Editor compiled; empty for a PLC programmed later.
+  string program = 1;
+  // io, inputs and outputs are a legacy map, kept as written: io names the
+  // located variables (%ID0, %QX0.1) under the scenario's own signal names,
+  // inputs are pulled into the PLC each step, outputs pushed from it. A node
+  // without them takes its signals from the program: every supported
+  // located variable under its name in lower case, a %I one a field-bus
+  // input and a %Q one an output when the scenario declares that signal (see
+  // ListNodeSignals).
+  map<string, string> io = 2;
+  repeated string inputs = 3;
+  repeated string outputs = 4;
+  // step is the interval the field bus is synced at.
+  google.protobuf.Duration step = 5;
+}
+
+// ProtocolBinding ties a node to a protocol instance and maps the node's
+// signals to protocol addresses. Mirrors schema.ProtocolBinding.
+message ProtocolBinding {
+  // protocol is the protocol id, for example "modbus_tcp".
+  string protocol = 1;
+  // role is the role the node plays, for example "client" or "server".
+  string role = 2;
+  // config carries protocol-specific settings (host, port, ...) verbatim.
+  map<string, string> config = 3;
+  // signals maps a node signal name to its protocol address.
+  map<string, string> signals = 4;
+}
+
+// InterfaceLayout is where the canvas draws one declared interface: which eth
+// bar its pin sits in. It is canvas-only -- the deployer does not read it; the
+// interface's address and MAC are its Node.interfaces entry.
+message InterfaceLayout {
+  reserved 3, 4;
+  reserved "mac", "address";
+
+  string name = 1;
+  // placement is "top" or "bottom", selecting which eth bar the pin renders in.
+  string placement = 2;
+  // bus names the bus a CAN interface taps, so the canvas draws
+  // each membership from the port its cable was drawn from; empty for any
+  // other interface, or for one paired with its bus by order.
+  string bus = 5;
+}
+
+// BusLayout is a bus trunk's canvas-only screen position.
+message BusLayout {
+  double x = 1;
+  double y = 2;
+}
+
+// NodeLayout is a node's canvas-only screen position, carried in
+// Topology.layout rather than on Node: it drives nothing about deployment or
+// validation. Mirrors schema.NodeLayout.
+message NodeLayout {
+  double x = 1;
+  double y = 2;
+  // interfaces holds where the canvas draws every interface the node
+  // declares, so a round-trip through the backend preserves the layout the
+  // graphical editor authored.
+  repeated InterfaceLayout interfaces = 3;
+}
+
+// AnnotationBend is a line-shaped annotation's drag-to-bend offset from its
+// straight midpoint; absent means straight.
+message AnnotationBend {
+  double x = 1;
+  double y = 2;
+}
+
+// AnchorSide is the side of a node an arrow end attaches to. Mirrors
+// schema.AnchorSide.
+enum AnchorSide {
+  ANCHOR_SIDE_UNSPECIFIED = 0;
+  ANCHOR_SIDE_TOP = 1;
+  ANCHOR_SIDE_RIGHT = 2;
+  ANCHOR_SIDE_BOTTOM = 3;
+  ANCHOR_SIDE_LEFT = 4;
+}
+
+// AnnotationAnchor attaches an arrow end to a side of a node, so the editor
+// moves the end with the node. Mirrors schema.AnnotationAnchor.
+message AnnotationAnchor {
+  // node is the name of a node of the same topology.
+  string node = 1;
+  AnchorSide side = 2;
+}
+
+// ArrowAnnotation is a traffic arrow between two points.
+message ArrowAnnotation {
+  string id = 1;
+  double x1 = 2;
+  double y1 = 3;
+  double x2 = 4;
+  double y2 = 5;
+  string color = 6;
+  bool dashed = 7;
+  // double_headed draws an arrowhead at both ends instead of just the end point.
+  bool double_headed = 8;
+  // protocol is the label shown on the arrow.
+  string protocol = 9;
+  optional AnnotationBend bend = 10;
+  // start_anchor and end_anchor attach the arrow's start (x1, y1) and end
+  // (x2, y2) to a node side; absent means a free point. The coordinates stay
+  // set to the last drawn position. A save drops an anchor whose node is not
+  // in the topology.
+  optional AnnotationAnchor start_anchor = 11;
+  optional AnnotationAnchor end_anchor = 12;
+  // locked marks a drawing the editor must not move or edit; the backend only
+  // stores it.
+  bool locked = 13;
+}
+
+// BoundaryAnnotation is a dashed trust-boundary divider (e.g. IT/OT).
+message BoundaryAnnotation {
+  string id = 1;
+  double x1 = 2;
+  double y1 = 3;
+  double x2 = 4;
+  double y2 = 5;
+  string color = 6;
+  string label = 7;
+  optional AnnotationBend bend = 8;
+  // locked marks a drawing the editor must not move or edit; the backend only
+  // stores it.
+  bool locked = 9;
+}
+
+// ZoneAnnotation is a labeled region enclosing part of the canvas.
+message ZoneAnnotation {
+  string id = 1;
+  double x = 2;
+  double y = 3;
+  double w = 4;
+  double h = 5;
+  string color = 6;
+  string label = 7;
+  // dashed draws the outline dashed instead of solid.
+  bool dashed = 8;
+  // locked marks a drawing the editor must not move or edit; the backend only
+  // stores it.
+  bool locked = 9;
+}
+
+// SubnetLabelAnnotation is a subnet tag with an optional second line.
+message SubnetLabelAnnotation {
+  string id = 1;
+  double x = 2;
+  double y = 3;
+  double w = 4;
+  double h = 5;
+  string color = 6;
+  string label = 7;
+  string sublabel = 8;
+  // locked marks a drawing the editor must not move or edit; the backend only
+  // stores it.
+  bool locked = 9;
+}
+
+// TextAnnotation is a free-text note.
+message TextAnnotation {
+  string id = 1;
+  double x = 2;
+  double y = 3;
+  double w = 4;
+  double h = 5;
+  string color = 6;
+  string text = 7;
+  // locked marks a drawing the editor must not move or edit; the backend only
+  // stores it.
+  bool locked = 8;
+}
+
+// ImageAnnotation is a photo placed on the canvas.
+message ImageAnnotation {
+  string id = 1;
+  double x = 2;
+  double y = 3;
+  double w = 4;
+  double h = 5;
+  // path is relative to the scenario's src/files/.
+  string path = 6;
+  // aspect_ratio is the photo's width/height, captured at upload; every
+  // resize keeps it.
+  double aspect_ratio = 7;
+  // alt is the photo's text alternative.
+  string alt = 8;
+  // locked marks a drawing the editor must not move or edit; the backend only
+  // stores it.
+  bool locked = 9;
+}
+
+// ShapeGeometry is the outline a ShapeAnnotation draws. Mirrors
+// schema.ShapeGeometry.
+enum ShapeGeometry {
+  SHAPE_GEOMETRY_UNSPECIFIED = 0;
+  SHAPE_GEOMETRY_RECTANGLE = 1;
+  SHAPE_GEOMETRY_ELLIPSE = 2;
+  SHAPE_GEOMETRY_TRIANGLE = 3;
+}
+
+// ShapeAnnotation is a basic geometric shape (rectangle, ellipse, triangle)
+// with an optional centred caption.
+message ShapeAnnotation {
+  string id = 1;
+  double x = 2;
+  double y = 3;
+  double w = 4;
+  double h = 5;
+  string color = 6;
+  ShapeGeometry geometry = 7;
+  // filled tints the shape's interior; otherwise only the outline is drawn.
+  bool filled = 8;
+  // dashed draws the outline dashed instead of solid.
+  bool dashed = 9;
+  string label = 10;
+  // locked marks a drawing the editor must not move or edit; the backend only
+  // stores it.
+  bool locked = 11;
+}
+
+// Annotation is one canvas drawing-layer shape. Carried in
+// `Topology.annotations` rather than on `Node`/`Link`: like NodeLayout, it
+// drives nothing about deployment, validation, or node resolution. Mirrors
+// schema.Annotation, one oneof variant per domain.AnnotationKind.
+message Annotation {
+  oneof shape {
+    ArrowAnnotation arrow = 1;
+    BoundaryAnnotation boundary = 2;
+    ZoneAnnotation zone = 3;
+    SubnetLabelAnnotation subnet_label = 4;
+    TextAnnotation text = 5;
+    ImageAnnotation image = 6;
+    ShapeAnnotation basic_shape = 7;
+  }
+}
+
+// NodeUI is presentational metadata for a graphical editor: an icon name, a
+// display label, and a human-readable description. Mirrors schema.NodeUI.
+// It carries no deployment or validation meaning; the backend accepts and
+// returns it unchanged.
+message NodeUI {
+  string icon = 1;
+  string label = 2;
+  // description explains what the node type is and does; shown by a
+  // graphical editor's node library, never read for deployment.
+  string description = 3;
+}
+
+// Node is a scenario node's authoring spec. Mirrors schema.Node. name is the
+// node's scenario-unique identity.
+message Node {
+  reserved 17;
+  reserved "volume_paths";
+
+  reserved 11;
+  reserved "wifi_ap";
+
+  reserved 10;
+  reserved "radio_position";
+
+  reserved 23;
+  reserved "jammer";
+
+  reserved 22;
+  reserved "config";
+  string name = 1;
+  Runtime runtime = 2;
+  // type is the library node type this node was placed from, kept so a
+  // descriptor can be written back as a reference plus this node's own
+  // overrides rather than a flattened copy -- editing the type then reaches
+  // every scenario referencing it on the next load. Empty for a node authored
+  // inline.
+  string type = 29;
+  // image is set for RUNTIME_IMAGE (required) and may be set for the
+  // framework runtimes to layer packages on the runner image.
+  ImageSource image = 3;
+  // cmd overrides the image's default command; only meaningful for
+  // RUNTIME_IMAGE and RUNTIME_NETWORK.
+  repeated string cmd = 4;
+  // env passes environment variables as "KEY=value" entries.
+  repeated string env = 5;
+  // plant is set only for RUNTIME_PLANT.
+  Plant plant = 6;
+  // controller is set only for RUNTIME_CONTROLLER.
+  Controller controller = 7;
+  // vm is set only for RUNTIME_VM.
+  VmSource vm = 8;
+  // protocols are the protocol bindings the node exposes or consumes.
+  repeated ProtocolBinding protocols = 9;
+  // ui is presentational metadata (icon, display label) for a graphical
+  // editor; unset means none was authored.
+  NodeUI ui = 12;
+  // category is a snapshot of the originating NodeType's library subfolder
+  // (see NodeType.category in management.proto), copied onto the node at
+  // placement time so a graphical editor can color a placed instance the
+  // same way it colors the type it came from. It carries no deployment or
+  // validation meaning.
+  string category = 13;
+  // script names a shell script, relative to the scenario's src/ directory
+  // (e.g. "files/switch-01.sh"), that a RUNTIME_NETWORK node runs in place
+  // of cmd. Mutually exclusive with cmd.
+  string script = 15;
+  // binds are extra mounts, "hostPath:containerPath[:ro]". An absolute
+  // hostPath is a host path, read-write unless ":ro", allowed only under
+  // deployment.bind_mount_allowlist; a relative one is a file of the
+  // scenario's src/, copied at deploy time and always read-only (":rw" is
+  // rejected).
+  repeated string binds = 16;
+  // published_ports publish a container port on the deployment host,
+  // "hostPort:containerPort[/proto]" -- an out-of-band operator channel
+  // separate from the simulated lab networks a node's links carry.
+  repeated string published_ports = 18;
+  // openplc is set only for RUNTIME_OPENPLC, and optional even there.
+  OpenPlcSource openplc = 19;
+  // resources defines a node's hardware resource constraints (CPU & RAM).
+  Resources resources = 20;
+  // url is an optional external web service or dashboard URL (e.g. "http://localhost:3000"),
+  // carried as authoring metadata for the graphical editor. It carries no
+  // deployment or validation meaning.
+  string url = 21;
+  // hardware is set only for RUNTIME_HARDWARE: the real device or network
+  // segment this node attaches through one of the host's ports.
+  HardwareSpec hardware = 24;
+  // network_device is a RUNTIME_NETWORK node's structured
+  // bridging/routing/firewall/VPN behavior -- a third alternative to cmd and
+  // script, mutually exclusive with both. When set, the deployer runs the
+  // shell script generated from these fields verbatim, never a hand-edited
+  // one.
+  NetworkDeviceConfig network_device = 25;
+  reserved 26;
+  reserved "radios";
+  // security tunes the container's isolation posture; unset means the
+  // deployer's secure defaults apply unmodified. Mirrors
+  // schema.Node.Security.
+  ContainerSecurity security = 27;
+  // egress authorizes this node to originate new connections outside the
+  // simulated topology (the host's real gateway, or the internet); unset
+  // means the deployer's secure default applies -- no new outbound
+  // connection at all. Mirrors schema.Node.Egress.
+  Egress egress = 28;
+  // resolver is the DNS server the node's resolv.conf names, reached along
+  // the scenario's own links: an IPv4 address, or a RUNTIME_DNS node as
+  // "node" or "node.iface"; empty keeps Docker's embedded resolver.
+  // Mirrors schema.Node.Resolver.
+  string resolver = 30;
+  // proxy is set only for RUNTIME_PROXY: the upstream service it exposes.
+  // Its egress is derived from it, so egress stays unset on such a node.
+  ProxyConfig proxy = 31;
+  // dns is set only for RUNTIME_DNS: the zone the node answers for.
+  DnsConfig dns = 32;
+  // actor marks a RUNTIME_IMAGE node as an AI actor of the experiment: the
+  // deployer wires it to the observer's model proxy (base URL and identity
+  // token in its environment) and derives its egress, the proxy alone, so
+  // egress stays unset on such a node. Mirrors schema.Node.Actor.
+  bool actor = 33;
+  // seed_files are files of the scenario's src/ copied into the container's
+  // writable layer before it starts. Mirrors schema.Node.SeedFiles.
+  repeated SeedFile seed_files = 34;
+  // model_providers is an actor's provider chain in order of preference:
+  // the model proxy forwards to the first and moves to the next after
+  // repeated upstream errors. Only valid with actor. Mirrors
+  // schema.Node.ModelProviders.
+  repeated ModelProvider model_providers = 35;
+  // interfaces are the node's network interfaces, wired and wireless: the
+  // single owner of each one's address and MAC. A Link's Endpoint names one.
+  // Mirrors schema.Node.Interfaces.
+  repeated Interface interfaces = 36;
+  // gateway is the node's router into the scenario, a bare IP inside the
+  // subnet of one of its interfaces: its default route, or, on a node granted
+  // egress, only the scenario's other subnets. Empty keeps the management
+  // network's default route.
+  string gateway = 37;
+  // id is the node's identity within its topology, distinct from name so a
+  // rename keeps it: a client merging concurrent edits matches nodes by id.
+  // A client sets it when it creates a node: 1 to 128 characters among
+  // letters, digits, '_', '.' and '-', not starting with '.', unique among
+  // the topology's nodes (a PutTopology repeating one is INVALID_ARGUMENT
+  // naming it). Generate it (a UUID, say); never derive it from the name. A
+  // node saved without one reads with its name as id, and a PutTopology
+  // writes that id, so it stays when the node is later renamed. Links,
+  // buses, layout, annotations and signal bindings still name the node, not
+  // its id. A node type's body has none: NodeType.node leaves it empty, and
+  // CreateNodeType, UpdateNodeType and RenderNodeType ignore it.
+  string id = 38;
+}
+
+// SeedFile is a file of the scenario's src/ copied into a node's writable
+// layer, owned by the container's user: the node may change its copy, a
+// restart keeps the change and a redeploy restores the author's file.
+// Mirrors schema.SeedFile.
+message SeedFile {
+  // src is the file's path relative to the scenario's src/.
+  string src = 1;
+  // dst is the absolute path of the copy inside the container.
+  string dst = 2;
+}
+
+// HardwareKind is what a hardware node attaches. Mirrors
+// schema.HardwareKind.
+enum HardwareKind {
+  reserved 2;
+  reserved "HARDWARE_KIND_WIFI_AP";
+
+  HARDWARE_KIND_UNSPECIFIED = 0;
+  // HARDWARE_KIND_ETHERNET attaches a wired port: a real device (a PLC) or a
+  // whole segment reached through a real router, switch, or firewall. A real
+  // radio is not a hardware node but an interface's Radio.port.
+  HARDWARE_KIND_ETHERNET = 1;
+}
+
+// HardwareMode is how a wired port is claimed from the host. Mirrors
+// schema.HardwareMode.
+enum HardwareMode {
+  HARDWARE_MODE_UNSPECIFIED = 0;
+  // HARDWARE_MODE_MACVLAN moves a macvlan sub-interface of the port into the
+  // node, leaving the port itself with the host; several nodes may share one
+  // physical port. It is the default.
+  HARDWARE_MODE_MACVLAN = 1;
+  // HARDWARE_MODE_PASSTHROUGH moves the whole interface into the node, so the
+  // host loses the port for the scenario's lifetime.
+  HARDWARE_MODE_PASSTHROUGH = 2;
+}
+
+// HardwareSpec is a real-hardware attachment. Mirrors schema.HardwareSpec.
+// port is a logical name, never a host interface: the host's own config.toml
+// resolves it, which is what keeps a scenario referring to real hardware
+// portable across hosts.
+message HardwareSpec {
+  reserved 4, 5, 6;
+  reserved "ssid", "frequency_mhz", "security";
+
+  HardwareKind kind = 1;
+  // port is the logical port name, a key of the host's [hardware.ports].
+  string port = 2;
+  // mode is how the port is claimed: a macvlan sub-interface or the whole
+  // interface.
+  HardwareMode mode = 3;
+}
+
+// Resources defines a node's hardware resource constraints (CPU cores and RAM in MiB).
+// Mirrors schema.Resources.
+message Resources {
+  // cpu is the maximum CPU cores / vCPUs (e.g. 0.5, 1.0, 2.0). 0 means unconstrained for containers / default for VM.
+  double cpu = 1;
+  // memory_mib is the RAM limit in MiB (e.g. 512, 1024, 2048). 0 means unconstrained for containers / default for VM.
+  int32 memory_mib = 2;
+  // cpuset pins the container to specific host CPU cores, in Linux cgroup
+  // cpuset syntax (e.g. "0-2", "0,2,4"). Empty means any core.
+  string cpuset = 3;
+}
+
+// Capability is a Linux capability, spelled as Docker's --cap-add takes it
+// (no "CAP_" prefix): the full set of linux/capability.h, since every node
+// drops them all by default. Mirrors schema.Capability.
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_CHOWN = 1;
+  CAPABILITY_DAC_OVERRIDE = 2;
+  CAPABILITY_DAC_READ_SEARCH = 3;
+  CAPABILITY_FOWNER = 4;
+  CAPABILITY_FSETID = 5;
+  CAPABILITY_KILL = 6;
+  CAPABILITY_SETGID = 7;
+  CAPABILITY_SETUID = 8;
+  CAPABILITY_SETPCAP = 9;
+  CAPABILITY_LINUX_IMMUTABLE = 10;
+  CAPABILITY_NET_BIND_SERVICE = 11;
+  CAPABILITY_NET_BROADCAST = 12;
+  CAPABILITY_NET_ADMIN = 13;
+  CAPABILITY_NET_RAW = 14;
+  CAPABILITY_IPC_LOCK = 15;
+  CAPABILITY_IPC_OWNER = 16;
+  CAPABILITY_SYS_MODULE = 17;
+  CAPABILITY_SYS_RAWIO = 18;
+  CAPABILITY_SYS_CHROOT = 19;
+  CAPABILITY_SYS_PTRACE = 20;
+  CAPABILITY_SYS_PACCT = 21;
+  CAPABILITY_SYS_ADMIN = 22;
+  CAPABILITY_SYS_BOOT = 23;
+  CAPABILITY_SYS_NICE = 24;
+  CAPABILITY_SYS_RESOURCE = 25;
+  CAPABILITY_SYS_TIME = 26;
+  CAPABILITY_SYS_TTY_CONFIG = 27;
+  CAPABILITY_MKNOD = 28;
+  CAPABILITY_LEASE = 29;
+  CAPABILITY_AUDIT_WRITE = 30;
+  CAPABILITY_AUDIT_CONTROL = 31;
+  CAPABILITY_SETFCAP = 32;
+  CAPABILITY_MAC_OVERRIDE = 33;
+  CAPABILITY_MAC_ADMIN = 34;
+  CAPABILITY_SYSLOG = 35;
+  CAPABILITY_WAKE_ALARM = 36;
+  CAPABILITY_BLOCK_SUSPEND = 37;
+  CAPABILITY_AUDIT_READ = 38;
+  CAPABILITY_PERFMON = 39;
+  CAPABILITY_BPF = 40;
+  CAPABILITY_CHECKPOINT_RESTORE = 41;
+}
+
+// ContainerSecurity tunes a node's container isolation beyond the
+// runtime's fixed capabilities. An unset or zero field applies the secure
+// default, except where a field says otherwise. Mirrors
+// schema.ContainerSecurity.
+message ContainerSecurity {
+  // user runs the container's process as uid[:gid] or name[:group] instead
+  // of the image's default user; empty keeps the image default (no secure
+  // default is forced).
+  string user = 1;
+  // readonly_rootfs mounts the container's root filesystem read-only when
+  // true (no secure default is forced: false keeps the image writable).
+  bool readonly_rootfs = 2;
+  // security_opt sets Docker security options (seccomp or apparmor
+  // profiles); empty applies the secure default ["no-new-privileges:true"].
+  // A repeated field has no presence, so an empty list cannot opt out of the
+  // default: allow_new_privileges does.
+  repeated string security_opt = 3;
+  // pids_limit caps the container's process count; 0 applies the deployer's
+  // configured secure default.
+  int64 pids_limit = 4;
+  // userns_mode remaps the container's root to an unprivileged host uid;
+  // empty leaves the daemon's own default (no secure default is forced: it
+  // requires daemon-level --userns-remap configuration).
+  string userns_mode = 6;
+  // cap_add grants capabilities on top of the runtime's own; every node
+  // drops all capabilities by default, so there is no cap_drop.
+  repeated Capability cap_add = 7;
+  // allow_new_privileges, when true, lifts the secure default
+  // "no-new-privileges:true" for this node, whose process gains a capability
+  // through file capabilities (setcap) at exec time. Unset and false both
+  // keep the default.
+  optional bool allow_new_privileges = 8;
+}
+
+// EgressMode selects a node's egress posture. Mirrors schema.EgressMode.
+enum EgressMode {
+  EGRESS_MODE_UNSPECIFIED = 0;
+  // EGRESS_MODE_NONE rejects every new outbound connection -- the secure
+  // default.
+  EGRESS_MODE_NONE = 1;
+  // EGRESS_MODE_INTERNET allows any destination.
+  EGRESS_MODE_INTERNET = 2;
+  // EGRESS_MODE_ALLOWLIST allows only the destinations in Egress.allow.
+  EGRESS_MODE_ALLOWLIST = 3;
+}
+
+// Egress authorizes a node to originate new connections outside the
+// simulated topology -- the opposite direction from Node.published_ports.
+// Mirrors schema.Egress -- see its doc comment for what each mode means.
+message Egress {
+  EgressMode mode = 1;
+  // allow lists the destinations permitted when mode is
+  // EGRESS_MODE_ALLOWLIST, as "host:port" (a hostname or IP literal) or
+  // "cidr:port" entries. Empty in any other mode.
+  repeated string allow = 2;
+}
+
+// ProxyConfig is a RUNTIME_PROXY node's single upstream service, forwarded
+// on the same ports it serves on. Mirrors schema.ProxyConfig.
+message ProxyConfig {
+  // upstream is the real service's hostname or IPv4 address.
+  string upstream = 1;
+  // ports are the TCP ports forwarded, each listened on and dialed alike.
+  repeated uint32 ports = 2;
+}
+
+// ModelProvider is one OpenAI-compatible model provider of an actor's
+// chain. Mirrors schema.ModelProvider.
+message ModelProvider {
+  // name identifies the provider within its node's chain.
+  string name = 1;
+  // base_url is the provider's OpenAI-compatible base URL.
+  string base_url = 2;
+  // model replaces the model of every call forwarded to this provider.
+  string model = 3;
+  // api_key is sent upstream as a bearer token; empty sends none.
+  string api_key = 4;
+  // export_key keeps api_key in the scenario's source, so export and
+  // version control carry it; when false the backend keeps it in the
+  // scenario's local metadata only.
+  bool export_key = 5;
+  // allow_insecure_http lets base_url use plain http to a host other than
+  // loopback (a LAN model server); the key and the calls travel in clear.
+  bool allow_insecure_http = 6;
+}
+
+// DnsConfig is a RUNTIME_DNS node's zone. Mirrors schema.DNSConfig.
+message DnsConfig {
+  // records maps each name the node answers for to its target: an IPv4
+  // address, a node terminating exactly one link, or "node.iface". Any
+  // other name is NXDOMAIN.
+  map<string, string> records = 1;
+}
+
+// NetworkDeviceConfig is a RUNTIME_NETWORK node's structured
+// bridging/routing/firewall/VPN behavior. Mirrors schema.NetworkDeviceConfig.
+// Every field group is independently optional -- a real Linux box can
+// legitimately bridge, route, and firewall at once.
+message NetworkDeviceConfig {
+  repeated VlanRule vlans = 1;
+  bool stp = 2;
+  repeated MirrorRule mirrors = 3;
+  // router turns on IP forwarding and keeps this node's ports individually
+  // addressed at layer 3 instead of bridged, even with no routes/nat/dnat
+  // authored -- a plain router between directly-attached subnets needs
+  // nothing more than forwarding turned on. Implied by firewall.
+  bool router = 12;
+  repeated RouteRule routes = 4;
+  // nat is the egress interface to masquerade traffic through, if any.
+  string nat = 5;
+  repeated DnatRule dnat = 6;
+  repeated ForwardAllowRule forward_allow = 7;
+  repeated RateLimitRule rate_limit = 8;
+  // firewall sets the FORWARD chain's default policy to DROP (established/
+  // related always accepted) even with no forward_allow/log_drops rule
+  // authored -- the secure-by-default starting point for a firewall
+  // preset before an operator adds specific allow rules. rate_limit plays no
+  // part in this: it is an independent tc policer, not a FORWARD-chain rule.
+  bool firewall = 13;
+  bool log_drops = 9;
+  VpnConfig vpn = 10;
+  // custom_lines are raw shell lines appended as their own block, after vpn,
+  // before the generated script's final "exec sleep infinity" -- the escape
+  // hatch for anything the structured fields above cannot represent.
+  repeated string custom_lines = 11;
+  // routing is the node's dynamic routing (OSPF, BGP), run by FRR beside
+  // routes; like routes it makes the node a router. Unset means none.
+  RoutingConfig routing = 14;
+  reserved 15;
+  reserved "diode";
+}
+
+// RoutingConfig is a network node's dynamic routing protocols. At least one
+// protocol is set. Every redistribute list names route sources: "connected",
+// "static", or another protocol the node runs ("ospf", "ospf6", "bgp", "rip",
+// "ripng", "isis") sharing an address family with the importing protocol.
+// Mirrors schema.RoutingConfig.
+message RoutingConfig {
+  // router_id is the dotted-quad id every protocol announces; empty lets FRR
+  // pick one from the node's addresses.
+  string router_id = 1;
+  OspfConfig ospf = 2;
+  BgpConfig bgp = 3;
+  Ospf6Config ospf6 = 4;
+  RipConfig rip = 5;
+  RipngConfig ripng = 6;
+  IsisConfig isis = 7;
+  // vrrp is the node's VRRP virtual routers.
+  repeated VrrpInstance vrrp = 8;
+}
+
+// VrrpInstance is one virtual router a node takes part in on one interface.
+// Mirrors schema.VRRPInstance.
+message VrrpInstance {
+  string iface = 1;
+  // vrid is the virtual router id, in [1, 255] and unique on the node.
+  uint32 vrid = 2;
+  // virtual_ips are the shared addresses, each a host address with its
+  // prefix length (e.g. 10.0.7.254/24).
+  repeated string virtual_ips = 3;
+  // priority wins the master election, in [1, 254]; 0 means FRR's 100.
+  uint32 priority = 4;
+  // preempt lets the router take the master role back from a lower-priority
+  // one (on by default in the scenario language).
+  bool preempt = 5;
+  // version is 2 (IPv4 only) or 3; 0 means 3.
+  uint32 version = 6;
+}
+
+// OspfConfig is OSPFv2 on a node. Mirrors schema.OSPFConfig.
+message OspfConfig {
+  repeated OspfInterface interfaces = 1;
+  // auth, when set, is the MD5 key shared by every OSPF interface.
+  OspfAuth auth = 2;
+  repeated string redistribute = 3;
+}
+
+// OspfInterface enables OSPF (v2 or v3) on one interface (never eth0 or wg0).
+// Mirrors schema.OSPFInterface.
+message OspfInterface {
+  string iface = 1;
+  // area is an integer or a dotted quad.
+  string area = 2;
+  // cost is the interface metric; 0 leaves FRR's default.
+  uint32 cost = 3;
+  bool passive = 4;
+  // network is "broadcast" or "point-to-point"; empty means broadcast.
+  string network = 5;
+}
+
+// OspfAuth is OSPFv2's MD5 message-digest key. Mirrors schema.OSPFAuth.
+message OspfAuth {
+  uint32 key_id = 1;
+  string key = 2;
+}
+
+// Ospf6Config is OSPFv3 (IPv6) on a node. Mirrors schema.OSPF6Config.
+message Ospf6Config {
+  repeated OspfInterface interfaces = 1;
+  // auth, when set, is the authentication trailer key shared by every
+  // OSPFv3 interface.
+  Ospf6Auth auth = 2;
+  repeated string redistribute = 3;
+}
+
+// Ospf6Auth is OSPFv3's authentication trailer (RFC 7166). Mirrors
+// schema.OSPF6Auth.
+message Ospf6Auth {
+  uint32 key_id = 1;
+  // algorithm is "hmac-sha-1", "hmac-sha-256", "hmac-sha-384" or
+  // "hmac-sha-512".
+  string algorithm = 2;
+  string key = 3;
+}
+
+// PasswordAuth is the password RIP and IS-IS share. Mirrors
+// schema.PasswordAuth.
+message PasswordAuth {
+  // mode is "md5" or "text".
+  string mode = 1;
+  string key = 2;
+}
+
+// RipConfig is RIPv2 on a node. Mirrors schema.RIPConfig.
+message RipConfig {
+  repeated RipInterface interfaces = 1;
+  PasswordAuth auth = 2;
+  repeated string redistribute = 3;
+}
+
+// RipInterface enables RIP on one interface. Mirrors schema.RIPInterface.
+message RipInterface {
+  string iface = 1;
+  bool passive = 2;
+}
+
+// RipngConfig is RIPng (IPv6) on a node; RIPng has no authentication of its
+// own. Mirrors schema.RIPngConfig.
+message RipngConfig {
+  repeated RipngInterface interfaces = 1;
+  repeated string redistribute = 2;
+}
+
+// RipngInterface enables RIPng on one interface. Mirrors
+// schema.RIPngInterface.
+message RipngInterface {
+  string iface = 1;
+}
+
+// IsisConfig is IS-IS on a node, for IPv4 and IPv6. Mirrors
+// schema.ISISConfig.
+message IsisConfig {
+  // net is the network entity title, e.g. "49.0001.0000.0000.0001.00".
+  string net = 1;
+  // level is "level-1", "level-2" or "level-1-2"; empty means level-1-2.
+  string level = 2;
+  repeated IsisInterface interfaces = 3;
+  // auth, when set, is the circuit, area and domain password.
+  PasswordAuth auth = 4;
+  repeated string redistribute = 5;
+}
+
+// IsisInterface enables IS-IS on one interface. Mirrors schema.ISISInterface.
+message IsisInterface {
+  string iface = 1;
+  // metric is the wide metric; 0 leaves FRR's default.
+  uint32 metric = 2;
+  bool passive = 3;
+  // network is "broadcast" or "point-to-point"; empty means broadcast.
+  string network = 4;
+}
+
+// BgpConfig is a node's BGP speaker. Mirrors schema.BGPConfig.
+message BgpConfig {
+  uint32 asn = 1;
+  repeated BgpNeighbor neighbors = 2;
+  // networks are the prefixes this node originates.
+  repeated string networks = 3;
+  repeated string redistribute = 4;
+}
+
+// BgpNeighbor is one BGP session, active only in its address's family. The
+// prefix filters match exactly; empty accepts or announces everything.
+// Mirrors schema.BGPNeighbor.
+message BgpNeighbor {
+  string address = 1;
+  uint32 remote_asn = 2;
+  // password is the session's TCP-MD5 secret; empty means none.
+  string password = 3;
+  repeated string prefixes_in = 4;
+  repeated string prefixes_out = 5;
+  // max_prefix tears the session down past this many accepted prefixes
+  // (FRR 8.4 admits one more before tripping); 0 means no limit.
+  uint32 max_prefix = 6;
+}
+
+// VlanRule is one VLAN assignment on a bridge port. Mirrors schema.VlanRule.
+message VlanRule {
+  string iface = 1;
+  // mode is "access" or "trunk".
+  string mode = 2;
+  // vlan_ids carries exactly one id for access mode, at least one for trunk.
+  repeated int32 vlan_ids = 3;
+  // addresses gives some (or all) of vlan_ids their own routed 802.1Q
+  // sub-interface address -- the "router-on-a-stick" pattern. Only valid on
+  // a trunk rule on a router node; a bridging switch's VLANs carry no
+  // address. Mirrors schema.VlanRule.Addresses.
+  repeated VlanAddress addresses = 4;
+}
+
+// VlanAddress is one VLAN ID's routed sub-interface address within a
+// VlanRule's addresses. Mirrors schema.VlanAddress.
+message VlanAddress {
+  int32 vlan_id = 1;
+  string address = 2;
+}
+
+// RouteRule is a static route to destination (a network CIDR) through the
+// gateway address via, of the same IP family; FRR's staticd installs it on the
+// node. Mirrors schema.RouteRule.
+message RouteRule {
+  string destination = 1;
+  string via = 2;
+}
+
+// DnatRule is a DNAT/port-forward: inbound port (TCP) redirected to
+// dest_ip:dest_port. Mirrors schema.DnatRule.
+message DnatRule {
+  int32 port = 1;
+  string dest_ip = 2;
+  int32 dest_port = 3;
+}
+
+// ForwardAllowRule is an explicit FORWARD-chain allow between two interfaces,
+// optionally narrowed by protocol, source/destination address, destination
+// port, and source MAC. Every narrowing field is optional; unset means
+// unrestricted. Mirrors schema.ForwardAllowRule.
+message ForwardAllowRule {
+  string in_iface = 1;
+  string out_iface = 2;
+  string protocol = 3;
+  string src_ip = 4;
+  string dst_ip = 5;
+  int32 dst_port = 6;
+  string src_mac = 7;
+}
+
+// RateLimitRule caps, on iface, sustained ingress bandwidth via a tc policer
+// -- rate is tc's own bandwidth syntax (e.g. "1mbit", "500kbit"). Every
+// packet over the cap is dropped outright, regardless of connection state,
+// independent of the FORWARD chain (firewall/forward_allow above).
+// Mirrors schema.RateLimitRule.
+message RateLimitRule {
+  string iface = 1;
+  string rate = 2;
+}
+
+// MirrorRule is a port-mirroring rule: the traffic of from selected by
+// direction is also sent out to. Mirrors schema.MirrorRule.
+message MirrorRule {
+  string from = 1;
+  string to = 2;
+  // direction is "ingress" (packets received on from), "egress" (packets
+  // sent out of from) or "both"; empty means both.
+  string direction = 3;
+}
+
+// WireguardPeer is one WireGuard peer. Mirrors schema.WireguardPeer.
+message WireguardPeer {
+  string public_key = 1;
+  string allowed_ips = 2;
+  string endpoint = 3;
+  int32 persistent_keepalive = 4;
+}
+
+// VpnConfig is a WireGuard tunnel terminating on a network device's wg0
+// interface. Mirrors schema.VpnConfig.
+message VpnConfig {
+  int32 listen_port = 1;
+  string address = 2;
+  string private_key = 3;
+  repeated WireguardPeer peers = 4;
+}
+
+// Endpoint is one side of a link: the node it attaches to and the interface
+// name to create inside that node. Mirrors schema.Endpoint.
+message Endpoint {
+  reserved 3, 4, 5;
+  reserved "address", "gateway", "radio";
+
+  string node = 1;
+  // iface names one of the node's Interfaces; a link between two wireless
+  // interfaces is a wireless association.
+  string iface = 2;
+}
+
+// Interface is one network interface a node declares: the end of a wired
+// link, or a radio when radio is set. Mirrors schema.Interface.
+message Interface {
+  // name is the interface name inside the node, unique on the node.
+  string name = 1;
+  // address is an optional CIDR address (for example "10.0.0.1/24"); empty
+  // carries no IP.
+  string address = 2;
+  // mac is the authored MAC; empty takes the one derived from the node and
+  // interface names, which the deploy applies.
+  string mac = 3;
+  // radio makes the interface wireless; unset for a wired one.
+  Radio radio = 4;
+}
+
+// Radio is the 802.11 configuration of a wireless Interface: role, channel
+// and security. Mirrors schema.Radio. There is no physical-layer model:
+// mac80211_hwsim delivers every frame between radios.
+message Radio {
+  reserved 1, 5, 6, 7, 8, 9;
+  reserved "name", "channel_width_mhz", "tx_power_dbm", "noise_figure_db", "tx_gain_dbi", "rx_gain_dbi";
+
+  RadioRole role = 2;
+  // ssid is the network name; required for both roles, and must match the
+  // SSID of the radio at the other end of any link this one terminates.
+  string ssid = 3;
+  double frequency_mhz = 4;
+  // security is the network's authentication and encryption; an unset block
+  // is an open network.
+  RadioSecurity security = 10;
+  // bridge is the name of a bridge, formed from this node's wired links,
+  // this radio's associated clients are put on; empty leaves the radio's
+  // interface unbridged. Valid only with role RADIO_ROLE_AP.
+  string bridge = 11;
+  // hidden_ssid stops this radio from broadcasting its SSID in beacon
+  // frames. Valid only with role RADIO_ROLE_AP.
+  bool hidden_ssid = 12;
+  // mac_allowlist and mac_denylist authorize or reject associations by
+  // client MAC address (colon-hex MAC-48). At most one may be set. Valid
+  // only with role RADIO_ROLE_AP.
+  repeated string mac_allowlist = 13;
+  repeated string mac_denylist = 14;
+  // port is the logical name of a real host radio, a key of the host's
+  // [hardware.ports]; empty for a simulated radio. Only RADIO_ROLE_AP, with a
+  // security other than SECURITY_MODE_OPEN: a real radio transmits into the
+  // space around the host, and reaches its clients over the air, so it ends
+  // no link.
+  string port = 15;
+}
+
+// RadioRole is what a radio does on its channel. Mirrors schema.RadioRole.
+enum RadioRole {
+  RADIO_ROLE_UNSPECIFIED = 0;
+  // RADIO_ROLE_AP is the access point a station associates to.
+  RADIO_ROLE_AP = 1;
+  RADIO_ROLE_STATION = 2;
+  // RADIO_ROLE_MONITOR puts the radio in 802.11 monitor mode, tuned to its
+  // channel, with no daemon and no association -- raw-frame capture/
+  // injection material for a guest-side tool, not a network endpoint.
+  RADIO_ROLE_MONITOR = 3;
+  // RADIO_ROLE_MESH joins an 802.11s mesh: a peer among equals rather than
+  // an ap/station pair.
+  RADIO_ROLE_MESH = 4;
+}
+
+// SecurityMode is a wifi network's authentication and encryption scheme.
+// Mirrors schema.SecurityMode.
+enum SecurityMode {
+  SECURITY_MODE_UNSPECIFIED = 0;
+  SECURITY_MODE_OPEN = 1;
+  SECURITY_MODE_WEP = 2;
+  SECURITY_MODE_WPA2_PSK = 3;
+  SECURITY_MODE_WPA3_SAE = 4;
+  SECURITY_MODE_WPA2_ENTERPRISE = 5;
+  SECURITY_MODE_WPA3_ENTERPRISE = 6;
+}
+
+// RadioSecurity is a wireless link's authored authentication and encryption.
+// Mirrors schema.RadioSecurity. Its secrets travel in the clear, as in the
+// scenario's source: the client is where they are authored.
+message RadioSecurity {
+  SecurityMode mode = 1;
+  // passphrase is the WEP key or the WPA passphrase; empty for an open network.
+  string passphrase = 2;
+  // pmf enables 802.11w management-frame protection under
+  // SECURITY_MODE_WPA2_PSK; SECURITY_MODE_WPA3_SAE mandates it unconditionally
+  // and ignores this field, and it must be false for the other modes.
+  bool pmf = 3;
+  // enterprise carries the 802.1X/RADIUS configuration; set if and only if
+  // mode is SECURITY_MODE_WPA2_ENTERPRISE or SECURITY_MODE_WPA3_ENTERPRISE.
+  EnterpriseSecurity enterprise = 4;
+}
+
+// EAPMethod is the EAP method a station uses to authenticate through
+// 802.1X/RADIUS. Mirrors schema.EAPMethod.
+enum EAPMethod {
+  EAP_METHOD_UNSPECIFIED = 0;
+  EAP_METHOD_TLS = 1;
+  EAP_METHOD_PEAP_MSCHAPV2 = 2;
+  EAP_METHOD_TTLS_MSCHAPV2 = 3;
+}
+
+// EnterpriseSecurity is one radio's side of an 802.1X/RADIUS network.
+// Mirrors schema.EnterpriseSecurity. An access point sets only
+// radius_server_addr and radius_shared_secret: hostapd never terminates EAP
+// itself, it relays frames to the RADIUS server. A station sets only its own
+// credentials: eap_method, identity, and password or, under EAP_METHOD_TLS,
+// client_cert/client_key/ca_cert.
+message EnterpriseSecurity {
+  // radius_server_addr is the RADIUS server's host:port, reached over the
+  // wired side of the AP's node; access point only.
+  string radius_server_addr = 1;
+  // radius_shared_secret authenticates the AP (the NAS) to the RADIUS
+  // server; access point only.
+  string radius_shared_secret = 2;
+  // eap_method is how the station authenticates; UNSPECIFIED on an access
+  // point.
+  EAPMethod eap_method = 3;
+  // identity is the station's EAP identity.
+  string identity = 4;
+  // password is the station's credential for EAP_METHOD_PEAP_MSCHAPV2/
+  // EAP_METHOD_TTLS_MSCHAPV2; must be empty for EAP_METHOD_TLS.
+  string password = 5;
+  // client_cert is the station's PEM-encoded client certificate, required
+  // for and valid only under EAP_METHOD_TLS.
+  string client_cert = 6;
+  // client_key is the PEM-encoded private key matching client_cert, same
+  // EAP_METHOD_TLS-only discipline as client_cert.
+  string client_key = 7;
+  // ca_cert is the PEM-encoded certificate authority the station trusts to
+  // validate the RADIUS server's TLS certificate, same EAP_METHOD_TLS-only
+  // discipline as client_cert.
+  string ca_cert = 8;
+}
+
+// Link is a network cable joining two nodes. Mirrors schema.Link.
+message Link {
+  reserved 3, 4, 5, 6, 7;
+  reserved "impairment", "switch", "radio", "cable", "propagation";
+  Endpoint a = 1;
+  Endpoint b = 2;
+  // route_offset shifts a wired link's middle segment off its automatic
+  // position on the canvas, in canvas px; 0 is the automatic route. Canvas
+  // only, like NodeLayout: it drives nothing about deployment.
+  double route_offset = 8;
+  // a_to_b conditions the frames a sends to b, b_to_a those b sends to a;
+  // unset leaves a direction clean. Only a wired link may carry them.
+  LinkConditioning a_to_b = 9;
+  LinkConditioning b_to_a = 10;
+}
+
+// LinkConditioning is what one direction of a wired link imposes on its
+// frames. Mirrors schema.Conditioning: every field at its zero value means
+// none.
+message LinkConditioning {
+  // delay is the fixed latency added to every frame.
+  google.protobuf.Duration delay = 1;
+  // jitter is the random variation around delay; it requires delay.
+  google.protobuf.Duration jitter = 2;
+  // loss_percent is the probability, from 0 to 100, that a frame is dropped.
+  double loss_percent = 3;
+  // corrupt_percent is the probability, from 0 to 100, that a frame has a
+  // bit flipped.
+  double corrupt_percent = 4;
+  // rate_bits_per_sec caps the direction's bandwidth; 0 means line rate.
+  uint64 rate_bits_per_sec = 5;
+}
+
+// Signal is an analog value carried on the field bus. Mirrors schema.Signal.
+message Signal {
+  // id is the scenario-unique identifier a node's sensors/actuators/inputs/
+  // outputs reference by name.
+  string id = 1;
+  reserved 2, 3;
+  reserved "period", "noise";
+}
+
+// BusKind is the shared medium a Bus carries. Mirrors schema.BusKind.
+enum BusKind {
+  BUS_KIND_UNSPECIFIED = 0;
+  BUS_KIND_CAN = 1;
+  reserved 2;
+  reserved "BUS_KIND_SERIAL";
+}
+
+// CanBus is a BUS_KIND_CAN bus's line settings. Mirrors schema.CANBus.
+message CanBus {
+  // bitrate is the bus's bit rate in bits per second, at most 1000000.
+  int32 bitrate = 1;
+}
+
+// Bus is a shared medium joining N nodes. Mirrors schema.Bus.
+message Bus {
+  // name is the bus's scenario-unique identity; a canopen binding's "bus"
+  // config key references it.
+  string name = 1;
+  BusKind kind = 2;
+  // members are the names of the nodes on the bus, at least two.
+  repeated string members = 3;
+  reserved 4;
+  reserved "serial";
+  // can is optional on, and only valid on, a BUS_KIND_CAN bus; unset, the
+  // bus runs at the host's configured default bitrate.
+  CanBus can = 5;
+}
+
+// Topology is a scenario's signals, nodes, links and buses, as the canvas
+// editor authors them.
+message Topology {
+  repeated Node nodes = 1;
+  repeated Link links = 2;
+  repeated Signal signals = 3;
+  // layout maps a node's name to its canvas-only screen position. An entry
+  // for a node absent from `nodes` is dropped on save.
+  map<string, NodeLayout> layout = 4;
+  // buses replaces the scenario's buses on save.
+  repeated Bus buses = 5;
+  // bus_layout maps a bus's name to its canvas-only screen position, apart
+  // from `layout` since a bus may share a node's name. An entry for a bus
+  // absent from `buses` is dropped on save.
+  map<string, BusLayout> bus_layout = 8;
+  // annotations replaces the scenario's canvas drawing layer on save.
+  repeated Annotation annotations = 6;
+  // revision is the source revision a GetTopology result belongs to (see
+  // management.proto, "Source revisions"). Output only: PutTopology takes
+  // its expected revision in PutTopologyRequest.expected_revision and
+  // ignores this field.
+  string revision = 7;
+}

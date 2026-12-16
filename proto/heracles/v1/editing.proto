@@ -1,0 +1,186 @@
+// Heracles editing-session contract, version 1.
+//
+// EditingService protects the unsaved work a browser tab holds on a
+// scenario (text in a file editor, canvas edits not yet autosaved) from a
+// removal made elsewhere: another tab, another browser, or a direct API
+// call. A tab opens an editing session before anything can be edited,
+// reports the work it holds, and closes the session when it leaves with
+// everything saved. While a session is open, ManagementService.Delete and
+// VersionControlService.UnlinkScenario refuse the scenario with
+// VersionControlReason EDITING_IN_PROGRESS, unless the request comes from
+// that very session and its last report is clean: a report is asynchronous,
+// so an open session may hold work its last report does not show.
+//
+// Sessions are recorded with the scenario, outside its sources, and survive
+// a backend restart. A session the backend has not heard from for
+// editing.unreachable_after is reported as not reachable: it still blocks,
+// until ReleaseEditingSession, an explicit decision of the person removing
+// the scenario at the generation they saw (refused for a session still
+// heard). No timeout releases anything. A released session learns it on its
+// next call (SESSION_RELEASED) and keeps the text it holds.
+//
+// Identity is the session id the tab generated: these calls need no GitHub
+// session and work with the integration disabled.
+syntax = "proto3";
+
+package heracles.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// EditingService opens, reports, keeps alive, closes and releases editing
+// sessions.
+service EditingService {
+  // OpenEditingSession registers session_id on the scenario (or resets it,
+  // when the same tab reopens the scenario) with the work it holds now.
+  // From this moment on the scenario cannot be deleted or unlinked from
+  // another context. NOT_FOUND for a scenario that does not exist (a
+  // removal that completed first).
+  rpc OpenEditingSession(OpenEditingSessionRequest) returns (EditingSessionResponse);
+  // UpdateEditingSession reports the work the session holds: every
+  // transition of a buffer or of the canvas, with a sequence number so a
+  // late report never overwrites a newer one. SESSION_UNKNOWN when the
+  // session is not registered (reopen it), SESSION_RELEASED when it was
+  // released from another context.
+  rpc UpdateEditingSession(UpdateEditingSessionRequest) returns (EditingSessionResponse);
+  // TouchEditingSession is the heartbeat that keeps the session reachable;
+  // it takes no lock and changes nothing recorded. SESSION_UNKNOWN,
+  // SESSION_RELEASED and NOT_FOUND as for UpdateEditingSession.
+  rpc TouchEditingSession(TouchEditingSessionRequest) returns (TouchEditingSessionResponse);
+  // CloseEditingSession ends the session: the tab leaves with everything
+  // saved. A tab that leaves with unsaved work does not call it, so the
+  // protection stays until that work is resolved or the session released.
+  rpc CloseEditingSession(CloseEditingSessionRequest) returns (CloseEditingSessionResponse);
+  // ReleaseEditingSession drops a session that is not reachable, at the
+  // generation the caller saw: whatever unsaved work it reported is given
+  // up by this explicit decision. SESSION_LIVE for a session the backend
+  // still hears, SESSION_STALE when its generation changed since.
+  rpc ReleaseEditingSession(ReleaseEditingSessionRequest) returns (ReleaseEditingSessionResponse);
+}
+
+// EditingBufferState is where one editor buffer stands.
+enum EditingBufferState {
+  EDITING_BUFFER_STATE_UNSPECIFIED = 0;
+  // The text differs from what is saved.
+  EDITING_BUFFER_STATE_DIRTY = 1;
+  // A save of the text is on the wire; the outcome is not known yet.
+  EDITING_BUFFER_STATE_SAVING = 2;
+  // The last save failed or was refused; the text is still unsaved.
+  EDITING_BUFFER_STATE_ERROR = 3;
+}
+
+// EditingBuffer is one editor buffer a session holds unsaved work in.
+message EditingBuffer {
+  // path is what the user sees: the file being edited.
+  string path = 1;
+  EditingBufferState state = 2;
+}
+
+// EditingCanvasState is where the canvas stands relative to its autosave.
+enum EditingCanvasState {
+  EDITING_CANVAS_STATE_UNSPECIFIED = 0;
+  EDITING_CANVAS_STATE_SAVED = 1;
+  EDITING_CANVAS_STATE_UNSAVED = 2;
+  EDITING_CANVAS_STATE_SAVING = 3;
+  EDITING_CANVAS_STATE_ERROR = 4;
+}
+
+// EditingWork is the unsaved work a session reports: only the buffers that
+// are not clean, and the canvas state.
+message EditingWork {
+  repeated EditingBuffer buffers = 1;
+  EditingCanvasState canvas = 2;
+}
+
+// EditingSession describes one session as a removal summary shows it.
+message EditingSession {
+  string session_id = 1;
+  // client_id identifies the browser profile the session belongs to, so a
+  // dialog can tell another tab of the same browser from another browser.
+  string client_id = 2;
+  google.protobuf.Timestamp opened_at = 3;
+  // reachable is false when the backend has not heard from the session for
+  // editing.unreachable_after; last_seen is when it last did (unset when
+  // never since the backend started).
+  bool reachable = 4;
+  google.protobuf.Timestamp last_seen = 5;
+  EditingWork work = 6;
+  // generation changes with every report; ReleaseEditingSession names it.
+  uint64 generation = 7;
+  // requester is true for the session of the caller that asked.
+  bool requester = 8;
+}
+
+// OpenEditingSessionRequest registers a session.
+message OpenEditingSessionRequest {
+  string scenario_id = 1;
+  // session_id is the tab's own identifier for this scenario: 8 to 64
+  // letters, digits, hyphens or underscores.
+  string session_id = 2;
+  string client_id = 3;
+  EditingWork work = 4;
+}
+
+// EditingSessionResponse is the generation after a registration or report.
+message EditingSessionResponse {
+  uint64 generation = 1;
+}
+
+// UpdateEditingSessionRequest reports the work a session holds.
+message UpdateEditingSessionRequest {
+  string scenario_id = 1;
+  string session_id = 2;
+  // sequence increases with every report of the session; an older one is
+  // ignored, and the response carries the generation of what is recorded.
+  uint64 sequence = 3;
+  EditingWork work = 4;
+}
+
+// TouchEditingSessionRequest is a heartbeat.
+message TouchEditingSessionRequest {
+  string scenario_id = 1;
+  string session_id = 2;
+}
+
+// TouchEditingSessionResponse is empty.
+message TouchEditingSessionResponse {}
+
+// CloseEditingSessionRequest ends a session.
+message CloseEditingSessionRequest {
+  string scenario_id = 1;
+  string session_id = 2;
+}
+
+// CloseEditingSessionResponse is empty.
+message CloseEditingSessionResponse {}
+
+// ReleaseEditingSessionRequest drops a session that is not reachable.
+message ReleaseEditingSessionRequest {
+  string scenario_id = 1;
+  string session_id = 2;
+  // generation is the one the caller saw in the removal summary.
+  uint64 generation = 3;
+}
+
+// ReleaseEditingSessionResponse is empty.
+message ReleaseEditingSessionResponse {}
+
+// EditingReason says why an editing-session call was refused.
+enum EditingReason {
+  EDITING_REASON_UNSPECIFIED = 0;
+  // The session is not registered on the scenario: open it (again).
+  EDITING_REASON_SESSION_UNKNOWN = 1;
+  // The session was released from another context; its work is given up
+  // there, not here: the tab keeps what it holds.
+  EDITING_REASON_SESSION_RELEASED = 2;
+  // The session can still be heard: it is released only from its own tab.
+  EDITING_REASON_SESSION_LIVE = 3;
+  // The session reported again since the generation given.
+  EDITING_REASON_SESSION_STALE = 4;
+  // The request is malformed (an invalid session id, no work).
+  EDITING_REASON_INVALID = 5;
+}
+
+// EditingError is the detail an editing-session refusal carries.
+message EditingError {
+  EditingReason reason = 1;
+}

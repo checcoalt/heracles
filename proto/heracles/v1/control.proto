@@ -1,0 +1,1555 @@
+// Heracles control-plane contract, version 1.
+//
+// ControlService drives a scenario's lifecycle and observes it, and manages
+// the host's Docker resources, the observer's recorded runs and the backend
+// configuration. It mirrors the Control interface in
+// backend/orchestration/control.go; the Connect handlers in backend/api
+// translate between the two. Nothing here sets a value inside the
+// simulation: that happens over the media, never through this contract.
+syntax = "proto3";
+
+package heracles.v1;
+
+import "google/protobuf/timestamp.proto";
+import "heracles/v1/topology.proto";
+import "heracles/v1/vcs.proto";
+
+// ControlService is the client-facing control plane. Its methods are the
+// allowlist of what may be driven from outside the backend.
+//
+// Every method that goes through the host's Docker daemon answers
+// UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
+// when the backend could not reach the daemon; any other failure keeps its
+// own code. That covers CheckScenario, the operations on a running scenario
+// (Pause, Resume, Logs, Metrics, LinkDiagnostics, ConditionLink, the node
+// and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
+// their stream with that same error, after the events of the failure; any
+// other failure of theirs is an error event on a stream that ends cleanly.
+service ControlService {
+  // List summarises every scenario available to run.
+  rpc List(ListRequest) returns (ListResponse);
+  // Build builds every image a scenario's nodes need, without deploying it,
+  // and streams progress events; the stream ends once building is done or
+  // has failed. Deploy builds the same images itself when they are not
+  // current.
+  rpc Build(BuildRequest) returns (stream Event);
+  // Deploy starts a scenario and streams its progress events; the stream ends
+  // once the scenario is fully up or has failed. It runs exactly the source
+  // revision the client names (management.proto, "Source revisions"): the
+  // revision is checked, and the sources snapshotted, before anything is
+  // read, so a scenario changed by another client meanwhile is refused
+  // (ABORTED with a SourceConflict detail) instead of deployed unseen.
+  rpc Deploy(DeployRequest) returns (stream Event);
+  // CheckScenario returns every problem that keeps a scenario from
+  // deploying, all at once, from its current sources: the descriptor's
+  // deploy rules (unset secrets, field-bus signals, bus members, CANopen
+  // bindings), each vm node's disk, kernel, USB image or initrd that is
+  // missing or unreadable, or of a format the node cannot use that way (an
+  // initrd is any file), then each
+  // framework image its nodes need that Heracles builds and this host
+  // lacks. An empty list means it may deploy. It changes nothing; an
+  // unknown scenario answers NOT_FOUND.
+  rpc CheckScenario(CheckScenarioRequest) returns (CheckScenarioResponse);
+  // Destroy stops a running scenario and streams its teardown events; the stream
+  // ends when teardown is done.
+  rpc Destroy(DestroyRequest) returns (stream Event);
+  // Pause stops every node's container in a running scenario without
+  // releasing its links, wireless radios, or medium; unlike Destroy it is
+  // reversible with Resume.
+  rpc Pause(PauseRequest) returns (PauseResponse);
+  // Resume restarts every node's container in a paused scenario, bringing it
+  // back to running.
+  rpc Resume(ResumeRequest) returns (ResumeResponse);
+  // Status reports a running scenario's current snapshot.
+  rpc Status(StatusRequest) returns (StatusResponse);
+  // Events streams runtime events for a running scenario; the stream ends when
+  // the scenario stops.
+  rpc Events(EventsRequest) returns (stream Event);
+  // Logs streams one node's container logs. With follow set the stream stays
+  // open and new lines arrive live; otherwise it ends once the existing logs are
+  // sent. The client cancels the call to stop following.
+  rpc Logs(LogsRequest) returns (stream LogLine);
+  // WatchModelExchanges streams the model calls one actor node makes through
+  // the observer's model proxy, in its scenario's current run, as the raw
+  // bytes the proxy records: the backend never parses the model dialect. It
+  // first replays every exchange already recorded, then follows new ones
+  // live, chunk by chunk as the proxy relays them. Every exchange arrives
+  // exactly once and whole, exchanges in order of start; an exchange in
+  // flight at subscribe time arrives whole once it finishes. The stream ends
+  // when the run closes (destroy or redeploy) or the client cancels. A
+  // client too slow for the live calls is dropped with RESOURCE_EXHAUSTED
+  // and resubscribes for a fresh replay. A scenario not running answers
+  // NOT_FOUND; a node that is not one of its actors, or a disabled proxy,
+  // FAILED_PRECONDITION.
+  rpc WatchModelExchanges(WatchModelExchangesRequest) returns (stream ModelExchangeEvent);
+  // RestartNode restarts one node's container without touching the rest of the
+  // scenario.
+  rpc RestartNode(RestartNodeRequest) returns (RestartNodeResponse);
+  // StopNode stops one node's container without removing it (it can be
+  // restarted); the scenario keeps running.
+  rpc StopNode(StopNodeRequest) returns (StopNodeResponse);
+  // RemoveNode stops, removes, and rebuilds one node's container in place,
+  // re-wiring only the links that touch it; every other node keeps running
+  // untouched. Unlike RestartNode/StopNode it requires the scenario to be
+  // currently running. Progress and any error are also published on the
+  // scenario's own event stream, the same as Pause/Resume.
+  rpc RemoveNode(RemoveNodeRequest) returns (RemoveNodeResponse);
+  // Snapshot saves a vm node's full running guest state (RAM and device
+  // state) under name, via QEMU's QMP-driven savevm -- an episode reset far
+  // cheaper than RemoveNode's full container rebuild. RestoreSnapshot later
+  // brings the guest straight back to it.
+  rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
+  // RestoreSnapshot loads a vm node's snapshot previously written by
+  // Snapshot, replacing its current running state with it.
+  rpc RestoreSnapshot(RestoreSnapshotRequest) returns (RestoreSnapshotResponse);
+  // ListSnapshots lists a running vm node's snapshots, newest first, as
+  // QEMU reports them (query-block). The disks run on a temporary overlay,
+  // so the snapshots live only as long as the node's QEMU process: a node
+  // restart or a redeploy starts with none. Errors map as Snapshot's.
+  rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
+  // Health reports the backend's readiness as a set of named checks (container
+  // daemon reachable, scenarios directory readable).
+  rpc Health(HealthRequest) returns (HealthResponse);
+  // Metrics reports one node's observed resource usage (CPU, memory, network,
+  // uptime). It blocks briefly while the daemon samples CPU.
+  rpc Metrics(MetricsRequest) returns (NodeMetrics);
+  // LinkDiagnostics reports one endpoint's kernel packet counters for a
+  // wired or wireless link in a running scenario -- a live-diagnostics
+  // sample, polled the same way Metrics is.
+  rpc LinkDiagnostics(LinkDiagnosticsRequest) returns (LinkDiagnosticsResponse);
+  // ConditionLink changes, on a running scenario's wired link, what the
+  // frames leaving and arriving at one of its endpoints are subjected to,
+  // until teardown; the scenario's source is untouched. Each change is
+  // recorded in the observer run.
+  rpc ConditionLink(ConditionLinkRequest) returns (ConditionLinkResponse);
+  // SignalDiagnostics reports an electrical signal's current value in a
+  // running scenario.
+  rpc SignalDiagnostics(SignalDiagnosticsRequest) returns (SignalDiagnosticsResponse);
+  // ListDockerResources lists every host Docker container, image, volume and
+  // network, with their sizes, and sums up the build cache.
+  rpc ListDockerResources(ListDockerResourcesRequest) returns (ListDockerResourcesResponse);
+  // PruneDocker removes the unused host resources of one kind.
+  rpc PruneDocker(PruneDockerRequest) returns (PruneDockerResponse);
+  // RemoveDockerContainer force-removes one host container by id.
+  rpc RemoveDockerContainer(RemoveDockerContainerRequest) returns (RemoveDockerContainerResponse);
+  // RemoveDockerImage removes one host image by id.
+  rpc RemoveDockerImage(RemoveDockerImageRequest) returns (RemoveDockerImageResponse);
+  // RemoveDockerVolume removes one host volume by name; one in use is refused.
+  rpc RemoveDockerVolume(RemoveDockerVolumeRequest) returns (RemoveDockerVolumeResponse);
+  // RemoveDockerNetwork removes one host network by id; one in use is refused.
+  rpc RemoveDockerNetwork(RemoveDockerNetworkRequest) returns (RemoveDockerNetworkResponse);
+  // DownloadDeployLog streams the scenario's var/deploy.log, the log of its
+  // latest build or deploy (kept until the next one), in the same chunked
+  // shape as ManagementService.Export. NotFound before any build or deploy.
+  rpc DownloadDeployLog(DownloadDeployLogRequest) returns (stream DownloadDeployLogResponse);
+  // ListObservedRuns lists the observer runs (one per deploy) recorded for
+  // one scenario, or for every scenario when scenario_id is empty, newest
+  // first.
+  rpc ListObservedRuns(ListObservedRunsRequest) returns (ListObservedRunsResponse);
+  // ListObservedFiles lists every file of one observer run.
+  rpc ListObservedFiles(ListObservedFilesRequest) returns (ListObservedFilesResponse);
+  // DownloadObservedFile streams one file ListObservedFiles listed, in the
+  // same chunked shape as DownloadDeployLog.
+  rpc DownloadObservedFile(DownloadObservedFileRequest) returns (stream DownloadObservedFileResponse);
+  // DownloadObservedRun streams one observer run's whole directory as a
+  // gzip-compressed tar archive, in the same chunked shape as
+  // DownloadObservedFile. The archive holds the run's regular files, with
+  // paths relative to the run directory. A run still in progress may be
+  // downloaded: the archive is then a snapshot of what was on disk when each
+  // file was read. NotFound for an unknown scenario or run.
+  rpc DownloadObservedRun(DownloadObservedRunRequest) returns (stream DownloadObservedRunResponse);
+  // DeleteObservedRuns deletes observer runs: the ones named, refusing the
+  // whole request when one is still in progress, or, with none named, every
+  // run not in progress that started before older_than.
+  rpc DeleteObservedRuns(DeleteObservedRunsRequest) returns (DeleteObservedRunsResponse);
+  // GetConfig returns the backend's saved configuration (config.toml) and the
+  // one the running process uses.
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  // PutConfig edits the backend's configuration and persists it to
+  // config.toml (see PutConfigRequest). The running process keeps the
+  // configuration it booted with: an edit takes effect at the next restart.
+  rpc PutConfig(PutConfigRequest) returns (PutConfigResponse);
+}
+
+// ListRequest is the (empty) request for List.
+message ListRequest {}
+
+// BuildRequest names the scenario whose node images to build.
+message BuildRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // expected_revision is the source revision the client means to build;
+  // required. A build of any other revision is refused.
+  string expected_revision = 2;
+}
+
+// DeployRequest names the scenario to start and how.
+message DeployRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // expected_revision is the source revision the client means to run;
+  // required. A deploy of any other revision is refused.
+  string expected_revision = 2;
+  // record opens an observer run for this deploy (link captures, logs,
+  // signals, files). A scenario with an actor node always records, since
+  // the model proxy writes the actor's model calls into the run.
+  bool record = 3;
+}
+
+// CheckScenarioRequest names the scenario to check.
+message CheckScenarioRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// CheckScenarioResponse lists every deploy-blocking problem, in rule order
+// then scenario order, the vm nodes' image files after the descriptor's
+// rules and the missing framework images last; empty when the scenario may
+// deploy.
+message CheckScenarioResponse {
+  repeated ScenarioProblem problems = 1;
+}
+
+// ScenarioProblem is one reason a scenario cannot deploy. A client leads
+// its user to the fix by the target's kind alone; the texts are written by
+// the backend next to each rule.
+message ScenarioProblem {
+  // code is the stable snake_case id of the rule, such as "secret_unset",
+  // "vm_usb_image_unusable" or "image_missing".
+  string code = 1;
+  // target is what the problem is about.
+  ProblemTarget target = 2;
+  // section is the configuration section the problem is fixed in: one of
+  // general, interfaces, signals, plant, protocols, secrets, bus; empty
+  // when none.
+  string section = 3;
+  // message states the problem in one sentence, naming its target.
+  string message = 4;
+  // remedy says what to do, in one sentence.
+  string remedy = 5;
+}
+
+// ProblemTarget is what a ScenarioProblem is about.
+message ProblemTarget {
+  // kind is the target's kind.
+  ProblemTargetKind kind = 1;
+  // name is the node name, bus name or image reference; empty for the
+  // scenario.
+  string name = 2;
+  // field optionally narrows the target, such as a secret's path within
+  // its node, a signal id, or "vm.disk", "vm.usb_image" and "vm.initrd"
+  // for a vm node's image files.
+  string field = 3;
+}
+
+// ProblemTargetKind is the kind of a problem's target.
+enum ProblemTargetKind {
+  // PROBLEM_TARGET_KIND_UNSPECIFIED is the zero value; never sent.
+  PROBLEM_TARGET_KIND_UNSPECIFIED = 0;
+  // PROBLEM_TARGET_KIND_NODE is a node, fixed in its configuration.
+  PROBLEM_TARGET_KIND_NODE = 1;
+  // PROBLEM_TARGET_KIND_BUS is a bus, fixed in its configuration.
+  PROBLEM_TARGET_KIND_BUS = 2;
+  // PROBLEM_TARGET_KIND_IMAGE is a framework image, fixed by building the
+  // images.
+  PROBLEM_TARGET_KIND_IMAGE = 3;
+  // PROBLEM_TARGET_KIND_SCENARIO is the scenario as a whole.
+  PROBLEM_TARGET_KIND_SCENARIO = 4;
+}
+
+// DestroyRequest names the scenario to stop.
+message DestroyRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// PauseRequest names the scenario to pause.
+message PauseRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// PauseResponse is the (empty) reply for Pause; success is the absence of an
+// error.
+message PauseResponse {}
+
+// ResumeRequest names the scenario to resume.
+message ResumeRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// ResumeResponse is the (empty) reply for Resume; success is the absence of
+// an error.
+message ResumeResponse {}
+
+// StatusRequest names the scenario to report on.
+message StatusRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// EventsRequest names the scenario whose runtime events to stream.
+message EventsRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// RestartNodeRequest names the node to restart.
+message RestartNodeRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the node to restart.
+  string node = 2;
+}
+
+// RestartNodeResponse is the (empty) reply for RestartNode; success is the
+// absence of an error.
+message RestartNodeResponse {}
+
+// StopNodeRequest names the node to stop.
+message StopNodeRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the node to stop.
+  string node = 2;
+}
+
+// StopNodeResponse is the (empty) reply for StopNode.
+message StopNodeResponse {}
+
+// ConditionLinkRequest names a wired link by one of its endpoints and the
+// conditioning its two directions take, seen from that endpoint.
+message ConditionLinkRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node and iface name the endpoint the link is seen from.
+  string node = 2;
+  string iface = 3;
+  // outbound conditions the frames leaving the endpoint, inbound those
+  // arriving at it; unset lifts a direction's conditioning.
+  LinkConditioning outbound = 4;
+  LinkConditioning inbound = 5;
+}
+
+// ConditionLinkResponse is the (empty) reply for ConditionLink.
+message ConditionLinkResponse {}
+
+// RemoveNodeRequest names the node to remove and rebuild.
+message RemoveNodeRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the node to remove and rebuild.
+  string node = 2;
+}
+
+// RemoveNodeResponse is the (empty) reply for RemoveNode; success is the
+// absence of an error.
+message RemoveNodeResponse {}
+
+// SnapshotRequest names the vm node whose running state to save, and the
+// name to save it under.
+message SnapshotRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the vm node to snapshot.
+  string node = 2;
+  // name identifies the snapshot for a later RestoreSnapshot: one word, not
+  // starting with a quote and not all digits (QEMU would match an all-digit
+  // name against snapshot ids); a name already taken is overwritten.
+  string name = 3;
+}
+
+// SnapshotResponse is the (empty) reply for Snapshot; success is the
+// absence of an error.
+message SnapshotResponse {}
+
+// RestoreSnapshotRequest names the vm node and snapshot to restore.
+message RestoreSnapshotRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the vm node to restore.
+  string node = 2;
+  // name is the snapshot previously written by Snapshot; an all-digit name is
+  // refused, as on Snapshot.
+  string name = 3;
+}
+
+// RestoreSnapshotResponse is the (empty) reply for RestoreSnapshot; success
+// is the absence of an error.
+message RestoreSnapshotResponse {}
+
+// ListSnapshotsRequest names the vm node whose snapshots to list.
+message ListSnapshotsRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the vm node.
+  string node = 2;
+}
+
+// ListSnapshotsResponse lists a vm node's snapshots, newest first.
+message ListSnapshotsResponse {
+  repeated SnapshotInfo snapshots = 1;
+}
+
+// SnapshotInfo is one snapshot of a vm node.
+message SnapshotInfo {
+  // name is the name Snapshot saved it under.
+  string name = 1;
+  // taken is when it was written, by the host's clock.
+  google.protobuf.Timestamp taken = 2;
+  // size_bytes is the size of the saved guest state (RAM and devices); 0
+  // when QEMU does not report it.
+  int64 size_bytes = 3;
+}
+
+// MetricsRequest names the node whose resource usage to sample.
+message MetricsRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the node to sample.
+  string node = 2;
+}
+
+// NodeMetrics is one node's observed resource usage. Mirrors
+// orchestration.NodeMetrics.
+message NodeMetrics {
+  // node is the node's scenario-unique name.
+  string node = 1;
+  // cpu_percent is CPU usage as a percentage of all online CPUs (100 = one core).
+  double cpu_percent = 2;
+  // mem_bytes is current memory usage; mem_limit_bytes is its limit.
+  uint64 mem_bytes = 3;
+  uint64 mem_limit_bytes = 4;
+  // net_rx_bytes and net_tx_bytes are cumulative received/transmitted bytes.
+  uint64 net_rx_bytes = 5;
+  uint64 net_tx_bytes = 6;
+  // uptime_seconds is how long the container has been running.
+  int64 uptime_seconds = 7;
+}
+
+// LinkDiagnosticsRequest names one endpoint of a link in a running scenario
+// by the node it belongs to and its interface name -- the same pair a
+// scenario's LinkSpec endpoint carries.
+message LinkDiagnosticsRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the node the interface belongs to.
+  string node = 2;
+  // iface is the interface name on that node.
+  string iface = 3;
+}
+
+// LinkDiagnosticsResponse is one endpoint's kernel packet counters,
+// cumulative since the interface was created. Mirrors
+// orchestration.LinkDiagnostics.
+message LinkDiagnosticsResponse {
+  uint64 tx_packets = 1;
+  uint64 rx_packets = 2;
+  uint64 tx_dropped = 3;
+  uint64 rx_dropped = 4;
+}
+
+// SignalDiagnosticsRequest names the signal to sample in a running scenario.
+message SignalDiagnosticsRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // signal_id is the signal's scenario-unique identifier.
+  string signal_id = 2;
+}
+
+// SignalDiagnosticsResponse is an electrical signal's current value.
+// Mirrors orchestration.SignalDiagnostics.
+message SignalDiagnosticsResponse {
+  reserved 1, 2;
+  reserved "clean", "sampled";
+  // value is the signal's value on the field bus.
+  double value = 4;
+  // seq is the number of sampling steps applied so far, so a poller can
+  // tell a fresh sample from a repeat.
+  uint64 seq = 3;
+}
+
+// LogsRequest names the node whose container logs to stream and how.
+message LogsRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the node whose logs to stream.
+  string node = 2;
+  // follow keeps the stream open so new lines arrive as the container writes
+  // them; when false the stream ends once the existing logs are sent.
+  bool follow = 3;
+  // tail, when positive, starts the stream from only the last tail lines;
+  // otherwise the whole log is sent.
+  int32 tail = 4;
+}
+
+// HealthRequest is the (empty) request for Health.
+message HealthRequest {}
+
+// HealthResponse carries the backend's readiness checks.
+message HealthResponse {
+  // checks is one entry per probe, in the backend's check order.
+  repeated Check checks = 1;
+}
+
+// Check is one named readiness probe. Mirrors orchestration.Check.
+message Check {
+  // id is the stable probe name ("docker", "scenarios").
+  string id = 1;
+  // ok is whether the dependency is usable.
+  bool ok = 2;
+  // detail is a short human-readable explanation (a count, or the failure
+  // reason).
+  string detail = 3;
+}
+
+// ListResponse carries the summaries of every available scenario.
+message ListResponse {
+  // summaries is one entry per scenario, in the backend's listing order.
+  repeated Summary summaries = 1;
+}
+
+// Summary is a light listing entry for one scenario: enough to show it in a menu
+// without loading its full descriptor. Mirrors orchestration.Summary.
+message Summary {
+  // id is the scenario's identifier.
+  string id = 1;
+  // node_count is how many nodes the scenario declares.
+  int32 node_count = 2;
+  // link_count is how many network cables it declares.
+  int32 link_count = 3;
+  // signal_count is how many analog signals it declares.
+  int32 signal_count = 4;
+  // name is the scenario's human-readable display name; empty means the
+  // author omitted it and a client should fall back to id.
+  string name = 5;
+  // description is the scenario's human-readable summary; empty means the
+  // author omitted it.
+  string description = 6;
+  // icon is the icon id the client renders for the scenario (a Lucide name, or
+  // "si:" and a brand slug); empty means the client should fall back to its
+  // default icon.
+  string icon = 7;
+  // runtime_counts breaks node_count down by the nodes' runtime kind, one
+  // entry per kind present in the scenario, ordered most-numerous first
+  // (ties alphabetical by runtime).
+  repeated RuntimeCount runtime_counts = 8;
+  // revision is the source revision the summary was read at: the revision a
+  // client passes to ManagementService.Delete or UpdateMetadata for it.
+  string revision = 9;
+  // github_repository is the GitHub repository the scenario was imported from
+  // or linked to (its base repository); unset for a scenario with no GitHub
+  // remote, or whose binding cannot be read (its version-control status says
+  // why).
+  RemoteRepository github_repository = 10;
+  // node_types breaks node_count down by the library node type each node
+  // comes from, one entry per type present in the scenario, ordered
+  // most-numerous first (ties alphabetical by type id). Computed at each
+  // listing, never stored.
+  repeated NodeTypeCount node_types = 11;
+  // phase is the scenario's lifecycle stage, in StatusResponse.phase's
+  // vocabulary (starting, running, pausing, paused, stopping, stopped,
+  // failed) and read from the same session. A scenario with no session is
+  // "stopped", or "failed" while its last deploy is recorded as failed: that
+  // record is kept on disk, so it survives a backend restart, and it goes
+  // when a new build or deploy of the scenario starts. StatusResponse never
+  // reports that remembered failure.
+  string phase = 12;
+  // updated_at is when the scenario's sources last changed: the newest
+  // modification time among the files of its source tree. Unset when the
+  // scenario has no source file to date it by.
+  google.protobuf.Timestamp updated_at = 13;
+  // failure is why phase is "failed", in one line short enough for a list
+  // row: the message the session failed with, or the reason recorded for the
+  // last failed deploy. Empty in any other phase.
+  string failure = 14;
+}
+
+// NodeTypeCount is how many nodes of one library node type a scenario
+// declares.
+message NodeTypeCount {
+  // type is the node type's id, built-in or custom.
+  string type = 1;
+  // category is the type's library category (its folder in the built-in
+  // library, "custom" for a user-authored type), as its first node in the
+  // scenario resolves it; empty for a type outside any category.
+  string category = 2;
+  // count is how many of the scenario's nodes come from that type.
+  int32 count = 3;
+}
+
+// RuntimeCount is how many nodes of one runtime kind a scenario declares.
+message RuntimeCount {
+  // runtime is the runtime's scenario.yaml name ("image", "plant",
+  // "controller", "network", "vm", "openplc", "hardware", "proxy", "dns").
+  string runtime = 1;
+  // count is how many of the scenario's nodes declare that runtime.
+  int32 count = 2;
+}
+
+// StatusResponse wraps a scenario's snapshot. Mirrors orchestration.Status.
+message StatusResponse {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // phase is the scenario's lifecycle stage (starting, running, pausing,
+  // paused, stopping, stopped, failed); empty for a scenario that is not
+  // running.
+  string phase = 2;
+  // nodes is the scenario's nodes.
+  repeated NodeStatus nodes = 3;
+  // links is the scenario's network cables.
+  repeated LinkStatus links = 4;
+  // run_id is the observer run this execution writes into, the directory
+  // name under the scenario's observed/ tree: a timestamp id generated at
+  // Deploy.
+  string run_id = 5;
+}
+
+// NodeStatus describes one node in a scenario: its declared identity plus its
+// observed runtime condition. Mirrors orchestration.NodeStatus.
+message NodeStatus {
+  // name is the node's scenario-unique name.
+  string name = 1;
+  // image is the Docker image the node runs.
+  string image = 2;
+  // state is the container's observed lifecycle word ("running", "exited", ...),
+  // "gone" when its container is missing, or empty before the nodes are up.
+  string state = 3;
+  // exit_code is the container's exit status; only meaningful once state is
+  // "exited".
+  int32 exit_code = 4;
+  // ip is the container's address on its network, empty when it has none.
+  string ip = 5;
+  // health is the application healthcheck status, empty if no check exists.
+  string health = 6;
+}
+
+// LinkStatus describes one network cable in a scenario. Mirrors
+// orchestration.LinkStatus.
+message LinkStatus {
+  reserved 3, 4, 5;
+  reserved "delay", "jitter", "loss_percent";
+  // a and b are the names of the nodes the cable joins.
+  string a = 1;
+  string b = 2;
+}
+
+// EventKind classifies a runtime event by severity. Mirrors
+// orchestration.EventKind.
+enum EventKind {
+  // EVENT_KIND_UNSPECIFIED is the zero value; it is never sent deliberately.
+  EVENT_KIND_UNSPECIFIED = 0;
+  // EVENT_KIND_INFO is an informational lifecycle message.
+  EVENT_KIND_INFO = 1;
+  // EVENT_KIND_WARNING flags a recoverable problem.
+  EVENT_KIND_WARNING = 2;
+  // EVENT_KIND_ERROR flags a fatal problem that stops the scenario.
+  EVENT_KIND_ERROR = 3;
+}
+
+// EventLevel is the log level a logged event was recorded at.
+enum EventLevel {
+  // EVENT_LEVEL_UNSPECIFIED marks an event no log record produced; its kind
+  // still carries its severity.
+  EVENT_LEVEL_UNSPECIFIED = 0;
+  EVENT_LEVEL_TRACE = 1;
+  EVENT_LEVEL_DEBUG = 2;
+  EVENT_LEVEL_INFO = 3;
+  EVENT_LEVEL_WARN = 4;
+  EVENT_LEVEL_ERROR = 5;
+}
+
+// Event is one entry in a scenario's lifecycle or runtime stream. Mirrors
+// orchestration.Event.
+message Event {
+  // kind is the event's severity.
+  EventKind kind = 1;
+  // scenario is the identifier of the scenario the event belongs to.
+  string scenario = 2;
+  // message is the human-readable description, as plain text: it carries
+  // neither the attributes nor terminal color codes.
+  string message = 3;
+  // time is when the event occurred.
+  google.protobuf.Timestamp time = 4;
+  // level is the log level the event was logged at.
+  EventLevel level = 5;
+  // component is the backend layer that logged the event; empty when none
+  // is bound.
+  string component = 6;
+  // attrs are the logged record's attributes, in order, bound ones first.
+  repeated EventAttr attrs = 7;
+}
+
+// EventAttr is one attribute of a logged event, its value rendered as text.
+message EventAttr {
+  string key = 1;
+  string value = 2;
+}
+
+// LogLine is one line of a node's container logs, carried over the Logs stream.
+message LogLine {
+  // text is the log line, without its trailing newline.
+  string text = 1;
+}
+
+// WatchModelExchangesRequest names the actor node whose model calls to watch.
+message WatchModelExchangesRequest {
+  // scenario_id is the running scenario's identifier.
+  string scenario_id = 1;
+  // node is the scenario-unique name of the actor node.
+  string node = 2;
+}
+
+// ModelExchangeEvent is one step of one model call (an exchange): its start,
+// a slice of its request or response body, its response status, or its end.
+// The steps of one exchange arrive in that order; steps of concurrent
+// exchanges may interleave, told apart by exchange_id.
+message ModelExchangeEvent {
+  // exchange_id names the exchange, as in the run's
+  // model/<node>/exchanges.jsonl.
+  string exchange_id = 1;
+  // step is what happened to the exchange.
+  oneof step {
+    // started opens the exchange.
+    ModelExchangeStarted started = 2;
+    // request_chunk is the next ordered slice of the request body as sent
+    // to the provider.
+    bytes request_chunk = 3;
+    // response_started carries the head of the provider's response; absent
+    // when no response arrived.
+    ModelExchangeResponseStarted response_started = 4;
+    // response_chunk is the next ordered slice of the response body as
+    // relayed to the actor, streamed SSE included.
+    bytes response_chunk = 5;
+    // finished closes the exchange; no step of it follows.
+    ModelExchangeFinished finished = 6;
+  }
+}
+
+// ModelExchangeStarted describes the call an exchange forwards.
+message ModelExchangeStarted {
+  // provider names the provider of the actor's chain the call went to.
+  string provider = 1;
+  // method is the HTTP method of the call.
+  string method = 2;
+  // uri is the request URI the actor called, relative to the proxy.
+  string uri = 3;
+  // started is when the proxy received the call.
+  google.protobuf.Timestamp started = 4;
+}
+
+// ModelExchangeResponseStarted is the head of the provider's response.
+message ModelExchangeResponseStarted {
+  // status is the provider's HTTP status.
+  int32 status = 1;
+  // content_type is the response's Content-Type, e.g. text/event-stream for
+  // a streamed completion.
+  string content_type = 2;
+}
+
+// ModelExchangeFinished is how an exchange ended.
+message ModelExchangeFinished {
+  // finished is when the exchange's record was closed.
+  google.protobuf.Timestamp finished = 1;
+  // status is the provider's HTTP status; 0 when no response arrived.
+  int32 status = 2;
+  // error is the first failure that cut the exchange short; empty when it
+  // completed.
+  string error = 3;
+}
+
+// Dependency names something outside the backend that an RPC needs.
+enum Dependency {
+  DEPENDENCY_UNSPECIFIED = 0;
+  // DEPENDENCY_DOCKER is the host's Docker daemon.
+  DEPENDENCY_DOCKER = 1;
+}
+
+// DependencyUnavailable is the error detail of an UNAVAILABLE answer, or
+// of the error that ends a Build, Deploy or Destroy stream, that the
+// backend itself gives because it could not reach something it depends on,
+// so a client can tell "the backend is up, its Docker daemon is not" from
+// an UNAVAILABLE that never reached the backend (a proxy, a backend that
+// is down or shutting down), which carries no such detail.
+message DependencyUnavailable {
+  // dependency is what could not be reached.
+  Dependency dependency = 1;
+}
+
+// ListDockerResourcesRequest is the request for ListDockerResources.
+message ListDockerResourcesRequest {}
+
+// ListDockerResourcesResponse lists every Docker resource on the host.
+message ListDockerResourcesResponse {
+  repeated DockerContainerInfo containers = 1;
+  repeated DockerImageInfo images = 2;
+  repeated DockerVolumeInfo volumes = 3;
+  repeated DockerNetworkInfo networks = 4;
+  DockerBuildCacheInfo build_cache = 5;
+}
+
+// DockerResourceKind names one kind of host Docker resource.
+enum DockerResourceKind {
+  DOCKER_RESOURCE_KIND_UNSPECIFIED = 0;
+  // Containers; a prune removes the stopped ones.
+  DOCKER_RESOURCE_KIND_CONTAINERS = 1;
+  // Images; a prune removes every one no container uses.
+  DOCKER_RESOURCE_KIND_IMAGES = 2;
+  // The builder's cache; a prune removes what no build uses.
+  DOCKER_RESOURCE_KIND_BUILD_CACHE = 3;
+  // Volumes; a prune removes every one no container uses.
+  DOCKER_RESOURCE_KIND_VOLUMES = 4;
+  // Networks; a prune removes every one no container uses.
+  DOCKER_RESOURCE_KIND_NETWORKS = 5;
+}
+
+// DockerVolumeInfo describes one volume on the host Docker daemon.
+message DockerVolumeInfo {
+  string name = 1;
+  string driver = 2;
+  // size_bytes is -1 when the volume driver does not report it.
+  int64 size_bytes = 3;
+  bool in_use = 4;
+  bool is_heracles = 5;
+  // scenario_id is the scenario the volume's Heracles label names; empty
+  // for a volume without that label.
+  string scenario_id = 6;
+  // home_id is the home id of the Heracles instance that created the
+  // volume (its heracles.home label); empty for a volume without that label.
+  string home_id = 7;
+  // this_home reports whether home_id is the answering instance's own.
+  bool this_home = 8;
+}
+
+// DockerNetworkInfo describes one network on the host Docker daemon.
+message DockerNetworkInfo {
+  string id = 1;
+  string name = 2;
+  string driver = 3;
+  // builtin marks the daemon's own networks (bridge, host, none), which no
+  // prune or removal touches.
+  bool builtin = 4;
+  bool is_heracles = 5;
+  // scenario_id is the scenario the network's Heracles label names; empty
+  // for a network without that label.
+  string scenario_id = 6;
+  // in_use reports whether at least one container, running or stopped, is
+  // attached to the network.
+  bool in_use = 7;
+  // home_id is the home id of the Heracles instance that created the
+  // network (its heracles.home label); empty for a network without that
+  // label, such as a legacy one an older binary made.
+  string home_id = 8;
+  // this_home reports whether home_id is the answering instance's own.
+  bool this_home = 9;
+}
+
+// DockerBuildCacheInfo sums up the host's build cache.
+message DockerBuildCacheInfo {
+  int32 records = 1;
+  int64 size_bytes = 2;
+  // reclaimable_bytes is what a prune would free.
+  int64 reclaimable_bytes = 3;
+}
+
+// DockerContainerInfo describes one container on the host Docker daemon.
+message DockerContainerInfo {
+  string id = 1;
+  string name = 2;
+  string image = 3;
+  string state = 4;
+  string status = 5;
+  int64 created_at = 6;
+  bool is_heracles = 7;
+  // size_bytes is what the container wrote over its image.
+  int64 size_bytes = 8;
+  // scenario_id is the scenario the container's Heracles label names; empty
+  // for a container without that label.
+  string scenario_id = 9;
+  // node is the scenario node the container's Heracles label names; empty
+  // for a container without that label.
+  string node = 10;
+  // home_id is the home id of the Heracles instance that created the
+  // container (its heracles.home label); empty for a container without that
+  // label, such as a legacy one an older binary made. Instances of other
+  // homes share the daemon: their containers are theirs to sweep.
+  string home_id = 11;
+  // this_home reports whether home_id is the answering instance's own.
+  bool this_home = 12;
+}
+
+// DockerImageInfo describes one Docker image on the host.
+message DockerImageInfo {
+  string id = 1;
+  string repository = 2;
+  string tag = 3;
+  int64 size_bytes = 4;
+  int64 created_at = 5;
+  bool is_heracles = 6;
+  // in_use reports whether a container, running or stopped, uses the image.
+  bool in_use = 7;
+}
+
+// PruneDockerRequest names the kind of host resource to prune; a prune
+// reaches the whole host, whoever made the resources, other Heracles
+// instances included, but never removes a running container nor a network
+// or volume a container uses.
+message PruneDockerRequest {
+  reserved 1, 2;
+  reserved "containers", "images";
+  DockerResourceKind kind = 3;
+}
+
+// RemoveDockerContainerRequest identifies the host container to remove.
+message RemoveDockerContainerRequest {
+  string id = 1;
+}
+
+// RemoveDockerContainerResponse is empty; success is the absence of an error.
+message RemoveDockerContainerResponse {}
+
+// RemoveDockerImageRequest identifies the host image to remove.
+message RemoveDockerImageRequest {
+  string id = 1;
+}
+
+// RemoveDockerImageResponse is empty; success is the absence of an error.
+message RemoveDockerImageResponse {}
+
+// RemoveDockerVolumeRequest names the host volume to remove.
+message RemoveDockerVolumeRequest {
+  string name = 1;
+}
+
+// RemoveDockerVolumeResponse is empty; success is the absence of an error.
+message RemoveDockerVolumeResponse {}
+
+// RemoveDockerNetworkRequest identifies the host network to remove.
+message RemoveDockerNetworkRequest {
+  string id = 1;
+}
+
+// RemoveDockerNetworkResponse is empty; success is the absence of an error.
+message RemoveDockerNetworkResponse {}
+
+// PruneDockerResponse reports what a prune reclaimed.
+message PruneDockerResponse {
+  reserved 1, 2;
+  reserved "containers_deleted", "images_deleted";
+  int64 space_reclaimed_bytes = 3;
+  // deleted is how many resources were removed; the build cache counts none.
+  int32 deleted = 4;
+}
+
+// ListObservedRunsRequest selects whose observer runs to list.
+message ListObservedRunsRequest {
+  // scenario_id is the scenario whose runs to list; empty lists every
+  // scenario's.
+  string scenario_id = 1;
+}
+
+// ListObservedRunsResponse carries the runs, newest first.
+message ListObservedRunsResponse {
+  repeated ObservedRun runs = 1;
+}
+
+// ObservedRun is one execution of a scenario as the observer recorded it,
+// in the scenario's observed/<run_id>/ directory.
+message ObservedRun {
+  // scenario_id and run_id name the run; run_id is a timestamp id.
+  string scenario_id = 1;
+  string run_id = 2;
+  // revision is the scenario source revision the run deployed: a
+  // concurrency token, valid only within the backend process that issued
+  // it. source identifies the same sources durably.
+  string revision = 3;
+  // started is when the deploy opened the run.
+  google.protobuf.Timestamp started = 4;
+  // closed and close_reason record the orderly teardown that ended the run
+  // ("destroy", "shutdown" or "failed"); both are unset for a run in
+  // progress or cut short by a crash of the backend.
+  google.protobuf.Timestamp closed = 5;
+  string close_reason = 6;
+  // in_progress marks the run a running scenario is still writing.
+  bool in_progress = 7;
+  // truncated marks a run that hit the observer's per-run byte budget.
+  bool truncated = 8;
+  // notes are what the observer could not collect, one line each.
+  repeated string notes = 9;
+  // size_bytes is the total size of the run's files.
+  int64 size_bytes = 10;
+  // format_version is the version of the run's on-disk layout and record
+  // formats; 0 for a run written before versions existed. A reader refuses
+  // a version it does not know.
+  uint32 format_version = 11;
+  // node_exits are the nodes whose container stopped on its own during the
+  // run -- not through a stop, restart, redeploy, pause or teardown -- in
+  // the order they stopped.
+  repeated NodeExit node_exits = 12;
+  // conditioning_changes are the changes made to links' conditioning while
+  // the scenario ran, in the order they were made.
+  repeated ConditioningChange conditioning_changes = 13;
+  // source identifies the sources the run deployed by content and commit;
+  // unset for a run recorded without it (see notes for why).
+  ObservedSource source = 14;
+  // start is the instant every plant, controller and openplc node took its
+  // first step at; unset for a run that ended before the scenario was ready.
+  ObservedStart start = 15;
+}
+
+// ObservedStart is a scenario's start instant: the simulated nodes take
+// their first step at it and step on the grid start + k*step from then on,
+// each with its own step.
+message ObservedStart {
+  // monotonic_ns is the instant on the host's CLOCK_MONOTONIC, which the
+  // containers share: the clock the nodes log their first step on.
+  int64 monotonic_ns = 1;
+  // at is its wall-clock equivalent, read when the instant was set: what
+  // the wall-clock timestamps of samples, frames and records are placed
+  // against.
+  google.protobuf.Timestamp at = 2;
+}
+
+// ObservedSource identifies the sources a run deployed in terms that
+// outlive the backend process and the machine: the same content always has
+// the same tree.
+message ObservedSource {
+  // tree is the git tree id of the deployed snapshot's src/, including the
+  // shared node types the deploy inlined into src/nodes/.
+  string tree = 1;
+  // commit is the selected branch's head of a scenario linked to a
+  // repository; empty for an unlinked one.
+  string commit = 2;
+  // clean reports that the versioned sources -- what a commit records,
+  // ignored files aside -- equalled commit's. Always false without a commit.
+  bool clean = 3;
+}
+
+// ConditioningChange is one change of a wired link's conditioning during a
+// run, seen from the endpoint it was made through.
+message ConditioningChange {
+  string node = 1;
+  string iface = 2;
+  // outbound and inbound are what the frames leaving and arriving at the
+  // endpoint were subjected to from at on; unset is a clean direction.
+  LinkConditioning outbound = 3;
+  LinkConditioning inbound = 4;
+  google.protobuf.Timestamp at = 5;
+}
+
+// NodeExit is one node's container stopping on its own during a run.
+message NodeExit {
+  string node = 1;
+  // exit_code is the container process's exit status.
+  int32 exit_code = 2;
+  google.protobuf.Timestamp at = 3;
+}
+
+// ListObservedFilesRequest names the run whose files to list.
+message ListObservedFilesRequest {
+  string scenario_id = 1;
+  string run_id = 2;
+}
+
+// ListObservedFilesResponse carries the run's files, sorted by path.
+message ListObservedFilesResponse {
+  repeated ObservedFile files = 1;
+}
+
+// ObservedFile is one file of an observer run.
+message ObservedFile {
+  // path is relative to the run directory (e.g. "pcap/plc1/eth0-000001.pcap").
+  string path = 1;
+  // size_bytes is the file's size.
+  int64 size_bytes = 2;
+}
+
+// DownloadObservedFileRequest names one file of one run.
+message DownloadObservedFileRequest {
+  string scenario_id = 1;
+  string run_id = 2;
+  // path is the file's path, exactly as ListObservedFiles returned it.
+  string path = 3;
+}
+
+// DownloadObservedFileResponse carries one ordered slice of the file's bytes.
+message DownloadObservedFileResponse {
+  bytes chunk = 1;
+}
+
+// DownloadObservedRunRequest names the run to download whole.
+message DownloadObservedRunRequest {
+  string scenario_id = 1;
+  string run_id = 2;
+}
+
+// DownloadObservedRunResponse carries one ordered slice of the archive's
+// bytes (a gzip-compressed tar).
+message DownloadObservedRunResponse {
+  bytes chunk = 1;
+}
+
+// ObservedRunRef names one run of one scenario.
+message ObservedRunRef {
+  string scenario_id = 1;
+  string run_id = 2;
+}
+
+// DeleteObservedRunsRequest selects the runs to delete: the ones named in
+// runs, or, when runs is empty, every run not in progress that started
+// before older_than. A request with neither is invalid.
+message DeleteObservedRunsRequest {
+  repeated ObservedRunRef runs = 1;
+  google.protobuf.Timestamp older_than = 2;
+}
+
+// DeleteObservedRunsResponse reports what was deleted.
+message DeleteObservedRunsResponse {
+  repeated ObservedRunRef deleted = 1;
+  int64 space_reclaimed_bytes = 2;
+}
+
+// DownloadDeployLogRequest names the scenario whose deploy log to download.
+message DownloadDeployLogRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// DownloadDeployLogResponse carries one ordered slice of the log's byte
+// stream. The client concatenates the chunks in arrival order.
+message DownloadDeployLogResponse {
+  bytes chunk = 1;
+}
+
+// GetConfigRequest is the request for GetConfig.
+message GetConfigRequest {}
+
+// GetConfigResponse returns the backend configuration.
+message GetConfigResponse {
+  // config is the saved configuration: config.toml's current content, as
+  // last written by PutConfig. It takes effect on the next restart.
+  AppConfig config = 1;
+  // running is the configuration the running process uses, fixed at boot.
+  AppConfig running = 2;
+  reserved 3;
+  reserved "host_only_keys";
+}
+
+// PutConfigRequest edits the backend's configuration. updates maps a dotted
+// config path of a scalar leaf -- the same spelling as config.toml itself,
+// e.g. "logging.level" or "deployment.stop_timeout" -- to its new value as a
+// string (a TOML duration like "5s" for a duration field, "true"/"false" for
+// a bool). list_updates maps the path of a list field (strings or durations)
+// to its new entries, each one whole. A path may appear in only one of the
+// two maps. A map entry is addressed by its key ("hardware.ports.uplink-a");
+// setting a missing entry adds it. removals lists map entries to delete
+// ("hardware.devices.mcu-a"), applied after the updates. Every config.toml
+// key is editable.
+message PutConfigRequest {
+  map<string, string> updates = 1;
+  map<string, ConfigList> list_updates = 2;
+  repeated string removals = 3;
+}
+
+// ConfigList is the new value of one list field of a PutConfigRequest.
+message ConfigList {
+  repeated string items = 1;
+}
+
+// PutConfigResponse is what a PutConfig call actually produced.
+message PutConfigResponse {
+  // config is the backend's saved configuration after applying the edit --
+  // the same value GetConfig would now return. It is not necessarily what
+  // the running backend is doing: every value is baked in at boot, so this
+  // reflects config.toml's new content, which takes effect on the next
+  // restart.
+  AppConfig config = 1;
+}
+
+// AppConfig mirrors backend/config.AppConfig: config.toml, one message per
+// section.
+message AppConfig {
+  PathsConfig paths = 1;
+  OrchestrationConfig orchestration = 2;
+  ApiConfig api = 3;
+  DeploymentConfig deployment = 4;
+  WirelessConfig wireless = 5;
+  ManagementConfig management = 6;
+  ShellConfig shell = 7;
+  DiagnosticsConfig diagnostics = 8;
+  HardwareConfig hardware = 9;
+  LoggingConfig logging = 10;
+  UiConfig ui = 11;
+  // Field 12 belongs to the section of an optional extension this
+  // repository does not ship; reserved so builds carrying it stay compatible.
+  reserved 12;
+  reserved "apollo";
+  DisplayConfig display = 13;
+  HostUsageConfig host_usage = 14;
+  reserved 15;
+  reserved "serial";
+  SignalConfig signal = 16;
+  CanConfig can = 17;
+  EthernetConfig ethernet = 18;
+  VcsConfig vcs = 19;
+  EditingConfig editing = 20;
+  GithubConfig github = 21;
+  ObserverConfig observer = 22;
+}
+
+// PathsConfig is config.toml's [paths] section: the directories the backend
+// reads and writes.
+message PathsConfig {
+  string scenarios_dir = 1;
+  string node_types_dir = 2;
+  string protocol_types_dir = 3;
+  string vm_dir = 4;
+  string frontend_dist_dir = 5;
+  string custom_node_types_dir = 6;
+  string tutorials_dir = 7;
+}
+
+// OrchestrationConfig is config.toml's [orchestration] section: event
+// buffering and lifecycle timeouts.
+message OrchestrationConfig {
+  int32 event_buffer_size = 1;
+  string teardown_timeout = 2;
+  string evidence_timeout = 3;
+  string source_lock_warn_after = 4;
+}
+
+// ApiConfig is config.toml's [api] section: the control plane's listener,
+// the browser origins it trusts and its timeouts.
+message ApiConfig {
+  // address is the host:port the control plane listens on.
+  string address = 1;
+  string read_header_timeout = 2;
+  string shutdown_timeout = 3;
+  // cors_origin is the single browser origin allowed to call the API
+  // cross-origin; empty disables CORS.
+  string cors_origin = 4;
+  // allowed_origins are the exact browser origins the provenance policy
+  // accepts while the GitHub integration is active.
+  repeated string allowed_origins = 5;
+  string idle_timeout = 6;
+}
+
+// DeploymentConfig is config.toml's [deployment] section: runtime images,
+// container timeouts and node defaults.
+message DeploymentConfig {
+  string runner_image = 1;
+  string runner_context = 2;
+  string qemu_image = 3;
+  string qemu_context = 4;
+  string openplc_image = 5;
+  string stop_timeout = 6;
+  string readiness_timeout = 7;
+  string readiness_interval = 8;
+  int32 failure_log_lines = 9;
+  // frr_image is the base image of every routing network node: FRR compiled
+  // without POSIX capabilities.
+  string frr_image = 10;
+  string frr_context = 11;
+  // openplc_context is the build context of openplc_image, the OpenPLC
+  // runtime image with the Heracles bridge; openplc_dockerfile is its
+  // Dockerfile inside that context, empty for the context's own.
+  string openplc_context = 12;
+  string openplc_dockerfile = 13;
+  // openplc_step is how often an openplc node's bridge syncs the field bus,
+  // unless the node sets its own step.
+  string openplc_step = 14;
+  // openplc_compile_timeout bounds one compile of an OpenPLC Editor project.
+  string openplc_compile_timeout = 15;
+  int64 openplc_project_max_bytes = 16;
+  string cleanup_timeout = 17;
+  string network_attach_timeout = 18;
+  string network_attach_interval = 19;
+  bool pull_always = 20;
+  // opcua_key_bits is the RSA modulus, in bits, of the scenario PKI behind
+  // secured OPC UA bindings (its CA and every node's certificate).
+  int32 opcua_key_bits = 21;
+  // opcua_certificate_validity is how long a certificate the scenario PKI
+  // issues stays valid.
+  string opcua_certificate_validity = 22;
+  // bind_mount_allowlist are the host path prefixes an authored bind mount
+  // may target; empty denies every authored bind mount.
+  repeated string bind_mount_allowlist = 23;
+  // default_pids_limit is the process ceiling of a node that sets none.
+  int64 default_pids_limit = 24;
+  // dns_blackhole is the address a node without internet egress gets as
+  // its DNS upstream; empty when unset.
+  string dns_blackhole = 25;
+  // published_port_address is the host address a node's published ports
+  // bind; empty when unset.
+  string published_port_address = 26;
+  // build_args are the build arguments of each framework image Heracles
+  // builds ([deployment.build_args.<image>]), resolved against the image's
+  // Dockerfile. PutConfig sets an override with an update at
+  // "deployment.build_args.<image>.<ARG>" and clears it with a removal of
+  // the same path.
+  repeated FrameworkImageBuildArgs build_args = 27;
+}
+
+// FrameworkImageBuildArgs is one framework image's build arguments.
+message FrameworkImageBuildArgs {
+  // image is the image's table: "frr", "openplc", "runner" or "qemu".
+  string image = 1;
+  // args are the ARGs the image's Dockerfile declares, in its order, then
+  // any override naming none of them.
+  repeated BuildArg args = 2;
+  // error says why the Dockerfile could not be read; args is then empty.
+  string error = 3;
+}
+
+// BuildArg is one build argument of a framework image.
+message BuildArg {
+  string name = 1;
+  // value is what the image is built with: the override when set, else the
+  // Dockerfile's default.
+  string value = 2;
+  // default_value is the Dockerfile's default; has_default is false when
+  // the ARG sets none.
+  string default_value = 3;
+  bool has_default = 4;
+  // overridden reports an entry in config.toml's table.
+  bool overridden = 5;
+  // declared is false for an override the Dockerfile declares no ARG for;
+  // a deploy that builds the image refuses it.
+  bool declared = 6;
+}
+
+// WirelessConfig is config.toml's [wireless] section: the wireless daemons.
+message WirelessConfig {
+  reserved 3;
+  reserved "wmediumd_control_timeout";
+
+  string work_dir = 1;
+  string daemon_stop_timeout = 2;
+  string daemon_start_grace = 4;
+  int32 daemon_log_tail_bytes = 5;
+  string radio_rename_timeout = 6;
+  string radio_rename_poll_interval = 7;
+}
+
+// ManagementConfig is config.toml's [management] section: upload, import
+// and file limits.
+message ManagementConfig {
+  int64 import_max_bytes = 1;
+  int32 export_chunk_bytes = 2;
+  int64 max_file_bytes = 3;
+  int64 vm_image_max_bytes = 4;
+  string upload_dir = 5;
+  int32 upload_chunk_bytes = 6;
+  string upload_ttl = 7;
+  int32 max_upload_sessions = 8;
+}
+
+// ShellConfig is config.toml's [shell] section: the node shell WebSocket.
+message ShellConfig {
+  int32 read_buffer_bytes = 1;
+  int32 max_terminal_dimension = 2;
+}
+
+// DisplayConfig is config.toml's [display] section: the VM display socket.
+message DisplayConfig {
+  int32 read_buffer_bytes = 1;
+}
+
+// DiagnosticsConfig is config.toml's [diagnostics] section: what the host
+// readiness checks look for.
+message DiagnosticsConfig {
+  reserved 1;
+  reserved "qemu_binary";
+
+  repeated string wireless_binaries = 2;
+  string hwsim_module = 3;
+  int64 min_free_bytes = 4;
+  repeated string network_modules = 5;
+  repeated string can_modules = 6;
+  repeated string kvm_modules = 7;
+}
+
+// HostUsageConfig is config.toml's [host_usage] section.
+message HostUsageConfig {
+  string sample_window = 1;
+}
+
+// HardwareConfig is config.toml's [hardware] section: the host's real ports
+// and devices, by logical name.
+message HardwareConfig {
+  string image = 1;
+  repeated string idle_cmd = 2;
+  string handshake_timeout = 3;
+  map<string, string> ports = 4;
+  map<string, string> devices = 5;
+}
+
+// LoggingConfig is config.toml's [logging] section.
+message LoggingConfig {
+  string level = 1;
+  string format = 2;
+  bool color = 3;
+  string io_snapshot_interval = 4;
+}
+
+// UiConfig carries config.toml's [ui] timings in whole milliseconds, the unit
+// the web client schedules timers in (config.toml spells them as durations).
+message UiConfig {
+  int64 deployment_poll_interval_ms = 1;
+  // One wait per automatic retry of a failed scenario-list fetch; empty means
+  // no retries.
+  repeated int64 scenario_list_retry_backoff_ms = 2;
+  int64 node_metrics_poll_interval_ms = 3;
+  int64 host_usage_poll_interval_ms = 4;
+  int64 autosave_debounce_ms = 5;
+  int64 undo_coalesce_window_ms = 6;
+  int64 copy_feedback_ms = 7;
+  int64 toast_duration_ms = 8;
+  int64 error_toast_duration_ms = 9;
+  int64 toolbar_auto_hide_delay_ms = 10;
+  int64 upload_row_linger_ms = 11;
+  // editing_heartbeat_ms is how often an open scenario editor tells the
+  // backend its editing session is still reachable (editing.proto).
+  int64 editing_heartbeat_ms = 12;
+  int64 canvas_refit_debounce_ms = 13;
+  // signals_poll_interval_ms is how often the runtime panel's Signals tab
+  // re-reads the signal values while shown.
+  int64 signals_poll_interval_ms = 14;
+  // source_request_timeout_ms bounds each request the scenario editor makes
+  // to load or save the scenario's sources.
+  int64 source_request_timeout_ms = 15;
+}
+
+// SignalConfig is config.toml's [signal] section: the analog signal bus.
+message SignalConfig {
+  int32 max_connections = 1;
+  string exchange_timeout = 2;
+  // start_margin is how long after the last simulated node is ready their
+  // common first step falls.
+  string start_margin = 3;
+  // start_timeout bounds the wait for the simulated nodes to be ready; past
+  // it the start goes without the late ones.
+  string start_timeout = 4;
+}
+
+// CanConfig is config.toml's [can] section: the CAN bus medium's defaults.
+message CanConfig {
+  int32 default_bitrate = 1;
+  int32 tx_queue_frames = 2;
+  reserved 3;
+  reserved "restart_ms";
+  // restart is how long a bus-off controller waits before it restarts, as
+  // a Go duration string.
+  string restart = 4;
+}
+
+// EthernetConfig is config.toml's [ethernet] section: the wired link medium.
+message EthernetConfig {
+  int64 netem_limit = 1;
+}
+
+// VcsConfig is config.toml's [vcs] section: a scenario's local Git limits,
+// commit author defaults and the host directories version control uses.
+message VcsConfig {
+  string author_name = 1;
+  string author_email = 2;
+  int64 import_max_bytes = 3;
+  int64 import_max_objects = 4;
+  int32 subtree_max_files = 5;
+  int64 subtree_max_file_bytes = 6;
+  int64 subtree_max_bytes = 7;
+  int32 subtree_max_path_bytes = 8;
+  int32 branch_name_max_bytes = 9;
+  int64 diff_max_bytes = 10;
+  int64 diff_max_file_bytes = 11;
+  string operation_timeout = 12;
+  string preparation_ttl = 13;
+  int32 preparation_max = 14;
+  int32 commit_message_max_bytes = 15;
+  int32 history_page_size = 16;
+  // local_repository_roots are the backend-side directories a local source
+  // repository may be imported or linked from; empty disables both.
+  repeated string local_repository_roots = 17;
+  // recovery_dir is where a linked scenario's recovery archive is written
+  // before it is deleted or unlinked; empty refuses both.
+  string recovery_dir = 18;
+}
+
+// EditingConfig is config.toml's [editing] section: browser editing
+// sessions.
+message EditingConfig {
+  string unreachable_after = 1;
+}
+
+// GithubConfig is config.toml's [github] section: the optional GitHub
+// integration's identity, proxy, limits and timeouts.
+message GithubConfig {
+  bool enabled = 1;
+  string request_timeout = 2;
+  int64 max_response_bytes = 3;
+  int32 retry_limit = 4;
+  string retry_backoff = 5;
+  string refresh_margin = 6;
+  int32 refresh_retry_limit = 7;
+  string session_idle_timeout = 8;
+  string session_max_lifetime = 9;
+  int32 max_sessions = 10;
+  string session_poll_interval = 11;
+  string attempt_poll_interval = 12;
+  int64 fetch_max_bytes = 13;
+  int64 fetch_max_objects = 14;
+  int64 object_max_bytes = 15;
+  int64 push_max_bytes = 16;
+  int64 listing_max_bytes = 17;
+  string remote_operation_timeout = 18;
+  string remote_stale_after = 19;
+  int64 remote_message_max_bytes = 20;
+  int32 pull_request_page_size = 21;
+  int32 pull_request_max_pages = 22;
+  int64 pull_request_response_max_bytes = 23;
+  int32 pull_request_max_files = 24;
+  int64 pull_request_diff_max_bytes = 25;
+  int32 pull_request_title_max_bytes = 26;
+  int32 pull_request_body_max_bytes = 27;
+  int32 pull_request_rename_similarity = 28;
+  int32 pull_request_rename_limit = 29;
+  // client_id and app_slug identify the GitHub App the integration
+  // authorizes with.
+  string client_id = 30;
+  string app_slug = 31;
+  // use_environment_proxy routes GitHub requests through the process's
+  // HTTP(S)_PROXY environment.
+  bool use_environment_proxy = 32;
+}
+
+// ObserverConfig is config.toml's [observer] section: the experiment
+// observer's recording budget and sampling.
+message ObserverConfig {
+  int64 chunk_bytes = 1;
+  int64 max_run_bytes = 2;
+  string signal_sample_interval = 3;
+  string actor_workspace = 4;
+  int32 media_queue_records = 5;
+  ModelProxyConfig model_proxy = 6;
+}
+
+// ModelProxyConfig is config.toml's [observer.model_proxy] section; each
+// actor's provider chain lives in its scenario (Node.model_providers).
+message ModelProxyConfig {
+  reserved 2;
+  reserved "provider";
+  bool enabled = 1;
+  string read_header_timeout = 3;
+  string read_timeout = 4;
+  string idle_timeout = 5;
+  int32 failover_errors = 6;
+  int64 max_request_bytes = 7;
+  int32 watch_buffer_events = 8;
+  // listen is the proxy's "host:port" listen address, reached by every
+  // scenario through its own network gateway.
+  string listen = 9;
+  // allowed_paths are the request paths, relative to a provider's base URL,
+  // an actor may call.
+  repeated string allowed_paths = 10;
+}

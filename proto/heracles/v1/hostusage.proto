@@ -1,0 +1,40 @@
+// Heracles host resource-usage contract, version 1.
+//
+// HostUsageService reports how busy the host machine is: host-wide CPU and
+// memory. It reads no scenario state and has no side effects. It mirrors
+// backend/orchestration/hostusage.Service.
+syntax = "proto3";
+
+package heracles.v1;
+
+// HostUsageService reports host-wide CPU and memory usage.
+service HostUsageService {
+  // Sample takes one CPU and memory snapshot. It blocks for the configured
+  // CPU sample window (host_usage.sample_window) between two /proc/stat
+  // reads; clients poll it.
+  rpc Sample(SampleRequest) returns (HostUsage);
+}
+
+// SampleRequest is the (empty) request for Sample.
+message SampleRequest {}
+
+// HostUsage is one host-wide CPU/memory usage snapshot.
+message HostUsage {
+  // cpu_percent is the aggregate busy time across all cores, as a percentage
+  // (100 means every core fully busy on average).
+  double cpu_percent = 1;
+  // cpu_cores is the per-core breakdown, ordered by index.
+  repeated CPUCore cpu_cores = 2;
+  // mem_used_bytes and mem_total_bytes are the host's current and total memory.
+  uint64 mem_used_bytes = 3;
+  uint64 mem_total_bytes = 4;
+}
+
+// CPUCore is one logical CPU core's usage as a percentage of that core's
+// capacity over the sampled window.
+message CPUCore {
+  // index is the core's number.
+  int32 index = 1;
+  // percent is the core's busy time as a percentage of the sampled window.
+  double percent = 2;
+}

@@ -1,0 +1,15 @@
+# buf module of the Heracles contract: proto/ is the module root, so
+# heracles/v1/control.proto is imported as "heracles/v1/control.proto".
+version: v2
+modules:
+  - path: .
+lint:
+  use:
+    - STANDARD
+  except:
+    # Build, Deploy, Destroy and Events all stream the same Event message.
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE
+breaking:
+  use:
+    - FILE

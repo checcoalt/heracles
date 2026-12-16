@@ -1,0 +1,133 @@
+package api
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync/atomic"
+
+	"heracles/backend/logging"
+)
+
+// OriginPolicy is the request-provenance policy in force on the whole
+// server while the GitHub integration is active. It is not
+// authentication: it keeps web pages the operator opens from reaching an
+// API that has none.
+//
+//   - The Host header must be one an allowed origin implies, exactly.
+//   - An Origin header must be exactly one allowed origin.
+//   - A request without Origin passes unless Sec-Fetch-Site says it is
+//     cross-origin.
+//
+// X-Forwarded-* headers are never read. Refusals of each reason are logged
+// at the 1st, 2nd, 4th, 8th... occurrence, with the running count.
+type OriginPolicy struct {
+	origins map[string]bool
+	hosts   map[string]bool
+	logger  *slog.Logger
+	// refused counts the refusals of each reason since the policy was built.
+	refused [refusalReasons]atomic.Uint64
+}
+
+// refusalReason is why a request breaks the policy.
+type refusalReason int
+
+// The reasons a request is refused; refusalReasons is their count.
+const (
+	refusalNone refusalReason = iota
+	refusalUnexpectedHost
+	refusalRepeatedOrigin
+	refusalOriginNotAllowed
+	refusalCrossOriginWithoutOrigin
+	refusalReasons
+)
+
+// refusalText is each reason as the refusal body and the log name it.
+var refusalText = [refusalReasons]string{
+	refusalUnexpectedHost:           "unexpected Host",
+	refusalRepeatedOrigin:           "more than one Origin header",
+	refusalOriginNotAllowed:         "origin not allowed",
+	refusalCrossOriginWithoutOrigin: "cross-origin request without an Origin header",
+}
+
+// NewOriginPolicy builds the policy from the canonical allowed origins and
+// the Host headers they imply (config.API.AllowedOriginSet).
+func NewOriginPolicy(origins, hosts []string, logger *slog.Logger) *OriginPolicy {
+	p := &OriginPolicy{origins: map[string]bool{}, hosts: map[string]bool{}, logger: logging.WithComponent(logger, "api")}
+	for _, o := range origins {
+		p.origins[o] = true
+	}
+	for _, h := range hosts {
+		p.hosts[h] = true
+	}
+	return p
+}
+
+// Wrap applies the policy in front of next.
+func (p *OriginPolicy) Wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if reason := p.refusal(r); reason != refusalNone {
+			p.logRefusal(reason, r)
+			refuse(w, r, refusalText[reason])
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// logRefusal counts a refusal and logs it when the count of its reason is a
+// power of two, so the log grows logarithmically with a flood of refusals.
+func (p *OriginPolicy) logRefusal(reason refusalReason, r *http.Request) {
+	n := p.refused[reason].Add(1)
+	if n&(n-1) != 0 {
+		return
+	}
+	p.logger.Warn("request refused by the local exposure policy; logged at the 1st, 2nd, 4th, 8th... refusal of each reason", "reason", refusalText[reason], "refusals", n, "method", r.Method, "path", r.URL.Path, "host", r.Host, "origin", r.Header.Get("Origin"))
+}
+
+// refusal names why r breaks the policy, or returns refusalNone.
+func (p *OriginPolicy) refusal(r *http.Request) refusalReason {
+	if !p.hosts[strings.ToLower(r.Host)] {
+		return refusalUnexpectedHost
+	}
+	origins := r.Header.Values("Origin")
+	switch {
+	case len(origins) > 1:
+		return refusalRepeatedOrigin
+	case len(origins) == 1:
+		if !p.origins[strings.ToLower(origins[0])] {
+			return refusalOriginNotAllowed
+		}
+	default:
+		switch r.Header.Get("Sec-Fetch-Site") {
+		case "cross-site", "same-site":
+			return refusalCrossOriginWithoutOrigin
+		}
+	}
+	return refusalNone
+}
+
+// refuse answers 403. A Connect RPC gets a Connect error body, so its client
+// reports permission_denied with the policy's reason; anything else gets
+// plain text.
+func refuse(w http.ResponseWriter, r *http.Request, reason string) {
+	message := "request refused by the local exposure policy: " + reason
+	if strings.HasPrefix(r.URL.Path, "/heracles.v1.") {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": "permission_denied", "message": message})
+		return
+	}
+	http.Error(w, message, http.StatusForbidden)
+}
+
+// NoStore marks every response of handler as not storable by any cache:
+// GitHubService answers carry session state and CSRF tokens.
+func NoStore(path string, handler http.Handler) (string, http.Handler) {
+	return path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+		handler.ServeHTTP(w, r)
+	})
+}

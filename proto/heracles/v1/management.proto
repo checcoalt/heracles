@@ -1,0 +1,1185 @@
+// Heracles scenario-management contract, version 1.
+//
+// ManagementService moves a scenario's sources at rest: archives in and out,
+// the topology, the scenario's files, the shared node-type, protocol and VM
+// image libraries. It never touches a running scenario; ControlService does.
+// Large payloads stream in chunks on the wire only: the backend hands the
+// domain a plain reader.
+//
+// Source revisions. Every read of an existing scenario's sources returns the
+// opaque revision its content belongs to, and every mutation of one carries
+// the revision the client last saw in expected_revision and returns the
+// revision it produced. A mutation without an expected revision fails with
+// INVALID_ARGUMENT; one whose revision is no longer current (the sources
+// changed, or the backend restarted) fails with ABORTED and writes nothing.
+// Both carry a SourceConflict error detail naming the reason. A revision is
+// scenario-wide: a write to any of a scenario's sources, or a change to a
+// shared node type it uses, produces a new one. A conflict never returns the
+// current revision: a client resolves it by reloading what it shows.
+syntax = "proto3";
+
+package heracles.v1;
+
+import "google/protobuf/timestamp.proto";
+import "heracles/v1/topology.proto";
+
+// ManagementService is the client-facing surface for scenario source packaging
+// and topology editing. Its methods are the allowlist of source movement and
+// authoring: take a scenario out as a self-contained archive, bring one back
+// in, and read or replace its nodes and links.
+service ManagementService {
+  // Export packages a scenario's source into a single self-contained gzip'd tar
+  // archive and streams it back in order. The archive inlines every node type
+  // the scenario references, so it resolves without the shared library. The
+  // scenario's own source on disk is left untouched.
+  rpc Export(ExportRequest) returns (stream ExportResponse);
+  // BeginUpload opens an upload session for one large payload (a scenario
+  // archive to import, or a disk image for the shared vm/ library) and
+  // returns the session's id and the largest chunk AppendUpload accepts. It
+  // checks the target first (a valid id or file name not taken yet), so a
+  // doomed upload fails before any byte is sent. Uploads are a session of
+  // unary calls because a browser cannot send a client-streaming request.
+  rpc BeginUpload(BeginUploadRequest) returns (BeginUploadResponse);
+  // AppendUpload adds the next slice of a session's payload. offset must
+  // equal the number of bytes the session already holds, so a retried or
+  // reordered call is refused instead of corrupting the payload. A session
+  // with no AppendUpload for management.upload_ttl is dropped.
+  rpc AppendUpload(AppendUploadRequest) returns (AppendUploadResponse);
+  // CommitUpload closes a session and hands its whole payload to the target:
+  // an archive is unpacked as a new scenario (atomically -- the scenario
+  // appears only once it has unpacked and validated whole), a disk image is
+  // stored in the vm/ library. Neither overwrites an existing target. The
+  // session is gone afterwards, whether or not the commit succeeded.
+  rpc CommitUpload(CommitUploadRequest) returns (CommitUploadResponse);
+  // AbortUpload drops a session and deletes the bytes it staged, for a
+  // client that gives up on an upload midway.
+  rpc AbortUpload(AbortUploadRequest) returns (AbortUploadResponse);
+  // CreateScenario scaffolds a new scenario: an empty one, a minimal
+  // descriptor with no nodes, links or signals ready to be filled in from the
+  // topology editor, or a copy of a tutorial template. It refuses to
+  // overwrite an existing scenario.
+  rpc CreateScenario(CreateScenarioRequest) returns (CreateScenarioResponse);
+  // DuplicateScenario copies a scenario's sources, as they are at
+  // expected_revision, under a new id and name; the source may be deployed.
+  // The copy is a scenario of its own: it has no link to a repository and no
+  // history, no runtime state (builds, observed runs, logs), and none of the
+  // source's stored secrets, each one being the "[REDACTED]" placeholder an
+  // Export without include_secrets writes. It appears only once it is
+  // complete, and never overwrites an existing scenario (ALREADY_EXISTS).
+  rpc DuplicateScenario(DuplicateScenarioRequest) returns (DuplicateScenarioResponse);
+  // GetTopology reads a scenario's current signals, nodes and links, with
+  // the source revision they belong to (Topology.revision).
+  rpc GetTopology(GetTopologyRequest) returns (Topology);
+  // PutTopology validates and replaces a scenario's signals, nodes and links,
+  // leaving its id untouched, provided expected_revision is current. It is
+  // atomic: a scenario that fails validation is left as it was. Validation is
+  // the editing contract, not deploy readiness: a draft that Deploy would
+  // still refuse is saved.
+  rpc PutTopology(PutTopologyRequest) returns (PutTopologyResponse);
+  // PreviewNetworkScript renders a network_device config into the script a
+  // deploy would run for it, touching no scenario or session state.
+  rpc PreviewNetworkScript(PreviewNetworkScriptRequest) returns (PreviewNetworkScriptResponse);
+  // Delete removes a scenario's source from the backend entirely, provided
+  // expected_revision is current. It refuses to delete a scenario that is
+  // deployed in any phase -- starting, running, paused, or stopping
+  // (FAILED_PRECONDITION; destroy it first). A scenario linked to a
+  // repository (vcs.proto) holds a local history that goes with it: the
+  // request must carry the removal_token of a
+  // VersionControlService.InspectRemoval of that very state, or the delete
+  // is refused with FAILED_PRECONDITION and a VersionControlError
+  // HISTORY_LOSS_UNACKNOWLEDGED detail, so consenting to the delete and
+  // consenting to losing commits are two distinct acts.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // UpdateMetadata replaces a scenario's description and icon,
+  // leaving its id, name, and topology untouched. It is atomic: a scenario
+  // that fails validation is left as it was.
+  rpc UpdateMetadata(UpdateMetadataRequest) returns (UpdateMetadataResponse);
+  // WatchScenario streams a scenario's source revisions, so a client learns
+  // that another client saved and can read the new state. The first event
+  // carries the current revision and no parts. Then an event follows every
+  // change made through the backend: a topology, metadata or file write, a
+  // version-control operation that moves the sources, a change to a shared
+  // node type the scenario uses. Events coalesce: a client that reads slowly
+  // gets one event with the latest revision and the union of the parts
+  // changed since its last event, never a stale revision and never a closed
+  // stream; two consecutive events never carry the same revision. A change
+  // made outside the backend is not streamed (a read or a write reports it).
+  // A scenario takes at most 16 watchers, the backend 256
+  // (RESOURCE_EXHAUSTED). An unknown scenario is NOT_FOUND. The stream ends
+  // with NOT_FOUND when the scenario is deleted, and like every stream when
+  // the client disconnects or the backend shuts down.
+  rpc WatchScenario(WatchScenarioRequest) returns (stream ScenarioChangedEvent);
+  // ListNodeTypes returns every node type in the shared library (config's
+  // [paths] node_types_dir), grouped by the domain subfolder ("category") it
+  // lives under. With scenario_id set, a type also checks that scenario's
+  // own src/nodes/ first, the same local-first resolution its topology
+  // load/save already uses -- see ListNodeTypesRequest's own doc comment.
+  rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
+  // WatchNodeTypes streams an event whenever a node type changes on disk:
+  // the shared library, or (with scenario_id set) that scenario's own
+  // src/nodes/, including edits made outside this API. It works whether or
+  // not the scenario is deployed, and ends only when the client disconnects.
+  rpc WatchNodeTypes(WatchNodeTypesRequest) returns (stream NodeTypeChangedEvent);
+  // CreateNodeType adds a user-authored node type to the shared library's
+  // writable custom category, validated whole before anything is written.
+  // It refuses an id any library type already has, framework types
+  // included: types resolve by id alone.
+  rpc CreateNodeType(CreateNodeTypeRequest) returns (CreateNodeTypeResponse);
+  // UpdateNodeType validates and replaces a user-authored node type's body,
+  // provided expected_revision is the type's current revision
+  // (NodeType.revision): a request without one fails with INVALID_ARGUMENT,
+  // and one whose revision is no longer current (the type changed since the
+  // client read it) fails with ABORTED and writes nothing. Only a type in the
+  // custom category can be updated; a framework type is reported as not
+  // found, never modified. Scenarios pick the new definition up on their
+  // next load.
+  rpc UpdateNodeType(UpdateNodeTypeRequest) returns (UpdateNodeTypeResponse);
+  // RenderNodeType returns the YAML a CreateNodeType or UpdateNodeType of
+  // the same id and node would store, and writes nothing. It refuses what
+  // they refuse as invalid, with the same INVALID_ARGUMENT messages; it does
+  // not check that the id is free or that a revision is current.
+  rpc RenderNodeType(RenderNodeTypeRequest) returns (RenderNodeTypeResponse);
+  // DeleteNodeType removes a user-authored node type from the custom
+  // category, provided expected_revision is the type's current revision,
+  // with UpdateNodeType's errors and restriction. It does not chase
+  // references: a scenario still referencing the type fails its next load
+  // with a clear unknown-type error.
+  rpc DeleteNodeType(DeleteNodeTypeRequest) returns (DeleteNodeTypeResponse);
+  // ListProtocolTypes returns every protocol descriptor in the shared library
+  // (config's [paths] protocol_types_dir): the roles a protocol offers, its
+  // per-instance config fields, and its signal schema; what a config editor
+  // needs to render one widget per field, never the codec.
+  rpc ListProtocolTypes(ListProtocolTypesRequest) returns (ListProtocolTypesResponse);
+  // GetScenarioFile reads one text file (a plant or controller script, or a
+  // network device's shell script) at a path relative to the scenario's src/
+  // directory, which must resolve under src/files/.
+  rpc GetScenarioFile(GetScenarioFileRequest) returns (GetScenarioFileResponse);
+  // PutScenarioFile writes one authored script file's content, creating
+  // src/files/ if it does not yet exist. Same path restriction as
+  // GetScenarioFile; content past the server's configured size cap is
+  // rejected.
+  rpc PutScenarioFile(PutScenarioFileRequest) returns (PutScenarioFileResponse);
+  // ListOpenPlcVariables lists the located variables an OpenPLC program
+  // declares -- name, address, type, and whether the Heracles bridge can map
+  // it -- so an openplc node's io map can take them from the program. path is
+  // relative to src/files/, like DownloadScenarioFile's, and names an OpenPLC
+  // Editor v4.3 project, compiled first, or a program it compiled; any other
+  // file, or a project that does not compile, is INVALID_ARGUMENT.
+  rpc ListOpenPlcVariables(ListOpenPlcVariablesRequest) returns (ListOpenPlcVariablesResponse);
+  // ListNodeSignals returns the signals a node declares in its code, read
+  // from the scenario's sources at rest: a script's SENSORS and ACTUATORS or
+  // INPUTS and OUTPUTS constants, an FMU's input and output variables, an
+  // OpenPLC program's supported located variables (or a legacy io map). A
+  // node the scenario lacks is NOT_FOUND; code that does not say (no
+  // constants, a malformed literal, an unreadable FMU or program, a legacy
+  // list that disagrees with the code) is FAILED_PRECONDITION.
+  rpc ListNodeSignals(ListNodeSignalsRequest) returns (ListNodeSignalsResponse);
+  // DownloadScenarioFile streams one file's raw bytes from a scenario's
+  // src/files/ (path relative to it), in fixed chunks like Export.
+  rpc DownloadScenarioFile(DownloadScenarioFileRequest) returns (stream DownloadScenarioFileResponse);
+  // ListScenarioFiles lists every file and directory under a scenario's
+  // src/files/ -- the one subtree a scenario's own file-manager UI may
+  // browse -- recursively, in a stable order.
+  rpc ListScenarioFiles(ListScenarioFilesRequest) returns (ListScenarioFilesResponse);
+  // UploadScenarioFile stores a file into a scenario's src/files/, creating
+  // missing parent directories and overwriting a file at that path. Unlike
+  // PutScenarioFile it takes binary content; one message suffices since
+  // management.max_file_bytes caps it.
+  rpc UploadScenarioFile(UploadScenarioFileRequest) returns (UploadScenarioFileResponse);
+  // DeleteScenarioFile removes one file, or one empty directory, from a
+  // scenario's src/files/. It refuses to remove a non-empty directory.
+  rpc DeleteScenarioFile(DeleteScenarioFileRequest) returns (DeleteScenarioFileResponse);
+  // MakeScenarioDirectory creates one empty directory under a scenario's
+  // src/files/, including any missing parents. It refuses to overwrite a
+  // path that already exists.
+  rpc MakeScenarioDirectory(MakeScenarioDirectoryRequest) returns (MakeScenarioDirectoryResponse);
+  // RenameScenarioFile moves one file or directory under a scenario's
+  // src/files/ from old_path to new_path -- a rename in place and a move to
+  // another directory are the same operation, distinguished only by whether
+  // the parent changes. It refuses to overwrite a path that already exists.
+  rpc RenameScenarioFile(RenameScenarioFileRequest) returns (RenameScenarioFileResponse);
+  // ListVMImages returns every disk image in the shared vm/ library (config's
+  // [paths] vm_dir): the flat, global directory a vm node's `disk` field
+  // names by file name. Each image says what it is (its format, read from
+  // its first bytes), what a vm node can use it as and, when a use is
+  // missing, why and what fixes it, then the node types and scenarios that
+  // use it. An image that cannot be read is listed as unreadable and never
+  // fails the listing. The response also carries the library's folder, its
+  // filesystem's size and free space, the largest image an upload may store
+  // and whether the host can run vm nodes under KVM.
+  rpc ListVMImages(ListVMImagesRequest) returns (ListVMImagesResponse);
+  // InspectVMImage judges a file before it is uploaded to the vm/ library:
+  // from its first bytes it returns the verdict ListVMImages gives a stored
+  // image (format, virtual size, uses, problem, fix), and from the name the
+  // upload would get, whether BeginUpload would accept it. A name that is
+  // invalid or taken is reported in the response, never as an error, so a
+  // client shows the verdict and the name's problem together. The header
+  // is at most 65536 bytes (64 KiB), all a verdict reads: the first 64 KiB
+  // of the file, or the whole file when it is shorter; a longer one fails
+  // with INVALID_ARGUMENT. Nothing is stored.
+  rpc InspectVMImage(InspectVMImageRequest) returns (InspectVMImageResponse);
+  // DeleteVMImage removes a disk image from the shared vm/ library. It does
+  // not chase references: a scenario with a node still naming the image is
+  // refused its next deploy, and ControlService.CheckScenario reports it
+  // (vm_image_missing).
+  rpc DeleteVMImage(DeleteVMImageRequest) returns (DeleteVMImageResponse);
+}
+
+// ExportRequest names the scenario to package.
+message ExportRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // include_secrets puts the authored secrets this host stores into the
+  // archive in clear. When false, each one is the "[REDACTED]" placeholder,
+  // except a model provider key marked export_key.
+  bool include_secrets = 2;
+}
+
+// ExportResponse carries one ordered slice of the archive byte stream. The
+// client concatenates the chunks in arrival order to reconstruct the .tar.gz.
+// The archive is one consistent snapshot of the scenario's source; a stream
+// that ends in an error must be discarded whole.
+message ExportResponse {
+  // chunk is the next slice of the gzip'd tar archive.
+  bytes chunk = 1;
+}
+
+// BeginUploadRequest names what the upload's payload becomes on commit.
+message BeginUploadRequest {
+  // target selects the payload's destination; exactly one must be set.
+  oneof target {
+    // scenario_import unpacks the payload, a previously exported gzip'd tar
+    // archive, as a new scenario.
+    ScenarioImportTarget scenario_import = 1;
+    // vm_image stores the payload as a new disk image in the vm/ library.
+    VMImageTarget vm_image = 2;
+  }
+}
+
+// ScenarioImportTarget names the scenario an imported archive creates.
+message ScenarioImportTarget {
+  // scenario_id is the new scenario's identifier.
+  string scenario_id = 1;
+}
+
+// VMImageTarget names the disk image an upload creates.
+message VMImageTarget {
+  // name is the image's file name under the vm/ library.
+  string name = 1;
+}
+
+// BeginUploadResponse identifies the new session.
+message BeginUploadResponse {
+  // upload_id names the session in AppendUpload, CommitUpload and
+  // AbortUpload.
+  string upload_id = 1;
+  // chunk_bytes is the largest chunk AppendUpload accepts
+  // (management.upload_chunk_bytes).
+  int64 chunk_bytes = 2;
+}
+
+// AppendUploadRequest carries the next slice of a session's payload.
+message AppendUploadRequest {
+  // upload_id is the session's identifier, from BeginUpload.
+  string upload_id = 1;
+  // offset is where chunk starts in the payload; it must equal the number of
+  // bytes the session already holds.
+  int64 offset = 2;
+  // chunk is the next slice of the payload, at most chunk_bytes long.
+  bytes chunk = 3;
+}
+
+// AppendUploadResponse reports how much of the payload the session holds.
+message AppendUploadResponse {
+  // received_bytes is the session's payload size after this chunk: the
+  // offset the next AppendUpload must carry.
+  int64 received_bytes = 1;
+}
+
+// CommitUploadRequest names the session to commit.
+message CommitUploadRequest {
+  // upload_id is the session's identifier, from BeginUpload.
+  string upload_id = 1;
+}
+
+// CommitUploadResponse is the (empty) reply for CommitUpload; success is the
+// absence of an error, and the new scenario or disk image is then visible
+// through ControlService.List or ListVMImages.
+message CommitUploadResponse {}
+
+// AbortUploadRequest names the session to drop.
+message AbortUploadRequest {
+  // upload_id is the session's identifier, from BeginUpload.
+  string upload_id = 1;
+}
+
+// AbortUploadResponse is the (empty) reply for AbortUpload; success is the
+// absence of an error.
+message AbortUploadResponse {}
+
+// CreateScenarioRequest names the new scenario and carries its display
+// metadata, the fields UpdateMetadata edits later.
+message CreateScenarioRequest {
+  // scenario_id is the new scenario's identifier; it becomes its directory
+  // name under the scenarios root.
+  string scenario_id = 1;
+  // name is the scenario's human-readable display name; empty means a client
+  // should fall back to scenario_id.
+  string name = 2;
+  // description is the scenario's human-readable summary; optional.
+  string description = 3;
+  // icon is a Lucide icon id the client renders for the scenario; empty
+  // means the client falls back to its default icon.
+  string icon = 4;
+  // template, when set, is the id of a tutorial template
+  // (TutorialService.GetTemplate) the scenario starts as a copy of, under
+  // the name, description and icon above; empty creates an empty scenario.
+  // An id no tutorial chapter embeds is NOT_FOUND.
+  string template = 5;
+}
+
+// CreateScenarioResponse is the reply for CreateScenario; the new scenario is
+// then visible through ControlService.List.
+message CreateScenarioResponse {
+  // revision is the new scenario's first source revision.
+  string revision = 1;
+}
+
+// DuplicateScenarioRequest names the scenario to copy and the copy.
+message DuplicateScenarioRequest {
+  // scenario_id is the identifier of the scenario to copy.
+  string scenario_id = 1;
+  // expected_revision is the source revision of scenario_id the client last
+  // saw (for example a ControlService.List summary's); required.
+  string expected_revision = 2;
+  // id is the copy's identifier, under CreateScenarioRequest.scenario_id's
+  // rules.
+  string id = 3;
+  // name is the copy's human-readable display name; empty means a client
+  // should fall back to id.
+  string name = 4;
+}
+
+// DuplicateScenarioResponse is the reply for DuplicateScenario; the copy is
+// then visible through ControlService.List.
+message DuplicateScenarioResponse {
+  // revision is the copy's first source revision.
+  string revision = 1;
+}
+
+// GetTopologyRequest names the scenario whose topology to read.
+message GetTopologyRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// PutTopologyRequest names the scenario to update and carries its full
+// replacement topology; PutTopology is a whole-document replace, not a
+// per-node patch.
+message PutTopologyRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // topology is the complete set of nodes and links to write.
+  Topology topology = 2;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 3;
+}
+
+// PutTopologyResponse is the reply for PutTopology.
+message PutTopologyResponse {
+  // revision is the source revision the write produced.
+  string revision = 1;
+}
+
+// PreviewNetworkScriptRequest carries the network_device config to compile.
+// Stateless: no scenario_id, since compiling a config touches nothing on
+// disk and needs no scenario context.
+message PreviewNetworkScriptRequest {
+  NetworkDeviceConfig network_device = 1;
+}
+
+// PreviewNetworkScriptResponse carries the compiled shell script text.
+message PreviewNetworkScriptResponse {
+  string script = 1;
+}
+
+// DeleteRequest names the scenario to remove.
+message DeleteRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // expected_revision is the source revision the client last saw (for
+  // example a ControlService.List summary's); required.
+  string expected_revision = 2;
+  reserved 3;
+  reserved "acknowledge_history_loss";
+
+  // removal_token is the token of a VersionControlService.InspectRemoval of
+  // this very state; required for a scenario linked to a repository
+  // (HISTORY_LOSS_UNACKNOWLEDGED without it, REMOVAL_STALE when the state
+  // changed since). A verified recovery archive is written before anything
+  // is deleted (RECOVERY_FAILED otherwise); a push or pull request still to
+  // verify refuses the delete (REMOTE_OPERATION_PENDING). For an unlinked
+  // scenario it may be empty; when given it must still match the summary.
+  // Whatever the scenario, an editing session open on it from another
+  // context, or the caller's own with unsaved work, refuses the delete
+  // (EDITING_IN_PROGRESS; editing.proto).
+  string removal_token = 4;
+  // editing_session is the caller's own editing session on the scenario
+  // (editing.proto), when the delete is asked from the editor; empty from
+  // the scenario list.
+  string editing_session = 5;
+}
+
+// DeleteResponse is the (empty) reply for Delete; success is the absence of
+// an error.
+message DeleteResponse {
+  // recovery names the recovery archive written before a linked scenario
+  // was deleted (VersionControlService.RestoreRecovery brings it back);
+  // empty for an unlinked scenario.
+  string recovery = 1;
+}
+
+// UpdateMetadataRequest names the scenario to update and carries its new
+// description and icon. Every field replaces the current value; an empty
+// string clears it.
+message UpdateMetadataRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // description is the scenario's human-readable summary; empty clears it.
+  string description = 2;
+  // icon is a Lucide icon id the client renders for the scenario; empty
+  // clears it.
+  string icon = 3;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 4;
+}
+
+// UpdateMetadataResponse is the reply for UpdateMetadata.
+message UpdateMetadataResponse {
+  // revision is the source revision the write produced.
+  string revision = 1;
+}
+
+// ListNodeTypesRequest optionally scopes the listing to one scenario:
+// scenario_id, when set, resolves each type the same local-first way that
+// scenario's own topology load/save already does (its own src/nodes/ before
+// the shared library), so the list agrees with what that scenario's placed
+// instances actually inherit from. Empty means no scenario context (e.g.
+// the My Nodes library editor, which manages the shared library directly).
+message ListNodeTypesRequest {
+  string scenario_id = 1;
+}
+
+// WatchScenarioRequest names the scenario whose sources to watch.
+message WatchScenarioRequest {
+  string scenario_id = 1;
+}
+
+// ScenarioChangedEvent is one step of a watched scenario's sources.
+message ScenarioChangedEvent {
+  // revision is the scenario's source revision after the change, as reads
+  // return it and mutations expect it.
+  string revision = 1;
+  // parts are the areas that changed since the previous event, each once,
+  // in enum order; empty in the first event.
+  repeated ScenarioSourcePart parts = 2;
+}
+
+// ScenarioSourcePart is an area of a scenario's sources an event reports
+// changed, so a client reads only what it shows.
+enum ScenarioSourcePart {
+  SCENARIO_SOURCE_PART_UNSPECIFIED = 0;
+  // The descriptor, scenario.yaml: the topology or the metadata.
+  SCENARIO_SOURCE_PART_DESCRIPTOR = 1;
+  // The scenario's files, under src/files/.
+  SCENARIO_SOURCE_PART_FILES = 2;
+  // The scenario's own node types under src/nodes/, or a shared node type
+  // its nodes use.
+  SCENARIO_SOURCE_PART_NODE_TYPES = 3;
+  // Anything else under src/, or the scenario's identity.
+  SCENARIO_SOURCE_PART_OTHER = 4;
+}
+
+// ListNodeTypesResponse carries every node type in the shared library.
+message ListNodeTypesResponse {
+  repeated NodeType types = 1;
+}
+
+// WatchNodeTypesRequest optionally scopes the stream to one scenario's own
+// local overrides in addition to the shared library; empty means the
+// shared library only (e.g. the My Nodes library editor).
+message WatchNodeTypesRequest {
+  string scenario_id = 1;
+}
+
+// NodeTypeChangedEvent reports that one node type changed on disk.
+// scenario_id is empty for a shared-library change (relevant to every open
+// canvas) or set for a change under that one scenario's own src/nodes/
+// (relevant only to a canvas open on that scenario).
+message NodeTypeChangedEvent {
+  string type_id = 1;
+  string scenario_id = 2;
+}
+
+// NodeType is one reusable node body in the shared library, keyed by the id a
+// scenario's `type:` field references.
+message NodeType {
+  // id is the type's identifier, e.g. "kali" for nodes/attack/kali.yaml.
+  string id = 1;
+  // category is the domain subfolder the type lives under ("" if it sits
+  // directly under the library root).
+  string category = 2;
+  // node is the type's node body: runtime, image/plant/controller/vm source,
+  // protocol bindings, and ui metadata. It carries no name (a scenario node
+  // that references this type supplies its own).
+  Node node = 3;
+  // catalog is the type's suggested-package catalog for the image builder, or
+  // unset when the descriptor declares none. Authoring metadata only: the
+  // framework never reads it to build or deploy.
+  PackageCatalog catalog = 4;
+  // revision is an opaque digest of the type file's content, the expected
+  // revision an UpdateNodeType of this type must carry.
+  string revision = 5;
+}
+
+// PackageCatalog is a buildable node type's suggested-package catalog: named
+// UI sections (categories) plus the flat list of packages they group
+// (entries) a graphical image builder offers as toggles when a node's
+// `packages` image source is edited.
+message PackageCatalog {
+  // version is the catalog schema version the descriptor declares.
+  int32 version = 1;
+  // categories are the UI sections offered as toggle groups, in descriptor
+  // order. Metadata only -- their packages live in entries, tagged by
+  // category id, not nested here.
+  repeated PackageCategory categories = 2;
+  // entries are every apt/pip package across the whole catalog, each tagged
+  // with which category it belongs to and which ecosystem installs it.
+  repeated PackageEntry entries = 3;
+}
+
+// PackageCategory is one named UI section a PackageCatalog groups packages
+// into (e.g. "Traffic & Capture").
+message PackageCategory {
+  // id is the category's stable identifier, unique within its catalog.
+  string id = 1;
+  // label is the category's human-readable name, shown on the toggle group.
+  string label = 2;
+}
+
+// PackageEcosystem is which package manager installs a PackageEntry.
+enum PackageEcosystem {
+  PACKAGE_ECOSYSTEM_UNSPECIFIED = 0;
+  PACKAGE_ECOSYSTEM_APT = 1;
+  PACKAGE_ECOSYSTEM_PIP = 2;
+}
+
+// PackageEntry is one package a PackageCatalog offers as a toggle, tagged by
+// which PackageCategory section it belongs to and which ecosystem installs
+// it -- both explicit fields, not inferred from which list/array it sits in.
+message PackageEntry {
+  // name is the apt/pip package name to add.
+  string name = 1;
+  // category is the PackageCategory.id this entry belongs to, in the same
+  // catalog.
+  string category = 2;
+  // ecosystem is which package manager installs name.
+  PackageEcosystem ecosystem = 3;
+  // default marks this one package selected by default when the node is
+  // first placed -- a per-package choice, not a whole-category one.
+  bool default = 4;
+  // requires_cap lists the Linux capabilities this package needs at runtime
+  // beyond the framework's secure-by-default "drop everything" -- not to
+  // install it, only to function once running. Authoring metadata only: the
+  // framework never grants these on its own; the image-builder UI surfaces
+  // them so an author adds them to the node's own security.cap_add
+  // deliberately.
+  repeated Capability requires_cap = 5;
+}
+
+// CreateNodeTypeRequest names the new type and carries its full definition.
+message CreateNodeTypeRequest {
+  // id is the new type's identifier (snake_case, starting with a lowercase
+  // letter, at most 63 characters); it becomes the id a scenario's `type:`
+  // field references and the file name under the library's custom category.
+  string id = 1;
+  reserved 2;
+  reserved "body";
+  // node is the complete type definition: runtime, image source, runtime
+  // blocks, ui metadata. Its name is ignored -- a type file carries none, the
+  // referencing scenario node supplies it -- and the server renders the stored
+  // YAML, so the on-disk format has one author.
+  Node node = 3;
+}
+
+// CreateNodeTypeResponse is the (empty) reply for CreateNodeType; success is
+// the absence of an error, and the new type is then visible through
+// ListNodeTypes under the custom category.
+message CreateNodeTypeResponse {}
+
+// UpdateNodeTypeRequest names the user-authored type to replace and carries
+// its full new definition; this is a whole-document replace, not a patch.
+message UpdateNodeTypeRequest {
+  // id is the type's identifier under the custom category.
+  string id = 1;
+  reserved 2;
+  reserved "body";
+  // node is the complete replacement definition; same rules as
+  // CreateNodeTypeRequest.node.
+  Node node = 3;
+  // expected_revision is the NodeType.revision the client last saw; required.
+  string expected_revision = 4;
+}
+
+// UpdateNodeTypeResponse is the reply for UpdateNodeType.
+message UpdateNodeTypeResponse {
+  // revision is the type's revision after the write.
+  string revision = 1;
+}
+
+// RenderNodeTypeRequest carries the type definition to render.
+message RenderNodeTypeRequest {
+  // id is the type's identifier, under CreateNodeTypeRequest.id's rules. When
+  // it names an existing user-authored type the answer is what an
+  // UpdateNodeType of it would store, otherwise what a CreateNodeType would.
+  string id = 1;
+  // node is the complete type definition; same rules as
+  // CreateNodeTypeRequest.node.
+  Node node = 2;
+}
+
+// RenderNodeTypeResponse carries the rendered type file.
+message RenderNodeTypeResponse {
+  // yaml is the text of the type's <id>.yaml file as a save would write it,
+  // except that a secret sent as the "[REDACTED]" placeholder stays the
+  // placeholder: a stored secret is never returned.
+  string yaml = 1;
+}
+
+// DeleteNodeTypeRequest names the user-authored type to remove.
+message DeleteNodeTypeRequest {
+  // id is the type's identifier under the custom category.
+  string id = 1;
+  // expected_revision is the NodeType.revision the client last saw; required.
+  string expected_revision = 2;
+}
+
+// DeleteNodeTypeResponse is the (empty) reply for DeleteNodeType; success is
+// the absence of an error.
+message DeleteNodeTypeResponse {}
+
+// ListProtocolTypesRequest takes no parameters: the shared protocol library is
+// not scoped to a scenario.
+message ListProtocolTypesRequest {}
+
+// ListProtocolTypesResponse carries every protocol descriptor in the shared
+// library.
+message ListProtocolTypesResponse {
+  repeated ProtocolType types = 1;
+}
+
+// ProtocolType is one protocol descriptor in the shared library, keyed by the
+// id a node's ProtocolBinding.protocol field references.
+message ProtocolType {
+  // id is the descriptor's identifier, e.g. "modbus_tcp" for
+  // protocols/modbus_tcp.yaml.
+  string id = 1;
+  // ui is the protocol's presentational metadata (icon, display label); the
+  // same shape a node type's ui block carries.
+  NodeUI ui = 2;
+  // runtime documents where the protocol's implementation lives in the
+  // runner; presentational only, never used to load code from this message.
+  ProtocolRuntime runtime = 3;
+  // roles are the roles this protocol offers a binding (e.g. "server",
+  // "client").
+  repeated ProtocolRole roles = 4;
+  // config is the per-instance scalar settings a binding's config map fills,
+  // rendered as a form.
+  repeated FieldSpec config = 5;
+  // signals is the schema for a binding's signals map: one row per signal, one
+  // column per field, rendered as a table.
+  ProtocolSignalSchema signals = 6;
+}
+
+// ProtocolRuntime documents where a protocol's implementation lives; it is
+// presentational only, never imported or executed from this message.
+message ProtocolRuntime {
+  string module = 1;
+  string class_name = 2;
+}
+
+// ProtocolRole is one role a protocol offers.
+message ProtocolRole {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+}
+
+// FieldSpec describes one config field or one signal-table column: the same
+// shape either place, so a UI's field-to-widget mapping has one
+// implementation.
+message FieldSpec {
+  // key is the key in the binding's config/signals map this field fills.
+  string key = 1;
+  string label = 2;
+  // kind picks the editor widget: string, integer, float, boolean, enum,
+  // duration, can_bus (a CAN bus the node is a member of) or bus_member
+  // (another member of the bus the config's can_bus field names). The backend
+  // validates only that it is one of these, and that a bus_member sits beside
+  // exactly one can_bus; it never renders anything itself.
+  string kind = 3;
+  // unit, if set, renders as a fixed label beside the input (e.g. "ms"), not
+  // part of the editable value.
+  string unit = 4;
+  // default is the default value as a string, whatever the kind, like the
+  // config and signals map values; a UI parses it per kind.
+  string default = 5;
+  bool required = 6;
+  // roles scopes the field to a subset of the protocol's roles; empty means
+  // every role.
+  repeated string roles = 7;
+  // min, max, step apply to kind "integer"/"float"; absent means unbounded.
+  optional double min = 8;
+  optional double max = 9;
+  optional double step = 10;
+  // options apply to kind "enum".
+  repeated FieldOption options = 11;
+  // pattern, if set, is a regex the field's value must match (kind "string").
+  string pattern = 12;
+}
+
+// FieldOption is one choice of a FieldSpec with kind "enum".
+message FieldOption {
+  string value = 1;
+  string label = 2;
+}
+
+// ProtocolSignalSchema describes the per-signal table a protocol's config UI
+// renders: one row per signal, one column per fields entry, composed into the
+// address string a binding's signals map entry actually carries via
+// address.template.
+message ProtocolSignalSchema {
+  string label = 1;
+  AddressSchema address = 2;
+  repeated FieldSpec fields = 3;
+}
+
+// AddressSchema documents how a signal's field values compose into the
+// address string a binding's signals map entry carries. pattern is
+// advisory: the backend's per-protocol address parser validates.
+message AddressSchema {
+  string template = 1;
+  string pattern = 2;
+}
+
+// GetScenarioFileRequest names the scenario and the script path (relative to
+// its src/ directory) to read.
+message GetScenarioFileRequest {
+  string scenario_id = 1;
+  string path = 2;
+}
+
+// GetScenarioFileResponse carries a script file's full content as text.
+message GetScenarioFileResponse {
+  string content = 1;
+  // revision is the source revision the content belongs to.
+  string revision = 2;
+}
+
+// PutScenarioFileRequest names the scenario, the script path (relative to
+// its src/ directory) to write, and the full content to write there.
+message PutScenarioFileRequest {
+  string scenario_id = 1;
+  string path = 2;
+  string content = 3;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 4;
+}
+
+// PutScenarioFileResponse is the reply for PutScenarioFile.
+message PutScenarioFileResponse {
+  // revision is the source revision the write produced.
+  string revision = 1;
+}
+
+// DownloadScenarioFileRequest names the scenario and the file path (relative
+// to its src/files/) to stream back.
+message DownloadScenarioFileRequest {
+  string scenario_id = 1;
+  string path = 2;
+}
+
+// DownloadScenarioFileResponse carries one ordered slice of the file's byte
+// stream. The client concatenates the chunks in arrival order to
+// reconstruct the file, the same convention ExportResponse uses.
+message DownloadScenarioFileResponse {
+  bytes chunk = 1;
+  // revision is the source revision the file was opened at; set on the
+  // first message only.
+  string revision = 2;
+}
+
+// ListScenarioFilesRequest names the scenario whose src/files/ to list.
+message ListScenarioFilesRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+}
+
+// ListScenarioFilesResponse carries every entry under a scenario's
+// src/files/.
+message ListScenarioFilesResponse {
+  repeated ScenarioFileEntry entries = 1;
+  // revision is the source revision the listing belongs to.
+  string revision = 2;
+}
+
+// ScenarioFileEntry is one file or directory under a scenario's src/files/.
+message ScenarioFileEntry {
+  // path is relative to src/files/ (e.g. "plc/level_pid.py").
+  string path = 1;
+  // is_dir marks a directory entry; size_bytes is 0 for one.
+  bool is_dir = 2;
+  // size_bytes is the file's size on disk; meaningless for a directory.
+  int64 size_bytes = 3;
+}
+
+// UploadScenarioFileRequest names the scenario, the target path (relative to
+// src/files/), and carries the file's full content in one message -- content
+// past management.max_file_bytes is rejected.
+message UploadScenarioFileRequest {
+  string scenario_id = 1;
+  string path = 2;
+  bytes content = 3;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 4;
+}
+
+// UploadScenarioFileResponse is the reply for UploadScenarioFile; the file is
+// then visible through ListScenarioFiles.
+message UploadScenarioFileResponse {
+  // revision is the source revision the write produced.
+  string revision = 1;
+}
+
+// DeleteScenarioFileRequest names the file or empty directory to remove.
+message DeleteScenarioFileRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // path is the target's path relative to src/files/.
+  string path = 2;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 3;
+}
+
+// DeleteScenarioFileResponse is the reply for DeleteScenarioFile.
+message DeleteScenarioFileResponse {
+  // revision is the source revision the write produced.
+  string revision = 1;
+}
+
+// MakeScenarioDirectoryRequest names the directory to create.
+message MakeScenarioDirectoryRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // path is the new directory's path relative to src/files/.
+  string path = 2;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 3;
+}
+
+// MakeScenarioDirectoryResponse is the reply for MakeScenarioDirectory.
+message MakeScenarioDirectoryResponse {
+  // revision is the source revision the write produced.
+  string revision = 1;
+}
+
+// RenameScenarioFileRequest names the file or directory to move, both paths
+// relative to src/files/.
+message RenameScenarioFileRequest {
+  // scenario_id is the scenario's identifier.
+  string scenario_id = 1;
+  // old_path is the entry's current path.
+  string old_path = 2;
+  // new_path is the entry's path after the move.
+  string new_path = 3;
+  // expected_revision is the source revision the client last saw; required.
+  string expected_revision = 4;
+}
+
+// RenameScenarioFileResponse is the reply for RenameScenarioFile.
+message RenameScenarioFileResponse {
+  // revision is the source revision the write produced.
+  string revision = 1;
+}
+
+// ListVMImagesRequest takes no parameters: the shared vm image library is not
+// scoped to a scenario.
+message ListVMImagesRequest {}
+
+// ListVMImagesResponse carries every disk image in the shared vm/ library.
+message ListVMImagesResponse {
+  repeated VMImage images = 1;
+  // free_bytes is the space an upload can still use on the filesystem
+  // holding the vm/ library.
+  int64 free_bytes = 2;
+  // max_upload_bytes is the largest disk image an upload may store
+  // (management.vm_image_max_bytes).
+  int64 max_upload_bytes = 3;
+  // total_bytes is the size of the filesystem holding the vm/ library.
+  int64 total_bytes = 4;
+  // folder is the vm/ library's directory on the host, as the configuration
+  // names it ([paths] vm_dir), for the commands a client shows.
+  string folder = 5;
+  // kvm_usable reports whether this host can run a vm node under KVM, as the
+  // diagnostics' kvm check judges the KVM device. When false, a vm node
+  // starts only with `accel: emulated`.
+  bool kvm_usable = 6;
+}
+
+// VMImage is one disk image file in the shared vm/ library, referenced by a
+// vm node's `disk` field by name alone.
+message VMImage {
+  // name is the image's file name under the vm/ library, e.g. "debian12.qcow2".
+  string name = 1;
+  // size_bytes is the file's size on disk.
+  int64 size_bytes = 2;
+  // modified_at is when the file was last modified.
+  google.protobuf.Timestamp modified_at = 3;
+  // used_by lists what names this image as a vm disk, usb image or initrd: the node
+  // types of the shared library first, then the scenarios, each sorted by
+  // id. A scenario is listed when one of its nodes, as it resolves against
+  // its type, names the image.
+  repeated VMImageUser used_by = 4;
+  // format is what the file is, read from its first bytes and never from
+  // its name; VM_IMAGE_FORMAT_UNKNOWN when it is too short to tell or could
+  // not be read.
+  VMImageFormat format = 5;
+  // format_text names the format for a person, e.g. "qcow2 v3",
+  // "ELF 32-bit i386, multiboot" or
+  // "Linux kernel (bzImage, boot protocol 2.15)".
+  string format_text = 6;
+  // virtual_size_bytes is the guest's disk size, for a qcow2; 0 when the
+  // format has none.
+  int64 virtual_size_bytes = 7;
+  // usable_as lists what a vm node can use the file as; empty when nothing.
+  repeated VMImageRole usable_as = 8;
+  // problem is one English sentence on why a use is missing, with the
+  // remedy, or on what a use the file has still needs from the node; empty
+  // when nothing needs saying. It can be set next to a non-empty usable_as
+  // (an ISO is a USB stick, never a disk; a Linux kernel needs its own
+  // initramfs).
+  string problem = 9;
+  // fix is the operation that repairs problem; unspecified when there is no
+  // problem or no single command repairs it.
+  VMImageFix fix = 10;
+  // unreadable is set when the backend could not read the file at all
+  // (permissions, a link that leaves the library, not a regular file);
+  // problem then says which.
+  bool unreadable = 11;
+}
+
+// VMImageFormat is the format of a vm/ library file.
+enum VMImageFormat {
+  VM_IMAGE_FORMAT_UNSPECIFIED = 0;
+  // VM_IMAGE_FORMAT_UNKNOWN is a file too short to tell, or one that could
+  // not be read.
+  VM_IMAGE_FORMAT_UNKNOWN = 1;
+  // VM_IMAGE_FORMAT_QCOW2 is a QEMU qcow2 disk.
+  VM_IMAGE_FORMAT_QCOW2 = 2;
+  // VM_IMAGE_FORMAT_ELF is an ELF executable, a kernel when QEMU can load
+  // it: an x86 one with a multiboot header or a PVH note.
+  VM_IMAGE_FORMAT_ELF = 3;
+  // VM_IMAGE_FORMAT_ISO is an ISO 9660 image.
+  VM_IMAGE_FORMAT_ISO = 4;
+  // VM_IMAGE_FORMAT_RAW is any file without a known signature; one that
+  // carries a multiboot header with its load addresses is also a kernel.
+  VM_IMAGE_FORMAT_RAW = 5;
+  // VM_IMAGE_FORMAT_VMDK is a VMware sparse disk.
+  VM_IMAGE_FORMAT_VMDK = 6;
+  // VM_IMAGE_FORMAT_VDI is a VirtualBox disk.
+  VM_IMAGE_FORMAT_VDI = 7;
+  // VM_IMAGE_FORMAT_VHDX is a Hyper-V disk.
+  VM_IMAGE_FORMAT_VHDX = 8;
+  // VM_IMAGE_FORMAT_GZIP is a gzip-compressed file.
+  VM_IMAGE_FORMAT_GZIP = 9;
+  // VM_IMAGE_FORMAT_XZ is an xz-compressed file.
+  VM_IMAGE_FORMAT_XZ = 10;
+  // VM_IMAGE_FORMAT_ZSTD is a zstd-compressed file.
+  VM_IMAGE_FORMAT_ZSTD = 11;
+  // VM_IMAGE_FORMAT_LINUX_KERNEL is a Linux x86 kernel image (bzImage).
+  VM_IMAGE_FORMAT_LINUX_KERNEL = 12;
+}
+
+// VMImageRole is one use a vm node can make of a vm/ library file.
+enum VMImageRole {
+  VM_IMAGE_ROLE_UNSPECIFIED = 0;
+  // VM_IMAGE_ROLE_DISK is the disk a node boots (`disk` with `boot: disk`).
+  VM_IMAGE_ROLE_DISK = 1;
+  // VM_IMAGE_ROLE_KERNEL is a kernel QEMU loads (`disk` with
+  // `boot: kernel`).
+  VM_IMAGE_ROLE_KERNEL = 2;
+  // VM_IMAGE_ROLE_USB is a USB stick (`usb_image`).
+  VM_IMAGE_ROLE_USB = 3;
+}
+
+// VMImageFix is the operation that makes a vm/ library file usable.
+enum VMImageFix {
+  VM_IMAGE_FIX_UNSPECIFIED = 0;
+  // VM_IMAGE_FIX_CONVERT converts another disk format to qcow2.
+  VM_IMAGE_FIX_CONVERT = 1;
+  // VM_IMAGE_FIX_FLATTEN rewrites a qcow2 that needs a second file (a
+  // backing file or an external data file) as one file.
+  VM_IMAGE_FIX_FLATTEN = 2;
+  // VM_IMAGE_FIX_DECOMPRESS unpacks a compressed file.
+  VM_IMAGE_FIX_DECOMPRESS = 3;
+}
+
+// VMImageUserKind is what kind of object uses a disk image.
+enum VMImageUserKind {
+  VM_IMAGE_USER_KIND_UNSPECIFIED = 0;
+  // VM_IMAGE_USER_KIND_NODE_TYPE is a node type of the shared library,
+  // built-in or user-authored.
+  VM_IMAGE_USER_KIND_NODE_TYPE = 1;
+  // VM_IMAGE_USER_KIND_SCENARIO is a scenario holding a vm node that names
+  // the image.
+  VM_IMAGE_USER_KIND_SCENARIO = 2;
+}
+
+// VMImageUser is one node type or scenario that uses a disk image.
+message VMImageUser {
+  VMImageUserKind kind = 1;
+  // id is the node type's or the scenario's identifier.
+  string id = 2;
+  // name is the display name: a node type's ui label, a scenario's name;
+  // empty when it has none.
+  string name = 3;
+}
+
+// InspectVMImageRequest carries what an upload preview knows of a file.
+message InspectVMImageRequest {
+  // name is the file name the upload would store the image under; it may
+  // be empty or invalid, which the response then says.
+  string name = 1;
+  // header is the file's first bytes: its first 65536 (64 KiB), or the
+  // whole file when it is shorter. More is INVALID_ARGUMENT.
+  bytes header = 2;
+}
+
+// InspectVMImageResponse is the verdict on a file not uploaded yet.
+message InspectVMImageResponse {
+  // image is the verdict, as ListVMImages would give it once the file is
+  // stored: name (the request's), format, format_text, virtual_size_bytes,
+  // usable_as, problem and fix are set; size_bytes, modified_at, used_by
+  // and unreadable are not, since no file is stored.
+  VMImage image = 1;
+  // name_problem is why BeginUpload would refuse the name, in the words of
+  // its error: empty, not a bare file name, starting with ".", or already
+  // an image's. Empty when the name is valid and free.
+  string name_problem = 2;
+  // name_taken is set when name_problem is that an image of that name
+  // already exists.
+  bool name_taken = 3;
+}
+
+// DeleteVMImageRequest names the disk image to remove.
+message DeleteVMImageRequest {
+  // name is the image's file name under the vm/ library.
+  string name = 1;
+}
+
+// DeleteVMImageResponse is the (empty) reply for DeleteVMImage; success is the
+// absence of an error.
+message DeleteVMImageResponse {}
+
+// SourceConflictReason names why a scenario source operation was refused.
+enum SourceConflictReason {
+  SOURCE_CONFLICT_REASON_UNSPECIFIED = 0;
+  // A mutation named no expected revision (INVALID_ARGUMENT).
+  SOURCE_CONFLICT_REASON_REVISION_REQUIRED = 1;
+  // The expected revision is not current: the sources changed, or the
+  // backend restarted. Nothing was written (ABORTED).
+  SOURCE_CONFLICT_REASON_STALE_REVISION = 2;
+  // The sources changed while they were being read; nothing was returned
+  // (ABORTED).
+  SOURCE_CONFLICT_REASON_SOURCE_UNSTABLE = 3;
+  // The write was applied, but other sources changed outside Heracles while
+  // it ran; the client must reload before writing again (ABORTED).
+  SOURCE_CONFLICT_REASON_EXTERNAL_CHANGE = 4;
+}
+
+// SourceConflict is the error detail a refused scenario source operation
+// carries, so a client can tell a stale view from any other failure without
+// parsing the message.
+message SourceConflict {
+  SourceConflictReason reason = 1;
+}
+
+// ListOpenPlcVariablesRequest names a compiled program in a scenario's
+// src/files/.
+message ListOpenPlcVariablesRequest {
+  string scenario_id = 1;
+  string path = 2;
+}
+
+// ListOpenPlcVariablesResponse lists the program's located variables in
+// declaration order.
+message ListOpenPlcVariablesResponse {
+  repeated OpenPlcVariable variables = 1;
+}
+
+// ListNodeSignalsRequest names a node of a scenario.
+message ListNodeSignalsRequest {
+  string scenario_id = 1;
+  string node = 2;
+}
+
+// ListNodeSignalsResponse lists the node's signals: for a plant its sensors
+// then its actuators, for a controller its outputs then its inputs, for an
+// openplc node its variables in declaration order.
+message ListNodeSignalsResponse {
+  repeated NodeSignal signals = 1;
+}
+
+// SignalDirection is which way a signal flows, seen from its node.
+enum SignalDirection {
+  SIGNAL_DIRECTION_UNSPECIFIED = 0;
+  // SIGNAL_DIRECTION_INPUT is read from the field bus: a plant's actuator, a
+  // controller's input, an OpenPLC %I variable.
+  SIGNAL_DIRECTION_INPUT = 1;
+  // SIGNAL_DIRECTION_OUTPUT is published on the field bus: a plant's
+  // sensor, a controller's output, an OpenPLC %Q variable.
+  SIGNAL_DIRECTION_OUTPUT = 2;
+  // SIGNAL_DIRECTION_MEMORY is an OpenPLC %M variable, reached by the
+  // protocol bindings and not by the field bus.
+  SIGNAL_DIRECTION_MEMORY = 3;
+}
+
+// NodeSignal is one signal a node's code declares.
+message NodeSignal {
+  // name is the signal name; an OpenPLC variable's is its name in lower
+  // case.
+  string name = 1;
+  SignalDirection direction = 2;
+  // address is an OpenPLC variable's located address, such as %ID0.
+  string address = 3;
+  // type is the IEC type of an OpenPLC variable or the FMI type of an FMU
+  // variable; empty when the code does not say.
+  string type = 4;
+  // source is the file the signal was read from, relative to src/
+  // ("scenario.yaml" for a list still authored in the scenario file).
+  string source = 5;
+}
+
+// OpenPlcVariable is one located variable an OpenPLC program declares.
+message OpenPlcVariable {
+  // name is the variable's name as the compiler records it (upper case).
+  string name = 1;
+  // address is its located address, such as %ID0.
+  string address = 2;
+  // type is its IEC type, such as REAL; empty when the program does not say.
+  string type = 3;
+  // supported reports whether the Heracles bridge reads it as its type.
+  bool supported = 4;
+  // reason says why the bridge cannot map it; empty when it can.
+  string reason = 5;
+}
