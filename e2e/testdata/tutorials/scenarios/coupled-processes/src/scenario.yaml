@@ -1,0 +1,39 @@
+id: coupled-processes
+name: Coupled Processes
+description: Two tanks in cascade, one draining into the other through a metered pipe, held by a cascade controller.
+icon: Layers
+signals:
+    - id: level_a
+    - id: level_b
+    - id: flow_ab
+    - id: inflow
+    - id: setpoint_a
+nodes:
+    - name: tank-a
+      type: plant
+      category: field
+      plant:
+        script: files/tank_a.py
+        step: 100ms
+    - name: tank-b
+      type: plant
+      category: field
+      plant:
+        script: files/tank_b.py
+        step: 100ms
+    - name: plc
+      type: plc
+      category: control
+      controller:
+        script: files/plc.py
+        step: 200ms
+layout:
+    tank-a:
+        x: 400
+        "y": 160
+    tank-b:
+        x: 400
+        "y": 420
+    plc:
+        x: 760
+        "y": 290

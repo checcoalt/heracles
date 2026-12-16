@@ -1,0 +1,9 @@
+# The tutorial catalog of the e2e suite (harness.WithTutorials): one chapter
+# embedding the scenario templates the synchronized-start tests deploy, so
+# those tests never depend on the catalog the checkout ships.
+sections:
+  - id: e2e
+    title: End-to-end fixtures
+    chapters:
+      - slug: start-fixtures
+        title: Synchronized Start Fixtures

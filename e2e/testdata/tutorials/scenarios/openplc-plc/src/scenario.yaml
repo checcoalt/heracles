@@ -1,0 +1,26 @@
+id: openplc-plc
+name: A Real PLC with OpenPLC
+description: The tank held at its setpoint by a Structured Text program on the OpenPLC Runtime.
+icon: CircuitBoard
+signals:
+    - id: level
+    - id: inflow
+nodes:
+    - name: tank
+      type: plant
+      category: field
+      plant:
+        script: files/tank.py
+        step: 100ms
+    - name: plc
+      type: openplc
+      category: control
+      openplc:
+        program: files/level_control.zip
+layout:
+    tank:
+        x: 400
+        "y": 240
+    plc:
+        x: 720
+        "y": 240

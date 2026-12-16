@@ -1,0 +1,80 @@
+id: on-the-network
+name: On the Network
+description: The PLC serves the tank over Modbus TCP to an operator HMI on the plant network.
+icon: Network
+signals:
+    - id: level
+    - id: inflow
+nodes:
+    - name: tank
+      type: plant
+      category: field
+      plant:
+        script: files/tank.py
+        step: 100ms
+    - name: plc
+      type: plc
+      category: control
+      controller:
+        script: files/plc.py
+        step: 200ms
+      protocols:
+        - protocol: modbus_tcp
+          role: server
+          config:
+            port: "502"
+          signals:
+            level: ir:0:input:float32
+            inflow: ir:2:input:float32
+      interfaces:
+        - name: eth1
+          address: 10.0.1.10/24
+    - name: switch
+      type: switch
+      category: network
+      interfaces:
+        - name: eth1
+        - name: eth2
+    - name: hmi
+      type: plc
+      category: control
+      controller:
+        script: files/hmi.py
+        step: 1s
+      protocols:
+        - protocol: modbus_tcp
+          role: client
+          config:
+            host: 10.0.1.10
+            port: "502"
+            interval: "1.0"
+          signals:
+            level: ir:0:input:float32
+            inflow: ir:2:input:float32
+      interfaces:
+        - name: eth1
+          address: 10.0.1.20/24
+links:
+    - endpoints:
+        - node: switch
+          iface: eth1
+        - node: plc
+          iface: eth1
+    - endpoints:
+        - node: switch
+          iface: eth2
+        - node: hmi
+          iface: eth1
+layout:
+    tank:
+        x: 400
+        "y": 240
+    plc:
+        x: 720
+        "y": 240
+    switch:
+        x: 720
+        "y": 480
+    hmi:
+        x: 1040
+        "y": 480

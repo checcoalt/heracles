@@ -1,0 +1,35 @@
+version: "2"
+
+# The suite's tests carry the e2e build tag: lint them too, not only the harness.
+run:
+  build-tags:
+    - e2e
+
+linters:
+  # The backend's set, without its layer rules (depguard): this module is a
+  # client of the wire API and the compiler already keeps it off the backend.
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gocritic
+    - gosec
+    - noctx
+    - perfsprint
+    - revive
+    - unparam
+  exclusions:
+    rules:
+      # Tests build fixtures with fixed permissions and paths on purpose.
+      - path: _test\.go
+        linters:
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - heracles/
