@@ -33,6 +33,17 @@ jobs:
 
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install the frontend's pinned npm and dependencies
+        run: |
+          npm install -g "npm@$(node -p 'require("./frontend/package.json").devEngines.packageManager.version')"
+          npm --prefix frontend ci
+
       - name: Install shellcheck at the pinned version
         run: |
           version="$(awk -F'"' '/^shellcheck *=/ { print $2 }' quality.toml)"

@@ -4,7 +4,6 @@
 
 `backend/adapters/packetcap` captures the Ethernet frames crossing one network interface inside a node's network namespace. It sits in the adapter layer and owns its `AF_PACKET` socket directly, with no libpcap and no cgo. Its one caller is the observer, through the `Opener` port of `domain/capture`: `orchestration/observer` opens a capture on every link endpoint and writes the frames into the run's pcap files. It calls `adapters/internal/nsthread` to open the socket inside the namespace (see [nsthread](internal/nsthread.md)), `golang.org/x/sys/unix` for the socket calls, `golang.org/x/net/bpf` to assemble its socket filter, and `backend/logging`. It holds no domain logic: what to capture and where to write it are the observer's decisions.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

@@ -4,7 +4,6 @@
 
 `backend/adapters/socketcan` is the adapter over Linux's native CAN stack (`AF_CAN`). It creates `vcan` interfaces inside the network namespaces of a bus's member nodes, opens a `CAN_RAW` socket on each, and joins the sockets with a `Relay` that behaves like a shared wire: a finite bitrate, a transmit queue per member, arbitration by identifier, and frame-level fault confinement (error counters, error-passive, bus-off and recovery), with each controller's events written back to its own interface as SocketCAN error frames. It sits in the adapter layer. Its only caller is the CAN medium, `domain/medium/canbus`, which reaches it through its `Medium` port and builds one relay per bus; `cmd/heracles` constructs the `Client`. It calls `vishvananda/netlink` and `vishvananda/netns` for the interfaces, `x/sys/unix` for the sockets, [adapters/internal/nsthread](internal/nsthread.md) to open a socket from inside a namespace, and [logging](../logging.md).
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

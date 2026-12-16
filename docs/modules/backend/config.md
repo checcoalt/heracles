@@ -4,7 +4,7 @@
 
 `backend/config` turns `config.toml`, the single source of every configurable value of the backend, into the typed `AppConfig`, and keeps that file in a state the backend can start from. It reads and validates the file, writes it back atomically, prepares the user data home on first run, migrates an older file by adding the keys a newer version requires, and applies the dotted-path edits of the Settings page. It is a leaf of the backend: it imports only [`schema`](schema.md) (for the CAN bitrate bound), the Go standard library, a TOML library and `golang.org/x/sys/unix` for file locking. The composition root (`cmd/heracles`) resolves, migrates and loads the file at startup and passes the values to every constructor. `orchestration` applies `PutConfig` edits through `SetPath`, `SetListPath`, `RemovePath`, `Validate` and `Save`. `api` and `orchestration/githubauth` read the API exposure helpers. No other layer imports the package: domain and adapters receive plain values.
 
-Every key, its default and its bounds are listed in the [configuration reference](../../config-reference.md). The API reference is generated from the package's doc comments.
+Every key, its default and its bounds are listed in the [configuration reference](../../config-reference.md).
 
 ## Data model
 

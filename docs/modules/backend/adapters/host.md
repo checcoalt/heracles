@@ -4,7 +4,6 @@
 
 `backend/adapters/host` reads facts about the machine the backend runs on: process capabilities, directory writability, filesystem size and free space, executables on `PATH`, kernel modules, network interfaces, 802.11 radios, character devices, KVM, CPU virtualization flags, clock synchronization, default routes, and CPU and memory usage. It sits in the adapter layer and holds no domain logic. `orchestration/diagnostics` calls it through its `HostProbe` port for the host readiness checks, `domain/medium/hardware` through its `Host` port for the guards that refuse to lend the host's uplink or control-plane interface, and `orchestration/hostusage` through `domain/hostprobe` for the usage panel; `cmd/heracles` builds the one `Probe`. It calls only the standard library, `golang.org/x/sys/unix` and `backend/logging`. Every probe takes a `ctx` and traces its answer at `TRACE` through the logger that `ctx` carries (see [logging](../logging.md)); errors are returned wrapped, and callers log the outcome.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

@@ -4,7 +4,6 @@
 
 `backend/domain/scenario` owns the grammar of `scenario.yaml` and of node-type files, and every rule a scenario must satisfy before it is saved or deployed. It sits in the domain layer and turns authored YAML into the validated types of [`schema`](../schema.md), and those types back into YAML. Its callers are `domain/scenario/storage`, which reads and writes the files and hands in a loader for node types; `orchestration/management`, which encodes node types for the editor and decodes the protocol library it reads; the orchestrator, which runs the deploy-only checks; and `domain/deployment`, which resolves name targets to addresses. It calls only `schema`, the address rules of [`domain/openplc`](openplc.md), and the name and channel checks of [`adapters/netlink`](../adapters/netlink.md) and [`adapters/dot11`](../adapters/dot11.md). It is pure: it does no I/O and does not log, and its callers log the outcome.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

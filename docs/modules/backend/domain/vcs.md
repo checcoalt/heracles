@@ -4,7 +4,6 @@
 
 `backend/domain/vcs` is the domain's view of a scenario's version control. It declares the Git store contract (`Reader`, `Store`, `Remote`, `StoreOpener`, `Opener`) that the composition root satisfies with [gitstore](../adapters/gitstore.md), re-exports that adapter's plain types, sentinels and hash functions under domain names, and holds the rules that need no repository: branch names, scenario paths inside a repository, portability of a scenario's `src/` subtree, working-tree comparison, commit authors, and remote freshness and history relations. It sits in the domain layer and does no I/O of its own: only `ApplyRefMovesAt` reaches a store, through the opener its caller passes. `orchestration/vcs` drives every user-facing Git operation through it, `domain/scenario/storage` uses its rules and replays branch moves during recovery, the orchestrator obtains each deploy's `Provenance` through `orchestration/vcs`, and `cmd/heracles` adapts `gitstore` to `Opener`. It imports `gitstore` and `golang.org/x/text/unicode/norm`.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

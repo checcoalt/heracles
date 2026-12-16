@@ -4,7 +4,6 @@
 
 `backend/schema` is the data model of a validated Heracles scenario: the types a scenario is made of (nodes, interfaces, links, buses, network-device rules, dynamic routing, radios, canvas layout and annotations), the shared library entries (node types, protocol types), and the closed string enums those types use. Next to the types it holds their small predicates, the deterministic MAC of an interface, and the redaction and restoration of secret fields. It is a leaf of the backend: it imports only the Go standard library, performs no I/O and does not log (its callers log, see [logging](logging.md)). `domain/scenario` validates a descriptor into these types; every other layer reads them directly: `schema/render`, the domain mediums, capture and deployment, the orchestration session, management and model proxy, the API conversion, and `config`, which bounds its CAN default by `MaxCANBitrate`.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

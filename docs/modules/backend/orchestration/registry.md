@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/registry` records which scenarios are running, keyed by scenario id. It belongs to the orchestration layer and is a leaf: it imports only the Go standard library, does no I/O, starts no goroutine and does not log. Its only caller is the orchestrator (`backend/orchestration/orchestrator.go`), which registers a scenario when its session starts, looks it up to stop or address it, and removes it once the teardown is over. The registry is generic over the session type, so it knows nothing about sessions themselves. The API reference is generated from the package's doc comments.
+`backend/orchestration/registry` records which scenarios are running, keyed by scenario id. It belongs to the orchestration layer and is a leaf: it imports only the Go standard library, does no I/O, starts no goroutine and does not log. Its only caller is the orchestrator (`backend/orchestration/orchestrator.go`), which registers a scenario when its session starts, looks it up to stop or address it, and removes it once the teardown is over. The registry is generic over the session type, so it knows nothing about sessions themselves.
 
 ## Data model
 

@@ -4,7 +4,6 @@
 
 `backend/adapters/docker` is the backend's only handle to the host's Docker daemon, through the official Go SDK (`github.com/moby/moby/client`). It sits in the adapters layer and holds no domain logic: it builds images, deploys, stops, restarts and removes node containers, manages a scenario's bridge network, runs one-shot commands and interactive shells inside a container, streams logs and metrics, and lists and prunes the host's Docker resources. `domain/deployment` drives it through its `Deployer` port and builds every `ContainerSpec`; `orchestration` reaches it through narrow ports for diagnostics and the Docker Manager; `cmd/heracles` constructs the `Client` and uses it to sweep the containers and networks a crashed run of its home left behind, and to count every home's. Besides the SDK it imports only [`backend/logging`](../logging.md).
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

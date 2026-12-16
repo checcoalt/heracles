@@ -4,7 +4,6 @@
 
 `backend/domain/tutorial` loads the tutorial catalog from the directory named by `[paths] tutorials_dir`: the sections and chapters the tutorial pages list, the Markdown of each chapter, the images that Markdown cites, and the scenario templates the chapters embed. It sits in the domain layer and does only file reads: the catalog once, at startup, and a chapter's images each time they are asked for. The composition root (`cmd/heracles`) calls `Load` and hands the catalog to `orchestration/management`, which serves the sections and a chapter's images to the tutorial pages, and resolves a template's directory to load it or to copy it into a new scenario. The package imports only [`logging`](../logging.md) from Heracles: it checks that each template has a descriptor, while whether the template is a valid scenario is checked by whoever loads it. `Load` logs one `INFO` summary of what it loaded (sections and chapters) on the logger its caller passes; its callers report its errors. `ChapterImages` logs on the logger its context carries: a `TRACE` line per call, and one `WARN` for each image it leaves out.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

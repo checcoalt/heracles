@@ -4,7 +4,6 @@
 
 `backend/orchestration/githubauth` owns the GitHub authorization of each browser session. It holds the sessions, runs the device flow of the configured GitHub App, keeps the resulting credentials and refreshes them, and hands remote operations a `Grant` that yields a valid access token. It sits in the orchestration layer. The `api` layer calls it with the session cookie and CSRF header it received (`GitHubHandler`, and the version-control handler through `Authorize`). `cmd/heracles` builds it and shuts it down. It reaches GitHub only through the `Provider` interface of [`domain/github`](../domain/github.md), which [`adapters/github`](../adapters/github.md) implements. Credentials live only in this package's memory: no method returns a token, nothing is written to disk, and a backend restart needs a new authorization.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

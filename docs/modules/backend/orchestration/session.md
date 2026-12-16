@@ -4,7 +4,6 @@
 
 `backend/orchestration/session` runs one deployed scenario from start to teardown. It brings up the scenario's media and nodes in order, keeps the scenario running until it is stopped or a medium fails, and then tears everything down. While the scenario runs, it serves operations on single nodes (restart, rebuild, stop, logs, exec, shell, display, VM snapshots) and on the whole scenario (pause, resume, link conditioning, status and diagnostics). The package sits in the orchestration layer. The orchestrator (`orchestration`) builds one `Session` per running scenario and drives it on behalf of the API. The session calls the domain: [`domain/deployment`](../domain/deployment.md) for the containers, the media managers ([`ethernet`](../domain/medium/ethernet.md), [`wifi`](../domain/medium/wifi.md), [`hardware`](../domain/medium/hardware.md), [`canbus`](../domain/medium/canbus.md), [`signalloop`](../domain/medium/signalloop.md)) for the links, and [`qmp`](../domain/deployment/qmp.md) for VM snapshots. It records what happens into an [observer](observer.md) run and reports progress on an [event bus](events.md).
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

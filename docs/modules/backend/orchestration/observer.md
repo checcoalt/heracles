@@ -4,7 +4,7 @@
 
 `backend/orchestration/observer` records executions of a scenario. A recorded deploy (one that asks to be recorded, or any deploy of a scenario with an `actor` node) opens a run, a directory under the scenario's `observed/` tree, and the run's collectors write into it what happened while the scenario ran: the frames of every wired link, the CAN frames, the containers' logs, the twin's signal values, the files each container was seeded with, the files copied out of it at teardown, and the events written to `run.json`. The package sits in the orchestration layer. The orchestrator (`orchestration`) opens and closes runs and serves the recorded ones to the API; the session (`orchestration/session`) drives the collectors; the model proxy (`orchestration/observer/modelproxy`) finds a scenario's open run through `Runs` and charges what it writes to the run's budget. The package imports [`domain/capture`](../domain/capture.md) for the capture port and [`domain/medium/canbus`](../domain/medium/canbus.md) for the CAN frame size, and writes pcap files with `gopacket/pcapgo`.
 
-Heracles records runs, not episodes: what an episode is, and how it went, belongs to the external controller that drives deploys through the API. The API reference is generated from the package's doc comments.
+Heracles records runs, not episodes: what an episode is, and how it went, belongs to the external controller that drives deploys through the API.
 
 ## Data model
 

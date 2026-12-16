@@ -4,7 +4,6 @@
 
 `backend/domain/medium/ethernet` is the switched-Ethernet medium, in the domain layer. It turns the scenario's wired links into veth pairs between the nodes' network namespaces, gives each veth its interface's MAC, address and gateway, conditions each direction of a link (delay, jitter, loss, corruption, rate), changes that conditioning while the scenario runs, and rewires the links of a node that got a new namespace. `orchestration/session` builds one `Manager` per scenario, drives it through the [medium](../medium.md) roles `Attacher` and `Teardowner`, and calls `RemoveNodeLinks`, `AttachNode` and `Condition` directly. The package reaches the kernel only through its `Linker` port, which [adapters/netlink](../../adapters/netlink.md) satisfies, and records every link it creates on a `medium.Ledger`. Wireless links are skipped: they belong to the wifi medium.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

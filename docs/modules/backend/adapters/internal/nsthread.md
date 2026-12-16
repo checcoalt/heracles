@@ -4,7 +4,6 @@
 
 `backend/adapters/internal/nsthread` runs code inside a Linux network namespace without letting the switch reach any other goroutine. A namespace belongs to an OS thread, not to a goroutine, so every call runs on a dedicated goroutine locked to its own thread, and that thread goes back to the Go scheduler only once it is back in its original namespace. It sits in the adapter layer and is internal to it: `adapters/packetcap`, `adapters/socketcan` and `adapters/dot11` call `In` to open sockets or start daemons in a node's namespace, and `adapters/netlink` calls `New` for the scratch namespace where veth pairs are born. It calls only `vishvananda/netns` and `x/sys/unix` (`setns(2)`, `unshare(2)` and opens of namespace files), the Go runtime, and `backend/logging`. It traces entering and leaving a namespace, and creating one, at `TRACE` on the logger the context carries; it returns wrapped errors, and its callers log the outcome (see [logging](../../logging.md)).
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

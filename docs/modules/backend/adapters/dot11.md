@@ -4,7 +4,7 @@
 
 `backend/adapters/dot11` is the host's 802.11 driver. It loads the `mac80211_hwsim` kernel module with one simulated radio per wireless interface of a scenario, discovers the radios, moves a whole radio (a wiphy) into a node's network namespace and finds the interface it carries there, and validates, renders, starts and stops the `hostapd` and `wpa_supplicant` daemons that run on it. It also puts a radio in monitor or mesh point mode. It sits in the adapter layer. `domain/medium/wifi` drives it for the simulated radios and `domain/medium/hardware` for a real card lent to a node: `hostapd` cannot tell a simulated wiphy from a real one, so one driver serves both. `domain/scenario` reuses its frequency check. It calls the host binaries `modprobe`, `iw`, `hostapd` and `wpa_supplicant` (no Go SDK drives them), generic netlink and rtnetlink through `vishvananda/netlink`, and [`adapters/internal/nsthread`](internal/nsthread.md) to act inside a namespace. Renaming and addressing a moved radio's interface belong to `adapters/netlink`, and so does the interface-name check it reuses (`ValidateIfaceName`).
 
-Every public method takes a `context.Context` and traces its outcome at `TRACE` on the logger the context carries; a daemon that has to be killed after ignoring `SIGTERM` is a `DEBUG` line. Errors are returned wrapped, and the callers log the outcome (see [logging](../logging.md)). The API reference is generated from the package's doc comments.
+Every public method takes a `context.Context` and traces its outcome at `TRACE` on the logger the context carries; a daemon that has to be killed after ignoring `SIGTERM` is a `DEBUG` line. Errors are returned wrapped, and the callers log the outcome (see [logging](../logging.md)).
 
 ## Data model
 

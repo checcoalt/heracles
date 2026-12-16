@@ -4,7 +4,7 @@
 
 `backend/adapters/gitstore` is the backend's only access to Git storage. It wraps `go-git/go-git/v5` behind plain Go values (hex ids, a small `Mode` enum, flat slices), so no go-git type leaves the package, and everything runs in-process: no `git` binary, hook, filter or transport helper is ever executed. It covers three jobs: a scenario's private bare repository (blobs, trees, commits, branches, remote-tracking references, diffs and history queries), the read-only opening and replication of a local repository, and Git's smart HTTP protocol towards GitHub (fetch and push, with limits enforced while bytes arrive). It sits in the adapter layer. `domain/vcs` re-exports its types and declares the `Reader`, `Store` and `Remote` interfaces that `*Store` and `*Remote` satisfy; `cmd/heracles` wires the constructors into that domain's opener; `orchestration/vcs` and `domain/scenario/storage` drive it through those interfaces. It calls go-git and [logging](../logging.md).
 
-The API reference is generated from the package's doc comments. The subpackage `gitstoretest` is test support, described under [Tests](#tests).
+The subpackage `gitstoretest` is test support, described under [Tests](#tests).
 
 ## Data model
 

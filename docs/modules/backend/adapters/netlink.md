@@ -4,7 +4,6 @@
 
 `backend/adapters/netlink` programs the kernel's networking for the scenario mediums through the netlink API (`vishvananda/netlink` and `vishvananda/netns`), with no external command. It creates the veth pairs that carry wired links between node namespaces and conditions each direction with netem; it lends real host ports to a node (a macvlan, a whole interface moved in and out, a bridge inside the node); it addresses and renames interfaces that other adapters placed; and it isolates the ports of a scenario's management bridge. It sits in the adapter layer and holds no domain logic: it validates its own specs and turns them into kernel calls. Its callers are `domain/medium/ethernet` (links and conditioning), `domain/medium/hardware` (host ports), `domain/medium/wifi` (radio addressing and renaming) and `domain/deployment` (management bridge isolation and the host veth of a node). It calls the kernel, and [nsthread](internal/nsthread.md) for the scratch namespace where veth pairs are born. Every operation is traced at `TRACE` on the logger its context carries, with `failed=true` on error; the error goes back to the caller, which logs the outcome (see [logging](../logging.md)).
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

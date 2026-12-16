@@ -4,7 +4,6 @@
 
 `backend/domain/capture` decides what the experiment observer captures on a scenario's wired links, and defines the port it captures through. It sits in the domain layer and is pure: it computes a list of capture targets from the scenario's links and does no I/O, so it does not log (its callers do, see [logging](../logging.md)). `orchestration/session` calls `Targets` when the links are wired and again after every rewire or change of conditioning; `orchestration/observer` opens each target through the `Opener` port and writes the frames to pcap files. It imports [`schema`](../schema.md) for the links, [`adapters/netlink`](../adapters/netlink.md) for the name of a conditioned interface's tap, and [`adapters/packetcap`](../adapters/packetcap.md), whose capture types it re-exports so the observer never imports the adapter. The composition root, `cmd/heracles`, wires `packetcap.Client` as the `Opener`.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

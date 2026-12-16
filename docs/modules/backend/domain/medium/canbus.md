@@ -4,7 +4,6 @@
 
 `backend/domain/medium/canbus` is the CAN medium. Each `can`-kind bus of a scenario becomes one `vcan` interface per member, inside that member's network namespace, and one relay that carries every frame to the other members at the bus's bitrate, with identifier arbitration and frame-level fault confinement. The package sits in the domain layer. `orchestration/session` builds one `Manager` per scenario, drives it through the [medium](../medium.md) roles `Attacher`, `Runner` and `Teardowner`, and rebuilds a node's buses when the node gets a new namespace; `orchestration/observer` receives the frames as a `Recorder`. The package reaches the kernel only through its `Medium` port, which [adapters/socketcan](../../adapters/socketcan.md) satisfies, builds its relays with `socketcan.NewRelay`, and records what it acquires on a `medium.Ledger`.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

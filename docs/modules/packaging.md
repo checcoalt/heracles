@@ -98,13 +98,13 @@ The image is tagged with the version, the `major.minor` series and `latest`; a p
 
 ### Documentation site
 
-On a push to `main` that changes `docs/`, `mkdocs.yml`, `quality.toml` or the workflow, the `build` job runs `mkdocs build --strict` with the mkdocs-material version `quality.toml` pins and uploads the site; the `deploy` job publishes it to GitHub Pages.
+On a push to `main` that changes `docs/`, the documentation renderer (`frontend/build/guide/`), the frontend's dependencies or the workflow, the `build` job installs the frontend's pinned npm and dependencies, runs `docs:check`, then `docs:build`, the static build of the same renderer the app uses for its Docs page, with the base path `/heracles/`, and uploads `target/docs-site`; the `deploy` job publishes it to GitHub Pages. Every page has its own address (`/heracles/docs/<path>`), so deep links and reloads work.
 
 ## Boundaries
 
 - **Configuration.** The image reads nothing at build time. At run time the binary reads `config.toml` from the home; the health check connects to `HERACLES_HEALTH_ADDRESS`, which must match `[api] address`. The build arguments of the node images are `[deployment.build_args.<image>]`.
 - **Host resources.** `docker-run.sh` uses the Docker socket, the host's network and pid namespaces, `/lib/modules` read-only, `/dev/kvm` with `--vms`, and the home, created when missing.
-- **Pins.** Base images by digest in `ARG`s; actions by commit SHA; mkdocs-material in `quality.toml`. Dependabot proposes the updates.
+- **Pins.** Base images by digest in `ARG`s; actions by commit SHA; the frontend's npm packages by its lockfile. Dependabot proposes the updates.
 - **Permissions.** Each job declares its own: `contents: read` by default, `packages: write` for the image, `contents: write` for the release, `pages: write` and `id-token: write` only for the Pages deployment. Both workflows run only in the `checcoalt/heracles` repository.
 
 ## Licenses

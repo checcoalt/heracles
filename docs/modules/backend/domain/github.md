@@ -4,7 +4,6 @@
 
 `backend/domain/github` is the domain's view of GitHub. It declares the two ports that [adapters/github](../adapters/github.md) implements, `Provider` (the device flow of a GitHub App) and `Repositories` (repositories, trees and pull requests), re-exports the types, constants and errors that cross them, and holds the rules that need no client: credential expiry, device-flow polling, which failures are transient, fork-network publication and pull-request pairing. It sits in the domain layer and is pure: it performs no I/O, keeps no state and does not log (its callers log, see [logging](../logging.md)). Its callers are `orchestration/githubauth` (authorization and credential refresh) and `orchestration/vcs` (remote repositories, push and pull requests); `cmd/heracles` injects the adapter's client into both. The only Heracles package it imports is `adapters/github`.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

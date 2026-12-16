@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Repo-wide quality gate: no emoji, secret scanning (gitleaks), the local denylist
 # of lab data that must never be published, shell scripts (shellcheck), and the
-# documentation site built in strict mode (mkdocs).
+# documentation check (every page in the manifest, every link and anchor resolving).
 #
 # Usage:
 #   bash scripts/repo-quality.sh [--fast]
@@ -100,17 +100,17 @@ else
     _record "Shell scripts (shellcheck)" "$rc" "${#scripts[@]} scripts"
 fi
 
-# Documentation site, strict: broken links, missing nav targets and bad config fail.
-_log_check "Documentation (mkdocs --strict)"
-if ! _is_installed uv; then
-    _log_skip "Documentation (mkdocs --strict)" "uv is not installed"
-    SKIPPED+=("Documentation (mkdocs --strict)")
-    MISSING+=("Documentation (mkdocs --strict)")
+# Documentation: the renderer's own check fails on a page missing from docs/docs.json, a
+# broken link or anchor, a missing image and markdown the renderer does not support.
+_log_check "Documentation (docs:check)"
+if ! _is_installed npm || [[ ! -d "${REPO_ROOT}/frontend/node_modules" ]]; then
+    _log_skip "Documentation (docs:check)" "needs npm and 'npm ci' in frontend/"
+    SKIPPED+=("Documentation (docs:check)")
+    MISSING+=("Documentation (docs:check)")
 else
     rc=0
-    _run_quiet uvx --from "mkdocs-material==$(_config_get tools mkdocs_material)" \
-        mkdocs build --strict --site-dir target/site || rc=$?
-    _record "Documentation (mkdocs --strict)" "$rc" "site built"
+    _run_quiet npm --prefix "${REPO_ROOT}/frontend" run --silent docs:check || rc=$?
+    _record "Documentation (docs:check)" "$rc" "pages and links resolve"
 fi
 
 _enforce_strict_skips MISSING FAILED

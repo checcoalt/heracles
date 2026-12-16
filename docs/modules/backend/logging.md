@@ -4,7 +4,6 @@
 
 `backend/logging` builds the backend's structured `log/slog` logger and provides the helpers every layer uses to scope it. It is a cross-cutting leaf: it imports only the Go standard library, so any backend package may import it. The composition root (`cmd/heracles`) builds the process-wide root logger from the [`[logging]` section](../../config-reference.md#logging) of `config.toml`. The orchestration layer builds one logger per scenario session, which also writes the scenario's `var/deploy.log`. Adapters, domain, orchestration and the agent tag their lines with a component, read the caller's logger from the context, and log per-function `TRACE` lines. The `cmd/heracles` startup preflight also reuses the package's color codes and terminal check. The package writes to stdout and to the writers its callers hand it, and reads the `NO_COLOR` environment variable.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

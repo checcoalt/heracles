@@ -118,10 +118,9 @@ Everything runs inside the Linux environment.
 | Go | the toolchain `backend/go.mod` names; any Go from 1.21 on downloads it on first use, unless the distribution sets `GOTOOLCHAIN=local` | the backend and its gate |
 | C compiler | any | `go test -race` in the Go gate |
 | Node | the release of the `Dockerfile`'s `NODE_IMAGE` | the GUI |
-| npm | the version `frontend/package.json` names under `devEngines`; npm refuses to run in `frontend/` under any other | the GUI's dependencies |
-| uv | any current release | the Python gate, the runners' and SDK's tests, the documentation site |
+| npm | the version `frontend/package.json` names under `devEngines`; npm refuses to run in `frontend/` under any other | the GUI's dependencies and the documentation check |
+| uv | any current release | the Python gate, the runners' and SDK's tests |
 | shellcheck | `[tools] shellcheck` in `quality.toml` | the repo-wide gate |
-| mkdocs-material | `[tools] mkdocs_material` in `quality.toml`; the gate runs it through `uvx`, so uv is enough | the documentation site |
 | mosquitto | optional | the node-runner's MQTT broker tests, skipped without it |
 
 The Go tools of the gates (golangci-lint, govulncheck, gitleaks, buf and the protoc plugins) need no installation: the scripts run each at the version pinned in `tools/<name>/go.mod`. The [quality gate](quality.md) page describes the gates.

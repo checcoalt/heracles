@@ -4,7 +4,6 @@
 
 `backend/domain/medium/hardware` lends real host hardware to a scenario, in the domain layer. A wired port is claimed into a hardware node's network namespace, as a macvlan sub-interface or as the whole port moved, and bridged to that node's emulated links; a real 802.11 radio is moved into the node whose interface declares it and run as an access point. `orchestration` builds a `Plan` and a `Manager` for each deploy and owns the one host-wide `Claims`; `orchestration/session` calls `Prepare` before the nodes are deployed, then drives the `Manager` through the [medium](../medium.md) roles `Attacher` and `Teardowner`. The package reaches the host only through three ports: `Port` ([adapters/netlink](../../adapters/netlink.md)), `Radio` ([adapters/dot11](../../adapters/dot11.md)) and `Host` ([adapters/host](../../adapters/host.md)). The node's container is only the namespace: all the work happens from the host.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

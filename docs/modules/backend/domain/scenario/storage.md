@@ -4,7 +4,6 @@
 
 `backend/domain/scenario/storage` keeps scenarios on disk. It owns the scenario directory layout (`src/`, the exportable source, and `.heracles/`, the local metadata area that is never exported, versioned or deployed) and the node-type library directories. It sits in the domain layer. Its callers are the orchestration services: `orchestration/sources`, which holds the per-scenario lock and computes source revisions, `orchestration/management` (authoring, files, node types, import and export), `orchestration/vcs` (version control) and the orchestrator (deploys from a snapshot). It calls [`domain/scenario`](../scenario.md) for the descriptor grammar and validation, and [`domain/vcs`](../vcs.md) for blob ids, tree entries and journaled branch moves. It takes no locks: every caller serializes access through `orchestration/sources`.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

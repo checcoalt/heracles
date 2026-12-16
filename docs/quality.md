@@ -75,8 +75,10 @@ instead:
   never committed. The gate searches the files and the history for these values, and reports matches by
   location and commit only, never by value. When the file is absent or empty, the check is skipped.
 - **Shell scripts.** `shellcheck` analyzes every script.
-- **Documentation.** `mkdocs build --strict` fails on broken links and missing navigation targets. Pages
-  cite source files as code spans, not as links: targets outside `docs/` cannot be resolved.
+- **Documentation.** `npm run docs:check` in `frontend/`, the documentation renderer's own check, fails
+  on a page missing from the manifest `docs/docs.json`, a link to a missing page, heading or repository
+  file, a missing image, and markdown the renderer does not support. The same renderer serves the
+  in-app documentation and builds the public site, so what passes the check is what readers see.
 
 ## Tool versions
 
@@ -96,7 +98,8 @@ result on every machine until a pinned version is bumped:
 Each Go tool has its own module, because the tools' dependency graphs conflict when they share one.
 The Python tools that need no project environment share one locked uv project; `mypy`, `pytest` and
 `import-linter` run in each project's environment, pinned by its `uv.lock`.
-`shellcheck` and `mkdocs-material` are pinned in the `[tools]` section of `quality.toml`. Dependabot
+`shellcheck` is pinned in the `[tools]` section of `quality.toml`; the documentation check runs from the
+frontend's locked dependencies. Dependabot
 proposes version bumps for the tool modules, the backend and proto modules, the Python projects, the
 runner images' base images and the CI actions.
 

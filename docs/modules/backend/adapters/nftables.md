@@ -4,7 +4,6 @@
 
 `backend/adapters/nftables` programs a scenario's network boundary into the host's netfilter ruleset: which nodes may originate connections beyond the scenario (egress), which host ports they may reach (host access), and the anti-spoof drops that keep each grant on its owner's wire. It sits in the adapter layer. `domain/deployment` drives it through its `EgressRules` port, implemented in production by `deployment.HostBoundary`, which pairs the `Client` with the netlink client; `cmd/heracles` builds the client for its home, probes it at startup and, before serving, resets its own stale rules and drops the tables of homes that own nothing on the host any more. It talks to the kernel only through the `google/nftables` SDK over `NETLINK_NETFILTER`, with no `nft` or `iptables` command. Every operation takes a `context.Context` and traces its outcome at `TRACE` on the logger the context carries; errors are returned wrapped, and the callers log them (see [logging](../logging.md)).
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

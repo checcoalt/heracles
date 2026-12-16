@@ -1,5 +1,6 @@
-# Documentation site: mkdocs in strict mode, with the mkdocs-material version
-# quality.toml pins, deployed to GitHub Pages on every push to main that touches it.
+# Documentation site: the static build of the app's documentation renderer, from the
+# pages and the manifest under docs/, deployed to GitHub Pages on every push to main
+# that touches them.
 name: docs
 
 on:
@@ -7,8 +8,9 @@ on:
     branches: [main]
     paths:
       - docs/**
-      - mkdocs.yml
-      - quality.toml
+      - frontend/build/guide/**
+      - frontend/package.json
+      - frontend/package-lock.json
       - .github/workflows/docs.yml
   workflow_dispatch:
 
@@ -23,22 +25,30 @@ jobs:
   build:
     if: github.repository == 'checcoalt/heracles'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Build the site
+        env:
+          HERACLES_DOCS_BASE: /heracles/
         run: |
-          version="$(awk -F'"' '/^mkdocs_material *=/ { print $2 }' quality.toml)"
-          uvx --from "mkdocs-material==${version}" mkdocs build --strict --site-dir target/site
+          npm install -g "npm@$(node -p 'require("./frontend/package.json").devEngines.packageManager.version')"
+          npm --prefix frontend ci
+          npm --prefix frontend run docs:check
+          npm --prefix frontend run docs:build
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: target/site
+          path: target/docs-site
 
   deploy:
     needs: build

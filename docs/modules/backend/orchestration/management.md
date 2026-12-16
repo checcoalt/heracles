@@ -125,7 +125,7 @@ classDiagram
 | `VMImageUser`, `VMImageUserKind` | One shared node type or scenario whose vm nodes name the image as disk or USB image: kind, id and display name. |
 | `RemovalGuard`, `RunningChecker`, `OpenPLCCompiler`, `DiskProbe`, `KVMProbe` | The collaborators a delete, an OpenPLC variable listing and the VM image listing need, kept behind interfaces so the package does not import their owners (the host adapter's `Probe` is the `DiskProbe`, the [diagnostics](diagnostics.md) service is the `KVMProbe`). |
 
-The exported errors (`ErrScenarioExists`, `ErrNodeTypeNotFound`, `ErrScenarioFileNotFound`, `ErrUploadOffset`, `ErrVMImageExists`, ...) are the sentinels `api` maps to Connect codes with `errors.Is`; several re-export the storage, tutorial (`ErrTemplateNotFound`, `ErrChapterNotFound`), openplc and deployment ones. `TutorialChapterImages(ctx, slug)` hands a chapter's slug to the catalog's `ChapterImages`, which reads the images the chapter cites. The per-function reference is the API reference of `backend/orchestration/management`.
+The exported errors (`ErrScenarioExists`, `ErrNodeTypeNotFound`, `ErrScenarioFileNotFound`, `ErrUploadOffset`, `ErrVMImageExists`, ...) are the sentinels `api` maps to Connect codes with `errors.Is`; several re-export the storage, tutorial (`ErrTemplateNotFound`, `ErrChapterNotFound`), openplc and deployment ones. `TutorialChapterImages(ctx, slug)` hands a chapter's slug to the catalog's `ChapterImages`, which reads the images the chapter cites. The per-function reference is in the doc comments of `backend/orchestration/management`.
 
 ## Data flows
 

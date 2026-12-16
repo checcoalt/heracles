@@ -4,7 +4,6 @@
 
 `backend/schema/render` turns validated [`schema`](../schema.md) values into the text a `network`, `proxy` or `dns` node runs: the `/bin/sh` entrypoint of a network node (bridge, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR configuration it embeds), the `socat` script of a proxy node and the `dnsmasq` script of a dns node. It is a leaf of the backend: it imports only `schema` and the Go standard library, performs no I/O, never fails and does not log (its callers log, see [logging](../logging.md)). `domain/deployment` writes its output into the scenario's spec directory and runs it as the node's command or entrypoint; `api` returns the network script to the editor's preview (`PreviewNetworkScript`) without deploying anything.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

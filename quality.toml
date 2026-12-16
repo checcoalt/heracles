@@ -27,4 +27,3 @@ python_coverage_exclude = ""
 [tools]
 # Tools not managed by tools/<name>/go.mod. The gate warns when the local version differs.
 shellcheck = "0.11.0"
-mkdocs_material = "9.6.21"

@@ -6,7 +6,6 @@
 
 The rules follow what `runners/qemu-runner` launches, not what QEMU could open in general: a disk is always opened as `format=qcow2`, a kernel is handed to `-kernel`, and a USB image is attached as `format=raw`. A client that wants the verdict before an upload sends the file's first bytes to `ManagementService.InspectVMImage`, which answers with these rules; no client keeps its own copy.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

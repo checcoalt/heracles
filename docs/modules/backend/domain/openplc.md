@@ -4,7 +4,6 @@
 
 `backend/domain/openplc` knows two things about OpenPLC Runtime v4: what a program archive holds, and which IEC 61131-3 located-variable addresses an `openplc` node's `io` map may use. It sits in the domain layer and is pure: it reads archives handed in as bytes, touches no filesystem, imports only the Go standard library, and does not log (its callers log, see [logging](../logging.md)). Four callers use it: `domain/scenario` validates a legacy `io` map of an openplc node whenever it validates a scenario, [nodesignals](nodesignals.md) derives the node's signals and `io` map from the program's variables (`ProgramVariables`), `domain/deployment` decides whether a node's archive must be compiled before provisioning, and `orchestration/management` lists a program's variables for the editor, which `api` returns over the wire.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 

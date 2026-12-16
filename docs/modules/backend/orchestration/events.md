@@ -4,7 +4,6 @@
 
 `backend/orchestration/events` defines the runtime events of a scenario, the generic bus that fans values out to subscribers, and a `log/slog` logger that publishes its records as events. It sits in the orchestration layer and imports only the Go standard library. The orchestrator creates one bus per running scenario and wraps the scenario's logger with `NewEventLogger`, so that the session's lifecycle log calls also feed the scenario's event stream. The API layer turns each `Event` into its wire message. The management service reuses the bus, with another value type, to announce node-type changes. The package does no I/O and does not log.
 
-The API reference is generated from the package's doc comments.
 
 ## Data model
 
@@ -94,11 +93,11 @@ The level decides the kind: `error` and above give `EventError`, `warn` and abov
 
 The caller's `publish` sets the scenario. In the orchestrator it publishes the event on the scenario's bus; a build streams the same events on its own channel instead. The orchestrator binds `component=orchestration` over the event logger, so the scenario's own lines carry it in `Component`, and the console and `deploy.log` lines carry it once. Adapters and domain packages log through the logger the context carries, which is this one: their lines carry the same component, never a second one. `Emit` on a session without a logger publishes straight to the bus, with no level, component or attributes.
 
-### On the wire, and what the GUI still lacks
+### On the wire
 
-`api.toProtoEvent` sends the structured fields as they are: the proto `Event` (`proto/heracles/v1/control.proto`) carries the bare `message`, `level` as the `EventLevel` enum (a name between two levels, such as `INFO+2`, maps to the lower one; an event with no level maps to `EVENT_LEVEL_UNSPECIFIED`), `component`, and `attrs` as an ordered list of `EventAttr` key and value pairs. The Python SDK quotes an event in its errors as the message followed by ` key=value` attributes. The GUI still shows only the message.
+`api.toProtoEvent` sends the structured fields as they are: the proto `Event` (`proto/heracles/v1/control.proto`) carries the bare `message`, `level` as the `EventLevel` enum (a name between two levels, such as `INFO+2`, maps to the lower one; an event with no level maps to `EVENT_LEVEL_UNSPECIFIED`), `component`, and `attrs` as an ordered list of `EventAttr` key and value pairs. The Python SDK quotes an event in its errors as the message followed by ` key=value` attributes.
 
-- **Phase 8 (GUI):** the deploy shell and `deploy.log` viewer render each event as `HH:MM:SS LEVEL [component] msg k=v`: the time from `time` in local `HH:MM:SS`, the level padded to five characters, the component in brackets and omitted when empty, then the attributes. Colours follow the console handler of [logging](../logging.md): the time gray, the level TRACE dim, DEBUG cyan, INFO green, WARN yellow, ERROR bold red, the component magenta; a message or value holding a space, a quote, an `=` or a control character is shown quoted, so no event can inject terminal escapes. An event with no level (a session without a logger) falls back to its kind.
+The GUI's deploy shell and `deploy.log` viewer render each event as `HH:MM:SS LEVEL [component] msg k=v`: the time from `time` in local `HH:MM:SS`, the level padded to five characters, the component in brackets and omitted when empty, then the attributes. Colours follow the console handler of [logging](../logging.md): the time gray, the level TRACE dim, DEBUG cyan, INFO green, WARN yellow, ERROR bold red, the component magenta; a message or value holding a space, a quote, an `=` or a control character is shown quoted, so no event can inject terminal escapes. An event with no level (a session without a logger) falls back to its kind.
 
 ## Boundaries
 
