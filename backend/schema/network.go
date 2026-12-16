@@ -1,0 +1,297 @@
+package schema
+
+import (
+	"math"
+	"slices"
+	"time"
+)
+
+// Link is a network cable joining two nodes.
+type Link struct {
+	A Endpoint
+	B Endpoint
+	// RouteOffset shifts the link's drawn path off its automatic position, in
+	// canvas px; canvas only.
+	RouteOffset float64
+	// AToB conditions the frames A sends to B, BToA those B sends to A; the
+	// zero value leaves a direction clean. Only a wired link carries them.
+	AToB Conditioning
+	BToA Conditioning
+	// Wireless marks a link between two radios. Validation derives it from
+	// the endpoints' interfaces; it is never authored.
+	Wireless bool
+}
+
+// Conditioned reports whether either direction of l imposes anything.
+func (l Link) Conditioned() bool {
+	return !l.AToB.IsZero() || !l.BToA.IsZero()
+}
+
+// Kind reports which medium owns l: wifi when it joins two radios, ethernet
+// otherwise.
+func (l Link) Kind() LinkKind {
+	if l.Wireless {
+		return LinkKindWifi
+	}
+	return LinkKindEthernet
+}
+
+// MaxConditioningDuration is the longest delay or jitter a direction may
+// impose: the most netem's microsecond fields hold.
+const MaxConditioningDuration = time.Duration(math.MaxUint32) * time.Microsecond
+
+// Conditioning is what one direction of a wired link imposes on its frames.
+// Every field at its zero value means "none".
+type Conditioning struct {
+	// Delay is the fixed latency added to every frame.
+	Delay time.Duration
+	// Jitter is the random variation around Delay; it requires Delay.
+	Jitter time.Duration
+	// LossPercent is the probability, from 0 to 100, that a frame is dropped.
+	LossPercent float64
+	// CorruptPercent is the probability, from 0 to 100, that a frame has a
+	// bit flipped.
+	CorruptPercent float64
+	// RateBitsPerSec caps the direction's bandwidth; 0 means line rate.
+	RateBitsPerSec uint64
+}
+
+// IsZero reports whether c imposes nothing.
+func (c Conditioning) IsZero() bool {
+	return c == Conditioning{}
+}
+
+// LinkKind identifies which domain medium package owns a link.
+type LinkKind string
+
+const (
+	// LinkKindEthernet is a plain wired cable.
+	LinkKindEthernet LinkKind = "ethernet"
+	// LinkKindWifi is a wireless association.
+	LinkKindWifi LinkKind = "wifi"
+)
+
+// Endpoint is one side of a link: an interface the node declares, named by
+// node and interface. Address, MAC and radio belong to the Interface.
+type Endpoint struct {
+	Node  string
+	Iface string
+}
+
+// BusKind identifies the shared medium a Bus carries.
+type BusKind string
+
+const (
+	// BusKindCAN is a CAN bus.
+	BusKindCAN BusKind = "can"
+)
+
+// allBusKinds lists every BusKind value.
+var allBusKinds = []BusKind{BusKindCAN}
+
+// Valid reports whether k is one of the known bus kinds.
+func (k BusKind) Valid() bool {
+	return slices.Contains(allBusKinds, k)
+}
+
+// MaxCANBitrate is the highest bitrate classic CAN (ISO 11898-1) runs at,
+// in bits per second.
+const MaxCANBitrate = 1_000_000
+
+// CANBus authors a BusKindCAN bus's line settings.
+type CANBus struct {
+	// Bitrate is the bus's bit rate in bits per second, at most
+	// MaxCANBitrate.
+	Bitrate int
+}
+
+// Bus is a validated shared medium joining N nodes.
+type Bus struct {
+	Name    string
+	Kind    BusKind
+	Members []string
+	// CAN is a BusKindCAN bus's line settings; nil applies the host's
+	// configured default.
+	CAN *CANBus
+}
+
+// VlanMode is how a bridge port carries its VLANs.
+type VlanMode string
+
+const (
+	// VlanModeAccess carries exactly one VLAN, untagged.
+	VlanModeAccess VlanMode = "access"
+	// VlanModeTrunk carries one or more VLANs, tagged.
+	VlanModeTrunk VlanMode = "trunk"
+)
+
+// allVlanModes lists every VlanMode value.
+var allVlanModes = []VlanMode{VlanModeAccess, VlanModeTrunk}
+
+// Valid reports whether m is one of the known VLAN modes.
+func (m VlanMode) Valid() bool {
+	return slices.Contains(allVlanModes, m)
+}
+
+// VlanRule is one VLAN assignment on a bridge port.
+type VlanRule struct {
+	Iface   string
+	Mode    VlanMode
+	VlanIDs []int
+	// Addresses gives VLANs of a trunk on a router their own routed 802.1Q
+	// sub-interface (router-on-a-stick); every VlanID must be in VlanIDs.
+	Addresses []VlanAddress
+}
+
+// VlanAddress is one VLAN ID's routed sub-interface address within a
+// VlanRule's Addresses.
+type VlanAddress struct {
+	VlanID  int
+	Address string
+}
+
+// RouteRule is a static route.
+type RouteRule struct {
+	Destination string
+	Via         string
+}
+
+// DnatRule forwards TCP traffic addressed to the node on Port to
+// DestIP:DestPort, masquerading it so hairpinned replies come back through
+// the node.
+type DnatRule struct {
+	Port     int
+	DestIP   string
+	DestPort int
+}
+
+// ForwardProtocol is the IP protocol a ForwardAllowRule matches.
+type ForwardProtocol string
+
+const (
+	// ForwardProtocolTCP matches TCP.
+	ForwardProtocolTCP ForwardProtocol = "tcp"
+	// ForwardProtocolUDP matches UDP.
+	ForwardProtocolUDP ForwardProtocol = "udp"
+	// ForwardProtocolICMP matches ICMP.
+	ForwardProtocolICMP ForwardProtocol = "icmp"
+)
+
+// allForwardProtocols lists every ForwardProtocol value.
+var allForwardProtocols = []ForwardProtocol{ForwardProtocolTCP, ForwardProtocolUDP, ForwardProtocolICMP}
+
+// Valid reports whether p is one of the known protocols.
+func (p ForwardProtocol) Valid() bool {
+	return slices.Contains(allForwardProtocols, p)
+}
+
+// HasPorts reports whether p carries port numbers.
+func (p ForwardProtocol) HasPorts() bool {
+	return p == ForwardProtocolTCP || p == ForwardProtocolUDP
+}
+
+// ForwardAllowRule is an explicit FORWARD-chain allow between two interfaces;
+// every narrowing field is optional and matches everything when unset.
+type ForwardAllowRule struct {
+	InIface  string
+	OutIface string
+	// Protocol is empty to match every protocol.
+	Protocol ForwardProtocol
+	// SrcIP and DstIP each accept a single address or a CIDR block.
+	SrcIP string
+	DstIP string
+	// DstPort requires a Protocol with ports.
+	DstPort int
+	SrcMAC  string
+}
+
+// RateLimitRule caps Iface's ingress bandwidth at Rate, tc's rate syntax
+// (e.g. "1mbit"); every packet over the cap is dropped.
+type RateLimitRule struct {
+	Iface string
+	Rate  string
+}
+
+// MirrorDirection is which of a mirrored port's traffic is copied.
+type MirrorDirection string
+
+// The mirror directions a rule may select.
+const (
+	// MirrorIngress copies the packets received on the port.
+	MirrorIngress MirrorDirection = "ingress"
+	// MirrorEgress copies the packets sent out of the port.
+	MirrorEgress MirrorDirection = "egress"
+	// MirrorBoth copies both, what a SPAN port sees on a real switch.
+	MirrorBoth MirrorDirection = "both"
+)
+
+// allMirrorDirections lists every MirrorDirection value.
+var allMirrorDirections = []MirrorDirection{MirrorIngress, MirrorEgress, MirrorBoth}
+
+// Valid reports whether d is one of the known mirror directions.
+func (d MirrorDirection) Valid() bool {
+	return slices.Contains(allMirrorDirections, d)
+}
+
+// MirrorRule copies the traffic of From selected by Direction out To. An
+// empty Direction means MirrorBoth.
+type MirrorRule struct {
+	From      string
+	To        string
+	Direction MirrorDirection
+}
+
+// WireguardPeer is one WireGuard peer.
+type WireguardPeer struct {
+	PublicKey           string
+	AllowedIPs          string
+	Endpoint            string
+	PersistentKeepalive int
+}
+
+// VpnConfig is a WireGuard tunnel terminating on wg0.
+type VpnConfig struct {
+	ListenPort int
+	Address    string
+	PrivateKey string `secret:"value"`
+	Peers      []WireguardPeer
+}
+
+// NetworkDeviceConfig is the structured description of a RuntimeNetwork
+// node's behavior. The node bridges its links (a switch) unless a routing
+// field asks it to route between them (see Bridges).
+type NetworkDeviceConfig struct {
+	Vlans   []VlanRule
+	STP     bool
+	Mirrors []MirrorRule
+	// Router routes between the node's links even with no route authored.
+	Router       bool
+	Routes       []RouteRule
+	NAT          string
+	Dnat         []DnatRule
+	ForwardAllow []ForwardAllowRule
+	RateLimit    []RateLimitRule
+	LogDrops     bool
+	// Firewall sets the FORWARD chain's default policy to DROP; it implies
+	// Router.
+	Firewall bool
+	VPN      *VpnConfig
+	// Routing is the node's dynamic routing and VRRP, run by FRR; it implies
+	// Router.
+	Routing     *RoutingConfig
+	CustomLines []string
+}
+
+// Bridges reports whether c enslaves its links into one layer-2 segment
+// (a switch) rather than routing between them: true unless Router,
+// Firewall, Routes, Routing, NAT or Dnat is set.
+func (c *NetworkDeviceConfig) Bridges() bool {
+	routes := c.Router || c.Firewall || len(c.Routes) > 0 || c.Routing != nil || c.NAT != "" || len(c.Dnat) > 0
+	return !routes
+}
+
+// RunsFRR reports whether c needs the FRR routing suite: for a static route
+// or any dynamic routing.
+func (c *NetworkDeviceConfig) RunsFRR() bool {
+	return len(c.Routes) > 0 || c.Routing != nil
+}

@@ -1,0 +1,126 @@
+version: "2"
+
+linters:
+  # On top of the standard set (errcheck, govet, ineffassign, staticcheck, unused).
+  enable:
+    - bodyclose
+    - copyloopvar
+    - depguard
+    - errorlint
+    - gocritic
+    - gosec
+    - noctx
+    - perfsprint
+    - revive
+    - sloglint
+    - unparam
+  settings:
+    depguard:
+      # The backend's layers are crossed top-down only (docs/architecture.md).
+      # Add the rule of each layer when the layer is published.
+      rules:
+        logging-is-a-leaf:
+          files:
+            - "**/logging/**"
+          deny:
+            - pkg: heracles/backend
+              desc: logging is a leaf; it imports only the standard library
+        domain-never-imports-up:
+          files:
+            - "**/domain/**"
+          deny:
+            - pkg: heracles/backend/orchestration
+              desc: domain (L2) never imports up into orchestration
+            - pkg: heracles/backend/api
+              desc: domain (L2) never imports up into api
+            - pkg: heracles/backend/config
+              desc: domain receives configured values as parameters, not the config package
+        api-is-translation-only:
+          files:
+            - "**/api/**"
+          deny:
+            - pkg: heracles/backend/adapters
+              desc: api is thin translation over orchestration; it never reaches adapters
+            - pkg: heracles/backend/domain
+              desc: api is thin translation over orchestration; it never reaches domain
+        orchestration-goes-through-domain:
+          files:
+            - "**/orchestration/**"
+            - "!$test"
+          deny:
+            - pkg: heracles/backend/adapters
+              desc: orchestration (L3) reaches adapters through domain, never directly
+            - pkg: heracles/backend/api
+              desc: orchestration never imports up into api
+            - pkg: heracles/backend/cmd
+              desc: orchestration never imports the composition root
+            - pkg: heracles/proto
+              desc: the wire contract belongs to api
+        adapters-are-leaves:
+          files:
+            - "**/adapters/**"
+          deny:
+            - pkg: heracles/backend/domain
+              desc: adapters (L1) are leaves; they hold no domain logic
+            - pkg: heracles/backend/orchestration
+              desc: adapters (L1) are leaves; they never import up
+            - pkg: heracles/backend/api
+              desc: adapters (L1) are leaves; they never import up
+            - pkg: heracles/backend/config
+              desc: adapters receive configured values as parameters, not the config package
+        config-imports-only-schema:
+          files:
+            - "**/config/**"
+          deny:
+            - pkg: heracles/backend/logging
+              desc: config imports only schema among the backend packages
+            - pkg: heracles/backend/adapters
+              desc: config imports only schema among the backend packages
+            - pkg: heracles/backend/domain
+              desc: config imports only schema among the backend packages
+            - pkg: heracles/backend/orchestration
+              desc: config imports only schema among the backend packages
+            - pkg: heracles/backend/api
+              desc: config imports only schema among the backend packages
+        schema-is-a-leaf:
+          files:
+            - "**/schema/**"
+          deny:
+            - pkg: heracles/backend/logging
+              desc: schema is a leaf; it imports no other backend layer
+            - pkg: heracles/backend/config
+              desc: schema is a leaf; it imports no other backend layer
+            - pkg: heracles/backend/adapters
+              desc: schema is a leaf; it imports no other backend layer
+            - pkg: heracles/backend/domain
+              desc: schema is a leaf; it imports no other backend layer
+            - pkg: heracles/backend/orchestration
+              desc: schema is a leaf; it imports no other backend layer
+            - pkg: heracles/backend/api
+              desc: schema is a leaf; it imports no other backend layer
+    sloglint:
+      # Structured logs: key-value pairs only, snake_case keys, constant messages.
+      kv-only: true
+      key-naming-case: snake
+      static-msg: true
+  exclusions:
+    rules:
+      # Tests build fixtures with fixed permissions and paths on purpose.
+      - path: _test\.go
+        linters:
+          - gosec
+      # config's paths come from the operator: $HERACLES_HOME, the framework
+      # checkout and config.toml. Taint from the environment is the design.
+      - path: config/
+        linters:
+          - gosec
+        text: G703
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - heracles/

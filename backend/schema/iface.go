@@ -1,0 +1,138 @@
+package schema
+
+import (
+	"encoding/binary"
+	"net"
+	"slices"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+// Interface is one network interface a node declares: the end of a wired link,
+// or a radio when Radio is set. It is the single owner of the interface's
+// address and MAC; a link only names it (Endpoint).
+type Interface struct {
+	// Name is the interface name inside the node, unique on the node.
+	Name string
+	// Address is the interface's CIDR address; empty carries no IP.
+	Address string
+	// MAC is the authored hardware address; empty takes DerivedMAC.
+	MAC string
+	// Radio makes the interface wireless; nil for a wired one.
+	Radio *Radio
+}
+
+// Wireless reports whether i is a radio.
+func (i Interface) Wireless() bool {
+	return i.Radio != nil
+}
+
+// Interface returns the interface n declares under name.
+func (n Node) Interface(name string) (Interface, bool) {
+	for _, i := range n.Interfaces {
+		if i.Name == name {
+			return i, true
+		}
+	}
+	return Interface{}, false
+}
+
+// EffectiveMAC returns the MAC the deploy gives n's interface i: the authored
+// one, or the one derived from the node and interface names. A real radio
+// keeps its card's own MAC unless one is authored, so it has no derived one
+// ("").
+func (n Node) EffectiveMAC(i Interface) string {
+	if i.MAC != "" || i.RealRadio() {
+		return i.MAC
+	}
+	return DerivedMAC(n.Name, i.Name)
+}
+
+// DerivedMAC is the deterministic, locally administered unicast MAC of
+// (node, iface): 02, the low three bytes of FNV-1a 32 over the UTF-16 code
+// units of "node\x00iface", and the low two of the same hash over that seed
+// followed by 0xff. The editor (frontend/src/domain/mac.ts) derives the same.
+func DerivedMAC(node, iface string) string {
+	seed := node + "\x00" + iface
+	var h [8]byte
+	binary.BigEndian.PutUint32(h[:4], fnv1a32UTF16(seed))
+	binary.BigEndian.PutUint32(h[4:], fnv1a32UTF16(seed+"\xff"))
+	return net.HardwareAddr{0x02, h[1], h[2], h[3], h[6], h[7]}.String()
+}
+
+// fnv1a32UTF16 is FNV-1a 32 over s's UTF-16 code units, as JavaScript's
+// charCodeAt walks a string. A byte of s that is not valid UTF-8 (the 0xff
+// suffix) counts as its own value, as the editor's "\xff" escape does.
+func fnv1a32UTF16(s string) uint32 {
+	h := uint32(2166136261)
+	for _, u := range codeUnits(s) {
+		h ^= uint32(u)
+		h *= 16777619
+	}
+	return h
+}
+
+// codeUnits splits s into UTF-16 code units, taking each invalid UTF-8 byte
+// as the unit of the same value.
+func codeUnits(s string) []uint16 {
+	var out []uint16
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			out = append(out, uint16(s[i]))
+			i++
+			continue
+		}
+		out = append(out, utf16.Encode([]rune{r})...)
+		i += size
+	}
+	return out
+}
+
+// RealRadio reports whether i is a real host radio (Radio.Port set), not a
+// simulated one.
+func (i Interface) RealRadio() bool {
+	return i.Radio != nil && i.Radio.Port != ""
+}
+
+// HoldsHostHardware reports whether n takes host hardware whole into its
+// namespace -- a hardware node's port or a real radio -- which cannot follow
+// the node into a new namespace.
+func (n Node) HoldsHostHardware() bool {
+	return n.Hardware != nil || slices.ContainsFunc(n.Interfaces, Interface.RealRadio)
+}
+
+// GatewayRoutes returns the destinations n sends through its gateway, and
+// whether the gateway carries any. A node without egress sends it everything
+// (nil: the default route). A node granted egress keeps its default route on
+// the management network, so its gateway carries only the subnets of nodes
+// that n is not on itself, sorted. A node without a gateway sends nothing.
+func (n Node) GatewayRoutes(nodes []Node) ([]string, bool) {
+	if n.Gateway == "" {
+		return nil, false
+	}
+	if n.Egress == nil || n.Egress.Mode == EgressNone {
+		return nil, true
+	}
+	own := subnets([]Node{n})
+	routes := slices.DeleteFunc(subnets(nodes), func(s string) bool { return slices.Contains(own, s) })
+	if len(routes) == 0 {
+		return nil, false
+	}
+	return routes, true
+}
+
+// subnets returns the distinct subnets the addressed interfaces of nodes are
+// on, in CIDR form, sorted.
+func subnets(nodes []Node) []string {
+	var out []string
+	for _, n := range nodes {
+		for _, i := range n.Interfaces {
+			if _, subnet, err := net.ParseCIDR(i.Address); err == nil {
+				out = append(out, subnet.String())
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}

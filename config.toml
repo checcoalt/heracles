@@ -1,0 +1,292 @@
+# =============================================================================
+#  Heracles - Root Configuration
+#  Single source of truth for tuneable values: timeouts, image tags, paths,
+#  and numeric thresholds. Service code reads these instead of hardcoding
+#  literals.
+#
+#  Every key here is documented in docs/config-reference.md instead of
+#  inline, so this file can be rewritten programmatically (PutConfig)
+#  without losing hand-written comments no TOML library can preserve
+#  through an edit.
+#
+#  Quality-gate thresholds live in quality.toml (a separate file, not
+#  modelled by the Go backend).
+# =============================================================================
+
+[paths]
+scenarios_dir = "scenarios"
+node_types_dir = "nodes"
+custom_node_types_dir = "nodes/custom"
+protocol_types_dir = "protocols"
+vm_dir = "vm"
+frontend_dist_dir = "frontend/dist"
+tutorials_dir = "tutorials"
+
+[orchestration]
+event_buffer_size = 64
+teardown_timeout = "60s"
+evidence_timeout = "30s"
+# An operation waiting this long for a scenario's sources (or the node-type
+# library) logs a warning naming who holds them.
+source_lock_warn_after = "5s"
+
+[api]
+address = "127.0.0.1:8080"
+read_header_timeout = "5s"
+shutdown_timeout = "10s"
+idle_timeout = "120s"
+cors_origin = ""
+allowed_origins = ["http://localhost:8080", "http://127.0.0.1:8080", "http://localhost:5173", "http://127.0.0.1:5173"]
+
+[deployment]
+runner_image = "heracles/node-runner:latest"
+runner_context = "runners/node-runner"
+qemu_image = "heracles/qemu-runner:latest"
+qemu_context = "runners/qemu-runner"
+frr_image = "heracles/frr:latest"
+frr_context = "runners/frr"
+openplc_image = "heracles/openplc-runner:latest"
+openplc_context = "runners"
+openplc_dockerfile = "openplc-runner/Dockerfile"
+openplc_step = "100ms"
+openplc_compile_timeout = "120s"
+openplc_project_max_bytes = 67108864
+# The scenario PKI behind secured OPC UA bindings, issued into the scenario's
+# src/pki at deploy and reused afterwards: RSA key size (2048 to 4096, as the
+# Basic256Sha256 and Aes profiles require) and certificate validity.
+opcua_key_bits = 2048
+opcua_certificate_validity = "87600h"
+stop_timeout = "5s"
+cleanup_timeout = "15s"
+readiness_timeout = "180s"
+readiness_interval = "2s"
+network_attach_timeout = "15s"
+network_attach_interval = "200ms"
+failure_log_lines = 20
+default_pids_limit = 512
+bind_mount_allowlist = []
+dns_blackhole = "192.0.2.1"
+published_port_address = "127.0.0.1"
+pull_always = false
+
+# Overrides of the build arguments of each framework image Heracles builds,
+# one table per image. The pinned defaults live in each Dockerfile's ARG
+# lines; an entry here replaces one of them, nothing else. Uncomment a line
+# to bump that pin, once the integration tests pass with the new value. The
+# lines below are the current defaults.
+[deployment.build_args.frr]
+# FRR_BASE_IMAGE = "debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+# FRR_VERSION = "frr-10.7.1"
+# FRR_COMMIT = "f8c0b08dcb0c78f9e42b9b86ae70b049e4e617c1"
+
+[deployment.build_args.openplc]
+# OPENPLC_RUNTIME = "ghcr.io/autonomy-logic/openplc-runtime:v4.3.0@sha256:2bd3e86d853b86124b36395a53e8ccabec445c46efbed72f46af399564602b16"
+# UV_IMAGE = "ghcr.io/astral-sh/uv:python3.13-bookworm-slim@sha256:531f855bda2c73cd6ef67d56b733b357cea384185b3022bd09f05e002cd144ca"
+# DEBIAN_IMAGE = "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+# OPENPLC_EDITOR_VERSION = "4.3.2"
+# OPENPLC_EDITOR_SHA256 = "838a62b39faee56ea8d519fe316388f6e7a3222580a7aa21da3f585d948b71d5"
+# LIBIEC61850_VERSION = "1.6.1"
+# LIBIEC61850_COMMIT = "a13961110b8238d2d8ea577c1fb7592ba3017ad8"
+# MBEDTLS_VERSION = "3.6.0"
+# MBEDTLS_COMMIT = "2ca6c285a0dd3f33982dd57299012dacab1ff206"
+
+[deployment.build_args.runner]
+# UV_IMAGE = "ghcr.io/astral-sh/uv:bookworm-slim@sha256:22334efe746f1b69217d455049b484d7b8cacfb2d5f42555580b62415a98e0a3"
+# DEBIAN_IMAGE = "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+# PYTHON_RELEASE = "20261211"
+# PYTHON_VERSION = "3.14.11"
+# PYTHON_SHA256_X86_64 = "afe99e4a0ef2e3983e7602e4e4228e8c7288f78c078cd700d5c5071fe1f7eec2"
+# PYTHON_SHA256_AARCH64 = "ad0a6a232da328870ce02e2aa2b8176bc74a970e0727e793a514e4f8a6ed4766"
+# SWIG_VERSION = "4.5.1"
+# SWIG_SHA256_X86_64 = "e0cdc78a984dac35aa78091234e5d62909741ec63df6d03b0764075248cb7845"
+# SWIG_SHA256_AARCH64 = "cc174e318c713fa6e813085ef4b6a6fba354ddfca53ca14d188ff956fc546dea"
+# CMAKE_VERSION = "4.5.1"
+# CMAKE_SHA256_X86_64 = "05f9049726eea26e73392069898c454035e0e27b81a0b17bbaab92250e38fe08"
+# CMAKE_SHA256_AARCH64 = "6254189b778313382cc47450733602c4d9865e618a643a675277ac94f62fc300"
+# LIBIEC61850_VERSION = "1.6.1"
+# LIBIEC61850_COMMIT = "a13961110b8238d2d8ea577c1fb7592ba3017ad8"
+# MBEDTLS_VERSION = "3.6.0"
+# MBEDTLS_COMMIT = "2ca6c285a0dd3f33982dd57299012dacab1ff206"
+
+[deployment.build_args.qemu]
+# UV_IMAGE = "ghcr.io/astral-sh/uv:bookworm-slim@sha256:22334efe746f1b69217d455049b484d7b8cacfb2d5f42555580b62415a98e0a3"
+# DEBIAN_IMAGE = "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+# PYTHON_RELEASE = "20261211"
+# PYTHON_VERSION = "3.14.11"
+# PYTHON_SHA256_X86_64 = "afe99e4a0ef2e3983e7602e4e4228e8c7288f78c078cd700d5c5071fe1f7eec2"
+# PYTHON_SHA256_AARCH64 = "ad0a6a232da328870ce02e2aa2b8176bc74a970e0727e793a514e4f8a6ed4766"
+
+[wireless]
+# Written by the server. A home's config (~/.heracles) gets a relative value
+# resolved under the home, like the vcs recovery directory; with -config a
+# relative path is the working directory's.
+work_dir = "var/wireless"
+daemon_stop_timeout = "3s"
+radio_rename_timeout = "5s"
+radio_rename_poll_interval = "50ms"
+daemon_start_grace = "500ms"
+daemon_log_tail_bytes = 2048
+
+[signal]
+max_connections = 64
+exchange_timeout = "5s"
+# The simulated nodes (plant, controller, openplc) take their common first
+# step start_margin after the last of them is ready, the time to hand them the
+# instant; past start_timeout the start goes without the late ones, which join
+# its grid when ready.
+start_margin = "200ms"
+start_timeout = "60s"
+
+[can]
+default_bitrate = 500000
+tx_queue_frames = 64
+restart = "100ms"
+
+[ethernet]
+netem_limit = 1000
+
+[management]
+import_max_bytes = 67108864
+export_chunk_bytes = 65536
+max_file_bytes = 1048576
+vm_image_max_bytes = 17179869184
+upload_dir = "var/uploads"
+upload_chunk_bytes = 4194304
+upload_ttl = "1h"
+max_upload_sessions = 8
+
+[vcs]
+local_repository_roots = ["repositories"]
+author_name = ""
+author_email = ""
+import_max_bytes = 268435456
+import_max_objects = 200000
+subtree_max_files = 5000
+subtree_max_file_bytes = 67108864
+subtree_max_bytes = 268435456
+subtree_max_path_bytes = 1024
+branch_name_max_bytes = 200
+diff_max_bytes = 262144
+diff_max_file_bytes = 1048576
+operation_timeout = "120s"
+preparation_ttl = "15m"
+preparation_max = 8
+commit_message_max_bytes = 65536
+history_page_size = 50
+recovery_dir = "var/recovery"
+
+[github]
+enabled = true
+client_id = "Iv23li8W5uhAcLkCqPyi"
+app_slug = "heracles-cps"
+use_environment_proxy = false
+request_timeout = "15s"
+max_response_bytes = 65536
+retry_limit = 3
+retry_backoff = "2s"
+refresh_margin = "5m"
+refresh_retry_limit = 2
+session_idle_timeout = "2h"
+session_max_lifetime = "12h"
+max_sessions = 32
+session_poll_interval = "5s"
+attempt_poll_interval = "2s"
+fetch_max_bytes = 268435456
+fetch_max_objects = 200000
+object_max_bytes = 67108864
+push_max_bytes = 268435456
+listing_max_bytes = 8388608
+remote_operation_timeout = "300s"
+remote_stale_after = "15m"
+remote_message_max_bytes = 512
+pull_request_page_size = 100
+pull_request_max_pages = 10
+pull_request_response_max_bytes = 4194304
+pull_request_max_files = 3000
+pull_request_diff_max_bytes = 1048576
+pull_request_title_max_bytes = 256
+pull_request_body_max_bytes = 65536
+pull_request_rename_similarity = 50
+pull_request_rename_limit = 1000
+
+[shell]
+read_buffer_bytes = 4096
+max_terminal_dimension = 1000
+
+[display]
+read_buffer_bytes = 65536
+
+[diagnostics]
+wireless_binaries = ["iw", "hostapd", "wpa_supplicant", "modprobe"]
+hwsim_module = "mac80211_hwsim"
+# Kernel modules every wired scenario's links rely on: veth pairs, bridges,
+# macvlans (VRRP, hardware ports), the observer's dummy taps and their
+# clsact/matchall/mirred mirroring, netem conditioning and nftables with
+# conntrack matches.
+network_modules = ["veth", "bridge", "macvlan", "dummy", "sch_netem", "sch_ingress", "cls_matchall", "act_mirred", "nf_tables", "nft_ct"]
+# Kernel modules a CAN scenario relies on: the vcan links and the raw CAN
+# sockets the backend's relay opens.
+can_modules = ["vcan", "can_raw"]
+# The vendor KVM modules, one of which a vm node needs behind /dev/kvm.
+kvm_modules = ["kvm_intel", "kvm_amd"]
+min_free_bytes = 21474836480
+
+[host_usage]
+sample_window = "500ms"
+
+[ui]
+deployment_poll_interval = "2s"
+scenario_list_retry_backoff = ["600ms", "1500ms"]
+node_metrics_poll_interval = "2s"
+host_usage_poll_interval = "2s"
+signals_poll_interval = "1s"
+autosave_debounce = "2s"
+undo_coalesce_window = "300ms"
+copy_feedback = "2s"
+toast_duration = "4s"
+error_toast_duration = "8s"
+toolbar_auto_hide_delay = "2s"
+upload_row_linger = "1500ms"
+editing_heartbeat = "15s"
+canvas_refit_debounce = "200ms"
+# How long the scenario editor waits for the backend to load or save the
+# scenario before reporting the request as stuck.
+source_request_timeout = "30s"
+
+[editing]
+unreachable_after = "60s"
+
+[hardware]
+image = "alpine:3.20"
+idle_cmd = ["sleep", "infinity"]
+handshake_timeout = "5s"
+
+[hardware.ports]
+# uplink-a = "enp3s0"
+
+[hardware.devices]
+# mcu-a = "/dev/ttyACM0"
+
+[logging]
+level = "info"
+format = "text"
+color = true
+io_snapshot_interval = "1s"
+
+[observer]
+chunk_bytes = 47185920
+max_run_bytes = 10737418240
+signal_sample_interval = "100ms"
+actor_workspace = "/home/agent/workspace"
+media_queue_records = 65536
+
+[observer.model_proxy]
+enabled = false
+listen = "0.0.0.0:8090"
+read_header_timeout = "5s"
+read_timeout = "30s"
+idle_timeout = "120s"
+allowed_paths = ["/chat/completions", "/completions", "/embeddings", "/models"]
+failover_errors = 3
+max_request_bytes = 8388608
+watch_buffer_events = 4096
