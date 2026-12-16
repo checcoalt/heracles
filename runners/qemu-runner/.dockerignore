@@ -1,0 +1,14 @@
+# Keep the image build context lean: the Dockerfile only needs pyproject.toml,
+# uv.lock, and src/. Everything below is host-side tooling output the image must
+# not carry and that would only slow the context upload.
+.venv
+target
+tests
+README.md
+.git
+.coverage
+*.pyc
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache

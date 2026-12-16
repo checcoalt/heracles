@@ -1,0 +1,266 @@
+"""The protocol-stack seam: what every stack implements and the helpers they share.
+
+A `ProtocolStack` runs one role of one protocol over a library, syncing an
+`IoBackend` with the wire: `prepare` does the set-up that needs no network,
+`start` opens the transport, `stop` releases it. `PeriodicThread` and
+`EventLoopThread` are the two drivers the stacks run their cycles on.
+"""
+
+from __future__ import annotations
+
+import abc
+import asyncio
+import contextlib
+import logging
+import threading
+from collections.abc import Callable, Collection, Coroutine
+from dataclasses import dataclass
+from typing import Any, Literal, TypeVar
+
+from runner import medium
+from runner.process_memory import SignalValue
+
+_logger = logging.getLogger(__name__)
+
+#: The directions a point may flow; an address that names none is an input.
+DIRECTIONS = ("input", "output")
+DEFAULT_DIRECTION = "input"
+
+#: The poll or sync period, in seconds, of a stack whose binding sets none.
+DEFAULT_INTERVAL = 1.0
+
+#: How soon, in seconds, a client that could not reach its peer polls again,
+#: when sooner than its interval: the peer may start a moment after it.
+RETRY_INTERVAL = medium.CONNECT_INTERVAL_S
+
+
+def parse_qualifiers(
+    address: str, types: Collection[str], default_type: str
+) -> tuple[str, str, str]:
+    """Parse ``"head[:type][:direction]"``, qualifiers in either order, into its three parts.
+
+    Qualifiers are peeled from the right: only trailing ``:``-separated
+    segments naming a type or a direction are qualifiers, and the rest, colons
+    included, is the head (a B&R ``ns=6;s=::Program:var`` NodeId or a Rockwell
+    ``Program:MainProgram.X`` tag). A type matches one of ``types`` ignoring
+    case and comes back as listed there; a direction comes back lowercase. An
+    omitted qualifier takes ``default_type`` or `DEFAULT_DIRECTION`.
+
+    Raises:
+        ValueError: if the head is empty, or the same kind of qualifier is
+            given twice.
+    """
+    segments = address.split(":")
+    by_key = {t.lower(): t for t in types}
+    found: dict[str, str] = {}
+    # Stop at the first segment from the right that is no qualifier: it belongs to the head
+    while len(segments) > 1:
+        lowered = segments[-1].lower()
+        if lowered in by_key:
+            kind, value = "type", by_key[lowered]
+        elif lowered in DIRECTIONS:
+            kind, value = "direction", lowered
+        else:
+            break
+        if kind in found:
+            raise ValueError(f"address {address!r} sets the {kind} more than once")
+        found[kind] = value
+        segments.pop()
+    head = ":".join(segments)
+    if not head:
+        raise ValueError(f"address {address!r} has an empty name before its qualifiers")
+    return head, found.get("type", default_type), found.get("direction", DEFAULT_DIRECTION)
+
+
+MediumRole = Literal["server", "client"]
+
+
+@dataclass(frozen=True)
+class IpMedium:
+    """A TCP transport endpoint: bind it as a server, or connect as a client."""
+
+    role: MediumRole
+    host: str
+    port: int
+
+
+class ProtocolStack(abc.ABC):
+    """A protocol role run over a library, syncing an `IoBackend` to a transport.
+
+    Construction wires the stack to its medium, backend, and signal map and
+    touches no network; `prepare` does the rest of the set-up that needs none;
+    `start` opens the transport and begins serving or polling on a background
+    thread, and `stop` ends it. `prepare` and `start` are idempotent, and
+    `start` prepares a stack not prepared yet.
+    """
+
+    def prepare(self) -> None:  # noqa: B027 -- a hook only a slow-to-build stack fills in
+        """Do the set-up that needs no network ahead of `start`; nothing by default."""
+
+    @abc.abstractmethod
+    def start(self) -> None:
+        """Begin serving or polling. A second call while running is a no-op."""
+
+    @abc.abstractmethod
+    def stop(self) -> None:
+        """Stop and release the transport. Safe to call when not running."""
+
+    @property
+    @abc.abstractmethod
+    def is_running(self) -> bool:
+        """Whether the stack is currently serving or polling."""
+
+
+class ChangeShadow:
+    """Each key's last-seen wire value, to tell a client's write from an unchanged point."""
+
+    def __init__(self) -> None:
+        """Start with no keys seeded; the first `changed` call for a key seeds it."""
+        self._last: dict[str, SignalValue] = {}
+
+    def seed(self, key: str, value: SignalValue) -> None:
+        """Record value as key's baseline, so a new point's default is not taken for a write."""
+        self._last[key] = value
+
+    def changed(self, key: str, current: SignalValue) -> bool:
+        """Report whether current differs from key's last-seen value, then remember current."""
+        last = self._last.get(key)
+        self._last[key] = current
+        return last is None or current != last
+
+
+class PeriodicThread:
+    """Runs a callback at once and then every interval seconds on a daemon thread.
+
+    A callback returning False (its peer unreachable) runs again after
+    `RETRY_INTERVAL` when that is sooner. A callback that raises is logged at
+    WARN and the cycle skipped. No callback runs after `stop` returns.
+    """
+
+    def __init__(self, interval: float, callback: Callable[[], bool | None]) -> None:
+        """Drive callback every interval seconds (interval must be positive)."""
+        if interval <= 0:
+            raise ValueError(f"interval must be positive, got {interval}")
+        self._interval = interval
+        self._retry = min(interval, RETRY_INTERVAL)
+        self._callback = callback
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        """Start the worker. A second call while running is a no-op."""
+        if self._thread is not None:
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        """Run the callback every interval until stopped, logging a failed cycle."""
+        while not self._stop.is_set():
+            reached: bool | None = None
+            try:
+                reached = self._callback()
+            except Exception as error:
+                _logger.warning(
+                    "periodic callback failed; skipping this cycle",
+                    extra={"callback": self._callback.__qualname__, "error": repr(error)},
+                )
+            self._stop.wait(self._retry if reached is False else self._interval)
+
+    def stop(self) -> None:
+        """Signal the worker and join it; safe to call when not running."""
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
+
+    @property
+    def is_running(self) -> bool:
+        """Whether the worker thread is currently running."""
+        return self._thread is not None
+
+
+_T = TypeVar("_T")
+
+#: How long the loop thread may take to come up, and one cycle on it to finish, in seconds.
+LOOP_TIMEOUT = 5.0
+
+
+async def _cancel_pending() -> None:
+    """Cancel every task on the running loop but the caller's and wait for them to end."""
+    current = asyncio.current_task()
+    pending = [task for task in asyncio.all_tasks() if task is not current]
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+
+
+class EventLoopThread:
+    """A private asyncio loop on a daemon thread, for the async libraries (asyncua, dnp3py)."""
+
+    def __init__(self) -> None:
+        """Construct with no loop or thread running yet; call `start` first."""
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._ready = threading.Event()
+
+    def start(self) -> None:
+        """Start the loop thread and wait until it is ready to accept work.
+
+        Raises:
+            RuntimeError: if the loop does not come up within `LOOP_TIMEOUT`.
+        """
+        self._ready.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        if not self._ready.wait(timeout=LOOP_TIMEOUT):
+            raise RuntimeError("protocol event loop did not start within 5s")
+
+    def _run(self) -> None:
+        """Create the loop on this thread and run it until stopped."""
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
+        self._ready.set()
+        self._loop.run_forever()
+
+    def run(self, coro: Coroutine[Any, Any, _T], *, timeout: float = LOOP_TIMEOUT) -> _T:
+        """Run coro on the loop thread and block for its result.
+
+        Raises:
+            TimeoutError: if coro does not finish within timeout; it is then
+                cancelled, so it cannot overlap the next cycle.
+            RuntimeError: if the loop is not running; coro is closed unrun.
+        """
+        loop = self._loop
+        if loop is None:
+            coro.close()
+            raise RuntimeError("the protocol event loop is not running")
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        try:
+            return future.result(timeout=timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
+
+    @property
+    def running(self) -> bool:
+        """Whether the loop thread is up and accepting work."""
+        return self._loop is not None
+
+    def stop(self) -> None:
+        """Cancel the pending tasks, stop and close the loop, join its thread; safe unstarted."""
+        loop = self._loop
+        if loop is not None:
+            # Libraries leave watchdog and keepalive tasks behind; end them before the loop
+            with contextlib.suppress(TimeoutError):
+                self.run(_cancel_pending())
+            loop.call_soon_threadsafe(loop.stop)
+        if self._thread is not None:
+            self._thread.join(timeout=LOOP_TIMEOUT)
+            stopped = not self._thread.is_alive()
+            self._thread = None
+            # Closing releases the selector and self-pipe; a loop still running cannot be closed
+            if loop is not None and stopped:
+                loop.close()
+        self._loop = None

@@ -1,0 +1,278 @@
+"""Tests for the DNP3 stack: addresses, and a real outstation and master over loopback TCP."""
+
+import socket
+import time
+from collections.abc import Callable
+
+import pytest
+from dnp3.core.flags import AnalogQuality, BinaryQuality, CounterQuality
+
+from runner.process_memory import ProcessMemory
+from runner.protocols.backend import ProcessMemoryBackend
+from runner.protocols.dnp3_stack import (
+    Dnp3Link,
+    Dnp3Point,
+    Dnp3Stack,
+    _from_raw,
+    _to_raw,
+    parse_address,
+)
+
+
+def _free_port() -> int:
+    """Return a loopback port nothing listens on."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> bool:
+    """Poll predicate until it holds or timeout seconds pass."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_parse_address_reads_group_index_direction_and_scale() -> None:
+    """Qualifiers come in any order; a bare address is an unscaled input."""
+    assert parse_address("bi:0") == Dnp3Point("bi", 0, "input", 1.0)
+    assert parse_address("ai:3:0.01") == Dnp3Point("ai", 3, "input", 0.01)
+    assert parse_address("ao:2:0.1:OUTPUT") == Dnp3Point("ao", 2, "output", 0.1)
+    assert parse_address("bo:7:output") == Dnp3Point("bo", 7, "output", 1.0)
+    assert parse_address("counter:65535") == Dnp3Point("counter", 65535, "input", 1.0)
+    assert parse_address("bi:0:input:1") == Dnp3Point("bi", 0, "input", 1.0)
+
+
+@pytest.mark.parametrize(
+    ("address", "match"),
+    [
+        ("xx:0", "must be"),
+        ("bi:x", "must be"),
+        ("ai:65536", "must be"),
+        ("bi:0:output", "only bo and ao"),
+        ("counter:0:output", "only bo and ao"),
+        ("bi:0:0.5", "ai/ao only"),
+        ("ai:0:0", "ai/ao only"),
+        ("ai:0:1:2", "scale more than once"),
+        ("bo:0:input:output", "direction more than once"),
+        ("ai:0:high", "unknown qualifier"),
+    ],
+)
+def test_parse_address_rejects_bad_addresses(address: str, match: str) -> None:
+    """An unknown group, bad index or misplaced qualifier is refused with its reason."""
+    with pytest.raises(ValueError, match=match):
+        parse_address(address)
+
+
+def test_scale_maps_engineering_values_to_int32_raw() -> None:
+    """An analog travels as round(value / scale), saturated to int32, and reads back raw * scale."""
+    point = parse_address("ai:0:0.01")
+    assert _to_raw(point, 21.456) == 2146
+    assert _from_raw(point, 2146) == pytest.approx(21.46)
+    assert _to_raw(point, 1e12) == 2**31 - 1
+    assert _to_raw(point, float("nan")) == 0
+    assert _to_raw(parse_address("bi:0"), True) is True
+
+
+def test_stack_rejects_two_points_at_one_index_and_a_bad_mode() -> None:
+    """Two signals cannot share a group and index; the command mode is direct or sbo."""
+    backend = ProcessMemoryBackend(ProcessMemory())
+    link = Dnp3Link("outstation", "127.0.0.1", 1)
+    with pytest.raises(ValueError, match="share bi:0"):
+        Dnp3Stack(link, backend, {"a": "bi:0", "b": "bi:0"})
+    Dnp3Stack(link, backend, {"a": "bi:0", "b": "bo:0:output"})
+    with pytest.raises(ValueError, match="command_mode"):
+        Dnp3Stack(link, backend, {}, command_mode="push")
+
+
+def _pair(
+    port: int, outstation_memory: ProcessMemory, master_memory: ProcessMemory, mode: str = "direct"
+) -> tuple[Dnp3Stack, Dnp3Stack]:
+    """Return an outstation and a master on the loopback port, both at 0.1 s."""
+    outstation = Dnp3Stack(
+        Dnp3Link("outstation", "127.0.0.1", port),
+        ProcessMemoryBackend(outstation_memory),
+        {
+            "breaker": "bi:0",
+            "level": "ai:0:0.01",
+            "trips": "counter:0",
+            "valve": "bo:0:output",
+            "setpoint": "ao:0:0.1:output",
+            "local": "bo:1",
+        },
+        interval=0.1,
+    )
+    master = Dnp3Stack(
+        Dnp3Link("master", "127.0.0.1", port),
+        ProcessMemoryBackend(master_memory),
+        {
+            "breaker": "bi:0",
+            "level": "ai:0:0.01",
+            "trips": "counter:0",
+            "valve_cmd": "bo:0:output",
+            "setpoint_cmd": "ao:0:0.1:output",
+            "local_cmd": "bo:1:output",
+        },
+        interval=0.1,
+        integrity_interval=1.0,
+        command_mode=mode,
+    )
+    return outstation, master
+
+
+@pytest.mark.parametrize("mode", ["direct", "sbo"])
+def test_master_polls_the_outstation_and_commands_its_outputs(mode: str) -> None:
+    """Integrity and event polls fill the master; its commands reach the outstation's outputs."""
+    port = _free_port()
+    plant = ProcessMemory()
+    plant.write("breaker", True)
+    plant.write("level", 12.34)
+    plant.write("trips", 3)
+    scada = ProcessMemory()
+    scada.write("valve_cmd", True)
+    scada.write("setpoint_cmd", 4.5)
+    scada.write("local_cmd", True)
+    outstation, master = _pair(port, plant, scada, mode)
+    outstation.start()
+    master.start()
+    try:
+        assert _wait_until(
+            lambda: (
+                scada.get("breaker") is True
+                and scada.get("level") == pytest.approx(12.34)
+                and scada.get("trips") == 3
+            )
+        )
+        assert _wait_until(lambda: plant.get("valve") is True)
+        assert _wait_until(lambda: plant.get("setpoint") == pytest.approx(4.5))
+        # An event poll carries the change without waiting for the integrity poll
+        plant.write("breaker", False)
+        plant.write("level", 7.5)
+        assert _wait_until(
+            lambda: scada.get("breaker") is False and scada.get("level") == pytest.approx(7.5)
+        )
+        scada.write("valve_cmd", False)
+        assert _wait_until(lambda: plant.get("valve") is False)
+        # bo:1 is an input on the outstation: the command is refused
+        assert "local" not in plant.snapshot() or plant.get("local") is False
+    finally:
+        master.stop()
+        outstation.stop()
+    assert not master.is_running and not outstation.is_running
+
+
+def test_master_connects_once_the_outstation_listens() -> None:
+    """A master started before its outstation reads it as soon as it serves."""
+    port = _free_port()
+    plant = ProcessMemory()
+    plant.write("level", 2.0)
+    scada = ProcessMemory()
+    outstation, master = _pair(port, plant, scada)
+    master.start()
+    try:
+        time.sleep(0.3)
+        outstation.start()
+        try:
+            assert _wait_until(lambda: scada.get("level") == pytest.approx(2.0))
+        finally:
+            outstation.stop()
+    finally:
+        master.stop()
+
+
+def test_outstation_fails_to_start_on_a_taken_port() -> None:
+    """A port already bound fails start instead of leaving a stack that serves nothing."""
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = int(taken.getsockname()[1])
+        stack = Dnp3Stack(
+            Dnp3Link("outstation", "127.0.0.1", port),
+            ProcessMemoryBackend(ProcessMemory()),
+            {"a": "bi:0"},
+        )
+        with pytest.raises(OSError):
+            stack.start()
+        assert not stack.is_running
+
+
+@pytest.mark.parametrize("group", ["bi", "bo", "ai", "ao", "counter"])
+@pytest.mark.parametrize("value", [0, 7])
+def test_static_outstation_points_are_online_from_first_serve(group: str, value: int) -> None:
+    """A valid initial value stays ONLINE even when no value change triggers sync."""
+    memory = ProcessMemory()
+    memory.write("static", value)
+    stack = Dnp3Stack(
+        Dnp3Link("outstation", "127.0.0.1", _free_port()),
+        ProcessMemoryBackend(memory),
+        {"static": f"{group}:0"},
+        interval=60.0,
+    )
+    stack.start()
+    try:
+        database = stack._database
+        assert database is not None
+        getters = {
+            "bi": database.get_binary_input,
+            "bo": database.get_binary_output,
+            "ai": database.get_analog_input,
+            "ao": database.get_analog_output,
+            "counter": database.get_counter,
+        }
+        point = getters[group](0)
+        assert point is not None
+        initial_quality = int(point.quality)
+        assert initial_quality == 1  # ONLINE; RESTART and COMM_LOST are absent.
+        initial_value = point.value
+        for _ in range(3):
+            stack._loop.run(stack._sync())
+            assert point.value == initial_value
+            assert int(point.quality) == initial_quality
+        memory.write("static", 0 if value else 7)
+        stack._loop.run(stack._sync())
+        assert point.value != initial_value
+        assert int(point.quality) == initial_quality
+    finally:
+        stack.stop()
+
+
+@pytest.mark.parametrize("group", ["bi", "bo", "ai", "ao", "counter"])
+def test_unchanged_outstation_sync_preserves_existing_quality(group: str) -> None:
+    """An unchanged value must not be used as a reason to clear quality flags."""
+    memory = ProcessMemory()
+    memory.write("static", 7)
+    stack = Dnp3Stack(
+        Dnp3Link("outstation", "127.0.0.1", _free_port()),
+        ProcessMemoryBackend(memory),
+        {"static": f"{group}:0"},
+        interval=60.0,
+    )
+    stack.start()
+    try:
+        database = stack._database
+        assert database is not None
+        getters = {
+            "bi": database.get_binary_input,
+            "bo": database.get_binary_output,
+            "ai": database.get_analog_input,
+            "ao": database.get_analog_output,
+            "counter": database.get_counter,
+        }
+        qualities: dict[str, BinaryQuality | AnalogQuality | CounterQuality] = {
+            "bi": BinaryQuality.RESTART | BinaryQuality.COMM_LOST,
+            "bo": BinaryQuality.RESTART | BinaryQuality.COMM_LOST,
+            "ai": AnalogQuality.RESTART | AnalogQuality.COMM_LOST,
+            "ao": AnalogQuality.RESTART | AnalogQuality.COMM_LOST,
+            "counter": CounterQuality.RESTART | CounterQuality.COMM_LOST,
+        }
+        point = getters[group](0)
+        assert point is not None
+        point.quality = qualities[group]
+        for _ in range(3):
+            stack._loop.run(stack._sync())
+            assert int(point.quality) == 6  # Neither stale flag is discarded.
+    finally:
+        stack.stop()

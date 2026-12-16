@@ -1,0 +1,19 @@
+# The build context of the openplc-runner image (config.toml's
+# deployment.openplc_context) is runners/ as a whole, so it can install
+# the node-runner's source and lock. Only those and openplc-runner/ are needed;
+# the other runners and every host-side tooling output stay out.
+qemu-runner
+frr
+node-runner/.venv
+node-runner/target
+node-runner/tests
+node-runner/Dockerfile
+node-runner/README.md
+.git
+.coverage
+*.pyc
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.import_linter_cache
