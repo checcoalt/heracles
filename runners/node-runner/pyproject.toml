@@ -12,7 +12,7 @@ description = "Heracles guest-side node runtime: runs a node's plant/controller 
 requires-python = ">=3.11"
 dependencies = [
     "pymodbus>=3.16.2,<3.17",
-    "cpppo>=5.2,<5.3",
+    "cpppo>=5.2,<5.9",
     "asyncua>=2.0,<2.1",
     "canopen>=2.4,<2.5",
     "pyserial>=3.5,<4",

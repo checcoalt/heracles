@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -420,15 +420,15 @@ toml = [
 
 [[package]]
 name = "cpppo"
-version = "5.2.5"
+version = "5.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "crypto-licensing" },
     { name = "greenery" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b0/43/f8bb5715de6f74a3cd5766bf1725a09a2230a8cd742d8333d28a40d65c49/cpppo-5.2.5.tar.gz", hash = "sha256:4b2b86a61e15fce9df865a023dcf839f57d4a7ba2da6ea33dbf300f5ddf7fea2", size = 498091, upload-time = "2025-02-18T17:52:22.982Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/a1/3065a51fff9b5d8be54d328d9b8d45af1cd159fa9f0b959bee560389aa18/cpppo-5.8.0.tar.gz", hash = "sha256:25f9714457de30475f3ba2d72b25b4a88e0bd4ab9ff729178b8c4cdf3e70ac38", size = 515410, upload-time = "2026-11-20T16:01:56.4Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/0f/f13562e48b28efdbc418d52a3ab37c25d7d24e4ed461dfd1a61c78cf36c5/cpppo-5.2.5-py3-none-any.whl", hash = "sha256:0257ba393f1e2bdd06ea712cead740e496c802b3e5275c1995ee2df31f29ed1c", size = 472444, upload-time = "2025-02-18T17:52:20.14Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/a1/281d18e81b9b54ff5f22b5ead2c7d19cbfcd7bf55c819289c875b852357b/cpppo-5.8.0-py3-none-any.whl", hash = "sha256:59857c996229b16c294bec72e65f4dc92b228f145fd56fc23aed8901c7869640", size = 491053, upload-time = "2026-11-20T16:01:54.693Z" },
 ]
 
 [[package]]
@@ -672,7 +672,7 @@ dev = [
 requires-dist = [
     { name = "asyncua", specifier = ">=2.0,<2.1" },
     { name = "canopen", specifier = ">=2.4,<2.5" },
-    { name = "cpppo", specifier = ">=5.2,<5.3" },
+    { name = "cpppo", specifier = ">=5.2,<5.9" },
     { name = "dnp3py", specifier = ">=0.6,<0.7" },
     { name = "fmpy", specifier = ">=0.3.20,<0.4" },
     { name = "numpy" },
