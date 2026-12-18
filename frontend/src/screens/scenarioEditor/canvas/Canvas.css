@@ -55,7 +55,7 @@
   position: absolute;
   border: var(--size-border-thick) dashed var(--accent-fg);
   border-radius: var(--radius-sm);
-  background: var(--bg-selected);
+  background: color-mix(in srgb, var(--accent-fg) 6%, transparent);
   pointer-events: none;
 }
 

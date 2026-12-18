@@ -24,6 +24,7 @@ const RUNTIME: Record<NodeRuntime, string> = {
   container: 'Container',
   vm: 'Virtual machine',
   hardware: 'Hardware',
+  bus: 'Shared bus',
 };
 
 const MEDIUM = { ethernet: 'Ethernet', wifi: 'Wi-Fi', can: 'CAN' } as const;

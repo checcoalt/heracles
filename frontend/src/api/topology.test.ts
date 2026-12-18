@@ -5,6 +5,8 @@ import { DEFAULT_ICON } from '../icons/namedIcon';
 import { NodeTypeSchema } from './generated/heracles/v1/management_pb';
 import {
   AnchorSide,
+  BusKind,
+  BusSchema,
   NodeSchema,
   RadioRole,
   Runtime,
@@ -13,7 +15,8 @@ import {
   type Node,
 } from './generated/heracles/v1/topology_pb';
 import { knownNodes, libraryFromWire, modelFromWire, modelToWire, withSignals } from './topology';
-import { nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
+import { busFromType, nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
+import { setBusBitrate } from '../screens/scenarioEditor/canvas/links';
 
 const icon = () => DEFAULT_ICON;
 
@@ -115,6 +118,11 @@ describe('libraryFromWire', () => {
       }),
     ]);
   });
+
+  it('marks a bus type, which places a shared medium rather than a node', () => {
+    const bus = create(NodeTypeSchema, { id: 'can-bus', category: 'field', node: { runtime: Runtime.BUS } });
+    expect(libraryFromWire([bus], icon)[0]?.runtime).toBe('bus');
+  });
 });
 
 describe('modelFromWire', () => {
@@ -193,6 +201,19 @@ describe('modelToWire', () => {
     expect(back.annotations.map((a) => a.shape.case)).toEqual(['zone', 'arrow', 'text', 'basicShape']);
     expect(back.layout['plc-1']?.interfaces).toEqual(WIRE.layout['plc-1']?.interfaces);
     expect(modelFromWire(back, 'demo', library, icon)).toEqual(model);
+  });
+
+  it('saves a bus added from the library as a CAN bus with its layout, and no node', () => {
+    const empty = create(TopologySchema, { revision: 'r1' });
+    const model = modelFromWire(empty, 'demo', library, icon);
+    const added = { ...model, buses: [busFromType('can-bus-1', [120, 400])] };
+    const saved = modelToWire(added, empty, new Map(), bodies);
+    expect(saved.nodes).toEqual([]);
+    expect(saved.buses).toEqual([create(BusSchema, { name: 'can-bus-1', kind: BusKind.CAN, members: [] })]);
+    expect(saved.busLayout['can-bus-1']).toMatchObject({ x: 120, y: 400 });
+    // A bitrate chosen in the bus dialog reaches the wire.
+    const rated = modelToWire(setBusBitrate(added, 'can-bus-1', '1 Mbit/s'), empty, new Map(), bodies);
+    expect(rated.buses[0]?.can?.bitrate).toBe(1_000_000);
   });
 
   it('saves a Wi-Fi node added from the library with the radio its type sets', () => {

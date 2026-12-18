@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { boxOf, fitAround, snap } from '../drawings/drawGeometry';
 import type { Box, Drawing, DrawTool } from '../drawings/types';
 import type { Conditioning } from '../topology/types';
-import { findLink, removeLink, renameBus, setBusBitrate, setConditioning } from './links';
+import { addBus, findLink, removeBus, removeLink, renameBus, setBusBitrate, setConditioning } from './links';
 import { formOffset, NODE_SIZE } from '../topology/geometry';
-import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
+import type { PlacedNode, SceneBus, SceneLink } from '../topology/TopologyScene';
 import type { Medium, NodeZoom, TopologyNodeData } from '../topology/types';
 import { align, distribute, type AlignHow, type Axis } from './align';
 import { copy, paste, pasteMessage, type CanvasContent, type Clip } from './clipboard';
@@ -235,6 +235,15 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     removeNode: (name: string) => {
       change((m) => ({ ...m, nodes: m.nodes.filter((n) => n.node.name !== name) }), `delete of ${name}`);
       setSelection(EMPTY);
+    },
+    /** Adds a CAN bus (from a library type whose runtime is a bus) as one undo step. */
+    addBus: (bus: SceneBus) => {
+      change((m) => addBus(m, bus), `add of ${bus.name}`);
+      setSelection(EMPTY);
+    },
+    /** Deletes a bus as one undo step; its members' CAN interfaces stay, tapping nothing. */
+    removeBus: (name: string) => {
+      change((m) => removeBus(m, name), `delete of ${name}`);
     },
     /** Zooms to `zoom`, keeping the view point `at` still (the view's center by default). */
     zoomTo: (zoom: number, at?: readonly [number, number]) => {

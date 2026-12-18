@@ -29,6 +29,8 @@ export interface TopologyCanvasProps {
   onOpenLink?: (key: string) => void;
   /** Configure on a CAN bus: open its dialog. */
   onOpenBus?: (name: string) => void;
+  /** Delete on a CAN bus. */
+  onDeleteBus?: (name: string) => void;
   /** While deployed: each node's run state, and why its logs or shell cannot open. */
   nodeStates?: Readonly<Record<string, { status: Status; logs?: string; shell?: string }>>;
   /** While deployed: stop a running node, or start a stopped one. */

@@ -175,11 +175,22 @@
   width: calc(var(--space-16) * 4);
 }
 
-/* A message about the whole editor, under the header. */
-.sc-ed__notice {
-  flex: none;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: var(--size-border-thin) solid var(--border-divider);
+/* Notices over the canvas: they float at its top edge, beside the library, without moving it. */
+.sc-ed__notices {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  left: var(--space-3);
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.sc-ed__notices > * {
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
 }
 
 /* Body: library, the work column (canvas over terminal), the right panel and its activity bar. */

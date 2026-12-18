@@ -66,7 +66,17 @@ import { NodeConfigDialog } from './config/NodeConfigDialog';
 import { BusDialog } from './config/BusDialog';
 import { LinkDialog } from './config/LinkDialog';
 import { TopologyCanvas } from './canvas/TopologyCanvas';
-import { legendData, minimapData, nodeFromType, occupiedRects, usageByType } from './canvas/editorData';
+import {
+  NEW_BUS_SIZE,
+  busFromType,
+  canvasEmpty,
+  isBusType,
+  legendData,
+  minimapData,
+  nodeFromType,
+  occupiedRects,
+  usageByType,
+} from './canvas/editorData';
 import { nodeBox, type CanvasApi } from './canvas/useCanvas';
 import { centerOn, panBy, visibleBox } from './canvas/viewport';
 import { ViewOverlays, oneCardAtATime, type ViewOverlaysProps } from './views/ViewOverlays';
@@ -454,22 +464,30 @@ export function ScenarioEditor({
   const [placeAt, setPlaceAt] = useState<readonly [number, number]>();
   const typeUsage = engine ? usageByType(engine.model, library) : usage;
   const boxes = engine ? occupiedRects(engine.model) : occupied;
-  /** Adds a node of `type` near `at` (canvas px), or near the middle of the view. */
+  /**
+   * Adds a node of `type` near `at` (canvas px), or near the middle of the view. A bus type (CAN)
+   * adds a bus bar to the engine's canvas instead, as the backend declares buses apart from nodes.
+   */
   const place = (type: LibraryType, at = placeAt) => {
     setPlaceAt(undefined);
     const box = canvasRef.current;
-    const size = NODE_SIZE.card;
+    const bus = engine !== undefined && isBusType(type);
+    const size = bus ? NEW_BUS_SIZE : NODE_SIZE.card;
     const [cx, cy] =
       at ??
       (engine
         ? engine.toWorld((box?.clientWidth ?? 0) / 2, (box?.clientHeight ?? 0) / 2)
         : [(box?.clientWidth ?? 0) / 2, (box?.clientHeight ?? 0) / 2]);
     const position = nearestFreeSlot({ x: cx - size.width / 2, y: cy - size.height / 2 }, boxes, size);
+    // A bus and a node never share a name, so a member's interface names one thing.
     const name = nextNodeName(
       type.id,
-      engine ? engine.model.nodes.map((n) => n.node.name) : Object.values(usage).flat(),
+      engine
+        ? [...engine.model.nodes.map((n) => n.node.name), ...engine.model.buses.map((b) => b.name)]
+        : Object.values(usage).flat(),
     );
-    if (engine) engine.addNode(nodeFromType(type, name, [position.x, position.y]));
+    if (engine && bus) engine.addBus(busFromType(name, [position.x, position.y]));
+    else if (engine) engine.addNode(nodeFromType(type, name, [position.x, position.y]));
     else onPlace?.(type, { name, position });
     toast({
       tone: 'success',
@@ -477,7 +495,8 @@ export function ScenarioEditor({
       action: {
         label: 'Undo',
         onClick: () => {
-          if (engine) engine.removeNode(name);
+          if (engine && bus) engine.removeBus(name);
+          else if (engine) engine.removeNode(name);
           else onUndoPlace?.(name);
         },
       },
@@ -647,25 +666,6 @@ export function ScenarioEditor({
         />
       )}
 
-      {notice && <div className="sc-ed__notice">{notice}</div>}
-
-      {/* The backend is down: edits wait in this tab */}
-      {!online && (
-        <div className="sc-ed__notice">
-          <Banner
-            tone="warning"
-            live
-            title="The Heracles backend is not reachable."
-            actions={<Button label="Retry now" size="sm" onClick={actions.onRetryConnection} />}
-          >
-            {pendingChanges > 0
-              ? `Your last ${changeCount(pendingChanges)} are kept in this tab and saved when it is back.`
-              : 'Your edits are kept in this tab and saved when it is back.'}{' '}
-            Deploy and Build need the backend.
-          </Banner>
-        </div>
-      )}
-
       <div className="sc-ed__body">
         {showLibrary && (
           <div
@@ -711,35 +711,45 @@ export function ScenarioEditor({
               onDrop,
             })}
           >
+            {/* Notices float over the canvas, so a failed save or a lost backend never pushes the editor down; empty, it takes no clicks */}
+            <div className="sc-ed__notices">
+              {notice}
+              {!online && (
+                <Banner
+                  tone="warning"
+                  live
+                  title="The Heracles backend is not reachable."
+                  actions={<Button label="Retry now" size="sm" onClick={actions.onRetryConnection} />}
+                >
+                  {pendingChanges > 0
+                    ? `Your last ${changeCount(pendingChanges)} are kept in this tab and saved when it is back.`
+                    : 'Your edits are kept in this tab and saved when it is back.'}{' '}
+                  Deploy and Build need the backend.
+                </Banner>
+              )}
+            </div>
             {loading && (
               <p className="sc-ed__loading" role="status">
                 <SpinnerIcon className="hs-icon hs-spinner" aria-hidden />
                 Loading scenario
               </p>
             )}
-            {!loading &&
-              (engine
-                ? engine.model.nodes.length + engine.model.drawings.length === 0 && !engine.tool
-                : empty) && (
-                <div className="sc-ed__empty">
-                  <EmptyState
-                    icon={ScenariosIcon}
-                    title="Start the topology"
-                    actions={
-                      onOpenTutorial && (
-                        <Button
-                          label="Open the first tutorial"
-                          icon={TutorialsIcon}
-                          onClick={onOpenTutorial}
-                        />
-                      )
-                    }
-                  >
-                    Drag a node type from the library onto the canvas, or open one in the library and choose
-                    Add to canvas.
-                  </EmptyState>
-                </div>
-              )}
+            {!loading && (engine ? canvasEmpty(engine.model) && !engine.tool : empty) && (
+              <div className="sc-ed__empty">
+                <EmptyState
+                  icon={ScenariosIcon}
+                  title="Start the topology"
+                  actions={
+                    onOpenTutorial && (
+                      <Button label="Open the first tutorial" icon={TutorialsIcon} onClick={onOpenTutorial} />
+                    )
+                  }
+                >
+                  Drag a node type from the library onto the canvas, or open one in the library and choose Add
+                  to canvas.
+                </EmptyState>
+              </div>
+            )}
             {!loading && engine && (
               <TopologyCanvas
                 canvas={engine}
@@ -780,6 +790,7 @@ export function ScenarioEditor({
                   },
                 })}
                 onOpenBus={setOpenBus}
+                onDeleteBus={engine.removeBus}
                 onAddNodeAt={(at) => {
                   setPlaceAt(at);
                   setLibraryOpen(true);
@@ -911,6 +922,11 @@ export function ScenarioEditor({
                 onSave={(next) => {
                   engine.saveBus(dialogBus.name, next);
                 }}
+                {...(!deployed && {
+                  onDelete: () => {
+                    engine.removeBus(dialogBus.name);
+                  },
+                })}
                 onOpenNode={(name) => {
                   setOpenBus(undefined);
                   configure(name);

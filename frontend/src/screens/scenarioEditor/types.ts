@@ -14,8 +14,8 @@ export type WidthClass = 'compact' | 'medium' | 'expanded' | 'large';
 /** The panels of the right slot; one is open at a time. */
 export type SidePanelId = 'files' | 'vcs' | 'problems';
 
-/** Where a node of a type runs. */
-export type NodeRuntime = 'container' | 'vm' | 'hardware';
+/** Where a node of a type runs; a bus type places a shared medium (a CAN bus), not a node. */
+export type NodeRuntime = 'container' | 'vm' | 'hardware' | 'bus';
 
 /** An interface a new node of a type starts with. */
 export interface LibraryInterface {

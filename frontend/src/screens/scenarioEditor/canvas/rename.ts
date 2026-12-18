@@ -1,4 +1,5 @@
 import type { TopologyNodeData } from '../topology/types';
+import { syncTaps } from './links';
 import type { CanvasModel } from './model';
 
 /** "sw-1 eth2" with the node part renamed when it is `from`. */
@@ -35,11 +36,14 @@ export function renameNode(model: CanvasModel, from: string, to: string): Canvas
   };
 }
 
-/** The model with a node's data replaced (renamed first when its name changed); its place stays. */
+/**
+ * The model with a node's data replaced (renamed first when its name changed); its place stays, and
+ * the buses' taps follow the buses its CAN interfaces name.
+ */
 export function saveNodeData(model: CanvasModel, name: string, next: TopologyNodeData): CanvasModel {
   const renamed = renameNode(model, name, next.name);
-  return {
-    ...renamed,
-    nodes: renamed.nodes.map((n) => (n.node.name === next.name ? { ...n, node: next } : n)),
-  };
+  return syncTaps(
+    { ...renamed, nodes: renamed.nodes.map((n) => (n.node.name === next.name ? { ...n, node: next } : n)) },
+    next.name,
+  );
 }

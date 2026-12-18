@@ -11,9 +11,9 @@ import {
   Select,
   TextField,
 } from '../../../components';
-import { NetworkIcon, PlusIcon, SettingsIcon, TrashIcon, WifiIcon } from '../../../icons';
+import { ActivityIcon, NetworkIcon, PlusIcon, SettingsIcon, TrashIcon, WifiIcon } from '../../../icons';
 import { nextIfaceName } from '../canvas/linking';
-import type { NodeInterface, WifiRole } from '../topology/types';
+import type { Medium, NodeInterface, WifiRole } from '../topology/types';
 import { SecretField } from './SecretField';
 import type { SectionProps } from './sectionProps';
 import { GENERATE } from '../../../format/secrets';
@@ -85,11 +85,15 @@ export function InterfacesTab(p: SectionProps) {
       ),
     );
   };
-  const add = (medium: 'ethernet' | 'wifi') => {
+  const add = (medium: Medium) => {
     const name = nextIfaceName(p.interfaces, medium);
+    // A CAN interface taps the first bus, on the bottom edge, nearer the bus bar.
+    const bus = p.ctx.buses[0];
     p.setInterfaces([
       ...p.interfaces,
-      { name, medium, edge: 'top', ...(medium === 'wifi' ? { role: 'ap' as const } : {}) },
+      medium === 'can'
+        ? { name, medium, edge: 'bottom', ...(bus ? { bus } : {}) }
+        : { name, medium, edge: 'top', ...(medium === 'wifi' ? { role: 'ap' as const } : {}) },
     ]);
   };
 
@@ -484,6 +488,20 @@ export function InterfacesTab(p: SectionProps) {
               add('wifi');
             },
           },
+          // A CAN interface joins a bus: offered once the canvas has one, to a container, the only
+          // runtime a bus's vcan interface reaches.
+          ...(p.ctx.buses.length > 0 && p.cfg.runtime === 'container'
+            ? [
+                {
+                  kind: 'item' as const,
+                  label: 'CAN interface',
+                  icon: ActivityIcon,
+                  onSelect: () => {
+                    add('can');
+                  },
+                },
+              ]
+            : []),
         ]}
       />
       <FieldGroup legend="Outside the scenario" columns={2}>

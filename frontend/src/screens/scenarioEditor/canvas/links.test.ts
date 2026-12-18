@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { ActivityIcon } from '../../../icons';
+import type { LibraryType } from '../types';
+import { busFromType, isBusType, occupiedRects, usageByType } from './editorData';
 import {
+  addBus,
   busNameError,
   conditioningErrors,
   findLink,
@@ -7,10 +11,12 @@ import {
   linkAt,
   linkKey,
   linkLabel,
+  removeBus,
   removeLink,
   renameBus,
   setBusBitrate,
   setConditioning,
+  syncTaps,
 } from './links';
 import { SAMPLE_MODEL } from './sampleModel';
 
@@ -66,5 +72,60 @@ describe('links', () => {
     expect(busNameError(SAMPLE_MODEL, bus, bus)).toBeUndefined();
     expect(busNameError(SAMPLE_MODEL, bus, '')).toBe('Enter a name.');
     expect(busNameError(SAMPLE_MODEL, bus, 'Can A')).toMatch(/lowercase/);
+    expect(busNameError(SAMPLE_MODEL, bus, 'plc-1')).toBe('A node is already named plc-1.');
+  });
+
+  it('adds a bus with no members, and removes it leaving its members untapped', () => {
+    const added = addBus(SAMPLE_MODEL, busFromType('can-bus-1', [100, 600]));
+    expect(added.buses.at(-1)).toEqual({ name: 'can-bus-1', x: 100, y: 600, width: 240, taps: [] });
+    expect(added.nodes).toBe(SAMPLE_MODEL.nodes);
+    const bus = SAMPLE_MODEL.buses[0]?.name ?? '';
+    const removed = removeBus(added, bus);
+    expect(removed.buses.map((b) => b.name)).toEqual(['can-bus-1']);
+    const can = removed.nodes.flatMap((n) => n.node.interfaces.filter((i) => i.medium === 'can'));
+    expect(can.length).toBeGreaterThan(0);
+    expect(can.every((i) => i.bus === undefined)).toBe(true);
+  });
+
+  it('reads a node bus taps from its CAN interfaces, keeping the order of the others', () => {
+    const added = addBus(SAMPLE_MODEL, busFromType('can-b', [0, 0]));
+    const moved = {
+      ...added,
+      nodes: added.nodes.map((n) =>
+        n.node.name === 'plc-1'
+          ? {
+              ...n,
+              node: {
+                ...n.node,
+                interfaces: n.node.interfaces.map((i) => (i.medium === 'can' ? { ...i, bus: 'can-b' } : i)),
+              },
+            }
+          : n,
+      ),
+    };
+    const after = syncTaps(moved, 'plc-1');
+    expect(after.buses[0]?.taps).toEqual([{ node: 'ecu-1', iface: 'can0' }]);
+    expect(after.buses[1]?.taps).toEqual([{ node: 'plc-1', iface: 'can0' }]);
+    expect(syncTaps(SAMPLE_MODEL, 'plc-1').buses).toEqual(SAMPLE_MODEL.buses);
+  });
+
+  it('counts buses for bus types and keeps new items off them', () => {
+    const can: LibraryType = {
+      id: 'can-bus',
+      name: 'CAN Bus',
+      category: 'field',
+      icon: ActivityIcon,
+      runtime: 'bus',
+    };
+    expect(isBusType(can)).toBe(true);
+    const usage = usageByType(SAMPLE_MODEL, [can]);
+    expect(usage['can-bus']).toEqual(SAMPLE_MODEL.buses.map((b) => b.name));
+    const bus = SAMPLE_MODEL.buses[0];
+    expect(occupiedRects(SAMPLE_MODEL)).toContainEqual({
+      x: bus?.x,
+      y: bus?.y,
+      width: bus?.width,
+      height: 40,
+    });
   });
 });

@@ -1,7 +1,8 @@
 import type { Category } from '../../../components';
 import { boxOf } from '../drawings/drawGeometry';
 import type { AnnotationColor, Box } from '../drawings/types';
-import type { PlacedNode } from '../topology/TopologyScene';
+import { GRID } from '../topology/geometry';
+import type { PlacedNode, SceneBus } from '../topology/TopologyScene';
 import type { Medium, TopologyNodeData } from '../topology/types';
 import type { LibraryType } from '../types';
 import { contentBounds, nodeBox, type CanvasModel } from './useCanvas';
@@ -73,7 +74,28 @@ export function nodeFromType(type: LibraryType, name: string, at: readonly [numb
   return { node, x: at[0], y: at[1] };
 }
 
-/** The names of the nodes on the canvas per library type id, for the type card. */
+/** Whether the canvas holds nothing: no node, bus or drawing. */
+export function canvasEmpty(model: CanvasModel): boolean {
+  return model.nodes.length + model.buses.length + model.drawings.length === 0;
+}
+
+/** The room a new bus takes: a bar wide enough for two taps, with its label under it. */
+export const NEW_BUS_SIZE = { width: 240, height: 2 * GRID } as const;
+
+/** Whether a library type places a shared bus rather than a node. */
+export function isBusType(type: LibraryType): boolean {
+  return type.runtime === 'bus';
+}
+
+/** A new CAN bus of a library type, with its top-left corner at `at` and no members yet. */
+export function busFromType(name: string, at: readonly [number, number]): SceneBus {
+  return { name, x: at[0], y: at[1], width: NEW_BUS_SIZE.width, taps: [] };
+}
+
+/**
+ * The names of the nodes on the canvas per library type id, for the type card. A bus keeps no
+ * type, and every bus is a CAN bus: buses count for every bus type.
+ */
 export function usageByType(model: CanvasModel, library: readonly LibraryType[]): Record<string, string[]> {
   const byName = new Map(library.map((t) => [t.name, t.id]));
   const usage: Record<string, string[]> = {};
@@ -81,10 +103,15 @@ export function usageByType(model: CanvasModel, library: readonly LibraryType[])
     const id = byName.get(n.node.type);
     if (id) (usage[id] ??= []).push(n.node.name);
   }
+  if (model.buses.length > 0)
+    for (const t of library.filter(isBusType)) usage[t.id] = model.buses.map((b) => b.name);
   return usage;
 }
 
-/** The node boxes, as cards, so a new node lands in a free place. */
+/** The node boxes, as cards, and the buses with their labels, so a new item lands in a free place. */
 export function occupiedRects(model: CanvasModel): Box[] {
-  return model.nodes.map((n) => nodeBox(n, 'card'));
+  return [
+    ...model.nodes.map((n) => nodeBox(n, 'card')),
+    ...model.buses.map((b) => ({ x: b.x, y: b.y, width: b.width, height: NEW_BUS_SIZE.height })),
+  ];
 }

@@ -86,6 +86,7 @@ export function TopologyCanvas({
   onAddNodeAt,
   onOpenLink,
   onOpenBus,
+  onDeleteBus,
   onOpenInterface,
   nodeStates,
   onStopNode,
@@ -341,6 +342,46 @@ export function TopologyCanvas({
     onAddNodeAt,
   });
 
+  /** Opens a bus's menu: Configure and Delete. */
+  const openBusMenu = (bus: string, page: { x: number; y: number }, origin: HTMLElement | null) => {
+    ctx.openAt(
+      {
+        label: 'Bus actions',
+        title: bus,
+        entries: [
+          ...(onOpenBus
+            ? [
+                {
+                  kind: 'item' as const,
+                  label: 'Configure bus',
+                  icon: SettingsIcon,
+                  onSelect: () => {
+                    onOpenBus(bus);
+                  },
+                },
+              ]
+            : []),
+          ...(onDeleteBus
+            ? [
+                {
+                  kind: 'item' as const,
+                  label: 'Delete bus',
+                  icon: TrashIcon,
+                  danger: true,
+                  onSelect: () => {
+                    onDeleteBus(bus);
+                  },
+                  ...(readOnly ? { disabledReason: 'Stop the scenario to change the topology.' } : {}),
+                },
+              ]
+            : []),
+        ],
+      },
+      page,
+      origin,
+    );
+  };
+
   /** Opens a link's menu, selecting it first. */
   const openLinkMenu = (key: string, page: { x: number; y: number }, origin: HTMLElement | null) => {
     const link = findLink(model, key);
@@ -383,27 +424,8 @@ export function TopologyCanvas({
       const node = t.closest<HTMLElement>('[data-node]')?.dataset.node;
       const pinLink = node && t.dataset.pin ? linkAt(model, node, t.dataset.pin) : undefined;
       if (pinLink) openLinkMenu(linkKey(pinLink), { x: r.left, y: r.bottom }, t);
-      else if (t.dataset.bus && onOpenBus) {
-        const bus = t.dataset.bus;
-        ctx.openAt(
-          {
-            label: 'Bus actions',
-            title: bus,
-            entries: [
-              {
-                kind: 'item',
-                label: 'Configure bus',
-                icon: SettingsIcon,
-                onSelect: () => {
-                  onOpenBus(bus);
-                },
-              },
-            ],
-          },
-          { x: r.left, y: r.bottom },
-          t,
-        );
-      } else openMenu(node, { x: r.left, y: r.bottom }, t);
+      else if (t.dataset.bus && onOpenBus) openBusMenu(t.dataset.bus, { x: r.left, y: r.bottom }, t);
+      else openMenu(node, { x: r.left, y: r.bottom }, t);
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
@@ -585,6 +607,11 @@ export function TopologyCanvas({
         const linkHit = t.closest<SVGElement>('[data-link]');
         if (linkHit?.dataset.link) {
           openLinkMenu(linkHit.dataset.link, { x: e.clientX, y: e.clientY }, rootRef.current);
+          return;
+        }
+        const busEl = t.closest<HTMLElement>('[data-bus]');
+        if (busEl?.dataset.bus && onOpenBus) {
+          openBusMenu(busEl.dataset.bus, { x: e.clientX, y: e.clientY }, busEl);
           return;
         }
         const nodeEl = t.closest<HTMLElement>('[data-node]');

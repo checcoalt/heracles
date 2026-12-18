@@ -43,6 +43,20 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(secrets).toEqual({});
   });
 
+  it('adds a CAN interface on the first bus', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Interfaces'));
+    await user.click(screen.getByRole('button', { name: 'Add interface', hidden: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'CAN interface', hidden: true }));
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.interfaces.at(-1)).toEqual({ name: 'can1', medium: 'can', edge: 'bottom', bus: 'can-a' });
+  });
+
   it('refuses a taken name and marks the tab it is on', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();

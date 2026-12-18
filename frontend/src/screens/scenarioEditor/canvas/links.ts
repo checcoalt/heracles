@@ -1,4 +1,4 @@
-import { linkKey, type SceneLink } from '../topology/TopologyScene';
+import { linkKey, type SceneBus, type SceneLink } from '../topology/TopologyScene';
 
 export { linkKey };
 import type { Conditioning, Medium } from '../topology/types';
@@ -118,6 +118,7 @@ export function busNameError(model: CanvasModel, current: string, name: string):
   if (name === '') return 'Enter a name.';
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return 'Use lowercase letters, digits and dashes, as in can-a.';
   if (name !== current && model.buses.some((b) => b.name === name)) return `A bus is already named ${name}.`;
+  if (model.nodes.some((n) => n.node.name === name)) return `A node is already named ${name}.`;
   return undefined;
 }
 
@@ -138,5 +139,49 @@ export function renameBus(model: CanvasModel, from: string, to: string): CanvasM
           }
         : n,
     ),
+  };
+}
+
+/** The model with a new bus, which must not share a name with a node or another bus. */
+export function addBus(model: CanvasModel, bus: SceneBus): CanvasModel {
+  return { ...model, buses: [...model.buses, bus] };
+}
+
+/** The model without that bus; its members keep their CAN interfaces, tapping nothing. */
+export function removeBus(model: CanvasModel, name: string): CanvasModel {
+  return {
+    ...model,
+    buses: model.buses.filter((b) => b.name !== name),
+    nodes: model.nodes.map((n) =>
+      n.node.interfaces.some((i) => i.bus === name)
+        ? {
+            ...n,
+            node: {
+              ...n.node,
+              interfaces: n.node.interfaces.map((i) => {
+                if (i.bus !== name) return i;
+                const free = { ...i };
+                delete free.bus;
+                return free;
+              }),
+            },
+          }
+        : n,
+    ),
+  };
+}
+
+/** The model with each bus's taps of `node` read again from that node's CAN interfaces. */
+export function syncTaps(model: CanvasModel, node: string): CanvasModel {
+  const ifaces = model.nodes.find((n) => n.node.name === node)?.node.interfaces ?? [];
+  return {
+    ...model,
+    buses: model.buses.map((b) => {
+      const wanted = ifaces.filter((i) => i.medium === 'can' && i.bus === b.name).map((i) => i.name);
+      // Taps still wanted keep their place; new ones go last.
+      const kept = b.taps.filter((t) => t.node !== node || wanted.includes(t.iface));
+      const added = wanted.filter((w) => !kept.some((t) => t.node === node && t.iface === w));
+      return { ...b, taps: [...kept, ...added.map((iface) => ({ node, iface }))] };
+    }),
   };
 }

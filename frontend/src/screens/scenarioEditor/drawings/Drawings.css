@@ -404,7 +404,7 @@
   position: absolute;
   border: var(--size-border-thick) dashed var(--accent-fg);
   border-radius: var(--radius-md);
-  background: var(--bg-selected);
+  background: color-mix(in srgb, var(--accent-fg) 6%, transparent);
 }
 
 .sc-draw-hint {

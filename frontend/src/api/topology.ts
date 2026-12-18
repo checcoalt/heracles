@@ -35,6 +35,7 @@ import {
   AnnotationSchema,
   BusKind,
   BusSchema,
+  CanBusSchema,
   InterfaceSchema,
   LinkSchema,
   NodeSchema,
@@ -70,7 +71,7 @@ function keyOf<K extends string>(table: Readonly<Record<K, number>>, value: numb
 }
 
 /** Where a node runs, as the canvas draws it. */
-function runtimeOf(r: Runtime): NodeRuntime {
+function runtimeOf(r: Runtime): Exclude<NodeRuntime, 'bus'> {
   if (r === Runtime.VM) return 'vm';
   if (r === Runtime.HARDWARE) return 'hardware';
   return 'container';
@@ -95,7 +96,8 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
       icon: icon(n.ui?.icon ?? ''),
       ...(n.ui?.description && { description: n.ui.description }),
       origin: t.category === 'custom' ? 'custom' : 'builtin',
-      runtime: runtimeOf(n.runtime),
+      // A bus type places a shared medium, not a node.
+      runtime: n.runtime === Runtime.BUS ? 'bus' : runtimeOf(n.runtime),
       ...(src?.case === 'ref' && { source: { label: 'Image', value: src.value } }),
       ...(src?.case === 'build' && { source: { label: 'Build', value: 'Dockerfile' } }),
       ...(n.vm?.disk && { source: { label: 'Disk image', value: n.vm.disk } }),
@@ -332,6 +334,14 @@ function drawingToWire(d: Drawing, at: (end: FlowEnd) => readonly [number, numbe
   }
 }
 
+/** A bus's bitrate in bit/s, from the text the canvas shows ("500 kbit/s", "1 Mbit/s"). */
+function bitrateOf(text: string | undefined): number | undefined {
+  const m = /^(\d+(?:\.\d+)?) ?([kM]?)bit\/s$/.exec(text ?? '');
+  if (!m) return undefined;
+  const scale = m[2] === 'M' ? 1_000_000 : m[2] === 'k' ? 1000 : 1;
+  return Math.round(Number(m[1]) * scale);
+}
+
 /** The smallest a bus is drawn, so two taps have room. */
 const MIN_BUS_WIDTH = 240;
 
@@ -551,9 +561,13 @@ export function modelToWire(
   const buses = model.buses.map((b) => {
     const kept = oldBuses.get(b.name);
     const members = [...new Set(b.taps.map((t) => t.node))];
-    return kept
+    const out = kept
       ? create(BusSchema, { ...clone(BusSchema, kept), members })
       : create(BusSchema, { name: b.name, kind: BusKind.CAN, members });
+    // The canvas's bitrate wins; without one the bus keeps what it had (the host default if unset).
+    const bitrate = bitrateOf(b.bitrate);
+    if (bitrate) out.can = create(CanBusSchema, { bitrate });
+    return out;
   });
   const busLayout = Object.fromEntries(model.buses.map((b) => [b.name, { x: b.x, y: b.y }]));
 

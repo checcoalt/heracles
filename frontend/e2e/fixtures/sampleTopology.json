@@ -226,7 +226,10 @@
       "members": [
         "plc-1",
         "ecu-1"
-      ]
+      ],
+      "can": {
+        "bitrate": 500000
+      }
     }
   ],
   "annotations": [

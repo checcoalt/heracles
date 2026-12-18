@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Dialog, FieldGroup, RadioGroup, TextField } from '../../../components';
-import { SettingsIcon } from '../../../icons';
+import { SettingsIcon, TrashIcon } from '../../../icons';
 import { CAN_BITRATES } from '../canvas/links';
 import type { SceneBus } from '../topology/TopologyScene';
 import './config.css';
@@ -11,6 +11,8 @@ export interface BusDialogProps {
   nameError: (name: string) => string | undefined;
   readOnly?: boolean;
   onSave: (next: { name: string; bitrate: string }) => void;
+  /** Delete the bus; its members keep their CAN interfaces. When absent there is no Delete. */
+  onDelete?: () => void;
   /** Configure a member: open that node's dialog. */
   onOpenNode?: (name: string) => void;
   onClose: () => void;
@@ -19,7 +21,15 @@ export interface BusDialogProps {
 const LOCKED = 'Stop the scenario to change the bus.';
 
 /** A CAN bus's dialog: its name, its bitrate and its members. A draft until Save. */
-export function BusDialog({ bus, nameError, readOnly = false, onSave, onOpenNode, onClose }: BusDialogProps) {
+export function BusDialog({
+  bus,
+  nameError,
+  readOnly = false,
+  onSave,
+  onDelete,
+  onOpenNode,
+  onClose,
+}: BusDialogProps) {
   const initialRate = CAN_BITRATES.find((r) => r.text === bus.bitrate)?.value ?? '500000';
   const [name, setName] = useState(bus.name);
   const [rate, setRate] = useState(initialRate);
@@ -54,6 +64,17 @@ export function BusDialog({ bus, nameError, readOnly = false, onSave, onOpenNode
           <Button label="Close" onClick={requestClose} />
         ) : (
           <>
+            {onDelete && (
+              <Button
+                label="Delete bus"
+                icon={TrashIcon}
+                variant="danger"
+                onClick={() => {
+                  onDelete();
+                  onClose();
+                }}
+              />
+            )}
             <Button label="Cancel" onClick={requestClose} />
             <Button label="Save" variant="primary" onClick={save} />
           </>
