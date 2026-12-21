@@ -4,8 +4,11 @@ import {
   Button,
   Dialog,
   FieldGroup,
+  FormValidationScope,
   NumberField,
   Select,
+  focusFirstError,
+  useFormValidator,
   type SelectOption,
 } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
@@ -57,15 +60,18 @@ export function CleanUpRunsDialog({
 }: CleanUpRunsDialogProps) {
   const [age, setAge] = useState('7');
   const [amount, setAmount] = useState<number | null>(12);
+  const [amountInvalid, setAmountInvalid] = useState(false);
   const [unit, setUnit] = useState<AgeUnit>('hours');
   const [scenario, setScenario] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [at] = useState(() => now ?? new Date());
+  const validator = useFormValidator();
 
   const custom = age === CUSTOM;
+  const invalidAmount = custom && amountInvalid;
   const cutoff = custom
-    ? amount === null
+    ? amount === null || amountInvalid
       ? null
       : ageCutoff(amount, unit, at)
     : ageCutoff(Number(age), 'days', at);
@@ -77,6 +83,10 @@ export function CleanUpRunsDialog({
   ];
 
   const confirm = async () => {
+    if (!validator.validate()) {
+      focusFirstError();
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -101,9 +111,11 @@ export function CleanUpRunsDialog({
             label={going.length > 0 ? `Delete ${counted(going.length, 'run')}` : 'Delete runs'}
             variant="danger"
             busy={busy}
-            {...(going.length === 0
-              ? { disabledReason: 'No run matches: choose an earlier age or another scenario.' }
-              : {})}
+            {...(invalidAmount
+              ? { disabledReason: 'Fix the age amount first.' }
+              : going.length === 0
+                ? { disabledReason: 'No run matches: choose an earlier age or another scenario.' }
+                : {})}
             onClick={() => {
               void confirm();
             }}
@@ -117,37 +129,46 @@ export function CleanUpRunsDialog({
         </Banner>
       )}
       <p className="sc-runs-text">Delete the runs you no longer need. Their recorded files go with them.</p>
-      <FieldGroup columns={custom ? 4 : 2}>
-        <Select
-          label="Older than"
-          options={AGES}
-          value={age}
-          onChange={(e) => {
-            setAge(e.target.value);
-          }}
-        />
-        {custom && (
-          <>
-            <NumberField label="Amount" value={amount} onChange={setAmount} min={1} max={9999} />
-            <Select
-              label="Unit"
-              options={UNITS}
-              value={unit}
-              onChange={(e) => {
-                setUnit(e.target.value as AgeUnit);
-              }}
-            />
-          </>
-        )}
-        <Select
-          label="Scenarios"
-          options={scenarioOptions}
-          value={scenario}
-          onChange={(e) => {
-            setScenario(e.target.value);
-          }}
-        />
-      </FieldGroup>
+      <FormValidationScope validator={validator}>
+        <FieldGroup columns={custom ? 4 : 2}>
+          <Select
+            label="Older than"
+            options={AGES}
+            value={age}
+            onChange={(e) => {
+              setAge(e.target.value);
+            }}
+          />
+          {custom && (
+            <>
+              <NumberField
+                label="Amount"
+                value={amount}
+                onChange={setAmount}
+                onInvalidChange={setAmountInvalid}
+                min={1}
+                max={9999}
+              />
+              <Select
+                label="Unit"
+                options={UNITS}
+                value={unit}
+                onChange={(e) => {
+                  setUnit(e.target.value as AgeUnit);
+                }}
+              />
+            </>
+          )}
+          <Select
+            label="Scenarios"
+            options={scenarioOptions}
+            value={scenario}
+            onChange={(e) => {
+              setScenario(e.target.value);
+            }}
+          />
+        </FieldGroup>
+      </FormValidationScope>
       <section className="sc-runs-preview" aria-live="polite" aria-label="What goes">
         {going.length > 0 ? (
           <>

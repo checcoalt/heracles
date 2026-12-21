@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Banner, Button, Dialog, Skeleton, TextField, Textarea } from '../../../components';
+import { Banner, Button, Dialog, Skeleton, TextField, Textarea, focusFirstError } from '../../../components';
 import { errorMessage } from '../../../format/errorMessage';
 import { count } from '../../../format/plural';
 import type { PullRequestPreview, PullRequestResult } from './types';
@@ -58,6 +58,7 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
     if (!preview) return;
     if (!title.trim()) {
       setTitleError(TITLE_REQUIRED);
+      focusFirstError();
       return;
     }
     setBusy(true);
@@ -73,11 +74,14 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
 
   const blocked =
     preview?.blocked ?? (preview?.open ? 'A pull request is already open for this branch.' : undefined);
+  const dirty = preview !== undefined && !blocked && (title !== preview.title || body !== preview.body);
   return (
     <Dialog
       open
       size="lg"
       title="Open a pull request"
+      dirty={dirty}
+      dirtyName="the pull request"
       busy={busy}
       busyNote="Opening the pull request on GitHub."
       onClose={onCancel}
@@ -119,6 +123,7 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
             <Banner tone="info" title={`Pull request #${String(preview.open.number)} is open`}>
               <a href={preview.open.url} target="_blank" rel="noopener">
                 {preview.open.title || preview.open.url}
+                <span className="hs-visually-hidden"> (opens in a new tab)</span>
               </a>
             </Banner>
           )}

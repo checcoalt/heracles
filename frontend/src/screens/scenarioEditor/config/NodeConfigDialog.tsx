@@ -6,10 +6,13 @@ import {
   Dialog,
   EntryList,
   FieldGroup,
+  FormValidationScope,
   PartsTable,
   RadioGroup,
   Tabs,
   TextField,
+  focusFirstError,
+  useFormValidator,
 } from '../../../components';
 import { panelOf, type PanelProps } from '../../../features/nodeTypes/editorTabs';
 import { errorColumn, joinPort, joinSeed, splitPort, splitSeed } from '../../../format/entryParts';
@@ -175,16 +178,25 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   if (tried)
     for (const k of Object.keys(errors)) errorsByTab[tabOfKey(k)] = (errorsByTab[tabOfKey(k)] ?? 0) + 1;
 
+  const validator = useFormValidator();
+
   const save = () => {
     setTried(true);
+    const controlsValid = validator.validate();
     const keys = Object.keys(errors);
     if (!linksValid) {
       setTab('interfaces');
+      focusFirstError();
       return;
     }
     if (keys.length > 0) {
       const first = tabs.find((t) => keys.some((k) => tabOfKey(k) === t));
       if (first) setTab(first);
+      focusFirstError();
+      return;
+    }
+    if (!controlsValid) {
+      focusFirstError();
       return;
     }
     const next = withSecretsSet(cfg, interfaces, secrets);
@@ -225,6 +237,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     },
     linkErrors: (l) => (tried ? linkErrors[linkKey(l)] : undefined),
     problemsByTab,
+    readOnly: deployed,
   };
   // The container and VM parts reuse the My nodes editor's panels.
   const panel: PanelProps = {
@@ -412,7 +425,8 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   };
 
   const body = (id: TabId) =>
-    deployed ? (
+    // Overview and Interfaces keep read-only navigation/inspection buttons operable while deployed.
+    deployed && id !== 'overview' && id !== 'interfaces' ? (
       // Read only while deployed: every control inside is disabled, the banner says why.
       <fieldset disabled className="sc-cfg-tab">
         {content(id)}
@@ -421,7 +435,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
       content(id)
     );
 
-  return { tabs, current, setTab, content, body, dirty, save, errorsByTab, problemsByTab };
+  return { tabs, current, setTab, content, body, dirty, save, errorsByTab, problemsByTab, validator };
 }
 
 /**
@@ -431,7 +445,8 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
  */
 export function NodeConfigDialog(props: NodeConfigDialogProps) {
   const { node, deployed = false, onClose } = props;
-  const { tabs, current, setTab, body, dirty, save, errorsByTab, problemsByTab } = useNodeConfig(props);
+  const { tabs, current, setTab, body, dirty, save, errorsByTab, problemsByTab, validator } =
+    useNodeConfig(props);
   return (
     <Dialog
       open
@@ -440,7 +455,12 @@ export function NodeConfigDialog(props: NodeConfigDialogProps) {
         <span className="sc-cfg-title">
           <span className="sc-cfg-mono">{node.name}</span>
           <span className="sc-cfg-hint">{node.type}</span>
-          {dirty && <span className="sc-cfg-title__dot" aria-hidden />}
+          {dirty && (
+            <span className="sc-cfg-title__unsaved">
+              <span className="sc-cfg-title__dot" aria-hidden />
+              Unsaved
+            </span>
+          )}
         </span>
       }
       dirty={dirty}
@@ -468,22 +488,24 @@ export function NodeConfigDialog(props: NodeConfigDialogProps) {
             })}
           />
         )}
-        <Tabs
-          label={`Configuration of ${node.name}`}
-          selected={current}
-          onSelect={(id) => {
-            setTab(id as TabId);
-          }}
-          tabs={tabs.map((id) => {
-            const count = (errorsByTab[id] ?? 0) + (problemsByTab[tabLabel(id)] ?? 0);
-            return {
-              id,
-              label: tabLabel(id),
-              ...(count > 0 ? { count, countTone: 'danger' as const } : {}),
-              panel: body(id),
-            };
-          })}
-        />
+        <FormValidationScope validator={validator}>
+          <Tabs
+            label={`Configuration of ${node.name}`}
+            selected={current}
+            onSelect={(id) => {
+              setTab(id as TabId);
+            }}
+            tabs={tabs.map((id) => {
+              const count = (errorsByTab[id] ?? 0) + (problemsByTab[tabLabel(id)] ?? 0);
+              return {
+                id,
+                label: tabLabel(id),
+                ...(count > 0 ? { count, countTone: 'danger' as const } : {}),
+                panel: body(id),
+              };
+            })}
+          />
+        </FormValidationScope>
       </div>
     </Dialog>
   );

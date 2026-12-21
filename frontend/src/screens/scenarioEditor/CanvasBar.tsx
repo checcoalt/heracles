@@ -116,7 +116,7 @@ export function CanvasBar({
       />
       <Button
         label={`${String(zoom)}%`}
-        aria-label={`Zoom ${String(zoom)} percent, reset to 100`}
+        aria-label={`Zoom ${String(zoom)}%, reset to 100%`}
         variant="ghost"
         size="sm"
         className="sc-ed-canvasbar__zoom"

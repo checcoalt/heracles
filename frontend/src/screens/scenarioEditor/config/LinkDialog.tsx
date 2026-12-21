@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { Button, Dialog, Facts } from '../../../components';
+import {
+  Button,
+  Dialog,
+  Facts,
+  FormValidationScope,
+  focusFirstError,
+  useFormValidator,
+} from '../../../components';
 import { LinkFields, sameConditioning } from './LinkFields';
 import { conditioningErrors } from '../canvas/links';
 import type { SceneLink } from '../topology/TopologyScene';
@@ -24,6 +31,7 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
   const [aToB, setAToB] = useState<Conditioning>(initialA);
   const [bToA, setBToA] = useState<Conditioning>(initialB);
   const [tried, setTried] = useState(false);
+  const validator = useFormValidator();
   const dirty = !sameConditioning(aToB, initialA) || !sameConditioning(bToA, initialB);
   const errA = conditioningErrors(aToB);
   const errB = conditioningErrors(bToA);
@@ -33,7 +41,11 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
 
   const save = () => {
     setTried(true);
-    if (!valid) return;
+    const controlsValid = validator.validate();
+    if (!valid || !controlsValid) {
+      focusFirstError();
+      return;
+    }
     onSave(aToB, bToA);
     onClose();
   };
@@ -45,7 +57,12 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
       title={
         <span className="sc-cfg-title">
           Link {a} to {b}
-          {dirty && <span className="sc-cfg-title__dot" aria-hidden />}
+          {dirty && (
+            <span className="sc-cfg-title__unsaved">
+              <span className="sc-cfg-title__dot" aria-hidden />
+              Unsaved
+            </span>
+          )}
         </span>
       }
       dirty={dirty}
@@ -72,17 +89,19 @@ export function LinkDialog({ link, readOnly = false, onSave, onClose }: LinkDial
       />
       <h3 className="sc-cfg-sub">Conditioning</h3>
       <p className="sc-cfg-hint">What each direction does to its frames; empty is clean.</p>
-      <LinkFields
-        link={link}
-        aToB={aToB}
-        bToA={bToA}
-        onChange={(a2b, b2a) => {
-          setAToB(a2b);
-          setBToA(b2a);
-        }}
-        {...(tried && { errors: { aToB: errA, bToA: errB } })}
-        readOnly={readOnly}
-      />
+      <FormValidationScope validator={validator}>
+        <LinkFields
+          link={link}
+          aToB={aToB}
+          bToA={bToA}
+          onChange={(a2b, b2a) => {
+            setAToB(a2b);
+            setBToA(b2a);
+          }}
+          {...(tried && { errors: { aToB: errA, bToA: errB } })}
+          readOnly={readOnly}
+        />
+      </FormValidationScope>
     </Dialog>
   );
 }

@@ -40,19 +40,21 @@ export function OverviewTab(p: SectionProps) {
       </div>
       {/* One field per row: the name, then the web address with Open beside it */}
       <FieldGroup>
-        <TextField
-          label="Name"
-          mono
-          value={p.name}
-          hint="Unique in the scenario."
-          onChange={(e) => {
-            p.setName(e.target.value.trim());
-          }}
-          onBlur={() => {
-            p.blur('name');
-          }}
-          error={p.errorOf('name')}
-        />
+        <fieldset disabled={p.readOnly} className="sc-cfg-tab">
+          <TextField
+            label="Name"
+            mono
+            value={p.name}
+            hint="Unique in the scenario."
+            onChange={(e) => {
+              p.setName(e.target.value.trim());
+            }}
+            onBlur={() => {
+              p.blur('name');
+            }}
+            error={p.errorOf('name')}
+          />
+        </fieldset>
         <FieldGroup
           action={
             <Button
@@ -66,32 +68,36 @@ export function OverviewTab(p: SectionProps) {
             />
           }
         >
-          <TextField
-            label="Web GUI"
-            mono
-            optional
-            value={p.cfg.url}
-            hint="The node's web interface."
-            placeholder="e.g. http://10.10.0.11:8080"
-            onChange={(e) => {
-              p.set({ url: e.target.value.trim() });
-            }}
-            onBlur={() => {
-              p.blur('url');
-            }}
-            error={p.errorOf('url')}
-          />
+          <fieldset disabled={p.readOnly} className="sc-cfg-tab">
+            <TextField
+              label="Web GUI"
+              mono
+              optional
+              value={p.cfg.url}
+              hint="The node's web interface."
+              placeholder="e.g. http://10.10.0.11:8080"
+              onChange={(e) => {
+                p.set({ url: e.target.value.trim() });
+              }}
+              onBlur={() => {
+                p.blur('url');
+              }}
+              error={p.errorOf('url')}
+            />
+          </fieldset>
         </FieldGroup>
       </FieldGroup>
       {p.cfg.runtime === 'container' && (
-        <Checkbox
-          label="This node is an AI actor"
-          description="Its model calls go through the observer; its only egress is the model proxy. Adds the AI actor tab."
-          checked={p.cfg.draft.image.actor}
-          onChange={(e) => {
-            p.set({ draft: { ...p.cfg.draft, image: { ...p.cfg.draft.image, actor: e.target.checked } } });
-          }}
-        />
+        <fieldset disabled={p.readOnly} className="sc-cfg-tab">
+          <Checkbox
+            label="This node is an AI actor"
+            description="Its model calls go through the observer; its only egress is the model proxy. Adds the AI actor tab."
+            checked={p.cfg.draft.image.actor}
+            onChange={(e) => {
+              p.set({ draft: { ...p.cfg.draft, image: { ...p.cfg.draft.image, actor: e.target.checked } } });
+            }}
+          />
+        </fieldset>
       )}
       <div>
         <h3 className="sc-cfg-sub">What is set</h3>

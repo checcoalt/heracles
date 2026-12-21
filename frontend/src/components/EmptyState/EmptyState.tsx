@@ -46,7 +46,8 @@ export interface SkeletonProps {
 
 /** A placeholder shape, shown only when content takes longer than about a second. */
 export function Skeleton({ width = 1 }: SkeletonProps) {
+  const share = Number.isFinite(width) ? Math.min(1, Math.max(0, width)) : 1;
   return (
-    <span className="hs-skeleton" style={{ width: `${String(Math.round(width * 100))}%` }} aria-hidden />
+    <span className="hs-skeleton" style={{ width: `${String(Math.round(share * 100))}%` }} aria-hidden />
   );
 }

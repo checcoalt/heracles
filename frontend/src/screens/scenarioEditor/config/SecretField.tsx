@@ -50,7 +50,7 @@ export function SecretField({ label, isSet, value, onChange, hint, generate, cle
             label="Undo"
             variant="ghost"
             size="sm"
-            aria-label={`Keep ${label}`}
+            aria-label={`Undo clearing ${label}`}
             onClick={() => {
               onChange(undefined);
             }}

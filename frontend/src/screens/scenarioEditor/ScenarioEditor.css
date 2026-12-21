@@ -52,6 +52,11 @@
 }
 
 .sc-ed-header__up {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-target-min);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--type-label-size);
   text-decoration: none;
@@ -61,6 +66,14 @@
 .sc-ed-header__up:hover {
   color: var(--text-primary);
   text-decoration: underline;
+}
+
+.sc-ed-header__up:focus-visible,
+.sc-ed-header__save:focus-visible,
+.sc-ed-header__tip:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-sm);
 }
 
 .sc-ed-header__sep {

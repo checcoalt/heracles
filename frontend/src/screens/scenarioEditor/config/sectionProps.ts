@@ -54,4 +54,6 @@ export interface SectionProps {
     | undefined;
   /** Problems of this node by tab label, from the scenario check. */
   problemsByTab: Readonly<Record<string, number>>;
+  /** True while the scenario is deployed: editing is locked, while inspection and navigation stay usable. */
+  readOnly?: boolean;
 }

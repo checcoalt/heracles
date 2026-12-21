@@ -1,5 +1,6 @@
 import { SettingRow, Switch, Tag, ThemePreview, TileChoice } from '../../../components';
 import { useKeepNotifications } from '../../../hooks/useKeepNotifications';
+import { useSingleKeyShortcuts } from '../../../hooks/useSingleKeyShortcuts';
 import { useTheme, type ThemeChoice } from '../../../hooks/useTheme';
 import { MonitorIcon } from '../../../icons';
 
@@ -13,6 +14,11 @@ const THEMES = (['system', 'dark', 'light', 'high-contrast'] as const).map((valu
 export const BROWSER_PREFS = [
   { id: 'theme', label: 'Theme', words: 'theme dark light high contrast colors appearance' },
   { id: 'keep', label: 'Keep notifications until I close them', words: 'notifications toasts keep close' },
+  {
+    id: 'shortcuts',
+    label: 'Single-key shortcuts',
+    words: 'keyboard shortcuts single key hotkeys voice speech',
+  },
 ] as const;
 
 const tag = <Tag label="This browser" tone="muted" icon={MonitorIcon} />;
@@ -21,6 +27,7 @@ const tag = <Tag label="This browser" tone="muted" icon={MonitorIcon} />;
 export function BrowserPrefs({ only }: { only?: readonly string[] }) {
   const [theme, setTheme] = useTheme();
   const [keep, setKeep] = useKeepNotifications();
+  const [singleKey, setSingleKey] = useSingleKeyShortcuts();
   const show = (id: string) => !only || only.includes(id);
   return (
     <div className="sc-settings__section">
@@ -57,6 +64,18 @@ export function BrowserPrefs({ only }: { only?: readonly string[] }) {
                 defaultChecked={keep}
                 onToggle={setKeep}
               />
+            }
+          />
+        </div>
+      )}
+      {show('shortcuts') && (
+        <div id="setting-shortcuts" className="sc-settings__row">
+          <SettingRow
+            label="Single-key shortcuts"
+            description="Off: disables unmodified letter and symbol shortcuts such as /, N, ?, L and drawing tools. Shortcuts with Ctrl or Alt stay on."
+            tags={tag}
+            control={
+              <Switch label="Single-key shortcuts" defaultChecked={singleKey} onToggle={setSingleKey} />
             }
           />
         </div>

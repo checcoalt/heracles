@@ -6,7 +6,18 @@
   gap: var(--space-2);
 }
 
-/* Unsaved changes, next to the title. */
+/* Unsaved changes, next to the title: warning dot paired with text so state never relies on color alone. */
+.sc-cfg-title__unsaved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--warning-fg);
+  font-family: var(--type-label-family);
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-medium);
+  line-height: var(--type-caption-line);
+}
+
 .sc-cfg-title__dot {
   inline-size: var(--space-2);
   block-size: var(--space-2);
@@ -110,9 +121,12 @@
   place-items: center;
   inline-size: var(--size-control-lg);
   block-size: var(--size-control-lg);
+  box-sizing: border-box;
+  border: var(--size-border-thin) solid
+    color-mix(in srgb, var(--sc-cat, var(--border-control)) 35%, transparent);
   border-radius: var(--radius-md);
-  background: var(--sc-cat, var(--bg-raised));
-  color: var(--bg-canvas);
+  background: color-mix(in srgb, var(--sc-cat, var(--bg-raised)) 18%, transparent);
+  color: var(--sc-cat, var(--text-primary));
 }
 
 .sc-cfg-type__text {
@@ -179,10 +193,10 @@
   gap: var(--space-4);
 }
 
-/* Protocol switches in four columns. */
+/* Protocol switches in a responsive grid. */
 .sc-cfg-checks {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: var(--space-2) var(--space-4);
 }
 
@@ -219,7 +233,7 @@
 
 /* Down to the control: the field's label sits above it. */
 .sc-cfg-secret-make > .hs-btn {
-  margin-top: calc(var(--type-label-line) + var(--space-1));
+  margin-top: calc(var(--type-label-size) * var(--type-label-line) + var(--space-1));
 }
 
 /* An interface's link under its fields: the text in the body size, centered on the buttons. */
@@ -256,4 +270,63 @@
 /* A button in the grid keeps its own width, at the start like the fields above it. */
 .sc-cfg-linkbox > .hs-btn {
   justify-self: start;
+}
+
+/* Pin side: label and four exclusive directional buttons before Remove. */
+.sc-cfg-edge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sc-cfg-edge__label {
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+}
+
+.sc-cfg-edge__buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  padding: var(--space-half);
+  border: var(--size-border-thin) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.sc-cfg-edge__buttons .hs-btn {
+  width: calc(var(--size-control-sm) - var(--space-1));
+  min-height: calc(var(--size-control-sm) - var(--space-1));
+  border-radius: var(--radius-sm);
+}
+
+.sc-cfg-edge__buttons .hs-btn:not(:disabled) {
+  color: var(--text-secondary);
+}
+
+.sc-cfg-edge__buttons .hs-btn:not(:disabled):hover {
+  color: var(--text-primary);
+}
+
+.sc-cfg-edge__buttons .hs-btn[aria-pressed='true']:not(:disabled) {
+  color: var(--accent-fg);
+}
+
+@media (forced-colors: active) {
+  .sc-cfg-type__tile {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+
+  .sc-cfg-title__dot {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .sc-cfg-edge__buttons .hs-btn[aria-pressed='true'] {
+    border-color: Highlight;
+    outline: var(--size-border-thin) solid Highlight;
+  }
 }

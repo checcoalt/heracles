@@ -45,6 +45,7 @@ import type {
 import { ProblemsPanel } from './problems/ProblemsPanel';
 import type { ProblemAction } from './problems/problems';
 import { useWidthClass } from './useWidthClass';
+import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import {
   ClearCanvasDialog,
   DownloadLogsDialog,
@@ -608,9 +609,9 @@ export function ScenarioEditor({
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
       e.preventDefault();
       setTerminalOpen((o) => !o);
-    } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') {
+    } else if (!e.ctrlKey && !e.metaKey && savedSingleKeyShortcuts() && e.key.toLowerCase() === 'n') {
       toggleLibrary();
-    } else if (e.key === '?') {
+    } else if (!e.ctrlKey && !e.metaKey && savedSingleKeyShortcuts() && e.key === '?') {
       e.preventDefault();
       setDialog({ kind: 'shortcuts' });
     } else if (e.key === 'Escape' && medium && (showLibrary || panel)) {

@@ -155,7 +155,7 @@ describe('VersionControlPanel steps', () => {
       },
     });
     await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
-    expect(await screen.findByRole('link', { name: 'Earlier work' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /^Earlier work/ })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
   });
 

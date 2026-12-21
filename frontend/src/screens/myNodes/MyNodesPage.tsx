@@ -27,6 +27,7 @@ import { count } from '../../format/plural';
 import { useQueryFilters } from '../../hooks/useQueryFilters';
 import { LoadFailed } from '../../features/loading/LoadFailed';
 import { NoMatches } from '../../features/lists/NoMatches';
+import { errorMessage } from '../../format/errorMessage';
 
 const RUNTIMES: readonly { value: '' | Runtime; label: string }[] = [
   { value: '', label: 'Any runtime' },
@@ -242,7 +243,21 @@ export function MyNodesPage({ load: forced }: MyNodesPageProps) {
         <Banner
           tone="warning"
           title="The list may be out of date."
-          actions={<Button label="Retry now" size="sm" />}
+          actions={
+            <Button
+              label="Retry now"
+              size="sm"
+              onClick={() => {
+                void store.refresh().catch((e: unknown) => {
+                  toast({
+                    tone: 'danger',
+                    text: 'Could not refresh your node types.',
+                    detail: errorMessage(e),
+                  });
+                });
+              }}
+            />
+          }
         >
           Live updates stopped at 14:02; the rows are as of then.
         </Banner>

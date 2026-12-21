@@ -1,7 +1,16 @@
-import { Fragment, useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { useAnchoredLayer } from '../../hooks/useAnchoredLayer';
 import { ChevronDownIcon, SearchIcon, SpinnerIcon, TickIcon } from '../../icons';
-import { Field, messageId } from '../Field';
+import { Field, messageId, useRegisterValidator } from '../Field';
 import './Combobox.css';
 import { highlight } from './highlight';
 import { useSlow } from '../../hooks/useSlow';
@@ -31,6 +40,8 @@ export interface ComboboxProps {
   placeholder?: string;
   /** Remote options are loading; "Searching" shows after a second. */
   loading?: boolean;
+  /** Reports whether the currently typed text is invalid so parent forms can prevent stale submits. */
+  onInvalidChange?: (invalid: boolean) => void;
 }
 
 /**
@@ -48,6 +59,7 @@ export function Combobox({
   error,
   placeholder,
   loading = false,
+  onInvalidChange,
 }: ComboboxProps) {
   const controlId = useId();
   const listId = useId();
@@ -130,20 +142,46 @@ export function Combobox({
     e.preventDefault();
   };
 
-  const onBlur = () => {
-    const t = text.trim();
+  const checkText = (
+    raw: string,
+  ): { valid: true; match: ComboOption | null } | { valid: false; message: string } => {
+    const t = raw.trim();
     if (t === '') {
-      if (value !== null) onChange(null);
-      setOwn(optional ? undefined : `Choose a ${noun}.`);
-      return;
+      return optional ? { valid: true, match: null } : { valid: false, message: `Choose a ${noun}.` };
     }
     const match = options.find(
       (o) => o.label.toLowerCase() === t.toLowerCase() && o.disabledReason === undefined,
     );
-    if (match) {
-      if (match.id !== value) choose(match);
+    if (match) return { valid: true, match };
+    return { valid: false, message: `No ${noun} named "${t}". Choose one from the list.` };
+  };
+
+  const liveInvalid = !checkText(text).valid;
+  useEffect(() => {
+    onInvalidChange?.(liveInvalid);
+  }, [liveInvalid, onInvalidChange]);
+
+  const validateNow = (): boolean => {
+    const res = checkText(text);
+    if (!res.valid) {
+      if (text.trim() === '' && value !== null) onChange(null);
+      setOwn(res.message);
+      return false;
+    }
+    if (res.match === null) {
+      if (value !== null) onChange(null);
       setOwn(undefined);
-    } else setOwn(`No ${noun} named "${t}". Choose one from the list.`);
+    } else {
+      if (res.match.id !== value) choose(res.match);
+      setOwn(undefined);
+    }
+    return true;
+  };
+
+  useRegisterValidator(controlId, validateNow);
+
+  const onBlur = () => {
+    validateNow();
   };
 
   const row = (o: ComboOption) => (

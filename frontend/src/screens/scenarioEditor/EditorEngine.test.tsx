@@ -114,7 +114,7 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     renderFrame();
     await user.click(screen.getByRole('button', { name: 'Zoom in' }));
-    expect(screen.getByRole('button', { name: 'Zoom 150 percent, reset to 100' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zoom 150%, reset to 100%' })).toBeTruthy();
   });
 
   it('counts the problems, and Deploy opens them instead of starting', async () => {

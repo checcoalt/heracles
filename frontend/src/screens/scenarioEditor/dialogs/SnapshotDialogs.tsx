@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Button, Dialog, EmptyState, RadioGroup, RelativeTime, TextField } from '../../../components';
+import {
+  Button,
+  Dialog,
+  EmptyState,
+  RadioGroup,
+  RelativeTime,
+  TextField,
+  focusFirstError,
+} from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { SnapshotIcon, SpinnerIcon } from '../../../icons';
 import { newestFirst, nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
@@ -59,7 +67,10 @@ export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDia
 
   const take = async () => {
     setTouched(true);
-    if (snapshotNameError(name)) return;
+    if (snapshotNameError(name)) {
+      focusFirstError();
+      return;
+    }
     setBusy(true);
     try {
       await onTake(name);

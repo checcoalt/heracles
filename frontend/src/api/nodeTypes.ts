@@ -192,17 +192,28 @@ export const nodeTypesApi = {
     call(async () => {
       const { types } = await managementClient.listNodeTypes({});
       listed.clear();
-      return types
-        .filter((t) => t.category === CUSTOM_CATEGORY)
-        .map((t) => {
-          if (t.node) listed.set(t.id, t.node);
-          return typeFromWire(t);
-        });
+      for (const t of types) if (t.node) listed.set(t.id, t.node);
+      return types.filter((t) => t.category === CUSTOM_CATEGORY).map(typeFromWire);
     }),
   /** Creates a type; `from` names the type it copies, for what the page does not edit. */
   create: (t: CustomNodeType, from?: string): Promise<CustomNodeType> =>
     call(async () => {
-      const node = nodeToWire(t, from === undefined ? undefined : listed.get(from));
+      const base = from === undefined ? undefined : listed.get(from);
+      // Duplicating a built-in type starts from its full wire definition and only changes name/category.
+      const node =
+        base && t.runtime === 'image' && t.image?.source === 'ref' && !t.image.ref
+          ? (() => {
+              const copy = clone(NodeSchema, base);
+              copy.category = CUSTOM_CATEGORY;
+              copy.ui = {
+                $typeName: 'heracles.v1.NodeUI',
+                icon: copy.ui?.icon ?? t.icon,
+                label: t.name,
+                description: copy.ui?.description ?? t.description,
+              };
+              return copy;
+            })()
+          : nodeToWire(t, base);
       await managementClient.createNodeType({ id: t.id, node });
       // The answer has no revision: the listing gives the one the next save must carry.
       const created = (await nodeTypesApi.load()).find((x) => x.id === t.id);

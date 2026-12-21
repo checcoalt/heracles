@@ -620,6 +620,8 @@ export function VersionControlPanel({
           open
           size="sm"
           title={`New branch from ${status.branch}`}
+          dirty={branchName.trim().length > 0}
+          dirtyName="the new branch"
           onClose={() => {
             setNewBranch(false);
           }}

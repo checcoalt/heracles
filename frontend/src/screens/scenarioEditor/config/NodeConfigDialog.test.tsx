@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,34 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next.interfaces.at(-1)).toEqual({ name: 'can1', medium: 'can', edge: 'bottom', bus: 'can-a' });
+  });
+
+  it('moves an interface pin exclusively across all four sides of the node', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Interfaces'));
+    const first = plc.interfaces[0];
+    if (!first) throw new Error('the sample PLC has no interfaces');
+    const group = screen.getByRole('group', { name: `Pin side for ${first.name}`, hidden: true });
+    const top = within(group).getByRole('button', { name: 'Top', hidden: true });
+    const bottom = within(group).getByRole('button', { name: 'Bottom', hidden: true });
+    const left = within(group).getByRole('button', { name: 'Left', hidden: true });
+    const right = within(group).getByRole('button', { name: 'Right', hidden: true });
+    expect(top.getAttribute('aria-pressed')).toBe(String(first.edge === 'top'));
+    await user.click(left);
+    expect(left.getAttribute('aria-pressed')).toBe('true');
+    expect(top.getAttribute('aria-pressed')).toBe('false');
+    expect(bottom.getAttribute('aria-pressed')).toBe('false');
+    expect(right.getAttribute('aria-pressed')).toBe('false');
+    await user.click(right);
+    expect(right.getAttribute('aria-pressed')).toBe('true');
+    expect(left.getAttribute('aria-pressed')).toBe('false');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.interfaces[0]?.edge).toBe('right');
   });
 
   it('refuses a taken name and marks the tab it is on', async () => {
@@ -116,8 +144,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(tab('Interfaces'));
     const wlan = ap.interfaces.find((i) => i.medium === 'wifi');
     // Interface cards are native details: open the radio's by its title.
-    const title = screen.getAllByText(wlan?.name ?? 'wlan0').find((el) => el.closest('summary'));
-    if (!title) throw new Error('no card for the radio');
+    const title = screen.getByText(wlan?.name ?? 'wlan0', { selector: 'summary *' });
     await user.click(title);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Mode', hidden: true }), 'wpa2-psk');
     const replace = screen.queryByRole('button', { name: 'Replace Passphrase', hidden: true });
@@ -147,6 +174,47 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(screen.queryByRole('tab', { name: /^Runtime/, hidden: true })).toBeNull();
     expect(screen.getByText('Running. Stop the scenario to change the configuration.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
+  });
+
+  it('keeps What is set jumps and Configure link operable while deployed, and blocks invalid NumberField saves', async () => {
+    const user = userEvent.setup();
+    const link = SAMPLE_MODEL.links.find((l) => l.a.node === plc.name || l.b.node === plc.name);
+    const { unmount } = render(
+      <NodeConfigDialog
+        node={plc}
+        taken={new Set()}
+        ctx={CTX}
+        links={link ? [link] : []}
+        deployed
+        onSave={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    // "What is set" row jumps to Interfaces even while deployed.
+    const jump = screen.getByRole('button', { name: /Interfaces/i, hidden: true });
+    expect(jump.hasAttribute('disabled')).toBe(false);
+    await user.click(jump);
+    expect(tab('Interfaces').getAttribute('aria-selected')).toBe('true');
+    if (link) {
+      const cfgLink = screen.getByRole('button', { name: 'Configure link', hidden: true });
+      expect(cfgLink.hasAttribute('disabled')).toBe(false);
+      await user.click(cfgLink);
+      expect(cfgLink.getAttribute('aria-expanded')).toBe('true');
+    }
+    unmount();
+
+    // Out-of-range NumberField blocks Save instead of silently saving the prior valid value.
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('OpenPLC'));
+    const step = screen.getByRole('textbox', { name: /^Step/, hidden: true });
+    await user.clear(step);
+    await user.type(step, '999999');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(step.getAttribute('aria-invalid')).toBe('true');
   });
 
   it('keeps a half-typed cell in its column in the files table', async () => {
@@ -246,7 +314,7 @@ describe('SecretField set', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear API key' }));
     expect(onChange).toHaveBeenLastCalledWith('');
     expect(screen.getByText('Cleared when you save')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Keep API key' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Undo clearing API key' }));
     expect(onChange).toHaveBeenLastCalledWith(undefined);
     expect(screen.getByText('Set')).toBeTruthy();
   });

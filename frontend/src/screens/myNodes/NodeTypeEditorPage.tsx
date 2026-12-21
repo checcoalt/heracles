@@ -6,11 +6,13 @@ import {
   Button,
   CodeBlock,
   EmptyState,
+  FormValidationScope,
   Menu,
   PageHeader,
   SaveBar,
   Skeleton,
   Tabs,
+  useFormValidator,
   useToast,
 } from '../../components';
 import { BoxesIcon, DuplicateIcon, FileIcon, TrashIcon } from '../../icons';
@@ -32,6 +34,7 @@ import {
 } from '../../features/nodeTypes/nodeTypeForm';
 import { useNodeTypes } from './store';
 import type { CustomNodeType, Runtime } from '../../features/nodeTypes/types';
+import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
 import { toYaml } from '../../features/nodeTypes/yaml';
 import './MyNodesPage.css';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
@@ -127,7 +130,7 @@ export function NodeTypeEditorPage({ elsewhere }: NodeTypeEditorPageProps) {
         <LoadFailed what="the node type" reason={library.failure} onRetry={() => void store.refresh()} />
       </div>
     );
-  if (!stored) return <Missing id={id} />;
+  if (!stored) return <Missing id={id} taken={types} store={store} />;
   if (stored.image?.source === 'packages') return <ReadOnly type={stored} />;
   return (
     <Editor
@@ -142,8 +145,35 @@ export function NodeTypeEditorPage({ elsewhere }: NodeTypeEditorPageProps) {
 }
 
 /** A type id that is not in the library: built-in, or gone. */
-function Missing({ id }: { id: string }) {
+function Missing({
+  id,
+  taken,
+  store,
+}: {
+  id: string;
+  taken: readonly CustomNodeType[];
+  store: ReturnType<typeof useNodeTypes>[1];
+}) {
   const navigate = useNavigate();
+  const toast = useToast();
+  const [duplicating, setDuplicating] = useState(false);
+  const isBuiltIn = BUILTIN_IDS.has(id);
+  const takenIds = useMemo(() => new Set(taken.map((t) => t.id)), [taken]);
+  const builtinSeed: CustomNodeType = useMemo(
+    () => ({
+      id,
+      name: id,
+      description: '',
+      icon: '',
+      category: 'custom',
+      runtime: 'image',
+      url: '',
+      resolver: '',
+      image: { ...EMPTY_IMAGE },
+      revision: '',
+    }),
+    [id],
+  );
   const back = (
     <Button
       label="Back to My nodes"
@@ -155,13 +185,20 @@ function Missing({ id }: { id: string }) {
   return (
     <div className="hs-page sc-mn-page">
       <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={id} />
-      {BUILTIN_IDS.has(id) ? (
+      <PageHeader title={id} summary={isBuiltIn ? 'Built-in node type.' : 'Custom node type not found.'} />
+      {isBuiltIn ? (
         <EmptyState
           icon={BoxesIcon}
           title={`"${id}" is a built-in type`}
           actions={
             <>
-              <Button label="Duplicate as a custom type" variant="primary" />
+              <Button
+                label="Duplicate as a custom type"
+                variant="primary"
+                onClick={() => {
+                  setDuplicating(true);
+                }}
+              />
               {back}
             </>
           }
@@ -172,6 +209,21 @@ function Missing({ id }: { id: string }) {
         <EmptyState icon={BoxesIcon} title={`No custom type "${id}"`} actions={back}>
           It may have been deleted or renamed on disk.
         </EmptyState>
+      )}
+      {duplicating && (
+        <DuplicateNodeTypeDialog
+          type={builtinSeed}
+          taken={takenIds}
+          onClose={() => {
+            setDuplicating(false);
+          }}
+          onDuplicated={async (v) => {
+            await store.put({ ...builtinSeed, id: v.id, name: v.name }, { create: true, from: id });
+            setDuplicating(false);
+            toast({ tone: 'success', text: `Created ${v.name}.` });
+            void navigate(`/my-nodes/${v.id}`);
+          }}
+        />
       )}
     </div>
   );
@@ -230,6 +282,8 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
   const [dialog, setDialog] = useState<Dialog>(null);
   const leaving = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const validator = useFormValidator();
+  const [controlInvalid, setControlInvalid] = useState(false);
 
   const takenIds = useMemo(() => new Set(taken.map((t) => t.id)), [taken]);
   const errors = useMemo(() => checkDraft(draft, { isNew, taken: takenIds }), [draft, isNew, takenIds]);
@@ -265,13 +319,22 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
       setTouched(new Set());
       setSubmitted(false);
       setSummary(false);
+      setControlInvalid(false);
     }
   };
   const save = async (force = false) => {
     setSubmitted(true);
+    const controlsValid = validator.validate();
+    setControlInvalid(!controlsValid);
     if (Object.keys(errors).length > 0) {
       setSummary(true);
       window.requestAnimationFrame(() => summaryRef.current?.focus());
+      return;
+    }
+    if (!controlsValid) {
+      window.requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>('.sc-mn-panel [aria-invalid="true"]')?.focus();
+      });
       return;
     }
     // A story's stand-in for another writer: the first save meets a newer copy.
@@ -352,6 +415,7 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
         <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={name} />
         <PageHeader
           title={name}
+          hasError={(summary && shownKeys.length > 0) || controlInvalid}
           summary={summaryText}
           actions={
             current && (
@@ -468,14 +532,16 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
             Its file is gone from the library. Save creates it again from this form.
           </Banner>
         )}
-        <Tabs
-          label="Sections"
-          tabs={tabs}
-          selected={tab}
-          onSelect={(t) => {
-            setTab(t as TabId);
-          }}
-        />
+        <FormValidationScope validator={validator}>
+          <Tabs
+            label="Sections"
+            tabs={tabs}
+            selected={tab}
+            onSelect={(t) => {
+              setTab(t as TabId);
+            }}
+          />
+        </FormValidationScope>
       </div>
       <SaveBar
         count={isNew ? Math.max(1, changes) : changes}

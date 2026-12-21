@@ -40,6 +40,11 @@
   top: var(--space-6);
   flex: none;
   width: var(--size-sidebar);
+  max-block-size: calc(100dvh - 2 * var(--space-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
 }
 
 .sc-settings__content {
@@ -213,17 +218,12 @@
   display: flex;
   flex: 1 1 100%;
   flex-direction: column;
-  gap: var(--space-half);
+  gap: var(--space-1);
   font-family: var(--type-data-family);
   font-size: var(--type-data-size);
   line-height: var(--type-data-line);
   color: var(--text-secondary);
   overflow-wrap: anywhere;
-}
-
-.sc-settings__review-values code {
-  font-family: var(--font-mono);
-  color: var(--text-primary);
 }
 
 .sc-settings__loading {

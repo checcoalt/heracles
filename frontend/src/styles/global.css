@@ -4,6 +4,8 @@
 html {
   text-size-adjust: 100%;
   scrollbar-gutter: stable;
+  scroll-padding-top: var(--space-12);
+  scroll-padding-bottom: var(--space-16);
   background: var(--bg-canvas);
 }
 
@@ -54,6 +56,12 @@ body {
 
 a {
   color: var(--text-link);
+}
+
+a:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-sm);
 }
 
 /* Hidden on screen, still read by screen readers and used as the accessible name. */

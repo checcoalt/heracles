@@ -3,6 +3,7 @@ import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import {
   Banner,
   Button,
+  InlineCode,
   Menu,
   PageHeader,
   SaveBar,
@@ -359,8 +360,8 @@ export function SettingsPage({ load, save }: SettingsPageProps) {
       slow ? (
         <div className="sc-settings__loading" role="status" aria-busy="true" aria-label="Loading settings">
           <Skeleton />
-          <Skeleton width={80} />
-          <Skeleton width={60} />
+          <Skeleton width={0.8} />
+          <Skeleton width={0.6} />
         </div>
       ) : (
         <div className="sc-settings__loading" role="status" aria-busy="true" aria-label="Loading settings" />
@@ -433,7 +434,7 @@ export function SettingsPage({ load, save }: SettingsPageProps) {
             <ul className="sc-settings__review">
               {other.map((k) => (
                 <li key={k} className="sc-settings__review-item">
-                  <code>{k}</code>
+                  <InlineCode>{k}</InlineCode>
                   <Button
                     label={`Open ${groupOfKey(k)?.label ?? 'its group'}`}
                     variant="ghost"
@@ -454,12 +455,15 @@ export function SettingsPage({ load, save }: SettingsPageProps) {
   }
 
   const counts = (g: GroupDef) => [...drafts.keys()].filter((k) => groupOfKey(k)?.id === g.id).length;
+  const hasSubmitError =
+    refused !== undefined || [...shown].some((k) => drafts.has(k) && checkKey(k, value) !== undefined);
 
   return (
     <div ref={rootRef} className={narrow ? 'sc-settings is-narrow' : 'sc-settings'}>
       <div className="sc-settings__page">
         <PageHeader
           title="Settings"
+          hasError={hasSubmitError}
           summary="Preferences of this browser apply at once. Backend settings are saved to config.toml and apply after a restart."
           actions={
             snapshot && (

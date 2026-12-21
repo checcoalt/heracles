@@ -72,6 +72,7 @@ export function CodeBlock({ code, variant = 'code', language, caption, maxLines 
       <pre
         className="hs-code__text"
         tabIndex={0}
+        role="group"
         aria-labelledby={captionId}
         style={
           maxLines

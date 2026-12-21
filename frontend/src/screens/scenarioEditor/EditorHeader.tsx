@@ -106,6 +106,7 @@ export function EditorHeader({
       <span
         className={`sc-ed-header__save${saved.tone}`}
         role="status"
+        tabIndex={wide ? undefined : 0}
         data-tip={wide ? undefined : saved.word}
         aria-label={wide ? undefined : saved.word}
       >
@@ -186,7 +187,11 @@ export function EditorHeader({
               />
             </span>
           ) : (
-            <span data-tip={`${run.actorNode} is an actor node: its model calls are written into every run`}>
+            <span
+              className="sc-ed-header__tip"
+              tabIndex={0}
+              data-tip={`${run.actorNode} is an actor node: its model calls are written into every run`}
+            >
               <Tag label="Always recorded" icon={LockIcon} tone="muted" />
               <span className="hs-visually-hidden">
                 , because {run.actorNode} is an actor node and its model calls are written into every run

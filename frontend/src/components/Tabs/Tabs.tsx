@@ -90,10 +90,11 @@ export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
     };
   }, [tabs, selected]);
 
-  const enabled = tabs.filter((t) => t.disabledReason === undefined);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const visible = enabled.filter((t) => !overflow.includes(t.id));
-    const at = visible.findIndex((t) => t.id === selected);
+    const visible = tabs.filter((t) => !overflow.includes(t.id));
+    if (visible.length === 0) return;
+    const focused = visible.findIndex((t) => `${base}-tab-${t.id}` === document.activeElement?.id);
+    const at = focused >= 0 ? focused : visible.findIndex((t) => t.id === selected);
     let next: TabItem | undefined;
     if (e.key === 'ArrowRight') next = visible[(at + 1) % visible.length];
     else if (e.key === 'ArrowLeft') next = visible[(at - 1 + visible.length) % visible.length];
@@ -101,7 +102,8 @@ export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
     else if (e.key === 'End') next = visible.at(-1);
     if (!next) return;
     e.preventDefault();
-    onSelect(next.id);
+    // Disabled tabs stay focusable so keyboard and AT users can read why they are unavailable.
+    if (next.disabledReason === undefined) onSelect(next.id);
     document.getElementById(`${base}-tab-${next.id}`)?.focus();
   };
 
@@ -113,6 +115,7 @@ export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
           {tabs.map((t) => {
             const isSel = t.id === selected;
             const unavailable = t.disabledReason !== undefined;
+            const reasonId = `${base}-tab-${t.id}-reason`;
             return (
               <button
                 key={t.id}
@@ -123,6 +126,7 @@ export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
                 aria-selected={isSel}
                 aria-controls={`${base}-panel`}
                 aria-disabled={unavailable ? true : undefined}
+                aria-describedby={unavailable ? reasonId : undefined}
                 tabIndex={isSel ? 0 : -1}
                 hidden={overflow.includes(t.id)}
                 data-tip={t.disabledReason}
@@ -144,6 +148,14 @@ export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
             );
           })}
         </div>
+        {tabs.map(
+          (t) =>
+            t.disabledReason !== undefined && (
+              <span key={`${t.id}-reason`} id={`${base}-tab-${t.id}-reason`} className="hs-visually-hidden">
+                {t.disabledReason}
+              </span>
+            ),
+        )}
         <div className="hs-tabs__more" ref={moreRef} hidden={overflow.length === 0}>
           <Menu
             label={`More tabs (${String(overflow.length)})`}

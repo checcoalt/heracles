@@ -84,6 +84,14 @@ describe('NumberField', () => {
     await userEvent.tab();
     expect(screen.getByRole('textbox', { name: 'Loss' }).getAttribute('aria-invalid')).toBe('true');
   });
+
+  it('announces the unit to assistive technology before any error occurs', () => {
+    render(<Harness />);
+    const input = screen.getByRole('textbox', { name: 'Scan cycle' });
+    const ids = (input.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    const unitDesc = screen.getByText('milliseconds');
+    expect(ids).toContain(unitDesc.id);
+  });
 });
 
 describe('decimals', () => {

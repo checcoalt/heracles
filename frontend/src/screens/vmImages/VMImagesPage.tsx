@@ -156,7 +156,7 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
   const [toDelete, setToDelete] = useState<VMImage | null>(null);
   const [toFix, setToFix] = useState<VMImage | null>(null);
   const [dragging, setDragging] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
 
   const { remember, restore } = useReturnFocus(() => listRef.current);
 
@@ -603,7 +603,7 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
           )}
         </div>
       )}
-      <div className="sc-vm-stack" ref={listRef} tabIndex={-1} aria-label="VM images list">
+      <section className="sc-vm-stack" ref={listRef} tabIndex={-1} aria-label="VM images list">
         <FilterBar
           label="Filter VM images"
           search={search}
@@ -678,7 +678,7 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
         {ready && images.length > 0 && (
           <p className="sc-vm-sub">Drop a file anywhere on this page to upload it.</p>
         )}
-      </div>
+      </section>
       {uploadFile !== undefined && lib && (
         <UploadDialog
           open

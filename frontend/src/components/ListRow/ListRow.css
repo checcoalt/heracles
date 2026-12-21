@@ -91,6 +91,9 @@
 
 .hs-row__open,
 .hs-row__title {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-target-min);
   padding: 0;
   border: 0;
   background: none;

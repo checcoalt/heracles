@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Dialog, FieldGroup, RadioGroup, TextField } from '../../../components';
+import { Button, Dialog, FieldGroup, RadioGroup, TextField, focusFirstError } from '../../../components';
 import { SettingsIcon, TrashIcon } from '../../../icons';
 import { CAN_BITRATES } from '../canvas/links';
 import type { SceneBus } from '../topology/TopologyScene';
@@ -40,7 +40,10 @@ export function BusDialog({
 
   const save = () => {
     setTouched(true);
-    if (error) return;
+    if (error) {
+      focusFirstError();
+      return;
+    }
     onSave({ name, bitrate: CAN_BITRATES.find((r) => r.value === rate)?.text ?? '500 kbit/s' });
     onClose();
   };
@@ -52,7 +55,12 @@ export function BusDialog({
       title={
         <span className="sc-cfg-title">
           CAN bus {bus.name}
-          {dirty && <span className="sc-cfg-title__dot" aria-hidden />}
+          {dirty && (
+            <span className="sc-cfg-title__unsaved">
+              <span className="sc-cfg-title__dot" aria-hidden />
+              Unsaved
+            </span>
+          )}
         </span>
       }
       dirty={dirty}

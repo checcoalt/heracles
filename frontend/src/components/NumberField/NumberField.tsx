@@ -1,7 +1,7 @@
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { MinusIcon, PlusIcon } from '../../icons';
 import '../Button/Button.css';
-import { Field, messageId } from '../Field';
+import { Field, messageId, useRegisterValidator } from '../Field';
 import './NumberField.css';
 
 export interface NumberFieldProps {
@@ -27,6 +27,8 @@ export interface NumberFieldProps {
    * unit of the last digit (0.1), Shift by 1. Default 0, a whole number.
    */
   decimals?: number;
+  /** Reports whether the currently typed text is invalid so parent forms can prevent stale submits. */
+  onInvalidChange?: (invalid: boolean) => void;
 }
 
 /**
@@ -64,6 +66,7 @@ export function NumberField({
   steppers = true,
   disabledReason,
   decimals = 0,
+  onInvalidChange,
 }: NumberFieldProps) {
   const step = 10 ** -decimals;
   const show = (n: number) => formatNumber(n, decimals);
@@ -97,20 +100,46 @@ export function NumberField({
   };
   const current = parseNumber(text, unit, decimals) ?? value ?? min;
 
-  const onBlur = () => {
-    if (text.trim() === '') {
-      if (optional) {
-        setOwn(undefined);
-        setShown(null);
-        onChange(null);
-      } else setOwn(`Enter a value. ${example}`);
-      return;
+  const checkText = (
+    raw: string,
+  ): { valid: true; next: number | null } | { valid: false; message: string } => {
+    if (raw.trim() === '') {
+      if (optional) return { valid: true, next: null };
+      return { valid: false, message: `Enter a value. ${example}` };
     }
-    const n = parseNumber(text, unit, decimals);
-    if (n === null) setOwn(example);
+    const n = parseNumber(raw, unit, decimals);
+    if (n === null) return { valid: false, message: example };
     // Out of range is an error; the value is never changed silently to fit.
-    else if (n < min || n > max) setOwn(`${String(n)} is out of range. ${example}`);
-    else commit(n);
+    if (n < min || n > max) return { valid: false, message: `${String(n)} is out of range. ${example}` };
+    return { valid: true, next: n };
+  };
+
+  const liveInvalid = disabledReason === undefined && !checkText(text).valid;
+  useEffect(() => {
+    onInvalidChange?.(liveInvalid);
+  }, [liveInvalid, onInvalidChange]);
+
+  const validateNow = (): boolean => {
+    if (disabledReason !== undefined) return true;
+    const res = checkText(text);
+    if (!res.valid) {
+      setOwn(res.message);
+      return false;
+    }
+    if (res.next === null) {
+      setOwn(undefined);
+      setShown(null);
+      if (value !== null) onChange(null);
+    } else {
+      commit(res.next);
+    }
+    return true;
+  };
+
+  useRegisterValidator(controlId, validateNow);
+
+  const onBlur = () => {
+    validateNow();
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -147,6 +176,10 @@ export function NumberField({
   };
 
   const message = err ?? disabledReason ?? hint;
+  const unitId = `${controlId}-unit`;
+  const describedBy = [unit ? unitId : undefined, message ? messageId(controlId) : undefined]
+    .filter(Boolean)
+    .join(' ');
   const classes = ['hs-control', 'hs-number', err && 'is-invalid', disabledReason && 'is-disabled']
     .filter(Boolean)
     .join(' ');
@@ -161,7 +194,7 @@ export function NumberField({
           value={text}
           disabled={disabledReason !== undefined}
           aria-invalid={err ? true : undefined}
-          aria-describedby={message ? messageId(controlId) : undefined}
+          aria-describedby={describedBy || undefined}
           onChange={(e) => {
             setText(e.target.value);
           }}
@@ -169,9 +202,14 @@ export function NumberField({
           onKeyDown={onKey}
         />
         {unit && (
-          <span className="hs-control__affix" aria-hidden>
-            {unit}
-          </span>
+          <>
+            <span className="hs-control__affix" aria-hidden>
+              {unit}
+            </span>
+            <span id={unitId} className="hs-visually-hidden">
+              {unitName ?? unit}
+            </span>
+          </>
         )}
         {steppers && (
           <span className="hs-number__steppers">

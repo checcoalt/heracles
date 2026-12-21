@@ -93,12 +93,15 @@ export function DuplicateNodeTypeDialog({
   /** Creates the copy; a rejection is shown in the dialog. */
   onDuplicated: (v: { id: string; name: string }) => Promise<void>;
 }) {
-  const [name, setName] = useState(`${type.name} copy`);
-  const [id, setId] = useState(idFromName(`${type.name} copy`));
+  const initialName = `${type.name} copy`;
+  const initialId = idFromName(initialName);
+  const [name, setName] = useState(initialName);
+  const [id, setId] = useState(initialId);
   const [idEdited, setIdEdited] = useState(false);
   const [shown, setShown] = useState({ name: false, id: false });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const dirty = name !== initialName || id !== initialId;
   const nameError = name.trim() ? undefined : 'Enter a name.';
   const idProblem = idError(id, taken);
   const submit = async () => {
@@ -122,6 +125,8 @@ export function DuplicateNodeTypeDialog({
       onClose={onClose}
       title={`Duplicate ${type.name}`}
       size="sm"
+      dirty={dirty}
+      dirtyName="the copy"
       busy={busy}
       busyNote="Copying the type."
       footer={(close) => (
