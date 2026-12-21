@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MarkdownSubsetError, parseMarkdown, slugify } from './parse';
 import { Prose } from './Prose';
+import { tableColumns } from './tableLayout';
 import { SAMPLE_MARKDOWN } from '../../test/proseSample';
 
 describe('slugify', () => {
@@ -45,7 +46,8 @@ describe('parseMarkdown', () => {
       '> [!CAUTION]\n> Deleting removes **everything**.\n>\n> - and more\n',
     ).blocks;
     expect(callout).toMatchObject({ type: 'callout', kind: 'danger', title: '' });
-    const children = callout?.type === 'callout' ? callout.children : [];
+    if (callout?.type !== 'callout') throw new Error('expected callout');
+    const { children } = callout;
     expect(children.map((c) => c.type)).toEqual(['paragraph', 'list']);
     expect(children[0]).toEqual({
       type: 'paragraph',
@@ -75,9 +77,42 @@ describe('parseMarkdown', () => {
     expect(code).toEqual({ type: 'code', lang: 'text', value: '!!! note\n    not a callout' });
   });
 
-  it('numbers repeated headings as mkdocs does', () => {
+  it('numbers repeated headings as mkdocs does and avoids _N collisions', () => {
     const doc = parseMarkdown('## Setup\n\n## Setup\n\n> [!NOTE]\n> ## Setup\n');
     expect(doc.headings.map((h) => h.id)).toEqual(['setup', 'setup_1', 'setup_2']);
+    const colliding = parseMarkdown('## Setup\n\n## Setup\n\n## Setup_1\n');
+    const ids = colliding.headings.map((h) => h.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual(['setup', 'setup_1', 'setup_1_1']);
+  });
+
+  it('handles nested fenced code with mkdocs syntax, ragged GFM tables, and trailing spaces after alerts', () => {
+    const nested = parseMarkdown('````md\n```text\n!!! note\n```\n````\n');
+    expect(nested.blocks[0]).toMatchObject({ type: 'code', lang: 'md' });
+    expect(() => parseMarkdown('> !!! note\n> body\n')).toThrow(MarkdownSubsetError);
+
+    const ragged = parseMarkdown('| A | B |\n| - | - |\n| 1 | 2 | extra |\n| only |\n');
+    const [table] = ragged.blocks;
+    if (table?.type !== 'table') throw new Error('expected table');
+    expect(table.rows).toHaveLength(2);
+    expect(table.rows[0]).toHaveLength(2);
+    expect(table.rows[1]).toHaveLength(2);
+
+    const spaced = parseMarkdown('> [!NOTE]  \n> next line\n');
+    const [callout] = spaced.blocks;
+    if (callout?.type !== 'callout' || callout.children[0]?.type !== 'paragraph') {
+      throw new Error('expected callout paragraph');
+    }
+    expect(callout.children[0].children[0]).toEqual({ type: 'text', value: 'next line' });
+  });
+
+  it.each([
+    ['javascript link', '[x](javascript:alert(1))\n'],
+    ['uppercase javascript link', '[x](JaVaScRiPt:alert(1))\n'],
+    ['data link', '[x](data:text/html,<script>1</script>)\n'],
+    ['vbscript link', '[x](vbscript:msgbox(1))\n'],
+  ])('blocks unsafe URL scheme (%s)', (_label, source) => {
+    expect(() => parseMarkdown(source)).toThrow(MarkdownSubsetError);
   });
 
   it('rewrites links and images through the options', () => {
@@ -158,8 +193,93 @@ describe('Prose', () => {
   });
 
   it('renders tight list items without paragraphs', () => {
-    const { container } = render(<Prose blocks={parseMarkdown('- one\n- two\n').blocks} />);
-    expect(container.querySelectorAll('li p')).toHaveLength(0);
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    render(<Prose blocks={parseMarkdown('- one\n- two\n').blocks} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(within(item).queryByRole('paragraph')).toBeNull();
+    }
+  });
+
+  it('gives compact identifier columns shrink-to-fit widths and lets prose take the rest', () => {
+    const md = [
+      '| File | Service | Role |',
+      '| :--- | :--- | :--- |',
+      '| `control.proto` | `ControlService` | A scenario lifecycle, events, status, logs, metrics, diagnostics and configuration. |',
+      '| `management.proto` | `ManagementService` | Sources at rest, chunked uploads, topology saves and shared libraries. |',
+    ].join('\n');
+    const [table] = parseMarkdown(md).blocks;
+    if (table?.type !== 'table') throw new Error('expected a table');
+    expect(tableColumns(table.head, table.rows)).toEqual([
+      { role: 'compact', width: '1%' },
+      { role: 'compact', width: '1%' },
+      { role: 'prose' },
+    ]);
+
+    render(<Prose blocks={[table]} />);
+    const fileCell = screen.getByRole('cell', { name: 'control.proto' });
+    const serviceCell = screen.getByRole('cell', { name: 'ControlService' });
+    const roleCell = screen.getByRole('cell', { name: /A scenario lifecycle/ });
+    expect(fileCell.className).toContain('hs-prose__cell--compact');
+    expect(serviceCell.className).toContain('hs-prose__cell--compact');
+    expect(roleCell.className).toContain('hs-prose__cell--prose');
+  });
+});
+
+describe('tableColumns', () => {
+  it('keeps natural auto sizing when every column is already short', () => {
+    const md = [
+      '| Medium | Runner | Attacher |',
+      '| :--- | :--- | :--- |',
+      '| `ethernet` | no | yes |',
+      '| `wifi` | yes | yes |',
+    ].join('\n');
+    const [table] = parseMarkdown(md).blocks;
+    if (table?.type !== 'table') throw new Error('expected a table');
+    expect(tableColumns(table.head, table.rows)).toEqual([
+      { role: 'auto' },
+      { role: 'auto' },
+      { role: 'auto' },
+    ]);
+  });
+
+  it('splits wrapping columns proportionally without letting one outlier row hijack the table', () => {
+    const md = [
+      '| Key | Default | Description |',
+      '| :--- | :--- | :--- |',
+      '| `read_timeout` | `"5s"` | Time a client may take to send request headers before timing out. |',
+      '| `idle_timeout` | `"120s"` | Idle keep-alive connections are closed after this duration elapses. |',
+      '| `cors_origin` | `""` | The single browser origin allowed to call the API cross-origin. |',
+      '| `allowed_origins` | the local origins of ports 8080 and 5173, on `localhost` and `127.0.0.1` | Exact browser origins of a personal local installation when GitHub is enabled. |',
+    ].join('\n');
+    const [table] = parseMarkdown(md).blocks;
+    if (table?.type !== 'table') throw new Error('expected a table');
+    const specs = tableColumns(table.head, table.rows);
+    expect(specs[0]).toEqual({ role: 'compact', width: '1%' });
+    expect(specs[1]?.role).toBe('medium');
+    expect(specs[2]?.role).toBe('prose');
+    // Description keeps a larger share than Default despite the one long Default row.
+    const defPct = parseInt(specs[1]?.width ?? '0', 10);
+    const descPct = parseInt(specs[2]?.width ?? '0', 10);
+    expect(descPct).toBeGreaterThan(defPct);
+    expect(1 + defPct + descPct).toBe(100);
+  });
+
+  it('sums to exactly 100% across many wrapping and compact columns', () => {
+    for (const totalCols of [5, 6, 7, 8, 10, 12]) {
+      const head = Array.from({ length: totalCols }, (_, i) => [
+        { type: 'text' as const, value: `Col ${String(i)}` },
+      ]);
+      const row = Array.from({ length: totalCols }, (_, i) => [
+        {
+          type: 'text' as const,
+          value:
+            i < 2 ? `k${String(i)}` : `wrapping description text number ${String(i)} `.repeat((i % 3) + 1),
+        },
+      ]);
+      const specs = tableColumns(head, [row]);
+      const sum = specs.reduce((acc, s) => acc + parseInt(s.width ?? '0', 10), 0);
+      expect(sum, `${String(totalCols)} columns`).toBe(100);
+    }
   });
 });

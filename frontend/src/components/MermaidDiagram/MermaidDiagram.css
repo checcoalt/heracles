@@ -19,7 +19,12 @@
 }
 
 .hs-mermaid__source > summary {
+  display: inline-flex;
+  align-items: center;
   inline-size: fit-content;
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   color: var(--text-secondary);
   font-size: var(--type-data-size);
@@ -28,6 +33,11 @@
 
 .hs-mermaid__source > summary:hover {
   color: var(--text-primary);
+}
+
+.hs-mermaid__source > summary:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
 }
 
 .hs-mermaid__source[open] > summary {

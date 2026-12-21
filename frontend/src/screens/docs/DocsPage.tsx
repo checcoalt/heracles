@@ -6,6 +6,7 @@ import {
   Button,
   Drawer,
   EmptyState,
+  InlineCode,
   Pager,
   MermaidDiagram,
   Prose,
@@ -22,6 +23,7 @@ import type { GuideIndex, GuidePageBody, GuidePageMeta, SearchSection } from '..
 import { hitCount, searchGuide, MIN_QUERY } from './search';
 import './DocsPage.css';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import { NoMatches } from '../../features/lists/NoMatches';
 
 export interface DocsPageProps {
@@ -236,10 +238,18 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
     wasSearching.current = searching;
   }, [searching]);
 
-  // "/" focuses the search from anywhere on the page.
+  // "/" focuses the search from anywhere on the page unless single-key shortcuts are off.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || isEditable(e.target)) return;
+      if (
+        !savedSingleKeyShortcuts() ||
+        e.key !== '/' ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        isEditable(e.target)
+      )
+        return;
       e.preventDefault();
       rootRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
     };
@@ -423,15 +433,43 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
     sectionOf(section)?.chapters.find((c) => c.title === title)?.pages[0]?.slug ?? '';
   const toc = body?.headings.map((h) => ({ id: h.id, text: h.text, depth: h.depth })) ?? [];
 
+  const crumbLink = ({
+    href,
+    className,
+    title,
+    children,
+  }: {
+    href: string;
+    className: string;
+    title: string;
+    children: ReactNode;
+  }) => (
+    <Link to={href} className={className} title={title}>
+      {children}
+    </Link>
+  );
+
+  const crumbTrail = page
+    ? [
+        { label: 'Docs', href: '/docs' },
+        ...(page.section !== page.title
+          ? [{ label: page.section, href: `/docs/${sectionStart(page.section)}` }]
+          : []),
+        ...(page.chapter !== page.section && page.chapter !== page.title
+          ? [{ label: page.chapter, href: `/docs/${chapterStart(page.section, page.chapter)}` }]
+          : []),
+      ]
+    : [];
+
   const article = page ? (
     <article className="sc-docs-article" aria-labelledby="sc-docs-title">
       <Breadcrumb
-        trail={[
-          { label: 'Docs', href: '/docs' },
-          { label: page.section, href: `/docs/${sectionStart(page.section)}` },
-          { label: page.chapter, href: `/docs/${chapterStart(page.section, page.chapter)}` },
-        ]}
+        trail={crumbTrail}
         current={page.title}
+        renderLink={crumbLink}
+        onNavigate={(href) => {
+          void navigate(href);
+        }}
       />
       <h1 id="sc-docs-title" className="sc-docs-article__title" tabIndex={-1}>
         {page.title}
@@ -476,8 +514,8 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
           ) : undefined
         }
       >
-        There is no page at <code className="sc-docs-code">/docs/{slug}</code>. It may have been renamed.
-        Search the docs or pick a page in the contents.
+        There is no page at <InlineCode>/docs/{slug}</InlineCode>. It may have been renamed. Search the docs
+        or pick a page in the contents.
       </EmptyState>
     </>
   );

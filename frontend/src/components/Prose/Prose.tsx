@@ -3,7 +3,9 @@ import { ExternalIcon, LinkIcon } from '../../icons';
 import { Callout } from '../Callout';
 import { CodeBlock, type CodeLanguage } from '../CodeBlock';
 import { Figure } from '../Figure';
+import { InlineCode } from '../InlineCode';
 import { inlineText } from './parse';
+import { tableColumns } from './tableLayout';
 import type { ProseBlock, ProseInline } from './types';
 import './Prose.css';
 
@@ -107,9 +109,9 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
           return <em key={i}>{inlines(n.children)}</em>;
         case 'code':
           return (
-            <code key={i} className="hs-prose__code">
+            <InlineCode key={i} className="hs-prose__code">
               {n.value}
-            </code>
+            </InlineCode>
           );
         case 'break':
           return <br key={i} />;
@@ -166,7 +168,12 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
             {b.children.map((c, k) => block(c, k))}
           </Callout>
         );
-      case 'table':
+      case 'table': {
+        const cols = tableColumns(b.head, b.rows);
+        const cellClass = (j: number) => {
+          const role = cols[j]?.role;
+          return role && role !== 'auto' ? `hs-prose__cell--${role}` : undefined;
+        };
         return (
           <div
             key={i}
@@ -176,10 +183,20 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
             aria-label={`Table ${String(tableNumber.get(b) ?? 0)}`}
           >
             <table className="hs-prose__table">
+              <colgroup>
+                {cols.map((col, j) => (
+                  <col key={j} style={col.width ? { width: col.width } : undefined} />
+                ))}
+              </colgroup>
               <thead>
                 <tr>
                   {b.head.map((cell, j) => (
-                    <th key={j} scope="col" style={b.align[j] ? { textAlign: b.align[j] } : undefined}>
+                    <th
+                      key={j}
+                      scope="col"
+                      className={cellClass(j)}
+                      style={b.align[j] ? { textAlign: b.align[j] } : undefined}
+                    >
                       {inlines(cell)}
                     </th>
                   ))}
@@ -189,7 +206,11 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
                 {b.rows.map((row, r) => (
                   <tr key={r}>
                     {row.map((cell, j) => (
-                      <td key={j} style={b.align[j] ? { textAlign: b.align[j] } : undefined}>
+                      <td
+                        key={j}
+                        className={cellClass(j)}
+                        style={b.align[j] ? { textAlign: b.align[j] } : undefined}
+                      >
                         {inlines(cell)}
                       </td>
                     ))}
@@ -199,6 +220,7 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
             </table>
           </div>
         );
+      }
       case 'quote':
         return <blockquote key={i}>{b.children.map((c, k) => block(c, k))}</blockquote>;
       case 'image':

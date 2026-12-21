@@ -1,4 +1,4 @@
-import { ToastProvider } from '../components';
+import { ToastProvider, TooltipLayer } from '../components';
 import { ExternalIcon } from '../icons';
 import { DocsRoute } from '../screens/docs/DocsRoute';
 import './DocsSite.css';
@@ -26,6 +26,7 @@ export function DocsSite() {
       <main id="sc-site-main" className="sc-site-main">
         <DocsRoute webLink={false} />
       </main>
+      <TooltipLayer />
     </ToastProvider>
   );
 }

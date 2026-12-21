@@ -19,7 +19,8 @@
 .hs-prose p,
 .hs-prose ul,
 .hs-prose ol,
-.hs-prose blockquote {
+.hs-prose blockquote,
+.hs-prose .hs-callout {
   max-inline-size: var(--size-measure);
 }
 
@@ -70,9 +71,14 @@ h4.hs-prose__heading {
   font-weight: var(--weight-semibold);
 }
 
-/* The section link shows on hover and on keyboard focus. */
+/* The section link shows on hover, on keyboard focus and on touch devices without hover. */
 .hs-prose__anchor {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-target-min);
+  min-height: var(--size-target-min);
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
   opacity: 0;
 }
@@ -80,6 +86,12 @@ h4.hs-prose__heading {
 .hs-prose__heading:hover .hs-prose__anchor,
 .hs-prose__anchor:focus-visible {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .hs-prose__anchor {
+    opacity: 1;
+  }
 }
 
 .hs-prose__anchor .hs-icon {
@@ -139,16 +151,6 @@ h4.hs-prose__heading {
   margin-block-start: var(--space-2);
 }
 
-.hs-prose__code {
-  padding: 0 var(--space-1);
-  border: var(--size-border-thin) solid var(--border-divider);
-  border-radius: var(--radius-sm);
-  background: var(--bg-sunken);
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
-  overflow-wrap: anywhere;
-}
-
 .hs-prose blockquote {
   display: flex;
   flex-direction: column;
@@ -173,12 +175,38 @@ h4.hs-prose__heading {
   border-radius: var(--radius-md);
 }
 
-/* Wide tables scroll inside their own box; the box takes focus so a keyboard can scroll it. */
+/* Wide tables scroll inside their own box with subtle edge scroll cues; the box takes focus for keyboard scroll. */
 .hs-prose__table-wrap {
+  position: relative;
   max-inline-size: 100%;
   overflow-x: auto;
   border: var(--size-border-thin) solid var(--border-divider);
   border-radius: var(--radius-md);
+  background-image:
+    linear-gradient(to right, var(--bg-canvas) 30%, transparent),
+    linear-gradient(to left, var(--bg-canvas) 30%, transparent),
+    radial-gradient(
+      farthest-side at 0 50%,
+      color-mix(in srgb, var(--text-primary) 16%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      farthest-side at 100% 50%,
+      color-mix(in srgb, var(--text-primary) 16%, transparent),
+      transparent
+    );
+  background-position:
+    left center,
+    right center,
+    left center,
+    right center;
+  background-size:
+    var(--space-8) 100%,
+    var(--space-8) 100%,
+    var(--space-3) 100%,
+    var(--space-3) 100%;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
 }
 
 .hs-prose__table-wrap:focus-visible {
@@ -215,11 +243,32 @@ h4.hs-prose__heading {
   background: var(--bg-hover);
 }
 
-/* Code in a table cell is a value to read, not a word in a sentence: no frame. */
+/* Column roles assigned from table content: compact identifiers stay on one line and shrink to fit,
+   while wrapping columns keep a readable minimum width and scroll in the wrapper when needed. */
+.hs-prose__cell--compact {
+  white-space: nowrap;
+}
+
+.hs-prose__cell--medium {
+  min-inline-size: 10rem;
+}
+
+.hs-prose__cell--prose {
+  min-inline-size: 15rem;
+}
+
+/* Code in a table cell is a value to read, not a word in a sentence: no frame. Keep natural word
+   widths (break-word instead of anywhere) so auto table layout never collapses identifier columns
+   down to their header width. */
 .hs-prose__table .hs-prose__code {
   border: none;
   background: none;
   padding: 0;
+  overflow-wrap: break-word;
+}
+
+.hs-prose__table th .hs-prose__code {
+  font-size: inherit;
 }
 
 .hs-prose__table tbody tr:last-child td {

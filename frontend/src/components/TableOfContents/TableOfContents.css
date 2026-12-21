@@ -92,6 +92,12 @@
   display: none;
 }
 
+.hs-toc__summary:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+  border-radius: var(--radius-md);
+}
+
 .hs-toc__chevron {
   width: var(--size-icon-sm);
   height: var(--size-icon-sm);

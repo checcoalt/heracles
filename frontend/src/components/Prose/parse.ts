@@ -37,8 +37,19 @@ const ALERTS: Readonly<Record<string, CalloutKind>> = {
 };
 const ALERT = /^\[!([A-Za-z]+)\][ \t]*(?:\n|$)/;
 const MKDOCS_ADMONITION = '!!! ';
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
+
+/** Allows http(s), mailto and scheme-less relative/fragment links; rejects javascript:, data:, vbscript:, etc. */
+function isSafeHref(raw: string): boolean {
+  let cleaned = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code > 0x1f && code !== 0x7f) cleaned += raw.charAt(i);
+  }
+  const match = SCHEME.exec(cleaned.trim());
+  return match === null || SAFE_SCHEMES.has(match[0].toLowerCase());
+}
 
 /** Python-Markdown's slugify, so anchors match the mkdocs site: "Change the build inputs" gives "change-the-build-inputs". */
 export function slugify(text: string): string {
@@ -61,32 +72,13 @@ export function inlineText(nodes: readonly ProseInline[]): string {
     .join('');
 }
 
-/**
- * Refuses the mkdocs `!!! kind` admonition outside fenced code: it would render as plain text, so the
- * page names the GitHub alert that replaces it.
- */
-function refuseMkdocsAdmonitions(source: string): void {
-  let fence: string | null = null;
-  source.split(/\r?\n/).forEach((line, i) => {
-    const f = FENCE.exec(line);
-    if (f?.[1]) {
-      const mark = f[1];
-      if (fence === null) fence = mark;
-      else if (mark.startsWith(fence.charAt(0)) && mark.length >= fence.length) fence = null;
-      return;
-    }
-    if (fence === null && line.startsWith(MKDOCS_ADMONITION))
-      throw new MarkdownSubsetError('use a GitHub alert ("> [!NOTE]") instead of "!!!"', i + 1);
-  });
-}
-
 /** Turns one parsed tree into Prose blocks and collects its headings. */
 class Converter {
   readonly headings: ProseHeading[] = [];
   title = '';
 
-  /** Ids used so far, so repeated headings get numbered. */
-  private readonly ids = new Map<string, number>();
+  /** Ids already emitted in this document, guaranteeing every heading gets a unique id. */
+  private readonly usedIds = new Set<string>();
 
   constructor(private readonly options: ParseOptions) {}
 
@@ -98,12 +90,21 @@ class Converter {
     throw new MarkdownSubsetError(message, this.line(node));
   }
 
-  /** A unique id, numbered as Python-Markdown does: "setup", "setup_1", "setup_2". */
+  /** A unique id, numbered as Python-Markdown does: "setup", "setup_1", "setup_2", avoiding collisions. */
   private uniqueId(text: string): string {
     const base = slugify(text) || 'section';
-    const seen = this.ids.get(base);
-    this.ids.set(base, (seen ?? 0) + 1);
-    return seen === undefined ? base : `${base}_${String(seen)}`;
+    if (!this.usedIds.has(base)) {
+      this.usedIds.add(base);
+      return base;
+    }
+    let n = 1;
+    let candidate = `${base}_${String(n)}`;
+    while (this.usedIds.has(candidate)) {
+      n += 1;
+      candidate = `${base}_${String(n)}`;
+    }
+    this.usedIds.add(candidate);
+    return candidate;
   }
 
   blocks(nodes: readonly Md.RootContent[], top: boolean): ProseBlock[] {
@@ -155,12 +156,18 @@ class Converter {
       case 'table': {
         const [head, ...rows] = node.children;
         if (!head) this.fail('a table needs a header row', node);
-        const cells = (row: Md.TableRow) => row.children.map((cell) => this.inlines(cell.children));
+        const colCount = head.children.length;
+        const cells = (row: Md.TableRow) =>
+          row.children.slice(0, colCount).map((cell) => this.inlines(cell.children));
         return {
           type: 'table',
-          align: (node.align ?? []).map((a) => a ?? null),
+          align: (node.align ?? []).slice(0, colCount).map((a) => a ?? null),
           head: cells(head),
-          rows: rows.map(cells),
+          rows: rows.map((row) => {
+            const c = cells(row);
+            while (c.length < colCount) c.push([]);
+            return c;
+          }),
         };
       }
       case 'html':
@@ -171,8 +178,21 @@ class Converter {
   }
 
   private paragraph(node: Md.Paragraph): ProseBlock {
+    // Reject mkdocs `!!! kind` admonitions on the CommonMark AST so nested fences never false-positive
+    // and admonitions inside blockquotes or lists are caught with exact line numbers.
+    for (const child of node.children) {
+      if (child.type !== 'text') continue;
+      const lines = child.value.split('\n');
+      for (let k = 0; k < lines.length; k++) {
+        if (lines[k]?.startsWith(MKDOCS_ADMONITION)) {
+          const line = (child.position?.start.line ?? this.line(node)) + k;
+          throw new MarkdownSubsetError('use a GitHub alert ("> [!NOTE]") instead of "!!!"', line);
+        }
+      }
+    }
     const [only] = node.children;
     if (node.children.length === 1 && only?.type === 'image') {
+      if (!isSafeHref(only.url)) this.fail(`unsafe image URL "${only.url}"`, only);
       const src = this.options.resolveImage ? this.options.resolveImage(only.url) : only.url;
       return { type: 'image', src, alt: only.alt ?? '' };
     }
@@ -189,14 +209,15 @@ class Converter {
     const marker = (m[1] ?? '').toUpperCase();
     const kind = ALERTS[marker];
     if (!kind) this.fail(`alert "[!${marker}]" is not one of ${Object.keys(ALERTS).join(', ')}`, node);
-    // The marker line goes; what follows it in the first paragraph stays.
+    // The marker line goes; drop any hard line-break immediately after it when the marker sat alone.
     const remainder = lead.value.slice(m[0].length);
+    let tail = first.children.slice(1);
+    if (remainder === '') {
+      while (tail[0]?.type === 'break') tail = tail.slice(1);
+    }
     const paragraph: Md.Paragraph = {
       ...first,
-      children:
-        remainder === ''
-          ? first.children.slice(1)
-          : [{ ...lead, value: remainder }, ...first.children.slice(1)],
+      children: remainder === '' ? tail : [{ ...lead, value: remainder }, ...tail],
     };
     const body = paragraph.children.length > 0 ? [paragraph, ...rest] : rest;
     if (body.length === 0) this.fail('an alert needs text after its marker', node);
@@ -217,9 +238,11 @@ class Converter {
         case 'break':
           return { type: 'break' };
         case 'link': {
+          if (!isSafeHref(node.url)) this.fail(`unsafe link scheme in "${node.url}"`, node);
           const resolved = this.options.resolveLink
             ? this.options.resolveLink(node.url)
             : { href: node.url, external: SCHEME.test(node.url) };
+          if (!isSafeHref(resolved.href)) this.fail(`unsafe link scheme in "${resolved.href}"`, node);
           return { type: 'link', ...resolved, children: this.inlines(node.children) };
         }
         case 'image':
@@ -240,7 +263,6 @@ class Converter {
  * (`> [!NOTE]`, `[!TIP]`, `[!WARNING]`, `[!CAUTION]`). Throws MarkdownSubsetError on anything else.
  */
 export function parseMarkdown(source: string, options: ParseOptions = {}): ProseDocument {
-  refuseMkdocsAdmonitions(source);
   const tree = fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
   const converter = new Converter(options);
   const blocks = converter.blocks(tree.children, true);

@@ -100,6 +100,11 @@
   flex: 0 0 14rem;
   position: sticky;
   top: var(--space-6);
+  max-block-size: calc(100dvh - 2 * var(--space-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
 }
 
 .sc-docs--narrow .sc-docs-bar,
@@ -107,7 +112,15 @@
   padding-inline: var(--space-5);
 }
 
-.sc-docs-article,
+/* Wider than the text measure so tables, code blocks and diagrams have room; paragraphs and lists
+   stay on --size-measure inside Prose. */
+.sc-docs-article {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 56rem;
+}
+
 .sc-docs-results {
   display: flex;
   flex-direction: column;
@@ -149,12 +162,6 @@
 .sc-docs-note {
   margin: 0;
   color: var(--text-secondary);
-}
-
-.sc-docs-code {
-  font-family: var(--type-code-family);
-  font-size: var(--type-code-size);
-  overflow-wrap: anywhere;
 }
 
 /* The title and sections take focus after a move inside the guide; that focus needs no ring. */
