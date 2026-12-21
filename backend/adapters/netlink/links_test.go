@@ -1,6 +1,7 @@
 package netlink
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/netip"
@@ -203,5 +204,39 @@ func TestToLinkStatistics(t *testing.T) {
 	want := LinkStatistics{TxPackets: 1, RxPackets: 2, TxDropped: 3, RxDropped: 4}
 	if got != want {
 		t.Fatalf("toLinkStatistics() = %+v, want %+v", got, want)
+	}
+}
+
+// TestConsistentDump checks an interrupted dump is re-run until it is
+// consistent, its partial result is never returned, other errors are not
+// retried, and the retries are bounded.
+func TestConsistentDump(t *testing.T) {
+	ctx := context.Background()
+
+	// Interrupted twice, then consistent: the third result wins
+	calls := 0
+	got, err := consistentDump(ctx, "links", func() ([]int, error) {
+		calls++
+		if calls < 3 {
+			return []int{1}, nl.ErrDumpInterrupted
+		}
+		return []int{1, 2}, nil
+	})
+	if err != nil || calls != 3 || !slices.Equal(got, []int{1, 2}) {
+		t.Fatalf("consistentDump() = %v, %v after %d calls; want [1 2], nil after 3", got, err, calls)
+	}
+
+	// Another error is returned at once
+	calls = 0
+	boom := errors.New("boom")
+	if _, err := consistentDump(ctx, "links", func() ([]int, error) { calls++; return nil, boom }); !errors.Is(err, boom) || calls != 1 {
+		t.Fatalf("consistentDump(error) = %v after %d calls; want boom after 1", err, calls)
+	}
+
+	// Always interrupted: bounded, no partial result, still ErrDumpInterrupted
+	calls = 0
+	got, err = consistentDump(ctx, "links", func() ([]int, error) { calls++; return []int{1}, nl.ErrDumpInterrupted })
+	if !errors.Is(err, nl.ErrDumpInterrupted) || got != nil || calls != dumpAttempts {
+		t.Fatalf("consistentDump(always interrupted) = %v, %v after %d calls; want nil, ErrDumpInterrupted after %d", got, err, calls, dumpAttempts)
 	}
 }

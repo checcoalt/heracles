@@ -1,6 +1,7 @@
 package netlink
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -8,8 +9,30 @@ import (
 	"net"
 	"net/netip"
 
+	"heracles/backend/logging"
+
 	nl "github.com/vishvananda/netlink"
 )
+
+// dumpAttempts bounds how often consistentDump re-runs an interrupted dump.
+const dumpAttempts = 5
+
+// consistentDump runs dump, the netlink dump named what, until the kernel
+// reports it consistent, at most dumpAttempts times. An interrupted dump (the
+// table changed meanwhile, as when other scenarios create links) may miss
+// entries, so its partial result is never returned.
+func consistentDump[T any](ctx context.Context, what string, dump func() ([]T, error)) ([]T, error) {
+	for attempt := 1; ; attempt++ {
+		res, err := dump()
+		if !errors.Is(err, nl.ErrDumpInterrupted) {
+			return res, err
+		}
+		if attempt == dumpAttempts {
+			return nil, fmt.Errorf("dump %s interrupted %d times: %w", what, attempt, err)
+		}
+		logging.Trace(ctx, nil, "netlink dump interrupted, retrying", "dump", what, "attempt", attempt)
+	}
+}
 
 // tempName returns a random, kernel-valid interface name for an interface
 // that has not reached its final name yet.

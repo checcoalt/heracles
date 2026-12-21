@@ -242,7 +242,7 @@ func (c *Client) condition(ctx context.Context, h *nl.Handle, link nl.Link, cond
 // may hang off it; whatever is already gone is skipped.
 func uncondition(ctx context.Context, h *nl.Handle, link nl.Link) error {
 	// Drop the root netem
-	qdiscs, err := h.QdiscList(link)
+	qdiscs, err := consistentDump(ctx, "qdiscs", func() ([]nl.Qdisc, error) { return h.QdiscList(link) })
 	if err != nil {
 		return fmt.Errorf("list qdiscs: %w", err)
 	}
@@ -270,7 +270,7 @@ func uncondition(ctx context.Context, h *nl.Handle, link nl.Link) error {
 // filter already doing so is kept, so no frame is missed; any other filter at
 // the tap's priority is replaced, since matchall cannot be updated in place.
 func ensureTapFilter(ctx context.Context, h *nl.Handle, link nl.Link, tapIndex int) error {
-	filters, err := h.FilterList(link, nl.HANDLE_MIN_EGRESS)
+	filters, err := consistentDump(ctx, "egress filters", func() ([]nl.Filter, error) { return h.FilterList(link, nl.HANDLE_MIN_EGRESS) })
 	if err != nil {
 		return fmt.Errorf("list egress filters: %w", err)
 	}
@@ -681,7 +681,7 @@ func enslave(h *nl.Handle, br *nl.Bridge, name string) error {
 // while each still reaches the host. It is idempotent; the flag dies with the
 // port, so the caller re-applies it after every container start.
 func (c *Client) IsolateBridgePorts(ctx context.Context, subnetCIDR string) error {
-	name, isolated, err := isolateBridgePorts(subnetCIDR)
+	name, isolated, err := isolateBridgePorts(ctx, subnetCIDR)
 	logging.Trace(ctx, nil, "isolate bridge ports", "subnet", subnetCIDR, "bridge", name, "ports", isolated, "failed", err != nil)
 	if err != nil {
 		return fmt.Errorf("isolate the ports of the bridge holding %s: %w", subnetCIDR, err)
@@ -691,7 +691,7 @@ func (c *Client) IsolateBridgePorts(ctx context.Context, subnetCIDR string) erro
 
 // isolateBridgePorts isolates the ports of the bridge owning subnetCIDR and
 // returns its name and how many ports it isolated.
-func isolateBridgePorts(subnetCIDR string) (string, int, error) {
+func isolateBridgePorts(ctx context.Context, subnetCIDR string) (string, int, error) {
 	_, subnet, err := net.ParseCIDR(subnetCIDR)
 	if err != nil {
 		return "", 0, fmt.Errorf("parse subnet %q: %w", subnetCIDR, err)
@@ -702,12 +702,13 @@ func isolateBridgePorts(subnetCIDR string) (string, int, error) {
 	}
 	defer func() { host.Close(); _ = hostNs.Close() }()
 
-	// Find the bridge from the host's links and IPv4 addresses
-	links, err := host.LinkList()
+	// Find the bridge from the host's links and IPv4 addresses; other
+	// scenarios deploying meanwhile can interrupt these dumps
+	links, err := consistentDump(ctx, "host links", host.LinkList)
 	if err != nil {
 		return "", 0, fmt.Errorf("list links: %w", err)
 	}
-	addrs, err := host.AddrList(nil, nl.FAMILY_V4)
+	addrs, err := consistentDump(ctx, "host addresses", func() ([]nl.Addr, error) { return host.AddrList(nil, nl.FAMILY_V4) })
 	if err != nil {
 		return "", 0, fmt.Errorf("list addresses: %w", err)
 	}
@@ -732,7 +733,7 @@ func isolateBridgePorts(subnetCIDR string) (string, int, error) {
 // ip inside the namespace at netnsPath hangs off: the veth peer of a node's
 // management interface, which anchors its egress rules against spoofing.
 func (c *Client) HostVeth(ctx context.Context, netnsPath string, ip netip.Addr) (string, error) {
-	name, err := hostVeth(netnsPath, ip)
+	name, err := hostVeth(ctx, netnsPath, ip)
 	logging.Trace(ctx, nil, "resolve host veth", "netns", netnsPath, "ip", ip.String(), "veth", name, "failed", err != nil)
 	if err != nil {
 		return "", fmt.Errorf("resolve the host veth of %s: %w", ip, err)
@@ -742,7 +743,7 @@ func (c *Client) HostVeth(ctx context.Context, netnsPath string, ip netip.Addr) 
 
 // hostVeth finds the interface holding ip in the namespace, follows its peer
 // index (IFLA_LINK) and names that index in the host namespace.
-func hostVeth(netnsPath string, ip netip.Addr) (string, error) {
+func hostVeth(ctx context.Context, netnsPath string, ip netip.Addr) (string, error) {
 	guest, err := handleAt(netnsPath)
 	if err != nil {
 		return "", err
@@ -750,7 +751,7 @@ func hostVeth(netnsPath string, ip netip.Addr) (string, error) {
 	defer guest.Close()
 
 	// The interface holding ip, and its peer's index
-	addrs, err := guest.AddrList(nil, nl.FAMILY_V4)
+	addrs, err := consistentDump(ctx, "netns addresses", func() ([]nl.Addr, error) { return guest.AddrList(nil, nl.FAMILY_V4) })
 	if err != nil {
 		return "", fmt.Errorf("list netns addresses: %w", err)
 	}
