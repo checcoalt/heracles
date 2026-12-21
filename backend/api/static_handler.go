@@ -4,18 +4,39 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"heracles/backend/logging"
 )
 
+// staticAssetExts names extensions that belong to static assets rather than
+// SPA client routes (a scenario id may contain dots such as "Lab_1.v2").
+var staticAssetExts = map[string]struct{}{
+	".css": {}, ".eot": {}, ".gif": {}, ".ico": {}, ".jpeg": {}, ".jpg": {},
+	".js": {}, ".json": {}, ".map": {}, ".mjs": {}, ".png": {}, ".svg": {},
+	".ttf": {}, ".wasm": {}, ".webmanifest": {}, ".webp": {}, ".woff": {}, ".woff2": {},
+}
+
+// isNonSPARoute reports whether clean URL path targets an RPC namespace or a
+// static asset that should return 404 when absent instead of index.html.
+func isNonSPARoute(clean string) bool {
+	if strings.HasPrefix(clean, "/heracles.") || strings.HasPrefix(clean, "/assets/") || clean == "/assets" {
+		return true
+	}
+	_, ok := staticAssetExts[strings.ToLower(path.Ext(clean))]
+	return ok
+}
+
 // NewStaticSiteHandler serves the built frontend (frontend/dist/ after `npm
-// run build`) at "/". A request for a path that is not a real file under dir
-// falls back to index.html, so the SPA's client-side router receives the
-// request instead of a 404. When dir is empty, does not exist, or has no
-// index.html, it serves a short explanatory message instead of the site, so
-// an API-only deployment (or one with an incomplete build) still starts
-// cleanly with no working frontend build present.
+// run build`) at "/". A GET/HEAD request for a client-side route that is not a
+// real file under dir falls back to index.html, while missing static assets,
+// unknown RPC paths and non-GET/HEAD requests return 404 or 405 instead of
+// index.html. When dir is empty, does not exist, or has no index.html, it
+// serves a short explanatory message instead of the site, so an API-only
+// deployment (or one with an incomplete build) still starts cleanly with no
+// working frontend build present.
 func NewStaticSiteHandler(dir string, logger *slog.Logger) (string, http.Handler) {
 	logger = logging.WithComponent(logger, "api")
 	if dir == "" {
@@ -30,13 +51,26 @@ func NewStaticSiteHandler(dir string, logger *slog.Logger) (string, http.Handler
 		logger.Warn("frontend dist directory has no index.html, static site disabled", "dir", dir)
 		return "/", notBuiltHandler("frontend build incomplete at " + dir + " (missing index.html) -- run `npm run build` in frontend/")
 	}
-	return "/", http.FileServer(spaFileSystem{http.Dir(dir)})
+	fileServer := http.FileServer(spaFileSystem{http.Dir(dir)})
+	return "/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clean := path.Clean("/" + r.URL.Path)
+		if strings.HasPrefix(clean, "/heracles.") {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			return
+		}
+		fileServer.ServeHTTP(w, r)
+	})
 }
 
-// spaFileSystem serves index.html for a path with no file, so the SPA's
-// router gets the request instead of a 404. http.Dir's Open already refuses
-// a path escaping the root, and a directory is left to FileServer, which
-// serves its index.html itself.
+// spaFileSystem serves index.html for a client-side route with no file, while
+// leaving missing static assets as os.ErrNotExist (404). http.Dir's Open
+// already refuses a path escaping the root, and a directory is left to
+// FileServer, which serves its index.html itself.
 type spaFileSystem struct {
 	http.FileSystem
 }
@@ -45,7 +79,7 @@ type spaFileSystem struct {
 func (fs spaFileSystem) Open(name string) (http.File, error) {
 	f, err := fs.FileSystem.Open(name)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) && !isNonSPARoute(path.Clean("/"+name)) {
 			return fs.FileSystem.Open("index.html")
 		}
 		return nil, err

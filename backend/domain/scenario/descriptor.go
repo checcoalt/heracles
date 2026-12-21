@@ -133,14 +133,19 @@ func rawTypeLoader(load TypeLoader) typeLoader {
 	})
 }
 
+// maxIDLen bounds a scenario or node-type id well below Linux's 255-byte
+// filename limit so staging directories and Docker names never overflow.
+const maxIDLen = 128
+
 // idPattern is the Docker object-name charset: deploy derives container and
 // network names (heracles-<id>-<node>) from the id without sanitising it.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
 // ValidID reports whether id can name a scenario or a node type: a single
-// path element made only of characters a Docker object name accepts.
+// path element of at most maxIDLen bytes made only of characters a Docker
+// object name accepts.
 func ValidID(id string) bool {
-	return id != "." && id != ".." && idPattern.MatchString(id)
+	return len(id) <= maxIDLen && id != "." && id != ".." && idPattern.MatchString(id)
 }
 
 // maxNodeIDLen bounds a node id: room for any client-generated identifier

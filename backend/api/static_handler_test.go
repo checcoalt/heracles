@@ -115,3 +115,36 @@ func TestNewStaticSiteHandlerRejectsTraversal(t *testing.T) {
 		t.Fatalf("traversal request served content outside dir")
 	}
 }
+
+// TestNewStaticSiteHandlerRejectsMissingAssetsAndUnknownRPCs checks missing
+// static assets, unknown Connect RPC paths and non-GET/HEAD methods never fall
+// back to 200 index.html, while dotted SPA scenario routes still do.
+func TestNewStaticSiteHandlerRejectsMissingAssetsAndUnknownRPCs(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>root</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, handler := NewStaticSiteHandler(dir, slog.New(slog.DiscardHandler))
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		want   int
+	}{
+		{"GET", "/assets/missing.js", 404},
+		{"GET", "/missing.css", 404},
+		{"POST", "/heracles.v1.UnknownService/Nope", 404},
+		{"GET", "/heracles.v1.UnknownService/Nope", 404},
+		{"POST", "/scenarios/demo", 405},
+		{"GET", "/scenarios/Lab_1.v2", 200},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil))
+		if rec.Code != tc.want {
+			t.Errorf("%s %s = %d, want %d (body=%q)", tc.method, tc.path, rec.Code, tc.want, rec.Body.String())
+		}
+		if tc.want == 405 && rec.Header().Get("Allow") != "GET, HEAD" {
+			t.Errorf("%s %s Allow = %q, want %q", tc.method, tc.path, rec.Header().Get("Allow"), "GET, HEAD")
+		}
+	}
+}

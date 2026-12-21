@@ -226,7 +226,11 @@ func (h *ManagementHandler) UpdateMetadata(ctx context.Context, req *connect.Req
 // ListNodeTypes returns every node type in the shared library, optionally
 // scoped to one scenario, their secrets redacted.
 func (h *ManagementHandler) ListNodeTypes(ctx context.Context, req *connect.Request[heraclesv1.ListNodeTypesRequest]) (*connect.Response[heraclesv1.ListNodeTypesResponse], error) {
-	types, err := h.mgmt.ListNodeTypes(ctx, req.Msg.GetScenarioId())
+	id, err := optionalScenarioID(req.Msg.GetScenarioId())
+	if err != nil {
+		return nil, err
+	}
+	types, err := h.mgmt.ListNodeTypes(ctx, id)
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}
@@ -249,7 +253,11 @@ func (h *ManagementHandler) ListNodeTypes(ctx context.Context, req *connect.Requ
 // WatchNodeTypes streams every node-type change relevant to the request's
 // scenario until the client disconnects, deployed or not.
 func (h *ManagementHandler) WatchNodeTypes(ctx context.Context, req *connect.Request[heraclesv1.WatchNodeTypesRequest], stream *connect.ServerStream[heraclesv1.NodeTypeChangedEvent]) error {
-	events, err := h.mgmt.WatchNodeTypes(ctx, req.Msg.GetScenarioId())
+	id, err := optionalScenarioID(req.Msg.GetScenarioId())
+	if err != nil {
+		return err
+	}
+	events, err := h.mgmt.WatchNodeTypes(ctx, id)
 	if err != nil {
 		return mapManagementReadError(err)
 	}
@@ -762,18 +770,19 @@ func mapManagementError(err error, def connect.Code) *connect.Error {
 		errors.Is(err, orchestration.ErrNodeTypeExists),
 		errors.Is(err, orchestration.ErrVMImageExists),
 		errors.Is(err, orchestration.ErrScenarioFileExists):
-		return connect.NewError(connect.CodeAlreadyExists, err)
+		return connect.NewError(connect.CodeAlreadyExists, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrNodeTypeStale):
-		return connect.NewError(connect.CodeAborted, err)
-	case errors.Is(err, orchestration.ErrScenarioFileUnsafe),
+		return connect.NewError(connect.CodeAborted, sanitizeError(err))
+	case errors.Is(err, orchestration.ErrInvalidScenarioID),
+		errors.Is(err, orchestration.ErrScenarioFileUnsafe),
 		errors.Is(err, orchestration.ErrVMImageHeaderTooLong):
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrTooManyWatchers):
-		return connect.NewError(connect.CodeResourceExhausted, err)
+		return connect.NewError(connect.CodeResourceExhausted, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrScenarioRunning),
 		errors.Is(err, orchestration.ErrScenarioFileNotEmpty),
 		errors.Is(err, orchestration.ErrUploadOffset):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
+		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrNodeTypeNotFound),
 		errors.Is(err, orchestration.ErrVMImageNotFound),
 		errors.Is(err, orchestration.ErrScenarioFileNotFound),
@@ -781,9 +790,9 @@ func mapManagementError(err error, def connect.Code) *connect.Error {
 		errors.Is(err, orchestration.ErrTemplateNotFound),
 		errors.Is(err, orchestration.ErrChapterNotFound),
 		errors.Is(err, fs.ErrNotExist):
-		return connect.NewError(connect.CodeNotFound, err)
+		return connect.NewError(connect.CodeNotFound, sanitizeError(err))
 	default:
-		return connect.NewError(def, err)
+		return connect.NewError(def, sanitizeError(err))
 	}
 }
 

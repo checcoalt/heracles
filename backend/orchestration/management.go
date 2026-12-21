@@ -7,6 +7,7 @@ import (
 	"heracles/backend/config"
 	"heracles/backend/domain/nodesignals"
 	"heracles/backend/domain/openplc"
+	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
 	domainvcs "heracles/backend/domain/vcs"
@@ -55,6 +56,7 @@ const (
 // Sentinel errors re-exported from management subpackage.
 var (
 	ErrScenarioExists       = management.ErrScenarioExists
+	ErrInvalidScenarioID    = management.ErrInvalidScenarioID
 	ErrScenarioRunning      = management.ErrScenarioRunning
 	ErrNodeTypeExists       = management.ErrNodeTypeExists
 	ErrNodeTypeNotFound     = management.ErrNodeTypeNotFound
@@ -87,6 +89,11 @@ const (
 
 // FileEntry aliases storage.FileEntry.
 type FileEntry = storage.FileEntry
+
+// ValidScenarioID reports whether id is a valid scenario identifier.
+func ValidScenarioID(id string) bool {
+	return scenario.ValidID(id)
+}
 
 // TutorialSection aliases tutorial.Section.
 type TutorialSection = tutorial.Section

@@ -343,9 +343,29 @@ func (h *ControlHandler) ListSnapshots(ctx context.Context, req *connect.Request
 	return connect.NewResponse(&heraclesv1.ListSnapshotsResponse{Snapshots: out}), nil
 }
 
-// scenarioID trims a request's scenario id, InvalidArgument when empty.
+// scenarioID trims a request's scenario id, InvalidArgument when empty or malformed.
 func scenarioID(raw string) (string, error) {
-	return requiredField("scenario_id", raw)
+	id, err := requiredField("scenario_id", raw)
+	if err != nil {
+		return "", err
+	}
+	if !orchestration.ValidScenarioID(id) {
+		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid scenario_id %q", id))
+	}
+	return id, nil
+}
+
+// optionalScenarioID trims an optional scenario id, allowing empty while
+// rejecting a non-empty malformed id as InvalidArgument.
+func optionalScenarioID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return "", nil
+	}
+	if !orchestration.ValidScenarioID(id) {
+		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid scenario_id %q", id))
+	}
+	return id, nil
 }
 
 // requiredField trims a request field named name, InvalidArgument when
@@ -437,9 +457,9 @@ func mapControlError(err error) *connect.Error {
 		errors.Is(err, orchestration.ErrObservedFileNotFound),
 		errors.Is(err, orchestration.ErrDeployLogNotFound),
 		errors.Is(err, orchestration.ErrScenarioNotFound):
-		return connect.NewError(connect.CodeNotFound, err)
+		return connect.NewError(connect.CodeNotFound, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrAlreadyRunning):
-		return connect.NewError(connect.CodeAlreadyExists, err)
+		return connect.NewError(connect.CodeAlreadyExists, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrNotPaused),
 		errors.Is(err, orchestration.ErrNotDeployable),
 		errors.Is(err, orchestration.ErrWifiBusy),
@@ -448,18 +468,19 @@ func mapControlError(err error) *connect.Error {
 		errors.Is(err, orchestration.ErrRunInProgress),
 		errors.Is(err, orchestration.ErrModelProxyDisabled),
 		errors.Is(err, orchestration.ErrNotAnActor):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
+		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrModelWatchOverflow):
-		return connect.NewError(connect.CodeResourceExhausted, err)
+		return connect.NewError(connect.CodeResourceExhausted, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrShuttingDown),
 		errors.Is(err, orchestration.ErrVMNotReady),
 		errors.Is(err, orchestration.ErrVMMonitorBusy):
-		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, orchestration.ErrInvalidConditioning),
+		return connect.NewError(connect.CodeUnavailable, sanitizeError(err))
+	case errors.Is(err, orchestration.ErrInvalidScenarioID),
+		errors.Is(err, orchestration.ErrInvalidConditioning),
 		errors.Is(err, orchestration.ErrNothingToDelete):
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, sanitizeError(err))
 	default:
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, sanitizeError(err))
 	}
 }
 
@@ -735,7 +756,11 @@ func (h *ControlHandler) DownloadDeployLog(ctx context.Context, req *connect.Req
 // ListObservedRuns lists the observer runs of one scenario, or of every
 // scenario when none is named, newest first.
 func (h *ControlHandler) ListObservedRuns(ctx context.Context, req *connect.Request[heraclesv1.ListObservedRunsRequest]) (*connect.Response[heraclesv1.ListObservedRunsResponse], error) {
-	runs, err := h.control.ListObservedRuns(ctx, strings.TrimSpace(req.Msg.GetScenarioId()))
+	id, err := optionalScenarioID(req.Msg.GetScenarioId())
+	if err != nil {
+		return nil, err
+	}
+	runs, err := h.control.ListObservedRuns(ctx, id)
 	if err != nil {
 		return nil, mapControlError(err)
 	}
@@ -861,7 +886,11 @@ func (h *ControlHandler) DownloadObservedRun(ctx context.Context, req *connect.R
 func (h *ControlHandler) DeleteObservedRuns(ctx context.Context, req *connect.Request[heraclesv1.DeleteObservedRunsRequest]) (*connect.Response[heraclesv1.DeleteObservedRunsResponse], error) {
 	refs := make([]orchestration.ObservedRunRef, len(req.Msg.GetRuns()))
 	for i, r := range req.Msg.GetRuns() {
-		refs[i] = orchestration.ObservedRunRef{Scenario: r.GetScenarioId(), RunID: r.GetRunId()}
+		id, err := scenarioID(r.GetScenarioId())
+		if err != nil {
+			return nil, err
+		}
+		refs[i] = orchestration.ObservedRunRef{Scenario: id, RunID: r.GetRunId()}
 	}
 	var olderThan time.Time
 	if req.Msg.GetOlderThan() != nil {

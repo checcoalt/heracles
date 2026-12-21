@@ -24,6 +24,9 @@ var (
 	// ErrScenarioExists re-exports storage.ErrExists: the scenario id is
 	// taken.
 	ErrScenarioExists = storage.ErrExists
+	// ErrInvalidScenarioID re-exports storage.ErrInvalidID: the scenario id
+	// is empty, too long, or uses disallowed characters.
+	ErrInvalidScenarioID = storage.ErrInvalidID
 	// ErrScenarioRunning is returned when a scenario is running.
 	ErrScenarioRunning = errors.New("scenario is running")
 	// ErrNodeTypeExists is returned when a node type already exists.

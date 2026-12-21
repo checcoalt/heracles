@@ -75,10 +75,13 @@ func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
+// ErrInvalidID is returned when a scenario id fails scenario.ValidID.
+var ErrInvalidID = errors.New("invalid scenario id")
+
 // Dir returns scenario id's absolute directory, or an error for an invalid id.
 func (r *Repository) Dir(id string) (string, error) {
 	if !scenario.ValidID(id) {
-		return "", fmt.Errorf("invalid scenario id %q", id)
+		return "", fmt.Errorf("%w %q", ErrInvalidID, id)
 	}
 	return filepath.Abs(filepath.Join(r.root, id))
 }

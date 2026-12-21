@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"strings"
 	"testing"
 
 	"heracles/backend/orchestration"
@@ -44,5 +46,48 @@ func TestUnsafeScenarioPathIsInvalidArgument(t *testing.T) {
 		if got := connect.CodeOf(call()); got != connect.CodeInvalidArgument {
 			t.Errorf("%s = %v, want InvalidArgument", name, got)
 		}
+	}
+}
+
+// TestMalformedScenarioIDIsInvalidArgument checks path traversal, NUL bytes
+// and overly long scenario ids are refused with InvalidArgument across both
+// required and optional scenario_id RPCs, including Status, and never leak host
+// filesystem paths.
+func TestMalformedScenarioIDIsInvalidArgument(t *testing.T) {
+	badIDs := []string{"../etc", "a/b", "a\x00b", "..", strings.Repeat("a", 500)}
+	mgmt := newMgmtClient(t, &fakeManagement{})
+	ctrl := newTestClient(t, &fakeControl{})
+	ctx := context.Background()
+	for _, bad := range badIDs {
+		if _, err := mgmt.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("GetTopology(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
+		}
+		if _, err := mgmt.ListNodeTypes(ctx, connect.NewRequest(&heraclesv1.ListNodeTypesRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("ListNodeTypes(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
+		}
+		if _, err := ctrl.Status(ctx, connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("Status(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
+		}
+		if _, err := ctrl.ListObservedRuns(ctx, connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("ListObservedRuns(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
+		}
+		if _, err := ctrl.DeleteObservedRuns(ctx, connect.NewRequest(&heraclesv1.DeleteObservedRunsRequest{
+			Runs: []*heraclesv1.ObservedRunRef{{ScenarioId: bad, RunId: "r1"}},
+		})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("DeleteObservedRuns(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
+		}
+	}
+
+	// Defense-in-depth mapping of ErrInvalidScenarioID and host-path stripping.
+	inv := fmt.Errorf("dir: %w", orchestration.ErrInvalidScenarioID)
+	if got := mapControlError(inv).Code(); got != connect.CodeInvalidArgument {
+		t.Errorf("mapControlError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
+	}
+	if got := mapManagementReadError(inv).Code(); got != connect.CodeInvalidArgument {
+		t.Errorf("mapManagementReadError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
+	}
+	leak := fmt.Errorf("scenario %q: %w", "demo", &fs.PathError{Op: "open", Path: "/srv/secret/demo/src/scenario.yaml", Err: fs.ErrNotExist})
+	if msg := mapManagementReadError(leak).Message(); strings.Contains(msg, "/srv/secret") {
+		t.Errorf("mapManagementReadError leaked host path: %q", msg)
 	}
 }
