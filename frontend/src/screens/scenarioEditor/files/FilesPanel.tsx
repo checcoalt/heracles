@@ -676,7 +676,10 @@ export function FilesPanel({
       {!empty && (
         <TextField
           label="Filter by name"
+          hideLabel
+          size="sm"
           type="search"
+          placeholder="Filter by name"
           prefix={<SearchIcon className="hs-icon" aria-hidden />}
           value={query}
           onChange={(e) => {

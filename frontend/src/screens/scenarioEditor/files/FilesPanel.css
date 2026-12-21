@@ -212,7 +212,7 @@ span.sc-files__git {
   margin-bottom: calc(-1 * var(--space-4));
   padding-block: var(--space-2) var(--space-4);
   border-top: var(--size-border-thin) solid var(--border-divider);
-  background: var(--bg-raised);
+  background: var(--bg-surface);
   color: var(--text-secondary);
   font-size: var(--type-label-size);
   line-height: var(--type-label-line);

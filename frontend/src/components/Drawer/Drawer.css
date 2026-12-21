@@ -6,6 +6,7 @@
   margin: 0 0 0 auto;
   border-width: 0 0 0 var(--size-border-thin);
   border-radius: 0;
+  background: var(--bg-surface);
 }
 
 /* Compact windows: the drawer takes the full width. */
@@ -37,7 +38,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-6) var(--space-3);
+  padding: 0 var(--space-4) var(--space-3);
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
 }
 
 /* Pane: the same content placed beside the page instead of over it, on wide windows. */
@@ -48,7 +53,7 @@
   max-width: 100%;
   box-sizing: border-box;
   border-left: var(--size-border-thin) solid var(--border-divider);
-  background: var(--bg-raised);
+  background: var(--bg-surface);
 }
 
 .hs-pane--start {
@@ -60,31 +65,54 @@
   width: calc(var(--size-sidebar) + var(--space-12));
 }
 
-/* The header stands apart from what scrolls under it: centered on one line, a firm line below. */
+/* Drawer and Pane share one compact side-panel header aligned with the editor chrome: centered
+   on one line with a hairline divider below, matching the body's horizontal padding. */
+.hs-drawer > .hs-dialog__header,
 .hs-pane > .hs-dialog__header {
   align-items: center;
-  padding-block: var(--space-4);
-  border-bottom: var(--size-border-thin) solid var(--border-control);
+  gap: var(--space-2);
+  min-height: var(--space-12);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  box-sizing: border-box;
+  border-bottom: var(--size-border-thin) solid var(--border-divider);
+}
+
+.hs-drawer > .hs-dialog__header > .hs-dialog__title,
+.hs-pane > .hs-dialog__header > .hs-dialog__title {
+  font-family: var(--type-body-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--type-body-tracking);
 }
 
 /* With a meta row, the divider moves under it, so title and meta read as one header. */
+.hs-drawer > .hs-dialog__header:has(+ .hs-drawer__meta),
 .hs-pane > .hs-dialog__header:has(+ .hs-drawer__meta) {
-  padding-bottom: var(--space-2);
+  min-height: 0;
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-1);
   border-bottom: 0;
 }
 
-.hs-pane > .hs-drawer__meta {
-  padding-bottom: var(--space-4);
-  border-bottom: var(--size-border-thin) solid var(--border-control);
+.hs-drawer > .hs-dialog__body,
+.hs-pane > .hs-dialog__body {
+  padding: var(--space-3) calc(var(--space-4) - var(--size-scrollbar)) var(--space-4) var(--space-4);
 }
 
-.hs-pane > .hs-dialog__body {
-  padding-top: var(--space-4);
+/* The header already carries the hairline divider, so scrolling does not double it. */
+.hs-drawer > .hs-dialog__body.is-scrolled {
+  border-top: 0;
+  padding-top: var(--space-3);
+}
+
+.hs-drawer > .hs-dialog__footer,
+.hs-pane > .hs-dialog__footer {
+  padding: var(--space-3) var(--space-4);
 }
 
 /* The pane's icon, the one on the button that opens it, in the secondary color. */
 .hs-pane__icon {
-  margin-inline-end: calc(var(--space-2) - var(--space-3));
   color: var(--text-secondary);
 }
 

@@ -110,9 +110,11 @@ export function NodeLibrary({ types, locked, usage = {}, onClose, onPlace }: Nod
       <div className="sc-ed-library" onKeyDown={onKeyDown}>
         <TextField
           label="Search node types"
+          hideLabel
+          size="sm"
           type="search"
           prefix={<SearchIcon className="hs-icon" aria-hidden />}
-          placeholder="Name or category"
+          placeholder="Filter by name or category"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

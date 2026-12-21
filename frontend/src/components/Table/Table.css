@@ -181,9 +181,11 @@
   container-type: normal;
 }
 
-/* Keep natural word widths inside auto-laid-out table cells so identifier columns never collapse to one character. */
-.hs-table .hs-id__value {
-  overflow-wrap: break-word;
+/* A truncated identifier inside an auto-laid-out table cell needs a width cap so its fade activates
+   instead of expanding the column to the full unbroken digest or image reference. */
+.hs-table .hs-id--truncate {
+  /* A plain length: an auto table sizes columns ignoring a percentage inside min(). */
+  max-width: calc(var(--size-crumb-max) - var(--space-8));
 }
 
 .hs-bulkbar__count {

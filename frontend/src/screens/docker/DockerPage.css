@@ -15,11 +15,12 @@
 }
 
 .sc-docker-sub {
+  max-width: 100%;
   color: var(--text-secondary);
   font-family: var(--type-data-family);
   font-size: var(--type-data-size);
   line-height: var(--type-data-line);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .sc-docker-scenario {

@@ -4,17 +4,24 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  box-sizing: border-box;
   width: var(--size-sidebar);
-  height: 100dvh;
-  max-height: 100dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  height: 100vh;
   padding: var(--space-4) var(--space-3);
   border-right: var(--size-border-thin) solid var(--border-divider);
   background: var(--bg-surface);
   position: sticky;
   top: 0;
+}
+
+/* Only scroll the sticky rail when the viewport is too short to fit the bottom items (e.g. 200% zoom). */
+@media (max-height: 39em) {
+  .hs-sidebar {
+    position: sticky;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 .hs-sidebar__brand {

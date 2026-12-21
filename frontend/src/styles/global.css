@@ -25,22 +25,22 @@ html {
 ::-webkit-scrollbar-thumb {
   border: var(--space-half) solid transparent;
   border-radius: var(--radius-full);
-  background: var(--border-control);
+  background: var(--border-divider);
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--border-control-hover);
+  background-color: var(--border-control);
 }
 
 ::-webkit-scrollbar-thumb:active {
-  background-color: var(--text-secondary);
+  background-color: var(--border-control-hover);
 }
 
 @supports not selector(::-webkit-scrollbar) {
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border-control) transparent;
+    scrollbar-color: var(--border-divider) transparent;
   }
 }
 

@@ -441,8 +441,9 @@
   width: var(--size-control-sm);
   height: var(--size-control-sm);
   box-sizing: border-box;
-  border: var(--size-border-thin) solid currentcolor;
+  border: var(--size-border-thin) solid color-mix(in srgb, currentcolor 35%, transparent);
   border-radius: var(--radius-md);
+  background: color-mix(in srgb, currentcolor 14%, transparent);
   color: var(--category-custom-fg);
 }
 
@@ -485,6 +486,7 @@
 @media (forced-colors: active) {
   .sc-ed-type__tile {
     border-color: CanvasText;
+    background: transparent;
     color: CanvasText;
   }
 }
