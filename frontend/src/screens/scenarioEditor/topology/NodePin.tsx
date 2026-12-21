@@ -33,6 +33,8 @@ export interface NodePinProps {
 
 /** The hover delay before the card opens; focus opens it at once. */
 const HOVER_DELAY = 300;
+/** Grace period when leaving the pin so the pointer can cross the gap onto the card (WCAG 1.4.13). */
+const HOVER_GRACE = 150;
 
 /** The pin's mark: a circle per medium, a dashed ring for a monitor radio, a diamond for signals. */
 export function PinMark({ medium, role, linked }: Pick<NodePinProps, 'medium' | 'role' | 'linked'>) {
@@ -73,14 +75,17 @@ export function NodePin({
   const cardId = useId();
   const [open, setOpen] = useState(false);
   const timer = useRef<number>(undefined);
+  const leaveTimer = useRef<number>(undefined);
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
+      window.clearTimeout(leaveTimer.current);
     },
     [],
   );
   const show = (now: boolean) => {
     window.clearTimeout(timer.current);
+    window.clearTimeout(leaveTimer.current);
     if (now) setOpen(true);
     else
       timer.current = window.setTimeout(() => {
@@ -89,8 +94,34 @@ export function NodePin({
   };
   const hide = () => {
     window.clearTimeout(timer.current);
+    window.clearTimeout(leaveTimer.current);
     setOpen(false);
   };
+  const scheduleHide = () => {
+    window.clearTimeout(timer.current);
+    window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = window.setTimeout(() => {
+      setOpen(false);
+    }, HOVER_GRACE);
+  };
+  const cancelHide = () => {
+    window.clearTimeout(leaveTimer.current);
+  };
+  // Escape dismisses the hover card even while the tabIndex={-1} pin button does not hold focus.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        window.clearTimeout(timer.current);
+        window.clearTimeout(leaveTimer.current);
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
   const classes = [
     'sc-topo-pin',
     open && 'is-open',
@@ -115,7 +146,7 @@ export function NodePin({
         onPointerEnter={() => {
           show(false);
         }}
-        onPointerLeave={hide}
+        onPointerLeave={scheduleHide}
         onFocus={() => {
           show(true);
         }}
@@ -143,6 +174,8 @@ export function NodePin({
           anchor={ref}
           placement={placement}
           mark={<PinMark medium={medium} {...(role ? { role } : {})} linked={linked} />}
+          onPointerEnter={cancelHide}
+          onPointerLeave={scheduleHide}
         />
       )}
     </>

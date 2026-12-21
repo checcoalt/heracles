@@ -62,8 +62,14 @@ describe('Minimap', () => {
     const { container } = render(<Minimap {...props} onJump={onJump} />);
     const svg = container.querySelector('svg.sc-minimap');
     if (!svg) throw new Error('no map');
-    // The 1120 x 700 world fits the 224 x 140 map at one fifth.
-    fireEvent.pointerDown(svg, { clientX: 160, clientY: 100 });
+    // The 1120 x 700 world fits the 224 x 140 map at one fifth; jump completes on pointerup (WCAG 2.5.2).
+    fireEvent.pointerDown(svg, { clientX: 160, clientY: 100, pointerId: 1 });
+    expect(onJump).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(svg, { pointerId: 1 });
+    fireEvent.pointerUp(svg, { clientX: 160, clientY: 100, pointerId: 1 });
+    expect(onJump).not.toHaveBeenCalled();
+    fireEvent.pointerDown(svg, { clientX: 160, clientY: 100, pointerId: 2 });
+    fireEvent.pointerUp(svg, { clientX: 160, clientY: 100, pointerId: 2 });
     expect(onJump).toHaveBeenCalledWith(800, 500);
   });
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Button, StatusBadge, colorCategory, type Status } from '../../../components';
 import {
   AssistantIcon,
@@ -11,7 +11,7 @@ import {
   SettingsIcon,
   TerminalIcon,
 } from '../../../icons';
-import { NODE_SIZE, slotXs, visiblePins } from './geometry';
+import { edgeCapacity, edgeSlots, visiblePins } from './geometry';
 import { interfaceFacts, mediumLabel, signalFacts } from './interfaceFacts';
 import { NodePin, type PinTarget } from './NodePin';
 import type { Edge, NodeInterface, NodeZoom, SignalGroup, TopologyNodeData } from './types';
@@ -19,6 +19,96 @@ import './Topology.css';
 
 /** How long the actions stay after the pointer leaves the node, so it can reach them. */
 const HOVER_GRACE_MS = 300;
+/** Distance between the node edge and its fanned signal list, and viewport inset when clamping. */
+const FAN_GAP = 24;
+const FAN_PAD = 8;
+
+/**
+ * Fanned signal labels rendered in the top layer so neither the scene's clip nor neighboring nodes
+ * or the Node Library pane ever obscure them.
+ */
+function SignalFan({
+  side,
+  group,
+  anchor,
+  actionsBelow,
+  onPointerEnter,
+  onPointerLeave,
+}: {
+  side: 'start' | 'end';
+  group: SignalGroup;
+  anchor: RefObject<HTMLDivElement | null>;
+  actionsBelow: boolean;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+}) {
+  const ref = useRef<HTMLUListElement>(null);
+  const linked = group.signals.filter((s) => s.peer).slice(0, 4);
+  const rest = group.total - linked.length;
+
+  useLayoutEffect(() => {
+    const fan = ref.current;
+    const node = anchor.current;
+    if (!fan || !node) return;
+    if (!fan.matches(':popover-open')) fan.showPopover();
+    const nr = node.getBoundingClientRect();
+    const fr = fan.getBoundingClientRect();
+    const bounds = node.closest('.sc-canvas')?.getBoundingClientRect() ?? {
+      left: 0,
+      top: 0,
+      right: innerWidth,
+      bottom: innerHeight,
+    };
+    let left: number;
+    let top = nr.top + nr.height / 2 - fr.height / 2;
+    const altTop = actionsBelow ? nr.top - fr.height - FAN_PAD : nr.bottom + FAN_PAD;
+    if (side === 'start') {
+      const preferred = nr.left - FAN_GAP - fr.width;
+      if (preferred >= bounds.left + FAN_PAD) {
+        left = preferred;
+      } else {
+        left = Math.max(bounds.left + FAN_PAD, nr.left);
+        top = altTop;
+      }
+    } else {
+      const preferred = nr.right + FAN_GAP;
+      if (preferred + fr.width <= bounds.right - FAN_PAD) {
+        left = preferred;
+      } else {
+        left = Math.min(bounds.right - fr.width - FAN_PAD, nr.right - fr.width);
+        top = altTop;
+      }
+    }
+    const clampedTop = Math.min(
+      Math.max(bounds.top + FAN_PAD, top),
+      Math.max(bounds.top + FAN_PAD, bounds.bottom - fr.height - FAN_PAD),
+    );
+    fan.style.left = `${String(Math.round(left))}px`;
+    fan.style.top = `${String(Math.round(clampedTop))}px`;
+    return () => {
+      if (fan.matches(':popover-open')) fan.hidePopover();
+    };
+  }, [anchor, side, actionsBelow, linked.length, rest]);
+
+  return (
+    <ul
+      ref={ref}
+      className={`sc-topo-node__fan sc-topo-node__fan--${side}`}
+      popover="manual"
+      aria-hidden
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
+      {linked.map((s) => (
+        <li key={s.name}>
+          {s.name}
+          <span className="sc-topo-mark sc-topo-mark--signal is-linked sc-topo-node__fan-mark" />
+        </li>
+      ))}
+      {rest > 0 && <li className="sc-topo-node__fan-rest">+{rest} more</li>}
+    </ul>
+  );
+}
 
 export interface TopologyNodeProps {
   node: TopologyNodeData;
@@ -72,8 +162,8 @@ function groupLabel(side: 'Inputs' | 'Outputs', g: SignalGroup): string {
 /**
  * A node of the topology at a given zoom. Far away it is the symbol, the icon tile at twice its
  * size, with the name under it; up close the wide card, dark, with the icon tile, the name and the
- * type or run state. Interface pins sit on the top and bottom edges, the signal groups on the
- * sides; hovering or selecting the node fans the groups out and shows its actions.
+ * type or run state. Interface pins can sit on any of the four edges, while signal groups sit on
+ * the sides; hovering or selecting the node fans the groups out and shows its actions.
  */
 export function TopologyNode({
   node,
@@ -97,6 +187,7 @@ export function TopologyNode({
   shellUnavailable,
 }: TopologyNodeProps) {
   const [hover, setHover] = useState(false);
+  const nodeRef = useRef<HTMLDivElement>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // No timer outlives the node.
   useEffect(
@@ -105,8 +196,17 @@ export function TopologyNode({
     },
     [],
   );
+  const enterHover = () => {
+    clearTimeout(leaveTimer.current);
+    setHover(true);
+  };
+  const leaveHover = () => {
+    // A short grace, so the pointer can cross the gap to the action bar without losing it.
+    leaveTimer.current = setTimeout(() => {
+      setHover(false);
+    }, HOVER_GRACE_MS);
+  };
   const [focus, setFocus] = useState(false);
-  const { width } = NODE_SIZE[zoom];
   const card = zoom === 'card';
   const deployed = status !== undefined;
   // A node whose container runs, so its shell opens and it can be stopped.
@@ -117,19 +217,25 @@ export function TopologyNode({
   const showActions = card && active;
   const fanned = card && active;
 
+  const hasSignal = (edge: Edge) =>
+    (edge === 'left' && node.inputs !== undefined) || (edge === 'right' && node.outputs !== undefined);
+
   const edgePins = (edge: Edge) => {
     const all = node.interfaces.filter((i) => i.edge === edge);
-    const { shown, more } = visiblePins(all, zoom);
-    const xs = slotXs(shown.length + (more > 0 ? 1 : 0), width);
-    return { shown, more, xs };
+    const signal = hasSignal(edge);
+    const { shown, more } = visiblePins(all, zoom, edgeCapacity(edge, zoom, signal));
+    const slots = edgeSlots(shown.length + (more > 0 ? 1 : 0), edge, zoom, signal);
+    return { shown, more, slots };
   };
 
   const pins = (edge: Edge) => {
-    const { shown, more, xs } = edgePins(edge);
+    const { shown, more, slots } = edgePins(edge);
+    const last = slots.at(-1);
     return (
       <>
         {shown.map((iface, i) => {
           const target = targets[iface.name];
+          const slot = slots[i];
           return (
             <NodePin
               key={iface.name}
@@ -139,9 +245,9 @@ export function TopologyNode({
               name={iface.name}
               label={pinLabel(iface)}
               facts={interfaceFacts(iface)}
-              placement={edge === 'top' ? 'above' : 'below'}
+              placement={edge === 'bottom' ? 'below' : 'above'}
               {...(target ? { target } : {})}
-              style={{ left: `${String(xs[i] ?? 0)}px`, top: edge === 'top' ? '0' : '100%' }}
+              style={{ left: `${String(slot?.x ?? 0)}px`, top: `${String(slot?.y ?? 0)}px` }}
               onOpen={() => onOpenInterface?.(iface.name)}
             />
           );
@@ -149,7 +255,7 @@ export function TopologyNode({
         {more > 0 && (
           <span
             className="sc-topo-node__more"
-            style={{ left: `${String(xs.at(-1) ?? 0)}px`, top: edge === 'top' ? '0' : '100%' }}
+            style={{ left: `${String(last?.x ?? 0)}px`, top: `${String(last?.y ?? 0)}px` }}
           >
             +{more}
           </span>
@@ -176,21 +282,15 @@ export function TopologyNode({
 
   const fan = (side: 'Inputs' | 'Outputs', g: SignalGroup | undefined) => {
     if (!g || !fanned) return null;
-    const linked = g.signals.filter((s) => s.peer).slice(0, 4);
-    const rest = g.total - linked.length;
     return (
-      <ul
-        className={`sc-topo-node__fan sc-topo-node__fan--${side === 'Inputs' ? 'start' : 'end'}`}
-        aria-hidden
-      >
-        {linked.map((s) => (
-          <li key={s.name}>
-            {s.name}
-            <span className="sc-topo-mark sc-topo-mark--signal is-linked sc-topo-node__fan-mark" />
-          </li>
-        ))}
-        {rest > 0 && <li className="sc-topo-node__fan-rest">+{rest} more</li>}
-      </ul>
+      <SignalFan
+        side={side === 'Inputs' ? 'start' : 'end'}
+        group={g}
+        anchor={nodeRef}
+        actionsBelow={actionsBelow}
+        onPointerEnter={enterHover}
+        onPointerLeave={leaveHover}
+      />
     );
   };
 
@@ -211,19 +311,12 @@ export function TopologyNode({
 
   return (
     <div
+      ref={nodeRef}
       className={classes}
       role="group"
       aria-label={`${node.name}, ${node.type}`}
-      onPointerEnter={() => {
-        clearTimeout(leaveTimer.current);
-        setHover(true);
-      }}
-      onPointerLeave={() => {
-        // A short grace, so the pointer can cross the gap to the action bar without losing it.
-        leaveTimer.current = setTimeout(() => {
-          setHover(false);
-        }, HOVER_GRACE_MS);
-      }}
+      onPointerEnter={enterHover}
+      onPointerLeave={leaveHover}
       onFocus={() => {
         setFocus(true);
       }}
@@ -268,7 +361,9 @@ export function TopologyNode({
       </button>
 
       {pins('top')}
+      {pins('right')}
       {pins('bottom')}
+      {pins('left')}
       {group('Inputs', node.inputs)}
       {group('Outputs', node.outputs)}
       {fan('Inputs', node.inputs)}

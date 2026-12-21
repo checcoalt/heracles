@@ -90,7 +90,8 @@
   box-shadow: 0 0 var(--space-4) color-mix(in srgb, var(--sc-cat) 35%, transparent);
 }
 
-.sc-topo-node__body:focus-visible {
+.sc-topo-node__body:focus-visible,
+.sc-topo-node.is-selected .sc-topo-node__body:focus-visible {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
 }
@@ -222,30 +223,31 @@
   bottom: auto;
 }
 
-/* Fanned signals: the linked ones beside their group, named, then how many are left. */
+/* Fanned signals: rendered in the top layer beside the node, named, then how many are left. */
 .sc-topo-node__fan {
-  position: absolute;
-  top: 50%;
+  position: fixed;
+  inset: auto;
   display: flex;
   flex-direction: column;
   margin: 0;
   padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: var(--text-primary);
   list-style: none;
-  transform: translateY(-50%);
   font-family: var(--type-code-family);
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line);
   white-space: nowrap;
-  pointer-events: none;
 }
 
 .sc-topo-node__fan--start {
-  right: calc(100% + var(--space-6));
   align-items: flex-end;
 }
 
 .sc-topo-node__fan--end {
-  left: calc(100% + var(--space-6));
+  align-items: flex-start;
 }
 
 /* The labels touch, so what lies under them (a neighbor node) does not show between two of them. */
@@ -591,7 +593,7 @@
 .sc-topo-hit {
   fill: none;
   stroke: transparent;
-  stroke-width: var(--space-3);
+  stroke-width: var(--size-target-min);
   pointer-events: stroke;
   cursor: pointer;
 }
@@ -672,4 +674,9 @@
   right: 0;
   left: 0;
   height: var(--space-3);
+}
+
+.sc-topo-node--actions-below .sc-topo-node__actions::after {
+  top: auto;
+  bottom: 100%;
 }

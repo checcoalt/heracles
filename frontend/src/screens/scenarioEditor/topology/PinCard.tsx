@@ -13,6 +13,8 @@ export interface PinCardProps {
   placement: 'above' | 'below';
   /** The pin's mark, in its medium color, repeated in the header. */
   mark: ReactNode;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
 }
 
 const TONE: Record<FactTone, { icon: IconComponent | null; spin?: boolean }> = {
@@ -31,7 +33,16 @@ const NOTCH = 18;
  * interface sets, and what a double click does. It lives in the top layer, aligned on the pin,
  * above or below it and kept inside the window.
  */
-export function PinCard({ id, name, facts, anchor, placement, mark }: PinCardProps) {
+export function PinCard({
+  id,
+  name,
+  facts,
+  anchor,
+  placement,
+  mark,
+  onPointerEnter,
+  onPointerLeave,
+}: PinCardProps) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const card = ref.current;
@@ -55,7 +66,15 @@ export function PinCard({ id, name, facts, anchor, placement, mark }: PinCardPro
   const tone = TONE[facts.status.tone];
   const Icon = tone.icon;
   return (
-    <div ref={ref} id={id} className="sc-topo-card" role="tooltip" popover="manual">
+    <div
+      ref={ref}
+      id={id}
+      className="sc-topo-card"
+      role="tooltip"
+      popover="manual"
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
       <div className="sc-topo-card__head">
         {mark}
         <span className="sc-topo-card__name">{name}</span>

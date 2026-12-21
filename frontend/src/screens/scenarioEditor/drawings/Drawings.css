@@ -43,6 +43,11 @@
   outline-offset: var(--size-focus-offset);
 }
 
+.sc-draw.is-selected:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: var(--size-focus-offset);
+}
+
 .sc-draw__lock {
   position: absolute;
   top: calc(-1 * var(--space-3));

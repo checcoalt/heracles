@@ -31,6 +31,7 @@ const MAP_H = 140;
 export function Minimap({ world, view, nodes, areas = [], onJump, onPan, onZoom, onClose }: MinimapProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragFrom, setDragFrom] = useState<[number, number] | undefined>();
+  const pendingJump = useRef<{ id: number; start: [number, number] } | undefined>(undefined);
   // One canvas px in map px: the world fits the map, keeping its proportions.
   const scale = Math.min(MAP_W / Math.max(world.width, 1), MAP_H / Math.max(world.height, 1));
 
@@ -60,10 +61,12 @@ export function Minimap({ world, view, nodes, areas = [], onJump, onPan, onZoom,
   const down = (e: PointerEvent<SVGSVGElement>) => {
     const p = toWorld(e);
     if (inView(p)) {
+      pendingJump.current = undefined;
       e.currentTarget.setPointerCapture(e.pointerId);
       setDragFrom(p);
     } else {
-      onJump(p[0], p[1]);
+      // Jump completes on pointerup inside the minimap so the pointer can leave to cancel (WCAG 2.5.2).
+      pendingJump.current = { id: e.pointerId, start: [e.clientX, e.clientY] };
     }
   };
   const move = (e: PointerEvent<SVGSVGElement>) => {
@@ -71,6 +74,22 @@ export function Minimap({ world, view, nodes, areas = [], onJump, onPan, onZoom,
     const p = toWorld(e);
     onPan(p[0] - dragFrom[0], p[1] - dragFrom[1]);
     setDragFrom(p);
+  };
+  const up = (e: PointerEvent<SVGSVGElement>) => {
+    if (dragFrom) {
+      setDragFrom(undefined);
+      return;
+    }
+    const pending = pendingJump.current;
+    pendingJump.current = undefined;
+    if (pending?.id === e.pointerId) {
+      const p = toWorld(e);
+      onJump(p[0], p[1]);
+    }
+  };
+  const cancel = () => {
+    pendingJump.current = undefined;
+    setDragFrom(undefined);
   };
 
   return (
@@ -84,9 +103,11 @@ export function Minimap({ world, view, nodes, areas = [], onJump, onPan, onZoom,
         aria-hidden
         onPointerDown={down}
         onPointerMove={move}
-        onPointerUp={() => {
-          setDragFrom(undefined);
+        onPointerUp={up}
+        onPointerLeave={() => {
+          pendingJump.current = undefined;
         }}
+        onPointerCancel={cancel}
       >
         {areas.map((a, i) => (
           <rect

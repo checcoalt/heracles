@@ -58,6 +58,13 @@ const ROLES: Readonly<Record<WifiRole, RadioRole>> = {
   mesh: RadioRole.MESH,
   monitor: RadioRole.MONITOR,
 };
+const PIN_EDGES: ReadonlySet<string> = new Set<Edge>(['top', 'right', 'bottom', 'left']);
+
+/** A wire placement string as a canvas edge, defaulting unknown or unset values to top. */
+function edgeFromWire(placement: string | undefined): Edge {
+  return placement && PIN_EDGES.has(placement) ? (placement as Edge) : 'top';
+}
+
 const SIDES: Readonly<Record<Side, AnchorSide>> = {
   top: AnchorSide.TOP,
   right: AnchorSide.RIGHT,
@@ -137,7 +144,10 @@ function conditioningToWire(c: Conditioning | undefined): LinkConditioning | und
       ...(c.jitterMs !== undefined && { jitter: durationFromMs(c.jitterMs) }),
       lossPercent: c.lossPercent ?? 0,
       corruptPercent: c.corruptPercent ?? 0,
-      rateBitsPerSec: BigInt(c.rateBitsPerSec ?? 0),
+      rateBitsPerSec:
+        c.rateBitsPerSec !== undefined && Number.isFinite(c.rateBitsPerSec) && c.rateBitsPerSec > 0
+          ? BigInt(Math.round(c.rateBitsPerSec))
+          : 0n,
     },
   }).aToB;
 }
@@ -368,9 +378,9 @@ export function modelFromWire(
   for (const b of t.buses) for (const m of b.members) busesOf.set(m, [...(busesOf.get(m) ?? []), b.name]);
 
   const nodes: PlacedNode[] = t.nodes.map((n, index) => {
-    const layout = t.layout[n.name];
+    const layout = Object.hasOwn(t.layout, n.name) ? t.layout[n.name] : undefined;
     const placed = new Map((layout?.interfaces ?? []).map((l) => [l.name, l]));
-    const edge = (name: string): Edge => (placed.get(name)?.placement === 'bottom' ? 'bottom' : 'top');
+    const edge = (name: string): Edge => edgeFromWire(placed.get(name)?.placement);
     const declared = new Set(n.interfaces.map((i) => i.name));
     const wired: NodeInterface[] = n.interfaces.map((i) => {
       const far = linked.get(`${n.name} ${i.name}`);
@@ -386,17 +396,28 @@ export function modelFromWire(
     });
     // CAN taps are canvas pins only: the layout names them, else one per bus the node is on.
     const memberOf = busesOf.get(n.name) ?? [];
-    const pins = [...placed.values()].filter((l) => !declared.has(l.name));
+    const memberSet = new Set(memberOf);
+    const pins = [...placed.values()].filter(
+      (l) => l.name !== '' && !declared.has(l.name) && (l.bus ? memberSet.has(l.bus) : memberOf.length > 0),
+    );
     const unassigned = memberOf.filter((b) => !pins.some((p) => p.bus === b));
+    const usedNames = new Set(declared);
     const can: NodeInterface[] = [];
     for (const p of pins) {
       // A pin without a bus taps the next bus not drawn from a pin of its own, by order.
       const bus = p.bus || unassigned.shift();
-      can.push({ name: p.name, medium: 'can', edge: edge(p.name), ...(bus && { bus }) });
+      if (!bus || usedNames.has(p.name)) continue;
+      usedNames.add(p.name);
+      can.push({ name: p.name, medium: 'can', edge: edge(p.name), bus });
     }
-    unassigned.forEach((bus, k) => {
-      can.push({ name: `can${String(pins.length + k)}`, medium: 'can', edge: 'bottom', bus });
-    });
+    let nextCan = 0;
+    for (const bus of unassigned) {
+      while (usedNames.has(`can${String(nextCan)}`)) nextCan += 1;
+      const name = `can${String(nextCan)}`;
+      nextCan += 1;
+      usedNames.add(name);
+      can.push({ name, medium: 'can', edge: 'bottom', bus });
+    }
     const type = types.get(n.type);
     const node: TopologyNodeData = {
       name: n.name,
@@ -421,14 +442,15 @@ export function modelFromWire(
   const buses: SceneBus[] = t.buses.map((b) => {
     const members = b.members.flatMap((m) => byName.get(m) ?? []);
     const xs = members.map((p) => p.x);
-    const right = Math.max(...members.map((p) => p.x + nodeBox(p, 'card').width), 0);
-    const left = Math.min(...xs, right);
-    const at = t.busLayout[b.name];
+    const right = members.length > 0 ? Math.max(...members.map((p) => p.x + nodeBox(p, 'card').width)) : 0;
+    const left = members.length > 0 ? Math.min(...xs) : 0;
+    const bottom = members.length > 0 ? Math.max(...members.map((p) => p.y + nodeBox(p, 'card').height)) : 0;
+    const at = Object.hasOwn(t.busLayout, b.name) ? t.busLayout[b.name] : undefined;
     return {
       name: b.name,
       ...(b.can && b.can.bitrate > 0 && { bitrate: `${String(b.can.bitrate / 1000)} kbit/s` }),
       x: at?.x ?? left,
-      y: at?.y ?? Math.max(...members.map((p) => p.y + nodeBox(p, 'card').height), 0) + 80,
+      y: at?.y ?? bottom + 80,
       width: Math.max(MIN_BUS_WIDTH, right - left),
       taps: members.flatMap((p) => {
         const pin = p.node.interfaces.find((i) => i.medium === 'can' && i.bus === b.name);
@@ -642,10 +664,24 @@ export function withSignals(
   };
 }
 
+/** Whether a node carries a configured code or legacy source that can declare field-bus signals. */
+function hasSignalSource(n: Node): boolean {
+  if (n.plant) {
+    const src = n.plant.source;
+    return (
+      ((src.case === 'script' || src.case === 'fmu') && src.value.length > 0) ||
+      n.plant.sensors.length > 0 ||
+      n.plant.actuators.length > 0
+    );
+  }
+  if (n.controller) return n.controller.script.length > 0;
+  if (n.openplc) return n.openplc.program.length > 0 || Object.keys(n.openplc.io).length > 0;
+  return false;
+}
+
 /** Each node's declared signals, read from its code; a node whose code cannot say has none. */
 async function declaredSignals(scenario: string, t: Topology): Promise<Map<string, DeclaredSignal[]>> {
-  // Only plants, controllers and OpenPLC nodes declare signals.
-  const withCode = t.nodes.filter((n) => n.plant ?? n.controller ?? n.openplc);
+  const withCode = t.nodes.filter(hasSignalSource);
   const lists = await Promise.all(
     withCode.map(async (n) => {
       try {

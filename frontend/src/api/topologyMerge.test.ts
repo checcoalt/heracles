@@ -150,6 +150,32 @@ describe('mergeTopology', () => {
     });
     expect(same(mergeTopology(BASE, clone(TopologySchema, BASE), theirs), theirs)).toBe(true);
   });
+
+  it('merges concurrent pin placement edits on different interfaces of the same node', () => {
+    const base = edited('r1', (t) => {
+      t.layout['plc-1'] = create(NodeLayoutSchema, {
+        x: 0,
+        y: 0,
+        interfaces: [
+          { name: 'eth0', placement: 'top' },
+          { name: 'eth1', placement: 'top' },
+        ],
+      });
+    });
+    const mine = clone(TopologySchema, base);
+    const mineEth0 = mine.layout['plc-1']?.interfaces[0];
+    if (mineEth0) mineEth0.placement = 'left';
+    const theirs = clone(TopologySchema, base);
+    theirs.revision = 'r2';
+    const theirsEth1 = theirs.layout['plc-1']?.interfaces[1];
+    if (theirsEth1) theirsEth1.placement = 'right';
+
+    const merged = mergeTopology(base, mine, theirs);
+    expect(merged.layout['plc-1']?.interfaces.map((i) => [i.name, i.placement])).toEqual([
+      ['eth0', 'left'],
+      ['eth1', 'right'],
+    ]);
+  });
 });
 
 describe('same', () => {

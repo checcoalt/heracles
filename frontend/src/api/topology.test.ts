@@ -185,6 +185,44 @@ describe('modelFromWire', () => {
     // A color this editor does not offer reads as neutral.
     expect(model.drawings[2]?.color).toBe('neutral');
   });
+
+  it('avoids duplicate CAN names, ignores stale layout entries, and places buses cleanly for negative coords', () => {
+    const wire = create(TopologySchema, {
+      revision: 'r1',
+      nodes: [
+        { name: 'ecu-1', runtime: Runtime.IMAGE, interfaces: [{ name: 'can0' }] },
+        { name: 'vm-1', runtime: Runtime.VM, interfaces: [{ name: 'eth0' }] },
+      ],
+      buses: [
+        { name: 'bus-a', members: ['ecu-1'] },
+        { name: 'bus-b', members: ['ecu-1'] },
+      ],
+      layout: {
+        'ecu-1': {
+          x: -500,
+          y: -300,
+          interfaces: [{ name: 'can1', placement: 'left', bus: 'bus-a' }],
+        },
+        'vm-1': {
+          x: 0,
+          y: 0,
+          interfaces: [
+            { name: 'eth0', placement: 'top' },
+            { name: 'eth1', placement: 'left' },
+            { name: '', placement: 'right' },
+          ],
+        },
+      },
+    });
+    const m = modelFromWire(wire, 'demo', library, icon);
+    const ecu = m.nodes.find((n) => n.node.name === 'ecu-1')?.node;
+    const names = ecu?.interfaces.map((i) => i.name) ?? [];
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(['can0', 'can1', 'can2']);
+    const vm = m.nodes.find((n) => n.node.name === 'vm-1')?.node;
+    expect(vm?.interfaces.map((i) => i.name)).toEqual(['eth0']);
+    expect(m.buses[0]).toMatchObject({ x: -500, y: -140, width: 240 });
+  });
 });
 
 describe('modelToWire', () => {
@@ -201,6 +239,32 @@ describe('modelToWire', () => {
     expect(back.annotations.map((a) => a.shape.case)).toEqual(['zone', 'arrow', 'text', 'basicShape']);
     expect(back.layout['plc-1']?.interfaces).toEqual(WIRE.layout['plc-1']?.interfaces);
     expect(modelFromWire(back, 'demo', library, icon)).toEqual(model);
+  });
+
+  it('round-trips left and right pin placements through the wire layout', () => {
+    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const moved = {
+      ...model,
+      nodes: model.nodes.map((p) =>
+        p.node.name === 'plc-1'
+          ? {
+              ...p,
+              node: {
+                ...p.node,
+                interfaces: p.node.interfaces.map((i, idx) => ({
+                  ...i,
+                  edge: idx === 0 ? ('left' as const) : ('right' as const),
+                })),
+              },
+            }
+          : p,
+      ),
+    };
+    const saved = modelToWire(moved, WIRE, knownNodes(WIRE, 'demo'), bodies);
+    expect(saved.layout['plc-1']?.interfaces.map((i) => i.placement)).toEqual(['left', 'right']);
+    const reloaded = modelFromWire(saved, 'demo', library, icon);
+    const plcNode = reloaded.nodes.find((p) => p.node.name === 'plc-1')?.node;
+    expect(plcNode?.interfaces.map((i) => i.edge)).toEqual(['left', 'right']);
   });
 
   it('saves a bus added from the library as a CAN bus with its layout, and no node', () => {
@@ -273,6 +337,16 @@ describe('modelToWire', () => {
       runtime: Runtime.OPENPLC,
       env: ['MODE=demo'],
     });
+  });
+
+  it('rounds decimal rateBitsPerSec instead of throwing on BigInt conversion', () => {
+    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const withDecimal = {
+      ...model,
+      links: model.links.map((l) => ({ ...l, aToB: { ...l.aToB, rateBitsPerSec: 1234.6 } })),
+    };
+    const back = modelToWire(withDecimal, WIRE, knownNodes(WIRE, 'demo'), bodies);
+    expect(back.links[0]?.aToB?.rateBitsPerSec).toBe(1235n);
   });
 });
 

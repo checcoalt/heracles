@@ -5,6 +5,7 @@
 export const STORAGE_KEYS = {
   theme: 'heracles.theme',
   keepNotifications: 'heracles.keepNotifications',
+  singleKeyShortcuts: 'heracles.singleKeyShortcuts',
   sidebarCollapsed: 'heracles.sidebar.collapsed',
   /** Prefix of the saved panel sizes, one key per panel. */
   panelSize: 'heracles.panel.',

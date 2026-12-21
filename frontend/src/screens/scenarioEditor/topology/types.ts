@@ -8,7 +8,7 @@ export type Medium = 'ethernet' | 'wifi' | 'can';
 export type WifiRole = 'ap' | 'station' | 'mesh' | 'monitor';
 
 /** The node edge an interface's pin sits on. */
-export type Edge = 'top' | 'bottom';
+export type Edge = 'top' | 'right' | 'bottom' | 'left';
 
 /** How the node is drawn: the symbol far away, the wide card up close. */
 export type NodeZoom = 'symbol' | 'card';

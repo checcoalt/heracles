@@ -1,11 +1,15 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACTOR, LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
 import { TopologyNode } from './TopologyNode';
 import { TopologyScene } from './TopologyScene';
 
 describe('TopologyNode', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('names the node and opens its configuration on double click and Enter', async () => {
     const onOpen = vi.fn();
     render(<TopologyNode node={PLC} zoom="card" onOpen={onOpen} />);
@@ -32,7 +36,7 @@ describe('TopologyNode', () => {
     expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
   });
 
-  it('opens the card after a short delay on hover, and closes it on leave', () => {
+  it('opens the card after a short delay on hover, stays open across the gap, and closes on leave or Esc', () => {
     vi.useFakeTimers();
     render(<TopologyNode node={PLC} zoom="card" />);
     const pin = screen.getByRole('button', { name: 'eth2, Ethernet, free' });
@@ -43,12 +47,35 @@ describe('TopologyNode', () => {
     act(() => {
       vi.advanceTimersByTime(300);
     });
-    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toContain('Drag from it to link');
+    const card = screen.getByRole('tooltip', { hidden: true });
+    expect(card.textContent).toContain('Drag from it to link');
+    // Leaving the pin starts a short grace period so the pointer can cross onto the card.
     act(() => {
       pin.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
     });
+    expect(screen.getByRole('tooltip', { hidden: true })).toBeTruthy();
+    // Entering the card cancels the pending close.
+    act(() => {
+      card.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByRole('tooltip', { hidden: true })).toBeTruthy();
+    // Leaving the card closes it after the grace period.
+    act(() => {
+      card.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+      vi.advanceTimersByTime(200);
+    });
     expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
-    vi.useRealTimers();
+    // Escape dismisses a hovered card even without focus on the pin.
+    act(() => {
+      pin.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByRole('tooltip', { hidden: true })).toBeTruthy();
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
   });
 
   it('shows the actions and fans the signals out when focused or selected', async () => {
@@ -98,11 +125,28 @@ describe('TopologyNode', () => {
   });
 
   it('marks the pins a dragged link can or cannot reach', () => {
-    const { container } = render(
-      <TopologyNode node={PLC} zoom="card" targets={{ eth2: 'valid', can0: 'invalid' }} />,
-    );
-    expect(container.querySelectorAll('.sc-topo-pin.is-valid')).toHaveLength(1);
-    expect(container.querySelectorAll('.sc-topo-pin.is-invalid')).toHaveLength(1);
+    render(<TopologyNode node={PLC} zoom="card" targets={{ eth2: 'valid', can0: 'invalid' }} />);
+    const pins = screen.getAllByRole('button');
+    expect(pins.filter((p) => p.classList.contains('is-valid'))).toHaveLength(1);
+    expect(pins.filter((p) => p.classList.contains('is-invalid'))).toHaveLength(1);
+  });
+
+  it('renders pins on the left and right edges without colliding with signal diamonds', () => {
+    const sideNode = {
+      ...PLC,
+      interfaces: [
+        { name: 'eth1', medium: 'ethernet' as const, edge: 'left' as const },
+        { name: 'eth2', medium: 'ethernet' as const, edge: 'right' as const },
+      ],
+    };
+    render(<TopologyNode node={sideNode} zoom="card" />);
+    const leftPin = screen.getByRole('button', { name: 'eth1, Ethernet, free' });
+    const rightPin = screen.getByRole('button', { name: 'eth2, Ethernet, free' });
+    // PLC has both Inputs (left) and Outputs (right) at y=40, so the interface pins sit at y=20.
+    expect(leftPin.style.left).toBe('0px');
+    expect(leftPin.style.top).toBe('20px');
+    expect(rightPin.style.left).toBe('240px');
+    expect(rightPin.style.top).toBe('20px');
   });
 });
 

@@ -43,6 +43,7 @@ import {
 } from './types';
 import './Drawings.css';
 import { px } from '../px';
+import { savedSingleKeyShortcuts } from '../../../hooks/useSingleKeyShortcuts';
 import { typing } from '../typing';
 import { GuideLines } from './GuideLines';
 
@@ -463,7 +464,9 @@ export function AnnotatedScene({
 
   const onSceneKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = TOOLS.find((x) => x.key.toLowerCase() === e.key.toLowerCase());
+    const t = savedSingleKeyShortcuts()
+      ? TOOLS.find((x) => x.key.toLowerCase() === e.key.toLowerCase())
+      : undefined;
     if (t && (t.tool !== 'image' || images.length > 0)) {
       e.preventDefault();
       setTool((cur) => (cur === t.tool ? undefined : t.tool));

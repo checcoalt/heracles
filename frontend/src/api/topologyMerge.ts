@@ -3,6 +3,7 @@ import {
   AnnotationSchema,
   BusLayoutSchema,
   BusSchema,
+  InterfaceLayoutSchema,
   LinkSchema,
   NodeLayoutSchema,
   NodeSchema,
@@ -75,6 +76,16 @@ function mergeOne(schema: DescMessage, b?: Message, m?: Message, t?: Message): M
   if (same(m, b)) return t;
   if (same(t, b)) return m;
   return mergeFields(schema, b, m, t);
+}
+
+/** Merges one node's layout, combining per-interface pin placements by interface name. */
+function mergeNodeLayout(b?: NodeLayout, m?: NodeLayout, t?: NodeLayout): NodeLayout | undefined {
+  const merged = mergeOne(NodeLayoutSchema, b, m, t) as NodeLayout | undefined;
+  if (!merged || !b || !m || !t) return merged;
+  if (same(m.interfaces, b.interfaces) || same(t.interfaces, b.interfaces)) return merged;
+  const byName = (l: NodeLayout) => new Map(l.interfaces.map((i) => [i.name, i]));
+  const interfaces = [...mergeKeyed(InterfaceLayoutSchema, byName(b), byName(m), byName(t)).values()];
+  return create(NodeLayoutSchema, { ...merged, interfaces });
 }
 
 /** Merges three keyed collections; the result keeps mine's order, then what only theirs added. */
@@ -178,10 +189,12 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
         ]
       : [],
   );
+  const layoutKeys = [...m.layout.keys(), ...[...t.layout.keys()].filter((k) => !m.layout.has(k))];
   const layout = Object.fromEntries(
-    [...mergeKeyed(NodeLayoutSchema, b.layout, m.layout, t.layout)].flatMap(([id, l]) => {
+    layoutKeys.flatMap((id) => {
+      const l = mergeNodeLayout(b.layout.get(id), m.layout.get(id), t.layout.get(id));
       const n = name(id);
-      return n === undefined ? [] : [[n, l] as const];
+      return l === undefined || n === undefined ? [] : [[n, l] as const];
     }),
   );
   const buses = [...mergeKeyed(BusSchema, b.buses, m.buses, t.buses).values()].map((bus) =>

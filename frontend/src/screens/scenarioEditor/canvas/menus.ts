@@ -204,7 +204,7 @@ export function canvasMenus({
       : []),
     { kind: 'separator' },
     { kind: 'item', label: 'Select all', shortcut: 'Ctrl+A', onSelect: canvas.selectAll },
-    { kind: 'item', label: 'Fit', icon: FitIcon, shortcut: 'Ctrl+1', onSelect: canvas.fit },
+    { kind: 'item', label: 'Fit', icon: FitIcon, shortcut: '1', onSelect: canvas.fit },
   ];
 
   /** A link's menu: Configure (wired links only) and Delete. */

@@ -81,7 +81,10 @@ export function LinkPicker({ from, nodes, onChoose, onCancel }: LinkPickerProps)
             aria-disabled={!r.target.ok || undefined}
             className={`sc-canvas__option${r.name === current?.name ? ' is-active' : ''}`}
             onPointerDown={(e) => {
+              // Keeps focus in the filter field so blur does not close the picker before click runs.
               e.preventDefault();
+            }}
+            onClick={() => {
               if (r.target.ok) onChoose(r.name);
             }}
           >

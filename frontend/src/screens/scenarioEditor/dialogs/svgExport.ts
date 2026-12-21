@@ -1,7 +1,7 @@
 import { CATEGORIES, categoryToken } from '../../../components';
 import type { Box } from '../drawings/types';
 import { flowRoute } from '../drawings/drawGeometry';
-import { assignLanes, linkPath, NODE_SIZE, roundedPath } from '../topology/geometry';
+import { assignLanes, canTapPoints, linkPath, NODE_SIZE, roundedPath } from '../topology/geometry';
 import { pinEnd } from '../topology/TopologyScene';
 import { contentBounds, nodeBox, type CanvasModel } from '../canvas/useCanvas';
 
@@ -123,7 +123,7 @@ export function canvasSvg(model: CanvasModel, opts: SvgOptions, color: ColorOf):
       const end = p && pinEnd(p, t.iface, 'card');
       if (end)
         out.push(
-          `<line x1="${String(end.x)}" y1="${String(end.y)}" x2="${String(end.x)}" y2="${String(bus.y)}" stroke="${can}" stroke-width="2"/>`,
+          `<path d="${roundedPath(canTapPoints(end, bus, bus.y))}" fill="none" stroke="${can}" stroke-width="2"/>`,
         );
     }
   }

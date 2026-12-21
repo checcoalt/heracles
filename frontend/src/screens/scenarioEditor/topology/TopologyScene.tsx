@@ -3,11 +3,13 @@ import type { Status } from '../../../components';
 import {
   GRID,
   NODE_SIZE,
-  formOffset,
   assignLanes,
+  canTapPoints,
+  edgeCapacity,
+  edgeSlots,
+  formOffset,
   linkPath,
   roundedPath,
-  slotXs,
   visiblePins,
   type LinkEnd,
 } from './geometry';
@@ -111,14 +113,21 @@ export function pinEnd(
 ): (LinkEnd & { medium: Medium }) | undefined {
   const i = placed.node.interfaces.find((x) => x.name === iface);
   if (!i) return undefined;
-  const { width, height } = NODE_SIZE[zoom];
   const onEdge = placed.node.interfaces.filter((x) => x.edge === i.edge);
-  const { shown, more } = visiblePins(onEdge, zoom);
-  const xs = slotXs(shown.length + (more > 0 ? 1 : 0), width);
+  const signal =
+    (i.edge === 'left' && placed.node.inputs !== undefined) ||
+    (i.edge === 'right' && placed.node.outputs !== undefined);
+  const { shown, more } = visiblePins(onEdge, zoom, edgeCapacity(i.edge, zoom, signal));
+  const slots = edgeSlots(shown.length + (more > 0 ? 1 : 0), i.edge, zoom, signal);
   const at = shown.indexOf(i);
+  const slot = at >= 0 ? slots[at] : slots.at(-1);
   const { dx, dy } = formOffset(zoom);
-  const x = placed.x + dx + (at >= 0 ? (xs[at] ?? 0) : (xs.at(-1) ?? 0));
-  return { x, y: placed.y + dy + (i.edge === 'top' ? 0 : height), edge: i.edge, medium: i.medium };
+  return {
+    x: placed.x + dx + (slot?.x ?? 0),
+    y: placed.y + dy + (slot?.y ?? 0),
+    edge: i.edge,
+    medium: i.medium,
+  };
 }
 
 /** A card's run actions bound to its node, leaving out those the canvas does not offer. */
@@ -195,7 +204,7 @@ export function TopologyScene({
       return [
         {
           key: `${bus.name}.${t.node}`,
-          d: `M${String(end.x)} ${String(end.y)} L${String(end.x)} ${String(y)}`,
+          d: roundedPath(canTapPoints(end, bus, y)),
         },
       ];
     }),

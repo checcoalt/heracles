@@ -6,6 +6,7 @@ import { settle as settleBox, type Guide } from '../drawings/drawGeometry';
 import type { Box } from '../drawings/types';
 import type { PinTarget } from '../topology/NodePin';
 import { NODE_SIZE, formOffset } from '../topology/geometry';
+import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
 import { LinkPicker } from './LinkPicker';
 import { linkTarget } from './linking';
@@ -25,6 +26,7 @@ import { panBy, toView, zoomAt } from './viewport';
 import './Canvas.css';
 import { px } from '../px';
 import { typing } from '../typing';
+import { savedSingleKeyShortcuts } from '../../../hooks/useSingleKeyShortcuts';
 import { canvasMenus } from './menus';
 import type { TopologyCanvasProps } from './canvasProps';
 import { GuideLines } from '../drawings/GuideLines';
@@ -460,7 +462,14 @@ export function TopologyCanvas({
       canvas.selectAll();
       return;
     }
-    if (mod && (e.key === '0' || e.key === '1' || e.key === '=' || e.key === '+' || e.key === '-')) {
+    // Canvas zoom uses unmodified keys (gated by the single-key preference) so browser Ctrl/Cmd+0/+/-
+    // page zoom stays untouched for WCAG 1.4.4 Resize Text.
+    if (
+      !mod &&
+      !e.altKey &&
+      savedSingleKeyShortcuts() &&
+      (e.key === '0' || e.key === '1' || e.key === '=' || e.key === '+' || e.key === '-')
+    ) {
       e.preventDefault();
       if (e.key === '0') canvas.zoomTo(1);
       else if (e.key === '1') canvas.fit();
@@ -517,7 +526,14 @@ export function TopologyCanvas({
       rootRef.current?.focus();
       return;
     }
-    if (!readOnly && e.key.toLowerCase() === 'l' && !mod && focusedNode) {
+    if (
+      !readOnly &&
+      savedSingleKeyShortcuts() &&
+      e.key.toLowerCase() === 'l' &&
+      !mod &&
+      !e.altKey &&
+      focusedNode
+    ) {
       const node = model.nodes.find((n) => n.node.name === focusedNode);
       const port = node?.node.interfaces.find(
         (i) => !i.linkedTo && i.role !== 'monitor' && (i.medium === 'ethernet' || i.medium === 'wifi'),
@@ -696,15 +712,20 @@ export function TopologyCanvas({
         {(guides.length > 0 || gesture?.kind === 'link') && (
           <svg className="sc-canvas__overlay" width={worldW} height={worldH} aria-hidden>
             <GuideLines guides={guides} />
-            {gesture?.kind === 'link' && linkFrom && (
-              <line
-                className="is-link"
-                x1={linkFrom.x + nodeBox(linkFrom, form).width / 2}
-                y1={linkFrom.y}
-                x2={gesture.current[0]}
-                y2={gesture.current[1]}
-              />
-            )}
+            {gesture?.kind === 'link' &&
+              linkFrom &&
+              (() => {
+                const start = pinEnd(linkFrom, gesture.from.iface, form);
+                return (
+                  <line
+                    className="is-link"
+                    x1={start?.x ?? linkFrom.x + nodeBox(linkFrom, form).width / 2}
+                    y1={start?.y ?? linkFrom.y}
+                    x2={gesture.current[0]}
+                    y2={gesture.current[1]}
+                  />
+                );
+              })()}
           </svg>
         )}
       </div>

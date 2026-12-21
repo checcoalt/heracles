@@ -11,6 +11,11 @@
   touch-action: none;
 }
 
+.sc-canvas:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
 .sc-canvas.is-panning {
   cursor: grab;
 }

@@ -32,10 +32,6 @@ test('the action bar of every node can be clicked', async ({ page }) => {
 });
 
 test('the signal labels of a node are not cut or covered', async ({ page }) => {
-  test.fail(
-    true,
-    'the scene clips the labels and the next node covers them, fixed in the canvas layers step',
-  );
   await open(page, EDITOR);
   await page.locator('[data-node="plc-1"] .sc-topo-node__body').hover();
   await page.locator('.sc-topo-node__fan').first().waitFor();
