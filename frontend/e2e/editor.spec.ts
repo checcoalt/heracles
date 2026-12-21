@@ -67,8 +67,9 @@ test('A save that meets another client save merges both, with no question asked'
   await page.locator('[data-node="plc-1"] .sc-topo-node__body').click();
   await page.keyboard.press('Delete');
   await expect.poll(() => saves.length).toBe(2);
-  // No save in between ever drops the other client's node.
-  await page.waitForTimeout(2000);
+  // Wait for the merged node and Saved state to settle instead of a fixed sleep.
+  await expect(page.locator('[data-node="ids-9"]')).toBeVisible();
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
   expect(saves).toHaveLength(2);
   const [, merged] = saves;
   expect(merged.expectedRevision).toBe('r5');
@@ -76,7 +77,6 @@ test('A save that meets another client save merges both, with no question asked'
   // Mine (plc-1 deleted) and theirs (ids-9 added) are both in the save.
   expect(names).toContain('ids-9');
   expect(names).not.toContain('plc-1');
-  await expect(page.locator('[data-node="ids-9"]')).toBeVisible();
   await expect(page.getByText(/saved somewhere else/)).toHaveCount(0);
 });
 

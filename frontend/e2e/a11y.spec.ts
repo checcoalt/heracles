@@ -30,3 +30,28 @@ test('the document has an icon, a description and both color schemes', async ({ 
   expect(await page.locator('meta[name="description"]').getAttribute('content')).toMatch(/Heracles/);
   expect(await page.locator('meta[name="color-scheme"]').getAttribute('content')).toBe('dark light');
 });
+
+test('open dialogs and validation error states have no axe violations', async ({ page }) => {
+  await open(page, '/scenarios/swat-stage1', 'dark');
+  // Open NodeConfigDialog on a deployed node and check its Interfaces + link conditioning inspection.
+  await page.locator('[data-node="plc-1"] .sc-topo-node__body').dblclick();
+  const dialog = page.locator('dialog[open]');
+  await expect(dialog).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await dialog.getByRole('tab', { name: /^Interfaces/ }).click();
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // Open Keyboard shortcuts dialog via ?.
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  // Validation error summary on My nodes new type form.
+  await open(page, '/my-nodes/new', 'light');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.sc-mn-summary')).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});

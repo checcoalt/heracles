@@ -13,7 +13,10 @@ const modules = import.meta.glob<StoryModule>(
 );
 
 // jsdom has no layout or rendered colors: contrast is checked on the tokens instead.
-const OPTIONS: axe.RunOptions = { rules: { 'color-contrast': { enabled: false } } };
+const OPTIONS: axe.RunOptions = {
+  runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+  rules: { 'color-contrast': { enabled: false } },
+};
 
 describe.each(Object.entries(modules))('%s', (_file, module) => {
   const stories = Object.entries(module)

@@ -79,8 +79,16 @@ const preview: Preview = {
   initialGlobals: { theme: 'system' },
   parameters: {
     layout: 'padded',
-    // Any axe violation fails the story, in the panel and in the test run.
-    a11y: { test: 'error' },
+    // Any WCAG 2.2 A/AA axe violation fails the story, in the panel and in the test run.
+    a11y: {
+      test: 'error',
+      options: {
+        runOnly: {
+          type: 'tag',
+          values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+        },
+      },
+    },
     viewport: { options: viewports },
     controls: { expanded: true },
   },

@@ -18,7 +18,7 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
   ],
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
+    command: `./node_modules/.bin/vite --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}/scenarios`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
