@@ -182,6 +182,7 @@ func (a hostAdapters) ports() orchestration.Adapters {
 		Egress:     a.egress,
 		Resolver:   net.DefaultResolver,
 		Capturer:   a.capture,
+		PortProbe:  host.PortProber{},
 	}
 }
 

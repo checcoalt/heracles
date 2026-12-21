@@ -85,6 +85,10 @@ type Orchestrator struct {
 	hwClaims *hardware.Claims
 	// devClaims keeps a hardware-in-the-loop device to one scenario at a time.
 	devClaims *deployment.DeviceClaims
+	// portClaims keeps each published host port to one running scenario,
+	// and portProbe finds the ones other programs hold (nil probes none).
+	portClaims *deployment.PortClaims
+	portProbe  deployment.PortProbe
 
 	// radioLinks renames and addresses radio interfaces in node namespaces.
 	radioLinks wifi.Links
@@ -116,6 +120,7 @@ type Adapters struct {
 	Egress     deployment.EgressRules
 	Resolver   deployment.HostResolver
 	Capturer   capture.Opener
+	PortProbe  deployment.PortProbe
 }
 
 // New builds an orchestrator over the frozen configuration (saved at
@@ -134,6 +139,8 @@ func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Co
 		radioLinks: a.RadioLinks,
 		hwClaims:   hardware.NewClaims(),
 		devClaims:  deployment.NewDeviceClaims(),
+		portClaims: deployment.NewPortClaims(),
+		portProbe:  a.PortProbe,
 		canMedium:  a.CANMedium,
 		egress:     a.Egress,
 		resolver:   a.Resolver,
@@ -544,16 +551,21 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	if o.registry.IsRunning(id) {
 		return Progress{}, ErrAlreadyRunning
 	}
-	sc, err := o.loadDeployable(ctx, snap)
+	sc, err := o.loadDeployable(ctx, id, snap)
 	if err != nil {
+		return Progress{}, err
+	}
+	if err := o.claimHostPorts(id, sc); err != nil {
 		return Progress{}, err
 	}
 	pkiDir, err := o.ensureOpcuaPKI(id, sc)
 	if err != nil {
+		o.portClaims.Release(id)
 		return Progress{}, err
 	}
 	wifiMgr, hwMgr, err := o.claimMedia(id, sc)
 	if err != nil {
+		o.portClaims.Release(id)
 		return Progress{}, err
 	}
 	// An actor's model calls are recorded into the run, so it cannot go without one
@@ -561,6 +573,7 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	if record || sc.HasActor() {
 		if run, err = o.openRun(ctx, id, dir, revision, snap); err != nil {
 			o.wifiLock.Release(id)
+			o.portClaims.Release(id)
 			return Progress{}, err
 		}
 	}
@@ -585,10 +598,11 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	return NewProgress(deployEvents, func() error { return startupFailure(sess) }), nil
 }
 
-// loadDeployable loads the scenario snap holds with its nodes' signals read
-// from their code, refusing one that is not ready to run (ErrNotDeployable):
-// a problem of its code, of its descriptor or of a vm node's image files.
-func (o *Orchestrator) loadDeployable(ctx context.Context, snap *storage.Snapshot) (*schema.Scenario, error) {
+// loadDeployable loads the scenario id's snap holds with its nodes' signals
+// read from their code, refusing one that is not ready to run
+// (ErrNotDeployable): a problem of its code, of its descriptor, of a vm
+// node's image files or a published host port already taken.
+func (o *Orchestrator) loadDeployable(ctx context.Context, id string, snap *storage.Snapshot) (*schema.Scenario, error) {
 	sc, err := o.sources.Repo().LoadSnapshot(ctx, snap)
 	if err != nil {
 		return nil, err
@@ -609,6 +623,13 @@ func (o *Orchestrator) loadDeployable(ctx context.Context, snap *storage.Snapsho
 		return nil, err
 	}
 	for _, p := range imageProblems {
+		errs = append(errs, p)
+	}
+	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range portProblems {
 		errs = append(errs, p)
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -718,6 +739,7 @@ func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, 
 		o.runs.Remove(id)
 	}
 	o.wifiLock.Release(id)
+	o.portClaims.Release(id)
 	if err := snap.Remove(ctx); err != nil {
 		o.logger.Warn("cannot remove deploy snapshot", "scenario_id", id, "error", err)
 	}

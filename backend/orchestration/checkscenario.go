@@ -39,9 +39,10 @@ const (
 // deploying: its nodes' code's (nodesignals.Resolve, which also fills in the
 // signals the descriptor's rules check), the descriptor's
 // (scenario.DeployProblems), its vm nodes' image files' (a disk, kernel or
-// USB image that is missing, unreadable or of the wrong format), then each
-// framework image its nodes need that is built from a context and absent
-// here. It reads the current sources and changes nothing. A Docker daemon
+// USB image that is missing, unreadable or of the wrong format), each
+// published host port another running scenario or another program holds
+// (hostPortProblems), then each framework image its nodes need that is
+// built from a context and absent here. It reads the current sources and changes nothing. A Docker daemon
 // that cannot be reached, by the image lookup or by an OpenPLC project's
 // compile, fails it with ErrDockerUnreachable.
 func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]ScenarioProblem, error) {
@@ -78,6 +79,11 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 	}
 	problems = append(problems, scenario.DeployProblems(sc)...)
 	problems = append(problems, imageProblems...)
+	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
+	if err != nil {
+		return nil, fmt.Errorf("scenario %q: %w", id, err)
+	}
+	problems = append(problems, portProblems...)
 	missing, err := o.missingImages(ctx, sc.Nodes)
 	if err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, session.DockerError(err))

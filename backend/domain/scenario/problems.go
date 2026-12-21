@@ -34,6 +34,7 @@ const (
 	SectionProtocols  = "protocols"
 	SectionSecrets    = "secrets"
 	SectionBus        = "bus"
+	SectionContainer  = "container"
 )
 
 // Problem codes: one stable id per deploy rule.
@@ -51,6 +52,11 @@ const (
 	CodeCanopenTargetSelf     = "canopen_target_self"
 	CodeCanopenTargetNotOnBus = "canopen_target_not_on_bus"
 	CodeImageMissing          = "image_missing"
+	CodeHostPortDuplicate     = "host_port_duplicate"
+
+	// The host port rule, run by the orchestration, which knows the running
+	// scenarios and probes the host.
+	CodeHostPortTaken = "host_port_taken"
 
 	// The node-signal rules, run by domain/nodesignals where the code is read.
 	CodeScriptSignalsMissing       = "script_signals_missing"
@@ -126,6 +132,7 @@ func DeployProblems(sc *schema.Scenario) []Problem {
 	out = append(out, fieldBusProblems(sc)...)
 	out = append(out, busMemberProblems(sc.Buses)...)
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
+	out = append(out, hostPortProblems(sc.Nodes)...)
 	return out
 }
 
@@ -148,6 +155,19 @@ func MissingImageProblem(ref string) Problem {
 		Target:  ProblemTarget{Kind: TargetImage, Name: ref},
 		Message: fmt.Sprintf("Image %q is not built on this host.", ref),
 		Remedy:  "Build the images, then deploy again.",
+	}
+}
+
+// HostPortTakenProblem reports that node's published port binding (as
+// "addr:port/proto") is already bound on this host by holder, which names
+// who holds it (scenario "x", node "y"; or another program on the host).
+func HostPortTakenProblem(node, binding, holder string) Problem {
+	return Problem{
+		Code:    CodeHostPortTaken,
+		Target:  ProblemTarget{Kind: TargetNode, Name: node, Field: binding},
+		Section: SectionContainer,
+		Message: fmt.Sprintf("Node %q: host port %s is already taken by %s.", node, binding, holder),
+		Remedy:  "Change the node's published port, or stop what holds it.",
 	}
 }
 
@@ -393,4 +413,44 @@ func canopenProblem(code, node, message, remedy string) Problem {
 		Message: message,
 		Remedy:  remedy,
 	}
+}
+
+// hostPortProblems reports each published port that opens a host port and
+// protocol an earlier one in the scenario already opens: every node binds
+// the same publish address, so Docker could start only the first.
+func hostPortProblems(nodes []schema.Node) []Problem {
+	type key struct {
+		port  uint16
+		proto schema.PortProto
+	}
+	first := make(map[key]string)
+	var out []Problem
+	for _, n := range nodes {
+		for _, rule := range n.PublishedPorts {
+			p, err := schema.ParsePublishedPort(rule)
+			if err != nil {
+				// Refused when the scenario was loaded
+				continue
+			}
+			k := key{p.HostPort, p.Proto}
+			other, seen := first[k]
+			if !seen {
+				first[k] = n.Name
+				continue
+			}
+			binding := fmt.Sprintf("%d/%s", p.HostPort, p.Proto)
+			message := fmt.Sprintf("Node %q: host port %s is also published by node %q.", n.Name, binding, other)
+			if other == n.Name {
+				message = fmt.Sprintf("Node %q publishes host port %s twice.", n.Name, binding)
+			}
+			out = append(out, Problem{
+				Code:    CodeHostPortDuplicate,
+				Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: binding},
+				Section: SectionContainer,
+				Message: message,
+				Remedy:  "Publish each host port from one node only: change one of the two published ports.",
+			})
+		}
+	}
+	return out
 }

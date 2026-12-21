@@ -106,10 +106,14 @@ Each core's ticks split into busy (user, nice, system, irq, softirq, steal) and 
 
 `OpenKVM` opens the device read-write, checks that `KVM_GET_API_VERSION` returns 12, then creates and closes an empty VM with `KVM_CREATE_VM`. A `/dev/kvm` node can exist with no hypervisor behind it, and only this sequence tells. An open failure is returned as an `*fs.PathError` carrying the errno, so diagnostics can tell an absent node, a node with no hypervisor and a node this process may not open apart.
 
+### Host ports
+
+`PortProber.PortInUse(ctx, network, addr)` tells whether a TCP or UDP port is held on this host: it binds `addr` (a TCP listener or a UDP socket) and closes it at once, and reads `EADDRINUSE` as in use. An IPv4 address or `0.0.0.0` binds IPv4 only, `::` binds dual-stack and any other IPv6 address IPv6 only, as Docker does; an IPv4-mapped address binds as its IPv4 address. Linux refuses a bind on a port a socket of the same protocol holds on an overlapping address, so `0.0.0.0` finds a listener on `127.0.0.1` and the other way round. TCP binds with `SO_REUSEADDR`, like every Go listener, so a closed connection in `TIME_WAIT` does not read as in use. Every other bind error (an address the host does not have, a privileged port without `CAP_NET_BIND_SERVICE`) is returned. The probe sees the sockets of its own network namespace: the host's when the binary runs with `--network host`, as `docker-run.sh` starts it. A port Docker publishes through its userland proxy, for any instance, is a socket and reads as in use; a port published only by NAT rules, with the proxy disabled, holds no socket and is not seen. A TRACE line records each answer.
+
 ## Boundaries
 
 - **Configuration keys:** none read directly. The callers pass values from `config.toml`: module names and binaries in [`[diagnostics]`](../../../config-reference.md#diagnostics) and the window in [`[host_usage]`](../../../config-reference.md#host_usage).
-- **Host resources:** read-only access to the files in `paths`, `statfs`, `adjtimex(2)` with no modes set, and the interface list. Two probes have side effects: `EnsureWritable` creates the directory it checks and a probe file it removes at once, and `OpenKVM` creates and drops an empty VM.
+- **Host resources:** read-only access to the files in `paths`, `statfs`, `adjtimex(2)` with no modes set, and the interface list. Three probes have side effects: `EnsureWritable` creates the directory it checks and a probe file it removes at once, `OpenKVM` creates and drops an empty VM, and `PortInUse` binds the port it checks and closes it at once.
 - **Privileges:** none required. A process that may not open `/dev/kvm` gets the open's `EACCES` or `EPERM` back.
 
 ## Invariants and errors
@@ -123,5 +127,6 @@ Each core's ticks split into busy (user, nice, system, irq, softirq, steal) and 
 ## Tests
 
 - T1, next to each source file: table-driven tests of every parser over strings and failing readers, and of every probe over fixture files and directories, including the stat, open and read error branches.
+- `ports_test.go` binds real loopback sockets: a held TCP or UDP port reads as in use through its address, `0.0.0.0` and its IPv4-mapped form, the other protocol stays free, a free port is not held after two probes, and an unknown network or an address the host lacks is an error.
 - Real-host checks in the same files: capability masks (effective within permitted), the loopback address, default-route interfaces that exist, the usage shape, the `adjtimex` state, and `/dev/kvm` when this process can open it (skipped otherwise).
 - No T4 test: the package needs no root. The statements left unmeasured are the KVM branches past a successful open, `adjtimex` and interface-listing failures, and the second `/proc/stat` read failing.

@@ -149,6 +149,10 @@ A secret is a struct field tagged `secret:"value"` (the field is replaced whole)
 
 `ExtractSecrets`, `FillSecrets` and `UnsetSecrets` serve the scenario store; each takes any value, a topology or a node type's node. `ExtractSecrets` returns a copy with every non-empty secret replaced by the placeholder and the values by path, for example `Nodes[Name=ap].Interfaces[Name=wlan0].Radio.Security.Passphrase`, `Nodes[Name=n].Env[TOKEN#0]` or `Nodes[Name=n].Protocols[mqtt/broker#0].Config[users]`; a path names a list entry as `RestoreSecrets` matches it. A provider key whose struct sets `ExportKey`, and a secret already the placeholder, stay. `FillSecrets` puts stored values back in place of placeholders, and `UnsetSecrets` lists the placeholders left, which deploy refuses.
 
+### Published ports
+
+`Node.PublishedPorts` holds `hostPort:containerPort[/proto]` rules. `ParsePublishedPort` is the one reader of that syntax: both ports are decimal numbers in 1..65535 (no sign, no range, no address), and `proto` is `tcp` or `udp`, `tcp` when omitted, as Docker reads it. It returns a `PublishedPort` (`HostPort`, `ContainerPort`, `Proto` of type `PortProto`). `domain/scenario` validates every rule through it and checks that no two rules open the same host port; `domain/deployment.HostBindings` turns the rules into the host bindings a deploy opens.
+
 ## Boundaries
 
 ```mermaid
@@ -185,6 +189,7 @@ flowchart LR
 - `ExtractSecrets` never changes its argument; `FillSecrets` never replaces a value that is not the placeholder.
 - `RedactSecrets` never changes its argument. It fails only when JSON cannot copy the value (a channel, a function, a NaN or infinite float).
 - `RestoreSecrets` never writes a placeholder back: a placeholder with no current value (a new node, a renamed entry, a new env key, one more occurrence of a key than the current env has) is an error naming its path, for example `topology.Nodes[0].Interfaces[0].Radio.Security.Passphrase`.
+- `ParsePublishedPort` returns an error naming the rule for a missing `:`, an unknown protocol or a port outside 1..65535.
 - No other function returns an error.
 
 ## Tests

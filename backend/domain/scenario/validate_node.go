@@ -712,22 +712,11 @@ func validateSeedFile(seed schema.SeedFile) (string, error) {
 	return cleaned, nil
 }
 
-// validatePublishedPort checks a "hostPort:containerPort[/proto]" rule: both
-// ports must be valid TCP/UDP port numbers, and an optional proto must be tcp
-// or udp.
+// validatePublishedPort checks a "hostPort:containerPort[/proto]" rule
+// through schema.ParsePublishedPort, the one reader of its syntax.
 func validatePublishedPort(rule string) error {
-	hostPart, containerPart, ok := strings.Cut(rule, ":")
-	if !ok {
-		return fmt.Errorf("published port %q must be \"hostPort:containerPort[/proto]\"", rule)
-	}
-	containerPort, proto, _ := strings.Cut(containerPart, "/")
-	if proto != "" && proto != "tcp" && proto != "udp" {
-		return fmt.Errorf("published port %q: proto must be \"tcp\" or \"udp\"", rule)
-	}
-	if err := validatePortText("published port", rule, hostPart); err != nil {
-		return err
-	}
-	return validatePortText("published port", rule, containerPort)
+	_, err := schema.ParsePublishedPort(rule)
+	return err
 }
 
 // validatePortText checks port, the textual port of the what entry rule, is

@@ -292,6 +292,10 @@ flowchart TB
   may be nil; failures are returned.
   The `Recorder` receives each seeded and staged file with the `ctx` of the deploy that wrote it.
 
+### Published host ports
+
+`HostBindings(nodes, addr)` turns the nodes' published port rules (read by `schema.ParsePublishedPort`) into the `HostBinding`s a deploy opens: the publish address every node binds to, the host port and the protocol, each with its node (`NodeBinding`). `HostBinding.Overlaps` tells whether two bindings cannot both be bound: the same port and protocol on the same address, or on a wildcard covering the other address (`0.0.0.0` covers every IPv4 address, `::` every address, since Docker binds it dual-stack); an IPv4-mapped address counts as its IPv4 address. `PortClaims` is the instance-wide record of the bindings each running scenario holds: `Claim` records a scenario's bindings in one step, or none and every `PortConflict` when another scenario holds an overlapping one (a scenario never conflicts with itself); `Holder` names the scenario and node holding an overlapping binding; `Release` forgets a scenario's. `PortProbe` is the port orchestration probes the host through (`adapters/host.PortProber`). The orchestration checks, claims and releases; the package does no I/O here.
+
 ### Names and labels on a shared daemon
 
 Several Heracles instances, one per home, may share a Docker daemon (a developer's instance next to
@@ -353,3 +357,6 @@ of one directory), the home in every name and label, the per-home sweep and the 
 manager without a home. The integration tests use their own home id (`itestdeploy`), so their
 sweeps never reach a running instance; `TestTwoHomesShareADaemonIntegration` deploys one scenario id
 from two homes on one daemon and checks the first home's container survives the second deploy.
+`hostports_test.go` covers binding overlap (wildcards of both families, IPv4-mapped addresses,
+protocols, ports), the expansion of the rules with the tcp default, and the claim record (atomic
+refusal, a scenario's own claim, release).
