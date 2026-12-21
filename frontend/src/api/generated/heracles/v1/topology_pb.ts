@@ -473,7 +473,8 @@ export type InterfaceLayout = Message<"heracles.v1.InterfaceLayout"> & {
   name: string;
 
   /**
-   * placement is "top" or "bottom", selecting which eth bar the pin renders in.
+   * placement is "top", "right", "bottom", or "left", selecting which side of
+   * the node the pin renders on.
    *
    * @generated from field: string placement = 2;
    */

@@ -251,7 +251,8 @@ message InterfaceLayout {
   reserved "mac", "address";
 
   string name = 1;
-  // placement is "top" or "bottom", selecting which eth bar the pin renders in.
+  // placement is "top", "right", "bottom", or "left", selecting which side of
+  // the node the pin renders on.
   string placement = 2;
   // bus names the bus a CAN interface taps, so the canvas draws
   // each membership from the port its cable was drawn from; empty for any

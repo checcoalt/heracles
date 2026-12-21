@@ -1869,7 +1869,8 @@ func (x *ProtocolBinding) GetSignals() map[string]string {
 type InterfaceLayout struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// placement is "top" or "bottom", selecting which eth bar the pin renders in.
+	// placement is "top", "right", "bottom", or "left", selecting which side of
+	// the node the pin renders on.
 	Placement string `protobuf:"bytes,2,opt,name=placement,proto3" json:"placement,omitempty"`
 	// bus names the bus a CAN interface taps, so the canvas draws
 	// each membership from the port its cable was drawn from; empty for any
