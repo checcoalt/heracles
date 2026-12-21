@@ -41,7 +41,7 @@
 .sc-runs-code {
   font-family: var(--type-code-family);
   font-size: var(--type-code-size);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* A value that must not break: a clock time, a size, a duration. */

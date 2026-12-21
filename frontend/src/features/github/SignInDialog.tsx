@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Banner, Button, Dialog } from '../../components';
+import { Banner, Button, Dialog, InlineCode } from '../../components';
 import { CopyIcon, ExternalIcon, SpinnerIcon } from '../../icons';
 import { attemptActive, failureText, type Attempt, type Session } from './session';
 import './github.css';
@@ -129,7 +129,8 @@ export function SignInDialog({ session, onRetry, onClose }: SignInDialogProps) {
   if (integration.state === 'disabled') {
     body = (
       <Banner tone="warning" title="GitHub is turned off in this installation">
-        Set <code>github.enabled = true</code> in config.toml and restart Heracles.
+        Set <InlineCode>github.enabled = true</InlineCode> in <InlineCode>config.toml</InlineCode> and restart
+        Heracles.
       </Banner>
     );
   } else if (integration.state === 'unavailable') {

@@ -45,7 +45,7 @@ describe('GitHub account', () => {
     await elapse(0);
     expect(screen.getAllByText('WDJB-MJHT', { exact: false }).length).toBeGreaterThan(0);
     await elapse(1000 + MOCK_ATTEMPT_POLL_MS);
-    expect(screen.getByRole('link', { name: 'octo-lab' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^octo-lab/ })).toBeTruthy();
   });
 
   it('offers a new code after a denial', async () => {

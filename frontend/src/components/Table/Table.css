@@ -181,6 +181,11 @@
   container-type: normal;
 }
 
+/* Keep natural word widths inside auto-laid-out table cells so identifier columns never collapse to one character. */
+.hs-table .hs-id__value {
+  overflow-wrap: break-word;
+}
+
 .hs-bulkbar__count {
   margin-right: auto;
   font-weight: var(--weight-medium);

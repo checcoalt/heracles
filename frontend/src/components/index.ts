@@ -1,8 +1,8 @@
 /** The component catalog: screens import from here, never from a file inside a component. */
 export { Button } from './Button';
 export type { ButtonProps, ButtonVariant } from './Button';
-export { Field } from './Field';
-export type { FieldProps } from './Field';
+export { Field, FormValidationScope, FormValidator, useFormValidator } from './Field';
+export type { FieldProps, FormValidationScopeProps } from './Field';
 export { Select } from './Select';
 export type { SelectOption, SelectProps } from './Select';
 export { StatusBadge } from './StatusBadge';
@@ -48,6 +48,8 @@ export { Drawer, Pane } from './Drawer';
 export type { DrawerProps, PaneProps } from './Drawer';
 export { Identifier } from './Identifier';
 export type { IdentifierProps } from './Identifier';
+export { InlineCode } from './InlineCode';
+export type { InlineCodeProps } from './InlineCode';
 export { Kbd } from './Kbd';
 export type { KbdProps } from './Kbd';
 export { NumberField } from './NumberField';

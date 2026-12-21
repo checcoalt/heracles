@@ -1,0 +1,17 @@
+/* InlineCode: a code token embedded in prose, hints, banners or cards, distinct from its surface. */
+.hs-inline-code {
+  padding: var(--space-half) var(--space-1);
+  border: var(--size-border-thin) solid color-mix(in srgb, var(--border-control) 40%, var(--border-divider));
+  border-radius: var(--radius-sm);
+  background: var(--bg-code);
+  color: var(--text-primary);
+  font-family: var(--type-code-family);
+  font-size: var(--type-code-size);
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+  .hs-inline-code {
+    border-color: CanvasText;
+  }
+}

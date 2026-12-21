@@ -21,10 +21,15 @@
         "$value": "{color.neutral.100}",
         "$description": "Wells: code blocks, terminals frame, empty canvas."
       },
+      "code": {
+        "$type": "color",
+        "$value": "{color.neutral.125}",
+        "$description": "Inline code pills in prose and documentation, distinct from canvas and surface."
+      },
       "hover": {
         "$type": "color",
-        "$value": "{color.neutral.50}",
-        "$description": "Hover fill of rows, menu items and ghost buttons."
+        "$value": "{color.neutral.125}",
+        "$description": "Hover fill of rows, menu items and ghost buttons; distinct from surface, canvas and raised."
       },
       "selected": {
         "$type": "color",
@@ -82,8 +87,8 @@
     "border": {
       "control": {
         "$type": "color",
-        "$value": "{color.neutral.400}",
-        "$description": "Edge of inputs, selects, secondary buttons, checkboxes (3:1)."
+        "$value": "{color.neutral.450}",
+        "$description": "Edge of inputs, selects, secondary buttons, checkboxes (3:1 on every light surface including hover, sunken and selected)."
       },
       "control-hover": {
         "$type": "color",
@@ -102,8 +107,8 @@
       },
       "graphic": {
         "$type": "color",
-        "$value": "{color.neutral.400}",
-        "$description": "Edge of a category dot or bar segment. Category colors are the same in every theme, so in the light theme the pale ones (lime, yellow, green, cyan, gray) need this edge to meet 3:1; elsewhere it is transparent."
+        "$value": "{color.neutral.450}",
+        "$description": "Edge of a category dot or bar segment (3:1 on light surfaces); elsewhere transparent."
       }
     },
     "accent": {
@@ -136,12 +141,12 @@
     "danger": {
       "fg": {
         "$type": "color",
-        "$value": "{color.red.700}",
-        "$description": "Error text, error icons, invalid field edge."
+        "$value": "{color.red.750}",
+        "$description": "Error text, error icons, invalid field edge (>= 4.5:1 on every light surface and diff tint)."
       },
       "fill": {
         "$type": "color",
-        "$value": "{color.red.700}",
+        "$value": "{color.red.750}",
         "$description": "Destructive button."
       },
       "fill-hover": {
@@ -183,71 +188,71 @@
       "field": {
         "fg": {
           "$type": "color",
-          "$value": "#2DF317",
-          "$description": "Field devices: sensors, actuators, plant models. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#158010",
+          "$description": "Field devices: sensors, actuators, plant models. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "control": {
         "fg": {
           "$type": "color",
-          "$value": "#1BE4F6",
-          "$description": "Controllers: PLCs, RTUs, safety systems. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#00788A",
+          "$description": "Controllers: PLCs, RTUs, safety systems. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "network": {
         "fg": {
           "$type": "color",
-          "$value": "#BD2DFD",
-          "$description": "Network gear: switches, routers, links. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#8A16C4",
+          "$description": "Network gear: switches, routers, links. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "services": {
         "fg": {
           "$type": "color",
-          "$value": "#FE8614",
-          "$description": "Servers: historian, SCADA, DNS, brokers. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#B85200",
+          "$description": "Servers: historian, SCADA, DNS, brokers. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "endpoints": {
         "fg": {
           "$type": "color",
-          "$value": "#E8CA17",
-          "$description": "Workstations, HMIs and user hosts. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#8C6D00",
+          "$description": "Workstations, HMIs and user hosts. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "engineering": {
         "fg": {
           "$type": "color",
-          "$value": "#FC12B9",
-          "$description": "Engineering workstations and their tools. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#BA0D87",
+          "$description": "Engineering workstations and their tools. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "attack": {
         "fg": {
           "$type": "color",
-          "$value": "#FD122E",
-          "$description": "Attacker nodes (red team). Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#C81028",
+          "$description": "Attacker nodes (red team). Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "defense": {
         "fg": {
           "$type": "color",
-          "$value": "#0E95FC",
-          "$description": "Defender nodes (blue team). Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#0967BA",
+          "$description": "Defender nodes (blue team). Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "debugging": {
         "fg": {
           "$type": "color",
-          "$value": "#A3E635",
-          "$description": "Probes, capture and consoles. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#527D08",
+          "$description": "Probes, capture and consoles. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       },
       "custom": {
         "fg": {
           "$type": "color",
-          "$value": "#B4B4BE",
-          "$description": "Node types the user made. Category color of dots, bar segments and icon tiles; the same value in every theme; a graphic, never text, drawn with border.graphic as its edge and always next to the category name."
+          "$value": "#5E5E74",
+          "$description": "Node types the user made. Darkened for light surfaces so icons and tiles meet 3:1 WCAG 1.4.11."
         }
       }
     },
@@ -363,8 +368,8 @@
       },
       "deleted": {
         "$type": "color",
-        "$value": "{color.red.700}",
-        "$description": "Code: removed lines of a diff (also marked by their - sign). At least 4.5:1 on bg.sunken."
+        "$value": "{color.red.750}",
+        "$description": "Code: removed lines of a diff (also marked by their - sign). At least 4.5:1 on bg.sunken and danger.tint."
       },
       "inserted": {
         "$type": "color",

@@ -88,3 +88,9 @@
   line-height: var(--type-data-line);
   color: var(--warning-fg);
 }
+
+@media (forced-colors: active) {
+  .hs-section-nav__item[aria-current] {
+    outline: var(--size-border-thin) solid Highlight;
+  }
+}

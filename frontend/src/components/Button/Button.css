@@ -57,7 +57,7 @@
 
 .hs-btn--secondary:active,
 .hs-btn--secondary.is-active {
-  background: var(--bg-raised);
+  background: color-mix(in srgb, var(--bg-hover) 88%, var(--text-primary));
   border-color: var(--border-control-hover);
 }
 

@@ -207,3 +207,20 @@
 .hs-progress--compact .hs-progress__track {
   height: var(--space-1);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-progress--indeterminate .hs-progress__fill {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .hs-progress__track {
+    outline: var(--size-border-thin) solid CanvasText;
+  }
+
+  .hs-progress__fill {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

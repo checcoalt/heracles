@@ -19,7 +19,7 @@
   font-family: var(--type-data-family);
   font-size: var(--type-data-size);
   line-height: var(--type-data-line);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .sc-docker-scenario {

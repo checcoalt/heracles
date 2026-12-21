@@ -1,4 +1,4 @@
-import { Button, CodeBlock, Dialog, Drawer, Identifier, Tag } from '../../components';
+import { Button, CodeBlock, Dialog, Drawer, Identifier, InlineCode, Tag } from '../../components';
 import { UndoIcon } from '../../icons';
 import { groupOfKey } from './groups';
 import { showValue, type Drafts } from './drafts';
@@ -52,10 +52,10 @@ export function ReviewDrawer({ open, onClose, drafts, saved, onSave, onReset, bu
                     ) : (
                       <span className="sc-settings__review-values">
                         <span>
-                          Saved: <code>{showValue(saved[key])}</code>
+                          Saved: <InlineCode>{showValue(saved[key])}</InlineCode>
                         </span>
                         <span>
-                          New: <code>{showValue(next)}</code>
+                          New: <InlineCode>{showValue(next)}</InlineCode>
                         </span>
                       </span>
                     )}

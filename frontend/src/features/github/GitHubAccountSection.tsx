@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banner, Button, Dialog, Facts, RelativeTime, useToast } from '../../components';
+import { Banner, Button, Dialog, Facts, InlineCode, RelativeTime, useToast } from '../../components';
 import { ExternalIcon, GitHubLogo } from '../../icons';
 import { useGitHub } from './GitHubProvider';
 import { failureText } from './session';
@@ -29,8 +29,8 @@ export function GitHubAccountSection() {
   if (integration.state === 'disabled') {
     return (
       <p className="sc-gh-account__text">
-        GitHub is turned off in this installation. Set <code>github.enabled = true</code> in config.toml and
-        restart Heracles to connect an account.
+        GitHub is turned off in this installation. Set <InlineCode>github.enabled = true</InlineCode> in{' '}
+        <InlineCode>config.toml</InlineCode> and restart Heracles to connect an account.
       </p>
     );
   }
@@ -43,6 +43,7 @@ export function GitHubAccountSection() {
       Private repositories appear only after the Heracles app is installed on the account that owns them.{' '}
       <a href={session.installationUrl} target="_blank" rel="noopener">
         Install the app on GitHub
+        <span className="hs-visually-hidden"> (opens in a new tab)</span>
       </a>
     </p>
   );
@@ -89,6 +90,7 @@ export function GitHubAccountSection() {
       <span className="sc-gh-account__name">
         <a className="sc-gh-account__login" href={account.profileUrl} target="_blank" rel="noopener">
           {account.login}
+          <span className="hs-visually-hidden"> (opens in a new tab)</span>
         </a>
         {account.name && <span className="sc-gh-account__text">{account.name}</span>}
       </span>
@@ -190,6 +192,7 @@ export function GitHubAccountSection() {
             <a href={session.authorizationsUrl} target="_blank" rel="noopener">
               Review authorizations on GitHub
               <ExternalIcon className="hs-icon" aria-hidden />
+              <span className="hs-visually-hidden"> (opens in a new tab)</span>
             </a>
           </p>
         </Dialog>

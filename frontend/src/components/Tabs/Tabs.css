@@ -86,6 +86,7 @@
 .hs-tab__count {
   min-width: var(--size-icon-md);
   padding: 0 var(--space-1);
+  border: var(--size-border-thin) solid var(--border-divider);
   border-radius: var(--radius-full);
   background: var(--bg-sunken);
   color: var(--text-secondary);
@@ -96,6 +97,7 @@
 }
 
 .hs-tab__count--danger {
+  border-color: transparent;
   background: var(--danger-fill);
   color: var(--text-on-danger);
 }
@@ -121,6 +123,10 @@
 @media (forced-colors: active) {
   .hs-tab[aria-selected='true']::after {
     background: Highlight;
+  }
+
+  .hs-tab__count {
+    border-color: CanvasText;
   }
 }
 

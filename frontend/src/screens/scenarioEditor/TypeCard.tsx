@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { Button, Facts, categoryLabel, colorCategory } from '../../components';
+import { Button, Facts, InlineCode, categoryLabel, colorCategory } from '../../components';
 import { CloseIcon, PlusIcon } from '../../icons';
 import { PinMark } from './topology/NodePin';
 import type { WifiRole } from './topology/types';
@@ -109,7 +109,7 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
   const origin = type.origin ?? (category === 'custom' ? 'custom' : 'builtin');
   const runs: (readonly [string, ReactNode])[] = [];
   if (type.runtime) runs.push(['Runtime', RUNTIME[type.runtime]]);
-  if (type.source) runs.push([type.source.label, <code key="source">{type.source.value}</code>]);
+  if (type.source) runs.push([type.source.label, <InlineCode key="source">{type.source.value}</InlineCode>]);
   if (type.needs && type.needs.length > 0) runs.push(['Needs', type.needs.join(', ')]);
   const interfaces = type.interfaces ?? [];
   const signals = type.signals ?? [];
@@ -206,7 +206,7 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
             {usage.map((n, i) => (
               <span key={n}>
                 {i > 0 && ', '}
-                <code>{n}</code>
+                <InlineCode>{n}</InlineCode>
               </span>
             ))}
           </p>

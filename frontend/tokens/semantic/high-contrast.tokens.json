@@ -21,6 +21,11 @@
         "$value": "{color.neutral.1000}",
         "$description": "Wells: code blocks, terminals frame, empty canvas."
       },
+      "code": {
+        "$type": "color",
+        "$value": "#1C1C28",
+        "$description": "Inline code pills in prose and documentation, distinct from canvas and surface."
+      },
       "hover": {
         "$type": "color",
         "$value": "#1C1C28",

@@ -118,7 +118,7 @@
   color: var(--text-secondary);
 }
 
-.sc-ed-tcard code {
+.sc-ed-tcard__chip code {
   font-family: var(--type-code-family);
   font-size: var(--type-code-size);
 }

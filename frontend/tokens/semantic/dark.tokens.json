@@ -21,6 +21,11 @@
         "$value": "#08080D",
         "$description": "Wells: code blocks, terminals frame, empty canvas."
       },
+      "code": {
+        "$type": "color",
+        "$value": "{color.neutral.850}",
+        "$description": "Inline code pills in prose and documentation, distinct from canvas and surface."
+      },
       "hover": {
         "$type": "color",
         "$value": "{color.neutral.850}",
@@ -114,17 +119,17 @@
       },
       "fill": {
         "$type": "color",
-        "$value": "{color.violet.525}",
-        "$description": "Primary button and checked controls; one per view."
+        "$value": "{color.violet.540}",
+        "$description": "Primary button and checked controls; one per view (>= 5.5:1 with text.on-accent)."
       },
       "fill-hover": {
         "$type": "color",
-        "$value": "{color.violet.550}",
+        "$value": "{color.violet.600}",
         "$description": "Primary button on hover."
       },
       "fill-pressed": {
         "$type": "color",
-        "$value": "{color.violet.600}",
+        "$value": "{color.violet.700}",
         "$description": "Primary button while pressed."
       },
       "tint": {

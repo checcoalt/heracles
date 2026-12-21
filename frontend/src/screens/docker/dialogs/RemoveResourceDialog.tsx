@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Banner, Button, Dialog } from '../../../components';
+import { Banner, Button, Dialog, InlineCode } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { KIND_TEXT } from '../inventory';
 import type { DockerKind, ScenarioRef } from '../types';
@@ -66,8 +66,8 @@ export function RemoveResourceDialog({ open, onClose, target: t, onConfirm }: Re
           <Banner tone="warning" title={`${t.scenario.name} is running.`}>
             {t.node ? (
               <>
-                This is its node <code className="sc-docker-code">{t.node}</code>: removing it stops the node,
-                and the scenario turns Degraded.
+                This is its node <InlineCode>{t.node}</InlineCode>: removing it stops the node, and the
+                scenario turns Degraded.
               </>
             ) : (
               'Removing it stops part of the run, and the scenario turns Degraded.'
