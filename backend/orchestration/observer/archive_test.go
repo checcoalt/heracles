@@ -144,3 +144,55 @@ func TestArchiveRunStopsWhenClosedEarly(t *testing.T) {
 		t.Fatalf("read after close = %v, want io.ErrClosedPipe", err)
 	}
 }
+
+// TestRunTempFileIsNeverPartOfTheRun checks the temporary file a live run
+// rewrites run.json through is left out of the listing, the size and the
+// archive, so none of them races the rename.
+func TestRunTempFileIsNeverPartOfTheRun(t *testing.T) {
+	scenarioDir, _, newer := newScenarioWithRuns(t)
+	dir, err := runDir(scenarioDir, newer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := dirSize(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, runFile+".tmp-123"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := ListFiles(t.Context(), scenarioDir, newer.ID)
+	if err != nil {
+		t.Fatalf("ListFiles: %v", err)
+	}
+	for _, f := range files {
+		if isRunTemp(filepath.Base(f.Path)) {
+			t.Errorf("ListFiles lists %q", f.Path)
+		}
+	}
+	if after, err := dirSize(dir); err != nil || after != before {
+		t.Errorf("dirSize = %d, %v; want %d without the temporary file", after, err, before)
+	}
+	rc, err := ArchiveRun(t.Context(), scenarioDir, newer.ID)
+	if err != nil {
+		t.Fatalf("ArchiveRun: %v", err)
+	}
+	defer func() { _ = rc.Close() }()
+	archived, _ := readArchive(t, rc)
+	if _, ok := archived[runFile+".tmp-123"]; ok {
+		t.Error("the archive holds the temporary file")
+	}
+}
+
+// TestWalkSkipToleratesAVanishedEntry checks an entry gone between reading
+// its directory and visiting it is passed over, while an error on the run
+// directory itself still fails.
+func TestWalkSkipToleratesAVanishedEntry(t *testing.T) {
+	if skip, err := walkSkip("/run/x/file", "/run/x", nil, os.ErrNotExist); !skip || err != nil {
+		t.Errorf("walkSkip(vanished entry) = %v, %v; want true, nil", skip, err)
+	}
+	if _, err := walkSkip("/run/x", "/run/x", nil, os.ErrNotExist); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("walkSkip(run dir gone) error = %v, want ErrNotExist", err)
+	}
+}

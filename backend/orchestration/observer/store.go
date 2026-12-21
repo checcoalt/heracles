@@ -151,13 +151,13 @@ func ListFiles(ctx context.Context, scenarioDir, id string) ([]FileInfo, error) 
 	}
 	var files []FileInfo
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
+		if skip, err := walkSkip(p, dir, d, err); skip || err != nil {
 			return err
 		}
-		if !d.Type().IsRegular() {
+		info, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		info, err := d.Info()
 		if err != nil {
 			return err
 		}
@@ -243,21 +243,42 @@ func runDir(scenarioDir, id string) (string, error) {
 // dirSize sums the sizes of the regular files under dir.
 func dirSize(dir string) (int64, error) {
 	var total int64
-	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if skip, err := walkSkip(p, dir, d, err); skip || err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		if d.Type().IsRegular() {
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			total += info.Size()
-		}
+		total += info.Size()
 		return nil
 	})
 	if err != nil {
 		return 0, fmt.Errorf("observer: size of %s: %w", dir, err)
 	}
 	return total, nil
+}
+
+// walkSkip decides, for one entry of a walk of the run directory dir, whether
+// to pass over it: anything but a regular file, the temporary file a live run
+// rewrites run.json through, or an entry gone since the directory was read.
+// A walk error on dir itself is returned.
+func walkSkip(p, dir string, d fs.DirEntry, err error) (bool, error) {
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) && p != dir {
+			return true, nil
+		}
+		return true, err
+	}
+	return !d.Type().IsRegular() || isRunTemp(d.Name()), nil
+}
+
+// isRunTemp reports whether name is a temporary copy of run.json that a
+// live run writes and renames, never part of the run.
+func isRunTemp(name string) bool {
+	return strings.HasPrefix(name, runFile+".tmp-")
 }

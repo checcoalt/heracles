@@ -53,9 +53,12 @@ func writeArchive(root *os.Root, w io.Writer) (int, error) {
 	files := 0
 	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) && name != "." {
+				return nil
+			}
 			return err
 		}
-		if !d.Type().IsRegular() {
+		if !d.Type().IsRegular() || isRunTemp(d.Name()) {
 			return nil
 		}
 		added, err := archiveFile(root, tw, name)
