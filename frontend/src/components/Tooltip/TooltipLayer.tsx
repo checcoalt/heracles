@@ -75,6 +75,9 @@ export function TooltipLayer() {
       if (theme) tip.dataset.theme = theme;
       else delete tip.dataset.theme;
       fill(tip, el);
+      // Re-open in the top layer so the tooltip paints above any open modal dialog or drawer.
+      if (tip.matches(':popover-open')) tip.hidePopover();
+      tip.showPopover();
       tip.classList.add('is-open');
       place(el);
     };
@@ -82,6 +85,7 @@ export function TooltipLayer() {
     const hide = (dropPending = true) => {
       if (dropPending) window.clearTimeout(showTimer);
       tip.classList.remove('is-open');
+      if (tip.matches(':popover-open')) tip.hidePopover();
       current = null;
     };
 
@@ -137,6 +141,7 @@ export function TooltipLayer() {
     return () => {
       window.clearTimeout(showTimer);
       window.clearTimeout(hideTimer);
+      if (tip.matches(':popover-open')) tip.hidePopover();
       document.removeEventListener('pointerover', onOver);
       document.removeEventListener('pointerout', onOut);
       document.removeEventListener('focusin', onFocusIn);
@@ -147,5 +152,5 @@ export function TooltipLayer() {
   }, []);
 
   // Hidden from screen readers: every trigger already carries the same text as its name or description.
-  return <div ref={ref} className="hs-tooltip" aria-hidden />;
+  return <div ref={ref} className="hs-tooltip" popover="manual" aria-hidden />;
 }

@@ -1,12 +1,14 @@
-/* Tooltip: one floating label, inverted, placed by script next to its trigger. */
+/* Tooltip: one floating label, inverted, placed by script next to its trigger in the top layer. */
 .hs-tooltip {
   position: fixed;
-  top: 0;
-  left: 0;
+  inset: 0 auto auto 0;
   z-index: var(--z-tooltip);
   max-width: 32ch;
+  margin: 0;
   padding: var(--space-1) var(--space-2);
+  border: 0;
   border-radius: var(--radius-sm);
+  overflow: visible;
   background: var(--text-primary);
   color: var(--bg-surface);
   box-shadow: var(--shadow-md);

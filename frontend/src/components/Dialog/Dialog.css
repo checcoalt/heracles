@@ -97,6 +97,11 @@
   padding-top: var(--space-4);
 }
 
+.hs-dialog__body:focus-visible {
+  outline: var(--size-focus-width) solid var(--border-focus);
+  outline-offset: calc(-1 * var(--size-focus-width));
+}
+
 .hs-dialog__footer {
   display: flex;
   flex-wrap: wrap;

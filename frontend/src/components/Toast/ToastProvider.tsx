@@ -38,6 +38,15 @@ interface Toast extends ToastInput {
 }
 
 const ToastContext = createContext<((toast: ToastInput) => void) | null>(null);
+const ToastAnnouncementContext = createContext<{ polite: string; urgent: string }>({
+  polite: '',
+  urgent: '',
+});
+
+/** Latest toast announcements, mirrored inside open modal dialogs while the page behind is inert. */
+export function useToastAnnouncement(): { polite: string; urgent: string } {
+  return useContext(ToastAnnouncementContext);
+}
 
 /** Shows a toast; errors and toasts with an action stay until they are closed. */
 export function useToast(): (toast: ToastInput) => void {
@@ -65,6 +74,18 @@ export function ToastProvider({ keepAll = false, children }: ToastProviderProps)
   const [polite, setPolite] = useState('');
   const [urgent, setUrgent] = useState('');
   const nextId = useRef(1);
+  const listRef = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || toasts.length === 0) return;
+    // Re-open in the top layer on every new toast so it stays above any open modal dialog.
+    if (list.matches(':popover-open')) list.hidePopover();
+    list.showPopover();
+    return () => {
+      if (list.matches(':popover-open')) list.hidePopover();
+    };
+  }, [toasts]);
 
   const remove = useCallback((id: number) => {
     setToasts((list) => list.filter((t) => t.id !== id));
@@ -92,45 +113,50 @@ export function ToastProvider({ keepAll = false, children }: ToastProviderProps)
 
   const hidden = expanded ? 0 : Math.max(0, toasts.length - MAX_VISIBLE);
   const value = useMemo(() => show, [show]);
+  const announcement = useMemo(() => ({ polite, urgent }), [polite, urgent]);
 
   return (
     <ToastContext.Provider value={value}>
-      {children}
-      <section aria-label="Notifications">
-        <ol className="hs-toasts">
-          {hidden > 0 && (
-            <li>
-              <Button
-                className="hs-toast__more"
-                label={`Show ${String(hidden)} more`}
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setExpanded(true);
-                }}
-              />
-            </li>
+      <ToastAnnouncementContext.Provider value={announcement}>
+        {children}
+        <section aria-label="Notifications">
+          {toasts.length > 0 && (
+            <ol ref={listRef} className="hs-toasts" popover="manual">
+              {hidden > 0 && (
+                <li>
+                  <Button
+                    className="hs-toast__more"
+                    label={`Show ${String(hidden)} more`}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setExpanded(true);
+                    }}
+                  />
+                </li>
+              )}
+              {toasts.slice(hidden).map((t) => (
+                <ToastItem
+                  key={t.id}
+                  toast={t}
+                  onClose={() => {
+                    leave(t.id);
+                  }}
+                  onGone={() => {
+                    remove(t.id);
+                  }}
+                />
+              ))}
+            </ol>
           )}
-          {toasts.slice(hidden).map((t) => (
-            <ToastItem
-              key={t.id}
-              toast={t}
-              onClose={() => {
-                leave(t.id);
-              }}
-              onGone={() => {
-                remove(t.id);
-              }}
-            />
-          ))}
-        </ol>
-        <div className="hs-visually-hidden" aria-live="polite">
-          {polite}
-        </div>
-        <div className="hs-visually-hidden" role="alert">
-          {urgent}
-        </div>
-      </section>
+          <div className="hs-visually-hidden" aria-live="polite">
+            {polite}
+          </div>
+          <div className="hs-visually-hidden" role="alert">
+            {urgent}
+          </div>
+        </section>
+      </ToastAnnouncementContext.Provider>
     </ToastContext.Provider>
   );
 }

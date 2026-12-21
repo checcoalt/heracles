@@ -18,13 +18,16 @@ HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
   this.dispatchEvent(new Event('close'));
 };
 
-// jsdom has no popover API: track the open state so :popover-open and the toggles work.
+// jsdom has no popover API and hides [popover] in its own stylesheet: track open state and lift
+// the UA display:none while open so :popover-open and accessibility queries match real browsers.
 const openPopovers = new WeakSet<HTMLElement>();
 HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) {
   openPopovers.add(this);
+  if (this.style.display === '') this.style.display = 'block';
 };
 HTMLElement.prototype.hidePopover = function hidePopover(this: HTMLElement) {
   openPopovers.delete(this);
+  if (this.style.display === 'block') this.style.display = '';
 };
 const nativeMatches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches')?.value as (
   this: Element,

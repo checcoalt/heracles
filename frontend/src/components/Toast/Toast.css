@@ -1,8 +1,7 @@
 /* Toast: a short confirmation in a corner region, announced without moving focus. */
 .hs-toasts {
   position: fixed;
-  right: var(--space-6);
-  bottom: var(--space-6);
+  inset: auto var(--space-6) var(--space-6) auto;
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
@@ -11,6 +10,9 @@
   width: min(var(--size-toast), 100% - 2 * var(--space-6));
   margin: 0;
   padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
   list-style: none;
   pointer-events: none;
 }
@@ -123,9 +125,7 @@
 
 @media (max-width: 37.4375em) {
   .hs-toasts {
-    right: var(--space-3);
-    left: var(--space-3);
-    bottom: var(--space-3);
+    inset: auto var(--space-3) var(--space-3) var(--space-3);
     width: auto;
   }
 }

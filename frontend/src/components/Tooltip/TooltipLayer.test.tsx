@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipLayer } from './TooltipLayer';
 
@@ -12,8 +12,8 @@ function setup() {
       </button>
     </>,
   );
-  const button = view.getByRole('button');
-  const icon = view.getByTestId('icon');
+  const button = screen.getByRole('button');
+  const icon = screen.getByTestId('icon');
   const tip = view.container.querySelector('.hs-tooltip');
   if (!(tip instanceof HTMLElement)) throw new Error('no tooltip layer');
   return { button, icon, tip };
@@ -36,6 +36,8 @@ describe('TooltipLayer', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(tip.classList.contains('is-open')).toBe(true);
+    expect(tip.getAttribute('popover')).toBe('manual');
+    expect(tip.matches(':popover-open')).toBe(true);
     expect(tip.textContent).toBe('Open the shell');
   });
 
@@ -50,5 +52,6 @@ describe('TooltipLayer', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(tip.classList.contains('is-open')).toBe(false);
+    expect(tip.matches(':popover-open')).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CloseIcon, WarningIcon } from '../../icons';
 import { Button } from '../Button';
+import { useToastAnnouncement } from '../Toast';
 import './Dialog.css';
 
 export interface DialogProps {
@@ -62,6 +63,7 @@ export function Dialog({
   const titleId = useId();
   const [guard, setGuard] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const toastAnnouncement = useToastAnnouncement();
 
   // The element that had focus before opening, so focus can return there even when the page
   // unmounts the dialog instead of closing it (`{x && <Dialog open />}`).
@@ -96,6 +98,23 @@ export function Dialog({
       d.close();
     }
   }, [open, variant]);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!open || !body) return;
+    const syncFocusable = () => {
+      const overflows = body.scrollHeight > body.clientHeight + 1 || body.scrollWidth > body.clientWidth + 1;
+      if (overflows) body.tabIndex = 0;
+      else body.removeAttribute('tabindex');
+    };
+    syncFocusable();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncFocusable);
+    ro.observe(body);
+    return () => {
+      ro.disconnect();
+    };
+  }, [open, children]);
 
   useEffect(() => {
     if (guard) ref.current?.querySelector<HTMLElement>('.hs-dialog__guard button')?.focus();
@@ -204,6 +223,16 @@ export function Dialog({
           )}
           {typeof footer === 'function' ? footer(requestClose) : footer}
         </div>
+      )}
+      {open && (
+        <>
+          <div className="hs-visually-hidden" aria-live="polite" aria-atomic="true">
+            {toastAnnouncement.polite}
+          </div>
+          <div className="hs-visually-hidden" aria-live="assertive" aria-atomic="true">
+            {toastAnnouncement.urgent}
+          </div>
+        </>
       )}
     </dialog>
   );
