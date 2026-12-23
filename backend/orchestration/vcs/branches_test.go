@@ -6,12 +6,47 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"heracles/backend/adapters/gitstore"
 	"heracles/backend/domain/scenario/storage"
 )
+
+// TestCreateBranchRefusesANameThatClashesWithAFolder checks a branch cannot
+// be named under another one or above it, which Git's storage cannot hold,
+// from either origin, and that the refusal leaves the scenario usable.
+func TestCreateBranchRefusesANameThatClashesWithAFolder(t *testing.T) {
+	for existing, clash := range map[string]string{"feature": "feature/x", "team/valve": "team"} {
+		t.Run(clash, func(t *testing.T) {
+			f := newFixture(t)
+			path, _ := f.bareSource("lab.git", repoFiles)
+			f.importPlant("plant", path)
+			ctx := t.Context()
+			f.workBranch("plant", existing)
+			// Away from the base, so that a branch from it replaces the sources.
+			writeFile(t, f.src("plant", "files/run.py"), "print('mine')\n")
+			prep, err := f.prepare("plant")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.svc.Commit(ctx, "plant", prep.ID, "work", author); err != nil {
+				t.Fatal(err)
+			}
+			for _, from := range []BranchOrigin{FromCurrent, FromBase} {
+				st := f.status("plant")
+				_, err := f.svc.CreateBranch(ctx, "plant", st.Revision, st.Binding.State, clash, from)
+				if !errors.Is(err, ErrBranchExists) || !strings.Contains(err.Error(), existing) {
+					t.Fatalf("origin %v: %v, want ErrBranchExists naming %q", from, err, existing)
+				}
+				if after := f.status("plant"); after.Revision != st.Revision || after.Binding.WorkBranch != existing {
+					t.Fatalf("origin %v: the refusal changed the scenario: %+v", from, after)
+				}
+			}
+		})
+	}
+}
 
 func TestCreateBranchFromBaseAndSwitch(t *testing.T) {
 	f := newFixture(t)

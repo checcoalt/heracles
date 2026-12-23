@@ -935,7 +935,8 @@ enum VersionControlReason {
   // Neither the request nor the configuration names a complete author
   // (INVALID_ARGUMENT).
   VERSION_CONTROL_REASON_AUTHOR_REQUIRED = 16;
-  // The branch exists (ALREADY_EXISTS).
+  // The branch exists, or its name clashes with one that does: feature and
+  // feature/x exclude each other (ALREADY_EXISTS).
   VERSION_CONTROL_REASON_BRANCH_EXISTS = 17;
   // The branch does not exist (NOT_FOUND).
   VERSION_CONTROL_REASON_BRANCH_NOT_FOUND = 18;

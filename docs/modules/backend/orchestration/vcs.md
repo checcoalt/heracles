@@ -121,6 +121,8 @@ The commit records exactly the bytes the client confirmed: the sources are re-ha
 
 ### Branches and fast-forwards
 
+`CreateBranch` first refuses a name another branch has or clashes with: Git stores branches as paths, so `feature` and `feature/x` exclude each other (`ErrBranchExists`).
+
 `SwitchBranch`, `CreateBranch` from the base, `Pull` and `UpdateFromBase` replace `src/` with another commit's scenario subtree. Under the scenario lock they check that no deploy runs, that revision and binding are the ones the client saw, and that the sources are clean against the selected head. The subtree is staged, the local files the repository's `.gitignore` excludes are carried over, and the staged scenario must load. Then `storage.SourceReplacement` swaps `src/`, moves the branches and writes the binding as one journaled transaction: once started, it completes, by this call or by the next process's recovery. `Pull` and `UpdateFromBase` read only what was last fetched and move forward only; a divergence is a `DivergedError` with both heads and their merge base.
 
 ### Push

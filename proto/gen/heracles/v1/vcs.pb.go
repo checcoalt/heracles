@@ -503,7 +503,8 @@ const (
 	// Neither the request nor the configuration names a complete author
 	// (INVALID_ARGUMENT).
 	VersionControlReason_VERSION_CONTROL_REASON_AUTHOR_REQUIRED VersionControlReason = 16
-	// The branch exists (ALREADY_EXISTS).
+	// The branch exists, or its name clashes with one that does: feature and
+	// feature/x exclude each other (ALREADY_EXISTS).
 	VersionControlReason_VERSION_CONTROL_REASON_BRANCH_EXISTS VersionControlReason = 17
 	// The branch does not exist (NOT_FOUND).
 	VersionControlReason_VERSION_CONTROL_REASON_BRANCH_NOT_FOUND VersionControlReason = 18

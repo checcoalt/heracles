@@ -66,8 +66,9 @@ var (
 	ErrAuthorRequired = domainvcs.ErrAuthorRequired
 	// ErrInvalidAuthor is domainvcs.ErrInvalidAuthor.
 	ErrInvalidAuthor = domainvcs.ErrInvalidAuthor
-	// ErrBranchExists is returned when creating a branch that exists.
-	ErrBranchExists = errors.New("a branch with this name already exists")
+	// ErrBranchExists is returned when creating a branch whose name another
+	// one has, or holds as a folder.
+	ErrBranchExists = errors.New("the branch name is taken")
 	// ErrBranchNotFound is returned for an unknown branch.
 	ErrBranchNotFound = errors.New("branch not found")
 	// ErrInvalidBranchName is domainvcs.ErrInvalidBranchName.

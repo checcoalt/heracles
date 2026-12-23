@@ -3285,7 +3285,8 @@ export enum VersionControlReason {
   AUTHOR_REQUIRED = 16,
 
   /**
-   * The branch exists (ALREADY_EXISTS).
+   * The branch exists, or its name clashes with one that does: feature and
+   * feature/x exclude each other (ALREADY_EXISTS).
    *
    * @generated from enum value: VERSION_CONTROL_REASON_BRANCH_EXISTS = 17;
    */

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
@@ -41,6 +42,9 @@ func (s *Service) CreateBranch(ctx context.Context, id, expectedRevision, expect
 		}
 		base, current, err := heads(store, binding)
 		if err != nil {
+			return err
+		}
+		if err := requireFreeName(store, name); err != nil {
 			return err
 		}
 		if from == FromBase && base.Hash != current.Hash {
@@ -114,9 +118,7 @@ func (s *Service) replaceSources(ctx context.Context, id, expectedRevision, expe
 		if create {
 			// The new branch is created by the same transaction as the
 			// sources it selects.
-			if _, err := store.Branch(work); err == nil {
-				return branchError(fmt.Errorf("branch %q: %w", work, domainvcs.ErrRefExists))
-			} else if !errors.Is(err, domainvcs.ErrRefNotFound) {
+			if err := requireFreeName(store, work); err != nil {
 				return err
 			}
 			moves = append(moves, domainvcs.RefMove{Branch: work, To: targetHash})
@@ -201,6 +203,23 @@ func (s *Service) swapSources(ctx context.Context, id string, store domainvcs.St
 		return Binding{}, err
 	}
 	return sr.Binding(), nil
+}
+
+// requireFreeName refuses a new branch name that a branch already has or
+// clashes with: Git stores branches as paths, so "feature" and "feature/x"
+// cannot both exist. It runs before anything changes, since a journaled
+// transaction that cannot create its branch could never complete.
+func requireFreeName(store domainvcs.Reader, name string) error {
+	refs, err := store.Branches()
+	if err != nil {
+		return repositoryError(err)
+	}
+	for _, r := range refs {
+		if r.Name == name || strings.HasPrefix(name, r.Name+"/") || strings.HasPrefix(r.Name, name+"/") {
+			return fmt.Errorf("%w by branch %q", ErrBranchExists, r.Name)
+		}
+	}
+	return nil
 }
 
 // branchError maps a store refusal about a branch.
