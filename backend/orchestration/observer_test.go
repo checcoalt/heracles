@@ -350,6 +350,9 @@ func (s *oneFrameSource) Close() error {
 	return nil
 }
 
+// Dropped reports no loss.
+func (s *oneFrameSource) Dropped() uint64 { return 0 }
+
 // recordingOpener records the endpoints it opened and hands out
 // oneFrameSources.
 type recordingOpener struct {

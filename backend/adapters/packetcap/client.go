@@ -74,9 +74,16 @@ func openSocket(iface string, inbound bool) (int, error) {
 	return fd, nil
 }
 
-// configure asks for the auxdata carrying a stripped VLAN tag and for
-// nanosecond timestamps, and attaches the inbound filter when requested.
+// configure enlarges the receive buffer, asks for the auxdata carrying a
+// stripped VLAN tag and for nanosecond timestamps, and attaches the inbound
+// filter when requested.
 func configure(fd int, inbound bool) error {
+	// Past net.core.rmem_max only CAP_NET_ADMIN may go; without it, up to there
+	if unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, recvBuffer) != nil {
+		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, recvBuffer); err != nil {
+			return fmt.Errorf("set the receive buffer: %w", err)
+		}
+	}
 	if err := unix.SetsockoptInt(fd, unix.SOL_PACKET, unix.PACKET_AUXDATA, 1); err != nil {
 		return fmt.Errorf("enable PACKET_AUXDATA: %w", err)
 	}

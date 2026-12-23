@@ -69,6 +69,9 @@ func (b *blockingSource) Close() error {
 	return nil
 }
 
+// Dropped reports no loss.
+func (b *blockingSource) Dropped() uint64 { return 0 }
+
 // conditioningSession is a running session over one clean wired link from
 // rtu:eth1 to scada:eth1, observed into a run.
 func conditioningSession(t *testing.T, dep deployment.Deployer) (*Session, *recordingLinker, *openerLog, *observer.Run) {

@@ -10,6 +10,10 @@ import "time"
 // GSO-aggregated frames a veth delivers rather than for its MTU.
 const SnapLen = 262144
 
+// recvBuffer is the socket buffer asked for, in bytes. The kernel's default
+// holds only a few GSO frames, so a bulk transfer would overflow it.
+const recvBuffer = 4 << 20
+
 // Packet is one captured frame.
 type Packet struct {
 	// Data is the captured bytes, at most SnapLen, with any VLAN tag the
@@ -30,4 +34,7 @@ type Source interface {
 	ReadPacket() (Packet, error)
 	// Close releases the socket and unblocks a pending ReadPacket.
 	Close() error
+	// Dropped is how many frames the kernel discarded because they were not
+	// read in time. It is known once the source is closed.
+	Dropped() uint64
 }

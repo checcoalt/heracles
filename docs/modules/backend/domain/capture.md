@@ -23,6 +23,7 @@ classDiagram
         <<alias of packetcap.Source>>
         +ReadPacket() Packet
         +Close() error
+        +Dropped() uint64
     }
     class Packet {
         <<alias of packetcap.Packet>>

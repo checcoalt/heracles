@@ -31,6 +31,9 @@ func (failingSource) ReadPacket() (capture.Packet, error) {
 // Close does nothing.
 func (failingSource) Close() error { return nil }
 
+// Dropped reports no loss.
+func (failingSource) Dropped() uint64 { return 0 }
+
 // failingOpener hands out a failingSource for every capture.
 type failingOpener struct{}
 
@@ -62,6 +65,7 @@ type fakeSource struct {
 	closed  chan struct{}
 	drained chan struct{}
 	once    sync.Once
+	dropped uint64
 }
 
 // newFakeSource returns a source yielding frames.
@@ -90,6 +94,32 @@ func (f *fakeSource) ReadPacket() (capture.Packet, error) {
 func (f *fakeSource) Close() error {
 	f.once.Do(func() { close(f.closed) })
 	return nil
+}
+
+// Dropped returns the loss the test set.
+func (f *fakeSource) Dropped() uint64 { return f.dropped }
+
+// TestCapturesNoteDroppedFrames records in run.json, and warns of, the frames
+// one endpoint lost, and says nothing of a whole capture.
+func TestCapturesNoteDroppedFrames(t *testing.T) {
+	r := openTestRun(t, Limits{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30})
+	lossy := newFakeSource()
+	lossy.dropped = 7
+	var mu sync.Mutex
+	var warnings []string
+	c := NewCaptures(r, fakeOpener{"/a|eth1": lossy, "/b|eth1": newFakeSource()},
+		func(m string) { mu.Lock(); warnings = append(warnings, m); mu.Unlock() })
+	c.Start(t.Context(), []capture.Target{{Node: "plc", Iface: "eth1", Netns: "/a"}, {Node: "hmi", Iface: "eth1", Netns: "/b"}})
+	c.Stop()
+	notes := mustReadRecord(t, r.Dir).Notes
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "7 frames missing from the capture of plc/eth1") {
+		t.Fatalf("notes = %q, want one for plc/eth1", notes)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(warnings) != 1 || !strings.Contains(warnings[0], notes[0]) {
+		t.Fatalf("warnings = %q, want the note", warnings)
+	}
 }
 
 // fakeOpener hands out one source per "netns|iface", suffixed "|in" for a

@@ -22,6 +22,7 @@ type socketSource struct {
 	conn     syscall.RawConn
 	buf, oob []byte
 	closed   atomic.Bool
+	dropped  atomic.Uint64
 	logger   *slog.Logger
 }
 
@@ -78,10 +79,21 @@ func (s *socketSource) recv() (n, oobn int, err error) {
 	return n, oobn, err
 }
 
-// Close closes the socket and unblocks a pending ReadPacket.
+// Dropped returns the frames the kernel discarded, counted by Close.
+func (s *socketSource) Dropped() uint64 { return s.dropped.Load() }
+
+// Close counts the discarded frames, closes the socket and unblocks a pending
+// ReadPacket.
 func (s *socketSource) Close() error {
+	// Before closed is set, so a reader that sees the end finds the count.
+	// Reading the statistics resets them: a second Close adds nothing.
+	_ = s.conn.Control(func(fd uintptr) {
+		if st, err := unix.GetsockoptTpacketStats(int(fd), unix.SOL_PACKET, unix.PACKET_STATISTICS); err == nil { //nolint:gosec // G115: fd is the socket's descriptor
+			s.dropped.Add(uint64(st.Drops))
+		}
+	})
 	s.closed.Store(true)
 	err := s.file.Close()
-	logging.Trace(context.Background(), s.logger, "closed capture", "iface", s.iface, "error", err)
+	logging.Trace(context.Background(), s.logger, "closed capture", "iface", s.iface, "dropped", s.Dropped(), "error", err)
 	return err
 }

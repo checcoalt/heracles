@@ -77,6 +77,7 @@ func (c *Captures) Start(ctx context.Context, targets []capture.Target) {
 			go func(src capture.Source) {
 				defer c.wg.Done()
 				c.record(t, src, st)
+				c.noteDropped(ctx, t, src)
 				c.release(key, st)
 			}(src)
 		}
@@ -141,6 +142,21 @@ func (c *Captures) release(key string, st *stream) {
 	}
 }
 
+// noteDropped closes src and notes in run.json how many of t's frames the
+// kernel discarded before they were read, if any.
+func (c *Captures) noteDropped(ctx context.Context, t capture.Target, src capture.Source) {
+	_ = src.Close()
+	n := src.Dropped()
+	if n == 0 {
+		return
+	}
+	msg := fmt.Sprintf("%d frames missing from the capture of %s/%s: they came faster than they could be recorded", n, t.Node, t.Iface)
+	c.warn("observer: " + msg)
+	if err := c.run.Note(ctx, msg); err != nil {
+		c.warn(err.Error())
+	}
+}
+
 // record copies frames from src to st's pcap until src fails or the run's
 // budget is spent. A source that ends without being closed is reported.
 func (c *Captures) record(t capture.Target, src capture.Source, st *stream) {
@@ -165,7 +181,6 @@ func (c *Captures) record(t capture.Target, src capture.Source, st *stream) {
 			if !errors.Is(err, ErrTruncated) {
 				c.warn(fmt.Sprintf("observer: capture %s/%s stopped: %v", t.Node, t.Iface, err))
 			}
-			_ = src.Close()
 			return
 		}
 	}

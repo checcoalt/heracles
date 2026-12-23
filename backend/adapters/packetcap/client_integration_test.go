@@ -107,6 +107,39 @@ func TestCaptureLoopback(t *testing.T) {
 	}
 }
 
+// TestDroppedCountsUnreadFrames overflows an unread capture and finds the
+// loss counted once by Close, while a capture read in time reports none. It
+// also checks the buffer exceeds the kernel's default. Needs root.
+func TestDroppedCountsUnreadFrames(t *testing.T) {
+	requireRoot(t)
+	src := openCapture(t, "lo", false)
+	var size int
+	if err := src.(*socketSource).conn.Control(func(fd uintptr) {
+		size, _ = unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_RCVBUF)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if size < recvBuffer {
+		t.Errorf("receive buffer = %d bytes, want at least %d", size, recvBuffer)
+	}
+	// Each probe crosses loopback twice: more than the buffer holds
+	payload := make([]byte, 60000)
+	sendUDP(t, payload, size/len(payload)+1)
+	for range 2 {
+		_ = src.Close()
+	}
+	if src.Dropped() == 0 {
+		t.Error("Dropped = 0 after overflowing the buffer")
+	}
+
+	quiet := openCapture(t, "lo", false)
+	sendUDP(t, []byte("one"), 1)
+	_ = quiet.Close()
+	if got := quiet.Dropped(); got != 0 {
+		t.Errorf("Dropped = %d on a capture that lost nothing", got)
+	}
+}
+
 // TestOpenErrors reports a missing namespace path and a missing interface.
 // Needs root.
 func TestOpenErrors(t *testing.T) {

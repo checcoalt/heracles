@@ -16,15 +16,18 @@ classDiagram
         <<interface>>
         +ReadPacket() Packet
         +Close() error
+        +Dropped() uint64
     }
     class socketSource {
         -iface string
         -file os.File
         -buf, oob bytes
         -closed atomic.Bool
+        -dropped atomic.Uint64
         -logger slog.Logger
         +ReadPacket() Packet
         +Close() error
+        +Dropped() uint64
     }
     class Packet {
         +Data bytes
@@ -99,12 +102,12 @@ flowchart TD
 
 ### Closing
 
-`Close` marks the source closed and closes the file; the runtime poller wakes a pending `ReadPacket`, which then fails with `os.ErrClosed`. The observer closes a source on `Stop`, on `StopTargets` before a node stops, and when a newer `Start` replaces the endpoint's sources.
+`Close` first reads the kernel's count of frames discarded because the socket buffer was full, which `Dropped` then returns. It marks the source closed and closes the file; the runtime poller wakes a pending `ReadPacket`, which then fails with `os.ErrClosed`. The observer closes a source on `Stop`, on `StopTargets` before a node stops, and when a newer `Start` replaces the endpoint's sources.
 
 ## Boundaries
 
 - **Configuration:** none. The capture length is the constant `SnapLen`; the run's limits belong to the observer (see [config reference](../../../config-reference.md)).
-- **Host resources:** one `AF_PACKET` socket per source, which needs `CAP_NET_RAW`, and entering a namespace through `/proc/<pid>/ns/net`, which needs `CAP_SYS_ADMIN`; about 256 KiB of read buffer per open source.
+- **Host resources:** one `AF_PACKET` socket per source, which needs `CAP_NET_RAW`, and entering a namespace through `/proc/<pid>/ns/net`, which needs `CAP_SYS_ADMIN`; about 256 KiB of read buffer per open source. The socket buffer asked for is 4 MiB, used only while frames wait to be read; without `CAP_NET_ADMIN` it stops at `net.core.rmem_max`. A veth at line rate can still overflow it, while a link limited to 1 Gbit/s or less leaves the reader time to keep up.
 - **Logging:** `Open` and `Close` trace at `TRACE`, and a link going down is logged at `DEBUG`, on the logger the opening context carried; the callers log the outcome (see [logging](../logging.md)).
 
 ## Invariants and errors
