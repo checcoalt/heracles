@@ -92,7 +92,9 @@ def test_integer_registers_saturate_out_of_range_values() -> None:
     assert _encode(point, 40000, "ABCD") == ([32767], True)
     assert _encode(point, -40000, "ABCD") == ([0x8000], True)
     assert _encode(_point("hr:0:uint16"), -5, "ABCD") == ([0], True)
-    assert _encode(point, float("nan"), "ABCD")[1] is True
+    assert _encode(point, float("nan"), "ABCD") == ([0], True)
+    assert _encode(point, float("inf"), "ABCD") == ([32767], True)
+    assert _encode(_point("hr:0:float32"), 1e39, "ABCD") == ([0x7F80, 0], True)
     assert _encode(point, 12, "ABCD") == ([12], False)
 
 

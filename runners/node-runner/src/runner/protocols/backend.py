@@ -12,6 +12,7 @@ the type's zero.
 from __future__ import annotations
 
 import abc
+import math
 import time
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -37,6 +38,11 @@ def coerce(value: SignalValue, dtype: SignalDType) -> SignalValue:
     if dtype == "int":
         return int(value)
     return bool(value)
+
+
+def _coerce_read(value: SignalValue, dtype: SignalDType) -> SignalValue:
+    """Coerce a stored value, leaving NaN and infinity to the wire type of an int point."""
+    return coerce(value, dtype) if dtype != "int" or math.isfinite(value) else value
 
 
 def zero(dtype: SignalDType) -> SignalValue:
@@ -88,7 +94,7 @@ class ProcessMemoryBackend(IoBackend):
 
     def read_point(self, ref: PointRef) -> SignalValue:
         """Read ref from process memory; an absent point reads as the type's zero."""
-        return coerce(self._memory.get(ref.name, zero(ref.dtype)), ref.dtype)
+        return _coerce_read(self._memory.get(ref.name, zero(ref.dtype)), ref.dtype)
 
     def write_point(self, ref: PointRef, value: SignalValue) -> None:
         """Write value to ref in process memory, coerced to its dtype."""
@@ -97,7 +103,7 @@ class ProcessMemoryBackend(IoBackend):
     def sample(self, ref: PointRef) -> PointSample:
         """Read a sample with the source's original acquisition age."""
         sample = self._memory.sample(ref.name)
-        return replace(sample, value=coerce(sample.value, ref.dtype))
+        return replace(sample, value=_coerce_read(sample.value, ref.dtype))
 
     def write_sample(
         self,

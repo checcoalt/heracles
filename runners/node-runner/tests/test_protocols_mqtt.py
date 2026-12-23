@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import shutil
 import socket
 import subprocess
@@ -10,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import paho.mqtt.client as paho
@@ -18,9 +19,10 @@ import pysparkplug as spb
 import pytest
 
 from runner.node import NodeError, _build_stack
-from runner.process_memory import ProcessMemory
+from runner.process_memory import PointSample, ProcessMemory
 from runner.protocols import mqtt
 from runner.protocols.backend import ProcessMemoryBackend
+from runner.protocols.base import Faults
 from runner.protocols.mqtt import (
     MqttBrokerStack,
     MqttClientStack,
@@ -30,8 +32,8 @@ from runner.protocols.mqtt import (
     SparkplugStack,
     _parse_point,
     _Point,
-    decode_value,
-    encode_value,
+    decode_payload,
+    encode_sample,
     mosquitto_config,
     mosquitto_password_line,
 )
@@ -78,31 +80,76 @@ def test_parse_point_rejects_wildcards_reserved_and_empty_topics(address: str) -
         _parse_point(address)
 
 
+def _sample(value: float) -> PointSample:
+    """A valid sample of value, acquired at 1000 ms."""
+    return PointSample(value, 1, 1000, 0)
+
+
 def test_plain_payloads_round_trip() -> None:
     """Plain payloads carry the value as text; booleans read the usual spellings."""
-    assert encode_value(21.5, "plain") == b"21.5"
-    assert encode_value(True, "plain") == b"true"
-    assert decode_value(b" 21.5 ", "plain", "real") == 21.5
-    assert decode_value(b"7", "plain", "int") == 7
+    assert encode_sample(_sample(21.5), "plain") == b"21.5"
+    assert encode_sample(_sample(True), "plain") == b"true"
+    assert decode_payload(b" 21.5 ", "plain", "real") == (21.5, None, True)
+    assert decode_payload(b"7", "plain", "int") == (7, None, True)
     for text, value in ((b"ON", True), (b"1", True), (b"false", False), (b"off", False)):
-        assert decode_value(text, "plain", "bool") is value
+        assert decode_payload(text, "plain", "bool") == (value, None, True)
     with pytest.raises(ValueError, match="not a boolean"):
-        decode_value(b"maybe", "plain", "bool")
+        decode_payload(b"maybe", "plain", "bool")
     with pytest.raises(ValueError, match="not a number"):
-        decode_value(b"n/a", "plain", "real")
+        decode_payload(b"n/a", "plain", "real")
 
 
 def test_json_payloads_round_trip() -> None:
-    """JSON payloads are {"value", "timestamp"}; a bare JSON value is read too."""
-    encoded = encode_value(3, "json")
-    assert b'"value": 3' in encoded and b'"timestamp"' in encoded
-    assert decode_value(encoded, "json", "int") == 3
-    assert decode_value(b"4.5", "json", "real") == 4.5
-    assert decode_value(b'{"value": true}', "json", "bool") is True
+    """JSON payloads carry value, timestamps and validity; a bare JSON value is read too."""
+    encoded = encode_sample(_sample(3), "json")
+    assert json.loads(encoded).keys() == {
+        "value",
+        "timestamp",
+        "sample_timestamp",
+        "sequence",
+        "valid",
+    }
+    assert decode_payload(encoded, "json", "int") == (3, 1000, True)
+    assert decode_payload(b"4.5", "json", "real") == (4.5, None, True)
+    assert decode_payload(b'{"value": true, "timestamp": 5}', "json", "bool") == (True, 5, True)
+    assert decode_payload(b'{"value": 1}', "json", "real") == (1.0, None, False)
     with pytest.raises(ValueError, match="not JSON"):
-        decode_value(b"{", "json", "real")
+        decode_payload(b"{", "json", "real")
     with pytest.raises(ValueError, match="no number"):
-        decode_value(b'{"value": "high"}', "json", "real")
+        decode_payload(b'{"value": "high"}', "json", "real")
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("nan")])
+def test_json_carries_a_non_finite_value_as_null(value: float) -> None:
+    """JSON has no Infinity or NaN: the value is null and not valid."""
+    encoded = encode_sample(_sample(value), "json")
+
+    def refuse(constant: str) -> None:
+        raise AssertionError(f"{constant} is not JSON")
+
+    fields = json.loads(encoded, parse_constant=refuse)
+    assert fields["value"] is None and fields["valid"] is False
+
+
+@pytest.mark.parametrize("fmt", ["plain", "json"])
+@pytest.mark.parametrize("payload", [b"inf", b"1e999", b"Infinity", b"[" * 200_000, b"\xff"])
+def test_client_survives_a_bad_message(fmt: str, payload: bytes) -> None:
+    """A payload an int point cannot hold is dropped, and the next one is still received."""
+    memory = ProcessMemory()
+    stack = MqttClientStack(
+        MqttEndpoint("client", "127.0.0.1", 1),
+        ProcessMemoryBackend(memory),
+        {"count": "plant/count:int32:output"},
+        fmt=fmt,
+        session=MqttSession("c"),
+    )
+    message = paho.MQTTMessage(topic=b"plant/count")
+    message.payload = payload
+    stack._on_message(MagicMock(), None, message)
+    assert "count" not in memory.snapshot()
+    message.payload = b"7"
+    stack._on_message(MagicMock(), None, message)
+    assert memory.get("count") == 7
 
 
 def test_client_rejects_a_bad_format_or_a_topic_mapped_twice() -> None:
@@ -686,3 +733,80 @@ def test_broker_log_reports_an_exit_before_running() -> None:
     assert not log.wait_running(timeout=5)
     log.join()
     assert log.tail() == ["Error: address in use"]
+
+
+class _RecordingClient:
+    """Stands for a connected Sparkplug client: keeps its will and what is published."""
+
+    def __init__(self) -> None:
+        """Start with nothing sent."""
+        self.will: spb.Message | None = None
+        self.sent: list[spb.Message] = []
+
+    def set_will(self, message: spb.Message) -> None:
+        """Keep the will of the next connection."""
+        self.will = message
+
+    def publish(self, message: spb.Message, *, include_dtypes: bool = False) -> None:
+        """Encode, as the real client does, and keep a message."""
+        message.payload.encode(include_dtypes=include_dtypes)
+        self.sent.append(message)
+
+
+def _bd_seq(message: spb.Message | None) -> object:
+    """Return the bdSeq of a birth or death."""
+    assert message is not None
+    payload = cast("Any", message.payload)
+    if isinstance(payload, spb.NDeath):
+        return payload.bd_seq_metric.value
+    return next(m.value for m in payload.metrics if m.name == "bdSeq")
+
+
+def test_sparkplug_rebirth_keeps_the_bdseq_of_the_session() -> None:
+    """Births repeat the bdSeq of the session's will; only a new connection moves it."""
+    stack = _sparkplug(1, ProcessMemory(), {"level": "Level"}, "edge", "e")
+    client = _RecordingClient()
+    rebirth = spb.Message(
+        topic=stack._topic("NCMD"),
+        payload=spb.NCmd(
+            timestamp=1, metrics=(mqtt._metric(mqtt._REBIRTH, spb.DataType.BOOLEAN, True),)
+        ),
+        qos=spb.QoS.AT_MOST_ONCE,
+        retain=False,
+    )
+    will: spb.Message | None = stack._death(stack._bd_seq + 1)
+    for session in range(3):
+        client.sent.clear()
+        stack._on_connect(cast("Any", client))
+        stack._on_command(cast("Any", client), rebirth)
+        assert [_bd_seq(m) for m in client.sent] == [session, session]
+        assert _bd_seq(will) == session
+        will = client.will
+    assert will is not None and will.qos == spb.QoS.AT_LEAST_ONCE
+
+
+def test_sparkplug_publishes_an_integer_past_its_type_at_the_limit() -> None:
+    """An int32 metric out of range saturates, so the other metrics still go out."""
+    memory = ProcessMemory()
+    memory.write("count", 2**40)
+    memory.write("level", 1.5)
+    stack = _sparkplug(1, memory, {"count": "Count:int32", "level": "Level"}, "edge", "e")
+    client = _RecordingClient()
+    stack._publish_births(cast("Any", client))
+    values = {m.name: m.value for m in cast("spb.NBirth", client.sent[0].payload).metrics}
+    assert values["Count"] == 2**31 - 1 and values["Level"] == 1.5
+
+
+def test_sparkplug_client_survives_a_malformed_message() -> None:
+    """A payload that is not Sparkplug is dropped, and the next one is still handed over."""
+    client = mqtt._SparkplugClient(MqttSession("host"), Faults("mqtt"))
+    received: list[spb.Message] = []
+    topic = spb.Topic.from_str("spBv1.0/plant/NDATA/edge1")
+    client.subscribe(topic, spb.QoS.AT_MOST_ONCE, lambda _client, m: received.append(m))
+    raw = paho.MQTTMessage(topic=str(topic).encode())
+    raw.payload = b"\xff\xff not protobuf"
+    client._paho._handle_on_message(raw)
+    assert received == []
+    raw.payload = spb.NData(timestamp=1, seq=0, metrics=()).encode()
+    client._paho._handle_on_message(raw)
+    assert len(received) == 1

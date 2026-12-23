@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 import pytest
 from dnp3.core.flags import AnalogQuality, BinaryQuality, CounterQuality
+from dnp3.outstation.outstation import _serialize_analog_input
 
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import ProcessMemoryBackend
@@ -68,12 +69,13 @@ def test_parse_address_rejects_bad_addresses(address: str, match: str) -> None:
 
 
 def test_scale_maps_engineering_values_to_int32_raw() -> None:
-    """An analog travels as round(value / scale), saturated to int32, and reads back raw * scale."""
+    """An analog travels as round(value / scale), unlimited, and reads back raw * scale."""
     point = parse_address("ai:0:0.01")
     assert _to_raw(point, 21.456) == 2146
     assert _from_raw(point, 2146) == pytest.approx(21.46)
-    assert _to_raw(point, 1e12) == 2**31 - 1
-    assert _to_raw(point, float("nan")) == 0
+    assert _to_raw(point, 1e12) == 1e14
+    assert _to_raw(point, float("inf")) == float("inf")
+    assert _to_raw(parse_address("counter:0"), 2**32 + 5) == 5
     assert _to_raw(parse_address("bi:0"), True) is True
 
 
@@ -276,3 +278,30 @@ def test_unchanged_outstation_sync_preserves_existing_quality(group: str) -> Non
             assert int(point.quality) == 6  # Neither stale flag is discarded.
     finally:
         stack.stop()
+
+
+def test_outstation_flags_analogs_that_do_not_fit() -> None:
+    """Past int32 a point reads as the limit with OVER_RANGE; NaN reads offline; others go on."""
+    port = _free_port()
+    plant = ProcessMemory()
+    plant.write("level", float("inf"))
+    plant.write("setpoint", float("nan"))
+    plant.write("trips", 2**32 + 5)
+    scada = ProcessMemory()
+    outstation, master = _pair(port, plant, scada)
+    outstation.start()
+    try:
+        database = outstation._database
+        assert database is not None
+        assert database.analog_outputs[0].quality == AnalogQuality(0)
+        wire = _serialize_analog_input(database.analog_inputs[0])
+        assert wire[0] == AnalogQuality.ONLINE | AnalogQuality.OVER_RANGE
+        master.start()
+        assert _wait_until(lambda: scada.get("trips") == 5)
+        assert scada.get("level") == pytest.approx((2**31 - 1) * 0.01)
+        plant.write("level", 1.0)
+        plant.write("trips", 6)
+        assert _wait_until(lambda: scada.get("trips") == 6 and scada.get("level") == 1.0)
+    finally:
+        master.stop()
+        outstation.stop()

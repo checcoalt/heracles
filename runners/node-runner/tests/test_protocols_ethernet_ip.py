@@ -18,7 +18,6 @@ from runner.protocols.backend import PointRef, ProcessMemoryBackend
 from runner.protocols.base import IpMedium
 from runner.protocols.ethernet_ip import (
     EthernetIpStack,
-    _encodable,
     _LengthGuard,
     _route_options,
 )
@@ -279,17 +278,6 @@ def test_client_drops_the_session_on_any_exchange_failure() -> None:
 # -- client options ------------------------------------------------------------
 
 
-def test_encodable_checks_the_cip_type_range() -> None:
-    """A value is encodable only when it fits its CIP type's wire width."""
-    assert _encodable(127, "SINT")
-    assert not _encodable(128, "SINT")
-    assert _encodable(-32768, "INT")
-    assert not _encodable(2**31, "DINT")
-    assert _encodable(1.5, "REAL")
-    assert not _encodable(1e40, "REAL")
-    assert _encodable(True, "BOOL")
-
-
 def test_route_options_maps_default_empty_and_explicit_routes() -> None:
     """Unset keeps cpppo's default; empty means unrouted; a value is parsed."""
     assert _route_options(None) == {}
@@ -382,10 +370,10 @@ def test_client_stop_returns_against_a_silent_peer() -> None:
         assert time.monotonic() - begun < 2.0
 
 
-def test_client_skips_only_an_unencodable_output_and_logs_once(
+def test_client_saturates_an_out_of_range_output_and_logs_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An out-of-range output skips that tag's write, not the others', and logs per change."""
+    """An out-of-range output is written at its type's limit, logged once per change."""
     port = _free_port()
     signals = {"big": "Big:DINT:output", "small": "Small:DINT:output"}
     server_memory = ProcessMemory()
@@ -404,18 +392,18 @@ def test_client_skips_only_an_unencodable_output_and_logs_once(
         signals,
         interval=0.05,
     )
-    caplog.set_level(logging.INFO, logger="runner.protocols.ethernet_ip")
+    caplog.set_level(logging.INFO, logger="runner.protocols.base")
     server.start()
     client.start()
     try:
         assert _wait_until(lambda: server_memory.get("small") == 7)
+        assert _wait_until(lambda: server_memory.get("big") == 2**31 - 1)
         time.sleep(0.3)  # several more polls
-        skipped = [r for r in caplog.records if "does not fit" in r.getMessage()]
-        assert len(skipped) == 1
-        assert not server_memory.get("big")  # still the served default
+        messages = [r.getMessage() for r in caplog.records]
+        assert messages.count("ethernet_ip point failed") == 1
         client_memory.write("big", 5)
         assert _wait_until(lambda: server_memory.get("big") == 5)
-        assert any("fits its CIP type again" in r.getMessage() for r in caplog.records)
+        assert any(r.getMessage() == "ethernet_ip point recovered" for r in caplog.records)
     finally:
         client.stop()
         server.stop()

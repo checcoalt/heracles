@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -52,6 +53,7 @@ from runner.protocols.base import (
     EventLoopThread,
     PeriodicThread,
     ProtocolStack,
+    saturate,
 )
 
 _logger = logging.getLogger(__name__)
@@ -79,8 +81,10 @@ _MAX_INDEX = 65535
 COMMAND_MODES = ("direct", "sbo")
 #: The control codes that turn a binary output on; the others turn it off.
 _ON_CODES = frozenset({OperationType.LATCH_ON, OperationType.PULSE_ON})
-#: The 32-bit signed range analogs travel in (g30v1, g40v1).
+#: The 32-bit signed range an analog command carries (g41v1).
 _INT32 = (-(2**31), 2**31 - 1)
+#: A counter is 32 bits and rolls over to 0.
+_COUNTER_MODULUS = 2**32
 
 
 @dataclass(frozen=True)
@@ -140,13 +144,28 @@ def parse_address(address: str) -> Dnp3Point:
 
 
 def _to_raw(point: Dnp3Point, value: SignalValue) -> SignalValue:
-    """Turn a backend value into its wire value: raw = value / scale, saturated to int32."""
+    """Turn a backend value into its wire value: raw = value / scale, rounded, for an analog.
+
+    A counter rolls over at 32 bits, and holds 0 for NaN or infinity. An
+    analog may lie outside int32, or be NaN or infinite: what sends it decides.
+    """
+    if point.group == "counter":
+        return int(value) % _COUNTER_MODULUS if math.isfinite(value) else 0
     if point.group not in _ANALOG:
         return value
     raw = float(value) / point.scale
-    if raw != raw:
-        return 0
-    return min(max(round(raw), _INT32[0]), _INT32[1])
+    return float(round(raw)) if math.isfinite(raw) else raw
+
+
+def _served_analog(raw: float) -> tuple[float, AnalogQuality]:
+    """Return the value and quality an outstation holds for a raw analog.
+
+    The library sends a value outside int32 as the limit with OVER_RANGE. NaN,
+    which it refuses, is held as 0 with ONLINE clear: the point has no value.
+    """
+    if math.isnan(raw):
+        return 0.0, AnalogQuality(0)
+    return raw, AnalogQuality.ONLINE
 
 
 def _from_raw(point: Dnp3Point, raw: float) -> SignalValue:
@@ -187,16 +206,16 @@ def _add_point(database: Database, point: Dnp3Point, raw: SignalValue) -> None:
             quality=BinaryQuality.ONLINE,
         )
     elif point.group == "ai":
+        number, quality = _served_analog(raw)
         database.add_analog_input(
             point.index,
             AnalogInputConfig(event_class=_EVENT_CLASS["ai"]),
-            value=float(raw),
-            quality=AnalogQuality.ONLINE,
+            value=number,
+            quality=quality,
         )
     elif point.group == "ao":
-        database.add_analog_output(
-            point.index, AnalogOutputConfig(), value=float(raw), quality=AnalogQuality.ONLINE
-        )
+        number, quality = _served_analog(raw)
+        database.add_analog_output(point.index, AnalogOutputConfig(), value=number, quality=quality)
     else:
         database.add_counter(
             point.index,
@@ -509,9 +528,9 @@ class Dnp3Stack(ProtocolStack):
         elif point.group == "bo":
             database.update_binary_output(point.index, value=bool(raw))
         elif point.group == "ai":
-            database.update_analog_input(point.index, value=float(raw))
+            database.update_analog_input(point.index, *_served_analog(raw))
         elif point.group == "ao":
-            database.update_analog_output(point.index, value=float(raw))
+            database.update_analog_output(point.index, *_served_analog(raw))
         else:
             database.update_counter(point.index, value=int(raw))
 
@@ -568,7 +587,8 @@ class Dnp3Stack(ProtocolStack):
                     point.index, ControlCode.LATCH_ON if value else ControlCode.LATCH_OFF
                 )
             else:
-                builder.add_analog(point.index, float(_to_raw(point, value)))
+                # A command carries no quality flag, so its value stops at the int32 limits
+                builder.add_analog(point.index, float(saturate(_to_raw(point, value), *_INT32)[0]))
             if self._command_mode == "sbo":
                 await runner.request(master.build_select(builder.build_select()))
                 await runner.request(master.build_operate(builder.build_operate()))

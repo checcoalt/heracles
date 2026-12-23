@@ -23,6 +23,7 @@ from runner.protocols.enip_io import (
     check_forward_open,
     decode_packet,
     encode_packet,
+    fit_value,
     timeout_multiplier,
 )
 from runner.protocols.ethernet_ip import EthernetIpStack, ImplicitIo
@@ -46,17 +47,29 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> bool:
 
 
 def test_assembly_lays_tags_out_by_name_little_endian() -> None:
-    """Tags sit in tag-name order, each in its CIP size, little-endian; integers saturate."""
+    """Tags sit in tag-name order, each in its CIP size, little-endian."""
     layout = AssemblyLayout.of(
         [("Speed", "INT"), ("Level", "REAL"), ("Run", "BOOL"), ("Count", "DINT")]
     )
     assert [t for t, _ in layout.members] == ["Count", "Level", "Run", "Speed"]
     assert layout.size == 4 + 4 + 1 + 2
-    data = layout.encode({"Count": 70000, "Level": 1.5, "Run": True, "Speed": 40000})
+    data = layout.encode({"Count": 70000, "Level": 1.5, "Run": True, "Speed": 32767})
     assert data == struct.pack("<ifBh", 70000, 1.5, 1, 32767)
     assert layout.decode(data) == {"Count": 70000, "Level": 1.5, "Run": True, "Speed": 32767}
     with pytest.raises(ValueError, match="bytes"):
         layout.decode(data[:-1])
+
+
+def test_values_fit_their_cip_type() -> None:
+    """Integers saturate and a REAL overflows to infinity, so every value packs."""
+    inf = float("inf")
+    assert fit_value(40000, "INT") == (32767, True)
+    assert fit_value(-inf, "DINT") == (-(2**31), True)
+    assert fit_value(float("nan"), "SINT") == (0, True)
+    assert fit_value(1e39, "REAL") == (inf, True)
+    assert fit_value(2, "BOOL") == (True, False)
+    layout = AssemblyLayout.of([("Level", "REAL")])
+    assert layout.encode({"Level": inf}) == struct.pack("<f", inf)
 
 
 def test_packets_round_trip_with_and_without_run_idle() -> None:

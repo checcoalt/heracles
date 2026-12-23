@@ -188,6 +188,22 @@ thread survives a failing read of the data table: that cycle sends nothing, with
 failures, so the scanner times the connection out as it would a stalled device. The MQTT broker's
 output is read from a pipe, logged at DEBUG, and only its last 64 lines are kept for its errors.
 
+A value its wire type cannot hold never stops a stack. An integer stops at its type's limit and a
+32-bit float overflows to infinity, with one WARN when that starts and one INFO when it ends (DNP3
+logs nothing). Protocols that carry a quality report it:
+
+| Protocol | Value past the type's range | NaN on an integer |
+| :--- | :--- | :--- |
+| DNP3 | the int32 limit with `OVER_RANGE`; a counter rolls over at 32 bits | 0 with `ONLINE` clear |
+| OPC UA | the limit, `Uncertain_EngineeringUnitsExceeded`; a client writes the limit | null, `Bad_OutOfRange`; a client writes nothing |
+| MQTT, JSON | infinity is `null` with `valid` false | `null` with `valid` false |
+| MQTT, Sparkplug B | the metric type's limit | 0 |
+| Modbus, EtherNet/IP | the limit | 0 |
+
+Modbus and EtherNet/IP leave this conversion to the device, and real devices differ: stopping at the
+limit is Heracles's choice. An MQTT message a client cannot decode is dropped with one WARN per point
+or topic, and the session goes on. A Sparkplug B rebirth repeats the `bdSeq` of the session's will.
+
 ## Boundaries
 
 ```mermaid

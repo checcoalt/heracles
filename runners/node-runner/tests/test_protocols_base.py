@@ -12,6 +12,8 @@ from runner.protocols.base import (
     EventLoopThread,
     PeriodicThread,
     parse_qualifiers,
+    saturate,
+    to_float32,
 )
 
 
@@ -307,3 +309,32 @@ def test_event_loop_stop_closes_the_loop() -> None:
     loop.stop()
     assert inner.is_closed()
     assert not loop.running
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (12.6, (13, False)),
+        (127.4, (127, False)),
+        (128, (127, True)),
+        (-1e300, (-128, True)),
+        (float("inf"), (127, True)),
+        (float("-inf"), (-128, True)),
+        (float("nan"), (0, True)),
+    ],
+)
+def test_saturate_rounds_into_the_range(value: float, expected: tuple[int, bool]) -> None:
+    """A value rounds, stops at the range's limits, and NaN becomes 0; both are flagged."""
+    assert saturate(value, -128, 127) == expected
+
+
+def test_saturate_keeps_a_large_integer_exact() -> None:
+    """An integer beyond a double's 53 bits is not rounded through one."""
+    assert saturate(2**63 - 1, -(2**63), 2**63 - 1) == (2**63 - 1, False)
+
+
+def test_to_float32_overflows_to_infinity() -> None:
+    """A finite value past single precision becomes infinity, flagged; infinity itself is not."""
+    assert to_float32(1.5) == (1.5, False)
+    assert to_float32(-1e39) == (float("-inf"), True)
+    assert to_float32(float("inf")) == (float("inf"), False)

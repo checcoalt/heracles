@@ -43,6 +43,8 @@ from runner.protocols.base import (
     IpMedium,
     PeriodicThread,
     ProtocolStack,
+    saturate,
+    to_float32,
 )
 
 _logger = logging.getLogger(__name__)
@@ -440,26 +442,21 @@ def _encode(point: _Point, value: SignalValue, byte_order: ByteOrder) -> tuple[_
     """Encode a backend value as the point's cells, in ``byte_order``.
 
     A register value is ``value / scale``, rounded for an integer type and
-    saturated to its range, as a PLC's scaling block does. Returns the cells
+    saturated to its range (Modbus defines no conversion). Returns the cells
     and whether the value had to be saturated.
     """
     if point.dtype == _BIT_TYPE:
         return [bool(value)], False
     fmt = _REGISTER_FORMATS[point.dtype]
     raw = float(value) / point.scale
-    saturated = False
-    if point.dtype != "float32":
+    wire: float
+    if point.dtype == "float32":
+        wire, saturated = to_float32(raw)
+    else:
         bits = struct.calcsize(fmt) * 8
         low, high = (0, 2**bits - 1) if fmt.isupper() else (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1)
-        # NaN and infinities saturate too: an integer register cannot hold them.
-        rounded = (
-            round(raw) if raw == raw and abs(raw) != float("inf") else (high if raw > 0 else low)
-        )
-        clamped = min(max(rounded, low), high)
-        saturated = clamped != rounded or raw != raw
-        packed = struct.pack(">" + fmt, clamped)
-    else:
-        packed = struct.pack(">f", raw)
+        wire, saturated = saturate(raw, low, high)
+    packed = struct.pack(">" + fmt, wire)
     ordered = bytes(packed[i] for i in _BYTE_PERMUTATIONS[byte_order][len(packed)])
     return [int.from_bytes(ordered[i : i + 2], "big") for i in range(0, len(ordered), 2)], saturated
 

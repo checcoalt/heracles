@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from runner.process_memory import SignalValue
+from runner.protocols.base import saturate, to_float32
 
 _logger = logging.getLogger(__name__)
 
@@ -57,6 +58,16 @@ EXT_OUT_OF_CONNECTIONS = 0x0113
 MAX_CONNECTIONS = 32
 
 
+def fit_value(value: SignalValue, cip_type: str) -> tuple[SignalValue, bool]:
+    """Fit a backend value to its CIP type; return it and whether it did not fit."""
+    if cip_type == "BOOL":
+        return bool(value), False
+    if cip_type == "REAL":
+        return to_float32(value)
+    bits = struct.calcsize(_FORMATS[cip_type]) * 8
+    return saturate(value, -(2 ** (bits - 1)), 2 ** (bits - 1) - 1)
+
+
 @dataclass(frozen=True)
 class AssemblyLayout:
     """An assembly's tags, in tag-name order, with their CIP types."""
@@ -74,22 +85,8 @@ class AssemblyLayout:
         return sum(struct.calcsize(_FORMATS[t]) for _, t in self.members)
 
     def encode(self, values: Mapping[str, SignalValue]) -> bytes:
-        """Encode each member's value (a missing one as zero), saturating integers to their type."""
-        out = bytearray()
-        for tag, cip_type in self.members:
-            value = values.get(tag, 0)
-            fmt = _FORMATS[cip_type]
-            if cip_type == "REAL":
-                out += struct.pack(fmt, float(value))
-                continue
-            if cip_type == "BOOL":
-                out += struct.pack(fmt, 1 if value else 0)
-                continue
-            bits = struct.calcsize(fmt) * 8
-            low, high = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
-            number = float(value)
-            out += struct.pack(fmt, 0 if number != number else min(max(round(number), low), high))
-        return bytes(out)
+        """Encode each member's value (a missing one as zero), already fitted by `fit_value`."""
+        return b"".join(struct.pack(_FORMATS[t], values.get(tag, 0)) for tag, t in self.members)
 
     def decode(self, data: bytes) -> dict[str, SignalValue]:
         """Decode an assembly's bytes into each member's value.

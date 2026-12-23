@@ -737,19 +737,44 @@ def test_stack_rejects_an_unknown_mode() -> None:
         _client_stack(1, ProcessMemory(), {}, mode="push")
 
 
-def test_server_saturates_a_value_outside_its_integer_type() -> None:
-    """A backend value past an Int16 node's range is served at the type's limit."""
+@pytest.mark.parametrize(
+    ("value", "address", "expected", "status"),
+    [
+        (70000, "ns=2;s=V:int16", 32767, "UncertainEngineeringUnitsExceeded"),
+        (float("-inf"), "ns=2;s=V:int16:output", -32768, "UncertainEngineeringUnitsExceeded"),
+        (float("nan"), "ns=2;s=V:int16:output", None, "BadOutOfRange"),
+        (1e39, "ns=2;s=V:float", float("inf"), "UncertainEngineeringUnitsExceeded"),
+        (12, "ns=2;s=V:int16", 12, "Good"),
+    ],
+)
+def test_server_flags_a_value_outside_its_type(
+    value: float, address: str, expected: float | None, status: str
+) -> None:
+    """A value past its node's type is served at the limit, Uncertain; NaN on an integer is Bad.
+
+    The sync goes on: a client's later write still reaches the backend.
+    """
     port = _free_port()
     memory = ProcessMemory()
-    memory.write("count", 70000)
-    server = _server_stack(port, memory, {"count": "ns=2;s=Count:int16"})
+    memory.write("v", value)
+    server = _server_stack(port, memory, {"v": address})
 
-    async def read(client: Client) -> object:
-        return await client.get_node("ns=2;s=Count").read_value()
+    async def read(client: Client) -> tuple[object, str]:
+        data = await client.get_node("ns=2;s=V").read_data_value(raise_on_bad_status=False)
+        return data.Value.Value, data.StatusCode.name
 
     server.start()
     try:
-        assert _wait_until(lambda: _inspect(f"opc.tcp://127.0.0.1:{port}", read) == 32767)
+        assert _wait_until(
+            lambda: _inspect(f"opc.tcp://127.0.0.1:{port}", read) == (expected, status)
+        )
+        if address.endswith(":output"):
+
+            async def write(client: Client) -> None:
+                await client.get_node("ns=2;s=V").write_value(ua.Variant(7, ua.VariantType.Int16))
+
+            _inspect(f"opc.tcp://127.0.0.1:{port}", write)
+            assert _wait_until(lambda: memory.get("v") == 7)
     finally:
         server.stop()
 

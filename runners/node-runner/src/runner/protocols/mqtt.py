@@ -33,7 +33,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -41,13 +41,15 @@ from typing import Any, cast
 import paho.mqtt.client as paho
 import pysparkplug as spb
 
-from runner.process_memory import SignalValue
+from runner.process_memory import PointSample, SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce
 from runner.protocols.base import (
     DEFAULT_INTERVAL,
+    Faults,
     PeriodicThread,
     ProtocolStack,
     parse_qualifiers,
+    saturate,
 )
 
 _logger = logging.getLogger(__name__)
@@ -137,23 +139,40 @@ def _parse_point(address: str) -> _Point:
     return _Point(head, type_name, direction)
 
 
-def encode_value(value: SignalValue, fmt: str) -> bytes:
-    """Encode a backend value as a plain or JSON payload."""
+def encode_sample(sample: PointSample, fmt: str) -> bytes:
+    """Encode a backend sample as a plain or JSON payload.
+
+    JSON has no NaN or infinity (RFC 8259): such a value is null and not valid.
+    """
+    value = sample.value
     if fmt == "json":
-        return json.dumps({"value": value, "timestamp": int(time.time() * 1000)}).encode()
+        finite = math.isfinite(value)
+        return json.dumps(
+            {
+                "value": value if finite else None,
+                "timestamp": int(time.time() * 1000),
+                "sample_timestamp": sample.timestamp_ms,
+                "sequence": sample.sequence,
+                "valid": sample.valid and finite,
+            }
+        ).encode()
     if isinstance(value, bool):
         return b"true" if value else b"false"
     return str(value).encode()
 
 
-def decode_value(payload: bytes, fmt: str, dtype: SignalDType) -> SignalValue:
-    """Decode a plain or JSON payload into a value of dtype.
+def decode_payload(
+    payload: bytes, fmt: str, dtype: SignalDType
+) -> tuple[SignalValue, int | None, bool]:
+    """Decode a plain or JSON payload into a value of dtype, its timestamp (ms) and its validity.
 
     A JSON payload is an object with a ``value`` or a bare JSON value; a plain
-    one is a number or, for a boolean, true/false/on/off/1/0.
+    one is a number or, for a boolean, true/false/on/off/1/0. An object without
+    a usable timestamp is not valid.
 
     Raises:
         ValueError: if the payload holds no value of dtype.
+        OverflowError: if its value is too large for dtype.
     """
     text = payload.decode("utf-8", errors="replace").strip()
     if fmt == "json":
@@ -164,41 +183,24 @@ def decode_value(payload: bytes, fmt: str, dtype: SignalDType) -> SignalValue:
         raw = parsed.get("value") if isinstance(parsed, dict) else parsed
         if not isinstance(raw, (bool, int, float)):
             raise ValueError(f"payload {text!r} carries no number or boolean")
-        return coerce(raw, dtype)
+        value = coerce(raw, dtype)
+        if not isinstance(parsed, dict):
+            return value, None, True
+        timestamp = parsed.get("sample_timestamp", parsed.get("timestamp"))
+        if not isinstance(timestamp, (int, float)) or not math.isfinite(timestamp):
+            return value, None, False
+        return value, int(timestamp), parsed.get("valid", True) is True
     if dtype == "bool":
         lowered = text.lower()
         if lowered in ("true", "on", "1"):
-            return True
+            return True, None, True
         if lowered in ("false", "off", "0"):
-            return False
+            return False, None, True
         raise ValueError(f"payload {text!r} is not a boolean")
     try:
-        return coerce(float(text), dtype)
+        return coerce(float(text), dtype), None, True
     except ValueError as error:
         raise ValueError(f"payload {text!r} is not a number") from error
-
-
-class _Faults:
-    """Logs each point's fault, or its recovery, once per change of state."""
-
-    def __init__(self) -> None:
-        """Start with no point faulty."""
-        self._faults: dict[str, str] = {}
-        self._lock = threading.Lock()
-
-    def report(self, point: str, fault: str | None) -> None:
-        """Record point's current fault, or None when it is healthy."""
-        with self._lock:
-            if self._faults.get(point) == fault:
-                return
-            if fault is None:
-                del self._faults[point]
-            else:
-                self._faults[point] = fault
-        if fault is None:
-            _logger.info("mqtt point recovered", extra={"point": point})
-        else:
-            _logger.warning("mqtt point failed", extra={"point": point, "error": fault})
 
 
 def mosquitto_password_line(user: str, password: str) -> str:
@@ -457,7 +459,7 @@ class MqttClientStack(ProtocolStack):
             raise ValueError("refresh_interval must be finite and non-negative")
         self._refresh_interval = refresh_interval
         self._published_at: dict[str, float] = {}
-        self._faults = _Faults()
+        self._faults = Faults("mqtt")
         self._client: paho.Client | None = None
         self._loop_started = False
         self._connected = threading.Event()
@@ -499,20 +501,9 @@ class MqttClientStack(ProtocolStack):
             )
             if name in self._published and self._published[name] == value and not refresh:
                 continue
-            payload = encode_value(value, self._fmt)
-            if self._fmt == "json":
-                payload = json.dumps(
-                    {
-                        "value": value,
-                        "timestamp": int(time.time() * 1000),
-                        "sample_timestamp": sample.timestamp_ms,
-                        "sequence": sample.sequence,
-                        "valid": sample.valid,
-                    }
-                ).encode()
             info = client.publish(
                 point.name,
-                payload,
+                encode_sample(sample, self._fmt),
                 qos=self._session.qos,
                 retain=self._session.retain,
             )
@@ -571,27 +562,19 @@ class MqttClientStack(ProtocolStack):
     def _on_message(
         self, _client: paho.Client, _userdata: object, message: paho.MQTTMessage
     ) -> None:
-        """Write a subscribed topic's value to its output point; a bad payload fails it alone."""
+        """Write a subscribed topic's value to its output point.
+
+        A payload it cannot use is only reported: an exception would end paho's network thread.
+        """
         name = self._by_topic.get(message.topic)
         if name is None:
             return
         point = self._points[name]
         try:
-            value = decode_value(message.payload, self._fmt, point.dtype)
-        except ValueError as error:
+            value, timestamp_ms, valid = decode_payload(message.payload, self._fmt, point.dtype)
+        except Exception as error:
             self._faults.report(name, str(error))
             return
-        timestamp_ms = None
-        valid = True
-        if self._fmt == "json":
-            metadata = json.loads(message.payload)
-            if isinstance(metadata, dict):
-                timestamp = metadata.get("sample_timestamp", metadata.get("timestamp"))
-                valid = metadata.get("valid", True) is True
-                if isinstance(timestamp, (int, float)) and math.isfinite(timestamp):
-                    timestamp_ms = int(timestamp)
-                else:
-                    valid = False
         self._backend.write_sample(
             PointRef(name, point.dtype), value, timestamp_ms=timestamp_ms, valid=valid
         )
@@ -675,8 +658,9 @@ class _SparkplugClient:
     announced its metrics. pysparkplug still builds and reads every message.
     """
 
-    def __init__(self, session: MqttSession) -> None:
+    def __init__(self, session: MqttSession, faults: Faults) -> None:
         """Build the paho client for ``session``; nothing is sent until :meth:`connect`."""
+        self._faults = faults
         self._session = session
         self._paho = _paho_client(session)
         self._subscriptions: dict[str, spb.QoS] = {}
@@ -697,13 +681,21 @@ class _SparkplugClient:
         """Hand every message on ``topic`` to ``callback``, decoded; renewed on each connection."""
 
         def on_message(_client: paho.Client, _userdata: object, raw: paho.MQTTMessage) -> None:
-            """Decode ``raw`` against its edge node's or device's birth, which it may be."""
-            parsed = spb.Topic.from_str(raw.topic)
-            key = (parsed.group_id, parsed.edge_node_id, parsed.device_id)
-            message = spb.Message.from_mqtt_message(raw, birth=self._births.get(key))
-            if isinstance(message.payload, (spb.NBirth, spb.DBirth)):
-                self._births[key] = message.payload
-            callback(self, message)
+            """Decode ``raw`` against its edge node's or device's birth, which it may be.
+
+            A message that fails is only reported: an exception would end paho's network thread.
+            """
+            try:
+                parsed = spb.Topic.from_str(raw.topic)
+                key = (parsed.group_id, parsed.edge_node_id, parsed.device_id)
+                message = spb.Message.from_mqtt_message(raw, birth=self._births.get(key))
+                if isinstance(message.payload, (spb.NBirth, spb.DBirth)):
+                    self._births[key] = message.payload
+                callback(self, message)
+            except Exception as error:
+                self._faults.report(raw.topic, repr(error))
+                return
+            self._faults.report(raw.topic, None)
 
         self._paho.message_callback_add(str(topic), on_message)
         self._subscriptions[str(topic)] = qos
@@ -764,6 +756,13 @@ class _SparkplugClient:
         self._paho.loop_stop()
 
 
+def _metric(name: str, datatype: spb.DataType, value: SignalValue) -> spb.Metric:
+    """Return a metric stamped now."""
+    return spb.Metric(
+        timestamp=spb.get_current_timestamp(), name=name, datatype=datatype, value=value
+    )
+
+
 class SparkplugStack(ProtocolStack):
     """A Sparkplug B edge node or host application over MQTT 3.1.1 or 5.
 
@@ -805,11 +804,13 @@ class SparkplugStack(ProtocolStack):
         self._session = session
         self._interval = interval
         self._sent: dict[str, SignalValue] = {}
-        self._faults = _Faults()
+        self._faults = Faults("mqtt")
         self._client: _SparkplugClient | None = None
         self._connected = threading.Event()
-        self._bd_seq = 0
+        # The bdSeq of the current session; the first connection makes it 0
+        self._bd_seq = -1
         self._seq = 0
+        # Held while a birth or data goes out, so no data slips into a rebirth
         self._lock = threading.Lock()
         self._worker: PeriodicThread | None = None
 
@@ -822,38 +823,67 @@ class SparkplugStack(ProtocolStack):
 
     # -- namespace ---------------------------------------------------------
 
-    def _topic(self, kind: str, device: bool = True) -> spb.Topic:
-        """Return the edge node's (or its device's) topic of message type kind."""
-        device_id = self._identity.device_id if device and self._identity.device_id else None
+    def _topic(self, kind: str) -> spb.Topic:
+        """Return the topic of message type kind: the device's for a D kind, else the node's."""
         return spb.Topic(
             message_type=spb.MessageType(kind),
             group_id=self._identity.group_id,
             edge_node_id=self._identity.edge_node_id,
-            device_id=device_id,
+            device_id=(self._identity.device_id or None) if kind[0] == "D" else None,
         )
 
     def _kind(self, node: str, device: str) -> str:
         """Pick the node-level or device-level message type."""
         return device if self._identity.device_id else node
 
-    def _metric(self, name: str, value: SignalValue | None = None) -> spb.Metric:
-        """Return point name's metric now, with value or the backend's."""
+    def _read(self, name: str) -> SignalValue:
+        """Return a point's backend value, fitted to its integer type when it has one."""
         point = self._points[name]
-        if value is None:
-            value = self._backend.read_point(PointRef(name, point.dtype))
-        return spb.Metric(
-            timestamp=spb.get_current_timestamp(),
-            name=point.name,
-            datatype=point.datatype,
-            value=value,
+        value = self._backend.read_point(PointRef(name, point.dtype))
+        if point.dtype != "int":
+            return value
+        limit = 2**31 if point.datatype == spb.DataType.INT32 else 2**63
+        fitted, saturated = saturate(value, -limit, limit - 1)
+        self._faults.report(
+            f"publish:{name}", "value saturated to its metric type" if saturated else None
+        )
+        return fitted
+
+    def _publish(self, client: _SparkplugClient, kind: str, metrics: Iterable[spb.Metric]) -> None:
+        """Publish metrics as one message of type kind; births and data take a sequence number."""
+        message_type = spb.MessageType(kind)
+        fields: dict[str, Any] = {
+            "timestamp": spb.get_current_timestamp(),
+            "metrics": tuple(metrics),
+        }
+        if kind not in ("NCMD", "DCMD"):
+            fields["seq"] = self._seq
+            self._seq = (self._seq + 1) % 256
+        client.publish(
+            spb.Message(
+                topic=self._topic(kind),
+                payload=cast("Any", message_type.payload)(**fields),
+                qos=spb.QoS.AT_MOST_ONCE,
+                retain=False,
+            ),
+            include_dtypes=True,
         )
 
-    def _next_seq(self) -> int:
-        """Return the next message sequence number, 0 to 255."""
+    def _publish_changed(self, client: _SparkplugClient, kind: str, names: Iterable[str]) -> None:
+        """Publish the named points whose value changed since it was last sent, in one message."""
         with self._lock:
-            seq = self._seq
-            self._seq = (self._seq + 1) % 256
-            return seq
+            values = {name: self._read(name) for name in names}
+            changed = {n: v for n, v in values.items() if self._sent.get(n) != v}
+            if changed:
+                self._publish(client, kind, self._metrics(changed))
+                self._sent.update(changed)
+
+    def _metrics(self, values: Mapping[str, SignalValue]) -> list[spb.Metric]:
+        """Return the metric of each point with its value."""
+        return [
+            _metric(self._points[name].name, self._points[name].datatype, value)
+            for name, value in values.items()
+        ]
 
     # -- connection --------------------------------------------------------
 
@@ -864,13 +894,15 @@ class SparkplugStack(ProtocolStack):
         """
         if self._client is None and not self._connect():
             return False
-        if not self._connected.is_set():
+        client = self._client
+        if client is None or not self._connected.is_set():
             return True
         try:
             if self._identity.role == "edge":
-                self._publish_data()
+                self._publish_changed(client, self._kind("NDATA", "DDATA"), self._points)
             else:
-                self._send_commands()
+                commands = [n for n, p in self._points.items() if p.direction == "input"]
+                self._publish_changed(client, self._kind("NCMD", "DCMD"), commands)
         except spb.MQTTError as error:
             # A publish raced a lost connection; paho reconnects and rebirths
             _logger.debug("sparkplug publish failed", extra={"error": str(error)})
@@ -878,26 +910,15 @@ class SparkplugStack(ProtocolStack):
 
     def _connect(self) -> bool:
         """Build the client, set its will, subscribe and connect; False if the broker is down."""
-        client = _SparkplugClient(self._session)
+        client = _SparkplugClient(self._session, self._faults)
         if self._identity.role == "edge":
-            client.set_will(self._death())
-            client.subscribe(
-                self._topic(self._kind("NCMD", "DCMD")), spb.QoS.AT_LEAST_ONCE, self._on_command
-            )
-            if self._identity.device_id:
-                client.subscribe(
-                    self._topic("NCMD", device=False), spb.QoS.AT_LEAST_ONCE, self._on_command
-                )
+            client.set_will(self._death(self._bd_seq + 1))
+            for kind in {"NCMD", self._kind("NCMD", "DCMD")}:
+                client.subscribe(self._topic(kind), spb.QoS.AT_LEAST_ONCE, self._on_command)
         else:
             client.set_will(self._state(online=False))
             for kind in ("NBIRTH", "NDATA", "DBIRTH", "DDATA"):
-                topic = spb.Topic(
-                    message_type=spb.MessageType(kind),
-                    group_id=self._identity.group_id,
-                    edge_node_id=self._identity.edge_node_id,
-                    device_id=(self._identity.device_id or None) if kind[0] == "D" else None,
-                )
-                client.subscribe(topic, spb.QoS.AT_MOST_ONCE, self._on_data)
+                client.subscribe(self._topic(kind), spb.QoS.AT_MOST_ONCE, self._on_data)
         try:
             client.connect(
                 self._endpoint.host,
@@ -913,133 +934,52 @@ class SparkplugStack(ProtocolStack):
 
     def _on_connect(self, client: _SparkplugClient) -> None:
         """Announce the session on each (re)connection: births for an edge, STATE for a host."""
-        self._sent.clear()
         if self._identity.role == "edge":
+            # This session's will carried the next bdSeq; the following one's must differ again
+            self._bd_seq = (self._bd_seq + 1) % 256
             self._publish_births(client)
-            # The next connection's will carries the next bdSeq, as its births will
-            with self._lock:
-                self._bd_seq = (self._bd_seq + 1) % 256
-            client.set_will(self._death())
+            client.set_will(self._death(self._bd_seq + 1))
         else:
+            with self._lock:
+                self._sent.clear()
             client.publish(self._state(online=True))
             # A host that joins after the edge node's births asks for them again
-            client.publish(
-                spb.Message(
-                    topic=self._topic("NCMD", device=False),
-                    payload=spb.NCmd(
-                        timestamp=spb.get_current_timestamp(),
-                        metrics=(
-                            spb.Metric(
-                                timestamp=spb.get_current_timestamp(),
-                                name=_REBIRTH,
-                                datatype=spb.DataType.BOOLEAN,
-                                value=True,
-                            ),
-                        ),
-                    ),
-                    qos=spb.QoS.AT_MOST_ONCE,
-                    retain=False,
-                ),
-                include_dtypes=True,
-            )
+            self._publish(client, "NCMD", [_metric(_REBIRTH, spb.DataType.BOOLEAN, True)])
         self._connected.set()
 
     # -- edge node ---------------------------------------------------------
 
-    def _death(self) -> spb.Message:
-        """Return the NDEATH will carrying the current bdSeq."""
+    def _death(self, bd_seq: int) -> spb.Message:
+        """Return the NDEATH pairing with the births of session bd_seq, modulo 256."""
         return spb.Message(
-            topic=self._topic("NDEATH", device=False),
+            topic=self._topic("NDEATH"),
             payload=spb.NDeath(
-                timestamp=spb.get_current_timestamp(), bd_seq_metric=self._bd_seq_metric()
+                timestamp=spb.get_current_timestamp(),
+                bd_seq_metric=_metric("bdSeq", spb.DataType.INT64, bd_seq % 256),
             ),
-            qos=spb.QoS.AT_MOST_ONCE,
+            qos=spb.QoS.AT_LEAST_ONCE,
             retain=False,
         )
 
-    def _bd_seq_metric(self) -> spb.Metric:
-        """Return the bdSeq metric pairing a birth with its death."""
-        return spb.Metric(
-            timestamp=spb.get_current_timestamp(),
-            name="bdSeq",
-            datatype=spb.DataType.INT64,
-            value=self._bd_seq,
-        )
-
     def _publish_births(self, client: _SparkplugClient) -> None:
-        """Publish the NBIRTH (and DBIRTH) announcing every metric, from seq 0."""
+        """Publish the NBIRTH (and DBIRTH) announcing every metric, from seq 0.
+
+        A rebirth keeps the session's bdSeq, which its will carries too.
+        """
         with self._lock:
             self._seq = 0
-        node_metrics = [
-            self._bd_seq_metric(),
-            spb.Metric(
-                timestamp=spb.get_current_timestamp(),
-                name=_REBIRTH,
-                datatype=spb.DataType.BOOLEAN,
-                value=False,
-            ),
-        ]
-        metrics = [self._metric(name) for name in self._points]
-        if not self._identity.device_id:
-            node_metrics.extend(metrics)
-        client.publish(
-            spb.Message(
-                topic=self._topic("NBIRTH", device=False),
-                payload=spb.NBirth(
-                    timestamp=spb.get_current_timestamp(),
-                    seq=self._next_seq(),
-                    metrics=tuple(node_metrics),
-                ),
-                qos=spb.QoS.AT_MOST_ONCE,
-                retain=False,
-            ),
-            include_dtypes=True,
-        )
-        if self._identity.device_id:
-            client.publish(
-                spb.Message(
-                    topic=self._topic("DBIRTH"),
-                    payload=spb.DBirth(
-                        timestamp=spb.get_current_timestamp(),
-                        seq=self._next_seq(),
-                        metrics=tuple(metrics),
-                    ),
-                    qos=spb.QoS.AT_MOST_ONCE,
-                    retain=False,
-                ),
-                include_dtypes=True,
-            )
-        for name in self._points:
-            self._sent[name] = self._backend.read_point(PointRef(name, self._points[name].dtype))
-
-    def _publish_data(self) -> None:
-        """Publish the points whose value changed since the last birth or data, in one message."""
-        client = self._client
-        if client is None:
-            return
-        changed: list[spb.Metric] = []
-        for name, point in self._points.items():
-            value = self._backend.read_point(PointRef(name, point.dtype))
-            if self._sent.get(name) != value:
-                changed.append(self._metric(name, value))
-                self._sent[name] = value
-        if not changed:
-            return
-        kind = self._kind("NDATA", "DDATA")
-        payload_cls = spb.DData if self._identity.device_id else spb.NData
-        client.publish(
-            spb.Message(
-                topic=self._topic(kind),
-                payload=payload_cls(
-                    timestamp=spb.get_current_timestamp(),
-                    seq=self._next_seq(),
-                    metrics=tuple(changed),
-                ),
-                qos=spb.QoS.AT_MOST_ONCE,
-                retain=False,
-            ),
-            include_dtypes=True,
-        )
+            values = {name: self._read(name) for name in self._points}
+            metrics = self._metrics(values)
+            control = [
+                _metric("bdSeq", spb.DataType.INT64, self._bd_seq),
+                _metric(_REBIRTH, spb.DataType.BOOLEAN, False),
+            ]
+            if self._identity.device_id:
+                self._publish(client, "NBIRTH", control)
+                self._publish(client, "DBIRTH", metrics)
+            else:
+                self._publish(client, "NBIRTH", control + metrics)
+            self._sent = values
 
     def _on_command(self, client: _SparkplugClient, message: spb.Message) -> None:
         """Apply an NCMD/DCMD: a rebirth request, or writes to ``output`` points."""
@@ -1073,32 +1013,6 @@ class SparkplugStack(ProtocolStack):
             if name is not None and self._points[name].direction == "output":
                 self._write(name, metric.value)
 
-    def _send_commands(self) -> None:
-        """Send the edge node the ``input`` points whose value changed, in one NCMD/DCMD."""
-        client = self._client
-        if client is None:
-            return
-        changed: list[spb.Metric] = []
-        for name, point in self._points.items():
-            if point.direction != "input":
-                continue
-            value = self._backend.read_point(PointRef(name, point.dtype))
-            if self._sent.get(name) != value:
-                changed.append(self._metric(name, value))
-                self._sent[name] = value
-        if not changed:
-            return
-        payload_cls = spb.DCmd if self._identity.device_id else spb.NCmd
-        client.publish(
-            spb.Message(
-                topic=self._topic(self._kind("NCMD", "DCMD")),
-                payload=payload_cls(timestamp=spb.get_current_timestamp(), metrics=tuple(changed)),
-                qos=spb.QoS.AT_MOST_ONCE,
-                retain=False,
-            ),
-            include_dtypes=True,
-        )
-
     def _write(self, name: str, value: object) -> None:
         """Write a received metric value to its point; a null or odd value fails it alone."""
         point = self._points[name]
@@ -1107,7 +1021,7 @@ class SparkplugStack(ProtocolStack):
             return
         try:
             self._backend.write_point(PointRef(name, point.dtype), cast("SignalValue", value))
-        except (TypeError, ValueError) as error:
+        except (TypeError, ValueError, OverflowError) as error:
             self._faults.report(name, repr(error))
             return
         self._faults.report(name, None)
@@ -1122,7 +1036,7 @@ class SparkplugStack(ProtocolStack):
             try:
                 if self._connected.is_set():
                     client.publish(
-                        self._death()
+                        self._death(self._bd_seq)
                         if self._identity.role == "edge"
                         else self._state(online=False)
                     )

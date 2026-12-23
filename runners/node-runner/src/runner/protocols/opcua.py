@@ -23,11 +23,12 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import Any, NamedTuple, cast
 
 from asyncua import Client, Node, Server, ua
 from asyncua.common.subscription import DataChangeNotif
@@ -48,6 +49,8 @@ from runner.protocols.base import (
     PeriodicThread,
     ProtocolStack,
     parse_qualifiers,
+    saturate,
+    to_float32,
 )
 
 _logger = logging.getLogger(__name__)
@@ -228,22 +231,6 @@ class _UserManager:
         return None
 
 
-#: Remote node types a client writes as a Python int, or as a float.
-_INTEGER_VARIANTS = frozenset(
-    {
-        ua.VariantType.SByte,
-        ua.VariantType.Byte,
-        ua.VariantType.Int16,
-        ua.VariantType.UInt16,
-        ua.VariantType.Int32,
-        ua.VariantType.UInt32,
-        ua.VariantType.Int64,
-        ua.VariantType.UInt64,
-    }
-)
-_FLOAT_VARIANTS = frozenset({ua.VariantType.Float, ua.VariantType.Double})
-
-
 class _Point(NamedTuple):
     """A signal's parsed address: its NodeId, OPC UA type and direction."""
 
@@ -308,23 +295,6 @@ def _check_folders(points: Mapping[str, _Point]) -> None:
             )
 
 
-def _served_value(value: SignalValue, vtype: ua.VariantType) -> tuple[SignalValue, bool]:
-    """Fit a backend value to a served node's type; return it and whether it saturated."""
-    if vtype == ua.VariantType.Boolean:
-        return bool(value), False
-    bounds = _INTEGER_RANGES.get(vtype)
-    if bounds is None:
-        return float(value), False
-    number = float(value)
-    if number != number:
-        # NaN has no integer: hold the type's zero
-        return 0, True
-    low, high = bounds
-    rounded = high if number == float("inf") else low if number == float("-inf") else round(number)
-    clamped = min(max(rounded, low), high)
-    return clamped, clamped != rounded or abs(number) == float("inf")
-
-
 def _namespace_uri(node_id: ua.NodeId) -> str | None:
     """Return the namespace URI an ``nsu=`` NodeId names, or None for an ``ns=`` one."""
     if isinstance(node_id, ua.ExpandedNodeId):
@@ -337,23 +307,38 @@ def _in_namespace(node_id: ua.NodeId, index: int) -> ua.NodeId:
     return ua.NodeId(node_id.Identifier, index, node_id.NodeIdType)
 
 
-def _wire_variant(value: SignalValue, vtype: ua.VariantType) -> ua.Variant:
-    """Encode a backend value as a Variant of the remote node's own type.
+def _typed_variant(value: SignalValue, vtype: ua.VariantType) -> tuple[ua.Variant, ua.StatusCode]:
+    """Fit a backend value to a node's type; return the Variant and the status it is served with.
 
-    An abstract type (BaseDataType, Number) lets asyncua infer the encoding.
+    A value outside the type's range is its limit, Uncertain (Part 8, 7.3);
+    NaN has no integer and is Bad, which asyncua serves as null. An abstract
+    type (BaseDataType, Number) lets asyncua infer the encoding.
 
     Raises:
         ValueError: if the node's type is neither boolean nor numeric.
     """
+    fitted: SignalValue = value
+    saturated = False
     if vtype == ua.VariantType.Boolean:
-        return ua.Variant(bool(value), vtype)
-    if vtype in _INTEGER_VARIANTS:
-        return ua.Variant(round(value), vtype)
-    if vtype in _FLOAT_VARIANTS:
-        return ua.Variant(float(value), vtype)
-    if vtype == ua.VariantType.Variant:
-        return ua.Variant(value)
-    raise ValueError(f"cannot write a {type(value).__name__} to a {vtype.name} node")
+        fitted = bool(value)
+    elif vtype in _INTEGER_RANGES:
+        fitted, saturated = saturate(value, *_INTEGER_RANGES[vtype])
+    elif vtype == ua.VariantType.Float:
+        fitted, saturated = to_float32(value)
+    elif vtype == ua.VariantType.Double:
+        fitted = float(value)
+    elif vtype == ua.VariantType.Variant:
+        return ua.Variant(value), ua.StatusCode()
+    else:
+        raise ValueError(f"cannot write a {type(value).__name__} to a {vtype.name} node")
+    code = ua.StatusCodes.Good
+    if saturated:
+        code = (
+            ua.StatusCodes.BadOutOfRange
+            if math.isnan(value)
+            else ua.StatusCodes.UncertainEngineeringUnitsExceeded
+        )
+    return ua.Variant(fitted, vtype), ua.StatusCode(code)
 
 
 #: Bound on server init, start and teardown: init builds asyncua's whole
@@ -592,23 +577,28 @@ class OpcuaStack(ProtocolStack):
             node = self._nodes[name]
             ref = PointRef(name, point.dtype)
             if point.direction == "input":
-                await node.write_value(self._served_variant(name, point, ref))
+                await node.write_value(self._served_value(name, point, ref))
                 continue
-            current = await node.read_value()
+            current = await self._held_value(node)
             backend_value = self._backend.read_point(ref)
-            if self._wire_shadow.changed(name, current):
+            if current is not None and self._wire_shadow.changed(name, current):
                 self._backend.write_point(ref, current)
                 self._backend_shadow.seed(name, self._backend.read_point(ref))
             elif self._backend_shadow.changed(name, backend_value):
-                await node.write_value(self._served_variant(name, point, ref))
+                await node.write_value(self._served_value(name, point, ref))
                 # Seed what the node now holds: a Float rounds the backend's double
-                self._wire_shadow.seed(name, await node.read_value())
+                self._wire_shadow.seed(name, await self._held_value(node))
 
-    def _served_variant(self, name: str, point: _Point, ref: PointRef) -> ua.Variant:
-        """Read a point from the backend as a Variant of its node's type, saturating integers."""
-        value, saturated = _served_value(self._backend.read_point(ref), point.vtype)
-        self._report(name, "value saturated to its type" if saturated else None)
-        return ua.Variant(value, point.vtype)
+    @staticmethod
+    async def _held_value(node: Node) -> Any:  # noqa: ANN401 - asyncua's value is untyped
+        """Return the value a served node holds: None under a Bad status, as Part 4 7.7.1 says."""
+        return (await node.read_data_value(raise_on_bad_status=False)).Value.Value
+
+    def _served_value(self, name: str, point: _Point, ref: PointRef) -> ua.DataValue:
+        """Read a point from the backend as a DataValue of its node's type, with its status."""
+        variant, status = _typed_variant(self._backend.read_point(ref), point.vtype)
+        self._report(name, None if status.is_good() else status.name)
+        return ua.DataValue(variant, status, SourceTimestamp=datetime.now(UTC))
 
     def _start_client(self) -> None:
         """Start the client's poll worker; it connects on its first poll."""
@@ -711,8 +701,8 @@ class OpcuaStack(ProtocolStack):
             return
         try:
             self._backend.write_point(PointRef(name, self._points[name].dtype), value)
-        except (TypeError, ValueError) as error:
-            # A null or non-numeric value fails this node only
+        except (TypeError, ValueError, OverflowError) as error:
+            # A value its type cannot hold fails this node only
             self._report(name, repr(error))
             return
         self._report(name, None)
@@ -765,21 +755,24 @@ class OpcuaStack(ProtocolStack):
         await self._learn_variant_types(client, [n for n in names if n not in self._variant_types])
         written: list[str] = []
         values: list[ua.DataValue] = []
-        raw: list[SignalValue] = []
+        sent: list[tuple[SignalValue, ua.StatusCode]] = []
         for name in names:
             vtype = self._variant_types.get(name)
             if vtype is None:
                 continue
             ref = PointRef(name, self._points[name].dtype)
             try:
-                variant = _wire_variant(self._backend.read_point(ref), vtype)
+                variant, fit = _typed_variant(self._backend.read_point(ref), vtype)
             except ValueError as error:
                 self._report(name, str(error))
+                continue
+            if fit.is_bad():
+                self._report(name, fit.name)
                 continue
             if name in self._written and self._written[name] == variant.Value:
                 continue
             written.append(name)
-            raw.append(variant.Value)
+            sent.append((variant.Value, fit))
             # No SourceTimestamp: many PLCs reject a write that carries one
             values.append(ua.DataValue(variant))
         if not written:
@@ -787,8 +780,9 @@ class OpcuaStack(ProtocolStack):
         results = await client.write_values(
             [self._nodes[n] for n in written], values, raise_on_partial_error=False
         )
-        for name, value, status in zip(written, raw, results, strict=True):
-            self._report(name, status.name if status.is_bad() else None)
+        for name, (value, fit), status in zip(written, sent, results, strict=True):
+            fault = status if status.is_bad() else fit
+            self._report(name, None if fault.is_good() else fault.name)
             if not status.is_bad():
                 self._written[name] = value
 

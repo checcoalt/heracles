@@ -11,7 +11,9 @@ from __future__ import annotations
 import abc
 import asyncio
 import contextlib
+import ctypes
 import logging
+import math
 import threading
 from collections.abc import Callable, Collection, Coroutine
 from dataclasses import dataclass
@@ -72,6 +74,24 @@ def parse_qualifiers(
     return head, found.get("type", default_type), found.get("direction", DEFAULT_DIRECTION)
 
 
+def saturate(value: float, low: int, high: int) -> tuple[int, bool]:
+    """Round value into the integer range low..high; return it and whether it did not fit.
+
+    NaN has no nearest integer: it becomes 0 and does not fit.
+    """
+    if math.isnan(value):
+        return 0, True
+    rounded = value if math.isinf(value) else round(value)
+    clamped = int(min(max(rounded, low), high))
+    return clamped, clamped != rounded
+
+
+def to_float32(value: float) -> tuple[float, bool]:
+    """Round value to single precision; return it and whether it overflowed to infinity."""
+    single = ctypes.c_float(value).value
+    return single, math.isinf(single) and not math.isinf(value)
+
+
 MediumRole = Literal["server", "client"]
 
 
@@ -109,6 +129,32 @@ class ProtocolStack(abc.ABC):
     @abc.abstractmethod
     def is_running(self) -> bool:
         """Whether the stack is currently serving or polling."""
+
+
+class Faults:
+    """Logs each point's fault, or its recovery, once per change of state."""
+
+    def __init__(self, protocol: str) -> None:
+        """Start with no point of ``protocol`` faulty."""
+        self._protocol = protocol
+        self._faults: dict[str, str] = {}
+        self._lock = threading.Lock()
+
+    def report(self, point: str, fault: str | None) -> None:
+        """Record point's current fault, or None when it is healthy."""
+        with self._lock:
+            if self._faults.get(point) == fault:
+                return
+            if fault is None:
+                del self._faults[point]
+            else:
+                self._faults[point] = fault
+        if fault is None:
+            _logger.info("%s point recovered", self._protocol, extra={"point": point})
+        else:
+            _logger.warning(
+                "%s point failed", self._protocol, extra={"point": point, "error": fault}
+            )
 
 
 class ChangeShadow:

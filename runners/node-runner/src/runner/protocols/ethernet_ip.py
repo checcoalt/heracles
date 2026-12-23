@@ -43,6 +43,7 @@ from runner.protocols.backend import IoBackend, PointRef, SignalDType
 from runner.protocols.base import (
     DEFAULT_INTERVAL,
     ChangeShadow,
+    Faults,
     IpMedium,
     PeriodicThread,
     ProtocolStack,
@@ -58,6 +59,7 @@ from runner.protocols.enip_io import (
     AssemblyLayout,
     IoExchange,
     check_forward_open,
+    fit_value,
     timeout_multiplier,
 )
 
@@ -129,16 +131,6 @@ _ATOMIC_TYPE_CODES: dict[str, int] = {
     "REAL": 0xCA,
 }
 
-#: ``struct`` format of each CIP atomic type on the wire, to tell a value that
-#: cannot be encoded before it reaches cpppo.
-_CIP_STRUCT_FORMAT: dict[str, str] = {
-    "BOOL": "<B",
-    "SINT": "<b",
-    "INT": "<h",
-    "DINT": "<i",
-    "REAL": "<f",
-}
-
 #: Logix tag-name syntax: identifier members (letter or underscore first) joined
 #: by dots, each with an optional ``[i]``/``[i,j]`` index, behind an optional
 #: ``Program:<name>.`` scope prefix -- the only colon a tag name may contain.
@@ -185,15 +177,6 @@ def _parse_tag(address: str) -> tuple[str, str, str]:
 def _atomic_type_code(cip_type: str) -> int:
     """Return the CIP atomic type code for a CIP type name (already uppercase)."""
     return _ATOMIC_TYPE_CODES[cip_type]
-
-
-def _encodable(value: SignalValue, cip_type: str) -> bool:
-    """Whether ``value`` fits the wire encoding of ``cip_type`` (e.g. a DINT within 32 bits)."""
-    try:
-        struct.pack(_CIP_STRUCT_FORMAT[cip_type], int(value) if cip_type == "BOOL" else value)
-    except (struct.error, OverflowError):
-        return False
-    return True
 
 
 def _wire_literal(value: SignalValue, cip_type: str) -> str:
@@ -1253,7 +1236,7 @@ class EthernetIpStack(ProtocolStack):
         self._server: _EnipServer | None = None
         self._conn: Any = None
         self._output_shadow = ChangeShadow()
-        self._unencodable: set[str] = set()
+        self._faults = Faults("ethernet_ip")
         self._implicit = implicit
         self._identity = identity or EnipIdentity()
         self._adapter: _ImplicitAdapter | None = None
@@ -1320,13 +1303,12 @@ class EthernetIpStack(ProtocolStack):
         if server is None:
             return
         for name, (tag, cip_type, direction) in self._points.items():
-            dtype = _CIP_TYPE_DTYPE[cip_type]
             if direction == "input":
-                server.publish(tag, self._backend.read_point(PointRef(name, dtype)))
+                server.publish(tag, self._fitted(name))
             else:
                 current = server.read(tag)
                 if self._output_shadow.changed(tag, current):
-                    self._backend.write_point(PointRef(name, dtype), current)
+                    self._backend.write_point(PointRef(name, _CIP_TYPE_DTYPE[cip_type]), current)
 
     def _start_client(self) -> None:
         self._worker = PeriodicThread(self._interval, self._poll)
@@ -1402,11 +1384,7 @@ class EthernetIpStack(ProtocolStack):
             io.io_host,
             io.io_port,
             produce=lambda: outputs.encode(
-                {
-                    t: self._backend.read_point(PointRef(n, _CIP_TYPE_DTYPE[c]))
-                    for n, (t, c, d) in self._points.items()
-                    if d == "output"
-                }
+                {t: self._fitted(n) for n, (t, _, d) in self._points.items() if d == "output"}
             ),
             consume=lambda data, _run: self._take_inputs(inputs, data),
             rx_run_idle=False,
@@ -1474,37 +1452,24 @@ class EthernetIpStack(ProtocolStack):
     def _poll_outputs(self, conn: Any) -> None:  # noqa: ANN401 - cpppo's connector is untyped
         """Write the backend's ``output`` tags to the remote, one request per tag.
 
-        A value its CIP type cannot encode skips only that tag's write; a
-        rejected write is simply retried on the next poll.
+        A rejected write is simply retried on the next poll.
         """
         for name, (tag, cip_type, direction) in self._points.items():
             if direction != "output":
                 continue
-            value = self._backend.read_point(PointRef(name, _CIP_TYPE_DTYPE[cip_type]))
-            if not self._track_encodable(name, value, cip_type):
-                continue
             operations = client.parse_operations(
-                [f"{tag}={_wire_literal(value, cip_type)}"], **self._route
+                [f"{tag}={_wire_literal(self._fitted(name), cip_type)}"], **self._route
             )
             # Drain the generator so the write is actually sent.
             list(conn.synchronous(operations=operations, timeout=self._timeout))
 
-    def _track_encodable(self, name: str, value: SignalValue, cip_type: str) -> bool:
-        """Whether ``value`` fits ``cip_type``, logging only when that changes for ``name``."""
-        encodable = _encodable(value, cip_type)
-        if not encodable and name not in self._unencodable:
-            self._unencodable.add(name)
-            _logger.warning(
-                "ethernet_ip output value does not fit its CIP type; write skipped",
-                extra={"signal": name, "value": value, "cip_type": cip_type},
-            )
-        elif encodable and name in self._unencodable:
-            self._unencodable.discard(name)
-            _logger.info(
-                "ethernet_ip output value fits its CIP type again",
-                extra={"signal": name, "cip_type": cip_type},
-            )
-        return encodable
+    def _fitted(self, name: str) -> SignalValue:
+        """Read a point from the backend, fitted to its CIP type; log one that does not fit."""
+        _, cip_type, _ = self._points[name]
+        value = self._backend.read_point(PointRef(name, _CIP_TYPE_DTYPE[cip_type]))
+        fitted, saturated = fit_value(value, cip_type)
+        self._faults.report(name, "value saturated to its CIP type" if saturated else None)
+        return fitted
 
     def stop(self) -> None:
         """Stop the worker and release the server or client; safe when stopped."""
