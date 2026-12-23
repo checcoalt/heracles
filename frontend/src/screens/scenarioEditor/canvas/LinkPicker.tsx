@@ -1,11 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
-import type { Medium } from '../topology/types';
-import { linkTarget, targetNote } from './linking';
+import { linkTarget, targetNote, type LinkStart } from './linking';
 
 export interface LinkPickerProps {
   /** The port the link starts from. */
-  from: { node: string; iface: string; medium: Medium };
+  from: LinkStart;
   nodes: readonly PlacedNode[];
   /** The links already drawn: their ports are taken. */
   links: readonly SceneLink[];
@@ -29,7 +28,7 @@ export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPicke
 
   const rows = nodes
     .filter((n) => n.node.name !== from.node && n.node.name.includes(filter.trim()))
-    .map((n) => ({ name: n.node.name, target: linkTarget(from.node, from.medium, n, links) }));
+    .map((n) => ({ name: n.node.name, target: linkTarget({ nodes, links }, from, n) }));
   const choosable = rows.filter((r) => r.target.ok);
   const current = choosable[Math.min(active, choosable.length - 1)];
 

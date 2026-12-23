@@ -6,9 +6,7 @@ import type { NodeConfig, TabId } from './nodeConfig';
 /** A Wi-Fi network a station can join: an access point in the scenario. */
 export interface WifiNetwork {
   node: string;
-  iface: string;
-  ssid: string;
-  security: string;
+  radio: NodeInterface;
 }
 
 /** What the scenario offers the dialog's choices. */

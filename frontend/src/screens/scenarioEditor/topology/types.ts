@@ -52,11 +52,11 @@ export interface NodeInterface {
   bridge?: string;
   /** CAN: the bus it taps, and its members. */
   bus?: string;
-  /** Wi-Fi: the frequency in MHz; empty takes the default. */
+  /** Wi-Fi: the channel's frequency, in MHz. */
   frequencyMhz?: number;
   /** Wi-Fi access point: the SSID is not broadcast. */
   hidden?: boolean;
-  /** Wi-Fi: protected management frames. */
+  /** Wi-Fi with WPA2-PSK: protected management frames. */
   pmf?: boolean;
   /** Wi-Fi: the passphrase, never shown. */
   passphrase?: string;
@@ -101,8 +101,6 @@ export interface SignalGroup {
 
 /** A node of the topology, as the canvas draws it. */
 export interface TopologyNodeData {
-  /** Where the node runs; VM nodes offer snapshots while deployed. */
-  runtime?: 'container' | 'vm' | 'hardware';
   name: string;
   /** The library type's name: "OpenPLC". */
   type: string;

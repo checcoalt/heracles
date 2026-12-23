@@ -439,7 +439,7 @@ export function TopologyNode({
               }}
             />
           )}
-          {live && node.runtime === 'vm' && onSnapshot && (
+          {live && node.config.runtime === 'vm' && onSnapshot && (
             <Button
               tabIndex={-1}
               label="Snapshot"
@@ -450,7 +450,7 @@ export function TopologyNode({
               onClick={onSnapshot}
             />
           )}
-          {live && node.runtime === 'vm' && onRestore && (
+          {live && node.config.runtime === 'vm' && onRestore && (
             <Button
               tabIndex={-1}
               label="Restore snapshot"

@@ -1,3 +1,4 @@
+import { radioErrors } from '../topology/radio';
 import type { NetworkConfig, NodeConfig, ProtocolInfo, RunnerKind } from './configTypes';
 
 export { ROUTING } from './configTypes';
@@ -131,6 +132,9 @@ export function checkNode(
     names.add(i.name);
     if (i.address && !parseCidr(i.address))
       e[`iface.${String(n)}.address`] = 'Use an IPv4 address with its prefix, as in 10.10.0.11/24.';
+    if (i.medium === 'wifi')
+      for (const [field, message] of Object.entries(radioErrors(i)))
+        e[`iface.${String(n)}.${field}`] = message;
   });
   if (cfg.gateway && !/^(\d{1,3}\.){3}\d{1,3}$/.test(cfg.gateway))
     e.gateway = 'Use an IPv4 address, as in 10.10.0.1.';

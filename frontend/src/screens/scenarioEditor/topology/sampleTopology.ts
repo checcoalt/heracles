@@ -57,7 +57,9 @@ export const PLC: TopologyNodeData = withConfig({
   },
 });
 
-export const HMI: TopologyNodeData = withConfig({
+export const HMI: TopologyNodeData = withConfig<
+  Omit<TopologyNodeData, 'config' | 'wire'> & { runtime: 'vm' }
+>({
   name: 'hmi-1',
   type: 'HMI',
   runtime: 'vm',
@@ -80,7 +82,9 @@ export const ACCESS_POINT: TopologyNodeData = withConfig({
       edge: 'bottom',
       ssid: 'plant-wifi',
       channel: '6, 2437 MHz',
-      security: 'WPA2 personal, passphrase set',
+      frequencyMhz: 2437,
+      security: 'wpa2-psk',
+      passphrase: 'plant-secret',
     },
   ],
 });
@@ -105,6 +109,9 @@ export const STATION: TopologyNodeData = withConfig({
       role: 'station',
       edge: 'top',
       ssid: 'plant-wifi',
+      frequencyMhz: 2437,
+      security: 'wpa2-psk',
+      passphrase: 'plant-secret',
     },
   ],
 });

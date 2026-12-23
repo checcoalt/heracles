@@ -1,4 +1,5 @@
 import type { CanvasModel } from '../canvas/model';
+import { roleOf } from '../topology/radio';
 import type { ProtocolInfo } from './configTypes';
 import type { ConfigContext } from './sectionProps';
 
@@ -11,13 +12,8 @@ export function configContext(
   return {
     aps: model.nodes.flatMap((n) =>
       n.node.interfaces
-        .filter((i) => i.medium === 'wifi' && (i.role ?? 'ap') === 'ap' && i.ssid)
-        .map((i) => ({
-          node: n.node.name,
-          iface: i.name,
-          ssid: i.ssid ?? '',
-          security: i.security ?? 'open',
-        })),
+        .filter((i) => i.medium === 'wifi' && roleOf(i) === 'ap' && i.ssid)
+        .map((radio) => ({ node: n.node.name, radio })),
     ),
     buses: model.buses.map((b) => b.name),
     files,

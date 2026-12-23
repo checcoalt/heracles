@@ -14,7 +14,7 @@ import {
 } from './links';
 import { formOffset, NODE_SIZE } from '../topology/geometry';
 import type { PlacedNode, SceneBus, SceneLink } from '../topology/TopologyScene';
-import type { Medium, NodeZoom, TopologyNodeData } from '../topology/types';
+import type { NodeInterface, NodeZoom, TopologyNodeData } from '../topology/types';
 import { align, distribute, type AlignHow, type Axis } from './align';
 import { copy, paste, pasteMessage, type CanvasContent, type Clip } from './clipboard';
 import type { CanvasModel } from './model';
@@ -31,7 +31,7 @@ import {
   undoLabel,
   type History,
 } from './history';
-import { linkTarget } from './linking';
+import { linkTarget, type LinkStart } from './linking';
 import { EMPTY, combine, type Item, type Selection } from './selection';
 import { SYMBOL_BELOW, clampZoom, fit, stepZoom, toWorld, zoomAt, type Viewport } from './viewport';
 
@@ -366,46 +366,32 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
      * Links `from`'s interface to `to`: its free port of the medium, or a new interface; returns the
      * label of the step, or the reason it cannot.
      */
-    link: (
-      from: { node: string; iface: string; medium: Medium },
-      to: string,
-      toIface?: string,
-    ): { ok: boolean; text: string } => {
-      const target = model.nodes.find((n) => n.node.name === to);
-      if (!target) return { ok: false, text: 'no such node' };
-      const chosen = toIface
-        ? {
-            ok: true as const,
-            iface: toIface,
-            isNew: !target.node.interfaces.some((i) => i.name === toIface),
-          }
-        : linkTarget(from.node, from.medium, target, model.links);
-      if (!chosen.ok) return { ok: false, text: chosen.reason };
+    link: (from: LinkStart, to: string): { ok: boolean; text: string } => {
+      const node = model.nodes.find((n) => n.node.name === to);
+      if (!node) return { ok: false, text: 'no such node' };
+      const target = linkTarget(model, from, node);
+      if (!target.ok) return { ok: false, text: target.reason };
+      const { start: near, end: far, isNew } = target;
       const link: SceneLink = {
         a: { node: from.node, iface: from.iface },
-        b: { node: to, iface: chosen.iface },
+        b: { node: to, iface: far.name },
       };
-      const label = `link of ${from.node} ${from.iface} to ${to} ${chosen.iface}`;
+      const label = `link of ${from.node} ${from.iface} to ${to} ${far.name}`;
+      const put = (n: PlacedNode, i: NodeInterface): PlacedNode => ({
+        ...n,
+        node: { ...n.node, interfaces: n.node.interfaces.map((x) => (x.name === i.name ? i : x)) },
+      });
       change(
         (m) => ({
           ...m,
           links: [...m.links, link],
-          nodes: chosen.isNew
-            ? m.nodes.map((n) =>
-                n.node.name === to
-                  ? {
-                      ...n,
-                      node: {
-                        ...n.node,
-                        interfaces: [
-                          ...n.node.interfaces,
-                          { name: chosen.iface, medium: from.medium, edge: 'top' as const },
-                        ],
-                      },
-                    }
-                  : n,
-              )
-            : m.nodes,
+          nodes: m.nodes.map((n) => {
+            if (n.node.name === from.node) return put(n, near);
+            if (n.node.name !== to) return n;
+            return isNew
+              ? { ...n, node: { ...n.node, interfaces: [...n.node.interfaces, far] } }
+              : put(n, far);
+          }),
         }),
         label,
       );

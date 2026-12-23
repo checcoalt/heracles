@@ -61,8 +61,10 @@
           "radio": {
             "role": "RADIO_ROLE_AP",
             "ssid": "plant-wifi",
+            "frequencyMhz": 2437,
             "security": {
-              "mode": "SECURITY_MODE_OPEN"
+              "mode": "SECURITY_MODE_WPA2_PSK",
+              "passphrase": "plant-secret"
             }
           }
         }
@@ -83,7 +85,12 @@
           "name": "wlan0",
           "radio": {
             "role": "RADIO_ROLE_STATION",
-            "ssid": "plant-wifi"
+            "ssid": "plant-wifi",
+            "frequencyMhz": 2437,
+            "security": {
+              "mode": "SECURITY_MODE_WPA2_PSK",
+              "passphrase": "plant-secret"
+            }
           }
         }
       ]

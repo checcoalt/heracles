@@ -1,4 +1,11 @@
 import { create } from '@bufbuild/protobuf';
+import {
+  isEnterprise,
+  pmfOf,
+  roleOf,
+  securityOf,
+  usesPassphrase,
+} from '../screens/scenarioEditor/topology/radio';
 import type { NodeInterface, WifiRole } from '../screens/scenarioEditor/topology/types';
 import {
   EAPMethod,
@@ -70,32 +77,44 @@ export function radioFields(r: Radio): Partial<NodeInterface> {
   };
 }
 
-/** The radio of a Wi-Fi interface to save. */
+/** The radio of a Wi-Fi interface to save: only what its role and security mode admit. */
 export function radioToWire(i: NodeInterface): Radio {
-  const r = create(RadioSchema, {
-    role: ROLES[i.role ?? 'station'],
-    ssid: i.ssid ?? '',
-    bridge: i.bridge ?? '',
-    frequencyMhz: i.frequencyMhz ?? 0,
-    hiddenSsid: i.hidden ?? false,
-    port: i.hostRadio ?? '',
-    macAllowlist: i.macFilter === 'allow' ? [...(i.macList ?? [])] : [],
-    macDenylist: i.macFilter === 'deny' ? [...(i.macList ?? [])] : [],
-  });
-  if (i.security === undefined && !i.passphrase) return r;
+  const role = roleOf(i);
+  const ap = role === 'ap';
+  const r = create(RadioSchema, { role: ROLES[role], frequencyMhz: i.frequencyMhz ?? 0 });
+  if (role === 'monitor') return r;
+  r.ssid = i.ssid ?? '';
+  if (ap) {
+    r.bridge = i.bridge ?? '';
+    r.hiddenSsid = i.hidden ?? false;
+    r.port = i.hostRadio ?? '';
+    r.macAllowlist = i.macFilter === 'allow' ? [...(i.macList ?? [])] : [];
+    r.macDenylist = i.macFilter === 'deny' ? [...(i.macList ?? [])] : [];
+  }
+  if (i.security === undefined) return r;
+  const mode = securityOf(i);
   r.security = create(RadioSecuritySchema, {
-    mode: MODES[i.security ?? 'open'] ?? SecurityMode.OPEN,
-    pmf: i.pmf ?? false,
-    passphrase: i.passphrase ?? '',
+    mode: MODES[mode] ?? SecurityMode.OPEN,
+    pmf: pmfOf(i),
+    passphrase: usesPassphrase(mode) ? (i.passphrase ?? '') : '',
   });
-  if (i.enterprise) {
-    const { radius, eap, ...credentials } = i.enterprise;
-    r.security.enterprise = create(EnterpriseSecuritySchema, {
-      ...credentials,
-      radiusServerAddr: radius,
-      eapMethod: EAP[eap] ?? EAPMethod.EAP_METHOD_TLS,
-      radiusSharedSecret: i.radiusSecret ?? '',
-    });
+  if (isEnterprise(mode)) {
+    const ent = i.enterprise;
+    const eap = ent?.eap ?? 'tls';
+    const tls = eap === 'tls';
+    r.security.enterprise = create(
+      EnterpriseSecuritySchema,
+      ap
+        ? { radiusServerAddr: ent?.radius ?? '', radiusSharedSecret: i.radiusSecret ?? '' }
+        : {
+            eapMethod: EAP[eap] ?? EAPMethod.EAP_METHOD_TLS,
+            identity: ent?.identity ?? '',
+            caCert: ent?.caCert ?? '',
+            password: tls ? '' : (ent?.password ?? ''),
+            clientCert: tls ? (ent?.clientCert ?? '') : '',
+            clientKey: tls ? (ent?.clientKey ?? '') : '',
+          },
+    );
   }
   return r;
 }

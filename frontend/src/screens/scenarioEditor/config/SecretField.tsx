@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, TextField } from '../../../components';
+import { Button, Textarea, TextField } from '../../../components';
 import { GenerateIcon, LockIcon } from '../../../icons';
 
 export interface SecretFieldProps {
@@ -12,6 +12,10 @@ export interface SecretFieldProps {
   generate?: () => string;
   /** The secret may be left empty: a set one offers Clear. */
   clearable?: boolean;
+  /** Several lines, such as a private key in PEM. */
+  multiline?: boolean;
+  /** What is wrong with the value, once a save was tried. */
+  error?: string | undefined;
 }
 
 /** An edit under way: the value before it, the text shown, and the value it left in the node. */
@@ -26,7 +30,16 @@ interface Edit {
  * A secret that is never shown: "Set" with Replace (and Clear, when it may be empty) when a value exists,
  * a password field otherwise. The value typed goes to the backend; what is stored never comes back.
  */
-export function SecretField({ label, value, onChange, hint, generate, clearable }: SecretFieldProps) {
+export function SecretField({
+  label,
+  value,
+  onChange,
+  hint,
+  generate,
+  clearable = false,
+  multiline,
+  error,
+}: SecretFieldProps) {
   const [last, setLast] = useState<Edit>();
   // A value this field did not leave, such as another row's after a removal, is not its edit.
   const edit = last?.value === value ? last : undefined;
@@ -96,28 +109,47 @@ export function SecretField({ label, value, onChange, hint, generate, clearable 
           )}
           {make}
         </span>
+        {error && <span className="hs-field__error">{error}</span>}
         {hint && <span className="sc-cfg-hint">{hint}</span>}
       </div>
+    );
+  const text = {
+    label,
+    autoComplete: 'new-password',
+    value: edit?.text ?? '',
+    error,
+    optional: clearable && before === '',
+  };
+  // An emptied field keeps the value there was.
+  const type = (v: string) => {
+    write({ text: v, value: v || before });
+  };
+  if (multiline)
+    return (
+      <Textarea
+        {...text}
+        mono
+        hint={hint ?? 'It is not shown again once saved.'}
+        onChange={(e) => {
+          type(e.target.value);
+        }}
+      />
     );
   // A generated value is shown, so it can be copied to whatever must share it, until it is edited.
   const shown = edit?.generated === true;
   const field = (
     <TextField
-      label={label}
+      {...text}
       type={shown ? 'text' : 'password'}
       mono={shown}
-      autoComplete="new-password"
-      value={edit?.text ?? ''}
       onChange={(e) => {
-        // An emptied field keeps the value there was.
-        write({ text: e.target.value, value: e.target.value || before });
+        type(e.target.value);
       }}
       hint={
         shown
           ? 'Copy it now: it is not shown again once saved.'
           : (hint ?? 'It is not shown again once saved.')
       }
-      optional={before === ''}
     />
   );
   if (!make) return field;

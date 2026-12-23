@@ -10,7 +10,7 @@ import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
 import { signalWires } from './editorData';
 import { LinkPicker } from './LinkPicker';
-import { linkTarget } from './linking';
+import { linkRefusal, linkTarget, type LinkStart } from './linking';
 import { findLink, linkAt, linkKey, linkLabel, linkMedium } from './links';
 import {
   boxSelect,
@@ -104,7 +104,7 @@ export function TopologyCanvas({
   const [gesture, setGesture] = useState<Gesture | undefined>();
   const [guides, setGuides] = useState<Guide[]>([]);
   const [space, setSpace] = useState(false);
-  const [picker, setPicker] = useState<{ node: string; iface: string; medium: Medium } | undefined>();
+  const [picker, setPicker] = useState<LinkStart | undefined>();
   // The item that had focus last, as "node:name" or "drawing:id": where Tab comes back to.
   const [lastFocused, setLastFocused] = useState<string>();
   const descriptionId = useId();
@@ -537,10 +537,7 @@ export function TopologyCanvas({
     ) {
       const node = model.nodes.find((n) => n.node.name === focusedNode);
       const port = node?.node.interfaces.find(
-        (i) =>
-          !linkAt(model.links, focusedNode, i.name) &&
-          i.role !== 'monitor' &&
-          (i.medium === 'ethernet' || i.medium === 'wifi'),
+        (i) => !linkRefusal(model.links, focusedNode, i) && (i.medium === 'ethernet' || i.medium === 'wifi'),
       );
       if (port && (port.medium === 'ethernet' || port.medium === 'wifi')) {
         e.preventDefault();
@@ -564,8 +561,8 @@ export function TopologyCanvas({
   const linkTargets: Record<string, Record<string, PinTarget>> = {};
   if (gesture?.kind === 'link') {
     for (const n of model.nodes) {
-      const t = linkTarget(gesture.from.node, gesture.from.medium, n, model.links);
-      if (t.ok && !t.isNew) linkTargets[n.node.name] = { [t.iface]: 'valid' };
+      const t = linkTarget(model, gesture.from, n);
+      if (t.ok && !t.isNew) linkTargets[n.node.name] = { [t.end.name]: 'valid' };
     }
   }
 

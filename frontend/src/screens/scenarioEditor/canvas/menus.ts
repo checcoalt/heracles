@@ -58,7 +58,7 @@ export function canvasMenus({
 
   /** A node's menu: the same actions as its keys and buttons, nothing only here. */
   const nodeMenu = (name: string, target: Selection): MenuEntry[] => {
-    const vm = readOnly && model.nodes.find((n) => n.node.name === name)?.node.runtime === 'vm';
+    const vm = readOnly && model.nodes.find((n) => n.node.name === name)?.node.config.runtime === 'vm';
     return [
       {
         kind: 'item',

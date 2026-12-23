@@ -1,16 +1,5 @@
 import { useId, useState } from 'react';
-import {
-  Accordion,
-  Button,
-  Checkbox,
-  EntryList,
-  FieldGroup,
-  Menu,
-  NumberField,
-  RadioGroup,
-  Select,
-  TextField,
-} from '../../../components';
+import { Accordion, Button, FieldGroup, Menu, Select, TextField } from '../../../components';
 import {
   ActivityIcon,
   ArrowDownIcon,
@@ -26,33 +15,11 @@ import {
 } from '../../../icons';
 import { nextIfaceName } from '../canvas/linking';
 import { linkAt } from '../canvas/links';
-import type { Edge, Medium, NodeInterface, WifiRole } from '../topology/types';
-import { SecretField } from './SecretField';
+import { RADIO_FIELDS, roleOf } from '../topology/radio';
+import type { Edge, Medium, NodeInterface } from '../topology/types';
 import type { SectionProps } from './sectionProps';
-import { GENERATE } from '../../../format/secrets';
 import { LinkFields } from './LinkFields';
-
-const ROLES: readonly { value: WifiRole; label: string; hint: string }[] = [
-  { value: 'ap', label: 'Access point', hint: 'Serves stations on its SSID.' },
-  { value: 'station', label: 'Station', hint: 'Joins an access point of the scenario.' },
-  { value: 'mesh', label: 'Mesh', hint: 'Joins an 802.11s mesh with its peers.' },
-  { value: 'monitor', label: 'Monitor', hint: 'Captures the channel; it never transmits.' },
-];
-
-export const SECURITY_MODES = [
-  { value: 'open', label: 'Open' },
-  { value: 'wep', label: 'WEP' },
-  { value: 'wpa2-psk', label: 'WPA2-PSK' },
-  { value: 'wpa3-sae', label: 'WPA3-SAE' },
-  { value: 'wpa2-enterprise', label: 'WPA2-Enterprise' },
-  { value: 'wpa3-enterprise', label: 'WPA3-Enterprise' },
-] as const;
-
-const EAP = [
-  { value: 'tls', label: 'EAP-TLS' },
-  { value: 'peap-mschapv2', label: 'PEAP-MSCHAPv2' },
-  { value: 'ttls-mschapv2', label: 'TTLS-MSCHAPv2' },
-];
+import { RadioFields, ROLES } from './RadioFields';
 
 const MEDIUM_LABEL = { ethernet: 'Ethernet', wifi: 'Wi-Fi radio', can: 'CAN' } as const;
 
@@ -66,7 +33,7 @@ const PIN_SIDES: readonly { value: Edge; label: string; icon: IconComponent }[] 
 /** A short summary of an interface for its card's header. */
 function summary(i: NodeInterface, linkedTo: string | undefined): string {
   const role =
-    i.medium === 'wifi' ? ROLES.find((r) => r.value === (i.role ?? 'ap'))?.label.toLowerCase() : undefined;
+    i.medium === 'wifi' ? ROLES.find((r) => r.value === roleOf(i))?.label.toLowerCase() : undefined;
   const where = linkedTo ? `to ${linkedTo}` : i.bus ? `on ${i.bus}` : 'free';
   return [i.address, role, i.ssid, where].filter(Boolean).join(', ');
 }
@@ -94,11 +61,11 @@ export function InterfacesTab(p: SectionProps) {
   const update = (n: number, change: Partial<NodeInterface>) => {
     p.setInterfaces(p.interfaces.map((x, k) => (k === n ? { ...x, ...change } : x)));
   };
-  /** Clears an optional field of an interface. */
-  const clear = (n: number, key: 'frequencyMhz' | 'bus') => {
+  /** Takes a CAN interface off its bus. */
+  const leaveBus = (n: number) => {
     p.setInterfaces(
       p.interfaces.map((x, k) =>
-        k === n ? (Object.fromEntries(Object.entries(x).filter(([f]) => f !== key)) as NodeInterface) : x,
+        k === n ? (Object.fromEntries(Object.entries(x).filter(([f]) => f !== 'bus')) as NodeInterface) : x,
       ),
     );
   };
@@ -110,7 +77,12 @@ export function InterfacesTab(p: SectionProps) {
       ...p.interfaces,
       medium === 'can'
         ? { name, medium, edge: 'bottom', ...(bus ? { bus } : {}) }
-        : { name, medium, edge: 'top', ...(medium === 'wifi' ? { role: 'ap' as const } : {}) },
+        : {
+            name,
+            medium,
+            edge: 'top',
+            ...(medium === 'wifi' && { role: 'ap' as const, frequencyMhz: 2412 }),
+          },
     ]);
   };
 
@@ -119,8 +91,6 @@ export function InterfacesTab(p: SectionProps) {
     const key = `iface.${String(n)}`;
     const linkedTo = farEnd(i);
     const linked = Boolean(linkedTo) || Boolean(i.bus);
-    const role = i.role ?? 'ap';
-    const enterprise = i.security?.endsWith('enterprise') === true;
     // A wired link of this interface: its conditioning opens under the card's last line.
     const link = i.medium === 'ethernet' ? linkAt(p.links, p.node.name, i.name) : undefined;
     const linkOpen = openLinks.has(i.name);
@@ -184,225 +154,22 @@ export function InterfacesTab(p: SectionProps) {
                 hint="The CAN bus this interface taps."
                 onChange={(e) => {
                   if (e.target.value) update(n, { bus: e.target.value });
-                  else clear(n, 'bus');
+                  else leaveBus(n);
                 }}
               />
             )}
           </FieldGroup>
           {i.medium === 'wifi' && (
-            <>
-              <RadioGroup
-                columns={2}
-                legend="Role"
-                options={ROLES.map((r) => ({ value: r.value, label: r.label, description: r.hint }))}
-                value={role}
-                onChange={(v) => {
-                  update(n, { role: v as WifiRole });
-                }}
-              />
-              {role === 'station' ? (
-                <FieldGroup legend="Network" columns={2}>
-                  <Select
-                    label="Join a network"
-                    value={i.ssid ?? ''}
-                    hint="Fills the SSID and the security mode."
-                    options={[
-                      { value: '', label: 'Choose an access point' },
-                      ...p.ctx.aps.map((a) => ({
-                        value: a.ssid,
-                        label: `${a.ssid} on ${a.node}, ${a.security}`,
-                      })),
-                    ]}
-                    onChange={(e) => {
-                      const ap = p.ctx.aps.find((a) => a.ssid === e.target.value);
-                      update(n, { ssid: e.target.value, ...(ap ? { security: ap.security } : {}) });
-                    }}
-                  />
-                  {i.security !== 'open' && (
-                    <SecretField
-                      label="Passphrase"
-                      value={i.passphrase ?? ''}
-                      hint="The network's passphrase."
-                      onChange={(v) => {
-                        update(n, { passphrase: v });
-                      }}
-                    />
-                  )}
-                </FieldGroup>
-              ) : (
-                <>
-                  <FieldGroup legend="Network">
-                    <FieldGroup columns={2}>
-                      {role !== 'monitor' && (
-                        <TextField
-                          label={role === 'mesh' ? 'Mesh ID' : 'SSID'}
-                          mono
-                          value={i.ssid ?? ''}
-                          onChange={(e) => {
-                            update(n, { ssid: e.target.value });
-                          }}
-                        />
-                      )}
-                      <NumberField
-                        label="Frequency"
-                        unit="MHz"
-                        unitName="megahertz"
-                        min={2412}
-                        max={5885}
-                        optional
-                        value={i.frequencyMhz ?? null}
-                        onChange={(v) => {
-                          if (v === null) clear(n, 'frequencyMhz');
-                          else update(n, { frequencyMhz: v });
-                        }}
-                      />
-                    </FieldGroup>
-                    {role === 'ap' && (
-                      <Checkbox
-                        label="Hidden SSID"
-                        checked={i.hidden === true}
-                        onChange={(e) => {
-                          update(n, { hidden: e.target.checked });
-                        }}
-                      />
-                    )}
-                  </FieldGroup>
-                  {role !== 'monitor' && (
-                    <FieldGroup legend="Security">
-                      <FieldGroup columns={2}>
-                        <Select
-                          label="Mode"
-                          value={i.security ?? 'open'}
-                          options={SECURITY_MODES.filter(
-                            (m) => role === 'ap' || !m.value.endsWith('enterprise'),
-                          )}
-                          onChange={(e) => {
-                            update(n, { security: e.target.value });
-                          }}
-                        />
-                        {(i.security === 'wep' || i.security === 'wpa2-psk' || i.security === 'wpa3-sae') && (
-                          <SecretField
-                            label="Passphrase"
-                            generate={i.security === 'wep' ? GENERATE.wepKey : GENERATE.passphrase}
-                            value={i.passphrase ?? ''}
-                            onChange={(v) => {
-                              update(n, { passphrase: v });
-                            }}
-                          />
-                        )}
-                        {enterprise && (
-                          <>
-                            <TextField
-                              label="RADIUS server"
-                              mono
-                              value={i.enterprise?.radius ?? ''}
-                              onChange={(e) => {
-                                update(n, {
-                                  enterprise: {
-                                    eap: 'tls',
-                                    identity: '',
-                                    ...i.enterprise,
-                                    radius: e.target.value,
-                                  },
-                                });
-                              }}
-                            />
-                            <SecretField
-                              label="RADIUS shared secret"
-                              generate={GENERATE.radiusSecret}
-                              value={i.radiusSecret ?? ''}
-                              onChange={(v) => {
-                                update(n, { radiusSecret: v });
-                              }}
-                            />
-                            <Select
-                              label="EAP method"
-                              value={i.enterprise?.eap ?? 'tls'}
-                              options={EAP}
-                              onChange={(e) => {
-                                update(n, {
-                                  enterprise: {
-                                    radius: '',
-                                    identity: '',
-                                    ...i.enterprise,
-                                    eap: e.target.value,
-                                  },
-                                });
-                              }}
-                            />
-                          </>
-                        )}
-                      </FieldGroup>
-                      {i.security !== 'open' && i.security !== 'wep' && (
-                        <Checkbox
-                          label="Protected management frames"
-                          checked={i.pmf === true}
-                          onChange={(e) => {
-                            update(n, { pmf: e.target.checked });
-                          }}
-                        />
-                      )}
-                    </FieldGroup>
-                  )}
-                  {role === 'ap' && (
-                    <FieldGroup legend="Access">
-                      <FieldGroup columns={2}>
-                        <Select
-                          label="Bridge to"
-                          optional
-                          value={i.bridge ?? ''}
-                          options={[
-                            { value: '', label: 'None' },
-                            ...p.interfaces
-                              .filter((x) => x.medium === 'ethernet')
-                              .map((x) => ({ value: x.name, label: x.name })),
-                          ]}
-                          onChange={(e) => {
-                            update(n, { bridge: e.target.value });
-                          }}
-                        />
-                        <TextField
-                          label="Real host radio"
-                          mono
-                          optional
-                          placeholder="simulated radio"
-                          hint="A real radio needs security."
-                          value={i.hostRadio ?? ''}
-                          onChange={(e) => {
-                            update(n, { hostRadio: e.target.value.trim() });
-                          }}
-                        />
-                      </FieldGroup>
-                      <RadioGroup
-                        inline
-                        legend="MAC filter"
-                        options={[
-                          { value: 'none', label: 'None' },
-                          { value: 'allow', label: 'Allow list' },
-                          { value: 'deny', label: 'Deny list' },
-                        ]}
-                        value={i.macFilter ?? 'none'}
-                        onChange={(v) => {
-                          update(n, { macFilter: v as 'none' | 'allow' | 'deny' });
-                        }}
-                      />
-                      {(i.macFilter ?? 'none') !== 'none' && (
-                        <EntryList
-                          label={i.macFilter === 'allow' ? 'Allowed stations' : 'Denied stations'}
-                          noun="MAC address"
-                          mono
-                          placeholder="e.g. 02:42:0a:14:00:15"
-                          values={i.macList ?? []}
-                          onChange={(v) => {
-                            update(n, { macList: v });
-                          }}
-                        />
-                      )}
-                    </FieldGroup>
-                  )}
-                </>
-              )}
-            </>
+            <RadioFields
+              radio={i}
+              onChange={(next) => {
+                update(n, next);
+              }}
+              errorOf={(field) => p.errorOf(`${key}.${field}`)}
+              aps={p.ctx.aps}
+              wired={p.interfaces.filter((x) => x.medium === 'ethernet').map((x) => x.name)}
+              linkedTo={linkedTo}
+            />
           )}
         </fieldset>
         {/* What the interface is linked to, with its link conditioning when wired. */}
@@ -498,6 +265,8 @@ export function InterfacesTab(p: SectionProps) {
             title: i.name || 'New interface',
             tag: MEDIUM_LABEL[i.medium],
             aside: summary(i, farEnd(i)),
+            errors: ['name', 'address', ...RADIO_FIELDS].filter((f) => p.errorOf(`iface.${String(n)}.${f}`))
+              .length,
             children: card(i, n),
           }))}
         />
@@ -516,14 +285,19 @@ export function InterfacesTab(p: SectionProps) {
                 add('ethernet');
               },
             },
-            {
-              kind: 'item',
-              label: 'Wi-Fi radio',
-              icon: WifiIcon,
-              onSelect: () => {
-                add('wifi');
-              },
-            },
+            // A guest cannot reach the simulated air.
+            ...(p.cfg.runtime !== 'vm'
+              ? [
+                  {
+                    kind: 'item' as const,
+                    label: 'Wi-Fi radio',
+                    icon: WifiIcon,
+                    onSelect: () => {
+                      add('wifi');
+                    },
+                  },
+                ]
+              : []),
             // A CAN interface joins a bus: offered once the canvas has one, to a container, the only
             // runtime a bus's vcan interface reaches.
             ...(p.ctx.buses.length > 0 && p.cfg.runtime === 'container'

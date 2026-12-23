@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { CpuIcon } from '../../../icons';
 import type { Drawing } from '../drawings/types';
-import type { PlacedNode } from '../topology/TopologyScene';
+import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import { withConfig } from '../config/sampleConfig';
-import type { TopologyNodeData } from '../topology/types';
+import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import { busTaps } from '../topology/wiring';
 import { copy, freeName, paste, pasteMessage } from './clipboard';
 import { addressOf, formatIp, nextFreeAddress, parseCidr } from './ipv4';
 import { SAMPLE_MODEL } from './sampleModel';
 import { linkTarget, nextIfaceName, targetNote } from './linking';
 import type { CanvasModel } from './model';
+import { saveNodeData } from './rename';
 
 const plc = (name: string, address: string): TopologyNodeData =>
   withConfig({
@@ -121,25 +122,127 @@ describe('linking', () => {
     expect(nextIfaceName([], 'can')).toBe('can0');
   });
 
+  /** A node with one Wi-Fi interface, on the network "plant" unless told otherwise. */
+  const radio = (name: string, change: Partial<NodeInterface>): PlacedNode =>
+    placed({
+      ...plc(name, ''),
+      interfaces: [
+        {
+          name: 'wlan0',
+          medium: 'wifi',
+          edge: 'top',
+          ssid: 'plant',
+          frequencyMhz: 2437,
+          security: 'wpa2-psk',
+          passphrase: 'plant-secret',
+          ...change,
+        },
+      ],
+    });
+  const onRuntime = (n: PlacedNode, runtime: 'vm' | 'hardware'): PlacedNode => ({
+    ...n,
+    node: { ...n.node, config: { ...n.node.config, runtime } },
+  });
+  const wire = (a: string, b: string, iface = 'eth1'): SceneLink => ({
+    a: { node: a, iface },
+    b: { node: b, iface },
+  });
+  /** Where a link from `from`'s port ends on `to`, with these links drawn. */
+  const target = (from: PlacedNode, iface: string, to: PlacedNode, links: SceneLink[] = []) =>
+    linkTarget(
+      { nodes: [from, to], links },
+      { node: from.node.name, iface, medium: iface.startsWith('wlan') ? 'wifi' : 'ethernet' },
+      to,
+    );
+
   it('ends on a free port, a new interface, or says why not', () => {
+    const plc1 = placed(plc('plc-1', '10.10.0.11/24'));
     const hmi = placed(plc('hmi-1', '10.10.0.21/24'));
-    const links = [{ a: { node: 'plc-1', iface: 'eth1' }, b: { node: 'hmi-1', iface: 'eth1' } }];
-    expect(linkTarget('plc-1', 'ethernet', hmi, links)).toEqual({
-      node: 'hmi-1',
+    const cabled = [wire('sw-1', 'hmi-1')];
+    expect(target(plc1, 'eth2', hmi, cabled)).toMatchObject({
       ok: true,
-      iface: 'eth2',
+      end: { name: 'eth2' },
       isNew: false,
     });
     const full = placed({
       ...plc('sw-1', ''),
       interfaces: [{ name: 'eth1', medium: 'ethernet', edge: 'top' }],
     });
-    const taken = [{ a: { node: 'sw-1', iface: 'eth1' }, b: { node: 'x', iface: 'eth1' } }];
-    expect(targetNote(linkTarget('plc-1', 'ethernet', full, taken))).toBe('new eth2');
-    expect(targetNote(linkTarget('plc-1', 'ethernet', { ...full, runtime: 'hardware' }, taken))).toBe(
-      'no free port',
+    expect(targetNote(target(plc1, 'eth2', full, cabled))).toBe('new eth2');
+    expect(targetNote(target(plc1, 'eth2', onRuntime(full, 'hardware'), cabled))).toBe('no free port');
+    expect(targetNote(target(radio('ap-1', {}), 'wlan0', onRuntime(hmi, 'vm')))).toBe('no Wi-Fi');
+    expect(targetNote(target(hmi, 'eth1', hmi))).toBe('the same node');
+  });
+
+  it('draws no second cable from a port', () => {
+    const [a, b] = [placed(plc('plc-1', '')), placed(plc('hmi-1', ''))];
+    expect(targetNote(target(a, 'eth1', b, [wire('plc-1', 'sw-1')]))).toBe('eth1 is linked already');
+  });
+
+  it('pairs an access point with stations, which take its network', () => {
+    const ap = radio('ap-1', {});
+    const lost = radio('flow-1', { role: 'station', ssid: 'other', frequencyMhz: 5180, security: 'open' });
+    const joins = { ssid: 'plant', frequencyMhz: 2437, security: 'wpa2-psk', passphrase: 'plant-secret' };
+    const taken = [wire('ap-1', 'flow-9', 'wlan0')];
+    // The access point serves another station already: it still takes one more.
+    expect(target(ap, 'wlan0', lost, taken)).toMatchObject({ isNew: false, end: joins });
+    expect(target(lost, 'wlan0', ap, taken)).toMatchObject({ isNew: false, start: joins });
+    expect(target(ap, 'wlan0', placed(plc('plc-1', '')))).toMatchObject({
+      isNew: true,
+      end: { name: 'wlan0', role: 'station', ...joins },
+    });
+    // Two access points never share a link: the other one grows a station.
+    expect(target(ap, 'wlan0', radio('ap-2', {}))).toMatchObject({ isNew: true, end: { role: 'station' } });
+  });
+
+  it('refuses a Wi-Fi link the backend would refuse', () => {
+    const other = placed(plc('plc-1', ''));
+    const enterprise = radio('ap-1', {
+      security: 'wpa2-enterprise',
+      enterprise: { radius: '10.0.0.5:1812', eap: 'tls', identity: '' },
+      radiusSecret: 's3cret',
+    });
+    expect(targetNote(target(enterprise, 'wlan0', other))).toMatch(/its own credentials/);
+    expect(targetNote(target(radio('ap-1', { ssid: '' }), 'wlan0', other))).toBe(
+      'configure ap-1 wlan0 first',
     );
-    expect(targetNote(linkTarget('ap-1', 'wifi', { ...hmi, runtime: 'vm' }, links))).toBe('no Wi-Fi');
-    expect(targetNote(linkTarget('hmi-1', 'ethernet', hmi, links))).toBe('the same node');
+    expect(targetNote(target(radio('ap-1', { hostRadio: 'wlp2s0' }), 'wlan0', other))).toMatch(/real radio/);
+    expect(targetNote(target(radio('mon', { role: 'monitor' }), 'wlan0', other))).toMatch(/only captures/);
+  });
+
+  it('keeps the linked stations and the whole mesh on a network that changed', () => {
+    const links = [wire('ap-1', 'flow-1', 'wlan0'), wire('m-2', 'm-1', 'wlan0'), wire('m-2', 'm-3', 'wlan0')];
+    const mesh = (name: string) => radio(name, { role: 'mesh' });
+    const model: CanvasModel = {
+      nodes: [
+        radio('ap-1', {}),
+        radio('flow-1', { role: 'station', passphrase: 'wrong-on-purpose' }),
+        radio('flow-2', { role: 'station' }),
+        mesh('m-1'),
+        mesh('m-2'),
+        mesh('m-3'),
+      ],
+      links,
+      buses: [],
+      drawings: [],
+    };
+    const change = (name: string, to: Partial<NodeInterface>) => {
+      const node = model.nodes.find((n) => n.node.name === name)?.node;
+      if (!node) throw new Error(`no ${name}`);
+      const next = saveNodeData(model, name, {
+        ...node,
+        interfaces: node.interfaces.map((i) => ({ ...i, ...to })),
+      });
+      return (of: string) => next.nodes.find((n) => n.node.name === of)?.node.interfaces[0];
+    };
+    const ap = change('ap-1', { ssid: 'new', frequencyMhz: 5180, security: 'wpa3-sae' });
+    expect(ap('flow-1')).toMatchObject({
+      ssid: 'new',
+      frequencyMhz: 5180,
+      security: 'wpa3-sae',
+      passphrase: 'wrong-on-purpose',
+    });
+    expect(ap('flow-2')?.ssid).toBe('plant');
+    expect(change('m-1', { ssid: 'far' })('m-3')?.ssid).toBe('far');
   });
 });

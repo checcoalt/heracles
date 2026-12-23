@@ -343,7 +343,7 @@ describe('modelToWire', () => {
   });
 
   it('keeps the secrets of a renamed Wi-Fi interface and a renamed provider', () => {
-    const enterprise = { radiusServerAddr: '10.0.0.5', radiusSharedSecret: 'shared', password: 'pw' };
+    const enterprise = { radiusServerAddr: '10.0.0.5:1812', radiusSharedSecret: 'shared' };
     const wire = create(TopologySchema, {
       revision: 'r1',
       nodes: [
@@ -352,7 +352,10 @@ describe('modelToWire', () => {
           name: 'ap',
           runtime: Runtime.IMAGE,
           interfaces: [
-            { name: 'wlan0', radio: { security: { mode: SecurityMode.WPA2_ENTERPRISE, enterprise } } },
+            {
+              name: 'wlan0',
+              radio: { role: RadioRole.AP, security: { mode: SecurityMode.WPA2_ENTERPRISE, enterprise } },
+            },
           ],
           modelProviders: [{ name: 'openai', apiKey: 'k3y' }],
         },

@@ -57,6 +57,58 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(next.interfaces.at(-1)).toEqual({ name: 'can1', medium: 'can', edge: 'bottom', bus: 'can-a' });
   });
 
+  it('sets up an Enterprise station: it joins an access point, then asks for its credentials', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const radio = {
+      name: 'wlan0',
+      medium: 'wifi' as const,
+      edge: 'top' as const,
+      role: 'ap' as const,
+      ssid: 'plant',
+      frequencyMhz: 5180,
+      security: 'wpa2-enterprise',
+    };
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, interfaces: [] }}
+        taken={new Set()}
+        ctx={{ ...CTX, aps: [{ node: 'ap-1', radio }] }}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    const save = () => user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    await user.click(tab('Interfaces'));
+    await user.click(screen.getByRole('button', { name: 'Add interface', hidden: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'Wi-Fi radio', hidden: true }));
+    await user.click(screen.getByRole('radio', { name: /Station/, hidden: true }));
+    await save();
+    expect(screen.getByText('Choose the network it joins.')).toBeTruthy();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Join a network', hidden: true }),
+      'plant on ap-1, wpa2-enterprise',
+    );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'EAP method', hidden: true }),
+      'PEAP-MSCHAPv2',
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Identity', hidden: true }), 'plc-1');
+    await save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter its password.')).toBeTruthy();
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await save();
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.interfaces[0]).toMatchObject({
+      role: 'station',
+      ssid: 'plant',
+      frequencyMhz: 5180,
+      security: 'wpa2-enterprise',
+      enterprise: { eap: 'peap-mschapv2', identity: 'plc-1', password: 'pw' },
+    });
+  });
+
   it('tells two protocols of one kind apart after one was removed', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();

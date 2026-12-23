@@ -148,7 +148,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
       focusFirstError();
       return;
     }
-    onSave({ ...node, name, interfaces, runtime: cfg.runtime, config: cfg }, changedLinks);
+    onSave({ ...node, name, interfaces, config: cfg }, changedLinks);
     onClose();
   };
 

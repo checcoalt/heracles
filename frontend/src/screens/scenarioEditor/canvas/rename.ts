@@ -1,4 +1,5 @@
 import type { TopologyNodeData } from '../topology/types';
+import { alignRadios } from './linking';
 import { mapPeers } from './links';
 import type { CanvasModel } from './model';
 
@@ -24,11 +25,12 @@ export function renameNode(model: CanvasModel, from: string, to: string): Canvas
   };
 }
 
-/** The model with a node's data replaced (renamed first when its name changed); its place stays. */
+/**
+ * The model with a node's data replaced (renamed first when its name changed); its place stays, and
+ * the radios linked to it follow its networks.
+ */
 export function saveNodeData(model: CanvasModel, name: string, next: TopologyNodeData): CanvasModel {
   const renamed = renameNode(model, name, next.name);
-  return {
-    ...renamed,
-    nodes: renamed.nodes.map((n) => (n.node.name === next.name ? { ...n, node: next } : n)),
-  };
+  const nodes = renamed.nodes.map((n) => (n.node.name === next.name ? { ...n, node: next } : n));
+  return alignRadios({ ...renamed, nodes }, next.name);
 }

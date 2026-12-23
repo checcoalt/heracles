@@ -400,7 +400,6 @@ export function modelFromWire(t: Topology, library: readonly LibraryType[], icon
     const type = types.get(n.type);
     const node: TopologyNodeData = {
       name: n.name,
-      runtime: runtimeOf(n.runtime),
       type: type?.name ?? (n.type || n.name),
       ...(n.type && { typeId: n.type }),
       // An empty category on the node reads as its type's, as an unset one does.

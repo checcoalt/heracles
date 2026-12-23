@@ -11,7 +11,9 @@ const byType = (type: string) => {
   return n;
 };
 const CTX = {
-  aps: [{ node: 'ap-1', iface: 'wlan0', ssid: 'plant-wifi', security: 'wpa2-psk' }],
+  aps: SAMPLE_MODEL.nodes.flatMap(({ node }) =>
+    node.interfaces.filter((i) => i.role === 'ap').map((radio) => ({ node: node.name, radio })),
+  ),
   buses: ['can-a'],
   files: ['plc/plc1.st', 'plc/plant.py'],
   dnsNodes: [],

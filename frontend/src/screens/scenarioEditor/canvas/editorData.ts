@@ -72,7 +72,6 @@ export function nodeFromType(type: LibraryType, name: string, at: readonly [numb
     name,
     type: type.name,
     typeId: type.id,
-    runtime: type.config.runtime,
     config: type.config,
     id: crypto.randomUUID(),
     wire: create(NodeSchema, { ...type.wire, type: type.id }),
