@@ -1465,6 +1465,19 @@ func TestForwardLogsSplitsLongLines(t *testing.T) {
 	}
 }
 
+// TestForwardLogsReplacesWhatIsNotUTF8 checks a Latin-1 line arrives, in a
+// message the wire can carry, and so do the lines after it.
+func TestForwardLogsReplacesWhatIsNotUTF8(t *testing.T) {
+	snd := &recordingLogSender{}
+	rc := io.NopCloser(strings.NewReader("citt\xe0 ok\nnext\n"))
+	if err := forwardLogs(context.Background(), rc, 64, snd); err != nil {
+		t.Fatalf("forwardLogs: %v", err)
+	}
+	if strings.Join(snd.lines, "|") != "citt\uFFFD ok|next" {
+		t.Fatalf("lines = %q", snd.lines)
+	}
+}
+
 // recordingLogSender keeps every line sent.
 type recordingLogSender struct{ lines []string }
 

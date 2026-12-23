@@ -459,16 +459,26 @@ func (m *Manager) lastLogs(ctx context.Context, id string) string {
 	if m.cfg.FailureLogLines <= 0 {
 		return ""
 	}
-	rc, err := m.dep.Logs(ctx, id, false, m.cfg.FailureLogLines)
-	if err != nil || rc == nil {
+	logs, err := readLogs(ctx, m.dep, id, m.cfg.FailureLogLines)
+	if err != nil {
 		return ""
+	}
+	return logs
+}
+
+// readLogs returns the trimmed last lines of container id's log, with bytes
+// that are not UTF-8 replaced: it is quoted in messages sent to clients.
+func readLogs(ctx context.Context, dep Deployer, id string, lines int) (string, error) {
+	rc, err := dep.Logs(ctx, id, false, lines)
+	if err != nil || rc == nil {
+		return "", err
 	}
 	defer func() { _ = rc.Close() }()
 	b, err := io.ReadAll(rc)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("read the log of container %s: %w", id, err)
 	}
-	return strings.TrimSpace(string(b))
+	return strings.TrimSpace(strings.ToValidUTF8(string(b), "\uFFFD")), nil
 }
 
 // ContainerID returns node's container id, and false when node has none.

@@ -201,7 +201,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
 - Import, templates, duplicates and checkouts never place a symlink whose target resolves outside `src/`.
 - `EnsureInstance` creates a missing or malformed `instance.json`; `Instance` only reads it, and reports a missing or malformed identity as none, so a caller that must not write (the editing heartbeat) can use it without the scenario lock.
-- Typed errors: `ErrExists`, `ErrSourceUnstable` (the source changed while it was read), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`).
+- Typed errors: `ErrExists`, `ErrSourceUnstable` (the source changed while it was read), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`).
 
 ## Tests
 

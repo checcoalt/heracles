@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // TestFilePatchMatchesDiffTrees renders each change of a tree diff again
@@ -13,11 +14,11 @@ import (
 func TestFilePatchMatchesDiffTrees(t *testing.T) {
 	s := newStore(t)
 	first := commitFiles(t, s, "", "s", map[string]string{
-		"edit.txt": "line one\nline two\n", "gone.txt": "bye\n", "bin.dat": "a\x00b",
+		"edit.txt": "line one\nline two\n", "latin.txt": "citt\xe0\n", "gone.txt": "bye\n", "bin.dat": "a\x00b",
 		"big.txt": strings.Repeat("x", 100),
 	})
 	second := commitFiles(t, s, first, "s", map[string]string{
-		"edit.txt": "line one\nline 2\n", "new.txt": "hello\n", "bin.dat": "a\x00c",
+		"edit.txt": "line one\nline 2\n", "latin.txt": "la citt\xe0\n", "new.txt": "hello\n", "bin.dat": "a\x00c",
 		"big.txt": strings.Repeat("y", 100),
 	})
 	from, _ := s.TreeOf(first)
@@ -26,6 +27,9 @@ func TestFilePatchMatchesDiffTrees(t *testing.T) {
 	d, err := s.DiffTrees(context.Background(), from, to, "s", opts)
 	if err != nil {
 		t.Fatalf("DiffTrees: %v", err)
+	}
+	if !utf8.ValidString(d.Patch) || !strings.Contains(d.Patch, "+la citt\uFFFD") {
+		t.Errorf("patch of a Latin-1 file = %q", d.Patch)
 	}
 	for _, want := range d.Changes {
 		bare := want

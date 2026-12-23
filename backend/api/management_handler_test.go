@@ -2117,3 +2117,13 @@ func TestTrashOverTheWire(t *testing.T) {
 		t.Fatalf("RestoreFromTrash without an id = %v", err)
 	}
 }
+
+// TestGetScenarioFileNotText checks a file that is not text is a refusal that
+// says what to do, not an internal error.
+func TestGetScenarioFileNotText(t *testing.T) {
+	client := newMgmtClient(t, &fakeManagement{getFileErr: fmt.Errorf("file %q: %w", "files/a.txt", orchestration.ErrScenarioFileNotText)})
+	_, err := client.GetScenarioFile(t.Context(), connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: "demo", Path: "files/a.txt"}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "download the file instead") {
+		t.Fatalf("GetScenarioFile = %v", err)
+	}
+}

@@ -6,10 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"strconv"
-	"strings"
 	"sync"
 
 	"heracles/backend/adapters/docker"
@@ -120,7 +118,7 @@ func (m *Manager) deviceGroup(ctx context.Context, image, hostPath string) (stri
 	if err != nil {
 		return "", fmt.Errorf("probe the group of device %s: %w", hostPath, err)
 	}
-	out, err := m.probeOutput(ctx, id)
+	out, err := readLogs(ctx, m.dep, id, deviceProbeLogLines)
 	if err != nil {
 		return "", fmt.Errorf("probe the group of device %s: %w", hostPath, err)
 	}
@@ -136,20 +134,6 @@ func removeOneShot(ctx context.Context, dep Deployer, id string) {
 	if err := dep.Remove(context.WithoutCancel(ctx), id); err != nil {
 		logging.FromContext(ctx, nil).Warn("one-shot container not removed", "container", id, "err", err)
 	}
-}
-
-// probeOutput is a finished probe's trimmed output.
-func (m *Manager) probeOutput(ctx context.Context, id string) (string, error) {
-	rc, err := m.dep.Logs(ctx, id, false, deviceProbeLogLines)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = rc.Close() }()
-	b, err := io.ReadAll(rc)
-	if err != nil {
-		return "", fmt.Errorf("read the probe output: %w", err)
-	}
-	return strings.TrimSpace(string(b)), nil
 }
 
 // parseDeviceGID validates a probe's output as a decimal gid other than 0.

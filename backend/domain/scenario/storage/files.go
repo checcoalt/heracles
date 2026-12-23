@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"heracles/backend/logging"
 
@@ -21,6 +22,9 @@ var (
 	// ErrFileNotFound is returned by DeleteFile when the target does not
 	// exist.
 	ErrFileNotFound = errors.New("file not found")
+	// ErrNotText is returned by ReadFile for a file that is not UTF-8 text,
+	// which a client could only read, and then save, altered.
+	ErrNotText = errors.New("not UTF-8 text; download the file instead")
 	// ErrDirNotEmpty is returned by DeleteFile when the target is a
 	// non-empty directory.
 	ErrDirNotEmpty = errors.New("directory not empty")
@@ -160,6 +164,9 @@ func (r *Repository) ReadFile(ctx context.Context, id, rel string) (string, erro
 	data, err := root.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("read script %q: %w", rel, confined(err))
+	}
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("file %q: %w", rel, ErrNotText)
 	}
 	return string(data), nil
 }

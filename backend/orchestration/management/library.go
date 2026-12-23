@@ -46,6 +46,9 @@ var (
 	ErrNotOpenPLCProgram = openplc.ErrNotProgram
 	// ErrOpenPLCCompile re-exports deployment.ErrOpenPLCCompile.
 	ErrOpenPLCCompile = deployment.ErrOpenPLCCompile
+	// ErrScenarioFileNotText re-exports storage.ErrNotText: the file cannot
+	// be read as text.
+	ErrScenarioFileNotText = storage.ErrNotText
 	// ErrScenarioFileNotEmpty is returned when deleting a non-empty
 	// directory under src/files/.
 	ErrScenarioFileNotEmpty = errors.New("scenario directory not empty")

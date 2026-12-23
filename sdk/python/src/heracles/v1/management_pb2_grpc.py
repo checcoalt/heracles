@@ -479,7 +479,8 @@ class ManagementServiceServicer:
     def GetScenarioFile(self, request, context):
         """GetScenarioFile reads one text file (a plant or controller script, or a
         network device's shell script) at a path relative to the scenario's src/
-        directory, which must resolve under src/files/.
+        directory, which must resolve under src/files/. A file that is not UTF-8
+        is refused (FAILED_PRECONDITION); DownloadScenarioFile gives its bytes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

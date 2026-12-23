@@ -64,7 +64,7 @@ export function useNodeTerminal(
     };
     void (async () => {
       try {
-        for await (const line of logs(scenario, node, true, ctl.signal)) {
+        for await (const line of logs(scenario, node, MAX_LOG_LINES, ctl.signal)) {
           buffer.push(line);
           // One render per burst: the lines of one chunk arrive in the same turn.
           timer ??= window.setTimeout(flush, 0);

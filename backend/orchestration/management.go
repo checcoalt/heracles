@@ -66,6 +66,7 @@ var (
 	ErrVMImageHeaderTooLong = management.ErrVMImageHeaderTooLong
 	ErrScenarioFileNotFound = management.ErrScenarioFileNotFound
 	ErrScenarioFileNotEmpty = management.ErrScenarioFileNotEmpty
+	ErrScenarioFileNotText  = management.ErrScenarioFileNotText
 	ErrScenarioFileExists   = management.ErrScenarioFileExists
 	ErrScenarioFileUnsafe   = management.ErrScenarioFileUnsafe
 	ErrTemplateNotFound     = management.ErrTemplateNotFound

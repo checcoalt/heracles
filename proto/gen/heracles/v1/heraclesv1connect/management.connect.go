@@ -299,7 +299,8 @@ type ManagementServiceClient interface {
 	ListProtocolTypes(context.Context, *connect.Request[v1.ListProtocolTypesRequest]) (*connect.Response[v1.ListProtocolTypesResponse], error)
 	// GetScenarioFile reads one text file (a plant or controller script, or a
 	// network device's shell script) at a path relative to the scenario's src/
-	// directory, which must resolve under src/files/.
+	// directory, which must resolve under src/files/. A file that is not UTF-8
+	// is refused (FAILED_PRECONDITION); DownloadScenarioFile gives its bytes.
 	GetScenarioFile(context.Context, *connect.Request[v1.GetScenarioFileRequest]) (*connect.Response[v1.GetScenarioFileResponse], error)
 	// PutScenarioFile writes one authored script file's content, creating
 	// src/files/ if it does not yet exist. Same path restriction as
@@ -960,7 +961,8 @@ type ManagementServiceHandler interface {
 	ListProtocolTypes(context.Context, *connect.Request[v1.ListProtocolTypesRequest]) (*connect.Response[v1.ListProtocolTypesResponse], error)
 	// GetScenarioFile reads one text file (a plant or controller script, or a
 	// network device's shell script) at a path relative to the scenario's src/
-	// directory, which must resolve under src/files/.
+	// directory, which must resolve under src/files/. A file that is not UTF-8
+	// is refused (FAILED_PRECONDITION); DownloadScenarioFile gives its bytes.
 	GetScenarioFile(context.Context, *connect.Request[v1.GetScenarioFileRequest]) (*connect.Response[v1.GetScenarioFileResponse], error)
 	// PutScenarioFile writes one authored script file's content, creating
 	// src/files/ if it does not yet exist. Same path restriction as

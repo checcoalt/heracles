@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"heracles/backend/logging"
 
@@ -242,6 +243,12 @@ func textCandidate(c Change, maxFileBytes int64) bool {
 	return c.FromSize <= maxFileBytes && c.ToSize <= maxFileBytes
 }
 
+// patchText is a rendered patch with bytes that are not UTF-8 replaced: it is
+// shown, never applied.
+func patchText(buf bytes.Buffer) string {
+	return strings.ToValidUTF8(buf.String(), "\uFFFD")
+}
+
 // renderPatch renders one change as unified diff text, or reports that
 // go-git classified either side as binary.
 func renderPatch(ch *object.Change) (string, bool, error) {
@@ -258,5 +265,5 @@ func renderPatch(ch *object.Change) (string, bool, error) {
 	if err := p.Encode(&buf); err != nil {
 		return "", false, fmt.Errorf("render diff of %q: %w", changeName(ch), err)
 	}
-	return buf.String(), false, nil
+	return patchText(buf), false, nil
 }

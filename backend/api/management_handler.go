@@ -830,6 +830,7 @@ func mapManagementError(err error, def connect.Code) *connect.Error {
 		return connect.NewError(connect.CodeResourceExhausted, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrScenarioRunning),
 		errors.Is(err, orchestration.ErrScenarioFileNotEmpty),
+		errors.Is(err, orchestration.ErrScenarioFileNotText),
 		errors.Is(err, orchestration.ErrUploadOffset):
 		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrNodeTypeNotFound),

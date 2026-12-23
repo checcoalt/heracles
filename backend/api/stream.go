@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
@@ -23,7 +24,8 @@ type streamSender[T any] interface {
 
 // forwardLogs relays a node's log reader onto a Connect stream, one line at a
 // time; a line longer than maxLine bytes, which a guest controls, is sent in
-// maxLine pieces instead of ending the stream. It always closes the reader,
+// maxLine pieces instead of ending the stream, and bytes that are not UTF-8,
+// which a message cannot carry, are replaced. It always closes the reader,
 // which stops the underlying follow. A client disconnect is reported as the
 // context error, not Internal, so it is not mistaken for a fault.
 func forwardLogs(ctx context.Context, rc io.ReadCloser, maxLine int, stream streamSender[heraclesv1.LogLine]) error {
@@ -40,7 +42,7 @@ func forwardLogs(ctx context.Context, rc io.ReadCloser, maxLine int, stream stre
 			}
 			return connect.NewError(connect.CodeInternal, err)
 		}
-		if err := stream.Send(&heraclesv1.LogLine{Text: string(line)}); err != nil {
+		if err := stream.Send(&heraclesv1.LogLine{Text: strings.ToValidUTF8(string(line), "\uFFFD")}); err != nil {
 			return err
 		}
 	}

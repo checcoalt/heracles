@@ -643,3 +643,23 @@ func TestOverwritingAScriptKeepsItExecutable(t *testing.T) {
 		t.Fatalf("uploaded over: %v, mode %v", err, mode())
 	}
 }
+
+// TestReadFileRefusesWhatIsNotText checks a file that is not UTF-8 is refused
+// rather than read altered, and still downloads as it is.
+func TestReadFileRefusesWhatIsNotText(t *testing.T) {
+	root := t.TempDir()
+	writeScenarioDir(t, root, "demo")
+	writeNested(t, filepath.Join(root, "demo", "src", "files", "latin.txt"), "citt\xe0")
+	r := NewRepository(root, t.TempDir(), t.TempDir())
+	if _, err := r.ReadFile(t.Context(), "demo", "files/latin.txt"); !errors.Is(err, ErrNotText) {
+		t.Fatalf("ReadFile = %v, want ErrNotText", err)
+	}
+	rc, err := r.DownloadFile(t.Context(), "demo", "latin.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc.Close() }()
+	if data, err := io.ReadAll(rc); err != nil || string(data) != "citt\xe0" {
+		t.Fatalf("DownloadFile = %q, %v", data, err)
+	}
+}

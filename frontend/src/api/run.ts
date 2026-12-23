@@ -246,8 +246,8 @@ export interface RunCalls {
   takeSnapshot: (scenario: string, node: string, name: string) => Promise<void>;
   restoreSnapshot: (scenario: string, node: string, name: string) => Promise<void>;
   metrics: (scenario: string, node: string) => Promise<NodeMetrics>;
-  /** A node's container log lines; `follow` keeps the stream open until `signal` aborts it. */
-  logs: (scenario: string, node: string, follow: boolean, signal: AbortSignal) => AsyncIterable<string>;
+  /** Follows a node's container log from its last `tail` lines, until `signal` aborts it. */
+  logs: (scenario: string, node: string, tail: number, signal: AbortSignal) => AsyncIterable<string>;
   /** Saves a node's log, all of it or its last `tail` lines, as `<node>.log`. */
   downloadLogs: (scenario: string, node: string, tail: number | undefined) => Promise<void>;
 }
@@ -303,9 +303,12 @@ export const runApi: RunCalls = {
       await controlClient.restoreSnapshot({ scenarioId: scenario, node, name });
     }),
   metrics: (scenario, node) => run(() => controlClient.metrics({ scenarioId: scenario, node })),
-  logs: async function* (scenario, node, follow, signal) {
+  logs: async function* (scenario, node, tail, signal) {
     try {
-      for await (const l of controlClient.logs({ scenarioId: scenario, node, follow }, { signal }))
+      for await (const l of controlClient.logs(
+        { scenarioId: scenario, node, follow: true, tail },
+        { signal },
+      ))
         yield l.text;
     } catch (e) {
       throw runError(e);

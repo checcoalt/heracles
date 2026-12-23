@@ -39,7 +39,7 @@ func FilePatch(c Change, from, to []byte, maxFileBytes int64) (Change, error) {
 	if err := fdiff.NewUnifiedEncoder(&buf, fdiff.DefaultContextLines).Encode(p); err != nil {
 		return c, fmt.Errorf("render diff of %q: %w", c.Path, err)
 	}
-	c.Textual, c.Patch = true, buf.String()
+	c.Textual, c.Patch = true, patchText(buf)
 	return c, nil
 }
 

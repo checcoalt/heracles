@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/errors';
 import type { RunCalls } from '../../../api/run';
 import type { TerminalTab } from '../types';
-import { appendCapped, useNodeTerminal } from './useNodeTerminal';
+import { MAX_LOG_LINES, appendCapped, useNodeTerminal } from './useNodeTerminal';
 
 const DEPLOY: TerminalTab = { id: 'deploy', label: 'Deploy', kind: 'deploy', lines: [] };
 
@@ -35,7 +35,7 @@ describe('useNodeTerminal', () => {
     act(() => {
       result.current.onOpenTab('plc-1', 'logs');
     });
-    expect(logs).toHaveBeenCalledWith('swat', 'plc-1', true, expect.any(AbortSignal));
+    expect(logs).toHaveBeenCalledWith('swat', 'plc-1', MAX_LOG_LINES, expect.any(AbortSignal));
     expect(result.current.tabs.map((t) => t.id)).toEqual(['deploy', 'plc-1-logs']);
     await waitFor(() => {
       expect(result.current.tabs[1]?.text).toEqual(['one', 'two']);
@@ -50,9 +50,10 @@ describe('useNodeTerminal', () => {
 
   it('opens a tab once, and stops following when it closes', async () => {
     let signal: AbortSignal | undefined;
-    const logs: RunCalls['logs'] = (scenario, node, follow, s) => {
+    const logs: RunCalls['logs'] = (scenario, node, tail, s) => {
       signal = s;
-      return logsOf([])(scenario, node, follow, s);
+      expect(tail).toBe(MAX_LOG_LINES);
+      return logsOf([])(scenario, node, tail, s);
     };
     const { result } = renderHook(() => useNodeTerminal('swat', [], logs, () => true));
     act(() => {

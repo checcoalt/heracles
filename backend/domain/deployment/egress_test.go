@@ -240,6 +240,19 @@ func TestDeployReportsExitedContainer(t *testing.T) {
 	}
 }
 
+// TestWaitForAddressQuotesALogThatIsNotUTF8 checks the error quoting an
+// exited container's log is text a message can carry.
+func TestWaitForAddressQuotesALogThatIsNotUTF8(t *testing.T) {
+	code := 1
+	cfg := testManagerConfig()
+	cfg.FailureLogLines = 5
+	m := NewManager(&fakeDeployer{inspectExit: &code, logsOut: "citt\xe0 missing\n"}, testScenarioID, cfg)
+	_, err := m.waitForAddress(t.Context(), "abc")
+	if err == nil || !strings.HasSuffix(err.Error(), "container logs:\ncitt\uFFFD missing") {
+		t.Fatalf("waitForAddress = %q", err)
+	}
+}
+
 // TestWaitForAddressExitedWithoutLogs checks an exited container with no log
 // to quote (log quoting disabled) still reports its exit, without a dangling
 // log header.

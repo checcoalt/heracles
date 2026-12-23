@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 	"time"
 
 	"heracles/backend/adapters/docker"
@@ -107,13 +106,11 @@ func (c *OpenPLCCompiler) Compile(ctx context.Context, project []byte) ([]byte, 
 
 // tail is the end of a failed compile's output: the Editor's error lines.
 func (c *OpenPLCCompiler) tail(ctx context.Context, id string) string {
-	rc, err := c.dep.Logs(ctx, id, false, c.logLines)
+	out, err := readLogs(ctx, c.dep, id, c.logLines)
 	if err != nil {
 		return fmt.Sprintf("(no output: %v)", err)
 	}
-	defer func() { _ = rc.Close() }()
-	out, _ := io.ReadAll(rc)
-	return strings.TrimSpace(string(out))
+	return out
 }
 
 // compileContainerName is a fresh name for one compile's container.
