@@ -1320,8 +1320,8 @@ type Plant struct {
 	// and actuators the writable process inputs read from it. Authored only
 	// for a device plant: a script declares them as SENSORS and ACTUATORS, an
 	// FMU as its output and input variables, and ListNodeSignals reads them.
-	// For those two they carry a legacy list still in the scenario file, read
-	// only: a write ignores them.
+	// For those two a list still in the scenario file is read only: a write and
+	// a deploy ignore it.
 	Sensors   []string `protobuf:"bytes,3,rep,name=sensors,proto3" json:"sensors,omitempty"`
 	Actuators []string `protobuf:"bytes,4,rep,name=actuators,proto3" json:"actuators,omitempty"`
 	// step is the integration step.
@@ -1450,8 +1450,8 @@ type Controller struct {
 	Script string `protobuf:"bytes,1,opt,name=script,proto3" json:"script,omitempty"`
 	// inputs are the field-bus signals the controller reads each scan cycle,
 	// outputs those it writes. The script declares them as INPUTS and OUTPUTS,
-	// which ListNodeSignals reads; these carry a legacy list still in the
-	// scenario file, read only: a write ignores them.
+	// which ListNodeSignals reads; a list still in the scenario file is read
+	// only: a write and a deploy ignore it.
 	Inputs  []string `protobuf:"bytes,2,rep,name=inputs,proto3" json:"inputs,omitempty"`
 	Outputs []string `protobuf:"bytes,3,rep,name=outputs,proto3" json:"outputs,omitempty"`
 	// step is the scan-cycle interval.

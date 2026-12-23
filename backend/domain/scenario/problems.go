@@ -59,7 +59,6 @@ const (
 
 	// The node-signal rules, run by domain/nodesignals where the code is read.
 	CodeScriptSignalsMissing       = "script_signals_missing"
-	CodeScriptSignalsConflict      = "script_signals_conflict"
 	CodeOpenPLCVariableUnsupported = "openplc_variable_unsupported"
 
 	// The vm image rules, run by the orchestration where the files are read.

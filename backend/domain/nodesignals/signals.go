@@ -2,7 +2,6 @@ package nodesignals
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,13 +18,9 @@ const (
 	ControllerOutputs = "OUTPUTS"
 )
 
-// LegacySource is the Source of a signal still authored in the scenario
-// file rather than read from the node's code.
-const LegacySource = "scenario.yaml"
-
-// ErrLegacyConflict reports a node whose legacy list in the scenario file
-// differs from what its code declares.
-var ErrLegacyConflict = errors.New("legacy signal list differs from the code")
+// AuthoredSource is the Source of a signal authored in the scenario file
+// rather than read from the node's code.
+const AuthoredSource = "scenario.yaml"
 
 // Direction is which way a signal flows, seen from its node.
 type Direction int
@@ -47,7 +42,7 @@ const (
 // Signal is one signal a node's code declares: its name, its direction,
 // for an OpenPLC variable its address, its type when the code states one
 // (IEC for OpenPLC, FMI for an FMU), and the src-relative file it was read
-// from (LegacySource for a list still in the scenario file).
+// from (AuthoredSource for a list in the scenario file).
 type Signal struct {
 	Name      string
 	Direction Direction
@@ -69,10 +64,9 @@ type Sources interface {
 // Of returns the signals node's code declares, in declaration order: a
 // script plant's SENSORS and ACTUATORS, an FMU plant's output and input
 // variables, a device plant's authored lists, a controller's INPUTS and
-// OUTPUTS, an openplc node's supported program variables (or its legacy io
-// map). A script without its constants falls back to the legacy lists in
-// the scenario file when it has some; both present and different is
-// ErrLegacyConflict. Read failures pass through: ErrConstantMissing,
+// OUTPUTS, an openplc node's supported program variables (or its authored io
+// map). Lists a scenario file still holds for a script or an FMU are ignored.
+// Read failures pass through: ErrConstantMissing,
 // *ScriptError and ErrNotFMU describe the node's code, anything else the
 // host.
 func Of(ctx context.Context, node schema.Node, src Sources) ([]Signal, error) {
@@ -81,7 +75,7 @@ func Of(ctx context.Context, node schema.Node, src Sources) ([]Signal, error) {
 		return plantSignals(ctx, *node.Plant, src)
 	case node.Controller != nil:
 		c := node.Controller
-		return scriptSignals(ctx, src, c.Script, ControllerInputs, ControllerOutputs, c.Inputs, c.Outputs)
+		return scriptSignals(ctx, src, c.Script, ControllerInputs, ControllerOutputs)
 	case node.OpenPLC != nil:
 		all, err := openPLCSignals(ctx, *node.OpenPLC, src)
 		if err != nil {
@@ -102,7 +96,7 @@ func Of(ctx context.Context, node schema.Node, src Sources) ([]Signal, error) {
 func plantSignals(ctx context.Context, p schema.Plant, src Sources) ([]Signal, error) {
 	switch {
 	case p.Script != "":
-		return scriptSignals(ctx, src, p.Script, PlantActuators, PlantSensors, p.Actuators, p.Sensors)
+		return scriptSignals(ctx, src, p.Script, PlantActuators, PlantSensors)
 	case p.FMU != "":
 		data, err := src.ReadFile(ctx, p.FMU)
 		if err != nil {
@@ -122,35 +116,25 @@ func plantSignals(ctx context.Context, p schema.Plant, src Sources) ([]Signal, e
 				outputs = append(outputs, s)
 			}
 		}
-		if err := checkLegacy(p.FMU, names(inputs), names(outputs), p.Actuators, p.Sensors); err != nil {
-			return nil, err
-		}
 		return slices.Concat(outputs, inputs), nil
 	}
 	// A real device's signals live in its firmware, so they stay authored
-	return legacySignals(p.Actuators, p.Sensors), nil
+	return authoredSignals(p.Actuators, p.Sensors), nil
 }
 
 // maxDescriptionBytes caps an FMU's model description once decompressed,
 // as node-runner does.
 const maxDescriptionBytes = 64 << 20
 
-// scriptSignals reads a script's input and output constants, falling back
-// to the legacy lists when the script declares neither; the outputs come
+// scriptSignals reads a script's input and output constants; the outputs come
 // first, as a plant lists its sensors first.
-func scriptSignals(ctx context.Context, src Sources, script, inName, outName string, legacyIn, legacyOut []string) ([]Signal, error) {
+func scriptSignals(ctx context.Context, src Sources, script, inName, outName string) ([]Signal, error) {
 	data, err := src.ReadFile(ctx, script)
 	if err != nil {
 		return nil, err
 	}
 	consts, err := ScriptConstants(data, script, inName, outName)
-	if errors.Is(err, ErrConstantMissing) && len(legacyIn)+len(legacyOut) > 0 && !declaresAny(data, script, inName, outName) {
-		return legacySignals(legacyIn, legacyOut), nil
-	}
 	if err != nil {
-		return nil, err
-	}
-	if err := checkLegacy(script, consts[inName], consts[outName], legacyIn, legacyOut); err != nil {
 		return nil, err
 	}
 	out := make([]Signal, 0, len(consts[inName])+len(consts[outName]))
@@ -163,56 +147,14 @@ func scriptSignals(ctx context.Context, src Sources, script, inName, outName str
 	return out, nil
 }
 
-// declaresAny reports whether the script assigns either constant, so a
-// script that declares one and forgets the other is never read from the
-// legacy lists.
-func declaresAny(data []byte, script string, names ...string) bool {
-	for _, n := range names {
-		if _, err := ScriptConstants(data, script, n); !errors.Is(err, ErrConstantMissing) {
-			return true
-		}
-	}
-	return false
-}
-
-// checkLegacy fails with ErrLegacyConflict when a legacy list is set and
-// holds other names than the code's.
-func checkLegacy(file string, codeIn, codeOut, legacyIn, legacyOut []string) error {
-	if len(legacyIn)+len(legacyOut) == 0 {
-		return nil
-	}
-	if !sameSet(codeIn, legacyIn) || !sameSet(codeOut, legacyOut) {
-		return fmt.Errorf("%s declares inputs %q and outputs %q, the scenario file lists %q and %q: %w",
-			file, codeIn, codeOut, legacyIn, legacyOut, ErrLegacyConflict)
-	}
-	return nil
-}
-
-// sameSet reports whether a and b hold the same names, in any order.
-func sameSet(a, b []string) bool {
-	x, y := slices.Clone(a), slices.Clone(b)
-	slices.Sort(x)
-	slices.Sort(y)
-	return slices.Equal(x, y)
-}
-
-// legacySignals returns authored lists as signals, outputs first.
-func legacySignals(inputs, outputs []string) []Signal {
+// authoredSignals returns authored lists as signals, outputs first.
+func authoredSignals(inputs, outputs []string) []Signal {
 	out := make([]Signal, 0, len(inputs)+len(outputs))
 	for _, n := range outputs {
-		out = append(out, Signal{Name: n, Direction: DirectionOutput, Source: LegacySource})
+		out = append(out, Signal{Name: n, Direction: DirectionOutput, Source: AuthoredSource})
 	}
 	for _, n := range inputs {
-		out = append(out, Signal{Name: n, Direction: DirectionInput, Source: LegacySource})
-	}
-	return out
-}
-
-// names returns the signals' names.
-func names(signals []Signal) []string {
-	out := make([]string, len(signals))
-	for i, s := range signals {
-		out[i] = s.Name
+		out = append(out, Signal{Name: n, Direction: DirectionInput, Source: AuthoredSource})
 	}
 	return out
 }
@@ -224,12 +166,12 @@ type plcSignal struct {
 	reason string
 }
 
-// openPLCSignals returns an openplc node's signals: its legacy io map as
+// openPLCSignals returns an openplc node's signals: its io map as
 // authored when it has one, otherwise every located variable of its
 // program, supported or not.
 func openPLCSignals(ctx context.Context, o schema.OpenPLCSource, src Sources) ([]plcSignal, error) {
 	if len(o.IO) > 0 {
-		return legacyIOSignals(o), nil
+		return authoredIOSignals(o), nil
 	}
 	if o.Program == "" {
 		return nil, nil
@@ -269,10 +211,10 @@ func areaDirection(address string) Direction {
 	return DirectionMemory
 }
 
-// legacyIOSignals returns a legacy io map's entries in name order: the
+// authoredIOSignals returns an io map's entries in name order: the
 // direction its inputs and outputs lists give, memory for an entry in
 // neither, the address and type split from the authored value.
-func legacyIOSignals(o schema.OpenPLCSource) []plcSignal {
+func authoredIOSignals(o schema.OpenPLCSource) []plcSignal {
 	keys := make([]string, 0, len(o.IO))
 	for k := range o.IO {
 		keys = append(keys, k)
@@ -288,7 +230,7 @@ func legacyIOSignals(o schema.OpenPLCSource) []plcSignal {
 		case slices.Contains(o.Outputs, name):
 			dir = DirectionOutput
 		}
-		out = append(out, plcSignal{Signal: Signal{Name: name, Direction: dir, Address: address, Type: typ, Source: LegacySource}})
+		out = append(out, plcSignal{Signal: Signal{Name: name, Direction: dir, Address: address, Type: typ, Source: AuthoredSource}})
 	}
 	return out
 }

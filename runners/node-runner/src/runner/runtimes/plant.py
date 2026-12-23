@@ -12,8 +12,7 @@ in scope and defines three functions:
 It declares its signals as module constants, ``SENSORS`` and ``ACTUATORS``,
 each a tuple or list of string literals the backend reads without running the
 script. At start the constants must match the wiring and ``outputs()`` must
-return exactly ``SENSORS``. A legacy script without the constants is only
-checked for every wired sensor.
+return exactly ``SENSORS``.
 
 Each step reads the actuators, advances the state by forward Euler over
 ``step_ms / 1000`` seconds and writes the sensors. The script runs unrestricted
@@ -56,7 +55,7 @@ class PlantModel:
         """Compile the script source and capture its model functions and signal constants.
 
         ``sensors`` and ``actuators`` are the script's ``SENSORS`` and
-        ``ACTUATORS``, or None when it does not define them.
+        ``ACTUATORS``.
 
         Raises:
             ModelError: if the source does not compile, its top-level code
@@ -134,7 +133,7 @@ class PlantSim(Stepper):
         Raises:
             ModelError: if the script's ``SENSORS`` or ``ACTUATORS`` differ
                 from the wiring, or its ``outputs()`` does not return exactly
-                ``SENSORS`` (every wired sensor, for a legacy script), so a
+                ``SENSORS``, so a
                 misnamed sensor fails at start rather than publishing a
                 silent zero.
         """
@@ -151,7 +150,7 @@ class PlantSim(Stepper):
         if missing:
             raise ModelError(f"plant script's outputs() does not return sensor(s) {missing}")
         extra = sorted(set(measured) - set(sensors))
-        if model.sensors is not None and extra:
+        if extra:
             raise ModelError(f"plant script's outputs() returns {extra}, not listed in SENSORS")
         self._publish(measured)
 

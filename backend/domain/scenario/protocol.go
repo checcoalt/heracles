@@ -542,6 +542,9 @@ func parseTagAddress(addr string) error {
 	return nil
 }
 
+// canopenMaxNodeID is the highest node id on a CANopen bus.
+const canopenMaxNodeID = 127
+
 // parseCanopenAddress checks a CANopen SDO address of the form
 // "sdo:[<node_id>:]<index>[:input|output]", where index and node_id are hex
 // or decimal integers and index fits 16 bits; it returns an error otherwise.
@@ -558,11 +561,11 @@ func parseCanopenAddress(addr string) error {
 		return fmt.Errorf("canopen address %q must be \"sdo:[node_id:]index[:input|output]\" (e.g. sdo:0x2000)", addr)
 	}
 	if len(rest) == 2 {
-		if _, err := strconv.ParseInt(rest[0], 0, 64); err != nil {
+		if err := checkUint(rest[0], canopenMaxNodeID); err != nil {
 			return fmt.Errorf("canopen address %q has an invalid node id: %w", addr, err)
 		}
 	}
-	if _, err := strconv.ParseUint(rest[len(rest)-1], 0, 16); err != nil {
+	if err := checkUint(rest[len(rest)-1], math.MaxUint16); err != nil {
 		return fmt.Errorf("canopen address %q has an invalid index: %w", addr, err)
 	}
 	return nil
@@ -637,7 +640,7 @@ var gooseMulticastMAC = regexp.MustCompile(`^01:0[cC]:[cC][dD]:01:0[01]:[0-9a-fA
 // dataset positions. An unset config key is left to the runner.
 func checkGooseBinding(role string, config, signals map[string]string) error {
 	if raw := config["appid"]; raw != "" {
-		if err := checkGooseUint(raw, gooseMaxAppID); err != nil {
+		if err := checkUint(raw, gooseMaxAppID); err != nil {
 			return fmt.Errorf("goose appid: %w", err)
 		}
 	}
@@ -645,12 +648,12 @@ func checkGooseBinding(role string, config, signals map[string]string) error {
 		return fmt.Errorf("goose dst_mac %q is outside the GOOSE multicast range 01:0c:cd:01:00:00..01:0c:cd:01:01:ff", mac)
 	}
 	if raw := config["vlan_id"]; raw != "" {
-		if err := checkGooseUint(raw, gooseMaxVlanID); err != nil {
+		if err := checkUint(raw, gooseMaxVlanID); err != nil {
 			return fmt.Errorf("goose vlan_id: %w", err)
 		}
 	}
 	if raw := config["vlan_priority"]; raw != "" {
-		if err := checkGooseUint(raw, gooseMaxVlanPriority); err != nil {
+		if err := checkUint(raw, gooseMaxVlanPriority); err != nil {
 			return fmt.Errorf("goose vlan_priority: %w", err)
 		}
 	}
@@ -663,10 +666,10 @@ func checkGooseBinding(role string, config, signals map[string]string) error {
 	return checkGoosePositions(signals, role == "publisher")
 }
 
-// checkGooseUint checks raw is a decimal integer, or hex with a 0x prefix,
+// checkUint checks raw is a decimal integer, or hex with a 0x prefix,
 // of at most limit. A decimal with a leading zero is
-// refused, as the runner's int(raw, 0) refuses it.
-func checkGooseUint(raw string, limit uint64) error {
+// refused, as the runner's int(raw, 0) refuses it: it would read as octal.
+func checkUint(raw string, limit uint64) error {
 	digits, base := raw, 10
 	if len(raw) >= 2 && (raw[:2] == "0x" || raw[:2] == "0X") {
 		digits, base = raw[2:], 16
@@ -720,7 +723,11 @@ func parseGooseIcdAddress(addr string) error {
 	return nil
 }
 
-// validate checks a binding's protocol, role and signal addresses and returns
+// periodKeys are the config keys that hold a number of seconds, whatever the
+// protocol.
+var periodKeys = []string{"integrity_interval", "interval", "refresh_interval", "timeout"}
+
+// validate checks a binding's protocol, role, signal addresses and config and returns
 // it as a schema.ProtocolBinding, or an error naming the first problem.
 func (rb rawProtocolBinding) validate() (schema.ProtocolBinding, error) {
 	meta, ok := knownProtocols[rb.Protocol]
@@ -736,6 +743,13 @@ func (rb rawProtocolBinding) validate() (schema.ProtocolBinding, error) {
 		}
 		if err := meta.parseAddress(rb.Signals[name]); err != nil {
 			return schema.ProtocolBinding{}, fmt.Errorf("signal %q: %w", name, err)
+		}
+	}
+	for _, key := range periodKeys {
+		if v := rb.Config[key]; v != "" {
+			if f, err := strconv.ParseFloat(v, 64); err != nil || !(f > 0) || math.IsInf(f, 0) {
+				return schema.ProtocolBinding{}, fmt.Errorf("protocol %q %s %q must be a positive number of seconds", rb.Protocol, key, v)
+			}
 		}
 	}
 	if meta.checkBinding != nil {
@@ -924,8 +938,7 @@ func dnp3Feeds(role, addr string) bool {
 }
 
 // checkDnp3Binding checks a DNP3 binding as a whole: no two signals at one
-// group and index, link addresses in range, a known command mode and a
-// positive integrity interval.
+// group and index, link addresses in range and a known command mode.
 func checkDnp3Binding(_ string, config, signals map[string]string) error {
 	names := slices.Sorted(maps.Keys(signals))
 	seen := map[[2]string]string{}
@@ -947,11 +960,6 @@ func checkDnp3Binding(_ string, config, signals map[string]string) error {
 	}
 	if m := config["command_mode"]; m != "" && m != "direct" && m != "sbo" {
 		return fmt.Errorf("dnp3 command_mode %q is unknown (want direct, sbo)", m)
-	}
-	if v := config["integrity_interval"]; v != "" {
-		if f, err := strconv.ParseFloat(v, 64); err != nil || f <= 0 {
-			return fmt.Errorf("dnp3 integrity_interval %q must be a positive number of seconds", v)
-		}
 	}
 	return nil
 }
@@ -977,6 +985,10 @@ const (
 	enipMaxMinorRevision = 0xFF
 )
 
+// enipDefaultAssemblies are the assembly instances of a binding that names
+// none, mirroring the runner's enip_io.py.
+var enipDefaultAssemblies = map[string]string{"input_assembly": "100", "output_assembly": "150", "config_assembly": "151"}
+
 // checkEnipBinding checks an EtherNet/IP binding's class 1 I/O settings: the
 // implicit_io switch, distinct assembly instances in range, an RPI the
 // runner honours and a timeout multiplier code.
@@ -985,11 +997,8 @@ func checkEnipBinding(_ string, config, _ map[string]string) error {
 		return fmt.Errorf("ethernet_ip implicit_io %q must be true or false", v)
 	}
 	seen := map[int]string{}
-	for _, key := range []string{"input_assembly", "output_assembly", "config_assembly"} {
-		v := config[key]
-		if v == "" {
-			continue
-		}
+	for _, key := range slices.Sorted(maps.Keys(enipDefaultAssemblies)) {
+		v := cmp.Or(config[key], enipDefaultAssemblies[key])
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > enipMaxAssembly {
 			return fmt.Errorf("ethernet_ip %s %q must be 1 to %d", key, v, enipMaxAssembly)
@@ -1000,7 +1009,7 @@ func checkEnipBinding(_ string, config, _ map[string]string) error {
 		seen[n] = key
 	}
 	if v := config["rpi"]; v != "" {
-		if f, err := strconv.ParseFloat(v, 64); err != nil || f < enipMinRPIMillis {
+		if f, err := strconv.ParseFloat(v, 64); err != nil || !(f >= enipMinRPIMillis) || math.IsInf(f, 0) {
 			return fmt.Errorf("ethernet_ip rpi %q must be at least %d ms", v, enipMinRPIMillis)
 		}
 	}
@@ -1023,8 +1032,8 @@ func checkEnipIdentity(config map[string]string) error {
 		if v == "" {
 			continue
 		}
-		if n, err := strconv.ParseUint(v, 0, 64); err != nil || n > high {
-			return fmt.Errorf("ethernet_ip %s %q must be a number from 0 to %d", key, v, high)
+		if err := checkUint(v, high); err != nil {
+			return fmt.Errorf("ethernet_ip %s: %w", key, err)
 		}
 	}
 	if v := config["revision"]; v != "" {

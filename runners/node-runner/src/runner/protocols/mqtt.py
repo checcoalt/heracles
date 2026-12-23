@@ -46,6 +46,7 @@ from runner.protocols.backend import IoBackend, PointRef, SignalDType, coerce
 from runner.protocols.base import (
     DEFAULT_INTERVAL,
     Faults,
+    IpMedium,
     PeriodicThread,
     ProtocolStack,
     parse_qualifiers,
@@ -94,15 +95,6 @@ _BROKER_RUNNING = " running"
 #: mosquitto's PBKDF2-SHA512 password hash ($7$): its iterations and salt length.
 _PASSWORD_ITERATIONS = 101
 _PASSWORD_SALT_BYTES = 12
-
-
-@dataclass(frozen=True)
-class MqttEndpoint:
-    """Where a broker listens, or where a client dials."""
-
-    role: str
-    host: str
-    port: int
 
 
 @dataclass(frozen=True)
@@ -212,7 +204,7 @@ def mosquitto_password_line(user: str, password: str) -> str:
     return f"{user}:$7${_PASSWORD_ITERATIONS}${encoded_salt}${encoded_digest}"
 
 
-def mosquitto_config(endpoint: MqttEndpoint, password_file: Path | None) -> str:
+def mosquitto_config(endpoint: IpMedium, password_file: Path | None) -> str:
     """Return a mosquitto.conf serving MQTT 3.1.1 and 5 on ``endpoint``.
 
     With a password file, anonymous clients are refused. No ``$SYS`` topics,
@@ -295,7 +287,7 @@ class MqttBrokerStack(ProtocolStack):
     as many plant brokers do.
     """
 
-    def __init__(self, endpoint: MqttEndpoint, *, users: Mapping[str, str] | None = None) -> None:
+    def __init__(self, endpoint: IpMedium, *, users: Mapping[str, str] | None = None) -> None:
         """Bind the broker to its endpoint and accepted users (None or empty: anonymous)."""
         self._endpoint = endpoint
         self._users = dict(users or {})
@@ -425,7 +417,7 @@ class MqttClientStack(ProtocolStack):
 
     def __init__(
         self,
-        endpoint: MqttEndpoint,
+        endpoint: IpMedium,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,
@@ -615,18 +607,6 @@ class SparkplugIdentity:
     device_id: str = ""
     host_id: str = ""
 
-    def __post_init__(self) -> None:
-        """Check the role and that the namespace elements are set.
-
-        Raises:
-            ValueError: naming the first problem.
-        """
-        if self.role not in SPARKPLUG_ROLES:
-            raise ValueError(f"sparkplug_role {self.role!r} is not one of {SPARKPLUG_ROLES}")
-        for label, value in (("group_id", self.group_id), ("edge_node_id", self.edge_node_id)):
-            if not value or any(c in value for c in "/+#"):
-                raise ValueError(f"sparkplug {label} {value!r} must be set, with no / + or #")
-
 
 def _paho_client(session: MqttSession) -> paho.Client:
     """A paho client for ``session``: its id, version and credentials.
@@ -779,7 +759,7 @@ class SparkplugStack(ProtocolStack):
 
     def __init__(
         self,
-        endpoint: MqttEndpoint,
+        endpoint: IpMedium,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,

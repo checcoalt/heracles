@@ -6,6 +6,9 @@ from runner.process_memory import ProcessMemory
 from runner.runtimes.plant import ModelError, PlantModel, PlantSim
 
 _TANK = """
+SENSORS = ("level",)
+ACTUATORS = ("inflow",)
+
 def initial():
     return {"level": 2.0}
 
@@ -18,6 +21,8 @@ def outputs(state, inputs):
 
 # A flowmeter on the outlet: a measurement the state determines, not a state.
 _FLOWMETER = """
+SENSORS = ("level", "outflow")
+
 def initial():
     return {"level": 4.0}
 
@@ -29,6 +34,9 @@ def outputs(state, inputs):
 """
 
 _RECORD_INPUT = """
+SENSORS = ("echo",)
+ACTUATORS = ("actuator",)
+
 seen = {}
 
 def initial():
@@ -43,6 +51,8 @@ def outputs(state, inputs):
 
 # outputs() reports a sensor only while the level stays positive.
 _VANISHING = """
+SENSORS = ("level",)
+
 def initial():
     return {"level": 1.0}
 
@@ -117,7 +127,10 @@ def test_sensor_publishes_a_measured_quantity_that_is_not_a_state() -> None:
 def test_state_is_not_published_unless_measured() -> None:
     """A state variable no sensor declares stays inside the model."""
     memory = ProcessMemory()
-    PlantSim(PlantModel(_FLOWMETER), memory, sensors=("outflow",), actuators=(), step_ms=100)
+    script = _FLOWMETER.replace('"level", "outflow"', '"outflow",').replace(
+        '"level": state["level"], ', ""
+    )
+    PlantSim(PlantModel(script), memory, sensors=("outflow",), actuators=(), step_ms=100)
     assert "level" not in memory.snapshot()
 
 
@@ -125,10 +138,10 @@ def test_sensor_missing_from_outputs_fails_at_start() -> None:
     """A declared sensor outputs() does not report is a ModelError, not a silent zero."""
     with pytest.raises(ModelError, match=r"does not return sensor\(s\) \['pressure'\]"):
         PlantSim(
-            PlantModel(_TANK),
+            PlantModel(_TANK + 'SENSORS = ("level", "pressure")\n'),
             ProcessMemory(),
             sensors=("level", "pressure"),
-            actuators=(),
+            actuators=("inflow",),
             step_ms=100,
         )
 
@@ -246,12 +259,6 @@ def test_declared_constants_matching_the_wiring_start() -> None:
     _declared_sim(_DECLARED, ("level",), ("inflow",))
 
 
-def test_a_legacy_script_has_no_declared_constants() -> None:
-    """A script without the constants reports None for both."""
-    model = PlantModel(_TANK)
-    assert (model.sensors, model.actuators) == (None, None)
-
-
 @pytest.mark.parametrize(
     ("sensors", "actuators", "message"),
     [
@@ -269,14 +276,9 @@ def test_declared_constants_differing_from_the_wiring_fail(
 
 def test_outputs_returning_more_than_sensors_fails_when_declared() -> None:
     """With SENSORS declared, outputs() must return exactly them."""
-    source = 'SENSORS = ("level",)\nACTUATORS = ()\n' + _FLOWMETER
+    source = _FLOWMETER + 'SENSORS = ("level",)\n'
     with pytest.raises(ModelError, match="returns \\['outflow'\\], not listed in SENSORS"):
         _declared_sim(source, ("level",), ())
-
-
-def test_outputs_returning_more_than_sensors_is_kept_for_a_legacy_script() -> None:
-    """A legacy script may still return extra keys, as before."""
-    _declared_sim(_FLOWMETER, ("level",), ())
 
 
 @pytest.mark.parametrize(
@@ -285,4 +287,4 @@ def test_outputs_returning_more_than_sensors_is_kept_for_a_legacy_script() -> No
 def test_a_signal_constant_that_is_not_a_list_of_strings_fails(constant: str) -> None:
     """A constant rebound to anything but a tuple or list of strings is refused."""
     with pytest.raises(ModelError, match="must be a tuple or list of strings"):
-        PlantModel(constant + "\n" + _TANK)
+        PlantModel(_TANK + constant)

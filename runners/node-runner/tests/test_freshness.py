@@ -9,7 +9,8 @@ import pytest
 
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import ProcessMemoryBackend
-from runner.protocols.mqtt import MqttClientStack, MqttEndpoint, MqttSession
+from runner.protocols.base import IpMedium
+from runner.protocols.mqtt import MqttClientStack, MqttSession
 from runner.runtimes.plc import ScanIo
 
 
@@ -32,7 +33,7 @@ def test_missing_constant_and_expired_samples() -> None:
 def stack(memory: ProcessMemory, direction: str = "input", refresh: float = 0) -> MqttClientStack:
     """A JSON stack with no network worker for deterministic wire tests."""
     return MqttClientStack(
-        MqttEndpoint("client", "localhost", 1883),
+        IpMedium("client", "localhost", 1883),
         ProcessMemoryBackend(memory),
         {"sensor": "test/sensor:double:" + direction},
         session=MqttSession("test"),

@@ -129,15 +129,11 @@ class OpcuaSecurity:
     password: str = ""
 
     def __post_init__(self) -> None:
-        """Check the policy and mode are known and a secured policy has its PKI.
+        """Check a secured policy has its PKI.
 
         Raises:
-            ValueError: naming the first problem.
+            ValueError: naming the policy that lacks it.
         """
-        if self.policy != POLICY_NONE and self.policy not in _POLICIES:
-            raise ValueError(f"security_policy {self.policy!r} is not None or {sorted(_POLICIES)}")
-        if self.mode not in SECURITY_MODES:
-            raise ValueError(f"security_mode {self.mode!r} is not one of {SECURITY_MODES}")
         if self.secured and not (self.certificate and self.private_key and self.trust_dir):
             raise ValueError(f"security_policy {self.policy!r} needs a certificate and a key")
 

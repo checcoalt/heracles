@@ -9,8 +9,11 @@ rules to the backend. Durations travel as integer milliseconds.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
-from typing import Any, cast
+from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 #: Runtimes the node-runner executes (every other runtime is deployed directly).
 _RUNTIMES = frozenset({"plant", "controller", "openplc"})
@@ -111,20 +114,6 @@ class NodeSpec:
     bus: Bus
 
 
-#: The keys each object of the spec may carry.
-_NODE_KEYS = frozenset(
-    {"name", "runtime", "plant", "controller", "openplc", "protocols", "logging", "bus"}
-)
-_PLANT_KEYS = frozenset(
-    {"script", "fmu", "device", "handshake_timeout_ms", "sensors", "actuators", "step_ms"}
-)
-_CONTROLLER_KEYS = frozenset({"script", "inputs", "outputs", "step_ms"})
-_OPENPLC_KEYS = frozenset({"io", "inputs", "outputs", "step_ms"})
-_BINDING_KEYS = frozenset({"protocol", "role", "config", "signals"})
-_LOGGING_KEYS = frozenset({"level", "format", "io_snapshot_interval_ms"})
-_BUS_KEYS = frozenset({"exchange_timeout_ms"})
-
-
 def load(data: str | bytes) -> NodeSpec:
     """Parse and validate a node spec from JSON text.
 
@@ -140,7 +129,7 @@ def load(data: str | bytes) -> NodeSpec:
         raw = json.loads(data)
     except json.JSONDecodeError as exc:
         raise SpecError(f"spec is not valid JSON: {exc}") from exc
-    return _node(_Object.of(raw, "spec", _NODE_KEYS))
+    return _node(_Object.of(raw, "spec", NodeSpec))
 
 
 def load_file(path: str) -> NodeSpec:
@@ -161,24 +150,24 @@ def _node(spec: _Object) -> NodeSpec:
         raise SpecError(
             f"runtime {runtime!r} is not run by the node-runner (want one of {sorted(_RUNTIMES)})"
         )
-    plant = spec.optional("plant", _PLANT_KEYS)
-    controller = spec.optional("controller", _CONTROLLER_KEYS)
-    openplc = spec.optional("openplc", _OPENPLC_KEYS)
+    plant = spec.optional("plant", Plant)
+    controller = spec.optional("controller", Controller)
+    openplc = spec.optional("openplc", OpenPLC)
     # Exactly the block the runtime names
     for kind, block in (("plant", plant), ("controller", controller), ("openplc", openplc)):
         if (block is not None) != (runtime == kind):
             raise SpecError(
                 f"a {kind} block is required for runtime {kind!r} and forbidden otherwise"
             )
-    bus = spec.required("bus", _BUS_KEYS)
+    bus = spec.required("bus", Bus)
     return NodeSpec(
         name=spec.text("name"),
         runtime=runtime,
         plant=_plant(plant) if plant is not None else None,
         controller=_controller(controller) if controller is not None else None,
         openplc=_openplc(openplc) if openplc is not None else None,
-        protocols=tuple(_binding(b) for b in spec.objects("protocols", _BINDING_KEYS)),
-        logging=_logging(spec.required("logging", _LOGGING_KEYS)),
+        protocols=tuple(_binding(b) for b in spec.objects("protocols", ProtocolBinding)),
+        logging=_logging(spec.required("logging", Logging)),
         bus=Bus(exchange_timeout_ms=bus.positive_int("exchange_timeout_ms")),
     )
 
@@ -263,15 +252,15 @@ class _Object:
         self.where = where
 
     @classmethod
-    def of(cls, value: object, where: str, keys: frozenset[str]) -> _Object:
-        """Wrap value, which must be an object holding only keys.
+    def of(cls, value: object, where: str, shape: type[DataclassInstance]) -> _Object:
+        """Wrap value, which must be an object holding only the fields of shape.
 
         Raises:
             SpecError: if value is not an object, or holds another key.
         """
         if not isinstance(value, dict):
             raise SpecError(f"{where} must be a JSON object")
-        unknown = sorted(set(value) - keys)
+        unknown = sorted(set(value) - {f.name for f in fields(shape)})
         if unknown:
             raise SpecError(f"{where}: unknown key {unknown[0]!r}")
         return cls(cast("dict[str, Any]", value), where)
@@ -280,24 +269,24 @@ class _Object:
         """Return key's full path."""
         return key if self.where == "spec" else f"{self.where}.{key}"
 
-    def optional(self, key: str, keys: frozenset[str]) -> _Object | None:
+    def optional(self, key: str, shape: type[DataclassInstance]) -> _Object | None:
         """Return the object at key, or None when it is absent or null."""
         value = self._values.get(key)
-        return None if value is None else _Object.of(value, self._path(key), keys)
+        return None if value is None else _Object.of(value, self._path(key), shape)
 
-    def required(self, key: str, keys: frozenset[str]) -> _Object:
+    def required(self, key: str, shape: type[DataclassInstance]) -> _Object:
         """Return the object at key, which must be present."""
-        block = self.optional(key, keys)
+        block = self.optional(key, shape)
         if block is None:
             raise SpecError(f"a {self._path(key)} block is required")
         return block
 
-    def objects(self, key: str, keys: frozenset[str]) -> list[_Object]:
+    def objects(self, key: str, shape: type[DataclassInstance]) -> list[_Object]:
         """Return the list of objects at key; absent is empty."""
         value = self._values.get(key, [])
         if not isinstance(value, list):
             raise SpecError(f"{self._path(key)} must be a list")
-        return [_Object.of(item, f"{self._path(key)}[{i}]", keys) for i, item in enumerate(value)]
+        return [_Object.of(item, f"{self._path(key)}[{i}]", shape) for i, item in enumerate(value)]
 
     def text(self, key: str) -> str:
         """Return the non-empty string at key."""

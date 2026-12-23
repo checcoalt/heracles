@@ -231,6 +231,23 @@ func TestRawProtocolBindingValidate(t *testing.T) {
 	}
 }
 
+// TestPeriodsArePositive checks every key holding seconds is refused, on any
+// protocol, unless it is a positive finite number, as the runner needs it.
+func TestPeriodsArePositive(t *testing.T) {
+	for _, key := range []string{"interval", "integrity_interval", "refresh_interval", "timeout"} {
+		for _, v := range []string{"0", "-1", "nan", "inf", "fast"} {
+			b := rawProtocolBinding{Protocol: "canopen", Role: "slave", Config: map[string]string{key: v}}
+			if _, err := b.validate(); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("%s %q = %v, want a refusal naming the key", key, v, err)
+			}
+		}
+		b := rawProtocolBinding{Protocol: "canopen", Role: "slave", Config: map[string]string{key: "0.5"}}
+		if _, err := b.validate(); err != nil {
+			t.Errorf("%s 0.5 = %v, want it accepted", key, err)
+		}
+	}
+}
+
 // TestCheckGooseBinding checks every rule of a goose binding: APPID range and
 // spelling, destination MAC range, VLAN id and priority bounds, and dataset
 // positions contiguous from 0 without duplicates.
@@ -302,6 +319,9 @@ func TestParseCanopenAddress(t *testing.T) {
 		{"index out of range", "sdo:0x10000", true},
 		{"bad node id", "sdo:x:0x2000", true},
 		{"bad index", "sdo:zz", true},
+		{"index with a leading zero", "sdo:0014", true},
+		{"node id with a leading zero", "sdo:06:0x2000", true},
+		{"node id past the bus", "sdo:128:0x2000", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -511,7 +531,6 @@ func TestCheckDnp3Binding(t *testing.T) {
 		{"shared index", nil, map[string]string{"a": "ai:1", "b": "ai:1:0.1"}, `dnp3 signals "a" and "b" share ai:1`},
 		{"reserved link address", map[string]string{"master_address": "65520"}, nil, "master_address"},
 		{"unknown mode", map[string]string{"command_mode": "push"}, nil, "command_mode"},
-		{"zero integrity interval", map[string]string{"integrity_interval": "0"}, nil, "integrity_interval"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -541,10 +560,13 @@ func TestCheckEnipBinding(t *testing.T) {
 		{"bad switch", map[string]string{"implicit_io": "on"}, "implicit_io"},
 		{"assembly out of range", map[string]string{"input_assembly": "0"}, "input_assembly"},
 		{"shared assembly", map[string]string{"input_assembly": "150", "output_assembly": "150"}, "both assembly 150"},
+		{"assembly shared with a default", map[string]string{"input_assembly": "150"}, "both assembly 150"},
+		{"rpi not a number", map[string]string{"rpi": "nan"}, "rpi"},
 		{"rpi too fast", map[string]string{"rpi": "5"}, "rpi"},
 		{"multiplier out of range", map[string]string{"timeout_multiplier": "8"}, "timeout_multiplier"},
 		{"identity", map[string]string{"vendor_id": "1", "product_code": "0x00a6", "revision": "20.13", "serial_number": "0xc0ffee", "product_name": "1769-L33ER/A LOGIX5333ER"}, ""},
 		{"vendor not a number", map[string]string{"vendor_id": "acme"}, "vendor_id"},
+		{"serial with a leading zero", map[string]string{"serial_number": "0014"}, "leading zero"},
 		{"product code over a UINT", map[string]string{"product_code": "65536"}, "product_code"},
 		{"serial over a UDINT", map[string]string{"serial_number": "0x100000000"}, "serial_number"},
 		{"revision without minor", map[string]string{"revision": "20"}, "major.minor"},

@@ -28,6 +28,7 @@ from runner.node import _build_stack
 from runner.openplc import IecAddress, OpenPLCBackend, OpenPLCError
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import PointRef, ProcessMemoryBackend, SignalDType
+from runner.protocols.base import IpMedium
 from runner.protocols.goose import (
     EthernetMedium,
     GooseIcdStack,
@@ -42,7 +43,7 @@ from runner.protocols.goose import (
     _parse_icd_address,
     _read_mms_value,
 )
-from runner.protocols.mms import MmsClientStack, MmsEndpoint, MmsPoint
+from runner.protocols.mms import MmsClientStack, MmsPoint
 from runner.protocols.mms import parse_address as parse_mms_address
 from runner.spec import ProtocolBinding
 
@@ -66,23 +67,6 @@ def test_parse_address() -> None:
     for bad in ("goose:0", "sdo:0:bool", "goose:x:bool", "goose:-1:bool", "goose:0:string"):
         with pytest.raises(ValueError, match="unsupported goose address"):
             _parse_address(bad)
-
-
-def test_contiguous_positions_enforced() -> None:
-    """A dataset with a gap in its positions is rejected at construction.
-
-    Position is the only handle this stack has on dataset order (see the
-    module docstring); a gap would silently misalign publisher and
-    subscriber, so it is caught here instead of producing a malformed wire
-    dataset.
-    """
-    medium = EthernetMedium("publisher", "lo", _DST_MAC, _APPID, _GOCBREF, _DATASET_REF)
-    with pytest.raises(ValueError, match="contiguous"):
-        GooseStack(
-            medium,
-            ProcessMemoryBackend(ProcessMemory()),
-            {"a": "goose:0:bool", "b": "goose:2:bool"},
-        )
 
 
 def test_changed_bool_and_int_use_exact_equality() -> None:
@@ -346,7 +330,7 @@ def test_icd_publisher_value_reaches_an_mms_client(
     )
     client_memory = ProcessMemory()
     client = MmsClientStack(
-        MmsEndpoint("127.0.0.1", port),
+        IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(client_memory),
         {"trip": f"mms:{_ICD_REF}"},
         interval=0.05,
@@ -658,21 +642,6 @@ def test_publisher_tags_frames_with_the_configured_vlan(monkeypatch: pytest.Monk
     assert ("GoosePublisher_createEx", (params, "lo", True)) in fake.calls
 
 
-@pytest.mark.parametrize(
-    ("vlan_id", "vlan_priority", "field"),
-    [(4095, 4, "vlan_id"), (-1, 4, "vlan_id"), (0, 8, "vlan_priority")],
-)
-def test_goose_stack_rejects_a_vlan_outside_8021q(
-    vlan_id: int, vlan_priority: int, field: str
-) -> None:
-    """A VLAN id outside 0..4094 or a priority outside 0..7 fails construction."""
-    medium = EthernetMedium(
-        "publisher", "lo", _DST_MAC, _APPID, _GOCBREF, _DATASET_REF, vlan_id, vlan_priority
-    )
-    with pytest.raises(ValueError, match=field):
-        GooseStack(medium, ProcessMemoryBackend(ProcessMemory()), {})
-
-
 def test_build_stack_reads_the_goose_vlan_options() -> None:
     """A goose binding's vlan_id/vlan_priority reach the medium; unset, they default to 0 and 4."""
     config = {
@@ -786,7 +755,7 @@ def test_icd_publisher_fails_when_the_server_does_not_start(
 
 def _mms_client() -> MmsClientStack:
     return MmsClientStack(
-        MmsEndpoint("127.0.0.1", 102),
+        IpMedium("client", "127.0.0.1", 102),
         ProcessMemoryBackend(ProcessMemory()),
         {"trip": f"mms:{_ICD_REF}"},
     )
@@ -873,7 +842,7 @@ def test_mms_client_writes_an_output_once_per_value(monkeypatch: pytest.MonkeyPa
     memory = ProcessMemory()
     memory.write("limit", 2.5)
     stack = MmsClientStack(
-        MmsEndpoint("127.0.0.1", 102),
+        IpMedium("client", "127.0.0.1", 102),
         ProcessMemoryBackend(memory),
         {"limit": "mms:relayPROT/PTOC1.StrVal.setMag.f:output"},
     )
@@ -1142,13 +1111,6 @@ def test_publisher_sends_the_configured_goid_and_conf_rev(monkeypatch: pytest.Mo
         stack.stop()
         assert ("GoosePublisher_setGoID", ("publisher", go_id)) in fake.calls
         assert ("GoosePublisher_setConfRev", ("publisher", conf_rev)) in fake.calls
-
-
-def test_goose_stack_rejects_a_conf_rev_of_zero() -> None:
-    """ConfRev starts at 1."""
-    medium = EthernetMedium("publisher", "lo", _DST_MAC, _APPID, _GOCBREF, _DATASET_REF, conf_rev=0)
-    with pytest.raises(ValueError, match="conf_rev"):
-        GooseStack(medium, ProcessMemoryBackend(ProcessMemory()), {})
 
 
 def test_icd_publisher_answers_identify_with_its_identity(monkeypatch: pytest.MonkeyPatch) -> None:

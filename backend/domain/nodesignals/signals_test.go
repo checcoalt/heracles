@@ -132,18 +132,16 @@ func TestFMUVariablesRefuses(t *testing.T) {
 	}
 }
 
-// plantNode returns a script plant node with optional legacy lists.
+// plantNode returns a script plant node with the lists of an old scenario file.
 func plantNode(sensors, actuators []string) schema.Node {
 	return schema.Node{Name: "tank", Runtime: schema.RuntimePlant, Plant: &schema.Plant{Script: "files/tank.py", Sensors: sensors, Actuators: actuators}}
 }
 
-// TestOfScriptPlant checks a script plant's constants, sensors first, and
-// the legacy rules: lists alone stand in for missing constants, equal lists
-// pass, different lists conflict.
+// TestOfScriptPlant checks a script plant's constants, sensors first, whatever
+// lists the scenario file still holds: they never stand in for the constants.
 func TestOfScriptPlant(t *testing.T) {
 	declared := "SENSORS = ('level',)\nACTUATORS = ('inflow',)\n"
 	want := []Signal{{Name: "level", Direction: DirectionOutput, Source: "files/tank.py"}, {Name: "inflow", Direction: DirectionInput, Source: "files/tank.py"}}
-	legacy := []Signal{{Name: "level", Direction: DirectionOutput, Source: LegacySource}, {Name: "inflow", Direction: DirectionInput, Source: LegacySource}}
 	cases := []struct {
 		name, script    string
 		sensors, actors []string
@@ -151,9 +149,8 @@ func TestOfScriptPlant(t *testing.T) {
 		err             error
 	}{
 		{"constants", declared, nil, nil, want, nil},
-		{"constants equal to the legacy lists", declared, []string{"level"}, []string{"inflow"}, want, nil},
-		{"legacy lists alone", "x = 1\n", []string{"level"}, []string{"inflow"}, legacy, nil},
-		{"legacy lists differ", declared, []string{"level", "temp"}, []string{"inflow"}, nil, ErrLegacyConflict},
+		{"constants and other lists", declared, []string{"level", "temp"}, []string{"inflow"}, want, nil},
+		{"lists alone", "x = 1\n", []string{"level"}, []string{"inflow"}, nil, ErrConstantMissing},
 		{"no constants, no lists", "x = 1\n", nil, nil, nil, ErrConstantMissing},
 		{"one constant and lists", "SENSORS = ('level',)\n", []string{"level"}, []string{"inflow"}, nil, ErrConstantMissing},
 	}
@@ -193,8 +190,8 @@ func TestOfOtherRuntimes(t *testing.T) {
 			{Name: "inflow", Direction: DirectionInput, Type: "Float64", Source: "files/tank.fmu"},
 		}},
 		{"device plant", schema.Node{Plant: &schema.Plant{Device: "mcu", Sensors: []string{"level"}, Actuators: []string{"pump"}}}, []Signal{
-			{Name: "level", Direction: DirectionOutput, Source: LegacySource},
-			{Name: "pump", Direction: DirectionInput, Source: LegacySource},
+			{Name: "level", Direction: DirectionOutput, Source: AuthoredSource},
+			{Name: "pump", Direction: DirectionInput, Source: AuthoredSource},
 		}},
 		{"image node", schema.Node{Runtime: schema.RuntimeImage}, nil},
 	}
@@ -211,8 +208,7 @@ func TestOfOtherRuntimes(t *testing.T) {
 	}
 }
 
-// TestOfFMUErrors checks an FMU plant's legacy conflict, an unreadable FMU
-// and a missing file.
+// TestOfFMUErrors checks an unreadable FMU and a missing file.
 func TestOfFMUErrors(t *testing.T) {
 	src := fakeSources{files: map[string]string{
 		"files/tank.fmu": zipOf(t, map[string]string{"modelDescription.xml": fmi3}),
@@ -222,10 +218,9 @@ func TestOfFMUErrors(t *testing.T) {
 		plant schema.Plant
 		err   error
 	}{
-		"legacy conflict": {schema.Plant{FMU: "files/tank.fmu", Sensors: []string{"other"}}, ErrLegacyConflict},
-		"not an fmu":      {schema.Plant{FMU: "files/bad.fmu"}, ErrNotFMU},
-		"missing file":    {schema.Plant{FMU: "files/none.fmu"}, fs.ErrNotExist},
-		"missing script":  {schema.Plant{Script: "files/none.py"}, fs.ErrNotExist},
+		"not an fmu":     {schema.Plant{FMU: "files/bad.fmu"}, ErrNotFMU},
+		"missing file":   {schema.Plant{FMU: "files/none.fmu"}, fs.ErrNotExist},
+		"missing script": {schema.Plant{Script: "files/none.py"}, fs.ErrNotExist},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -268,9 +263,9 @@ func TestOfOpenPLC(t *testing.T) {
 		t.Fatalf("Of(legacy): %v", err)
 	}
 	want = []Signal{
-		{Name: "LIT101.level", Direction: DirectionInput, Address: "%ID0", Source: LegacySource},
-		{Name: "cmd", Direction: DirectionOutput, Address: "%QD0", Type: "REAL", Source: LegacySource},
-		{Name: "spare", Direction: DirectionMemory, Address: "%MW0", Source: LegacySource},
+		{Name: "LIT101.level", Direction: DirectionInput, Address: "%ID0", Source: AuthoredSource},
+		{Name: "cmd", Direction: DirectionOutput, Address: "%QD0", Type: "REAL", Source: AuthoredSource},
+		{Name: "spare", Direction: DirectionMemory, Address: "%MW0", Source: AuthoredSource},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("legacy: got %+v, want %+v", got, want)
@@ -294,7 +289,7 @@ func TestResolve(t *testing.T) {
 			{Name: "plc", Controller: &schema.Controller{Script: "files/plc.py"}},
 			{Name: "nolists", Controller: &schema.Controller{Script: "files/empty.py"}},
 			{Name: "broken", Controller: &schema.Controller{Script: "files/broken.py"}},
-			{Name: "drift", Plant: &schema.Plant{Script: "files/tank.py", Sensors: []string{"other"}}},
+			{Name: "stale", Plant: &schema.Plant{Script: "files/tank.py", Sensors: []string{"other"}}},
 			{Name: "fmu", Plant: &schema.Plant{FMU: "files/bad.fmu"}},
 			{Name: "openplc", OpenPLC: &schema.OpenPLCSource{Program: "files/p.zip"}, Protocols: []schema.ProtocolBinding{
 				{Protocol: "modbus_tcp", Signals: map[string]string{"count": "hr:0", "ghost": "hr:1"}},
@@ -320,6 +315,9 @@ func TestResolve(t *testing.T) {
 	if p := sc.Nodes[0].Plant; !reflect.DeepEqual(p.Sensors, []string{"level"}) || !reflect.DeepEqual(p.Actuators, []string{"inflow"}) {
 		t.Errorf("plant lists = %q / %q", p.Sensors, p.Actuators)
 	}
+	if p := sc.Nodes[4].Plant; !reflect.DeepEqual(p.Sensors, []string{"level"}) {
+		t.Errorf("stale list = %q, want the script's", p.Sensors)
+	}
 	if c := sc.Nodes[1].Controller; !reflect.DeepEqual(c.Inputs, []string{"level"}) || !reflect.DeepEqual(c.Outputs, []string{"inflow"}) {
 		t.Errorf("controller lists = %q / %q", c.Inputs, c.Outputs)
 	}
@@ -341,7 +339,6 @@ func TestResolve(t *testing.T) {
 	want := []string{
 		"nolists script_signals_missing general",
 		"broken script_signals_missing general",
-		"drift script_signals_conflict plant",
 		"fmu script_signals_missing plant",
 		"openplc openplc_variable_unsupported signals",
 		"openplc openplc_variable_unsupported protocols",

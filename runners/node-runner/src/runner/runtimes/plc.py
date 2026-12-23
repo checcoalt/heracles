@@ -10,8 +10,7 @@ the node's container.
 
 It declares its pins as module constants, ``INPUTS`` and ``OUTPUTS``, each a
 tuple or list of string literals the backend reads without running the
-script; at start they must match the wiring. A legacy script without them is
-not checked.
+script; at start they must match the wiring.
 """
 
 from __future__ import annotations
@@ -158,7 +157,7 @@ class PlcProgram:
         """Compile the script source and capture its ``scan`` function and pin constants.
 
         ``inputs`` and ``outputs`` are the script's ``INPUTS`` and
-        ``OUTPUTS``, or None when it does not define them.
+        ``OUTPUTS``.
 
         Raises:
             ProgramError: if the source does not compile, its top-level code

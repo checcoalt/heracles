@@ -162,8 +162,8 @@ export type Plant = Message<"heracles.v1.Plant"> & {
    * and actuators the writable process inputs read from it. Authored only
    * for a device plant: a script declares them as SENSORS and ACTUATORS, an
    * FMU as its output and input variables, and ListNodeSignals reads them.
-   * For those two they carry a legacy list still in the scenario file, read
-   * only: a write ignores them.
+   * For those two a list still in the scenario file is read only: a write and
+   * a deploy ignore it.
    *
    * @generated from field: repeated string sensors = 3;
    */
@@ -206,8 +206,8 @@ export type Controller = Message<"heracles.v1.Controller"> & {
   /**
    * inputs are the field-bus signals the controller reads each scan cycle,
    * outputs those it writes. The script declares them as INPUTS and OUTPUTS,
-   * which ListNodeSignals reads; these carry a legacy list still in the
-   * scenario file, read only: a write ignores them.
+   * which ListNodeSignals reads; a list still in the scenario file is read
+   * only: a write and a deploy ignore it.
    *
    * @generated from field: repeated string inputs = 2;
    */

@@ -173,22 +173,6 @@ def _from_raw(point: Dnp3Point, raw: float) -> SignalValue:
     return float(raw) * point.scale if point.group in _ANALOG else raw
 
 
-def _check_unique(points: Mapping[str, Dnp3Point]) -> None:
-    """Reject two signals naming the same group and index.
-
-    Raises:
-        ValueError: naming both signals.
-    """
-    seen: dict[tuple[str, int], str] = {}
-    for name, point in points.items():
-        key = (point.group, point.index)
-        if key in seen:
-            raise ValueError(
-                f"signals {seen[key]!r} and {name!r} share {point.group}:{point.index}"
-            )
-        seen[key] = name
-
-
 def _add_point(database: Database, point: Dnp3Point, raw: SignalValue) -> None:
     """Add the acquired backend value as ONLINE, in its group's event class."""
     if point.group == "bi":
@@ -383,15 +367,11 @@ class Dnp3Stack(ProtocolStack):
         """Wire the stack to its association, backend and points.
 
         Raises:
-            ValueError: if an address is invalid, two points share a group
-                and index, or the command mode is unknown.
+            ValueError: if an address is invalid.
         """
-        if command_mode not in COMMAND_MODES:
-            raise ValueError(f"command_mode {command_mode!r} is not one of {COMMAND_MODES}")
         self._link = link
         self._backend = backend
         self._points = {name: parse_address(addr) for name, addr in signals.items()}
-        _check_unique(self._points)
         self._by_key = {(p.group, p.index): n for n, p in self._points.items()}
         self._interval = interval
         self._integrity_interval = integrity_interval
@@ -407,7 +387,7 @@ class Dnp3Stack(ProtocolStack):
         # Master state.
         self._master: Master | None = None
         self._master_runner: MasterTcpRunner | None = None
-        self._last_integrity = 0.0
+        self._last_integrity = -math.inf
         self._commanded: dict[str, SignalValue] = {}
 
     # -- shared ------------------------------------------------------------
@@ -569,7 +549,7 @@ class Dnp3Stack(ProtocolStack):
         runner = MasterTcpRunner(master=master, host=self._link.host, port=self._link.port)
         await runner.open()
         self._master, self._master_runner = master, runner
-        self._last_integrity = 0.0
+        self._last_integrity = -math.inf
         self._commanded.clear()
         return master, runner
 

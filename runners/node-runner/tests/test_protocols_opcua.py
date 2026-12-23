@@ -955,12 +955,8 @@ def test_server_users_need_their_password(pki: Path) -> None:
     assert not _exchange(pki, server, _security(pki, "hmi"))
 
 
-def test_security_rejects_an_unknown_policy_or_a_missing_pki() -> None:
-    """An unknown policy or mode, or a secured policy without its PKI, is refused."""
-    with pytest.raises(ValueError, match="security_policy"):
-        OpcuaSecurity(policy="Basic128Rsa15")
-    with pytest.raises(ValueError, match="security_mode"):
-        OpcuaSecurity(mode="Encrypt")
+def test_security_rejects_a_missing_pki() -> None:
+    """A secured policy without its PKI is refused."""
     with pytest.raises(ValueError, match="needs a certificate"):
         OpcuaSecurity(policy="Basic256Sha256")
 

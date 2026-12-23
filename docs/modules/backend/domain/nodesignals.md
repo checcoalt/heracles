@@ -44,12 +44,12 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Signal` | One signal: its name, its direction seen from the node, an OpenPLC variable's address, its type when the code states one (IEC for OpenPLC, FMI for an FMU), and the `src/`-relative file it was read from (`LegacySource`, `scenario.yaml`, for a list still authored in the scenario file). |
+| `Signal` | One signal: its name, its direction seen from the node, an OpenPLC variable's address, its type when the code states one (IEC for OpenPLC, FMI for an FMU), and the `src/`-relative file it was read from (`AuthoredSource`, `scenario.yaml`, for a list still authored in the scenario file). |
 | `Direction` | `Input` (read from the field bus: an actuator, a controller input, an OpenPLC `%I` variable), `Output` (published: a sensor, a controller output, a `%Q` variable) or `Memory` (an OpenPLC `%M` variable, reached by the protocol bindings only). |
 | `Sources`, `DirSources` | Where the code is read: a file under `src/`, size-capped and confined by `os.Root`, and an OpenPLC program's variables, an Editor project compiled first by `Compile`. |
 | `ScriptError` | A script whose constants cannot be read, with the file and the 1-based line. |
 | `FMUVariable` | One input or output scalar variable of an FMI 2.0 or 3.0 model description. |
-| `ErrConstantMissing`, `ErrLegacyConflict`, `ErrNotFMU` | A script that does not assign a constant, a legacy list that disagrees with the code, an FMU whose description cannot be read. |
+| `ErrConstantMissing`, `ErrNotFMU` | A script that does not assign a constant, an FMU whose description cannot be read. |
 
 ## Data flows
 
@@ -67,7 +67,7 @@ An OpenPLC variable's signal name is its name in lower case (`PLCSignalName`): I
 
 ### Reading the constants
 
-`ScriptConstants` tokenizes the script with a small lexer for the subset of Python it needs: names, numbers, operators, comments, explicit (`\`) and implicit (bracket) line continuations, every string quoting (single, double, triple) and prefix, and f-strings, whose replacement fields it skips with their nested strings. It then accepts exactly one form per constant:
+`ScriptConstants` reads only the lines that assign a constant at column zero, so what the rest of the script holds never matters. It accepts exactly one form per constant:
 
 ```python
 SENSORS = ("level", "flow")          # a parenthesized tuple, trailing comma allowed
@@ -76,21 +76,21 @@ INPUTS: tuple[str, ...] = ("level",)  # an annotation is skipped
 OUTPUTS = ()                         # empty is allowed
 ```
 
-The elements are plain string literals (no prefix, `u` or `r`); adjacent literals concatenate as in Python, and escapes decode as Python decodes them except `\N{...}`, which is refused. Everything else is a `ScriptError` naming the file and the line: an f-string or bytes element, a name, number or call, a bare tuple (`"a", "b"`), a parenthesized string without its trailing comma (`("a")` is a string), a set, a comprehension, code after the literal on its line, an assignment in an indented block, an augmented, unpacked or mutating use of the name at the start of a line (`SENSORS += ...`, `SENSORS, X = ...`, `SENSORS.append(...)`), an annotation without a value, and a second assignment (reassignment is refused, not last-wins, naming the first line). A constant never assigned is `ErrConstantMissing`. Look-alikes inside strings, docstrings and comments are never read.
+The elements are plain string literals (no prefix, `u` or `r`); adjacent literals concatenate as in Python, and escapes decode as Python decodes them except `\N{...}`, which is refused. Everything else is a `ScriptError` naming the file and the line: an f-string or bytes element, a name, number or call, a bare tuple (`"a", "b"`), a parenthesized string without its trailing comma (`("a")` is a string), a set, a comprehension, code after the literal on its line, and a second assignment (refused, not last-wins, naming the first line). A constant never assigned at column zero is `ErrConstantMissing`: an indented assignment and an annotation without a value do not count. A script that changes a constant after assigning it (`SENSORS += ...`) is refused by `node-runner` at start, since the constant no longer equals the wiring. An assignment at column zero inside a triple-quoted string is read as one.
 
-### Legacy lists
+### Lists in the scenario file
 
-A scenario file written before this package may still carry the lists. A script plant's `sensors`/`actuators` and a controller's `inputs`/`outputs` are accepted on read: they stand in for a script that declares neither constant, they must equal the constants (as sets) when both exist (otherwise `ErrLegacyConflict`), and a save never writes them back. An FMU plant's legacy lists are only compared. An openplc node's legacy `io` map, with its `inputs` and `outputs`, keeps defining the node's signals exactly as before and is written back as it was read: it renames the program's variables to the scenario's signal names (often dotted, which a Structured Text identifier cannot hold), so dropping it would cut the wires that use those names.
+A script plant's `sensors`/`actuators`, an FMU plant's and a controller's `inputs`/`outputs` are accepted in a scenario file and ignored: the code is the one source of the node's signals, and a save never writes them back. An openplc node's authored `io` map, with its `inputs` and `outputs`, defines the node's signals and is written back as it was read: it renames the program's variables to the scenario's signal names (often dotted, which a Structured Text identifier cannot hold), so dropping it would cut the wires that use those names.
 
 ### Resolve
 
 ```mermaid
 flowchart TD
     A["Resolve(sc, sources)"] --> B{"node runtime"}
-    B -->|"plant or controller"| C["Of: constants, FMU or legacy lists"]
+    B -->|"plant or controller"| C["Of: constants or FMU"]
     C -->|"code does not say"| P["problem on the node"]
     C --> D["write Sensors and Actuators, or Inputs and Outputs"]
-    B -->|"openplc without a legacy io map"| E["program variables"]
+    B -->|"openplc without an io map"| E["program variables"]
     E --> F["io map: every supported variable, address:TYPE"]
     F --> G["field-bus inputs and outputs: supported %I and %Q whose name is a declared signal"]
     E -->|"unsupported or unknown, needed"| P
@@ -104,7 +104,6 @@ The problems, each on the node with an empty field:
 | Code | Section | When |
 | :--- | :--- | :--- |
 | `script_signals_missing` | `plant` for a plant, `general` for a controller | The script or FMU does not exist, a constant is missing or malformed (the message names the file and line), or the FMU's description cannot be read. |
-| `script_signals_conflict` | as above | A legacy list in the scenario file differs from the code. |
 | `openplc_variable_unsupported` | `signals` | A variable the bridge cannot map whose name is a declared signal or bound by a protocol. |
 | `openplc_variable_unsupported` | `protocols` | A binding names something that is not a located variable of the program. |
 
@@ -113,15 +112,15 @@ A failure of the host, not of the code (a file that cannot be read for another r
 ## Boundaries
 
 - Imports `schema`, `domain/scenario` (for `Problem` and its codes), `domain/openplc` and `logging`; it never imports orchestration or api.
-- No code runs: a script is tokenized, an FMU's `modelDescription.xml` is read with `encoding/xml` in strict mode, which reads no DTD and expands no external entity, and an OpenPLC program's variables come from `openplc.ProgramVariables`. The model description is capped at 64 MiB decompressed, as node-runner caps it.
+- No code runs: the assignments of a script are read as text, an FMU's `modelDescription.xml` is read with `encoding/xml` in strict mode, which reads no DTD and expands no external entity, and an OpenPLC program's variables come from `openplc.ProgramVariables`. The model description is capped at 64 MiB decompressed, as node-runner caps it.
 - `node-runner` checks the other side at start: a script's constants, as it runs them, must equal the wiring the backend read, and a plant's `outputs()` must return exactly `SENSORS` (see [node-runner](../../runners/node-runner.md)).
 
 ## Invariants and errors
 
-- `Resolve` leaves a node whose code does not say as it was and reports it; it changes no node of another runtime, and no openplc node with a legacy `io` map.
-- The signal lists `Resolve` writes are in declaration order; legacy lists are compared as sets.
+- `Resolve` leaves a node whose code does not say as it was and reports it; it changes no node of another runtime, and no openplc node with an authored `io` map.
+- The signal lists `Resolve` writes are in declaration order.
 - Errors name the node and the file; a `ScriptError` also the line.
 
 ## Tests
 
-Tier 1, in `backend/domain/nodesignals/*_test.go`: the accepted forms and every refusal of the constant reader (comments, continuations, trailing commas, every quoting and prefix, f-strings with nested quotes, reassignment, indentation, CRLF, escapes), FMI 2.0 and 3.0 descriptions and every unreadable FMU (an external entity included), each runtime's signals and the legacy rules, `Resolve` over a scenario with one node per problem, and `DirSources` over a temporary directory (confinement, the size cap, a compiled program and a project). `orchestration/management`'s `TestShippedTemplatesLoad` resolves every shipped tutorial template from its own code.
+Tier 1, in `backend/domain/nodesignals/*_test.go`: the accepted forms and every refusal of the constant reader (comments, continuations, trailing commas, every quoting and prefix, reassignment, CRLF, escapes, valid Python elsewhere in the script), FMI 2.0 and 3.0 descriptions and every unreadable FMU (an external entity included), each runtime's signals, whatever lists the scenario file holds, `Resolve` over a scenario with one node per problem, and `DirSources` over a temporary directory (confinement, the size cap, a compiled program and a project). `orchestration/management`'s `TestShippedTemplatesLoad` resolves every shipped tutorial template from its own code.

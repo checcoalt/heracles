@@ -22,11 +22,10 @@ from runner.node import NodeError, _build_stack
 from runner.process_memory import PointSample, ProcessMemory
 from runner.protocols import mqtt
 from runner.protocols.backend import ProcessMemoryBackend
-from runner.protocols.base import Faults
+from runner.protocols.base import Faults, IpMedium
 from runner.protocols.mqtt import (
     MqttBrokerStack,
     MqttClientStack,
-    MqttEndpoint,
     MqttSession,
     SparkplugIdentity,
     SparkplugStack,
@@ -137,7 +136,7 @@ def test_client_survives_a_bad_message(fmt: str, payload: bytes) -> None:
     """A payload an int point cannot hold is dropped, and the next one is still received."""
     memory = ProcessMemory()
     stack = MqttClientStack(
-        MqttEndpoint("client", "127.0.0.1", 1),
+        IpMedium("client", "127.0.0.1", 1),
         ProcessMemoryBackend(memory),
         {"count": "plant/count:int32:output"},
         fmt=fmt,
@@ -155,7 +154,7 @@ def test_client_survives_a_bad_message(fmt: str, payload: bytes) -> None:
 def test_client_rejects_a_bad_format_or_a_topic_mapped_twice() -> None:
     """Only plain and json are topic formats, and two outputs cannot share a topic."""
     backend = ProcessMemoryBackend(ProcessMemory())
-    endpoint = MqttEndpoint("client", "127.0.0.1", 1883)
+    endpoint = IpMedium("client", "127.0.0.1", 1883)
     session = MqttSession("c")
     with pytest.raises(ValueError, match="format"):
         MqttClientStack(endpoint, backend, {}, session=session, fmt="sparkplug")
@@ -175,7 +174,7 @@ def test_client_leaves_pending_or_lost_session_to_network_loop(
     monkeypatch.setattr(mqtt, "PeriodicThread", MagicMock())
     monkeypatch.setattr(mqtt, "_CONNECT_TIMEOUT", 0)
     stack = MqttClientStack(
-        MqttEndpoint("client", "127.0.0.1", 1883),
+        IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(ProcessMemory()),
         {},
         session=MqttSession("reconnect-regression"),
@@ -214,7 +213,7 @@ def test_client_retries_initial_failure_before_network_loop_starts(
     monkeypatch.setattr(mqtt, "PeriodicThread", MagicMock())
     monkeypatch.setattr(mqtt, "_CONNECT_TIMEOUT", 0)
     stack = MqttClientStack(
-        MqttEndpoint("client", "127.0.0.1", 1883),
+        IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(ProcessMemory()),
         {},
         session=MqttSession("initial-retry-regression"),
@@ -232,27 +231,13 @@ def test_client_retries_initial_failure_before_network_loop_starts(
         stack.stop()
 
 
-@pytest.mark.parametrize(
-    ("kwargs", "match"),
-    [
-        ({"role": "primary", "group_id": "g", "edge_node_id": "e"}, "sparkplug_role"),
-        ({"role": "edge", "group_id": "", "edge_node_id": "e"}, "group_id"),
-        ({"role": "host", "group_id": "g", "edge_node_id": "a/b"}, "edge_node_id"),
-    ],
-)
-def test_sparkplug_identity_needs_a_role_and_namespace(kwargs: dict[str, str], match: str) -> None:
-    """A Sparkplug client needs a known role and slash-free group and edge node ids."""
-    with pytest.raises(ValueError, match=match):
-        SparkplugIdentity(**kwargs)
-
-
 @pytest.fixture
 def broker() -> Iterator[int]:
     """Run an anonymous broker on a free loopback port; yield the port."""
     if shutil.which("mosquitto") is None:
         pytest.skip("the MQTT broker role runs mosquitto; install mosquitto on the host")
     port = _free_port()
-    stack = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", port))
+    stack = MqttBrokerStack(IpMedium("server", "127.0.0.1", port))
     stack.start()
     try:
         yield port
@@ -267,7 +252,7 @@ def _client(
     """Return a 0.05 s plain client on the loopback broker."""
     fmt = str(session.pop("fmt", "plain"))
     return MqttClientStack(
-        MqttEndpoint("client", "127.0.0.1", port),
+        IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         signals,
         session=MqttSession(**session),  # type: ignore[arg-type]
@@ -331,7 +316,7 @@ def test_a_late_subscriber_gets_the_retained_value(broker: int) -> None:
 def test_broker_with_users_refuses_anonymous_and_wrong_passwords() -> None:
     """A broker with users lets a listed user in and keeps the others out."""
     port = _free_port()
-    broker = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", port), users={"op": "secret"})
+    broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", port), users={"op": "secret"})
     broker.start()
     try:
         outcomes: dict[str, int] = {}
@@ -382,7 +367,7 @@ def test_client_retries_until_the_broker_listens() -> None:
     publisher.start()
     try:
         time.sleep(0.3)
-        broker = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", port))
+        broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", port))
         broker.start()
         try:
             assert _wait_until(lambda: scada.get("level") == 3.0)
@@ -398,7 +383,7 @@ def test_client_retries_until_the_broker_listens() -> None:
 def test_clients_restore_subscriptions_and_values_after_broker_restart(version: str) -> None:
     """A fresh broker gets unchanged inputs and renewed subscriptions automatically."""
     port = _free_port()
-    broker = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", port))
+    broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", port))
     sensor, scada = ProcessMemory(), ProcessMemory()
     sensor.write("level", 3.0)
     publisher = _client(port, sensor, {"level": "plant/level"}, client_id="sensor", version=version)
@@ -455,7 +440,7 @@ def test_mqtt5_and_311_clients_share_the_broker(broker: int, fmt: str) -> None:
 def test_broker_with_users_refuses_an_mqtt5_client_with_a_wrong_password() -> None:
     """The password check holds for MQTT 5 clients too."""
     port = _free_port()
-    broker = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", port), users={"op": "secret"})
+    broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", port), users={"op": "secret"})
     broker.start()
     try:
         memory = ProcessMemory()
@@ -498,7 +483,7 @@ def test_broker_reports_a_port_it_cannot_listen_on() -> None:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = int(taken.getsockname()[1])
-        broker = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", port))
+        broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", port))
         with pytest.raises(OSError, match="mosquitto"):
             broker.start()
         assert not broker.is_running
@@ -507,7 +492,7 @@ def test_broker_reports_a_port_it_cannot_listen_on() -> None:
 def test_broker_needs_mosquitto_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the program the broker refuses to start, naming what is missing."""
     monkeypatch.setattr(shutil, "which", lambda _name: None)
-    broker = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", _free_port()))
+    broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", _free_port()))
     with pytest.raises(OSError, match="mosquitto, which is not installed"):
         broker.start()
     broker.stop()
@@ -518,7 +503,7 @@ def test_broker_config_and_password_file() -> None:
 
     It publishes no $SYS; a password line is mosquitto's PBKDF2-SHA512 hash.
     """
-    endpoint = MqttEndpoint("broker", "0.0.0.0", 1884)
+    endpoint = IpMedium("server", "0.0.0.0", 1884)
     anonymous = mosquitto_config(endpoint, None)
     assert "listener 1884 0.0.0.0" in anonymous
     assert "allow_anonymous true" in anonymous
@@ -554,7 +539,7 @@ def _sparkplug(
 ) -> SparkplugStack:
     """Return a 0.05 s Sparkplug stack for the plant/edge1 namespace on the loopback broker."""
     return SparkplugStack(
-        MqttEndpoint("client", "127.0.0.1", port),
+        IpMedium("client", "127.0.0.1", port),
         ProcessMemoryBackend(memory),
         signals,
         identity=SparkplugIdentity(role, "plant", "edge1", device_id=device, host_id="scada"),

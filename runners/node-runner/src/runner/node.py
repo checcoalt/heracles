@@ -12,21 +12,20 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import math
 import queue
 import time
 from collections.abc import Callable
+from dataclasses import fields, replace
 from datetime import UTC, datetime
-from typing import TypeVar, cast
+from typing import TYPE_CHECKING, TypeVar, cast
 
 from runner.logging_setup import ATTRS, TRACE
 from runner.medium import BusClient, BusError
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import IoBackend, ProcessMemoryBackend
-from runner.protocols.base import DEFAULT_INTERVAL, IpMedium, MediumRole, ProtocolStack
+from runner.protocols.base import DEFAULT_INTERVAL, IpMedium, ProtocolStack
 from runner.protocols.canopen_stack import CanMedium, CanopenRole, CanopenStack
 from runner.protocols.dnp3_stack import COMMAND_MODES, Dnp3Link, Dnp3Stack
-from runner.protocols.enip_io import MIN_RPI_US
 from runner.protocols.ethernet_ip import EnipIdentity, EthernetIpStack, ImplicitIo
 from runner.protocols.goose import (
     EthernetMedium,
@@ -36,7 +35,7 @@ from runner.protocols.goose import (
     IcdMedium,
     MmsIdentity,
 )
-from runner.protocols.mms import MmsClientStack, MmsEndpoint
+from runner.protocols.mms import MmsClientStack
 from runner.protocols.modbus import DeviceIdentity, ModbusStack
 from runner.protocols.mqtt import (
     FORMATS,
@@ -44,7 +43,6 @@ from runner.protocols.mqtt import (
     SPARKPLUG_ROLES,
     MqttBrokerStack,
     MqttClientStack,
-    MqttEndpoint,
     MqttSession,
     SparkplugIdentity,
     SparkplugStack,
@@ -58,21 +56,18 @@ from runner.runtimes.stepper import MS_PER_SECOND, IdleStepper, Stepper
 from runner.spec import NodeSpec, Plant, ProtocolBinding
 from runner.step_timing import StepTiming
 
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
+
 _MODBUS_TCP = "modbus_tcp"
 _ETHERNET_IP = "ethernet_ip"
 _OPCUA = "opcua"
 _CANOPEN = "canopen"
 _GOOSE = "goose"
 _GOOSE_ICD = "goose_icd"
-_ROLES = ("server", "client")
-_CANOPEN_ROLES = ("slave", "master")
-_GOOSE_ROLES = ("publisher", "subscriber")
 _MQTT = "mqtt"
-_MQTT_ROLES = ("broker", "client")
 _DNP3 = "dnp3"
-_DNP3_ROLES = ("outstation", "master")
 _MMS = "mms"
-_MMS_ROLES = ("client",)
 
 #: The field-bus socket inside every node (the backend's ``busMount`` plus the socket name).
 _BUS_SOCKET = "/bus/signalloop.sock"
@@ -93,6 +88,7 @@ _NS_PER_MS = 1_000_000
 
 _T = TypeVar("_T")
 _D = TypeVar("_D")
+_I = TypeVar("_I", bound="DataclassInstance")
 
 
 class NodeError(Exception):
@@ -200,20 +196,37 @@ def _build_bus(spec: NodeSpec, backend: IoBackend) -> BusClient:
 _DEFAULT_BIND_HOST = "0.0.0.0"  # noqa: S104 -- a node serves on all its interfaces by design
 
 
-def _endpoint(binding: ProtocolBinding) -> tuple[str, int]:
+def _ip_medium(binding: ProtocolBinding, serving: str = "server") -> IpMedium:
     """Read the ``host`` and ``port`` an IP protocol binds or connects to.
 
-    A client must name the remote host it connects to; a server binds
-    ``_DEFAULT_BIND_HOST`` unless the config overrides it.
+    The ``serving`` role binds ``_DEFAULT_BIND_HOST`` unless the config
+    overrides it; any other must name the remote host it connects to.
 
     Raises:
         NodeError: if a client binding lacks a host, or the config has no
             valid port.
     """
-    host = binding.config.get("host") or _DEFAULT_BIND_HOST
-    if binding.role != "server":
-        host = _required(binding, "host")
-    return host, _number(binding, "port", int)
+    port = _number(binding, "port", int)
+    if binding.role == serving:
+        return IpMedium("server", binding.config.get("host") or _DEFAULT_BIND_HOST, port)
+    return IpMedium("client", _required(binding, "host"), port)
+
+
+def _identity(binding: ProtocolBinding, defaults: _I, **parsers: Callable[[str], object]) -> _I:
+    """Return defaults with every field the config sets under its own name.
+
+    A field without a parser is text.
+
+    Raises:
+        NodeError: if a set value does not parse.
+    """
+    config = binding.config
+    values = {
+        f.name: _parse(binding, f.name, config[f.name], parsers.get(f.name, str))
+        for f in fields(defaults)
+        if config.get(f.name)
+    }
+    return replace(defaults, **values)
 
 
 def _required(binding: ProtocolBinding, key: str) -> str:
@@ -263,18 +276,6 @@ def _parse(binding: ProtocolBinding, key: str, raw: str, parse: Callable[[str], 
         raise NodeError(f"protocol {binding.protocol!r} has an invalid {key} {raw!r}") from error
 
 
-def _positive(raw: str) -> float:
-    """Parse a strictly positive, finite number of seconds.
-
-    Raises:
-        ValueError: if raw is not one.
-    """
-    value = float(raw)
-    if not 0 < value < math.inf:
-        raise ValueError(f"{raw!r} is not a positive number")
-    return value
-
-
 def _hex_or_decimal(raw: str) -> int:
     """Parse an integer written in decimal or with a 0x prefix."""
     return int(raw, 0)
@@ -292,15 +293,12 @@ def _build_stack(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build the protocol stack a binding describes.
 
     Raises:
-        NodeError: if the protocol or role is unsupported, or the endpoint,
-            config or a signal address is malformed.
+        NodeError: if the protocol is unsupported, or the endpoint, config or
+            a signal address is malformed.
     """
-    entry = _STACK_BUILDERS.get(binding.protocol)
-    if entry is None:
+    build = _STACK_BUILDERS.get(binding.protocol)
+    if build is None:
         raise NodeError(f"unsupported protocol {binding.protocol!r}")
-    roles, build = entry
-    if binding.role not in roles:
-        raise NodeError(f"unsupported role {binding.role!r} for {binding.protocol!r}")
     try:
         return build(binding, backend)
     except ValueError as error:
@@ -309,7 +307,7 @@ def _build_stack(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
 
 def _interval(binding: ProtocolBinding) -> float:
     """Read the binding's poll or sync period in seconds."""
-    return _optional(binding, "interval", _positive, DEFAULT_INTERVAL)
+    return _optional(binding, "interval", float, DEFAULT_INTERVAL)
 
 
 def _modbus_tcp(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
@@ -322,28 +320,14 @@ def _modbus_tcp(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     if MODBUS_REGISTER_MAP in binding.config:
         raise ValueError(f"{MODBUS_REGISTER_MAP!r} is only served by an openplc node")
     return ModbusStack(
-        IpMedium(cast("MediumRole", binding.role), *_endpoint(binding)),
+        _ip_medium(binding),
         backend,
         binding.signals,
         device_id=_optional(binding, "device_id", int, ModbusStack.DEFAULT_DEVICE_ID),
         interval=_interval(binding),
-        timeout=_optional(binding, "timeout", _positive, None),
+        timeout=_optional(binding, "timeout", float, None),
         byte_order=_byte_order(binding),
-        identity=_modbus_identity(binding),
-    )
-
-
-def _modbus_identity(binding: ProtocolBinding) -> DeviceIdentity:
-    """Read a Modbus server's Read Device Identification objects; unset ones keep the defaults."""
-    defaults = DeviceIdentity()
-    config = binding.config
-    return DeviceIdentity(
-        vendor_name=config.get("vendor_name") or defaults.vendor_name,
-        product_code=config.get("product_code") or defaults.product_code,
-        revision=config.get("revision") or defaults.revision,
-        vendor_url=config.get("vendor_url", ""),
-        product_name=config.get("product_name", ""),
-        model_name=config.get("model_name", ""),
+        identity=_identity(binding, DeviceIdentity()),
     )
 
 
@@ -352,52 +336,30 @@ def _ethernet_ip(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
 
     ``route_path`` is read raw: absent keeps cpppo's default, empty means unrouted.
     """
-    medium = IpMedium(cast("MediumRole", binding.role), *_endpoint(binding))
     return EthernetIpStack(
-        medium,
+        _ip_medium(binding),
         backend,
         binding.signals,
         interval=_interval(binding),
-        timeout=_optional(binding, "timeout", _positive, EthernetIpStack.DEFAULT_TIMEOUT),
+        timeout=_optional(binding, "timeout", float, EthernetIpStack.DEFAULT_TIMEOUT),
         route_path=binding.config.get("route_path"),
         implicit=_implicit_io(binding),
-        identity=_enip_identity(binding),
+        identity=_identity(
+            binding,
+            EnipIdentity(),
+            vendor_id=_hex_or_decimal,
+            device_type=_hex_or_decimal,
+            product_code=_hex_or_decimal,
+            serial_number=_hex_or_decimal,
+            revision=_revision,
+        ),
     )
 
 
-def _enip_identity(binding: ProtocolBinding) -> EnipIdentity:
-    """Read an EtherNet/IP server's Identity object; unset attributes keep the defaults.
-
-    Numbers take a ``0x`` prefix (a serial is usually written in hex), the
-    revision is ``major.minor``.
-
-    Raises:
-        ValueError: if a value is not a number, or out of its CIP range.
-    """
-    defaults = EnipIdentity()
-    config = binding.config
-
-    def number(key: str, default: int) -> int:
-        raw = config.get(key)
-        try:
-            return int(raw, 0) if raw else default
-        except ValueError:
-            raise ValueError(f"ethernet_ip {key} {raw!r} is not a number") from None
-
-    revision = defaults.revision
-    if raw := config.get("revision"):
-        major, dot, minor = raw.partition(".")
-        if not (dot and major.isdigit() and minor.isdigit()):
-            raise ValueError(f"ethernet_ip revision {raw!r} must be major.minor")
-        revision = (int(major), int(minor))
-    return EnipIdentity(
-        vendor_id=number("vendor_id", defaults.vendor_id),
-        device_type=number("device_type", defaults.device_type),
-        product_code=number("product_code", defaults.product_code),
-        revision=revision,
-        serial_number=number("serial_number", defaults.serial_number),
-        product_name=config.get("product_name") or defaults.product_name,
-    )
+def _revision(raw: str) -> tuple[int, int]:
+    """Parse a ``major.minor`` revision."""
+    major, minor = raw.split(".")
+    return int(major), int(minor)
 
 
 def _implicit_io(binding: ProtocolBinding) -> ImplicitIo | None:
@@ -410,39 +372,21 @@ def _implicit_io(binding: ProtocolBinding) -> ImplicitIo | None:
     if not _switch(binding, "implicit_io"):
         return None
     defaults = ImplicitIo()
-    io = ImplicitIo(
+    return ImplicitIo(
         input_assembly=_optional(binding, "input_assembly", int, defaults.input_assembly),
         output_assembly=_optional(binding, "output_assembly", int, defaults.output_assembly),
         config_assembly=_optional(binding, "config_assembly", int, defaults.config_assembly),
-        rpi_ms=_optional(binding, "rpi", _positive, defaults.rpi_ms),
+        rpi_ms=_optional(binding, "rpi", float, defaults.rpi_ms),
         timeout_multiplier=_optional(
             binding, "timeout_multiplier", int, defaults.timeout_multiplier
         ),
     )
-    instances = (io.input_assembly, io.output_assembly, io.config_assembly)
-    if len(set(instances)) != len(instances) or not all(1 <= i <= _MAX_ASSEMBLY for i in instances):
-        raise ValueError(f"assembly instances {instances} must be distinct, 1 to {_MAX_ASSEMBLY}")
-    if io.rpi_ms * 1000 < MIN_RPI_US:
-        raise ValueError(
-            f"rpi {io.rpi_ms} ms is below the {MIN_RPI_US // 1000} ms this stack honours"
-        )
-    if not 0 <= io.timeout_multiplier <= _MAX_TIMEOUT_MULTIPLIER:
-        raise ValueError(
-            f"timeout_multiplier {io.timeout_multiplier} is not 0 to {_MAX_TIMEOUT_MULTIPLIER}"
-        )
-    return io
-
-
-#: An assembly instance is 16 bits; the timeout multiplier code is 0 (x4) to 7 (x512).
-_MAX_ASSEMBLY = 0xFFFF
-_MAX_TIMEOUT_MULTIPLIER = 7
 
 
 def _opcua(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build an OPC UA stack, with its endpoint path, server namespace URI and client mode."""
-    medium = IpMedium(cast("MediumRole", binding.role), *_endpoint(binding))
     return OpcuaStack(
-        medium,
+        _ip_medium(binding),
         backend,
         binding.signals,
         interval=_interval(binding),
@@ -450,35 +394,14 @@ def _opcua(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         namespace_uri=binding.config.get("namespace_uri") or OpcuaStack.DEFAULT_NAMESPACE_URI,
         mode=binding.config.get("mode") or MODES[0],
         security=_opcua_security(binding),
-        identity=_opcua_identity(binding),
+        identity=_identity(binding, OpcuaIdentity(), build_date=_build_date),
     )
 
 
-def _opcua_identity(binding: ProtocolBinding) -> OpcuaIdentity:
-    """Read an OPC UA application's identity; unset fields keep the generic default.
-
-    Raises:
-        ValueError: if ``build_date`` is not an ISO 8601 date.
-    """
-    defaults = OpcuaIdentity()
-    config = binding.config
-    build_date = defaults.build_date
-    if raw := config.get("build_date"):
-        try:
-            build_date = datetime.fromisoformat(raw)
-        except ValueError:
-            raise ValueError(f"build_date {raw!r} is not an ISO 8601 date") from None
-        if build_date.tzinfo is None:
-            build_date = build_date.replace(tzinfo=UTC)
-    return OpcuaIdentity(
-        application_name=config.get("application_name", ""),
-        manufacturer_name=config.get("manufacturer_name") or defaults.manufacturer_name,
-        product_name=config.get("product_name") or defaults.product_name,
-        product_uri=config.get("product_uri") or defaults.product_uri,
-        software_version=config.get("software_version") or defaults.software_version,
-        build_number=config.get("build_number") or defaults.build_number,
-        build_date=build_date,
-    )
+def _build_date(raw: str) -> datetime:
+    """Parse an ISO 8601 date, in UTC when it names no zone."""
+    date = datetime.fromisoformat(raw)
+    return date if date.tzinfo else date.replace(tzinfo=UTC)
 
 
 #: The OPC UA security policy of a binding that names none: secure, as the
@@ -511,15 +434,9 @@ def _opcua_security(binding: ProtocolBinding) -> OpcuaSecurity:
 
 
 def _switch(binding: ProtocolBinding, key: str, *, default: bool = False) -> bool:
-    """Read a true/false config switch the binding may leave unset (``default``).
-
-    Raises:
-        ValueError: if a set value is neither true nor false.
-    """
-    raw = binding.config.get(key, "")
-    if raw not in ("", "true", "false"):
-        raise ValueError(f"{key} {raw!r} must be true or false")
-    return default if raw == "" else raw == "true"
+    """Read a true/false config switch the binding may leave unset (``default``)."""
+    raw = binding.config.get(key)
+    return raw == "true" if raw else default
 
 
 def _canopen(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
@@ -541,8 +458,10 @@ def _goose(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         appid=_number(binding, "appid", _hex_or_decimal),
         gocbref=_required(binding, "gocbref"),
         dataset_ref=_required(binding, "dataset_ref"),
-        vlan_id=_optional(binding, "vlan_id", int, EthernetMedium.vlan_id),
-        vlan_priority=_optional(binding, "vlan_priority", int, EthernetMedium.vlan_priority),
+        vlan_id=_optional(binding, "vlan_id", _hex_or_decimal, EthernetMedium.vlan_id),
+        vlan_priority=_optional(
+            binding, "vlan_priority", _hex_or_decimal, EthernetMedium.vlan_priority
+        ),
         go_id=binding.config.get("go_id", ""),
         conf_rev=_optional(binding, "conf_rev", int, EthernetMedium.conf_rev),
     )
@@ -564,21 +483,15 @@ def _goose_icd(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         port=_optional(binding, "port", int, IcdMedium.port),
         gocb=_required(binding, "gocb") if role == "subscriber" else "",
     )
-    defaults = MmsIdentity()
-    config = binding.config
-    identity = MmsIdentity(
-        vendor=config.get("vendor_name") or defaults.vendor,
-        model=config.get("model_name") or defaults.model,
-        revision=config.get("revision") or defaults.revision,
+    return GooseIcdStack(
+        medium, backend, binding.signals, identity=_identity(binding, MmsIdentity())
     )
-    return GooseIcdStack(medium, backend, binding.signals, identity=identity)
 
 
 def _mms(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build an MMS client polling an IED's data attributes."""
-    endpoint = MmsEndpoint(
-        host=_required(binding, "host"), port=_optional(binding, "port", int, MmsEndpoint.port)
-    )
+    port = _optional(binding, "port", int, MmsClientStack.DEFAULT_PORT)
+    endpoint = IpMedium("client", _required(binding, "host"), port)
     return MmsClientStack(endpoint, backend, binding.signals, interval=_interval(binding))
 
 
@@ -592,20 +505,13 @@ def _mqtt(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
             included).
     """
     if binding.role == "broker":
-        if binding.signals:
-            raise ValueError("a broker maps no points; its clients do")
-        host = binding.config.get("host") or _DEFAULT_BIND_HOST
-        endpoint = MqttEndpoint("broker", host, _number(binding, "port", int))
-        return MqttBrokerStack(endpoint, users=_users(binding))
-    endpoint = MqttEndpoint("client", _required(binding, "host"), _number(binding, "port", int))
-    qos = _optional(binding, "qos", int, 0)
-    if qos not in (0, 1, 2):
-        raise ValueError(f"qos {qos} is not 0, 1 or 2")
+        return MqttBrokerStack(_ip_medium(binding, "broker"), users=_users(binding))
+    endpoint = _ip_medium(binding)
     session = MqttSession(
         client_id=_required(binding, "client_id"),
         username=binding.config.get("username", ""),
         password=binding.config.get("password", ""),
-        qos=qos,
+        qos=_optional(binding, "qos", int, 0),
         retain=_switch(binding, "retain", default=True),
         keepalive=_optional(binding, "keepalive", int, MqttSession.keepalive),
         version=binding.config.get("version") or PROTOCOL_VERSIONS[0],
@@ -634,7 +540,7 @@ def _mqtt(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         session=session,
         fmt=fmt,
         interval=_interval(binding),
-        refresh_interval=_optional(binding, "refresh_interval", _positive, 0.0),
+        refresh_interval=_optional(binding, "refresh_interval", float, 0.0),
     )
 
 
@@ -645,18 +551,13 @@ def _dnp3(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         ValueError: if an address, a link address, a number or the command
             mode is invalid.
     """
-    role = binding.role
-    host = (
-        binding.config.get("host") or _DEFAULT_BIND_HOST
-        if role == "outstation"
-        else _required(binding, "host")
-    )
+    medium = _ip_medium(binding, "outstation")
     link = Dnp3Link(
-        role=role,
-        host=host,
-        port=_number(binding, "port", int),
-        outstation_address=_optional(binding, "outstation_address", _link_address, 10),
-        master_address=_optional(binding, "master_address", _link_address, 1),
+        role=binding.role,
+        host=medium.host,
+        port=medium.port,
+        outstation_address=_optional(binding, "outstation_address", int, 10),
+        master_address=_optional(binding, "master_address", int, 1),
     )
     return Dnp3Stack(
         link,
@@ -664,27 +565,11 @@ def _dnp3(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         binding.signals,
         interval=_interval(binding),
         integrity_interval=_optional(
-            binding, "integrity_interval", _positive, Dnp3Stack.DEFAULT_INTEGRITY_INTERVAL
+            binding, "integrity_interval", float, Dnp3Stack.DEFAULT_INTEGRITY_INTERVAL
         ),
         command_mode=binding.config.get("command_mode") or COMMAND_MODES[0],
-        timeout=_optional(binding, "timeout", _positive, 5.0),
+        timeout=_optional(binding, "timeout", float, 5.0),
     )
-
-
-#: The highest DNP3 link address a device may take; 0xFFF0 and above are reserved.
-_MAX_LINK_ADDRESS = 0xFFEF
-
-
-def _link_address(raw: str) -> int:
-    """Parse a DNP3 link address, 0 to 65519.
-
-    Raises:
-        ValueError: if raw is not an integer in that range.
-    """
-    value = int(raw)
-    if not 0 <= value <= _MAX_LINK_ADDRESS:
-        raise ValueError(f"{value} is not a DNP3 link address (0-{_MAX_LINK_ADDRESS})")
-    return value
 
 
 def _users(binding: ProtocolBinding) -> dict[str, str]:
@@ -704,19 +589,17 @@ def _users(binding: ProtocolBinding) -> dict[str, str]:
     return users
 
 
-#: Each protocol's roles and stack builder; a builder's ValueError is a bad address.
-_STACK_BUILDERS: dict[
-    str, tuple[tuple[str, ...], Callable[[ProtocolBinding, IoBackend], ProtocolStack]]
-] = {
-    _MODBUS_TCP: (_ROLES, _modbus_tcp),
-    _ETHERNET_IP: (_ROLES, _ethernet_ip),
-    _OPCUA: (_ROLES, _opcua),
-    _CANOPEN: (_CANOPEN_ROLES, _canopen),
-    _GOOSE: (_GOOSE_ROLES, _goose),
-    _GOOSE_ICD: (_GOOSE_ROLES, _goose_icd),
-    _MQTT: (_MQTT_ROLES, _mqtt),
-    _DNP3: (_DNP3_ROLES, _dnp3),
-    _MMS: (_MMS_ROLES, _mms),
+#: Each protocol's stack builder; a builder's ValueError is a bad address.
+_STACK_BUILDERS: dict[str, Callable[[ProtocolBinding, IoBackend], ProtocolStack]] = {
+    _MODBUS_TCP: _modbus_tcp,
+    _ETHERNET_IP: _ethernet_ip,
+    _OPCUA: _opcua,
+    _CANOPEN: _canopen,
+    _GOOSE: _goose,
+    _GOOSE_ICD: _goose_icd,
+    _MQTT: _mqtt,
+    _DNP3: _dnp3,
+    _MMS: _mms,
 }
 
 

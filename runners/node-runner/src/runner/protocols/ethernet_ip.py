@@ -950,29 +950,6 @@ class EnipIdentity:
     serial_number: int = 0
     product_name: str = "1756-L61/B LOGIX5561"
 
-    def __post_init__(self) -> None:
-        """Check the fields fit their CIP types and the revision stays symbolic.
-
-        Raises:
-            ValueError: naming the first field out of range.
-        """
-        for label, value, high in (
-            ("vendor_id", self.vendor_id, 0xFFFF),
-            ("device_type", self.device_type, 0xFFFF),
-            ("product_code", self.product_code, 0xFFFF),
-            ("serial_number", self.serial_number, 0xFFFFFFFF),
-        ):
-            if not 0 <= value <= high:
-                raise ValueError(f"{label} {value} is not 0 to {high}")
-        major, minor = self.revision
-        if not (1 <= major < _INSTANCE_ID_ADDRESSING_REVISION and 0 <= minor <= 0xFF):
-            raise ValueError(
-                f"revision {major}.{minor} must be 1.0 to "
-                f"{_INSTANCE_ID_ADDRESSING_REVISION - 1}.255 (no Symbol Instance Addressing)"
-            )
-        if not 0 < len(self.product_name.encode()) <= _SSTRING_MAX:
-            raise ValueError(f"product_name must be 1 to {_SSTRING_MAX} bytes")
-
     def serial_for(self, node: str) -> int:
         """Return the serial number to serve: the configured one, or one derived from node."""
         return self.serial_number or (zlib.crc32(node.encode()) or 1)

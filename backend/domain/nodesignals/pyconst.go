@@ -3,6 +3,7 @@ package nodesignals
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -25,457 +26,207 @@ func (e *ScriptError) Error() string {
 	return fmt.Sprintf("%s:%d: %s", e.File, e.Line, e.Reason)
 }
 
-// tokenKind is the lexical class of a Python token, as far as the constant
-// reader distinguishes them.
-type tokenKind int
-
-const (
-	tokName tokenKind = iota + 1
-	tokString
-	tokOp
-	tokNewline
-	tokEOF
-)
-
-// token is one Python token: its kind, its text (an operator, a name, or a
-// string's decoded value), its line and the column of a logical line's
-// first token. A string token also carries its prefix, lower case.
-type token struct {
-	kind   tokenKind
-	text   string
-	prefix string
-	line   int
-	col    int
-	first  bool
-}
-
-// lexer tokenizes the subset of Python the constant reader needs: names,
-// numbers (as names), strings of every quoting and prefix, operators,
-// comments, explicit and implicit line continuations, and f-strings with
-// nested expressions, which it skips.
-type lexer struct {
-	file  string
-	src   string
-	pos   int
-	line  int
-	depth int
-	// lineStart is set until the first token of a logical line is read.
-	lineStart bool
-	col       int
-}
-
 // ScriptConstants reads the module-level constants names from a Python
-// script without running it: each must be assigned exactly once, at column
-// zero, to a parenthesized tuple or a list of plain string literals
-// (optionally annotated, as in NAME: tuple[str, ...] = (...)). It returns
-// the values by name. A constant assigned any other way, twice, or in an
-// indented block is a *ScriptError naming the file and line; one never
-// assigned is ErrConstantMissing, naming it.
+// script without running it, and returns their values by name. Only the lines
+// that assign them at column zero are read: each constant must be assigned
+// once, to a parenthesized tuple or a list of plain string literals
+// (optionally annotated, as in NAME: tuple[str, ...] = (...)). One assigned
+// any other way, or twice, is a *ScriptError naming the file and line; one
+// never assigned is ErrConstantMissing, naming it. A constant the script
+// changes later is caught by node-runner, which compares it with the wiring.
 func ScriptConstants(src []byte, file string, names ...string) (map[string][]string, error) {
 	if !utf8.Valid(src) {
 		return nil, &ScriptError{File: file, Line: 1, Reason: "the script is not UTF-8"}
 	}
-	wanted := make(map[string]bool, len(names))
-	for _, n := range names {
-		wanted[n] = true
-	}
-	lx := &lexer{file: file, src: string(src), line: 1, lineStart: true}
-	found := map[string][]string{}
-	where := map[string]int{}
-	for {
-		tok, err := lx.next()
+	text := string(src)
+	found := make(map[string][]string, len(names))
+	for _, name := range names {
+		starts := assignments(text, name)
+		if len(starts) == 0 {
+			return nil, fmt.Errorf("%s: %w: %s", file, ErrConstantMissing, name)
+		}
+		line := func(i int) int { return 1 + strings.Count(text[:starts[i]], "\n") }
+		if len(starts) > 1 {
+			return nil, &ScriptError{File: file, Line: line(1), Reason: fmt.Sprintf("%s is assigned again (first at line %d); assign it once", name, line(0))}
+		}
+		r := &literalReader{file: file, name: name, src: text, pos: starts[0], line: line(0)}
+		values, err := r.sequence()
 		if err != nil {
 			return nil, err
 		}
-		if tok.kind == tokEOF {
-			break
-		}
-		if !tok.first || tok.kind != tokName || !wanted[tok.text] {
-			continue
-		}
-		values, assigned, err := lx.assignment(tok)
-		if err != nil {
-			return nil, err
-		}
-		if !assigned {
-			continue
-		}
-		if prev, dup := where[tok.text]; dup {
-			return nil, &ScriptError{File: file, Line: tok.line, Reason: fmt.Sprintf("%s is assigned again (first at line %d); assign it once", tok.text, prev)}
-		}
-		found[tok.text], where[tok.text] = values, tok.line
-	}
-	for _, n := range names {
-		if _, ok := found[n]; !ok {
-			return nil, fmt.Errorf("%s: %w: %s", file, ErrConstantMissing, n)
-		}
+		found[name] = values
 	}
 	return found, nil
 }
 
-// assignment reads what follows name at the start of a logical line. It
-// returns assigned false when the line does not bind name (a call such as
-// NAME.append is still refused, since it changes the constant); otherwise
-// the literal's values, or a *ScriptError for any binding that is not one
-// literal assignment at column zero.
-func (lx *lexer) assignment(name token) ([]string, bool, error) {
-	refuse := func(line int, reason string) ([]string, bool, error) {
-		return nil, true, &ScriptError{File: lx.file, Line: line, Reason: name.text + " " + reason}
-	}
-	tok, err := lx.next()
-	if err != nil {
-		return nil, false, err
-	}
-	switch {
-	case tok.kind == tokOp && tok.text == ":":
-		// An annotation: skip it to the "=" at bracket depth zero
-		if tok, err = lx.skipAnnotation(); err != nil {
-			return nil, false, err
+// assignments returns where the value of each assignment to name at column
+// zero of src starts.
+func assignments(src, name string) []int {
+	var starts []int
+	for _, m := range regexp.MustCompile(`(?m)^`+name+`[ \t]*(?::[^=\n]*)?=`).FindAllStringIndex(src, -1) {
+		// NAME == ... compares
+		if !strings.HasPrefix(src[m[1]:], "=") {
+			starts = append(starts, m[1])
 		}
-		if tok.kind != tokOp || tok.text != "=" {
-			return refuse(name.line, "is annotated without a value; assign it a tuple or list of string literals")
-		}
-	case tok.kind == tokOp && tok.text == "=":
-	case tok.kind == tokOp && rebinding[tok.text]:
-		return refuse(name.line, "must be assigned once, as NAME = (...) or NAME = [...], not unpacked, changed or augmented")
-	default:
-		return nil, false, nil
 	}
-	if name.col != 0 {
-		return refuse(name.line, "must be assigned at module level, not in an indented block")
-	}
-	values, err := lx.literal(name)
-	if err != nil {
-		return nil, true, err
-	}
-	return values, true, nil
+	return starts
 }
 
-// rebinding are the operators that, right after a constant's name at the
-// start of a line, unpack, change or augment it.
-var rebinding = map[string]bool{
-	",": true, ".": true, "[": true, ":=": true, "+=": true, "-=": true, "*=": true, "/=": true, "%=": true,
-	"&=": true, "|=": true, "^=": true, "@=": true, "**=": true, "//=": true, ">>=": true, "<<=": true,
+// literalReader reads the value of the constant name from pos, at the 1-based
+// line of file.
+type literalReader struct {
+	file, name string
+	src        string
+	pos, line  int
 }
 
-// skipAnnotation consumes an annotation up to the "=" or the end of the
-// logical line at bracket depth zero and returns that token.
-func (lx *lexer) skipAnnotation() (token, error) {
-	base := lx.depth
-	for {
-		tok, err := lx.next()
-		if err != nil {
-			return token{}, err
-		}
-		if tok.kind == tokNewline || tok.kind == tokEOF {
-			return tok, nil
-		}
-		if tok.kind == tokOp && tok.text == "=" && lx.depth == base {
-			return tok, nil
-		}
-	}
+// refuse returns a *ScriptError about the constant at the reader's line.
+func (r *literalReader) refuse(reason string) error {
+	return r.errorf("%s %s", r.name, reason)
 }
 
-// literal reads a parenthesized tuple or a list of plain string literals,
-// adjacent literals concatenated, then the end of the logical line.
-func (lx *lexer) literal(name token) ([]string, error) {
-	fail := func(line int, reason string) error {
-		return &ScriptError{File: lx.file, Line: line, Reason: name.text + " " + reason}
+// errorf returns a *ScriptError at the reader's line.
+func (r *literalReader) errorf(format string, args ...any) error {
+	return &ScriptError{File: r.file, Line: r.line, Reason: fmt.Sprintf(format, args...)}
+}
+
+// sequence reads a parenthesized tuple or a list of plain string literals,
+// adjacent literals concatenated, then the end of its line.
+func (r *literalReader) sequence() ([]string, error) {
+	r.skip(false)
+	closer, ok := map[string]string{"(": ")", "[": "]"}[r.peek()]
+	if !ok {
+		return nil, r.refuse("must be a parenthesized tuple or a list of string literals")
 	}
-	open, err := lx.next()
-	if err != nil {
-		return nil, err
-	}
-	if open.kind != tokOp || (open.text != "(" && open.text != "[") {
-		return nil, fail(open.line, "must be a parenthesized tuple or a list of string literals")
-	}
-	closer := map[string]string{"(": ")", "[": "]"}[open.text]
+	opened := *r
+	r.pos++
 	var values []string
 	commas := 0
-	for {
-		tok, err := lx.next()
-		if err != nil {
-			return nil, err
-		}
-		if tok.kind == tokOp && tok.text == closer {
-			break
-		}
-		if tok.kind != tokString {
-			return nil, fail(tok.line, fmt.Sprintf("holds %q: only string literals are allowed", tok.text))
-		}
-		value, tok, err := lx.concatenated(name, tok)
+	for r.skip(true); r.peek() != closer; r.skip(true) {
+		value, err := r.strings()
 		if err != nil {
 			return nil, err
 		}
 		values = append(values, value)
-		if tok.kind == tokOp && tok.text == closer {
+		if r.peek() == closer {
 			break
 		}
-		if tok.kind != tokOp || tok.text != "," {
-			return nil, fail(tok.line, "must separate its string literals with commas")
+		if r.peek() != "," {
+			return nil, r.refuse("must separate its string literals with commas")
 		}
+		r.pos++
 		commas++
 	}
+	r.pos++
 	// ("a") is a string, not a tuple
-	if open.text == "(" && len(values) == 1 && commas == 0 {
-		return nil, fail(open.line, "is a parenthesized string, not a tuple: add a trailing comma")
+	if closer == ")" && len(values) == 1 && commas == 0 {
+		return nil, opened.refuse("is a parenthesized string, not a tuple: add a trailing comma")
 	}
-	end, err := lx.next()
-	if err != nil {
-		return nil, err
-	}
-	if end.kind != tokNewline && end.kind != tokEOF {
-		return nil, fail(end.line, "must end its line after the literal")
+	r.skip(false)
+	if next := r.peek(); next != "" && next != "\n" {
+		return nil, r.refuse("must end its line after the literal")
 	}
 	return values, nil
 }
 
-// concatenated reads first and every adjacent string literal after it,
-// refusing f-strings and bytes, and returns their joined value and the
-// token that follows.
-func (lx *lexer) concatenated(name token, first token) (string, token, error) {
+// peek returns the character at the reader, empty at the end of the script.
+func (r *literalReader) peek() string {
+	_, size := utf8.DecodeRuneInString(r.src[r.pos:])
+	return r.src[r.pos : r.pos+size]
+}
+
+// blank matches what separates tokens on one logical line, and anywhere
+// inside brackets.
+var (
+	blank         = regexp.MustCompile(`^(?:[ \t\r\f]|\\\r?\n|#[^\n]*)+`)
+	blankInBraces = regexp.MustCompile(`^(?:\s|\\\r?\n|#[^\n]*)+`)
+)
+
+// skip moves past blanks, comments and line continuations, and past line ends
+// too inside brackets.
+func (r *literalReader) skip(brackets bool) {
+	re := blank
+	if brackets {
+		re = blankInBraces
+	}
+	skipped := re.FindString(r.src[r.pos:])
+	r.pos += len(skipped)
+	r.line += strings.Count(skipped, "\n")
+}
+
+// stringStart matches the prefix and opening quotes of a string literal, and
+// word a name or a number.
+var (
+	stringStart = regexp.MustCompile(`^([A-Za-z]{0,2})("""|\'\'\'|"|\')`)
+	word        = regexp.MustCompile(`^[\pL\pN_]+`)
+)
+
+// strings reads a string literal and every adjacent one, and returns their
+// joined value; f-strings, bytes and anything else are refused.
+func (r *literalReader) strings() (string, error) {
 	var b strings.Builder
-	tok := first
-	for tok.kind == tokString {
-		if strings.ContainsAny(tok.prefix, "fb") {
-			return "", token{}, &ScriptError{File: lx.file, Line: tok.line, Reason: name.text + " holds an f-string or bytes literal: only plain string literals are allowed"}
+	open := stringStart.FindStringSubmatch(r.src[r.pos:])
+	if open == nil {
+		found := word.FindString(r.src[r.pos:])
+		if found == "" {
+			found = r.peek()
 		}
-		b.WriteString(tok.text)
-		var err error
-		if tok, err = lx.next(); err != nil {
-			return "", token{}, err
-		}
+		return "", r.refuse(fmt.Sprintf("holds %q: only string literals are allowed", found))
 	}
-	return b.String(), tok, nil
+	for ; open != nil; open = stringStart.FindStringSubmatch(r.src[r.pos:]) {
+		prefix := strings.ToLower(open[1])
+		if prefix != "" && prefix != "r" && prefix != "u" {
+			return "", r.refuse(fmt.Sprintf("holds a string with prefix %q, such as an f-string or bytes: only plain string literals are allowed", open[1]))
+		}
+		r.pos += len(open[0])
+		if err := r.str(&b, open[2], prefix == "r"); err != nil {
+			return "", err
+		}
+		r.skip(true)
+	}
+	return b.String(), nil
 }
 
-// errorf returns a *ScriptError at the lexer's current line.
-func (lx *lexer) errorf(format string, args ...any) error {
-	return &ScriptError{File: lx.file, Line: lx.line, Reason: fmt.Sprintf(format, args...)}
-}
-
-// next returns the next token, skipping blanks, comments and continuations;
-// a NEWLINE token ends each logical line outside brackets.
-func (lx *lexer) next() (token, error) {
-	for lx.pos < len(lx.src) {
-		switch lx.src[lx.pos] {
-		case '\n':
-			lx.pos++
-			lx.line++
-			if lx.depth > 0 || lx.lineStart {
-				lx.col = 0
-				continue
-			}
-			lx.lineStart, lx.col = true, 0
-			return token{kind: tokNewline, line: lx.line - 1}, nil
-		case ' ', '\t', '\r', '\f':
-			lx.pos++
-			if lx.lineStart {
-				lx.col++
-			}
-		case '#':
-			for lx.pos < len(lx.src) && lx.src[lx.pos] != '\n' {
-				lx.pos++
-			}
-		case '\\':
-			if lx.pos+1 < len(lx.src) && lx.src[lx.pos+1] == '\n' {
-				lx.pos += 2
-				lx.line++
-				continue
-			}
-			if lx.pos+2 < len(lx.src) && lx.src[lx.pos+1] == '\r' && lx.src[lx.pos+2] == '\n' {
-				lx.pos += 3
-				lx.line++
-				continue
-			}
-			return token{}, lx.errorf("a backslash outside a string must end its line")
-		default:
-			return lx.token()
-		}
-	}
-	if !lx.lineStart && lx.depth == 0 {
-		lx.lineStart = true
-		return token{kind: tokNewline, line: lx.line}, nil
-	}
-	return token{kind: tokEOF, line: lx.line}, nil
-}
-
-// token reads the token at lx.pos, which is not blank: a string (with its
-// prefix), a name or number, or an operator.
-func (lx *lexer) token() (token, error) {
-	tok := token{line: lx.line, col: lx.col, first: lx.lineStart}
-	lx.lineStart = false
-	start := lx.pos
-	for lx.pos < len(lx.src) && isNameByte(lx.src[lx.pos]) {
-		lx.pos++
-	}
-	word := lx.src[start:lx.pos]
-	if lx.pos < len(lx.src) && (lx.src[lx.pos] == '"' || lx.src[lx.pos] == '\'') && isStringPrefix(word) {
-		value, err := lx.str(strings.ToLower(word))
-		if err != nil {
-			return token{}, err
-		}
-		tok.kind, tok.text, tok.prefix = tokString, value, strings.ToLower(word)
-		return tok, nil
-	}
-	if word != "" {
-		tok.kind, tok.text = tokName, word
-		return tok, nil
-	}
-	tok.kind, tok.text = tokOp, lx.op()
-	switch tok.text {
-	case "(", "[", "{":
-		lx.depth++
-	case ")", "]", "}":
-		if lx.depth > 0 {
-			lx.depth--
-		}
-	}
-	return tok, nil
-}
-
-// twoByteOps are the operators of two characters the reader tells apart from
-// their first character; the rest are read one byte at a time.
-var twoByteOps = []string{"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "@=", "==", "!=", "<=", ">=", ":=", "->", "**", "//", "<<", ">>"}
-
-// op reads one operator or delimiter.
-func (lx *lexer) op() string {
-	rest := lx.src[lx.pos:]
-	for _, op := range []string{"**=", "//=", ">>=", "<<="} {
-		if strings.HasPrefix(rest, op) {
-			lx.pos += len(op)
-			return op
-		}
-	}
-	for _, op := range twoByteOps {
-		if strings.HasPrefix(rest, op) {
-			lx.pos += len(op)
-			return op
-		}
-	}
-	_, size := utf8.DecodeRuneInString(rest)
-	lx.pos += size
-	return rest[:size]
-}
-
-// isNameByte reports whether c continues a name or a number; any non-ASCII
-// byte counts, so a Unicode identifier reads as one name.
-func isNameByte(c byte) bool {
-	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
-}
-
-// isStringPrefix reports whether word is a Python string prefix (possibly
-// empty), in any case.
-func isStringPrefix(word string) bool {
-	switch strings.ToLower(word) {
-	case "", "r", "u", "b", "f", "br", "rb", "fr", "rf", "t", "tr", "rt":
-		return true
-	}
-	return false
-}
-
-// str reads a string literal opening at lx.pos with the given lower-case
-// prefix and returns its value: decoded for a plain string, raw text for a
-// raw one, and its source text (never used) for an f-string or bytes.
-func (lx *lexer) str(prefix string) (string, error) {
-	quote := lx.src[lx.pos]
-	triple := strings.HasPrefix(lx.src[lx.pos:], strings.Repeat(string(quote), 3))
-	delim := string(quote)
-	if triple {
-		delim = strings.Repeat(string(quote), 3)
-	}
-	lx.pos += len(delim)
-	raw := strings.Contains(prefix, "r")
-	formatted := strings.ContainsAny(prefix, "ft")
-	startLine := lx.line
-	var b strings.Builder
-	for {
-		if lx.pos >= len(lx.src) {
-			return "", &ScriptError{File: lx.file, Line: startLine, Reason: "unterminated string literal"}
-		}
-		if strings.HasPrefix(lx.src[lx.pos:], delim) {
-			lx.pos += len(delim)
-			return b.String(), nil
-		}
-		c := lx.src[lx.pos]
+// str reads a string's content into b up to its closing quotes.
+func (r *literalReader) str(b *strings.Builder, quotes string, raw bool) error {
+	unterminated := r.errorf("unterminated string literal")
+	for r.pos < len(r.src) {
+		c := r.src[r.pos]
 		switch {
-		case c == '\n' && !triple:
-			return "", &ScriptError{File: lx.file, Line: startLine, Reason: "unterminated string literal"}
-		case c == '\n':
-			lx.line++
-			b.WriteByte(c)
-			lx.pos++
+		case strings.HasPrefix(r.src[r.pos:], quotes):
+			r.pos += len(quotes)
+			return nil
+		case c == '\n' && len(quotes) == 1:
+			return unterminated
 		case c == '\\':
-			if err := lx.escape(&b, raw); err != nil {
-				return "", err
-			}
-		case formatted && c == '{' && strings.HasPrefix(lx.src[lx.pos:], "{{"):
-			b.WriteByte('{')
-			lx.pos += 2
-		case formatted && c == '{':
-			if err := lx.skipReplacement(); err != nil {
-				return "", err
-			}
-		default:
-			b.WriteByte(c)
-			lx.pos++
-		}
-	}
-}
-
-// skipReplacement skips an f-string replacement field from its "{" to the
-// matching "}", reading nested strings (which may reuse the outer quote).
-func (lx *lexer) skipReplacement() error {
-	line := lx.line
-	depth := 0
-	for lx.pos < len(lx.src) {
-		switch lx.src[lx.pos] {
-		case '{', '(', '[':
-			depth++
-			lx.pos++
-		case '}', ')', ']':
-			depth--
-			lx.pos++
-			if depth == 0 {
-				return nil
-			}
-		case '"', '\'':
-			// A nested literal is formatted only when its own prefix says so
-			start := lx.pos
-			for start > 0 && isNameByte(lx.src[start-1]) {
-				start--
-			}
-			prefix := strings.ToLower(lx.src[start:lx.pos])
-			if !isStringPrefix(prefix) {
-				prefix = ""
-			}
-			if _, err := lx.str(prefix); err != nil {
+			if err := r.escape(b, raw); err != nil {
 				return err
 			}
-		case '\n':
-			lx.line++
-			lx.pos++
 		default:
-			lx.pos++
+			if c == '\n' {
+				r.line++
+			}
+			b.WriteByte(c)
+			r.pos++
 		}
 	}
-	return &ScriptError{File: lx.file, Line: line, Reason: "unterminated f-string replacement field"}
+	return unterminated
 }
 
 // simpleEscapes maps the single-character escapes to their values.
 var simpleEscapes = map[byte]string{'\\': "\\", '\'': "'", '"': "\"", 'a': "\a", 'b': "\b", 'f': "\f", 'n': "\n", 'r': "\r", 't': "\t", 'v': "\v"}
 
-// escape reads the escape sequence at lx.pos into b: kept verbatim in a raw
+// escape reads the escape sequence at r.pos into b: kept verbatim in a raw
 // string (where it still cannot end the literal), decoded otherwise. \N{...}
 // is refused, since resolving a character name needs Python's database.
-func (lx *lexer) escape(b *strings.Builder, raw bool) error {
-	if lx.pos+1 >= len(lx.src) {
-		return lx.errorf("unterminated string literal")
+func (r *literalReader) escape(b *strings.Builder, raw bool) error {
+	if r.pos+1 >= len(r.src) {
+		return r.errorf("unterminated string literal")
 	}
-	c := lx.src[lx.pos+1]
+	c := r.src[r.pos+1]
 	if c == '\n' {
-		lx.line++
-		lx.pos += 2
+		r.line++
+		r.pos += 2
 		if raw {
 			b.WriteString("\\\n")
 		}
@@ -484,47 +235,47 @@ func (lx *lexer) escape(b *strings.Builder, raw bool) error {
 	if raw {
 		b.WriteByte('\\')
 		b.WriteByte(c)
-		lx.pos += 2
+		r.pos += 2
 		return nil
 	}
 	if v, ok := simpleEscapes[c]; ok {
 		b.WriteString(v)
-		lx.pos += 2
+		r.pos += 2
 		return nil
 	}
 	digits := map[byte]int{'x': 2, 'u': 4, 'U': 8}
 	switch {
 	case digits[c] > 0:
-		return lx.hexEscape(b, digits[c])
+		return r.hexEscape(b, digits[c])
 	case c >= '0' && c <= '7':
-		end := lx.pos + 1
-		for end < len(lx.src) && end < lx.pos+4 && lx.src[end] >= '0' && lx.src[end] <= '7' {
+		end := r.pos + 1
+		for end < len(r.src) && end < r.pos+4 && r.src[end] >= '0' && r.src[end] <= '7' {
 			end++
 		}
-		n, _ := strconv.ParseUint(lx.src[lx.pos+1:end], 8, 32)
+		n, _ := strconv.ParseUint(r.src[r.pos+1:end], 8, 32)
 		b.WriteRune(rune(n)) // #nosec G115 -- at most three octal digits, so n <= 0o777.
-		lx.pos = end
+		r.pos = end
 		return nil
 	case c == 'N':
-		return lx.errorf("\\N{...} escapes are not supported in a signal name")
+		return r.errorf("\\N{...} escapes are not supported in a signal name")
 	}
 	// Python keeps an unknown escape as it is
 	b.WriteByte('\\')
-	lx.pos++
+	r.pos++
 	return nil
 }
 
 // hexEscape decodes \x, \u or \U with n hex digits into b.
-func (lx *lexer) hexEscape(b *strings.Builder, n int) error {
-	start := lx.pos + 2
-	if start+n > len(lx.src) {
-		return lx.errorf("truncated \\%c escape", lx.src[lx.pos+1])
+func (r *literalReader) hexEscape(b *strings.Builder, n int) error {
+	start := r.pos + 2
+	if start+n > len(r.src) {
+		return r.errorf("truncated \\%c escape", r.src[r.pos+1])
 	}
-	v, err := strconv.ParseUint(lx.src[start:start+n], 16, 32)
+	v, err := strconv.ParseUint(r.src[start:start+n], 16, 32)
 	if err != nil || v > utf8.MaxRune {
-		return lx.errorf("invalid \\%c escape", lx.src[lx.pos+1])
+		return r.errorf("invalid \\%c escape", r.src[r.pos+1])
 	}
 	b.WriteRune(rune(v))
-	lx.pos = start + n
+	r.pos = start + n
 	return nil
 }

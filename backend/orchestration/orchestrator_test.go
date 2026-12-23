@@ -648,7 +648,7 @@ nodes:
     runtime: controller
     controller: {script: c.py, inputs: [s], outputs: [s], step: 10ms}
 `)
-	if err := os.WriteFile(filepath.Join(root, "demo", "src", "c.py"), []byte("# noop\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "demo", "src", "c.py"), []byte("INPUTS = ('s',)\nOUTPUTS = ('s',)\n"), 0o600); err != nil {
 		t.Fatalf("write controller script: %v", err)
 	}
 	dep := &recordingDeployer{}
@@ -872,7 +872,7 @@ nodes:
     runtime: controller
     controller: {script: c.py, inputs: [s], outputs: [s], step: 10ms}
 `)
-	if err := os.WriteFile(filepath.Join(scenarios, "demo", "src", "c.py"), []byte("# noop\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(scenarios, "demo", "src", "c.py"), []byte("INPUTS = ('s',)\nOUTPUTS = ('s',)\n"), 0o600); err != nil {
 		t.Fatalf("write controller script: %v", err)
 	}
 	dep := &recordingDeployer{}

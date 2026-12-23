@@ -148,7 +148,7 @@ Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs,
 - **One package, `heracles.v1`.** Every element of the contract is in use: a call, a field or an enum value nothing serves is removed, with nothing left in its place.
 - **Enums** start with an `_UNSPECIFIED` value at 0, so an unset field is never mistaken for a real value.
 - **Lint.** `proto/buf.yaml` applies buf's `STANDARD` rules, except `RPC_RESPONSE_STANDARD_NAME` and `RPC_REQUEST_RESPONSE_UNIQUE`: the four lifecycle streams share `Event`.
-- **Breaking changes.** `buf breaking` runs with the `FILE` rules against the `main` branch, so a change that would break a deployed client (a renumbered or retyped field, a removed or renamed element) fails.
+- **Breaking changes.** `buf breaking` runs with the `FILE` rules against the latest release, the last `v*` tag, so a change that would break a released client (a renumbered or retyped field, a removed or renamed element) fails.
 - **Drift.** The committed bindings must equal what the current `.proto` files generate, for each of the three languages.
 
 `scripts/proto-quality.sh` runs the lint, format, drift and breaking checks; the quality gates are described in [quality](../quality.md).

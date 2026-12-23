@@ -326,17 +326,16 @@ def test_mqtt_and_sparkplug_are_dissected(lo_capture: Callable[[], Path]) -> Non
     from runner.protocols.mqtt import (
         MqttBrokerStack,
         MqttClientStack,
-        MqttEndpoint,
         MqttSession,
         SparkplugIdentity,
         SparkplugStack,
     )
 
-    broker = MqttBrokerStack(MqttEndpoint("broker", "127.0.0.1", 1883))
+    broker = MqttBrokerStack(IpMedium("server", "127.0.0.1", 1883))
     plant = ProcessMemory()
     plant.write("level", 4.0)
     publisher = MqttClientStack(
-        MqttEndpoint("client", "127.0.0.1", 1883),
+        IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(plant),
         {"level": "plant/tank/level"},
         session=MqttSession("plc1"),
@@ -344,14 +343,14 @@ def test_mqtt_and_sparkplug_are_dissected(lo_capture: Callable[[], Path]) -> Non
     )
     scada = ProcessMemory()
     subscriber = MqttClientStack(
-        MqttEndpoint("client", "127.0.0.1", 1883),
+        IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(scada),
         {"level": "plant/tank/level:output"},
         session=MqttSession("scada"),
         interval=0.05,
     )
     edge = SparkplugStack(
-        MqttEndpoint("client", "127.0.0.1", 1883),
+        IpMedium("client", "127.0.0.1", 1883),
         ProcessMemoryBackend(plant),
         {"level": "Tank/Level:float"},
         identity=SparkplugIdentity("edge", "plant", "edge1", host_id="scada"),
@@ -430,7 +429,7 @@ def test_goose_is_dissected_with_its_goid(tmp_path: Path, veth_pair: tuple[str, 
 def test_mms_is_dissected(lo_capture: Callable[[], Path], veth_pair: tuple[str, str]) -> None:
     """An MMS client's association, reads and the IED's answers are valid MMS over TPKT/COTP."""
     from runner.protocols.goose import GooseIcdStack, IcdMedium
-    from runner.protocols.mms import MmsClientStack, MmsEndpoint
+    from runner.protocols.mms import MmsClientStack
 
     iface_pub, _ = veth_pair
     reference = "simpleIOGenericIO/GGIO1.SPCSO1.stVal"
@@ -447,7 +446,9 @@ def test_mms_is_dissected(lo_capture: Callable[[], Path], veth_pair: tuple[str, 
     )
     scada = ProcessMemory()
     client = MmsClientStack(
-        MmsEndpoint("127.0.0.1"), ProcessMemoryBackend(scada), {"trip": f"mms:{reference}"}
+        IpMedium("client", "127.0.0.1", 102),
+        ProcessMemoryBackend(scada),
+        {"trip": f"mms:{reference}"},
     )
     publisher.start()
     try:

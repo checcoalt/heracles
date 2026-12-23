@@ -7,8 +7,8 @@
 #     --fix   rewrite the .proto sources with buf format and regenerate the bindings
 #
 # Drift covers the Go code under proto/gen and the Python SDK's bindings under
-# sdk/python/src/heracles/v1. Breaking compares against the diff base (QUALITY_BASE,
-# default origin/main) and is skipped when that ref has no proto/ yet.
+# sdk/python/src/heracles/v1. Breaking compares against the latest release, the last
+# v* tag behind HEAD that is no pre-release, and is skipped until there is one.
 set -euo pipefail
 
 # shellcheck source=scripts/utils.sh
@@ -115,15 +115,12 @@ if [[ -d "${REPO_ROOT}/sdk/python" ]]; then
     _step "Python bindings drift" _python_drift
 fi
 
-BASE="$(_diff_base)"
-if [[ -z "$BASE" ]]; then
-    _log_skip "Breaking changes (buf breaking)" "no diff base"
-    SKIPPED+=("proto: breaking changes (no diff base)")
-elif ! git -C "$REPO_ROOT" cat-file -e "${BASE}:proto/buf.yaml" 2>/dev/null; then
-    _log_skip "Breaking changes (buf breaking)" "${BASE} has no proto/ yet"
-    SKIPPED+=("proto: breaking changes (${BASE} has no proto/)")
+RELEASE="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 --match 'v*' --exclude '*-*' 2>/dev/null || true)"
+if [[ -z "$RELEASE" ]]; then
+    _log_skip "Breaking changes (buf breaking)" "no release yet"
+    SKIPPED+=("proto: breaking changes (no release yet)")
 else
-    _step "Breaking changes (buf breaking)" _go_tool buf breaking --against "${REPO_ROOT}/.git#ref=${BASE},subdir=proto"
+    _step "Breaking changes (buf breaking)" _go_tool buf breaking --against "${REPO_ROOT}/.git#tag=${RELEASE},subdir=proto"
 fi
 
 _summary "Proto Quality Gate Summary" PASSED SKIPPED FAILED

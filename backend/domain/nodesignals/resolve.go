@@ -18,7 +18,7 @@ import (
 // supported %I and %Q variables whose name is a declared signal; every
 // supported variable joins the io map, for the protocol bindings). A node
 // whose code does not say is left as it was and reported as a problem:
-// script_signals_missing, script_signals_conflict, or
+// script_signals_missing, or
 // openplc_variable_unsupported for an unsupported or unknown variable a
 // declared signal or a binding needs. A host failure (an unreadable file,
 // a program that does not compile) is the error.
@@ -107,10 +107,6 @@ func codeProblem(n *schema.Node, err error) (scenario.Problem, bool) {
 		return signalProblem(scenario.CodeScriptSignalsMissing, n, section,
 			fmt.Sprintf("Node %q: the signals of %s cannot be read: %s.", n.Name, file, err),
 			"Use an FMI 2.0 or 3.0 FMU with a readable modelDescription.xml."), true
-	case errors.Is(err, ErrLegacyConflict):
-		return signalProblem(scenario.CodeScriptSignalsConflict, n, section,
-			fmt.Sprintf("Node %q: %s.", n.Name, err),
-			"Remove the lists from the scenario file: the code is the one source of the node's signals."), true
 	}
 	return scenario.Problem{}, false
 }

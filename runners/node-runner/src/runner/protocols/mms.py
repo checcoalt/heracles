@@ -30,6 +30,7 @@ from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
     DIRECTIONS,
+    IpMedium,
     PeriodicThread,
     ProtocolStack,
 )
@@ -79,20 +80,14 @@ def parse_address(address: str) -> MmsPoint:
     return MmsPoint(reference, fc or _DEFAULT_FC[direction], direction)
 
 
-@dataclass(frozen=True)
-class MmsEndpoint:
-    """The IED's MMS server."""
-
-    host: str
-    port: int = 102
-
-
 class MmsClientStack(ProtocolStack):
     """An MMS client reading and writing an IED's data attributes."""
 
+    DEFAULT_PORT = 102
+
     def __init__(
         self,
-        endpoint: MmsEndpoint,
+        endpoint: IpMedium,
         backend: IoBackend,
         signals: Mapping[str, str],
         *,

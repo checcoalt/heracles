@@ -66,8 +66,8 @@ def failure(what: str, filename: str, cause: BaseException) -> str:
 
 def declared_names(
     namespace: dict[str, object], name: str, what: str, error: type[Exception]
-) -> tuple[str, ...] | None:
-    """Return the script's signal constant ``name`` (``SENSORS``), or None if it defines none.
+) -> tuple[str, ...]:
+    """Return the script's signal constant ``name`` (``SENSORS``), empty if it defines none.
 
     The backend reads the same constant from the source to wire the node, so
     it must stay a tuple or list of strings once the script has run.
@@ -75,16 +75,14 @@ def declared_names(
     Raises:
         error: if the constant is not a tuple or list of strings.
     """
-    value = namespace.get(name)
-    if value is None:
-        return None
+    value = namespace.get(name, ())
     if not isinstance(value, tuple | list) or not all(isinstance(v, str) for v in value):
         raise error(f"{what}'s {name} must be a tuple or list of strings, got {value!r}")
     return tuple(value)
 
 
 def check_declared(
-    declared: tuple[str, ...] | None,
+    declared: tuple[str, ...],
     wired: tuple[str, ...],
     name: str,
     what: str,
@@ -93,12 +91,11 @@ def check_declared(
     """Fail unless the script's constant names exactly the signals the spec wires.
 
     The backend wires what it read from the source; a script that rebinds the
-    constant at run time would otherwise drift from its own wiring. A script
-    without the constant (a legacy one) is not checked.
+    constant at run time would otherwise drift from its own wiring.
 
     Raises:
         error: if the two differ, naming both.
     """
-    if declared is not None and set(declared) != set(wired):
+    if set(declared) != set(wired):
         wiring = list(wired)
         raise error(f"{what}'s {name} is {list(declared)}, but the node is wired with {wiring}")

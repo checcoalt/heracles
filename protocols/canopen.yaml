@@ -55,7 +55,7 @@ config:
     kind: float
     unit: s
     default: "1.0"
-    min: 0
+    min: 0.001
 
 signals:
   label: "Object Dictionary entries"

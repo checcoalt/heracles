@@ -9,6 +9,8 @@ from runner.runtimes.plc import PinError, PlcProgram, PlcScan, ProgramError, Sca
 from runner.runtimes.script import BLOCK_LIBRARY
 
 _PROPORTIONAL = """
+INPUTS = ("level",)
+OUTPUTS = ("out",)
 pid = Pid(2.0, 0.0, 0.0, out_min=-100.0, out_max=100.0)
 
 def scan(io, dt):
@@ -16,6 +18,7 @@ def scan(io, dt):
 """
 
 _INTEGRATING = """
+OUTPUTS = ("out",)
 pid = Pid(0.0, 1.0, 0.0, out_min=-100.0, out_max=100.0)
 
 def scan(io, dt):
@@ -81,7 +84,9 @@ def test_scan_io_refuses_the_wrong_view(access: Callable[[ScanIo], object], mess
 def test_scan_fails_on_an_undeclared_bus_write() -> None:
     """The engine surfaces a scan's PinError instead of writing the stray name."""
     memory = ProcessMemory()
-    engine = PlcScan(PlcProgram(_INTEGRATING), memory, inputs=(), outputs=(), step_ms=100)
+    engine = PlcScan(
+        PlcProgram(_INTEGRATING + "OUTPUTS = ()\n"), memory, inputs=(), outputs=(), step_ms=100
+    )
     with pytest.raises(PinError, match="'out'"):
         engine.step()
     assert memory.snapshot() == {}
@@ -99,7 +104,7 @@ def test_program_runs_proportional_law() -> None:
 def test_block_state_persists_across_scans() -> None:
     """The PID integrator carries over between scans, not reset each cycle."""
     memory = ProcessMemory()
-    engine = PlcScan(PlcProgram(_INTEGRATING), memory, **_PINS, step_ms=1000)
+    engine = PlcScan(PlcProgram(_INTEGRATING), memory, inputs=(), outputs=("out",), step_ms=1000)
     engine.step()
     assert memory.snapshot()["out"] == pytest.approx(1.0)  # integral after 1s
     engine.step()
@@ -109,7 +114,7 @@ def test_block_state_persists_across_scans() -> None:
 def test_step_passes_fixed_dt() -> None:
     """Every scan runs with the constant dt derived from step_ms."""
     memory = ProcessMemory()
-    engine = PlcScan(PlcProgram(_RECORD_DT), memory, **_PINS, step_ms=250)
+    engine = PlcScan(PlcProgram(_RECORD_DT), memory, inputs=(), outputs=(), step_ms=250)
     assert engine.dt == pytest.approx(0.25)
     engine.step()
     assert memory.snapshot()["seen_dt"] == pytest.approx(0.25)
@@ -162,11 +167,12 @@ def test_declared_pins_matching_the_wiring_start() -> None:
     PlcScan(program, ProcessMemory(), inputs=("level",), outputs=("out",), step_ms=100)
 
 
-def test_a_legacy_program_has_no_declared_pins() -> None:
-    """A script without the constants reports None for both and is not checked."""
-    program = PlcProgram(_PROPORTIONAL)
-    assert (program.inputs, program.outputs) == (None, None)
-    PlcScan(program, ProcessMemory(), inputs=("x",), outputs=("y",), step_ms=100)
+def test_a_program_without_the_constants_has_no_pins() -> None:
+    """A script without the constants declares no pin, so one cannot be wired."""
+    program = PlcProgram(_RECORD_DT)
+    assert (program.inputs, program.outputs) == ((), ())
+    with pytest.raises(ProgramError, match="INPUTS is"):
+        PlcScan(program, ProcessMemory(), inputs=("x",), outputs=(), step_ms=100)
 
 
 @pytest.mark.parametrize(

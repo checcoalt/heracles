@@ -297,12 +297,6 @@ class GooseStack(ProtocolStack):
                 dataset's positions are not contiguous from 0, ``analog_deadband``
                 is negative, or the VLAN id or priority is outside 802.1Q.
         """
-        if not 0 <= medium.vlan_id <= 4094:
-            raise ValueError(f"vlan_id must be in 0..4094, got {medium.vlan_id}")
-        if not 0 <= medium.vlan_priority <= 7:
-            raise ValueError(f"vlan_priority must be in 0..7, got {medium.vlan_priority}")
-        if not 1 <= medium.conf_rev <= 0xFFFFFFFF:
-            raise ValueError(f"conf_rev must be in 1..4294967295, got {medium.conf_rev}")
         if not analog_deadband >= 0:
             raise ValueError(f"analog_deadband must be zero or positive, got {analog_deadband}")
         self._medium = medium
@@ -312,12 +306,6 @@ class GooseStack(ProtocolStack):
             ((name, *_parse_address(addr)) for name, addr in signals.items()),
             key=lambda point: point[1],
         )
-        positions = [position for _, position, _ in self._points]
-        # A publisher sends the whole data set; a subscriber may map any members
-        if medium.role == "publisher" and positions != list(range(len(positions))):
-            raise ValueError(
-                f"goose dataset positions must be contiguous from 0, got {sorted(positions)}"
-            )
         self._dtypes = tuple(dtype for _, _, dtype in self._points)
         self._analog_deadband = analog_deadband
         self._publisher: object | None = None
@@ -614,8 +602,8 @@ class MmsIdentity:
     does; the default here is a generic IED's.
     """
 
-    vendor: str = "Generic Automation"
-    model: str = "IED-100"
+    vendor_name: str = "Generic Automation"
+    model_name: str = "IED-100"
     revision: str = "1.0"
 
 
@@ -728,7 +716,9 @@ class GooseIcdStack(ProtocolStack):
         server = iec.IedServer_create(model)
         iec.IedServer_setGooseInterfaceId(server, self._medium.iface)
         identity = self._identity
-        iec.IedServer_setServerIdentity(server, identity.vendor, identity.model, identity.revision)
+        iec.IedServer_setServerIdentity(
+            server, identity.vendor_name, identity.model_name, identity.revision
+        )
         # Force a false-to-true GoEna transition regardless of the .cfg's own
         # starting value -- see the class docstring's second finding.
         iec.IedServer_disableGoosePublishing(server)

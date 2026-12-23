@@ -8,7 +8,7 @@ import (
 )
 
 // TestScriptConstantsAccepts checks every accepted form of a literal
-// assignment, and that the lexer skips what only looks like one.
+// assignment, and that what only looks like one is skipped.
 func TestScriptConstantsAccepts(t *testing.T) {
 	cases := []struct {
 		name, src string
@@ -30,11 +30,7 @@ func TestScriptConstantsAccepts(t *testing.T) {
 		{"trailing comment", `SENSORS = ("a",)  # the level`, []string{"a"}},
 		{"no trailing newline", "SENSORS = (\"a\",)", []string{"a"}},
 		{"crlf line endings", "x = 1\r\nSENSORS = (\r\n  \"a\",\r\n)\r\n", []string{"a"}},
-		{
-			"look-alikes in strings and comments are skipped",
-			"\"\"\"Docs.\nSENSORS = ('x',)\n\"\"\"\n# SENSORS = ('y',)\ns = 'SENSORS = (\"z\",)'\nSENSORS = ('a',)\n",
-			[]string{"a"},
-		},
+		{"look-alikes in comments and strings are skipped", "# SENSORS = ('y',)\ns = 'SENSORS = (\"z\",)'\nSENSORS = ('a',)\n", []string{"a"}},
 		{"used but not bound elsewhere", "SENSORS = ('a',)\ndef outputs(state, inputs):\n    return {n: 0 for n in SENSORS}\nprint(SENSORS)\n", []string{"a"}},
 		{"f-string with nested quotes elsewhere", "x = f\"{d[\"k\"]} {y:>{w}} {{lit}}\"\nSENSORS = ('a',)\n", []string{"a"}},
 		{"other names", "SENSORS_EXTRA = 1\nMY_SENSORS = ('q',)\nSENSORS = ('a',)\n", []string{"a"}},
@@ -70,15 +66,9 @@ func TestScriptConstantsRefuses(t *testing.T) {
 		{"set", `SENSORS = {"a"}`, 1, "parenthesized tuple or a list"},
 		{"missing comma", "SENSORS = (\n  \"a\"\n  x\n)", 3, "commas"},
 		{"reassigned", "SENSORS = ('a',)\n\nSENSORS = ('b',)\n", 3, "first at line 1"},
-		{"augmented", "SENSORS = ('a',)\nSENSORS += ('b',)\n", 2, "augmented"},
-		{"mutated", "SENSORS = ['a']\nSENSORS.append('b')\n", 2, "changed"},
-		{"unpacked", "SENSORS, X = ('a',), 1\n", 1, "unpacked"},
-		{"indented", "if True:\n    SENSORS = ('a',)\n", 2, "module level"},
-		{"annotation only", "SENSORS: tuple[str, ...]\n", 1, "without a value"},
 		{"code after the literal", `SENSORS = ("a",); X = 1`, 1, "end its line"},
 		{"comprehension", `SENSORS = [s for s in ("a",)]`, 1, `"s"`},
 		{"unterminated string", "SENSORS = ('a,)\n", 1, "unterminated"},
-		{"stray backslash", "x = 1 \\ 2\n", 1, "backslash"},
 		{"named escape", `SENSORS = ("\N{BULLET}",)`, 1, `\N`},
 		{"not utf-8", "SENSORS = ('\xff',)", 1, "UTF-8"},
 	}
@@ -118,58 +108,57 @@ func TestScriptConstantsReadsSeveral(t *testing.T) {
 	}
 }
 
-// TestScriptConstantsLexesTheRest checks the lexer reads the rest of a
-// script, however written, without mistaking it for the constant.
-func TestScriptConstantsLexesTheRest(t *testing.T) {
+// TestScriptConstantsIgnoresTheRest checks valid Python that does not assign
+// the constant at column zero never keeps a script from being read, nor
+// stands for the constant.
+func TestScriptConstantsIgnoresTheRest(t *testing.T) {
 	src := strings.Join([]string{
-		`x = 2 ** 3; x **= 2; x //= 2; x >>= 1; x <<= 1; y = x -> 1 if x != 2 else x @ x`,
-		`s = r"a\"b" + R'\n' + rb"\x00" + Br'z' + U"u" + T"t"`,
-		`z = "esc \' \" \\ \a \b \f \n \r \v \q \
-continued"`,
-		"q = f'''{\nx\n}''' + f\"{'{'}\"",
-		`w = "\x41A\U00000041\0\12"`,
-		`r = r"""raw \
-newline"""`,
-		`if x:`,
-		`    SENSORS_COPY = SENSORS`,
-		`def f(SENSORS=()): return SENSORS`,
+		`"""The plant's sensors:`,
+		`SENSORS: what the plant measures`,
+		`"""`,
+		`bullet = "\N{BULLET}"`,
+		`path = b"\user"`,
+		`text = f"{level:'>10}"`,
 		`SENSORS = ("a",)`,
-		`print(SENSORS[0])`,
-		`SENSORS == ("a",)`,
+		`SENSORS == ("b",)`,
+		`print(`,
+		`    SENSORS,`,
+		`)`,
+		`def f(`,
+		`    SENSORS=(),`,
+		`): return SENSORS`,
 		``,
 	}, "\n")
 	got, err := ScriptConstants([]byte(src), "plant.py", "SENSORS")
-	if err != nil {
-		t.Fatalf("ScriptConstants: %v", err)
+	if err != nil || !reflect.DeepEqual(got["SENSORS"], []string{"a"}) {
+		t.Fatalf("SENSORS = %q, %v; want a", got["SENSORS"], err)
 	}
-	if !reflect.DeepEqual(got["SENSORS"], []string{"a"}) {
-		t.Errorf("SENSORS = %q", got["SENSORS"])
+	for _, unassigned := range []string{"if True:\n    SENSORS = ('a',)\n", "SENSORS: tuple[str, ...]\n"} {
+		if _, err := ScriptConstants([]byte(unassigned), "plant.py", "SENSORS"); !errors.Is(err, ErrConstantMissing) {
+			t.Fatalf("%q = %v, want ErrConstantMissing", unassigned, err)
+		}
 	}
 }
 
-// TestScriptConstantsLexerErrors checks the lexer's own refusals, each with
-// its line.
-func TestScriptConstantsLexerErrors(t *testing.T) {
+// TestScriptConstantsStringErrors checks a string cut short or with an invalid
+// escape is refused, naming its line.
+func TestScriptConstantsStringErrors(t *testing.T) {
 	cases := []struct {
-		name, src string
-		line      int
-		want      string
+		name, literal string
+		want          string
 	}{
-		{"unterminated triple", "x = '''a\nb", 1, "unterminated"},
-		{"string cut at the end", `x = "a\`, 1, "unterminated"},
-		{"truncated hex", `x = "\x4`, 1, "truncated"},
-		{"invalid hex", `x = "\xzz"`, 1, "invalid"},
-		{"rune out of range", `x = "\UFFFFFFFF"`, 1, "invalid"},
-		{"unterminated replacement", "x = f'{a\n", 1, "unterminated"},
-		{"annotation to the end of file", "SENSORS: tuple", 1, "without a value"},
-		{"crlf continuation then stray backslash", "x = 1 \\\r\n  + 2 \\ 3", 2, "backslash"},
+		{"unterminated triple", "'''a\nb", "unterminated"},
+		{"string cut at the end", `"a\`, "unterminated"},
+		{"truncated hex", `"\x4`, "truncated"},
+		{"invalid hex", `"\xzz"`, "invalid"},
+		{"rune out of range", `"\UFFFFFFFF"`, "invalid"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ScriptConstants([]byte(tc.src), "p.py", "SENSORS")
+			_, err := ScriptConstants([]byte("SENSORS = (\n"+tc.literal), "p.py", "SENSORS")
 			var se *ScriptError
-			if !errors.As(err, &se) || se.Line != tc.line || !strings.Contains(se.Reason, tc.want) {
-				t.Fatalf("err = %v, want a *ScriptError at line %d containing %q", err, tc.line, tc.want)
+			if !errors.As(err, &se) || se.Line != 2 || !strings.Contains(se.Reason, tc.want) {
+				t.Fatalf("err = %v, want a *ScriptError at line 2 containing %q", err, tc.want)
 			}
 		})
 	}

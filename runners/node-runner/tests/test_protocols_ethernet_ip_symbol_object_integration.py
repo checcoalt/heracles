@@ -185,16 +185,10 @@ def test_list_identity_reports_the_configured_identity() -> None:
     assert found["state"] == 3
 
 
-def test_identity_rejects_a_revision_on_instance_addressing() -> None:
-    """A revision from 21 on would switch Logix clients to addressing the server does not serve."""
+def test_identity_derives_one_serial_per_node() -> None:
+    """A node with no configured serial keeps one of its own; a configured one wins."""
     from runner.protocols.ethernet_ip import EnipIdentity
 
-    with pytest.raises(ValueError, match=r"revision 21\.0"):
-        EnipIdentity(revision=(21, 0))
-    with pytest.raises(ValueError, match="vendor_id"):
-        EnipIdentity(vendor_id=0x10000)
-    with pytest.raises(ValueError, match="product_name"):
-        EnipIdentity(product_name="")
     assert EnipIdentity().serial_for("plc1") == EnipIdentity().serial_for("plc1")
     assert EnipIdentity().serial_for("plc1") != EnipIdentity().serial_for("plc2")
     assert EnipIdentity(serial_number=7).serial_for("plc1") == 7

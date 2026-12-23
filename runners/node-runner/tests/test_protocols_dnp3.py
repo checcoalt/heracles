@@ -1,5 +1,6 @@
 """Tests for the DNP3 stack: addresses, and a real outstation and master over loopback TCP."""
 
+import asyncio
 import socket
 import time
 from collections.abc import Callable
@@ -79,15 +80,31 @@ def test_scale_maps_engineering_values_to_int32_raw() -> None:
     assert _to_raw(parse_address("bi:0"), True) is True
 
 
-def test_stack_rejects_two_points_at_one_index_and_a_bad_mode() -> None:
-    """Two signals cannot share a group and index; the command mode is direct or sbo."""
-    backend = ProcessMemoryBackend(ProcessMemory())
-    link = Dnp3Link("outstation", "127.0.0.1", 1)
-    with pytest.raises(ValueError, match="share bi:0"):
-        Dnp3Stack(link, backend, {"a": "bi:0", "b": "bi:0"})
-    Dnp3Stack(link, backend, {"a": "bi:0", "b": "bo:0:output"})
-    with pytest.raises(ValueError, match="command_mode"):
-        Dnp3Stack(link, backend, {}, command_mode="push")
+def test_first_poll_is_an_integrity_poll_on_a_host_just_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first poll reads every point even while the host's clock is below the interval."""
+    polls: list[str] = []
+
+    class Runner:
+        async def integrity_poll(self) -> None:
+            polls.append("integrity")
+
+        async def class_poll(self) -> None:
+            polls.append("class")
+
+    stack = Dnp3Stack(
+        Dnp3Link("master", "127.0.0.1", 1),
+        ProcessMemoryBackend(ProcessMemory()),
+        {},
+        integrity_interval=60.0,
+    )
+    monkeypatch.setattr(stack, "_master", object())
+    monkeypatch.setattr(stack, "_master_runner", Runner())
+    monkeypatch.setattr("time.monotonic", lambda: 5.0)
+    for _ in range(2):
+        assert asyncio.run(stack._poll())
+    assert polls == ["integrity", "class"]
 
 
 def _pair(

@@ -107,9 +107,9 @@ instead:
   with `scripts/gen-python-sdk.sh` (grpcio-tools from the SDK's lock), into a temporary directory, and
   fails if they differ from `proto/gen` or `sdk/python/src/heracles/v1`: a `.proto` change must come
   with its regenerated code.
-- **Breaking changes.** `buf breaking` compares the contract with the diff base under the `FILE` rules,
-  so a change never breaks a client built against the published contract. It is skipped while the base
-  has no `proto/`.
+- **Breaking changes.** `buf breaking` compares the contract with the latest release, the last `v*` tag
+  behind the current commit, under the `FILE` rules, so a change never breaks a client built against a
+  release. It is skipped until there is one.
 
 ## Repository
 

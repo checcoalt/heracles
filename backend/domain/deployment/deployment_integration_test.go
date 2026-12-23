@@ -215,6 +215,9 @@ func closedLoopFixture(t *testing.T, suffix string) (srcDir string, sc *schema.S
 
 	const plantScript = `"""Physics of a gravity-drained water tank."""
 
+SENSORS = ("level",)
+ACTUATORS = ("inflow",)
+
 _DRAIN = 0.2
 
 
@@ -233,6 +236,9 @@ def outputs(state, inputs):
     return {"level": state["level"]}
 `
 	const controllerScript = `"""PID closed-loop controller for the water tank level."""
+
+INPUTS = ("level",)
+OUTPUTS = ("inflow",)
 
 _SETPOINT = 1.5
 

@@ -41,7 +41,10 @@ def test_assemble_error_for_unsupported_protocol(tmp_path: Path) -> None:
             {
                 "name": "plc",
                 "runtime": "controller",
-                "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
+                "controller": {
+                    "script": "INPUTS = ()\nOUTPUTS = ()\ndef scan(io, dt):\n    pass\n",
+                    "step_ms": 10,
+                },
                 "protocols": [
                     {
                         "protocol": "profinet",
@@ -80,7 +83,10 @@ def test_runs_until_sigterm(
             {
                 "name": "plc",
                 "runtime": "controller",
-                "controller": {"script": "def scan(io, dt):\n    pass\n", "step_ms": 10},
+                "controller": {
+                    "script": "INPUTS = ()\nOUTPUTS = ()\ndef scan(io, dt):\n    pass\n",
+                    "step_ms": 10,
+                },
                 "logging": _LOGGING_JSON,
                 "bus": _BUS_JSON,
             }
