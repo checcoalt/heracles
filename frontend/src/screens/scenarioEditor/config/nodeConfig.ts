@@ -1,4 +1,4 @@
-import type { NetworkConfig, NodeConfig, RunnerKind } from './configTypes';
+import type { NetworkConfig, NodeConfig, ProtocolInfo, RunnerKind } from './configTypes';
 
 export { ROUTING } from './configTypes';
 export type {
@@ -154,7 +154,11 @@ function ifaceText(i: NodeInterface): string {
 }
 
 /** Only what differs from the defaults, one row per tab; a row opens its tab. */
-export function summaryRows(interfaces: readonly NodeInterface[], cfg: NodeConfig): SummaryRow[] {
+export function summaryRows(
+  interfaces: readonly NodeInterface[],
+  cfg: NodeConfig,
+  protocols: readonly ProtocolInfo[],
+): SummaryRow[] {
   const rows: SummaryRow[] = [];
   const parts = interfaces.map(ifaceText);
   if (cfg.gateway) parts.push(`gateway ${cfg.gateway}`);
@@ -193,7 +197,10 @@ export function summaryRows(interfaces: readonly NodeInterface[], cfg: NodeConfi
     rows.push({
       tab: 'protocols',
       text: cfg.protocols
-        .map((p) => `${p.protocol} ${p.role}${p.port ? ` on ${String(p.port)}` : ''}`)
+        .map(
+          (p) =>
+            `${protocols.find((x) => x.id === p.protocol)?.label ?? p.protocol} ${p.role}${p.port ? ` on ${String(p.port)}` : ''}`,
+        )
         .join('; '),
     });
   const img = cfg.draft.image;

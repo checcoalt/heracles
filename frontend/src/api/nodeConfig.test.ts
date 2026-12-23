@@ -1,7 +1,6 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { durationFromMs } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_PROTOCOLS } from '../screens/scenarioEditor/config/sampleConfig';
 import {
   Capability,
   EgressMode,
@@ -16,7 +15,7 @@ import { applyConfig, configFromWire } from './nodeConfig';
 /** Reads a node's configuration and writes it back unchanged. */
 function roundTrip(n: Node): Node {
   const out = clone(NodeSchema, n);
-  applyConfig(out, configFromWire(n, SAMPLE_PROTOCOLS), SAMPLE_PROTOCOLS);
+  applyConfig(out, configFromWire(n));
   return out;
 }
 
@@ -131,42 +130,30 @@ describe('configFromWire and applyConfig', () => {
       image: { source: { case: 'ref', value: 'nginx' } },
       egress: { mode: EgressMode.INTERNET },
     });
-    const cfg = configFromWire(web, SAMPLE_PROTOCOLS);
+    const cfg = configFromWire(web);
     const out = clone(NodeSchema, web);
-    applyConfig(
-      out,
-      { ...cfg, draft: { ...cfg.draft, image: { ...cfg.draft.image, cpu: '1.5' } } },
-      SAMPLE_PROTOCOLS,
-    );
+    applyConfig(out, { ...cfg, draft: { ...cfg.draft, image: { ...cfg.draft.image, cpu: '1.5' } } });
     expect(out.resources?.cpu).toBe(1.5);
     expect(out.egress?.mode).toBe(EgressMode.INTERNET);
     expect(out.vm).toBeUndefined();
   });
 
   it('reads the runner, signals and protocol settings the dialog shows', () => {
-    const cfg = configFromWire(NODES.openplc ?? create(NodeSchema), SAMPLE_PROTOCOLS);
+    const cfg = configFromWire(NODES.openplc ?? create(NodeSchema));
     expect(cfg.runner).toBe('openplc');
     expect(cfg.inputs).toEqual([{ signal: 'LIT101', at: '%IW0' }]);
-    expect(cfg.protocols[0]).toMatchObject({ protocol: 'Modbus TCP', port: 502, intervalMs: 500 });
+    expect(cfg.protocols[0]).toMatchObject({ protocol: 'modbus_tcp', port: 502, intervalMs: 500 });
     expect(cfg.openplc.stepMs).toBe(100);
   });
 
   it('keeps a protocol setting the dialog does not show, and stores a key typed in', () => {
     const plc = clone(NodeSchema, NODES.openplc ?? create(NodeSchema));
-    const cfg = configFromWire(plc, SAMPLE_PROTOCOLS);
-    applyConfig(
-      plc,
-      { ...cfg, protocols: cfg.protocols.map((p) => ({ ...p, port: 1502 })) },
-      SAMPLE_PROTOCOLS,
-    );
+    const cfg = configFromWire(plc);
+    applyConfig(plc, { ...cfg, protocols: cfg.protocols.map((p) => ({ ...p, port: 1502 })) });
     expect(plc.protocols[0]?.config).toEqual({ port: '1502', interval: '0.5', timeout: '2' });
     const kali = clone(NodeSchema, NODES.container ?? create(NodeSchema));
-    const actor = configFromWire(kali, SAMPLE_PROTOCOLS);
-    applyConfig(
-      kali,
-      { ...actor, providers: actor.providers.map((p) => ({ ...p, key: 'sk-new' })) },
-      SAMPLE_PROTOCOLS,
-    );
+    const actor = configFromWire(kali);
+    applyConfig(kali, { ...actor, providers: actor.providers.map((p) => ({ ...p, key: 'sk-new' })) });
     expect(kali.modelProviders[0]?.apiKey).toBe('sk-new');
   });
 });

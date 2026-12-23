@@ -64,7 +64,7 @@ export function ProtocolsTab(p: SectionProps) {
     p.set({ protocols: list.map((x) => (x.id === id ? { ...x, ...change } : x)) });
   };
   const add = (protocol: string) => {
-    const id = `${protocol}-${String(list.length + 1)}`;
+    const id = crypto.randomUUID();
     p.set({
       protocols: [...list, { id, protocol, role: 'server', port: null, intervalMs: null, signals: [] }],
     });
@@ -79,10 +79,12 @@ export function ProtocolsTab(p: SectionProps) {
           variant="card"
           defaultOpen={list.slice(0, 1).map((x) => x.id)}
           sections={list.map((x) => {
-            const format = p.ctx.protocols.find((i) => i.label === x.protocol)?.address ?? '';
+            const info = p.ctx.protocols.find((i) => i.id === x.protocol);
+            const label = info?.label ?? x.protocol;
+            const format = info?.address ?? '';
             return {
               id: x.id,
-              title: x.protocol,
+              title: label,
               tag: x.role,
               aside: x.port ? `port ${String(x.port)}` : 'default port',
               children: (
@@ -149,7 +151,7 @@ export function ProtocolsTab(p: SectionProps) {
                     }}
                   />
                   <Button
-                    label={`Remove ${x.protocol}`}
+                    label={`Remove ${label}`}
                     icon={TrashIcon}
                     variant="ghost"
                     size="sm"
@@ -171,7 +173,7 @@ export function ProtocolsTab(p: SectionProps) {
           kind: 'item' as const,
           label: info.label,
           onSelect: () => {
-            add(info.label);
+            add(info.id);
           },
         }))}
       />

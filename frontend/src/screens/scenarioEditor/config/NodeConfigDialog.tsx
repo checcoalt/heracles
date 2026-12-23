@@ -68,7 +68,9 @@ export interface LinkChange {
  * dialog frames it; a showcase can lay every tab out at once.
  */
 export function useNodeConfig(props: NodeConfigDialogProps) {
-  const { node, taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
+  const { taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
+  // The node as it was opened: a change merged in meanwhile must not mix with this draft.
+  const [node] = useState(props.node);
   const initialCfg = node.config;
   const [name, setName] = useState(node.name);
   const [interfaces, setInterfaces] = useState<readonly NodeInterface[]>(node.interfaces);

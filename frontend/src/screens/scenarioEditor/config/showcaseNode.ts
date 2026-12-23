@@ -2,7 +2,7 @@ import { CpuIcon } from '../../../icons';
 import { DEFAULT_TRAITS } from '../../../features/nodeTypes/vmTraits';
 import type { TopologyNodeData } from '../topology/types';
 import type { TabId } from './nodeConfig';
-import { sampleConfig } from './sampleConfig';
+import { withConfig } from './sampleConfig';
 
 /** Every tab of the dialog, in order: no single node kind has them all. */
 export const ALL_TABS: readonly TabId[] = [
@@ -23,13 +23,13 @@ export const ALL_TABS: readonly TabId[] = [
   'actor',
 ];
 
-const base: Omit<TopologyNodeData, 'config'> = {
+const base = withConfig({
   name: 'showcase-1',
   type: 'Showcase node',
   category: 'control',
   icon: CpuIcon,
   interfaces: [],
-};
+});
 
 /** A node with every field of every tab filled, for the showcase story. */
 export const SHOWCASE_NODE: TopologyNodeData = {
@@ -61,14 +61,14 @@ export const SHOWCASE_NODE: TopologyNodeData = {
     { name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a', bitrate: '500 kbit/s' },
   ],
   config: {
-    ...sampleConfig(base),
+    ...base.config,
     // OpenPLC, so Signals shows the located variables; Container then lists only additions.
     runner: 'openplc',
     url: 'http://10.10.0.11:8080',
     gateway: '10.10.0.1',
     resolver: 'dns-1',
     draft: {
-      ...sampleConfig(base).draft,
+      ...base.config.draft,
       image: {
         source: 'ref',
         ref: 'ghcr.io/octo-lab/historian:2.4',
@@ -115,7 +115,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       { name: 'scada.plant.lan', target: '10.10.0.21' },
     ],
     network: {
-      ...sampleConfig(base).network,
+      ...base.config.network,
       router: true,
       vlans: ['eth1 access 10', 'eth3 trunk 10,20'],
       stp: true,
@@ -155,7 +155,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
     protocols: [
       {
         id: 'modbus-1',
-        protocol: 'Modbus TCP',
+        protocol: 'modbus_tcp',
         role: 'server',
         port: 502,
         intervalMs: 1000,
@@ -166,7 +166,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       },
       {
         id: 'opcua-1',
-        protocol: 'OPC-UA',
+        protocol: 'opcua',
         role: 'server',
         port: 4840,
         intervalMs: 500,

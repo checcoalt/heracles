@@ -69,7 +69,7 @@ describe('nodeConfig', () => {
 
   it('summarizes only what is set', () => {
     const cfg = { ...sampleConfig(plc), openplc: { program: 'plc/plc1.st', stepMs: 100 } };
-    const rows = summaryRows(plc.interfaces, cfg);
+    const rows = summaryRows(plc.interfaces, cfg, []);
     expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('plc/plc1.st, step 100 ms');
     expect(rows.some((r) => r.tab === 'container')).toBe(false);
   });

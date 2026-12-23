@@ -7,7 +7,7 @@ import { modelToWire } from './topology';
 // The browser journeys open the editor on the sample canvas, as the backend would send it. This
 // keeps that file in step with the sample: run vitest with -u after changing either.
 it('keeps the browser journeys topology in step with the sample canvas', async () => {
-  const wire = modelToWire(SAMPLE_MODEL, create(TopologySchema), new Map(), new Map());
+  const wire = modelToWire(SAMPLE_MODEL, create(TopologySchema));
   wire.revision = 'r1';
   // The PLC and the flow meter have code, so the journeys see their signals (ListNodeSignals).
   for (const n of wire.nodes) {

@@ -1,3 +1,5 @@
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema, Runtime, type Node } from '../../../api/generated/heracles/v1/topology_pb';
 import { newDraft } from '../../../features/nodeTypes/nodeTypeForm';
 import type { NodeRuntime } from '../types';
 import type { NodeConfig, ProtocolInfo, RunnerKind } from './configTypes';
@@ -21,6 +23,7 @@ interface Sample {
   name: string;
   type?: string;
   runtime?: NodeRuntime;
+  category?: string;
 }
 
 /** The runner of a sample type, read from its name. */
@@ -71,7 +74,10 @@ export function sampleConfig(sample: Sample): NodeConfig {
   };
 }
 
-/** A sample node or library type with its configuration. */
-export function withConfig<T extends Sample>(sample: T): T & { config: NodeConfig } {
-  return { ...sample, config: sampleConfig(sample) };
+/** A sample node or library type with its configuration, over a backend node that has only its kind. */
+export function withConfig<T extends Sample>(sample: T): T & { config: NodeConfig; wire: Node } {
+  const runtime =
+    sample.runtime === 'vm' ? Runtime.VM : sample.runtime === 'hardware' ? Runtime.HARDWARE : Runtime.IMAGE;
+  const wire = create(NodeSchema, { runtime, category: sample.category ?? '' });
+  return { ...sample, config: sampleConfig(sample), wire };
 }

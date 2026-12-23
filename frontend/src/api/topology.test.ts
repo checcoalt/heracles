@@ -12,10 +12,10 @@ import {
   Runtime,
   SecurityMode,
   TopologySchema,
-  type Node,
 } from './generated/heracles/v1/topology_pb';
-import { knownNodes, libraryFromWire, modelFromWire, modelToWire, withSignals } from './topology';
+import { libraryFromWire, modelFromWire, modelToWire, withSignals } from './topology';
 import { busFromType, nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
+import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
 import { setBusBitrate } from '../screens/scenarioEditor/canvas/links';
 
 const icon = () => DEFAULT_ICON;
@@ -126,14 +126,14 @@ describe('libraryFromWire', () => {
 });
 
 describe('modelFromWire', () => {
-  const model = modelFromWire(WIRE, 'demo', library, icon);
+  const model = modelFromWire(WIRE, library, icon);
   const plc = model.nodes.find((n) => n.node.name === 'plc-1');
 
   it('places nodes and their pins as the layout says, with the type name from the library', () => {
     expect(plc).toMatchObject({
       x: 100,
       y: 200,
-      node: { type: 'OpenPLC', typeId: 'openplc', id: 'plc-1', origin: { scenario: 'demo', id: 'plc-1' } },
+      node: { type: 'OpenPLC', typeId: 'openplc', id: 'plc-1' },
     });
     expect(plc?.node.interfaces).toEqual([
       {
@@ -214,7 +214,7 @@ describe('modelFromWire', () => {
         },
       },
     });
-    const m = modelFromWire(wire, 'demo', library, icon);
+    const m = modelFromWire(wire, library, icon);
     const ecu = m.nodes.find((n) => n.node.name === 'ecu-1')?.node;
     const names = ecu?.interfaces.map((i) => i.name) ?? [];
     expect(new Set(names).size).toBe(names.length);
@@ -226,11 +226,9 @@ describe('modelFromWire', () => {
 });
 
 describe('modelToWire', () => {
-  const bodies = new Map<string, Node>([['openplc', PLC.node ?? create(NodeSchema)]]);
-
   it('gives back what was loaded when nothing changed, drawings the canvas cannot show included', () => {
-    const model = modelFromWire(WIRE, 'demo', library, icon);
-    const back = modelToWire(model, WIRE, knownNodes(WIRE, 'demo'), bodies);
+    const model = modelFromWire(WIRE, library, icon);
+    const back = modelToWire(model, WIRE);
     // A node saved before ids existed is written with its name as id, as the backend reads it.
     expect(back.nodes).toEqual(WIRE.nodes.map((n) => create(NodeSchema, { ...n, id: n.name })));
     expect(back.links).toEqual(WIRE.links);
@@ -238,11 +236,14 @@ describe('modelToWire', () => {
     expect(back.buses).toEqual(WIRE.buses);
     expect(back.annotations.map((a) => a.shape.case)).toEqual(['zone', 'arrow', 'text', 'basicShape']);
     expect(back.layout['plc-1']?.interfaces).toEqual(WIRE.layout['plc-1']?.interfaces);
-    expect(modelFromWire(back, 'demo', library, icon)).toEqual(model);
+    expect(modelFromWire(back, library, icon)).toEqual({
+      ...model,
+      nodes: model.nodes.map((p, i) => ({ ...p, node: { ...p.node, wire: back.nodes[i] } })),
+    });
   });
 
   it('round-trips left and right pin placements through the wire layout', () => {
-    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const model = modelFromWire(WIRE, library, icon);
     const moved = {
       ...model,
       nodes: model.nodes.map((p) =>
@@ -260,23 +261,23 @@ describe('modelToWire', () => {
           : p,
       ),
     };
-    const saved = modelToWire(moved, WIRE, knownNodes(WIRE, 'demo'), bodies);
+    const saved = modelToWire(moved, WIRE);
     expect(saved.layout['plc-1']?.interfaces.map((i) => i.placement)).toEqual(['left', 'right']);
-    const reloaded = modelFromWire(saved, 'demo', library, icon);
+    const reloaded = modelFromWire(saved, library, icon);
     const plcNode = reloaded.nodes.find((p) => p.node.name === 'plc-1')?.node;
     expect(plcNode?.interfaces.map((i) => i.edge)).toEqual(['left', 'right']);
   });
 
   it('saves a bus added from the library as a CAN bus with its layout, and no node', () => {
     const empty = create(TopologySchema, { revision: 'r1' });
-    const model = modelFromWire(empty, 'demo', library, icon);
+    const model = modelFromWire(empty, library, icon);
     const added = { ...model, buses: [busFromType('can-bus-1', [120, 400])] };
-    const saved = modelToWire(added, empty, new Map(), bodies);
+    const saved = modelToWire(added, empty);
     expect(saved.nodes).toEqual([]);
     expect(saved.buses).toEqual([create(BusSchema, { name: 'can-bus-1', kind: BusKind.CAN, members: [] })]);
     expect(saved.busLayout['can-bus-1']).toMatchObject({ x: 120, y: 400 });
     // A bitrate chosen in the bus dialog reaches the wire.
-    const rated = modelToWire(setBusBitrate(added, 'can-bus-1', '1 Mbit/s'), empty, new Map(), bodies);
+    const rated = modelToWire(setBusBitrate(added, 'can-bus-1', '1 Mbit/s'), empty);
     expect(rated.buses[0]?.can?.bitrate).toBe(1_000_000);
   });
 
@@ -302,14 +303,9 @@ describe('modelToWire', () => {
     const [type] = libraryFromWire([AP], icon);
     if (!type) throw new Error('no type');
     const empty = create(TopologySchema, { revision: 'r1' });
-    const model = modelFromWire(empty, 'demo', [type], icon);
+    const model = modelFromWire(empty, [type], icon);
     const added = { ...model, nodes: [nodeFromType(type, 'ap-1', [0, 0])] };
-    const saved = modelToWire(
-      added,
-      empty,
-      new Map(),
-      new Map([['access-point', AP.node ?? create(NodeSchema)]]),
-    );
+    const saved = modelToWire(added, empty);
     expect(saved.nodes[0]?.interfaces[0]?.radio).toEqual(AP.node?.interfaces[0]?.radio);
   });
 
@@ -328,12 +324,7 @@ describe('modelToWire', () => {
     const placed = nodeFromType(type, 'web-1', [0, 0]);
     const node = { ...placed.node, name: 'front', config: { ...placed.node.config, gateway: '10.0.0.1' } };
     const empty = create(TopologySchema, { revision: 'r1' });
-    const saved = modelToWire(
-      { ...modelFromWire(empty, 'demo', [type], icon), nodes: [{ ...placed, node }] },
-      empty,
-      new Map(),
-      new Map([['web', web.node ?? create(NodeSchema)]]),
-    );
+    const saved = modelToWire({ ...modelFromWire(empty, [type], icon), nodes: [{ ...placed, node }] }, empty);
     expect(saved.nodes[0]).toMatchObject({
       name: 'front',
       gateway: '10.0.0.1',
@@ -359,7 +350,7 @@ describe('modelToWire', () => {
         },
       ],
     });
-    const model = modelFromWire(wire, 'demo', library, icon);
+    const model = modelFromWire(wire, library, icon);
     const placed = model.nodes[0];
     const config = placed?.node.config;
     if (!config) throw new Error('no node');
@@ -368,12 +359,7 @@ describe('modelToWire', () => {
       interfaces: placed.node.interfaces.map((i) => ({ ...i, name: 'wlan1' })),
       config: { ...config, providers: config.providers.map((p) => ({ ...p, name: 'main' })) },
     };
-    const back = modelToWire(
-      { ...model, nodes: [{ ...placed, node }] },
-      wire,
-      knownNodes(wire, 'demo'),
-      bodies,
-    );
+    const back = modelToWire({ ...model, nodes: [{ ...placed, node }] }, wire);
     expect(back.nodes[0]?.interfaces[0]).toMatchObject({
       name: 'wlan1',
       radio: { security: { enterprise } },
@@ -382,21 +368,16 @@ describe('modelToWire', () => {
   });
 
   it('keeps a renamed node settings, and builds an added one from its library type', () => {
-    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const model = modelFromWire(WIRE, library, icon);
     const plc = model.nodes[0];
     if (!plc) throw new Error('no node');
     const renamed = { ...plc, node: { ...plc.node, name: 'plc-main' } };
     const added = {
-      node: { ...plc.node, name: 'plc-2', origin: { scenario: 'other', id: 'plc-1' } },
+      node: { ...plc.node, name: 'plc-2' },
       x: 0,
       y: 0,
     };
-    const back = modelToWire(
-      { ...model, nodes: [renamed, added], links: [], buses: [] },
-      WIRE,
-      knownNodes(WIRE, 'demo'),
-      bodies,
-    );
+    const back = modelToWire({ ...model, nodes: [renamed, added], links: [], buses: [] }, WIRE);
     expect(back.nodes[0]).toMatchObject({ name: 'plc-main', env: ['MODE=demo'] });
     // From another scenario: its settings came with the paste; the type is its library type's.
     expect(back.nodes[1]).toMatchObject({
@@ -407,20 +388,73 @@ describe('modelToWire', () => {
     });
   });
 
+  it('keeps each protocol its own hidden settings over a second save, once one is removed', () => {
+    const wire = create(TopologySchema, {
+      nodes: [
+        {
+          id: 'x',
+          name: 'gw',
+          protocols: ['modbus_tcp', 'mqtt', 'opcua'].map((protocol) => ({
+            protocol,
+            role: 'server',
+            config: { password: `of-${protocol}` },
+          })),
+        },
+      ],
+    });
+    const model = modelFromWire(wire, library, icon);
+    const placed = model.nodes[0];
+    if (!placed) throw new Error('no node');
+    const { config } = placed.node;
+    const node = { ...placed.node, config: { ...config, protocols: config.protocols.slice(1) } };
+    const edited = { ...model, nodes: [{ ...placed, node }] };
+    const first = modelToWire(edited, wire);
+    const second = modelToWire(edited, first);
+    for (const saved of [first, second])
+      expect(saved.nodes[0]?.protocols.map((b) => [b.protocol, b.config.password])).toEqual([
+        ['mqtt', 'of-mqtt'],
+        ['opcua', 'of-opcua'],
+      ]);
+  });
+
+  it('keeps every setting of a node pasted into another scenario', () => {
+    const wire = create(TopologySchema, {
+      nodes: [
+        {
+          id: 'x',
+          name: 'gw',
+          type: 'openplc',
+          runtime: Runtime.IMAGE,
+          protocols: [{ protocol: 'mqtt', role: 'client', config: { password: 'pw' } }],
+        },
+      ],
+    });
+    const clip = copy(modelFromWire(wire, library, icon), 'demo', ['gw'], []);
+    const other = create(TopologySchema);
+    const { content } = paste(modelFromWire(other, library, icon), clip, 0, 0);
+    const saved = modelToWire({ ...modelFromWire(other, library, icon), nodes: [...content.nodes] }, other);
+    expect(saved.nodes[0]).toMatchObject({
+      name: 'gw-2',
+      type: 'openplc',
+      protocols: wire.nodes[0]?.protocols,
+    });
+    expect(saved.nodes[0]?.id).not.toBe('x');
+  });
+
   it('rounds decimal rateBitsPerSec instead of throwing on BigInt conversion', () => {
-    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const model = modelFromWire(WIRE, library, icon);
     const withDecimal = {
       ...model,
       links: model.links.map((l) => ({ ...l, aToB: { ...l.aToB, rateBitsPerSec: 1234.6 } })),
     };
-    const back = modelToWire(withDecimal, WIRE, knownNodes(WIRE, 'demo'), bodies);
+    const back = modelToWire(withDecimal, WIRE);
     expect(back.links[0]?.aToB?.rateBitsPerSec).toBe(1235n);
   });
 });
 
 describe('withSignals', () => {
   it('counts every signal and lists those another node declares the other way, with that peer', () => {
-    const model = modelFromWire(WIRE, 'demo', library, icon);
+    const model = modelFromWire(WIRE, library, icon);
     const out = withSignals(
       model,
       new Map([

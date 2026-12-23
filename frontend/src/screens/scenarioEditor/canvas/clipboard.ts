@@ -114,7 +114,7 @@ export function paste(
       readdressed.push({ node: name, address: bare ?? next });
       return { ...rest, address: next };
     });
-    // A copy is a node of its own: a new id, with the original as the origin of its settings.
+    // A copy is a node of its own: a new id, with all the settings of the original.
     return { node: { ...p.node, id: crypto.randomUUID(), name, interfaces }, x: p.x + dx, y: p.y + dy };
   });
 

@@ -1,4 +1,5 @@
 import type { IconComponent } from '../../../icons';
+import type { Node } from '../../../api/generated/heracles/v1/topology_pb';
 import type { NodeConfig } from '../config/configTypes';
 
 /** The medium an interface carries; its pin and links take the medium's color. */
@@ -120,10 +121,10 @@ export interface TopologyNodeData {
   /** The node's id on the backend: it stays when the node is renamed. */
   id?: string;
   /**
-   * The backend node whose settings this one starts from, by scenario and id: itself, or the node
-   * it was copied from. A save keeps what the canvas does not edit through renames and pastes.
+   * The backend's node this one was read, added or copied from. `config` is read from it, and a
+   * save writes `config` onto it, so what the editor does not show is kept.
    */
-  origin?: { scenario: string; id: string };
+  wire: Node;
 }
 
 /**

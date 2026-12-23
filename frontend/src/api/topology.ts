@@ -90,11 +90,7 @@ function colorOf(c: string): AnnotationColor {
 }
 
 /** The library as the editor offers it: every type, built in or from My nodes. */
-export function libraryFromWire(
-  types: readonly NodeType[],
-  icon: IconFinder,
-  protocols: readonly ProtocolInfo[] = [],
-): LibraryType[] {
+export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): LibraryType[] {
   return types.map((t) => {
     const n = t.node ?? create(NodeSchema);
     const src = n.image?.source;
@@ -122,7 +118,8 @@ export function libraryFromWire(
             }
           : { name: i.name, medium: 'ethernet' as const },
       ),
-      config: configFromWire(n, protocols),
+      config: configFromWire(n),
+      wire: n,
     };
   });
 }
@@ -361,16 +358,10 @@ function bitrateOf(text: string | undefined): number | undefined {
 const MIN_BUS_WIDTH = 240;
 
 /**
- * A wire topology as the canvas draws it. Each node remembers the backend node it was loaded as,
- * so a save keeps what the canvas does not edit.
+ * A wire topology as the canvas draws it. Each node keeps the backend node it was read from, so
+ * a save keeps what the canvas does not edit.
  */
-export function modelFromWire(
-  t: Topology,
-  scenario: string,
-  library: readonly LibraryType[],
-  icon: IconFinder,
-  protocols: readonly ProtocolInfo[] = [],
-): CanvasModel {
+export function modelFromWire(t: Topology, library: readonly LibraryType[], icon: IconFinder): CanvasModel {
   const types = new Map(library.map((l) => [l.id, l]));
   const linked = new Map<string, string>();
   for (const l of t.links)
@@ -435,8 +426,8 @@ export function modelFromWire(
       icon: n.ui?.icon ? icon(n.ui.icon) : (type?.icon ?? icon('')),
       interfaces: [...wired, ...can],
       id: nodeId(n),
-      origin: { scenario, id: nodeId(n) },
-      config: configFromWire(n, protocols),
+      wire: n,
+      config: configFromWire(n),
     };
     // A node saved without a position goes on a grid, in the order the topology lists it.
     return { node, x: layout?.x ?? 80 + (index % 6) * 240, y: layout?.y ?? 80 + Math.floor(index / 6) * 200 };
@@ -481,50 +472,16 @@ export function modelFromWire(
   return { nodes, links, buses, drawings };
 }
 
-/** The key a node's backend body is kept under: the scenario and id it was loaded or made with. */
-export function originKey(o: { scenario: string; id: string }): string {
-  return `${o.scenario}/${o.id}`;
-}
-
-/** The backend body of each node of a topology, by origin key. */
-export function knownNodes(t: Topology, scenario: string): Map<string, Node> {
-  return new Map(t.nodes.map((n) => [originKey({ scenario, id: nodeId(n) }), n]));
-}
-
-/** The backend body a node starts from: the last one saved for it, else its library type, else bare. */
-function baseNode(
-  n: TopologyNodeData,
-  known: ReadonlyMap<string, Node>,
-  bodies: ReadonlyMap<string, Node>,
-): Node {
-  const own = n.origin ? known.get(originKey(n.origin)) : undefined;
-  if (own) return clone(NodeSchema, own);
-  const body = n.typeId ? bodies.get(n.typeId) : undefined;
-  if (body) return create(NodeSchema, { ...clone(NodeSchema, body), type: n.typeId ?? '' });
-  // Nothing to start from: what the canvas knows of it is all there is.
-  return create(NodeSchema, {
-    runtime: n.runtime === 'vm' ? Runtime.VM : n.runtime === 'hardware' ? Runtime.HARDWARE : Runtime.IMAGE,
-    category: n.category,
-    type: n.typeId ?? '',
-  });
-}
-
 /**
- * The canvas as a wire topology to save. It starts from what was last saved (`base`): nodes keep
- * the settings the canvas does not edit (`known`, by origin key), signals stay, and drawings the
- * canvas cannot show are kept. `bodies` holds the library types' nodes, for a node added from it.
+ * The canvas as a wire topology to save. Each node starts from the body it was read from, so what
+ * the canvas does not edit is kept; signals and drawings it cannot show come from what was last
+ * saved (`base`).
  */
-export function modelToWire(
-  model: CanvasModel,
-  base: Topology,
-  known: ReadonlyMap<string, Node>,
-  bodies: ReadonlyMap<string, Node>,
-  protocols: readonly ProtocolInfo[] = [],
-): Topology {
+export function modelToWire(model: CanvasModel, base: Topology): Topology {
   const nodes = model.nodes.map((p) => {
-    const node = baseNode(p.node, known, bodies);
+    const node = clone(NodeSchema, p.node.wire);
     // The dialog's settings first: the interfaces below are the canvas's own.
-    applyConfig(node, p.node.config, protocols);
+    applyConfig(node, p.node.config);
     node.name = p.node.name;
     // A copy has an id of its own; an unset one reads as the name on the backend.
     node.id = p.node.id ?? '';
@@ -735,13 +692,11 @@ export interface OpenScenario {
  */
 function adopted(
   t: Topology,
-  scenario: string,
   current: CanvasModel,
   library: readonly LibraryType[],
   icon: IconFinder,
-  protocols: readonly ProtocolInfo[],
 ): CanvasModel {
-  const fresh = modelFromWire(t, scenario, library, icon, protocols);
+  const fresh = modelFromWire(t, library, icon);
   const nodes = new Map(current.nodes.map((p) => [p.node.id ?? p.node.name, p.node]));
   const pictures = new Map(
     current.drawings.flatMap((d) => (d.kind === 'image' ? [[d.id, d.src] as const] : [])),
@@ -803,19 +758,13 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
     ]);
     const protocols = protocolsFromWire(protocolTypes.types);
     const icon: IconFinder = (name) => catalog.findIcon(name) ?? DEFAULT_ICON;
-    const bodies = new Map(types.flatMap((t) => (t.node ? [[t.id, t.node] as const] : [])));
-    const library = libraryFromWire(types, icon, protocols);
+    const library = libraryFromWire(types, icon);
     const revisions = new SourceRevisions();
     let base = topology;
     let revision = topology.revision;
-    const known = knownNodes(topology, scenario);
-    /** Remembers each node of a topology the backend holds, under its id. */
-    const learn = (t: Topology) => {
-      for (const n of t.nodes) known.set(originKey({ scenario, id: nodeId(n) }), n);
-    };
     const save = (model: CanvasModel) =>
       call(async () => {
-        const sent = modelToWire(model, base, known, bodies, protocols);
+        const sent = modelToWire(model, base);
         // A file saved from this tab moved the revision on: the canvas writes after it.
         revision = await revisions.write(
           revision,
@@ -824,7 +773,6 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
               .revision,
         );
         base = sent;
-        learn(sent);
       });
     const latest = () =>
       call(async () => {
@@ -834,16 +782,14 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
     const rebase = (model: CanvasModel, theirs: Topology) => {
       const was = base;
       /** A state of this tab with their changes since `was` merged in. */
-      const onto = (state: CanvasModel) =>
-        mergeTopology(was, modelToWire(state, was, known, bodies, protocols), theirs);
+      const onto = (state: CanvasModel) => mergeTopology(was, modelToWire(state, was), theirs);
       const merged = onto(model);
       base = theirs;
       revision = theirs.revision;
-      learn(theirs);
       return {
-        model: adopted(merged, scenario, model, library, icon, protocols),
+        model: adopted(merged, model, library, icon),
         pending: !same(merged, theirs),
-        carry: (state: CanvasModel) => adopted(onto(state), scenario, state, library, icon, protocols),
+        carry: (state: CanvasModel) => adopted(onto(state), state, library, icon),
       };
     };
     const watch = (changed: (revision: string, parts: readonly ScenarioSourcePart[]) => void) => {
@@ -871,7 +817,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       library,
       protocols,
       model: withSignals(
-        await withImages(scenario, modelFromWire(topology, scenario, library, icon, protocols)),
+        await withImages(scenario, modelFromWire(topology, library, icon)),
         await declaredSignals(scenario, topology),
       ),
       save,

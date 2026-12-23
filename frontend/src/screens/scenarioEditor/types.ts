@@ -1,3 +1,4 @@
+import type { Node } from '../../api/generated/heracles/v1/topology_pb';
 import type { IconComponent } from '../../icons';
 import type { LogLine } from '../../components';
 import type { NodeConfig } from './config/configTypes';
@@ -55,6 +56,8 @@ export interface LibraryType {
   interfaces?: readonly LibraryInterface[];
   /** The settings a node added from the type starts with. */
   config: NodeConfig;
+  /** The backend's node of the type, which `config` is read from. */
+  wire: Node;
   signals?: readonly LibrarySignalGroup[];
 }
 

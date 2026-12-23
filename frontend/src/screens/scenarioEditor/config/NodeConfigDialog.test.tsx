@@ -57,6 +57,42 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(next.interfaces.at(-1)).toEqual({ name: 'can1', medium: 'can', edge: 'bottom', bus: 'can-a' });
   });
 
+  it('tells two protocols of one kind apart after one was removed', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Protocols'));
+    const add = async () => {
+      await user.click(screen.getByRole('button', { name: 'Add protocol', hidden: true }));
+      await user.click(screen.getByRole('menuitem', { name: 'Modbus TCP', hidden: true }));
+    };
+    await add();
+    await add();
+    const [first] = screen.getAllByRole('button', { name: 'Remove Modbus TCP', hidden: true });
+    if (!first) throw new Error('no protocol to remove');
+    await user.click(first);
+    await add();
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.config.protocols.map((p) => p.protocol)).toEqual(['modbus_tcp', 'modbus_tcp']);
+    expect(new Set(next.config.protocols.map((p) => p.id)).size).toBe(2);
+  });
+
+  it('saves over the node it was opened on when another change is merged in meanwhile', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const dialog = (node: typeof plc) => (
+      <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />
+    );
+    const { rerender } = render(dialog(plc));
+    rerender(dialog({ ...plc, wire: { ...plc.wire } }));
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.wire).toBe(plc.wire);
+  });
+
   it('moves an interface pin exclusively across all four sides of the node', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();

@@ -1,3 +1,5 @@
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import type { Category } from '../../../components';
 import { boxOf } from '../drawings/drawGeometry';
 import type { AnnotationColor, Box } from '../drawings/types';
@@ -52,16 +54,14 @@ export function legendData(model: CanvasModel): { media: Medium[]; signals: bool
 
 /** A new node of a library type, with the type's interfaces, free and on the top edge. */
 export function nodeFromType(type: LibraryType, name: string, at: readonly [number, number]): PlacedNode {
-  const id = crypto.randomUUID();
   const node: TopologyNodeData = {
     name,
     type: type.name,
     typeId: type.id,
     runtime: type.config.runtime,
     config: type.config,
-    // A new node: an id of its own, and itself as the origin of its settings.
-    id,
-    origin: { scenario: '', id },
+    id: crypto.randomUUID(),
+    wire: create(NodeSchema, { ...type.wire, type: type.id }),
     category: type.category,
     icon: type.icon,
     interfaces: (type.interfaces ?? []).map((i) => ({

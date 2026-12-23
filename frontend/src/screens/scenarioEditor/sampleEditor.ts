@@ -23,7 +23,7 @@ import { SAMPLE_PROTOCOLS, withConfig } from './config/sampleConfig';
 
 const ETH0 = { name: 'eth0', medium: 'ethernet' } as const;
 
-const TYPES: readonly Omit<LibraryType, 'config'>[] = [
+const TYPES: readonly Omit<LibraryType, 'config' | 'wire'>[] = [
   {
     id: 'level-sensor',
     name: 'Level sensor',

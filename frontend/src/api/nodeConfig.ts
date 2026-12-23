@@ -62,11 +62,10 @@ export function runnerOfNode(n: Node): RunnerKind | undefined {
 }
 
 /** A node's configuration as the dialog edits it. */
-export function configFromWire(n: Node, protocols: readonly ProtocolInfo[]): NodeConfig {
+export function configFromWire(n: Node): NodeConfig {
   const runtime = n.runtime === Runtime.VM ? 'vm' : n.runtime === Runtime.HARDWARE ? 'hardware' : 'container';
   const runner = runtime === 'container' ? runnerOfNode(n) : undefined;
   const sec = n.security;
-  const label = (id: string) => protocols.find((p) => p.id === id)?.label ?? id;
   const plant = n.plant?.source;
   const io = n.openplc?.io ?? {};
   // A runner's signals, by the side they are on; OpenPLC also places each at a located variable.
@@ -113,7 +112,7 @@ export function configFromWire(n: Node, protocols: readonly ProtocolInfo[]): Nod
       return {
         // The binding's place in the node: a save matches each row back to the binding it was.
         id: String(i),
-        protocol: label(b.protocol),
+        protocol: b.protocol,
         role: b.role === 'client' ? 'client' : 'server',
         port: b.config.port ? Number(b.config.port) : null,
         intervalMs: b.config.interval && interval > 0 ? Math.round(interval * 1000) : null,
@@ -155,11 +154,11 @@ function pick(n: Node, k: DraftField): Node {
  * Writes a configuration onto `node`, the node as it was: what the dialog shows is replaced and what
  * it does not show is kept.
  */
-export function applyConfig(node: Node, cfg: NodeConfig, protocols: readonly ProtocolInfo[]): void {
+export function applyConfig(node: Node, cfg: NodeConfig): void {
   // Each part is written only when it differs from how the node reads: the dialog shows some
   // settings in a simpler form, and writing an unchanged part back would spell out its defaults.
   const original = clone(NodeSchema, node);
-  const read = configFromWire(original, protocols);
+  const read = configFromWire(original);
   const edited = (k: keyof NodeConfig) => JSON.stringify(cfg[k]) !== JSON.stringify(read[k]);
   if (edited('url')) node.url = cfg.url;
   if (edited('gateway')) node.gateway = cfg.gateway;
@@ -239,8 +238,7 @@ export function applyConfig(node: Node, cfg: NodeConfig, protocols: readonly Pro
     const was = read.protocols.find((r) => r.id === p.id);
     if (kept && JSON.stringify(was) === JSON.stringify(p)) return kept;
     const b = kept ? clone(ProtocolBindingSchema, kept) : create(ProtocolBindingSchema);
-    // A label the library does not know is kept as it was written.
-    b.protocol = protocols.find((x) => x.label === p.protocol)?.id ?? (kept ? kept.protocol : p.protocol);
+    b.protocol = p.protocol;
     b.role = p.role;
     const config = { ...b.config };
     if (p.port === null) delete config.port;

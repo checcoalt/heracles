@@ -62,7 +62,7 @@ export interface NodeSignal {
 
 export interface ProtocolConfig {
   id: string;
-  /** The library protocol's name: "Modbus TCP". */
+  /** The library protocol's id: "modbus_tcp". */
   protocol: string;
   role: 'server' | 'client';
   port: number | null;
