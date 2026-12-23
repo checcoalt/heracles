@@ -325,7 +325,7 @@ func TestSessionRunsACANBus(t *testing.T) {
 	})
 	evs, _ := s.Events()
 	stop := runSession(t, s)
-	waitEvent(t, evs, "starting CAN bus")
+	waitEvent(t, evs, "CAN bus can0 wired: ecu1, ecu2")
 	if created, _ := canMedium.snapshot(); len(created) != 2 {
 		t.Fatalf("vcan interfaces created = %v, want one per member", created)
 	}

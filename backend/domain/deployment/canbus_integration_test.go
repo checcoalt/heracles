@@ -185,10 +185,6 @@ def scan(io, dt):
 		}
 	}()
 
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() { _ = canMgr.Run(runCtx) }()
-
 	gatewayID, ok := mgr.ContainerID(gatewayName)
 	if !ok {
 		t.Fatal("gateway container id not found after deploy")

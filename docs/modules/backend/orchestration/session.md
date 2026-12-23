@@ -66,7 +66,7 @@ classDiagram
 | `StartupError` | The error `Run` returns when the scenario never came up, wrapping the startup failure joined with the rollback's. The orchestrator uses it to tell a failed deploy from a scenario that failed while running. |
 | `ErrDockerUnreachable`, `DockerError` | The sentinel of an operation that failed because the Docker daemon could not be reached at all, and the one helper that puts it over such an error (`deployment.DaemonUnreachable`), once; nil and any other error pass unchanged. The orchestrator applies it to what its public methods return. |
 | `mediumEntry` | One medium in attach and teardown order, with the name used in events and errors. Its roles (`medium.Runner`, `Attacher`, `Teardowner`) are found by type assertion. |
-| `runners` | The media that run for the scenario's whole life (the signal bus, the CAN bus); the first one to stop ends the scenario. |
+| `runners` | The media that run for the scenario's whole life (the signal bus); the first one to stop ends the scenario. |
 | `Status`, `NodeMetrics`, `LinkDiagnostics`, `SignalDiagnostics`, `Summary` | Snapshots returned to the API. `Summarize` fills a `Summary` from the descriptor; its `Revision`, `GitHubRepository`, `Phase` (the `Phase` string of the scenario's session; without one `stopped`, or `failed` while the orchestrator's record of a failed deploy exists), `Failure` (why the phase is `failed`, in one line) and `UpdatedAt` (when the sources last changed, zero when unknown) are set by the orchestrator, which owns the sources and the live sessions. |
 | `RuntimeCount`, `NodeTypeCount` | A `Summary`'s breakdown of its nodes by runtime and by library node type (with the category the type's first node resolves), most numerous first, ties by name. `Summarize` computes both from the resolved scenario at each listing; neither is stored. |
 
@@ -84,8 +84,7 @@ flowchart TD
     D --> E[follow logs, watch container exits]
     E --> F["attach media: wifi, links, hardware, CAN"]
     F --> G[start captures and signal sampling]
-    G --> H[start the CAN bus runner]
-    H --> I[wait for VM guests, provision OpenPLC]
+    G --> I[wait for VM guests, provision OpenPLC]
     I --> J[set the simulated nodes' start instant]
     J --> K[phase running, supervise]
     C -- error --> R[rollback]

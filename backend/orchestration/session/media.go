@@ -20,7 +20,6 @@ import (
 var (
 	_ medium.Runner       = (*signalloop.Manager)(nil)
 	_ medium.GuestMounter = (*signalloop.Manager)(nil)
-	_ medium.Runner       = (*canbus.Manager)(nil)
 	_ medium.Attacher     = (*canbus.Manager)(nil)
 	_ medium.Teardowner   = (*canbus.Manager)(nil)
 	_ medium.Attacher     = (*ethernet.Manager)(nil)

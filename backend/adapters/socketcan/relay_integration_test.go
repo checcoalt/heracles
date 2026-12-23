@@ -74,7 +74,6 @@ func setUpBus(t *testing.T, n int) []member {
 		members[i].app = openAppSocket(t, name, "vcan0")
 	}
 	r := NewRelay(t.Context(), conns, busBitrate, 64, busRestart, nil)
-	r.Start()
 	t.Cleanup(func() { _ = r.Stop() })
 	return members
 }
@@ -219,6 +218,37 @@ func kernelTimestamp(oob []byte) (time.Time, bool) {
 // warmup is how many initial frames every measurement discards, while the
 // flooding sender's queue fills and the bus reaches saturation.
 const warmup = 200
+
+// TestRelayAfterInterfaceDownAndUpOnRealVcan checks a node that takes its
+// interface down and up again reaches the bus, and is reached, as before.
+func TestRelayAfterInterfaceDownAndUpOnRealVcan(t *testing.T) {
+	members := setUpBus(t, 2)
+	h, err := netlinkHandleAt(members[0].path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	link, err := h.LinkByName("vcan0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.LinkSetDown(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.LinkSetUp(link); err != nil {
+		t.Fatal(err)
+	}
+	// The application's own socket reports the down once, too
+	_, _ = unix.GetsockoptInt(members[0].app, unix.SOL_SOCKET, unix.SO_ERROR)
+	for i, frame := range [][FrameSize]byte{rawFrame(0x123, 1, 7), rawFrame(0x124, 1, 8)} {
+		if _, err := unix.Write(members[i].app, frame[:]); err != nil {
+			t.Fatalf("send from member %d: %v", i, err)
+		}
+		if got := receiveFrames(t, members[1-i].app, 1); got[0].id != 0x123+uint32(i) {
+			t.Fatalf("member %d received %#x", 1-i, got[0].id)
+		}
+	}
+}
 
 // TestRelayPriorityOnRealVcan checks two members flooding at once over a
 // real vcan relay: the dominant id holds the bus, and the other member's

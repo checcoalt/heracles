@@ -315,9 +315,6 @@ func (s *Session) start(ctx context.Context, run *runners) (*deployment.Manager,
 	if err := s.wire(ctx, mgr, media); err != nil {
 		return nil, nil, s.rollback(ctx, fmt.Errorf("wire links: %w", err), media, mgr)
 	}
-	if len(canBuses(s.sc)) > 0 {
-		run.start(ctx, []mediumEntry{s.canEntry()}, s.Emit)
-	}
 	if err := s.awaitNodes(ctx, mgr); err != nil {
 		return nil, nil, s.rollback(ctx, err, media, mgr)
 	}

@@ -65,7 +65,7 @@ The roles are satisfied structurally. The media implement them as follows:
 | Medium | `Runner` | `Attacher` | `Teardowner` | `GuestMounter` |
 | :--- | :---: | :---: | :---: | :---: |
 | `signalloop` | yes | | | yes |
-| `canbus` | yes | yes | yes | |
+| `canbus` | | yes | yes | |
 | `ethernet` | | yes | yes | |
 | `wifi` | | yes | yes | |
 | `hardware` | | yes | yes | |

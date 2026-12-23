@@ -17,9 +17,7 @@ classDiagram
         -restart Duration
         -rec Recorder
         -ledger Ledger
-        -relays map~int, Relay~
         +Attach(ctx, netnsByNode, report) error
-        +Run(ctx) error
         +Teardown(ctx) error
         +RemoveNodeBuses(ctx, node) busIdx, members, error
         +AttachBuses(ctx, busIdx, netnsByNode) error
@@ -40,7 +38,6 @@ classDiagram
         +ReleaseMatching(ctx, match) error
     }
     class Relay {
-        +Start()
         +Stop() error
     }
     Manager o-- Medium
@@ -51,7 +48,7 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Manager` | Owns a scenario's CAN buses: wires them, starts their relays, rebuilds them and tears them down. |
+| `Manager` | Owns a scenario's CAN buses: wires them, rebuilds them and tears them down. |
 | `Medium` | Port to the kernel: create and remove a `vcan` interface in a namespace, open a raw CAN socket on it. |
 | `Recorder` | Port to the observer: told every frame and controller event a bus carries, by bus name and sender node name. It runs on the relay's delivery goroutine and must not block. |
 | `FrameSize` | Size of the raw `struct can_frame` a `Recorder` receives, re-exported from the adapter. |
@@ -62,7 +59,7 @@ Every member interface and every relay goes on the ledger, tagged with its bus i
 
 ## Data flows
 
-### Attach and run
+### Attach and teardown
 
 ```mermaid
 sequenceDiagram
@@ -76,15 +73,13 @@ sequenceDiagram
         M->>H: OpenSocket(netns, vcanN)
     end
     M->>R: NewRelay(ctx, conns, bitrate, ...)
-    S->>M: Run(ctx)
-    M->>R: Start()
-    Note over M: blocks until ctx is cancelled
+    Note over R: carries frames until Stop
     S->>M: Teardown(ctx)
     M->>R: Stop()
     M->>H: RemoveInterface, newest first
 ```
 
-`Attach` builds every relay but starts none, and reports each bus once wired (`CAN bus <name> wired: <members>`): frames flow only once `Run` starts them, and `Run` returns nil when its context ends. A relay logs a member's read failure without reporting it, so `Run` never ends on its own. `Teardown` stops the relays, which close their sockets, and removes the interfaces; a second call does nothing.
+`Attach` reports each bus once wired (`CAN bus <name> wired: <members>`), and frames flow from then on. A relay logs a member's read failure without reporting it. `Teardown` stops the relays, which close their sockets, and removes the interfaces; a second call does nothing.
 
 ### Rollback of a failed attach
 
@@ -106,12 +101,12 @@ A bus is never left half-wired: the sockets opened so far are closed and the int
 
 ### Rebuilding a node's buses
 
-A relay cannot replace one member's socket, so when a node gets a new namespace (restart, rebuild) every bus it belongs to is rebuilt whole. `RemoveNodeBuses` releases those buses and returns their indices and their members, once each; the caller resolves the namespaces of the members that run and passes them to `AttachBuses`, which rewires each bus between those members and starts its relay at once, since no later `Run` will. A member that is stopped is left out, and joins when its own restart rebuilds the bus; a bus with no running member stays down. A failed release stays on the ledger for `Teardown` to retry; a failed rebuild releases its partial bus.
+A relay cannot replace one member's socket, so when a node gets a new namespace (restart, rebuild) every bus it belongs to is rebuilt whole. `RemoveNodeBuses` releases those buses and returns their indices and their members, once each; the caller resolves the namespaces of the members that run and passes them to `AttachBuses`, which rewires each bus between those members. A member that is stopped is left out, and joins when its own restart rebuilds the bus; a bus with no running member stays down. A failed release stays on the ledger for `Teardown` to retry; a failed rebuild releases its partial bus.
 
 ## Boundaries
 
 - **Configuration:** the session passes the [`[can]`](../../../../config-reference.md#can) keys `default_bitrate`, `tx_queue_frames` and `restart` to `NewManager`; the package reads no file itself.
-- **Host resources:** one `vcan` interface per bus member, in the member's network namespace, and one raw CAN socket on it, all through the `Medium` port. A started relay runs one goroutine per member and one delivery goroutine.
+- **Host resources:** one `vcan` interface per bus member, in the member's network namespace, and one raw CAN socket on it, all through the `Medium` port. A relay runs one goroutine per member and one delivery goroutine.
 
 ## Invariants and errors
 
@@ -122,4 +117,4 @@ A relay cannot replace one member's socket, so when a node gets a new namespace 
 
 ## Tests
 
-T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, rollback on each failing step, rollback errors, teardown order and errors, `Run` carrying a frame only once started, bus selection, rebuild, with a member missing too, and failed rebuild. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).
+T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, rollback on each failing step, rollback errors, teardown order and errors, an attached bus carrying a frame, bus selection, rebuild, with a member missing too, and failed rebuild. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).

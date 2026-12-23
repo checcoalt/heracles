@@ -27,7 +27,6 @@ classDiagram
         -conns Conn[]
         -tap Tap
         -drops uint64[]
-        +Start()
         +Stop() error
     }
     class arbiter {
@@ -100,8 +99,7 @@ sequenceDiagram
         C->>K: nsthread.In: socket, bind
         C-->>M: Conn
     end
-    M->>R: NewRelay(ctx, conns, bitrate, txQueueFrames, restart, tap)
-    M->>R: Start
+    M->>R: NewRelay(ctx, conns, bitrate, txQueueFrames, restart, tap), running
 ```
 
 The interface is created already up in a single netlink call, so a failure never leaves a half-configured link. The socket is opened on a thread switched into the node's namespace and stays bound there after the thread switches back; its descriptor is made non-blocking and wrapped in a pollable `*os.File`, so `Close` unblocks a pending read. Removal treats a missing namespace or interface as already done.
@@ -124,7 +122,7 @@ flowchart TD
     out2 --> timer
 ```
 
-The deliverer holds the arbiter lock only to advance it; the tap and the writes run outside it. Each event carries the bus time at which its attempt ended, not the delivery time, so a late wakeup becomes jitter on one frame and never drift of the timeline. A frame's length is its exact bit count: the span from start of frame through the CRC-15, stuffed, plus the 13-bit trailer. Contenders with the same key compare their stuffed bits: identical frames cross as one; at the first difference an error-passive sender drops out, while an error-active one destroys the frame and the error flags that follow are played bit by bit. A frame no other online member can acknowledge ends in an ACK error.
+The deliverer holds the arbiter lock only to advance it; the tap and the writes run outside it. Each event carries the bus time at which its attempt ended, not the delivery time, so a late wakeup becomes jitter on one frame and never drift of the timeline. While a frame is on the bus and ends within 2 ms, the deliverer sleeps in the kernel instead of on a Go timer, which wakes an idle process up to 1 ms late. A frame's length is its exact bit count: the span from start of frame through the CRC-15, stuffed, plus the 13-bit trailer. Contenders with the same key compare their stuffed bits: identical frames cross as one; at the first difference an error-passive sender drops out, while an error-active one destroys the frame and the error flags that follow are played bit by bit. A frame no other online member can acknowledge ends in an ACK error.
 
 ### Fault confinement
 
@@ -132,12 +130,12 @@ A controller follows the ISO 11898-1 counter rules: a transmitter adds 8 to its 
 
 ### Stopping
 
-`Stop` marks the relay stopped, closes every connection, and waits for all goroutines; queued frames are discarded and the first close error is returned. A reader whose connection fails while the relay runs stops alone and logs at error, since nothing else reports it.
+A relay runs from `NewRelay` to `Stop`. `Stop` ends delivery, closes every connection, and waits for all goroutines; queued frames are discarded and the first close error is returned. A reader whose connection fails while the relay runs stops alone and logs at error, since nothing else reports it. An interface its node takes down is not such a failure: the read fails once, and the member is back on the bus when the interface is up again.
 
 ## Boundaries
 
 - **Configuration.** The package reads no configuration itself. `canbus` passes the bus's bitrate (or `[can] default_bitrate`), `[can] tx_queue_frames` and `[can] restart` to `NewRelay`; see [`[can]`](../../../config-reference.md#can). The fault-confinement constants come from the CAN specification and are not configurable.
-- **Host resources.** `vcan` interfaces inside node namespaces, created and removed through netlink (needs `CAP_NET_ADMIN` and the `vcan` module); one `CAN_RAW` socket per member, opened through a namespace switch; one reader goroutine per member plus one deliverer per running relay.
+- **Host resources.** `vcan` interfaces inside node namespaces, created and removed through netlink (needs `CAP_NET_ADMIN` and the `vcan` module); one `CAN_RAW` socket per member, opened through a namespace switch; one reader goroutine per member plus one deliverer per relay.
 - **Logging.** `Client` methods trace their outcome at `TRACE` on the context's logger, and a relay logs through the logger of the context it was built in. When a context carries none, they fall back to `slog.Default()`.
 
 ## Invariants and errors
@@ -146,9 +144,9 @@ A controller follows the ISO 11898-1 counter rules: a transmitter adds 8 to its 
 - Each member's queue holds at most `txQueueFrames` frames; the excess is dropped and counted, and drops are logged only at powers of two.
 - The bus order is the order every member observes: one deliverer writes every event.
 - A failed write to one member does not stop delivery to the others.
-- `Start` after `Stop` and a second `Stop` do nothing; `Stop` may race `Start`.
+- A second `Stop` does nothing.
 - `Client` errors wrap the underlying netlink or socket error; a missing namespace surfaces as `os.ErrNotExist`.
 
 ## Tests
 
-Tier 1 runs without privilege: the frame model, the arbiter on a virtual clock (including a bit-exact same-key collision and the Cho and Shin bus-off trajectory), the controllers, the relay over fake connections and over socket pairs, and the `Client` error paths on a missing namespace. Tier 4, behind `//go:build integration` and needing root and `vcan`, lives in `client_integration_test.go` and `relay_integration_test.go`: real interfaces, a loopback round trip, priority and throughput on a saturated bus, and the bus-off attack.
+Tier 1 runs without privilege: the frame model, the arbiter on a virtual clock (including a bit-exact same-key collision and the Cho and Shin bus-off trajectory), the controllers, the relay over fake connections and over socket pairs, and the `Client` error paths on a missing namespace. Tier 4, behind `//go:build integration` and needing root and `vcan`, lives in `client_integration_test.go` and `relay_integration_test.go`: real interfaces, a loopback round trip, priority and throughput on a saturated bus, an interface taken down and up, and the bus-off attack.

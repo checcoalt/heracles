@@ -2,6 +2,7 @@ package socketcan
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -57,7 +58,6 @@ func (f *fakeConn) Close() error {
 func TestRelayForwardsToOtherMembersNotSender(t *testing.T) {
 	a, b, c := newFakeConn(), newFakeConn(), newFakeConn()
 	r := NewRelay(t.Context(), []Conn{a, b, c}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 	defer func() { _ = r.Stop() }()
 
 	frame := rawFrame(0x42, 1, 0xab)
@@ -105,7 +105,6 @@ func TestRelayDeliversByPriority(t *testing.T) {
 		high.in <- rawFrame(0x001, 0)
 	}
 	r := NewRelay(t.Context(), []Conn{low, high, rx}, 5_000, testQueueFrames, testRestart, nil)
-	r.Start()
 	defer func() { _ = r.Stop() }()
 
 	first, _ := decodeFrame(receive(t, rx))
@@ -148,7 +147,6 @@ func TestRelayHoldsFrameForItsBusTime(t *testing.T) {
 	want := frameTime(h, bitrate)
 
 	r := NewRelay(t.Context(), []Conn{a, b}, bitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 	defer func() { _ = r.Stop() }()
 
 	sent := time.Now()
@@ -164,7 +162,6 @@ func TestRelayHoldsFrameForItsBusTime(t *testing.T) {
 func TestRelayDropsErrorFrames(t *testing.T) {
 	a, b := newFakeConn(), newFakeConn()
 	r := NewRelay(t.Context(), []Conn{a, b}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 	defer func() { _ = r.Stop() }()
 
 	a.in <- rawFrame(unix.CAN_ERR_FLAG, 8)
@@ -180,7 +177,6 @@ func TestRelayDropsErrorFrames(t *testing.T) {
 func TestRelayStopClosesConnsAndWaits(t *testing.T) {
 	a, b := newFakeConn(), newFakeConn()
 	r := NewRelay(t.Context(), []Conn{a, b}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 
 	if err := r.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
@@ -198,54 +194,6 @@ func TestRelayStopClosesConnsAndWaits(t *testing.T) {
 	}
 }
 
-// TestRelayStopBeforeStartIsSafe checks Stop called before Start ever runs
-// still closes every connection and returns immediately (wg starts at zero),
-// and that a Start arriving afterwards is a no-op instead of spawning
-// forwarding goroutines over already-closed connections.
-func TestRelayStopBeforeStartIsSafe(t *testing.T) {
-	a, b := newFakeConn(), newFakeConn()
-	r := NewRelay(t.Context(), []Conn{a, b}, testBitrate, testQueueFrames, testRestart, nil)
-
-	if err := r.Stop(); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-
-	r.Start()
-
-	select {
-	case _, ok := <-a.in:
-		if ok {
-			t.Fatal("a.in should be closed")
-		}
-	default:
-		t.Fatal("a.in should be closed and drained")
-	}
-}
-
-// TestRelayConcurrentStartStop races Start against Stop, as a session does
-// when an early cancellation drives Teardown; run it under -race.
-func TestRelayConcurrentStartStop(t *testing.T) {
-	for i := 0; i < 50; i++ {
-		a, b := newFakeConn(), newFakeConn()
-		r := NewRelay(t.Context(), []Conn{a, b}, testBitrate, testQueueFrames, testRestart, nil)
-
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			r.Start()
-		}()
-		if err := r.Stop(); err != nil {
-			t.Fatalf("Stop: %v", err)
-		}
-		<-done
-		for _, c := range []*fakeConn{a, b} {
-			if _, open := <-c.in; open {
-				t.Fatal("a connection was left open")
-			}
-		}
-	}
-}
-
 // TestRelayTapsEveryCarriedFrame checks the tap is told each frame that
 // crosses the bus, with its sender's index and the frame unchanged.
 func TestRelayTapsEveryCarriedFrame(t *testing.T) {
@@ -258,7 +206,6 @@ func TestRelayTapsEveryCarriedFrame(t *testing.T) {
 	r := NewRelay(t.Context(), []Conn{a, b}, testBitrate, testQueueFrames, testRestart, func(_ time.Time, from int, frame [FrameSize]byte) {
 		got <- tapped{from, frame}
 	})
-	r.Start()
 	defer func() { _ = r.Stop() }()
 
 	frame := rawFrame(0x7, 2, 0xcd)
@@ -313,7 +260,6 @@ func TestRelayMemberReadFailureKeepsOthers(t *testing.T) {
 	broken := newFailingConn(errors.New("read failed"), nil, nil)
 	a, b := newFakeConn(), newFakeConn()
 	r := NewRelay(t.Context(), []Conn{broken, a, b}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 
 	frame := rawFrame(0x10, 0)
 	a.in <- frame
@@ -325,6 +271,36 @@ func TestRelayMemberReadFailureKeepsOthers(t *testing.T) {
 	}
 }
 
+// TestRelayCarriesAMembersFramesAfterADownAndUp checks a read that fails
+// because the member's interface went down does not end the member's reader.
+func TestRelayCarriesAMembersFramesAfterADownAndUp(t *testing.T) {
+	a, b := &downOnceConn{fakeConn: newFakeConn()}, newFakeConn()
+	r := NewRelay(t.Context(), []Conn{a, b}, testBitrate, testQueueFrames, testRestart, nil)
+	defer func() { _ = r.Stop() }()
+
+	frame := rawFrame(0x10, 0)
+	a.in <- frame
+	if got := receive(t, b); got != frame {
+		t.Fatalf("forwarded %v, want %v", got, frame)
+	}
+}
+
+// downOnceConn is a fakeConn whose first read fails as on an interface
+// taken down.
+type downOnceConn struct {
+	*fakeConn
+	failed bool
+}
+
+// ReadFrame fails once with ENETDOWN, then reads as fakeConn does.
+func (d *downOnceConn) ReadFrame() ([FrameSize]byte, error) {
+	if !d.failed {
+		d.failed = true
+		return [FrameSize]byte{}, &os.PathError{Op: "read", Path: "can:vcan0", Err: unix.ENETDOWN}
+	}
+	return d.fakeConn.ReadFrame()
+}
+
 // TestRelayStopReturnsFirstCloseError checks Stop reports the first close
 // error yet still closes every other connection.
 func TestRelayStopReturnsFirstCloseError(t *testing.T) {
@@ -333,7 +309,6 @@ func TestRelayStopReturnsFirstCloseError(t *testing.T) {
 	second := newFailingConn(nil, nil, errors.New("later"))
 	other := newFakeConn()
 	r := NewRelay(t.Context(), []Conn{first, second, other}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 
 	if err := r.Stop(); !errors.Is(err, want) {
 		t.Fatalf("Stop = %v, want %v", err, want)
@@ -350,7 +325,6 @@ func TestRelayStopReturnsFirstCloseError(t *testing.T) {
 func TestRelayStopTwiceClosesOnce(t *testing.T) {
 	c := newFailingConn(nil, nil, nil)
 	r := NewRelay(t.Context(), []Conn{c}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 	_ = r.Stop()
 	if err := r.Stop(); err != nil {
 		t.Fatalf("second Stop: %v", err)
@@ -360,31 +334,12 @@ func TestRelayStopTwiceClosesOnce(t *testing.T) {
 	}
 }
 
-// TestRelayStartTwice checks a second Start spawns no extra readers, so
-// each frame is delivered exactly once.
-func TestRelayStartTwice(t *testing.T) {
-	a, b := newFakeConn(), newFakeConn()
-	r := NewRelay(t.Context(), []Conn{a, b}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
-	r.Start()
-	defer func() { _ = r.Stop() }()
-
-	a.in <- rawFrame(0x1, 0)
-	receive(t, b)
-	select {
-	case <-b.out:
-		t.Fatal("frame delivered twice")
-	case <-time.After(50 * time.Millisecond):
-	}
-}
-
 // TestRelayWriteFailureIsolated checks a member whose writes fail does not
 // stop delivery to the others.
 func TestRelayWriteFailureIsolated(t *testing.T) {
 	a, c := newFakeConn(), newFakeConn()
 	deaf := newFailingConn(nil, errors.New("write failed"), nil)
 	r := NewRelay(t.Context(), []Conn{a, deaf, c}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 	defer func() { _ = r.Stop() }()
 
 	frame := rawFrame(0x2, 0)
@@ -411,7 +366,6 @@ func TestRelayTapReportsBusTime(t *testing.T) {
 	r := NewRelay(t.Context(), []Conn{a, b}, bitrate, testQueueFrames, testRestart, func(at time.Time, _ int, _ [FrameSize]byte) {
 		ats <- at
 	})
-	r.Start()
 	defer func() { _ = r.Stop() }()
 
 	first, second := <-ats, <-ats
@@ -428,7 +382,6 @@ func TestRelayDropsPastAFullQueue(t *testing.T) {
 		a.in <- rawFrame(0x5, 0)
 	}
 	r := NewRelay(t.Context(), []Conn{a, b}, 1_000, 1, testRestart, nil)
-	r.Start()
 	receive(t, b)
 	if err := r.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
@@ -490,7 +443,6 @@ func TestRelayBusOffAttack(t *testing.T) {
 	})
 	stop := make(chan struct{})
 	outs := []<-chan [][FrameSize]byte{drain(attacker, stop), drain(victim, stop), drain(receiver, stop)}
-	r.Start()
 
 	preceding := rawFrame(0x001, 8, 1, 2, 3, 4, 5, 6, 7, 8)
 	deadline := time.After(time.Minute)

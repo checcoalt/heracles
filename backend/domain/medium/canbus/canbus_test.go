@@ -180,16 +180,6 @@ func expectFrame(t *testing.T, rec *frameRecorder, sender string) {
 	}
 }
 
-// expectNoFrame fails if the recorder sees a frame within a short window.
-func expectNoFrame(t *testing.T, rec *frameRecorder) {
-	t.Helper()
-	select {
-	case got := <-rec.got:
-		t.Fatalf("recorded %v before the relay was started", got)
-	case <-time.After(20 * time.Millisecond):
-	}
-}
-
 // twoBuses is bus 0 joining a and b, and bus 1 joining b and c.
 func twoBuses() []schema.Bus {
 	return []schema.Bus{
@@ -207,8 +197,7 @@ func newTestManager(host Medium, buses []schema.Bus, rec Recorder) *Manager {
 }
 
 // TestAttachCreatesInterfaceAndOpensSocketPerMember creates one interface and
-// one socket per member, numbered by bus, builds one relay per bus and
-// reports each bus wired.
+// one socket per member, numbered by bus, and reports each bus wired.
 func TestAttachCreatesInterfaceAndOpensSocketPerMember(t *testing.T) {
 	host := newFakeMedium()
 	mgr := newTestManager(host, twoBuses(), nil)
@@ -233,9 +222,6 @@ func TestAttachCreatesInterfaceAndOpensSocketPerMember(t *testing.T) {
 	}
 	if !reflect.DeepEqual(host.calls, want) {
 		t.Fatalf("calls = %+v, want %+v", host.calls, want)
-	}
-	if len(mgr.relays) != 2 {
-		t.Fatalf("relays = %d, want 2", len(mgr.relays))
 	}
 }
 
@@ -308,9 +294,6 @@ func TestAttachFailureRollsBack(t *testing.T) {
 					t.Fatalf("socket %d left open", i)
 				}
 			}
-			if len(mgr.relays) != 0 {
-				t.Fatalf("relays after a failed Attach = %d, want 0", len(mgr.relays))
-			}
 		})
 	}
 }
@@ -367,9 +350,6 @@ func TestTeardownReleasesInReverseOnce(t *testing.T) {
 			t.Fatalf("socket %d left open after Teardown", i)
 		}
 	}
-	if len(mgr.relays) != 0 {
-		t.Fatalf("relays after Teardown = %d, want 0", len(mgr.relays))
-	}
 
 	if err := mgr.Teardown(t.Context()); err != nil {
 		t.Fatalf("second Teardown: %v", err)
@@ -397,10 +377,9 @@ func TestTeardownReturnsReleaseError(t *testing.T) {
 	}
 }
 
-// TestRunStartsRelaysAndBlocksUntilCancelled carries no frame before Run,
-// carries a member's frame to the recorder while Run is active, and returns
-// nil once ctx is cancelled.
-func TestRunStartsRelaysAndBlocksUntilCancelled(t *testing.T) {
+// TestAttachedBusCarriesFrames carries a member's frame to the recorder as
+// soon as the bus is attached.
+func TestAttachedBusCarriesFrames(t *testing.T) {
 	host := newFakeMedium()
 	rec := newFrameRecorder()
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b"}}}
@@ -411,27 +390,7 @@ func TestRunStartsRelaysAndBlocksUntilCancelled(t *testing.T) {
 	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
 
 	host.conn(0).in <- [socketcan.FrameSize]byte{}
-	expectNoFrame(t, rec)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- mgr.Run(ctx) }()
 	expectFrame(t, rec, "a")
-
-	select {
-	case err := <-done:
-		t.Fatalf("Run returned %v before ctx was cancelled", err)
-	default:
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Run = %v, want nil after cancel", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Run did not return after ctx was cancelled")
-	}
 }
 
 // TestRemoveNodeBusesSelectsTheNodesBuses returns every bus the node is on
@@ -487,9 +446,6 @@ func TestRemoveNodeBusesSelectsTheNodesBuses(t *testing.T) {
 			if got := host.opsFor("remove"); !reflect.DeepEqual(got, tc.wantRemoved) {
 				t.Fatalf("removed = %+v, want %+v", got, tc.wantRemoved)
 			}
-			if len(mgr.relays) != 2-len(tc.wantBuses) {
-				t.Fatalf("relays left = %d, want %d", len(mgr.relays), 2-len(tc.wantBuses))
-			}
 		})
 	}
 }
@@ -543,9 +499,9 @@ func TestRemoveNodeBusesFailureKeepsItForTeardown(t *testing.T) {
 	}
 }
 
-// TestAttachBusesRewiresAndStartsBuses rebuilds a removed bus, every member
-// included, through the fresh namespaces, and starts its relay without Run.
-func TestAttachBusesRewiresAndStartsBuses(t *testing.T) {
+// TestAttachBusesRewiresBuses rebuilds a removed bus, every member included,
+// through the fresh namespaces, and it carries frames again.
+func TestAttachBusesRewiresBuses(t *testing.T) {
 	host := newFakeMedium()
 	rec := newFrameRecorder()
 	buses := []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b"}}}
@@ -626,9 +582,6 @@ func TestAttachBusesFailureReleasesThePartialBus(t *testing.T) {
 	}
 	if got := host.opsFor("remove")[before:]; !reflect.DeepEqual(got, []call{{"remove", "/ns/a2", "vcan0"}}) {
 		t.Fatalf("removed after a failed rebuild = %+v", got)
-	}
-	if len(mgr.relays) != 0 {
-		t.Fatalf("relays after a failed rebuild = %d, want 0", len(mgr.relays))
 	}
 	if err := mgr.Teardown(t.Context()); err != nil || len(host.opsFor("remove")) != before+1 {
 		t.Fatalf("Teardown after a failed rebuild released again: %v", err)

@@ -131,7 +131,6 @@ func TestRelayOverSocketPairs(t *testing.T) {
 	defer func() { _ = appA.Close(); _ = appB.Close() }()
 
 	r := NewRelay(t.Context(), []Conn{relayA, relayB}, testBitrate, testQueueFrames, testRestart, nil)
-	r.Start()
 
 	frame := rawFrame(0x321, 2, 0xbe, 0xef)
 	if err := appA.WriteFrame(frame); err != nil {

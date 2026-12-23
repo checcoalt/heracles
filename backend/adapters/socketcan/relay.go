@@ -7,9 +7,12 @@ package socketcan
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"heracles/backend/logging"
 )
@@ -37,8 +40,7 @@ type Tap func(at time.Time, from int, frame [FrameSize]byte)
 // Relay carries frames between a bus's members as a shared wire: one reader
 // per member queues into the arbiter, one deliverer writes each completed
 // frame to every receiving member and each controller event to its own
-// member. Start and Stop may race; mu serialises them and a Start after Stop
-// is a no-op.
+// member. It runs from NewRelay to Stop.
 type Relay struct {
 	conns []Conn
 	// logger is the logger of the context NewRelay ran in, used by the
@@ -51,7 +53,8 @@ type Relay struct {
 	// wake tells the delivery goroutine a frame was queued; capacity 1, so a
 	// burst coalesces into one wakeup.
 	wake chan struct{}
-	// done stops the delivery goroutine, which has no connection to close.
+	// done, closed by Stop before the connections, stops the delivery
+	// goroutine and marks a read error as the expected shutdown.
 	done chan struct{}
 	// tap, when set, is told every frame the bus carries.
 	tap Tap
@@ -59,23 +62,26 @@ type Relay struct {
 	// writes its slot, and Stop reads them after every reader exited.
 	drops []uint64
 
-	mu      sync.Mutex
-	started bool
-	stopped bool
-	wg      sync.WaitGroup
+	stop sync.Once
+	wg   sync.WaitGroup
 }
 
-// NewRelay returns a Relay over conns, one per bus member, for a bus running
+// precisePause bounds the waits the relay sleeps in the kernel: an idle Go
+// process wakes from a timer up to a millisecond late, several times a
+// frame's length at 500 kbit/s.
+const precisePause = 2 * time.Millisecond
+
+// NewRelay starts a Relay over conns, one per bus member, for a bus running
 // at bitrate bits per second where each member holds at most txQueueFrames
 // frames waiting to transmit and a bus-off controller restarts after
 // restart; tap, when not nil, is told every frame and controller event on
 // the bus. Callers guarantee every argument is positive (config validation
-// does). The relay logs through ctx's logger; it does not forward until
-// Start.
+// does). The relay owns conns until Stop, which must be called, and logs
+// through ctx's logger.
 func NewRelay(ctx context.Context, conns []Conn, bitrate, txQueueFrames int, restart time.Duration, tap Tap) *Relay {
 	logger := logging.FromContext(ctx, nil)
-	logging.Trace(ctx, logger, "relay created", "members", len(conns), "bitrate", bitrate, "tx_queue_frames", txQueueFrames, "restart", restart)
-	return &Relay{
+	logging.Trace(ctx, logger, "relay started", "members", len(conns), "bitrate", bitrate, "tx_queue_frames", txQueueFrames, "restart", restart)
+	r := &Relay{
 		conns:  conns,
 		logger: logger,
 		arb:    newArbiter(len(conns), bitrate, txQueueFrames, restart),
@@ -84,24 +90,11 @@ func NewRelay(ctx context.Context, conns []Conn, bitrate, txQueueFrames int, res
 		tap:    tap,
 		drops:  make([]uint64, len(conns)),
 	}
-}
-
-// Start launches one reader goroutine per member and the delivery
-// goroutine. A second call, or a call after Stop, does nothing.
-func (r *Relay) Start() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.started || r.stopped {
-		return
+	for i := range conns {
+		r.wg.Go(func() { r.read(i) })
 	}
-	r.started = true
-	for i := range r.conns {
-		r.wg.Add(1)
-		go r.read(i)
-	}
-	r.wg.Add(1)
-	go r.deliver()
-	r.trace("relay started", "members", len(r.conns))
+	r.wg.Go(r.deliver)
+	return r
 }
 
 // trace logs msg and args at TRACE through the relay's logger.
@@ -110,21 +103,22 @@ func (r *Relay) trace(msg string, args ...any) {
 }
 
 // read queues frames from member from until its connection errors, which is
-// the expected outcome once Stop closes it. A frame the bus cannot carry,
+// the expected outcome once Stop closes it. An interface its node takes down
+// fails one read and carries frames again once up. A frame the bus cannot carry,
 // one past a full transmit queue, or one written while the member is
 // bus-off, is dropped as a controller would.
 func (r *Relay) read(from int) {
-	defer r.wg.Done()
 	for {
 		frame, err := r.conns[from].ReadFrame()
+		if errors.Is(err, unix.ENETDOWN) {
+			r.logger.Debug("member interface down", "member", from)
+			continue
+		}
 		if err != nil {
-			// Stop sets stopped before closing, so an error after it is the expected shutdown
-			r.mu.Lock()
-			stopped := r.stopped
-			r.mu.Unlock()
-			if stopped {
+			select {
+			case <-r.done:
 				r.trace("forwarding stopped", "member", from)
-			} else {
+			default:
 				r.logger.Error("member connection failed, forwarding stopped", "member", from, "error", err)
 			}
 			return
@@ -158,7 +152,6 @@ func (r *Relay) drop(from int, reason error) {
 // changes on its own, writing every event to its members. A failed write to
 // one member does not stop the others.
 func (r *Relay) deliver() {
-	defer r.wg.Done()
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -167,6 +160,7 @@ func (r *Relay) deliver() {
 		now := time.Now()
 		events := r.arb.step(now)
 		next, pending := r.arb.nextEvent()
+		sending := r.arb.current != nil
 		r.arbMu.Unlock()
 
 		for _, ev := range events {
@@ -175,8 +169,14 @@ func (r *Relay) deliver() {
 
 		// Sleep until the bus next changes, or a new frame is queued
 		var tick <-chan time.Time
-		if pending {
-			timer.Reset(next.Sub(now))
+		if wait := next.Sub(now); sending && wait < precisePause {
+			// Nothing changes before the frame on the bus ends
+			pause := unix.NsecToTimespec(wait.Nanoseconds())
+			_ = unix.Nanosleep(&pause, nil) // cut short, the next round waits again
+			timer.Reset(0)
+			tick = timer.C
+		} else if pending {
+			timer.Reset(wait)
 			tick = timer.C
 		}
 		select {
@@ -204,16 +204,16 @@ func (r *Relay) broadcast(ev busEvent) {
 }
 
 // Stop ends delivery, closes every connection and waits for all goroutines;
-// queued frames are discarded. It returns the first close error. Safe
-// before, after or concurrently with Start; a second call does nothing.
+// queued frames are discarded. It returns the first close error; a second
+// call does nothing.
 func (r *Relay) Stop() error {
-	r.mu.Lock()
-	alreadyStopped := r.stopped
-	r.stopped = true
-	r.mu.Unlock()
-	if alreadyStopped {
-		return nil
-	}
+	var first error
+	r.stop.Do(func() { first = r.shutdown() })
+	return first
+}
+
+// shutdown is Stop's one run.
+func (r *Relay) shutdown() error {
 	close(r.done)
 
 	var first error
