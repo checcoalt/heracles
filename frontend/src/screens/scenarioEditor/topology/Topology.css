@@ -225,6 +225,21 @@
   bottom: auto;
 }
 
+/* The gap to the bar, as wide as the node: the pointer crossing it is still over the node. */
+.sc-topo-node:hover:has(> .sc-topo-node__actions)::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: var(--space-6);
+  content: '';
+}
+
+.sc-topo-node--actions-below:hover:has(> .sc-topo-node__actions)::before {
+  top: 100%;
+  bottom: auto;
+}
+
 /* Fanned signals: rendered in the top layer beside the node, named, then how many are left. */
 .sc-topo-node__fan {
   position: fixed;
@@ -666,20 +681,4 @@
 .sc-topo-bus__label--button:focus-visible {
   outline: var(--size-focus-width) solid var(--border-focus);
   outline-offset: var(--size-focus-offset);
-}
-
-/* An invisible bridge under the action bar, over the upper half of the gap, so the pointer keeps the
-   node's hover on its way up; the lower half stays clear for the top pins. */
-.sc-topo-node__actions::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  right: 0;
-  left: 0;
-  height: var(--space-3);
-}
-
-.sc-topo-node--actions-below .sc-topo-node__actions::after {
-  top: auto;
-  bottom: 100%;
 }

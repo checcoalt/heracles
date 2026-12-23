@@ -19,8 +19,6 @@ import { useFollowLayer } from './useFollowLayer';
 import { useHover } from './useHover';
 import './Topology.css';
 
-/** How long the actions stay after the pointer leaves the node, so it can reach them. */
-const HOVER_GRACE_MS = 300;
 /** Distance between the node edge and its fanned signal list, and viewport inset when clamping. */
 const FAN_GAP = 24;
 const FAN_PAD = 8;
@@ -157,10 +155,7 @@ export function TopologyNode({
 }: TopologyNodeProps) {
   const nodeRef = useRef<HTMLDivElement>(null);
   // The signal labels are inside the node's element, so the pointer over them is over the node.
-  const hover = useHover<true>({
-    owns: (el) => nodeRef.current?.contains(el) === true,
-    grace: HOVER_GRACE_MS,
-  });
+  const hover = useHover<true>({ owns: (el) => nodeRef.current?.contains(el) === true });
   const [focus, setFocus] = useState(false);
   const card = zoom === 'card';
   const deployed = status !== undefined;

@@ -58,3 +58,35 @@ test('the signal labels go when their selected node leaves the canvas', async ({
   await page.mouse.wheel(0, 2000);
   await expect(page.locator(FAN)).toBeHidden();
 });
+
+test('the pointer reaches the actions across the gap, and leaving the node drops them at once', async ({
+  page,
+}) => {
+  await open(page, EDITOR);
+  const body = await box(page, `${NODE} .sc-topo-node__body`);
+  const gear = page.locator(`${NODE} .sc-topo-node__actions`).getByRole('button', { name: 'Configure' });
+  const middle = [body.x + body.width / 2, body.y + body.height / 2] as const;
+  await page.mouse.move(...middle);
+  // Slowly and diagonally, from the middle of the node to the gear.
+  const to = await box(page, `${NODE} .sc-topo-node__actions button:last-child`);
+  for (let i = 1; i <= 10; i++) {
+    await page.mouse.move(
+      middle[0] + ((to.x + to.width / 2 - middle[0]) * i) / 10,
+      middle[1] + ((to.y + to.height / 2 - middle[1]) * i) / 10,
+    );
+    await page.waitForTimeout(50);
+    await expect(gear).toBeVisible({ timeout: 1 });
+  }
+  await page.mouse.move(...middle);
+  await page.mouse.move(middle[0], body.y + body.height + 60);
+  // Read in the page's next frame: a delay before hiding would still show them.
+  const left = await page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        requestAnimationFrame(() => {
+          done(document.querySelectorAll('.sc-topo-node__actions, .sc-topo-node__fan').length);
+        });
+      }),
+  );
+  expect(left).toBe(0);
+});
