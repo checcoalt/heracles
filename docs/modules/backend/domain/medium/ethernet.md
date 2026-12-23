@@ -78,7 +78,7 @@ flowchart TD
 
 An uncabled interface is present, up and addressed, and has no carrier, like a card with no cable in it. A cable takes the place of the uncabled interfaces at its ends, which are removed just before it is created, so the names never clash.
 
-`Attach` wires every link at the deploy, needs the namespace of every linked node, then fills the interfaces no link plugs into on each node it was given; on failure it removes everything it created. `AttachNode` wires one node again after it got a fresh namespace. It removes what the node had, wires the links whose two nodes are both in `netnsByNode`, and fills every other interface of those nodes. A link to a node that is down stays out until that node's own `AttachNode`. When a link fails, the links of that call are removed and their interfaces are left uncabled, so a node always has its interfaces. Both report each creation to the caller's `report` (`link a:eth1 - b:eth1 created`, `interface a:eth2 created, no cable`), which may be nil, and use the links as they are now, so a rewired node keeps any conditioning changed at run time. Each endpoint's egress is the direction leaving it: `AToB` on A, `BToA` on B.
+`Attach` wires every link at the deploy, needs the namespace of every linked node, then fills the interfaces no link plugs into on each node it was given; after a failure `Teardown` removes what it created. `AttachNode` wires one node again after it got a fresh namespace. It removes what the node had, wires the links whose two nodes are both in `netnsByNode`, and fills every other interface of those nodes. A link to a node that is down stays out until that node's own `AttachNode`. When a link fails, the links of that call are removed and their interfaces are left uncabled, so a node always has its interfaces. Both report each creation to the caller's `report` (`link a:eth1 - b:eth1 created`, `interface a:eth2 created, no cable`), which may be nil, and use the links as they are now, so a rewired node keeps any conditioning changed at run time. Each endpoint's egress is the direction leaving it: `AToB` on A, `BToA` on B.
 
 ### Conditioning a running link
 
@@ -115,7 +115,7 @@ sequenceDiagram
 - Only wired links (`schema.Link.Kind` is ethernet) are wired, conditioned or found by `LinkAt`.
 - The `Manager` keeps its own copy of the links; `Links` and `NodeLinks` return copies.
 - After `Attach`, `AttachNode` or `DetachNode`, every wired interface of every node in `netnsByNode` exists, cabled or not, except where the kernel refused one, which the error names. At most one ledger entry realises an endpoint.
-- A failed `Attach` leaves nothing behind, and a failed `AttachNode` none of its links; the error names the index of the failing link.
+- What a failed `Attach` created stays for `Teardown`, and a failed `AttachNode` leaves none of its links; the error names the index of the failing link.
 - The calls that create and remove interfaces run one at a time.
 - A linked node missing from `netnsByNode` is an error for `Attach`. `Condition` returns `ErrNoWiredLink` for an endpoint with no wired link, `ErrNotWired` for a link whose cable is out because a node is down, and wraps `ErrInvalidConditioning` around the netlink validation error of values the link cannot take. Any failed `Condition` leaves the link's stored conditioning unchanged.
 - Removals are best-effort and return the first error; what could not be removed stays on the ledger for `Teardown`.

@@ -53,7 +53,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Runner` | A `Manager` with a front that lives as long as the scenario: `Run` blocks until its context is cancelled, or returns the front's own failure. |
-| `Attacher` | A `Manager` that wires nodes once they exist, given every node's network namespace path. |
+| `Attacher` | A `Manager` that wires nodes once they exist, given every node's network namespace path. After a failure the caller calls `Teardown`. |
 | `Teardowner` | A `Manager` holding host resources that outlive a cancelled context; `Teardown` releases them best-effort. |
 | `GuestMounter` | A `Manager` that bind-mounts its guest-side surface (a socket or a directory) into some node containers. |
 | `Mount` | One bind mount: the `Manager`'s host path and the fixed path the guest-side runner expects. |

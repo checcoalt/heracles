@@ -108,7 +108,7 @@ func TestParseLinkConditioningEmpty(t *testing.T) {
 // TestParseLinkConditioningBounds checks the limits themselves are accepted.
 func TestParseLinkConditioningBounds(t *testing.T) {
 	sc, err := Parse([]byte(conditionedScenario(`
-      a_to_b: {delay: 4294967295us, jitter: 4294967295us, loss: 100, corrupt: 100, rate: 8}
+      a_to_b: {delay: 274877906880ns, jitter: 274877906880ns, loss: 100, corrupt: 100, rate: 8}
       b_to_a: {loss: 0.001}
 `)))
 	if err != nil {

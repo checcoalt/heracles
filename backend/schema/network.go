@@ -37,8 +37,8 @@ func (l Link) Kind() LinkKind {
 }
 
 // MaxConditioningDuration is the longest delay or jitter a direction may
-// impose: the most netem's microsecond fields hold.
-const MaxConditioningDuration = time.Duration(math.MaxUint32) * time.Microsecond
+// impose: the most netem's fields hold, which count 64 ns ticks.
+const MaxConditioningDuration = time.Duration(math.MaxUint32) * 64 * time.Nanosecond
 
 // Conditioning is what one direction of a wired link imposes on its frames.
 // Every field at its zero value means "none".

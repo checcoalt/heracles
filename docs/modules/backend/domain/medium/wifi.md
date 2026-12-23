@@ -140,7 +140,8 @@ sequenceDiagram
 host radio by its hwsim MAC, moves it into its node's namespace, finds it there by wiphy (the
 kernel may rename it), gives it the authored name and addressing, and starts the daemon of its
 role; it then reports the radio to the caller's `report` (`radio <node>:<iface> started as <role>`). A mesh radio becomes a mesh point while still down, so `wpa_supplicant` never cycles the link
-and drops its routes. If a radio fails, the daemons already started are stopped, newest first.
+and drops its routes. If a radio fails, the daemons already started are
+`Teardown`'s to stop, newest first.
 
 ### Rebuilding one node
 
@@ -164,7 +165,7 @@ the first error is returned.
 - **Host resources**, all through the ports: the `mac80211_hwsim` kernel module, the hwsim wiphys
   moved into node network namespaces, their interface names, MACs, addresses and routes, and one
   `hostapd` or `wpa_supplicant` process per radio that has a daemon.
-- **Logging.** The package does not log: every failure, a failed rollback included, is returned
+- **Logging.** The package does not log: every failure is returned
   to the session, which logs it; the adapters trace each host call.
 
 ## Invariants and errors
@@ -173,11 +174,10 @@ the first error is returned.
   radio at that index.
 - With an empty plan, `Active` is false and every `Manager` method is a no-op.
 - `Attach` checks a radio's preconditions (a station's access point in the plan, the host radio,
-  the node's namespace) before moving it; on any failure it stops the daemons it started and
-  returns an `attach wifi:` error naming the node and radio, joined with the rollback's error when
-  a daemon could not be stopped.
+  the node's namespace) before moving it; a failure is an `attach wifi:` error naming the node
+  and radio, and `Teardown` stops the daemons already started.
 - `Reapply` leaves the node with all its radios running or none; its errors start with
-  `reapply wifi:`. A failed rollback's error is joined to the returned one.
+  `reapply wifi:`. The error of a daemon it could not stop is joined to the returned one.
 - `Teardown` is best-effort and not cancelled by its context.
 - `HostLock` holds one non-empty scenario id: `Claim` is idempotent for the owner, fails with
   `ErrHostBusy` for another scenario, and refuses an empty id; `Release` by a non-owner is a no-op.
@@ -188,7 +188,7 @@ the first error is returned.
 
 - T1 and T2, in `plan_test.go`, `manager_test.go` and `hostlock_test.go`: the plan derivation, and
   the `Manager` against a fake `Driver` and `Links` that records the resulting host state, with
-  every failing step and its rollback.
+  every failing step and the teardown after it.
 - T4, in `manager_integration_test.go` (`//go:build integration`, root, `mac80211_hwsim`, `iw`,
   `hostapd`, `wpa_supplicant`): an access point and a station on real hwsim radios associate in
   each security mode.

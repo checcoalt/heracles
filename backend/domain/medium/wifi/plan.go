@@ -5,7 +5,6 @@ package wifi
 
 import (
 	"fmt"
-	"net"
 
 	"heracles/backend/schema"
 )
@@ -90,7 +89,6 @@ func BuildPlan(nodes []schema.Node, links []schema.Link) (Plan, error) {
 
 	// Collect the simulated radios; a real radio belongs to the hardware medium
 	for _, n := range nodes {
-		routes, routed := n.GatewayRoutes(nodes)
 		for _, i := range n.Interfaces {
 			if !i.Wireless() || i.RealRadio() {
 				continue
@@ -106,7 +104,7 @@ func BuildPlan(nodes []schema.Node, links []schema.Link) (Plan, error) {
 			}
 			// A monitor radio carries no IP traffic, and a gateway would raise
 			// it before iw retypes it, which needs it down
-			if routed && i.Radio.Role != schema.RadioRoleMonitor && inSubnet(i.Address, n.Gateway) {
+			if routes, routed := n.GatewayRoutes(i.Address, nodes); routed && i.Radio.Role != schema.RadioRoleMonitor {
 				spec.Gateway, spec.Routes = n.Gateway, routes
 			}
 			plan.Radios = append(plan.Radios, spec)
@@ -152,11 +150,4 @@ func linkRadios(radios []RadioSpec, index map[radioKey]int, l schema.Link) (a, b
 		return RadioSpec{}, RadioSpec{}, fmt.Errorf(
 			"wireless link between %q and %q is not a valid pairing (want one ap and one station, or two mesh)", l.A.Node, l.B.Node)
 	}
-}
-
-// inSubnet reports whether ip lies in the subnet of the CIDR address; an
-// empty or malformed address contains nothing.
-func inSubnet(address, ip string) bool {
-	_, subnet, err := net.ParseCIDR(address)
-	return err == nil && subnet.Contains(net.ParseIP(ip))
 }

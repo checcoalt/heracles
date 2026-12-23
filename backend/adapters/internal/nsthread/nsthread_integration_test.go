@@ -5,15 +5,16 @@ package nsthread
 import (
 	"errors"
 	"os"
+	"runtime"
 	"strconv"
 	"testing"
 
 	"github.com/vishvananda/netns"
 )
 
-// TestNewAndInIntegration creates a namespace, runs code inside it, returns
+// TestInIntegration runs code inside another namespace, returns
 // fn's error untouched, and leaves the caller's namespace unchanged. Needs root.
-func TestNewAndInIntegration(t *testing.T) {
+func TestInIntegration(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root")
 	}
@@ -23,9 +24,17 @@ func TestNewAndInIntegration(t *testing.T) {
 	}
 	defer func() { _ = before.Close() }()
 
-	created, err := New(t.Context())
+	const name = "heracles-it-nsthread"
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	_ = netns.DeleteNamed(name)
+	created, err := netns.NewNamed(name)
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		t.Fatalf("create netns: %v", err)
+	}
+	defer func() { _ = netns.DeleteNamed(name) }()
+	if err := netns.Set(before); err != nil {
+		t.Fatal(err)
 	}
 	defer func() { _ = created.Close() }()
 	path := "/proc/self/fd/" + strconv.Itoa(int(created))

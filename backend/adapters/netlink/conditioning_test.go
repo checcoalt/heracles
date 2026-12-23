@@ -1,6 +1,7 @@
 package netlink
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -58,9 +59,11 @@ func TestNetemAttrs(t *testing.T) {
 		t.Fatalf("netemAttrs() = %+v, want %+v", got, want)
 	}
 
-	// The largest valid duration fits the kernel field exactly
-	if m := micros(MaxDuration); m != ^uint32(0) {
-		t.Fatalf("micros(MaxDuration) = %d, want %d", m, ^uint32(0))
+	// The kernel counts 15.625 ticks a microsecond: the longest valid duration
+	// still fits its 32-bit field, and one second more would wrap
+	const ticksPerMicro = 15.625
+	if ticks := float64(micros(MaxDuration)) * ticksPerMicro; ticks > math.MaxUint32 || ticks+1e6*ticksPerMicro < math.MaxUint32 {
+		t.Fatalf("MaxDuration is %.0f ticks, want the most below %d", ticks, uint32(math.MaxUint32))
 	}
 }
 

@@ -103,13 +103,21 @@ func (n Node) HoldsHostHardware() bool {
 	return n.Hardware != nil || slices.ContainsFunc(n.Interfaces, Interface.RealRadio)
 }
 
-// GatewayRoutes returns the destinations n sends through its gateway, and
-// whether the gateway carries any. A node without egress sends it everything
+// InSubnet reports whether ip lies in the subnet of the CIDR address; an empty
+// or malformed address holds nothing.
+func InSubnet(address, ip string) bool {
+	_, subnet, err := net.ParseCIDR(address)
+	return err == nil && subnet.Contains(net.ParseIP(ip))
+}
+
+// GatewayRoutes returns the destinations n sends through its gateway over its
+// interface of the CIDR address, and whether there are any: the gateway must
+// lie in that interface's subnet. A node without egress sends it everything
 // (nil: the default route). A node granted egress keeps its default route on
 // the management network, so its gateway carries only the subnets of nodes
 // that n is not on itself, sorted. A node without a gateway sends nothing.
-func (n Node) GatewayRoutes(nodes []Node) ([]string, bool) {
-	if n.Gateway == "" {
+func (n Node) GatewayRoutes(address string, nodes []Node) ([]string, bool) {
+	if !InSubnet(address, n.Gateway) {
 		return nil, false
 	}
 	if n.Egress == nil || n.Egress.Mode == EgressNone {

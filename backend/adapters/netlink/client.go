@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"net"
 	"net/netip"
+	"slices"
+	"strings"
 	"time"
 
 	"heracles/backend/adapters/internal/nsthread"
@@ -38,9 +40,9 @@ func New(netemLimit uint32) *Client {
 	return &Client{netemLimit: netemLimit}
 }
 
-// Create realises spec: a veth pair whose ends are moved into their
-// namespaces, renamed, brought up, addressed and conditioned. On failure no
-// interface is left behind.
+// Create realises spec: a veth pair born with each end in its namespace, then
+// brought up, addressed and conditioned. On failure no interface is left
+// behind.
 func (c *Client) Create(ctx context.Context, spec LinkSpec) error {
 	err := c.create(ctx, spec)
 	logging.Trace(ctx, nil, "create link", "iface_a", spec.A.Iface, "netns_a", spec.A.Netns,
@@ -51,102 +53,84 @@ func (c *Client) Create(ctx context.Context, spec LinkSpec) error {
 	return nil
 }
 
-// create validates spec, then wires the pair from a scratch namespace, where
-// it is born so that each end keeps a low ifindex.
-func (c *Client) create(ctx context.Context, spec LinkSpec) error {
+// create validates spec, creates the pair, then configures each end.
+func (c *Client) create(ctx context.Context, spec LinkSpec) (err error) {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
 	if spec.conditioned() && c.netemLimit == 0 {
 		return errNoNetemLimit
 	}
-
-	// Open both endpoints' namespaces and the scratch one
-	nsA, err := openNetns(spec.A.Netns)
+	hA, err := handleAt(spec.A.Netns)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = nsA.Close() }()
+	defer hA.Close()
 	nsB, err := openNetns(spec.B.Netns)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = nsB.Close() }()
-	scratch, err := nsthread.New(ctx)
+	hB, err := nl.NewHandleAt(nsB)
 	if err != nil {
-		return fmt.Errorf("create scratch netns: %w", err)
-	}
-	defer func() { _ = scratch.Close() }()
-	h, err := nl.NewHandleAt(scratch)
-	if err != nil {
-		return fmt.Errorf("open handle on scratch netns: %w", err)
-	}
-	defer h.Close()
-
-	// Create the pair and place endpoint A
-	tmpA, tmpB := tempName(), tempName()
-	if err := addVeth(h, tmpA, tmpB); err != nil {
 		return err
 	}
-	if err := c.attach(ctx, h, scratch, tmpA, nsA, spec.A); err != nil {
-		cleanupIn(h, tmpA, tmpB)
+	defer hB.Close()
+
+	if err := addVeth(hA, nsB, spec); err != nil {
+		return err
+	}
+	// Deleting one end deletes its peer
+	defer func() {
+		if err != nil {
+			_ = removeEndpoint(spec.A)
+		}
+	}()
+	if err := c.configure(ctx, hA, spec.A); err != nil {
 		return fmt.Errorf("configure endpoint A: %w", err)
 	}
-
-	// Place endpoint B; deleting A deletes its peer wherever it sits
-	if err := c.attach(ctx, h, scratch, tmpB, nsB, spec.B); err != nil {
-		_ = removeEndpoint(spec.A)
-		cleanupIn(h, tmpB)
+	if err := c.configure(ctx, hB, spec.B); err != nil {
 		return fmt.Errorf("configure endpoint B: %w", err)
 	}
 	return nil
 }
 
-// addVeth creates through h a veth pair named tmpA and tmpB.
-func addVeth(h *nl.Handle, tmpA, tmpB string) error {
+// addVeth creates spec's pair in one request, through h on A's namespace: a
+// name already taken on either side fails it whole.
+func addVeth(h *nl.Handle, nsB netns.NsHandle, spec LinkSpec) error {
 	la := nl.NewLinkAttrs()
-	la.Name = tmpA
+	la.Name = spec.A.Iface
 	// NewVeth sets the peer's queue length; a zero one breaks raw-socket GOOSE
 	veth := nl.NewVeth(la)
-	veth.PeerName = tmpB
+	veth.PeerName, veth.PeerNamespace = spec.B.Iface, nl.NsFd(nsB)
+	// Validate parsed both MACs; an empty one leaves the kernel's choice
+	veth.HardwareAddr, _ = net.ParseMAC(spec.A.MAC)
+	veth.PeerHardwareAddr, _ = net.ParseMAC(spec.B.MAC)
 	if err := h.LinkAdd(veth); err != nil {
 		return fmt.Errorf("create veth: %w", err)
 	}
 	return nil
 }
 
-// attach places the interface tmp, found via src in srcNs, into ns as e.Iface,
-// then addresses and conditions it. A failure after placement deletes the
-// interface inside ns.
-func (c *Client) attach(ctx context.Context, src *nl.Handle, srcNs netns.NsHandle, tmp string, ns netns.NsHandle, e Endpoint) (err error) {
-	if err = placeInNetns(src, srcNs, tmp, ns, e.Iface, e.MAC); err != nil {
-		return err
-	}
-	h, err := nl.NewHandleAt(ns)
+// configure brings e's interface up through h, on its namespace, then
+// addresses, conditions and bridges it.
+func (c *Client) configure(ctx context.Context, h *nl.Handle, e Endpoint) error {
+	link, err := h.LinkByName(e.Iface)
 	if err != nil {
 		return err
 	}
-	defer h.Close()
-
-	// Undo the placement if a later step fails
-	defer func() {
-		if err != nil {
-			cleanupIn(h, e.Iface)
-		}
-	}()
-	moved, err := h.LinkByName(e.Iface)
-	if err != nil {
-		return err
+	if err := h.LinkSetUp(link); err != nil {
+		return fmt.Errorf("bring it up: %w", err)
 	}
-	if err = assignAddress(h, moved, e.Address, e.Gateway, e.Routes); err != nil {
+	if err := assignAddress(h, link, e.Address, e.Gateway, e.Routes); err != nil {
 		return err
 	}
 	if !e.Egress.IsZero() {
-		if err = c.condition(ctx, h, moved, e.Egress); err != nil {
+		if err := c.condition(ctx, h, link, e.Egress); err != nil {
 			return err
 		}
 	}
-	return joinBridge(h, moved, e.Bridge)
+	return joinBridge(h, link, e.Bridge)
 }
 
 // joinBridge attaches link to the bridge named name through h; an empty name
@@ -572,23 +556,32 @@ func macvlan(spec MacvlanSpec) error {
 	}
 	defer func() { _ = ns.Close() }()
 
-	// Create it on the host, then move it; remove it if the move fails
-	tmp := tempName()
+	h, err := nl.NewHandleAt(ns)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+
 	la := nl.NewLinkAttrs()
-	la.Name = tmp
+	la.Name, la.Namespace = spec.Iface, nl.NsFd(ns)
 	la.ParentIndex = parent.Attrs().Index
 	if err := host.LinkAdd(&nl.Macvlan{LinkAttrs: la, Mode: nl.MACVLAN_MODE_BRIDGE}); err != nil {
 		return fmt.Errorf("create macvlan over %q: %w", spec.Parent, err)
 	}
-	if err := placeInNetns(host, hostNs, tmp, ns, spec.Iface, ""); err != nil {
-		cleanupIn(host, tmp)
-		return fmt.Errorf("place macvlan in %q: %w", spec.Netns, err)
+	link, err := h.LinkByName(spec.Iface)
+	if err != nil {
+		return err
+	}
+	if err := h.LinkSetUp(link); err != nil {
+		return errors.Join(fmt.Errorf("bring it up: %w", err), h.LinkDel(link))
 	}
 	return nil
 }
 
 // MoveToNetns moves the host interface spec.HostName into spec.Netns as
-// spec.Iface. The host loses the port until MoveToHost returns it.
+// spec.Iface. The host loses the port until MoveToHost returns it. The port
+// carries its host name in its alias meanwhile, so it is recognised wherever
+// it ends up. On failure it is back on the host.
 func (c *Client) MoveToNetns(ctx context.Context, spec MoveSpec) error {
 	err := moveToNetns(spec)
 	logging.Trace(ctx, nil, "move interface into netns", "host", spec.HostName, "iface", spec.Iface, "netns", spec.Netns, "failed", err != nil)
@@ -598,11 +591,20 @@ func (c *Client) MoveToNetns(ctx context.Context, spec MoveSpec) error {
 	return nil
 }
 
-// moveToNetns validates spec, then places the host interface in the namespace.
-func moveToNetns(spec MoveSpec) error {
+// lentPrefix starts the alias of a host port lent to a node; its host name
+// follows.
+const lentPrefix = "heracles:"
+
+// moveToNetns validates spec, then lends the host port to the namespace.
+func moveToNetns(spec MoveSpec) (err error) {
 	if err := spec.Validate(); err != nil {
 		return err
 	}
+	h, err := handleAt(spec.Netns)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
 	ns, err := openNetns(spec.Netns)
 	if err != nil {
 		return err
@@ -613,7 +615,27 @@ func moveToNetns(spec MoveSpec) error {
 		return err
 	}
 	defer func() { host.Close(); _ = hostNs.Close() }()
-	return placeInNetns(host, hostNs, spec.HostName, ns, spec.Iface, "")
+
+	port, err := host.LinkByName(spec.HostName)
+	if err != nil {
+		return err
+	}
+	if err := host.LinkSetAlias(port, lentPrefix+spec.HostName); err != nil {
+		return fmt.Errorf("mark %q as lent: %w", spec.HostName, err)
+	}
+	// It travels under a name neither side can hold
+	travel := tempName()
+	if err := errors.Join(renameDown(host, port, travel), host.LinkSetNsFd(port, int(ns))); err != nil {
+		return errors.Join(err, restorePort(host, port, spec.HostName))
+	}
+	moved, err := h.LinkByName(travel)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(renameDown(h, moved, spec.Iface), h.LinkSetUp(moved)); err != nil {
+		return errors.Join(err, returnPort(h, moved, host, int(hostNs), spec))
+	}
+	return nil
 }
 
 // MoveToHost returns spec.Iface from spec.Netns to the host as spec.HostName,
@@ -629,8 +651,8 @@ func (c *Client) MoveToHost(ctx context.Context, spec MoveSpec) error {
 	return nil
 }
 
-// moveToHost validates spec, then renames the interface inside the namespace,
-// so the move never collides with a host interface, and moves it.
+// moveToHost validates spec, then returns the port from the namespace, or, when
+// that is gone, restores the one the kernel returned.
 func moveToHost(ctx context.Context, spec MoveSpec) error {
 	if err := spec.Validate(); err != nil {
 		return err
@@ -657,41 +679,62 @@ func moveToHost(ctx context.Context, spec MoveSpec) error {
 	}
 	defer h.Close()
 
-	// Clear promiscuity, rename, move
 	link, err := h.LinkByName(spec.Iface)
 	if err != nil {
 		return fmt.Errorf("find %q in %q: %w", spec.Iface, spec.Netns, err)
 	}
-	if err := h.SetPromiscOff(link); err != nil {
-		return fmt.Errorf("clear promiscuous mode of %q: %w", spec.Iface, err)
-	}
-	if err := renameDown(h, link, spec.HostName); err != nil {
-		return err
-	}
-	if err := h.LinkSetNsFd(link, int(hostNs)); err != nil {
-		// Keep the in-namespace name the rest of the scenario expects
-		if spec.HostName != spec.Iface {
-			_ = h.LinkSetName(link, spec.Iface)
-		}
-		return fmt.Errorf("return %q to the host namespace: %w", spec.Iface, err)
-	}
-	return nil
+	return returnPort(h, link, host, int(hostNs), spec)
 }
 
-// reclaimReturned restores spec.HostName, through host, on a port the kernel
-// returned to the host when its namespace died, and clears its promiscuous
-// mode.
-func reclaimReturned(host *nl.Handle, spec MoveSpec) error {
-	link, err := host.LinkByName(spec.HostName)
+// returnPort moves a lent port, seen through h, back to the host namespace
+// hostNs and restores it there through host. When the move fails it keeps the
+// name the rest of the scenario expects.
+func returnPort(h *nl.Handle, port nl.Link, host *nl.Handle, hostNs int, spec MoveSpec) error {
+	travel := tempName()
+	if err := errors.Join(renameDown(h, port, travel), h.LinkSetNsFd(port, hostNs)); err != nil {
+		return errors.Join(fmt.Errorf("return %q to the host namespace: %w", spec.HostName, err), renameDown(h, port, spec.Iface))
+	}
+	returned, err := host.LinkByName(travel)
 	if err != nil {
-		if link, err = host.LinkByName(spec.Iface); err != nil {
-			return fmt.Errorf("netns %q is gone and neither %q nor %q is on the host: %w", spec.Netns, spec.HostName, spec.Iface, err)
+		return err
+	}
+	return restorePort(host, returned, spec.HostName)
+}
+
+// reclaimReturned restores, through host, the port the kernel returned to the
+// host when its namespace died. The kernel keeps the name the port had in the
+// node, or invents one, so its alias tells which port it is.
+func reclaimReturned(host *nl.Handle, spec MoveSpec) error {
+	links, err := host.LinkList()
+	if err != nil {
+		return fmt.Errorf("list host links: %w", err)
+	}
+	i := slices.IndexFunc(links, func(l nl.Link) bool { return l.Attrs().Alias == lentPrefix+spec.HostName })
+	if i < 0 {
+		return fmt.Errorf("netns %q is gone and port %q did not come back to the host", spec.Netns, spec.HostName)
+	}
+	return restorePort(host, links[i], spec.HostName)
+}
+
+// restorePort gives a port back on the host its name, not promiscuous and no
+// longer marked as lent. Another lent port the kernel returned under that name
+// gives it up, and gets its own when it is restored.
+func restorePort(host *nl.Handle, port nl.Link, name string) error {
+	if err := host.SetPromiscOff(port); err != nil {
+		return fmt.Errorf("clear promiscuous mode of %q: %w", name, err)
+	}
+	if holder, err := host.LinkByName(name); err == nil && holder.Attrs().Index != port.Attrs().Index && strings.HasPrefix(holder.Attrs().Alias, lentPrefix) {
+		if err := renameDown(host, holder, tempName()); err != nil {
+			return err
 		}
 	}
-	if err := host.SetPromiscOff(link); err != nil {
-		return fmt.Errorf("clear promiscuous mode of %q: %w", link.Attrs().Name, err)
+	if err := renameDown(host, port, name); err != nil {
+		return err
 	}
-	return renameDown(host, link, spec.HostName)
+	if err := host.LinkSetAlias(port, ""); err != nil {
+		return fmt.Errorf("clear the mark of %q: %w", name, err)
+	}
+	return nil
 }
 
 // renameDown brings link down and renames it to name through h, unless it
@@ -706,6 +749,7 @@ func renameDown(h *nl.Handle, link nl.Link, name string) error {
 	if err := h.LinkSetName(link, name); err != nil {
 		return fmt.Errorf("rename %q to %q: %w", link.Attrs().Name, name, err)
 	}
+	link.Attrs().Name = name
 	return nil
 }
 
@@ -990,76 +1034,4 @@ func deleteInNetns(ref IfaceRef) error {
 		return fmt.Errorf("find %q in %q: %w", ref.Iface, ref.Netns, err)
 	}
 	return h.LinkDel(link)
-}
-
-// cleanupIn best-effort removes any of the named interfaces seen through h.
-func cleanupIn(h *nl.Handle, names ...string) {
-	for _, n := range names {
-		if l, err := h.LinkByName(n); err == nil {
-			_ = h.LinkDel(l)
-		}
-	}
-}
-
-// placeInNetns moves the interface name, found via src in srcNs, into ns,
-// renames it to iface, gives it mac when set and brings it up. A failure
-// after the move returns it to srcNs under its original name, so a claimed
-// host port is never destroyed or stranded.
-func placeInNetns(src *nl.Handle, srcNs netns.NsHandle, name string, ns netns.NsHandle, iface, mac string) (err error) {
-	h, err := nl.NewHandleAt(ns)
-	if err != nil {
-		return err
-	}
-	defer h.Close()
-	link, err := src.LinkByName(name)
-	if err != nil {
-		return err
-	}
-	if err = src.LinkSetNsFd(link, int(ns)); err != nil {
-		return err
-	}
-
-	// Return it to srcNs if a step below fails, under whichever name it holds
-	current := name
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, moveBack(h, current, name, srcNs))
-		}
-	}()
-	moved, err := h.LinkByName(name)
-	if err != nil {
-		return err
-	}
-	if err = h.LinkSetName(moved, iface); err != nil {
-		return err
-	}
-	current = iface
-
-	// Set the MAC while still down, as a driver may require
-	if mac != "" {
-		hw, perr := net.ParseMAC(mac)
-		if perr != nil {
-			return fmt.Errorf("mac %q: %w", mac, perr)
-		}
-		if err = h.LinkSetHardwareAddr(moved, hw); err != nil {
-			return fmt.Errorf("set mac %s on %q: %w", mac, iface, err)
-		}
-	}
-	return h.LinkSetUp(moved)
-}
-
-// moveBack renames the interface current, seen through h, to original and
-// moves it into ns; it undoes placeInNetns.
-func moveBack(h *nl.Handle, current, original string, ns netns.NsHandle) error {
-	link, err := h.LinkByName(current)
-	if err != nil {
-		return fmt.Errorf("roll back %q: %w", current, err)
-	}
-	if err := renameDown(h, link, original); err != nil {
-		return fmt.Errorf("roll back: %w", err)
-	}
-	if err := h.LinkSetNsFd(link, int(ns)); err != nil {
-		return fmt.Errorf("roll back %q: %w", original, err)
-	}
-	return nil
 }

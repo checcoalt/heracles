@@ -82,12 +82,12 @@ func (m *Manager) tap(bus schema.Bus, members []string) socketcan.Tap {
 }
 
 // Attach wires every bus with each member's namespace from netnsByNode and
-// reports it; a bus carries frames once wired. On any failure everything already wired is torn down, and a teardown failure is
-// joined to the returned error.
+// reports it; a bus carries frames once wired. The buses wired before a
+// failure are Teardown's to release.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	for i, bus := range m.buses {
 		if err := m.attachOne(ctx, i, bus, bus.Members, netnsByNode); err != nil {
-			return errors.Join(fmt.Errorf("bus %d: %w", i, err), m.Teardown(ctx))
+			return fmt.Errorf("bus %d: %w", i, err)
 		}
 		if report != nil {
 			report(fmt.Sprintf("CAN bus %s wired: %s", bus.Name, strings.Join(bus.Members, ", ")))

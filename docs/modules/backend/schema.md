@@ -25,7 +25,7 @@ classDiagram
         Actor bool
         +Interface(name) Interface
         +EffectiveMAC(iface) string
-        +GatewayRoutes(nodes) routes
+        +GatewayRoutes(address, nodes) routes
         +HoldsHostHardware() bool
         +RunsNodeRunner() bool
     }
@@ -115,7 +115,7 @@ The hash walks the names as UTF-16 code units, as JavaScript strings do, so the 
 
 ```mermaid
 flowchart TD
-    A["GatewayRoutes(nodes)"] --> B{Gateway set?}
+    A["GatewayRoutes(address, nodes)"] --> B{"gateway in the subnet of address?"}
     B -- no --> C["nil, false: no gateway route"]
     B -- yes --> D{"egress granted (internet or allowlist)?"}
     D -- no --> E["nil, true: the gateway is the default route"]

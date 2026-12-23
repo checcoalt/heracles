@@ -225,9 +225,9 @@ func TestAttachCreatesInterfaceAndOpensSocketPerMember(t *testing.T) {
 	}
 }
 
-// TestAttachFailureRollsBack leaves no interface, socket or relay behind
+// TestTeardownAfterAFailedAttach leaves no interface, socket or relay behind
 // when a member cannot be wired, whatever step fails.
-func TestAttachFailureRollsBack(t *testing.T) {
+func TestTeardownAfterAFailedAttach(t *testing.T) {
 	cases := []struct {
 		name        string
 		netns       map[string]string
@@ -283,6 +283,9 @@ func TestAttachFailureRollsBack(t *testing.T) {
 			if err == nil || err.Error() != tc.wantErr {
 				t.Fatalf("Attach error = %v, want %q", err, tc.wantErr)
 			}
+			if err := mgr.Teardown(t.Context()); err != nil {
+				t.Fatalf("Teardown: %v", err)
+			}
 			if got := host.opsFor("remove"); !reflect.DeepEqual(got, tc.wantRemoved) {
 				t.Fatalf("removed = %+v, want %+v", got, tc.wantRemoved)
 			}
@@ -306,7 +309,6 @@ func TestAttachReportsRollbackFailure(t *testing.T) {
 		remove string
 	}{
 		{name: "failing bus rollback", remove: key("/ns/b", "vcan1")},
-		{name: "earlier bus teardown", remove: key("/ns/a", "vcan0")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

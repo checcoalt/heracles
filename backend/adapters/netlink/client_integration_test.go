@@ -171,13 +171,9 @@ func TestCreateRemoveIntegration(t *testing.T) {
 	}
 }
 
-// TestCreateLeavesNoOrphanOnPostMoveFailure checks that a failure inside attach
-// after the interface has already been moved into its target namespace does
-// not leak it there. It forces that failure by pre-creating a link under the
-// name Create will try to assign, so the rename step collides only once the
-// move has already happened -- the case cleanupHost cannot see, since it only
-// searches the host namespace.
-func TestCreateLeavesNoOrphanOnPostMoveFailure(t *testing.T) {
+// TestCreateLeavesNoOrphanOnANameCollision checks a link whose name is taken
+// in a node's namespace is refused and leaves nothing behind.
+func TestCreateLeavesNoOrphanOnANameCollision(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("netlink integration test needs root")
 	}
@@ -224,8 +220,7 @@ func TestCreateLeavesNoOrphanOnPostMoveFailure(t *testing.T) {
 	}
 	defer nh.Close()
 
-	// Occupy the name Create will try to assign to endpoint A's interface, so
-	// LinkSetName fails after LinkSetNsFd has already moved it into nsA.
+	// Occupy the name Create will give endpoint A's interface
 	conflict := &nl.Dummy{LinkAttrs: nl.LinkAttrs{Name: "vetha"}}
 	if err := nh.LinkAdd(conflict); err != nil {
 		t.Fatalf("pre-create conflicting link: %v", err)
@@ -1235,6 +1230,106 @@ func TestBridgeRejoinIntegration(t *testing.T) {
 		}
 		if got := masterOf(t, nsA, "eth1"); got != br.Attrs().Index {
 			t.Errorf("step %d: master = %d, want vmbr0 (%d)", i, got, br.Attrs().Index)
+		}
+	}
+}
+
+// TestLentPortsComeBackByTheirOwnNameIntegration lends two host ports, each
+// under a name the other has on the host, to nodes that already hold those
+// names elsewhere, then kills both namespaces: every port comes back as
+// itself, whichever is reclaimed first. Dummies stand in for the ports; the
+// kernel destroys a dummy with its namespace, so the ports are moved out by
+// hand as it does for a physical device: under the name they had in the node,
+// or an invented one when that is taken.
+func TestLentPortsComeBackByTheirOwnNameIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netlink integration test needs root")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	orig, err := netns.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = netns.Set(orig); _ = orig.Close() }()
+
+	const portA, portB = "hercporta", "hercportb"
+	index := map[string]string{} // MAC by port
+	for _, port := range []string{portA, portB} {
+		if err := nl.LinkAdd(&nl.Dummy{LinkAttrs: nl.LinkAttrs{Name: port}}); err != nil {
+			t.Fatal(err)
+		}
+		link, err := nl.LinkByName(port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		index[port] = link.Attrs().HardwareAddr.String()
+	}
+	defer func() {
+		for _, port := range []string{portA, portB} {
+			if l, err := nl.LinkByName(port); err == nil {
+				_ = nl.LinkDel(l)
+			}
+		}
+	}()
+
+	c := New(1000)
+	names := []string{"heracles-it-lent-a", "heracles-it-lent-b"}
+	// Each port takes in its node the name the other has on the host, and its
+	// node already holds an interface with the port's own host name
+	moves := []MoveSpec{
+		{HostName: portA, Iface: portB, Netns: filepath.Join("/run/netns", names[0])},
+		{HostName: portB, Iface: portA, Netns: filepath.Join("/run/netns", names[1])},
+	}
+	for i, name := range names {
+		_ = netns.DeleteNamed(name)
+		h, err := netns.NewNamed(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = netns.DeleteNamed(name) }()
+		_ = h.Close()
+		if err := netns.Set(orig); err != nil {
+			t.Fatal(err)
+		}
+		if err := addDummyIn(moves[i].Netns, moves[i].HostName); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.MoveToNetns(t.Context(), moves[i]); err != nil {
+			t.Fatalf("MoveToNetns(%s): %v", moves[i].HostName, err)
+		}
+	}
+
+	// The namespaces die: the kernel gives the ports back
+	for i, name := range names {
+		h, err := handleAt(moves[i].Netns)
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, err := h.LinkByName(moves[i].Iface)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.LinkSetNsFd(link, int(orig)); err != nil {
+			t.Fatal(err)
+		}
+		h.Close()
+		if err := netns.DeleteNamed(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, move := range moves {
+		if err := c.MoveToHost(t.Context(), move); err != nil {
+			t.Fatalf("MoveToHost(%s): %v", move.HostName, err)
+		}
+	}
+	for port, mac := range index {
+		link, err := nl.LinkByName(port)
+		if err != nil {
+			t.Fatalf("port %s did not come back: %v", port, err)
+		}
+		if got := link.Attrs(); got.HardwareAddr.String() != mac || got.Alias != "" {
+			t.Errorf("port %s came back with MAC %s and alias %q, want %s and none", port, got.HardwareAddr, got.Alias, mac)
 		}
 	}
 }

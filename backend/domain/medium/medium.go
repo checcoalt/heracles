@@ -17,7 +17,8 @@ type Runner interface {
 // Attach is called once, after the nodes are deployed and before the scenario
 // runs, with every node's network namespace path; the Manager's own plan
 // decides which nodes it uses. It reports each resource it wires to report;
-// a nil report discards them.
+// a nil report discards them. After a failure the caller calls Teardown, which
+// releases what was wired before it.
 type Attacher interface {
 	Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error
 }

@@ -118,7 +118,7 @@ sequenceDiagram
             M->>R: StartAP
         end
     end
-    M-->>S: on failure, Teardown and the joined error
+    M-->>S: on failure, the error; the session calls Teardown
 ```
 
 The guards refuse a resource the host does not have, one carrying a default route, and the interface the control plane's listen address sits on; for a radio the guarded name is the interface its wiphy carries. A guard that cannot read the host fails the stage. The guards query `Host` with the stage's `ctx`, so the host probes trace through the logger it carries. `Attach` re-runs them because the host may have changed since `Prepare`, and reports each attachment once claimed: the host port and its mode, or the host radio and the access point it serves. A moved radio's interface is found by its wiphy, because the kernel renames it when the node already holds its host name; it is then renamed to the authored interface name.
@@ -137,7 +137,7 @@ The guards refuse a resource the host does not have, one carrying a default rout
 - With an empty plan, `Prepare`, `Attach` and `Teardown` do nothing and touch neither the host nor the drivers.
 - No resource is claimed unless the guards pass on the host as it is at `Attach`.
 - A passthrough port or a radio is held by one scenario at a time: another scenario's claim on it, whole or as a macvlan, fails until the holder tears down. Macvlans of several scenarios share a port, and a passthrough claim on that port fails until every one of them has torn down.
-- A failed `Attach` releases everything it had claimed; a release that fails during that rollback is joined to the returned error.
+- What a failed `Attach` claimed stays on the ledger until `Teardown`, which the session calls.
 - `Teardown` attempts every release, returns the first error, and is a no-op when called again.
 - Errors are prefixed with the stage (`prepare hardware:`, `attach hardware:`) and name the node and the resource.
 

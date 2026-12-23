@@ -67,19 +67,6 @@ func (f *fakePort) RemoveInNetns(_ context.Context, ref netlink.IfaceRef) error 
 	return f.record(fmt.Sprintf("remove %s@%s", ref.Iface, ref.Netns))
 }
 
-// releaseFailingPort is a fakePort whose RemoveInNetns always fails.
-type releaseFailingPort struct {
-	*fakePort
-}
-
-// RemoveInNetns records the call and fails.
-func (f releaseFailingPort) RemoveInNetns(ctx context.Context, ref netlink.IfaceRef) error {
-	if err := f.fakePort.RemoveInNetns(ctx, ref); err != nil {
-		return err
-	}
-	return errors.New("remove failed")
-}
-
 // fakeRadio is a scripted Radio recording its calls like fakePort.
 type fakeRadio struct {
 	calls       []string
@@ -529,9 +516,9 @@ func TestAttachAndTeardownWiredPort(t *testing.T) {
 	}
 }
 
-// TestAttachRollsBack checks a failed Attach returns its cause and releases
-// everything it had claimed, across nodes.
-func TestAttachRollsBack(t *testing.T) {
+// TestTeardownAfterAFailedAttach checks a failed Attach returns its cause, and
+// Teardown releases everything it had claimed, across nodes.
+func TestTeardownAfterAFailedAttach(t *testing.T) {
 	twoNodes := Plan{Attachments: []Attachment{
 		{Node: "first", Port: "enp3s0", Mode: schema.HardwareModeMacvlan, Links: []string{"eth0"}},
 		{Node: "second", Port: "enp4s0", Mode: schema.HardwareModeMacvlan, Links: []string{"eth0"}},
@@ -577,23 +564,14 @@ func TestAttachRollsBack(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("Attach error = %v, want one containing %q", err, tc.wantErr)
 			}
+			p.failOn = ""
+			if err := m.Teardown(t.Context()); err != nil {
+				t.Fatalf("Teardown: %v", err)
+			}
 			if !reflect.DeepEqual(p.calls, tc.want) {
 				t.Fatalf("calls = %v, want %v", p.calls, tc.want)
 			}
 		})
-	}
-}
-
-// TestAttachReportsARollbackFailure checks a release that fails during
-// rollback reaches the caller joined to the original cause, since the ledger
-// forgets it.
-func TestAttachReportsARollbackFailure(t *testing.T) {
-	p := releaseFailingPort{fakePort: &fakePort{failOn: "bridge"}}
-	m := newManager(p, healthyHost(), &fakeRadio{}, wiredPlan(schema.HardwareModeMacvlan))
-
-	err := m.Attach(t.Context(), map[string]string{"plc-real": nsOne}, nil)
-	if err == nil || !strings.Contains(err.Error(), "bridge: boom") || !strings.Contains(err.Error(), "remove failed") {
-		t.Fatalf("Attach error = %v, want the bridge failure joined to the failed release", err)
 	}
 }
 

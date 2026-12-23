@@ -133,6 +133,10 @@ func TestNodeGatewayRoutes(t *testing.T) {
 	none.Egress = &Egress{Mode: EgressNone}
 	noGateway := c2
 	noGateway.Gateway = ""
+	elsewhere := c2
+	elsewhere.Gateway = "10.10.10.1"
+	unaddressed := c2
+	unaddressed.Interfaces = []Interface{{Name: "eth1"}}
 
 	cases := map[string]struct {
 		node       Node
@@ -146,10 +150,12 @@ func TestNodeGatewayRoutes(t *testing.T) {
 		"allowlist egress routes only the scenario": {allowlist, scenario, []string{"10.10.10.0/24", "192.168.0.0/16"}, true},
 		"egress node with no foreign subnet":        {internet, []Node{internet}, nil, false},
 		"no gateway":                                {noGateway, scenario, nil, false},
+		"gateway on another subnet":                 {elsewhere, scenario, nil, false},
+		"interface without an address":              {unaddressed, scenario, nil, false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			routes, ok := tc.node.GatewayRoutes(tc.nodes)
+			routes, ok := tc.node.GatewayRoutes(tc.node.Interfaces[0].Address, tc.nodes)
 			if ok != tc.wantOK || !slices.Equal(routes, tc.wantRoutes) || (tc.wantRoutes == nil) != (routes == nil) {
 				t.Fatalf("GatewayRoutes() = %#v, %v; want %#v, %v", routes, ok, tc.wantRoutes, tc.wantOK)
 			}

@@ -284,9 +284,9 @@ func TestAttachConditionsEachDirection(t *testing.T) {
 	}
 }
 
-// TestAttachFailureRollsBack checks a failing link leaves no link of that
-// call behind, and the error names the failing link.
-func TestAttachFailureRollsBack(t *testing.T) {
+// TestTeardownAfterAFailedAttach checks a failing link is named in the error,
+// and Teardown removes the links wired before it.
+func TestTeardownAfterAFailedAttach(t *testing.T) {
 	longName := []schema.Link{{A: schema.Endpoint{Node: "a", Iface: "this-interface-name-is-far-too-long"}, B: schema.Endpoint{Node: "b", Iface: "eth1"}}}
 	unknownA := []schema.Link{{A: schema.Endpoint{Node: "ghost", Iface: "eth1"}, B: schema.Endpoint{Node: "b", Iface: "eth1"}}}
 	cases := []struct {
@@ -298,9 +298,9 @@ func TestAttachFailureRollsBack(t *testing.T) {
 		wantErr     string
 	}{
 		{"unknown A node creates nothing", unknownA, netnsFor("b"), 0, 0, `link 0: no network namespace for node "ghost"`},
-		{"unknown B node undoes the first link", twoLinks(), netnsFor("a", "b"), 0, 1, `link 1: no network namespace for node "c"`},
+		{"unknown B node leaves the first link", twoLinks(), netnsFor("a", "b"), 0, 1, `link 1: no network namespace for node "c"`},
 		{"invalid interface name creates nothing", longName, netnsFor("a", "b"), 0, 0, "link 0:"},
-		{"create failure undoes the first link", twoLinks(), netnsFor("a", "b", "c"), 2, 1, "link 1: create failed"},
+		{"create failure leaves the first link", twoLinks(), netnsFor("a", "b", "c"), 2, 1, "link 1: create failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -310,32 +310,10 @@ func TestAttachFailureRollsBack(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("Attach = %v, want an error containing %q", err, tc.wantErr)
 			}
-			if len(f.created) != tc.wantCreated || len(f.removed) != tc.wantCreated {
-				t.Fatalf("created %d, removed %d, want %d each", len(f.created), len(f.removed), tc.wantCreated)
-			}
-			// Nothing is left to tear down
-			if err := m.Teardown(t.Context()); err != nil || len(f.removed) != tc.wantCreated {
-				t.Fatalf("Teardown after rollback: err %v, removed %d", err, len(f.removed))
+			if err := m.Teardown(t.Context()); err != nil || len(f.created) != tc.wantCreated || len(f.removed) != tc.wantCreated {
+				t.Fatalf("Teardown: err %v, created %d, removed %d, want %d each", err, len(f.created), len(f.removed), tc.wantCreated)
 			}
 		})
-	}
-}
-
-// TestAttachRollbackFailureKeepsTheLinkForTeardown checks a link the
-// rollback cannot remove is reported with the error and removed again by
-// Teardown.
-func TestAttachRollbackFailureKeepsTheLinkForTeardown(t *testing.T) {
-	f := &fakeLinker{failCreate: map[int]bool{2: true}, failRemove: map[int]bool{1: true}}
-	m := NewManager(f, twoLinks(), nil, nil)
-	err := m.Attach(t.Context(), netnsFor("a", "b", "c"), nil)
-	if err == nil || !strings.Contains(err.Error(), "create failed") || !strings.Contains(err.Error(), "remove failed") {
-		t.Fatalf("Attach = %v, want both the create and the rollback error", err)
-	}
-	if err := m.Teardown(t.Context()); err != nil {
-		t.Fatalf("Teardown: %v", err)
-	}
-	if len(f.removed) != 2 || f.removed[1].A.Iface != "eth1" {
-		t.Fatalf("removed = %+v, want a.eth1 tried twice", f.removed)
 	}
 }
 
@@ -624,26 +602,6 @@ func TestNodeLinks(t *testing.T) {
 	}
 }
 
-// TestInSubnet checks the gateway match on the interface's subnet.
-func TestInSubnet(t *testing.T) {
-	cases := []struct {
-		name, address, ip string
-		want              bool
-	}{
-		{"inside the subnet", "10.0.0.1/24", "10.0.0.254", true},
-		{"outside the subnet", "10.0.0.1/24", "10.0.1.1", false},
-		{"no address", "", "10.0.0.1", false},
-		{"no gateway", "10.0.0.1/24", "", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := inSubnet(tc.address, tc.ip); got != tc.want {
-				t.Fatalf("inSubnet(%q, %q) = %v, want %v", tc.address, tc.ip, got, tc.want)
-			}
-		})
-	}
-}
-
 // TestConditioningBoundMatchesTheAdapter pins the scenario's longest delay to
 // what the netlink adapter can program, so a valid scenario never fails there.
 func TestConditioningBoundMatchesTheAdapter(t *testing.T) {
@@ -726,19 +684,23 @@ func TestAttachCreatesUncabledInterfaces(t *testing.T) {
 	f.want(t, "teardown", ns, map[string]string{})
 }
 
-// TestAttachUncabledFailureRollsBack checks an unplugged interface that
-// cannot be created undoes the links and interfaces of the same call.
-func TestAttachUncabledFailureRollsBack(t *testing.T) {
+// TestTeardownAfterAFailedUnpluggedInterface checks an unplugged interface
+// that cannot be created is named, and Teardown removes the rest.
+func TestTeardownAfterAFailedUnpluggedInterface(t *testing.T) {
 	nodes := append(spareNodes(), schema.Node{Name: "d", Interfaces: []schema.Interface{{Name: "bad0"}}})
 	f, ns := &fakeLinker{failUnplugged: "bad0"}, netnsFor("a", "b", "c", "d")
-	err := NewManager(f, twoLinks(), nodes, nil).Attach(t.Context(), ns, nil)
+	m := NewManager(f, twoLinks(), nodes, nil)
+	err := m.Attach(t.Context(), ns, nil)
 	if err == nil || !strings.Contains(err.Error(), "interface d:bad0") {
 		t.Fatalf("Attach = %v, want d:bad0's failure", err)
 	}
 	if len(f.unplugged) != 1 || len(f.created) != 2 {
 		t.Fatalf("created %d links and %d unplugged, want 2 and 1 before the failure", len(f.created), len(f.unplugged))
 	}
-	f.want(t, "rollback", ns, map[string]string{})
+	if err := m.Teardown(t.Context()); err != nil {
+		t.Fatalf("Teardown: %v", err)
+	}
+	f.want(t, "teardown", ns, map[string]string{})
 }
 
 // TestDetachAndReattachKeepsNeighbourInterfaces checks a node going away

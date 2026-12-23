@@ -8,7 +8,6 @@ package hardware
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -211,24 +210,13 @@ func (b *planBuilder) add(logical string, a Attachment) error {
 	return nil
 }
 
-// radioClaim returns what n's real-radio interface i becomes in n, with n's
-// gateway and its routes when the gateway lies in i's subnet.
+// radioClaim returns what n's real-radio interface i becomes in n.
 func radioClaim(n schema.Node, i schema.Interface, nodes []schema.Node) *RadioClaim {
 	claim := &RadioClaim{Iface: i.Name, MAC: i.MAC, Address: i.Address, Radio: *i.Radio}
-	if routes, routed := n.GatewayRoutes(nodes); routed && inSubnet(i.Address, n.Gateway) {
+	if routes, routed := n.GatewayRoutes(i.Address, nodes); routed {
 		claim.Gateway, claim.Routes = n.Gateway, routes
 	}
 	return claim
-}
-
-// inSubnet reports whether ip lies in the subnet of the CIDR address; false
-// for an empty or malformed address.
-func inSubnet(address, ip string) bool {
-	if address == "" {
-		return false
-	}
-	_, subnet, err := net.ParseCIDR(address)
-	return err == nil && subnet.Contains(net.ParseIP(ip))
 }
 
 // nodeIfaces returns, in declaration order, node's interfaces on wired links:
@@ -439,8 +427,8 @@ func (m *Manager) controlPlaneIface(ctx context.Context) (string, error) {
 // Attach claims every planned resource into its node's namespace, after the
 // ethernet medium created the links the bridges enslave. It re-runs the
 // lending guards, takes its resources in the host-wide Claims, then
-// attaches each node, reporting it; on any failure it releases everything
-// already claimed.
+// attaches each node, reporting it. What it claimed before a failure is
+// Teardown's to release.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	if !m.Active() {
 		return nil
@@ -458,10 +446,10 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 	for _, a := range m.plan.Attachments {
 		netns, ok := netnsByNode[a.Node]
 		if !ok {
-			return m.rollback(ctx, fmt.Errorf("attach hardware: no namespace for node %q", a.Node))
+			return fmt.Errorf("attach hardware: no namespace for node %q", a.Node)
 		}
 		if err := m.attachOne(ctx, a, netns, radios); err != nil {
-			return m.rollback(ctx, err)
+			return err
 		}
 		if report != nil {
 			report(attachedMessage(a))
@@ -476,12 +464,6 @@ func attachedMessage(a Attachment) string {
 		return fmt.Sprintf("host radio %s serves node %s as access point %s", a.Port, a.Node, a.Radio.Iface)
 	}
 	return fmt.Sprintf("host port %s claimed by node %s (%s)", a.Port, a.Node, a.Mode)
-}
-
-// rollback releases what a failed Attach claimed and returns cause joined to
-// any release error, since the ledger forgets a release that fails.
-func (m *Manager) rollback(ctx context.Context, cause error) error {
-	return errors.Join(cause, m.Teardown(ctx))
 }
 
 // attachOne claims one node's resource: a radio becomes its interface's

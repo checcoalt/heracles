@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/adapters/netlink` programs the kernel's networking for the scenario mediums through the netlink API (`vishvananda/netlink` and `vishvananda/netns`), with no external command. It creates the veth pairs that carry wired links between node namespaces and conditions each direction with netem; it lends real host ports to a node (a macvlan, a whole interface moved in and out, a bridge inside the node); it addresses and renames interfaces that other adapters placed; and it isolates the ports of a scenario's management bridge. It sits in the adapter layer and holds no domain logic: it validates its own specs and turns them into kernel calls. Its callers are `domain/medium/ethernet` (links and conditioning), `domain/medium/hardware` (host ports), `domain/medium/wifi` (radio addressing and renaming) and `domain/deployment` (management bridge isolation and the host veth of a node). It calls the kernel, and [nsthread](internal/nsthread.md) for the scratch namespace where veth pairs are born. Every operation is traced at `TRACE` on the logger its context carries, with `failed=true` on error; the error goes back to the caller, which logs the outcome (see [logging](../logging.md)).
+`backend/adapters/netlink` programs the kernel's networking for the scenario mediums through the netlink API (`vishvananda/netlink` and `vishvananda/netns`), with no external command. It creates the veth pairs that carry wired links between node namespaces and conditions each direction with netem; it lends real host ports to a node (a macvlan, a whole interface moved in and out, a bridge inside the node); it addresses and renames interfaces that other adapters placed; and it isolates the ports of a scenario's management bridge. It sits in the adapter layer and holds no domain logic: it validates its own specs and turns them into kernel calls. Its callers are `domain/medium/ethernet` (links and conditioning), `domain/medium/hardware` (host ports), `domain/medium/wifi` (radio addressing and renaming) and `domain/deployment` (management bridge isolation and the host veth of a node). It calls the kernel, and [nsthread](internal/nsthread.md) to change a device from inside its namespace. Every operation is traced at `TRACE` on the logger its context carries, with `failed=true` on error; the error goes back to the caller, which logs the outcome (see [logging](../logging.md)).
 
 
 ## Data model
@@ -79,16 +79,17 @@ Every spec has a `Validate` that checks interface names against the kernel's rul
 ```mermaid
 flowchart TD
     v{"Validate, netem queue configured"} -- fails --> e0["error, nothing created"]
-    v -- ok --> open["open both namespaces, create a scratch namespace"]
-    open --> veth["add the veth pair under temporary names"]
-    veth --> a{"attach A: move, rename, MAC, up, address, condition"}
-    a -- fails --> ra["delete what A placed and the pair"] --> e1["error"]
-    a -- ok --> b{"attach B"}
-    b -- fails --> rb["delete A, which deletes its peer"] --> e2["error"]
+    v -- ok --> open["open both namespaces"]
+    open --> veth{"add the veth pair, each end in its namespace with its name and MAC"}
+    veth -- "a name is taken" --> e0
+    veth -- ok --> a{"configure A: up, address, condition"}
+    a -- fails --> rb["delete A, which deletes its peer"] --> e2["error"]
+    a -- ok --> b{"configure B"}
+    b -- fails --> rb
     b -- ok --> done["link up"]
 ```
 
-The pair is born in a fresh scratch namespace, so neither end takes a name or an ifindex in the host namespace; closing the scratch namespace destroys anything left in it. Each end is moved into its node's namespace, renamed, given its MAC while still down, brought up, addressed and, when its egress is conditioned, conditioned. A failure at any step leaves no interface behind. `Remove` deletes both endpoints and their taps; an interface or a namespace already gone counts as removed, and both ends are tried, because a capture socket can keep a namespace alive after its path vanished.
+The pair is born with each end in its node's namespace, under its final name and MAC, so neither ever takes a name or an ifindex in the host namespace. Each end is then brought up, addressed and, when its egress is conditioned, conditioned. A failure at any step leaves no interface behind. `Remove` deletes both endpoints and their taps; an interface or a namespace already gone counts as removed, and both ends are tried, because a capture socket can keep a namespace alive after its path vanished.
 
 ### An interface with no cable
 
@@ -108,7 +109,7 @@ netem acts on egress only, so each direction is conditioned on the endpoint it l
 
 ### Lending a host port
 
-A macvlan is created on the host under a temporary name, then moved into the node; a passthrough port is moved whole. Both are placed by the same step, which renames the interface inside the node and brings it up; if that step fails after the move, it renames the interface back and returns it to its source namespace, so a host port is never destroyed or stranded. `Bridge` joins the claimed port with the node's link veths, each member up and explicitly promiscuous, since some USB NIC drivers miss the promiscuity the bridge requests. `MoveToHost` clears promiscuous mode, renames the port to its host name inside the node, then moves it out; when the node's namespace is already gone, the kernel has returned the port, and `MoveToHost` only restores its name.
+A macvlan is born in the node. A passthrough port is moved whole: it travels under a random name, so a name in use on either side never stops it, is renamed inside the node and brought up; if that fails, it goes back to the host under its own name, so a host port is never destroyed or stranded. While lent it carries its host name in its alias, `heracles:<name>`, which replaces any alias it had. `Bridge` joins the claimed port with the node's link veths, each member up and explicitly promiscuous, since some USB NIC drivers miss the promiscuity the bridge requests. `MoveToHost` moves the port out, then clears its promiscuous mode and its alias and restores its name. When the node's namespace is already gone, the kernel has returned the port under the name it had in the node, or an invented one, and `MoveToHost` finds it by its alias; another lent port holding the name gives it up until its own return.
 
 ### Management bridge
 
@@ -131,5 +132,5 @@ A macvlan is created on the host under a temporary name, then moved into the nod
 ## Tests
 
 - T1: `spec_test.go`, `conditioning_test.go` and `links_test.go` cover spec validation, the netlink objects conditioning installs, and the pure helpers (temporary names, bridge and address lookups, routes, counters); `client_test.go` checks, without privileges, that every method refuses bad input and that a missing namespace fails or counts as removed.
-- T4: `client_integration_test.go` (`//go:build integration`, root) runs real links with addresses and routes, rollback after a post-move failure, conditioning with traffic and the tap, the uncabled interface (address, MAC, no carrier, nothing left behind, replaced by a cable), joining a bridge again, hardware attachment, bridge port isolation, and removal after the namespace path vanished.
+- T4: `client_integration_test.go` (`//go:build integration`, root) runs real links with addresses and routes, nothing left behind by a name already taken, conditioning with traffic and the tap, the uncabled interface (address, MAC, no carrier, nothing left behind, replaced by a cable), joining a bridge again, hardware attachment, two lent ports coming back under each other's names, bridge port isolation, and removal after the namespace path vanished.
 - `client.go` holds only kernel calls; its success paths run only in T4.

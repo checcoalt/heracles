@@ -5,7 +5,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
 )
 
@@ -34,19 +33,6 @@ func TestInSkipsFnWhenEnterIsRefused(t *testing.T) {
 	err := In(t.Context(), "/proc/self/ns/net", func() error { ran = true; return nil })
 	if !errors.Is(err, unix.EPERM) || ran {
 		t.Fatalf("In(own netns) = %v, ran=%v; want EPERM and fn not run", err, ran)
-	}
-}
-
-// TestNewReturnsNoneWhenCreateIsRefused returns the refused unshare and no
-// open handle.
-func TestNewReturnsNoneWhenCreateIsRefused(t *testing.T) {
-	skipAsRoot(t)
-	h, err := New(t.Context())
-	if !errors.Is(err, unix.EPERM) || h.IsOpen() {
-		t.Fatalf("New() = %v, %v; want EPERM and a closed handle", h, err)
-	}
-	if !h.Equal(netns.None()) {
-		t.Fatalf("New() handle = %v; want netns.None()", h)
 	}
 }
 
@@ -140,25 +126,5 @@ func TestOnLockedThread(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestOpenCurrent opens the calling thread's namespace into the handle, and
-// leaves the handle alone when the open fails with EMFILE.
-func TestOpenCurrent(t *testing.T) {
-	h := netns.None()
-	if err := openCurrent(&h)(); err != nil || !h.IsOpen() {
-		t.Fatalf("openCurrent() = %v, handle %v; want an open handle", err, h)
-	}
-	_ = h.Close()
-
-	failed := netns.None()
-	withNoFreeDescriptor(t, func() {
-		if err := openCurrent(&failed)(); !errors.Is(err, unix.EMFILE) {
-			t.Errorf("openCurrent() with no free descriptor = %v; want EMFILE", err)
-		}
-	})
-	if !failed.Equal(netns.None()) {
-		t.Fatalf("handle after a failed open = %v; want netns.None()", failed)
 	}
 }

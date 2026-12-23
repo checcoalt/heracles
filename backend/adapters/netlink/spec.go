@@ -19,8 +19,9 @@ var ifacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 // maxIfaceLen is the kernel's interface-name limit: IFNAMSIZ less its NUL.
 const maxIfaceLen = 15
 
-// MaxDuration is the largest delay or jitter netem's microsecond fields can hold.
-const MaxDuration = time.Duration(math.MaxUint32) * time.Microsecond
+// MaxDuration is the largest delay or jitter netem's fields can hold: they
+// count 64 ns ticks.
+const MaxDuration = time.Duration(math.MaxUint32) * 64 * time.Nanosecond
 
 // IfaceRef names one interface inside one network namespace.
 type IfaceRef struct {
@@ -143,7 +144,7 @@ func (c Conditioning) IsZero() bool {
 // validate reports the first reason c could not be programmed into a netem
 // qdisc, or nil; subject prefixes the message.
 func (c Conditioning) validate(subject string) error {
-	// Durations must fit netem's unsigned microsecond fields
+	// Durations must fit netem's unsigned fields
 	if c.Delay < 0 || c.Delay > MaxDuration {
 		return fmt.Errorf("%s: delay %s outside [0, %s]", subject, c.Delay, MaxDuration)
 	}

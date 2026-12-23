@@ -370,8 +370,8 @@ func TestManagerAttachCarriesTheAccessPointSettings(t *testing.T) {
 	}
 }
 
-// TestManagerAttachFailures checks each failing step is reported, that the
-// daemons already started are stopped newest first, and that a radio failing
+// TestManagerAttachFailures checks each failing step is reported, that Teardown
+// stops the daemons already started newest first, and that a radio failing
 // a precondition is never moved.
 func TestManagerAttachFailures(t *testing.T) {
 	noAssociation := fourRolePlan()
@@ -418,32 +418,14 @@ func TestManagerAttachFailures(t *testing.T) {
 			if err == nil || !strings.HasPrefix(err.Error(), "attach wifi: ") || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("Attach = %v, want an attach wifi error containing %q", err, tc.wantErr)
 			}
-			if !slices.Equal(radio.stopped, tc.wantStopped) {
-				t.Fatalf("stopped = %v, want %v", radio.stopped, tc.wantStopped)
-			}
 			if len(radio.moved) != tc.wantMoved {
 				t.Fatalf("moved = %v, want %d radios moved", radio.moved, tc.wantMoved)
 			}
 
-			// The rollback emptied the ledger: Teardown stops nothing more
-			radio.stopped = nil
-			if err := w.Teardown(t.Context()); err != nil || len(radio.stopped) != 0 || !radio.unloaded {
-				t.Fatalf("Teardown = %v, stopped = %v, unloaded = %v; want nil, none, true", err, radio.stopped, radio.unloaded)
+			if err := w.Teardown(t.Context()); err != nil || !slices.Equal(radio.stopped, tc.wantStopped) || !radio.unloaded {
+				t.Fatalf("Teardown = %v, stopped = %v, unloaded = %v; want nil, %v, true", err, radio.stopped, radio.unloaded, tc.wantStopped)
 			}
 		})
-	}
-}
-
-// TestManagerAttachReportsARollbackFailure checks a daemon the rollback
-// could not stop is reported along with the failure that triggered it.
-func TestManagerAttachReportsARollbackFailure(t *testing.T) {
-	stopErr := errors.New("stop refused")
-	radio := &fakeRadio{discovered: hostRadios(2), startStationErr: errFakeRadio, stopErr: stopErr}
-	w := NewManager(radio, radio, apStationPlan(), testWait)
-
-	err := w.Attach(t.Context(), apStationNetns, nil)
-	if !errors.Is(err, errFakeRadio) || !errors.Is(err, stopErr) {
-		t.Fatalf("Attach = %v, want both the station failure and the rollback failure", err)
 	}
 }
 

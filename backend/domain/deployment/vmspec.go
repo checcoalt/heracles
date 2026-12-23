@@ -237,7 +237,7 @@ func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dn
 			MAC:         node.EffectiveMAC(iface),
 			HostAddress: host,
 		}
-		if node.Gateway != "" && !gatewaySet && inSubnet(iface.Address, node.Gateway) {
+		if !gatewaySet && schema.InSubnet(iface.Address, node.Gateway) {
 			vi.Gateway, gatewaySet = node.Gateway, true
 		}
 		out = append(out, vi)
@@ -271,13 +271,6 @@ func linkedPeers(node schema.Node, nodes []schema.Node, links []schema.Link) (ma
 		peers[local.Iface], _ = byName[peer.Node].Interface(peer.Iface)
 	}
 	return peers, nil
-}
-
-// inSubnet reports whether the bare IPv4 address ip lies in the subnet of
-// the CIDR address.
-func inSubnet(address, ip string) bool {
-	_, subnet, err := net.ParseCIDR(address)
-	return err == nil && subnet.Contains(net.ParseIP(ip))
 }
 
 // endpointFor returns the node's own endpoint and its peer on a link, and false

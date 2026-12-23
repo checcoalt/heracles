@@ -96,8 +96,8 @@ func (w *Manager) Prepare(ctx context.Context) error {
 }
 
 // Attach places every planned radio in its node's namespace, taken from
-// netnsByNode, starts its daemon and reports it. On failure it stops the
-// daemons it started.
+// netnsByNode, starts its daemon and reports it. The daemons it
+// started before a failure are Teardown's to stop.
 func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	if !w.Active() {
 		return nil
@@ -108,8 +108,7 @@ func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 	}
 	for _, r := range w.plan.Radios {
 		if err := w.attachOne(ctx, r, byMAC, netnsByNode); err != nil {
-			// A daemon the rollback could not stop is reported with the cause
-			return fmt.Errorf("attach wifi: %w", errors.Join(err, w.ledger.ReleaseAll(ctx)))
+			return fmt.Errorf("attach wifi: %w", err)
 		}
 		w.ledger.Add(medium.Resource{Release: func(ctx context.Context) error {
 			return w.driver.StopDaemon(ctx, r.Node, r.Name)
