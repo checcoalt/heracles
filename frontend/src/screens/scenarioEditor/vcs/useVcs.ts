@@ -83,13 +83,6 @@ export function useVcs(calls: VcsCalls, { pollMs, onSourcesChange }: UseVcsOptio
           return undefined;
         }),
       onPull: () => write((v) => calls.pull(v)),
-      onReconcile: async () => {
-        try {
-          return await calls.reconcile();
-        } finally {
-          reload();
-        }
-      },
       onPush: () =>
         write(async (v) => {
           await calls.push(v);

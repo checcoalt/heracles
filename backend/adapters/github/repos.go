@@ -316,6 +316,6 @@ func parseTree(body []byte) (Tree, error) {
 // restGet sends an authenticated REST GET and returns the body of a 200,
 // read up to maxBytes; every other answer becomes a typed error.
 func (c *Client) restGet(ctx context.Context, accessToken, endpoint string, maxBytes int64) ([]byte, error) {
-	body, _, err := c.restCall(ctx, accessToken, http.MethodGet, endpoint, nil, responseLimits{maxBytes: maxBytes}, http.StatusOK)
+	body, err := c.restCall(ctx, accessToken, http.MethodGet, endpoint, nil, responseLimits{maxBytes: maxBytes}, http.StatusOK)
 	return body, err
 }

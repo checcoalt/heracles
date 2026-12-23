@@ -61,11 +61,6 @@ export interface VcsRemote {
   ahead: number;
   /** Commits on GitHub that are not here. */
   behind: number;
-  /**
-   * A push or a pull request creation that ended without a known outcome: it may have reached
-   * GitHub. Until it is verified, another one is refused.
-   */
-  uncertain?: 'push' | 'pull request';
 }
 
 /** The version control state of a scenario; mirrors `heracles.v1.VersionControlStatus`. */
@@ -164,11 +159,6 @@ export interface VcsCalls {
   pull: (view: VcsView) => Promise<SourcesChange>;
   /** Re-reads what a push sends, then pushes exactly that (PreviewPush, Push). */
   push: (view: VcsView) => Promise<void>;
-  /**
-   * Asks GitHub what became of an uncertain push or pull request creation (ReconcilePush,
-   * ReconcileGitHubPullRequest), and resolves to what it found, in a sentence.
-   */
-  reconcile: () => Promise<string>;
   /** Stages a commit of the saved sources (PrepareCommit), with the secrets in clear when asked. */
   prepare: (view: VcsView, includeSecrets: boolean) => Promise<Preparation & SourcesChange>;
   commit: (preparationId: string, message: string) => Promise<CommitResult>;

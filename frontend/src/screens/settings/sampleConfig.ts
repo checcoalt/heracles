@@ -113,8 +113,6 @@ const SAVED: Record<string, string | string[]> = {
   'github.remote_operation_timeout': '300s',
   'github.remote_stale_after': '15m',
   'github.remote_message_max_bytes': '512',
-  'github.pull_request_page_size': '100',
-  'github.pull_request_max_pages': '10',
   'github.pull_request_response_max_bytes': '4194304',
   'github.pull_request_max_files': '3000',
   'github.pull_request_diff_max_bytes': '1048576',

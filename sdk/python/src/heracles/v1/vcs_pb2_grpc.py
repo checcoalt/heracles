@@ -387,7 +387,8 @@ class VersionControlServiceServicer:
         """SetPublication chooses where the selected branch is pushed: the base
         repository or an existing fork in its network, verified on GitHub. It
         writes a new binding state and forgets the previous publication's
-        remote state; refused while a push awaits verification (PUSH_PENDING).
+        remote state; refused while a push or a pull request is being
+        sent (REMOTE_OPERATION_PENDING).
         Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -425,8 +426,7 @@ class VersionControlServiceServicer:
         (nothing sent), PUSH_REJECTED when GitHub refused it (certain),
         BRANCH_PROTECTED when it refused it because the branch is protected
         (certain too), PUSH_UNCERTAIN when it failed after being sent (it may
-        have been applied; every later push is PUSH_PENDING until ReconcilePush
-        verifies the remote). Never a deletion, never a commit made here, never
+        have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
         a merge, rebase, or reset. Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -434,9 +434,8 @@ class VersionControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ReconcilePush(self, request, context):
-        """ReconcilePush verifies a pending push by fetching its branch: published,
-        or not published (a new push may go ahead). When GitHub cannot be
-        reached the push stays uncertain. Session and CSRF.
+        """ReconcilePush is deprecated and answers UNIMPLEMENTED: an uncertain push
+        is settled by the next PreviewPush.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -468,8 +467,8 @@ class VersionControlServiceServicer:
         """PreviewGitHubPullRequest reads what a pull request from the work branch
         of the publication repository to the base branch of the base repository
         would propose, creating nothing: both repositories re-verified by id,
-        the branches' commits observed on GitHub, the pair's open, closed, and
-        merged pull requests, and -- once the work is published and fetched --
+        the branches' commits observed on GitHub, the pair's open pull
+        request, and -- once the work is published and fetched --
         the proposal's commits and its changes across the whole repository,
         computed with the pull request's merge-base semantics. A proposal that
         cannot be created from here carries the reason in blocked. Session
@@ -484,18 +483,16 @@ class VersionControlServiceServicer:
         the title and description the user confirmed. The branches are re-read
         first (PREVIEW_STALE when they moved), an open pull request of the pair
         is reused instead of duplicated, and a creation whose outcome is unknown
-        is PULL_REQUEST_UNCERTAIN and blocks another until
-        ReconcileGitHubPullRequest settles it. Never retried by the backend.
-        Session and CSRF.
+        is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
+        by the backend. Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def ReconcileGitHubPullRequest(self, request, context):
-        """ReconcileGitHubPullRequest settles a creation recorded as pending by
-        searching the pair's pull requests: found, or not created (a new
-        creation may go ahead). Session and CSRF.
+        """ReconcileGitHubPullRequest is deprecated and answers UNIMPLEMENTED: an
+        uncertain creation is settled by the next CreateGitHubPullRequest.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -505,7 +502,7 @@ class VersionControlServiceServicer:
         """InspectRemoval reports what deleting or unlinking a scenario would put
         at risk -- uncommitted changes, local branches with the commits only
         this installation holds, the remote state and its reliability, remote
-        operations still to verify -- and the token that confirms exactly this
+        operations being sent -- and the token that confirms exactly this
         state to ManagementService.Delete or UnlinkScenario.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)

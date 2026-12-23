@@ -390,15 +390,4 @@ describe('VersionControlPanel push', () => {
     expect(onPrepareCommit).toHaveBeenCalledWith(true);
     expect(within(screen.getByRole('dialog')).getByText('This commit holds secrets in clear')).toBeTruthy();
   });
-
-  it('warns of a push that may not have reached GitHub and verifies it', async () => {
-    const remote = AHEAD_WITH_CHANGES.remote;
-    if (!remote) throw new Error('sample without a remote');
-    const onReconcile = vi.fn(() => Promise.resolve('The push reached GitHub.'));
-    renderPanel({ ...AHEAD_WITH_CHANGES, remote: { ...remote, uncertain: 'push' } }, { onReconcile });
-    expect(screen.getByText('The last push may not have reached GitHub.')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Verify on GitHub' }));
-    expect(onReconcile).toHaveBeenCalledOnce();
-    expect(await screen.findByText('The push reached GitHub.')).toBeTruthy();
-  });
 });

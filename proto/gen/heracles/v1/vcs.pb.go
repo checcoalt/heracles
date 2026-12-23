@@ -347,16 +347,18 @@ func (BranchOrigin) EnumDescriptor() ([]byte, []int) {
 	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{4}
 }
 
-// PushOutcome is how a push or its verification ended.
+// PushOutcome is how a push ended.
 type PushOutcome int32
 
 const (
 	PushOutcome_PUSH_OUTCOME_UNSPECIFIED PushOutcome = 0
 	// The remote branch has the commit.
 	PushOutcome_PUSH_OUTCOME_PUBLISHED PushOutcome = 1
-	// The verification found the commit absent; a new push may go ahead.
+	// Not sent: only ReconcilePush answered these.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	PushOutcome_PUSH_OUTCOME_NOT_PUBLISHED PushOutcome = 2
-	// There was no pending push to verify.
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	PushOutcome_PUSH_OUTCOME_NOTHING_PENDING PushOutcome = 3
 )
 
@@ -548,7 +550,9 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_PUSH_REJECTED VersionControlReason = 33
 	// The push may have been applied; verify it (UNAVAILABLE).
 	VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN VersionControlReason = 34
-	// A push is in flight or awaits verification (FAILED_PRECONDITION).
+	// Not sent: REMOTE_OPERATION_PENDING covers it.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	VersionControlReason_VERSION_CONTROL_REASON_PUSH_PENDING VersionControlReason = 35
 	// The histories diverged; merge outside Heracles (FAILED_PRECONDITION).
 	VersionControlReason_VERSION_CONTROL_REASON_DIVERGED VersionControlReason = 36
@@ -577,7 +581,9 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE VersionControlReason = 46
 	// The preview cannot show the whole proposal: open it on GitHub.
 	VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE VersionControlReason = 47
-	// A pull request creation is in flight or awaits verification.
+	// Not sent: REMOTE_OPERATION_PENDING covers it.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_PENDING VersionControlReason = 48
 	// A creation may or may not have reached GitHub: verify it.
 	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN VersionControlReason = 49
@@ -585,7 +591,8 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED VersionControlReason = 50
 	// The title or description is not valid.
 	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID VersionControlReason = 51
-	// A push or pull request creation still to verify refuses a removal.
+	// A push or a pull request of the scenario is being sent: another one, a
+	// change of publication or a removal waits for it (FAILED_PRECONDITION).
 	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING VersionControlReason = 52
 	// The scenario changed since its removal summary: inspect again.
 	VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE VersionControlReason = 53
@@ -817,18 +824,20 @@ func (GitHubPullRequestState) EnumDescriptor() ([]byte, []int) {
 	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{8}
 }
 
-// GitHubPullRequestOutcome is how a creation or its verification ended.
+// GitHubPullRequestOutcome is how a creation ended.
 type GitHubPullRequestOutcome int32
 
 const (
 	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED GitHubPullRequestOutcome = 0
-	// GitHub created it, or the verification found it.
+	// GitHub created it.
 	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED GitHubPullRequestOutcome = 1
 	// An open pull request of the pair already existed and is returned.
 	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_REUSED GitHubPullRequestOutcome = 2
-	// Verified absent: a new creation may go ahead.
+	// Not sent: only ReconcileGitHubPullRequest answered these.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED GitHubPullRequestOutcome = 3
-	// Nothing awaited verification.
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING GitHubPullRequestOutcome = 4
 )
 
@@ -2135,14 +2144,17 @@ type RemoteStatus struct {
 	// with base_head when that branch is not on the publication repository:
 	// local_only is the commits not yet published.
 	Publication *Comparison `protobuf:"bytes,8,opt,name=publication,proto3" json:"publication,omitempty"`
-	// pending is a push whose outcome is not recorded; push_in_flight that
-	// this backend is sending it now. Pending and not in flight: uncertain.
-	Pending      *PendingPush `protobuf:"bytes,9,opt,name=pending,proto3" json:"pending,omitempty"`
-	PushInFlight bool         `protobuf:"varint,10,opt,name=push_in_flight,json=pushInFlight,proto3" json:"push_in_flight,omitempty"`
-	// pending_pull_request is a pull request creation whose outcome is not
-	// recorded; pull_request_in_flight that this backend is sending it now.
-	PendingPullRequest  *PendingGitHubPullRequest `protobuf:"bytes,11,opt,name=pending_pull_request,json=pendingPullRequest,proto3" json:"pending_pull_request,omitempty"`
-	PullRequestInFlight bool                      `protobuf:"varint,12,opt,name=pull_request_in_flight,json=pullRequestInFlight,proto3" json:"pull_request_in_flight,omitempty"`
+	// Fields 9 to 12 are not set: an uncertain push or creation leaves no
+	// record.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
+	Pending *PendingPush `protobuf:"bytes,9,opt,name=pending,proto3" json:"pending,omitempty"`
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
+	PushInFlight bool `protobuf:"varint,10,opt,name=push_in_flight,json=pushInFlight,proto3" json:"push_in_flight,omitempty"`
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
+	PendingPullRequest *PendingGitHubPullRequest `protobuf:"bytes,11,opt,name=pending_pull_request,json=pendingPullRequest,proto3" json:"pending_pull_request,omitempty"`
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
+	PullRequestInFlight bool `protobuf:"varint,12,opt,name=pull_request_in_flight,json=pullRequestInFlight,proto3" json:"pull_request_in_flight,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -2233,6 +2245,7 @@ func (x *RemoteStatus) GetPublication() *Comparison {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *RemoteStatus) GetPending() *PendingPush {
 	if x != nil {
 		return x.Pending
@@ -2240,6 +2253,7 @@ func (x *RemoteStatus) GetPending() *PendingPush {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *RemoteStatus) GetPushInFlight() bool {
 	if x != nil {
 		return x.PushInFlight
@@ -2247,6 +2261,7 @@ func (x *RemoteStatus) GetPushInFlight() bool {
 	return false
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *RemoteStatus) GetPendingPullRequest() *PendingGitHubPullRequest {
 	if x != nil {
 		return x.PendingPullRequest
@@ -2254,6 +2269,7 @@ func (x *RemoteStatus) GetPendingPullRequest() *PendingGitHubPullRequest {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *RemoteStatus) GetPullRequestInFlight() bool {
 	if x != nil {
 		return x.PullRequestInFlight
@@ -4145,7 +4161,7 @@ type PushPreview struct {
 	OutsideChanges []*Change `protobuf:"bytes,7,rep,name=outside_changes,json=outsideChanges,proto3" json:"outside_changes,omitempty"`
 	OutsideCapped  bool      `protobuf:"varint,8,opt,name=outside_capped,json=outsideCapped,proto3" json:"outside_capped,omitempty"`
 	// blocked is why the push cannot go ahead (UNSPECIFIED when it can):
-	// PUSH_PENDING, NOTHING_TO_PUSH, REMOTE_AHEAD, REMOTE_CHANGED, DIVERGED.
+	// NOTHING_TO_PUSH, REMOTE_AHEAD, REMOTE_CHANGED, DIVERGED.
 	Blocked        VersionControlReason `protobuf:"varint,9,opt,name=blocked,proto3,enum=heracles.v1.VersionControlReason" json:"blocked,omitempty"`
 	BlockedMessage string               `protobuf:"bytes,10,opt,name=blocked_message,json=blockedMessage,proto3" json:"blocked_message,omitempty"`
 	// changes are every path, relative to the repository root, that those
@@ -4386,7 +4402,7 @@ func (x *ReconcilePushRequest) GetScenarioId() string {
 	return ""
 }
 
-// PushResponse is a push's or verification's outcome and the status after.
+// PushResponse is a push's outcome and the status after.
 type PushResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Outcome       PushOutcome            `protobuf:"varint,1,opt,name=outcome,proto3,enum=heracles.v1.PushOutcome" json:"outcome,omitempty"`
@@ -5028,11 +5044,13 @@ type GitHubPullRequestPreview struct {
 	OutsideChanges int32  `protobuf:"varint,15,opt,name=outside_changes,json=outsideChanges,proto3" json:"outside_changes,omitempty"`
 	// uncommitted counts the saved changes not committed: never proposed.
 	Uncommitted int32 `protobuf:"varint,16,opt,name=uncommitted,proto3" json:"uncommitted,omitempty"`
-	// open is the pair's open pull request, unset when none; others its
-	// closed and merged ones; list_truncated that the listing was cut.
-	Open          *GitHubPullRequest   `protobuf:"bytes,17,opt,name=open,proto3" json:"open,omitempty"`
-	Others        []*GitHubPullRequest `protobuf:"bytes,18,rep,name=others,proto3" json:"others,omitempty"`
-	ListTruncated bool                 `protobuf:"varint,19,opt,name=list_truncated,json=listTruncated,proto3" json:"list_truncated,omitempty"`
+	// open is the pair's open pull request, unset when none. others and
+	// list_truncated are not set: only the open one is listed.
+	Open *GitHubPullRequest `protobuf:"bytes,17,opt,name=open,proto3" json:"open,omitempty"`
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
+	Others []*GitHubPullRequest `protobuf:"bytes,18,rep,name=others,proto3" json:"others,omitempty"`
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
+	ListTruncated bool `protobuf:"varint,19,opt,name=list_truncated,json=listTruncated,proto3" json:"list_truncated,omitempty"`
 	// blocked is why a new pull request cannot be created from here,
 	// UNSPECIFIED when it can.
 	Blocked        VersionControlReason `protobuf:"varint,20,opt,name=blocked,proto3,enum=heracles.v1.VersionControlReason" json:"blocked,omitempty"`
@@ -5194,6 +5212,7 @@ func (x *GitHubPullRequestPreview) GetOpen() *GitHubPullRequest {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *GitHubPullRequestPreview) GetOthers() []*GitHubPullRequest {
 	if x != nil {
 		return x.Others
@@ -5201,6 +5220,7 @@ func (x *GitHubPullRequestPreview) GetOthers() []*GitHubPullRequest {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *GitHubPullRequestPreview) GetListTruncated() bool {
 	if x != nil {
 		return x.ListTruncated
@@ -5374,7 +5394,7 @@ func (x *ReconcileGitHubPullRequestRequest) GetScenarioId() string {
 	return ""
 }
 
-// GitHubPullRequestResult is a creation's or verification's outcome.
+// GitHubPullRequestResult is a creation's outcome.
 type GitHubPullRequestResult struct {
 	state       protoimpl.MessageState   `protogen:"open.v1"`
 	Outcome     GitHubPullRequestOutcome `protobuf:"varint,1,opt,name=outcome,proto3,enum=heracles.v1.GitHubPullRequestOutcome" json:"outcome,omitempty"`
@@ -5592,7 +5612,7 @@ type RemovalReport struct {
 	// unknown or stale remote state does not prove that anything is
 	// published.
 	Remote *RemoteStatus `protobuf:"bytes,5,opt,name=remote,proto3" json:"remote,omitempty"`
-	// remote_pending: a push or pull request creation still to verify
+	// remote_pending: a push or a pull request being sent
 	// refuses the removal.
 	RemotePending bool `protobuf:"varint,6,opt,name=remote_pending,json=remotePending,proto3" json:"remote_pending,omitempty"`
 	// recovery_dir is where the recovery archive goes; empty when none is
@@ -6224,7 +6244,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"new_commit\x18\x03 \x01(\tR\tnewCommit\x129\n" +
 	"\n" +
 	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12\x1c\n" +
-	"\tuncertain\x18\x05 \x01(\bR\tuncertain\"\xf8\x04\n" +
+	"\tuncertain\x18\x05 \x01(\bR\tuncertain\"\x88\x05\n" +
 	"\fRemoteStatus\x12\x1b\n" +
 	"\tbase_head\x18\x01 \x01(\tR\bbaseHead\x12)\n" +
 	"\x10publication_head\x18\x02 \x01(\tR\x0fpublicationHead\x12;\n" +
@@ -6234,12 +6254,12 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\afailure\x18\x05 \x01(\tR\afailure\x12:\n" +
 	"\tfreshness\x18\x06 \x01(\x0e2\x1c.heracles.v1.RemoteFreshnessR\tfreshness\x12+\n" +
 	"\x04base\x18\a \x01(\v2\x17.heracles.v1.ComparisonR\x04base\x129\n" +
-	"\vpublication\x18\b \x01(\v2\x17.heracles.v1.ComparisonR\vpublication\x122\n" +
-	"\apending\x18\t \x01(\v2\x18.heracles.v1.PendingPushR\apending\x12$\n" +
+	"\vpublication\x18\b \x01(\v2\x17.heracles.v1.ComparisonR\vpublication\x126\n" +
+	"\apending\x18\t \x01(\v2\x18.heracles.v1.PendingPushB\x02\x18\x01R\apending\x12(\n" +
 	"\x0epush_in_flight\x18\n" +
-	" \x01(\bR\fpushInFlight\x12W\n" +
-	"\x14pending_pull_request\x18\v \x01(\v2%.heracles.v1.PendingGitHubPullRequestR\x12pendingPullRequest\x123\n" +
-	"\x16pull_request_in_flight\x18\f \x01(\bR\x13pullRequestInFlight\"\x81\x02\n" +
+	" \x01(\bB\x02\x18\x01R\fpushInFlight\x12[\n" +
+	"\x14pending_pull_request\x18\v \x01(\v2%.heracles.v1.PendingGitHubPullRequestB\x02\x18\x01R\x12pendingPullRequest\x127\n" +
+	"\x16pull_request_in_flight\x18\f \x01(\bB\x02\x18\x01R\x13pullRequestInFlight\"\x81\x02\n" +
 	"\x18PendingGitHubPullRequest\x12\x1f\n" +
 	"\vhead_branch\x18\x01 \x01(\tR\n" +
 	"headBranch\x12\x19\n" +
@@ -6476,7 +6496,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\bhead_sha\x18\a \x01(\tR\aheadSha\x12\x19\n" +
 	"\bbase_sha\x18\b \x01(\tR\abaseSha\x129\n" +
 	"\n" +
-	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x9c\b\n" +
+	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xa4\b\n" +
 	"\x18GitHubPullRequestPreview\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x126\n" +
 	"\x04head\x18\x02 \x01(\v2\".heracles.v1.GitHubPullRequestSideR\x04head\x126\n" +
@@ -6497,9 +6517,9 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\rscenario_path\x18\x0e \x01(\tR\fscenarioPath\x12'\n" +
 	"\x0foutside_changes\x18\x0f \x01(\x05R\x0eoutsideChanges\x12 \n" +
 	"\vuncommitted\x18\x10 \x01(\x05R\vuncommitted\x122\n" +
-	"\x04open\x18\x11 \x01(\v2\x1e.heracles.v1.GitHubPullRequestR\x04open\x126\n" +
-	"\x06others\x18\x12 \x03(\v2\x1e.heracles.v1.GitHubPullRequestR\x06others\x12%\n" +
-	"\x0elist_truncated\x18\x13 \x01(\bR\rlistTruncated\x12;\n" +
+	"\x04open\x18\x11 \x01(\v2\x1e.heracles.v1.GitHubPullRequestR\x04open\x12:\n" +
+	"\x06others\x18\x12 \x03(\v2\x1e.heracles.v1.GitHubPullRequestB\x02\x18\x01R\x06others\x12)\n" +
+	"\x0elist_truncated\x18\x13 \x01(\bB\x02\x18\x01R\rlistTruncated\x12;\n" +
 	"\ablocked\x18\x14 \x01(\x0e2!.heracles.v1.VersionControlReasonR\ablocked\x12'\n" +
 	"\x0fblocked_message\x18\x15 \x01(\tR\x0eblockedMessage\x12'\n" +
 	"\x0fsuggested_title\x18\x16 \x01(\tR\x0esuggestedTitle\x12%\n" +
@@ -6604,17 +6624,17 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\fBranchOrigin\x12\x1d\n" +
 	"\x19BRANCH_ORIGIN_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15BRANCH_ORIGIN_CURRENT\x10\x01\x12\x16\n" +
-	"\x12BRANCH_ORIGIN_BASE\x10\x02*\x89\x01\n" +
+	"\x12BRANCH_ORIGIN_BASE\x10\x02*\x91\x01\n" +
 	"\vPushOutcome\x12\x1c\n" +
 	"\x18PUSH_OUTCOME_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16PUSH_OUTCOME_PUBLISHED\x10\x01\x12\x1e\n" +
-	"\x1aPUSH_OUTCOME_NOT_PUBLISHED\x10\x02\x12 \n" +
-	"\x1cPUSH_OUTCOME_NOTHING_PENDING\x10\x03*\x92\x01\n" +
+	"\x16PUSH_OUTCOME_PUBLISHED\x10\x01\x12\"\n" +
+	"\x1aPUSH_OUTCOME_NOT_PUBLISHED\x10\x02\x1a\x02\b\x01\x12$\n" +
+	"\x1cPUSH_OUTCOME_NOTHING_PENDING\x10\x03\x1a\x02\b\x01*\x92\x01\n" +
 	"\rUpdateOutcome\x12\x1e\n" +
 	"\x1aUPDATE_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18UPDATE_OUTCOME_UNCHANGED\x10\x01\x12 \n" +
 	"\x1cUPDATE_OUTCOME_ALREADY_AHEAD\x10\x02\x12!\n" +
-	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xbf\x15\n" +
+	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xc7\x15\n" +
 	"\x14VersionControlReason\x12&\n" +
 	"\"VERSION_CONTROL_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!VERSION_CONTROL_REASON_NOT_LINKED\x10\x01\x12)\n" +
@@ -6651,8 +6671,8 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"#VERSION_CONTROL_REASON_REMOTE_MOVED\x10\x1f\x12)\n" +
 	"%VERSION_CONTROL_REASON_REMOTE_CHANGED\x10 \x12(\n" +
 	"$VERSION_CONTROL_REASON_PUSH_REJECTED\x10!\x12)\n" +
-	"%VERSION_CONTROL_REASON_PUSH_UNCERTAIN\x10\"\x12'\n" +
-	"#VERSION_CONTROL_REASON_PUSH_PENDING\x10#\x12#\n" +
+	"%VERSION_CONTROL_REASON_PUSH_UNCERTAIN\x10\"\x12+\n" +
+	"#VERSION_CONTROL_REASON_PUSH_PENDING\x10#\x1a\x02\b\x01\x12#\n" +
 	"\x1fVERSION_CONTROL_REASON_DIVERGED\x10$\x12)\n" +
 	"%VERSION_CONTROL_REASON_TARGET_CHANGED\x10%\x12-\n" +
 	")VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED\x10&\x12/\n" +
@@ -6664,8 +6684,8 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	")VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED\x10,\x12(\n" +
 	"$VERSION_CONTROL_REASON_PREVIEW_STALE\x10-\x12-\n" +
 	")VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE\x10.\x12-\n" +
-	")VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE\x10/\x12/\n" +
-	"+VERSION_CONTROL_REASON_PULL_REQUEST_PENDING\x100\x121\n" +
+	")VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE\x10/\x123\n" +
+	"+VERSION_CONTROL_REASON_PULL_REQUEST_PENDING\x100\x1a\x02\b\x01\x121\n" +
 	"-VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN\x101\x120\n" +
 	",VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED\x102\x12/\n" +
 	"+VERSION_CONTROL_REASON_PULL_REQUEST_INVALID\x103\x123\n" +
@@ -6681,13 +6701,13 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"&GIT_HUB_PULL_REQUEST_STATE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fGIT_HUB_PULL_REQUEST_STATE_OPEN\x10\x01\x12%\n" +
 	"!GIT_HUB_PULL_REQUEST_STATE_CLOSED\x10\x02\x12%\n" +
-	"!GIT_HUB_PULL_REQUEST_STATE_MERGED\x10\x03*\xfb\x01\n" +
+	"!GIT_HUB_PULL_REQUEST_STATE_MERGED\x10\x03*\x83\x02\n" +
 	"\x18GitHubPullRequestOutcome\x12,\n" +
 	"(GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED\x10\x00\x12(\n" +
 	"$GIT_HUB_PULL_REQUEST_OUTCOME_CREATED\x10\x01\x12'\n" +
-	"#GIT_HUB_PULL_REQUEST_OUTCOME_REUSED\x10\x02\x12,\n" +
-	"(GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED\x10\x03\x120\n" +
-	",GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING\x10\x042\xf8\x14\n" +
+	"#GIT_HUB_PULL_REQUEST_OUTCOME_REUSED\x10\x02\x120\n" +
+	"(GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED\x10\x03\x1a\x02\b\x01\x124\n" +
+	",GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING\x10\x04\x1a\x02\b\x012\x82\x15\n" +
 	"\x15VersionControlService\x12b\n" +
 	"\x11InspectRepository\x12%.heracles.v1.InspectRepositoryRequest\x1a&.heracles.v1.InspectRepositoryResponse\x12t\n" +
 	"\x17ListRepositoryScenarios\x12+.heracles.v1.ListRepositoryScenariosRequest\x1a,.heracles.v1.ListRepositoryScenariosResponse\x12Y\n" +
@@ -6709,13 +6729,13 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\x0eSetPublication\x12\".heracles.v1.SetPublicationRequest\x1a#.heracles.v1.SetPublicationResponse\x12Q\n" +
 	"\vFetchRemote\x12\x1f.heracles.v1.FetchRemoteRequest\x1a!.heracles.v1.VersionControlStatus\x12H\n" +
 	"\vPreviewPush\x12\x1f.heracles.v1.PreviewPushRequest\x1a\x18.heracles.v1.PushPreview\x12;\n" +
-	"\x04Push\x12\x18.heracles.v1.PushRequest\x1a\x19.heracles.v1.PushResponse\x12M\n" +
-	"\rReconcilePush\x12!.heracles.v1.ReconcilePushRequest\x1a\x19.heracles.v1.PushResponse\x12=\n" +
+	"\x04Push\x12\x18.heracles.v1.PushRequest\x1a\x19.heracles.v1.PushResponse\x12R\n" +
+	"\rReconcilePush\x12!.heracles.v1.ReconcilePushRequest\x1a\x19.heracles.v1.PushResponse\"\x03\x88\x02\x01\x12=\n" +
 	"\x04Pull\x12\x18.heracles.v1.PullRequest\x1a\x1b.heracles.v1.UpdateResponse\x12Q\n" +
 	"\x0eUpdateFromBase\x12\".heracles.v1.UpdateFromBaseRequest\x1a\x1b.heracles.v1.UpdateResponse\x12o\n" +
 	"\x18PreviewGitHubPullRequest\x12,.heracles.v1.PreviewGitHubPullRequestRequest\x1a%.heracles.v1.GitHubPullRequestPreview\x12l\n" +
-	"\x17CreateGitHubPullRequest\x12+.heracles.v1.CreateGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\x12r\n" +
-	"\x1aReconcileGitHubPullRequest\x12..heracles.v1.ReconcileGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\x12P\n" +
+	"\x17CreateGitHubPullRequest\x12+.heracles.v1.CreateGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\x12w\n" +
+	"\x1aReconcileGitHubPullRequest\x12..heracles.v1.ReconcileGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\"\x03\x88\x02\x01\x12P\n" +
 	"\x0eInspectRemoval\x12\".heracles.v1.InspectRemovalRequest\x1a\x1a.heracles.v1.RemovalReport\x12Y\n" +
 	"\x0eUnlinkScenario\x12\".heracles.v1.UnlinkScenarioRequest\x1a#.heracles.v1.UnlinkScenarioResponse\x12Y\n" +
 	"\x0eListRecoveries\x12\".heracles.v1.ListRecoveriesRequest\x1a#.heracles.v1.ListRecoveriesResponse\x12\\\n" +

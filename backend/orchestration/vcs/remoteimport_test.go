@@ -348,9 +348,6 @@ func TestANameNowHeldByAnotherRepositoryReceivesNothing(t *testing.T) {
 	if r.srv.Pushes.Load() != 0 || r.srv.Branch("owner", "repo", "work") != "" {
 		t.Fatal("the push reached the repository now holding the name")
 	}
-	if r.status("alpha").Remote.Pending != nil {
-		t.Fatal("a push refused before sending left a pending record")
-	}
 }
 
 func TestAnIdTakenDuringTheDownloadKeepsTheOtherScenario(t *testing.T) {

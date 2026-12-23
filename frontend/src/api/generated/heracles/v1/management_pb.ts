@@ -622,8 +622,8 @@ export type DeleteRequest = Message<"heracles.v1.DeleteRequest"> & {
    * this very state; required for a scenario linked to a repository
    * (HISTORY_LOSS_UNACKNOWLEDGED without it, REMOVAL_STALE when the state
    * changed since). A verified recovery archive is written before anything
-   * is deleted (RECOVERY_FAILED otherwise); a push or pull request still to
-   * verify refuses the delete (REMOTE_OPERATION_PENDING). For an unlinked
+   * is deleted (RECOVERY_FAILED otherwise); a push or pull request being
+   * sent refuses the delete (REMOTE_OPERATION_PENDING). For an unlinked
    * scenario it may be empty; when given it must still match the summary.
    * Whatever the scenario, an editing session open on it from another
    * context, or the caller's own with unsaved work, refuses the delete

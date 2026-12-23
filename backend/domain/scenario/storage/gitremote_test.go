@@ -42,21 +42,31 @@ func TestRemoteBindingAndState(t *testing.T) {
 		t.Fatalf("initial remote state = %+v, %v", st, err)
 	}
 	when := time.Unix(1_700_000_000, 0).UTC()
-	st := RemoteState{VerifiedAt: when, AttemptedAt: when, Pending: &PendingPush{Branch: "work", New: "abc", StartedAt: when, Uncertain: true}}
+	st := RemoteState{VerifiedAt: when, AttemptedAt: when, Failure: "unavailable"}
 	if err := r.WriteRemoteState(t.Context(), "demo", instance, remote, st); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.ReadRemoteState(t.Context(), "demo", instance, remote)
-	if err != nil || !got.VerifiedAt.Equal(when) || got.Pending == nil || !got.Pending.Uncertain {
+	if err != nil || !got.VerifiedAt.Equal(when) || got.Failure != "unavailable" {
 		t.Fatalf("remote state = %+v, %v", got, err)
 	}
 	other := remote
 	other.Publication = RemoteRepository{ID: 9, Owner: "me", Name: "s"}
-	if got, _ := r.ReadRemoteState(t.Context(), "demo", instance, other); got.Pending != nil || !got.VerifiedAt.IsZero() {
+	if got, _ := r.ReadRemoteState(t.Context(), "demo", instance, other); got.Failure != "" || !got.VerifiedAt.IsZero() {
 		t.Fatalf("state of another publication was reused: %+v", got)
 	}
-	if got, _ := r.ReadRemoteState(t.Context(), "demo", "another-instance", remote); got.Pending != nil {
+	if got, _ := r.ReadRemoteState(t.Context(), "demo", "another-instance", remote); got.Failure != "" {
 		t.Fatalf("state of another instance was reused: %+v", got)
+	}
+	// The record an uncertain push once left is ignored.
+	path := filepath.Join(dir, gitRemoteStateRel)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, strings.Replace(string(raw), "{", `{"pending_push": {"branch": "work"},`, 1))
+	if got, err := r.ReadRemoteState(t.Context(), "demo", instance, remote); err != nil || !got.VerifiedAt.Equal(when) {
+		t.Fatalf("remote state with an old record = %+v, %v", got, err)
 	}
 	writeFile(t, filepath.Join(dir, gitRemoteStateRel), "{")
 	if _, err := r.ReadRemoteState(t.Context(), "demo", instance, remote); !errors.Is(err, ErrRecoveryNeeded) {

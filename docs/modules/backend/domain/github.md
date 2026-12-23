@@ -20,7 +20,7 @@ classDiagram
         <<interface>>
         +GetRepository(ctx, token, owner, name) Repository
         +GetTree(ctx, token, owner, name, branch, maxBytes) Tree
-        +ListPullRequests(ctx, token, owner, name, q, limits) PullRequestList
+        +OpenPullRequests(ctx, token, owner, name, q, limits) PullRequest[]
         +CreatePullRequest(ctx, token, owner, name, req, limits) PullRequest
     }
     class Token {

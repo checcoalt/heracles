@@ -34,16 +34,6 @@ type RemoteStatus struct {
 	// when that branch does not exist on the publication repository yet,
 	// with BaseHead -- so LocalOnly counts the commits not yet published.
 	Publication Comparison
-	// Pending is a push whose outcome is not recorded yet; PushInFlight
-	// reports that this process is sending it right now. A pending push
-	// without PushInFlight was interrupted or failed uncertainly: it must be
-	// verified (ReconcilePush) before another push.
-	Pending      *PendingPush
-	PushInFlight bool
-	// PendingPullRequest is a pull request creation whose outcome is not
-	// recorded yet; PullRequestInFlight reports it is being sent now.
-	PendingPullRequest  *PendingPullRequest
-	PullRequestInFlight bool
 }
 
 // Comparison is how a local branch's history relates to a remote one's.
@@ -81,15 +71,10 @@ func (s *Service) remoteStatus(ctx context.Context, id string, binding Binding, 
 		return nil, err
 	}
 	rs := &RemoteStatus{
-		VerifiedAt:   state.VerifiedAt,
-		AttemptedAt:  state.AttemptedAt,
-		Failure:      state.Failure,
-		Pending:      state.Pending,
-		PushInFlight: state.Pending != nil && s.pushInFlight(id),
-		Freshness:    domainvcs.RemoteFreshness(state.VerifiedAt, state.Failure != "", s.now(), s.cfg.GitHub.RemoteStaleAfter),
-
-		PendingPullRequest:  state.PendingPullRequest,
-		PullRequestInFlight: state.PendingPullRequest != nil && s.pullRequestInFlight(id),
+		VerifiedAt:  state.VerifiedAt,
+		AttemptedAt: state.AttemptedAt,
+		Failure:     state.Failure,
+		Freshness:   domainvcs.RemoteFreshness(state.VerifiedAt, state.Failure != "", s.now(), s.cfg.GitHub.RemoteStaleAfter),
 	}
 	if rs.BaseHead, err = trackingHead(store, domainvcs.BaseRemote, binding.BaseBranch); err != nil {
 		return nil, err

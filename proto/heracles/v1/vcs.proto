@@ -158,7 +158,8 @@ service VersionControlService {
   // SetPublication chooses where the selected branch is pushed: the base
   // repository or an existing fork in its network, verified on GitHub. It
   // writes a new binding state and forgets the previous publication's
-  // remote state; refused while a push awaits verification (PUSH_PENDING).
+  // remote state; refused while a push or a pull request is being
+  // sent (REMOTE_OPERATION_PENDING).
   // Session and CSRF.
   rpc SetPublication(SetPublicationRequest) returns (SetPublicationResponse);
   // FetchRemote updates the remote-tracking references and objects (base
@@ -181,14 +182,14 @@ service VersionControlService {
   // (nothing sent), PUSH_REJECTED when GitHub refused it (certain),
   // BRANCH_PROTECTED when it refused it because the branch is protected
   // (certain too), PUSH_UNCERTAIN when it failed after being sent (it may
-  // have been applied; every later push is PUSH_PENDING until ReconcilePush
-  // verifies the remote). Never a deletion, never a commit made here, never
+  // have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
   // a merge, rebase, or reset. Session and CSRF.
   rpc Push(PushRequest) returns (PushResponse);
-  // ReconcilePush verifies a pending push by fetching its branch: published,
-  // or not published (a new push may go ahead). When GitHub cannot be
-  // reached the push stays uncertain. Session and CSRF.
-  rpc ReconcilePush(ReconcilePushRequest) returns (PushResponse);
+  // ReconcilePush is deprecated and answers UNIMPLEMENTED: an uncertain push
+  // is settled by the next PreviewPush.
+  rpc ReconcilePush(ReconcilePushRequest) returns (PushResponse) {
+    option deprecated = true;
+  }
   // Pull fast-forwards the selected branch to the publication repository's
   // copy of it as last fetched. Requires the remote-tracking commit the client
   // saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
@@ -204,8 +205,8 @@ service VersionControlService {
   // PreviewGitHubPullRequest reads what a pull request from the work branch
   // of the publication repository to the base branch of the base repository
   // would propose, creating nothing: both repositories re-verified by id,
-  // the branches' commits observed on GitHub, the pair's open, closed, and
-  // merged pull requests, and -- once the work is published and fetched --
+  // the branches' commits observed on GitHub, the pair's open pull
+  // request, and -- once the work is published and fetched --
   // the proposal's commits and its changes across the whole repository,
   // computed with the pull request's merge-base semantics. A proposal that
   // cannot be created from here carries the reason in blocked. Session
@@ -215,18 +216,18 @@ service VersionControlService {
   // the title and description the user confirmed. The branches are re-read
   // first (PREVIEW_STALE when they moved), an open pull request of the pair
   // is reused instead of duplicated, and a creation whose outcome is unknown
-  // is PULL_REQUEST_UNCERTAIN and blocks another until
-  // ReconcileGitHubPullRequest settles it. Never retried by the backend.
-  // Session and CSRF.
+  // is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
+  // by the backend. Session and CSRF.
   rpc CreateGitHubPullRequest(CreateGitHubPullRequestRequest) returns (GitHubPullRequestResult);
-  // ReconcileGitHubPullRequest settles a creation recorded as pending by
-  // searching the pair's pull requests: found, or not created (a new
-  // creation may go ahead). Session and CSRF.
-  rpc ReconcileGitHubPullRequest(ReconcileGitHubPullRequestRequest) returns (GitHubPullRequestResult);
+  // ReconcileGitHubPullRequest is deprecated and answers UNIMPLEMENTED: an
+  // uncertain creation is settled by the next CreateGitHubPullRequest.
+  rpc ReconcileGitHubPullRequest(ReconcileGitHubPullRequestRequest) returns (GitHubPullRequestResult) {
+    option deprecated = true;
+  }
   // InspectRemoval reports what deleting or unlinking a scenario would put
   // at risk -- uncommitted changes, local branches with the commits only
   // this installation holds, the remote state and its reliability, remote
-  // operations still to verify -- and the token that confirms exactly this
+  // operations being sent -- and the token that confirms exactly this
   // state to ManagementService.Delete or UnlinkScenario.
   rpc InspectRemoval(InspectRemovalRequest) returns (RemovalReport);
   // UnlinkScenario removes a scenario's Git storage, keeping its sources,
@@ -490,14 +491,12 @@ message RemoteStatus {
   // with base_head when that branch is not on the publication repository:
   // local_only is the commits not yet published.
   Comparison publication = 8;
-  // pending is a push whose outcome is not recorded; push_in_flight that
-  // this backend is sending it now. Pending and not in flight: uncertain.
-  PendingPush pending = 9;
-  bool push_in_flight = 10;
-  // pending_pull_request is a pull request creation whose outcome is not
-  // recorded; pull_request_in_flight that this backend is sending it now.
-  PendingGitHubPullRequest pending_pull_request = 11;
-  bool pull_request_in_flight = 12;
+  // Fields 9 to 12 are not set: an uncertain push or creation leaves no
+  // record.
+  PendingPush pending = 9 [deprecated = true];
+  bool push_in_flight = 10 [deprecated = true];
+  PendingGitHubPullRequest pending_pull_request = 11 [deprecated = true];
+  bool pull_request_in_flight = 12 [deprecated = true];
 }
 
 // PendingGitHubPullRequest is a pull request creation awaiting its outcome.
@@ -806,7 +805,7 @@ message PushPreview {
   repeated Change outside_changes = 7;
   bool outside_capped = 8;
   // blocked is why the push cannot go ahead (UNSPECIFIED when it can):
-  // PUSH_PENDING, NOTHING_TO_PUSH, REMOTE_AHEAD, REMOTE_CHANGED, DIVERGED.
+  // NOTHING_TO_PUSH, REMOTE_AHEAD, REMOTE_CHANGED, DIVERGED.
   VersionControlReason blocked = 9;
   string blocked_message = 10;
   // changes are every path, relative to the repository root, that those
@@ -830,18 +829,17 @@ message ReconcilePushRequest {
   string scenario_id = 1;
 }
 
-// PushOutcome is how a push or its verification ended.
+// PushOutcome is how a push ended.
 enum PushOutcome {
   PUSH_OUTCOME_UNSPECIFIED = 0;
   // The remote branch has the commit.
   PUSH_OUTCOME_PUBLISHED = 1;
-  // The verification found the commit absent; a new push may go ahead.
-  PUSH_OUTCOME_NOT_PUBLISHED = 2;
-  // There was no pending push to verify.
-  PUSH_OUTCOME_NOTHING_PENDING = 3;
+  // Not sent: only ReconcilePush answered these.
+  PUSH_OUTCOME_NOT_PUBLISHED = 2 [deprecated = true];
+  PUSH_OUTCOME_NOTHING_PENDING = 3 [deprecated = true];
 }
 
-// PushResponse is a push's or verification's outcome and the status after.
+// PushResponse is a push's outcome and the status after.
 message PushResponse {
   PushOutcome outcome = 1;
   string commit = 2;
@@ -980,8 +978,8 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_PUSH_REJECTED = 33;
   // The push may have been applied; verify it (UNAVAILABLE).
   VERSION_CONTROL_REASON_PUSH_UNCERTAIN = 34;
-  // A push is in flight or awaits verification (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_PUSH_PENDING = 35;
+  // Not sent: REMOTE_OPERATION_PENDING covers it.
+  VERSION_CONTROL_REASON_PUSH_PENDING = 35 [deprecated = true];
   // The histories diverged; merge outside Heracles (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_DIVERGED = 36;
   // The remote-tracking commit changed since it was read (ABORTED).
@@ -1009,15 +1007,16 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE = 46;
   // The preview cannot show the whole proposal: open it on GitHub.
   VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE = 47;
-  // A pull request creation is in flight or awaits verification.
-  VERSION_CONTROL_REASON_PULL_REQUEST_PENDING = 48;
+  // Not sent: REMOTE_OPERATION_PENDING covers it.
+  VERSION_CONTROL_REASON_PULL_REQUEST_PENDING = 48 [deprecated = true];
   // A creation may or may not have reached GitHub: verify it.
   VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN = 49;
   // GitHub refused the creation (its reasons in the message).
   VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED = 50;
   // The title or description is not valid.
   VERSION_CONTROL_REASON_PULL_REQUEST_INVALID = 51;
-  // A push or pull request creation still to verify refuses a removal.
+  // A push or a pull request of the scenario is being sent: another one, a
+  // change of publication or a removal waits for it (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 52;
   // The scenario changed since its removal summary: inspect again.
   VERSION_CONTROL_REASON_REMOVAL_STALE = 53;
@@ -1119,11 +1118,11 @@ message GitHubPullRequestPreview {
   int32 outside_changes = 15;
   // uncommitted counts the saved changes not committed: never proposed.
   int32 uncommitted = 16;
-  // open is the pair's open pull request, unset when none; others its
-  // closed and merged ones; list_truncated that the listing was cut.
+  // open is the pair's open pull request, unset when none. others and
+  // list_truncated are not set: only the open one is listed.
   GitHubPullRequest open = 17;
-  repeated GitHubPullRequest others = 18;
-  bool list_truncated = 19;
+  repeated GitHubPullRequest others = 18 [deprecated = true];
+  bool list_truncated = 19 [deprecated = true];
   // blocked is why a new pull request cannot be created from here,
   // UNSPECIFIED when it can.
   VersionControlReason blocked = 20;
@@ -1150,20 +1149,19 @@ message ReconcileGitHubPullRequestRequest {
   string scenario_id = 1;
 }
 
-// GitHubPullRequestOutcome is how a creation or its verification ended.
+// GitHubPullRequestOutcome is how a creation ended.
 enum GitHubPullRequestOutcome {
   GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED = 0;
-  // GitHub created it, or the verification found it.
+  // GitHub created it.
   GIT_HUB_PULL_REQUEST_OUTCOME_CREATED = 1;
   // An open pull request of the pair already existed and is returned.
   GIT_HUB_PULL_REQUEST_OUTCOME_REUSED = 2;
-  // Verified absent: a new creation may go ahead.
-  GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED = 3;
-  // Nothing awaited verification.
-  GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING = 4;
+  // Not sent: only ReconcileGitHubPullRequest answered these.
+  GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED = 3 [deprecated = true];
+  GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING = 4 [deprecated = true];
 }
 
-// GitHubPullRequestResult is a creation's or verification's outcome.
+// GitHubPullRequestResult is a creation's outcome.
 message GitHubPullRequestResult {
   GitHubPullRequestOutcome outcome = 1;
   GitHubPullRequest pull_request = 2;
@@ -1204,7 +1202,7 @@ message RemovalReport {
   // unknown or stale remote state does not prove that anything is
   // published.
   RemoteStatus remote = 5;
-  // remote_pending: a push or pull request creation still to verify
+  // remote_pending: a push or a pull request being sent
   // refuses the removal.
   bool remote_pending = 6;
   // recovery_dir is where the recovery archive goes; empty when none is

@@ -63,7 +63,7 @@ func TestCommitAndPushOnTheBaseBranch(t *testing.T) {
 
 	// The push publishes exactly the previewed commit on main, non-forced.
 	res, err := r.svc.Push(ctx, r.auth, "genesis", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local, ExpectedRemoteHead: head})
-	if err != nil || res.Outcome != PushPublished || res.Commit != local {
+	if err != nil || res.Commit != local {
 		t.Fatalf("Push = %+v, %v", res, err)
 	}
 	if got := r.srv.Branch("owner", "repo", "trunk"); got != local {
@@ -72,7 +72,7 @@ func TestCommitAndPushOnTheBaseBranch(t *testing.T) {
 	// The one remote branch is recorded under both names that denote it:
 	// the base's and the publication's.
 	after := r.status("genesis").Remote
-	if after.BaseHead != local || after.PublicationHead != local || after.Base.Kind != RelationSame || after.Publication.Kind != RelationSame || after.Pending != nil {
+	if after.BaseHead != local || after.PublicationHead != local || after.Base.Kind != RelationSame || after.Publication.Kind != RelationSame {
 		t.Fatalf("remote status after the push = %+v", after)
 	}
 	if p, err := r.svc.PreviewPush(ctx, r.auth, "genesis"); err != nil || !errors.Is(p.Blocked, ErrNothingToPush) {
@@ -103,9 +103,6 @@ func TestCommitAndPushOnTheBaseBranch(t *testing.T) {
 	}
 	if got := r.srv.Branch("owner", "repo", "trunk"); got != theirs {
 		t.Fatal("the remote main was overwritten")
-	}
-	if r.status("genesis").Remote.Pending != nil {
-		t.Fatal("a certain refusal left a pending push")
 	}
 	r.fetch("genesis")
 	if p, err := r.svc.PreviewPush(ctx, r.auth, "genesis"); err != nil || !errors.Is(p.Blocked, ErrDiverged) {
@@ -182,10 +179,10 @@ func TestBaseBranchPublishedToAFork(t *testing.T) {
 	}
 }
 
-// TestUncertainPushOnTheBaseBranchIsReconciled: an uncertain outcome on the
-// base branch is recorded like any other and verified through the same
-// reconciliation, which then records the branch under both of its names.
-func TestUncertainPushOnTheBaseBranchIsReconciled(t *testing.T) {
+// TestAnUncertainPushOfTheBaseBranchIsRecordedOnceSeen: a push of the base
+// branch whose answer was lost is found by the next preview, which records
+// the branch under both of its names.
+func TestAnUncertainPushOfTheBaseBranchIsRecordedOnceSeen(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seedRoot()
 	r.importRoot("genesis")
@@ -199,24 +196,15 @@ func TestUncertainPushOnTheBaseBranchIsReconciled(t *testing.T) {
 	if _, err := r.svc.Push(ctx, r.auth, "genesis", req); !errors.Is(err, ErrPushUncertain) {
 		t.Fatalf("Push = %v, want ErrPushUncertain", err)
 	}
-	rs := r.status("genesis").Remote
-	if rs.Pending == nil || !rs.Pending.Uncertain || rs.Pending.Branch != "trunk" || rs.Pending.New != local || rs.BaseHead == local {
-		t.Fatalf("pending after an uncertain push on the base = %+v (base head %s)", rs.Pending, rs.BaseHead)
-	}
-	if _, err := r.svc.Push(ctx, r.auth, "genesis", req); !errors.Is(err, ErrPushPending) {
-		t.Fatalf("second Push = %v, want ErrPushPending", err)
-	}
 	r.srv.HangAfterApply(false)
 	r.cfg.GitHub.RemoteOperationTimeout = 30 * time.Second
-	res, err := r.svc.ReconcilePush(ctx, r.auth, "genesis")
-	if err != nil || res.Outcome != PushPublished || res.Commit != local {
-		t.Fatalf("ReconcilePush = %+v, %v", res, err)
+	if p, err := r.svc.PreviewPush(ctx, r.auth, "genesis"); err != nil || !errors.Is(p.Blocked, ErrNothingToPush) {
+		t.Fatalf("preview after an uncertain push = %+v, %v", p, err)
 	}
-	after := r.status("genesis").Remote
-	if after.Pending != nil || after.BaseHead != local || after.PublicationHead != local {
-		t.Fatalf("remote status after the reconciliation = %+v", after)
+	if after := r.status("genesis").Remote; after.BaseHead != local || after.PublicationHead != local {
+		t.Fatalf("remote status once settled = %+v", after)
 	}
-	// The remote-tracking names both record the verified branch.
+	// The remote-tracking names both record the branch.
 	store, err := r.svc.openStore(t.Context(), "genesis")
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +219,7 @@ func TestUncertainPushOnTheBaseBranchIsReconciled(t *testing.T) {
 
 // TestPushToAProtectedBaseBranchIsRefused: GitHub's protection of main
 // refuses the push, which is told apart from any other rejection; nothing
-// moved, no record stays, and the protection is never touched.
+// moved, and the protection is never touched.
 func TestPushToAProtectedBaseBranchIsRefused(t *testing.T) {
 	r := newRemoteFixture(t)
 	head := r.seedRoot()
@@ -245,12 +233,12 @@ func TestPushToAProtectedBaseBranchIsRefused(t *testing.T) {
 	if _, err := r.svc.Push(ctx, r.auth, "genesis", req); !errors.Is(err, ErrBranchProtected) || errors.Is(err, ErrPushRejected) {
 		t.Fatalf("Push to a protected main = %v, want ErrBranchProtected", err)
 	}
-	if r.srv.Branch("owner", "repo", "trunk") != head || r.status("genesis").Remote.Pending != nil {
-		t.Fatal("a protected-branch refusal moved main or left a pending push")
+	if r.srv.Branch("owner", "repo", "trunk") != head {
+		t.Fatal("a protected-branch refusal moved main")
 	}
 	// Once GitHub's settings allow it, the same explicit push goes through.
 	r.srv.RejectWith("")
-	if res, err := r.svc.Push(ctx, r.auth, "genesis", req); err != nil || res.Outcome != PushPublished {
+	if res, err := r.svc.Push(ctx, r.auth, "genesis", req); err != nil {
 		t.Fatalf("Push after the protection was lifted = %+v, %v", res, err)
 	}
 }

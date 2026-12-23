@@ -726,20 +726,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'github.pull_request_page_size',
-    label: 'Pull request page size',
-    description: 'Pull requests one listing page asks for. At most 100.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_max_pages',
-    label: 'Pull request max pages',
-    description: 'Pages one listing reads.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
     key: 'github.pull_request_response_max_bytes',
     label: 'Pull request response max size',
     description: 'Bytes of one pull request response.',

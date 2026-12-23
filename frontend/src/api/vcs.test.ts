@@ -6,13 +6,9 @@ import {
   ChangeKind,
   ChangeSchema,
   CommitSchema,
-  GitHubPullRequestOutcome,
   GitHubPullRequestPreviewSchema,
-  GitHubPullRequestResultSchema,
   ListBranchesResponseSchema,
   PreparationSchema,
-  PushOutcome,
-  PushResponseSchema,
   RelationKind,
   RemoteFreshness,
   VersionControlErrorSchema,
@@ -301,44 +297,6 @@ describe('scenarioVcsApi', () => {
     const v = await scenarioVcsApi('lab', new SourceRevisions(), client).load();
     expect(v.status.history).toHaveLength(1);
     expect(client.getHistory).toHaveBeenCalledWith({ scenarioId: 'lab' });
-  });
-
-  it('marks a pending push or pull request this backend is not sending as uncertain', () => {
-    const remote = (r: object) =>
-      vcsFromWire(
-        'lab',
-        create(VersionControlStatusSchema, {
-          linked: true,
-          binding: { baseBranch: 'main', remote: { base: { owner: 'o', name: 'n' } } },
-          remote: r,
-        }),
-        undefined,
-        [],
-      ).status.remote?.uncertain;
-    expect(remote({ pending: { branch: 'main', uncertain: true } })).toBe('push');
-    expect(remote({ pending: { branch: 'main' }, pushInFlight: true })).toBeUndefined();
-    expect(remote({ pendingPullRequest: { title: 't' } })).toBe('pull request');
-    expect(remote({})).toBeUndefined();
-  });
-
-  it('verifies the push first, then a pull request, and says what GitHub has', async () => {
-    const reconcilePush = vi.fn(() =>
-      Promise.resolve(create(PushResponseSchema, { outcome: PushOutcome.NOTHING_PENDING })),
-    );
-    const reconcileGitHubPullRequest = vi.fn(() =>
-      Promise.resolve(
-        create(GitHubPullRequestResultSchema, { outcome: GitHubPullRequestOutcome.NOT_CREATED }),
-      ),
-    );
-    const api = scenarioVcsApi(
-      'lab',
-      new SourceRevisions(),
-      standIn({ reconcilePush, reconcileGitHubPullRequest }),
-    );
-    expect(await api.reconcile()).toBe('GitHub has no such pull request. Open it again when ready.');
-    reconcilePush.mockResolvedValueOnce(create(PushResponseSchema, { outcome: PushOutcome.PUBLISHED }));
-    expect(await api.reconcile()).toBe('The push reached GitHub.');
-    expect(reconcileGitHubPullRequest).toHaveBeenCalledOnce();
   });
 
   it('reads only the status of an unlinked scenario', async () => {

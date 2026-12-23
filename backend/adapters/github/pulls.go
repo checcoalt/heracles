@@ -76,33 +76,19 @@ type PullRequestQuery struct {
 	Base string
 }
 
-// PullRequestLimits bound the pull request calls: the page size (at most
-// 100) and the pages a listing reads, each response's bytes, and the bytes
-// of GitHub's refusal reasons kept in an error.
+// PullRequestLimits bound the pull request calls: each response's bytes, and
+// the bytes of GitHub's refusal reasons kept in an error.
 type PullRequestLimits struct {
-	PageSize        int
-	MaxPages        int
 	MaxBytes        int64
 	MaxMessageBytes int64
 }
 
-// maxPageSize is the largest page GitHub serves.
-const maxPageSize = 100
-
-// validateResponse checks the per-response limits a creation needs.
-func (l PullRequestLimits) validateResponse() error {
+// validate checks the limits.
+func (l PullRequestLimits) validate() error {
 	if l.MaxBytes <= 0 || l.MaxMessageBytes < 0 {
 		return errors.New("github: invalid pull request limits")
 	}
 	return nil
-}
-
-// validateListing checks every limit a listing needs.
-func (l PullRequestLimits) validateListing() error {
-	if l.PageSize <= 0 || l.PageSize > maxPageSize || l.MaxPages <= 0 {
-		return errors.New("github: invalid pull request listing limits")
-	}
-	return l.validateResponse()
 }
 
 // response is the per-response part of l.
@@ -115,13 +101,6 @@ func (l PullRequestLimits) response() responseLimits {
 type responseLimits struct {
 	maxBytes        int64
 	maxMessageBytes int64
-}
-
-// PullRequestList is one listing; Truncated reports that MaxPages stopped
-// it while GitHub announced more.
-type PullRequestList struct {
-	PullRequests []PullRequest
-	Truncated    bool
 }
 
 // NewPullRequest is a creation request: Head is the branch, as
@@ -144,50 +123,30 @@ type prCreateJSON struct {
 	Body     string `json:"body"`
 }
 
-// Patterns of the values accepted in pull request responses.
-var (
-	shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	// linkNext extracts the next page of an RFC 8288 Link header.
-	linkNext = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
-	// repositoryPullsPath is the id-based listing path GitHub's pagination
-	// links use.
-	repositoryPullsPath = regexp.MustCompile(`^/repositories/[0-9]+/pulls$`)
-)
+// shaPattern is a commit id in pull request responses.
+var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// ListPullRequests lists, in every state, the pull requests of repository
-// owner/name that q selects, following GitHub's pagination within limits.
-func (c *Client) ListPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery, limits PullRequestLimits) (PullRequestList, error) {
+// OpenPullRequests lists the open pull requests of repository owner/name
+// that q selects: GitHub allows one per pair of branches, so one page holds
+// them all.
+func (c *Client) OpenPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery, limits PullRequestLimits) ([]PullRequest, error) {
 	if err := ValidateRepositoryName(owner, name); err != nil {
-		return PullRequestList{}, err
+		return nil, err
 	}
-	if err := limits.validateListing(); err != nil {
-		return PullRequestList{}, err
+	if err := limits.validate(); err != nil {
+		return nil, err
 	}
-	listing := pullsPath(owner, name)
-	next := firstPullsPage(listing, q, limits.PageSize)
-	var out PullRequestList
-	// Follow the pages GitHub announces, up to MaxPages
-	for page := 0; next != ""; page++ {
-		if page == limits.MaxPages {
-			out.Truncated = true
-			logging.FromContext(ctx, nil).DebugContext(ctx, "pull request listing truncated", "owner", owner, "name", name, "pages", page)
-			break
-		}
-		body, header, err := c.restCall(ctx, accessToken, http.MethodGet, next, nil, limits.response(), http.StatusOK)
-		if err != nil {
-			return PullRequestList{}, err
-		}
-		prs, err := decodePullRequestPage(body, owner, name)
-		if err != nil {
-			return PullRequestList{}, err
-		}
-		out.PullRequests = append(out.PullRequests, prs...)
-		if next, err = nextPage(header, listing); err != nil {
-			return PullRequestList{}, err
-		}
+	params := url.Values{"state": {"open"}, "head": {q.Head}, "base": {q.Base}}
+	body, err := c.restCall(ctx, accessToken, http.MethodGet, "https://"+apiHost+pullsPath(owner, name)+"?"+params.Encode(), nil, limits.response(), http.StatusOK)
+	if err != nil {
+		return nil, err
 	}
-	logging.Trace(ctx, nil, "listed pull requests", "owner", owner, "name", name, "count", len(out.PullRequests), "truncated", out.Truncated)
-	return out, nil
+	prs, err := decodePullRequests(body, owner, name)
+	if err != nil {
+		return nil, err
+	}
+	logging.Trace(ctx, nil, "listed open pull requests", "owner", owner, "name", name, "count", len(prs))
+	return prs, nil
 }
 
 // pullsPath is the REST path of the pull requests of owner/name.
@@ -195,20 +154,9 @@ func pullsPath(owner, name string) string {
 	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/pulls"
 }
 
-// firstPullsPage is the URL of the first listing page at listing: every
-// state, the pair q selects, pageSize entries per page.
-func firstPullsPage(listing string, q PullRequestQuery, pageSize int) string {
-	params := url.Values{}
-	params.Set("state", "all")
-	params.Set("head", q.Head)
-	params.Set("base", q.Base)
-	params.Set("per_page", strconv.Itoa(pageSize))
-	return "https://" + apiHost + listing + "?" + params.Encode()
-}
-
-// decodePullRequestPage decodes and validates one listing page of
-// repository owner/name.
-func decodePullRequestPage(body []byte, owner, name string) ([]PullRequest, error) {
+// decodePullRequests decodes and validates a listing of repository
+// owner/name.
+func decodePullRequests(body []byte, owner, name string) ([]PullRequest, error) {
 	var raw []prJSON
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, invalid("pull request listing is not JSON")
@@ -231,14 +179,14 @@ func (c *Client) CreatePullRequest(ctx context.Context, accessToken, owner, name
 	if err := ValidateRepositoryName(owner, name); err != nil {
 		return PullRequest{}, err
 	}
-	if err := limits.validateResponse(); err != nil {
+	if err := limits.validate(); err != nil {
 		return PullRequest{}, err
 	}
 	data, err := json.Marshal(prCreateJSON{Title: req.Title, Head: req.Head, HeadRepo: req.HeadRepo, Base: req.Base, Body: req.Body})
 	if err != nil {
 		return PullRequest{}, fmt.Errorf("github: encode pull request: %w", err)
 	}
-	body, _, err := c.restCall(ctx, accessToken, http.MethodPost, "https://"+apiHost+pullsPath(owner, name), data, limits.response(), http.StatusCreated)
+	body, err := c.restCall(ctx, accessToken, http.MethodPost, "https://"+apiHost+pullsPath(owner, name), data, limits.response(), http.StatusCreated)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -254,22 +202,21 @@ func (c *Client) CreatePullRequest(ctx context.Context, accessToken, owner, name
 	return pr, nil
 }
 
-// restCall sends one REST request and returns the body and headers of an
-// answer with status want, mapping every other outcome to the client's
-// errors. A request with a body is a write: a failure after it was written
+// restCall sends one REST request and returns the body of an answer with
+// status want, mapping every other outcome to the client's errors. A request with a body is a write: a failure after it was written
 // in full is ErrOutcomeUnknown rather than a certain one.
-func (c *Client) restCall(ctx context.Context, accessToken, method, endpoint string, payload []byte, limits responseLimits, want int) ([]byte, http.Header, error) {
+func (c *Client) restCall(ctx context.Context, accessToken, method, endpoint string, payload []byte, limits responseLimits, want int) ([]byte, error) {
 	req, wrote, err := newRESTRequest(ctx, accessToken, method, endpoint, payload)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	resp, err := c.do(req)
 	if err != nil {
 		if wrote.Load() && !errors.Is(err, ErrInvalidResponse) {
 			logging.FromContext(ctx, nil).DebugContext(ctx, "github write outcome unknown", "method", method, "path", req.URL.Path)
-			return nil, nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
+			return nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
 		}
-		return nil, nil, err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	return c.classifyREST(resp, want, payload != nil, limits)
@@ -304,39 +251,39 @@ func newRESTRequest(ctx context.Context, accessToken, method, endpoint string, p
 	return req, wrote, nil
 }
 
-// classifyREST maps an answer to its body and headers when its status is
-// want, otherwise to the client's errors; write marks a request whose
+// classifyREST maps an answer to its body when its status is want,
+// otherwise to the client's errors; write marks a request whose
 // unexpected success or server error leaves the outcome unknown.
-func (c *Client) classifyREST(resp *http.Response, want int, write bool, limits responseLimits) ([]byte, http.Header, error) {
+func (c *Client) classifyREST(resp *http.Response, want int, write bool, limits responseLimits) ([]byte, error) {
 	if err := c.rateLimitError(resp); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	switch {
 	case resp.StatusCode == want:
 		body, err := readBodyLimit(resp, limits.maxBytes)
 		if err != nil && write {
 			// Created, but the answer could not be read: the resource may exist
-			return nil, nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
+			return nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
 		}
-		return body, resp.Header, err
+		return body, err
 	case resp.StatusCode == http.StatusUnauthorized:
-		return nil, nil, ErrUnauthorized
+		return nil, ErrUnauthorized
 	case resp.StatusCode == http.StatusNotFound:
-		return nil, nil, ErrNotFound
+		return nil, ErrNotFound
 	case resp.StatusCode == http.StatusForbidden:
-		return nil, nil, ErrForbidden
+		return nil, ErrForbidden
 	case resp.StatusCode == http.StatusUnprocessableEntity:
-		return nil, nil, validationError(resp, limits)
+		return nil, validationError(resp, limits)
 	case resp.StatusCode >= http.StatusInternalServerError:
 		if write {
-			return nil, nil, fmt.Errorf("%w: server error %d", ErrOutcomeUnknown, resp.StatusCode)
+			return nil, fmt.Errorf("%w: server error %d", ErrOutcomeUnknown, resp.StatusCode)
 		}
-		return nil, nil, fmt.Errorf("%w: server error", ErrUnavailable)
+		return nil, fmt.Errorf("%w: server error", ErrUnavailable)
 	case write && resp.StatusCode/100 == 2:
 		// Accepted in a way not asked for: what it did is unknown
-		return nil, nil, fmt.Errorf("%w: unexpected status %d", ErrOutcomeUnknown, resp.StatusCode)
+		return nil, fmt.Errorf("%w: unexpected status %d", ErrOutcomeUnknown, resp.StatusCode)
 	default:
-		return nil, nil, invalid("unexpected status " + strconv.Itoa(resp.StatusCode))
+		return nil, invalid("unexpected status " + strconv.Itoa(resp.StatusCode))
 	}
 }
 
@@ -391,25 +338,6 @@ func printableMessage(s string, limit int64) string {
 	return strings.TrimSpace(string(b))
 }
 
-// nextPage returns the next page a Link header announces, "" when none. A
-// link must be HTTPS to apiHost on listing (or its id-based form, which
-// GitHub's links use); anything else is an invalid response.
-func nextPage(header http.Header, listing string) (string, error) {
-	m := linkNext.FindStringSubmatch(header.Get("Link"))
-	if m == nil {
-		return "", nil
-	}
-	u, err := url.Parse(m[1])
-	if err != nil {
-		return "", invalid("pagination link malformed")
-	}
-	if u.Scheme != "https" || u.Host != apiHost || u.User != nil ||
-		(!strings.EqualFold(u.EscapedPath(), listing) && !repositoryPullsPath.MatchString(u.EscapedPath())) {
-		return "", invalid("pagination link outside the listing")
-	}
-	return u.String(), nil
-}
-
 // prJSON is the part of a pull request object Heracles reads.
 type prJSON struct {
 	Number    *int       `json:"number"`
@@ -417,7 +345,6 @@ type prJSON struct {
 	Draft     *bool      `json:"draft"`
 	Title     *string    `json:"title"`
 	HTMLURL   *string    `json:"html_url"`
-	MergedAt  *string    `json:"merged_at"`
 	CreatedAt *time.Time `json:"created_at"`
 	User      *struct {
 		Login *string `json:"login"`
@@ -457,7 +384,6 @@ func (r prJSON) pullRequest(owner, name string) (PullRequest, error) {
 	pr := PullRequest{
 		Number:  *r.Number,
 		State:   *r.State,
-		Merged:  r.MergedAt != nil && *r.MergedAt != "",
 		Draft:   r.Draft != nil && *r.Draft,
 		Title:   printableText(*r.Title),
 		HTMLURL: want,

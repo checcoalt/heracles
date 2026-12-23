@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -34,8 +35,6 @@ listing_max_bytes = 8388608
 remote_operation_timeout = "300s"
 remote_stale_after = "15m"
 remote_message_max_bytes = 512
-pull_request_page_size = 100
-pull_request_max_pages = 10
 pull_request_response_max_bytes = 4194304
 pull_request_max_files = 3000
 pull_request_diff_max_bytes = 1048576
@@ -170,7 +169,7 @@ func TestParseGitHub(t *testing.T) {
 		SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
 		FetchMaxBytes: 268435456, FetchMaxObjects: 200000, ObjectMaxBytes: 67108864, PushMaxBytes: 268435456,
 		ListingMaxBytes: 8388608, RemoteOperationTimeout: 300 * time.Second, RemoteStaleAfter: 15 * time.Minute,
-		RemoteMessageMaxBytes: 512, PullRequestPageSize: 100, PullRequestMaxPages: 10, PullRequestResponseMaxBytes: 4194304,
+		RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 4194304,
 		PullRequestMaxFiles: 3000, PullRequestDiffMaxBytes: 1048576, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 65536,
 		PullRequestRenameSimilarity: 50, PullRequestRenameLimit: 1000,
 	}
@@ -222,9 +221,6 @@ func TestParseInvalidGitHub(t *testing.T) {
 		"remote timeout":       {`remote_operation_timeout = "300s"`, `remote_operation_timeout = "0s"`, "github.remote_operation_timeout"},
 		"stale after":          {`remote_stale_after = "15m"`, ``, "github.remote_stale_after"},
 		"message bytes":        {`remote_message_max_bytes = 512`, `remote_message_max_bytes = 0`, "github.remote_message_max_bytes"},
-		"pr page size":         {`pull_request_page_size = 100`, `pull_request_page_size = 0`, "github.pull_request_page_size"},
-		"pr page over 100":     {`pull_request_page_size = 100`, `pull_request_page_size = 101`, "github.pull_request_page_size"},
-		"pr pages":             {`pull_request_max_pages = 10`, ``, "github.pull_request_max_pages"},
 		"pr response":          {`pull_request_response_max_bytes = 4194304`, `pull_request_response_max_bytes = -1`, "github.pull_request_response_max_bytes"},
 		"pr files":             {`pull_request_max_files = 3000`, ``, "github.pull_request_max_files"},
 		"pr diff":              {`pull_request_diff_max_bytes = 1048576`, `pull_request_diff_max_bytes = 0`, "github.pull_request_diff_max_bytes"},
@@ -318,5 +314,22 @@ func TestAllowedOriginSet(t *testing.T) {
 	}
 	if strings.Join(hosts, ",") != "localhost:5173,127.0.0.1,[::1]:8080" {
 		t.Fatalf("hosts = %v", hosts)
+	}
+}
+
+// TestRetiredGitHubKeysAreIgnored checks a home written before the pull
+// request listing became one page still loads.
+func TestRetiredGitHubKeysAreIgnored(t *testing.T) {
+	text, err := os.ReadFile("../../config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "remote_message_max_bytes = 512\n"
+	older := strings.Replace(string(text), key, key+"pull_request_page_size = 100\npull_request_max_pages = 10\n", 1)
+	if older == string(text) {
+		t.Fatal("the repository config.toml has no remote_message_max_bytes")
+	}
+	if _, err := Parse([]byte(older)); err != nil {
+		t.Fatalf("Parse() = %v", err)
 	}
 }

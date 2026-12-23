@@ -21,7 +21,6 @@ function calls(view: VcsView = VIEW): VcsCalls {
     switchBranch: vi.fn(() => Promise.resolve({ revision: 'r2', replaced: true })),
     createBranch: vi.fn(() => Promise.resolve(change)),
     fetch: vi.fn(() => Promise.resolve()),
-    reconcile: vi.fn(() => Promise.resolve('The push reached GitHub.')),
     pull: vi.fn(() => Promise.resolve(change)),
     push: vi.fn(() => Promise.resolve()),
     prepare: vi.fn(() =>

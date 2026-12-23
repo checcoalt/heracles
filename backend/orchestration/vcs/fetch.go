@@ -82,7 +82,7 @@ func (s *Service) FetchRemote(ctx context.Context, auth RemoteAuthorization, id 
 	if err := s.requireRemotes(); err != nil {
 		return Status{}, err
 	}
-	plan, err := s.planFetch(ctx, id, "")
+	plan, err := s.planFetch(ctx, id)
 	if err != nil {
 		return Status{}, err
 	}
@@ -92,10 +92,8 @@ func (s *Service) FetchRemote(ctx context.Context, auth RemoteAuthorization, id 
 	return s.Status(ctx, id)
 }
 
-// planFetch reads, under the lock, what a fetch of scenario id needs. With
-// onlyBranch set only that branch of the publication repository is fetched
-// (a push verification).
-func (s *Service) planFetch(ctx context.Context, id, onlyBranch string) (fetchPlan, error) {
+// planFetch reads, under the lock, what a fetch of scenario id needs.
+func (s *Service) planFetch(ctx context.Context, id string) (fetchPlan, error) {
 	var plan fetchPlan
 	_, err := s.sources.Read(ctx, id, func() error {
 		binding, store, err := s.bound(ctx, id)
@@ -111,10 +109,6 @@ func (s *Service) planFetch(ctx context.Context, id, onlyBranch string) (fetchPl
 		}
 		plan.binding = binding
 		r := binding.Remote
-		if onlyBranch != "" {
-			plan.addPull(r.Publication, onlyBranch)
-			return nil
-		}
 		plan.addPull(r.Base, binding.BaseBranch)
 		if r.HasPublication() {
 			plan.addPull(r.Publication, binding.SelectedBranch())

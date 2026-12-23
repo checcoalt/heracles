@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	domaingithub "heracles/backend/domain/github"
-	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/logging"
 )
@@ -23,20 +22,9 @@ type PullRequestSide struct {
 	SHA        string
 }
 
-// PullRequestState is a pull request's state as Heracles shows it.
-type PullRequestState string
-
-// The states of a pull request.
-const (
-	PullRequestOpen   PullRequestState = "open"
-	PullRequestClosed PullRequestState = "closed"
-	PullRequestMerged PullRequestState = "merged"
-)
-
-// PullRequestInfo is a pull request of the pair, as GitHub reported it.
+// PullRequestInfo is an open pull request of the pair, as GitHub reported it.
 type PullRequestInfo struct {
 	Number int
-	State  PullRequestState
 	Draft  bool
 	Title  string
 	// URL is the pull request's page on GitHub, checked against the base
@@ -83,12 +71,8 @@ type PullRequestPreview struct {
 	OutsideChanges int
 	// Uncommitted counts the saved changes not committed: never proposed.
 	Uncommitted int
-	// Open is the open pull request of the pair, nil when none; Others are
-	// its closed or merged ones. ListTruncated reports that the listing
-	// stopped at github.pull_request_max_pages.
-	Open          *PullRequestInfo
-	Others        []PullRequestInfo
-	ListTruncated bool
+	// Open is the open pull request of the pair, nil when none.
+	Open *PullRequestInfo
 	// Blocked is why a new pull request cannot be created from here, nil
 	// when it can (an open one is reused instead of created).
 	Blocked error
@@ -106,22 +90,18 @@ type PullRequestRequest struct {
 	Body            string
 }
 
-// PullRequestOutcome is how a creation or its verification ended.
+// PullRequestOutcome is how a creation ended.
 type PullRequestOutcome int
 
-// The outcomes of a creation or a verification.
+// The outcomes of a creation.
 const (
-	// PullRequestCreated: GitHub created it (or, verified, it exists).
+	// PullRequestCreated: GitHub created it.
 	PullRequestCreated PullRequestOutcome = iota + 1
 	// PullRequestReused: an open pull request of the pair already existed.
 	PullRequestReused
-	// PullRequestNotCreated: verified absent; a new creation may go ahead.
-	PullRequestNotCreated
-	// PullRequestNothingPending: no creation awaited verification.
-	PullRequestNothingPending
 )
 
-// PullRequestResult is a creation's or verification's outcome.
+// PullRequestResult is a creation's outcome.
 type PullRequestResult struct {
 	Outcome     PullRequestOutcome
 	PullRequest *PullRequestInfo
@@ -135,8 +115,6 @@ type PullRequestResult struct {
 type prTarget struct {
 	binding   Binding
 	localHead string
-	pending   *storage.PendingPush
-	prPending *storage.PendingPullRequest
 }
 
 // readPullRequestTarget reads, under the lock, the binding and the work
@@ -160,39 +138,10 @@ func (s *Service) readPullRequestTarget(ctx context.Context, id string) (prTarge
 		if t.localHead, err = store.Branch(binding.WorkBranch); err != nil {
 			return repositoryError(err)
 		}
-		state, err := s.repo().ReadRemoteState(ctx, id, binding.Instance, binding.Remote)
-		if err != nil {
-			return err
-		}
-		t.binding, t.pending, t.prPending = binding, state.Pending, state.PendingPullRequest
+		t.binding = binding
 		return nil
 	})
 	return t, err
-}
-
-// readPendingPullRequest reads, under the lock, the binding of a remote
-// scenario and its pending pull-request record, whatever branch is
-// selected: verifying a creation needs only the recorded pair.
-func (s *Service) readPendingPullRequest(ctx context.Context, id string) (Binding, *storage.PendingPullRequest, error) {
-	var binding Binding
-	var pending *storage.PendingPullRequest
-	_, err := s.sources.Read(ctx, id, func() error {
-		b, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		_ = store.Close()
-		if !b.Remote.IsSet() {
-			return fmt.Errorf("scenario %q: %w", id, ErrNotRemote)
-		}
-		state, err := s.repo().ReadRemoteState(ctx, id, b.Instance, b.Remote)
-		if err != nil {
-			return err
-		}
-		binding, pending = b, state.PendingPullRequest
-		return nil
-	})
-	return binding, pending, err
 }
 
 // prPair names the pair of a binding.
@@ -204,7 +153,7 @@ func prPair(b Binding) (base, head domaingithub.RepositoryRef) {
 // prLimits are the configured bounds of the pull request calls.
 func (s *Service) prLimits() domaingithub.PullRequestLimits {
 	g := s.cfg.GitHub
-	return domaingithub.PullRequestLimits{PageSize: g.PullRequestPageSize, MaxPages: g.PullRequestMaxPages, MaxBytes: g.PullRequestResponseMaxBytes, MaxMessageBytes: g.RemoteMessageMaxBytes}
+	return domaingithub.PullRequestLimits{MaxBytes: g.PullRequestResponseMaxBytes, MaxMessageBytes: g.RemoteMessageMaxBytes}
 }
 
 // remoteHead reads branch's commit on repository repo from its
@@ -228,49 +177,35 @@ func (s *Service) remoteHead(ctx context.Context, auth RemoteAuthorization, repo
 	return "", nil
 }
 
-// pairPullRequests lists the pull requests of b's pair: the open one, the
-// closed and merged ones, and whether the listing was cut. Only pull
-// requests that match the pair by numeric ids are kept.
-func (s *Service) pairPullRequests(ctx context.Context, auth RemoteAuthorization, b Binding) (*PullRequestInfo, []PullRequestInfo, bool, error) {
+// openPullRequest returns the open pull request of b's pair, matched by
+// numeric ids, nil when there is none.
+func (s *Service) openPullRequest(ctx context.Context, auth RemoteAuthorization, b Binding) (*PullRequestInfo, error) {
 	base, head := prPair(b)
 	spec := head.Owner + ":" + b.WorkBranch
-	list, err := withToken(ctx, auth, func(token string) (domaingithub.PullRequestList, error) {
-		return s.repos.ListPullRequests(ctx, token, base.Owner, base.Name, domaingithub.PullRequestQuery{Head: spec, Base: b.BaseBranch}, s.prLimits())
+	prs, err := withToken(ctx, auth, func(token string) ([]domaingithub.PullRequest, error) {
+		return s.repos.OpenPullRequests(ctx, token, base.Owner, base.Name, domaingithub.PullRequestQuery{Head: spec, Base: b.BaseBranch}, s.prLimits())
 	})
 	if err != nil {
-		return nil, nil, false, remoteFailure(ctx, auth, err)
+		return nil, remoteFailure(ctx, auth, err)
 	}
-	var open *PullRequestInfo
-	var others []PullRequestInfo
-	for _, pr := range list.PullRequests {
-		if !domaingithub.MatchesPullRequestPair(pr, base, head, b.WorkBranch, b.BaseBranch) {
-			continue
+	for _, pr := range prs {
+		if domaingithub.MatchesPullRequestPair(pr, base, head, b.WorkBranch, b.BaseBranch) {
+			info := pullRequestInfo(pr)
+			return &info, nil
 		}
-		info := pullRequestInfo(pr)
-		if info.State == PullRequestOpen {
-			if open == nil {
-				open = &info
-			}
-			continue
-		}
-		others = append(others, info)
 	}
-	return open, others, list.Truncated, nil
+	return nil, nil
 }
 
 // pullRequestInfo converts a validated pull request.
 func pullRequestInfo(pr domaingithub.PullRequest) PullRequestInfo {
-	state := PullRequestState(pr.State)
-	if pr.Merged {
-		state = PullRequestMerged
-	}
-	return PullRequestInfo{Number: pr.Number, State: state, Draft: pr.Draft, Title: pr.Title, URL: pr.HTMLURL, Author: pr.Author,
+	return PullRequestInfo{Number: pr.Number, Draft: pr.Draft, Title: pr.Title, URL: pr.HTMLURL, Author: pr.Author,
 		HeadSHA: pr.Head.SHA, BaseSHA: pr.Base.SHA, CreatedAt: pr.CreatedAt}
 }
 
 // PreviewPullRequest reads what a pull request from the work branch to the
 // base branch would propose: both repositories re-verified, their heads,
-// the pair's pull requests and, from the local objects, the commits and
+// the pair's open pull request and, from the local objects, the commits and
 // changes since the merge base. It creates nothing; a refusal is in
 // Blocked.
 func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorization, id string) (PullRequestPreview, error) {
@@ -306,17 +241,11 @@ func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorizati
 	if p.Head.SHA, err = s.remoteHead(rctx, auth, b.Remote.Publication, b.WorkBranch); err != nil {
 		return PullRequestPreview{}, err
 	}
-	if p.Open, p.Others, p.ListTruncated, err = s.pairPullRequests(rctx, auth, b); err != nil {
+	if p.Open, err = s.openPullRequest(rctx, auth, b); err != nil {
 		return PullRequestPreview{}, err
 	}
 	if err := rctx.Err(); err != nil {
 		return PullRequestPreview{}, remoteFailure(rctx, auth, err)
-	}
-	switch {
-	case t.prPending != nil:
-		p.Blocked = ErrPullRequestPending
-	case t.pending != nil:
-		p.Blocked = ErrPushPending
 	}
 	_, err = s.sources.Read(ctx, id, func() error {
 		current, store, err := s.bound(ctx, id)
@@ -498,10 +427,10 @@ func (s *Service) validatePullRequest(req PullRequestRequest) error {
 }
 
 // CreatePullRequest opens the pull request a preview showed. Under the lock
-// it applies the preview's checks at the confirmed commits and records the
-// creation as pending; without the lock it re-reads both branches, reuses an
-// open pull request of the pair, or creates one. An unknown outcome stays
-// recorded until ReconcilePullRequest.
+// it applies the preview's checks at the confirmed commits; without the lock
+// it re-reads both branches, reuses an open pull request of the pair, or
+// creates one. An outcome GitHub did not confirm is ErrPullRequestUncertain,
+// and needs no record: another creation finds the pull request and reuses it.
 func (s *Service) CreatePullRequest(ctx context.Context, auth RemoteAuthorization, id string, req PullRequestRequest) (PullRequestResult, error) {
 	if err := s.requireRemotes(); err != nil {
 		return PullRequestResult{}, err
@@ -509,8 +438,8 @@ func (s *Service) CreatePullRequest(ctx context.Context, auth RemoteAuthorizatio
 	if err := s.validatePullRequest(req); err != nil {
 		return PullRequestResult{}, err
 	}
-	if !s.beginPublish(id, publishPullRequest) {
-		return PullRequestResult{}, ErrPullRequestPending
+	if !s.beginPublish(id) {
+		return PullRequestResult{}, ErrRemoteOperationPending
 	}
 	defer s.endPublish(id)
 	var binding Binding
@@ -545,29 +474,13 @@ func (s *Service) CreatePullRequest(ctx context.Context, auth RemoteAuthorizatio
 		if proposal.Blocked != nil {
 			return proposal.Blocked
 		}
-		state, err := s.repo().ReadRemoteState(ctx, id, b.Instance, b.Remote)
-		if err != nil {
-			return err
-		}
-		switch {
-		case state.PendingPullRequest != nil:
-			return ErrPullRequestPending
-		case state.Pending != nil:
-			return ErrPushPending
-		}
 		binding = b
-		state.PendingPullRequest = &storage.PendingPullRequest{
-			HeadRepositoryID: b.Remote.Publication.ID, HeadBranch: b.WorkBranch, HeadSHA: req.HeadSHA,
-			BaseRepositoryID: b.Remote.Base.ID, BaseBranch: b.BaseBranch, BaseSHA: req.BaseSHA,
-			Title: req.Title, StartedAt: s.now(),
-		}
-		return s.repo().WriteRemoteState(ctx, id, b.Instance, b.Remote, state)
+		return nil
 	})
 	if err != nil {
 		return PullRequestResult{}, err
 	}
-	res, sendErr := s.sendPullRequest(ctx, auth, binding, req)
-	return s.recordPullRequest(ctx, id, binding, res, sendErr)
+	return s.sendPullRequest(ctx, auth, binding, req)
 }
 
 // sendPullRequest runs the creation itself, without any lock.
@@ -596,7 +509,7 @@ func (s *Service) sendPullRequest(ctx context.Context, auth RemoteAuthorization,
 	case baseSHA != req.BaseSHA || headSHA != req.HeadSHA:
 		return PullRequestResult{}, fmt.Errorf("%w: the branches on GitHub moved since the preview", ErrPreviewStale)
 	}
-	if open, _, _, err := s.pairPullRequests(rctx, auth, b); err != nil {
+	if open, err := s.openPullRequest(rctx, auth, b); err != nil {
 		return PullRequestResult{}, err
 	} else if open != nil {
 		logging.FromContext(ctx, s.logger).Debug("open pull request reused", "number", open.Number, "base", b.BaseBranch, "head", b.WorkBranch)
@@ -621,7 +534,7 @@ func (s *Service) sendPullRequest(ctx context.Context, auth RemoteAuthorization,
 	case errors.As(err, &validation):
 		// A refusal is not proof that one exists: search, and reuse only a
 		// pull request that matches the pair.
-		open, _, _, lerr := s.pairPullRequests(rctx, auth, b)
+		open, lerr := s.openPullRequest(rctx, auth, b)
 		if lerr == nil && open != nil {
 			return PullRequestResult{Outcome: PullRequestReused, PullRequest: open}, nil
 		}
@@ -631,105 +544,4 @@ func (s *Service) sendPullRequest(ctx context.Context, auth RemoteAuthorization,
 	default:
 		return PullRequestResult{}, remoteFailure(rctx, auth, err)
 	}
-}
-
-// recordPullRequest settles the pending record under the lock -- dropped
-// after a certain outcome, kept and marked uncertain otherwise -- with a
-// context that outlives the request's own cancellation.
-func (s *Service) recordPullRequest(ctx context.Context, id string, b Binding, res PullRequestResult, sendErr error) (PullRequestResult, error) {
-	uncertain := errors.Is(sendErr, ErrPullRequestUncertain)
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.VCS.OperationTimeout)
-	defer cancel()
-	_, err := s.sources.Read(recordCtx, id, func() error {
-		current, store, err := s.bound(recordCtx, id)
-		if err != nil {
-			return err
-		}
-		_ = store.Close()
-		if current.Instance != b.Instance || current.Remote != b.Remote {
-			return ErrBindingChanged
-		}
-		return s.updateRemoteState(recordCtx, id, current, func(st *storage.RemoteState) {
-			if uncertain && st.PendingPullRequest != nil {
-				st.PendingPullRequest.Uncertain, st.PendingPullRequest.Failure = true, "uncertain"
-				return
-			}
-			st.PendingPullRequest = nil
-		})
-	})
-	if sendErr != nil {
-		if err != nil {
-			logging.FromContext(ctx, s.logger).Warn("could not record a pull request outcome", "scenario_id", id, "error", err)
-		}
-		return PullRequestResult{}, sendErr
-	}
-	if err != nil {
-		return PullRequestResult{}, fmt.Errorf("%w: the pull request was settled but its record failed: %w", ErrPullRequestUncertain, err)
-	}
-	return res, nil
-}
-
-// ReconcilePullRequest verifies a pending creation by listing the recorded
-// pair's pull requests: an open one is returned, none in a complete listing
-// drops the record. An unreachable GitHub or a cut listing keeps it.
-func (s *Service) ReconcilePullRequest(ctx context.Context, auth RemoteAuthorization, id string) (PullRequestResult, error) {
-	if err := s.requireRemotes(); err != nil {
-		return PullRequestResult{}, err
-	}
-	if !s.beginPublish(id, publishVerify) {
-		return PullRequestResult{}, ErrPullRequestPending
-	}
-	defer s.endPublish(id)
-	b, prPending, err := s.readPendingPullRequest(ctx, id)
-	if err != nil {
-		return PullRequestResult{}, err
-	}
-	if prPending == nil {
-		return PullRequestResult{Outcome: PullRequestNothingPending}, nil
-	}
-	pending := *prPending
-	if pending.HeadRepositoryID != b.Remote.Publication.ID || pending.BaseRepositoryID != b.Remote.Base.ID {
-		return PullRequestResult{}, ErrBindingChanged
-	}
-	rctx, cancel := s.remoteContext(ctx, auth)
-	defer cancel()
-	for _, repo := range []RemoteRepository{b.Remote.Base, b.Remote.Publication} {
-		if err := s.confirmIdentity(rctx, auth, repo); err != nil {
-			return PullRequestResult{}, err
-		}
-	}
-	recorded := b
-	recorded.WorkBranch, recorded.BaseBranch = pending.HeadBranch, pending.BaseBranch
-	open, _, truncated, err := s.pairPullRequests(rctx, auth, recorded)
-	if err != nil {
-		return PullRequestResult{}, err
-	}
-	res := PullRequestResult{Outcome: PullRequestNotCreated}
-	switch {
-	case open != nil:
-		res = PullRequestResult{Outcome: PullRequestCreated, PullRequest: open}
-	case truncated:
-		// A cut listing proves no absence: the record stays.
-		return PullRequestResult{}, fmt.Errorf("%w: the pair's pull requests exceed github.pull_request_max_pages; check on GitHub", ErrPullRequestUncertain)
-	}
-	_, err = s.sources.Read(ctx, id, func() error {
-		current, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		_ = store.Close()
-		if current.Instance != b.Instance || current.Remote != b.Remote {
-			return ErrBindingChanged
-		}
-		return s.updateRemoteState(ctx, id, current, func(st *storage.RemoteState) {
-			// Only the record this verification read.
-			if st.PendingPullRequest != nil && st.PendingPullRequest.StartedAt.Equal(pending.StartedAt) {
-				st.PendingPullRequest = nil
-			}
-		})
-	})
-	if err != nil {
-		return PullRequestResult{}, err
-	}
-	return res, nil
 }

@@ -181,11 +181,6 @@ func (f *fakeVersionControl) Push(ctx context.Context, auth vcs.RemoteAuthorizat
 	return f.push, f.err
 }
 
-func (f *fakeVersionControl) ReconcilePush(ctx context.Context, auth vcs.RemoteAuthorization, id string) (vcs.PushResult, error) {
-	f.remoteCall(ctx, "ReconcilePush", id, auth)
-	return f.push, f.err
-}
-
 func (f *fakeVersionControl) Pull(ctx context.Context, id string, req vcs.UpdateRequest) (vcs.UpdateResult, error) {
 	f.remoteCall(ctx, "Pull", id, nil)
 	f.gotUpdate = req
@@ -206,11 +201,6 @@ func (f *fakeVersionControl) PreviewPullRequest(ctx context.Context, auth vcs.Re
 func (f *fakeVersionControl) CreatePullRequest(ctx context.Context, auth vcs.RemoteAuthorization, id string, req vcs.PullRequestRequest) (vcs.PullRequestResult, error) {
 	f.remoteCall(ctx, "CreatePullRequest", id, auth)
 	f.gotPullRequest = req
-	return f.prResult, f.err
-}
-
-func (f *fakeVersionControl) ReconcilePullRequest(ctx context.Context, auth vcs.RemoteAuthorization, id string) (vcs.PullRequestResult, error) {
-	f.remoteCall(ctx, "ReconcilePullRequest", id, auth)
 	return f.prResult, f.err
 }
 

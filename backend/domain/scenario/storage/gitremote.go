@@ -21,8 +21,7 @@ const remoteStateFormat = 1
 const incomingPackName = "incoming.pack"
 
 // RemoteState is a scenario instance's metadata about its remote, stored in
-// .heracles/git/remote.json: the last verification, its outcome, and any
-// push or pull request whose outcome is not known yet.
+// .heracles/git/remote.json: the last verification and its outcome.
 type RemoteState struct {
 	Format   int    `json:"format"`
 	Instance string `json:"instance_id"`
@@ -37,43 +36,6 @@ type RemoteState struct {
 	// failed, empty when it succeeded.
 	AttemptedAt time.Time `json:"attempted_at,omitzero"`
 	Failure     string    `json:"failure,omitempty"`
-	// Pending is a push that was set out to send and whose outcome is not
-	// recorded yet: in flight, or uncertain after a failure or a crash.
-	Pending *PendingPush `json:"pending_push,omitempty"`
-	// PendingPullRequest is a pull request creation set out the same way.
-	PendingPullRequest *PendingPullRequest `json:"pending_pull_request,omitempty"`
-}
-
-// PendingPullRequest is a pull request creation whose outcome is not known
-// yet, written before the request leaves and cleared once it is settled.
-type PendingPullRequest struct {
-	HeadRepositoryID int64     `json:"head_repository_id"`
-	HeadBranch       string    `json:"head_branch"`
-	HeadSHA          string    `json:"head_sha"`
-	BaseRepositoryID int64     `json:"base_repository_id"`
-	BaseBranch       string    `json:"base_branch"`
-	BaseSHA          string    `json:"base_sha"`
-	Title            string    `json:"title"`
-	StartedAt        time.Time `json:"started_at"`
-	// Uncertain is set once the creation ended without a certain outcome.
-	Uncertain bool   `json:"uncertain,omitempty"`
-	Failure   string `json:"failure,omitempty"`
-}
-
-// PendingPush is a push whose outcome is not known yet, written before the
-// request leaves and cleared once the outcome is certain.
-type PendingPush struct {
-	// Branch is the branch on the publication repository; Old the commit it
-	// had to point at, "" for a new branch; New the commit pushed.
-	Branch    string    `json:"branch"`
-	Old       string    `json:"old,omitempty"`
-	New       string    `json:"new"`
-	StartedAt time.Time `json:"started_at"`
-	// Uncertain is set once the push ended without a certain outcome; while
-	// it is false the push is (or was, before a crash) in flight.
-	Uncertain bool `json:"uncertain,omitempty"`
-	// Failure names how the uncertain attempt ended.
-	Failure string `json:"failure,omitempty"`
 }
 
 // ReadRemoteState returns scenario id's remote state for instance and

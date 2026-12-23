@@ -1513,8 +1513,9 @@ message GithubConfig {
   string remote_operation_timeout = 18;
   string remote_stale_after = 19;
   int64 remote_message_max_bytes = 20;
-  int32 pull_request_page_size = 21;
-  int32 pull_request_max_pages = 22;
+  // Fields 21 and 22 are not set: the listing is one page.
+  int32 pull_request_page_size = 21 [deprecated = true];
+  int32 pull_request_max_pages = 22 [deprecated = true];
   int64 pull_request_response_max_bytes = 23;
   int32 pull_request_max_files = 24;
   int64 pull_request_diff_max_bytes = 25;

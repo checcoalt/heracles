@@ -69,10 +69,6 @@ type GitHub struct {
 	RemoteStaleAfter time.Duration `toml:"remote_stale_after"`
 	// RemoteMessageMaxBytes caps a Git server's refusal text kept in an error.
 	RemoteMessageMaxBytes int64 `toml:"remote_message_max_bytes"`
-	// PullRequestPageSize is the pull requests one listing page asks for
-	// (at most 100), and PullRequestMaxPages the pages one listing reads.
-	PullRequestPageSize int `toml:"pull_request_page_size"`
-	PullRequestMaxPages int `toml:"pull_request_max_pages"`
 	// PullRequestResponseMaxBytes caps one pull request response read.
 	PullRequestResponseMaxBytes int64 `toml:"pull_request_response_max_bytes"`
 	// PullRequestMaxFiles caps the changed files a pull request preview lists.
@@ -95,10 +91,6 @@ const maxClientIDLength = 128
 
 // maxAppSlugLength bounds a GitHub App slug, as GitHub does.
 const maxAppSlugLength = 34
-
-// maxPullRequestPageSize is the largest page GitHub's pull request listing
-// serves.
-const maxPullRequestPageSize = 100
 
 // validate checks an enabled integration's client ID, App slug and limits.
 // The API's exposure is checked separately, by GitHubExposureProblems.
@@ -133,8 +125,6 @@ func (g GitHub) validate() error {
 		positive("github.remote_operation_timeout", g.RemoteOperationTimeout),
 		positive("github.remote_stale_after", g.RemoteStaleAfter),
 		positive("github.remote_message_max_bytes", g.RemoteMessageMaxBytes),
-		positive("github.pull_request_page_size", g.PullRequestPageSize),
-		positive("github.pull_request_max_pages", g.PullRequestMaxPages),
 		positive("github.pull_request_response_max_bytes", g.PullRequestResponseMaxBytes),
 		positive("github.pull_request_max_files", g.PullRequestMaxFiles),
 		positive("github.pull_request_diff_max_bytes", g.PullRequestDiffMaxBytes),
@@ -144,9 +134,6 @@ func (g GitHub) validate() error {
 		positive("github.pull_request_rename_limit", g.PullRequestRenameLimit),
 	); err != nil {
 		return err
-	}
-	if g.PullRequestPageSize > maxPullRequestPageSize {
-		return fmt.Errorf("config: github.pull_request_page_size must not exceed %d, GitHub's largest page", maxPullRequestPageSize)
 	}
 	if g.PullRequestRenameSimilarity > 100 {
 		return errors.New("config: github.pull_request_rename_similarity is a percentage, at most 100")

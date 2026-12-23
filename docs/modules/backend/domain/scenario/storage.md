@@ -87,7 +87,7 @@ classDiagram
 | `Stamp`, `SourceEntry`, `TypeDependency` | Metadata fingerprints (inode, size, modification time, mode) of each `src/` entry and of each shared type the descriptor references. |
 | `SourceState` | Everything a source revision depends on; `Revision` digests it without reading any file, and `ModTime` dates it by the newest regular file of `src/` (the zero time for a tree with no file). |
 | `Snapshot` | A hard-link copy of `src/` with the shared types inlined into `src/nodes/`, read by a deploy or an export. |
-| `Binding`, `Remote`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, GitHub identity, pending push or pull request. |
+| `Binding`, `Remote`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, GitHub identity, the last fetch and its outcome. |
 | `LinkStaging`, `ImportStaging`, `Incoming` | Marked directories assembled outside the lock and published in one rename or exchange. |
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
 | `RecoveryManifest` | The first entry of a recovery archive: every other entry with its type, mode, size and SHA-256. |

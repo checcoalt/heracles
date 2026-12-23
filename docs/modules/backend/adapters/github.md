@@ -26,7 +26,7 @@ classDiagram
         +AuthenticatedUser(ctx, token) User
         +GetRepository(ctx, token, owner, name) Repository
         +GetTree(ctx, token, owner, name, branch, maxBytes) Tree
-        +ListPullRequests(ctx, token, owner, name, q, limits) PullRequestList
+        +OpenPullRequests(ctx, token, owner, name, q, limits) PullRequest[]
         +CreatePullRequest(ctx, token, owner, name, req, limits) PullRequest
     }
     class Options {
@@ -95,8 +95,8 @@ classDiagram
 | `DeviceAuthorization`, `Token`, `User` | A started device flow, an access token with its optional refresh token and expiries, the authenticated user's public identity. |
 | `Repository`, `RepositoryRef` | A repository's identity with its stable numeric id, its fork network, its state, and the user's pull and push permissions. |
 | `Tree`, `TreeEntry` | A branch's recursive tree listing, and whether GitHub truncated it. |
-| `PullRequest`, `PullRequestRef`, `PullRequestList` | A validated pull request, its head and base sides, and one listing with its truncation flag. |
-| `PullRequestQuery`, `NewPullRequest`, `PullRequestLimits` | What a listing selects, what a creation sends, and the page and byte bounds of both. |
+| `PullRequest`, `PullRequestRef` | A validated pull request, and its head and base sides. |
+| `PullRequestQuery`, `NewPullRequest`, `PullRequestLimits` | What a listing selects, what a creation sends, and the byte bounds of both. |
 | `SlowDownError`, `RateLimitError`, `OAuthError`, `ValidationError` | Typed errors that carry a value: a new polling interval, a wait, an uninterpreted OAuth code, GitHub's 422 reasons. |
 | `gitHostGuard` | The `http.RoundTripper` of the Git client: it refuses every request that is not HTTPS to `github.com`. |
 
@@ -154,7 +154,7 @@ flowchart TD
     R -->|"5xx"| SE["ErrUnavailable, or ErrOutcomeUnknown for a write"]
 ```
 
-Every REST call goes through one path. Reads (`GetRepository`, `GetTree`, `ListPullRequests`,
+Every REST call goes through one path. Reads (`GetRepository`, `GetTree`, `OpenPullRequests`,
 `AuthenticatedUser`) treat a server error as `ErrUnavailable`. `CreatePullRequest` is a write: once the
 request was written in full, a lost answer, a server error, an unexpected 2xx, or an unreadable or invalid
 201 becomes `ErrOutcomeUnknown`, because the pull request may exist. A rate limit carries its wait, taken
@@ -163,11 +163,8 @@ A cancelled context returns the context's own error.
 
 ### Pull request listing
 
-`ListPullRequests` asks for every state of one head and base pair and follows the `Link: rel="next"`
-pages up to `MaxPages`, setting `Truncated` when GitHub announced more. A next link is followed only when
-it is HTTPS to `api.github.com`, without userinfo, on the same listing path or on GitHub's
-`/repositories/{id}/pulls` form; any other link is `ErrInvalidResponse`. A failure on any page fails the
-whole listing.
+`OpenPullRequests` asks for the open pull requests of one head and base pair, in one page: GitHub allows
+one per pair.
 
 ### Git client
 

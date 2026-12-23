@@ -109,10 +109,6 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 			return err
 		},
 		func() error {
-			_, err := b.vcs.ReconcilePush(ctx, connect.NewRequest(&heraclesv1.ReconcilePushRequest{ScenarioId: "plant"}))
-			return err
-		},
-		func() error {
 			_, err := b.vcs.ImportRemoteScenario(ctx, connect.NewRequest(&heraclesv1.ImportRemoteScenarioRequest{ScenarioId: "x", Owner: "o", Name: "r"}))
 			return err
 		},
@@ -182,7 +178,6 @@ func TestRemoteRoundTripsOverTheWire(t *testing.T) {
 			Freshness:   vcs.FreshnessUnverifiable,
 			Base:        vcs.Comparison{Known: true, Kind: vcs.RelationBehind, RemoteOnly: 2, MergeBase: "abc"},
 			Publication: vcs.Comparison{Known: true, Kind: vcs.RelationAhead, LocalOnly: 1},
-			Pending:     &vcs.PendingPush{Branch: "feature", Old: "def", New: "abc", StartedAt: when, Uncertain: true},
 		}},
 		update: vcs.UpdateResult{BranchResult: vcs.BranchResult{Revision: "r2", Binding: b, SourcesReplaced: true}, Outcome: vcs.UpdateFastForwarded, BaseAdvanced: true},
 	}
@@ -194,7 +189,7 @@ func TestRemoteRoundTripsOverTheWire(t *testing.T) {
 	rs := st.Msg.GetRemote()
 	if st.Msg.GetBinding().GetRemote().GetPublication().GetId() != 200 || rs.GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_UNVERIFIABLE ||
 		rs.GetBase().GetKind() != heraclesv1.RelationKind_RELATION_KIND_BEHIND || rs.GetBase().GetRemoteOnly() != 2 || rs.GetPublication().GetLocalOnly() != 1 ||
-		!rs.GetPending().GetUncertain() || rs.GetPending().GetNewCommit() != "abc" || rs.GetVerifiedAt() == nil || rs.GetFailure() != "unavailable" {
+		rs.GetVerifiedAt() == nil || rs.GetFailure() != "unavailable" {
 		t.Fatalf("remote status = %+v", rs)
 	}
 	req := &heraclesv1.UpdateFromBaseRequest{ScenarioId: "plant", ExpectedRevision: "r1", ExpectedBinding: "tok", ExpectedHead: "abc", ExpectedTarget: "def"}
@@ -212,12 +207,7 @@ func TestRemoteRoundTripsOverTheWire(t *testing.T) {
 			t.Fatalf("Pull outcome %v = %+v, %v", outcome, res, err)
 		}
 	}
-	for outcome, want := range map[vcs.PushOutcome]heraclesv1.PushOutcome{vcs.PushPublished: heraclesv1.PushOutcome_PUSH_OUTCOME_PUBLISHED, vcs.PushNotPublished: heraclesv1.PushOutcome_PUSH_OUTCOME_NOT_PUBLISHED, vcs.PushNothingPending: heraclesv1.PushOutcome_PUSH_OUTCOME_NOTHING_PENDING, 0: heraclesv1.PushOutcome_PUSH_OUTCOME_UNSPECIFIED} {
-		if got := toProtoPushOutcome(outcome); got != want {
-			t.Fatalf("push outcome %v = %v", outcome, got)
-		}
-	}
-	if out := toProtoPushResult(vcs.PushResult{Outcome: vcs.PushPublished, Commit: "abc", Status: fake.status}); out.GetStatus().GetRemote() == nil || out.GetCommit() != "abc" {
+	if out := toProtoPushResult(vcs.PushResult{Commit: "abc", Status: fake.status}); out.GetStatus().GetRemote() == nil || out.GetCommit() != "abc" || out.GetOutcome() != heraclesv1.PushOutcome_PUSH_OUTCOME_PUBLISHED {
 		t.Fatalf("push result = %+v", out)
 	}
 }
@@ -238,7 +228,7 @@ func TestRemoteRefusalsCarryReasonsAndDetails(t *testing.T) {
 		{vcs.ErrRemoteChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_CHANGED},
 		{vcs.ErrPushRejected, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_REJECTED},
 		{vcs.ErrPushUncertain, connect.CodeUnavailable, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN},
-		{vcs.ErrPushPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_PENDING},
+		{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
 		{vcs.ErrTargetChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_TARGET_CHANGED},
 		{vcs.ErrRemoteNotFetched, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED},
 		{vcs.ErrPublicationRequired, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUBLICATION_REQUIRED},
@@ -298,7 +288,7 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	fake.remoteInfo.Branches = []vcs.Ref{{Name: "trunk", Hash: "abc"}, {Name: "dev", Hash: "def"}}
 	fake.remoteList = vcs.RemoteScenarioList{Paths: []string{"scenarios/plant", "scenarios/grid"}, Truncated: true}
 	fake.link = vcs.LinkResult{Revision: "r2", Binding: binding}
-	fake.push = vcs.PushResult{Outcome: vcs.PushNotPublished, Commit: "abc"}
+	fake.push = vcs.PushResult{Commit: "abc"}
 	s := newAuthServerWith(t, githubauth.IntegrationReady, fake)
 	ctx := context.Background()
 	b := s.browser(s.url)
@@ -372,8 +362,8 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	if err != nil || published.Msg.GetBinding().GetState() != binding.State || fake.gotBinding != "tok" || fake.gotName != "me/plant" {
 		t.Fatalf("SetPublication = %+v, %v", published, err)
 	}
-	reconciled, err := b.vcs.ReconcilePush(ctx, withCSRF(b, &heraclesv1.ReconcilePushRequest{ScenarioId: "plant"}))
-	if err != nil || reconciled.Msg.GetOutcome() != heraclesv1.PushOutcome_PUSH_OUTCOME_NOT_PUBLISHED || reconciled.Msg.GetCommit() != "abc" {
-		t.Fatalf("ReconcilePush = %+v, %v", reconciled, err)
+	// The old verification of a push says what replaces it.
+	if _, err := b.vcs.ReconcilePush(ctx, withCSRF(b, &heraclesv1.ReconcilePushRequest{ScenarioId: "plant"})); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("ReconcilePush = %v, want Unimplemented", err)
 	}
 }

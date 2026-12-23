@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/logging"
 )
@@ -30,9 +29,8 @@ type PushPreview struct {
 	ChangesCapped  bool
 	OutsideChanges []Change
 	OutsideCapped  bool
-	// Blocked is why the push cannot go ahead (nil when it can): a pending
-	// push, nothing to push, a remote that moved beyond what was fetched, a
-	// divergence.
+	// Blocked is why the push cannot go ahead (nil when it can): nothing to
+	// push, a remote that moved beyond what was fetched, a divergence.
 	Blocked error
 }
 
@@ -43,26 +41,11 @@ type PushRequest struct {
 	ExpectedRemoteHead string
 }
 
-// PushOutcome is how a push or its verification ended.
-type PushOutcome int
-
-// The push outcomes.
-const (
-	// PushPublished: the remote branch has the commit.
-	PushPublished PushOutcome = iota + 1
-	// PushNotPublished: the verification found the commit absent; a new push
-	// may go ahead.
-	PushNotPublished
-	// PushNothingPending: there was no push to verify.
-	PushNothingPending
-)
-
-// PushResult is a push's or a verification's outcome and the remote state
-// after it.
+// PushResult is a published push: the commit now on the remote branch, and
+// the status after it.
 type PushResult struct {
-	Outcome PushOutcome
-	Commit  string
-	Status  Status
+	Commit string
+	Status Status
 }
 
 // pushTarget is what a push or its preview reads under the lock.
@@ -70,7 +53,6 @@ type pushTarget struct {
 	binding   Binding
 	localHead string
 	baseTrack string
-	pending   *PendingPush
 }
 
 // readPushTarget reads, under the lock, the binding, the selected branch's
@@ -93,11 +75,7 @@ func (s *Service) readPushTarget(ctx context.Context, id string) (pushTarget, er
 		if t.baseTrack, err = trackingHead(store, domainvcs.BaseRemote, binding.BaseBranch); err != nil {
 			return repositoryError(err)
 		}
-		state, err := s.repo().ReadRemoteState(ctx, id, binding.Instance, binding.Remote)
-		if err != nil {
-			return err
-		}
-		t.binding, t.pending = binding, state.Pending
+		t.binding = binding
 		return nil
 	})
 	return t, err
@@ -136,10 +114,6 @@ func (s *Service) PreviewPush(ctx context.Context, auth RemoteAuthorization, id 
 			preview.RemoteHead = r.Hash
 		}
 	}
-	if t.pending != nil {
-		preview.Blocked = ErrPushPending
-		return preview, nil
-	}
 	_, err = s.sources.Read(ctx, id, func() error {
 		binding, store, err := s.bound(ctx, id)
 		if err != nil {
@@ -174,8 +148,9 @@ func (s *Service) describePush(ctx context.Context, store domainvcs.Store, bindi
 		}
 		switch domainvcs.Classify(rel) {
 		case domainvcs.RelationSame:
+			// What an uncertain push left is known now: it arrived.
 			p.Blocked = ErrNothingToPush
-			return nil
+			return trackPublished(store, binding, reference)
 		case domainvcs.RelationBehind:
 			p.Blocked = ErrRemoteAhead
 			return nil
@@ -224,16 +199,16 @@ func (s *Service) describePush(ctx context.Context, store domainvcs.Store, bindi
 }
 
 // Push publishes the selected branch's head on the publication repository
-// as one non-forced update from the previewed remote head. The push is
-// recorded as pending under the lock before it is sent without the lock;
-// the outcome is then recorded: published, failed, or uncertain, which
-// blocks further pushes until ReconcilePush.
+// as one non-forced update from the previewed remote head, sent without the
+// lock. An outcome GitHub did not confirm is ErrPushUncertain, and needs no
+// record: the next preview reads the remote branch, so a push that arrived
+// leaves nothing to push, and one that did not is offered again.
 func (s *Service) Push(ctx context.Context, auth RemoteAuthorization, id string, req PushRequest) (PushResult, error) {
 	if err := s.requireRemotes(); err != nil {
 		return PushResult{}, err
 	}
-	if !s.beginPublish(id, publishPush) {
-		return PushResult{}, ErrPushPending
+	if !s.beginPublish(id) {
+		return PushResult{}, ErrRemoteOperationPending
 	}
 	defer s.endPublish(id)
 	var binding Binding
@@ -256,22 +231,24 @@ func (s *Service) Push(ctx context.Context, auth RemoteAuthorization, id string,
 		if head != req.ExpectedLocalHead {
 			return ErrHeadChanged
 		}
-		state, err := s.repo().ReadRemoteState(ctx, id, b.Instance, b.Remote)
-		if err != nil {
-			return err
-		}
-		if state.Pending != nil {
-			return ErrPushPending
-		}
 		binding = b
-		state.Pending = &PendingPush{Branch: b.SelectedBranch(), Old: req.ExpectedRemoteHead, New: head, StartedAt: s.now()}
-		return s.repo().WriteRemoteState(ctx, id, b.Instance, b.Remote, state)
+		return nil
 	})
 	if err != nil {
 		return PushResult{}, err
 	}
-	pushErr := s.sendPush(ctx, auth, id, binding, req)
-	return s.recordPush(ctx, id, binding, req, remoteFailure(ctx, auth, pushErr))
+	if err := remoteFailure(ctx, auth, s.sendPush(ctx, auth, id, binding, req)); err != nil {
+		return PushResult{}, err
+	}
+	res := PushResult{Commit: req.ExpectedLocalHead}
+	if err := s.trackPush(ctx, id, binding, req.ExpectedLocalHead); err != nil {
+		// Published all the same: the next fetch records it.
+		logging.FromContext(ctx, s.logger).Warn("could not record a published push", "scenario_id", id, "error", err)
+	}
+	if res.Status, err = s.Status(ctx, id); err != nil {
+		logging.FromContext(ctx, s.logger).Warn("could not read the status after a push", "scenario_id", id, "error", err)
+	}
+	return res, nil
 }
 
 // sendPush runs the push itself, without any lock.
@@ -304,15 +281,13 @@ func (s *Service) sendPush(ctx context.Context, auth RemoteAuthorization, id str
 	return err
 }
 
-// recordPush records a push's outcome under the lock, with a context that
-// outlives the request's own cancellation (the outcome must be recorded
-// even when the caller gave up), and returns it.
-func (s *Service) recordPush(ctx context.Context, id string, binding Binding, req PushRequest, pushErr error) (PushResult, error) {
-	uncertain := errors.Is(pushErr, ErrPushUncertain)
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.VCS.OperationTimeout)
+// trackPush records that the pushed branch is at head on GitHub, with a
+// context that outlives the request's own cancellation.
+func (s *Service) trackPush(ctx context.Context, id string, binding Binding, head string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.VCS.OperationTimeout)
 	defer cancel()
-	_, err := s.sources.Read(recordCtx, id, func() error {
-		current, store, err := s.bound(recordCtx, id)
+	_, err := s.sources.Read(ctx, id, func() error {
+		current, store, err := s.bound(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -320,67 +295,31 @@ func (s *Service) recordPush(ctx context.Context, id string, binding Binding, re
 		if current.Instance != binding.Instance || current.Remote != binding.Remote {
 			return ErrBindingChanged
 		}
-		if pushErr == nil {
-			// Every tracking name of the pushed branch records the new head.
-			for _, name := range trackingRefs(binding, binding.Remote.Publication, binding.SelectedBranch()) {
-				if err := store.SetRemoteRef(name, req.ExpectedLocalHead); err != nil {
-					return err
-				}
-			}
-		}
-		if uncertain {
-			logging.FromContext(ctx, s.logger).Debug("push outcome unknown; pending record kept", "scenario_id", id, "commit", req.ExpectedLocalHead)
-		}
-		return s.updateRemoteState(recordCtx, id, current, func(st *storage.RemoteState) {
-			if uncertain && st.Pending != nil {
-				st.Pending.Uncertain, st.Pending.Failure = true, "uncertain"
-				return
-			}
-			st.Pending = nil
-		})
+		return trackPublished(store, binding, head)
 	})
-	if pushErr != nil {
-		if err != nil {
-			logging.FromContext(ctx, s.logger).Warn("could not record a push outcome", "scenario_id", id, "error", err)
-		}
-		return PushResult{}, pushErr
-	}
-	if err != nil {
-		// Published, but the record failed: the pending record stays and
-		// the next verification finds the commit on the remote.
-		return PushResult{}, fmt.Errorf("%w: the push was published but its record failed: %w", ErrPushUncertain, err)
-	}
-	st, err := s.Status(ctx, id)
-	if err != nil {
-		logging.FromContext(ctx, s.logger).Warn("could not read the status after a push", "scenario_id", id, "error", err)
-		return PushResult{Outcome: PushPublished, Commit: req.ExpectedLocalHead}, nil
-	}
-	return PushResult{Outcome: PushPublished, Commit: req.ExpectedLocalHead, Status: st}, nil
+	return err
 }
 
-// publishOp is what a scenario's publishing mark stands for.
-type publishOp int
+// trackPublished moves every remote-tracking reference of binding's selected
+// branch on the publication repository to head.
+func trackPublished(store domainvcs.Store, binding Binding, head string) error {
+	for _, name := range trackingRefs(binding, binding.Remote.Publication, binding.SelectedBranch()) {
+		if err := store.SetRemoteRef(name, head); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-const (
-	// publishPush is a push on the wire.
-	publishPush publishOp = iota + 1
-	// publishVerify is the verification of a pending push or pull request.
-	publishVerify
-	// publishPullRequest is a pull request creation on the wire.
-	publishPullRequest
-)
-
-// beginPublish marks scenario id as pushing, creating a pull request, or
-// verifying either in this process; false when any is already in flight,
-// so a verification can never drop the record of an operation that started
-// after it read the record, and one scenario never has two on the wire.
-func (s *Service) beginPublish(id string, op publishOp) bool {
+// beginPublish marks scenario id as sending a push or a pull request; false
+// when it already is: one scenario never has two on the wire.
+func (s *Service) beginPublish(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.publishing[id] != 0 {
+	if s.publishing[id] {
 		return false
 	}
-	s.publishing[id] = op
+	s.publishing[id] = true
 	return true
 }
 
@@ -391,82 +330,11 @@ func (s *Service) endPublish(id string) {
 	s.mu.Unlock()
 }
 
-// pullRequestInFlight reports whether scenario id has a pull request
-// creation on the wire in this process.
-func (s *Service) pullRequestInFlight(id string) bool {
+// isPublishing reports whether scenario id is sending a push or a pull
+// request. Asked under the scenario lock it also covers those about to
+// start, which take that lock after their mark and re-check the binding.
+func (s *Service) isPublishing(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.publishing[id] == publishPullRequest
-}
-
-// pushInFlight reports whether scenario id has a push on the wire in this
-// process.
-func (s *Service) pushInFlight(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.publishing[id] == publishPush
-}
-
-// ReconcilePush verifies a pending push by fetching its branch from the
-// publication repository: the commit in that history means published,
-// anything else drops the record. An unreachable GitHub keeps the record.
-func (s *Service) ReconcilePush(ctx context.Context, auth RemoteAuthorization, id string) (PushResult, error) {
-	if err := s.requireRemotes(); err != nil {
-		return PushResult{}, err
-	}
-	if !s.beginPublish(id, publishVerify) {
-		return PushResult{}, ErrPushPending
-	}
-	defer s.endPublish(id)
-	t, err := s.readPushTarget(ctx, id)
-	if err != nil {
-		return PushResult{}, err
-	}
-	if t.pending == nil {
-		st, err := s.Status(ctx, id)
-		return PushResult{Outcome: PushNothingPending, Status: st}, err
-	}
-	pending := *t.pending
-	plan, err := s.planFetch(ctx, id, pending.Branch)
-	if err != nil {
-		return PushResult{}, err
-	}
-	if err := s.runFetch(ctx, auth, id, plan); err != nil {
-		return PushResult{}, err
-	}
-	outcome := PushNotPublished
-	_, err = s.sources.Read(ctx, id, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
-		if binding.Instance != t.binding.Instance || binding.Remote != t.binding.Remote {
-			return ErrBindingChanged
-		}
-		tracked, err := store.RemoteRef(domainvcs.RemoteRefName(domainvcs.PublicationRemote, pending.Branch))
-		if err == nil {
-			holds, err := store.Contains(tracked, pending.New)
-			if err != nil {
-				return err
-			}
-			if holds {
-				outcome = PushPublished
-			}
-		} else if !errors.Is(err, domainvcs.ErrRefNotFound) {
-			return err
-		}
-		return s.updateRemoteState(ctx, id, binding, func(st *storage.RemoteState) {
-			// Only the record this verification read: never one written since.
-			if st.Pending != nil && st.Pending.New == pending.New && st.Pending.StartedAt.Equal(pending.StartedAt) {
-				st.Pending = nil
-			}
-		})
-	})
-	if err != nil {
-		return PushResult{}, err
-	}
-	logging.FromContext(ctx, s.logger).Debug("pending push verified", "scenario_id", id, "commit", pending.New, "published", outcome == PushPublished)
-	st, err := s.Status(ctx, id)
-	return PushResult{Outcome: outcome, Commit: pending.New, Status: st}, err
+	return s.publishing[id]
 }

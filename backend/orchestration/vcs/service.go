@@ -54,10 +54,6 @@ type (
 	Remote = storage.Remote
 	// RemoteRepository is storage.RemoteRepository.
 	RemoteRepository = storage.RemoteRepository
-	// PendingPush is storage.PendingPush.
-	PendingPush = storage.PendingPush
-	// PendingPullRequest is storage.PendingPullRequest.
-	PendingPullRequest = storage.PendingPullRequest
 	// RecoveryBranch is storage.RecoveryBranch.
 	RecoveryBranch = storage.RecoveryBranch
 	// Freshness is domainvcs.Freshness.
@@ -280,9 +276,9 @@ type Service struct {
 	// relations caches the latest history comparison of each kind per
 	// scenario: a status read after every save must not walk the history.
 	relations map[relationKey]cachedRelation
-	// publishing marks the scenarios with a push, a pull request creation
-	// or a verification in flight in this process; they exclude each other.
-	publishing map[string]publishOp
+	// publishing marks the scenarios with a push or a pull request creation
+	// in flight; the two exclude each other.
+	publishing map[string]bool
 }
 
 // New builds a Service over the configuration, a logger, the runtime view,
@@ -302,7 +298,7 @@ func New(cfg *config.AppConfig, logger *slog.Logger, running RunningChecker, coo
 		preparations: map[string]*preparation{},
 		caches:       map[string]*storage.BlobCache{},
 		relations:    map[relationKey]cachedRelation{},
-		publishing:   map[string]publishOp{},
+		publishing:   map[string]bool{},
 	}
 }
 

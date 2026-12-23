@@ -8219,36 +8219,40 @@ func (x *EditingConfig) GetUnreachableAfter() string {
 // GithubConfig is config.toml's [github] section: the optional GitHub
 // integration's identity, proxy, limits and timeouts.
 type GithubConfig struct {
-	state                       protoimpl.MessageState `protogen:"open.v1"`
-	Enabled                     bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	RequestTimeout              string                 `protobuf:"bytes,2,opt,name=request_timeout,json=requestTimeout,proto3" json:"request_timeout,omitempty"`
-	MaxResponseBytes            int64                  `protobuf:"varint,3,opt,name=max_response_bytes,json=maxResponseBytes,proto3" json:"max_response_bytes,omitempty"`
-	RetryLimit                  int32                  `protobuf:"varint,4,opt,name=retry_limit,json=retryLimit,proto3" json:"retry_limit,omitempty"`
-	RetryBackoff                string                 `protobuf:"bytes,5,opt,name=retry_backoff,json=retryBackoff,proto3" json:"retry_backoff,omitempty"`
-	RefreshMargin               string                 `protobuf:"bytes,6,opt,name=refresh_margin,json=refreshMargin,proto3" json:"refresh_margin,omitempty"`
-	RefreshRetryLimit           int32                  `protobuf:"varint,7,opt,name=refresh_retry_limit,json=refreshRetryLimit,proto3" json:"refresh_retry_limit,omitempty"`
-	SessionIdleTimeout          string                 `protobuf:"bytes,8,opt,name=session_idle_timeout,json=sessionIdleTimeout,proto3" json:"session_idle_timeout,omitempty"`
-	SessionMaxLifetime          string                 `protobuf:"bytes,9,opt,name=session_max_lifetime,json=sessionMaxLifetime,proto3" json:"session_max_lifetime,omitempty"`
-	MaxSessions                 int32                  `protobuf:"varint,10,opt,name=max_sessions,json=maxSessions,proto3" json:"max_sessions,omitempty"`
-	SessionPollInterval         string                 `protobuf:"bytes,11,opt,name=session_poll_interval,json=sessionPollInterval,proto3" json:"session_poll_interval,omitempty"`
-	AttemptPollInterval         string                 `protobuf:"bytes,12,opt,name=attempt_poll_interval,json=attemptPollInterval,proto3" json:"attempt_poll_interval,omitempty"`
-	FetchMaxBytes               int64                  `protobuf:"varint,13,opt,name=fetch_max_bytes,json=fetchMaxBytes,proto3" json:"fetch_max_bytes,omitempty"`
-	FetchMaxObjects             int64                  `protobuf:"varint,14,opt,name=fetch_max_objects,json=fetchMaxObjects,proto3" json:"fetch_max_objects,omitempty"`
-	ObjectMaxBytes              int64                  `protobuf:"varint,15,opt,name=object_max_bytes,json=objectMaxBytes,proto3" json:"object_max_bytes,omitempty"`
-	PushMaxBytes                int64                  `protobuf:"varint,16,opt,name=push_max_bytes,json=pushMaxBytes,proto3" json:"push_max_bytes,omitempty"`
-	ListingMaxBytes             int64                  `protobuf:"varint,17,opt,name=listing_max_bytes,json=listingMaxBytes,proto3" json:"listing_max_bytes,omitempty"`
-	RemoteOperationTimeout      string                 `protobuf:"bytes,18,opt,name=remote_operation_timeout,json=remoteOperationTimeout,proto3" json:"remote_operation_timeout,omitempty"`
-	RemoteStaleAfter            string                 `protobuf:"bytes,19,opt,name=remote_stale_after,json=remoteStaleAfter,proto3" json:"remote_stale_after,omitempty"`
-	RemoteMessageMaxBytes       int64                  `protobuf:"varint,20,opt,name=remote_message_max_bytes,json=remoteMessageMaxBytes,proto3" json:"remote_message_max_bytes,omitempty"`
-	PullRequestPageSize         int32                  `protobuf:"varint,21,opt,name=pull_request_page_size,json=pullRequestPageSize,proto3" json:"pull_request_page_size,omitempty"`
-	PullRequestMaxPages         int32                  `protobuf:"varint,22,opt,name=pull_request_max_pages,json=pullRequestMaxPages,proto3" json:"pull_request_max_pages,omitempty"`
-	PullRequestResponseMaxBytes int64                  `protobuf:"varint,23,opt,name=pull_request_response_max_bytes,json=pullRequestResponseMaxBytes,proto3" json:"pull_request_response_max_bytes,omitempty"`
-	PullRequestMaxFiles         int32                  `protobuf:"varint,24,opt,name=pull_request_max_files,json=pullRequestMaxFiles,proto3" json:"pull_request_max_files,omitempty"`
-	PullRequestDiffMaxBytes     int64                  `protobuf:"varint,25,opt,name=pull_request_diff_max_bytes,json=pullRequestDiffMaxBytes,proto3" json:"pull_request_diff_max_bytes,omitempty"`
-	PullRequestTitleMaxBytes    int32                  `protobuf:"varint,26,opt,name=pull_request_title_max_bytes,json=pullRequestTitleMaxBytes,proto3" json:"pull_request_title_max_bytes,omitempty"`
-	PullRequestBodyMaxBytes     int32                  `protobuf:"varint,27,opt,name=pull_request_body_max_bytes,json=pullRequestBodyMaxBytes,proto3" json:"pull_request_body_max_bytes,omitempty"`
-	PullRequestRenameSimilarity int32                  `protobuf:"varint,28,opt,name=pull_request_rename_similarity,json=pullRequestRenameSimilarity,proto3" json:"pull_request_rename_similarity,omitempty"`
-	PullRequestRenameLimit      int32                  `protobuf:"varint,29,opt,name=pull_request_rename_limit,json=pullRequestRenameLimit,proto3" json:"pull_request_rename_limit,omitempty"`
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Enabled                bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	RequestTimeout         string                 `protobuf:"bytes,2,opt,name=request_timeout,json=requestTimeout,proto3" json:"request_timeout,omitempty"`
+	MaxResponseBytes       int64                  `protobuf:"varint,3,opt,name=max_response_bytes,json=maxResponseBytes,proto3" json:"max_response_bytes,omitempty"`
+	RetryLimit             int32                  `protobuf:"varint,4,opt,name=retry_limit,json=retryLimit,proto3" json:"retry_limit,omitempty"`
+	RetryBackoff           string                 `protobuf:"bytes,5,opt,name=retry_backoff,json=retryBackoff,proto3" json:"retry_backoff,omitempty"`
+	RefreshMargin          string                 `protobuf:"bytes,6,opt,name=refresh_margin,json=refreshMargin,proto3" json:"refresh_margin,omitempty"`
+	RefreshRetryLimit      int32                  `protobuf:"varint,7,opt,name=refresh_retry_limit,json=refreshRetryLimit,proto3" json:"refresh_retry_limit,omitempty"`
+	SessionIdleTimeout     string                 `protobuf:"bytes,8,opt,name=session_idle_timeout,json=sessionIdleTimeout,proto3" json:"session_idle_timeout,omitempty"`
+	SessionMaxLifetime     string                 `protobuf:"bytes,9,opt,name=session_max_lifetime,json=sessionMaxLifetime,proto3" json:"session_max_lifetime,omitempty"`
+	MaxSessions            int32                  `protobuf:"varint,10,opt,name=max_sessions,json=maxSessions,proto3" json:"max_sessions,omitempty"`
+	SessionPollInterval    string                 `protobuf:"bytes,11,opt,name=session_poll_interval,json=sessionPollInterval,proto3" json:"session_poll_interval,omitempty"`
+	AttemptPollInterval    string                 `protobuf:"bytes,12,opt,name=attempt_poll_interval,json=attemptPollInterval,proto3" json:"attempt_poll_interval,omitempty"`
+	FetchMaxBytes          int64                  `protobuf:"varint,13,opt,name=fetch_max_bytes,json=fetchMaxBytes,proto3" json:"fetch_max_bytes,omitempty"`
+	FetchMaxObjects        int64                  `protobuf:"varint,14,opt,name=fetch_max_objects,json=fetchMaxObjects,proto3" json:"fetch_max_objects,omitempty"`
+	ObjectMaxBytes         int64                  `protobuf:"varint,15,opt,name=object_max_bytes,json=objectMaxBytes,proto3" json:"object_max_bytes,omitempty"`
+	PushMaxBytes           int64                  `protobuf:"varint,16,opt,name=push_max_bytes,json=pushMaxBytes,proto3" json:"push_max_bytes,omitempty"`
+	ListingMaxBytes        int64                  `protobuf:"varint,17,opt,name=listing_max_bytes,json=listingMaxBytes,proto3" json:"listing_max_bytes,omitempty"`
+	RemoteOperationTimeout string                 `protobuf:"bytes,18,opt,name=remote_operation_timeout,json=remoteOperationTimeout,proto3" json:"remote_operation_timeout,omitempty"`
+	RemoteStaleAfter       string                 `protobuf:"bytes,19,opt,name=remote_stale_after,json=remoteStaleAfter,proto3" json:"remote_stale_after,omitempty"`
+	RemoteMessageMaxBytes  int64                  `protobuf:"varint,20,opt,name=remote_message_max_bytes,json=remoteMessageMaxBytes,proto3" json:"remote_message_max_bytes,omitempty"`
+	// Fields 21 and 22 are not set: the listing is one page.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/control.proto.
+	PullRequestPageSize int32 `protobuf:"varint,21,opt,name=pull_request_page_size,json=pullRequestPageSize,proto3" json:"pull_request_page_size,omitempty"`
+	// Deprecated: Marked as deprecated in heracles/v1/control.proto.
+	PullRequestMaxPages         int32 `protobuf:"varint,22,opt,name=pull_request_max_pages,json=pullRequestMaxPages,proto3" json:"pull_request_max_pages,omitempty"`
+	PullRequestResponseMaxBytes int64 `protobuf:"varint,23,opt,name=pull_request_response_max_bytes,json=pullRequestResponseMaxBytes,proto3" json:"pull_request_response_max_bytes,omitempty"`
+	PullRequestMaxFiles         int32 `protobuf:"varint,24,opt,name=pull_request_max_files,json=pullRequestMaxFiles,proto3" json:"pull_request_max_files,omitempty"`
+	PullRequestDiffMaxBytes     int64 `protobuf:"varint,25,opt,name=pull_request_diff_max_bytes,json=pullRequestDiffMaxBytes,proto3" json:"pull_request_diff_max_bytes,omitempty"`
+	PullRequestTitleMaxBytes    int32 `protobuf:"varint,26,opt,name=pull_request_title_max_bytes,json=pullRequestTitleMaxBytes,proto3" json:"pull_request_title_max_bytes,omitempty"`
+	PullRequestBodyMaxBytes     int32 `protobuf:"varint,27,opt,name=pull_request_body_max_bytes,json=pullRequestBodyMaxBytes,proto3" json:"pull_request_body_max_bytes,omitempty"`
+	PullRequestRenameSimilarity int32 `protobuf:"varint,28,opt,name=pull_request_rename_similarity,json=pullRequestRenameSimilarity,proto3" json:"pull_request_rename_similarity,omitempty"`
+	PullRequestRenameLimit      int32 `protobuf:"varint,29,opt,name=pull_request_rename_limit,json=pullRequestRenameLimit,proto3" json:"pull_request_rename_limit,omitempty"`
 	// client_id and app_slug identify the GitHub App the integration
 	// authorizes with.
 	ClientId string `protobuf:"bytes,30,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
@@ -8430,6 +8434,7 @@ func (x *GithubConfig) GetRemoteMessageMaxBytes() int64 {
 	return 0
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/control.proto.
 func (x *GithubConfig) GetPullRequestPageSize() int32 {
 	if x != nil {
 		return x.PullRequestPageSize
@@ -8437,6 +8442,7 @@ func (x *GithubConfig) GetPullRequestPageSize() int32 {
 	return 0
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/control.proto.
 func (x *GithubConfig) GetPullRequestMaxPages() int32 {
 	if x != nil {
 		return x.PullRequestMaxPages
@@ -9337,7 +9343,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x16local_repository_roots\x18\x11 \x03(\tR\x14localRepositoryRoots\x12!\n" +
 	"\frecovery_dir\x18\x12 \x01(\tR\vrecoveryDir\"<\n" +
 	"\rEditingConfig\x12+\n" +
-	"\x11unreachable_after\x18\x01 \x01(\tR\x10unreachableAfter\"\x89\f\n" +
+	"\x11unreachable_after\x18\x01 \x01(\tR\x10unreachableAfter\"\x91\f\n" +
 	"\fGithubConfig\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12'\n" +
 	"\x0frequest_timeout\x18\x02 \x01(\tR\x0erequestTimeout\x12,\n" +
@@ -9360,9 +9366,9 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x11listing_max_bytes\x18\x11 \x01(\x03R\x0flistingMaxBytes\x128\n" +
 	"\x18remote_operation_timeout\x18\x12 \x01(\tR\x16remoteOperationTimeout\x12,\n" +
 	"\x12remote_stale_after\x18\x13 \x01(\tR\x10remoteStaleAfter\x127\n" +
-	"\x18remote_message_max_bytes\x18\x14 \x01(\x03R\x15remoteMessageMaxBytes\x123\n" +
-	"\x16pull_request_page_size\x18\x15 \x01(\x05R\x13pullRequestPageSize\x123\n" +
-	"\x16pull_request_max_pages\x18\x16 \x01(\x05R\x13pullRequestMaxPages\x12D\n" +
+	"\x18remote_message_max_bytes\x18\x14 \x01(\x03R\x15remoteMessageMaxBytes\x127\n" +
+	"\x16pull_request_page_size\x18\x15 \x01(\x05B\x02\x18\x01R\x13pullRequestPageSize\x127\n" +
+	"\x16pull_request_max_pages\x18\x16 \x01(\x05B\x02\x18\x01R\x13pullRequestMaxPages\x12D\n" +
 	"\x1fpull_request_response_max_bytes\x18\x17 \x01(\x03R\x1bpullRequestResponseMaxBytes\x123\n" +
 	"\x16pull_request_max_files\x18\x18 \x01(\x05R\x13pullRequestMaxFiles\x12<\n" +
 	"\x1bpull_request_diff_max_bytes\x18\x19 \x01(\x03R\x17pullRequestDiffMaxBytes\x12>\n" +

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/vcs"
@@ -52,49 +53,26 @@ func (h *VersionControlHandler) CreateGitHubPullRequest(ctx context.Context, req
 	return connect.NewResponse(out), nil
 }
 
-// ReconcileGitHubPullRequest settles a creation recorded as pending.
-// Session and CSRF header.
-func (h *VersionControlHandler) ReconcileGitHubPullRequest(ctx context.Context, req *connect.Request[heraclesv1.ReconcileGitHubPullRequestRequest]) (*connect.Response[heraclesv1.GitHubPullRequestResult], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	auth, err := h.authorize(req.Header(), true)
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	res, err := h.svc.ReconcilePullRequest(ctx, auth, id)
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	out := toProtoPullRequestResult(res)
-	logging.FromContext(ctx, h.logger).Info("pending pull request verified", "scenario_id", id, "outcome", out.GetOutcome().String())
-	return connect.NewResponse(out), nil
+// ReconcileGitHubPullRequest is deprecated: CreateGitHubPullRequest reuses
+// the pull request an uncertain creation left.
+func (h *VersionControlHandler) ReconcileGitHubPullRequest(context.Context, *connect.Request[heraclesv1.ReconcileGitHubPullRequestRequest]) (*connect.Response[heraclesv1.GitHubPullRequestResult], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("open the pull request again: an open one is reused"))
 }
 
-// pullRequestStateToProto maps pull request states.
-var pullRequestStateToProto = map[vcs.PullRequestState]heraclesv1.GitHubPullRequestState{
-	vcs.PullRequestOpen:   heraclesv1.GitHubPullRequestState_GIT_HUB_PULL_REQUEST_STATE_OPEN,
-	vcs.PullRequestClosed: heraclesv1.GitHubPullRequestState_GIT_HUB_PULL_REQUEST_STATE_CLOSED,
-	vcs.PullRequestMerged: heraclesv1.GitHubPullRequestState_GIT_HUB_PULL_REQUEST_STATE_MERGED,
-}
-
-// pullRequestOutcomeToProto maps creation and verification outcomes.
+// pullRequestOutcomeToProto maps creation outcomes.
 var pullRequestOutcomeToProto = map[vcs.PullRequestOutcome]heraclesv1.GitHubPullRequestOutcome{
-	vcs.PullRequestCreated:        heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED,
-	vcs.PullRequestReused:         heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_REUSED,
-	vcs.PullRequestNotCreated:     heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED,
-	vcs.PullRequestNothingPending: heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING,
+	vcs.PullRequestCreated: heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED,
+	vcs.PullRequestReused:  heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_REUSED,
 }
 
-// toProtoPullRequest maps a pull request; nil stays nil.
+// toProtoPullRequest maps an open pull request; nil stays nil.
 func toProtoPullRequest(pr *vcs.PullRequestInfo) *heraclesv1.GitHubPullRequest {
 	if pr == nil {
 		return nil
 	}
 	return &heraclesv1.GitHubPullRequest{
 		Number:    clampInt32(pr.Number),
-		State:     pullRequestStateToProto[pr.State],
+		State:     heraclesv1.GitHubPullRequestState_GIT_HUB_PULL_REQUEST_STATE_OPEN,
 		Draft:     pr.Draft,
 		Title:     pr.Title,
 		Url:       pr.URL,
@@ -129,7 +107,6 @@ func toProtoPullRequestPreview(p vcs.PullRequestPreview) *heraclesv1.GitHubPullR
 		OutsideChanges:     clampInt32(p.OutsideChanges),
 		Uncommitted:        clampInt32(p.Uncommitted),
 		Open:               toProtoPullRequest(p.Open),
-		ListTruncated:      p.ListTruncated,
 		SuggestedTitle:     p.SuggestedTitle,
 		SuggestedBody:      p.SuggestedBody,
 		BindingState:       p.BindingState,
@@ -140,16 +117,13 @@ func toProtoPullRequestPreview(p vcs.PullRequestPreview) *heraclesv1.GitHubPullR
 	for _, c := range p.Commits {
 		out.Commits = append(out.Commits, toProtoCommit(c))
 	}
-	for i := range p.Others {
-		out.Others = append(out.Others, toProtoPullRequest(&p.Others[i]))
-	}
 	if p.Blocked != nil {
 		out.Blocked, out.BlockedMessage = versionControlReason(p.Blocked), p.Blocked.Error()
 	}
 	return out
 }
 
-// toProtoPullRequestResult maps a creation's or verification's outcome.
+// toProtoPullRequestResult maps a creation's outcome.
 func toProtoPullRequestResult(r vcs.PullRequestResult) *heraclesv1.GitHubPullRequestResult {
 	return &heraclesv1.GitHubPullRequestResult{
 		Outcome:     pullRequestOutcomeToProto[r.Outcome],

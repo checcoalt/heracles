@@ -100,7 +100,7 @@ describe('removalFromWire', () => {
     expect(open.refusal).toMatch(/^1 editing session on another device or tab is open/);
     expect(open.release).toBeUndefined();
     expect(removalFromWire(create(RemovalReportSchema, { remotePending: true })).refusal).toMatch(
-      /still being verified/,
+      /is being sent/,
     );
     expect(removalFromWire(create(RemovalReportSchema, { linked: true })).refusal).toMatch(
       /No recovery folder/,

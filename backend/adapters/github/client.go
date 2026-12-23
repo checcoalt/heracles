@@ -595,8 +595,9 @@ var (
 	// (GitHub's is XXXX-XXXX).
 	userCodePattern = regexp.MustCompile(`^[A-Z0-9]{2,16}(-[A-Z0-9]{2,16}){0,3}$`)
 	// loginPattern is a GitHub login: letters, digits, and single inner
-	// hyphens, at most 39 characters.
-	loginPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9]|-[A-Za-z0-9]){0,38}$`)
+	// hyphens, at most 39 characters. One managed by an enterprise ends in an
+	// underscore and the enterprise's short code.
+	loginPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9]|[-_][A-Za-z0-9]){0,38}$`)
 	// oauthCodePattern is a plain OAuth error identifier.
 	oauthCodePattern = regexp.MustCompile(`^[a-z_]{1,64}$`)
 	// opaquePattern is a device code or token: printable, no spaces.

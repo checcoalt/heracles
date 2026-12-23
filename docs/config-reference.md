@@ -268,8 +268,6 @@ The integration runs only on a personal local installation: `api.address` must b
 | `remote_operation_timeout` | `"300s"` | Budget of one remote operation. |
 | `remote_stale_after` | `"15m"` | Age after which a verified remote state is shown as possibly stale. |
 | `remote_message_max_bytes` | `512` | Bytes of a server's refusal text kept in an error. |
-| `pull_request_page_size` | `100` | Pull requests one listing page asks for. At most 100. |
-| `pull_request_max_pages` | `10` | Pages one listing reads. |
 | `pull_request_response_max_bytes` | `4194304` | Bytes of one pull request response. |
 | `pull_request_max_files` | `3000` | Changed files a preview lists. |
 | `pull_request_diff_max_bytes` | `1048576` | Text of a preview's diffs. |

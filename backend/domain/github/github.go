@@ -45,8 +45,6 @@ type (
 	PullRequestQuery = github.PullRequestQuery
 	// PullRequestLimits bound the pull request calls.
 	PullRequestLimits = github.PullRequestLimits
-	// PullRequestList is one listing, possibly truncated.
-	PullRequestList = github.PullRequestList
 	// NewPullRequest is a creation request.
 	NewPullRequest = github.NewPullRequest
 	// ValidationError is GitHub's 422 refusal.
@@ -107,9 +105,9 @@ type Repositories interface {
 	GetRepository(ctx context.Context, accessToken, owner, name string) (Repository, error)
 	// GetTree lists a branch's tree recursively, reading at most maxBytes.
 	GetTree(ctx context.Context, accessToken, owner, name, branch string, maxBytes int64) (Tree, error)
-	// ListPullRequests lists, in every state, the pull requests of
-	// repository owner/name that q selects.
-	ListPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery, limits PullRequestLimits) (PullRequestList, error)
+	// OpenPullRequests lists the open pull requests of repository owner/name
+	// that q selects.
+	OpenPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery, limits PullRequestLimits) ([]PullRequest, error)
 	// CreatePullRequest opens a pull request in repository owner/name; a
 	// failure after the request reached GitHub is ErrOutcomeUnknown.
 	CreatePullRequest(ctx context.Context, accessToken, owner, name string, req NewPullRequest, limits PullRequestLimits) (PullRequest, error)

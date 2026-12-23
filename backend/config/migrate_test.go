@@ -760,7 +760,7 @@ func TestMigrateCompletesAPartialGitHubSection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate() error = %v", err)
 	}
-	if !m.Applied() || len(m.Added) != 20 {
+	if !m.Applied() || len(m.Added) != 18 {
 		t.Fatalf("Migrate() added %d keys: %v", len(m.Added), m.Added)
 	}
 	for _, want := range []string{"github.fetch_max_bytes = ", "github.pull_request_rename_limit = ", "vcs.recovery_dir = ", "ui.editing_heartbeat = ", "editing.unreachable_after = "} {

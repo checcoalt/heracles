@@ -234,8 +234,6 @@ func toProtoGitHubConfig(g config.GitHub) *heraclesv1.GithubConfig {
 		RemoteOperationTimeout:      g.RemoteOperationTimeout.String(),
 		RemoteStaleAfter:            g.RemoteStaleAfter.String(),
 		RemoteMessageMaxBytes:       g.RemoteMessageMaxBytes,
-		PullRequestPageSize:         clampInt32(g.PullRequestPageSize),
-		PullRequestMaxPages:         clampInt32(g.PullRequestMaxPages),
 		PullRequestResponseMaxBytes: g.PullRequestResponseMaxBytes,
 		PullRequestMaxFiles:         clampInt32(g.PullRequestMaxFiles),
 		PullRequestDiffMaxBytes:     g.PullRequestDiffMaxBytes,

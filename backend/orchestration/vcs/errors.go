@@ -116,12 +116,8 @@ var (
 	// remote branch did not move, and only GitHub's settings can change it.
 	ErrBranchProtected = errors.New("GitHub refused the push: the branch is protected")
 	// ErrPushUncertain is returned when a push failed after its request was
-	// sent in full: it may have been applied. It must be verified before
-	// another push.
-	ErrPushUncertain = errors.New("the push may have reached GitHub; its outcome is unknown until verified")
-	// ErrPushPending is returned while a push is in flight or its outcome is
-	// still uncertain.
-	ErrPushPending = errors.New("a push of this scenario is in flight or awaits verification")
+	// sent in full: it may have been applied. Another push finds out.
+	ErrPushUncertain = errors.New("the push may have reached GitHub; push again to find out")
 	// ErrDiverged is returned when local and remote histories each have
 	// commits the other lacks: a merge is needed, outside Heracles.
 	ErrDiverged = errors.New("the local and remote histories diverged; merge them outside Heracles")
@@ -156,20 +152,17 @@ var (
 	// proposal (too many files, several merge bases): creation from
 	// Heracles is refused, the pull request can be opened on GitHub.
 	ErrPreviewIncomplete = errors.New("the preview cannot show the whole proposal")
-	// ErrPullRequestPending is returned while a pull request creation, or a
-	// verification, is in flight or awaits verification.
-	ErrPullRequestPending = errors.New("a pull request creation is in flight or awaits verification")
 	// ErrPullRequestUncertain is returned when a creation may or may not have
-	// reached GitHub: verify before creating again.
-	ErrPullRequestUncertain = errors.New("the pull request creation may or may not have reached GitHub")
+	// reached GitHub. Another one reuses the pull request if it is open.
+	ErrPullRequestUncertain = errors.New("the pull request may have reached GitHub; open it again, and it is reused if it did")
 	// ErrPullRequestRejected is returned when GitHub refused the creation.
 	ErrPullRequestRejected = errors.New("GitHub refused the pull request")
 	// ErrPullRequestInvalid is returned for a title or description GitHub
 	// would refuse, or a creation without the preview's commits.
 	ErrPullRequestInvalid = errors.New("the pull request's title or description is not valid")
-	// ErrRemoteOperationPending is returned when a removal would discard
-	// the record of a push or pull request creation still to be verified.
-	ErrRemoteOperationPending = errors.New("a remote operation still awaits verification")
+	// ErrRemoteOperationPending is returned while a push or a pull request
+	// of the scenario is being sent, by what cannot run beside it.
+	ErrRemoteOperationPending = errors.New("a push or a pull request of this scenario is being sent; wait for it to end")
 	// ErrHistoryLossUnacknowledged is returned when a linked scenario would
 	// be deleted or unlinked without the token of an inspection of its
 	// state: its local Git history would go unseen.

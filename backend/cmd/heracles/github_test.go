@@ -26,7 +26,7 @@ func githubConfig() *config.AppConfig {
 			SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
 			FetchMaxBytes: 64 << 20, FetchMaxObjects: 10_000, ObjectMaxBytes: 16 << 20, PushMaxBytes: 64 << 20,
 			ListingMaxBytes: 1 << 20, RemoteOperationTimeout: 30 * time.Second, RemoteStaleAfter: 15 * time.Minute,
-			RemoteMessageMaxBytes: 512, PullRequestPageSize: 100, PullRequestMaxPages: 3, PullRequestResponseMaxBytes: 1 << 20,
+			RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 1 << 20,
 			PullRequestMaxFiles: 100, PullRequestDiffMaxBytes: 1 << 20, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 4096,
 			PullRequestRenameSimilarity: 50, PullRequestRenameLimit: 1000,
 		},

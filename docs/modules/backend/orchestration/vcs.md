@@ -133,14 +133,13 @@ sequenceDiagram
     participant L as sources lock
     participant H as GitHub
     V->>V: mark the scenario as publishing
-    V->>L: Read: binding, head, no pending push
-    L->>V: record the push as pending in remote.json
+    V->>L: Read: binding and head
     V->>H: confirm the repository id, push one non-forced update
     H-->>V: published, refused, or unknown
-    V->>L: Read: move the tracking refs, settle or keep the record
+    V->>L: Read: move the tracking refs of a published push
 ```
 
-The pending record is written before anything leaves, and the outcome is recorded with a context that outlives the request's cancellation. An outcome that may have reached GitHub stays recorded as uncertain and blocks every other push, pull request and removal until `ReconcilePush` fetches the branch and checks whether it holds the commit. `CreatePullRequest` and `ReconcilePullRequest` follow the same pattern; a creation first reuses an open pull request of the same pair of repositories and branches.
+An outcome that may have reached GitHub is `ErrPushUncertain` and leaves no record, because trying again settles it. `PreviewPush` reads the remote branch: a push that arrived leaves nothing to push, and the preview then moves the tracking references; one that did not is offered again. A second push starts from the remote head its preview showed, so it never overwrites anything. `CreatePullRequest` works the same way: it first looks for an open pull request of the same pair of repositories and branches, and reuses it. A pull request closed or merged after an uncertain creation is seen only on GitHub.
 
 ### Fetch
 
@@ -158,7 +157,7 @@ flowchart TD
     U -- no --> X2[ErrRemovalStale]
     C -- yes --> D{token current}
     D -- no --> X3[ErrHistoryLossUnacknowledged or ErrRemovalStale]
-    D -- yes --> E{pending push or pull request}
+    D -- yes --> E{a push or a pull request being sent}
     E -- yes --> X4[ErrRemoteOperationPending]
     E -- no --> F[write and verify the archive in vcs.recovery_dir]
     F -- fails --> X5[ErrRecoveryFailed]
@@ -206,14 +205,14 @@ flowchart LR
 
 - **Config keys:** every key of [`[vcs]`](../../../config-reference.md#vcs) (repository roots, limits, timeouts, preparation TTL and count, history page size, recovery directory) and, for remote operations, the transfer, pull request and timeout keys of [`[github]`](../../../config-reference.md#github).
 - **Host resources:** the scenario's `src/` and `.heracles/git/` (bare repository, `binding.json`, `remote.json`, `preparations/`, `transactions/`, `incoming/`) through storage and the Git adapter; local repositories under `vcs.local_repository_roots`, read only; the recovery archives in `vcs.recovery_dir`; HTTPS to GitHub through the adapters.
-- **Logging:** the `api` handlers log each request's outcome. The service logs DEBUG for its decisions (a commit found from an earlier attempt, a dropped preparation, an uncertain push kept, a verified push, a reused pull request, a recorded fetch failure), WARN for a record it could not write, and TRACE for its network and source-replacement steps. Lines go to the context's logger, else to the one passed to `New`, tagged `orchestration/vcs`. The stores it opens trace on the same context's logger (see [`logging`](../logging.md)).
+- **Logging:** the `api` handlers log each request's outcome. The service logs DEBUG for its decisions (a commit found from an earlier attempt, a dropped preparation, a reused pull request, a recorded fetch failure), WARN for a record it could not write, and TRACE for its network and source-replacement steps. Lines go to the context's logger, else to the one passed to `New`, tagged `orchestration/vcs`. The stores it opens trace on the same context's logger (see [`logging`](../logging.md)).
 
 ## Invariants and errors
 
 - Sources and Git storage are read and written only under the scenario lock, and no lock is held during a network call: an operation re-checks its preconditions under the lock after the network. A push reads immutable objects without it.
 - A remote operation ends with its authorization and confirms the repository's numeric id before fetching or pushing, so a name now held by another repository never receives the scenario's data.
 - A source replacement is all or nothing across `src/`, branches and binding; an interrupted one is completed by recovery.
-- At most one push, pull request creation or verification per scenario is on the wire in this process; an uncertain outcome stays recorded across restarts until verified.
+- At most one push or pull request creation per scenario is on the wire; another one, a change of publication and a removal are refused meanwhile (`ErrRemoteOperationPending`).
 - A linked scenario is never removed without a verified recovery archive.
 - Every refusal is a sentinel in `errors.go` that `api` maps to a structured reason (`ErrBindingChanged`, `ErrDirtySources`, `ErrPushUncertain`, `ErrRemovalStale`, and so on), plus `*RemoteRateLimitedError` and `*DivergedError`. Revision errors of `orchestration/sources` pass through unchanged.
 

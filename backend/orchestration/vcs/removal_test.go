@@ -3,7 +3,6 @@ package vcs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	domaingithub "heracles/backend/domain/github"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
 	domainvcs "heracles/backend/domain/vcs"
@@ -291,47 +289,24 @@ func TestDeleteGuardedByTheServiceKeepsARecovery(t *testing.T) {
 	}
 }
 
-func TestRemovalWaitsForPendingRemoteOperations(t *testing.T) {
+// TestRemovalNeedsNoVerificationOfAnUncertainPush checks a push whose answer
+// was lost does not hold a removal: the archive keeps its commits.
+func TestRemovalNeedsNoVerificationOfAnUncertainPush(t *testing.T) {
 	ctx := context.Background()
-	t.Run("push", func(t *testing.T) {
-		r := newRemovalFixture(t)
-		r.srv.HangBeforeApply(true)
-		r.cfg.GitHub.RemoteOperationTimeout = 300 * time.Millisecond
-		st := r.status("alpha")
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: r.side}); !errors.Is(err, ErrPushUncertain) {
-			t.Fatalf("Push = %v", err)
-		}
-		rep := r.inspect("alpha")
-		if !rep.RemotePending {
-			t.Fatalf("report with a pending push = %+v", rep)
-		}
-		if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRemoteOperationPending) {
-			t.Fatalf("UnlinkScenario with a pending push = %v", err)
-		}
-		if _, err := r.library().Delete(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRemoteOperationPending) {
-			t.Fatalf("Delete with a pending push = %v", err)
-		}
-		if p := r.status("alpha").Remote.Pending; p == nil || len(r.recoveries()) != 0 {
-			t.Fatal("the pending record was lost or a recovery written")
-		}
-	})
-	t.Run("pull request", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		r.gh.createErr = fmt.Errorf("%w: reset", domaingithub.ErrOutcomeUnknown)
-		if _, err := r.create(request(r.preview())); !errors.Is(err, ErrPullRequestUncertain) {
-			t.Fatalf("CreatePullRequest = %v", err)
-		}
-		rep := r.inspect("alpha")
-		if !rep.RemotePending {
-			t.Fatalf("report with a pending pull request = %+v", rep)
-		}
-		if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRemoteOperationPending) {
-			t.Fatalf("UnlinkScenario with a pending pull request = %v", err)
-		}
-		if r.status("alpha").Remote.PendingPullRequest == nil {
-			t.Fatal("the pending record was lost")
-		}
-	})
+	r := newRemovalFixture(t)
+	r.srv.HangBeforeApply(true)
+	r.cfg.GitHub.RemoteOperationTimeout = 300 * time.Millisecond
+	st := r.status("alpha")
+	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: r.side}); !errors.Is(err, ErrPushUncertain) {
+		t.Fatalf("Push = %v", err)
+	}
+	rep := r.inspect("alpha")
+	if rep.RemotePending {
+		t.Fatalf("report after an uncertain push = %+v", rep)
+	}
+	if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); err != nil || len(r.recoveries()) != 1 {
+		t.Fatalf("UnlinkScenario after an uncertain push = %v, %d archives", err, len(r.recoveries()))
+	}
 }
 
 func TestRemovalStopsWhenTheRecoveryCannotBeWritten(t *testing.T) {

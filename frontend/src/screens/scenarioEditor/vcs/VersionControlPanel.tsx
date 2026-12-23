@@ -63,8 +63,6 @@ export interface VersionControlPanelProps {
   /** Reads GitHub again (FetchRemote). */
   onFetch: () => Promise<void> | void;
   onPull: () => Promise<void> | void;
-  /** Verifies an uncertain push or pull request on GitHub; resolves to what it found. */
-  onReconcile?: () => Promise<string>;
   /** Sends the commits the push preview listed (Push). */
   onPush: () => Promise<void> | void;
   /** Previews and opens a pull request of the work branch into its base. */
@@ -100,7 +98,6 @@ export function VersionControlPanel({
   onCreateBranch,
   onFetch,
   onPull,
-  onReconcile,
   onPush,
   pullRequests,
   onPrepareCommit,
@@ -546,30 +543,6 @@ export function VersionControlPanel({
             <WarningIcon className="hs-icon" aria-hidden />
             {refusal}
           </p>
-        )}
-        {remote?.uncertain && (
-          <Banner
-            tone="warning"
-            title={`The last ${remote.uncertain} may not have reached GitHub.`}
-            {...(signedIn &&
-              onReconcile && {
-                actions: (
-                  <Button
-                    label="Verify on GitHub"
-                    size="sm"
-                    onClick={() =>
-                      void attempt(async () => {
-                        toast({ tone: 'success', text: await onReconcile() });
-                      }, 'Could not verify on GitHub.')
-                    }
-                  />
-                ),
-              })}
-          >
-            {signedIn
-              ? `Another ${remote.uncertain} waits until GitHub confirms what became of it.`
-              : `Sign in to GitHub to verify it; another ${remote.uncertain} waits until then.`}
-          </Banner>
         )}
         {remote && (
           <p className="sc-vcs__repo">

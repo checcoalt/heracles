@@ -148,56 +148,6 @@ func TestFetchRechecksEverythingAfterTheNetwork(t *testing.T) {
 	})
 }
 
-func TestReconcileComparesTheHistoryNotTheBranchExistence(t *testing.T) {
-	ctx := context.Background()
-	setup := func(t *testing.T) (*remoteFixture, string, PushRequest) {
-		r := newRemoteFixture(t)
-		r.seed()
-		r.importPlant("alpha")
-		r.publishTo("alpha", "owner", "repo")
-		r.workBranch("alpha", "work")
-		first := r.commitEdit("alpha", "print('first')\n")
-		st := r.status("alpha")
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: first}); err != nil {
-			t.Fatalf("first Push: %v", err)
-		}
-		second := r.commitEdit("alpha", "print('second')\n")
-		st = r.status("alpha")
-		return r, second, PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: second, ExpectedRemoteHead: first}
-	}
-	uncertain := func(t *testing.T, r *remoteFixture, req PushRequest) {
-		t.Helper()
-		r.cfg.GitHub.RemoteOperationTimeout = 300 * time.Millisecond
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", req); !errors.Is(err, ErrPushUncertain) {
-			t.Fatalf("Push = %v, want ErrPushUncertain", err)
-		}
-		r.srv.HangAfterApply(false)
-		r.srv.HangBeforeApply(false)
-		r.cfg.GitHub.RemoteOperationTimeout = 30 * time.Second
-	}
-
-	t.Run("the branch still at the old commit is not published", func(t *testing.T) {
-		r, second, req := setup(t)
-		r.srv.HangBeforeApply(true)
-		uncertain(t, r, req)
-		res, err := r.svc.ReconcilePush(ctx, r.auth, "alpha")
-		if err != nil || res.Outcome != PushNotPublished || res.Commit != second {
-			t.Fatalf("ReconcilePush = %+v, %v; want not published", res, err)
-		}
-	})
-
-	t.Run("a commit of someone else on top of it is published", func(t *testing.T) {
-		r, second, req := setup(t)
-		r.srv.HangAfterApply(true)
-		uncertain(t, r, req)
-		r.advance("owner", "work", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# later\n"})
-		res, err := r.svc.ReconcilePush(ctx, r.auth, "alpha")
-		if err != nil || res.Outcome != PushPublished || res.Commit != second {
-			t.Fatalf("ReconcilePush = %+v, %v; want published", res, err)
-		}
-	})
-}
-
 func TestAFetchMovesNoReferenceUntilEveryPackIsInstalled(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()

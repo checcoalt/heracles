@@ -96,7 +96,7 @@ func TestPullRequestWithinTheBaseRepository(t *testing.T) {
 		t.Fatalf("preview = %+v", p)
 	}
 	if p.LocalHead != r.local || p.MergeBase != r.seed || p.MultipleMergeBases || len(p.Commits) != 1 || p.Commits[0].Hash != r.local ||
-		p.Unpublished != 0 || p.Uncommitted != 0 || p.Open != nil || len(p.Others) != 0 || p.ListTruncated || p.BindingState != r.status("alpha").Binding.State {
+		p.Unpublished != 0 || p.Uncommitted != 0 || p.Open != nil || p.BindingState != r.status("alpha").Binding.State {
 		t.Fatalf("proposal = %+v", p)
 	}
 	if !p.ChangesComplete || p.PatchTruncated || len(p.Changes) != 1 || p.Changes[0].Path != "scenarios/plant/src/files/run.py" ||
@@ -114,15 +114,12 @@ func TestPullRequestWithinTheBaseRepository(t *testing.T) {
 	req.Title, req.Body = "Mine", "Edited run.py."
 	res, err := r.create(req)
 	if err != nil || res.Outcome != PullRequestCreated || res.HeadMoved || res.PullRequest == nil || res.PullRequest.Number != 1 ||
-		res.PullRequest.URL != "https://github.com/owner/repo/pull/1" || res.PullRequest.State != PullRequestOpen ||
+		res.PullRequest.URL != "https://github.com/owner/repo/pull/1" ||
 		res.PullRequest.HeadSHA != r.local || res.PullRequest.BaseSHA != r.seed || res.PullRequest.Author != fakeLogin {
 		t.Fatalf("CreatePullRequest = %+v, %v", res, err)
 	}
 	if got := r.gh.requests; len(got) != 1 || got[0] != (domaingithub.NewPullRequest{Title: "Mine", Body: "Edited run.py.", Head: "work", Base: "trunk"}) {
 		t.Fatalf("creation requests = %+v", got)
-	}
-	if rs := r.status("alpha").Remote; rs.PendingPullRequest != nil || rs.PullRequestInFlight {
-		t.Fatalf("remote status after the creation = %+v", rs)
 	}
 	// The pair's open pull request is shown, and confirming again reuses it.
 	again := r.preview()
@@ -179,25 +176,20 @@ func TestPullRequestFromAForkNamesTheHeadAsGitHubRequires(t *testing.T) {
 	}
 }
 
-func TestClosedAndMergedPullRequestsAreShownNeverReused(t *testing.T) {
+func TestAClosedPullRequestIsNeverReused(t *testing.T) {
 	r := newPRFixture(t, "owner", "repo")
 	if _, err := r.create(request(r.preview())); err != nil {
 		t.Fatal(err)
 	}
-	r.gh.setPullState(1, true)
+	r.gh.closePull(1)
 	p := r.preview()
-	if p.Open != nil || len(p.Others) != 1 || p.Others[0].Number != 1 || p.Others[0].State != PullRequestMerged || p.Blocked != nil {
-		t.Fatalf("preview after the merge = %+v", p)
+	if p.Open != nil || p.Blocked != nil {
+		t.Fatalf("preview after the close = %+v", p)
 	}
 	// A new proposal is an explicit creation, never a reopening.
 	res, err := r.create(request(p))
 	if err != nil || res.Outcome != PullRequestCreated || res.PullRequest.Number != 2 {
-		t.Fatalf("CreatePullRequest after the merge = %+v, %v", res, err)
-	}
-	r.gh.setPullState(2, false)
-	p = r.preview()
-	if p.Open != nil || len(p.Others) != 2 || p.Others[0].State != PullRequestClosed || p.Others[1].State != PullRequestMerged {
-		t.Fatalf("preview after the close = %+v", p)
+		t.Fatalf("CreatePullRequest after the close = %+v, %v", res, err)
 	}
 }
 
@@ -218,7 +210,7 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 		if _, err := r.create(PullRequestRequest{ExpectedBinding: st.Binding.State, HeadSHA: local, BaseSHA: seed, Title: "t"}); !errors.Is(err, ErrHeadNotPublished) {
 			t.Fatalf("CreatePullRequest of an unpushed branch = %v", err)
 		}
-		if r.gh.creates != 0 || r.srv.Branch("owner", "repo", "work") != "" || r.status("alpha").Remote.PendingPullRequest != nil {
+		if r.gh.creates != 0 || r.srv.Branch("owner", "repo", "work") != "" {
 			t.Fatal("the refused creation pushed, created, or left a record")
 		}
 	})
@@ -292,111 +284,35 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 	})
 }
 
-func TestPullRequestWaitsForAPendingPush(t *testing.T) {
-	r := newPRFixture(t, "owner", "repo")
-	next := r.commitEdit("alpha", "print('again')\n")
-	r.srv.HangBeforeApply(true)
-	r.cfg.GitHub.RemoteOperationTimeout = 300 * time.Millisecond
-	st := r.status("alpha")
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: next, ExpectedRemoteHead: r.local}); !errors.Is(err, ErrPushUncertain) {
-		t.Fatalf("Push = %v, want ErrPushUncertain", err)
-	}
-	r.srv.HangBeforeApply(false)
-	r.cfg.GitHub.RemoteOperationTimeout = 30 * time.Second
-	p := r.preview()
-	if !errors.Is(p.Blocked, ErrPushPending) {
-		t.Fatalf("preview with a pending push = %+v", p)
-	}
-	req := request(p)
-	req.HeadSHA = next
-	if _, err := r.create(req); !errors.Is(err, ErrPushPending) || r.gh.creates != 0 {
-		t.Fatalf("CreatePullRequest with a pending push = %v", err)
-	}
-}
-
-func TestUncertainPullRequestCreationIsReconciled(t *testing.T) {
-	ctx := context.Background()
+// TestAnUncertainCreationIsSettledByTheNextOne checks a creation whose
+// answer was lost: when GitHub made the pull request the next one reuses it,
+// when it did not the next one makes it. A restart in between changes
+// nothing.
+func TestAnUncertainCreationIsSettledByTheNextOne(t *testing.T) {
 	for _, created := range []bool{true, false} {
-		name := "not created"
-		if created {
-			name = "created"
-		}
-		t.Run(name, func(t *testing.T) {
+		t.Run(fmt.Sprintf("created %t", created), func(t *testing.T) {
 			r := newPRFixture(t, "owner", "repo")
-			p := r.preview()
 			lost := fmt.Errorf("%w: connection reset", domaingithub.ErrOutcomeUnknown)
+			want := PullRequestCreated
 			if created {
-				r.gh.lostAnswer = lost
+				r.gh.lostAnswer, want = lost, PullRequestReused
 			} else {
 				r.gh.createErr = lost
 			}
-			if _, err := r.create(request(p)); !errors.Is(err, ErrPullRequestUncertain) {
+			if _, err := r.create(request(r.preview())); !errors.Is(err, ErrPullRequestUncertain) {
 				t.Fatalf("CreatePullRequest = %v, want ErrPullRequestUncertain", err)
 			}
-			pending := r.status("alpha").Remote.PendingPullRequest
-			if pending == nil || !pending.Uncertain || pending.HeadSHA != r.local || pending.BaseSHA != r.seed || pending.HeadBranch != "work" ||
-				pending.BaseBranch != "trunk" || pending.HeadRepositoryID != 100 || pending.BaseRepositoryID != 100 || pending.Title != "edit" {
-				t.Fatalf("pending after an uncertain creation = %+v", pending)
-			}
 			r.gh.lostAnswer, r.gh.createErr = nil, nil
-			// Never retried blindly: another creation waits for the
-			// verification, and the preview says why.
-			if _, err := r.create(request(p)); !errors.Is(err, ErrPullRequestPending) || r.gh.creates != 1 {
-				t.Fatalf("second CreatePullRequest = %v (creates %d)", err, r.gh.creates)
-			}
-			if again := r.preview(); !errors.Is(again.Blocked, ErrPullRequestPending) {
-				t.Fatalf("preview with a pending creation = %+v", again)
-			}
-			// Nor can the publication change under it: the record needs it.
-			r.gh.add(fork)
-			st := r.status("alpha")
-			if _, err := r.svc.SetPublication(ctx, r.auth, "alpha", st.Binding.State, "me", "repo"); !errors.Is(err, ErrPullRequestPending) {
-				t.Fatalf("SetPublication with a pending creation = %v", err)
-			}
-			// The record survives a restart of the backend.
 			r.restart()
-			if r.status("alpha").Remote.PendingPullRequest == nil {
-				t.Fatal("the pending creation was lost on restart")
+			p := r.preview()
+			if p.Blocked != nil || (p.Open != nil) != created {
+				t.Fatalf("preview after an uncertain creation = %+v", p)
 			}
-			// GitHub unreachable: the record stays.
-			r.gh.listErr = fmt.Errorf("%w: down", domaingithub.ErrUnavailable)
-			if _, err := r.svc.ReconcilePullRequest(ctx, r.auth, "alpha"); !errors.Is(err, ErrRemoteUnavailable) {
-				t.Fatalf("ReconcilePullRequest(unavailable) = %v", err)
-			}
-			r.gh.listErr = nil
-			if !created {
-				// A cut listing proves no absence: the record stays.
-				r.gh.listTruncated = true
-				if _, err := r.svc.ReconcilePullRequest(ctx, r.auth, "alpha"); !errors.Is(err, ErrPullRequestUncertain) {
-					t.Fatalf("ReconcilePullRequest(truncated) = %v", err)
-				}
-				r.gh.listTruncated = false
-			}
-			if r.status("alpha").Remote.PendingPullRequest == nil {
-				t.Fatal("an unverifiable creation lost its record")
-			}
-			res, err := r.svc.ReconcilePullRequest(ctx, r.auth, "alpha")
-			want := PullRequestNotCreated
-			if created {
-				want = PullRequestCreated
-			}
-			if err != nil || res.Outcome != want || (created && (res.PullRequest == nil || res.PullRequest.Number != 1)) {
-				t.Fatalf("ReconcilePullRequest = %+v, %v; want %v", res, err, want)
-			}
-			if r.status("alpha").Remote.PendingPullRequest != nil {
-				t.Fatal("a verified creation kept its record")
-			}
-			if !created {
-				// Verified absent: a new creation may go ahead.
-				if res, err := r.create(request(r.preview())); err != nil || res.Outcome != PullRequestCreated {
-					t.Fatalf("CreatePullRequest after verification = %+v, %v", res, err)
-				}
+			if res, err := r.create(request(p)); err != nil || res.Outcome != want || res.PullRequest.Number != 1 {
+				t.Fatalf("second CreatePullRequest = %+v, %v; want %v", res, err, want)
 			}
 			if len(r.gh.pulls) != 1 {
 				t.Fatalf("GitHub holds %d pull requests, want 1", len(r.gh.pulls))
-			}
-			if res, err := r.svc.ReconcilePullRequest(ctx, r.auth, "alpha"); err != nil || res.Outcome != PullRequestNothingPending {
-				t.Fatalf("ReconcilePullRequest with nothing pending = %+v, %v", res, err)
 			}
 		})
 	}
@@ -411,9 +327,6 @@ func TestACreationInterruptedByTheEndOfTheAuthorizationStaysUncertain(t *testing
 	r.gh.lostAnswer = fmt.Errorf("%w: %w", domaingithub.ErrOutcomeUnknown, context.Canceled)
 	if _, err := r.create(request(p)); !errors.Is(err, ErrPullRequestUncertain) {
 		t.Fatalf("CreatePullRequest = %v, want ErrPullRequestUncertain", err)
-	}
-	if pending := r.status("alpha").Remote.PendingPullRequest; pending == nil || !pending.Uncertain {
-		t.Fatalf("pending = %+v", pending)
 	}
 	if len(r.gh.pulls) != 1 {
 		t.Fatal("the pull request was not created in this scenario")
@@ -432,19 +345,13 @@ func TestOnlyOnePullRequestCreationRunsAtATime(t *testing.T) {
 		done <- err
 	}()
 	<-entered
-	// A double click, a push and a verification all wait for the creation.
-	if _, err := r.create(request(p)); !errors.Is(err, ErrPullRequestPending) {
+	// A double click and a push wait for the creation.
+	if _, err := r.create(request(p)); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("concurrent CreatePullRequest = %v", err)
 	}
 	st := r.status("alpha")
-	if !st.Remote.PullRequestInFlight || st.Remote.PendingPullRequest == nil {
-		t.Fatalf("remote status during the creation = %+v", st.Remote)
-	}
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: r.local}); !errors.Is(err, ErrPushPending) {
+	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: r.local}); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("Push during the creation = %v", err)
-	}
-	if _, err := r.svc.ReconcilePullRequest(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrPullRequestPending) {
-		t.Fatalf("ReconcilePullRequest during the creation = %v", err)
 	}
 	close(release)
 	if err := <-done; err != nil {
@@ -466,9 +373,6 @@ func TestPullRequestRefusesAPreviewOvertakenOnGitHub(t *testing.T) {
 		r.advance("owner", "trunk", "docs", map[string]string{"notes.md": "upstream\n"})
 		if _, err := r.create(request(p)); !errors.Is(err, ErrPreviewStale) || r.gh.creates != 0 {
 			t.Fatalf("CreatePullRequest over a moved base = %v", err)
-		}
-		if r.status("alpha").Remote.PendingPullRequest != nil {
-			t.Fatal("a certain refusal left a pending record")
 		}
 	})
 	t.Run("published head moved", func(t *testing.T) {
@@ -522,8 +426,8 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 				if _, err := r.create(request(r.preview())); !c.want(err) {
 					t.Fatalf("CreatePullRequest = %v", err)
 				}
-				if r.status("alpha").Remote.PendingPullRequest != nil || len(r.gh.pulls) != 0 {
-					t.Fatal("a certain refusal left a record or a pull request")
+				if len(r.gh.pulls) != 0 {
+					t.Fatal("a certain refusal left a pull request")
 				}
 			})
 		}
@@ -555,13 +459,10 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 		if _, err := r.create(request(r.preview())); !errors.Is(err, ErrPullRequestUncertain) {
 			t.Fatalf("CreatePullRequest = %v", err)
 		}
-		if p := r.status("alpha").Remote.PendingPullRequest; p == nil || !p.Uncertain {
-			t.Fatalf("pending = %+v", p)
-		}
 		r.gh.answer = nil
-		res, err := r.svc.ReconcilePullRequest(context.Background(), r.auth, "alpha")
-		if err != nil || res.Outcome != PullRequestCreated || res.PullRequest.Number != 1 {
-			t.Fatalf("ReconcilePullRequest = %+v, %v", res, err)
+		res, err := r.create(request(r.preview()))
+		if err != nil || res.Outcome != PullRequestReused || res.PullRequest.Number != 1 {
+			t.Fatalf("second CreatePullRequest = %+v, %v", res, err)
 		}
 	})
 	t.Run("invalid confirmations", func(t *testing.T) {
@@ -586,8 +487,8 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 		if _, err := r.create(req); !errors.Is(err, ErrBindingChanged) {
 			t.Fatalf("CreatePullRequest(stale binding) = %v", err)
 		}
-		if r.gh.creates != 0 || r.status("alpha").Remote.PendingPullRequest != nil {
-			t.Fatal("an invalid confirmation reached GitHub or left a record")
+		if r.gh.creates != 0 {
+			t.Fatal("an invalid confirmation reached GitHub")
 		}
 	})
 	t.Run("authorization ended before sending", func(t *testing.T) {
@@ -597,8 +498,8 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 		if _, err := r.create(request(p)); !errors.Is(err, errAuthEnded) {
 			t.Fatalf("CreatePullRequest after the authorization ended = %v", err)
 		}
-		if r.gh.creates != 0 || r.status("alpha").Remote.PendingPullRequest != nil {
-			t.Fatal("an unsent creation reached GitHub or left a record")
+		if r.gh.creates != 0 {
+			t.Fatal("an unsent creation reached GitHub")
 		}
 	})
 	t.Run("not a GitHub proposal", func(t *testing.T) {
@@ -615,9 +516,6 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 		writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
 		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "local"); !errors.Is(err, ErrNotLinked) {
 			t.Fatalf("PreviewPullRequest of an unlinked scenario = %v", err)
-		}
-		if _, err := r.svc.ReconcilePullRequest(context.Background(), r.auth, "local"); !errors.Is(err, ErrNotLinked) {
-			t.Fatalf("ReconcilePullRequest of an unlinked scenario = %v", err)
 		}
 	})
 }
@@ -676,11 +574,6 @@ func TestPullRequestPreviewShowsTheWholeProposal(t *testing.T) {
 		t.Fatalf("CreatePullRequest over the file limit = %v", err)
 	}
 	r.cfg.GitHub.PullRequestMaxFiles = 100
-	// A cut listing of the pair's pull requests is reported as such.
-	r.gh.listTruncated = true
-	if p := r.preview(); !p.ListTruncated {
-		t.Fatalf("preview with a cut listing = %+v", p)
-	}
 }
 
 func TestPullRequestOperationsNeedTheIntegration(t *testing.T) {
@@ -692,32 +585,5 @@ func TestPullRequestOperationsNeedTheIntegration(t *testing.T) {
 	}
 	if _, err := f.svc.CreatePullRequest(ctx, auth, "x", PullRequestRequest{Title: "t", HeadSHA: "h", BaseSHA: "b"}); !errors.Is(err, ErrRemoteUnavailable) {
 		t.Fatalf("CreatePullRequest without GitHub = %v", err)
-	}
-	if _, err := f.svc.ReconcilePullRequest(ctx, auth, "x"); !errors.Is(err, ErrRemoteUnavailable) {
-		t.Fatalf("ReconcilePullRequest without GitHub = %v", err)
-	}
-}
-
-// TestUncertainPullRequestIsReconciledFromTheBase checks a pending creation
-// can be verified after a switch to the base branch, which has no work
-// branch selected.
-func TestUncertainPullRequestIsReconciledFromTheBase(t *testing.T) {
-	ctx := context.Background()
-	r := newPRFixture(t, "owner", "repo")
-	r.gh.lostAnswer = fmt.Errorf("%w: connection reset", domaingithub.ErrOutcomeUnknown)
-	if _, err := r.create(request(r.preview())); !errors.Is(err, ErrPullRequestUncertain) {
-		t.Fatalf("CreatePullRequest = %v, want ErrPullRequestUncertain", err)
-	}
-	r.gh.lostAnswer = nil
-	st := r.status("alpha")
-	if _, err := r.svc.SwitchBranch(ctx, "alpha", st.Revision, st.Binding.State, "trunk"); err != nil {
-		t.Fatalf("SwitchBranch(trunk): %v", err)
-	}
-	res, err := r.svc.ReconcilePullRequest(ctx, r.auth, "alpha")
-	if err != nil || res.Outcome != PullRequestCreated {
-		t.Fatalf("ReconcilePullRequest from the base = %+v, %v", res, err)
-	}
-	if r.status("alpha").Remote.PendingPullRequest != nil {
-		t.Fatal("the verified creation kept its record")
 	}
 }

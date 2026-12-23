@@ -279,8 +279,7 @@ func TestToProtoConfigMapsTheRemainingSections(t *testing.T) {
 			SessionPollInterval: 61 * time.Millisecond, AttemptPollInterval: 62 * time.Millisecond,
 			FetchMaxBytes: 1021, FetchMaxObjects: 1022, ObjectMaxBytes: 1023, PushMaxBytes: 1024,
 			ListingMaxBytes: 1025, RemoteOperationTimeout: 63 * time.Second, RemoteStaleAfter: 64 * time.Second,
-			RemoteMessageMaxBytes: 1026, PullRequestPageSize: 13, PullRequestMaxPages: 14,
-			PullRequestResponseMaxBytes: 1027, PullRequestMaxFiles: 15, PullRequestDiffMaxBytes: 1028,
+			RemoteMessageMaxBytes: 1026, PullRequestResponseMaxBytes: 1027, PullRequestMaxFiles: 15, PullRequestDiffMaxBytes: 1028,
 			PullRequestTitleMaxBytes: 1029, PullRequestBodyMaxBytes: 1030,
 			PullRequestRenameSimilarity: 16, PullRequestRenameLimit: 17,
 		},
@@ -344,7 +343,7 @@ func TestToProtoConfigMapsTheRemainingSections(t *testing.T) {
 		g.GetSessionPollInterval() != "61ms" || g.GetAttemptPollInterval() != "62ms" || g.GetFetchMaxBytes() != 1021 ||
 		g.GetFetchMaxObjects() != 1022 || g.GetObjectMaxBytes() != 1023 || g.GetPushMaxBytes() != 1024 ||
 		g.GetListingMaxBytes() != 1025 || g.GetRemoteOperationTimeout() != "1m3s" || g.GetRemoteStaleAfter() != "1m4s" ||
-		g.GetRemoteMessageMaxBytes() != 1026 || g.GetPullRequestPageSize() != 13 || g.GetPullRequestMaxPages() != 14 ||
+		g.GetRemoteMessageMaxBytes() != 1026 ||
 		g.GetPullRequestResponseMaxBytes() != 1027 || g.GetPullRequestMaxFiles() != 15 ||
 		g.GetPullRequestDiffMaxBytes() != 1028 || g.GetPullRequestTitleMaxBytes() != 1029 ||
 		g.GetPullRequestBodyMaxBytes() != 1030 || g.GetPullRequestRenameSimilarity() != 16 ||

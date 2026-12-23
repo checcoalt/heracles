@@ -339,17 +339,23 @@ func TestAuthenticatedUser(t *testing.T) {
 	if strings.Contains(r.url, testAccessToken) {
 		t.Fatal("the access token reached the URL")
 	}
+	// An account an enterprise manages carries its short code.
+	c, _ = newTestClient(t, 200, `{"id":8,"login":"mona-cat_octo","name":null}`)
+	if u, err := c.AuthenticatedUser(context.Background(), testAccessToken); err != nil || u.Login != "mona-cat_octo" {
+		t.Fatalf("managed user = %+v, %v", u, err)
+	}
 	c, _ = newTestClient(t, 200, `{"id":7,"login":"no-name","name":null}`)
 	if u, err := c.AuthenticatedUser(context.Background(), testAccessToken); err != nil || u.Name != "" || u.Login != "no-name" {
 		t.Fatalf("null name = %+v, %v", u, err)
 	}
 	for name, body := range map[string]string{
-		"not json":  `[`,
-		"no id":     `{"login":"octocat"}`,
-		"zero id":   `{"id":0,"login":"octocat"}`,
-		"no login":  `{"id":1}`,
-		"bad login": `{"id":1,"login":"octo cat"}`,
-		"dash end":  `{"id":1,"login":"octocat-"}`,
+		"not json":       `[`,
+		"no id":          `{"login":"octocat"}`,
+		"zero id":        `{"id":0,"login":"octocat"}`,
+		"no login":       `{"id":1}`,
+		"bad login":      `{"id":1,"login":"octo cat"}`,
+		"dash end":       `{"id":1,"login":"octocat-"}`,
+		"underscore end": `{"id":1,"login":"octocat_"}`,
 	} {
 		c, _ := newTestClient(t, 200, body)
 		if _, err := c.AuthenticatedUser(context.Background(), testAccessToken); !errors.Is(err, ErrInvalidResponse) {

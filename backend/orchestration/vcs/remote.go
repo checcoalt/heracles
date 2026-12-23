@@ -42,12 +42,10 @@ type RemoteVersionControl interface {
 	FetchRemote(ctx context.Context, auth RemoteAuthorization, id string) (Status, error)
 	PreviewPush(ctx context.Context, auth RemoteAuthorization, id string) (PushPreview, error)
 	Push(ctx context.Context, auth RemoteAuthorization, id string, req PushRequest) (PushResult, error)
-	ReconcilePush(ctx context.Context, auth RemoteAuthorization, id string) (PushResult, error)
 	Pull(ctx context.Context, id string, req UpdateRequest) (UpdateResult, error)
 	UpdateFromBase(ctx context.Context, id string, req UpdateRequest) (UpdateResult, error)
 	PreviewPullRequest(ctx context.Context, auth RemoteAuthorization, id string) (PullRequestPreview, error)
 	CreatePullRequest(ctx context.Context, auth RemoteAuthorization, id string, req PullRequestRequest) (PullRequestResult, error)
-	ReconcilePullRequest(ctx context.Context, auth RemoteAuthorization, id string) (PullRequestResult, error)
 }
 
 // RemoteRepositoryInfo is what InspectRemoteRepository reads of a GitHub
@@ -467,17 +465,9 @@ func (s *Service) SetPublication(ctx context.Context, auth RemoteAuthorization, 
 		if current.Remote.Base.ID != remote.Base.ID {
 			return ErrBindingChanged
 		}
-		state, err := s.repo().ReadRemoteState(ctx, id, current.Instance, current.Remote)
-		if err != nil {
-			return err
-		}
-		// A push or pull request creation still to verify needs the
-		// publication it was recorded against.
-		switch {
-		case state.Pending != nil:
-			return ErrPushPending
-		case state.PendingPullRequest != nil:
-			return ErrPullRequestPending
+		// What is on the wire goes to the publication it was confirmed for.
+		if s.isPublishing(id) {
+			return ErrRemoteOperationPending
 		}
 		if err := store.RemoveRemoteRefs(domainvcs.PublicationRemote); err != nil {
 			return err

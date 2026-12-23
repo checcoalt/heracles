@@ -42,8 +42,8 @@ type RemovalReport struct {
 	// scenario linked to a local repository. An unknown or stale remote
 	// state does not prove that anything is published.
 	Remote *RemoteStatus
-	// RemotePending reports a push or pull request creation still to be
-	// verified: the removal is refused until it is.
+	// RemotePending reports a push or a pull request being sent now: the
+	// removal is refused until it ends.
 	RemotePending bool
 	// RecoveryDir is where the recovery archive would be written; empty
 	// when none is configured, which refuses the removal.
@@ -138,7 +138,7 @@ func (s *Service) InspectRemoval(ctx context.Context, id, requester string) (Rem
 			if r.Remote, err = s.remoteStatus(ctx, id, binding, store, current); err != nil {
 				return err
 			}
-			r.RemotePending = r.Remote.Pending != nil || r.Remote.PendingPullRequest != nil
+			r.RemotePending = s.isPublishing(id)
 		}
 		// Computed from what this very section read: the summary and the
 		// token describe the same state.
@@ -312,14 +312,7 @@ func (s *Service) GuardRemoval(ctx context.Context, id, rev, token, requester, r
 	if current != token {
 		return "", ErrRemovalStale
 	}
-	state, err := repo.ReadRemoteState(ctx, id, binding.Instance, binding.Remote)
-	if err != nil {
-		return "", err
-	}
-	s.mu.Lock()
-	publishing := s.publishing[id] != 0
-	s.mu.Unlock()
-	if state.Pending != nil || state.PendingPullRequest != nil || publishing {
+	if s.isPublishing(id) {
 		return "", ErrRemoteOperationPending
 	}
 	dir := s.cfg.VCS.RecoveryDir

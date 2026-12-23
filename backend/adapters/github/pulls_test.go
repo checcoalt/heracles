@@ -15,94 +15,50 @@ import (
 	"time"
 )
 
-// prLimits are generous listing limits for the tests.
-var prLimits = PullRequestLimits{PageSize: 2, MaxPages: 5, MaxBytes: 1 << 20, MaxMessageBytes: 200}
+// prLimits are generous limits for the tests.
+var prLimits = PullRequestLimits{MaxBytes: 1 << 20, MaxMessageBytes: 200}
 
 // prBody renders one pull request object of base lab/plant, head branch work.
-func prBody(number int, state, merged string, headOwner string, headID int64, headSHA string) string {
+func prBody(number int, state, headOwner string, headID int64, headSHA string) string {
 	headRepo := "null"
 	if headOwner != "" {
 		headRepo = fmt.Sprintf(`{"id": %d, "name": "plant", "owner": {"login": %q}}`, headID, headOwner)
 	}
-	mergedAt := "null"
-	if merged != "" {
-		mergedAt = fmt.Sprintf("%q", merged)
-	}
 	return fmt.Sprintf(`{"number": %d, "state": %q, "draft": false, "title": "Tune the PID — ünïcode",
- "html_url": "https://github.com/lab/plant/pull/%d", "merged_at": %s, "created_at": "2026-10-06T10:00:00Z",
+ "html_url": "https://github.com/lab/plant/pull/%d", "created_at": "2026-10-06T10:00:00Z",
  "user": {"login": "ada"},
  "head": {"ref": %q, "sha": %q, "repo": %s},
  "base": {"ref": "trunk", "sha": "%s", "repo": {"id": 7, "name": "plant", "owner": {"login": "lab"}}}}`,
-		number, state, number, mergedAt, "work", headSHA, headRepo, strings.Repeat("b", 40))
+		number, state, number, "work", headSHA, headRepo, strings.Repeat("b", 40))
 }
 
-// TestListPullRequestsFollowsPagesWithinLimits covers: list pull requests follows pages within limits.
-func TestListPullRequestsFollowsPagesWithinLimits(t *testing.T) {
+// TestOpenPullRequestsAsksForTheOpenOnesOfThePair checks the one request
+// sent and the pull requests read, one of a deleted fork included.
+func TestOpenPullRequestsAsksForTheOpenOnesOfThePair(t *testing.T) {
 	sha := strings.Repeat("a", 40)
-	page1 := "[" + prBody(3, "open", "", "me", 9, sha) + "," + prBody(2, "closed", "2026-10-01T00:00:00Z", "me", 9, sha) + "]"
-	page2 := "[" + prBody(1, "closed", "", "", 0, sha) + "]"
-	cl, ft := newTestClientFunc(t, func(r *http.Request) (*http.Response, error) {
-		body, link := page1, `<https://api.github.com/repositories/7/pulls?state=all&page=2>; rel="next", <https://api.github.com/repositories/7/pulls?state=all&page=2>; rel="last"`
-		if r.URL.Query().Get("page") == "2" {
-			body, link = page2, ""
-		}
-		return &http.Response{StatusCode: http.StatusOK, Header: jsonHeader("Link", link), Body: io.NopCloser(strings.NewReader(body))}, nil
-	})
-	list, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits)
-	if err != nil {
-		t.Fatalf("ListPullRequests: %v", err)
+	cl, ft := newTestClient(t, http.StatusOK, "["+prBody(3, "open", "me", 9, sha)+","+prBody(1, "open", "", 0, sha)+"]")
+	prs, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits)
+	if err != nil || len(prs) != 2 {
+		t.Fatalf("OpenPullRequests = %+v, %v", prs, err)
 	}
-	if list.Truncated || len(list.PullRequests) != 3 {
-		t.Fatalf("list = %+v", list)
+	if pr := prs[0]; pr.Number != 3 || pr.State != "open" || pr.HTMLURL != "https://github.com/lab/plant/pull/3" ||
+		pr.Author != "ada" || pr.Head.Repository == nil || pr.Head.Repository.ID != 9 || pr.Head.Branch != "work" ||
+		pr.Head.SHA != sha || pr.Base.Repository.ID != 7 || pr.Base.Branch != "trunk" || pr.Title != "Tune the PID \u2014 \u00fcn\u00efcode" {
+		t.Fatalf("pull request = %+v", pr)
 	}
-	open, merged, orphan := list.PullRequests[0], list.PullRequests[1], list.PullRequests[2]
-	if open.Number != 3 || open.State != "open" || open.Merged || open.HTMLURL != "https://github.com/lab/plant/pull/3" ||
-		open.Author != "ada" || open.Head.Repository == nil || open.Head.Repository.ID != 9 || open.Head.Branch != "work" ||
-		open.Head.SHA != sha || open.Base.Repository.ID != 7 || open.Base.Branch != "trunk" || open.Title != "Tune the PID — ünïcode" {
-		t.Fatalf("open pull request = %+v", open)
-	}
-	if !merged.Merged || merged.State != "closed" {
-		t.Fatalf("merged pull request = %+v", merged)
-	}
-	if orphan.Head.Repository != nil {
-		t.Fatalf("a pull request whose fork was deleted names a head repository: %+v", orphan)
+	if prs[1].Head.Repository != nil {
+		t.Fatalf("a pull request whose fork was deleted names a head repository: %+v", prs[1])
 	}
 	reqs := ft.seen()
-	if len(reqs) != 2 {
+	if len(reqs) != 1 {
 		t.Fatalf("requests = %+v", reqs)
 	}
 	q, err := url.Parse(reqs[0].url)
-	if err != nil || q.Path != "/repos/lab/plant/pulls" || q.Query().Get("state") != "all" || q.Query().Get("head") != "me:work" ||
-		q.Query().Get("base") != "trunk" || q.Query().Get("per_page") != "2" {
-		t.Fatalf("first request = %s", reqs[0].url)
+	if err != nil || q.Host != apiHost || q.Path != "/repos/lab/plant/pulls" || q.Query().Get("state") != "open" ||
+		q.Query().Get("head") != "me:work" || q.Query().Get("base") != "trunk" {
+		t.Fatalf("request = %s", reqs[0].url)
 	}
-	// One page only: the listing says it is incomplete.
-	cl, _ = newTestClient(t, http.StatusOK, page1, "Link", `<https://api.github.com/repositories/7/pulls?page=2>; rel="next"`)
-	one := prLimits
-	one.MaxPages = 1
-	if list, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, one); err != nil || !list.Truncated || len(list.PullRequests) != 2 {
-		t.Fatalf("truncated listing = %+v, %v", list, err)
-	}
-}
-
-// TestListPullRequestsNeverFollowsALinkOffTheAPI covers: list pull requests never follows a link off the API.
-func TestListPullRequestsNeverFollowsALinkOffTheAPI(t *testing.T) {
-	cl, ft := newTestClient(t, http.StatusOK, "[]", "Link", `<https://evil.example/repos/lab/plant/pulls?page=2>; rel="next"`)
-	_, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits)
-	if !errors.Is(err, ErrInvalidResponse) {
-		t.Fatalf("listing with a foreign next link = %v", err)
-	}
-	for _, r := range ft.seen() {
-		if !strings.HasPrefix(r.url, "https://"+apiHost+"/") {
-			t.Fatalf("a request went to %s", r.url)
-		}
-	}
-	for _, bad := range []PullRequestLimits{{PageSize: 0, MaxPages: 1, MaxBytes: 1}, {PageSize: 101, MaxPages: 1, MaxBytes: 1}, {PageSize: 10, MaxBytes: 1}, {PageSize: 10, MaxPages: 1}, {PageSize: 10, MaxPages: 1, MaxBytes: 1, MaxMessageBytes: -1}} {
-		if _, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, bad); err == nil {
-			t.Fatalf("limits %+v accepted", bad)
-		}
-	}
-	if _, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "x/y", PullRequestQuery{}, prLimits); !errors.Is(err, ErrInvalidRepositoryName) {
+	if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "x/y", PullRequestQuery{}, prLimits); !errors.Is(err, ErrInvalidRepositoryName) {
 		t.Fatalf("invalid repository = %v", err)
 	}
 }
@@ -110,7 +66,7 @@ func TestListPullRequestsNeverFollowsALinkOffTheAPI(t *testing.T) {
 // TestPullRequestResponsesAreValidated covers: pull request responses are validated.
 func TestPullRequestResponsesAreValidated(t *testing.T) {
 	sha := strings.Repeat("a", 40)
-	good := prBody(4, "open", "", "me", 9, sha)
+	good := prBody(4, "open", "me", 9, sha)
 	cases := map[string]string{
 		"page of another number":   strings.Replace(good, "/pull/4", "/pull/5", 1),
 		"page of another repo":     strings.Replace(good, "github.com/lab/plant", "github.com/evil/plant", 1),
@@ -125,13 +81,13 @@ func TestPullRequestResponsesAreValidated(t *testing.T) {
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			cl, _ := newTestClient(t, http.StatusOK, "["+body+"]")
-			if _, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits); !errors.Is(err, ErrInvalidResponse) {
+			if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits); !errors.Is(err, ErrInvalidResponse) {
 				t.Fatalf("err = %v, want ErrInvalidResponse", err)
 			}
 		})
 	}
 	cl, _ := newTestClient(t, http.StatusOK, "{")
-	if _, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits); !errors.Is(err, ErrInvalidResponse) {
+	if _, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits); !errors.Is(err, ErrInvalidResponse) {
 		t.Fatalf("not JSON = %v", err)
 	}
 }
@@ -139,7 +95,7 @@ func TestPullRequestResponsesAreValidated(t *testing.T) {
 // TestCreatePullRequestSendsThePairAndReadsTheAnswer covers: create pull request sends the pair and reads the answer.
 func TestCreatePullRequestSendsThePairAndReadsTheAnswer(t *testing.T) {
 	sha := strings.Repeat("a", 40)
-	cl, ft := newTestClient(t, http.StatusCreated, prBody(8, "open", "", "me", 9, sha))
+	cl, ft := newTestClient(t, http.StatusCreated, prBody(8, "open", "me", 9, sha))
 	pr, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Body: "B", Head: "me:work", HeadRepo: "plant", Base: "trunk"}, prLimits)
 	if err != nil || pr.Number != 8 || pr.Head.SHA != sha {
 		t.Fatalf("CreatePullRequest = %+v, %v", pr, err)
@@ -155,7 +111,7 @@ func TestCreatePullRequestSendsThePairAndReadsTheAnswer(t *testing.T) {
 	if sent["title"] != "T" || sent["body"] != "B" || sent["head"] != "me:work" || sent["head_repo"] != "plant" || sent["base"] != "trunk" {
 		t.Fatalf("payload = %v", sent)
 	}
-	cl, ft = newTestClient(t, http.StatusCreated, prBody(9, "open", "", "lab", 7, sha))
+	cl, ft = newTestClient(t, http.StatusCreated, prBody(9, "open", "lab", 7, sha))
 	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "work", Base: "trunk"}, prLimits); err != nil {
 		t.Fatal(err)
 	}
@@ -237,53 +193,13 @@ func TestCreatePullRequestRefusals(t *testing.T) {
 	}
 }
 
-// TestListPullRequestsRefusesForeignOrMalformedLinks follows only a next
-// link to the same listing on the REST API.
-func TestListPullRequestsRefusesForeignOrMalformedLinks(t *testing.T) {
-	for _, link := range []string{
-		"https://api.github.com/%zz",
-		"https://api.github.com/user",
-		"https://api.github.com/repos/lab/other/pulls?page=2",
-		"http://api.github.com/repos/lab/plant/pulls?page=2",
-		"https://me@api.github.com/repos/lab/plant/pulls?page=2",
-	} {
-		cl, ft := newTestClient(t, http.StatusOK, "[]", "Link", "<"+link+`>; rel="next"`)
-		_, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits)
-		if !errors.Is(err, ErrInvalidResponse) || len(ft.seen()) != 1 {
-			t.Fatalf("link %s: err = %v after %d requests", link, err, len(ft.seen()))
-		}
-	}
-	cl, ft := newTestClient(t, http.StatusOK, "[]", "Link", `<https://api.github.com/repos/lab/plant/pulls?page=2>; rel="next"`)
-	one := prLimits
-	one.MaxPages = 2
-	if list, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, one); err != nil || !list.Truncated || len(ft.seen()) != 2 {
-		t.Fatalf("same-listing link: %+v, %v after %d requests", list, err, len(ft.seen()))
-	}
-}
-
-// TestListPullRequestsFailsWholeOnALaterPage returns no partial list when a
-// later page fails.
-func TestListPullRequestsFailsWholeOnALaterPage(t *testing.T) {
-	page1 := "[" + prBody(3, "open", "", "me", 9, strings.Repeat("a", 40)) + "]"
-	cl, _ := newTestClientFunc(t, func(r *http.Request) (*http.Response, error) {
-		if r.URL.Query().Get("page") == "2" {
-			return &http.Response{StatusCode: http.StatusUnauthorized, Header: jsonHeader(), Body: io.NopCloser(strings.NewReader("{}"))}, nil
-		}
-		return &http.Response{StatusCode: http.StatusOK, Header: jsonHeader("Link", `<https://api.github.com/repositories/7/pulls?page=2>; rel="next"`), Body: io.NopCloser(strings.NewReader(page1))}, nil
-	})
-	list, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits)
-	if !errors.Is(err, ErrUnauthorized) || len(list.PullRequests) != 0 {
-		t.Fatalf("listing = %+v, %v", list, err)
-	}
-}
-
 // TestPullRequestTitleIsPrintable drops control and bidi characters from a
 // title.
 func TestPullRequestTitleIsPrintable(t *testing.T) {
-	body := strings.Replace(prBody(4, "open", "", "me", 9, strings.Repeat("a", 40)), "Tune the PID", `Tune\u202e the\u0007 PID`, 1)
+	body := strings.Replace(prBody(4, "open", "me", 9, strings.Repeat("a", 40)), "Tune the PID", `Tune\u202e the\u0007 PID`, 1)
 	cl, _ := newTestClient(t, http.StatusOK, "["+body+"]")
-	list, err := cl.ListPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits)
-	if err != nil || list.PullRequests[0].Title != "Tune the PID — ünïcode" {
+	list, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits)
+	if err != nil || list[0].Title != "Tune the PID — ünïcode" {
 		t.Fatalf("listing = %+v, %v", list, err)
 	}
 }

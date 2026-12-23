@@ -11,7 +11,6 @@ import (
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // authorize resolves the GitHub authorization of the session the request's
@@ -200,22 +199,10 @@ func (h *VersionControlHandler) Push(ctx context.Context, req *connect.Request[h
 	return connect.NewResponse(toProtoPushResult(res)), nil
 }
 
-// ReconcilePush verifies a pending push.
-func (h *VersionControlHandler) ReconcilePush(ctx context.Context, req *connect.Request[heraclesv1.ReconcilePushRequest]) (*connect.Response[heraclesv1.PushResponse], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	auth, err := h.authorize(req.Header(), true)
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	res, err := h.svc.ReconcilePush(ctx, auth, id)
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	logging.FromContext(ctx, h.logger).Info("pending push verified", "scenario_id", id, "outcome", toProtoPushOutcome(res.Outcome).String())
-	return connect.NewResponse(toProtoPushResult(res)), nil
+// ReconcilePush is deprecated: the preview of the next push reads whether an
+// uncertain one arrived.
+func (h *VersionControlHandler) ReconcilePush(context.Context, *connect.Request[heraclesv1.ReconcilePushRequest]) (*connect.Response[heraclesv1.PushResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("push again: a push that arrived leaves nothing to push"))
 }
 
 // Pull fast-forwards the work branch from the fetched publication branch.
@@ -288,28 +275,16 @@ func toProtoVCSStatus(st vcs.Status) *heraclesv1.VersionControlStatus {
 
 // toProtoRemoteStatus maps what this installation knows of the remote.
 func toProtoRemoteStatus(r vcs.RemoteStatus) *heraclesv1.RemoteStatus {
-	out := &heraclesv1.RemoteStatus{
-		BaseHead:            r.BaseHead,
-		PublicationHead:     r.PublicationHead,
-		VerifiedAt:          optionalTimestamp(r.VerifiedAt),
-		AttemptedAt:         optionalTimestamp(r.AttemptedAt),
-		Failure:             r.Failure,
-		Freshness:           freshnessToProto[r.Freshness],
-		Base:                toProtoComparison(r.Base),
-		Publication:         toProtoComparison(r.Publication),
-		PushInFlight:        r.PushInFlight,
-		PullRequestInFlight: r.PullRequestInFlight,
+	return &heraclesv1.RemoteStatus{
+		BaseHead:        r.BaseHead,
+		PublicationHead: r.PublicationHead,
+		VerifiedAt:      optionalTimestamp(r.VerifiedAt),
+		AttemptedAt:     optionalTimestamp(r.AttemptedAt),
+		Failure:         r.Failure,
+		Freshness:       freshnessToProto[r.Freshness],
+		Base:            toProtoComparison(r.Base),
+		Publication:     toProtoComparison(r.Publication),
 	}
-	if p := r.Pending; p != nil {
-		out.Pending = &heraclesv1.PendingPush{Branch: p.Branch, OldCommit: p.Old, NewCommit: p.New, StartedAt: timestamppb.New(p.StartedAt), Uncertain: p.Uncertain}
-	}
-	if p := r.PendingPullRequest; p != nil {
-		out.PendingPullRequest = &heraclesv1.PendingGitHubPullRequest{
-			HeadBranch: p.HeadBranch, HeadSha: p.HeadSHA, BaseBranch: p.BaseBranch, BaseSha: p.BaseSHA,
-			Title: p.Title, StartedAt: timestamppb.New(p.StartedAt), Uncertain: p.Uncertain,
-		}
-	}
-	return out
 }
 
 // freshnessToProto maps freshness values.
@@ -341,22 +316,9 @@ func toProtoComparison(c vcs.Comparison) *heraclesv1.Comparison {
 	}
 }
 
-// toProtoPushOutcome maps a push outcome.
-func toProtoPushOutcome(o vcs.PushOutcome) heraclesv1.PushOutcome {
-	switch o {
-	case vcs.PushPublished:
-		return heraclesv1.PushOutcome_PUSH_OUTCOME_PUBLISHED
-	case vcs.PushNotPublished:
-		return heraclesv1.PushOutcome_PUSH_OUTCOME_NOT_PUBLISHED
-	case vcs.PushNothingPending:
-		return heraclesv1.PushOutcome_PUSH_OUTCOME_NOTHING_PENDING
-	}
-	return heraclesv1.PushOutcome_PUSH_OUTCOME_UNSPECIFIED
-}
-
 // toProtoPushResult maps a push result.
 func toProtoPushResult(r vcs.PushResult) *heraclesv1.PushResponse {
-	out := &heraclesv1.PushResponse{Outcome: toProtoPushOutcome(r.Outcome), Commit: r.Commit}
+	out := &heraclesv1.PushResponse{Outcome: heraclesv1.PushOutcome_PUSH_OUTCOME_PUBLISHED, Commit: r.Commit}
 	if r.Status.Revision != "" {
 		out.Status = toProtoVCSStatus(r.Status)
 	}

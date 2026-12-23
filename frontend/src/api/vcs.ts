@@ -12,7 +12,6 @@ import type {
   VcsCalls,
   VcsChange,
   VcsCommit,
-  VcsRemote,
   VcsStatus,
   VcsView,
 } from '../screens/scenarioEditor/vcs/types';
@@ -23,7 +22,6 @@ import {
   BranchOrigin,
   ChangeKind,
   GitHubPullRequestOutcome,
-  PushOutcome,
   RelationKind,
   RemoteFreshness,
   VersionControlReason,
@@ -35,7 +33,6 @@ import {
   type ListBranchesResponse,
   type Preparation as WirePreparation,
   type RemoteRepository,
-  type RemoteStatus,
   type VersionControlService,
   type VersionControlStatus,
 } from './generated/heracles/v1/vcs_pb';
@@ -127,27 +124,6 @@ function repoName(r: RemoteRepository | undefined): string {
 }
 
 /**
- * A remote operation recorded as pending that this backend is not sending now: its outcome is not
- * known until it is verified.
- */
-function uncertainOf(r: RemoteStatus | undefined): Pick<VcsRemote, 'uncertain'> {
-  if (r?.pending && !r.pushInFlight) return { uncertain: 'push' };
-  if (r?.pendingPullRequest && !r.pullRequestInFlight) return { uncertain: 'pull request' };
-  return {};
-}
-
-const PUSH_FOUND: Partial<Record<PushOutcome, string>> = {
-  [PushOutcome.PUBLISHED]: 'The push reached GitHub.',
-  [PushOutcome.NOT_PUBLISHED]: 'The push did not reach GitHub. Push again when ready.',
-};
-
-const PULL_REQUEST_FOUND: Partial<Record<GitHubPullRequestOutcome, string>> = {
-  [GitHubPullRequestOutcome.CREATED]: 'GitHub has the pull request.',
-  [GitHubPullRequestOutcome.REUSED]: 'GitHub has the pull request.',
-  [GitHubPullRequestOutcome.NOT_CREATED]: 'GitHub has no such pull request. Open it again when ready.',
-};
-
-/**
  * The panel's view of a scenario's version control: the status, the branches and the selected
  * branch's history read together. The newest commits the publication lacks are marked "only
  * here"; a remote never verified keeps the freshness "unknown", which the panel says.
@@ -208,7 +184,6 @@ export function vcsFromWire(
         relation: known ? (RELATION[pub.kind] ?? 'same') : 'same',
         ahead: known ? pub.localOnly : 0,
         behind: known ? pub.remoteOnly : 0,
-        ...uncertainOf(r),
       },
     }),
   };
@@ -299,8 +274,6 @@ export type VcsClient = Pick<
   | 'listRepositoryScenarios'
   | 'inspectRemoteRepository'
   | 'listRemoteScenarios'
-  | 'reconcilePush'
-  | 'reconcileGitHubPullRequest'
 >;
 
 /** The reads that find a repository and its scenarios, for imports and links. */
@@ -404,16 +377,6 @@ export function scenarioVcsApi(
       call(() =>
         withSession(async (headers) => {
           await client.fetchRemote(head, { headers });
-        }),
-      ),
-    reconcile: () =>
-      call(() =>
-        withSession(async (headers) => {
-          const push = await client.reconcilePush(head, { headers });
-          const found = PUSH_FOUND[push.outcome];
-          if (found) return found;
-          const pr = await client.reconcileGitHubPullRequest(head, { headers });
-          return PULL_REQUEST_FOUND[pr.outcome] ?? 'Nothing was waiting to be checked.';
         }),
       ),
     pull: (view) =>

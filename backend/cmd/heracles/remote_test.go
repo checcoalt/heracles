@@ -91,13 +91,13 @@ func (r testRepos) GetTree(_ context.Context, token, owner, name, branch string,
 	return out, nil
 }
 
-// ListPullRequests lists no pull request: the binary's tests reach
+// OpenPullRequests lists no pull request: the binary's tests reach
 // GitHub's pull requests only through the vcs package's own fakes.
-func (r testRepos) ListPullRequests(context.Context, string, string, string, domaingithub.PullRequestQuery, domaingithub.PullRequestLimits) (domaingithub.PullRequestList, error) {
-	return domaingithub.PullRequestList{}, nil
+func (r testRepos) OpenPullRequests(context.Context, string, string, string, domaingithub.PullRequestQuery, domaingithub.PullRequestLimits) ([]domaingithub.PullRequest, error) {
+	return nil, nil
 }
 
-// CreatePullRequest refuses: see ListPullRequests.
+// CreatePullRequest refuses: see OpenPullRequests.
 func (r testRepos) CreatePullRequest(context.Context, string, string, string, domaingithub.NewPullRequest, domaingithub.PullRequestLimits) (domaingithub.PullRequest, error) {
 	return domaingithub.PullRequest{}, domaingithub.ErrForbidden
 }

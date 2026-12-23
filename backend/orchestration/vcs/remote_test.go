@@ -84,9 +84,8 @@ type fakeGitHub struct {
 	pulls []domaingithub.PullRequest
 	// creates counts creation requests; lists counts listings.
 	creates, lists int
-	// listErr fails listings; listTruncated cuts them.
-	listErr       error
-	listTruncated bool
+	// listErr fails listings.
+	listErr error
 	// createErr fails a creation before anything is made; lostAnswer makes
 	// the pull request and then fails with it, as when the answer is lost.
 	createErr  error
@@ -144,22 +143,22 @@ func (g *fakeGitHub) GetTree(_ context.Context, token, owner, name, branch strin
 	return out, nil
 }
 
-func (g *fakeGitHub) ListPullRequests(_ context.Context, token, owner, name string, q domaingithub.PullRequestQuery, _ domaingithub.PullRequestLimits) (domaingithub.PullRequestList, error) {
+func (g *fakeGitHub) OpenPullRequests(_ context.Context, token, owner, name string, q domaingithub.PullRequestQuery, _ domaingithub.PullRequestLimits) ([]domaingithub.PullRequest, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.lists++
 	if token != gitstoretest.AccessValue {
-		return domaingithub.PullRequestList{}, domaingithub.ErrUnauthorized
+		return nil, domaingithub.ErrUnauthorized
 	}
 	if g.listErr != nil {
-		return domaingithub.PullRequestList{}, g.listErr
+		return nil, g.listErr
 	}
-	out := domaingithub.PullRequestList{Truncated: g.listTruncated}
+	var out []domaingithub.PullRequest
 	for i := len(g.pulls) - 1; i >= 0; i-- {
 		pr := g.pulls[i]
-		if pr.Base.Repository.Owner == owner && pr.Base.Repository.Name == name && pr.Base.Branch == q.Base &&
+		if pr.State == "open" && pr.Base.Repository.Owner == owner && pr.Base.Repository.Name == name && pr.Base.Branch == q.Base &&
 			pr.Head.Repository.Owner+":"+pr.Head.Branch == q.Head {
-			out.PullRequests = append(out.PullRequests, pr)
+			out = append(out, pr)
 		}
 	}
 	return out, nil
@@ -248,11 +247,11 @@ func (g *fakeGitHub) branchHead(r domaingithub.RepositoryRef, branch string) (st
 	return st.Branch(branch)
 }
 
-// setPullState closes (merged or not) pull request number.
-func (g *fakeGitHub) setPullState(number int, merged bool) {
+// closePull closes pull request number.
+func (g *fakeGitHub) closePull(number int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.pulls[number-1].State, g.pulls[number-1].Merged = "closed", merged
+	g.pulls[number-1].State = "closed"
 }
 
 // remoteFixture is a fixture whose GitHub is a gitstoretest server and a
@@ -286,7 +285,7 @@ func newRemoteFixture(t *testing.T) *remoteFixture {
 	f.cfg.GitHub = config.GitHub{
 		FetchMaxBytes: 64 << 20, FetchMaxObjects: 10_000, ObjectMaxBytes: 16 << 20, PushMaxBytes: 64 << 20,
 		ListingMaxBytes: 1 << 20, RemoteOperationTimeout: 30 * time.Second, RemoteStaleAfter: 15 * time.Minute,
-		RemoteMessageMaxBytes: 512, PullRequestPageSize: 100, PullRequestMaxPages: 3, PullRequestResponseMaxBytes: 1 << 20,
+		RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 1 << 20,
 		PullRequestMaxFiles: 100, PullRequestDiffMaxBytes: 1 << 20, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 4096,
 		PullRequestRenameSimilarity: 50, PullRequestRenameLimit: 1000,
 	}

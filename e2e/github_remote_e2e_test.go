@@ -73,20 +73,12 @@ func sessionCalls(scenario string) []remoteCall {
 			_, err := vc.Push(ctx, withCSRF(&heraclesv1.PushRequest{ScenarioId: scenario}, csrf))
 			return err
 		}},
-		{"ReconcilePush", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
-			_, err := vc.ReconcilePush(ctx, withCSRF(&heraclesv1.ReconcilePushRequest{ScenarioId: scenario}, csrf))
-			return err
-		}},
 		{"PreviewGitHubPullRequest", false, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
 			_, err := vc.PreviewGitHubPullRequest(ctx, withCSRF(&heraclesv1.PreviewGitHubPullRequestRequest{ScenarioId: scenario}, csrf))
 			return err
 		}},
 		{"CreateGitHubPullRequest", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
 			_, err := vc.CreateGitHubPullRequest(ctx, withCSRF(&heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: scenario, Title: "t", HeadSha: "h", BaseSha: "b"}, csrf))
-			return err
-		}},
-		{"ReconcileGitHubPullRequest", true, func(ctx context.Context, vc heraclesv1connect.VersionControlServiceClient, csrf string) error {
-			_, err := vc.ReconcileGitHubPullRequest(ctx, withCSRF(&heraclesv1.ReconcileGitHubPullRequestRequest{ScenarioId: scenario}, csrf))
 			return err
 		}},
 	}

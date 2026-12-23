@@ -22,7 +22,7 @@ func TestRemovalAndRecoveryOverTheWire(t *testing.T) {
 				{Name: "side", Head: "s", Unpublished: 2, Capped: true, Selected: true},
 				{Name: "trunk", Head: "t", Base: true},
 			},
-			Remote: &vcs.RemoteStatus{BaseHead: "t", Freshness: vcs.FreshnessStale, Pending: &vcs.PendingPush{Branch: "side", New: "s", StartedAt: when}},
+			Remote: &vcs.RemoteStatus{BaseHead: "t", Freshness: vcs.FreshnessStale},
 			Sessions: []editing.Session{
 				{EditingSession: editing.SessionRecord{ID: "tab-aaaaaaaa", ClientID: "browser-1", OpenedAt: when, Generation: 3,
 					Work: editing.Work{Canvas: editing.CanvasUnsaved, Buffers: []editing.Buffer{{Path: "files/run.py", State: editing.Dirty}}}},
@@ -60,7 +60,7 @@ func TestRemovalAndRecoveryOverTheWire(t *testing.T) {
 		!b[1].GetBase() || b[1].GetUnpublished() != 0 {
 		t.Fatalf("branches = %+v", b)
 	}
-	if rs := r.GetRemote(); rs.GetBaseHead() != "t" || rs.GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_STALE || rs.GetPending().GetBranch() != "side" {
+	if rs := r.GetRemote(); rs.GetBaseHead() != "t" || rs.GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_STALE {
 		t.Fatalf("remote = %+v", rs)
 	}
 	// A local link has no remote section.
