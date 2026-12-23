@@ -142,7 +142,7 @@ func (h *ManagementHandler) DuplicateScenario(ctx context.Context, req *connect.
 	return connect.NewResponse(&heraclesv1.DuplicateScenarioResponse{Revision: rev}), nil
 }
 
-// GetTopology reads a scenario's topology, its secrets redacted, and its
+// GetTopology reads a scenario's topology, its secrets included, and its
 // revision.
 func (h *ManagementHandler) GetTopology(ctx context.Context, req *connect.Request[heraclesv1.GetTopologyRequest]) (*connect.Response[heraclesv1.Topology], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
@@ -153,17 +153,13 @@ func (h *ManagementHandler) GetTopology(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}
-	if topo, err = redactSecrets(ctx, h.mgmt, topo); err != nil {
-		return nil, mapManagementReadError(err)
-	}
 	topology := toProtoTopology(topo)
 	topology.Revision = rev
 	return connect.NewResponse(topology), nil
 }
 
 // PutTopology validates and replaces a scenario's topology, provided the
-// request's expected revision is current; a secret sent as the redaction
-// placeholder keeps its stored value.
+// request's expected revision is current.
 func (h *ManagementHandler) PutTopology(ctx context.Context, req *connect.Request[heraclesv1.PutTopologyRequest]) (*connect.Response[heraclesv1.PutTopologyResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -224,7 +220,7 @@ func (h *ManagementHandler) UpdateMetadata(ctx context.Context, req *connect.Req
 }
 
 // ListNodeTypes returns every node type in the shared library, optionally
-// scoped to one scenario. A type's values are public, so none is redacted.
+// scoped to one scenario.
 func (h *ManagementHandler) ListNodeTypes(ctx context.Context, req *connect.Request[heraclesv1.ListNodeTypesRequest]) (*connect.Response[heraclesv1.ListNodeTypesResponse], error) {
 	id, err := optionalScenarioID(req.Msg.GetScenarioId())
 	if err != nil {

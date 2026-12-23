@@ -313,6 +313,44 @@ describe('modelToWire', () => {
     expect(saved.nodes[0]?.interfaces[0]?.radio).toEqual(AP.node?.interfaces[0]?.radio);
   });
 
+  it('keeps the secrets of a renamed Wi-Fi interface and a renamed provider', () => {
+    const enterprise = { radiusServerAddr: '10.0.0.5', radiusSharedSecret: 'shared', password: 'pw' };
+    const wire = create(TopologySchema, {
+      revision: 'r1',
+      nodes: [
+        {
+          id: 'x',
+          name: 'ap',
+          runtime: Runtime.IMAGE,
+          interfaces: [
+            { name: 'wlan0', radio: { security: { mode: SecurityMode.WPA2_ENTERPRISE, enterprise } } },
+          ],
+          modelProviders: [{ name: 'openai', apiKey: 'k3y' }],
+        },
+      ],
+    });
+    const model = modelFromWire(wire, 'demo', library, icon);
+    const placed = model.nodes[0];
+    const config = placed?.node.config;
+    if (!config) throw new Error('no node');
+    const node = {
+      ...placed.node,
+      interfaces: placed.node.interfaces.map((i) => ({ ...i, name: 'wlan1' })),
+      config: { ...config, providers: config.providers.map((p) => ({ ...p, name: 'main' })) },
+    };
+    const back = modelToWire(
+      { ...model, nodes: [{ ...placed, node }] },
+      wire,
+      knownNodes(wire, 'demo'),
+      bodies,
+    );
+    expect(back.nodes[0]?.interfaces[0]).toMatchObject({
+      name: 'wlan1',
+      radio: { security: { enterprise } },
+    });
+    expect(back.nodes[0]?.modelProviders[0]).toMatchObject({ name: 'main', apiKey: 'k3y' });
+  });
+
   it('keeps a renamed node settings, and builds an added one from its library type', () => {
     const model = modelFromWire(WIRE, 'demo', library, icon);
     const plc = model.nodes[0];

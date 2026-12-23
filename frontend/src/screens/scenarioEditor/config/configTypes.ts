@@ -21,7 +21,7 @@ export interface NetworkConfig {
   /** Interfaces per protocol that runs on interfaces: "eth1 area 0 cost 10". */
   interfaces: Readonly<Partial<Record<RoutingProtocol, readonly string[]>>>;
   redistribute: readonly string[];
-  /** A secret, like every key here: the placeholder of a stored one, a new value, or "" for none. */
+  /** A secret, like every key here: never shown; empty for none. */
   ospfKey: string;
   bgpAsn: number | null;
   /** "10.10.0.2 remote-as 65002". */

@@ -281,9 +281,8 @@ func TestManagementPutTopologyConditioningRoundTrip(t *testing.T) {
 
 // TestManagementPutTopologyRoutingRoundTrip checks a network node's dynamic
 // routing block (every protocol) survives PutTopology and GetTopology field
-// for field, its keys and passwords write-only: read back as the redaction
-// placeholder, kept by a save that sends the placeholder back, absent from a
-// plain export and present in one with secrets. A block failing validation
+// for field, its keys and passwords included, which are absent from a plain export
+// and present in one with secrets. A block failing validation
 // (OSPF on eth0, Docker's management interface) is refused, the saved one
 // kept.
 func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
@@ -348,15 +347,12 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: router(routing)})); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
-	redacted := redactedRouting(routing)
-	if got := savedRouting(t, srv, id); !proto.Equal(got, redacted) {
-		t.Fatalf("routing after round trip = %v, want %v", got, redacted)
+	if got := savedRouting(t, srv, id); !proto.Equal(got, routing) {
+		t.Fatalf("routing after round trip = %v, want %v", got, routing)
 	}
 
-	// The placeholder sent back keeps every stored key
-	putTopology(t, srv, id, router(redacted))
 	if !archiveHoldsKey(t, export(t, srv, id, true)) {
-		t.Error("an export with secrets lacks the stored keys after a save of the placeholders")
+		t.Error("an export with secrets lacks the stored keys")
 	}
 	if archiveHoldsKey(t, export(t, srv, id, false)) {
 		t.Error("an export without secrets holds a key in clear")
@@ -367,8 +363,8 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 	}})
 	_, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: bad}))
 	requireCode(t, "PutTopology with OSPF on eth0", err, connect.CodeInvalidArgument)
-	if got := savedRouting(t, srv, id); !proto.Equal(got, redacted) {
-		t.Fatalf("routing after a refused save = %v, want the saved %v", got, redacted)
+	if got := savedRouting(t, srv, id); !proto.Equal(got, routing) {
+		t.Fatalf("routing after a refused save = %v, want the saved %v", got, routing)
 	}
 }
 
@@ -388,21 +384,6 @@ func savedRouting(t *testing.T, srv *harness.Server, id string) *heraclesv1.Rout
 // routingKey is the key and password of every routing protocol in the
 // routing round trip.
 const routingKey = "s3cret"
-
-// redactedRouting returns a copy of r with every key and password replaced
-// by the placeholder a read returns.
-func redactedRouting(r *heraclesv1.RoutingConfig) *heraclesv1.RoutingConfig {
-	const placeholder = "[REDACTED]"
-	out, _ := proto.Clone(r).(*heraclesv1.RoutingConfig)
-	out.GetOspf().GetAuth().Key = placeholder
-	out.GetOspf6().GetAuth().Key = placeholder
-	out.GetRip().GetAuth().Key = placeholder
-	out.GetIsis().GetAuth().Key = placeholder
-	for _, n := range out.GetBgp().GetNeighbors() {
-		n.Password = placeholder
-	}
-	return out
-}
 
 // TestManagementExportImportRoundTrip checks a scenario exported through
 // Export and re-imported under a new id via an import upload session

@@ -532,7 +532,7 @@ export function modelToWire(
         const out = kept ? clone(InterfaceSchema, kept) : create(InterfaceSchema, { name: i.name });
         out.address = i.address ?? '';
         out.mac = i.mac ?? '';
-        if (i.medium === 'wifi') out.radio = radioToWire(i, out.radio);
+        if (i.medium === 'wifi') out.radio = radioToWire(i);
         return out;
       });
     return node;

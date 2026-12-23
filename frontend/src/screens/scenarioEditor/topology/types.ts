@@ -60,17 +60,25 @@ export interface NodeInterface {
   hidden?: boolean;
   /** Wi-Fi: protected management frames. */
   pmf?: boolean;
-  /** Wi-Fi: the passphrase, or the backend's placeholder for the stored one; never shown. */
+  /** Wi-Fi: the passphrase, never shown. */
   passphrase?: string;
-  /** Wi-Fi enterprise access point: the RADIUS shared secret, kept as the passphrase is. */
+  /** Wi-Fi enterprise access point: the RADIUS shared secret, never shown. */
   radiusSecret?: string;
   /** Wi-Fi: a real host radio instead of a simulated one. */
   hostRadio?: string;
   /** Wi-Fi access point: which stations may join. */
   macFilter?: 'none' | 'allow' | 'deny';
   macList?: readonly string[];
-  /** Wi-Fi enterprise modes: the RADIUS server, the EAP method and the station's identity. */
-  enterprise?: { radius: string; eap: string; identity: string };
+  /** Wi-Fi enterprise modes: the RADIUS server, the EAP method and the station's credentials. */
+  enterprise?: {
+    radius: string;
+    eap: string;
+    identity: string;
+    password?: string;
+    clientCert?: string;
+    clientKey?: string;
+    caCert?: string;
+  };
   members?: readonly string[];
   /** Present only while the scenario is deployed. */
   live?: InterfaceLive;

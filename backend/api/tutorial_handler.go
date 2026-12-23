@@ -40,19 +40,14 @@ func (h *TutorialHandler) ListTutorials(context.Context, *connect.Request[heracl
 	return connect.NewResponse(&heraclesv1.ListTutorialsResponse{Sections: out}), nil
 }
 
-// GetTemplate returns a template's metadata and topology, its secrets
-// redacted.
+// GetTemplate returns a template's metadata and topology.
 func (h *TutorialHandler) GetTemplate(ctx context.Context, req *connect.Request[heraclesv1.GetTemplateRequest]) (*connect.Response[heraclesv1.GetTemplateResponse], error) {
 	sc, err := h.mgmt.Template(ctx, req.Msg.GetTemplateId())
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}
-	topo, err := redactSecrets(ctx, h.mgmt, sc.Topology())
-	if err != nil {
-		return nil, mapManagementReadError(err)
-	}
 	return connect.NewResponse(&heraclesv1.GetTemplateResponse{
-		Name: sc.Name, Description: sc.Description, Icon: sc.Icon, Topology: toProtoTopology(topo),
+		Name: sc.Name, Description: sc.Description, Icon: sc.Icon, Topology: toProtoTopology(sc.Topology()),
 	}), nil
 }
 

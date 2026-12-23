@@ -95,14 +95,10 @@ func (o *Library) GetTopology(ctx context.Context, id string) (schema.Topology, 
 }
 
 // PutTopology validates and writes scenario id's topology at
-// expectedRevision and returns the new revision. A secret sent as
-// schema.RedactedSecret keeps its stored value; every secret, protocol
-// binding credentials included, is stored out of the scenario's source.
+// expectedRevision and returns the new revision. Every secret,
+// protocol binding credentials included, is stored out of its source.
 func (o *Library) PutTopology(ctx context.Context, id, expectedRevision string, topology schema.Topology) (string, error) {
 	return o.sources.Mutate(ctx, id, expectedRevision, sources.Descriptor(), func() error {
-		if err := o.keepScenarioSecrets(ctx, id, &topology); err != nil {
-			return err
-		}
 		return o.repo().SaveTopology(ctx, id, topology)
 	})
 }

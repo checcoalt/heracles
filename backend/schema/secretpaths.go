@@ -175,8 +175,7 @@ func (w secretWalker) walkConfig(config reflect.Value, protocol, path string) {
 }
 
 // entryKey names list[i] in a secret's path: by its identity field, by the
-// occurrence of its protocol and role, or by its index, as RestoreSecrets
-// matches entries.
+// occurrence of its protocol and role, or by its index.
 func entryKey(list reflect.Value, i int) string {
 	elem := list.Index(i)
 	if elem.Kind() != reflect.Struct {

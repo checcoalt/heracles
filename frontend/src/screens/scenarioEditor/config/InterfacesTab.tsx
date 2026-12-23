@@ -230,7 +230,7 @@ export function InterfacesTab(p: SectionProps) {
                     <SecretField
                       label="Passphrase"
                       value={i.passphrase ?? ''}
-                      hint="The network's passphrase; write-only."
+                      hint="The network's passphrase."
                       onChange={(v) => {
                         update(n, { passphrase: v });
                       }}
@@ -307,9 +307,10 @@ export function InterfacesTab(p: SectionProps) {
                               onChange={(e) => {
                                 update(n, {
                                   enterprise: {
+                                    eap: 'tls',
+                                    identity: '',
+                                    ...i.enterprise,
                                     radius: e.target.value,
-                                    eap: i.enterprise?.eap ?? 'tls',
-                                    identity: i.enterprise?.identity ?? '',
                                   },
                                 });
                               }}
@@ -329,9 +330,10 @@ export function InterfacesTab(p: SectionProps) {
                               onChange={(e) => {
                                 update(n, {
                                   enterprise: {
-                                    radius: i.enterprise?.radius ?? '',
+                                    radius: '',
+                                    identity: '',
+                                    ...i.enterprise,
                                     eap: e.target.value,
-                                    identity: i.enterprise?.identity ?? '',
                                   },
                                 });
                               }}

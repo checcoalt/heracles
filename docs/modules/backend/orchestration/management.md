@@ -143,7 +143,6 @@ sequenceDiagram
     alt revision missing or stale
         C-->>L: ErrRevisionRequired or ErrStaleRevision
     else current
-        C->>L: restore placeholders from the stored topology
         C->>R: SaveTopology(ctx, id, topology)
         R-->>C: written
         C-->>L: new revision

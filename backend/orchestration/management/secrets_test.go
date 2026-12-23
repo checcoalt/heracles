@@ -12,17 +12,6 @@ import (
 	"heracles/backend/schema"
 )
 
-// redacted returns t as a client reads it: every secret replaced by the
-// placeholder.
-func redacted(t *testing.T, topo schema.Topology) schema.Topology {
-	t.Helper()
-	out, err := schema.RedactSecrets(topo, nil)
-	if err != nil {
-		t.Fatalf("RedactSecrets: %v", err)
-	}
-	return out
-}
-
 // nodeNamed returns the node of topo named name.
 func nodeNamed(t *testing.T, topo schema.Topology, name string) schema.Node {
 	t.Helper()
@@ -33,25 +22,20 @@ func nodeNamed(t *testing.T, topo schema.Topology, name string) schema.Node {
 	return topo.Nodes[i]
 }
 
-// TestPutTopologyKeepsRedactedSecrets checks a topology read, redacted and
-// written back keeps every stored secret, a new value replaces one, and a
-// new node placed from a type keeps the type's secret.
-func TestPutTopologyKeepsRedactedSecrets(t *testing.T) {
-	scenarios, shared := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(shared, "ca.yaml"), []byte("runtime: image\nimage: {ref: ca:1}\nenv: [CA_PASSWORD=from-type]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+// TestPutTopologyKeepsSecretsOutOfTheSource checks a topology read and written
+// back keeps every stored secret, a new value replaces one, and none reaches
+// the descriptor.
+func TestPutTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
+	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=stored, MODE=x]}\n  - {name: b, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=old]}\n")
-	o := newTestMgmt(t, scenarios, shared, t.TempDir())
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	current, rev, err := o.GetTopology(ctx, "demo")
+	next, rev, err := o.GetTopology(ctx, "demo")
 	if err != nil {
 		t.Fatalf("GetTopology: %v", err)
 	}
 
-	next := redacted(t, current)
 	next.Nodes[1].Env = []string{"TOKEN=new"}
-	next.Nodes = append(next.Nodes, schema.Node{Name: "c", Type: "ca", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "ca:1"}, Env: []string{"CA_PASSWORD=" + schema.RedactedSecret}})
 	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(next)); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
@@ -60,7 +44,7 @@ func TestPutTopologyKeepsRedactedSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTopology after put: %v", err)
 	}
-	for name, want := range map[string][]string{"a": {"TOKEN=stored", "MODE=x"}, "b": {"TOKEN=new"}, "c": {"CA_PASSWORD=from-type"}} {
+	for name, want := range map[string][]string{"a": {"TOKEN=stored", "MODE=x"}, "b": {"TOKEN=new"}} {
 		if got := nodeNamed(t, saved, name).Env; !slices.Equal(got, want) {
 			t.Errorf("node %s env = %v, want %v", name, got, want)
 		}
@@ -69,7 +53,7 @@ func TestPutTopologyKeepsRedactedSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"stored", "TOKEN=new", "from-type"} {
+	for _, secret := range []string{"stored", "TOKEN=new"} {
 		if strings.Contains(string(data), secret) {
 			t.Errorf("the descriptor holds the secret %q:\n%s", secret, data)
 		}
@@ -113,83 +97,56 @@ func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 	}
 }
 
-// TestPutTopologyRefusesAPlaceholderWithoutValue checks a placeholder that
-// stands for no stored value fails the write and leaves the source as it
-// was.
-func TestPutTopologyRefusesAPlaceholderWithoutValue(t *testing.T) {
+// TestSecretsFollowTheirEntry checks a stored secret stays with what it
+// belongs to when a client renames its node, its interface or its provider,
+// or removes the binding before its own.
+func TestSecretsFollowTheirEntry(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
-	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
-	ctx := context.Background()
-	rev := revisionOf(t, o)
-	next := schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}, Env: []string{"TOKEN=" + schema.RedactedSecret}}}}
-
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(next)); err == nil || !strings.Contains(err.Error(), "no current value") {
-		t.Fatalf("PutTopology(placeholder) = %v, want a no-current-value error", err)
+	writeScenario(t, scenarios, `id: demo
+nodes:
+  - id: x
+    name: a
+    runtime: image
+    image: {ref: alpine:3.20}
+    env: [TOKEN=t0k]
+    actor: true
+    model_providers: [{name: openai, base_url: "https://api.example.invalid/v1", model: m, api_key: k3y}]
+    interfaces:
+      - {name: wlan0, radio: {role: ap, ssid: lab, frequency_mhz: 2437, security: {mode: wpa2-psk, passphrase: passphr4se}}}
+    protocols:
+      - {protocol: mqtt, role: client, config: {username: op, password: first}}
+      - {protocol: mqtt, role: client, config: {username: op, password: second}}
+`)
+	cfg := testMgmtConfig(scenarios, t.TempDir(), t.TempDir())
+	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
+	o := newLibrary(t, cfg, dummyRunningChecker{})
+	topo, rev, err := o.GetTopology(t.Context(), "demo")
+	if err != nil {
+		t.Fatalf("GetTopology: %v", err)
 	}
-	if got := revisionOf(t, o); got != rev {
-		t.Fatalf("revision after a refused write = %q, want %q", got, rev)
+	n := &topo.Nodes[0]
+	n.Name, n.Interfaces[0].Name, n.ModelProviders[0].Name = "b", "wlan1", "main"
+	n.Protocols = n.Protocols[1:]
+	if _, err := o.PutTopology(t.Context(), "demo", rev, scenariotest.Typed(topo)); err != nil {
+		t.Fatalf("PutTopology: %v", err)
 	}
-}
 
-// TestPutTopologyKeepsSecretsThroughARename checks a node's secret follows its
-// id, not its name: through a rename, a swap of names, a rename onto a deleted
-// node's name, and a new node taking a renamed one's name.
-func TestPutTopologyKeepsSecretsThroughARename(t *testing.T) {
-	const nodeType = "runtime: image\nimage: {ref: alpine:3.20}\nenv: [TOKEN=of-type]\n"
-	const nodes = "id: demo\nnodes:\n  - {id: x, name: a, type: gateway, env: [TOKEN=of-a]}\n  - {id: y, name: b, type: gateway, env: [TOKEN=of-b]}\n"
-	for name, tc := range map[string]struct {
-		edit func(*schema.Topology)
-		want map[string]string
-	}{
-		"rename":        {func(t *schema.Topology) { t.Nodes[0].Name = "c" }, map[string]string{"c": "of-a", "b": "of-b"}},
-		"swapped names": {func(t *schema.Topology) { t.Nodes[0].Name, t.Nodes[1].Name = "b", "a" }, map[string]string{"b": "of-a", "a": "of-b"}},
-		"rename onto a deleted node's name": {func(t *schema.Topology) {
-			t.Nodes = t.Nodes[:1]
-			t.Nodes[0].Name = "b"
-		}, map[string]string{"b": "of-a"}},
-		"new node under a renamed one's name": {func(t *schema.Topology) {
-			added := t.Nodes[0]
-			added.ID = "z"
-			added.Env = slices.Clone(added.Env)
-			t.Nodes[0].Name = "c"
-			t.Nodes = append(t.Nodes, added)
-		}, map[string]string{"c": "of-a", "b": "of-b", "a": "of-type"}},
-		"new node under a deleted one's name": {func(t *schema.Topology) { t.Nodes[0].ID = "z" }, map[string]string{"a": "of-type", "b": "of-b"}},
-		"client without ids": {func(t *schema.Topology) {
-			for i := range t.Nodes {
-				t.Nodes[i].ID = ""
-			}
-		}, map[string]string{"a": "of-a", "b": "of-b"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			scenarios, shared := t.TempDir(), t.TempDir()
-			if err := os.WriteFile(filepath.Join(shared, "gateway.yaml"), []byte(nodeType), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			writeScenario(t, scenarios, nodes)
-			o := newTestMgmt(t, scenarios, shared, t.TempDir())
-			topo, rev, err := o.GetTopology(t.Context(), "demo")
-			if err != nil {
-				t.Fatal(err)
-			}
-			next := redacted(t, topo)
-			tc.edit(&next)
-			if _, err := o.PutTopology(t.Context(), "demo", rev, next); err != nil {
-				t.Fatalf("PutTopology: %v", err)
-			}
-			got, _, err := o.GetTopology(t.Context(), "demo")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(got.Nodes) != len(tc.want) {
-				t.Fatalf("nodes = %+v, want %v", got.Nodes, tc.want)
-			}
-			for node, token := range tc.want {
-				if env := nodeNamed(t, got, node).Env; !slices.Equal(env, []string{"TOKEN=" + token}) {
-					t.Errorf("node %q env = %v, want TOKEN=%s", node, env, token)
-				}
-			}
-		})
+	saved, _, err := o.GetTopology(t.Context(), "demo")
+	if err != nil {
+		t.Fatalf("GetTopology after put: %v", err)
+	}
+	got := nodeNamed(t, saved, "b")
+	values := []string{got.Env[0], got.ModelProviders[0].APIKey, got.Interfaces[0].Radio.Security.Passphrase, got.Protocols[0].Config["password"]}
+	if want := []string{"TOKEN=t0k", "k3y", "passphr4se", "second"}; !slices.Equal(values, want) {
+		t.Fatalf("secrets after the edit = %v, want %v", values, want)
+	}
+	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"t0k", "k3y", "passphr4se", "second"} {
+		if strings.Contains(string(data), secret) {
+			t.Errorf("the descriptor holds the secret %q:\n%s", secret, data)
+		}
 	}
 }

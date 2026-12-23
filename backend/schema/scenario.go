@@ -177,7 +177,7 @@ func (k FieldKind) Valid() bool {
 }
 
 // FieldSpec describes one config field or one signal-table column. A Secret
-// config field holds a credential: RedactSecrets hides its value.
+// config field holds a credential: ExtractSecrets keeps its value out of the source.
 type FieldSpec struct {
 	Key      string
 	Label    string

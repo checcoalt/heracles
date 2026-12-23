@@ -119,7 +119,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `control_conditioning_e2e_test.go` | A 100% loss direction at deploy: a's capture holds what it sent, b's nothing; ConditionLink lifts it and the run records the change. |
 | `control_vm_e2e_test.go` | Build of a Dockerfile image; Snapshot, ListSnapshots, RestoreSnapshot and the VNC display on a vm node, under KVM or emulated. |
 | `start_e2e_test.go` | Synchronized start, on the templates of `e2e/testdata/tutorials`: first steps at the recorded start instant, a restarted plant rejoining its grid, Modbus stacks starting at the start. |
-| `management_e2e_test.go` | Scenario lifecycle and metadata; PutTopology round trips (empty, buses, conditioning, routing with write-only secrets); Export and import; the node type library. |
+| `management_e2e_test.go` | Scenario lifecycle and metadata; PutTopology round trips (empty, buses, conditioning, routing with its keys); Export and import; the node type library. |
 | `management_files_e2e_test.go` | Scenario files and directories; uploads; custom node types; protocol library; vm image library; ListNodeSignals reading a script's SENSORS and ACTUATORS. |
 | `sources_e2e_test.go` | The source revision contract, also under the GitHub origin policy. |
 | `upload_e2e_test.go` | Upload sessions: offsets, multi-chunk payloads, abort. |

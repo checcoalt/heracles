@@ -365,7 +365,7 @@ class ManagementServiceServicer:
         lives under. With scenario_id set, a type also checks that scenario's
         own src/nodes/ first, the same local-first resolution its topology
         load/save already uses -- see ListNodeTypesRequest's own doc comment.
-        A type is a shared template: its values are public and never redacted.
+        A type is a shared template: its values are public.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

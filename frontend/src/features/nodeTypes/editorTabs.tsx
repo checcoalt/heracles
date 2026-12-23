@@ -567,7 +567,7 @@ function Execution(p: PanelProps) {
         list="env"
         label="Environment"
         noun="variable"
-        hint="A type is a shared template: set passwords and keys on the nodes that use it."
+        hint="Passwords and keys belong on a node, not on a type nodes share."
         columns={[
           { key: 'name', label: 'Name', placeholder: 'TZ', mono: true, width: '40%' },
           { key: 'value', label: 'Value', placeholder: 'UTC', mono: true },

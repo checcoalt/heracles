@@ -14,12 +14,15 @@ func TestExtractSecretsMovesEverySecretOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExtractSecrets: %v", err)
 	}
-	redacted, err := RedactSecrets(orig, testConfigKeys)
-	if err != nil {
-		t.Fatal(err)
+	n := stripped.Nodes[0]
+	if want := []string{"TOKEN=" + RedactedSecret, "PLAIN", "EMPTY=", "MODE=fast", "DB_PASSWORD=", "API_KEY=" + RedactedSecret}; !reflect.DeepEqual(n.Env, want) {
+		t.Errorf("stripped env = %v, want %v", n.Env, want)
 	}
-	if !reflect.DeepEqual(stripped, redacted) {
-		t.Errorf("stripped = %+v\nwant the redacted copy %+v", stripped, redacted)
+	if got := n.Interfaces[0].Radio.Security.Passphrase; got != RedactedSecret {
+		t.Errorf("stripped passphrase = %q, want the placeholder", got)
+	}
+	if got := n.Interfaces[0].Radio.Security.Enterprise.Identity; got != "user" {
+		t.Errorf("stripped identity = %q, want it kept", got)
 	}
 	want := map[string]string{
 		"Nodes[Name=ap].Env[TOKEN#0]":                                                        "t0p",

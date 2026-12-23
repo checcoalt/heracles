@@ -1,4 +1,4 @@
-import { clone, create } from '@bufbuild/protobuf';
+import { create } from '@bufbuild/protobuf';
 import type { NodeInterface, WifiRole } from '../screens/scenarioEditor/topology/types';
 import {
   EAPMethod,
@@ -11,8 +11,7 @@ import {
 } from './generated/heracles/v1/topology_pb';
 
 /*
- * A Wi-Fi interface's radio, as the interfaces tab edits it, from and to the backend. Secrets are
- * write-only: a stored one is the backend's placeholder, which a save sends back to keep it.
+ * A Wi-Fi interface's radio, as the interfaces tab edits it, from and to the backend.
  */
 
 const ROLES: Readonly<Record<WifiRole, RadioRole>> = {
@@ -62,40 +61,41 @@ export function radioFields(r: Radio): Partial<NodeInterface> {
         radius: ent.radiusServerAddr,
         eap: keyOf(EAP, ent.eapMethod, 'tls'),
         identity: ent.identity,
+        password: ent.password,
+        clientCert: ent.clientCert,
+        clientKey: ent.clientKey,
+        caCert: ent.caCert,
       },
     }),
   };
 }
 
-/**
- * The radio of a Wi-Fi interface to save, starting from the one it had: what the tab edits is
- * replaced, the rest (certificates, an enterprise password) kept.
- */
-export function radioToWire(i: NodeInterface, had: Radio | undefined): Radio {
-  const r = had ? clone(RadioSchema, had) : create(RadioSchema);
-  r.role = ROLES[i.role ?? 'station'];
-  r.ssid = i.ssid ?? '';
-  r.bridge = i.bridge ?? '';
-  r.frequencyMhz = i.frequencyMhz ?? 0;
-  r.hiddenSsid = i.hidden ?? false;
-  r.port = i.hostRadio ?? '';
-  r.macAllowlist = i.macFilter === 'allow' ? [...(i.macList ?? [])] : [];
-  r.macDenylist = i.macFilter === 'deny' ? [...(i.macList ?? [])] : [];
-  if (i.security === undefined && !had?.security && !i.passphrase) return r;
-  const sec = r.security ? clone(RadioSecuritySchema, r.security) : create(RadioSecuritySchema);
-  sec.mode = MODES[i.security ?? 'open'] ?? SecurityMode.OPEN;
-  sec.pmf = i.pmf ?? false;
-  sec.passphrase = i.passphrase ?? '';
+/** The radio of a Wi-Fi interface to save. */
+export function radioToWire(i: NodeInterface): Radio {
+  const r = create(RadioSchema, {
+    role: ROLES[i.role ?? 'station'],
+    ssid: i.ssid ?? '',
+    bridge: i.bridge ?? '',
+    frequencyMhz: i.frequencyMhz ?? 0,
+    hiddenSsid: i.hidden ?? false,
+    port: i.hostRadio ?? '',
+    macAllowlist: i.macFilter === 'allow' ? [...(i.macList ?? [])] : [],
+    macDenylist: i.macFilter === 'deny' ? [...(i.macList ?? [])] : [],
+  });
+  if (i.security === undefined && !i.passphrase) return r;
+  r.security = create(RadioSecuritySchema, {
+    mode: MODES[i.security ?? 'open'] ?? SecurityMode.OPEN,
+    pmf: i.pmf ?? false,
+    passphrase: i.passphrase ?? '',
+  });
   if (i.enterprise) {
-    const ent = sec.enterprise
-      ? clone(EnterpriseSecuritySchema, sec.enterprise)
-      : create(EnterpriseSecuritySchema);
-    ent.radiusServerAddr = i.enterprise.radius;
-    ent.eapMethod = EAP[i.enterprise.eap] ?? EAPMethod.EAP_METHOD_TLS;
-    ent.identity = i.enterprise.identity;
-    ent.radiusSharedSecret = i.radiusSecret ?? '';
-    sec.enterprise = ent;
-  } else sec.enterprise = undefined;
-  r.security = sec;
+    const { radius, eap, ...credentials } = i.enterprise;
+    r.security.enterprise = create(EnterpriseSecuritySchema, {
+      ...credentials,
+      radiusServerAddr: radius,
+      eapMethod: EAP[eap] ?? EAPMethod.EAP_METHOD_TLS,
+      radiusSharedSecret: i.radiusSecret ?? '',
+    });
+  }
   return r;
 }

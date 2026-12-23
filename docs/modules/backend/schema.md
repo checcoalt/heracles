@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/schema` is the data model of a validated Heracles scenario: the types a scenario is made of (nodes, interfaces, links, buses, network-device rules, dynamic routing, radios, canvas layout and annotations), the shared library entries (node types, protocol types), and the closed string enums those types use. Next to the types it holds their small predicates, the deterministic MAC of an interface, and the redaction and restoration of secret fields. It is a leaf of the backend: it imports only the Go standard library, performs no I/O and does not log (its callers log, see [logging](logging.md)). `domain/scenario` validates a descriptor into these types; every other layer reads them directly: `schema/render`, the domain mediums, capture and deployment, the orchestration session, management and model proxy, the API conversion, and `config`, which bounds its CAN default by `MaxCANBitrate`.
+`backend/schema` is the data model of a validated Heracles scenario: the types a scenario is made of (nodes, interfaces, links, buses, network-device rules, dynamic routing, radios, canvas layout and annotations), the shared library entries (node types, protocol types), and the closed string enums those types use. Next to the types it holds their small predicates, the deterministic MAC of an interface, and the extraction of secret fields. It is a leaf of the backend: it imports only the Go standard library, performs no I/O and does not log (its callers log, see [logging](logging.md)). `domain/scenario` validates a descriptor into these types; every other layer reads them directly: `schema/render`, the domain mediums, capture and deployment, the orchestration session, management and model proxy, the API conversion, and `config`, which bounds its CAN default by `MaxCANBitrate`.
 
 
 ## Data model
@@ -128,26 +128,11 @@ flowchart TD
 
 A node granted egress reaches beyond the scenario through its management network, which must keep the default route. Its scenario gateway therefore carries only the scenario subnets it cannot reach directly. The ethernet, wifi and hardware mediums use the result to configure each interface on the gateway's subnet.
 
-### Redacting and restoring secrets
+### Secrets
 
-```mermaid
-sequenceDiagram
-    participant A as api
-    participant S as schema
-    participant G as client
-    participant M as orchestration/management
-    A->>S: RedactSecrets(topology, SecretConfigKeysOf(protocol types))
-    S-->>A: deep copy, secrets replaced by [REDACTED]
-    A->>G: redacted topology
-    G->>M: edited topology, placeholders kept
-    M->>S: RestoreSecrets(next, current)
-    S-->>M: placeholders replaced by current values, or error
-    M->>M: validate and save
-```
+A secret is a struct field tagged `secret:"value"` (the field is replaced whole), `secret:"env"` (each `KEY=VALUE` entry whose key `SecretEnvName` accepts keeps its key: a name part such as `KEY`, `PASS` or `PSK`, or a word such as `PASSWORD`, `SECRET` or `TOKEN` anywhere in it, in any case) or `secret:"config"` (`ProtocolBinding.Config`, for the keys its protocol marks secret). The tagged fields are `Node.Env`, `ModelProvider.APIKey`, `VpnConfig.PrivateKey`, the OSPF, OSPFv3, RIP/IS-IS and BGP keys and passwords, `RadioSecurity.Passphrase`, and the RADIUS secret, password and client key of `EnterpriseSecurity`. A protocol descriptor marks a config field `Secret` (the MQTT and OPC UA `password` and `users`); `SecretConfigKeysOf` collects those keys per protocol, and the caller passes them to `ExtractSecrets`, because the schema does not know the protocol library.
 
-A secret is a struct field tagged `secret:"value"` (the field is replaced whole), `secret:"env"` (each `KEY=VALUE` entry whose key `SecretEnvName` accepts keeps its key: a name part such as `KEY`, `PASS` or `PSK`, or a word such as `PASSWORD`, `SECRET` or `TOKEN` anywhere in it, in any case) or `secret:"config"` (`ProtocolBinding.Config`, whose values are hidden for the keys its protocol marks secret). The tagged fields are `Node.Env`, `ModelProvider.APIKey`, `VpnConfig.PrivateKey`, the OSPF, OSPFv3, RIP/IS-IS and BGP keys and passwords, `RadioSecurity.Passphrase`, and the RADIUS secret, password and client key of `EnterpriseSecurity`. A protocol descriptor marks a config field `Secret` (the MQTT and OPC UA `password` and `users`); `SecretConfigKeysOf` collects those keys per protocol, and the caller passes them to `RedactSecrets`, because the schema does not know the protocol library. `RedactSecrets` copies its argument through JSON and walks the copy by reflection, through pointers, slices, maps and structs; empty secrets stay empty. `RestoreSecrets` walks the proposed topology alongside the current one, matching a list entry by the first of `ID`, `Name` and `Address` it sets, a protocol binding by the same occurrence of its protocol and role, and by position otherwise. A binding config placeholder is restored from the same key of the matched binding, whatever the key. A repeated env key is matched occurrence by occurrence.
-
-`ExtractSecrets`, `FillSecrets` and `UnsetSecrets` serve the scenario store; each takes any value, a topology or a node type's node. `ExtractSecrets` returns a copy with every non-empty secret replaced by the placeholder and the values by path, for example `Nodes[Name=ap].Interfaces[Name=wlan0].Radio.Security.Passphrase`, `Nodes[Name=n].Env[TOKEN#0]` or `Nodes[Name=n].Protocols[mqtt/broker#0].Config[users]`; a path names a list entry by its `Name`, `Address` or `ID`, or as `RestoreSecrets` matches it. A provider key whose struct sets `ExportKey`, and a secret already the placeholder, stay. `FillSecrets` puts stored values back in place of placeholders, and `UnsetSecrets` lists the placeholders left, which deploy refuses.
+`ExtractSecrets`, `FillSecrets` and `UnsetSecrets` serve the scenario store; each takes any value, a topology or a node type's node. `ExtractSecrets` copies its argument through JSON, walks the copy by reflection and returns it with every non-empty secret replaced by the placeholder and the values by path, for example `Nodes[Name=ap].Interfaces[Name=wlan0].Radio.Security.Passphrase`, `Nodes[Name=n].Env[TOKEN#0]` or `Nodes[Name=n].Protocols[mqtt/broker#0].Config[users]`; a path names a list entry by its `Name`, `Address` or `ID`, a protocol binding by its protocol, its role and its occurrence among them, and any other entry by its position. A provider key whose struct sets `ExportKey`, and a secret already the placeholder, stay. `FillSecrets` puts stored values back in place of placeholders, and `UnsetSecrets` lists the placeholders left, which deploy refuses.
 
 ### Published ports
 
@@ -175,7 +160,7 @@ flowchart LR
     CFG -- "MaxCANBitrate" --> SCH
     MED --> SCH
     O --> SCH
-    API -- "proto conversion, redact" --> SCH
+    API -- "proto conversion" --> SCH
 ```
 
 - **Configuration:** none. `schema` reads no `config.toml` key; a value that depends on the host, such as the bitrate of a CAN bus with no `CAN` block, is filled in by the callers.
@@ -186,12 +171,10 @@ flowchart LR
 - The types carry the shape that `domain/scenario` validated; `schema` itself checks only enum membership (`Valid`). Field comments state the invariants validation establishes, such as an `Endpoint` naming a declared interface or a `Gateway` inside one of the node's subnets.
 - `Valid` is case-sensitive and closed, and `NodeRuntimes` returns a fresh slice on each call.
 - `DerivedMAC` is deterministic and always locally administered unicast.
-- `ExtractSecrets` never changes its argument; `FillSecrets` never replaces a value that is not the placeholder.
-- `RedactSecrets` never changes its argument. It fails only when JSON cannot copy the value (a channel, a function, a NaN or infinite float).
-- `RestoreSecrets` never writes a placeholder back: a placeholder with no current value (a new node, a renamed entry other than a node with an id, a new env key, one more occurrence of a key than the current env has) is an error naming its path, for example `topology.Nodes[0].Interfaces[0].Radio.Security.Passphrase`.
+- `ExtractSecrets` never changes its argument, and fails only when JSON cannot copy it; `FillSecrets` never replaces a value that is not the placeholder.
 - `ParsePublishedPort` returns an error naming the rule for a missing `:`, an unknown protocol or a port outside 1..65535.
 - No other function returns an error.
 
 ## Tests
 
-Tier 1 only, in `backend/schema/*_test.go` next to the sources: every predicate, the editor's MAC vectors, gateway routes, the redaction round trip and its errors, and an enum test that parses the package's own declarations so every constant is checked against its type's `Valid`. The package has no adapter, wire or host boundary; its callers' tests (`schema/render`, `domain/scenario`, `api`, `orchestration/management`) exercise it as a collaborator.
+Tier 1 only, in `backend/schema/*_test.go` next to the sources: every predicate, the editor's MAC vectors, gateway routes, the extraction round trip and its errors, and an enum test that parses the package's own declarations so every constant is checked against its type's `Valid`. The package has no adapter, wire or host boundary; its callers' tests (`schema/render`, `domain/scenario`, `api`, `orchestration/management`) exercise it as a collaborator.

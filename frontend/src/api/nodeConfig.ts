@@ -1,7 +1,6 @@
 import { clone, create, equals } from '@bufbuild/protobuf';
 import { durationFromMs, durationMs, type Duration } from '@bufbuild/protobuf/wkt';
 import { fromDraft, toDraft } from '../features/nodeTypes/nodeTypeForm';
-import { REDACTED_SECRET } from '../format/secrets';
 import type { NodeConfig, ProtocolInfo, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
 import { NodeTypeSchema, type ProtocolType } from './generated/heracles/v1/management_pb';
 import {
@@ -262,8 +261,7 @@ export function applyConfig(node: Node, cfg: NodeConfig, protocols: readonly Pro
       name: p.name,
       model: p.model,
       baseUrl: p.baseUrl,
-      // The backend keeps a stored key by the provider's name: a new name has none.
-      apiKey: kept || p.key !== REDACTED_SECRET ? p.key : '',
+      apiKey: p.key,
       exportKey: p.exportKey,
       allowInsecureHttp: p.allowHttp,
     });

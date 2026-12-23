@@ -4,7 +4,7 @@ import { GenerateIcon, LockIcon } from '../../../icons';
 
 export interface SecretFieldProps {
   label: string;
-  /** What the node holds: the backend's placeholder for a stored secret, a value typed, or "" for none. */
+  /** The secret the node holds, or "" for none. */
   value: string;
   onChange: (value: string) => void;
   hint?: string;
@@ -23,7 +23,7 @@ interface Edit {
 }
 
 /**
- * A write-only secret: "Set" with Replace (and Clear, when it may be empty) when a value exists,
+ * A secret that is never shown: "Set" with Replace (and Clear, when it may be empty) when a value exists,
  * a password field otherwise. The value typed goes to the backend; what is stored never comes back.
  */
 export function SecretField({ label, value, onChange, hint, generate, clearable }: SecretFieldProps) {
@@ -115,7 +115,7 @@ export function SecretField({ label, value, onChange, hint, generate, clearable 
       hint={
         shown
           ? 'Copy it now: it is not shown again once saved.'
-          : (hint ?? 'Write-only: it is never shown again.')
+          : (hint ?? 'It is not shown again once saved.')
       }
       optional={before === ''}
     />
