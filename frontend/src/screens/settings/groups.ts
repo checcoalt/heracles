@@ -50,9 +50,9 @@ export const GROUPS: readonly GroupDef[] = [
     id: 'interface',
     label: 'Interface',
     icon: MonitorIcon,
-    summary: 'How this browser shows Heracles, and the timings of the web interface.',
+    summary: 'How this browser shows Heracles, and when an open editor counts as gone.',
     parts: ['browser'],
-    sections: [table('ui', 'Web interface timings'), table('editing', 'Editing')],
+    sections: [table('editing', 'Editing')],
   },
   {
     id: 'experiments',

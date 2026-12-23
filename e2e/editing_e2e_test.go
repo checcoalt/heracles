@@ -92,9 +92,8 @@ func requireEditingInProgress(t *testing.T, srv *harness.Server, what string, er
 // a silent one can at its current generation, after which older tokens are
 // stale; a recreated id inherits no session.
 func TestEditingSessionsGuardRemovalAgainstTheBinary(t *testing.T) {
-	// Short timings, so the silence that makes a session unreachable fits
-	// the test; both tabs touch their sessions while they are "open".
-	srv := harness.Start(t, harness.WithEditingTimings("2s", "500ms"))
+	// Just above the shortest silence the configuration takes
+	srv := harness.Start(t, harness.WithUnreachableAfter("16s"))
 	ctx := context.Background()
 	const id = editingScenario
 	scenarioWithAFile(t, srv, id)
@@ -180,7 +179,7 @@ func TestEditingSessionsGuardRemovalAgainstTheBinary(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || editingReason(t, err) != heraclesv1.EditingReason_EDITING_REASON_SESSION_LIVE {
 		t.Fatalf("ReleaseEditingSession of a reachable session = %v, want FailedPrecondition SESSION_LIVE", err)
 	}
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for a.GetReachable() {
 		if time.Now().After(deadline) {
 			t.Fatalf("session A still reachable after the configured silence: %+v", a)

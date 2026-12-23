@@ -54,7 +54,7 @@ sequenceDiagram
 
 ## Boundaries
 
-- **Configuration:** `sample_window` in [`[host_usage]`](../../../config-reference.md#host_usage), copied into `Config` by `cmd/heracles`. The panel's polling period, `host_usage_poll_interval` in `[ui]`, is read by the web client, not here.
+- **Configuration:** `sample_window` in [`[host_usage]`](../../../config-reference.md#host_usage), copied into `Config` by `cmd/heracles`. How often a panel samples is the web client's choice.
 - **Host resources:** none directly. The adapter behind the port reads `/proc/stat` and `/proc/meminfo`.
 
 ## Invariants and errors

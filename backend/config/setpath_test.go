@@ -64,7 +64,7 @@ func TestSetPathScalarKinds(t *testing.T) {
 	}
 }
 
-// TestSetListPath checks SetListPath sets string and duration lists, each item whole, and clears a list.
+// TestSetListPath checks SetListPath sets a list, each item whole, and clears a list.
 func TestSetListPath(t *testing.T) {
 	cfg := baseSetPathConfig(t)
 	// Each entry is taken whole: a comma inside one does not split it.
@@ -73,13 +73,6 @@ func TestSetListPath(t *testing.T) {
 	}
 	if got := cfg.Diagnostics.WirelessBinaries; len(got) != 2 || got[0] != "iw" || got[1] != "a,b" {
 		t.Fatalf("Diagnostics.WirelessBinaries = %q, want [iw a,b]", got)
-	}
-	if err := SetListPath(cfg, "ui.scenario_list_retry_backoff", []string{"600ms", "1.5s"}); err != nil {
-		t.Fatalf("SetListPath(durations): %v", err)
-	}
-	want := []time.Duration{600 * time.Millisecond, 1500 * time.Millisecond}
-	if got := cfg.UI.ScenarioListRetryBackoff; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("UI.ScenarioListRetryBackoff = %v, want %v", got, want)
 	}
 	if err := SetListPath(cfg, "diagnostics.wireless_binaries", nil); err != nil {
 		t.Fatalf("SetListPath(empty): %v", err)
@@ -98,7 +91,6 @@ func TestSetListPathInvalid(t *testing.T) {
 	}{
 		{"scalar field", "logging.level", []string{"debug"}},
 		{"empty entry", "diagnostics.wireless_binaries", []string{"iw", " "}},
-		{"invalid duration entry", "ui.scenario_list_retry_backoff", []string{"600ms", "soon"}},
 		{"unknown field", "logging.nope", []string{"x"}},
 		{"map field", "hardware.ports", []string{"x"}},
 	}

@@ -4,7 +4,7 @@
 
 `backend/cmd/heracles` is the backend's composition root and the `heracles` binary. It is the only package that builds the concrete host adapters (Docker, netlink, nftables, dot11, SocketCAN, packet capture, host probe) and injects them downward. It loads the configuration through [config](../config.md), checks the host with [diagnostics](../orchestration/diagnostics.md), wires the [orchestration](../orchestration.md) services, mounts the [api](../api.md) handlers of the [proto](../../proto.md) contract on one HTTP server, and serves until SIGINT or SIGTERM. Then it tears down every running scenario. Nothing calls it. Its startup output follows [CLI output conventions](../../../cli-output.md); once the configuration is loaded, its operational lines go through [logging](../logging.md).
 
-The working directory is the framework root: the checkout, or the container's `WORKDIR`. Its `config.toml` seeds or migrates the operator's configuration.
+The working directory is the framework root: the checkout, or the container's `WORKDIR`. Its `config.toml` seeds the operator's configuration and gives the keys it lacks their defaults.
 
 ## Data model
 
@@ -12,7 +12,6 @@ The working directory is the framework root: the checkout, or the container's `W
 classDiagram
     class options {
         configPath string
-        migrate bool
     }
     class hostAdapters {
         deployer docker.Client
@@ -106,7 +105,7 @@ flowchart TD
     R -->|error| X
 ```
 
-`run` walks the stages in a fixed order; each one goes through `stage`, which opens it with the step marker and closes it with `[OK]` or `[FAIL]`. "Preparing configuration" resolves the file: `-config` is used as given (migrated only with `-migrate-config`), otherwise the home's `config.toml` is created or migrated from the framework root's. "Loading configuration" first applies the `.env` next to the file, then loads and validates; an explicit file that lacks required keys gets an error naming them and the `-migrate-config` command. "Wiring host adapters" ends with the nftables probe, so a host that cannot filter egress fails startup instead of deploying unfiltered. "Verifying environment" prints every diagnostics check and fails only on a `GroupCore` check in error; other warnings gate the node kinds that need them. "Starting control plane" builds the services (below) and binds every listener; its `[OK]` line names the bound address, so it prints only once the port is held, and a failure there closes the services it built. Before serving, the containers and scenario networks a previous run of this home labelled, and this home's firewall table, are removed: a container sweep that fails stops startup, the other two only warn.
+`run` walks the stages in a fixed order; each one goes through `stage`, which opens it with the step marker and closes it with `[OK]` or `[FAIL]`. "Preparing configuration" resolves the file: `-config` is used as given, otherwise the home's `config.toml`, created from the framework root's on the first run. "Loading configuration" first applies the `.env` next to the file, then loads the file over the framework root's configuration and validates the result. "Wiring host adapters" ends with the nftables probe, so a host that cannot filter egress fails startup instead of deploying unfiltered. "Verifying environment" prints every diagnostics check and fails only on a `GroupCore` check in error; other warnings gate the node kinds that need them. "Starting control plane" builds the services (below) and binds every listener; its `[OK]` line names the bound address, so it prints only once the port is held, and a failure there closes the services it built. Before serving, the containers and scenario networks a previous run of this home labelled, and this home's firewall table, are removed: a container sweep that fails stops startup, the other two only warn.
 
 ### Several instances on one host
 
@@ -179,15 +178,15 @@ flowchart LR
     orchestration --> adapters
 ```
 
-**Flags.** `-config path` names an explicit `config.toml`. `-migrate-config`, only with `-config`, adds the keys the file lacks from the framework root's `config.toml`, keeping a backup. `-h` prints the usage. Positional arguments are refused.
+**Flags.** `-config path` names an explicit `config.toml`. `-h` prints the usage. Positional arguments are refused.
 
 **Environment.** `HERACLES_HOME` overrides the home (`~/.heracles`). `NO_COLOR` turns the startup colors off. The `.env` next to the configuration sets each `KEY=VALUE` (optionally `export`-prefixed, the value optionally quoted) not already in the environment, so variables survive `sudo`'s reset. The Docker client reads the standard Docker variables (`DOCKER_HOST`, ...); with `github.use_environment_proxy`, the GitHub clients follow the standard proxy variables.
 
 **Configuration.** The [configuration reference](../../../config-reference.md) describes every key. The binary reads `[logging]` for the root logger, `[api]` (`address`, `read_header_timeout`, `idle_timeout`, `shutdown_timeout`, `cors_origin`, `allowed_origins`), `[observer.model_proxy]` (`enabled`, `listen` and its timeouts and limits), `orchestration.teardown_timeout`, `deployment.stop_timeout`, `ethernet.netem_limit`, `[wireless]`, `[diagnostics]`, `[hardware]`, `[paths]`, `host_usage.sample_window`, `[github]` and `management.export_chunk_bytes`; the services it builds read the rest.
 
-**Host resources.** The TCP listeners of the API and the model proxy; the Docker daemon (containers and networks a previous run of this home labelled); the host's nftables ruleset (probed at startup, this home's table reset, gone homes' tables dropped); the home directory (created or migrated `config.toml`, with a backup); the process environment (set from `.env`).
+**Host resources.** The TCP listeners of the API and the model proxy; the Docker daemon (containers and networks a previous run of this home labelled); the host's nftables ruleset (probed at startup, this home's table reset, gone homes' tables dropped); the home directory (its `config.toml`, created on the first run); the process environment (set from `.env`).
 
-**Exit codes.** 0 after `-h` or a clean shutdown; 2 for a refused command line (an unknown flag, a positional argument, `-migrate-config` without `-config`); 1 on any other error. An error is printed once, on standard output like the stages: a stage's error is its `[FAIL]` line, any other one (a usage error, a stale container sweep, a serve or teardown failure) is printed as one `[FAIL]` line by `finish`, with each further line of a joined error as a continuation line.
+**Exit codes.** 0 after `-h` or a clean shutdown; 2 for a refused command line (an unknown flag, a positional argument); 1 on any other error. An error is printed once, on standard output like the stages: a stage's error is its `[FAIL]` line, any other one (a usage error, a stale container sweep, a serve or teardown failure) is printed as one `[FAIL]` line by `finish`, with each further line of a joined error as a continuation line.
 
 ## Invariants and errors
 

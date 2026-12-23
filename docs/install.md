@@ -8,7 +8,7 @@ Heracles runs on a Linux kernel: its substrate is Linux networking (network name
 | Started with | `bash scripts/docker-run.sh` | `./heracles` from the checkout |
 | For | running Heracles | running and developing it |
 
-Both use the same data directory, the **home**: `$HERACLES_HOME`, or `~/.heracles` when unset. It holds the scenarios, custom node types, VM disks, the live `config.toml` and `.env`. The [configuration reference](config-reference.md) describes how the home is created and migrated.
+Both use the same data directory, the **home**: `$HERACLES_HOME`, or `~/.heracles` when unset. It holds the scenarios, custom node types, VM disks, the live `config.toml` and `.env`. The [configuration reference](config-reference.md) describes how the home is created and what a missing key takes.
 
 ## Supported platforms
 
@@ -105,7 +105,7 @@ with `address = "127.0.0.1:8081"` under `[api]` in `~/lab-b/config.toml` (start 
 
 ## Upgrading
 
-Check out the new release tag, then start again: `bash scripts/docker-run.sh --build`, or `HERACLES_IMAGE=ghcr.io/checcoalt/heracles:<new version>`. The old container is stopped first, so its scenarios are torn down. At startup the binary migrates the home's `config.toml`: it adds the keys the new version introduced, keeps every value already set, and leaves a backup next to the file. A deploy rebuilds the node images whose build context changed.
+Check out the new release tag, then start again: `bash scripts/docker-run.sh --build`, or `HERACLES_IMAGE=ghcr.io/checcoalt/heracles:<new version>`. The old container is stopped first, so its scenarios are torn down. The home's `config.toml` is kept as it is: a key the new version introduced takes its default until you set it. A deploy rebuilds the node images whose build context changed.
 
 ## Developing from source
 
@@ -139,4 +139,4 @@ The working directory is the framework root: the binary reads `config.toml`, `no
 
 For the GUI with live reload, run `npm run dev` in `frontend/` next to the running binary. The development server proxies the API to `[api] address`; its own origin must be in `[api] allowed_origins`.
 
-The binary's flags (`-config`, `-migrate-config`) and exit codes are on the [cmd/heracles](modules/backend/cmd/heracles.md) page.
+The binary's flag (`-config`) and exit codes are on the [cmd/heracles](modules/backend/cmd/heracles.md) page.

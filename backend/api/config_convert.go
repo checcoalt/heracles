@@ -122,7 +122,6 @@ func toProtoConfig(cfg *config.AppConfig) *heraclesv1.AppConfig {
 			Color:              cfg.Logging.Color,
 			IoSnapshotInterval: cfg.Logging.IOSnapshotInterval.String(),
 		},
-		Ui: toProtoUIConfig(cfg.UI),
 		Signal: &heraclesv1.SignalConfig{
 			MaxConnections:  clampInt32(cfg.Signal.MaxConnections),
 			ExchangeTimeout: cfg.Signal.ExchangeTimeout.String(),
@@ -265,31 +264,5 @@ func toProtoObserverConfig(o config.Observer) *heraclesv1.ObserverConfig {
 			Listen:            o.ModelProxy.Listen,
 			AllowedPaths:      o.ModelProxy.AllowedPaths,
 		},
-	}
-}
-
-// toProtoUIConfig maps the [ui] timings to whole milliseconds, the unit the
-// web client schedules its timers in.
-func toProtoUIConfig(u config.UI) *heraclesv1.UiConfig {
-	backoff := make([]int64, len(u.ScenarioListRetryBackoff))
-	for i, d := range u.ScenarioListRetryBackoff {
-		backoff[i] = d.Milliseconds()
-	}
-	return &heraclesv1.UiConfig{
-		DeploymentPollIntervalMs:   u.DeploymentPollInterval.Milliseconds(),
-		ScenarioListRetryBackoffMs: backoff,
-		NodeMetricsPollIntervalMs:  u.NodeMetricsPollInterval.Milliseconds(),
-		HostUsagePollIntervalMs:    u.HostUsagePollInterval.Milliseconds(),
-		SignalsPollIntervalMs:      u.SignalsPollInterval.Milliseconds(),
-		AutosaveDebounceMs:         u.AutosaveDebounce.Milliseconds(),
-		UndoCoalesceWindowMs:       u.UndoCoalesceWindow.Milliseconds(),
-		CopyFeedbackMs:             u.CopyFeedback.Milliseconds(),
-		ToastDurationMs:            u.ToastDuration.Milliseconds(),
-		ErrorToastDurationMs:       u.ErrorToastDuration.Milliseconds(),
-		ToolbarAutoHideDelayMs:     u.ToolbarAutoHideDelay.Milliseconds(),
-		UploadRowLingerMs:          u.UploadRowLinger.Milliseconds(),
-		EditingHeartbeatMs:         u.EditingHeartbeat.Milliseconds(),
-		CanvasRefitDebounceMs:      u.CanvasRefitDebounce.Milliseconds(),
-		SourceRequestTimeoutMs:     u.SourceRequestTimeout.Milliseconds(),
 	}
 }

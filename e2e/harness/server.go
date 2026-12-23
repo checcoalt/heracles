@@ -79,26 +79,21 @@ type Option func(*options)
 
 // options collects the Start adjustments.
 type options struct {
-	github     bool
-	browser    bool
-	editing    *editingTimings
-	home       bool
-	editConfig func(text string) string
+	github  bool
+	browser bool
+	// unreachableAfter is editing.unreachable_after, a TOML duration; empty
+	// keeps the template's.
+	unreachableAfter string
+	home             bool
+	editConfig       func(text string) string
 	// tutorials is the tutorial catalog's directory, relative to the
 	// checkout's root; empty keeps the shipped one.
 	tutorials string
 }
 
-// editingTimings are the shortened editing-session timings of one server,
-// as TOML durations.
-type editingTimings struct {
-	unreachableAfter string
-	heartbeat        string
-}
-
 // FromHome starts the backend as an operator does: no -config flag, and
 // HERACLES_HOME naming the test's home, whose config.toml the binary finds
-// and migrates. edit, when not nil, rewrites the generated config.toml's
+// and leaves as it is. edit, when not nil, rewrites the generated config.toml's
 // text first, to stand for a home written by an earlier version.
 func FromHome(edit func(text string) string) Option {
 	return func(o *options) {
@@ -107,13 +102,11 @@ func FromHome(edit func(text string) string) Option {
 	}
 }
 
-// WithEditingTimings sets editing.unreachable_after and ui.editing_heartbeat
-// to the given TOML durations, so a test sees a silent editing session
-// become unreachable within its budget. The backend reads both at startup.
-func WithEditingTimings(unreachableAfter, heartbeat string) Option {
-	return func(o *options) {
-		o.editing = &editingTimings{unreachableAfter: unreachableAfter, heartbeat: heartbeat}
-	}
+// WithUnreachableAfter sets editing.unreachable_after to the given TOML
+// duration, so a test sees a silent editing session become unreachable
+// within its budget.
+func WithUnreachableAfter(d string) Option {
+	return func(o *options) { o.unreachableAfter = d }
 }
 
 // WithTutorials points paths.tutorials_dir at dir, a directory of the

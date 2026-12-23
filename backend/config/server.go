@@ -2,10 +2,10 @@ package config
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
 	"time"
 )
 
@@ -51,8 +51,8 @@ func (a API) validate() error {
 	return nil
 }
 
-// validateListenAddress checks api.address is host:port with an IP literal
-// or empty host: a host name would hide which interface the control plane
+// validateListenAddress checks api.address is host:port with a port number
+// and an IP literal or empty host: a host name would hide which interface the control plane
 // sits on, which the hardware medium needs to keep that interface on the
 // host.
 func validateListenAddress(addr string) error {
@@ -60,8 +60,11 @@ func validateListenAddress(addr string) error {
 		return err
 	}
 	host, port, err := net.SplitHostPort(addr)
-	if err != nil || port == "" {
+	if err != nil {
 		return fmt.Errorf("config: api.address %q must be host:port", addr)
+	}
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return fmt.Errorf("config: api.address %q must name a port from 0 to 65535", addr)
 	}
 	if _, err := netip.ParseAddr(host); host != "" && err != nil {
 		return fmt.Errorf("config: api.address %q must use an IP literal or an empty host, not a host name", addr)
@@ -128,98 +131,23 @@ func (d Display) validate() error {
 	return positive("display.read_buffer_bytes", d.ReadBufferBytes)
 }
 
-// UI holds the web client's timings. The backend only serves them through
-// GetConfig, in whole milliseconds.
-type UI struct {
-	// DeploymentPollInterval is how often the scenario editor re-reads the
-	// open scenario's deployment status.
-	DeploymentPollInterval time.Duration `toml:"deployment_poll_interval"`
-	// ScenarioListRetryBackoff is the wait before each retry of a failed
-	// scenario-list fetch; empty disables retries.
-	ScenarioListRetryBackoff []time.Duration `toml:"scenario_list_retry_backoff"`
-	// NodeMetricsPollInterval is how often a deployed node's metrics and an
-	// open interface card's packet counters are re-sampled.
-	NodeMetricsPollInterval time.Duration `toml:"node_metrics_poll_interval"`
-	// HostUsagePollInterval is how often the canvas resource-usage panel
-	// re-samples host CPU and memory while open.
-	HostUsagePollInterval time.Duration `toml:"host_usage_poll_interval"`
-	// SignalsPollInterval is how often the runtime panel's Signals tab
-	// re-reads the signal values while shown.
-	SignalsPollInterval time.Duration `toml:"signals_poll_interval"`
-	// AutosaveDebounce is the idle time after a canvas edit before autosave
-	// writes the topology.
-	AutosaveDebounce time.Duration `toml:"autosave_debounce"`
-	// UndoCoalesceWindow is the gap under which consecutive canvas edits (a
-	// drag's per-frame moves) merge into one undo entry.
-	UndoCoalesceWindow time.Duration `toml:"undo_coalesce_window"`
-	// CopyFeedback is how long a copied item shows its "copied" state.
-	CopyFeedback time.Duration `toml:"copy_feedback"`
-	// ToastDuration is how long an info or success toast stays up.
-	ToastDuration time.Duration `toml:"toast_duration"`
-	// ErrorToastDuration is how long an error toast stays up.
-	ErrorToastDuration time.Duration `toml:"error_toast_duration"`
-	// ToolbarAutoHideDelay is how long the pointer must sit still before the
-	// canvas toolbar fades out.
-	ToolbarAutoHideDelay time.Duration `toml:"toolbar_auto_hide_delay"`
-	// UploadRowLinger is how long a finished or failed file upload stays in
-	// the scenario files panel's progress list.
-	UploadRowLinger time.Duration `toml:"upload_row_linger"`
-	// EditingHeartbeat is how often an open scenario editor reports its
-	// editing session as reachable.
-	EditingHeartbeat time.Duration `toml:"editing_heartbeat"`
-	// CanvasRefitDebounce is how long the window must stop resizing before
-	// the canvas refits its content.
-	CanvasRefitDebounce time.Duration `toml:"canvas_refit_debounce"`
-	// SourceRequestTimeout bounds each load or save of the scenario's
-	// sources by the editor.
-	SourceRequestTimeout time.Duration `toml:"source_request_timeout"`
-}
-
-// validate checks every timing, and every backoff step, is at least 1ms.
-func (u UI) validate() error {
-	if err := cmp.Or(
-		atLeastMillisecond("ui.deployment_poll_interval", u.DeploymentPollInterval),
-		atLeastMillisecond("ui.node_metrics_poll_interval", u.NodeMetricsPollInterval),
-		atLeastMillisecond("ui.host_usage_poll_interval", u.HostUsagePollInterval),
-		atLeastMillisecond("ui.signals_poll_interval", u.SignalsPollInterval),
-		atLeastMillisecond("ui.autosave_debounce", u.AutosaveDebounce),
-		atLeastMillisecond("ui.undo_coalesce_window", u.UndoCoalesceWindow),
-		atLeastMillisecond("ui.copy_feedback", u.CopyFeedback),
-		atLeastMillisecond("ui.toast_duration", u.ToastDuration),
-		atLeastMillisecond("ui.error_toast_duration", u.ErrorToastDuration),
-		atLeastMillisecond("ui.toolbar_auto_hide_delay", u.ToolbarAutoHideDelay),
-		atLeastMillisecond("ui.upload_row_linger", u.UploadRowLinger),
-		atLeastMillisecond("ui.editing_heartbeat", u.EditingHeartbeat),
-		atLeastMillisecond("ui.canvas_refit_debounce", u.CanvasRefitDebounce),
-		atLeastMillisecond("ui.source_request_timeout", u.SourceRequestTimeout),
-	); err != nil {
-		return err
-	}
-	// Each backoff step is a real wait
-	for i, d := range u.ScenarioListRetryBackoff {
-		if err := atLeastMillisecond(fmt.Sprintf("ui.scenario_list_retry_backoff[%d]", i), d); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Editing holds the policy for the editing sessions browser tabs open on a
 // scenario.
 type Editing struct {
 	// UnreachableAfter is the silence after which a session is reported as
-	// not reachable; it must exceed ui.editing_heartbeat.
+	// not reachable; it must exceed editorHeartbeat.
 	UnreachableAfter time.Duration `toml:"unreachable_after"`
 }
 
-// validate checks unreachable_after is positive and longer than u's
-// editing heartbeat.
-func (e Editing) validate(u UI) error {
-	if err := positive("editing.unreachable_after", e.UnreachableAfter); err != nil {
-		return err
-	}
-	if e.UnreachableAfter <= u.EditingHeartbeat {
-		return errors.New("config: editing.unreachable_after must be longer than ui.editing_heartbeat")
+// editorHeartbeat is how often an open editor reports its session, HEARTBEAT_MS
+// in the web client's useEditingSession.ts.
+const editorHeartbeat = 15 * time.Second
+
+// validate checks unreachable_after outlasts the editor's heartbeat, so an
+// open editor is never reported as unreachable between two of them.
+func (e Editing) validate() error {
+	if e.UnreachableAfter <= editorHeartbeat {
+		return fmt.Errorf("config: editing.unreachable_after must be longer than %s, the period of an editor's reports", editorHeartbeat)
 	}
 	return nil
 }

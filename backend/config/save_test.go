@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+// repoConfig returns the repository's own config.toml.
+func repoConfig(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "config.toml"))
+	if err != nil {
+		t.Fatalf("read repository config.toml: %v", err)
+	}
+	return data
+}
+
 // canonicalConfig parses the repository's config.toml.
 func canonicalConfig(t *testing.T) *AppConfig {
 	t.Helper()
@@ -95,5 +105,30 @@ func TestSaveRefusesAMissingDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent", "config.toml")
 	if err := Save(path, canonicalConfig(t)); err == nil {
 		t.Fatal("Save into a missing directory = nil error, want one")
+	}
+}
+
+// TestSaveKeepsASymlink checks a symlinked configuration keeps its link, the
+// file it names being replaced, and a dangling link is refused.
+func TestSaveKeepsASymlink(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "real.toml"), filepath.Join(dir, "config.toml")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks not supported: %v", err)
+	}
+	if err := Save(link, canonicalConfig(t)); err == nil {
+		t.Fatal("Save through a dangling link = nil error, want one")
+	}
+	if err := os.WriteFile(target, []byte("stale = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(link, canonicalConfig(t)); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced (%v)", err)
+	}
+	if _, err := Load(target); err != nil {
+		t.Fatalf("Load(target): %v", err)
 	}
 }

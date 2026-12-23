@@ -12,7 +12,7 @@ The file carries no per-key comments: the backend rewrites it whole when a setti
 
 The `heracles` binary takes two flags:
 
-- `-config <path>` uses that file as is, with no home and no implicit rewrite.
+- `-config <path>` uses that file, with no home;
 - without it, the data home is `$HERACLES_HOME`, or `~/.heracles` when unset, and the file is `<home>/config.toml`.
 
 Relative paths in the file resolve against the process's working directory, which the binary assumes is the Heracles checkout (or the container's working directory).
@@ -38,25 +38,15 @@ At startup an instance removes only its own home's containers, networks and tabl
 
 Host resources that are not named per scenario are not partitioned: a hardware-in-the-loop device or host port, and the `mac80211_hwsim` radios of wireless scenarios, can serve one instance at a time.
 
-### Migration of an older file
+### Keys a file lacks
 
-A newer version may require keys an existing file lacks, and the validation would then refuse it. The backend adds them:
+A file may set only some keys. At startup the backend reads the checkout's `config.toml` first, then the chosen file over it:
 
-- **When.** At every start without `-config`, the home's file is migrated before it is loaded. A file named with `-config` is never rewritten implicitly: when it lacks keys, startup fails naming the file, the keys and the command `heracles -config <path> -migrate-config`, which applies the same migration and goes on. The outcome is printed in the "Preparing configuration" stage.
-- **What.** The keys of the checkout's `config.toml` the file lacks. They are read from that file, not listed in code. Tables and arrays of tables (the hardware inventories) belong to the user and are not touched. A key already present is never replaced, even with an invalid value: that stays a validation error naming the key.
-- **Values.** For a `-config` file, the checkout's values. For the home, the values a new home gets, directories resolved into the home.
-- **Rewrites.** Besides additions, a migration rewrites these lines in place and reports them as `rewrote ...`:
-    - the retired millisecond keys `hardware.handshake_timeout_ms`, `logging.io_snapshot_interval_ms` and `can.restart_ms` become their duration keys with the same value (`handshake_timeout_ms = 5000` becomes `handshake_timeout = "5000ms"`), unless the table already sets the duration key;
-    - an empty `github.client_id`, when the checkout's is not empty, takes the checkout's `client_id` and `enabled`;
-    - `deployment.openplc_image` naming the upstream `ghcr.io/autonomy-logic/openplc-runtime`, when the checkout's does not, takes the checkout's built image;
-    - in a home, a directory key still set to the checkout's relative value (for example `work_dir = "var/wireless"`) takes the value resolved into the home.
-- **Tables no longer modelled.** A table an earlier version wrote that this one does not model, such as the sections of an optional extension, is ignored when the file is loaded and left as it is by a migration. Saving a setting rewrites the file from the modelled tables only, so such a table goes with the first save.
-- **How.** The file is edited as text: each key is appended at the end of its table, and a missing table is appended at the end of the file. Values, comments, foreign tables and line endings stay as they were. A table defined without a header (inline, or by dotted keys) is refused, to be completed by hand.
-- **Safety.** The result must pass the backend's validation, or nothing is written. Before replacing the file, a copy is written next to it as `config.toml.bak-<YYYYMMDDThhmmssZ>` (UTC) and read back. The new text goes to a temporary file in the same directory; if the original changed since it was read, nothing is replaced and the backup is removed. A file that needs nothing is not written and gets no backup, so a second run is a no-op. Backups are never deleted by the backend; restoring one is copying it back.
+- A key the file lacks takes the checkout's value; for a home, the one a new home gets, directories resolved into it. A newer version can so add keys without the file changing.
+- A key the file sets replaces the default whole, a list and an empty list included. An invalid value is never replaced: that stays a validation error naming the key.
+- `[hardware.ports]`, `[hardware.devices]` and `[deployment.build_args.<image>]` have no defaults: they are the user's own, and only the chosen file declares them.
 
-### Concurrent writers
-
-Saving a setting, a migration and the first-run creation take an exclusive lock on the sidecar file `<config.toml>.lock` before reading, and keep it until the file is replaced. A second Heracles writer, in the same or another process, fails at once and can retry. The sidecar stays on disk; its presence does not mean a process is running. Paths that are symlinks to the same file share its lock, and a symlinked config keeps its link; a dangling link is refused. The lock is advisory: an editor that ignores it is not excluded, so stop Heracles before editing the file by hand.
+The backend changes the file only when a setting is saved. It then writes the whole configuration, defaults included, to a temporary file renamed into place: a table it does not model, such as one an earlier version wrote, goes with that write. A symlinked file keeps its link; a dangling link is refused. When two processes save at the same moment the last one wins, so stop Heracles before editing the file by hand.
 
 ### `.env` file
 
@@ -64,7 +54,7 @@ Next to the chosen `config.toml`, the backend reads an optional `.env` file of `
 
 ### Reading and editing at run time
 
-- `GetConfig` returns the saved configuration and the one the process runs with, fixed at startup, each with the framework images' build arguments resolved against their Dockerfiles; the web client takes its `[ui]` timings from the running one.
+- `GetConfig` returns the saved configuration and the one the process runs with, fixed at startup, each with the framework images' build arguments resolved against their Dockerfiles.
 - `PutConfig` takes scalar edits by dotted path (`logging.level`), list edits and entry removals. A map entry is addressed by the rest of the path (`hardware.ports.uplink-a`, dots included), and added when missing; a removal names a map entry. The result is validated, then saved atomically.
 - Every key is editable this way, including those that decide what the host exposes (`api.address`, `api.cors_origin`, `api.allowed_origins`, `deployment.bind_mount_allowlist`, `deployment.dns_blackhole`, `deployment.published_port_address`, `observer.model_proxy.listen`, `vcs.local_repository_roots`, ...). The API has no authentication: whoever reaches it can widen the host's exposure.
 - An edit changes the file only. Every value is fixed at startup, so it takes effect at the next start.
@@ -100,7 +90,7 @@ The control-plane HTTP server.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `address` | `"127.0.0.1:8080"` | Listen address, `host:port`, with an IP literal or an empty host (every interface); a host name is refused. Required. The API has no authentication: binding a non-loopback address exposes it to the network. |
+| `address` | `"127.0.0.1:8080"` | Listen address, `host:port`, with a port number and an IP literal or an empty host (every interface); a host name is refused. Required. The API has no authentication: binding a non-loopback address exposes it to the network. |
 | `read_header_timeout` | `"5s"` | Time a client may take to send its request headers. Positive. |
 | `shutdown_timeout` | `"10s"` | Grace for in-flight requests and streams at shutdown. Positive. |
 | `idle_timeout` | `"120s"` | Idle keep-alive connections are closed after this. Positive. |
@@ -306,35 +296,13 @@ Host prerequisites the readiness checks look for. Every list must be non-empty. 
 | :--- | :--- | :--- |
 | `sample_window` | `"500ms"` | Interval between the two `/proc/stat` reads a CPU percentage is derived from. Positive. |
 
-## `[ui]`
-
-Timings of the web client. The backend only serves them through `GetConfig`, in whole milliseconds, so every duration is at least `1ms`.
-
-| Key | Default | Description |
-| :--- | :--- | :--- |
-| `deployment_poll_interval` | `"2s"` | How often the editor re-reads the open scenario's deployment status. |
-| `scenario_list_retry_backoff` | `["600ms", "1500ms"]` | Wait before each retry of a failed scenario-list fetch; the length is the retry count, empty disables retries. |
-| `node_metrics_poll_interval` | `"2s"` | How often a deployed node's metrics and an open interface card's counters are sampled. |
-| `host_usage_poll_interval` | `"2s"` | How often the host usage panel samples while open. |
-| `signals_poll_interval` | `"1s"` | How often the Signals tab re-reads while shown. |
-| `autosave_debounce` | `"2s"` | Idle time after a canvas edit before autosave. |
-| `undo_coalesce_window` | `"300ms"` | Gap under which consecutive canvas edits merge into one undo entry. |
-| `copy_feedback` | `"2s"` | How long a copied item shows its copied state. |
-| `toast_duration` | `"4s"` | How long an info or success toast stays. |
-| `error_toast_duration` | `"8s"` | How long an error toast stays. |
-| `toolbar_auto_hide_delay` | `"2s"` | Pointer idle time before the canvas toolbar fades. |
-| `upload_row_linger` | `"1500ms"` | How long a finished upload stays in the files panel's list. |
-| `editing_heartbeat` | `"15s"` | How often an open editor reports its editing session as reachable. Shorter than `editing.unreachable_after`. |
-| `canvas_refit_debounce` | `"200ms"` | Time the window must stop resizing before the canvas refits. |
-| `source_request_timeout` | `"30s"` | Budget of each load or save of the scenario's sources by the editor. |
-
 ## `[editing]`
 
 Editing sessions: each browser tab registers one on the scenario it opens, and deleting or unlinking the scenario is refused while another session is open or holds unsaved work.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `unreachable_after` | `"60s"` | Silence after which a session is reported as not reachable. Nothing is released on this timeout. Positive and longer than `ui.editing_heartbeat`. |
+| `unreachable_after` | `"60s"` | Silence after which a session is reported as not reachable. Nothing is released on this timeout. Longer than `15s`, the period of an open editor's reports. |
 
 ## `[hardware]`
 

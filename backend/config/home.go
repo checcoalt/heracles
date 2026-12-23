@@ -1,15 +1,12 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-
-	"github.com/BurntSushi/toml"
 )
 
 // heraclesHomeEnv overrides the default user data root (see Home).
@@ -28,49 +25,27 @@ func Home() (string, error) {
 	return filepath.Join(userHome, ".heracles"), nil
 }
 
-// Bootstrap ensures home holds a config.toml derived from frameworkRoot's
-// and returns its path. A new home gets the layout of homeConfig, its
-// directories and the example custom node types; an existing one is
-// migrated, its missing keys taking the values a new home would get, and the
-// returned Migration says what changed. The whole step holds the sidecar lock.
-func Bootstrap(frameworkRoot, home string) (string, Migration, error) {
+// Bootstrap ensures home holds a config.toml and returns its path with the
+// defaults of the keys it lacks: frameworkRoot's config.toml with the layout
+// of homeConfig. A new home gets that configuration, its directories and the
+// example custom node types; an existing one is left as it is.
+func Bootstrap(frameworkRoot, home string) (string, *AppConfig, error) {
 	configPath := filepath.Join(home, "config.toml")
 	// #nosec G301 -- node containers, running as other users, read the home's content through bind mounts; config.toml itself is written 0600.
 	if err := os.MkdirAll(home, 0o755); err != nil {
-		return "", Migration{}, fmt.Errorf("create home %q: %w", home, err)
+		return "", nil, fmt.Errorf("create home %q: %w", home, err)
 	}
-	lock, err := lockConfig(configPath)
+	defaults, err := homeConfig(filepath.Join(frameworkRoot, "config.toml"), home)
 	if err != nil {
-		return "", Migration{}, err
+		return "", nil, err
 	}
-	defer func() { _ = lock.file.Close() }()
-	canonical := filepath.Join(frameworkRoot, "config.toml")
-	cfg, err := homeConfig(canonical, home)
-	if err != nil {
-		return "", Migration{}, err
-	}
-	switch _, err := os.Stat(lock.path); {
+	switch _, err := os.Stat(configPath); {
 	case err == nil:
-		migration, err := migrateHome(lock.path, canonical, cfg)
-		migration.Path = configPath
-		return configPath, migration, err
-	case !os.IsNotExist(err):
-		return "", Migration{}, fmt.Errorf("stat %q: %w", configPath, err)
+		return configPath, defaults, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", nil, fmt.Errorf("stat %q: %w", configPath, err)
 	}
-	if err := createHome(frameworkRoot, lock.path, cfg); err != nil {
-		return "", Migration{}, err
-	}
-	return configPath, Migration{}, nil
-}
-
-// migrateHome migrates the existing home configuration at path, its missing
-// keys taking their values from cfg, the configuration a new home gets.
-func migrateHome(path, canonical string, cfg *AppConfig) (Migration, error) {
-	values, err := homeValues(cfg)
-	if err != nil {
-		return Migration{}, err
-	}
-	return migrateLocked(path, canonical, values)
+	return configPath, defaults, createHome(frameworkRoot, configPath, defaults)
 }
 
 // createHome creates the home's writable directories, seeds the example
@@ -86,7 +61,7 @@ func createHome(frameworkRoot, path string, cfg *AppConfig) error {
 	if err := seedCustomNodeTypeExamples(frameworkRoot, cfg.Paths.CustomNodeTypesDir); err != nil {
 		return err
 	}
-	if err := saveLocked(path, cfg); err != nil {
+	if err := Save(path, cfg); err != nil {
 		return fmt.Errorf("write %q: %w", path, err)
 	}
 	return nil
@@ -121,26 +96,6 @@ func inHome(home, dir string) string {
 		return dir
 	}
 	return filepath.Join(home, dir)
-}
-
-// homeValues returns a mapping from each canonical key to its value in cfg,
-// as TOML encodes it; a key cfg does not model keeps its canonical value.
-func homeValues(cfg *AppConfig) (func(canonicalKey, any) any, error) {
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-		return nil, fmt.Errorf("encode home config: %w", err)
-	}
-	var raw map[string]any
-	md, err := toml.Decode(buf.String(), &raw)
-	if err != nil {
-		return nil, fmt.Errorf("decode home config: %w", err)
-	}
-	return func(k canonicalKey, canonical any) any {
-		if !md.IsDefined(k.path()...) {
-			return canonical
-		}
-		return valueAt(raw, toml.Key(k.path()))
-	}, nil
 }
 
 // seedCustomNodeTypeExamples copies frameworkRoot's custom-node-examples/,

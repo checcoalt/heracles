@@ -96,24 +96,6 @@ func TestToProtoConfigMapsEveryField(t *testing.T) {
 			Color:              true,
 			IOSnapshotInterval: time.Second,
 		},
-		// Distinct values per timing, so a crossed field fails.
-		UI: config.UI{
-			DeploymentPollInterval:   2 * time.Second,
-			ScenarioListRetryBackoff: []time.Duration{600 * time.Millisecond, 1500 * time.Millisecond},
-			NodeMetricsPollInterval:  3 * time.Second,
-			HostUsagePollInterval:    4 * time.Second,
-			SignalsPollInterval:      1100 * time.Millisecond,
-			AutosaveDebounce:         5 * time.Second,
-			UndoCoalesceWindow:       300 * time.Millisecond,
-			CopyFeedback:             6 * time.Second,
-			ToastDuration:            7 * time.Second,
-			ErrorToastDuration:       8 * time.Second,
-			ToolbarAutoHideDelay:     9 * time.Second,
-			UploadRowLinger:          1500 * time.Millisecond,
-			EditingHeartbeat:         15 * time.Second,
-			CanvasRefitDebounce:      250 * time.Millisecond,
-			SourceRequestTimeout:     31 * time.Second,
-		},
 	}
 
 	got := toProtoConfig(cfg)
@@ -203,24 +185,6 @@ func TestToProtoConfigMapsEveryField(t *testing.T) {
 		t.Errorf("Logging mismatch: got %+v, from %+v", lg, cfg.Logging)
 	}
 
-	ui := got.GetUi()
-	if ui.GetDeploymentPollIntervalMs() != 2000 ||
-		!slices.Equal(ui.GetScenarioListRetryBackoffMs(), []int64{600, 1500}) ||
-		ui.GetNodeMetricsPollIntervalMs() != 3000 ||
-		ui.GetHostUsagePollIntervalMs() != 4000 ||
-		ui.GetSignalsPollIntervalMs() != 1100 ||
-		ui.GetAutosaveDebounceMs() != 5000 ||
-		ui.GetUndoCoalesceWindowMs() != 300 ||
-		ui.GetCopyFeedbackMs() != 6000 ||
-		ui.GetToastDurationMs() != 7000 ||
-		ui.GetErrorToastDurationMs() != 8000 ||
-		ui.GetToolbarAutoHideDelayMs() != 9000 ||
-		ui.GetUploadRowLingerMs() != 1500 ||
-		ui.GetEditingHeartbeatMs() != 15000 ||
-		ui.GetCanvasRefitDebounceMs() != 250 ||
-		ui.GetSourceRequestTimeoutMs() != 31000 {
-		t.Errorf("UI mismatch: got %+v, from %+v", ui, cfg.UI)
-	}
 }
 
 // TestToProtoConfigMapsTheRemainingSections covers the sections and keys
@@ -374,15 +338,6 @@ func TestToProtoConfigMapsTheRemainingSections(t *testing.T) {
 	mp = got.GetObserver().GetModelProxy()
 	if mp.GetListen() != "0.0.0.0:11434" || !slices.Equal(mp.GetAllowedPaths(), []string{"/v1/chat/completions"}) {
 		t.Errorf("ModelProxy exposure keys = %v", mp)
-	}
-}
-
-// TestToProtoConfigEmptyBackoff checks an empty retry backoff reaches the
-// wire as an empty list, the client's "no retries".
-func TestToProtoConfigEmptyBackoff(t *testing.T) {
-	got := toProtoConfig(&config.AppConfig{}).GetUi()
-	if got == nil || len(got.GetScenarioListRetryBackoffMs()) != 0 {
-		t.Errorf("Ui = %+v, want a message with an empty backoff", got)
 	}
 }
 

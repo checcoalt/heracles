@@ -36,9 +36,6 @@ local_repository_roots = ["repositories"]
 enabled = true
 client_id = "Iv23liRealAppId"
 
-[ui]
-editing_heartbeat = "15s"
-
 [editing]
 unreachable_after = "60s"
 
@@ -58,7 +55,7 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 		notWant []string
 	}{
 		{
-			name: "default turns GitHub off and keeps the editing timings",
+			name: "default turns GitHub off and keeps the editing policy",
 			want: []string{
 				`scenarios_dir = "/tmp/heracles-e2e-x/scenarios"`,
 				`custom_node_types_dir = "/tmp/heracles-e2e-x/nodes/custom"`,
@@ -71,7 +68,6 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 				"[github]\nenabled = false\nclient_id = \"Iv23liRealAppId\"",
 				"[observer.model_proxy]\nenabled = true",
 				`tutorials_dir = "tutorials"`,
-				`editing_heartbeat = "15s"`,
 				`unreachable_after = "60s"`,
 				`cors_origin = "*"`,
 			},
@@ -87,9 +83,9 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 			notWant: []string{"Iv23liRealAppId"},
 		},
 		{
-			name: "WithEditingTimings shortens both timings",
-			opts: options{editing: &editingTimings{unreachableAfter: "2s", heartbeat: "500ms"}},
-			want: []string{`editing_heartbeat = "500ms"`, `unreachable_after = "2s"`},
+			name: "WithUnreachableAfter sets the silence",
+			opts: options{unreachableAfter: "16s"},
+			want: []string{`unreachable_after = "16s"`},
 		},
 		{
 			name: "WithTutorials points the catalog at a directory of the checkout",
@@ -141,7 +137,7 @@ func TestPatchConfigRefusesAMissingKey(t *testing.T) {
 		{"github enabled without allowed_origins", strings.Replace(template, "allowed_origins = [\"http://localhost:8080\"]\n", "", 1), `"allowed_origins" not found`, options{github: true}},
 		{"github enabled without cors_origin", strings.Replace(template, "cors_origin = \"*\"\n", "", 1), `"cors_origin" not found`, options{github: true}},
 		{"tutorials key absent", strings.Replace(template, "tutorials_dir = \"tutorials\"\n", "", 1), `"tutorials_dir" not found`, options{tutorials: "e2e/testdata/tutorials"}},
-		{"editing key absent", strings.Replace(template, "editing_heartbeat = \"15s\"\n", "", 1), `"editing_heartbeat" not found`, options{editing: &editingTimings{"2s", "500ms"}}},
+		{"editing key absent", strings.Replace(template, "unreachable_after = \"60s\"\n", "", 1), `"unreachable_after" not found`, options{unreachableAfter: "16s"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -194,7 +190,7 @@ func TestLineValueMatchesOnlyALineStart(t *testing.T) {
 // directories exist under home and the address is the one written.
 func TestWriteConfigPatchesTheCheckoutTemplate(t *testing.T) {
 	home := t.TempDir()
-	path, address, err := writeConfig(RepoRoot(t), home, options{github: true, editing: &editingTimings{"2s", "500ms"}})
+	path, address, err := writeConfig(RepoRoot(t), home, options{github: true, unreachableAfter: "16s"})
 	if err != nil {
 		t.Fatalf("writeConfig: %v", err)
 	}

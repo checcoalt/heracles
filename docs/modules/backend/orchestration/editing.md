@@ -113,7 +113,7 @@ Fixed bounds, refused with `ErrInvalidSession` before anything is recorded: `Max
 
 ## Boundaries
 
-- **Configuration:** `unreachable_after` in [`[editing]`](../../../config-reference.md#editing). The client's heartbeat period, `editing_heartbeat` in [`[ui]`](../../../config-reference.md#ui), is read by the web client; the loader requires it to be shorter.
+- **Configuration:** `unreachable_after` in [`[editing]`](../../../config-reference.md#editing). The web client reports an open editor every 15 seconds; the loader requires the silence to be longer.
 - **Host resources:** `.heracles/editing.json` under each scenario directory, through `storage`. A record change creates `.heracles/instance.json` when it is missing (`storage.EnsureInstance`); a heartbeat never writes.
 - **Logging:** nothing at INFO; `backend/api` logs each request. The service logs two decisions at DEBUG through the context's logger: a tab reopening its session, and a report ignored as older. The storage calls trace at TRACE.
 

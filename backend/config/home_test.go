@@ -4,9 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
-	"strconv"
-	"strings"
 	"testing"
 )
 
@@ -183,115 +180,10 @@ func TestCopyDirRefusesSymlink(t *testing.T) {
 	}
 }
 
-// TestBootstrapIsNoOpOnSecondCall checks a home with every key is left as
-// it is, with no backup.
-func TestBootstrapIsNoOpOnSecondCall(t *testing.T) {
-	frameworkRoot := newFrameworkRoot(t)
-	home := filepath.Join(t.TempDir(), "heracles-home")
-
-	if _, _, err := Bootstrap(frameworkRoot, home); err != nil {
-		t.Fatalf("first Bootstrap() error = %v", err)
-	}
-	configPath := filepath.Join(home, "config.toml")
-	before, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("read bootstrapped config: %v", err)
-	}
-
-	// A second bootstrap from a different (e.g. upgraded) framework root
-	// must not touch an already-bootstrapped home config that has every key.
-	otherFrameworkRoot := newFrameworkRoot(t)
-	if _, migration, err := Bootstrap(otherFrameworkRoot, home); err != nil || migration.Applied() {
-		t.Fatalf("second Bootstrap() = %+v, %v; want no change", migration, err)
-	}
-	after, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("read config after second bootstrap: %v", err)
-	}
-	if string(before) != string(after) {
-		t.Fatal("second Bootstrap() modified an already-bootstrapped home config.toml")
-	}
-	if backups, _ := filepath.Glob(configPath + ".bak-*"); len(backups) != 0 {
-		t.Fatalf("a no-op bootstrap kept backups: %v", backups)
-	}
-}
-
-// TestBootstrapMigratesAnOlderHome: a home bootstrapped by a version from
-// before the editing keys is brought up to date by the next bootstrap --
-// the keys added from the framework's config.toml, the previous file kept,
-// the scenarios untouched -- and a bootstrap after that changes nothing.
-func TestBootstrapMigratesAnOlderHome(t *testing.T) {
-	frameworkRoot := newFrameworkRoot(t)
-	home := filepath.Join(t.TempDir(), "heracles-home")
-	configPath, _, err := Bootstrap(frameworkRoot, home)
-	if err != nil {
-		t.Fatalf("Bootstrap() error = %v", err)
-	}
-	current, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// What the earlier version wrote: the same file without the two keys.
-	older := regexp.MustCompile(`(?m)^\s*editing_heartbeat\s*=.*\n`).ReplaceAllString(string(current), "")
-	older = regexp.MustCompile(`(?m)^\[editing\]\n(\s*unreachable_after\s*=.*\n)?`).ReplaceAllString(older, "")
-	if older == string(current) {
-		t.Fatal("the editing keys were not found in the bootstrapped config")
-	}
-	if err := os.WriteFile(configPath, []byte(older), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	demo := filepath.Join(home, "scenarios", "demo", "src", "scenario.yaml")
-	demoBefore := []byte("id: demo\n")
-	if err := os.MkdirAll(filepath.Dir(demo), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(demo, demoBefore, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	got, migration, err := Bootstrap(frameworkRoot, home)
-	if err != nil {
-		t.Fatalf("Bootstrap() of an older home: %v", err)
-	}
-	if got != configPath || !migration.Applied() || len(migration.Added) != 2 {
-		t.Fatalf("Bootstrap() of an older home = %q, %+v", got, migration)
-	}
-	cfg, err := Load(configPath)
-	if err != nil {
-		t.Fatalf("the migrated home config does not load: %v", err)
-	}
-	canonical, err := Load(filepath.Join(frameworkRoot, "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.UI.EditingHeartbeat != canonical.UI.EditingHeartbeat || cfg.Editing.UnreachableAfter != canonical.Editing.UnreachableAfter {
-		t.Fatalf("migrated timings = %v/%v, want the framework's %v/%v", cfg.UI.EditingHeartbeat, cfg.Editing.UnreachableAfter, canonical.UI.EditingHeartbeat, canonical.Editing.UnreachableAfter)
-	}
-	// The home's own paths survived the migration.
-	if cfg.Paths.ScenariosDir != filepath.Join(home, "scenarios") {
-		t.Fatalf("scenarios_dir = %q after the migration", cfg.Paths.ScenariosDir)
-	}
-	kept, err := os.ReadFile(migration.Backup)
-	if err != nil || string(kept) != older {
-		t.Fatalf("backup = %v, %v; want the older file as it was", err == nil, err)
-	}
-	if demoAfter, err := os.ReadFile(demo); err != nil || string(demoAfter) != string(demoBefore) {
-		t.Fatal("the migration touched a scenario")
-	}
-	if _, again, err := Bootstrap(frameworkRoot, home); err != nil || again.Applied() {
-		t.Fatalf("Bootstrap() after the migration = %+v, %v; want no change", again, err)
-	}
-	if backups, _ := filepath.Glob(configPath + ".bak-*"); len(backups) != 1 {
-		t.Fatalf("backups after two bootstraps = %v, want exactly the one of the migration", backups)
-	}
-}
-
-// TestBootstrapMigratesAnOlderHomeIntoTheHomeLayout: the keys a migration
-// adds to an existing home take the values a new home gets, the home's own
-// directories included -- never the canonical file's bare relative paths,
-// which a process started elsewhere (a container, whose working directory
-// is the read-only framework checkout) could not create.
-func TestBootstrapMigratesAnOlderHomeIntoTheHomeLayout(t *testing.T) {
+// TestBootstrapLeavesAnExistingHomeAlone checks a home written by an older
+// version, its config.toml lacking keys, is not touched: what it lacks comes
+// from the framework with the home's layout, whatever the working directory.
+func TestBootstrapLeavesAnExistingHomeAlone(t *testing.T) {
 	frameworkRoot := newFrameworkRoot(t)
 	home := filepath.Join(t.TempDir(), "heracles-home")
 	configPath, _, err := Bootstrap(frameworkRoot, home)
@@ -302,132 +194,29 @@ func TestBootstrapMigratesAnOlderHomeIntoTheHomeLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A home from before the local repository roots existed: the line gone.
-	older := regexp.MustCompile(`(?m)^\s*local_repository_roots\s*=.*\n`).ReplaceAllString(string(current), "")
-	if older == string(current) || strings.Contains(older, "local_repository_roots") {
-		t.Fatal("the key was not taken out of the bootstrapped config")
-	}
+	older := "[paths]\nscenarios_dir = \"/srv/lab\"\n"
 	if err := os.WriteFile(configPath, []byte(older), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Started from a working directory that is not the home, as a container
-	// is: a relative path would land there.
 	t.Chdir(t.TempDir())
 
-	_, migration, err := Bootstrap(frameworkRoot, home)
+	got, defaults, err := Bootstrap(frameworkRoot, home)
+	if err != nil || got != configPath {
+		t.Fatalf("Bootstrap() of the older home = %q, %v", got, err)
+	}
+	cfg, err := LoadOver(got, *defaults)
 	if err != nil {
-		t.Fatalf("Bootstrap() of the older home: %v", err)
+		t.Fatalf("LoadOver: %v", err)
 	}
-	if !migration.Applied() || len(migration.Added) != 1 {
-		t.Fatalf("migration = %+v, want the key added", migration)
+	fresh.Paths.ScenariosDir = "/srv/lab"
+	// The inventories it does not declare are nil, those of a saved file empty
+	fresh.Hardware.Ports, fresh.Hardware.Devices, fresh.Deployment.BuildArgs = nil, nil, BuildArgs{}
+	if !reflect.DeepEqual(cfg, fresh) {
+		t.Fatalf("an older home differs from a new one:\n%+v\nwant\n%+v", cfg, fresh)
 	}
-	wantRoots := "vcs.local_repository_roots = [" + strconv.Quote(filepath.Join(home, "repositories")) + "]"
-	if migration.Added[0] != wantRoots {
-		t.Fatalf("migration added %v, want %q", migration.Added, wantRoots)
-	}
-	migrated, err := Load(configPath)
-	if err != nil {
-		t.Fatalf("the migrated home config does not load: %v", err)
-	}
-	if !reflect.DeepEqual(migrated, fresh) {
-		t.Fatalf("a migrated home differs from a new one:\n%+v\nwant\n%+v", migrated, fresh)
-	}
-}
-
-// homeWithWorkDir bootstraps a home and rewrites its wireless.work_dir line
-// to value (a TOML literal), as a home written by an earlier version or by
-// hand holds it. It returns the framework root, the home and its config.
-func homeWithWorkDir(t *testing.T, value string) (frameworkRoot, home, configPath string) {
-	t.Helper()
-	frameworkRoot = newFrameworkRoot(t)
-	home = filepath.Join(t.TempDir(), "heracles-home")
-	configPath, _, err := Bootstrap(frameworkRoot, home)
-	if err != nil {
-		t.Fatalf("Bootstrap() error = %v", err)
-	}
-	current, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	re := regexp.MustCompile(`(?m)^\s*work_dir\s*=.*$`)
-	if !re.Match(current) {
-		t.Fatal("the bootstrapped config has no work_dir line")
-	}
-	if err := os.WriteFile(configPath, re.ReplaceAll(current, []byte("work_dir = "+value)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return frameworkRoot, home, configPath
-}
-
-// TestBootstrapMovesTheOldRelativeWorkDirIntoTheHome: a home still holding
-// the framework's relative wireless.work_dir -- which resolves against the
-// working directory, the read-only checkout in a container -- gets the value
-// a new home has, on its own line, with a backup kept; a second bootstrap
-// changes nothing.
-func TestBootstrapMovesTheOldRelativeWorkDirIntoTheHome(t *testing.T) {
-	frameworkRoot, home, configPath := homeWithWorkDir(t, `"var/wireless"`)
-	t.Chdir(t.TempDir())
-
-	_, migration, err := Bootstrap(frameworkRoot, home)
-	if err != nil {
-		t.Fatalf("Bootstrap() of a home with the old work_dir: %v", err)
-	}
-	want := "wireless.work_dir = " + strconv.Quote(filepath.Join(home, "var", "wireless"))
-	if len(migration.Added) != 0 || !reflect.DeepEqual(migration.Replaced, []string{want}) || migration.Backup == "" {
-		t.Fatalf("migration = %+v, want only %q replaced, with a backup", migration, want)
-	}
-	cfg, err := Load(configPath)
-	if err != nil {
-		t.Fatalf("the migrated home config does not load: %v", err)
-	}
-	if cfg.Wireless.WorkDir != filepath.Join(home, "var", "wireless") {
-		t.Fatalf("Wireless.WorkDir = %q, want it in the home", cfg.Wireless.WorkDir)
-	}
-	if _, again, err := Bootstrap(frameworkRoot, home); err != nil || again.Applied() {
-		t.Fatalf("Bootstrap() after the migration = %+v, %v; want no change", again, err)
-	}
-}
-
-// TestBootstrapKeepsAWorkDirOfTheUsersOwn: an absolute work_dir, or a
-// relative one other than the framework's, is the operator's choice and is
-// left as it is.
-func TestBootstrapKeepsAWorkDirOfTheUsersOwn(t *testing.T) {
-	for name, value := range map[string]string{
-		"absolute":        `"/srv/heracles/wireless"`,
-		"custom relative": `"run/wifi"`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			frameworkRoot, home, configPath := homeWithWorkDir(t, value)
-			before, err := os.ReadFile(configPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, migration, err := Bootstrap(frameworkRoot, home); err != nil || migration.Applied() {
-				t.Fatalf("Bootstrap() = %+v, %v; want no change", migration, err)
-			}
-			after, err := os.ReadFile(configPath)
-			if err != nil || string(after) != string(before) {
-				t.Fatalf("the config changed: %v", err)
-			}
-		})
-	}
-}
-
-// TestMigrateKeepsRelativeWorkDirWithoutAHome: an explicit -config file
-// knows no home, so its relative work_dir stays the working directory's.
-func TestMigrateKeepsRelativeWorkDirWithoutAHome(t *testing.T) {
-	path, canonical, _ := olderConfig(t, true, false)
-	m, err := Migrate(path, canonical)
-	if err != nil || len(m.Replaced) != 0 {
-		t.Fatalf("Migrate() = %+v, %v; want nothing replaced", m, err)
-	}
-	cfg, err := Load(path)
-	if err != nil || cfg.Wireless.WorkDir != "var/wireless" {
-		t.Fatalf("Load() = %q, %v; want the relative work_dir kept", cfg.Wireless.WorkDir, err)
+	files, err := filepath.Glob(filepath.Join(home, "config.toml*"))
+	if now, rerr := os.ReadFile(configPath); err != nil || rerr != nil || len(files) != 1 || string(now) != older {
+		t.Fatalf("the home changed: files %v, config %q (%v, %v)", files, now, err, rerr)
 	}
 }
 
@@ -510,71 +299,5 @@ func TestBootstrapKeepsTheUsersNodeTypesWhenTheConfigIsGone(t *testing.T) {
 	}
 	if string(got) != "runtime: container\n" {
 		t.Fatalf("custom node type = %q, want the user's edit kept", got)
-	}
-}
-
-// TestBootstrapWritesNoBuildArgOverrides checks neither a new home nor the
-// migration of a home that predates [deployment.build_args] gets an
-// override: the canonical tables list the defaults only as comments.
-func TestBootstrapWritesNoBuildArgOverrides(t *testing.T) {
-	frameworkRoot := newFrameworkRoot(t)
-	home := filepath.Join(t.TempDir(), "heracles-home")
-	configPath, _, err := Bootstrap(frameworkRoot, home)
-	if err != nil {
-		t.Fatalf("Bootstrap() error = %v", err)
-	}
-	requireNoOverrides := func(stage string) {
-		t.Helper()
-		cfg, err := Load(configPath)
-		if err != nil {
-			t.Fatalf("%s: Load: %v", stage, err)
-		}
-		b := cfg.Deployment.BuildArgs
-		if len(b.FRR)+len(b.OpenPLC)+len(b.Runner)+len(b.QEMU) != 0 {
-			t.Fatalf("%s: build_args = %+v, want no override", stage, b)
-		}
-	}
-	requireNoOverrides("new home")
-
-	current, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	older := regexp.MustCompile(`(?m)^\[deployment\.build_args(\.[a-z]+)?\]\n`).ReplaceAllString(string(current), "")
-	if err := os.WriteFile(configPath, []byte(older), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, migration, err := Bootstrap(frameworkRoot, home); err != nil || len(migration.Added) != 0 {
-		t.Fatalf("Bootstrap(older home) = %+v, %v; want nothing added", migration, err)
-	}
-	requireNoOverrides("migrated home")
-}
-
-// TestBootstrapKeepsCanonicalDurationsOfACopiedConfig checks a home whose
-// config is a copy of the framework's keeps every key it shares with it:
-// only home directories move, never a duration a new home spells otherwise
-// ("60s" there, "1m0s" in a new home's re-encoded line).
-func TestBootstrapKeepsCanonicalDurationsOfACopiedConfig(t *testing.T) {
-	frameworkRoot := newFrameworkRoot(t)
-	home := filepath.Join(t.TempDir(), "heracles-home")
-	if _, _, err := Bootstrap(frameworkRoot, home); err != nil {
-		t.Fatalf("Bootstrap() error = %v", err)
-	}
-	canonical, err := os.ReadFile(filepath.Join(frameworkRoot, "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), canonical, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	_, migration, err := Bootstrap(frameworkRoot, home)
-	if err != nil {
-		t.Fatalf("Bootstrap() of the copied config: %v", err)
-	}
-	for _, line := range migration.Replaced {
-		if strings.HasPrefix(line, "orchestration.teardown_timeout") || strings.Contains(line, "_timeout =") {
-			t.Fatalf("migration replaced %q, want durations left as written (all replaced: %v)", line, migration.Replaced)
-		}
 	}
 }

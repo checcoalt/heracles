@@ -6211,16 +6211,19 @@ type AppConfig struct {
 	Diagnostics   *DiagnosticsConfig     `protobuf:"bytes,8,opt,name=diagnostics,proto3" json:"diagnostics,omitempty"`
 	Hardware      *HardwareConfig        `protobuf:"bytes,9,opt,name=hardware,proto3" json:"hardware,omitempty"`
 	Logging       *LoggingConfig         `protobuf:"bytes,10,opt,name=logging,proto3" json:"logging,omitempty"`
-	Ui            *UiConfig              `protobuf:"bytes,11,opt,name=ui,proto3" json:"ui,omitempty"`
-	Display       *DisplayConfig         `protobuf:"bytes,13,opt,name=display,proto3" json:"display,omitempty"`
-	HostUsage     *HostUsageConfig       `protobuf:"bytes,14,opt,name=host_usage,json=hostUsage,proto3" json:"host_usage,omitempty"`
-	Signal        *SignalConfig          `protobuf:"bytes,16,opt,name=signal,proto3" json:"signal,omitempty"`
-	Can           *CanConfig             `protobuf:"bytes,17,opt,name=can,proto3" json:"can,omitempty"`
-	Ethernet      *EthernetConfig        `protobuf:"bytes,18,opt,name=ethernet,proto3" json:"ethernet,omitempty"`
-	Vcs           *VcsConfig             `protobuf:"bytes,19,opt,name=vcs,proto3" json:"vcs,omitempty"`
-	Editing       *EditingConfig         `protobuf:"bytes,20,opt,name=editing,proto3" json:"editing,omitempty"`
-	Github        *GithubConfig          `protobuf:"bytes,21,opt,name=github,proto3" json:"github,omitempty"`
-	Observer      *ObserverConfig        `protobuf:"bytes,22,opt,name=observer,proto3" json:"observer,omitempty"`
+	// ui is never set: the web client keeps its own timings.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/control.proto.
+	Ui            *UiConfig        `protobuf:"bytes,11,opt,name=ui,proto3" json:"ui,omitempty"`
+	Display       *DisplayConfig   `protobuf:"bytes,13,opt,name=display,proto3" json:"display,omitempty"`
+	HostUsage     *HostUsageConfig `protobuf:"bytes,14,opt,name=host_usage,json=hostUsage,proto3" json:"host_usage,omitempty"`
+	Signal        *SignalConfig    `protobuf:"bytes,16,opt,name=signal,proto3" json:"signal,omitempty"`
+	Can           *CanConfig       `protobuf:"bytes,17,opt,name=can,proto3" json:"can,omitempty"`
+	Ethernet      *EthernetConfig  `protobuf:"bytes,18,opt,name=ethernet,proto3" json:"ethernet,omitempty"`
+	Vcs           *VcsConfig       `protobuf:"bytes,19,opt,name=vcs,proto3" json:"vcs,omitempty"`
+	Editing       *EditingConfig   `protobuf:"bytes,20,opt,name=editing,proto3" json:"editing,omitempty"`
+	Github        *GithubConfig    `protobuf:"bytes,21,opt,name=github,proto3" json:"github,omitempty"`
+	Observer      *ObserverConfig  `protobuf:"bytes,22,opt,name=observer,proto3" json:"observer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6325,6 +6328,7 @@ func (x *AppConfig) GetLogging() *LoggingConfig {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/control.proto.
 func (x *AppConfig) GetUi() *UiConfig {
 	if x != nil {
 		return x.Ui
@@ -7648,8 +7652,8 @@ func (x *LoggingConfig) GetIoSnapshotInterval() string {
 	return ""
 }
 
-// UiConfig carries config.toml's [ui] timings in whole milliseconds, the unit
-// the web client schedules timers in (config.toml spells them as durations).
+// UiConfig held timings of the web client, which keeps them itself; nothing
+// sends it.
 type UiConfig struct {
 	state                    protoimpl.MessageState `protogen:"open.v1"`
 	DeploymentPollIntervalMs int64                  `protobuf:"varint,1,opt,name=deployment_poll_interval_ms,json=deploymentPollIntervalMs,proto3" json:"deployment_poll_interval_ms,omitempty"`
@@ -9157,7 +9161,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"ConfigList\x12\x14\n" +
 	"\x05items\x18\x01 \x03(\tR\x05items\"C\n" +
 	"\x11PutConfigResponse\x12.\n" +
-	"\x06config\x18\x01 \x01(\v2\x16.heracles.v1.AppConfigR\x06config\"\xdd\b\n" +
+	"\x06config\x18\x01 \x01(\v2\x16.heracles.v1.AppConfigR\x06config\"\xe1\b\n" +
 	"\tAppConfig\x12.\n" +
 	"\x05paths\x18\x01 \x01(\v2\x18.heracles.v1.PathsConfigR\x05paths\x12F\n" +
 	"\rorchestration\x18\x02 \x01(\v2 .heracles.v1.OrchestrationConfigR\rorchestration\x12(\n" +
@@ -9173,8 +9177,8 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\vdiagnostics\x18\b \x01(\v2\x1e.heracles.v1.DiagnosticsConfigR\vdiagnostics\x127\n" +
 	"\bhardware\x18\t \x01(\v2\x1b.heracles.v1.HardwareConfigR\bhardware\x124\n" +
 	"\alogging\x18\n" +
-	" \x01(\v2\x1a.heracles.v1.LoggingConfigR\alogging\x12%\n" +
-	"\x02ui\x18\v \x01(\v2\x15.heracles.v1.UiConfigR\x02ui\x124\n" +
+	" \x01(\v2\x1a.heracles.v1.LoggingConfigR\alogging\x12)\n" +
+	"\x02ui\x18\v \x01(\v2\x15.heracles.v1.UiConfigB\x02\x18\x01R\x02ui\x124\n" +
 	"\adisplay\x18\r \x01(\v2\x1a.heracles.v1.DisplayConfigR\adisplay\x12;\n" +
 	"\n" +
 	"host_usage\x18\x0e \x01(\v2\x1c.heracles.v1.HostUsageConfigR\thostUsage\x121\n" +

@@ -131,7 +131,7 @@ func TestFinish(t *testing.T) {
 		{"unprinted error", errors.New("boom"), 1, "  [FAIL] boom\n"},
 		{"joined errors", errors.Join(errors.New("serve"), errors.New("teardown")), 1, "  [FAIL] serve\n         teardown\n"},
 		{"printed by a stage", printedError{errors.New("boom")}, 1, ""},
-		{"refused command line", usageError{errUsage}, 2, "  [FAIL] usage: heracles [-config path [-migrate-config]]\n"},
+		{"refused command line", usageError{errUsage}, 2, "  [FAIL] usage: heracles [-config path]\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

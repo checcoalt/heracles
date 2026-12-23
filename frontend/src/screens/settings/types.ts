@@ -12,8 +12,6 @@ export interface SettingDef {
   kind: SettingKind;
   /** Closed set of values, for kind select. */
   options?: readonly string[];
-  /** What each entry of a list must be; without it any non-empty text passes. */
-  entries?: 'duration';
   /** Tuning keys sit under the section's Advanced disclosure. */
   advanced?: boolean;
 }

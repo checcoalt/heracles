@@ -1190,7 +1190,8 @@ message AppConfig {
   DiagnosticsConfig diagnostics = 8;
   HardwareConfig hardware = 9;
   LoggingConfig logging = 10;
-  UiConfig ui = 11;
+  // ui is never set: the web client keeps its own timings.
+  UiConfig ui = 11 [deprecated = true];
   // Field 12 belongs to the section of an optional extension this
   // repository does not ship; reserved so builds carrying it stay compatible.
   reserved 12;
@@ -1403,8 +1404,8 @@ message LoggingConfig {
   string io_snapshot_interval = 4;
 }
 
-// UiConfig carries config.toml's [ui] timings in whole milliseconds, the unit
-// the web client schedules timers in (config.toml spells them as durations).
+// UiConfig held timings of the web client, which keeps them itself; nothing
+// sends it.
 message UiConfig {
   int64 deployment_poll_interval_ms = 1;
   // One wait per automatic retry of a failed scenario-list fetch; empty means

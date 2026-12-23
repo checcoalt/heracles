@@ -195,25 +195,6 @@ min_free_bytes = 21474836480
 [host_usage]
 sample_window = "500ms"
 
-[ui]
-deployment_poll_interval = "2s"
-scenario_list_retry_backoff = ["600ms", "1500ms"]
-node_metrics_poll_interval = "2s"
-host_usage_poll_interval = "2s"
-signals_poll_interval = "1s"
-autosave_debounce = "2s"
-undo_coalesce_window = "300ms"
-copy_feedback = "2s"
-toast_duration = "4s"
-error_toast_duration = "8s"
-toolbar_auto_hide_delay = "2s"
-upload_row_linger = "1500ms"
-editing_heartbeat = "15s"
-canvas_refit_debounce = "200ms"
-# How long the scenario editor waits for the backend to load or save the
-# scenario before reporting the request as stuck.
-source_request_timeout = "30s"
-
 [editing]
 unreachable_after = "60s"
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -36,8 +37,6 @@ type AppConfig struct {
 	Diagnostics Diagnostics `toml:"diagnostics"`
 	// HostUsage holds settings for the host-wide CPU/memory usage panel.
 	HostUsage HostUsage `toml:"host_usage"`
-	// UI holds the web client's timings, served to it through GetConfig.
-	UI UI `toml:"ui"`
 	// Hardware holds the real ports and devices a scenario may attach.
 	Hardware Hardware `toml:"hardware"`
 	// Logging holds settings for the backend's and the runner's structured logs.
@@ -58,14 +57,25 @@ type AppConfig struct {
 	Observer Observer `toml:"observer"`
 }
 
-// Load reads and validates the backend configuration at path.
+// Load reads and validates the complete backend configuration at path.
 func Load(path string) (*AppConfig, error) {
+	return LoadOver(path, AppConfig{})
+}
+
+// LoadOver reads the configuration at path over defaults: a key the file
+// lacks keeps its default, and the file itself is not touched. The host's
+// ports and devices and the build arguments never have defaults: they are the
+// user's own inventories, which the file alone declares.
+func LoadOver(path string, defaults AppConfig) (*AppConfig, error) {
 	// #nosec G304 -- path is the backend-controlled config.toml, not user input.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config %q: %w", path, err)
 	}
-	return Parse(data)
+	// The decoder would merge the file's entries into a default map
+	defaults.Hardware.Ports, defaults.Hardware.Devices = nil, nil
+	defaults.Deployment.BuildArgs = BuildArgs{}
+	return parseOver(data, defaults)
 }
 
 // configHeader opens every file Save writes.
@@ -77,26 +87,17 @@ const configHeader = `# Heracles backend configuration. Every key is documented 
 `
 
 // Save validates cfg and atomically replaces the file at path with it, as a
-// complete TOML document. It holds the sidecar lock while writing: a
-// concurrent Heracles writer gets errConfigBusy and the file is untouched.
+// complete TOML document, keeping an existing file's mode. A symlink at path
+// keeps its link, its target being replaced; a dangling one is refused.
 func Save(path string, cfg *AppConfig) error {
 	if err := Validate(cfg); err != nil {
 		return err
 	}
-	lock, err := lockConfig(path)
-	if err != nil {
-		return err
+	if _, err := os.Lstat(path); err == nil {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return fmt.Errorf("resolve config: %w", err)
+		}
 	}
-	defer func() { _ = lock.file.Close() }()
-	return saveLocked(lock.path, cfg)
-}
-
-// newConfigMode is the mode of a newly created config.toml.
-const newConfigMode os.FileMode = 0o600
-
-// saveLocked writes a validated cfg to path, keeping an existing file's mode,
-// while the caller holds the sidecar lock.
-func saveLocked(path string, cfg *AppConfig) error {
 	var buf bytes.Buffer
 	buf.WriteString(configHeader)
 	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
@@ -112,9 +113,13 @@ func saveLocked(path string, cfg *AppConfig) error {
 	return nil
 }
 
-// Parse unmarshals and validates an in-memory configuration.
+// Parse unmarshals and validates a complete in-memory configuration.
 func Parse(data []byte) (*AppConfig, error) {
-	var cfg AppConfig
+	return parseOver(data, AppConfig{})
+}
+
+// parseOver unmarshals data over cfg and validates the result.
+func parseOver(data []byte, cfg AppConfig) (*AppConfig, error) {
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
@@ -122,6 +127,47 @@ func Parse(data []byte) (*AppConfig, error) {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// newConfigMode is the mode of a newly created config.toml.
+const newConfigMode os.FileMode = 0o600
+
+// writeAtomic writes data to a new file at path through a temporary file in
+// the same directory, renamed into place once synced.
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := writeAndSync(tmp, data, mode); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("rename %q into place: %w", tmpPath, err)
+	}
+	return nil
+}
+
+// writeAndSync writes data to f with mode, syncs and closes it.
+func writeAndSync(f *os.File, data []byte, mode os.FileMode) error {
+	if err := f.Chmod(mode); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("set mode of %q: %w", f.Name(), err)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write %q: %w", f.Name(), err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("sync %q: %w", f.Name(), err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close %q: %w", f.Name(), err)
+	}
+	return nil
 }
 
 // Validate checks every section of cfg for required values and well-formed
@@ -141,7 +187,6 @@ func Validate(cfg *AppConfig) error {
 		cfg.Display.validate(),
 		cfg.Diagnostics.validate(),
 		cfg.HostUsage.validate(),
-		cfg.UI.validate(),
 		cfg.Signal.validate(),
 		cfg.CAN.validate(),
 		cfg.Ethernet.validate(),
@@ -149,7 +194,7 @@ func Validate(cfg *AppConfig) error {
 		cfg.Logging.validate(),
 		cfg.Observer.validate(),
 		cfg.VCS.validate(),
-		cfg.Editing.validate(cfg.UI),
+		cfg.Editing.validate(),
 		cfg.GitHub.validate(),
 	)
 }

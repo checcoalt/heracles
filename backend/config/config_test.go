@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -122,22 +121,6 @@ max_run_bytes = 10737418240
 signal_sample_interval = "100ms"
 actor_workspace = "/home/agent/workspace"
 media_queue_records = 65536
-[ui]
-deployment_poll_interval = "2s"
-scenario_list_retry_backoff = ["600ms", "1500ms"]
-node_metrics_poll_interval = "2s"
-host_usage_poll_interval = "2s"
-signals_poll_interval = "1s"
-autosave_debounce = "2s"
-undo_coalesce_window = "300ms"
-copy_feedback = "2s"
-toast_duration = "4s"
-error_toast_duration = "8s"
-toolbar_auto_hide_delay = "2s"
-upload_row_linger = "1500ms"
-canvas_refit_debounce = "200ms"
-source_request_timeout = "30s"
-editing_heartbeat = "15s"
 [editing]
 unreachable_after = "60s"
 [logging]
@@ -182,7 +165,6 @@ func TestParseDecodesEveryValueKind(t *testing.T) {
 		{"bool left out", cfg.Logging.Color, false},
 		{"string list", cfg.Diagnostics.WirelessBinaries, []string{"iw", "hostapd", "wpa_supplicant"}},
 		{"empty list", cfg.Deployment.BindMountAllowlist, []string{}},
-		{"duration list", cfg.UI.ScenarioListRetryBackoff, []time.Duration{600 * time.Millisecond, 1500 * time.Millisecond}},
 		{"IP address", cfg.Deployment.DNSBlackhole, netip.MustParseAddr("192.0.2.1")},
 	}
 	for _, tc := range cases {
@@ -316,7 +298,8 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"relative actor workspace", `actor_workspace = "/home/agent/workspace"`, `actor_workspace = "workspace"`, "observer.actor_workspace"},
 		{"root actor workspace", `actor_workspace = "/home/agent/workspace"`, `actor_workspace = "/"`, "observer.actor_workspace"},
 		{"unclean actor workspace", `actor_workspace = "/home/agent/workspace"`, `actor_workspace = "/home/../workspace"`, "observer.actor_workspace"},
-		{"sub-millisecond backoff step", `["600ms", "1500ms"]`, `["600ms", "0s"]`, "ui.scenario_list_retry_backoff[1]"},
+		{"named port", `address = "127.0.0.1:8080"`, `address = "127.0.0.1:http"`, "api.address"},
+		{"port out of range", `address = "127.0.0.1:8080"`, `address = "127.0.0.1:80800"`, "api.address"},
 		{"zero unreachable_after", `unreachable_after = "60s"`, `unreachable_after = "0s"`, "editing.unreachable_after"},
 		{"unreachable_after not above the heartbeat", `unreachable_after = "60s"`, `unreachable_after = "15s"`, "editing.unreachable_after"},
 		{"unknown log level", `level = "info"`, `level = "verbose"`, "logging.level"},
@@ -330,28 +313,6 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 	}
 }
 
-// TestParseRefusesSubMillisecondUITimings checks every [ui] timing is at
-// least 1ms, the resolution the web client receives it in.
-func TestParseRefusesSubMillisecondUITimings(t *testing.T) {
-	cfg, err := Parse([]byte(validBase))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui := reflect.ValueOf(cfg.UI)
-	for i := range ui.NumField() {
-		if _, ok := ui.Field(i).Interface().(time.Duration); !ok {
-			continue
-		}
-		key := ui.Type().Field(i).Tag.Get("toml")
-		line := regexp.MustCompile(`(?m)^` + key + ` = .*$`).FindString(validBase)
-		for name, to := range map[string]string{"zero": "0s", "negative": "-1s", "sub-ms": "500us"} {
-			t.Run(key+" "+name, func(t *testing.T) {
-				requireRefused(t, mutated(t, line, key+` = "`+to+`"`), "ui."+key)
-			})
-		}
-	}
-}
-
 // TestParseAcceptsOptionalValues checks the values a key may take to mean
 // "none" or a narrower choice parse as written.
 func TestParseAcceptsOptionalValues(t *testing.T) {
@@ -359,7 +320,6 @@ func TestParseAcceptsOptionalValues(t *testing.T) {
 		name, from, to string
 		check          func(*AppConfig) bool
 	}{
-		{"no scenario-list retries", `["600ms", "1500ms"]`, "[]", func(c *AppConfig) bool { return len(c.UI.ScenarioListRetryBackoff) == 0 }},
 		{"no repository roots", `local_repository_roots = ["repositories"]`, "local_repository_roots = []", func(c *AppConfig) bool { return len(c.VCS.LocalRepositoryRoots) == 0 }},
 		{"an exact cors origin", "idle_timeout = \"120s\"\n", "idle_timeout = \"120s\"\ncors_origin = \"http://localhost:5173\"\n", func(c *AppConfig) bool { return c.API.CORSOrigin == "http://localhost:5173" }},
 		{"the context's own dockerfile", `openplc_dockerfile = "openplc-runner/Dockerfile"`, `openplc_dockerfile = ""`, func(c *AppConfig) bool { return c.Deployment.OpenPLCDockerfile == "" }},

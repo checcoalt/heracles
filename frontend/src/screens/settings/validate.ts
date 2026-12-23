@@ -27,17 +27,8 @@ export function checkUrl(v: string): string | undefined {
 /** What is wrong with a setting's value, or undefined. */
 export function checkSetting(def: SettingDef, value: ConfigValue | undefined): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string') {
-    if (value.some((e) => e.trim() === '')) return 'Fill in or remove the empty entries.';
-    if (def.entries === 'duration') {
-      // The first entry that is not a duration, named by its position in the list.
-      for (const [i, entry] of value.entries()) {
-        const problem = checkDuration(entry);
-        if (problem) return `Entry ${String(i + 1)}: ${problem}`;
-      }
-    }
-    return undefined;
-  }
+  if (typeof value !== 'string')
+    return value.some((e) => e.trim() === '') ? 'Fill in or remove the empty entries.' : undefined;
   const v = value.trim();
   switch (def.kind) {
     case 'duration':

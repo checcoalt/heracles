@@ -1269,16 +1269,8 @@ func fullTestConfig(root string) *config.AppConfig {
 		},
 		HostUsage: config.HostUsage{SampleWindow: time.Second},
 		Observer:  config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: time.Second, MediaQueueRecords: 1024},
-		UI: config.UI{
-			DeploymentPollInterval: time.Second, NodeMetricsPollInterval: time.Second,
-			HostUsagePollInterval: time.Second, SignalsPollInterval: time.Second, AutosaveDebounce: time.Second,
-			UndoCoalesceWindow: time.Millisecond, CopyFeedback: time.Second, ToastDuration: time.Second,
-			ErrorToastDuration: time.Second, ToolbarAutoHideDelay: time.Second, UploadRowLinger: time.Second,
-			EditingHeartbeat:     time.Second,
-			CanvasRefitDebounce:  time.Second,
-			SourceRequestTimeout: time.Second,
-		},
-		Editing:  config.Editing{UnreachableAfter: 2 * time.Second},
+
+		Editing:  config.Editing{UnreachableAfter: time.Minute},
 		Signal:   config.Signal{MaxConnections: 64, ExchangeTimeout: 5 * time.Second, StartMargin: time.Second, StartTimeout: time.Minute},
 		CAN:      config.CAN{DefaultBitrate: 500_000, TxQueueFrames: 64, Restart: 100 * time.Millisecond},
 		Ethernet: config.Ethernet{NetemLimit: 1000},

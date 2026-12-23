@@ -34,7 +34,7 @@ classDiagram
         <<function>>
         WithGitHub()
         AsBrowser()
-        WithEditingTimings(unreachable, heartbeat)
+        WithUnreachableAfter(duration)
         FromHome(edit)
     }
     class harness {
@@ -126,7 +126,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `editing_e2e_test.go` | Editing sessions guarding Delete and UnlinkScenario. |
 | `github_e2e_test.go` | GitHub session cookie and CSRF; the origin policy on RPCs and WebSockets; the integration turned off. |
 | `github_remote_e2e_test.go` | Every remote RPC refused without an authorized session, or with the integration off; fast-forwards refusing a local link. |
-| `config_e2e_test.go` | Startup migration of an older home's `config.toml`; PutConfig refused while another writer holds the lock. |
+| `config_e2e_test.go` | An older home's `config.toml` left as it is at startup, its missing keys taking their defaults; a saved setting. |
 | `diagnostics_e2e_test.go` | RunAll and RunCheck. |
 | `hostusage_e2e_test.go` | Sample. |
 | `shell_e2e_test.go`, `display_e2e_test.go` | The shell and display WebSockets, including their error paths. |
@@ -136,7 +136,7 @@ Not covered here: the GitHub device flow and remote Git operations (they need re
 
 ## Boundaries
 
-- **Configuration:** the harness rewrites, in the [configuration](../config-reference.md) template, `[paths]` `scenarios_dir`, `custom_node_types_dir`, `vm_dir`; `[api]` `address`, and with `WithGitHub` `allowed_origins` and `cors_origin`; `[management]` `upload_dir`; `[vcs]` `local_repository_roots`; `[wireless]` `work_dir`; `[github]` `enabled`, `client_id`; with `WithTutorials` `[paths]` `tutorials_dir`; and with `WithEditingTimings` `[ui]` `editing_heartbeat` and `[editing]` `unreachable_after`.
+- **Configuration:** the harness rewrites, in the [configuration](../config-reference.md) template, `[paths]` `scenarios_dir`, `custom_node_types_dir`, `vm_dir`; `[api]` `address`, and with `WithGitHub` `allowed_origins` and `cors_origin`; `[management]` `upload_dir`; `[vcs]` `local_repository_roots`; `[wireless]` `work_dir`; `[github]` `enabled`, `client_id`; with `WithTutorials` `[paths]` `tutorials_dir`; and with `WithUnreachableAfter` `[editing]` `unreachable_after`.
 - **Environment variables:** `HERACLES_E2E_BINARY` names a prebuilt backend; `HERACLES_E2E_HOST_PRUNE=1` enables the prune test; the backend inherits the test's environment.
 - **Host resources:** every server labels its containers and networks `heracles.home=<id>` (the first 8 hex digits of the SHA-256 of its absolute scenarios directory), names them `heracles-<home>-<scenario>-<node>` and owns the nftables table `heracles-<home>`; its startup sweep removes only its own home's leftovers. Each test's home is new, so the suite can run beside a live Heracles on the same host, and the tests look up their containers through `this_home`. Tests still run one at a time. Containers, veths, namespaces and captures belong to the server and go with its stop. The prune test, when enabled, removes every stopped container and unused network of the Docker host, whatever its home.
 
