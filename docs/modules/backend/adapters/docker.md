@@ -17,7 +17,7 @@ classDiagram
         +Pause, Unpause(ctx, id)
         +RemoveByLabels(ctx, labels) count
         +RemoveNetworksByLabels(ctx, labels) count
-        +HomeCensus(ctx) HomeCensus
+        +LiveHomes(ctx) set
         +Build(ctx, spec)
         +EnsureImage(ctx, ref, always)
         +EnsureNetwork(ctx, name, labels) id, subnet
@@ -85,9 +85,8 @@ classDiagram
 | `ShellSession` | An open TTY exec: reads give terminal output, writes go to stdin. |
 | `ContainerState`, `ContainerMetrics` | Observed snapshots of one container: lifecycle, health, exit code and IP; CPU, memory, network bytes and uptime. |
 | `HostInventory`, `PruneResult` | Every container, image, volume and network on the host, with its size, whether Heracles owns it and whether it is in use, plus the home, the scenario (and, for a container, the node) its labels name; what a prune reclaimed. |
-| `HomeCensus` | How many Heracles containers and scenario networks each home id owns on the daemon, legacy ones (no home label) under `""`; `Live(home)` reports whether a home still owns any. |
 
-The labels `heracles.home`, `heracles.scenario`, `heracles.node`, `heracles.network` and `heracles.image` (`HomeLabel`, `ScenarioLabel`, `NodeLabel`, `NetworkLabel`, `ImageLabel`) mark what Heracles creates, so a later process can recognise and sweep it. A container carries `heracles.home`, `heracles.scenario` and `heracles.node`; a scenario network carries `heracles.network`, `heracles.home` and `heracles.scenario`. `heracles.home` holds the id of the Heracles instance (one per home, `deployment.HomeID`) that created the resource: several instances may share one daemon, and each sweeps only its own. A container or network with the other labels but no `heracles.home` is legacy: an older binary made it. Images carry only `heracles.image`: every home shares the framework images. The callers set every label but `heracles.network`, which `EnsureNetwork` adds.
+The labels `heracles.home`, `heracles.scenario`, `heracles.node`, `heracles.network` and `heracles.image` (`HomeLabel`, `ScenarioLabel`, `NodeLabel`, `NetworkLabel`, `ImageLabel`) mark what Heracles creates, so a later process can recognise and sweep it. A container carries `heracles.home`, `heracles.scenario` and `heracles.node`; a scenario network carries `heracles.network`, `heracles.home` and `heracles.scenario`. `heracles.home` holds the id of the Heracles instance (one per home, `deployment.HomeID`) that created the resource: several instances may share one daemon, and each sweeps only its own. Images carry only `heracles.image`: every home shares the framework images. The callers set every label but `heracles.network`, which `EnsureNetwork` adds.
 
 ## Data flows
 
@@ -140,7 +139,7 @@ sequenceDiagram
 
 ### Networks and host resources
 
-`EnsureNetwork` adopts an existing network of the given name only when it is a bridge with an IPv4 subnet; otherwise it creates a bridge with the caller's labels plus the `heracles.network` marker, and reads back the subnet the daemon assigned. An adopted network keeps the labels it has. `RemoveByLabels` and `RemoveNetworksByLabels` remove every resource carrying all the given labels (an empty value matches any value: the daemon ANDs repeated `label` filter terms), continue past failures and return the count with the first error. `HomeCensus` lists the containers carrying `heracles.scenario` and the networks carrying `heracles.network`, and counts them by their `heracles.home` value. `HostInventory` combines one `DiskUsage` call with the network list. Each container, volume and network names the home of its `heracles.home` label and the scenario of its `heracles.scenario` label, and a container the node of its `heracles.node` label, each empty without the label. The network list names no container, so a network is in use when a listed container, running or stopped, is attached to it. `Prune` removes, across the whole host and whoever made them (another Heracles instance included), the stopped containers, or the images, volumes or networks no container uses, or the unused build cache; it never removes a running container.
+`EnsureNetwork` adopts an existing network of the given name only when it is a bridge with an IPv4 subnet; otherwise it creates a bridge with the caller's labels plus the `heracles.network` marker, and reads back the subnet the daemon assigned. An adopted network keeps the labels it has. `RemoveByLabels` and `RemoveNetworksByLabels` remove every resource carrying all the given labels (an empty value matches any value: the daemon ANDs repeated `label` filter terms), continue past failures and return the count with the first error. `LiveHomes` lists the containers and networks carrying `heracles.home` and returns the homes they name. `HostInventory` combines one `DiskUsage` call with the network list. Each container, volume and network names the home of its `heracles.home` label and the scenario of its `heracles.scenario` label, and a container the node of its `heracles.node` label, each empty without the label. The network list names no container, so a network is in use when a listed container, running or stopped, is attached to it. `Prune` removes, across the whole host and whoever made them (another Heracles instance included), the stopped containers, or the images, volumes or networks no container uses, or the unused build cache; it never removes a running container.
 
 ### Telling an unreachable daemon from a refusal
 

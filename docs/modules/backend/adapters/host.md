@@ -53,7 +53,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Probe` | The adapter. Stateless apart from where it reads: `New` points it at the real kernel files, tests point it at fixtures. |
-| `paths` | The kernel interfaces read: `/proc/self/status`, `/proc/sys/kernel/osrelease`, `/lib/modules`, `/sys/module`, `/proc/cpuinfo`, `/sys/class/net`, `/sys/class/ieee80211`, `/proc/net/route`, `/proc/net/ipv6_route`, `/proc/stat`, `/proc/meminfo`. |
+| `paths` | The kernel interfaces read: `/proc/self/status`, `/proc/sys/kernel/osrelease`, `/lib/modules`, `/sys/module`, `/proc/cpuinfo`, `/sys/class/net`, `/sys/class/ieee80211`, `/proc/stat`, `/proc/meminfo`. |
 | `Usage`, `CPUCore` | A host-wide CPU and memory snapshot; `domain/hostprobe` aliases both, so the adapter owns the type. |
 | `cpuSample` | One core's cumulative busy and idle ticks from `/proc/stat`. |
 
@@ -82,7 +82,7 @@ The question is whether the kernel has the module or can load it, not whether it
 
 ### Default route interfaces
 
-`DefaultRouteInterfaces` parses `/proc/net/route` and `/proc/net/ipv6_route` and keeps the interface of every route to `0.0.0.0/0` or `::/0` whose flags are up and not reject, so the kernel's reject default on `lo` is skipped. The IPv4 interfaces come first, then the IPv6 ones not already listed. A missing IPv6 table means the host has no IPv6 and adds nothing; a missing IPv4 table, or any read failure, is an error, so the hardware guard never reads an unreadable host as one without an uplink.
+`DefaultRouteInterfaces` asks the kernel, over netlink, for the unicast IPv4 and IPv6 default routes of the main table, so the kernel's reject default on `lo` is left out. A multipath route counts with every next hop's interface. The IPv4 interfaces come first, then the IPv6 ones not already listed. A table that cannot be read, or keeps changing while it is read, is an error, so the hardware guard never reads an unreadable host as one without an uplink.
 
 ### Usage sampling
 

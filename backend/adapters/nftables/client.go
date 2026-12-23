@@ -20,6 +20,7 @@ import (
 
 	nft "github.com/google/nftables"
 	"github.com/google/nftables/expr"
+	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 )
 
@@ -32,25 +33,21 @@ type baseChain struct {
 	priority *nft.ChainPriority
 }
 
-// legacyTable is the table every instance shared before tables were per
-// home; it starts every per-home table name too ("heracles-<home>").
-const legacyTable = "heracles"
+// tablePrefix starts the name of every home's table.
+const tablePrefix = "heracles-"
 
 // homePattern is the shape of a home id a table name may carry.
 var homePattern = regexp.MustCompile(`^[0-9a-z]{1,32}$`)
 
 // TableName is the table of home's rules in every family.
 func TableName(home string) string {
-	return legacyTable + "-" + home
+	return tablePrefix + home
 }
 
-// tableHome returns the home id a Heracles table name carries, "" for the
-// legacy table; ok is false for a table Heracles does not name.
+// tableHome returns the home id a Heracles table name carries; ok is false
+// for a table Heracles does not name.
 func tableHome(name string) (home string, ok bool) {
-	if name == legacyTable {
-		return "", true
-	}
-	home, found := strings.CutPrefix(name, legacyTable+"-")
+	home, found := strings.CutPrefix(name, tablePrefix)
 	return home, found && homePattern.MatchString(home)
 }
 
@@ -75,6 +72,17 @@ type Client struct {
 	bridgeFilter bool
 }
 
+// socketBuffer bounds the netlink messages waiting on the socket, in bytes. A
+// batch is sent whole and the kernel answers each of its messages before the
+// first is read, so the default fails on a few hundred rules, after having
+// applied them. Memory is used only while messages wait.
+const socketBuffer = 16 << 20
+
+// growBuffers sizes conn's buffers for the largest batch.
+func growBuffers(conn *netlink.Conn) error {
+	return errors.Join(conn.SetReadBuffer(socketBuffer), conn.SetWriteBuffer(socketBuffer))
+}
+
 // New returns a Client for the rules of home (a home id: 1 to 32 lowercase
 // letters and digits), kept in TableName(home); it contacts nothing until
 // its first call.
@@ -82,7 +90,7 @@ func New(home string) (*Client, error) {
 	if !homePattern.MatchString(home) {
 		return nil, fmt.Errorf("nftables: home id %q is not 1 to 32 lowercase letters and digits", home)
 	}
-	conn, err := nft.New()
+	conn, err := nft.New(nft.WithSockOptions(growBuffers))
 	if err != nil {
 		return nil, fmt.Errorf("nftables: connect: %w", err)
 	}
@@ -223,10 +231,9 @@ func (c *Client) Reset(ctx context.Context) error {
 	return nil
 }
 
-// DropStale drops every other home's Heracles table, the legacy one
-// included (home ""), that still holds a Heracles rule while live reports
-// that its home owns nothing on the host any more, and returns how many it
-// dropped. Such rules name subnets the daemon may hand to a new network,
+// DropStale drops every other home's Heracles table that still holds a
+// Heracles rule while live reports that its home owns nothing on the host any
+// more, and returns how many it dropped. Such rules name subnets the daemon may hand to a new network,
 // where they would filter traffic they were never meant for; a table whose
 // home is live, or that holds no Heracles rule, is kept. It fails on an
 // unreadable ruleset or a rejected batch, and then drops nothing.

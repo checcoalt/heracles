@@ -21,8 +21,7 @@ import (
 const (
 	// HomeLabel carries the home id of the Heracles instance that created a
 	// container or a scenario network, so instances sharing a daemon sweep
-	// and name only their own. A resource without it is legacy: an older
-	// binary made it.
+	// and name only their own.
 	HomeLabel = "heracles.home"
 	// ScenarioLabel carries the id of the scenario a container or a
 	// scenario network belongs to.

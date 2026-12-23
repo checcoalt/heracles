@@ -117,11 +117,10 @@ Each instance has a home id, `deployment.HomeID` of its scenarios directory (8 h
 | Containers | every container labelled `heracles.home=<this home>` | startup fails |
 | Networks | every network labelled `heracles.network` and `heracles.home=<this home>` | warning |
 | Own firewall table | `heracles-<this home>` in every family (`Reset`) | warning |
-| Census | nothing: counts every home's containers and networks (`HomeCensus`) | warning; the next two steps are skipped |
-| Legacy resources | nothing: one warning counts the Heracles containers and networks without a home label, with how to remove them | none |
-| Stale firewall tables | each other home's table, legacy `heracles` included, that still holds a Heracles rule while its home owns no container or network (`DropStale`) | warning |
+| Live homes | nothing: lists the homes that own a container or a network (`LiveHomes`) | warning; the next step is skipped |
+| Stale firewall tables | each other home's table that still holds a Heracles rule while its home owns no container or network (`DropStale`) | warning |
 
-Legacy resources come from a binary older than the home label. Whether such a binary still runs and owns them cannot be known, so no instance removes them on its own: the warning names the count, and the operator removes them on the Docker page (Heracles resources of no home) or with `docker rm -f` and `docker network rm` once no older instance runs. Their firewall table is a different matter: rules on subnets no live network holds any more would filter whichever new network the daemon hands those subnets to, so a legacy or other-home table is dropped as soon as its home owns no container or network on the host.
+Rules on subnets no live network holds any more would filter whichever new network the daemon hands those subnets to, so another home's table is dropped as soon as its home owns no container or network on the host.
 
 ### Wiring the services
 
@@ -204,4 +203,4 @@ flowchart LR
 
 ## Tests
 
-T1 tests sit next to each file (`startup_test.go`, `preflight_test.go`, `banner_test.go`, `dotenv_test.go`, `services_test.go`, `server_test.go`, `github_test.go`); `services_test.go` runs the startup sweep on a fake daemon holding this home's, another home's and legacy containers and networks, and checks only this home's go, one warning counts the legacy ones and the live homes reach `DropStale`. T3 tests drive the real handler chain over HTTP: gRPC over unencrypted HTTP/2, the origin policy on real routes, shutdown ending an open stream at once while a unary request drains, and `remote_test.go`'s whole GitHub remote flow against an in-process Git server. `main.go`, whose `run` needs Docker and netfilter beyond the configuration stages, is excluded from coverage (`go_coverage_exclude`, see [Quality gate](../../../quality.md)); it holds only wiring, and the pure helpers live in measured files.
+T1 tests sit next to each file (`startup_test.go`, `preflight_test.go`, `banner_test.go`, `dotenv_test.go`, `services_test.go`, `server_test.go`, `github_test.go`); `services_test.go` runs the startup sweep on a fake daemon holding this home's and another home's containers and networks, and checks only this home's go and the live homes reach `DropStale`. T3 tests drive the real handler chain over HTTP: gRPC over unencrypted HTTP/2, the origin policy on real routes, shutdown ending an open stream at once while a unary request drains, and `remote_test.go`'s whole GitHub remote flow against an in-process Git server. `main.go`, whose `run` needs Docker and netfilter beyond the configuration stages, is excluded from coverage (`go_coverage_exclude`, see [Quality gate](../../../quality.md)); it holds only wiring, and the pure helpers live in measured files.

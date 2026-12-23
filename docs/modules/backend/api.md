@@ -161,7 +161,7 @@ in the list, with the one-line reason in `load_error` and the fields of its desc
 the `node`) its Heracles labels name, empty without them, and for a container, a volume and a
 network the `home_id` of its `heracles.home` label with `this_home`, true when that home is the
 answering instance's: a Heracles resource with `this_home` false belongs to another instance on the
-same host, or is legacy when its `home_id` is empty.
+same host.
 Every Control RPC maps `orchestration.ErrDockerUnreachable` to Unavailable with a
 `DependencyUnavailable` detail whose `dependency` is `DEPENDENCY_DOCKER` (`dependencyError`,
 called by `mapControlError`, attached as the `SourceConflict` detail is): the Docker RPCs

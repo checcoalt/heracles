@@ -20,6 +20,7 @@ import (
 
 	"heracles/backend/logging"
 
+	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 )
 
@@ -42,10 +43,6 @@ type paths struct {
 	netDir string
 	// radioDir lists the 802.11 radios (wiphys).
 	radioDir string
-	// procRoute is the IPv4 routing table.
-	procRoute string
-	// procIPv6Route is the IPv6 routing table.
-	procIPv6Route string
 	// procStat holds the per-core CPU tick counters.
 	procStat string
 	// procMeminfo holds the memory totals.
@@ -62,8 +59,6 @@ func kernelPaths() paths {
 		cpuinfo:       "/proc/cpuinfo",
 		netDir:        "/sys/class/net",
 		radioDir:      "/sys/class/ieee80211",
-		procRoute:     "/proc/net/route",
-		procIPv6Route: "/proc/net/ipv6_route",
 		procStat:      "/proc/stat",
 		procMeminfo:   "/proc/meminfo",
 	}
@@ -76,11 +71,15 @@ type Probe struct {
 	paths paths
 	// addrs lists every interface with its addresses.
 	addrs func() ([]interfaceAddrs, error)
+	// defaultRoutes lists the default routes of an address family.
+	defaultRoutes func(family int) ([]netlink.Route, error)
+	// linkName names the interface of an index.
+	linkName func(index int) (string, error)
 }
 
 // New returns a Probe over the real host.
 func New() *Probe {
-	return &Probe{paths: kernelPaths(), addrs: listInterfaceAddrs}
+	return &Probe{paths: kernelPaths(), addrs: listInterfaceAddrs, defaultRoutes: listDefaultRoutes, linkName: interfaceName}
 }
 
 // parseFile opens path and returns what parse reads from it; an open error

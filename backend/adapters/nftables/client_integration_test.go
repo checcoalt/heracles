@@ -4,6 +4,7 @@ package nftables
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"os"
 	"reflect"
@@ -169,5 +170,34 @@ func TestHomesAreIsolatedIntegration(t *testing.T) {
 	}
 	if got := taggedRules(t, other, forwardChain, id); len(got) != 0 {
 		t.Fatalf("after DropStale the gone home still holds %d rules", len(got))
+	}
+}
+
+// TestReplaceManyRulesIntegration applies, twice, the rules of 100 nodes with
+// 10 allowed destinations each: the kernel answers every rule deleted and
+// added, and all the answers wait on the socket together.
+func TestReplaceManyRulesIntegration(t *testing.T) {
+	c := integrationClient(t)
+	const scenarioID = "heracles-it-many"
+	defer func() { _ = c.Teardown(context.Background(), scenarioID) }()
+	network := ScenarioNetwork{Subnet: netip.MustParsePrefix("203.0.113.0/24"), Bridge: "br-heraclesit"}
+	nodes := make([]NodeEgress, 100)
+	for i := range nodes {
+		nodes[i] = NodeEgress{IP: netip.AddrFrom4([4]byte{203, 0, 113, byte(i + 2)}), Veth: fmt.Sprintf("vethit%d", i), Mode: EgressAllowlist}
+		for port := range 10 {
+			d, err := ParseDestination(fmt.Sprintf("93.184.216.34:%d", 1000+port))
+			if err != nil {
+				t.Fatal(err)
+			}
+			nodes[i].Allow = append(nodes[i].Allow, d)
+		}
+	}
+	for round := range 3 {
+		if err := c.ApplyScenarioRules(context.Background(), scenarioID, network, nodes); err != nil {
+			t.Fatalf("ApplyScenarioRules, round %d: %v", round, err)
+		}
+	}
+	if err := c.Teardown(context.Background(), scenarioID); err != nil {
+		t.Fatalf("Teardown: %v", err)
 	}
 }

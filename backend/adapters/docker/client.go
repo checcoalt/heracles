@@ -283,39 +283,26 @@ func (c *Client) RemoveNetworksByLabels(ctx context.Context, labels map[string]s
 	return removed, firstErr
 }
 
-// HomeCensus counts the Heracles containers and scenario networks on the
-// daemon by the home id their HomeLabel carries; "" counts the legacy ones,
-// which carry none.
-func (c *Client) HomeCensus(ctx context.Context) (HomeCensus, error) {
-	containers, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: labelFilters(map[string]string{ScenarioLabel: ""})})
+// LiveHomes returns the home ids that own a container or a scenario network
+// on the daemon, as their HomeLabel says.
+func (c *Client) LiveHomes(ctx context.Context) (map[string]bool, error) {
+	containers, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: labelFilters(map[string]string{HomeLabel: ""})})
 	if err != nil {
-		return HomeCensus{}, fmt.Errorf("list Heracles containers: %w", err)
+		return nil, fmt.Errorf("list Heracles containers: %w", err)
 	}
-	networks, err := c.api.NetworkList(ctx, client.NetworkListOptions{Filters: labelFilters(map[string]string{NetworkLabel: ""})})
+	networks, err := c.api.NetworkList(ctx, client.NetworkListOptions{Filters: labelFilters(map[string]string{HomeLabel: ""})})
 	if err != nil {
-		return HomeCensus{}, fmt.Errorf("list scenario networks: %w", err)
+		return nil, fmt.Errorf("list scenario networks: %w", err)
 	}
-	census := HomeCensus{Containers: map[string]int{}, Networks: map[string]int{}}
+	homes := make(map[string]bool)
 	for _, s := range containers.Items {
-		census.Containers[s.Labels[HomeLabel]]++
+		homes[s.Labels[HomeLabel]] = true
 	}
 	for _, s := range networks.Items {
-		census.Networks[s.Labels[HomeLabel]]++
+		homes[s.Labels[HomeLabel]] = true
 	}
-	logging.Trace(ctx, nil, "counted Heracles resources by home", "containers", len(containers.Items), "networks", len(networks.Items))
-	return census, nil
-}
-
-// HomeCensus is how many Heracles containers and scenario networks each home
-// id owns on the daemon; the "" key counts the legacy ones.
-type HomeCensus struct {
-	Containers map[string]int
-	Networks   map[string]int
-}
-
-// Live reports whether home still owns a container or a network.
-func (h HomeCensus) Live(home string) bool {
-	return h.Containers[home] > 0 || h.Networks[home] > 0
+	logging.Trace(ctx, nil, "listed live homes", "homes", len(homes), "containers", len(containers.Items), "networks", len(networks.Items))
+	return homes, nil
 }
 
 // removeEach calls remove on every id, continuing past failures, and returns

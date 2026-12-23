@@ -1996,7 +1996,7 @@ export type DockerNetworkInfo = Message<"heracles.v1.DockerNetworkInfo"> & {
   /**
    * home_id is the home id of the Heracles instance that created the
    * network (its heracles.home label); empty for a network without that
-   * label, such as a legacy one an older binary made.
+   * label.
    *
    * @generated from field: string home_id = 8;
    */
@@ -2115,8 +2115,7 @@ export type DockerContainerInfo = Message<"heracles.v1.DockerContainerInfo"> & {
   /**
    * home_id is the home id of the Heracles instance that created the
    * container (its heracles.home label); empty for a container without that
-   * label, such as a legacy one an older binary made. Instances of other
-   * homes share the daemon: their containers are theirs to sweep.
+   * label. Instances of other homes share the daemon: their containers are theirs to sweep.
    *
    * @generated from field: string home_id = 11;
    */

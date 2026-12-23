@@ -165,10 +165,10 @@ func TestLabelFilters(t *testing.T) {
 	}
 }
 
-// TestHomeCensus checks containers and networks are counted by the home id
-// their label carries, legacy ones under "", that only Heracles resources
-// are listed, and that a failing list is returned.
-func TestHomeCensus(t *testing.T) {
+// TestLiveHomes checks the homes are those the labels of containers and
+// networks carry, that only Heracles resources are listed, and that a failing
+// list is returned.
+func TestLiveHomes(t *testing.T) {
 	var containerFilter, networkFilter client.Filters
 	f := &fakeAPI{
 		containerList: func(opts client.ContainerListOptions) ([]container.Summary, error) {
@@ -177,44 +177,37 @@ func TestHomeCensus(t *testing.T) {
 				{ID: "a", Labels: map[string]string{ScenarioLabel: "s", HomeLabel: "h1"}},
 				{ID: "b", Labels: map[string]string{ScenarioLabel: "s", HomeLabel: "h1"}},
 				{ID: "c", Labels: map[string]string{ScenarioLabel: "s", HomeLabel: "h2"}},
-				{ID: "d", Labels: map[string]string{ScenarioLabel: "old"}},
 			}, nil
 		},
 		networkList: func(opts client.NetworkListOptions) (client.NetworkListResult, error) {
 			networkFilter = opts.Filters
 			return client.NetworkListResult{Items: []network.Summary{
 				{Network: network.Network{ID: "n1", Labels: map[string]string{NetworkLabel: "scenario", HomeLabel: "h2"}}},
-				{Network: network.Network{ID: "n2", Labels: map[string]string{NetworkLabel: "scenario"}}},
 				{Network: network.Network{ID: "n3", Labels: map[string]string{NetworkLabel: "scenario", HomeLabel: "h3"}}},
 			}}, nil
 		},
 	}
-	got, err := newFakeClient(f).HomeCensus(context.Background())
+	got, err := newFakeClient(f).LiveHomes(context.Background())
 	if err != nil {
-		t.Fatalf("HomeCensus: %v", err)
+		t.Fatalf("LiveHomes: %v", err)
 	}
-	want := HomeCensus{Containers: map[string]int{"h1": 2, "h2": 1, "": 1}, Networks: map[string]int{"h2": 1, "": 1, "h3": 1}}
+	want := map[string]bool{"h1": true, "h2": true, "h3": true}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("HomeCensus = %+v, want %+v", got, want)
+		t.Fatalf("LiveHomes = %+v, want %+v", got, want)
 	}
-	if !containerFilter["label"][ScenarioLabel] || !networkFilter["label"][NetworkLabel] {
+	if !containerFilter["label"][HomeLabel] || !networkFilter["label"][HomeLabel] {
 		t.Fatalf("filters = %v and %v, want the Heracles markers", containerFilter, networkFilter)
-	}
-	for home, live := range map[string]bool{"h1": true, "h2": true, "h3": true, "": true, "h4": false} {
-		if got.Live(home) != live {
-			t.Errorf("Live(%q) = %v, want %v", home, !live, live)
-		}
 	}
 
 	f.networkList = func(client.NetworkListOptions) (client.NetworkListResult, error) {
 		return client.NetworkListResult{}, errDaemon
 	}
-	if _, err := newFakeClient(f).HomeCensus(context.Background()); !errors.Is(err, errDaemon) {
-		t.Fatalf("HomeCensus with a failing network list = %v", err)
+	if _, err := newFakeClient(f).LiveHomes(context.Background()); !errors.Is(err, errDaemon) {
+		t.Fatalf("LiveHomes with a failing network list = %v", err)
 	}
 	f.containerList = func(client.ContainerListOptions) ([]container.Summary, error) { return nil, errDaemon }
-	if _, err := newFakeClient(f).HomeCensus(context.Background()); !errors.Is(err, errDaemon) {
-		t.Fatalf("HomeCensus with a failing container list = %v", err)
+	if _, err := newFakeClient(f).LiveHomes(context.Background()); !errors.Is(err, errDaemon) {
+		t.Fatalf("LiveHomes with a failing container list = %v", err)
 	}
 }
 

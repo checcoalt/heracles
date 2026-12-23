@@ -152,12 +152,12 @@ func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope
 }
 
 // staleState reaps the containers and scenario networks a crashed previous
-// run of this home left behind, and counts every home's. docker.Client
+// run of this home left behind, and names the homes that own any. docker.Client
 // satisfies it.
 type staleState interface {
 	RemoveByLabels(ctx context.Context, labels map[string]string) (int, error)
 	RemoveNetworksByLabels(ctx context.Context, labels map[string]string) (int, error)
-	HomeCensus(ctx context.Context) (docker.HomeCensus, error)
+	LiveHomes(ctx context.Context) (map[string]bool, error)
 }
 
 // firewallResetter drops the scenario firewall rules a crashed run of this
@@ -171,11 +171,8 @@ type firewallResetter interface {
 // reconcileStaleState removes what a crashed previous run of this home
 // (home, a deployment.HomeID) left behind, logging on ctx's logger. Other
 // homes' containers and networks are another running instance's, and are
-// never touched. Legacy ones, which an older binary made without a home
-// label, are kept too, since a still-running older instance may own them: a
-// warning counts them and says how to remove them. A firewall table is
-// dropped only once its home, legacy included, owns no container or network
-// on the host. Only the container sweep can fail startup, since a leftover
+// never touched. A firewall table is dropped only once its home owns no
+// container or network on the host. Only the container sweep can fail startup, since a leftover
 // container blocks a redeploy; a deploy recreates networks and rules, so
 // their cleanup only warns.
 func reconcileStaleState(ctx context.Context, home string, state staleState, firewall firewallResetter) error {
@@ -196,33 +193,18 @@ func reconcileStaleState(ctx context.Context, home string, state staleState, fir
 	if err := firewall.Reset(ctx); err != nil {
 		logger.Warn("could not reset stale scenario firewall rules", "error", err)
 	}
-	census, err := state.HomeCensus(ctx)
+	homes, err := state.LiveHomes(ctx)
 	if err != nil {
-		logger.Warn("could not count other instances' resources; their firewall tables are kept", "error", err)
+		logger.Warn("could not list the other instances' resources; their firewall tables are kept", "error", err)
 		return nil
 	}
-	warnLegacy(logger, census)
-	dropped, err := firewall.DropStale(ctx, census.Live)
+	dropped, err := firewall.DropStale(ctx, func(home string) bool { return homes[home] })
 	if err != nil {
 		logger.Warn("could not drop the firewall tables of instances that left nothing running", "error", err)
 	} else if dropped > 0 {
 		logger.Info("dropped the firewall tables of instances that left nothing running", "count", dropped)
 	}
 	return nil
-}
-
-// legacyHint tells the operator how to remove legacy resources.
-const legacyHint = "stop any Heracles instance older than this one, then remove them on the Docker page (Heracles resources of no home) or with docker rm -f and docker network rm; docker ps -a --filter label=heracles.scenario lists them with the ones of other homes, which carry a heracles.home label"
-
-// warnLegacy logs one warning counting the legacy containers and networks
-// census found, if any.
-func warnLegacy(logger *slog.Logger, census docker.HomeCensus) {
-	containers, networks := census.Containers[""], census.Networks[""]
-	if containers == 0 && networks == 0 {
-		return
-	}
-	logger.Warn("kept Heracles containers and networks without a home label, made by an older binary that may still run them",
-		"containers", containers, "networks", networks, "hint", legacyHint)
 }
 
 // shutdownScenarios tears down every running scenario within

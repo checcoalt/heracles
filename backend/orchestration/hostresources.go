@@ -48,8 +48,8 @@ const (
 // ListDockerResources lists every container, image, volume and network on
 // the host's Docker daemon, with their sizes, and sums up its build cache.
 // Each container, volume and network names the home that owns it and
-// whether that is this instance's, so another instance's resources, and
-// the legacy ones of an older binary, can be told apart.
+// whether that is this instance's, so another instance's resources can be told
+// apart.
 func (o *Orchestrator) ListDockerResources(ctx context.Context) (DockerInventory, error) {
 	inv, err := o.deployer.HostInventory(ctx)
 	if err != nil {

@@ -91,14 +91,14 @@ func TestNewRefusesInvalidHome(t *testing.T) {
 	}
 }
 
-// TestTableHome reads the home id out of a Heracles table name, the legacy
-// table as home "", and refuses every other name.
+// TestTableHome reads the home id out of a Heracles table name and
+// refuses every other name.
 func TestTableHome(t *testing.T) {
 	cases := map[string]struct {
 		home string
 		ok   bool
 	}{
-		"heracles":          {"", true},
+		"heracles":          {"", false},
 		"heracles-ab12cd34": {"ab12cd34", true},
 		"heracles-":         {"", false},
 		"heracles-AB":       {"", false},
@@ -313,7 +313,7 @@ func TestTeardown(t *testing.T) {
 }
 
 // TestReset drops the client's table in every family that has one, keeps
-// other homes' and the legacy table, skips absent tables, and drops nothing
+// other homes' tables, skips absent tables, and drops nothing
 // when the ruleset cannot be read.
 func TestReset(t *testing.T) {
 	t.Run("drops only its own table", func(t *testing.T) {
@@ -321,7 +321,6 @@ func TestReset(t *testing.T) {
 		k.seed(forwardChain, mustTag(t, "s1"))
 		k.seed(input6Chain, mustTag(t, "s1"))
 		k.seedIn(TableName("other"), forwardChain, mustTag(t, "s1"))
-		k.seedIn(legacyTable, forwardChain, mustTag(t, "s1"))
 		k.tables[fakeTable{byte(nft.TableFamilyIPv4), "docker"}] = true
 		if err := k.client(t, true).Reset(quietCtx()); err != nil {
 			t.Fatalf("Reset: %v", err)
@@ -329,7 +328,6 @@ func TestReset(t *testing.T) {
 		want := map[fakeTable]bool{
 			{byte(nft.TableFamilyIPv4), "docker"}:           true,
 			{byte(nft.TableFamilyIPv4), TableName("other")}: true,
-			{byte(nft.TableFamilyIPv4), legacyTable}:        true,
 		}
 		if !reflect.DeepEqual(k.tables, want) {
 			t.Fatalf("tables after Reset = %v, want %v", k.tables, want)
@@ -362,8 +360,7 @@ func TestReset(t *testing.T) {
 	})
 }
 
-// TestDropStale drops the tables of gone homes, the legacy one included,
-// that still hold a Heracles rule, and keeps its own table, live homes'
+// TestDropStale drops the tables of gone homes that still hold a Heracles rule, and keeps its own table, live homes'
 // tables, empty or foreign-tagged ones and non-Heracles tables.
 func TestDropStale(t *testing.T) {
 	k := newFakeKernel()
@@ -373,7 +370,6 @@ func TestDropStale(t *testing.T) {
 	k.seedIn(TableName("live"), forwardChain, mustTag(t, "s1"))
 	k.seedIn(TableName("empty"), forwardChain)
 	k.seedIn(TableName("other"), forwardChain, userdata.AppendString(nil, userdata.TypeComment, "not heracles"))
-	k.seedIn(legacyTable, bridgeChain, mustTag(t, "old"))
 	k.seedIn("docker", forwardChain, mustTag(t, "s1"))
 	var asked []string
 	live := func(home string) bool {
@@ -384,8 +380,8 @@ func TestDropStale(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DropStale: %v", err)
 	}
-	if n != 3 {
-		t.Fatalf("DropStale dropped %d tables, want 3 (gone in two families, legacy)", n)
+	if n != 2 {
+		t.Fatalf("DropStale dropped %d tables, want 2 (gone in two families)", n)
 	}
 	want := map[fakeTable]bool{
 		{byte(nft.TableFamilyIPv4), testTable}:          true,
@@ -408,13 +404,13 @@ func TestDropStaleFailures(t *testing.T) {
 	gone := func(string) bool { return false }
 	for _, msg := range []uint16{unix.NFT_MSG_GETTABLE, unix.NFT_MSG_GETCHAIN, unix.NFT_MSG_GETRULE, unix.NFT_MSG_DELTABLE} {
 		k := newFakeKernel()
-		k.seedIn(legacyTable, forwardChain, mustTag(t, "old"))
+		k.seedIn(TableName("gone"), forwardChain, mustTag(t, "old"))
 		k.fail[msg] = unix.EIO
 		if _, err := k.client(t, true).DropStale(quietCtx(), gone); err == nil {
 			t.Errorf("DropStale with message %d failing = nil, want an error", msg)
 		}
 		if len(k.tables) != 1 {
-			t.Errorf("tables = %v after message %d failed, want the legacy table kept", k.tables, msg)
+			t.Errorf("tables = %v after message %d failed, want the table kept", k.tables, msg)
 		}
 	}
 	k := newFakeKernel()

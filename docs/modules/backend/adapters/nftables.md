@@ -120,7 +120,7 @@ sequenceDiagram
 
 Each Heracles instance (one per home, see `deployment.HomeID`) keeps its rules in its own `heracles-<home>` tables. A netfilter hook runs every base chain registered on it, table by table, and a drop in any of them is final, so two homes' rules never interfere: each one's rules match only its own scenario subnets and bridges, which the daemon never hands to two live networks at once. Within a table, rules are still found by their `heracles:<scenario id>` comment, so two homes may both run a scenario named `demo`.
 
-A table whose home is gone (the home was deleted or moved, or an older binary's legacy `heracles` table, read as home `""`) is a hazard: its subnets may be handed to a new network, which its drops would then filter. `DropStale` runs at startup after the instance's own sweep: for each family, it drops every Heracles table of another home that `live` reports gone and that still holds a rule tagged `heracles:`. `cmd/heracles` passes the Docker census as `live`: a home is live while it owns any labelled container or scenario network, and every deploy creates the network before it installs any rule. An empty table, or one whose home is live, is kept. A table that another instance starts filling between the census and the drop would lose its rules until that instance's next apply; the window is a few milliseconds at one instance's startup.
+A table whose home is gone (the home was deleted or moved) is a hazard: its subnets may be handed to a new network, which its drops would then filter. `DropStale` runs at startup after the instance's own sweep: for each family, it drops every Heracles table of another home that `live` reports gone and that still holds a rule tagged `heracles:`. `cmd/heracles` passes the homes `docker.Client.LiveHomes` lists as `live`: a home is live while it owns any labelled container or scenario network, and every deploy creates the network before it installs any rule. An empty table, or one whose home is live, is kept. A table that another instance starts filling between the listing and the drop would lose its rules until that instance's next apply; the window is a few milliseconds at one instance's startup.
 
 ### Probe
 
@@ -134,7 +134,7 @@ A table whose home is gone (the home was deleted or moved, or an older binary's 
 
 ## Invariants and errors
 
-- Each operation is serialized on the client and sent as one kernel batch: it applies whole or not at all.
+- Each operation is serialized on the client and sent as one kernel batch: it applies whole or not at all. The socket's buffers hold 16 MiB, for the kernel's answers to a batch of thousands of rules.
 - A failed apply leaves the ruleset unchanged, including the scenario's previous rules.
 - Rules are found by their `heracles:<id>` comment in the client's own table only; another scenario's rules, another home's tables (except a gone home's, through `DropStale`), and other tools' rules, are never touched.
 - `New` refuses a home id that is not 1 to 32 lowercase letters and digits, so a table name always reads back to its home.
@@ -145,5 +145,5 @@ A table whose home is gone (the home was deleted or moved, or an older binary's 
 ## Tests
 
 - T1 (`rules_test.go`): every expression builder, `ParseDestination`, grant validation, the exact rule lists per chain, and the comment tag.
-- T2 (`client_test.go`, with the in-memory kernel of `fakekernel_test.go` behind `nft.WithTestDial`): probe, apply, replace, teardown, reset (only the own table goes) and `DropStale` (gone homes and the legacy table with Heracles rules go; live, empty, foreign-tagged and non-Heracles tables stay), including read failures and rejected batches, without root; `tableHome` and `New`'s home validation.
+- T2 (`client_test.go`, with the in-memory kernel of `fakekernel_test.go` behind `nft.WithTestDial`): probe, apply, replace, teardown, reset (only the own table goes) and `DropStale` (gone homes' tables with Heracles rules go; live, empty, foreign-tagged and non-Heracles tables stay), including read failures and rejected batches, without root; `tableHome` and `New`'s home validation.
 - T4 (`client_integration_test.go`, `egress_integration_test.go`, `-tags integration`, root): the rules in a real kernel, and real packets through a bridge: a granted node gets out, an ungranted one does not, a forged source is dropped; two homes' tables with the same scenario id survive each other's `Reset`, and `DropStale` removes a gone home's. The tests use their own home ids (`itest`, `itestother`), so they never touch a running instance's table.

@@ -1,28 +1,19 @@
 package host
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 
 	"heracles/backend/logging"
-)
 
-// Route flags shared by /proc/net/route and /proc/net/ipv6_route.
-const (
-	// rtfUp marks a usable route.
-	rtfUp = 0x0001
-	// rtfReject marks an unreachable route, such as the kernel's IPv6 default on lo.
-	rtfReject = 0x0200
+	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 )
 
 // InterfaceExists reports whether the host has a network interface by this
@@ -129,74 +120,65 @@ func (p *Probe) InterfaceForAddress(ctx context.Context, ip string) (string, err
 	return "", nil
 }
 
-// DefaultRouteInterfaces returns every interface carrying an up IPv4 or IPv6
-// default route, in table order without duplicates; none is an empty list. A
-// host without IPv6 has no IPv6 table, which is not an error.
-func (p *Probe) DefaultRouteInterfaces(ctx context.Context) ([]string, error) {
-	v4, err := parseFile(p.paths.procRoute, parseIPv4DefaultRoutes)
-	if err != nil {
-		return nil, err
-	}
-	v6, err := parseFile(p.paths.procIPv6Route, parseIPv6DefaultRoutes)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
+// routeDumpAttempts bounds how often listDefaultRoutes re-reads a routing
+// table that changed while it was read.
+const routeDumpAttempts = 5
 
-	// Merge the IPv6 uplinks after the IPv4 ones, once each
-	ifaces := v4
-	for _, name := range v6 {
-		if !slices.Contains(ifaces, name) {
-			ifaces = append(ifaces, name)
+// listDefaultRoutes lists the unicast default routes of family in the main
+// table; a table that keeps changing while it is read is an error, since a
+// partial list may miss an uplink.
+func listDefaultRoutes(family int) ([]netlink.Route, error) {
+	filter := &netlink.Route{Type: unix.RTN_UNICAST}
+	var routes []netlink.Route
+	var err error
+	for range routeDumpAttempts {
+		routes, err = netlink.RouteListFiltered(family, filter, netlink.RT_FILTER_TYPE|netlink.RT_FILTER_DST)
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			return routes, err
+		}
+	}
+	return nil, err
+}
+
+// interfaceName returns the name of the interface of index.
+func interfaceName(index int) (string, error) {
+	iface, err := net.InterfaceByIndex(index)
+	if err != nil {
+		return "", fmt.Errorf("find interface %d: %w", index, err)
+	}
+	return iface.Name, nil
+}
+
+// DefaultRouteInterfaces returns every interface carrying an IPv4 or IPv6
+// default route, every next hop of a multipath one included, without
+// duplicates; none is an empty list.
+func (p *Probe) DefaultRouteInterfaces(ctx context.Context) ([]string, error) {
+	var ifaces []string
+	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
+		routes, err := p.defaultRoutes(family)
+		if err != nil {
+			return nil, fmt.Errorf("read default routes: %w", err)
+		}
+		for _, route := range routes {
+			// A multipath route names its interfaces in its next hops alone
+			links := []int{route.LinkIndex}
+			if len(route.MultiPath) > 0 {
+				links = links[:0]
+				for _, hop := range route.MultiPath {
+					links = append(links, hop.LinkIndex)
+				}
+			}
+			for _, link := range links {
+				name, err := p.linkName(link)
+				if err != nil {
+					return nil, err
+				}
+				if !slices.Contains(ifaces, name) {
+					ifaces = append(ifaces, name)
+				}
+			}
 		}
 	}
 	logging.Trace(ctx, nil, "read default route interfaces", "ifaces", ifaces)
 	return ifaces, nil
-}
-
-// parseIPv4DefaultRoutes returns the interfaces of the up default routes
-// (0.0.0.0/0) in a /proc/net/route stream, without duplicates.
-func parseIPv4DefaultRoutes(r io.Reader) ([]string, error) {
-	const ifaceCol, destCol, flagsCol, maskCol = 0, 1, 3, 7
-	return scanDefaultRoutes(r, func(fields []string) (string, bool) {
-		if len(fields) <= maskCol || fields[destCol] != "00000000" || fields[maskCol] != "00000000" {
-			return "", false
-		}
-		return fields[ifaceCol], routeUsable(fields[flagsCol])
-	})
-}
-
-// parseIPv6DefaultRoutes returns the interfaces of the up, non-reject default
-// routes (::/0) in a /proc/net/ipv6_route stream, without duplicates.
-func parseIPv6DefaultRoutes(r io.Reader) ([]string, error) {
-	const destCol, prefixCol, flagsCol, ifaceCol = 0, 1, 8, 9
-	return scanDefaultRoutes(r, func(fields []string) (string, bool) {
-		if len(fields) <= ifaceCol || fields[destCol] != strings.Repeat("0", 32) || fields[prefixCol] != "00" {
-			return "", false
-		}
-		return fields[ifaceCol], routeUsable(fields[flagsCol])
-	})
-}
-
-// scanDefaultRoutes collects, without duplicates, the interface match returns
-// for each line of a routing table it accepts.
-func scanDefaultRoutes(r io.Reader, match func(fields []string) (string, bool)) ([]string, error) {
-	var ifaces []string
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
-		iface, ok := match(strings.Fields(scanner.Text()))
-		if ok && !slices.Contains(ifaces, iface) {
-			ifaces = append(ifaces, iface)
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("read routing table: %w", err)
-	}
-	return ifaces, nil
-}
-
-// routeUsable reports whether a hex flags column marks a route up and not
-// rejecting; an unparsable column is not usable.
-func routeUsable(flags string) bool {
-	v, err := strconv.ParseUint(flags, 16, 32)
-	return err == nil && v&rtfUp != 0 && v&rtfReject == 0
 }

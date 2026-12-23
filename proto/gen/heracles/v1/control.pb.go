@@ -3943,7 +3943,7 @@ type DockerNetworkInfo struct {
 	InUse bool `protobuf:"varint,7,opt,name=in_use,json=inUse,proto3" json:"in_use,omitempty"`
 	// home_id is the home id of the Heracles instance that created the
 	// network (its heracles.home label); empty for a network without that
-	// label, such as a legacy one an older binary made.
+	// label.
 	HomeId string `protobuf:"bytes,8,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
 	// this_home reports whether home_id is the answering instance's own.
 	ThisHome      bool `protobuf:"varint,9,opt,name=this_home,json=thisHome,proto3" json:"this_home,omitempty"`
@@ -4126,8 +4126,7 @@ type DockerContainerInfo struct {
 	Node string `protobuf:"bytes,10,opt,name=node,proto3" json:"node,omitempty"`
 	// home_id is the home id of the Heracles instance that created the
 	// container (its heracles.home label); empty for a container without that
-	// label, such as a legacy one an older binary made. Instances of other
-	// homes share the daemon: their containers are theirs to sweep.
+	// label. Instances of other homes share the daemon: their containers are theirs to sweep.
 	HomeId string `protobuf:"bytes,11,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
 	// this_home reports whether home_id is the answering instance's own.
 	ThisHome      bool `protobuf:"varint,12,opt,name=this_home,json=thisHome,proto3" json:"this_home,omitempty"`

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,9 +171,9 @@ type fakeResource struct {
 // it removes the ones a sweep matches, records which sweeps ran, and fails
 // a step when told to.
 type fakeStaleState struct {
-	containers, networks                []fakeResource
-	containerErr, networkErr, censusErr error
-	calls                               []string
+	containers, networks               []fakeResource
+	containerErr, networkErr, homesErr error
+	calls                              []string
 }
 
 // matches reports whether r carries every one of labels, an empty value
@@ -216,20 +217,17 @@ func (f *fakeStaleState) RemoveNetworksByLabels(_ context.Context, labels map[st
 	return sweep(&f.networks, labels), f.networkErr
 }
 
-// HomeCensus counts what is left by home label.
-func (f *fakeStaleState) HomeCensus(context.Context) (docker.HomeCensus, error) {
-	f.calls = append(f.calls, "census")
-	if f.censusErr != nil {
-		return docker.HomeCensus{}, f.censusErr
+// LiveHomes returns the homes that own what is left.
+func (f *fakeStaleState) LiveHomes(context.Context) (map[string]bool, error) {
+	f.calls = append(f.calls, "homes")
+	if f.homesErr != nil {
+		return nil, f.homesErr
 	}
-	census := docker.HomeCensus{Containers: map[string]int{}, Networks: map[string]int{}}
-	for _, r := range f.containers {
-		census.Containers[r.labels[docker.HomeLabel]]++
+	homes := map[string]bool{}
+	for _, r := range slices.Concat(f.containers, f.networks) {
+		homes[r.labels[docker.HomeLabel]] = true
 	}
-	for _, r := range f.networks {
-		census.Networks[r.labels[docker.HomeLabel]]++
-	}
-	return census, nil
+	return homes, nil
 }
 
 // ids are the ids of resources, in order.
@@ -273,66 +271,62 @@ const (
 	otherHome = "bbbb2222"
 )
 
-// twoHomesAndLegacy is a daemon holding containers and networks of this
-// home, of another home and of an older binary (no home label).
-func twoHomesAndLegacy() fakeStaleState {
+// twoHomes is a daemon holding containers and networks of this home and of
+// another.
+func twoHomes() fakeStaleState {
 	return fakeStaleState{
 		containers: []fakeResource{
 			{"mine-plc", map[string]string{docker.HomeLabel: mineHome, docker.ScenarioLabel: "demo", docker.NodeLabel: "plc"}},
 			{"other-plc", map[string]string{docker.HomeLabel: otherHome, docker.ScenarioLabel: "demo", docker.NodeLabel: "plc"}},
-			{"legacy-plc", map[string]string{docker.ScenarioLabel: "demo", docker.NodeLabel: "plc"}},
 		},
 		networks: []fakeResource{
 			{"mine-net", map[string]string{docker.HomeLabel: mineHome, docker.ScenarioLabel: "demo", docker.NetworkLabel: "scenario"}},
 			{"other-net", map[string]string{docker.HomeLabel: otherHome, docker.ScenarioLabel: "demo", docker.NetworkLabel: "scenario"}},
-			{"legacy-net", map[string]string{docker.ScenarioLabel: "demo", docker.NetworkLabel: "scenario"}},
 		},
 	}
 }
 
 // TestReconcileStaleStateSweepsOnlyItsHome checks the sweep removes this
-// home's containers and networks alone, keeps another home's and the legacy
-// ones with one warning counting the latter, resets its own firewall table,
+// home's containers and networks alone, keeps another home's, resets its own firewall table,
 // and lets DropStale drop the tables of homes that own nothing any more.
 func TestReconcileStaleStateSweepsOnlyItsHome(t *testing.T) {
 	var logs bytes.Buffer
 	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
-	state := twoHomesAndLegacy()
-	fw := &fakeFirewall{probeHomes: []string{mineHome, otherHome, "", "cccc3333"}, dropCount: 1}
+	state := twoHomes()
+	fw := &fakeFirewall{probeHomes: []string{mineHome, otherHome, "cccc3333"}, dropCount: 1}
 	if err := reconcileStaleState(ctx, mineHome, &state, fw); err != nil {
 		t.Fatalf("reconcileStaleState: %v", err)
 	}
-	if got := ids(state.containers); got != "other-plc,legacy-plc" {
-		t.Errorf("containers left = %q, want another home's and the legacy one", got)
+	if got := ids(state.containers); got != "other-plc" {
+		t.Errorf("containers left = %q, want another home's", got)
 	}
-	if got := ids(state.networks); got != "other-net,legacy-net" {
-		t.Errorf("networks left = %q, want another home's and the legacy one", got)
+	if got := ids(state.networks); got != "other-net" {
+		t.Errorf("networks left = %q, want another home's", got)
 	}
 	if !fw.reset || !fw.dropped {
 		t.Fatalf("firewall reset %v, stale tables dropped %v; want both", fw.reset, fw.dropped)
 	}
-	// Its own home is swept, so only the other home and legacy stay live
-	if got := strings.Join(fw.live, ","); got != otherHome+"," {
-		t.Errorf("live homes = %q, want the other home and legacy", got)
+	// Its own home is swept, so only the other home stays live
+	if got := strings.Join(fw.live, ","); got != otherHome {
+		t.Errorf("live homes = %q, want the other home", got)
 	}
 	out := logs.String()
 	for _, want := range []string{
 		"removed stale containers left by a previous run", "home=" + mineHome,
 		"removed stale scenario networks left by a previous run",
-		"level=WARN", "without a home label", "containers=1", "networks=1", "docker network rm",
 		"dropped the firewall tables of instances that left nothing running",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("logs %q lack %q", out, want)
 		}
 	}
-	if strings.Count(out, "level=WARN") != 1 {
-		t.Errorf("logs %q, want exactly one warning", out)
+	if strings.Contains(out, "level=WARN") {
+		t.Errorf("logs %q, want no warning", out)
 	}
 }
 
 // TestReconcileStaleState checks the container sweep is the only step that
-// fails startup (and stops the others), and that the network, census and
+// fails startup (and stops the others), and that the network, homes and
 // firewall steps only warn, each outcome logged on ctx's logger.
 func TestReconcileStaleState(t *testing.T) {
 	mine := func() fakeStaleState {
@@ -354,12 +348,12 @@ func TestReconcileStaleState(t *testing.T) {
 		{
 			name:      "sweeps everything of its home",
 			state:     mine(),
-			wantCalls: "containers,networks,census", wantReset: true, wantDrop: true,
+			wantCalls: "containers,networks,homes", wantReset: true, wantDrop: true,
 			wantLogs: []string{"removed stale containers left by a previous run", "count=2", "removed stale scenario networks left by a previous run", "count=1"},
 		},
 		{
 			name:      "nothing left behind logs nothing",
-			wantCalls: "containers,networks,census", wantReset: true, wantDrop: true,
+			wantCalls: "containers,networks,homes", wantReset: true, wantDrop: true,
 		},
 		{
 			name:      "container sweep failure aborts",
@@ -371,15 +365,15 @@ func TestReconcileStaleState(t *testing.T) {
 			name:      "network and firewall failures only warn",
 			state:     fakeStaleState{networks: mine().networks, networkErr: errors.New("network busy")},
 			fw:        fakeFirewall{resetErr: errors.New("nft down"), dropErr: errors.New("nft refused")},
-			wantCalls: "containers,networks,census", wantReset: true, wantDrop: true,
+			wantCalls: "containers,networks,homes", wantReset: true, wantDrop: true,
 			wantLogs: []string{"could not remove every stale scenario network", "removed=1", "could not reset stale scenario firewall rules", "nft down",
 				"could not drop the firewall tables", "nft refused"},
 		},
 		{
-			name:      "census failure keeps other tables",
-			state:     fakeStaleState{censusErr: errors.New("list failed")},
-			wantCalls: "containers,networks,census", wantReset: true,
-			wantLogs: []string{"could not count other instances' resources", "list failed"},
+			name:      "unknown homes keep the other tables",
+			state:     fakeStaleState{homesErr: errors.New("list failed")},
+			wantCalls: "containers,networks,homes", wantReset: true,
+			wantLogs: []string{"could not list the other instances' resources", "list failed"},
 		},
 	}
 	for _, c := range cases {

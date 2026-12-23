@@ -1587,8 +1587,7 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 
 // TestListDockerResources checks every kind of the adapter's inventory is
 // mapped field by field, each container, volume and network telling this
-// instance's home from another home's and from a legacy resource without a
-// home, and a failure is surfaced rather than presented as an empty host.
+// instance's home from another home's, and a failure is surfaced rather than presented as an empty host.
 func TestListDockerResources(t *testing.T) {
 	root := t.TempDir()
 	dep := &recordingDeployer{}
