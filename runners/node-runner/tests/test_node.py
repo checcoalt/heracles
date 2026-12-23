@@ -39,6 +39,7 @@ from runner.runtimes.fmu import FmuPlant
 from runner.runtimes.hil import HilPlant
 from runner.runtimes.plant import PlantSim
 from runner.runtimes.plc import PlcScan
+from runner.runtimes.stepper import Stepper
 from runner.spec import ProtocolBinding, load
 
 #: A valid logging block, required by every well-shaped spec fixture below.
@@ -917,16 +918,13 @@ def test_run_tears_down_stacks_when_bus_connect_fails() -> None:
     assert bus.closed
 
 
-class _FakeStepper:
+class _FakeStepper(Stepper):
     """A stepper double recording `close`, optionally failing its `step`."""
 
     def __init__(self, *, fail_step: Exception | None = None) -> None:
+        super().__init__(1)
         self._fail_step = fail_step
         self.closed = False
-
-    @property
-    def dt(self) -> float:
-        return 0.001
 
     def step(self) -> None:
         if self._fail_step is not None:
@@ -1125,12 +1123,8 @@ class _RecordingStepper(_FakeStepper):
 
     def __init__(self, dt: float) -> None:
         super().__init__()
-        self._dt = dt
+        self.dt = dt
         self.steps: list[int] = []
-
-    @property
-    def dt(self) -> float:
-        return self._dt
 
     def step(self) -> None:
         self.steps.append(time.monotonic_ns())
@@ -1164,15 +1158,12 @@ def _timed_runtime(clock: _SteppedClock, work_ms: list[int]) -> NodeRuntime:
     work = iter(work_ms)
 
     class _TimedStepper(_FakeStepper):
-        @property
-        def dt(self) -> float:
-            return 0.1
-
         def step(self) -> None:
             clock.now_ns += next(work) * _MS
 
     runtime = NodeRuntime(load(json.dumps(_IDLE_JSON)))
     runtime._stepper = _TimedStepper()
+    runtime._stepper.dt = 0.1
     runtime._bus = _FakeBus()  # type: ignore[assignment]
     runtime._stop = clock  # type: ignore[assignment]
     return runtime

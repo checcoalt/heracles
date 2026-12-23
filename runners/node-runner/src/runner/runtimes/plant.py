@@ -27,7 +27,7 @@ from typing import cast
 
 from runner.process_memory import ProcessMemory, SignalValue
 from runner.runtimes.script import check_declared, declared_names, failure, load_script
-from runner.runtimes.stepper import dt_seconds
+from runner.runtimes.stepper import Stepper
 
 #: The model's interface: state given to a fresh model, its derivatives, and
 #: what its sensors measure.
@@ -112,14 +112,12 @@ def _numbers(function: str, call: Callable[[], Mapping[str, float]]) -> dict[str
         raise ModelError(message) from error
 
 
-class PlantSim:
+class PlantSim(Stepper):
     """A fixed-step integrator: advance a model against process memory each step.
 
     Each ``step`` reads the actuators, integrates the state one ``dt`` of
     ``step_ms / 1000`` seconds with forward Euler and writes the sensors back.
     Identical updates require identical model state, behavior, and input samples.
-    Driving ``step`` at the wall-clock cadence is the assembling runtime's concern, not the
-    integrator's.
     """
 
     def __init__(
@@ -134,20 +132,19 @@ class PlantSim:
         """Wire the integrator to its model, memory, and I/O at a fixed ``step_ms``.
 
         Raises:
-            ValueError: if ``step_ms`` is not positive.
             ModelError: if the script's ``SENSORS`` or ``ACTUATORS`` differ
                 from the wiring, or its ``outputs()`` does not return exactly
                 ``SENSORS`` (every wired sensor, for a legacy script), so a
                 misnamed sensor fails at start rather than publishing a
                 silent zero.
         """
+        super().__init__(step_ms)
         check_declared(model.sensors, sensors, "SENSORS", "plant script", ModelError)
         check_declared(model.actuators, actuators, "ACTUATORS", "plant script", ModelError)
         self._model = model
         self._memory = memory
         self._sensors = sensors
         self._actuators = actuators
-        self._dt = dt_seconds(step_ms)
         self._state = model.initial()
         measured = model.outputs(dict(self._state), self._inputs())
         missing = [name for name in sensors if name not in measured]
@@ -163,7 +160,7 @@ class PlantSim:
         inputs = self._inputs()
         rates = self._model.derivatives(dict(self._state), inputs)
         for name, rate in rates.items():
-            self._state[name] = self._state.get(name, 0.0) + self._dt * rate
+            self._state[name] = self._state.get(name, 0.0) + self.dt * rate
         self._publish(self._model.outputs(dict(self._state), inputs))
 
     def _inputs(self) -> dict[str, float]:
@@ -181,14 +178,6 @@ class PlantSim:
                 raise ModelError(f"plant script's outputs() no longer returns sensor {name!r}")
             value: SignalValue = measured[name]
             self._memory.write(name, value)
-
-    def close(self) -> None:
-        """Release what the integrator holds: nothing but its own state."""
-
-    @property
-    def dt(self) -> float:
-        """The fixed integration step in seconds taken each ``step``."""
-        return self._dt
 
 
 def _require(namespace: dict[str, object], name: str) -> object:

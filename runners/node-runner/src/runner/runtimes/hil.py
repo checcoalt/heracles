@@ -19,7 +19,7 @@ from typing import Protocol
 import serial
 
 from runner.process_memory import ProcessMemory
-from runner.runtimes.stepper import MS_PER_SECOND, dt_seconds
+from runner.runtimes.stepper import MS_PER_SECOND, Stepper
 
 #: The line terminator every frame ends with, per the protocol.
 _EOL = "\n"
@@ -198,12 +198,11 @@ class HilLink:
         return rest
 
 
-class HilPlant:
+class HilPlant(Stepper):
     """A plant stepped by a real board: exchange once per fixed step.
 
     Constructing it performs the handshake, so a mismatched or absent board
-    fails at node startup rather than mid-run. Driving ``step`` at the wall-clock
-    cadence is the assembling runtime's concern, as it is for `PlantSim`.
+    fails at node startup rather than mid-run.
     """
 
     def __init__(
@@ -226,18 +225,15 @@ class HilPlant:
         started.
 
         Raises:
-            ValueError: if step_ms or handshake_timeout_ms is not positive.
             HilError: if the firmware's declared signals do not match the
                 scenario's.
         """
-        if handshake_timeout_ms <= 0:
-            raise ValueError(f"handshake_timeout_ms must be positive, got {handshake_timeout_ms}")
+        super().__init__(step_ms)
         self._link = link
         self._memory = memory
         self._device = device
         self._sensors = sensors
         self._actuators = actuators
-        self._dt = dt_seconds(step_ms)
 
         declared_sensors, declared_actuators = link.identify(handshake_timeout_ms / MS_PER_SECOND)
         _match(device, "sensor", declared_sensors, sensors)
@@ -250,18 +246,13 @@ class HilPlant:
             HilError: if the exchange fails; see `HilLink.exchange`.
         """
         inputs = {name: float(self._memory.get(name, 0.0)) for name in self._actuators}
-        sample = self._link.exchange(inputs, self._sensors, self._dt)
+        sample = self._link.exchange(inputs, self._sensors, self.dt)
         for name, value in sample.items():
             self._memory.write(name, value)
 
     def close(self) -> None:
         """Release the link to the board."""
         self._link.close()
-
-    @property
-    def dt(self) -> float:
-        """The fixed step in seconds between two exchanges."""
-        return self._dt
 
 
 def read_frame(read: Callable[[float], bytes], timeout: float) -> str:

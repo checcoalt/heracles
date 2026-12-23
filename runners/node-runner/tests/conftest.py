@@ -38,6 +38,21 @@ _MODEL_DESCRIPTION = (
     '    <ScalarVariable name="level" valueReference="1" causality="output" initial="exact">\n'
     '      <Real start="2.0"/>\n'
     "    </ScalarVariable>\n"
+    '    <ScalarVariable name="mode" valueReference="0" causality="input">\n'
+    "      <Integer/>\n"
+    "    </ScalarVariable>\n"
+    '    <ScalarVariable name="next_mode" valueReference="1" causality="output">\n'
+    "      <Enumeration/>\n"
+    "    </ScalarVariable>\n"
+    '    <ScalarVariable name="valve" valueReference="0" causality="input">\n'
+    "      <Boolean/>\n"
+    "    </ScalarVariable>\n"
+    '    <ScalarVariable name="valve_shut" valueReference="1" causality="output">\n'
+    "      <Boolean/>\n"
+    "    </ScalarVariable>\n"
+    '    <ScalarVariable name="label" valueReference="0" causality="output">\n'
+    "      <String/>\n"
+    "    </ScalarVariable>\n"
     "  </ModelVariables>\n"
     "</fmiModelDescription>\n"
 )
@@ -63,7 +78,7 @@ def tank_fmu(tmp_path: Path, _tank_shared_library: Path) -> Path:
 
     The same model as `_TANK` in test_runtimes_plant.py: initial ``level`` 2.0,
     ``level' = inflow - 1.0``, exposed as an ``inflow`` input and a ``level``
-    output.
+    output, plus integer and boolean variables with the same value references.
     """
     from fmpy import platform, sharedLibraryExtension
 

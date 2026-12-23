@@ -88,12 +88,6 @@ def test_handshake_uses_the_configured_window_not_the_step() -> None:
     assert channel.timeouts[1] == pytest.approx(0.05)
 
 
-def test_rejects_a_non_positive_handshake_timeout() -> None:
-    """A zero startup window would fail every board; it is refused up front."""
-    with pytest.raises(ValueError, match="handshake_timeout_ms"):
-        _plant([_IDENTIFY], handshake_timeout_ms=0)
-
-
 def test_handshake_rejects_a_mismatched_board() -> None:
     """A board with the wrong signals stops the node instead of running."""
     with pytest.raises(HilError, match="temperature"):
@@ -199,12 +193,6 @@ def test_close_releases_the_channel() -> None:
     plant, channel, _ = _plant([_IDENTIFY])
     plant.close()
     assert channel.closed
-
-
-def test_rejects_a_non_positive_step() -> None:
-    """A step of zero would spin the loop; it is refused at construction."""
-    with pytest.raises(ValueError, match="step_ms"):
-        _plant([_IDENTIFY], step_ms=0)
 
 
 def test_read_frame_returns_a_whole_line() -> None:

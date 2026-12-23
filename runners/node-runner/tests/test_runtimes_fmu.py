@@ -59,12 +59,6 @@ def test_step_uses_fixed_dt(tank_fmu: Path) -> None:
     plant.close()
 
 
-def test_step_rejects_non_positive(tank_fmu: Path) -> None:
-    """A non-positive step is an error."""
-    with pytest.raises(ValueError, match="step_ms must be positive"):
-        FmuPlant(str(tank_fmu), ProcessMemory(), sensors=("level",), actuators=(), step_ms=0)
-
-
 def test_missing_archive_is_an_fmu_error(tmp_path: Path) -> None:
     """A path that does not resolve to an FMU archive is an FmuError."""
     with pytest.raises(FmuError, match="failed to load FMU"):
@@ -224,3 +218,28 @@ def test_an_oversized_model_description_is_refused(
             actuators=(),
             step_ms=100,
         )
+
+
+def test_each_signal_uses_the_accessors_of_its_type(tank_fmu: Path) -> None:
+    """Variables of other types sharing a value reference are not mistaken for each other."""
+    memory = ProcessMemory()
+    memory.write("inflow", 3.0)
+    memory.write("mode", 4.0)
+    memory.write("valve", True)
+    sensors = ("level", "next_mode", "valve_shut")
+    plant = FmuPlant(
+        str(tank_fmu), memory, sensors=sensors, actuators=("inflow", "mode", "valve"), step_ms=1000
+    )
+    values = memory.snapshot()
+    assert [values[name] for name in sensors] == [2.0, 1, True]
+    plant.step()
+    values = memory.snapshot()
+    assert [values[name] for name in sensors] == [4.0, 5, False]
+    assert [type(values[name]) for name in sensors] == [float, int, bool]
+    plant.close()
+
+
+def test_a_string_signal_is_an_fmu_error(tank_fmu: Path) -> None:
+    """A text variable cannot be a signal."""
+    with pytest.raises(FmuError, match="'label' is a String"):
+        FmuPlant(str(tank_fmu), ProcessMemory(), sensors=("label",), actuators=(), step_ms=100)

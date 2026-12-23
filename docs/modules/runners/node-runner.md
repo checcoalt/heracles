@@ -31,7 +31,7 @@ classDiagram
         stop()
     }
     class Stepper {
-        <<protocol>>
+        <<abstract>>
         dt
         step()
         close()
@@ -157,7 +157,8 @@ Every part is released however `run` ends, and a failing release is a WARN line,
   of `outputs()`, and extra keys are allowed.
 - **plant, fmu:** `FmuPlant` runs an FMI 2.0 co-simulation unit through fmpy (`runtimes/fmu.py`).
   The model description (at most 64 MiB) is read with the standard library's XML parser rather
-  than fmpy's reader, which imports lxml.
+  than fmpy's reader, which imports lxml. A signal is a Real, Integer, Enumeration or Boolean
+  variable and keeps its type in process memory; a String is refused at startup.
 - **plant, device:** `HilPlant` writes the actuators to a real board on `/dev/heracles-hil` and reads
   its sensors back, one line exchange per step at 115200 baud, frames capped at 512 bytes
   (`runtimes/hil.py`).

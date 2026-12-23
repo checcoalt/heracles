@@ -19,7 +19,8 @@ from fmpy import extract
 from fmpy.fmi2 import FMU2Slave
 
 from runner.process_memory import ProcessMemory, SignalValue
-from runner.runtimes.stepper import dt_seconds
+from runner.protocols.base import saturate
+from runner.runtimes.stepper import Stepper
 
 
 class FmuError(Exception):
@@ -29,14 +30,29 @@ class FmuError(Exception):
 #: The largest model description read, in bytes.
 MAX_MODEL_DESCRIPTION_BYTES = 64 * 1024 * 1024
 
+#: The FMI types a signal may have. Each has its own value references, except
+#: an Enumeration, which is read and written as an Integer.
+_SIGNAL_TYPES = frozenset({"Real", "Integer", "Enumeration", "Boolean"})
+
+#: The range of an FMI 2.0 Integer.
+_INT_MIN, _INT_MAX = -(2**31), 2**31 - 1
+
+
+@dataclass(frozen=True)
+class Variable:
+    """An FMU variable: its FMI type and its value reference within that type."""
+
+    fmi_type: str
+    ref: int
+
 
 @dataclass(frozen=True)
 class ModelDescription:
-    """What the slave needs from ``modelDescription.xml``: its identity and value references."""
+    """What the slave needs from ``modelDescription.xml``: its identity and variables."""
 
     guid: str
     model_identifier: str
-    value_refs: dict[str, int]
+    variables: dict[str, Variable]
 
 
 def read_model_description(unzip_dir: str) -> ModelDescription:
@@ -65,17 +81,18 @@ def read_model_description(unzip_dir: str) -> ModelDescription:
     guid = root.get("guid")
     if not guid:
         raise FmuError("the model description has no guid")
-    value_refs: dict[str, int] = {}
+    variables: dict[str, Variable] = {}
     for variable in root.iterfind("ModelVariables/ScalarVariable"):
         name, reference = variable.get("name"), variable.get("valueReference", "")
         if not name or not reference.isdigit():
             raise FmuError(f"variable {name!r} has no valueReference")
-        value_refs[name] = int(reference)
-    return ModelDescription(guid, co_simulation.get("modelIdentifier", ""), value_refs)
+        fmi_type = next((child.tag for child in variable if child.tag != "Annotations"), "")
+        variables[name] = Variable(fmi_type, int(reference))
+    return ModelDescription(guid, co_simulation.get("modelIdentifier", ""), variables)
 
 
 class FmuModel:
-    """A loaded FMI 2.0 co-simulation slave: its value references and I/O calls.
+    """A loaded FMI 2.0 co-simulation slave: its variables and I/O calls.
 
     It unzips the FMU into a private temporary directory, which `close` removes.
     """
@@ -91,7 +108,7 @@ class FmuModel:
         try:
             extract(path, unzipdir=self._unzip_dir)
             description = read_model_description(self._unzip_dir)
-            self._value_refs = description.value_refs
+            self._variables = description.variables
             self._fmu = FMU2Slave(
                 guid=description.guid,
                 modelIdentifier=description.model_identifier,
@@ -113,27 +130,44 @@ class FmuModel:
             self.close()
             raise FmuError(f"failed to initialize FMU {path!r}: {error}") from error
 
-    def value_refs(self, names: tuple[str, ...]) -> list[int]:
-        """Return the value references for ``names``.
+    def signals(self, names: tuple[str, ...]) -> dict[str, Variable]:
+        """Return the variable behind each of ``names``.
 
         Raises:
-            FmuError: if a name is not a variable the FMU declares.
+            FmuError: if a name is not a variable the FMU declares, or its type
+                is not one a signal may have (a String).
         """
-        try:
-            return [self._value_refs[name] for name in names]
-        except KeyError as error:
-            raise FmuError(f"FMU does not declare variable {error.args[0]!r}") from error
+        found: dict[str, Variable] = {}
+        for name in names:
+            variable = self._variables.get(name)
+            if variable is None:
+                raise FmuError(f"FMU does not declare variable {name!r}")
+            if variable.fmi_type not in _SIGNAL_TYPES:
+                raise FmuError(f"FMU variable {name!r} is a {variable.fmi_type}, not a signal")
+            found[name] = variable
+        return found
 
-    def set_real(self, refs: list[int], values: list[float]) -> None:
-        """Write real-valued inputs into the FMU before a step."""
-        if refs:
-            self._fmu.setReal(refs, values)
+    def write(self, variable: Variable, value: SignalValue) -> None:
+        """Write an input into the FMU before a step, as the variable's own type."""
+        match variable.fmi_type:
+            case "Real":
+                self._fmu.setReal([variable.ref], [float(value)])
+            case "Boolean":
+                self._fmu.setBoolean([variable.ref], [bool(value)])
+            case _:
+                self._fmu.setInteger([variable.ref], [saturate(value, _INT_MIN, _INT_MAX)[0]])
 
-    def get_real(self, refs: list[int]) -> list[float]:
-        """Read real-valued outputs from the FMU after a step."""
-        if not refs:
-            return []
-        return list(self._fmu.getReal(refs))
+    def read(self, variable: Variable) -> SignalValue:
+        """Read an output from the FMU, as the variable's own type."""
+        value: SignalValue
+        match variable.fmi_type:
+            case "Real":
+                (value,) = self._fmu.getReal([variable.ref])
+            case "Boolean":
+                value = bool(self._fmu.getBoolean([variable.ref])[0])
+            case _:
+                (value,) = self._fmu.getInteger([variable.ref])
+        return value
 
     def do_step(self, current_time: float, step_size: float) -> None:
         """Advance the co-simulation slave by one communication step."""
@@ -148,12 +182,10 @@ class FmuModel:
             shutil.rmtree(self._unzip_dir, ignore_errors=True)
 
 
-class FmuPlant:
+class FmuPlant(Stepper):
     """A fixed-step FMU integrator: advance a co-simulation slave each step.
 
-    Mirrors `runtimes.plant.PlantSim`'s contract exactly (`dt`, `step`, `close`)
-    so `node.py` builds whichever backend the spec names without any
-    other part of the runner knowing which one is running.
+    The FMU-backed counterpart of `runtimes.plant.PlantSim`.
     """
 
     def __init__(
@@ -168,19 +200,16 @@ class FmuPlant:
         """Load the FMU at ``path`` and wire it to memory and I/O at ``step_ms``.
 
         Raises:
-            ValueError: if ``step_ms`` is not positive.
-            FmuError: if the FMU cannot be loaded, or names a sensor/actuator it
-                does not declare.
+            FmuError: if the FMU cannot be loaded, or a sensor or actuator is
+                not a variable of it that can be a signal.
         """
+        super().__init__(step_ms)
         self._memory = memory
-        self._sensors = sensors
-        self._actuators = actuators
-        self._dt = dt_seconds(step_ms)
         self._steps = 0
         self._model = FmuModel(path)
         try:
-            self._sensor_refs = self._model.value_refs(sensors)
-            self._actuator_refs = self._model.value_refs(actuators)
+            self._sensors = self._model.signals(sensors)
+            self._actuators = self._model.signals(actuators)
             self._publish_sensors()
         except BaseException:
             self._model.close()
@@ -192,11 +221,11 @@ class FmuPlant:
         Raises:
             FmuError: if the FMU refuses an input, the step or an output read.
         """
-        values = [float(self._memory.get(name, 0.0)) for name in self._actuators]
         try:
-            self._model.set_real(self._actuator_refs, values)
+            for name, variable in self._actuators.items():
+                self._model.write(variable, self._memory.get(name, 0.0))
             # Time from the step count, so float error does not accumulate.
-            self._model.do_step(self._steps * self._dt, self._dt)
+            self._model.do_step(self._steps * self.dt, self.dt)
             self._publish_sensors()
         except Exception as error:
             raise FmuError(f"FMU step {self._steps} failed: {error!r}") from error
@@ -204,15 +233,9 @@ class FmuPlant:
 
     def _publish_sensors(self) -> None:
         """Write each sensor's current FMU output into process memory."""
-        for name, value in zip(self._sensors, self._model.get_real(self._sensor_refs), strict=True):
-            signal: SignalValue = value
-            self._memory.write(name, signal)
+        for name, variable in self._sensors.items():
+            self._memory.write(name, self._model.read(variable))
 
     def close(self) -> None:
         """Terminate the FMU slave instance and release its unzip directory."""
         self._model.close()
-
-    @property
-    def dt(self) -> float:
-        """The fixed integration step in seconds taken each ``step``."""
-        return self._dt

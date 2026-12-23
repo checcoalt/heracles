@@ -5,11 +5,14 @@
  * because fmpy's FMU2Slave resolves all of them from the shared library
  * at load time (see fmpy.fmi1._FMU._loadFunctions); only Instantiate,
  * FreeInstance, SetupExperiment, EnterInitializationMode,
- * ExitInitializationMode, Terminate, GetReal, SetReal, and DoStep carry real
- * behaviour, the rest are no-op stubs this driver never calls.
+ * ExitInitializationMode, Terminate, the Real, Integer and Boolean accessors, and DoStep
+ * carry real behaviour, the rest are no-op stubs this driver never calls.
  *
- * Value references (fixed to match tests/conftest.py's modelDescription.xml):
- * 0 = inflow (input), 1 = level (output).
+ * Value references (fixed to match tests/conftest.py's modelDescription.xml).
+ * FMI counts them per type, so the same numbers name other variables:
+ * Real 0 = inflow (input), 1 = level (output);
+ * Integer 0 = mode (input), 1 = next_mode = mode + 1 (output);
+ * Boolean 0 = valve (input), 1 = valve_shut = !valve (output).
  */
 #include <stddef.h>
 #include <stdlib.h>
@@ -48,9 +51,9 @@ typedef struct {
 typedef struct {
     double level;
     double inflow;
+    int mode;
+    int valve;
 } TankState;
-
-/* value references: 0 = inflow (input), 1 = level (output) */
 
 const char* fmi2GetTypesPlatform(void) { return "default"; }
 const char* fmi2GetVersion(void) { return "2.0"; }
@@ -71,6 +74,8 @@ fmi2Component fmi2Instantiate(fmi2String instanceName, fmi2Type fmuType, fmi2Str
     }
     state->level = 2.0;
     state->inflow = 0.0;
+    state->mode = 0;
+    state->valve = 0;
     return (fmi2Component)state;
 }
 
@@ -107,10 +112,18 @@ fmi2Status fmi2GetReal(fmi2Component c, const fmi2ValueReference vr[], size_t nv
 }
 
 fmi2Status fmi2GetInteger(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2Integer value[]) {
-    (void)c; (void)vr; (void)nvr; (void)value; return fmi2OK;
+    TankState* state = (TankState*)c;
+    for (size_t i = 0; i < nvr; i++) {
+        value[i] = vr[i] == 0 ? state->mode : state->mode + 1;
+    }
+    return fmi2OK;
 }
 fmi2Status fmi2GetBoolean(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2Boolean value[]) {
-    (void)c; (void)vr; (void)nvr; (void)value; return fmi2OK;
+    TankState* state = (TankState*)c;
+    for (size_t i = 0; i < nvr; i++) {
+        value[i] = vr[i] == 0 ? state->valve : !state->valve;
+    }
+    return fmi2OK;
 }
 fmi2Status fmi2GetString(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2String value[]) {
     (void)c; (void)vr; (void)nvr; (void)value; return fmi2OK;
@@ -129,10 +142,20 @@ fmi2Status fmi2SetReal(fmi2Component c, const fmi2ValueReference vr[], size_t nv
 }
 
 fmi2Status fmi2SetInteger(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2Integer value[]) {
-    (void)c; (void)vr; (void)nvr; (void)value; return fmi2OK;
+    (void)vr;
+    TankState* state = (TankState*)c;
+    for (size_t i = 0; i < nvr; i++) {
+        state->mode = value[i];
+    }
+    return fmi2OK;
 }
 fmi2Status fmi2SetBoolean(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2Boolean value[]) {
-    (void)c; (void)vr; (void)nvr; (void)value; return fmi2OK;
+    (void)vr;
+    TankState* state = (TankState*)c;
+    for (size_t i = 0; i < nvr; i++) {
+        state->valve = value[i];
+    }
+    return fmi2OK;
 }
 fmi2Status fmi2SetString(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2String value[]) {
     (void)c; (void)vr; (void)nvr; (void)value; return fmi2OK;

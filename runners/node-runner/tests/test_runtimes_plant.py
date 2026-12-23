@@ -158,18 +158,6 @@ def test_step_uses_fixed_dt() -> None:
     assert memory.snapshot()["echo"] == pytest.approx(1.0)  # 0 + 0.25 * 4
 
 
-def test_step_rejects_non_positive() -> None:
-    """A non-positive step is an error."""
-    with pytest.raises(ValueError, match="step_ms must be positive"):
-        PlantSim(
-            PlantModel(_TANK),
-            ProcessMemory(),
-            sensors=("level",),
-            actuators=(),
-            step_ms=0,
-        )
-
-
 def test_model_rejects_syntax_error() -> None:
     """A script that does not compile is a ModelError."""
     with pytest.raises(ModelError, match="does not compile"):

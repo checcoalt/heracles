@@ -7,7 +7,6 @@ import pytest
 from runner.process_memory import ProcessMemory
 from runner.runtimes.plc import PinError, PlcProgram, PlcScan, ProgramError, ScanIo
 from runner.runtimes.script import BLOCK_LIBRARY
-from runner.runtimes.stepper import IdleStepper, dt_seconds
 
 _PROPORTIONAL = """
 pid = Pid(2.0, 0.0, 0.0, out_min=-100.0, out_max=100.0)
@@ -116,12 +115,6 @@ def test_step_passes_fixed_dt() -> None:
     assert memory.snapshot()["seen_dt"] == pytest.approx(0.25)
 
 
-def test_step_rejects_non_positive() -> None:
-    """A non-positive step is an error."""
-    with pytest.raises(ValueError, match="step_ms must be positive"):
-        PlcScan(PlcProgram(_RECORD_DT), ProcessMemory(), **_PINS, step_ms=0)
-
-
 def test_program_rejects_syntax_error() -> None:
     """A script that does not compile is a ProgramError."""
     with pytest.raises(ProgramError, match="does not compile"):
@@ -151,13 +144,6 @@ def test_script_sees_the_whole_block_library() -> None:
     names = ", ".join(sorted(BLOCK_LIBRARY))
     program = PlcProgram(f"blocks = [{names}]\ndef scan(io, dt):\n    pass\n")
     program.run(ScanIo(ProcessMemory(), **_PINS), 0.1)
-
-
-def test_idle_stepper_and_dt_seconds() -> None:
-    """A step in milliseconds becomes dt in seconds; a non-positive one is refused."""
-    assert IdleStepper(250).dt == pytest.approx(0.25)
-    with pytest.raises(ValueError, match="step_ms must be positive"):
-        dt_seconds(0)
 
 
 _DECLARED_PINS = """

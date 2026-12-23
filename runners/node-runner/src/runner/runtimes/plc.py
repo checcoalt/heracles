@@ -21,7 +21,7 @@ from typing import cast
 
 from runner.process_memory import ProcessMemory, SignalValue
 from runner.runtimes.script import check_declared, declared_names, failure, load_script
-from runner.runtimes.stepper import dt_seconds
+from runner.runtimes.stepper import Stepper
 
 #: The name the PLC script is compiled under, which locates its lines in a traceback.
 _FILENAME = "<plc-script>"
@@ -188,13 +188,11 @@ class PlcProgram:
             raise ProgramError(failure("PLC script's scan() failed", _FILENAME, cause)) from cause
 
 
-class PlcScan:
+class PlcScan(Stepper):
     """A fixed-step scan engine: run a program against process memory each cycle.
 
     Each ``step`` runs one scan with a constant ``dt`` of ``step_ms / 1000`` seconds.
     Fixed ``dt`` does not control script side effects or concurrent input arrival.
-    Driving ``step`` at the wall-clock cadence is the assembling runtime's concern, not the
-    engine's.
     """
 
     def __init__(
@@ -209,24 +207,15 @@ class PlcScan:
         """Wire the engine to its program, memory and field-bus pins at a fixed ``step_ms``.
 
         Raises:
-            ValueError: if ``step_ms`` is not positive.
             ProgramError: if the script's ``INPUTS`` or ``OUTPUTS`` differ
                 from the wiring.
         """
+        super().__init__(step_ms)
         check_declared(program.inputs, inputs, "INPUTS", "PLC script", ProgramError)
         check_declared(program.outputs, outputs, "OUTPUTS", "PLC script", ProgramError)
         self._program = program
         self._io = ScanIo(memory, inputs=inputs, outputs=outputs)
-        self._dt = dt_seconds(step_ms)
 
     def step(self) -> None:
         """Run one scan: read inputs, run the program, write outputs."""
-        self._program.run(self._io, self._dt)
-
-    def close(self) -> None:
-        """Release what the scan holds: nothing but its own memory."""
-
-    @property
-    def dt(self) -> float:
-        """The fixed cycle time in seconds passed to the program each scan."""
-        return self._dt
+        self._program.run(self._io, self.dt)
