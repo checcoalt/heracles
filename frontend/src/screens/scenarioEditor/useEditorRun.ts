@@ -22,6 +22,8 @@ export interface EditorRunOptions {
   revision: () => Promise<string>;
   /** How many nodes a deploy starts, for its progress. */
   nodeCount: number;
+  /** The name of an actor node, when the scenario has one: the backend records its every run. */
+  actorNode: string | undefined;
   /** The scenario's sources are saved: the problems are checked again each time this turns true. */
   saved: boolean;
   /** Tells the user what failed. */
@@ -77,6 +79,7 @@ export function useEditorRun({
   initial,
   revision,
   nodeCount,
+  actorNode,
   saved,
   notify,
   pollMs = RUN_POLL_MS,
@@ -108,7 +111,7 @@ export function useEditorRun({
     try {
       const r = await latest.current.calls.state(scenario);
       if (!live.current || op.current) return;
-      setRun((cur) => ({ ...stateOf(r, cur.record), ...(cur.actorNode && { actorNode: cur.actorNode }) }));
+      setRun((cur) => stateOf(r, cur.record));
       setNodes(r.nodes);
     } catch {
       // A read that fails keeps what is shown; the next one tries again.
@@ -258,7 +261,7 @@ export function useEditorRun({
   };
 
   return {
-    run,
+    run: actorNode === undefined ? run : { ...run, record: true, actorNode },
     tabs: [deployTab, buildTab].filter((t): t is TerminalTab => t !== undefined),
     actions: {
       onBuild: build,

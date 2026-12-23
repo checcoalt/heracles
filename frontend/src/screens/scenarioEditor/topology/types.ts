@@ -113,8 +113,6 @@ export interface TopologyNodeData {
   interfaces: readonly NodeInterface[];
   inputs?: SignalGroup;
   outputs?: SignalGroup;
-  /** An AI actor node; its runs are always recorded. */
-  actor?: boolean;
   /** What the configuration dialog edits. */
   config: NodeConfig;
   /** The library type id ("openplc"); `type` is its display name. */

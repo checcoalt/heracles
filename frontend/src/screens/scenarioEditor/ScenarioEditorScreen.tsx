@@ -119,6 +119,7 @@ export function ScenarioEditorScreen({
       return opened.revision();
     },
     nodeCount: engine.model.nodes.length,
+    actorNode: engine.model.nodes.find((n) => n.node.config.draft.image.actor)?.node.name,
     saved: autosave.save === 'saved',
     notify: toast,
   });

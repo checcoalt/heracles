@@ -344,7 +344,7 @@ export function TopologyNode({
       >
         <span className="sc-topo-node__tile">
           <Icon className="sc-topo-node__icon" aria-hidden />
-          {node.actor && (
+          {node.config.draft.image.actor && (
             <span className="sc-topo-node__actor">
               <AssistantIcon className="hs-icon" aria-hidden />
             </span>
@@ -381,7 +381,7 @@ export function TopologyNode({
           they are not Tab stops: the keyboard opens the menu on the node itself. */}
       {showActions && (
         <div className="sc-topo-node__actions" role="group" aria-label={`${node.name} actions`}>
-          {deployed && node.actor && onTranscript && (
+          {deployed && node.config.draft.image.actor && onTranscript && (
             <Button
               tabIndex={-1}
               label="Transcript"
@@ -424,7 +424,7 @@ export function TopologyNode({
               onClick={onLogs}
             />
           )}
-          {live && node.config?.url && (
+          {live && node.config.url && (
             <Button
               tabIndex={-1}
               label="Open web GUI"
@@ -433,7 +433,7 @@ export function TopologyNode({
               variant="ghost"
               size="sm"
               onClick={() => {
-                window.open(node.config?.url, '_blank', 'noopener');
+                window.open(node.config.url, '_blank', 'noopener');
               }}
             />
           )}

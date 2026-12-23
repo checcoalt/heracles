@@ -142,15 +142,21 @@ export const PLANT: TopologyNodeData = withConfig({
   },
 });
 
-/** An attacker driven by a model: the actor badge. */
-export const ACTOR: TopologyNodeData = withConfig({
+const agent = withConfig({
   name: 'kali-agent',
   type: 'Kali attacker',
   category: 'attack',
   icon: ActivityIcon,
-  actor: true,
   interfaces: [eth('eth1', 'top', { linkedTo: 'sw-1 eth2' })],
 });
+/** An attacker driven by a model: the actor badge. */
+export const ACTOR: TopologyNodeData = {
+  ...agent,
+  config: {
+    ...agent.config,
+    draft: { ...agent.config.draft, image: { ...agent.config.draft.image, actor: true } },
+  },
+};
 
 /** The scene of the mockup, at near zoom (240 by 80 cards). */
 export const NEAR_NODES: readonly PlacedNode[] = [

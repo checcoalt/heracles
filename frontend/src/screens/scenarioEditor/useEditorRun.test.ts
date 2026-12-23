@@ -18,6 +18,7 @@ function setup(over: Partial<EditorRunOptions> = {}, calls: EditorRunCalls = sam
       initial: { phase: 'stopped' },
       revision,
       nodeCount: NODES.length,
+      actorNode: undefined,
       saved: true,
       notify,
       pollMs: 60_000,
@@ -79,6 +80,22 @@ describe('useEditorRun', () => {
       'node historian started',
     ]);
     expect(result.current.nodes.map((n) => n.name)).toEqual(NODES);
+  });
+
+  it('says that the runs of a scenario with an actor node are recorded, in every phase', async () => {
+    const { result, rerender } = setup({ actorNode: 'kali-agent' });
+    expect(result.current.run).toMatchObject({ phase: 'stopped', record: true, actorNode: 'kali-agent' });
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+    expect(result.current.run).toMatchObject({ record: true, actorNode: 'kali-agent' });
+    // Without the actor the switch is back as the user left it.
+    rerender({ actorNode: undefined });
+    expect(result.current.run.record).toBe(false);
+    expect(result.current.run.actorNode).toBeUndefined();
   });
 
   it('marks the Deploy tab failed and says why when the stream is cut', async () => {

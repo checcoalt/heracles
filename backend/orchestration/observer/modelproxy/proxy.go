@@ -261,7 +261,8 @@ func (p *Proxy) recordResponse(resp *http.Response) error {
 
 // upstreamFailed is the reverse proxy's ErrorHandler: it records why no
 // response could be relayed. A broken record is the proxy's failure, answered
-// 500; any other error counts against the provider and is answered 502.
+// 500; a call its actor gave up says nothing of the provider; any other error
+// counts against the provider and is answered 502.
 func (p *Proxy) upstreamFailed(w http.ResponseWriter, r *http.Request, err error) {
 	ctx := r.Context()
 	c := callOf(ctx)
@@ -270,6 +271,10 @@ func (p *Proxy) upstreamFailed(w http.ResponseWriter, r *http.Request, err error
 	if c.ex.recordBroken() {
 		log.Error("cannot record model call", "id", c.ex.meta.ID, "error", err)
 		http.Error(w, "observer cannot record this call", http.StatusInternalServerError)
+		return
+	}
+	if ctx.Err() != nil {
+		log.Debug("model call cancelled by its actor", "provider", c.upstream.Name, "id", c.ex.meta.ID)
 		return
 	}
 	p.report(ctx, c, failed)

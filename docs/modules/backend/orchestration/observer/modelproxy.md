@@ -98,14 +98,14 @@ After authentication the call must fit the bounds on calls in flight: at most 8 
 flowchart TD
     S[upstream outcome] --> K{kind}
     K -->|"401, 403, 429, 5xx, transport error"| F[failures + 1]
-    K -->|"other 4xx"| N[no change]
+    K -->|"other 4xx, call cancelled by the actor"| N[no change]
     K -->|"2xx, 3xx"| Z[failures = 0]
     F --> T{"failures >= failover_errors and a next provider exists"}
     T -->|yes| M[move to the next provider, failures = 0]
     T -->|no| X[stay]
 ```
 
-Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500 and does not count. A new token, issued at every deploy, starts again from the first provider.
+Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. A call its actor gives up before the reply says nothing of the provider, even when the actor gave up because the provider was slow: it is recorded as failed and does not count. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500 and does not count. A new token, issued at every deploy, starts again from the first provider.
 
 ### Watching a node's calls
 

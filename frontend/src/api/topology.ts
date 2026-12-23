@@ -434,7 +434,6 @@ export function modelFromWire(
       category: n.category || type?.category || 'custom',
       icon: n.ui?.icon ? icon(n.ui.icon) : (type?.icon ?? icon('')),
       interfaces: [...wired, ...can],
-      ...(n.actor && { actor: true }),
       id: nodeId(n),
       origin: { scenario, id: nodeId(n) },
       config: configFromWire(n, protocols),

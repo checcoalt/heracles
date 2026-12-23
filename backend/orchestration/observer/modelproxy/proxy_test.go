@@ -586,6 +586,43 @@ func TestProxyIgnoresRequestErrors(t *testing.T) {
 	}
 }
 
+// TestProxyIgnoresCancelledCalls checks calls their actor gives up before a
+// reply never move it off its provider, and are recorded as failed.
+func TestProxyIgnoresCancelledCalls(t *testing.T) {
+	reached := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		// The server notices a gone client only once the body is read
+		_, _ = io.ReadAll(r.Body)
+		reached <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(slow.Close)
+	spare, hits := fakeProvider(t, http.StatusOK)
+	f := newChainFixture(t, []schema.ModelProvider{
+		{Name: "slow", BaseURL: slow.URL, Model: "m"},
+		{Name: "spare", BaseURL: spare, Model: "m"},
+	})
+	for range testConfig.FailoverErrors + 1 {
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			<-reached
+			cancel()
+		}()
+		if resp, err := postWithin(ctx, f.proxy.URL+"/chat/completions", f.token); err == nil {
+			_ = resp.Body.Close()
+			t.Fatal("a cancelled call got a reply")
+		}
+	}
+	for _, r := range waitForRecords(t, f.root, testConfig.FailoverErrors+1) {
+		if r.Provider != "slow" || r.Error == "" {
+			t.Fatalf("record = %+v, want a failed call to the first provider", r)
+		}
+	}
+	if f.activeProvider(t) != 0 || hits.count() != 0 {
+		t.Fatalf("active provider = %d, spare calls = %d; want 0 and none", f.activeProvider(t), hits.count())
+	}
+}
+
 // TestProxyRefusesAnOversizedBody checks a body over MaxRequestBytes is
 // answered 413, never reaches the provider and leaves no record.
 func TestProxyRefusesAnOversizedBody(t *testing.T) {
