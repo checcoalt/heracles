@@ -16,14 +16,6 @@
   color: var(--text-primary);
 }
 
-.hs-tiles__hint {
-  margin: var(--space-2) 0 0;
-  font-family: var(--type-caption-family);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line);
-  color: var(--text-secondary);
-}
-
 .hs-tiles__list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5em), 1fr));

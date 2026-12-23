@@ -37,8 +37,3 @@ type Story = StoryObj<typeof meta>;
 
 /** Column-wide; activating it opens the drawing nearly full window. */
 export const Default: Story = {};
-export const WithCaption: Story = {
-  args: { caption: 'The tank and the PLC exchange two signals in opposite directions.' },
-};
-/** A drawing too small to gain from enlarging: no expand. */
-export const NotExpandable: Story = { args: { expandable: false } };

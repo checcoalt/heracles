@@ -5,7 +5,7 @@ import * as Stories from './Switch.stories';
 
 # Switch
 
-In code: `Switch` with `label`, `description`, `defaultChecked`, `onToggle` and `disabledReason`. `onToggle` may return a promise: the spinner shows while it runs, and a rejection turns the switch back and shows the error's message.
+In code: `Switch` with `label`, `description`, `checked` and `onToggle`. The page owns the state; the switch shows the one asked for while the change runs. `onToggle` may return a promise: the spinner shows while it runs, and a rejection turns the switch back and shows the error's message.
 
 An on or off setting that applies at once, with no Save button.
 
@@ -14,7 +14,7 @@ An on or off setting that applies at once, with no Save button.
 `hs-switch` is a `<label>` with `hs-check__text` (label and optional description) first and the
 track on the trailing edge. The native `<input type="checkbox" role="switch">` is transparent over
 the track. The thumb holds a tick, shown when on, and a spinner, shown while the change is applied.
-`hs-switch-field` wraps the switch and its hint or error line.
+`hs-switch-field` wraps the switch and its error line.
 
 The track is `size-control-lg` by `size-icon-lg` (44 by 24 px at default text size): as tall as a
 line of body text, so it aligns with the label's first line, with an 18 px thumb. Pointer input
@@ -28,7 +28,6 @@ is assumed; the whole row is the target.
 | Hover, focus | `:hover` darkens the edge; `:focus-visible` rings the track.                                                                              |
 | Applying     | `aria-busy="true"` on the label: the thumb shows the spinner, which stands still under reduced motion; clicks wait.                       |
 | Failed       | the switch returns to its previous position and an `hs-field__error` under it says why and what to do, linked with `aria-describedby`.    |
-| Disabled     | `disabled`, with a hint that says why.                                                                                                    |
 
 ## Behavior
 

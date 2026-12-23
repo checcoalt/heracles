@@ -60,6 +60,3 @@ export const Yaml: Story = { render: () => <Editable initial={YAML} language="ya
 
 /** Plain text: no colors, the numbers stay. */
 export const Plain: Story = { render: () => <Editable initial={'line one\nline two\n'} language="plain" /> };
-
-/** Read only: selectable and scrollable, not editable. */
-export const ReadOnly: Story = { args: { readOnly: true } };

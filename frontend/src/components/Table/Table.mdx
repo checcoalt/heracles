@@ -5,7 +5,7 @@ import * as Stories from './Table.stories';
 
 # Table
 
-In code: `Table` with `caption`, `columns` (`cell`, `sortValue`, `numeric`, `priority`), `rows`, `rowId`, `rowName`, `countLabel`, `actions`, `bulkActions`, `selected`, `onSelectedChange`, `rowActions`, `state`, `empty` and `error`.
+In code: `Table` with `caption`, `columns` (`cell`, `sortValue`, `numeric`, `priority`), `rows`, `rowId`, `rowName`, `countLabel`, `actions`, `bulkActions`, `selected`, `onSelectedChange`, `rowActions`, `state` and `empty`.
 
 Rows of records to scan, compare, sort and act on: scenarios, nodes, images, snapshots.
 
@@ -17,8 +17,7 @@ rows whose first content cell is a `th scope="row"` (usually an Identifier). Opt
 `is-check` (row selection), `is-num` (right aligned, tabular figures), `is-actions` (a Menu
 trigger). Sortable headers hold one `hs-sort` button and carry `aria-sort`. Above the table,
 `hs-bulkbar--idle` shows the row count and the table's own actions; while rows are selected,
-`hs-bulkbar` takes its place at the same height, so the rows never move under the pointer. `hs-empty` replaces the rows for loading, empty and
-error.
+`hs-bulkbar` takes its place at the same height, so the rows never move under the pointer. `hs-empty` replaces the rows when there are none.
 
 ## States
 
@@ -30,7 +29,6 @@ error.
 | Loading    | after about a second, three skeleton rows under the real header; the body is `aria-busy`. Under a second, nothing changes. |
 | Empty      | first use: what the table is for and the actions to fill it.                                                               |
 | No results | names the filter ("No scenarios match 'plc'") and offers Clear filter.                                                     |
-| Error      | `role="alert"`: what failed, what to do, and Retry, which gets the focus.                                                  |
 | Row busy   | `rowBusy` returns a word ("Removing"): it replaces the row Menu with a spinner and the word, the row is `aria-busy`.       |
 
 ## Behavior
@@ -40,7 +38,7 @@ error.
 - **Selection:** a click on a box toggles one row; Shift+click selects the range from the last
   clicked row; the header box selects or clears all visible rows. Selection survives sorting; a
   row filtered out leaves the selection, so bulk actions never touch rows the user cannot see.
-  While the table loads or has failed, the header box is disabled and the bulk bar gives way to
+  While the table loads, the header box is disabled and the bulk bar gives way to
   the table bar. The bulk bar shows the count and the actions that apply to all
   selected rows; Clear selection returns focus to the header box.
 - **Row work:** while an action runs on one row (a removal), `rowBusy` shows its word in place of
@@ -68,4 +66,4 @@ error.
 
 The caption, the count (`countLabel`; leave it out when a FilterBar above already counts the rows),
 columns with their priority, sortability and alignment, rows with stable keys,
-selection and the bulk actions, the row Menu, and the loading, empty and error content.
+selection and the bulk actions, the row Menu, and the loading and empty content.

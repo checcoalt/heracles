@@ -1,4 +1,4 @@
-import { useMemo, useRef, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useMemo, useRef, type SyntheticEvent } from 'react';
 import { highlight, LANGUAGE_LABEL, type CodeLanguage } from '../CodeBlock/highlight';
 import './CodeEditor.css';
 
@@ -17,10 +17,8 @@ export interface CodeEditorProps {
   language?: CodeLanguage;
   /** Called when the caret moves or the selection changes. */
   onCursorChange?: (position: CursorPosition) => void;
-  readOnly?: boolean;
   /** Ids of elements that describe the text area, such as a status line. */
   describedBy?: string;
-  onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
 }
 
 /** File name endings, and whole names, to the language that colors them. */
@@ -65,9 +63,7 @@ export function CodeEditor({
   onChange,
   language = 'plain',
   onCursorChange,
-  readOnly = false,
   describedBy,
-  onKeyDown,
 }: CodeEditorProps) {
   const lines = useMemo(() => highlight(value, language), [value, language]);
   const last = useRef<CursorPosition>({ line: 0, column: 0 });
@@ -83,7 +79,7 @@ export function CodeEditor({
   };
 
   return (
-    <div className={readOnly ? 'hs-editor is-readonly' : 'hs-editor'}>
+    <div className="hs-editor">
       <div className="hs-editor__gutter" aria-hidden>
         {lines.map((_, i) => (
           <span key={i}>{i + 1}</span>
@@ -111,7 +107,6 @@ export function CodeEditor({
           aria-label={label}
           aria-describedby={describedBy}
           value={value}
-          readOnly={readOnly}
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
@@ -124,7 +119,6 @@ export function CodeEditor({
           onSelect={report}
           onKeyUp={report}
           onClick={report}
-          onKeyDown={onKeyDown}
         />
       </div>
     </div>

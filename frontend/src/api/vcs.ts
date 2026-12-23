@@ -61,12 +61,14 @@ const RELATION: Partial<Record<RelationKind, Relation>> = {
 /** How many hex digits of a commit id the panel shows. */
 const SHORT_HASH = 7;
 
-/** "+4 -2": the lines a unified diff adds and removes, its file headers apart. */
+/** "+4 -2": the lines a file's unified diff adds and removes, its file headers apart. */
 export function lineCounts(patch: string): string {
   let added = 0;
   let removed = 0;
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('+++') || line.startsWith('---')) continue;
+  // The headers come before the first hunk; after it, a line's first character alone says its kind.
+  const lines = patch.split('\n');
+  const first = lines.findIndex((l) => l.startsWith('@@'));
+  for (const line of first < 0 ? [] : lines.slice(first)) {
     if (line.startsWith('+')) added += 1;
     else if (line.startsWith('-')) removed += 1;
   }

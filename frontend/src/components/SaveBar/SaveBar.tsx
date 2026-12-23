@@ -17,8 +17,6 @@ export interface SaveBarProps {
   error?: ReactNode;
   /** Words for the count; default "1 unsaved change", "3 unsaved changes". */
   countLabel?: (count: number) => string;
-  /** Words while saving; default "Saving 3 changes". */
-  busyLabel?: (count: number) => string;
 }
 
 /** "change" or "changes", by count. */
@@ -36,7 +34,6 @@ export function SaveBar({
   busy = false,
   error,
   countLabel = unsaved,
-  busyLabel = saving,
 }: SaveBarProps) {
   if (count === 0 && !busy && !error) return null;
   return (
@@ -45,7 +42,7 @@ export function SaveBar({
         {error}
         <div className="hs-save-bar__text">
           <span className="hs-save-bar__count" role="status">
-            {busy ? busyLabel(count) : countLabel(count)}
+            {busy ? saving(count) : countLabel(count)}
           </span>
           {hint && <span className="hs-save-bar__hint">{hint}</span>}
         </div>

@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useState } from 'react';
 import { userEvent, within } from 'storybook/test';
-import { Combobox, type ComboboxProps, type ComboOption } from './Combobox';
+import { Combobox, type ComboboxProps } from './Combobox';
+import type { ComboOption } from './useListbox';
 
 const NODES: readonly ComboOption[] = [
   { id: 'plc-1', label: 'plc-1', group: 'Control', meta: '10.0.1.10' },

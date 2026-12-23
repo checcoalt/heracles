@@ -5,7 +5,7 @@ import * as Stories from './Callout.stories';
 
 # Callout
 
-In code: `Callout` with `kind` (`note`, `tip`, `warning`, `danger`), an optional `title` and the
+In code: `Callout` with `kind` (`note`, `tip`, `warning`, `danger`) and the
 content as `children`.
 
 A boxed aside inside reading content, such as a page of the user guide or a tutorial chapter. In
@@ -15,7 +15,7 @@ Markdown it is a GitHub alert: a block quote starting with `[!NOTE]`, `[!TIP]`, 
 ## Anatomy
 
 `hs-callout` is a two-column grid: the kind's icon, then `hs-callout__body` with the bold
-`hs-callout__title` (the kind's name when no title is given) and the content. The background is the
+`hs-callout__title` (the kind's name) and the content. The background is the
 kind's tint; there is no border, so it reads as part of the text.
 
 ## Variants
@@ -29,16 +29,16 @@ kind's tint; there is no border, so it reads as part of the text.
 
 ## Behavior
 
-- It is an `aside` named by its title, so screen readers can skip it or jump to it.
+- It is an `aside` named by its kind, so screen readers can skip it or jump to it.
 - Content keeps its own spacing: paragraphs, lists and code blocks stack with the body gap.
 - In forced colors it gains a border, since the tint disappears.
 
 ## Rules
 
 - Not for the state of a page or a region (Docker not reachable, a failed save): that is a Banner.
-- One idea per callout. A title that says the point is better than the kind's name alone.
+- One idea per callout. Its first sentence says the point.
 - Use the strongest kind sparingly: a page with three warnings has none.
 
 ## The consumer provides
 
-The kind, the title and the content.
+The kind and the content.

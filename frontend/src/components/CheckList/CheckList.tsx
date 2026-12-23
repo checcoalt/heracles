@@ -40,8 +40,6 @@ export interface CheckListProps {
   onRerun?: (id: string) => void;
   /** Each item's DOM id is this prefix plus its id, so a link can point at one check. */
   idPrefix?: string;
-  /** The level of each check's heading in the detailed form. */
-  headingLevel?: 2 | 3 | 4;
 }
 
 const LOOK: Record<CheckStatus, { icon: IconComponent; word: string }> = {
@@ -67,14 +65,7 @@ function Outcome({ status }: { status: CheckStatus }) {
  * Checks and their outcomes: a status icon and word, the label, what was found, who needs it and,
  * in the detailed form, what it blocks and the commands that fix it. Each check can be run again.
  */
-export function CheckList({
-  items,
-  density = 'detailed',
-  onRerun,
-  idPrefix,
-  headingLevel = 3,
-}: CheckListProps) {
-  const Heading = `h${String(headingLevel)}` as 'h2' | 'h3' | 'h4';
+export function CheckList({ items, density = 'detailed', onRerun, idPrefix }: CheckListProps) {
   const action = (item: CheckItem) => {
     if (!onRerun) return null;
     // While checking, the outcome already says so: the action slot stays empty.
@@ -132,7 +123,7 @@ export function CheckList({
               />
               <div className="hs-checklist__body">
                 <div className="hs-checklist__title">
-                  <Heading className="hs-checklist__label">{item.label}</Heading>
+                  <h3 className="hs-checklist__label">{item.label}</h3>
                   <Outcome status={item.status} />
                   {item.scope && <Tag label={item.scope} tone="muted" />}
                 </div>

@@ -23,8 +23,6 @@ export interface EntryListProps {
   errors?: readonly (string | undefined)[];
   /** A problem of the whole list, such as "Add at least one". */
   error?: string | undefined;
-  /** Hides Add and Remove and makes the entries read-only; the reason is said once. */
-  readOnlyReason?: string;
 }
 
 /**
@@ -44,12 +42,10 @@ export function EntryList({
   optional = false,
   errors = [],
   error,
-  readOnlyReason,
 }: EntryListProps) {
   const id = useId();
   const listRef = useRef<HTMLOListElement>(null);
   const addRef = useRef<HTMLDivElement>(null);
-  const readOnly = readOnlyReason !== undefined;
   // Focus lands after React has drawn the change.
   const focusEntry = (index: number) => {
     requestAnimationFrame(() => {
@@ -71,9 +67,8 @@ export function EntryList({
     focusEntry(index);
   };
   const hintId = `${id}-hint`;
-  const describedBy = [hint && hintId, readOnly && `${id}-ro`].filter(Boolean).join(' ');
   return (
-    <fieldset className="hs-entries" aria-describedby={describedBy || undefined}>
+    <fieldset className="hs-entries" aria-describedby={hint ? hintId : undefined}>
       <legend className="hs-field__label">
         {label}
         {optional && <span className="hs-field__optional"> (optional)</span>}
@@ -89,12 +84,7 @@ export function EntryList({
               <li key={i} className="hs-entries__item">
                 <div className="hs-entries__row">
                   <div
-                    className={[
-                      'hs-control',
-                      mono && 'hs-control--mono',
-                      message && 'is-invalid',
-                      readOnly && 'is-readonly',
-                    ]
+                    className={['hs-control', mono && 'hs-control--mono', message && 'is-invalid']
                       .filter(Boolean)
                       .join(' ')}
                   >
@@ -102,7 +92,6 @@ export function EntryList({
                       value={v}
                       aria-label={name}
                       placeholder={placeholder}
-                      readOnly={readOnly}
                       spellCheck={false}
                       autoComplete="off"
                       aria-invalid={message ? true : undefined}
@@ -113,17 +102,15 @@ export function EntryList({
                       onBlur={() => onBlurEntry?.(i)}
                     />
                   </div>
-                  {!readOnly && (
-                    <Button
-                      label={`Remove ${name}`}
-                      icon={CloseIcon}
-                      iconOnly
-                      variant="ghost"
-                      onClick={() => {
-                        remove(i);
-                      }}
-                    />
-                  )}
+                  <Button
+                    label={`Remove ${name}`}
+                    icon={CloseIcon}
+                    iconOnly
+                    variant="ghost"
+                    onClick={() => {
+                      remove(i);
+                    }}
+                  />
                 </div>
                 {message && (
                   <p className="hs-field__error" id={msgId}>
@@ -136,7 +123,6 @@ export function EntryList({
           })}
         </ol>
       )}
-      {values.length === 0 && readOnly && <p className="hs-entries__none">None</p>}
       {hint && (
         <p className="hs-field__hint" id={hintId}>
           {hint}
@@ -148,15 +134,9 @@ export function EntryList({
           {error}
         </p>
       )}
-      {readOnly ? (
-        <p className="hs-field__hint" id={`${id}-ro`}>
-          {readOnlyReason}
-        </p>
-      ) : (
-        <div className="hs-entries__add" ref={addRef}>
-          <Button label={`Add ${noun}`} icon={PlusIcon} variant="ghost" size="sm" onClick={add} />
-        </div>
-      )}
+      <div className="hs-entries__add" ref={addRef}>
+        <Button label={`Add ${noun}`} icon={PlusIcon} variant="ghost" size="sm" onClick={add} />
+      </div>
     </fieldset>
   );
 }

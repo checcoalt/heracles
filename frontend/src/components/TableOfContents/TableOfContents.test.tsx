@@ -18,10 +18,10 @@ describe('TableOfContents', () => {
   });
 
   it('folds into a closed disclosure', () => {
-    const { container } = render(<TableOfContents items={ITEMS} collapsible label="Sections" />);
+    const { container } = render(<TableOfContents items={ITEMS} collapsible />);
     const details = container.querySelector('details');
     expect(details?.open).toBe(false);
-    expect(screen.getByText('Sections')).toBeTruthy();
+    expect(screen.getByText('On this page')).toBeTruthy();
   });
 
   it('renders nothing without sections', () => {

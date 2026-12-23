@@ -1,22 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useAnchoredLayer } from '../../hooks/useAnchoredLayer';
-import { CloseIcon, type IconComponent } from '../../icons';
+import { CloseIcon } from '../../icons';
 import { Button, type ButtonVariant } from '../Button';
 import '../Menu/Menu.css';
 import './Popover.css';
 
 export interface PopoverProps {
-  /** The trigger's label; with iconOnly it is the accessible name and tooltip. */
+  /** The trigger's label. */
   label: string;
-  icon?: IconComponent;
-  iconOnly?: boolean;
   variant?: ButtonVariant;
   size?: 'sm' | 'md';
   /** The heading of the popover, and its accessible name. */
   title: string;
   children: ReactNode;
-  /** Actions at the bottom, such as Copy or Open settings. */
-  footer?: ReactNode;
 }
 
 /**
@@ -24,16 +20,7 @@ export interface PopoverProps {
  * title; Esc, a click outside, the close button or scrolling the page closes it, and Esc and the
  * close button return focus to the trigger.
  */
-export function Popover({
-  label,
-  icon,
-  iconOnly = false,
-  variant = 'secondary',
-  size = 'md',
-  title,
-  children,
-  footer,
-}: PopoverProps) {
+export function Popover({ label, variant = 'secondary', size = 'md', title, children }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -51,8 +38,6 @@ export function Popover({
     <span className="hs-menu-anchor" ref={anchorRef}>
       <Button
         label={label}
-        {...(icon && { icon })}
-        iconOnly={iconOnly}
         variant={variant}
         size={size}
         aria-haspopup="dialog"
@@ -87,7 +72,6 @@ export function Popover({
           />
         </div>
         <div className="hs-popover__body">{children}</div>
-        {footer && <div className="hs-popover__footer">{footer}</div>}
       </div>
     </span>
   );

@@ -19,7 +19,7 @@ const COLUMNS: Column<Row>[] = [
   { id: 'nodes', header: 'Nodes', numeric: true, cell: (r) => r.nodes, sortValue: (r) => r.nodes },
 ];
 
-function Harness({ rows = ROWS, state }: { rows?: Row[]; state?: 'ready' | 'error' }) {
+function Harness({ rows = ROWS }: { rows?: Row[] }) {
   const [sel, setSel] = useState<ReadonlySet<string>>(new Set());
   return (
     <>
@@ -34,8 +34,6 @@ function Harness({ rows = ROWS, state }: { rows?: Row[]; state?: 'ready' | 'erro
         selected={sel}
         onSelectedChange={setSel}
         bulkActions={() => null}
-        state={state ?? 'ready'}
-        error={<button type="button">Retry</button>}
       />
     </>
   );
@@ -92,11 +90,6 @@ describe('Table', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select bravo' }));
     rerender(<Harness rows={ROWS.filter((r) => r.name !== 'alpha')} />);
     expect(screen.getByTestId('sel').textContent).toBe('3');
-  });
-
-  it('focuses the way out of an error', () => {
-    render(<Harness state="error" />);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Retry' }));
   });
 
   it("replaces a busy row's actions with its word", () => {

@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import { Combobox, type ComboOption } from './Combobox';
+import { Combobox } from './Combobox';
+import type { ComboOption } from './useListbox';
 
 const NODES: ComboOption[] = [
   { id: 'plc-1', label: 'plc-1', group: 'Control' },

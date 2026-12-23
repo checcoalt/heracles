@@ -18,11 +18,6 @@ export const WithDescription: Story = {
 };
 export const Hover: Story = { args: { className: 'is-hover' } };
 export const Focus: Story = { args: { className: 'is-focus' } };
-export const Invalid: Story = { args: { invalid: true, label: 'I understand the lab network is shared' } };
-export const Unavailable: Story = {
-  args: { label: 'engineering-ws', disabledReason: 'Windows nodes restart from their own console.' },
-};
-export const UnavailableChecked: Story = { args: { ...Unavailable.args, defaultChecked: true } };
 /** A long label wraps beside the box; the box stays on the first line. */
 export const LongLabel: Story = {
   args: {

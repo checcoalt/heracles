@@ -16,8 +16,6 @@ const NAME: Record<CalloutKind, string> = { note: 'Note', tip: 'Tip', warning: '
 
 export interface CalloutProps {
   kind?: CalloutKind;
-  /** A short heading; the kind's name ("Note", "Warning") when there is none. */
-  title?: string;
   children: ReactNode;
 }
 
@@ -25,13 +23,13 @@ export interface CalloutProps {
  * A boxed aside inside reading content: a note, a tip, a warning or a danger. It is part of the
  * text, not a status of the page: for that, use Banner.
  */
-export function Callout({ kind = 'note', title, children }: CalloutProps) {
+export function Callout({ kind = 'note', children }: CalloutProps) {
   const Icon = ICON[kind];
   return (
-    <aside className={`hs-callout hs-callout--${kind}`} aria-label={title ?? NAME[kind]}>
+    <aside className={`hs-callout hs-callout--${kind}`} aria-label={NAME[kind]}>
       <Icon className="hs-icon" aria-hidden />
       <div className="hs-callout__body">
-        <p className="hs-callout__title">{title ?? NAME[kind]}</p>
+        <p className="hs-callout__title">{NAME[kind]}</p>
         {children}
       </div>
     </aside>

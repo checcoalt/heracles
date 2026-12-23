@@ -7,8 +7,6 @@ import './MermaidDiagram.css';
 export interface MermaidDiagramProps {
   /** The diagram in Mermaid syntax, as in a ```mermaid code block. */
   source: string;
-  /** What the diagram shows: the name of its figure and of the enlarged view. */
-  label?: string;
 }
 
 type State = { kind: 'drawing' } | { kind: 'drawn'; svg: string } | { kind: 'failed'; reason: string };
@@ -33,7 +31,7 @@ function draw(id: string, source: string, theme: MermaidThemeVariables): Promise
  * source stays readable under "Diagram source", for screen readers and for copying; when it cannot
  * be drawn, the source shows in its place with the reason.
  */
-export function MermaidDiagram({ source, label = 'Diagram' }: MermaidDiagramProps) {
+export function MermaidDiagram({ source }: MermaidDiagramProps) {
   const id = `hs-mermaid-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<State>({ kind: 'drawing' });
@@ -75,7 +73,7 @@ export function MermaidDiagram({ source, label = 'Diagram' }: MermaidDiagramProp
   return (
     <div ref={ref} className="hs-mermaid">
       {state.kind === 'drawn' && (
-        <Figure label={label}>
+        <Figure label="Diagram">
           {/* Mermaid's output, sanitized by its strict security level. */}
           <span className="hs-mermaid__svg" dangerouslySetInnerHTML={{ __html: state.svg }} />
         </Figure>

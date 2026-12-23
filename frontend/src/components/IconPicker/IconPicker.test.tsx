@@ -44,4 +44,19 @@ describe('IconPicker', { timeout: 20_000 }, () => {
     await userEvent.keyboard('{Enter}');
     expect(onChange).toHaveBeenCalledWith('GlassWater');
   });
+
+  it('starts from the chosen icon again when the kind changes under a search', async () => {
+    const onChange = vi.fn();
+    const { ICON_CATALOG } = await loadIconCatalog();
+    const found = searchIcons(ICON_CATALOG, 'water');
+    const last = found.at(-1)?.name ?? '';
+    render(<IconPicker label="Icon" value={last} onChange={onChange} />);
+    await userEvent.click(screen.getByRole('button', { name: /^Icon / }));
+    const search = await screen.findByRole('combobox', { name: 'Search icons', hidden: true });
+    await screen.findByRole('listbox', { name: 'Icons', hidden: true });
+    await userEvent.type(search, 'water');
+    await userEvent.click(screen.getByRole('radio', { name: 'Symbols', hidden: true }));
+    await userEvent.type(search, '{Enter}');
+    expect(onChange).toHaveBeenCalledWith(last);
+  });
 });

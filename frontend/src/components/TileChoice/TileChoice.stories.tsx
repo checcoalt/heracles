@@ -36,14 +36,6 @@ export const Themes: Story = {};
 
 export const DarkChosen: Story = { args: { value: 'dark' } };
 
-/** With a hint under the name. */
-export const WithHint: Story = {
-  args: { hint: 'System follows the light, dark and contrast settings of your operating system.' },
-};
-
-/** Name hidden when the surrounding row already shows it. */
-export const HiddenLabel: Story = { args: { hideLabel: true } };
-
 /** A narrow container: the tiles wrap two by two, then one per line. */
 export const Narrow: Story = {
   decorators: [

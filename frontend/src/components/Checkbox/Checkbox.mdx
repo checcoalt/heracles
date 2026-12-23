@@ -5,7 +5,7 @@ import * as Stories from './Checkbox.stories';
 
 # Checkbox
 
-In code: `Checkbox` with `label`, `description`, `indeterminate`, `invalid` and `disabledReason`; group several in a `ChoiceGroup`.
+In code: `Checkbox` with `label`, `description` and `indeterminate`; group several in a `ChoiceGroup`.
 
 A choice that is on or off, alone or in a group where any number can be chosen.
 
@@ -24,7 +24,6 @@ line and the `hs-choices__list`. Children of a parent checkbox go in `hs-choices
 | Unchecked, checked | `:checked`: the box fills with `accent-fill` and shows the tick.                                                                 |
 | Indeterminate      | `input.indeterminate = true` (script only): the box fills and shows a dash. Only for a parent whose children are partly checked. |
 | Hover, focus       | `:hover` darkens the edge; `:focus-visible` draws the focus ring around the box.                                                 |
-| Disabled           | `disabled` on the input: box, label and description turn `text-disabled`. A hint (`hs-check__hint`) says why.                    |
 | Group error        | `is-invalid` on the fieldset, the message in `hs-field__error` under the legend, linked from the fieldset.                       |
 
 ## Behavior

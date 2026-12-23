@@ -45,7 +45,7 @@ describe('parseMarkdown', () => {
     const [callout] = parseMarkdown(
       '> [!CAUTION]\n> Deleting removes **everything**.\n>\n> - and more\n',
     ).blocks;
-    expect(callout).toMatchObject({ type: 'callout', kind: 'danger', title: '' });
+    expect(callout).toMatchObject({ type: 'callout', kind: 'danger' });
     if (callout?.type !== 'callout') throw new Error('expected callout');
     const { children } = callout;
     expect(children.map((c) => c.type)).toEqual(['paragraph', 'list']);

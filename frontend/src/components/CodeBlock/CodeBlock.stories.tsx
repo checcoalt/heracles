@@ -38,15 +38,6 @@ export const LongLine: Story = {
   ],
 };
 
-/** Capped at five lines: the rest scrolls inside the block. */
-export const Capped: Story = {
-  args: {
-    maxLines: 5,
-    caption: 'deploy.log',
-    code: Array.from({ length: 14 }, (_, i) => `step ${String(i + 1)}: done`).join('\n'),
-  },
-};
-
 /** No caption given: the code variant says Code. */
 export const NoCaption: Story = { args: { code: 'heracles --version' } };
 

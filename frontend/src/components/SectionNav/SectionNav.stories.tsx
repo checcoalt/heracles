@@ -61,11 +61,10 @@ export const WithHeader: Story = {
 /** No current section, for example while search results replace the sections. */
 export const NoneCurrent: Story = { args: { current: undefined } };
 
-/** Headings group the items; anchors in a long page mark the section in view as the location. */
+/** Headings group the items; each can be a link to an anchor. */
 export const GroupedAnchors: Story = {
   args: {
     label: 'Contents',
-    currentKind: 'location',
     current: 'install',
     items: [
       { id: 'intro', label: 'What Heracles is', href: '#intro', group: 'Getting started' },

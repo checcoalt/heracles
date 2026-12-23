@@ -41,20 +41,3 @@ describe('Tabs', () => {
     expect(screen.getByRole('tabpanel').textContent).toBe('nodes panel');
   });
 });
-
-describe('Tabs actions', () => {
-  it('renders the actions in the tab bar, outside the tab list', () => {
-    render(
-      <Tabs
-        label="Views"
-        tabs={[{ id: 'a', label: 'A', panel: <p>a</p> }]}
-        selected="a"
-        onSelect={() => undefined}
-        actions={<button type="button">Download</button>}
-      />,
-    );
-    const download = screen.getByRole('button', { name: 'Download' });
-    expect(screen.getByRole('tablist').contains(download)).toBe(false);
-    expect(download.closest('.hs-tabs__bar')).not.toBeNull();
-  });
-});

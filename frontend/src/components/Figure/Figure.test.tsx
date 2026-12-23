@@ -18,14 +18,4 @@ describe('Figure', () => {
     expect(dialog?.querySelector('.hs-figure__zoom')?.textContent).toBe('drawing');
     expect(dialog?.querySelector('.hs-dialog__footer')).toBeNull();
   });
-
-  it('shows a caption and offers no expand when not expandable', () => {
-    render(
-      <Figure label="Logo" caption="The project logo" expandable={false}>
-        <span>drawing</span>
-      </Figure>,
-    );
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('The project logo').tagName).toBe('FIGCAPTION');
-  });
 });

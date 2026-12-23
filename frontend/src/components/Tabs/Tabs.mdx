@@ -5,7 +5,7 @@ import * as Stories from './Tabs.stories';
 
 # Tabs
 
-In code: `Tabs` with `label`, `tabs` (`id`, `label`, `count`, `countTone`, `disabledReason`, `panel`), `selected`, `onSelect` and `actions`. Tabs that do not fit move into a More menu.
+In code: `Tabs` with `label`, `tabs` (`id`, `label`, `count`, `countTone`, `disabledReason`, `panel`), `selected` and `onSelect`. Tabs that do not fit move into a More menu.
 
 Switch between views of one object at the same level: a scenario's overview, nodes, links,
 problems. Not for steps in a sequence (use a stepper) and not for navigation between pages (use
@@ -16,9 +16,7 @@ the app navigation).
 `hs-tabs` holds `hs-tabs__list` (`role="tablist"`, with an accessible name) of `hs-tab` buttons
 (`role="tab"`, `aria-selected`, `aria-controls`) and one `hs-tabs__panel` per tab (`role="tabpanel"`,
 `aria-labelledby`, `tabindex="0"`). A tab may end with `hs-tab__count`; `--danger` fills it red for
-problems. `hs-tabs__more` holds the More menu for tabs that do not fit, and `hs-tabs__actions`
-the optional buttons at the end of the bar that act on the whole set (Download, Maximize); they
-keep their room, and tabs move into More before they do.
+problems. `hs-tabs__more` holds the More menu for tabs that do not fit.
 
 ## States
 

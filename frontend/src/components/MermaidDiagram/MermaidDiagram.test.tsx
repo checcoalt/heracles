@@ -16,10 +16,10 @@ describe('MermaidDiagram', () => {
 
   it('draws the diagram in a figure, with its source behind a disclosure', async () => {
     mermaid.render.mockResolvedValue({ svg: '<svg data-testid="drawn"></svg>' });
-    render(<MermaidDiagram source={'flowchart LR\n  a --> b'} label="Deploy flow" />);
+    render(<MermaidDiagram source={'flowchart LR\n  a --> b'} />);
     expect(screen.getByText('Drawing the diagram')).toBeTruthy();
     expect((await screen.findAllByTestId('drawn')).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Expand: Deploy flow' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Expand: Diagram' })).toBeTruthy();
     expect(screen.getByText('Diagram source', { selector: 'summary' })).toBeTruthy();
     expect(mermaid.render.mock.calls[0]?.[1]).toBe('flowchart LR\n  a --> b');
     const config = mermaid.initialize.mock.calls[0]?.[0] as { securityLevel: string; theme: string };

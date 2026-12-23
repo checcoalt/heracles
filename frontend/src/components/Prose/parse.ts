@@ -221,7 +221,7 @@ class Converter {
     };
     const body = paragraph.children.length > 0 ? [paragraph, ...rest] : rest;
     if (body.length === 0) this.fail('an alert needs text after its marker', node);
-    return { type: 'callout', kind, title: '', children: this.blocks(body, false) };
+    return { type: 'callout', kind, children: this.blocks(body, false) };
   }
 
   inlines(nodes: readonly Md.PhrasingContent[]): ProseInline[] {

@@ -5,15 +5,15 @@ import * as Stories from './TableOfContents.stories';
 
 # TableOfContents
 
-In code: `TableOfContents` with `items` (`id`, `text`, `depth`), `current`, `label`, `collapsible`
-and `maxDepth`; `useCurrentHeading(ids)` gives the id of the section in view.
+In code: `TableOfContents` with `items` (`id`, `text`, `depth`), `current` and
+`collapsible`; `useCurrentHeading(ids)` gives the id of the section in view.
 
 The sections of one long page, such as a page of the user guide, as links to their headings.
 
 ## Anatomy
 
 A `nav` named by its label ("On this page"), a caption heading and a list of links on a thin rail;
-level-3 and level-4 entries are indented. As a disclosure (`collapsible`), the label is the summary and the list
+level-3 entries are indented and deeper ones left out. As a disclosure (`collapsible`), the label is the summary and the list
 opens under it.
 
 ## Behavior

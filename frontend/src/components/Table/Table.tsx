@@ -41,12 +41,10 @@ export interface TableProps<T> {
   rowActions?: (row: T) => readonly MenuEntry[];
   /** Work running on a row, such as "Removing": it replaces the row's actions until it ends. */
   rowBusy?: (row: T) => string | undefined;
-  /** loading shows placeholder rows only after a second; error shows the error message. */
-  state?: 'ready' | 'loading' | 'error';
+  /** loading shows placeholder rows only after a second. */
+  state?: 'ready' | 'loading';
   /** EmptyState for no rows: first use or no results. */
   empty?: ReactNode;
-  /** EmptyState for a failed load, with Retry; its first button takes focus. */
-  error?: ReactNode;
 }
 
 const SKELETON_ROWS = 4;
@@ -70,14 +68,12 @@ export function Table<T>({
   rowBusy,
   state = 'ready',
   empty,
-  error,
 }: TableProps<T>) {
   const captionId = useId();
   const [sort, setSort] = useState(defaultSort);
   const [limit, setLimit] = useState(PAGE);
   const slow = useSlow(state === 'loading');
   const anchor = useRef<string | null>(null);
-  const errorRef = useRef<HTMLTableCellElement>(null);
   const selectable = bulkActions !== undefined && selected !== undefined && onSelectedChange !== undefined;
 
   const sorted = useMemo(() => {
@@ -101,10 +97,6 @@ export function Table<T>({
     const kept = new Set([...selected].filter((id) => ids.includes(id)));
     if (kept.size !== selected.size) onSelectedChange(kept);
   }, [ids, selectable, selected, onSelectedChange]);
-
-  useEffect(() => {
-    if (state === 'error') errorRef.current?.querySelector<HTMLElement>('button, [href]')?.focus();
-  }, [state]);
 
   const count = selectable ? selected.size : 0;
   const all = ids.length > 0 && count === ids.length;
@@ -130,15 +122,7 @@ export function Table<T>({
   const hasActions = rowActions !== undefined || rowBusy !== undefined;
   const span = columns.length + (selectable ? 1 : 0) + (hasActions ? 1 : 0);
   let body: ReactNode;
-  if (state === 'error') {
-    body = (
-      <tr>
-        <td colSpan={span} ref={errorRef}>
-          {error}
-        </td>
-      </tr>
-    );
-  } else if (state === 'loading') {
+  if (state === 'loading') {
     body = slow
       ? Array.from({ length: SKELETON_ROWS }, (_, i) => (
           <tr key={i} aria-hidden>
@@ -252,7 +236,7 @@ export function Table<T>({
       ) : (
         (countLabel !== undefined || actions !== undefined) && (
           <div className="hs-bulkbar hs-bulkbar--idle">
-            {/* While loading or failed the count would be false, so it is left out. */}
+            {/* While loading the count would be false, so it is left out. */}
             <span className="hs-bulkbar__count">
               {state === 'ready' && countLabel ? countLabel(rows.length) : ''}
             </span>

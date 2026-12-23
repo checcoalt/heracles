@@ -133,7 +133,8 @@ function byLine(tokens: readonly CodeToken[]): CodeToken[][] {
 export function highlight(code: string, language: CodeLanguage): CodeToken[][] {
   if (language === 'plain') return byLine([{ text: code }]);
   const html = hljs.highlight(code, { language: GRAMMAR[language], ignoreIllegals: true }).value;
-  const doc = new DOMParser().parseFromString(`<pre>${html}</pre>`, 'text/html');
+  // The parser drops a line break right after <pre>: this one goes, not the code's own.
+  const doc = new DOMParser().parseFromString(`<pre>\n${html}</pre>`, 'text/html');
   const out: CodeToken[] = [];
   const root = doc.querySelector('pre');
   if (root) collect(root, undefined, out);

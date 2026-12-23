@@ -45,11 +45,6 @@
   min-width: 0;
 }
 
-.hs-entries__none {
-  margin: 0;
-  color: var(--text-secondary);
-}
-
 .hs-entries__add {
   display: flex;
 }

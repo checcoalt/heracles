@@ -5,7 +5,7 @@ import * as Stories from './Popover.stories';
 
 # Popover
 
-In code: `Popover` with `label`, `icon`, `title`, `children` and `footer`; `Facts` for label and value rows. It opens in the top layer and focuses its title.
+In code: `Popover` with `label`, `title` and `children`; `Facts` for label and value rows. It opens in the top layer and focuses its title.
 
 Non-modal content anchored to a trigger: details of an object (an interface's addresses), a short
 form or a filter. Unlike a Tooltip it can hold interactive content; unlike a Dialog it does not
@@ -14,7 +14,7 @@ block the page.
 ## Anatomy
 
 `hs-popover` (`role="dialog"`, labelled by its title) with a header (`hs-popover__title` and a
-close button), a body, and an optional footer with at most two actions. The trigger has
+close button) and a body. The trigger has
 `aria-haspopup="dialog"`, `aria-expanded` and `aria-controls`. `hs-facts` lays out label and value
 pairs inside it.
 
@@ -40,4 +40,4 @@ pairs inside it.
 
 ## The consumer provides
 
-The trigger, the title, the body, the actions, and whether closing must be confirmed.
+The trigger, the title, the body, and whether closing must be confirmed.

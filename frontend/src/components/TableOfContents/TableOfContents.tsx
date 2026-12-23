@@ -13,23 +13,17 @@ export interface TableOfContentsProps {
   items: readonly TocItem[];
   /** The id of the section in view. */
   current?: string | undefined;
-  /** "On this page" by default. */
-  label?: string;
   /** A disclosure, closed at first, for a narrow column. */
   collapsible?: boolean;
-  /** Shows sections down to this depth. */
-  maxDepth?: 2 | 3 | 4;
 }
 
+const LABEL = 'On this page';
+/** The deepest sections listed. */
+const MAX_DEPTH = 3;
+
 /** The sections of a long page as links, the one in view marked; a disclosure where room is short. */
-export function TableOfContents({
-  items,
-  current,
-  label = 'On this page',
-  collapsible = false,
-  maxDepth = 3,
-}: TableOfContentsProps) {
-  const shown = items.filter((i) => i.depth <= maxDepth);
+export function TableOfContents({ items, current, collapsible = false }: TableOfContentsProps) {
+  const shown = items.filter((i) => i.depth <= MAX_DEPTH);
   if (shown.length === 0) return null;
   const list = (
     <ul className="hs-toc__list">
@@ -50,16 +44,16 @@ export function TableOfContents({
     return (
       <details className="hs-toc hs-toc--collapsible">
         <summary className="hs-toc__summary">
-          {label}
+          {LABEL}
           <ChevronDownIcon className="hs-icon hs-toc__chevron" aria-hidden />
         </summary>
-        <nav aria-label={label}>{list}</nav>
+        <nav aria-label={LABEL}>{list}</nav>
       </details>
     );
   }
   return (
-    <nav className="hs-toc" aria-label={label}>
-      <p className="hs-toc__heading">{label}</p>
+    <nav className="hs-toc" aria-label={LABEL}>
+      <p className="hs-toc__heading">{LABEL}</p>
       {list}
     </nav>
   );

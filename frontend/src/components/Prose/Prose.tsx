@@ -164,7 +164,7 @@ export function Prose({ blocks, renderLink, renderCode, anchors = false }: Prose
       }
       case 'callout':
         return (
-          <Callout key={i} kind={b.kind} {...(b.title ? { title: b.title } : {})}>
+          <Callout key={i} kind={b.kind}>
             {b.children.map((c, k) => block(c, k))}
           </Callout>
         );

@@ -42,6 +42,11 @@ describe('lineCounts and splitPatch', () => {
     expect(lineCounts(PATCH_A)).toBe('+2 -1');
   });
 
+  it('counts lines that look like a file header, such as SQL comments', () => {
+    const patch = '--- a/src/a.sql\n+++ b/src/a.sql\n@@ -1,2 +1,2 @@\n--- old note\n-x\n+++ y\n z\n';
+    expect(lineCounts(patch)).toBe('+1 -2');
+  });
+
   it('gives each textual change its own section, in order, and none to a binary one', () => {
     const parts = splitPatch(PATCH_A + PATCH_C, [{ textual: true }, { textual: false }, { textual: true }]);
     expect(parts).toEqual([PATCH_A, undefined, PATCH_C]);

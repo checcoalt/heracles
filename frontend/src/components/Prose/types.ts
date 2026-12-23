@@ -15,7 +15,7 @@ export type ProseBlock =
   | { type: 'paragraph'; children: ProseInline[] }
   | { type: 'list'; ordered: boolean; start: number; tight: boolean; items: ProseBlock[][] }
   | { type: 'code'; lang: string; value: string }
-  | { type: 'callout'; kind: CalloutKind; title: string; children: ProseBlock[] }
+  | { type: 'callout'; kind: CalloutKind; children: ProseBlock[] }
   | {
       type: 'table';
       align: ('left' | 'center' | 'right' | null)[];

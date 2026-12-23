@@ -74,6 +74,20 @@ describe('Dialog', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('closes on a press of its backdrop, not on a selection dragged out nor a dismissed file chooser', () => {
+    const onClose = vi.fn();
+    renderDialog({ onClose });
+    const dialog = screen.getByRole('dialog');
+    const field = screen.getByRole('textbox', { name: 'Address' });
+    fireEvent.pointerDown(field);
+    fireEvent.click(dialog);
+    fireEvent(field, new Event('cancel', { bubbles: true, cancelable: true }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('asks before discarding changes, inside the same dialog', async () => {
     const onClose = vi.fn();
     renderDialog({ dirty: true, onClose });

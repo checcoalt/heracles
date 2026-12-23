@@ -30,7 +30,6 @@ export interface IconPickerProps {
   /** The chosen icon: a Lucide name ("GlassWater") or a logo ("si:docker"); empty for the default. */
   value: string;
   onChange: (name: string) => void;
-  hint?: string;
 }
 
 /** The name shown for a stored icon: "GlassWater" gives "Glass water", "si:docker" gives "Docker". */
@@ -51,12 +50,6 @@ export function searchIcons(all: readonly CatalogIcon[], query: string): Catalog
   return terms.length === 0 ? [...all] : all.filter((i) => terms.every((t) => i.words.includes(t)));
 }
 
-/** Where the grid starts: on the chosen icon when the unfiltered grid shows it, else the first. */
-function startAt(list: readonly CatalogIcon[], value: string): number {
-  const i = list.findIndex((icon) => icon.name === value);
-  return i >= 0 && i < ICON_LIMIT ? i : 0;
-}
-
 /** How many grid columns there are: the options that share the first one's top edge. */
 function columns(list: HTMLElement | null): number {
   const items = list ? [...list.querySelectorAll<HTMLElement>('[role="option"]')] : [];
@@ -69,10 +62,9 @@ function columns(list: HTMLElement | null): number {
  * a search field and a grid of matching icons. Focus stays in the search field: the arrow keys move
  * through the grid, Enter chooses, Esc closes. The set loads on first open.
  */
-export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
+export function IconPicker({ label, value, onChange }: IconPickerProps) {
   const labelId = useId();
   const layerId = useId();
-  const hintId = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -82,7 +74,8 @@ export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
   const [query, setQuery] = useState('');
   const [all, setAll] = useState<readonly CatalogIcon[] | null>(null);
   const [kind, setKind] = useState<'all' | CatalogIcon['kind']>('all');
-  const [active, setActive] = useState(0);
+  // Where the arrows went; undefined until they move, when the chosen icon is the active one.
+  const [moved, setMoved] = useState<number>();
   const Current = useNamedIcon(value);
 
   const close = (reason?: 'escape' | 'outside' | 'scroll') => {
@@ -100,20 +93,24 @@ export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
     let live = true;
     void loadIconCatalog().then((m) => {
       if (!live) return;
-      const list = [...m.ICON_CATALOG, ...m.LOGO_CATALOG];
-      setAll(list);
-      setActive(startAt(kind === 'all' ? list : list.filter((i) => i.kind === kind), value));
+      setAll([...m.ICON_CATALOG, ...m.LOGO_CATALOG]);
     });
     return () => {
       live = false;
     };
-  }, [open, kind, value]);
+  }, [open]);
 
   const matches = useMemo(
     () => (all ? searchIcons(kind === 'all' ? all : all.filter((i) => i.kind === kind), query) : []),
     [all, query, kind],
   );
   const shown = matches.slice(0, ICON_LIMIT);
+  const active =
+    moved ??
+    Math.max(
+      0,
+      shown.findIndex((i) => i.name === value),
+    );
   const optionId = (i: number) => `${layerId}-${String(i)}`;
 
   // The layer's height changes when the icons load and as the search narrows: place it again.
@@ -140,7 +137,7 @@ export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
     }[e.key];
     if (step !== undefined && shown.length > 0) {
       e.preventDefault();
-      setActive((a) => Math.min(shown.length - 1, Math.max(0, a + step)));
+      setMoved(Math.min(shown.length - 1, Math.max(0, active + step)));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const icon = shown[active];
@@ -167,11 +164,11 @@ export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
           type="button"
           className="hs-control hs-iconpicker__trigger"
           aria-labelledby={`${labelId} ${labelId}-value`}
-          aria-describedby={hint ? hintId : undefined}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={layerId}
           onClick={() => {
+            setMoved(undefined);
             setOpen((o) => !o);
           }}
         >
@@ -182,11 +179,6 @@ export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
           <ChevronDownIcon className="hs-icon" aria-hidden />
         </button>
       </span>
-      {hint && (
-        <p className="hs-field__hint" id={hintId}>
-          {hint}
-        </p>
-      )}
       <div
         ref={layer}
         id={layerId}
@@ -212,7 +204,7 @@ export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setActive(0);
+              setMoved(0);
             }}
             onKeyDown={onKey}
           />
@@ -228,7 +220,7 @@ export function IconPicker({ label, value, onChange, hint }: IconPickerProps) {
           value={kind}
           onChange={(v) => {
             setKind(v as typeof kind);
-            setActive(0);
+            setMoved(undefined);
           }}
         />
         {!all ? (

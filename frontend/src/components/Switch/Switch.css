@@ -82,26 +82,8 @@
   cursor: progress;
 }
 
-.hs-switch:has(.hs-switch__input:disabled) {
-  color: var(--text-disabled);
-  cursor: not-allowed;
-}
-
-.hs-switch__input:disabled + .hs-switch__track {
-  border-color: var(--border-divider);
-  background: var(--bg-raised);
-}
-
-.hs-switch__input:disabled + .hs-switch__track .hs-switch__thumb {
-  background: var(--text-disabled);
-}
-
 .hs-switch .hs-check__desc {
   grid-column: 1;
-}
-
-.hs-switch:has(.hs-switch__input:disabled) .hs-check__desc {
-  color: var(--text-disabled);
 }
 
 .hs-switch__thumb > * {

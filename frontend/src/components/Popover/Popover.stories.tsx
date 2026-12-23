@@ -1,7 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
-import { CopyIcon, InfoIcon } from '../../icons';
-import { Button } from '../Button';
 import { Facts, Popover } from './Popover';
 
 const meta = {
@@ -9,7 +7,6 @@ const meta = {
   component: Popover,
   args: {
     label: 'eth0 on plc-1',
-    icon: InfoIcon,
     title: 'eth0 on plc-1',
     children: (
       <Facts
@@ -20,9 +17,8 @@ const meta = {
         ]}
       />
     ),
-    footer: <Button label="Copy address" size="sm" icon={CopyIcon} />,
   },
-  argTypes: { children: { control: false }, footer: { control: false }, icon: { control: false } },
+  argTypes: { children: { control: false } },
   parameters: { layout: 'centered' },
 } satisfies Meta<typeof Popover>;
 

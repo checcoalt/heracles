@@ -7,53 +7,48 @@ import './Switch.css';
 export interface SwitchProps {
   label: string;
   description?: string;
-  /** The state when the switch appears; after that the switch owns it. */
-  defaultChecked: boolean;
+  /** The state, which the page owns: `onToggle` asks it to change. */
+  checked: boolean;
   /**
    * Applies the change at once. While its promise runs the switch shows a spinner and ignores
    * clicks; if it rejects, the switch goes back and shows the error's message.
    */
   onToggle: (next: boolean) => Promise<void> | void;
-  /** Disables the switch; the reason shows as its description. */
-  disabledReason?: string;
 }
 
 /** An on/off setting that applies immediately, with no Save. Inside a form, use a Checkbox. */
-export function Switch({ label, description, defaultChecked, onToggle, disabledReason }: SwitchProps) {
-  const [on, setOn] = useState(defaultChecked);
-  const [busy, setBusy] = useState(false);
+export function Switch({ label, description, checked, onToggle }: SwitchProps) {
+  // What a running change asks for, shown until it settles.
+  const [asked, setAsked] = useState<boolean>();
+  const busy = asked !== undefined;
   const [error, setError] = useState<string>();
   const errorId = useId();
 
   const toggle = async (next: boolean) => {
     if (busy) return;
-    setOn(next);
     setError(undefined);
-    setBusy(true);
+    setAsked(next);
     try {
       await onToggle(next);
     } catch (e) {
-      setOn(!next);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setAsked(undefined);
     }
   };
 
-  const desc = disabledReason ?? description;
   return (
     <div className="hs-switch-field">
       <label className="hs-switch" aria-busy={busy ? true : undefined}>
         <span className="hs-check__text">
           <span>{label}</span>
-          {desc && <span className="hs-check__desc">{desc}</span>}
+          {description && <span className="hs-check__desc">{description}</span>}
         </span>
         <input
           type="checkbox"
           role="switch"
           className="hs-switch__input"
-          checked={on}
-          disabled={disabledReason !== undefined}
+          checked={asked ?? checked}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           onChange={(e) => {

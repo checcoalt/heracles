@@ -20,8 +20,6 @@ type Story = StoryObj<typeof meta>;
 export const Column: Story = {};
 /** In a narrow column it folds into a disclosure under the title. */
 export const Collapsible: Story = { args: { collapsible: true } };
-/** Sections only. */
-export const TopLevelOnly: Story = { args: { maxDepth: 2 } };
 /** Long section names wrap. */
 export const LongNames: Story = {
   args: {

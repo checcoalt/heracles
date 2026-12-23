@@ -5,7 +5,6 @@ const meta = {
   title: 'Content/Callout',
   component: Callout,
   args: {
-    title: 'The first deploy takes minutes',
     children: <p>Building the runner images downloads their pinned inputs once. Later deploys reuse them.</p>,
   },
   argTypes: { children: { control: false } },
@@ -18,7 +17,6 @@ export const Note: Story = { args: { kind: 'note' } };
 export const Tip: Story = {
   args: {
     kind: 'tip',
-    title: 'Press / to search',
     children: <p>The search field takes focus from anywhere on the page.</p>,
   },
 };
@@ -26,20 +24,13 @@ export const Warning: Story = { args: { kind: 'warning' } };
 export const Danger: Story = {
   args: {
     kind: 'danger',
-    title: 'A prune reaches every tool on the host',
     children: <p>Images and volumes of other projects go too, not only those of Heracles.</p>,
   },
-};
-/** Without a title the kind's name heads it. */
-export const NoTitle: Story = {
-  args: { kind: 'warning' },
-  render: ({ kind, children }) => <Callout {...(kind ? { kind } : {})}>{children}</Callout>,
 };
 /** Several paragraphs and a list keep their spacing. */
 export const LongContent: Story = {
   args: {
     kind: 'note',
-    title: 'What a scenario is not',
     children: (
       <>
         <p>

@@ -93,10 +93,9 @@ function blocksText(blocks: readonly ProseBlock[]): string {
         case 'code':
           // Diagram sources are markup, not text a reader searches for.
           return b.lang === 'mermaid' ? '' : b.value;
-        case 'callout':
-          return `${b.title} ${blocksText(b.children)}`;
         case 'table':
           return [...b.head, ...b.rows.flat()].map(inlineText).join(' ');
+        case 'callout':
         case 'quote':
           return blocksText(b.children);
         case 'image':

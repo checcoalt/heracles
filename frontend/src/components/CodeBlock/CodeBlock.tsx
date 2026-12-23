@@ -16,15 +16,13 @@ export interface CodeBlockProps {
   language?: CodeLanguage | undefined;
   /** The caption above the text: a file name ("config.toml"); defaults to the language's name. */
   caption?: string | undefined;
-  /** Caps the height in lines; longer text scrolls inside the block. */
-  maxLines?: number;
 }
 
 const COPIED_MS = 2000;
 const SHELL_CAPTION = 'Run on the host';
 
 /** Monospace text that keeps its lines, with a caption and a Copy button that copies all of it. */
-export function CodeBlock({ code, variant = 'code', language, caption, maxLines }: CodeBlockProps) {
+export function CodeBlock({ code, variant = 'code', language, caption }: CodeBlockProps) {
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
   const captionId = useId();
   useEffect(() => {
@@ -68,18 +66,8 @@ export function CodeBlock({ code, variant = 'code', language, caption, maxLines 
       {copied === 'failed' && (
         <p className="hs-code__refused">Copying is blocked. Select the text and press Ctrl+C.</p>
       )}
-      {/* Focusable, so a keyboard can scroll a long line or a capped block. */}
-      <pre
-        className="hs-code__text"
-        tabIndex={0}
-        role="group"
-        aria-labelledby={captionId}
-        style={
-          maxLines
-            ? { maxBlockSize: `calc(${String(maxLines)} * var(--type-code-line) * 1em + 2 * var(--space-3))` }
-            : undefined
-        }
-      >
+      {/* Focusable, so a keyboard can scroll a long line. */}
+      <pre className="hs-code__text" tabIndex={0} role="group" aria-labelledby={captionId}>
         <code>
           {lines.map((line, i) => (
             <span key={i}>

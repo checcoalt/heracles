@@ -32,7 +32,6 @@ In code: `<CodeBlock code={fixHint} variant="shell" />` or `<CodeBlock language=
 | Copied       | the button says Copied with a tick in `success-fg` for 2 s; a status line says Copied. |
 | Copy refused | a line under the bar says to select the text and press Ctrl+C.                         |
 | Long line    | the line scrolls sideways inside the block, never the page.                            |
-| Capped       | with `maxLines`, longer text scrolls inside the block.                                 |
 
 ## Behavior
 
@@ -48,4 +47,4 @@ In code: `<CodeBlock code={fixHint} variant="shell" />` or `<CodeBlock language=
 
 ## The consumer provides
 
-The text, the variant, a caption when it is not a shell command, and an optional height cap.
+The text, the variant, and a caption when it is not a shell command.

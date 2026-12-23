@@ -70,6 +70,9 @@ export function Dialog({
   const opener = useRef<HTMLElement | null>(null);
   // Set while the component closes the element itself, to tell that apart from the browser closing it.
   const closingRef = useRef(false);
+  // Whether the last press began on the backdrop: a text selection dragged out of the dialog ends
+  // there too, and must not close it.
+  const pressedOutside = useRef(false);
   useEffect(
     () => () => {
       const back = opener.current;
@@ -150,13 +153,18 @@ export function Dialog({
         } else onClose();
       }}
       onCancel={(e) => {
+        // A file field inside sends its own cancel, when its file chooser is dismissed.
+        if (e.target !== e.currentTarget) return;
         // Esc: never close directly; the guard or the busy rule decides.
         e.preventDefault();
         if (guard) setGuard(false);
         else requestClose();
       }}
+      onPointerDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) requestClose();
+        if (e.target === e.currentTarget && pressedOutside.current) requestClose();
       }}
     >
       <div className="hs-dialog__header">

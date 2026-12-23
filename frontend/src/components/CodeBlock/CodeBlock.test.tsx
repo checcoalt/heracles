@@ -36,6 +36,12 @@ describe('CodeBlock', () => {
     expect(container.querySelector('pre')?.textContent).toBe(code);
   });
 
+  it('keeps the empty lines the text starts with', () => {
+    const code = '\n\n# first';
+    const { container } = render(<CodeBlock language="python" code={code} />);
+    expect(container.querySelector('pre')?.textContent).toBe(code);
+  });
+
   it('shows plain text when no language is given', () => {
     const { container } = render(<CodeBlock code="if x: y" />);
     expect(container.querySelector('.hs-code__tok')).toBeNull();

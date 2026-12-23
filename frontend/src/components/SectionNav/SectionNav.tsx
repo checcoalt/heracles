@@ -20,8 +20,6 @@ export interface SectionNavProps {
   items: readonly SectionNavItem[];
   /** The id of the item in view; none while, for example, search results replace the sections. */
   current?: string | undefined;
-  /** "page" for a section that replaces the content, "location" for an anchor in a long page. */
-  currentKind?: 'page' | 'location';
   onSelect?: (id: string) => void;
   /** Words for a count: "2 unsaved". Default: the number alone. */
   countLabel?: (count: number) => string;
@@ -50,7 +48,6 @@ export function SectionNav({
   label,
   items,
   current,
-  currentKind = 'page',
   onSelect,
   countLabel = String,
   header,
@@ -86,7 +83,7 @@ export function SectionNav({
                     <a
                       className="hs-section-nav__item"
                       href={item.href}
-                      aria-current={isCurrent ? currentKind : undefined}
+                      aria-current={isCurrent ? 'page' : undefined}
                       onClick={() => onSelect?.(item.id)}
                     >
                       {body}
@@ -95,7 +92,7 @@ export function SectionNav({
                     <button
                       type="button"
                       className="hs-section-nav__item"
-                      aria-current={isCurrent ? currentKind : undefined}
+                      aria-current={isCurrent ? 'page' : undefined}
                       onClick={() => onSelect?.(item.id)}
                     >
                       {body}

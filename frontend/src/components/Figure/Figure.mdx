@@ -5,8 +5,7 @@ import * as Stories from './Figure.stories';
 
 # Figure
 
-In code: `Figure` with `label`, `caption`, `children` (the drawing) and `expandable` (on by
-default).
+In code: `Figure` with `label` and `children` (the drawing).
 
 A diagram or picture in reading content, such as a tutorial chapter or a guide page. Prose wraps
 its images in it; the tutorials wrap their chapter diagrams.
@@ -14,7 +13,7 @@ its images in it; the tutorials wrap their chapter diagrams.
 ## Anatomy
 
 A quiet frame as wide as the column, the drawing scaled to that width with its proportions, a
-small expand mark at the top right, and an optional caption under the frame.
+small expand mark at the top right.
 
 ## Behavior
 
@@ -26,13 +25,12 @@ small expand mark at the top right, and an optional caption under the frame.
   brightens.
 - **Screen readers:** the drawing is named by the label; its own text is hidden so it is not read
   twice.
-- **Growth:** the drawing follows the column; at 200% text only the caption grows.
+- **Growth:** the drawing follows the column.
 
 ## Rules
 
 - Give every figure a label that says what it shows, not "Diagram".
-- Turn expand off only for small pictures that gain nothing from enlarging.
 
 ## The consumer provides
 
-The label, the drawing, and an optional caption.
+The label and the drawing.

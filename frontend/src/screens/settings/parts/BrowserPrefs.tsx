@@ -59,11 +59,7 @@ export function BrowserPrefs({ only }: { only?: readonly string[] }) {
             description="Off: notifications without an action close by themselves after a few seconds."
             tags={tag}
             control={
-              <Switch
-                label="Keep notifications until I close them"
-                defaultChecked={keep}
-                onToggle={setKeep}
-              />
+              <Switch label="Keep notifications until I close them" checked={keep} onToggle={setKeep} />
             }
           />
         </div>
@@ -74,9 +70,7 @@ export function BrowserPrefs({ only }: { only?: readonly string[] }) {
             label="Single-key shortcuts"
             description="Off: disables unmodified letter and symbol shortcuts such as /, N, ?, L and drawing tools. Shortcuts with Ctrl or Alt stay on."
             tags={tag}
-            control={
-              <Switch label="Single-key shortcuts" defaultChecked={singleKey} onToggle={setSingleKey} />
-            }
+            control={<Switch label="Single-key shortcuts" checked={singleKey} onToggle={setSingleKey} />}
           />
         </div>
       )}

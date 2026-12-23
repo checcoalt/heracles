@@ -25,11 +25,10 @@ describe('SectionNav', () => {
     expect(screen.getByRole('button', { name: 'Server' })).toBeTruthy();
   });
 
-  it('renders links with headings, the current one as the location', () => {
+  it('renders links with headings, the current one marked', () => {
     render(
       <SectionNav
         label="Contents"
-        currentKind="location"
         current="y"
         items={[
           { id: 'x', label: 'Intro', href: '#x', group: 'Start' },
@@ -38,7 +37,7 @@ describe('SectionNav', () => {
         ]}
       />,
     );
-    expect(screen.getByRole('link', { name: 'Install' }).getAttribute('aria-current')).toBe('location');
+    expect(screen.getByRole('link', { name: 'Install' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('Start')).toBeTruthy();
     expect(screen.getByText('Build')).toBeTruthy();
   });

@@ -38,8 +38,6 @@ export interface EntryTableProps {
   optional?: boolean;
   /** Per row, per column key: the message for that cell; undefined where it is fine. */
   errors?: readonly (Readonly<Record<string, string | undefined>> | undefined)[];
-  /** A problem of the whole table, such as "Add at least one". */
-  error?: string | undefined;
   /** Hides Add and Remove and makes the cells read-only; the reason is said once. */
   readOnlyReason?: string;
 }
@@ -59,7 +57,6 @@ export function EntryTable({
   hint,
   optional = false,
   errors = [],
-  error,
   readOnlyReason,
 }: EntryTableProps) {
   const id = useId();
@@ -220,12 +217,6 @@ export function EntryTable({
           {m.text}
         </p>
       ))}
-      {error && (
-        <p className="hs-field__error" role="alert">
-          <AlertIcon className="hs-icon" aria-hidden />
-          {error}
-        </p>
-      )}
       {readOnly ? (
         <p className="hs-field__hint" id={`${id}-ro`}>
           {readOnlyReason}

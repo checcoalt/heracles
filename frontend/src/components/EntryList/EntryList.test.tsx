@@ -67,19 +67,4 @@ describe('EntryList', () => {
     await userEvent.tab();
     expect(onBlurEntry).toHaveBeenCalledWith(1);
   });
-
-  it('read-only: no Add or Remove, and says why', () => {
-    render(
-      <EntryList
-        label="Environment"
-        noun="variable"
-        values={[]}
-        onChange={() => undefined}
-        readOnlyReason="The Dockerfile sets it."
-      />,
-    );
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('None')).toBeTruthy();
-    expect(screen.getByText('The Dockerfile sets it.')).toBeTruthy();
-  });
 });

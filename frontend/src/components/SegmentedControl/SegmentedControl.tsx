@@ -17,8 +17,6 @@ export interface SegmentedControlProps {
   value: string;
   /** Applies at once: a segmented control never waits for Save. */
   onChange: (value: string) => void;
-  /** Why the disabled segments are unavailable, shown under the control. */
-  hint?: string;
 }
 
 /**
@@ -31,15 +29,11 @@ export function SegmentedControl({
   segments,
   value,
   onChange,
-  hint,
 }: SegmentedControlProps) {
   const name = useId();
   const icons = segments.every((s) => s.icon);
   return (
-    <fieldset
-      className={icons ? 'hs-segmented hs-segmented--icons' : 'hs-segmented'}
-      aria-describedby={hint ? `${name}-hint` : undefined}
-    >
+    <fieldset className={icons ? 'hs-segmented hs-segmented--icons' : 'hs-segmented'}>
       <legend className={hideLabel ? 'hs-visually-hidden' : 'hs-field__label'}>{label}</legend>
       <div className="hs-segmented__track">
         {segments.map((s) => {
@@ -68,11 +62,6 @@ export function SegmentedControl({
           );
         })}
       </div>
-      {hint && (
-        <p className="hs-field__hint" id={`${name}-hint`}>
-          {hint}
-        </p>
-      )}
     </fieldset>
   );
 }

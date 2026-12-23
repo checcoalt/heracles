@@ -180,9 +180,8 @@ export function EditorHeader({
           {run.actorNode === undefined ? (
             <span className="sc-ed-header__record">
               <Switch
-                key={String(run.record)}
                 label={medium ? 'Record' : 'Record run'}
-                defaultChecked={run.record}
+                checked={run.record}
                 onToggle={actions.onRecordChange}
               />
             </span>

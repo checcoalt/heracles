@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useState } from 'react';
-import { FailIcon, PlusIcon, SearchIcon, TrashIcon } from '../../icons';
+import { PlusIcon, SearchIcon, TrashIcon } from '../../icons';
 import { Button } from '../Button';
 import { EmptyState } from '../EmptyState';
 import { StatusBadge, type Status } from '../StatusBadge';
@@ -95,22 +95,6 @@ export const NoResults: Story = {
         title="No scenarios match waterx"
         actions={<Button label="Clear filter" size="sm" />}
       />
-    ),
-  },
-};
-export const Failed: Story = {
-  args: {
-    state: 'error',
-    error: (
-      <EmptyState
-        icon={FailIcon}
-        tone="danger"
-        compact
-        title="The scenarios did not load."
-        actions={<Button label="Retry" size="sm" />}
-      >
-        The server did not answer within 10 seconds.
-      </EmptyState>
     ),
   },
 };

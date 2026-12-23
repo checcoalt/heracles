@@ -13,8 +13,6 @@ In code: `<Chip kind="Contains" label="OpenPLC" onRemove={...} />`
 
 - An active filter in a FilterBar, or a choice of a MultiCombobox.
 - A short fact that reads as a label, such as a linked repository.
-- One option of a set the user turns on and off, such as Linux capabilities: the toggle
-  (`onToggle`, `pressed`). Several toggles sit in a group with a label and wrap to its width.
 - Not for actions: an action is a Button.
 
 ## Behavior
@@ -23,9 +21,7 @@ In code: `<Chip kind="Contains" label="OpenPLC" onRemove={...} />`
 - Whoever lists chips moves focus after a removal, so it is never lost: MultiCombobox returns it
   to its field.
 - A long value wraps inside the chip; it is never cut.
-- The toggle is a button with `aria-pressed`. Pressed shows a tick and the accent edge, so the
-  state never rests on color alone. `description` is its tooltip and its accessible description.
-  `mono` sets the label in the code font, for identifiers.
+- `mono` sets the label in the code font, for identifiers.
 
 ## Content
 

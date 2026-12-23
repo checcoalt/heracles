@@ -35,7 +35,6 @@ const ICONS = {
     { value: 'logs', label: 'Logs', icon: LogIcon },
     { value: 'trash', label: 'Deleted', icon: TrashIcon, disabled: true },
   ],
-  hint: 'Deleted nodes appear once something is deleted.',
 };
 export const Icons: Story = { args: ICONS };
 /** Under 22em the icon version keeps its icons; the words move into the tooltip. */

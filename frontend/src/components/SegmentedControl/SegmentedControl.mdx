@@ -5,7 +5,7 @@ import * as Stories from './SegmentedControl.stories';
 
 # SegmentedControl
 
-In code: `SegmentedControl` with `label`, `hideLabel`, `segments` (`value`, `label`, `icon`, `disabled`), `value`, `onChange` and `hint`.
+In code: `SegmentedControl` with `label`, `hideLabel`, `segments` (`value`, `label`, `icon`, `disabled`), `value` and `onChange`.
 
 Two to five exclusive options shown side by side, for a choice that changes a view at once: the
 view of a scenario (graph, table, logs), a time range.
@@ -23,8 +23,7 @@ heavier weight, not only a color.
   the choice and apply it at once, as radios do.
 - **Applying:** the change applies immediately, with no Save; if applying can take more than a
   moment, the content below shows its own loading state.
-- **Unavailable option:** disabled, and the reason is the hint under the control ("Logs appear once
-  the scenario runs").
+- **Unavailable option:** disabled.
 - **Narrow container:** the icon version keeps only its icons under 22em; each word moves into the
   tooltip and stays the accessible name. Words that do not fit their segment end with an ellipsis and
   stay whole in the accessible name.
@@ -39,5 +38,5 @@ heavier weight, not only a color.
 
 ## The consumer provides
 
-The label, the options (value, word, optional icon, unavailable reason), the chosen value, and the
+The label, the options (value, word, optional icon), the chosen value, and the
 change handler.

@@ -51,15 +51,6 @@ export const ListError: Story = {
     error: 'Add at least one host:port, or choose None.',
   },
 };
-export const ReadOnly: Story = {
-  args: {
-    label: 'Environment',
-    noun: 'variable',
-    hint: 'Variables the container starts with.',
-    initial: ['TZ=UTC', 'LOG_LEVEL=debug'],
-    readOnlyReason: 'The Dockerfile sets the environment; edit it in the Image tab.',
-  },
-};
 /** Long entries stay on one line and scroll inside their box. */
 export const LongEntries: Story = {
   args: {

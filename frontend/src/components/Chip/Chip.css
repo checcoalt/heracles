@@ -21,13 +21,6 @@
   padding-right: var(--space-half);
 }
 
-.hs-chip > .hs-icon {
-  width: var(--size-icon-sm);
-  height: var(--size-icon-sm);
-  flex: none;
-  color: var(--text-secondary);
-}
-
 .hs-chip__label {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -70,29 +63,6 @@
   outline-offset: 0;
 }
 
-/* The toggle: a button for one option of a set; pressed shows a tick and the accent. */
-.hs-chip--toggle {
-  cursor: pointer;
-}
-
-.hs-chip--toggle:hover {
-  background: var(--bg-hover);
-}
-
-.hs-chip--toggle:focus-visible {
-  outline: var(--size-focus-width) solid var(--border-focus);
-  outline-offset: var(--size-focus-offset);
-}
-
-.hs-chip--toggle[aria-pressed='true'] {
-  border-color: var(--accent-fg);
-  background: var(--bg-selected);
-}
-
-.hs-chip--toggle[aria-pressed='true'] > .hs-icon {
-  color: var(--accent-fg);
-}
-
 .hs-chip__label--mono {
   font-family: var(--type-code-family);
   font-size: var(--type-code-size);
@@ -101,11 +71,5 @@
 @media (forced-colors: active) {
   .hs-chip {
     border-color: CanvasText;
-  }
-
-  .hs-chip--toggle[aria-pressed='true'] {
-    border-color: Highlight;
-    /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- the system edge in forced colors */
-    outline: var(--size-border-thin) solid Highlight;
   }
 }

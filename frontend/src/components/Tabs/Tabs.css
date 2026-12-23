@@ -129,12 +129,3 @@
     border-color: CanvasText;
   }
 }
-
-/* Actions at the end of the bar, for the whole set of tabs. */
-.hs-tabs__actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  margin-left: auto;
-}

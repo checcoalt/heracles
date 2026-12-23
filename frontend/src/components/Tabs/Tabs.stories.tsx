@@ -1,7 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useState } from 'react';
-import { DownloadIcon } from '../../icons';
-import { Button } from '../Button';
 import { Tabs, type TabItem } from './Tabs';
 
 const TABS: readonly TabItem[] = [
@@ -45,11 +43,4 @@ export const Narrow: Story = {
       </div>
     ),
   ],
-};
-
-/** Buttons for the whole set sit at the end of the bar and keep their room. */
-export const WithActions: Story = {
-  args: {
-    actions: <Button label="Download all" icon={DownloadIcon} iconOnly variant="ghost" size="sm" />,
-  },
 };

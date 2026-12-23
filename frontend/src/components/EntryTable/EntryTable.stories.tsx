@@ -60,10 +60,6 @@ export const CellErrors: Story = {
     ],
   },
 };
-/** A problem of the whole table. */
-export const TableError: Story = {
-  args: { error: 'Add at least one record, or turn DNS off.' },
-};
 /** Three columns with set widths, as for routes. */
 export const ThreeColumns: Story = {
   args: {

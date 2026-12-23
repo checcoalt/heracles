@@ -78,7 +78,7 @@ export const WithSwitch: Story = {
     label: 'Always pull base images',
     description: 'Off: images already on the host are reused.',
     settingKey: 'deployment.pull_always',
-    control: <Switch label="Always pull base images" defaultChecked={false} onToggle={() => undefined} />,
+    control: <Switch label="Always pull base images" checked={false} onToggle={() => undefined} />,
   },
 };
 

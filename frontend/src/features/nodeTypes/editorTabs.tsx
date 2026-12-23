@@ -329,7 +329,7 @@ function ImageNetwork(p: PanelProps) {
       <Switch
         label="AI actor"
         description="An agent of the experiment. Its outbound access is set at deploy, to the model proxy only."
-        defaultChecked={i.actor}
+        checked={i.actor}
         onToggle={(actor) => {
           setImage(p, { actor });
         }}

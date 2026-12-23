@@ -19,15 +19,12 @@
   color: inherit;
   font: inherit;
   text-align: inherit;
-}
-
-.hs-figure__frame--button {
   cursor: zoom-in;
   transition: border-color var(--duration-fast) var(--easing-standard);
 }
 
-.hs-figure__frame--button:hover,
-.hs-figure__frame--button.is-hover {
+.hs-figure__frame:hover,
+.hs-figure__frame.is-hover {
   border-color: var(--border-control-hover);
 }
 
@@ -69,7 +66,7 @@
   transition: opacity var(--duration-fast) var(--easing-standard);
 }
 
-.hs-figure__frame--button:hover .hs-figure__expand,
+.hs-figure__frame:hover .hs-figure__expand,
 .hs-figure__expand:focus-visible {
   opacity: 1;
   color: var(--text-primary);
@@ -78,13 +75,6 @@
 .hs-figure__expand .hs-icon {
   width: var(--size-icon-sm);
   height: var(--size-icon-sm);
-}
-
-.hs-figure__caption {
-  color: var(--text-secondary);
-  font-size: var(--type-data-size);
-  line-height: var(--type-data-line);
-  max-inline-size: var(--size-measure);
 }
 
 /* The enlarged view: the drawing fits the dialog body, as large as it can be. */
@@ -111,7 +101,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hs-figure__frame--button,
+  .hs-figure__frame,
   .hs-figure__expand {
     transition: none;
   }

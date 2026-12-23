@@ -14,24 +14,20 @@ export interface Tile {
 export interface TileChoiceProps {
   /** Names the group. */
   label: string;
-  /** Hides the group's name from view when the context shows it already. */
-  hideLabel?: boolean;
   tiles: readonly Tile[];
   value: string;
   onChange: (value: string) => void;
-  hint?: string;
 }
 
 /**
  * One choice of a few, each shown as a tile with a picture and its name: a radio group, so one
  * Tab stop and the arrow keys move the choice.
  */
-export function TileChoice({ label, hideLabel = false, tiles, value, onChange, hint }: TileChoiceProps) {
+export function TileChoice({ label, tiles, value, onChange }: TileChoiceProps) {
   const name = useId();
-  const hintId = useId();
   return (
-    <fieldset className="hs-tiles" aria-describedby={hint ? hintId : undefined}>
-      <legend className={hideLabel ? 'hs-visually-hidden' : 'hs-tiles__legend'}>{label}</legend>
+    <fieldset className="hs-tiles">
+      <legend className="hs-tiles__legend">{label}</legend>
       <div className="hs-tiles__list">
         {tiles.map((t) => (
           <label key={t.value} className="hs-tile">
@@ -56,11 +52,6 @@ export function TileChoice({ label, hideLabel = false, tiles, value, onChange, h
           </label>
         ))}
       </div>
-      {hint && (
-        <p className="hs-tiles__hint" id={hintId}>
-          {hint}
-        </p>
-      )}
     </fieldset>
   );
 }

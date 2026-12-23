@@ -19,15 +19,13 @@ export interface TabsProps {
   tabs: readonly TabItem[];
   selected: string;
   onSelect: (id: string) => void;
-  /** Buttons at the end of the tab bar that act on the whole set, such as Download or Maximize. */
-  actions?: ReactNode;
 }
 
 /**
  * Views of one object at the same level. One Tab stop; the arrows move and select, Home and End
  * jump. Tabs that do not fit move, in order, into a More menu; the selected tab always stays.
  */
-export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
+export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
   const base = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -46,9 +44,7 @@ export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
       const total = widths.reduce((a, b) => a + b, 0);
       // The bar holds the tablist and, outside it, the More menu (a tablist only owns tabs).
       const bar = list.parentElement ?? list;
-      // The actions keep their room; the tabs share what is left.
-      const width =
-        bar.clientWidth - (bar.querySelector('.hs-tabs__actions')?.getBoundingClientRect().width ?? 0);
+      const width = bar.clientWidth;
       let hidden: string[] = [];
       if (total > width) {
         const room = width - more.getBoundingClientRect().width;
@@ -174,7 +170,6 @@ export function Tabs({ label, tabs, selected, onSelect, actions }: TabsProps) {
               }))}
           />
         </div>
-        {actions && <div className="hs-tabs__actions">{actions}</div>}
       </div>
       <div
         className="hs-tabs__panel"

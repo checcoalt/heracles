@@ -5,7 +5,7 @@ import * as Stories from './Combobox.stories';
 
 # Combobox
 
-In code: `Combobox` with `label`, `options` (`id`, `label`, `group`, `meta`, `disabledReason`), `value`, `onChange`, `noun`, `optional`, `hint`, `error` and `loading`.
+In code: `Combobox` with `label`, `options` (`id`, `label`, `group`, `meta`, `disabledReason`), `value`, `onChange`, `noun`, `hint` and `error`.
 
 A text field that filters a list of options as the user types: choosing one node out of many,
 an image from a registry, a protocol from a long list.
@@ -14,7 +14,7 @@ an image from a registry, a protocol from a long list.
 
 `hs-combo`: the label, a control with a search icon, the `input` (`role="combobox"`) and a toggle
 button that shows every option, then a `listbox` with optional group headers, options
-(`hs-option`: tick, label, meta) and a note line for no match or loading.
+(`hs-option`: tick, label, meta) and a note line for no match.
 
 ## Behavior
 
@@ -30,7 +30,6 @@ button that shows every option, then a `listbox` with optional group headers, op
   one says why it cannot be chosen.
 - **No match:** the note names the text and says what to do ("No node matches "plcx". Check the
   name or clear the search.").
-- **Loading:** remote options show "Searching" with a spinner after one second, never before.
 - **Validation:** on leaving the field: text that matches no available option gets an error that
   names it. Free text is accepted only when the consumer says so.
 - **Layer:** the list is a manual popover in the top layer, placed under the field (above it when
