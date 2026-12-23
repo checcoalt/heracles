@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { Button, StatusBadge, colorCategory, type Status } from '../../../components';
 import {
   AssistantIcon,
@@ -15,6 +15,8 @@ import { edgeCapacity, edgeSlots, visiblePins } from './geometry';
 import { interfaceFacts, mediumLabel, signalFacts } from './interfaceFacts';
 import { NodePin, type PinTarget } from './NodePin';
 import type { Edge, NodeInterface, NodeZoom, SignalGroup, TopologyNodeData } from './types';
+import { useFollowLayer } from './useFollowLayer';
+import { useHover } from './useHover';
 import './Topology.css';
 
 /** How long the actions stay after the pointer leaves the node, so it can reach them. */
@@ -32,73 +34,39 @@ function SignalFan({
   group,
   anchor,
   actionsBelow,
-  onPointerEnter,
-  onPointerLeave,
 }: {
   side: 'start' | 'end';
   group: SignalGroup;
   anchor: RefObject<HTMLDivElement | null>;
   actionsBelow: boolean;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
 }) {
   const ref = useRef<HTMLUListElement>(null);
   const linked = group.signals.filter((s) => s.peer).slice(0, 4);
   const rest = group.total - linked.length;
 
-  useLayoutEffect(() => {
-    const fan = ref.current;
-    const node = anchor.current;
-    if (!fan || !node) return;
-    if (!fan.matches(':popover-open')) fan.showPopover();
-    const nr = node.getBoundingClientRect();
+  useFollowLayer(ref, anchor, (fan, nr, bounds) => {
     const fr = fan.getBoundingClientRect();
-    const bounds = node.closest('.sc-canvas')?.getBoundingClientRect() ?? {
-      left: 0,
-      top: 0,
-      right: innerWidth,
-      bottom: innerHeight,
-    };
-    let left: number;
-    let top = nr.top + nr.height / 2 - fr.height / 2;
-    const altTop = actionsBelow ? nr.top - fr.height - FAN_PAD : nr.bottom + FAN_PAD;
-    if (side === 'start') {
-      const preferred = nr.left - FAN_GAP - fr.width;
-      if (preferred >= bounds.left + FAN_PAD) {
-        left = preferred;
-      } else {
-        left = Math.max(bounds.left + FAN_PAD, nr.left);
-        top = altTop;
-      }
-    } else {
-      const preferred = nr.right + FAN_GAP;
-      if (preferred + fr.width <= bounds.right - FAN_PAD) {
-        left = preferred;
-      } else {
-        left = Math.min(bounds.right - fr.width - FAN_PAD, nr.right - fr.width);
-        top = altTop;
-      }
-    }
-    const clampedTop = Math.min(
-      Math.max(bounds.top + FAN_PAD, top),
-      Math.max(bounds.top + FAN_PAD, bounds.bottom - fr.height - FAN_PAD),
-    );
+    const preferred = side === 'start' ? nr.left - FAN_GAP - fr.width : nr.right + FAN_GAP;
+    const beside =
+      side === 'start' ? preferred >= bounds.left + FAN_PAD : preferred + fr.width <= bounds.right - FAN_PAD;
+    // With no room beside the node, the labels go over or under it, inside the canvas.
+    const left = beside
+      ? preferred
+      : side === 'start'
+        ? Math.max(bounds.left + FAN_PAD, nr.left)
+        : Math.min(bounds.right - fr.width - FAN_PAD, nr.right - fr.width);
+    const top = beside
+      ? nr.top + nr.height / 2 - fr.height / 2
+      : actionsBelow
+        ? nr.top - fr.height - FAN_PAD
+        : nr.bottom + FAN_PAD;
+    const lowest = Math.max(bounds.top + FAN_PAD, bounds.bottom - fr.height - FAN_PAD);
     fan.style.left = `${String(Math.round(left))}px`;
-    fan.style.top = `${String(Math.round(clampedTop))}px`;
-    return () => {
-      if (fan.matches(':popover-open')) fan.hidePopover();
-    };
-  }, [anchor, side, actionsBelow, linked.length, rest]);
+    fan.style.top = `${String(Math.round(Math.min(Math.max(bounds.top + FAN_PAD, top), lowest)))}px`;
+  });
 
   return (
-    <ul
-      ref={ref}
-      className={`sc-topo-node__fan sc-topo-node__fan--${side}`}
-      popover="manual"
-      aria-hidden
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-    >
+    <ul ref={ref} className={`sc-topo-node__fan sc-topo-node__fan--${side}`} popover="manual" aria-hidden>
       {linked.map((s) => (
         <li key={s.name}>
           {s.name}
@@ -187,26 +155,12 @@ export function TopologyNode({
   logsUnavailable,
   shellUnavailable,
 }: TopologyNodeProps) {
-  const [hover, setHover] = useState(false);
   const nodeRef = useRef<HTMLDivElement>(null);
-  const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // No timer outlives the node.
-  useEffect(
-    () => () => {
-      clearTimeout(leaveTimer.current);
-    },
-    [],
-  );
-  const enterHover = () => {
-    clearTimeout(leaveTimer.current);
-    setHover(true);
-  };
-  const leaveHover = () => {
-    // A short grace, so the pointer can cross the gap to the action bar without losing it.
-    leaveTimer.current = setTimeout(() => {
-      setHover(false);
-    }, HOVER_GRACE_MS);
-  };
+  // The signal labels are inside the node's element, so the pointer over them is over the node.
+  const hover = useHover<true>({
+    owns: (el) => nodeRef.current?.contains(el) === true,
+    grace: HOVER_GRACE_MS,
+  });
   const [focus, setFocus] = useState(false);
   const card = zoom === 'card';
   const deployed = status !== undefined;
@@ -214,7 +168,7 @@ export function TopologyNode({
   const live = status === 'running' || status === 'degraded';
   const Icon = node.icon;
   // Keyboard users get what the pointer gets: focus inside the node counts as hover.
-  const active = hover || focus || selected;
+  const active = hover.value === true || focus || selected;
   const showActions = card && active;
   const fanned = card && active;
 
@@ -290,8 +244,6 @@ export function TopologyNode({
         group={g}
         anchor={nodeRef}
         actionsBelow={actionsBelow}
-        onPointerEnter={enterHover}
-        onPointerLeave={leaveHover}
       />
     );
   };
@@ -317,8 +269,7 @@ export function TopologyNode({
       className={classes}
       role="group"
       aria-label={`${node.name}, ${node.type}`}
-      onPointerEnter={enterHover}
-      onPointerLeave={leaveHover}
+      {...hover.on(true)}
       onFocus={() => {
         setFocus(true);
       }}

@@ -40,6 +40,9 @@ Object.defineProperty(Element.prototype, 'matches', {
   },
 });
 
+// jsdom does no layout, so nothing is ever found at a point.
+document.elementFromPoint = () => null;
+
 // jsdom does no layout, so nothing ever resizes; components measure once on mount.
 globalThis.ResizeObserver = class {
   observe(): void {

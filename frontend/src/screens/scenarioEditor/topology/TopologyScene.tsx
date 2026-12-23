@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Status } from '../../../components';
 import {
   GRID,
@@ -18,6 +18,7 @@ import type { PinTarget } from './NodePin';
 import { TopologyNode, type TopologyNodeProps } from './TopologyNode';
 import type { Conditioning, Medium, NodeZoom, TopologyNodeData } from './types';
 import { bitrateText, busTaps, farEnds } from './wiring';
+import { useHover } from './useHover';
 import './Topology.css';
 
 /** A node placed on the canvas, its top-left corner on the grid. */
@@ -176,7 +177,10 @@ export function TopologyScene({
 }: TopologySceneProps) {
   const byName = new Map(nodes.map((n) => [n.node.name, n]));
   // The link under the pointer, drawn last and thicker so it can be followed among its neighbors.
-  const [hovered, setHovered] = useState<string>();
+  const linkHover = useHover<string>({
+    owns: (el, key) => el.closest<SVGElement>('[data-link]')?.dataset.link === key,
+  });
+  const hovered = linkHover.value;
   const { width: nw, height: nh } = NODE_SIZE[zoom];
   const { dx: ox, dy: oy } = formOffset(zoom);
 
@@ -303,18 +307,7 @@ export function TopologyScene({
         aria-hidden
       >
         {drawn.map((l) => (
-          <path
-            key={l.key}
-            d={l.d}
-            className="sc-topo-hit"
-            data-link={l.key}
-            onPointerEnter={() => {
-              setHovered(l.key);
-            }}
-            onPointerLeave={() => {
-              setHovered((h) => (h === l.key ? undefined : h));
-            }}
-          />
+          <path key={l.key} d={l.d} className="sc-topo-hit" data-link={l.key} {...linkHover.on(l.key)} />
         ))}
       </svg>
       {layers.flows}

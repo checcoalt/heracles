@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, type CSSProperties } from 'react';
 import type { PinFacts } from './interfaceFacts';
 import { PinCard } from './PinCard';
 import type { Medium, WifiRole } from './types';
+import { useHover } from './useHover';
 import './Topology.css';
 
 /** The drag state a pin shows while a link is being drawn. */
@@ -73,49 +74,20 @@ export function NodePin({
 }: NodePinProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const cardId = useId();
-  const [open, setOpen] = useState(false);
-  const timer = useRef<number>(undefined);
-  const leaveTimer = useRef<number>(undefined);
-  useEffect(
-    () => () => {
-      window.clearTimeout(timer.current);
-      window.clearTimeout(leaveTimer.current);
-    },
-    [],
-  );
-  const show = (now: boolean) => {
-    window.clearTimeout(timer.current);
-    window.clearTimeout(leaveTimer.current);
-    if (now) setOpen(true);
-    else
-      timer.current = window.setTimeout(() => {
-        setOpen(true);
-      }, HOVER_DELAY);
-  };
-  const hide = () => {
-    window.clearTimeout(timer.current);
-    window.clearTimeout(leaveTimer.current);
-    setOpen(false);
-  };
-  const scheduleHide = () => {
-    window.clearTimeout(timer.current);
-    window.clearTimeout(leaveTimer.current);
-    leaveTimer.current = window.setTimeout(() => {
-      setOpen(false);
-    }, HOVER_GRACE);
-  };
-  const cancelHide = () => {
-    window.clearTimeout(leaveTimer.current);
-  };
+  const hover = useHover<true>({
+    owns: (el) => ref.current?.contains(el) === true || el.closest('.sc-topo-card')?.id === cardId,
+    delay: HOVER_DELAY,
+    grace: HOVER_GRACE,
+  });
+  const open = hover.value === true;
+  const close = useEffectEvent(() => {
+    hover.set(undefined);
+  });
   // Escape dismisses the hover card even while the tabIndex={-1} pin button does not hold focus.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        window.clearTimeout(timer.current);
-        window.clearTimeout(leaveTimer.current);
-        setOpen(false);
-      }
+      if (e.key === 'Escape') close();
     };
     document.addEventListener('keydown', onKey);
     return () => {
@@ -143,20 +115,19 @@ export function NodePin({
         style={style}
         aria-label={label}
         aria-describedby={open ? cardId : undefined}
-        onPointerEnter={() => {
-          show(false);
-        }}
-        onPointerLeave={scheduleHide}
+        {...hover.on(true)}
         onFocus={() => {
-          show(true);
+          hover.set(true);
         }}
-        onBlur={hide}
+        onBlur={() => {
+          hover.set(undefined);
+        }}
         onDoubleClick={onOpen}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             onOpen?.();
-          } else if (e.key === 'Escape') hide();
+          }
         }}
       >
         <PinMark medium={medium} {...(role ? { role } : {})} linked={linked} />
@@ -174,8 +145,7 @@ export function NodePin({
           anchor={ref}
           placement={placement}
           mark={<PinMark medium={medium} {...(role ? { role } : {})} linked={linked} />}
-          onPointerEnter={cancelHide}
-          onPointerLeave={scheduleHide}
+          pointer={hover.on(true)}
         />
       )}
     </>

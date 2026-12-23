@@ -33,7 +33,9 @@ interfaces" of the scenario editor canvas.
   to 6. A side whose middle holds a signal diamond takes 2. Past an edge's capacity the last slot reads "+N".
 - Signals are neutral diamonds on the sides, one per group with its count, and one dotted wire joins
   each pair of nodes whose signals connect; hovering, focusing or
-  selecting the node fans out the linked signals (at most four, then "+N more").
+  selecting the node fans out the linked signals (at most four, then "+N more"). The labels and the pin card follow their node.
+- A pan or a zoom that moves the hovered node, pin or link away from the pointer ends the hover; what
+  arrives under a still pointer waits for its next move.
 - Each pin is a 24 px button around its mark, named "eth1, Ethernet, linked to sw-1 eth1". While a link
   is dragged, a pin that can take it gets an accent halo; one that cannot is dimmed and struck.
 

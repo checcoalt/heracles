@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { Facts } from '../../../components';
 import { CheckIcon, SpinnerIcon, TickIcon, WarningIcon, type IconComponent } from '../../../icons';
 import type { FactTone, PinFacts } from './interfaceFacts';
+import { useFollowLayer } from './useFollowLayer';
 
 export interface PinCardProps {
   id: string;
@@ -13,8 +14,8 @@ export interface PinCardProps {
   placement: 'above' | 'below';
   /** The pin's mark, in its medium color, repeated in the header. */
   mark: ReactNode;
-  onPointerEnter?: () => void;
-  onPointerLeave?: () => void;
+  /** The pin's hover handlers: the pointer over the card keeps it open. */
+  pointer: Pick<HTMLAttributes<HTMLElement>, 'onPointerEnter' | 'onPointerMove' | 'onPointerLeave'>;
 }
 
 const TONE: Record<FactTone, { icon: IconComponent | null; spin?: boolean }> = {
@@ -33,23 +34,9 @@ const NOTCH = 18;
  * interface sets, and what a double click does. It lives in the top layer, aligned on the pin,
  * above or below it and kept inside the window.
  */
-export function PinCard({
-  id,
-  name,
-  facts,
-  anchor,
-  placement,
-  mark,
-  onPointerEnter,
-  onPointerLeave,
-}: PinCardProps) {
+export function PinCard({ id, name, facts, anchor, placement, mark, pointer }: PinCardProps) {
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const card = ref.current;
-    const pin = anchor.current;
-    if (!card || !pin) return;
-    if (!card.matches(':popover-open')) card.showPopover();
-    const p = pin.getBoundingClientRect();
+  useFollowLayer(ref, anchor, (card, p) => {
     const c = card.getBoundingClientRect();
     const above =
       placement === 'above' ? p.top - GAP - c.height >= 0 : p.bottom + GAP + c.height > innerHeight;
@@ -58,23 +45,12 @@ export function PinCard({
     card.style.top = `${String(Math.round(above ? p.top - GAP - c.height : p.bottom + GAP))}px`;
     card.dataset.side = above ? 'above' : 'below';
     card.style.setProperty('--sc-notch', `${String(Math.round(p.left + p.width / 2 - left))}px`);
-    return () => {
-      if (card.matches(':popover-open')) card.hidePopover();
-    };
-  }, [anchor, placement, facts]);
+  });
 
   const tone = TONE[facts.status.tone];
   const Icon = tone.icon;
   return (
-    <div
-      ref={ref}
-      id={id}
-      className="sc-topo-card"
-      role="tooltip"
-      popover="manual"
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-    >
+    <div ref={ref} id={id} className="sc-topo-card" role="tooltip" popover="manual" {...pointer}>
       <div className="sc-topo-card__head">
         {mark}
         <span className="sc-topo-card__name">{name}</span>
