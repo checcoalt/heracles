@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Banner,
-  Button,
   CATEGORIES,
   EmptyState,
   FilterBar,
@@ -27,7 +25,6 @@ import { count } from '../../format/plural';
 import { useQueryFilters } from '../../hooks/useQueryFilters';
 import { LoadFailed } from '../../features/loading/LoadFailed';
 import { NoMatches } from '../../features/lists/NoMatches';
-import { errorMessage } from '../../format/errorMessage';
 
 const RUNTIMES: readonly { value: '' | Runtime; label: string }[] = [
   { value: '', label: 'Any runtime' },
@@ -38,9 +35,6 @@ const FUNCTIONS = [
   { value: '', label: 'Any function' },
   ...CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) })),
 ];
-
-/** How the library loaded, for the prototype's states. */
-export type LoadState = 'ready' | 'loading' | 'failed' | 'stale' | 'offline';
 
 /** Which dialog is open, and for which type. */
 interface Open {
@@ -74,11 +68,6 @@ export function NewTypeMenu() {
   return <Menu label="New node type" icon={PlusIcon} variant="primary" entries={entries} />;
 }
 
-export interface MyNodesPageProps {
-  /** Forces a load state, for stories; the library's own otherwise. */
-  load?: LoadState;
-}
-
 /**
  * My nodes: the custom node types of the library as rows that open the editor, with search and
  * runtime and function filters. New node type asks for the runtime first.
@@ -87,11 +76,10 @@ export interface MyNodesPageProps {
 const NO_FILTERS = { q: '', runtime: '', function: '' };
 const ALLOWED = { runtime: ['', 'image', 'vm'] };
 
-export function MyNodesPage({ load: forced }: MyNodesPageProps) {
+export function MyNodesPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const [types, store, library] = useNodeTypes();
-  const load: LoadState = forced ?? library.status;
   const [open, setOpen] = useState<Open | null>(null);
   // The filters live in the address, so a reload, Back or a shared link shows the same list.
   const [query, setQuery] = useQueryFilters(NO_FILTERS, ALLOWED);
@@ -166,7 +154,7 @@ export function MyNodesPage({ load: forced }: MyNodesPageProps) {
       : `${count(types.length, 'custom node type', 'custom node types')}: ${count(images, 'container image', 'container images')}, ${count(types.length - images, 'virtual machine', 'virtual machines')}`;
 
   const body = () => {
-    if (load === 'loading')
+    if (library.status === 'loading')
       return (
         <List label="Node types">
           <ListRowSkeleton />
@@ -174,13 +162,9 @@ export function MyNodesPage({ load: forced }: MyNodesPageProps) {
           <ListRowSkeleton />
         </List>
       );
-    if (load === 'failed')
+    if (library.status === 'failed')
       return (
-        <LoadFailed
-          what="your node types"
-          reason={library.failure || 'Permission denied reading ~/.heracles/nodes/custom.'}
-          onRetry={() => void store.refresh()}
-        />
+        <LoadFailed what="your node types" reason={library.failure} onRetry={() => void store.refresh()} />
       );
     if (types.length === 0)
       return (
@@ -239,34 +223,6 @@ export function MyNodesPage({ load: forced }: MyNodesPageProps) {
   return (
     <div className="hs-page sc-mn-page">
       <PageHeader title="My nodes" summary={summary} actions={<NewTypeMenu />} />
-      {load === 'stale' && (
-        <Banner
-          tone="warning"
-          title="The list may be out of date."
-          actions={
-            <Button
-              label="Retry now"
-              size="sm"
-              onClick={() => {
-                void store.refresh().catch((e: unknown) => {
-                  toast({
-                    tone: 'danger',
-                    text: 'Could not refresh your node types.',
-                    detail: errorMessage(e),
-                  });
-                });
-              }}
-            />
-          }
-        >
-          Live updates stopped at 14:02; the rows are as of then.
-        </Banner>
-      )}
-      {load === 'offline' && (
-        <Banner tone="danger" title="Heracles is not reachable.">
-          New, Save, Duplicate and Delete come back with it. Retrying every 5 seconds.
-        </Banner>
-      )}
       {body()}
       {current && open?.kind === 'yaml' && (
         <YamlDrawer type={current} render={store.render} onClose={close} />

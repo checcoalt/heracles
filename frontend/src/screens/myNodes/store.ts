@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
-import type { CustomNodeType } from '../../features/nodeTypes/types';
+import type { CustomNodeType, NodeTypeLibrary } from '../../features/nodeTypes/types';
 import { errorMessage } from '../../format/errorMessage';
 
 /** The calls the library needs: the real ones, or an in-memory stand-in. */
 export interface NodeTypeBackend {
-  load: () => Promise<CustomNodeType[]>;
+  load: () => Promise<NodeTypeLibrary>;
   /** `from` names the type a copy starts from, for what the page does not edit. */
   create: (t: CustomNodeType, from?: string) => Promise<CustomNodeType>;
   /** Rejects when the type changed on disk since `t.revision`. */
@@ -14,8 +14,7 @@ export interface NodeTypeBackend {
 }
 
 /** The library as the pages see it at one moment. */
-export interface Library {
-  types: readonly CustomNodeType[];
+export interface Library extends NodeTypeLibrary {
   status: 'loading' | 'ready' | 'failed';
   /** Why the first read failed. */
   failure: string;
@@ -43,11 +42,12 @@ export interface NodeTypeStore {
 }
 
 /** A store over `backend`; `initial` makes it ready at once, for tests and stories. */
-export function createNodeTypeStore(
-  backend: NodeTypeBackend,
-  initial?: readonly CustomNodeType[],
-): NodeTypeStore {
-  let now: Library = { types: initial ?? [], status: initial ? 'ready' : 'loading', failure: '' };
+export function createNodeTypeStore(backend: NodeTypeBackend, initial?: NodeTypeLibrary): NodeTypeStore {
+  let now: Library = {
+    ...(initial ?? { types: [], builtIn: new Set() }),
+    status: initial ? 'ready' : 'loading',
+    failure: '',
+  };
   let started = initial !== undefined;
   const listeners = new Set<() => void>();
   const set = (next: Partial<Library>) => {
@@ -60,7 +60,7 @@ export function createNodeTypeStore(
   };
   const refresh = async () => {
     try {
-      set({ types: await backend.load(), status: 'ready', failure: '' });
+      set({ ...(await backend.load()), status: 'ready', failure: '' });
     } catch (e) {
       // A list already on screen stays; only a first read has nothing to show.
       if (now.status !== 'ready') set({ status: 'failed', failure: errorMessage(e) });
@@ -85,7 +85,7 @@ export function createNodeTypeStore(
       if (how.create) return keep(await backend.create(t, how.from));
       if (!how.force) return keep(await backend.update(t));
       // Over a newer copy: the save carries the revision that copy has now.
-      const current = (await backend.load()).find((x) => x.id === t.id);
+      const current = (await backend.load()).types.find((x) => x.id === t.id);
       return keep(await backend.update({ ...t, revision: current?.revision ?? t.revision }));
     },
     remove: async (t) => {

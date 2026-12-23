@@ -213,7 +213,8 @@ describe('ScenariosPage and the backend', () => {
       released = true;
       return Promise.resolve();
     });
-    await renderPage({ ...calls, inspectRemoval, releaseSessions });
+    const remove = vi.fn(() => Promise.resolve());
+    await renderPage({ ...calls, inspectRemoval, releaseSessions, remove });
     const trigger = screen.getByRole('button', { name: 'Actions for DNP3 substation' });
     await userEvent.click(trigger);
     const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
@@ -224,5 +225,9 @@ describe('ScenariosPage and the backend', () => {
     expect(releaseSessions).toHaveBeenCalledWith('dnp3-substation', [gone]);
     expect(await within(dialog).findByRole('button', { name: 'Delete scenario' })).toBeTruthy();
     expect(inspectRemoval).toHaveBeenCalledTimes(2);
+    // The delete confirms the state read after the release, not the refused one.
+    await userEvent.type(within(dialog).getByRole('textbox'), 'dnp3-substation');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete scenario' }));
+    expect(remove).toHaveBeenCalledWith('dnp3-substation', expect.objectContaining({ token: 't2' }));
   });
 });

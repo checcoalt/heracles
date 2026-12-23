@@ -1,7 +1,11 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_PACKAGES_TYPE, SAMPLE_NODE_TYPES } from '../../features/nodeTypes/sampleNodeTypes';
+import {
+  SAMPLE_NODE_TYPES,
+  SAMPLE_PACKAGES_TYPE,
+  sampleNodeTypeBackend,
+} from '../../features/nodeTypes/sampleNodeTypes';
 import { renderMyNodes } from './testing';
 
 /** Waits for the focus moves the editor schedules. */
@@ -9,6 +13,15 @@ const frame = () =>
   new Promise((r) => {
     requestAnimationFrame(r);
   });
+
+/** A backend where someone else saved dvwa after the page read it. */
+async function changedElsewhere() {
+  const backend = sampleNodeTypeBackend();
+  const dvwa = SAMPLE_NODE_TYPES.find((t) => t.id === 'dvwa');
+  if (!dvwa) throw new Error('no dvwa sample');
+  await backend.update({ ...dvwa, name: 'Theirs' });
+  return backend;
+}
 
 describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
   it('shows the type in tabs, with a breadcrumb back to the list', () => {
@@ -162,7 +175,8 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
   });
 
   it('refuses a stale save and offers to reload or overwrite', async () => {
-    renderMyNodes('/my-nodes/dvwa', { editor: { elsewhere: 'conflict' } });
+    const backend = await changedElsewhere();
+    renderMyNodes('/my-nodes/dvwa', { backend });
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('This type changed since you opened it.');
@@ -171,7 +185,35 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await screen.findByText(/Saved DVWA/, { ignore: '[aria-live]' });
   });
 
-  it('says when an id is unknown, or a built-in type', () => {
+  it('reloads the version saved elsewhere, not the one it opened', async () => {
+    const backend = await changedElsewhere();
+    renderMyNodes('/my-nodes/dvwa', { backend });
+    const name = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    await userEvent.type(name(), ' 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload theirs' }));
+    await waitFor(() => {
+      expect(name().value).toBe('Theirs');
+    });
+    expect(screen.queryByText('This type changed since you opened it.')).toBeNull();
+    // The next save starts from their revision.
+    await userEvent.type(name(), ' too');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/Saved Theirs too/, { ignore: '[aria-live]' });
+  });
+
+  it('says the type is gone when reloading finds it deleted', async () => {
+    const backend = await changedElsewhere();
+    renderMyNodes('/my-nodes/dvwa', { backend });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const reload = await screen.findByRole('button', { name: 'Reload theirs' });
+    await backend.remove({ id: 'dvwa' });
+    await userEvent.click(reload);
+    expect(await screen.findByText('No custom type "dvwa"')).toBeTruthy();
+  });
+
+  it('says when an id is unknown', () => {
     renderMyNodes('/my-nodes/plc_old');
     expect(screen.getByText('No custom type "plc_old"')).toBeTruthy();
   });

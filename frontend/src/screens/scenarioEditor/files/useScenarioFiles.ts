@@ -67,7 +67,7 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
   const texts = useRef(new Map<string, FileText>());
   // Each deletion, settled once it is done, with what Undo puts back.
   const removed = useRef(new Map<string, Promise<Removed>>());
-  const [changedElsewhere, setChangedElsewhere] = useState<string>();
+  const [theirs, setTheirs] = useState<{ path: string; content: string }>();
   const [buffers, setBuffers] = useState<Readonly<Record<string, BufferState>>>({});
 
   /**
@@ -91,6 +91,7 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
     async (path: string) => {
       const text = await api.read(path);
       texts.current.set(path, text);
+      setTheirs(undefined);
       return text.content;
     },
     [api],
@@ -108,7 +109,7 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
         const disk = await api.read(path);
         texts.current.set(path, disk);
         if (disk.content !== base?.content) {
-          setChangedElsewhere(path);
+          setTheirs({ path, content: disk.content });
           throw new ApiError(`${path} changed elsewhere since you opened it.`, 'conflict');
         }
         saved = await api.save(path, content, disk.revision);
@@ -141,9 +142,9 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
     ...(resource.data?.limit !== undefined && { maxUploadBytes: resource.data.limit }),
     readFile,
     onSave,
-    ...(changedElsewhere !== undefined && { changedElsewhere }),
-    onReload: () => {
-      setChangedElsewhere(undefined);
+    ...(theirs && { theirs }),
+    onConflictSettled: () => {
+      setTheirs(undefined);
     },
     onBufferChange: (path, state) => {
       setBuffers((b) => {

@@ -1,6 +1,6 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
-import type { CustomNodeType, ImageSpec, VmSpec } from '../features/nodeTypes/types';
+import type { CustomNodeType, ImageSpec, NodeTypeLibrary, VmSpec } from '../features/nodeTypes/types';
 import { managementClient } from './client';
 import { call } from './errors';
 import type { NodeType } from './generated/heracles/v1/management_pb';
@@ -187,13 +187,16 @@ const listed = new Map<string, Node>();
 
 /** The calls of the My nodes pages: the user's own types, read and written by id. */
 export const nodeTypesApi = {
-  /** Lists the custom types; the built-in library is not editable and is left out. */
-  load: (): Promise<CustomNodeType[]> =>
+  /** Lists the custom types, and the ids of the built-in ones, which are not editable. */
+  load: (): Promise<NodeTypeLibrary> =>
     call(async () => {
       const { types } = await managementClient.listNodeTypes({});
       listed.clear();
       for (const t of types) if (t.node) listed.set(t.id, t.node);
-      return types.filter((t) => t.category === CUSTOM_CATEGORY).map(typeFromWire);
+      return {
+        types: types.filter((t) => t.category === CUSTOM_CATEGORY).map(typeFromWire),
+        builtIn: new Set(types.filter((t) => t.category !== CUSTOM_CATEGORY).map((t) => t.id)),
+      };
     }),
   /** Creates a type; `from` names the type it copies, for what the page does not edit. */
   create: (t: CustomNodeType, from?: string): Promise<CustomNodeType> =>
@@ -216,7 +219,7 @@ export const nodeTypesApi = {
           : nodeToWire(t, base);
       await managementClient.createNodeType({ id: t.id, node });
       // The answer has no revision: the listing gives the one the next save must carry.
-      const created = (await nodeTypesApi.load()).find((x) => x.id === t.id);
+      const created = (await nodeTypesApi.load()).types.find((x) => x.id === t.id);
       return created ?? { ...t, revision: '' };
     }),
   /** Saves a type at the revision it was read at; a newer one on disk rejects as a conflict. */

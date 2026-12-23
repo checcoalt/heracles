@@ -105,7 +105,7 @@ describe('useScenarioFiles editor', () => {
     await act(() => result.current.panel.readFile('plc/plant.py'));
     await act(() => result.current.panel.onSave('plc/plant.py', 'x = 2\n'));
     expect(api.save).toHaveBeenLastCalledWith('plc/plant.py', 'x = 2\n', 'r5');
-    expect(result.current.panel.changedElsewhere).toBeUndefined();
+    expect(result.current.panel.theirs).toBeUndefined();
   });
 
   it('refuses to save over the file changed elsewhere, flags it, and Keep editing then saves at its revision', async () => {
@@ -121,13 +121,14 @@ describe('useScenarioFiles editor', () => {
         'plc/plant.py changed elsewhere since you opened it.',
       );
     });
-    expect(result.current.panel.changedElsewhere).toBe('plc/plant.py');
+    expect(result.current.panel.theirs).toEqual({ path: 'plc/plant.py', content: 'x = 9\n' });
+    act(() => {
+      result.current.panel.onConflictSettled?.();
+    });
+    expect(result.current.panel.theirs).toBeUndefined();
     await act(() => result.current.panel.onSave('plc/plant.py', 'x = 2\n'));
     expect(api.save).toHaveBeenLastCalledWith('plc/plant.py', 'x = 2\n', 'r5');
-    act(() => {
-      result.current.panel.onReload?.('plc/plant.py');
-    });
-    expect(result.current.panel.changedElsewhere).toBeUndefined();
+    expect(result.current.panel.theirs).toBeUndefined();
   });
 
   it('passes a failure other than a stale revision to the editor as it is', async () => {

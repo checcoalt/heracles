@@ -42,17 +42,6 @@ import { ApiError } from '../../api/errors';
 import { LoadFailed } from '../../features/loading/LoadFailed';
 import { errorMessage } from '../../format/errorMessage';
 
-/** Built-in types, which open here only to say so. A sample until the API lists them. */
-const BUILTIN_IDS: ReadonlySet<string> = new Set(['kali', 'openplc', 'frr_router', 'dnsmasq']);
-
-/** Something that happened to the type elsewhere, for the prototype's states. */
-export type Elsewhere = 'conflict' | 'updated' | 'deleted';
-
-export interface NodeTypeEditorPageProps {
-  /** Simulates another writer: the next save conflicts, or the file changed or went away. */
-  elsewhere?: Elsewhere;
-}
-
 /** Focuses the first control of the field with `key`, after its tab has drawn. */
 function focusField(key: string) {
   window.requestAnimationFrame(() => {
@@ -94,7 +83,7 @@ function where(key: string, runtime: Runtime): string {
 }
 
 /** The editor of one custom node type, or of a new one: tabs, error summary and save bar. */
-export function NodeTypeEditorPage({ elsewhere }: NodeTypeEditorPageProps) {
+export function NodeTypeEditorPage() {
   const { id = 'new' } = useParams();
   const [params] = useSearchParams();
   const [types, store, library] = useNodeTypes();
@@ -130,34 +119,26 @@ export function NodeTypeEditorPage({ elsewhere }: NodeTypeEditorPageProps) {
         <LoadFailed what="the node type" reason={library.failure} onRetry={() => void store.refresh()} />
       </div>
     );
-  if (!stored) return <Missing id={id} taken={types} store={store} />;
+  if (!stored) return <Missing id={id} isBuiltIn={library.builtIn.has(id)} taken={types} store={store} />;
   if (stored.image?.source === 'packages') return <ReadOnly type={stored} />;
-  return (
-    <Editor
-      key={id}
-      base={stored}
-      runtime={stored.runtime}
-      taken={types}
-      store={store}
-      elsewhere={elsewhere}
-    />
-  );
+  return <Editor key={id} base={stored} runtime={stored.runtime} taken={types} store={store} />;
 }
 
 /** A type id that is not in the library: built-in, or gone. */
 function Missing({
   id,
+  isBuiltIn,
   taken,
   store,
 }: {
   id: string;
+  isBuiltIn: boolean;
   taken: readonly CustomNodeType[];
   store: ReturnType<typeof useNodeTypes>[1];
 }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [duplicating, setDuplicating] = useState(false);
-  const isBuiltIn = BUILTIN_IDS.has(id);
   const takenIds = useMemo(() => new Set(taken.map((t) => t.id)), [taken]);
   const builtinSeed: CustomNodeType = useMemo(
     () => ({
@@ -252,13 +233,12 @@ interface EditorProps {
   runtime: Runtime;
   taken: readonly CustomNodeType[];
   store: ReturnType<typeof useNodeTypes>[1];
-  elsewhere?: Elsewhere | undefined;
 }
 
 type Dialog = 'yaml' | 'duplicate' | 'delete' | null;
 
 /** The form itself. */
-function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorProps) {
+function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
   const navigate = useNavigate();
   const toast = useToast();
   const isNew = base === null;
@@ -276,9 +256,6 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
   });
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const [notice, setNotice] = useState<'updated' | 'deleted' | null>(
-    elsewhere === 'updated' || elsewhere === 'deleted' ? elsewhere : null,
-  );
   const [dialog, setDialog] = useState<Dialog>(null);
   const leaving = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -322,6 +299,20 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
       setControlInvalid(false);
     }
   };
+  /** Reads the type again and shows it as it is now; when it is gone, the page says so. */
+  const reloadTheirs = async () => {
+    try {
+      await store.refresh();
+    } catch (e) {
+      toast({ tone: 'danger', text: `Could not reload ${name}.`, detail: errorMessage(e) });
+      return;
+    }
+    const theirs = store.snapshot().types.find((t) => t.id === saved.id);
+    if (!theirs) return;
+    setSaved(toDraft(theirs));
+    setDraft(toDraft(theirs));
+    setConflict(false);
+  };
   const save = async (force = false) => {
     setSubmitted(true);
     const controlsValid = validator.validate();
@@ -335,11 +326,6 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
       window.requestAnimationFrame(() => {
         document.querySelector<HTMLElement>('.sc-mn-panel [aria-invalid="true"]')?.focus();
       });
-      return;
-    }
-    // A story's stand-in for another writer: the first save meets a newer copy.
-    if (elsewhere === 'conflict' && !force && !conflict) {
-      setConflict(true);
       return;
     }
     setBusy(true);
@@ -363,7 +349,6 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
     setSaved(fresh);
     setDraft(fresh);
     setConflict(false);
-    setNotice(null);
     setSubmitted(false);
     setTouched(new Set());
     toast({
@@ -487,49 +472,13 @@ function Editor({ base, runtime, disk = '', taken, store, elsewhere }: EditorPro
             title="This type changed since you opened it."
             actions={
               <>
-                <Button
-                  label="Reload theirs"
-                  size="sm"
-                  onClick={() => {
-                    setConflict(false);
-                    setDraft(saved);
-                  }}
-                />
+                <Button label="Reload theirs" size="sm" onClick={() => void reloadTheirs()} />
                 <Button label="Overwrite with mine" size="sm" onClick={() => void save(true)} />
               </>
             }
           >
             Your changes are still in the form. Reload to see theirs (yours are lost), or overwrite theirs
             with yours.
-          </Banner>
-        )}
-        {notice === 'updated' && (
-          <Banner
-            tone="info"
-            title="Updated from disk."
-            onDismiss={() => {
-              setNotice(null);
-            }}
-          >
-            {draft.id}.yaml changed outside this page; the form shows the new version.
-          </Banner>
-        )}
-        {notice === 'deleted' && (
-          <Banner
-            tone="warning"
-            title="This type was deleted."
-            actions={
-              <Button
-                label="Leave"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  leave('/my-nodes');
-                }}
-              />
-            }
-          >
-            Its file is gone from the library. Save creates it again from this form.
           </Banner>
         )}
         <FormValidationScope validator={validator}>

@@ -14,17 +14,17 @@ import type { BufferState, ScenarioFile } from './types';
 
 export interface FileEditorDialogProps {
   file: ScenarioFile;
-  /** The file's text as last read; after a change elsewhere, the new text. */
+  /** The file's text as read when it opened. */
   content: string;
   onClose: () => void;
   /** Writes the text (PutScenarioFile); a rejection keeps the dialog open with the error. */
   onSave: (content: string) => Promise<void> | void;
   /** The scenario is deployed: the footer says when the nodes see the edit. */
   deployed?: boolean;
-  /** The file changed elsewhere since it opened: Save never writes over it unasked. */
-  changedElsewhere?: boolean;
-  /** Reload took the other version; the screen clears `changedElsewhere`. */
-  onReload?: () => void;
+  /** The file's text on disk, when it changed elsewhere: Save never writes over it unasked. */
+  theirs?: string;
+  /** The user took their version or kept this one; the screen clears `theirs`. */
+  onConflictSettled?: () => void;
   /** The unsaved work the text holds changed; undefined once clean or closed (UpdateEditingSession). */
   onWorkChange?: (state: BufferState | undefined) => void;
 }
@@ -54,8 +54,8 @@ export function FileEditorDialog({
   onClose,
   onSave,
   deployed = false,
-  changedElsewhere = false,
-  onReload,
+  theirs,
+  onConflictSettled,
   onWorkChange,
 }: FileEditorDialogProps) {
   const toast = useToast();
@@ -63,11 +63,10 @@ export function FileEditorDialog({
   const [base, setBase] = useState(content);
   const [draft, setDraft] = useState(content);
   const [at, setAt] = useState<CursorPosition>({ line: 1, column: 1 });
-  const [keepMine, setKeepMine] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string>();
   const dirty = draft !== base;
-  const conflict = changedElsewhere && !keepMine;
+  const conflict = theirs !== undefined;
   const language = languageOf(file.path);
   const users = (file.users ?? []).map((u) => u.node);
   const work: BufferState | undefined = saving ? 'saving' : !dirty ? undefined : failure ? 'error' : 'dirty';
@@ -94,7 +93,6 @@ export function FileEditorDialog({
     try {
       await onSave(draft);
       setBase(draft);
-      setKeepMine(false);
       toast({ tone: 'success', text: `Saved ${file.path}` });
       if (thenClose) onClose();
     } catch (e) {
@@ -165,7 +163,7 @@ export function FileEditorDialog({
           {meta}
           {dirty && <span className="sc-fe__unsaved">Unsaved edits</span>}
         </p>
-        {conflict && (
+        {theirs !== undefined && (
           <Banner
             tone="warning"
             live
@@ -176,18 +174,12 @@ export function FileEditorDialog({
                   label="Reload"
                   size="sm"
                   onClick={() => {
-                    setBase(content);
-                    setDraft(content);
-                    onReload?.();
+                    setBase(theirs);
+                    setDraft(theirs);
+                    onConflictSettled?.();
                   }}
                 />
-                <Button
-                  label="Keep editing"
-                  size="sm"
-                  onClick={() => {
-                    setKeepMine(true);
-                  }}
-                />
+                <Button label="Keep editing" size="sm" onClick={onConflictSettled} />
               </>
             }
           >

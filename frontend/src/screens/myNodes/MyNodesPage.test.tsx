@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_NODE_TYPES } from '../../features/nodeTypes/sampleNodeTypes';
+import { SAMPLE_NODE_TYPES, sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
 import { renderMyNodes } from './testing';
 
 /** Opens a row's menu and picks `item`. */
@@ -80,9 +80,11 @@ describe('MyNodesPage', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('search')).toBeNull();
   });
 
-  it('shows a failed load with Retry, and keeps rows when only a refresh failed', () => {
-    renderMyNodes('/my-nodes', { list: { load: 'failed' } });
-    expect(screen.getByText('Could not load your node types')).toBeTruthy();
+  it('shows a failed load with its reason and Retry', async () => {
+    const load = () => Promise.reject(new Error('Permission denied.'));
+    renderMyNodes('/my-nodes', { backend: { ...sampleNodeTypeBackend(), load }, read: false });
+    expect(await screen.findByText('Could not load your node types')).toBeTruthy();
+    expect(screen.getByText(/Permission denied/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 });

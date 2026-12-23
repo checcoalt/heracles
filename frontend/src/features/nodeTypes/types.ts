@@ -82,3 +82,9 @@ export interface CustomNodeType {
   /** Changes on every save; a save against an older one is refused. */
   revision: string;
 }
+
+/** The node types as the backend lists them: the user's own, and the ids of the built-in ones. */
+export interface NodeTypeLibrary {
+  types: readonly CustomNodeType[];
+  builtIn: ReadonlySet<string>;
+}

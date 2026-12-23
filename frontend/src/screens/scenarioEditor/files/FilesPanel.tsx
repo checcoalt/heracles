@@ -84,10 +84,10 @@ export interface FilesPanelProps {
   onDownload: (path: string) => void;
   /** The Git letter of a file: open its change in Version control. */
   onShowChange: (path: string) => void;
-  /** The path of the open file when it changed elsewhere since it opened. */
-  changedElsewhere?: string;
-  /** Reload in the editor took the other version of `path`. */
-  onReload?: (path: string) => void;
+  /** The other version of the open file, when a save met a change made elsewhere. */
+  theirs?: { path: string; content: string };
+  /** The user chose between the two versions: `theirs` goes. */
+  onConflictSettled?: () => void;
   /** The unsaved work of the open file changed; undefined once clean or closed. */
   onBufferChange?: (path: string, state: BufferState | undefined) => void;
   /** How the panel starts, for returning users and stories. */
@@ -154,8 +154,8 @@ export function FilesPanel({
   onUndoDelete,
   onDownload,
   onShowChange,
-  changedElsewhere,
-  onReload,
+  theirs,
+  onConflictSettled,
   onBufferChange,
   initial = {},
 }: FilesPanelProps) {
@@ -820,13 +820,13 @@ export function FilesPanel({
           file={editingFile}
           readFile={readFile}
           deployed={deployed}
-          changedElsewhere={changedElsewhere === editingFile.path}
+          {...(theirs?.path === editingFile.path && { theirs: theirs.content })}
           onClose={() => {
             pendingFocus.current = editingFile.path;
             setEditing(undefined);
           }}
           onSave={(content) => onSave(editingFile.path, content)}
-          onReload={() => onReload?.(editingFile.path)}
+          {...(onConflictSettled && { onConflictSettled })}
           onWorkChange={(state) => onBufferChange?.(editingFile.path, state)}
         />
       )}

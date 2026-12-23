@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
 import { Banner, Button, useToast } from '../../components';
 import { DuplicateDialog, EditDetailsDialog, ExportDialog } from '../../features/scenarios/dialogs';
@@ -104,6 +104,7 @@ export function ScenarioEditorScreen({
   }, [canvasSaved, scenarioFiles.panel.files, refreshVcs]);
   // The file whose change is open, from its Git letter in the Files panel.
   const [changeOf, setChangeOf] = useState<string>();
+  const readChange = useCallback(() => vcsCalls.diffFile(`files/${changeOf ?? ''}`), [vcsCalls, changeOf]);
   // What this tab holds unsaved, so a delete or unlink made elsewhere waits for it.
   const work = useMemo(
     () => ({ canvasSaved, buffers: buffersToWire(scenarioFiles.buffers) }),
@@ -222,7 +223,7 @@ export function ScenarioEditorScreen({
       {changeOf !== undefined && (
         <FileChangeDialog
           path={changeOf}
-          load={() => vcsCalls.diffFile(`files/${changeOf}`)}
+          load={readChange}
           onClose={() => {
             setChangeOf(undefined);
           }}

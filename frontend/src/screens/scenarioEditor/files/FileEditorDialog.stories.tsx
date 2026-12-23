@@ -15,14 +15,12 @@ const noop = () => undefined;
 /** A version of plant.py saved by someone else while the dialog was open. */
 const OTHER = TEXT.replace('INFLOW_MAX = 0.025', 'INFLOW_MAX = 0.03');
 
-/** Opens on plant.py, which is then saved elsewhere; Reload clears the flag, as the screen does. */
+/** Opens on plant.py, which is then saved elsewhere; Reload clears it, as the screen does. */
 function ChangedElsewhereDemo() {
-  const [content, setContent] = useState(TEXT);
-  const [changed, setChanged] = useState(false);
+  const [theirs, setTheirs] = useState<string>();
   useEffect(() => {
     const t = window.setTimeout(() => {
-      setContent(OTHER);
-      setChanged(true);
+      setTheirs(OTHER);
     }, 0);
     return () => {
       window.clearTimeout(t);
@@ -31,15 +29,13 @@ function ChangedElsewhereDemo() {
   return (
     <FileEditorDialog
       file={PLANT}
-      content={content}
-      changedElsewhere={changed}
-      onReload={() => {
-        setChanged(false);
+      content={TEXT}
+      {...(theirs !== undefined && { theirs })}
+      onConflictSettled={() => {
+        setTheirs(undefined);
       }}
       onClose={noop}
-      onSave={() => {
-        setChanged(false);
-      }}
+      onSave={noop}
     />
   );
 }

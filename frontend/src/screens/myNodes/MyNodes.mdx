@@ -19,7 +19,7 @@ the frontend redesign brief.
 - **New node type** is a menu, Container image or Virtual machine: the runtime is chosen before
   the form opens and never changes after.
 - States: rows skeleton after 1 s; first use; no results with Clear filters; load failed with
-  Retry; refresh failed (rows kept, warning Banner); backend not reachable (danger Banner).
+  Retry.
 
 ## Editor
 
@@ -34,8 +34,8 @@ the frontend redesign brief.
   errors.
 - The id follows the name on a new type until edited, and is read-only after creation.
 - Leaving with unsaved changes asks first (in-app navigation and page unload).
-- Other writers: a stale save offers Reload theirs or Overwrite with mine; a change on disk with
-  no local edits reloads in place and says so; a deleted file says Save creates it again.
+- Other writers: a stale save offers Reload theirs, which reads the type again, or Overwrite with
+  mine.
 - A package-list image is shown read-only, as its YAML. An unknown id says so; a built-in id
   offers Duplicate.
 

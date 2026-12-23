@@ -1,13 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { MyNodesPage, type LoadState } from './MyNodesPage';
-import { NodeTypeEditorPage, type Elsewhere } from './NodeTypeEditorPage';
+import { MyNodesPage } from './MyNodesPage';
+import { NodeTypeEditorPage } from './NodeTypeEditorPage';
 import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
 import { SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE } from '../../features/nodeTypes/sampleNodeTypes';
-import { createNodeTypeStore, NodeTypeStoreContext } from './store';
+import { createNodeTypeStore, NodeTypeStoreContext, type NodeTypeBackend } from './store';
 import type { CustomNodeType } from '../../features/nodeTypes/types';
-import { sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
+import { sampleLibrary, sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
 import { VmImageChoices } from '../../features/nodeTypes/vmImageChoices';
 import { SAMPLE_VM_CHOICES } from '../../features/nodeTypes/sampleNodeTypes';
 
@@ -15,17 +15,22 @@ interface PageArgs {
   /** Where the story starts: the list, a type, or a new type. */
   at: string;
   types: readonly CustomNodeType[];
-  load: LoadState;
-  elsewhere?: Elsewhere;
+  /** How the backend reads the library; without it, it is read already. */
+  load?: NodeTypeBackend['load'];
+  /** Someone else saved the types after the page read them. */
+  changed?: boolean;
 }
 
 /** Both My nodes routes on their own store, as the app mounts them. */
-function MyNodes({ at, types, load, elsewhere }: PageArgs) {
-  const store = createNodeTypeStore(sampleNodeTypeBackend(types), types);
+function MyNodes({ at, types, load, changed = false }: PageArgs) {
+  const backend = sampleNodeTypeBackend(changed ? types.map((t) => ({ ...t, revision: '9' })) : types);
+  const store = load
+    ? createNodeTypeStore({ ...backend, load })
+    : createNodeTypeStore(backend, sampleLibrary(types));
   const router = createMemoryRouter(
     [
-      { path: '/my-nodes', element: <MyNodesPage load={load} /> },
-      { path: '/my-nodes/:id', element: <NodeTypeEditorPage {...(elsewhere && { elsewhere })} /> },
+      { path: '/my-nodes', element: <MyNodesPage /> },
+      { path: '/my-nodes/:id', element: <NodeTypeEditorPage /> },
     ],
     { initialEntries: [at] },
   );
@@ -63,7 +68,7 @@ const meta = {
   title: 'Screens/My nodes',
   component: MyNodes,
   parameters: { layout: 'fullscreen' },
-  args: { at: '/my-nodes', types: SAMPLE_NODE_TYPES, load: 'ready' },
+  args: { at: '/my-nodes', types: SAMPLE_NODE_TYPES },
 } satisfies Meta<typeof MyNodes>;
 
 export default meta;
@@ -82,11 +87,12 @@ export const ListNoResults: Story = {
 /** First use: what a custom type is, and New node type. */
 export const ListEmpty: Story = { args: { types: [] } };
 /** Rows appear after about a second; nothing shows before that. */
-export const ListLoading: Story = { args: { load: 'loading' } };
-export const ListLoadFailed: Story = { args: { load: 'failed' } };
-/** Live updates stopped: the rows stay, marked as possibly out of date. */
-export const ListStale: Story = { args: { load: 'stale' } };
-export const ListOffline: Story = { args: { load: 'offline' } };
+export const ListLoading: Story = { args: { load: () => new Promise<never>(() => undefined) } };
+export const ListLoadFailed: Story = {
+  args: {
+    load: () => Promise.reject(new Error('Permission denied reading ~/.heracles/nodes/custom.')),
+  },
+};
 
 /** A Dockerfile image: Execution is off, since the Dockerfile owns the command. */
 export const EditImage: Story = { args: { at: '/my-nodes/weak-ssh-host' } };
@@ -133,9 +139,7 @@ export const NewVirtualMachine: Story = { args: { at: '/my-nodes/new?runtime=vm'
 /** Opened from VM images: the disk is chosen already. */
 export const NewVmFromDisk: Story = { args: { at: '/my-nodes/new?vm=win10-hmi.qcow2' } };
 /** Change something and save: the save is refused as stale, with Reload and Overwrite. */
-export const SaveConflict: Story = { args: { at: '/my-nodes/dvwa', elsewhere: 'conflict' } };
-export const UpdatedOnDisk: Story = { args: { at: '/my-nodes/dvwa', elsewhere: 'updated' } };
-export const DeletedElsewhere: Story = { args: { at: '/my-nodes/dvwa', elsewhere: 'deleted' } };
+export const SaveConflict: Story = { args: { at: '/my-nodes/dvwa', changed: true } };
 export const ReadOnlyPackages: Story = {
   args: { at: '/my-nodes/snort_sensor', types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE] },
 };

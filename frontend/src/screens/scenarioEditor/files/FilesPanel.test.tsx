@@ -299,14 +299,15 @@ describe('FileEditorDialog', () => {
           initial={{ open: ['plc'] }}
           readFile={readFile}
           onBufferChange={onBufferChange}
-          changedElsewhere="plc/plant.py"
+          theirs={{ path: 'plc/plant.py', content: 'x = 2\n' }}
         />
       </ToastProvider>,
     );
     expect(await screen.findByText('plc/plant.py changed elsewhere since you opened it.')).toBeTruthy();
-    expect(readFile).toHaveBeenCalledTimes(2);
+    expect(readFile).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
     expect(area.value).toBe('x = 2\n');
+    // Taking their version leaves nothing unsaved.
     expect(onBufferChange).toHaveBeenLastCalledWith('plc/plant.py', undefined);
   });
 
@@ -344,14 +345,14 @@ describe('FileEditorDialog', () => {
   });
 
   it('never saves over a change made elsewhere until the user chooses', async () => {
-    const onReload = vi.fn();
-    const { onSave } = renderEditor({ changedElsewhere: true, content: 'x = 2\n', onReload });
+    const onConflictSettled = vi.fn();
+    const { onSave } = renderEditor({ theirs: 'x = 2\n', onConflictSettled });
     expect(screen.getByText('plc/plant.py changed elsewhere since you opened it.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByText('Reload or keep editing first.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
-    expect(onReload).toHaveBeenCalledOnce();
+    expect(onConflictSettled).toHaveBeenCalledOnce();
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'plc/plant.py' }).value).toBe('x = 2\n');
   });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Banner,
   Button,
@@ -241,32 +241,16 @@ export function DeleteDialog({
   /** Releases the editing sessions that no longer answer; the dialog then checks again. */
   onRelease?: (sessions: NonNullable<Removal['release']>) => Promise<void>;
 }) {
-  const [removal, setRemoval] = useState<Removal | null>(null);
+  // The page mounts this dialog only while it is open, so each opening checks afresh.
+  const check = useResource(useCallback(() => inspect(scenario.id), [inspect, scenario.id]));
+  const removal = check.data;
   const risks = removal?.risks ?? null;
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  // Counts the checks: a release asks for a new one.
-  const [checks, setChecks] = useState(0);
+  const [refused, setFailure] = useState<string>();
+  const failure = refused ?? check.stale?.reason ?? check.failure;
   const [releasing, setReleasing] = useState(false);
-
-  useEffect(() => {
-    // The page mounts this dialog only while it is open, so the state starts fresh each time.
-    if (!open) return;
-    let live = true;
-    inspect(scenario.id).then(
-      (r) => {
-        if (live) setRemoval(r);
-      },
-      (e: unknown) => {
-        if (live) setFailure(errorMessage(e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [open, scenario.id, inspect, checks]);
 
   const release = async (sessions: NonNullable<Removal['release']>) => {
     if (!onRelease) return;
@@ -274,8 +258,9 @@ export function DeleteDialog({
     setFailure(undefined);
     try {
       await onRelease(sessions);
-      setRemoval(null);
-      setChecks((n) => n + 1);
+      // What was inspected no longer holds: nothing can be deleted until the new check answers.
+      check.setData(undefined);
+      check.reload();
     } catch (e) {
       setFailure(errorMessage(e));
     } finally {

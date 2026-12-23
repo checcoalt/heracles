@@ -1,7 +1,8 @@
 import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
-import type { CustomNodeType, VmSpec } from './types';
+import type { CustomNodeType, NodeTypeLibrary, VmSpec } from './types';
 import type { VmImageChoice } from './vmImageChoices';
 import { traitsFromKind, type LegacyKind } from './vmTraits';
+import { ApiError } from '../../api/errors';
 import { pretend } from '../../api/pretend';
 import { toYaml } from './yaml';
 
@@ -170,6 +171,11 @@ function parseSize(s: string): number {
   return Math.round(Number(n) * (scale[unit] ?? 1));
 }
 
+/** A library of `types` beside a few built-in ones. */
+export function sampleLibrary(types: readonly CustomNodeType[] = SAMPLE_NODE_TYPES): NodeTypeLibrary {
+  return { types, builtIn: new Set(['kali', 'openplc']) };
+}
+
 /**
  * An in-memory library for stories, tests and demos: it keeps what is saved and bumps the revision,
  * as the backend would. The YAML is the frontend's own rendering.
@@ -184,7 +190,7 @@ export function sampleNodeTypeBackend(initial: readonly CustomNodeType[] = SAMPL
   return {
     load: async () => {
       await pretend(200);
-      return types;
+      return sampleLibrary(types);
     },
     create: async (t: CustomNodeType) => {
       await pretend();
@@ -192,6 +198,8 @@ export function sampleNodeTypeBackend(initial: readonly CustomNodeType[] = SAMPL
     },
     update: async (t: CustomNodeType) => {
       await pretend();
+      if (types.some((x) => x.id === t.id && x.revision !== t.revision))
+        throw new ApiError('The node type changed.', 'conflict');
       return keep(t);
     },
     remove: async (t: Pick<CustomNodeType, 'id'>) => {
