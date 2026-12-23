@@ -22,7 +22,7 @@ export function configContext(
     buses: model.buses.map((b) => b.name),
     files,
     dnsNodes: model.nodes
-      .filter((n) => n.node.config?.runner === 'dns' || n.node.type.toLowerCase() === 'dns')
+      .filter((n) => n.node.config.runner === 'dns' || n.node.type.toLowerCase() === 'dns')
       .map((n) => n.node.name),
     protocols,
   };
