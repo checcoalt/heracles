@@ -70,7 +70,7 @@ classDiagram
 | :--- | :--- |
 | `heracles_bridge.py` | The four entry points the runtime calls on a Python plugin. It builds `runner.openplc.Bridge` over the runtime's `SafeBufferAccess` and translates its errors into the return values the runtime checks. |
 | `image_read.c` | `heracles_image_read`: takes the runtime's image lock, copies one located cell of 1, 2, 4 or 8 bytes, releases the lock. Built into `/usr/local/lib/libheracles_image_read.so`. |
-| `patch_runtime.py` | Edits the runtime's source tree at image build: the plugin list, the two places that disable plugins on an upload, the scan watchdog and opt-in scheduler diagnostics. |
+| `patch_runtime.py` | Edits the runtime's source tree at image build: the plugin list, the two places that disable plugins on an upload, and the scan watchdog. |
 | `healthcheck.py` | The image's `HEALTHCHECK`: exit 0 when healthy, 1 otherwise. |
 | Health record | `/run/heracles-bridge-health.json`, written atomically by the bridge and read by the health check. |
 
@@ -194,7 +194,6 @@ not already name the bridge.
 | Skip the bridge when disabling plugins on a program upload | `webserver/plugin_config_model.py`, `webserver/plcapp_management.py` | The runtime disables every plugin whose configuration the uploaded project does not carry, and an Editor project never carries the bridge's. |
 | Time a stuck scan on the monotonic clock | `core/src/plc_app/plc_state_manager.cpp` | Upstream counts dispatcher ticks; after the host pauses the process (a paused virtual CPU), the dispatcher replays the missed ticks at once and stops a healthy PLC. The stop message reports the scan's age, the limit, the dispatcher's lateness and the worker's state. |
 | Record each worker's progress stage in a new `phase` field | `plc_state_manager.h`, `plc_state_manager.cpp` | Ten stages of the worker loop, reported by the watchdog's stop message. |
-| Log each task's counters once a second; warn on a worker woken a full period late, with its `schedstat` | `plc_state_manager.cpp` | Opt-in diagnostics, active only when the container's environment sets `HERACLES_PLC_DIAGNOSTICS`; the variable is read once, not per scan. |
 
 ### Health check
 

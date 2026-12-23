@@ -463,6 +463,13 @@ def test_run_clears_state_and_handles_stop_before_anything_else(
     ]
 
 
+def test_run_leaves_kvm_alone_for_an_emulated_guest(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An emulated guest's container has no KVM device to prepare."""
+    calls = _record_run(monkeypatch)
+    launch.run(make_vm(accel="emulated"))
+    assert "kvm" not in calls
+
+
 def test_wait_for_iface_polls_until_the_veth_appears(monkeypatch: pytest.MonkeyPatch) -> None:
     """It checks /sys/class/net/<iface> and sleeps between checks until it exists."""
     checks: list[str] = []

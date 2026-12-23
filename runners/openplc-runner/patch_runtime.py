@@ -131,7 +131,7 @@ def patch_watchdog() -> None:
     )
 
 
-def patch_worker_diagnostics() -> None:
+def record_worker_stage() -> None:
     """Add a phase field to each task and record the worker's progress stage in it."""
     replace_once(
         STATE_MANAGER_H,
@@ -143,78 +143,12 @@ def patch_worker_diagnostics() -> None:
         replace_once(STATE_MANAGER, old, f"        ctx->phase.store({stage});\n" + old)
 
 
-def patch_progress_diagnostics() -> None:
-    """Log each task's scan counters once a second when HERACLES_PLC_DIAGNOSTICS is set."""
-    replace_once(
-        STATE_MANAGER,
-        "    clock_gettime(CLOCK_MONOTONIC, &next_tick);",
-        "    clock_gettime(CLOCK_MONOTONIC, &next_tick);\n"
-        "    int64_t heracles_diag_ns = 0;\n"
-        '    const bool heracles_diag = std::getenv("HERACLES_PLC_DIAGNOSTICS") != nullptr;',
-    )
-    replace_once(
-        STATE_MANAGER,
-        "        watchdog_feed();",
-        "        watchdog_feed();\n"
-        "        const int64_t diag_now = monotonic_ns();\n"
-        "        if (heracles_diag && diag_now - heracles_diag_ns >= 1000000000LL)\n"
-        "        {\n"
-        "            heracles_diag_ns = diag_now;\n"
-        "            for (size_t di = 0; di < plc_task_count; ++di)\n"
-        "            {\n"
-        "                PlcTaskCtx *dc = &plc_tasks[di];\n"
-        "                int pending = -1; sem_getvalue(&dc->go, &pending);\n"
-        '                log_info("[task %s] progress mono_ns=%lld released=%ld completed=%ld "\n'
-        '                         "phase=%ld pending=%d", dc->name, (long long)diag_now,\n'
-        "                         dc->released.load(), dc->completed.load(),\n"
-        "                         dc->phase.load(), pending);\n"
-        "            }\n"
-        "        }",
-    )
-
-
-def patch_wake_diagnostics() -> None:
-    """Warn when a worker wakes a full period late, when HERACLES_PLC_DIAGNOSTICS is set.
-
-    The warning carries the thread's schedstat, to tell a late wake from a
-    blocked scan body. Needs the phase stores of patch_worker_diagnostics.
-    """
-    replace_once(STATE_MANAGER, "#include <exception>", "#include <exception>\n#include <fcntl.h>")
-    replace_once(
-        STATE_MANAGER,
-        "        ctx->phase.store(2);",
-        "        ctx->phase.store(2);\n"
-        "        static const bool heracles_wake_diag =\n"
-        '            std::getenv("HERACLES_PLC_DIAGNOSTICS") != nullptr;\n'
-        "        if (heracles_wake_diag && ctx->released.load() > ctx->completed.load())\n"
-        "        {\n"
-        "            const int64_t wake_age = monotonic_ns() - ctx->release_ns.load();\n"
-        "            if (wake_age >= ctx->interval_ns)\n"
-        "            {\n"
-        "                char path[96], stats[256] = {};\n"
-        "                snprintf(path, sizeof path,"
-        ' "/proc/self/task/%ld/schedstat", (long)gettid());\n'
-        "                int fd = open(path, O_RDONLY);\n"
-        "                if (fd >= 0) {\n"
-        "                    const ssize_t nread = read(fd, stats, sizeof stats - 1);\n"
-        "                    if (nread < 0) stats[0] = 0;\n"
-        "                    close(fd);\n"
-        "                }\n"
-        '                log_warn("[task %s] delayed wake: age_us=%lld schedstat=%s",\n'
-        "                         ctx->name, (long long)(wake_age / 1000), stats);\n"
-        "            }\n"
-        "        }",
-    )
-
-
 def main() -> None:
-    """Apply every edit; the wake diagnostics come after the phase stores they anchor on."""
+    """Apply every edit."""
     register_bridge(PLUGINS_CONF)
     exempt_bridge()
     patch_watchdog()
-    patch_worker_diagnostics()
-    patch_progress_diagnostics()
-    patch_wake_diagnostics()
+    record_worker_stage()
 
 
 if __name__ == "__main__":

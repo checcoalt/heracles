@@ -52,7 +52,7 @@ _IFACE_WAIT_POLL_S = 0.2
 _OVMF_CODE = "/usr/share/OVMF/OVMF_CODE.fd"
 #: Pristine UEFI variable store, never written.
 _OVMF_VARS = "/usr/share/OVMF/OVMF_VARS.fd"
-#: The KVM device the container is granted.
+#: The KVM device the container is granted, unless the guest is emulated.
 _KVM_DEVICE = "/dev/kvm"
 #: QEMU device of each spec NIC model.
 _NIC_DEVICES = {"e1000": "e1000", "virtio": "virtio-net-pci"}
@@ -102,7 +102,8 @@ def run(vm: VMSpec) -> NoReturn:
         _wait_for_iface(iface.iface)
     for command in rendered.setup:
         _run(command)
-    _prepare_kvm_access()
+    if vm.accel == "kvm":
+        _prepare_kvm_access()
     _run(rendered.dnsmasq)  # dnsmasq daemonizes, so this returns
     _log.info("network ready", extra=fields(interfaces=len(vm.interfaces)))
     _run_qemu(rendered.qemu)

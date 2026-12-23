@@ -72,10 +72,8 @@ type ManagerConfig struct {
 	OpenPLCStep time.Duration
 	// BusExchangeTimeout bounds a runner's request to the field bus.
 	BusExchangeTimeout time.Duration
-	// OpenPLCCompileTimeout bounds one compile of an OpenPLC Editor project.
-	OpenPLCCompileTimeout time.Duration
-	// OpenPLCProjectMaxBytes bounds how far an Editor project may unpack.
-	OpenPLCProjectMaxBytes int64
+	// OpenPLCCompiler compiles Editor projects; every scenario shares it.
+	OpenPLCCompiler *OpenPLCCompiler
 	// DefaultPidsLimit is a node's process limit when it sets none.
 	DefaultPidsLimit int64
 	// BindMountAllowlist lists the host path prefixes an authored absolute

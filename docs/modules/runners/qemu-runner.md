@@ -70,7 +70,7 @@ flowchart TD
     C --> D["wait for every scenario interface"]
     D -->|"30 s without it"| X2["ERROR line, exit 1"]
     D --> E["bridge vmbr i: interface plus tap vmtap i, bridge address"]
-    E --> F["/dev/kvm to the qemu user"]
+    E --> F["/dev/kvm to the qemu user, unless emulated"]
     F --> G["start dnsmasq"]
     G --> H["drop to the qemu user, start QEMU"]
     H --> I["log QEMU output, wait for the console pty"]
@@ -214,7 +214,8 @@ flowchart LR
   [`[deployment]`](../../config-reference.md#deployment).
 - **Inputs from the backend.** The spec at `/heracles/spec.json`, the disk or kernel at
   `/vm/<name>`, the USB image at `/vm/usb/<name>` and a kernel boot's initrd at
-  `/vm/initrd/<name>`, all mounted read-only; the devices `/dev/kvm` and `/dev/net/tun`; the
+  `/vm/initrd/<name>`, all mounted read-only; the devices `/dev/net/tun` and, unless the guest
+  is emulated, `/dev/kvm`; the
   capabilities `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE`, `SETUID`, `SETGID` and `CHOWN`.
 - **Container state.** The bridges and taps, the mode and owner of `/dev/kvm`, and
   `/run/qemu-runner/`: the lease file, the console socket and the QMP socket. A restarted container keeps its filesystem, so the launcher clears the

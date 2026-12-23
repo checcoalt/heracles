@@ -7,10 +7,8 @@ exchanging I/O; a bare runtime is healthy while its REST API answers.
 from __future__ import annotations
 
 import json
-import ssl
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 #: Where the backend mounts the node's spec (runner.openplc.SPEC_PATH).
@@ -65,6 +63,10 @@ def api_healthy(url: str) -> bool:
         OSError: if the API cannot be reached or answers an HTTP error.
         ValueError: if url is not https.
     """
+    # The check starts every 2 s, and these are over half its cost: a node with a bridge skips them
+    import ssl
+    import urllib.request
+
     if not url.startswith("https://"):
         raise ValueError(f"the API url {url!r} is not https")
     context = ssl.create_default_context()

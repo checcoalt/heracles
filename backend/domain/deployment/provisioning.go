@@ -85,38 +85,38 @@ func (m *Manager) WaitVMsReady(ctx context.Context, nodes []schema.Node, timeout
 	return nil
 }
 
-// loadOpenPLC uploads and compiles node's program through its REST API at
-// the container's address.
-func (m *Manager) loadOpenPLC(ctx context.Context, node schema.Node, programZip []byte, waitTimeout, pollInterval time.Duration) (loadedOpenPLC, error) {
+// uploadOpenPLC hands node's program to its runtime, which starts building it,
+// through its REST API at the container's address.
+func (m *Manager) uploadOpenPLC(ctx context.Context, node schema.Node, programZip []byte, waitTimeout, pollInterval time.Duration) (uploadedOpenPLC, error) {
 	id, ok := m.ContainerID(node.Name)
 	if !ok {
-		return loadedOpenPLC{}, fmt.Errorf("provision openplc node %q: container id not found", node.Name)
+		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: container id not found", node.Name)
 	}
 	st, err := m.dep.Inspect(ctx, id)
 	if err != nil {
-		return loadedOpenPLC{}, fmt.Errorf("provision openplc node %q: %w", node.Name, err)
+		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: %w", node.Name, err)
 	}
 	if st.IP == "" {
-		return loadedOpenPLC{}, fmt.Errorf("provision openplc node %q: container has no IP address", node.Name)
+		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: container has no IP address", node.Name)
 	}
 	baseURL := "https://" + net.JoinHostPort(st.IP, openplcAPIPort)
-	loaded, err := loadOpenPLCAt(ctx, baseURL, programZip, waitTimeout, pollInterval)
+	loaded, err := uploadOpenPLCAt(ctx, baseURL, programZip, waitTimeout, pollInterval)
 	if err != nil {
-		return loadedOpenPLC{}, fmt.Errorf("provision openplc node %q: %w", node.Name, err)
+		return uploadedOpenPLC{}, fmt.Errorf("provision openplc node %q: %w", node.Name, err)
 	}
 	return loaded, nil
 }
 
-// ProvisionOpenPLCNodes loads the program of every openplc node that has
-// one, compiling an Editor project first, then starts them all: no start
-// waits on a later node's compilation.
+// ProvisionOpenPLCNodes hands every openplc node its program, compiling an
+// Editor project first, waits for the runtimes to build them, which they do
+// together, then starts them all.
 func (m *Manager) ProvisionOpenPLCNodes(ctx context.Context, nodes []schema.Node, srcDir string, timeout, interval time.Duration, report func(string)) error {
 	if report == nil {
 		report = func(string) {}
 	}
 	type loadedNode struct {
 		name   string
-		loaded loadedOpenPLC
+		loaded uploadedOpenPLC
 	}
 	var ready []loadedNode
 	for _, node := range nodes {
@@ -128,11 +128,16 @@ func (m *Manager) ProvisionOpenPLCNodes(ctx context.Context, nodes []schema.Node
 		if err != nil {
 			return err
 		}
-		loaded, err := m.loadOpenPLC(ctx, node, programZip, timeout, interval)
+		loaded, err := m.uploadOpenPLC(ctx, node, programZip, timeout, interval)
 		if err != nil {
 			return err
 		}
 		ready = append(ready, loadedNode{name: node.Name, loaded: loaded})
+	}
+	for _, n := range ready {
+		if err := n.loaded.wait(ctx, timeout, interval); err != nil {
+			return fmt.Errorf("provision openplc node %q: %w", n.name, err)
+		}
 	}
 	for _, n := range ready {
 		if err := n.loaded.start(ctx); err != nil {
@@ -158,7 +163,7 @@ func (m *Manager) openPLCProgram(ctx context.Context, node schema.Node, srcDir s
 		return archive, nil
 	}
 	report(fmt.Sprintf("compiling the openplc project of node %q", node.Name))
-	program, err := m.openplcCompiler.Compile(ctx, archive)
+	program, err := m.cfg.OpenPLCCompiler.Compile(ctx, archive)
 	if err != nil {
 		return nil, fmt.Errorf("openplc node %q: %w", node.Name, err)
 	}

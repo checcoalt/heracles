@@ -44,6 +44,8 @@ type Deployer interface {
 	// ImageExists reports whether ref is present locally; absence is not an
 	// error.
 	ImageExists(ctx context.Context, ref string) (bool, error)
+	// ImageID returns ref's local image id, empty when absent.
+	ImageID(ctx context.Context, ref string) (string, error)
 	Deploy(ctx context.Context, spec docker.ContainerSpec) (string, error)
 	// EnsureNetwork returns the bridge network name, creating it with labels
 	// when missing.
@@ -95,10 +97,9 @@ type container struct {
 // Manager deploys one scenario's nodes through a Deployer and owns the
 // containers, network and host boundary it created for them.
 type Manager struct {
-	dep             Deployer
-	scenarioID      string
-	cfg             ManagerConfig
-	openplcCompiler *OpenPLCCompiler
+	dep        Deployer
+	scenarioID string
+	cfg        ManagerConfig
 
 	mu             sync.RWMutex
 	containers     []container // in deployment order
@@ -111,12 +112,7 @@ type Manager struct {
 
 // NewManager builds a manager over dep for scenario scenarioID.
 func NewManager(dep Deployer, scenarioID string, cfg ManagerConfig) *Manager {
-	return &Manager{
-		dep:             dep,
-		scenarioID:      scenarioID,
-		cfg:             cfg,
-		openplcCompiler: NewOpenPLCCompiler(dep, cfg.Framework[FrameworkOpenPLC], cfg.OpenPLCCompileTimeout, cfg.OpenPLCProjectMaxBytes, cfg.DefaultPidsLimit, cfg.FailureLogLines),
-	}
+	return &Manager{dep: dep, scenarioID: scenarioID, cfg: cfg}
 }
 
 // Deploy starts every node on the scenario's network, behind its host

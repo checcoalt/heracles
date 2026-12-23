@@ -193,6 +193,10 @@ func (d *recordingDeployer) ImageExists(context.Context, string) (bool, error) {
 	return true, nil
 }
 
+func (d *recordingDeployer) ImageID(context.Context, string) (string, error) {
+	return "sha256:img", d.daemon()
+}
+
 func (d *recordingDeployer) Deploy(_ context.Context, spec docker.ContainerSpec) (string, error) {
 	if err := d.daemon(); err != nil {
 		return "", err

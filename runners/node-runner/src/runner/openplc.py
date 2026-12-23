@@ -229,7 +229,7 @@ class NativeImageReader:
     acquires, copies and unlocks entirely in C instead.
     """
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str = "/usr/local/lib/libheracles_image_read.so") -> None:
         """Load the small helper compiled by the OpenPLC image build."""
         self._lib = ctypes.CDLL(path)
         self._read = self._lib.heracles_image_read
@@ -275,31 +275,20 @@ class NativeImageReader:
 class BufferAccessTable:
     """An `ImageTable` over the OpenPLC runtime's own buffer accessor.
 
-    The accessor (the runtime's ``SafeBufferAccess``) has one method per
-    operation, kind and area -- ``read_int_input(index)``,
-    ``write_bool_output(byte, bit, value)`` -- each answering ``(result,
-    message)``; this table picks the method from the address and turns a
-    refused call into an `OpenPLCError`.
+    Reads go through reader, which never holds the image lock while waiting for
+    the GIL. Writes go through the accessor (the runtime's ``SafeBufferAccess``),
+    which has one method per kind and area -- ``write_bool_output(byte, bit,
+    value)`` -- each answering ``(ok, message)``; a refusal is an `OpenPLCError`.
     """
 
-    def __init__(self, access: Any, *, native_reader: NativeImageReader | None = None) -> None:  # noqa: ANN401 -- runtime accessor
-        """Wrap the runtime's buffer accessor."""
+    def __init__(self, access: Any, reader: NativeImageReader) -> None:  # noqa: ANN401 -- runtime accessor
+        """Wrap the runtime's buffer accessor and its native reader."""
         self._access = access
-        native = Path("/usr/local/lib/libheracles_image_read.so")
-        self._reader = native_reader
-        if self._reader is None and native.is_file():
-            self._reader = NativeImageReader(str(native))
+        self._reader = reader
 
     def read(self, address: IecAddress) -> int:
-        """Read through ``read_<kind>_<area>``."""
-        if self._reader is not None:
-            return self._reader.read(self._access.runtime_args, address)
-        method = getattr(self._access, f"read_{_KINDS[address.size]}_{_AREAS[address.area]}")
-        args = (address.index, address.bit) if address.size == "X" else (address.index,)
-        value, message = method(*args)
-        if message != "Success":
-            raise OpenPLCError(f"read {_format(address)}: {message}")
-        return int(value)
+        """Read through the native reader."""
+        return self._reader.read(self._access.runtime_args, address)
 
     def write(self, address: IecAddress, raw: int) -> None:
         """Write through ``write_<kind>_<area>``."""

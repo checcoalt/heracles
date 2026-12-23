@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from runner.node import NodeError
-from runner.openplc import SPEC_PATH, Bridge, BufferAccessTable, OpenPLCError
+from runner.openplc import SPEC_PATH, Bridge, BufferAccessTable, NativeImageReader, OpenPLCError
 from runner.spec import SpecError
 from shared import SafeBufferAccess, safe_extract_runtime_args_from_capsule
 
@@ -47,7 +47,9 @@ def init(capsule: object) -> bool:
         return False
 
     try:
-        _bridge = Bridge(BufferAccessTable(access), SPEC_PATH, health_path=HEALTH_PATH)
+        _bridge = Bridge(
+            BufferAccessTable(access, NativeImageReader()), SPEC_PATH, health_path=HEALTH_PATH
+        )
     except (SpecError, OSError) as error:
         print(f"heracles_bridge: cannot load the Heracles spec: {error}", file=sys.stderr)
         return False

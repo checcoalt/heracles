@@ -89,7 +89,7 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 	}
 	mounts := sigMgr.GuestMounts(node)
 	cfg := itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage)
-	cfg.OpenPLCCompileTimeout = 120 * time.Second
+	cfg.OpenPLCCompiler = NewOpenPLCCompiler(cli, cfg.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0, 20)
 	mgr := NewManager(cli, testScenarioID, cfg)
 	layout := Layout{Mounts: map[string][]medium.Mount{name: mounts}, SpecDir: t.TempDir()}
 	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {

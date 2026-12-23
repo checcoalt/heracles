@@ -153,6 +153,7 @@ func (d *recordingDeployer) Build(_ context.Context, spec docker.BuildSpec) erro
 func (d *recordingDeployer) EnsureImage(context.Context, string, bool) error { return nil }
 
 func (d *recordingDeployer) ImageExists(context.Context, string) (bool, error) { return true, nil }
+func (d *recordingDeployer) ImageID(context.Context, string) (string, error)   { return "id", nil }
 
 func (d *recordingDeployer) Deploy(_ context.Context, spec docker.ContainerSpec) (string, error) {
 	d.mu.Lock()

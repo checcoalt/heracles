@@ -33,6 +33,7 @@ import (
 // fail; stopErr makes every Stop fail; honorCtx makes Stop and Remove refuse a
 // cancelled context before recording anything, like a real daemon call would.
 type fakeDeployer struct {
+	imageID string
 	// mu guards what a deploy and a teardown record, which work on several
 	// nodes at once.
 	mu         sync.Mutex
@@ -137,6 +138,9 @@ func (f *fakeDeployer) EnsureImage(_ context.Context, ref string, always bool) e
 }
 
 func (f *fakeDeployer) ImageExists(context.Context, string) (bool, error) { return true, nil }
+
+// ImageID returns imageID.
+func (f *fakeDeployer) ImageID(context.Context, string) (string, error) { return f.imageID, nil }
 
 func (f *fakeDeployer) Deploy(_ context.Context, spec docker.ContainerSpec) (string, error) {
 	f.mu.Lock()
@@ -864,8 +868,8 @@ func TestSpecForVMNode(t *testing.T) {
 	if len(spec.Binds) != 2 || spec.Binds[0] != wantSpec || spec.Binds[1] != wantDisk {
 		t.Fatalf("binds = %v, want the spec and read-only disk mounts, no bus and no pcap", spec.Binds)
 	}
-	if len(spec.Devices) != 2 || spec.Devices[0] != "/dev/kvm:/dev/kvm" || spec.Devices[1] != "/dev/net/tun:/dev/net/tun" {
-		t.Fatalf("devices = %v, want /dev/kvm and /dev/net/tun mapped at the same path", spec.Devices)
+	if !slices.Equal(spec.Devices, []string{"/dev/net/tun:/dev/net/tun", "/dev/kvm:/dev/kvm"}) {
+		t.Fatalf("devices = %v, want /dev/net/tun and /dev/kvm mapped at the same path", spec.Devices)
 	}
 	// CHOWN, and nothing broader: the launcher hands the OVMF vars, /dev/kvm and
 	// its runtime directory to the qemu user, and never needs FOWNER or DAC_OVERRIDE.
@@ -1346,6 +1350,17 @@ func TestOpenPLCProgramCompilesOnlyAProject(t *testing.T) {
 	src = openPLCArchive(t, "project.zip", map[string]string{"project.json": "{}"})
 	if _, err := testManager(f).openPLCProgram(context.Background(), node("files/project.zip"), src, func(string) {}); !errors.Is(err, ErrOpenPLCCompile) {
 		t.Fatalf("failing project = %v, want ErrOpenPLCCompile", err)
+	}
+}
+
+// TestSpecForEmulatedVMNeedsNoKVM checks an emulated guest's container maps no
+// KVM device, so it starts on a host without one.
+func TestSpecForEmulatedVMNeedsNoKVM(t *testing.T) {
+	node, nodes, links := vmTopology("workstation", wire{"eth1", "10.0.0.5/24", "sw1", ""})
+	node.VM.Accel = schema.VMAccelEmulated
+	spec, err := testManager(&fakeDeployer{}).specFor(t.Context(), node, nodes, links, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"})
+	if err != nil || !slices.Equal(spec.Devices, []string{"/dev/net/tun:/dev/net/tun"}) {
+		t.Fatalf("devices = %v, %v; want /dev/net/tun alone", spec.Devices, err)
 	}
 }
 

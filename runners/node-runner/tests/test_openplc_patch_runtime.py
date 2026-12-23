@@ -39,12 +39,6 @@ _WATCHDOG = (
     "                              c->name, PLC_TASK_STUCK_PERIODS,\n"
     "                              (long long)(task_stuck_limit_ns(c) / NS_PER_MS));",
 )
-#: Every other upstream line of the scheduler the script anchors on.
-_SCHEDULER = (
-    "#include <exception>",
-    "    clock_gettime(CLOCK_MONOTONIC, &next_tick);",
-    "        watchdog_feed();",
-)
 #: Every upstream text, by file.
 _UPSTREAM: dict[Path, tuple[str, ...]] = {
     patch.PLUGIN_CONFIG_MODEL: (
@@ -55,7 +49,7 @@ _UPSTREAM: dict[Path, tuple[str, ...]] = {
         "        for plugin in plugins_config.plugins:\n            if plugin.enabled:\n"
         "                plugin.enabled = False\n",
     ),
-    patch.STATE_MANAGER: _SCHEDULER + _WATCHDOG + patch.WORKER_STAGES,
+    patch.STATE_MANAGER: _WATCHDOG + patch.WORKER_STAGES,
     patch.STATE_MANAGER_H: ("    sem_t                 go;",),
 }
 #: Every (file, text) pair main must find exactly once.
@@ -119,17 +113,6 @@ def test_main_records_every_worker_stage_in_order(runtime_dir: Path) -> None:
         assert source.count(f"ctx->phase.store({stage});") == 1
         positions += [source.index(f"ctx->phase.store({stage});"), source.index(line)]
     assert positions == sorted(positions)
-
-
-def test_main_gates_the_diagnostics_on_the_environment(runtime_dir: Path) -> None:
-    """Both diagnostics read HERACLES_PLC_DIAGNOSTICS once, not on every scan."""
-    patch.main()
-    source = (runtime_dir / patch.STATE_MANAGER).read_text()
-    assert source.count('std::getenv("HERACLES_PLC_DIAGNOSTICS")') == 2
-    assert "const bool heracles_diag = std::getenv(" in source
-    assert "static const bool heracles_wake_diag =" in source
-    assert "#include <exception>\n#include <fcntl.h>" in source
-    assert "progress mono_ns=%lld" in source and "delayed wake: age_us=%lld" in source
 
 
 def test_main_refuses_an_already_patched_tree(runtime_dir: Path) -> None:

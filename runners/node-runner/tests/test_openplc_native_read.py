@@ -157,7 +157,7 @@ def test_native_read_unlocks_even_for_an_unmapped_cell(reader: NativeImageReader
     args = SimpleNamespace(
         buffer_size=2, image_lock=lock.lock, image_unlock=lock.unlock, dint_input=table
     )
-    adapter = BufferAccessTable(SimpleNamespace(runtime_args=args), native_reader=reader)
+    adapter = BufferAccessTable(SimpleNamespace(runtime_args=args), reader=reader)
     assert adapter.read(parse_address("%ID0")) == cell.value
     assert lock.calls == ["lock", "unlock"]
     with pytest.raises(OpenPLCError, match="unavailable"):

@@ -42,18 +42,18 @@ func diskHostPath(disk string, layout Layout) (string, error) {
 	return path, nil
 }
 
-// KVMDevice is the KVM device every vm container maps; the diagnostics
+// KVMDevice is the KVM device a vm container maps unless it is emulated; the diagnostics
 // check the host for it.
 const KVMDevice = "/dev/kvm"
 
 // TunDevice is the tun device every vm container maps, for QEMU's tap.
 const TunDevice = "/dev/net/tun"
 
-// vmDevices and vmCaps are what QEMU in a container needs: KVM and tun, a
+// vmDevices and vmCaps are what QEMU in a container needs, KVM aside: tun, a
 // bridge (NET_ADMIN), dnsmasq's DHCP socket (NET_RAW, NET_BIND_SERVICE), and
 // dropping to an unprivileged user (SETUID, SETGID, CHOWN).
 var (
-	vmDevices = []string{KVMDevice + ":" + KVMDevice, TunDevice + ":" + TunDevice}
+	vmDevices = []string{TunDevice + ":" + TunDevice}
 	vmCaps    = []string{"NET_ADMIN", "NET_RAW", "NET_BIND_SERVICE", "SETUID", "SETGID", "CHOWN"}
 )
 

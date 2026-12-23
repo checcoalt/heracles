@@ -89,6 +89,8 @@ type Orchestrator struct {
 	// and portProbe finds the ones other programs hold (nil probes none).
 	portClaims *deployment.PortClaims
 	portProbe  deployment.PortProbe
+	// compiler compiles OpenPLC Editor projects, for checks and deploys alike.
+	compiler *deployment.OpenPLCCompiler
 
 	// radioLinks addresses radio interfaces in node namespaces.
 	radioLinks wifi.Links
@@ -140,13 +142,15 @@ func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Co
 		devClaims:  deployment.NewDeviceClaims(),
 		portClaims: deployment.NewPortClaims(),
 		portProbe:  a.PortProbe,
-		canMedium:  a.CANMedium,
-		egress:     a.Egress,
-		resolver:   a.Resolver,
-		capturer:   a.Capturer,
-		registry:   registry.New[*session.Session](),
-		runs:       observer.NewRuns(),
-		logger:     logging.WithComponent(logger, "orchestration"),
+		compiler: deployment.NewOpenPLCCompiler(a.Deployer, builtImages(cfg)[deployment.FrameworkOpenPLC], cfg.Deployment.OpenPLCCompileTimeout,
+			cfg.Deployment.OpenPLCProjectMaxBytes, cfg.Deployment.DefaultPidsLimit, cfg.Deployment.FailureLogLines),
+		canMedium: a.CANMedium,
+		egress:    a.Egress,
+		resolver:  a.Resolver,
+		capturer:  a.Capturer,
+		registry:  registry.New[*session.Session](),
+		runs:      observer.NewRuns(),
+		logger:    logging.WithComponent(logger, "orchestration"),
 	}
 	if cfg.Observer.ModelProxy.Enabled {
 		o.actors = modelproxy.NewRegistry()
@@ -313,23 +317,22 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 			Format:               cfg.Logging.Format,
 			IOSnapshotIntervalMs: cfg.Logging.IOSnapshotInterval.Milliseconds(),
 		},
-		FailureLogLines:        cfg.Deployment.FailureLogLines,
-		OpenPLCStep:            cfg.Deployment.OpenPLCStep,
-		BusExchangeTimeout:     cfg.Signal.ExchangeTimeout,
-		OpenPLCCompileTimeout:  cfg.Deployment.OpenPLCCompileTimeout,
-		OpenPLCProjectMaxBytes: cfg.Deployment.OpenPLCProjectMaxBytes,
-		DefaultPidsLimit:       cfg.Deployment.DefaultPidsLimit,
-		BindMountAllowlist:     cfg.Deployment.BindMountAllowlist,
-		Egress:                 o.egress,
-		Resolver:               o.resolver,
-		DNSBlackhole:           cfg.Deployment.DNSBlackhole,
-		PublishAddress:         cfg.Deployment.PublishedPortAddress,
-		DeviceClaims:           o.devClaims,
-		PullAlways:             cfg.Deployment.PullAlways,
-		Actor:                  o.actorConfig(),
-		NetworkAttachTimeout:   cfg.Deployment.NetworkAttachTimeout,
-		NetworkAttachInterval:  cfg.Deployment.NetworkAttachInterval,
-		CleanupTimeout:         cfg.Deployment.CleanupTimeout,
+		FailureLogLines:       cfg.Deployment.FailureLogLines,
+		OpenPLCStep:           cfg.Deployment.OpenPLCStep,
+		BusExchangeTimeout:    cfg.Signal.ExchangeTimeout,
+		OpenPLCCompiler:       o.compiler,
+		DefaultPidsLimit:      cfg.Deployment.DefaultPidsLimit,
+		BindMountAllowlist:    cfg.Deployment.BindMountAllowlist,
+		Egress:                o.egress,
+		Resolver:              o.resolver,
+		DNSBlackhole:          cfg.Deployment.DNSBlackhole,
+		PublishAddress:        cfg.Deployment.PublishedPortAddress,
+		DeviceClaims:          o.devClaims,
+		PullAlways:            cfg.Deployment.PullAlways,
+		Actor:                 o.actorConfig(),
+		NetworkAttachTimeout:  cfg.Deployment.NetworkAttachTimeout,
+		NetworkAttachInterval: cfg.Deployment.NetworkAttachInterval,
+		CleanupTimeout:        cfg.Deployment.CleanupTimeout,
 	}
 }
 
@@ -338,8 +341,7 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 // openplc-runner image; a Docker daemon that cannot be reached fails it
 // with ErrDockerUnreachable.
 func (o *Orchestrator) CompileOpenPLCProject(ctx context.Context, project []byte) ([]byte, error) {
-	cfg := o.deploymentConfig()
-	archive, err := deployment.NewOpenPLCCompiler(o.deployer, cfg.Framework[deployment.FrameworkOpenPLC], cfg.OpenPLCCompileTimeout, cfg.OpenPLCProjectMaxBytes, cfg.DefaultPidsLimit, cfg.FailureLogLines).Compile(ctx, project)
+	archive, err := o.compiler.Compile(ctx, project)
 	return archive, session.DockerError(err)
 }
 

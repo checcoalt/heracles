@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
@@ -40,7 +41,9 @@ func testManagerConfig() ManagerConfig {
 
 // testManager builds a Manager over dep with the standard test fixtures.
 func testManager(dep Deployer) *Manager {
-	return NewManager(dep, testScenarioID, testManagerConfig())
+	cfg := testManagerConfig()
+	cfg.OpenPLCCompiler = NewOpenPLCCompiler(dep, cfg.Framework[FrameworkOpenPLC], time.Second, testOpenPLCProjectMaxBytes, cfg.DefaultPidsLimit, cfg.FailureLogLines)
+	return NewManager(dep, testScenarioID, cfg)
 }
 
 // TestApplyHostAccessResources checks an authored resource limit reaches the

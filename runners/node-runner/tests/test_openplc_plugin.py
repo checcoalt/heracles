@@ -44,6 +44,8 @@ def plugin(monkeypatch: pytest.MonkeyPatch) -> Iterator[types.ModuleType]:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    # The native library exists only in the image
+    module.NativeImageReader = lambda: None  # type: ignore[attr-defined]
     yield module
     module.cleanup()
 

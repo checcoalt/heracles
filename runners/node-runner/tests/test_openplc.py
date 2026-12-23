@@ -19,6 +19,7 @@ from runner.openplc import (
     Bridge,
     BufferAccessTable,
     IecAddress,
+    NativeImageReader,
     OpenPLCBackend,
     OpenPLCError,
     native_modbus_signals,
@@ -215,9 +216,10 @@ class FakeAccess:
     """A stand-in for the runtime's SafeBufferAccess: one method per kind and area."""
 
     def __init__(self) -> None:
-        """Record every call; answer reads with fixed values."""
+        """Record every call."""
         self.calls: list[tuple[str, tuple[object, ...]]] = []
         self.fail = False
+        self.runtime_args = "runtime args"
 
     def __getattr__(self, name: str) -> Callable[..., tuple[object, str]]:
         """Return a recording accessor method named like SafeBufferAccess's."""
@@ -226,44 +228,44 @@ class FakeAccess:
             self.calls.append((name, args))
             if self.fail:
                 return (False, "Buffer pointer is NULL")
-            if name.startswith("read_bool"):
-                return (True, "Success")
-            if name.startswith("read_"):
-                return (513, "Success")
             return (True, "Success")
 
         return method
 
 
-def test_buffer_access_table_picks_the_accessor_method() -> None:
-    """Each address reaches read_/write_<kind>_<area> with the runtime's arguments."""
+class FakeReader(NativeImageReader):
+    """A reader that needs no compiled library: it answers with the address it was asked for."""
+
+    def __init__(self) -> None:
+        """Load nothing."""
+
+    def read(self, args: object, address: IecAddress) -> int:
+        """Return the address's index, once handed the runtime's own arguments."""
+        assert args == "runtime args"
+        return address.index
+
+
+def test_buffer_access_table_reads_natively_and_writes_through_the_accessor() -> None:
+    """A read goes to the native reader; a write reaches write_<kind>_<area>."""
     access = FakeAccess()
-    table = BufferAccessTable(access)
-    assert table.read(parse_address("%IX2.3")) == 1
-    assert table.read(parse_address("%QW1")) == 513
+    table = BufferAccessTable(access, FakeReader())
+    assert table.read(parse_address("%QW3")) == 3
     table.write(parse_address("%MD4"), 77)
     table.write(parse_address("%IX0.5"), 1)
-    assert table.read(parse_address("%QB2:SINT")) == 513
     table.write(parse_address("%ML1:LINT"), 9)
     assert access.calls == [
-        ("read_bool_input", (2, 3)),
-        ("read_int_output", (1,)),
         ("write_dint_memory", (4, 77)),
         ("write_bool_input", (0, 5, True)),
-        ("read_byte_output", (2,)),
         ("write_lint_memory", (1, 9)),
     ]
 
 
-def test_buffer_access_table_raises_on_refusal() -> None:
-    """A refused call names the address and the runtime's own message."""
+def test_buffer_access_table_raises_on_a_refused_write() -> None:
+    """A refused write names the address and the runtime's own message."""
     access = FakeAccess()
     access.fail = True
-    table = BufferAccessTable(access)
-    with pytest.raises(OpenPLCError, match=r"read %IW0: Buffer pointer is NULL"):
-        table.read(parse_address("%IW0"))
     with pytest.raises(OpenPLCError, match=r"write %QX1.2: Buffer pointer is NULL"):
-        table.write(parse_address("%QX1.2"), 1)
+        BufferAccessTable(access, FakeReader()).write(parse_address("%QX1.2"), 1)
 
 
 def _openplc_spec(**overrides: object) -> dict[str, object]:

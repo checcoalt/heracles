@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -144,7 +145,7 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 
 	config := itestConfig(itestImage, runnerDir(t), "", "", openplcItestImage)
 	config.Logging.IOSnapshotIntervalMs = 100
-	config.OpenPLCCompileTimeout = 120 * time.Second
+	config.OpenPLCCompiler = NewOpenPLCCompiler(cli, config.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0, 20)
 	mgr := NewManager(cli, testScenarioID, config)
 	layout := Layout{Mounts: startedSignalBus(t, []schema.Node{plc, ctl}), SrcDir: srcDir, SpecDir: t.TempDir()}
 	// Registered before Deploy: a partial deploy is torn down too.
@@ -262,11 +263,9 @@ func TestGooseOpenPLCSurvivesStopAndUploadUnderTraffic(t *testing.T) {
 	waitPumpExchange(t, env)
 
 	for i := range cycles {
-		resp, err := client.getAuth(ctx, "/api/stop-plc", token)
-		if err != nil {
-			t.Fatalf("cycle %d: stop: %v", i, err)
+		if err := client.do(ctx, "stop openplc program", http.MethodGet, "/api/stop-plc", token, "", nil, nil); err != nil {
+			t.Fatalf("cycle %d: %v", i, err)
 		}
-		_ = resp.Body.Close()
 		upload()
 		waitPumpExchange(t, env)
 	}

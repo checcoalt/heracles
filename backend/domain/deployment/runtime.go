@@ -195,7 +195,12 @@ func stageVM(ctx context.Context, m *Manager, node schema.Node, nodes []schema.N
 		}
 		binds = append(binds, initrdHost+":"+path.Join(vmInitrdDir, path.Base(node.VM.Initrd))+":ro")
 	}
-	return staged{Binds: binds, Cmd: []string{specMount}}, nil
+	st := staged{Binds: binds, Cmd: []string{specMount}}
+	// An emulated guest runs on a host without the device
+	if node.VM.WithDefaults().Accel == schema.VMAccelKVM {
+		st.Devices = []string{KVMDevice + ":" + KVMDevice}
+	}
+	return st, nil
 }
 
 // stageRunner writes a plant or controller node's runner spec and mounts it

@@ -45,10 +45,9 @@ func itestConfig(runnerImage, runnerContext, qemuImage, qemuContext, openplcImag
 			FrameworkOpenPLC: {Ref: openplcImage, ContextDir: runnersDir(), Dockerfile: "openplc-runner/Dockerfile"},
 			FrameworkFRR:     {Ref: itestFRRImage, ContextDir: frrDir()},
 		},
-		Logging:                LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000},
-		BusExchangeTimeout:     testBusExchangeTimeout,
-		OpenPLCProjectMaxBytes: 64 << 20,
-		FailureLogLines:        20,
+		Logging:            LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000},
+		BusExchangeTimeout: testBusExchangeTimeout,
+		FailureLogLines:    20,
 	}
 }
 
@@ -985,9 +984,12 @@ func TestProvisionOpenPLCRealImageSurfacesCompileFailure(t *testing.T) {
 		}
 	}()
 
-	_, err = mgr.loadOpenPLC(ctx, node, invalidOpenPLCProgramZip(t), 30*time.Second, 500*time.Millisecond)
+	uploaded, err := mgr.uploadOpenPLC(ctx, node, invalidOpenPLCProgramZip(t), 30*time.Second, 500*time.Millisecond)
 	if err == nil {
-		t.Fatal("loadOpenPLC: expected an error for an invalid program")
+		err = uploaded.wait(ctx, 30*time.Second, 500*time.Millisecond)
+	}
+	if err == nil {
+		t.Fatal("expected an error for an invalid program")
 	}
 	if !strings.Contains(err.Error(), "generated.hpp") && !strings.Contains(err.Error(), "compilation failed") {
 		t.Fatalf("error = %v, want the real runtime's compiler logs", err)
@@ -1036,9 +1038,12 @@ func TestProvisionOpenPLCRealImageWithRealProgram(t *testing.T) {
 		}
 	}()
 
-	loaded, err := mgr.loadOpenPLC(ctx, node, programZip, 60*time.Second, time.Second)
+	loaded, err := mgr.uploadOpenPLC(ctx, node, programZip, 60*time.Second, time.Second)
 	if err != nil {
-		t.Fatalf("loadOpenPLC: %v", err)
+		t.Fatalf("uploadOpenPLC: %v", err)
+	}
+	if err := loaded.wait(ctx, 60*time.Second, time.Second); err != nil {
+		t.Fatalf("wait: %v", err)
 	}
 	if err := loaded.start(ctx); err != nil {
 		t.Fatalf("start: %v", err)

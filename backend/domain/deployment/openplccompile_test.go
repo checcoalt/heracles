@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,45 @@ func TestOpenPLCCompilerCompiles(t *testing.T) {
 	if len(f.removed) != 1 || f.removed[0] != "id-"+spec.Name {
 		t.Fatalf("removed = %v, want the compile container", f.removed)
 	}
+}
+
+// TestOpenPLCCompilerRemembersItsResults checks a project compiles once, a
+// refusal included, and again when it or the image changes; a compile that
+// could not run is tried again.
+func TestOpenPLCCompilerRemembersItsResults(t *testing.T) {
+	code := 0
+	f := &fakeDeployer{imageID: "one", waitCode: &code, copyOut: tarOf(t, "p.zip", []byte("program"))}
+	c := testCompiler(f, time.Second)
+	compile := func(project string, wantRuns int, wantErr error) {
+		t.Helper()
+		if _, err := c.Compile(t.Context(), []byte(project)); !errors.Is(err, wantErr) {
+			t.Fatalf("Compile(%s) = %v, want %v", project, err, wantErr)
+		}
+		if len(f.deployed) != wantRuns {
+			t.Fatalf("after %s: %d compiles, want %d", project, len(f.deployed), wantRuns)
+		}
+	}
+	compile("a", 1, nil)
+	compile("a", 1, nil)
+	code = 1
+	compile("broken", 2, ErrOpenPLCCompile)
+	compile("broken", 2, ErrOpenPLCCompile)
+	code = 0
+	f.imageID = "two"
+	compile("a", 3, nil)
+
+	// Only the newest results are kept
+	for i := range openplcCompilesKept {
+		compile(strconv.Itoa(i), 4+i, nil)
+	}
+	compile("a", 4+openplcCompilesKept, nil)
+
+	f.copyOut = nil
+	if _, err := c.Compile(t.Context(), []byte("unread")); err == nil {
+		t.Fatal("a compile whose program cannot be read succeeded")
+	}
+	f.copyOut = tarOf(t, "p.zip", []byte("program"))
+	compile("unread", 6+openplcCompilesKept, nil)
 }
 
 // TestOpenPLCCompilerReportsTheEditorsErrors checks a project that does not

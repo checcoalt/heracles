@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -89,65 +90,57 @@ func (c *openPLCClient) waitReady(ctx context.Context, timeout, interval time.Du
 	return fmt.Errorf("openplc REST API not reachable within %s: %w", timeout, lastErr)
 }
 
-// postJSON issues a JSON POST, attaching a bearer token when non-empty.
-func (c *openPLCClient) postJSON(ctx context.Context, path, token string, body []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+// do sends one request for op, with a bearer token when non-empty, and decodes
+// a JSON answer into out unless it is nil. Its errors name op.
+func (c *openPLCClient) do(ctx context.Context, op, method, path, token, contentType string, body io.Reader, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("%s: %w", op, err)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	return c.http.Do(req)
-}
-
-// getAuth issues a bearer-authenticated GET.
-func (c *openPLCClient) getAuth(ctx context.Context, path, token string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	return c.http.Do(req)
-}
-
-// createUser creates the account Heracles drives the runtime with.
-func (c *openPLCClient) createUser(ctx context.Context, username, password string) error {
-	body, err := json.Marshal(map[string]string{"username": username, "password": password, "role": "user"})
-	if err != nil {
-		return fmt.Errorf("build openplc create-user request: %w", err)
-	}
-	resp, err := c.postJSON(ctx, "/api/create-user", "", body)
-	if err != nil {
-		return fmt.Errorf("create openplc user: %w", err)
+		return fmt.Errorf("%s: %w", op, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("create openplc user: runtime returned status %d", resp.StatusCode)
+		return fmt.Errorf("%s: runtime returned status %d", op, resp.StatusCode)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("%s: decode the answer: %w", op, err)
 	}
 	return nil
 }
 
+// postJSON sends fields as an unauthenticated JSON POST, through do.
+func (c *openPLCClient) postJSON(ctx context.Context, op, path string, fields map[string]string, out any) error {
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("%s: %w", op, err)
+	}
+	return c.do(ctx, op, http.MethodPost, path, "", "application/json", bytes.NewReader(body), out)
+}
+
+// createUser creates the account Heracles drives the runtime with.
+func (c *openPLCClient) createUser(ctx context.Context, username, password string) error {
+	return c.postJSON(ctx, "create openplc user", "/api/create-user", map[string]string{"username": username, "password": password, "role": "user"}, nil)
+}
+
 // login authenticates as the Heracles account and returns its JWT.
 func (c *openPLCClient) login(ctx context.Context, username, password string) (string, error) {
-	body, err := json.Marshal(map[string]string{"username": username, "password": password})
-	if err != nil {
-		return "", fmt.Errorf("build openplc login request: %w", err)
-	}
-	resp, err := c.postJSON(ctx, "/api/login", "", body)
-	if err != nil {
-		return "", fmt.Errorf("login to openplc runtime: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusMultipleChoices {
-		return "", fmt.Errorf("login to openplc runtime: runtime returned status %d", resp.StatusCode)
-	}
 	var out struct {
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", fmt.Errorf("decode openplc login response: %w", err)
+	if err := c.postJSON(ctx, "login to openplc runtime", "/api/login", map[string]string{"username": username, "password": password}, &out); err != nil {
+		return "", err
 	}
 	if out.AccessToken == "" {
 		return "", errors.New("openplc login returned no access token")
@@ -158,59 +151,33 @@ func (c *openPLCClient) login(ctx context.Context, username, password string) (s
 // uploadProgram uploads a compiled program.zip, which starts the runtime's
 // own build of it.
 func (c *openPLCClient) uploadProgram(ctx context.Context, token string, programZip []byte) error {
+	const op = "upload openplc program"
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	part, err := w.CreateFormFile("file", "program.zip")
-	if err != nil {
-		return fmt.Errorf("build openplc upload request: %w", err)
+	if err == nil {
+		_, err = part.Write(programZip)
 	}
-	if _, err := part.Write(programZip); err != nil {
-		return fmt.Errorf("build openplc upload request: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("build openplc upload request: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/upload-file", &buf)
-	if err != nil {
-		return fmt.Errorf("build openplc upload request: %w", err)
-	}
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("upload openplc program: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("upload openplc program: runtime returned status %d", resp.StatusCode)
+	if err := errors.Join(err, w.Close()); err != nil {
+		return fmt.Errorf("%s: %w", op, err)
 	}
 	var out struct {
 		UploadFileFail string `json:"UploadFileFail"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return fmt.Errorf("decode openplc upload response: %w", err)
+	if err := c.do(ctx, op, http.MethodPost, "/api/upload-file", token, w.FormDataContentType(), &buf, &out); err != nil {
+		return err
 	}
 	if out.UploadFileFail != "" {
-		return fmt.Errorf("upload openplc program: %s", out.UploadFileFail)
+		return fmt.Errorf("%s: %s", op, out.UploadFileFail)
 	}
 	return nil
 }
 
 // compilationStatus reads the runtime's current compilation status and logs.
 func (c *openPLCClient) compilationStatus(ctx context.Context, token string) (openplcCompilationStatus, error) {
-	resp, err := c.getAuth(ctx, "/api/compilation-status", token)
-	if err != nil {
-		return openplcCompilationStatus{}, fmt.Errorf("get openplc compilation status: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusMultipleChoices {
-		return openplcCompilationStatus{}, fmt.Errorf("get openplc compilation status: runtime returned status %d", resp.StatusCode)
-	}
 	var out openplcCompilationStatus
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return openplcCompilationStatus{}, fmt.Errorf("decode openplc compilation status: %w", err)
-	}
-	return out, nil
+	err := c.do(ctx, "get openplc compilation status", http.MethodGet, "/api/compilation-status", token, "", nil, &out)
+	return out, err
 }
 
 // waitForCompile polls the compilation status until SUCCESS, or FAILED
@@ -249,15 +216,7 @@ func (c *openPLCClient) waitForCompile(ctx context.Context, token string, timeou
 
 // startPLC starts the runtime's compiled program.
 func (c *openPLCClient) startPLC(ctx context.Context, token string) error {
-	resp, err := c.getAuth(ctx, "/api/start-plc", token)
-	if err != nil {
-		return fmt.Errorf("start openplc program: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("start openplc program: runtime returned status %d", resp.StatusCode)
-	}
-	return nil
+	return c.do(ctx, "start openplc program", http.MethodGet, "/api/start-plc", token, "", nil, nil)
 }
 
 // randomPassword returns a fresh random password for the Heracles account.
@@ -269,42 +228,43 @@ func randomPassword() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// loadedOpenPLC is an openplc node whose program is uploaded and compiled,
-// ready to start through the session its client logged in with.
-type loadedOpenPLC struct {
+// uploadedOpenPLC is an openplc node whose runtime has its program, driven
+// through the session its client logged in with.
+type uploadedOpenPLC struct {
 	client *openPLCClient
 	token  string
 }
 
-// start starts the node's compiled program.
-func (l loadedOpenPLC) start(ctx context.Context) error {
+// wait waits until the runtime has built the program.
+func (l uploadedOpenPLC) wait(ctx context.Context, timeout, interval time.Duration) error {
+	return l.client.waitForCompile(ctx, l.token, timeout, interval)
+}
+
+// start starts the node's built program.
+func (l uploadedOpenPLC) start(ctx context.Context) error {
 	return l.client.startPLC(ctx, l.token)
 }
 
-// loadOpenPLCAt brings the runtime at baseURL to a compiled program: wait
-// for its API, create the account, log in, upload and wait for the build.
-// Only the login token is kept, to start the program.
-func loadOpenPLCAt(ctx context.Context, baseURL string, programZip []byte, waitTimeout, pollInterval time.Duration) (loadedOpenPLC, error) {
+// uploadOpenPLCAt gives the runtime at baseURL its program: wait for its API,
+// create the account, log in and upload. Only the login token is kept.
+func uploadOpenPLCAt(ctx context.Context, baseURL string, programZip []byte, waitTimeout, pollInterval time.Duration) (uploadedOpenPLC, error) {
 	client := newOpenPLCClient(baseURL)
 	if err := client.waitReady(ctx, waitTimeout, pollInterval); err != nil {
-		return loadedOpenPLC{}, err
+		return uploadedOpenPLC{}, err
 	}
 	password, err := randomPassword()
 	if err != nil {
-		return loadedOpenPLC{}, err
+		return uploadedOpenPLC{}, err
 	}
 	if err := client.createUser(ctx, openplcUsername, password); err != nil {
-		return loadedOpenPLC{}, err
+		return uploadedOpenPLC{}, err
 	}
 	token, err := client.login(ctx, openplcUsername, password)
 	if err != nil {
-		return loadedOpenPLC{}, err
+		return uploadedOpenPLC{}, err
 	}
 	if err := client.uploadProgram(ctx, token, programZip); err != nil {
-		return loadedOpenPLC{}, err
+		return uploadedOpenPLC{}, err
 	}
-	if err := client.waitForCompile(ctx, token, waitTimeout, pollInterval); err != nil {
-		return loadedOpenPLC{}, err
-	}
-	return loadedOpenPLC{client: client, token: token}, nil
+	return uploadedOpenPLC{client: client, token: token}, nil
 }

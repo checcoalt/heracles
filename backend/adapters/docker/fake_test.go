@@ -91,7 +91,7 @@ func newFakeClient(f *fakeAPI) *Client {
 // ImageInspect answers through imageInspect.
 func (f *fakeAPI) ImageInspect(_ context.Context, ref string, _ ...client.ImageInspectOption) (client.ImageInspectResult, error) {
 	f.record("inspect-image")
-	return client.ImageInspectResult{}, f.imageInspect(ref)
+	return client.ImageInspectResult{InspectResponse: image.InspectResponse{ID: "sha256:" + ref}}, f.imageInspect(ref)
 }
 
 // ImagePull answers through imagePull.

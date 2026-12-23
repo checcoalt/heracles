@@ -12,18 +12,25 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// ImageExists reports whether an image exists locally; not found is
-// (false, nil), only a daemon failure is an error.
-func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
-	if _, err := c.api.ImageInspect(ctx, ref); err != nil {
-		if cerrdefs.IsNotFound(err) {
-			logging.Trace(ctx, nil, "image not found", "image", ref)
-			return false, nil
-		}
-		return false, fmt.Errorf("inspect image %q: %w", ref, err)
+// ImageID returns the id of the local image ref, empty when there is none; only
+// a daemon failure is an error.
+func (c *Client) ImageID(ctx context.Context, ref string) (string, error) {
+	image, err := c.api.ImageInspect(ctx, ref)
+	if cerrdefs.IsNotFound(err) {
+		logging.Trace(ctx, nil, "image not found", "image", ref)
+		return "", nil
 	}
-	logging.Trace(ctx, nil, "image exists", "image", ref)
-	return true, nil
+	if err != nil {
+		return "", fmt.Errorf("inspect image %q: %w", ref, err)
+	}
+	logging.Trace(ctx, nil, "image exists", "image", ref, "id", image.ID)
+	return image.ID, nil
+}
+
+// ImageExists reports whether the image ref exists locally.
+func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {
+	id, err := c.ImageID(ctx, ref)
+	return id != "", err
 }
 
 // Build builds the image spec.Tag from spec's on-disk context or from its

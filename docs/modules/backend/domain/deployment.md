@@ -120,7 +120,7 @@ classDiagram
 | `Deployer` | The container lifecycle port; `adapters/docker.Client` implements it. |
 | `EgressRules`, `HostBoundary` | The host boundary port and its production implementation. |
 | `DeviceClaims` | Host-wide record of which scenario holds each hardware-in-the-loop device. |
-| `OpenPLCCompiler` | Compiles an OpenPLC Editor project in a one-shot container of the OpenPLC image. |
+| `OpenPLCCompiler` | Compiles an OpenPLC Editor project in a one-shot container of the OpenPLC image. One instance serves every scenario and check; it remembers its last 16 results, refusals included, by project content and image id. |
 | `ActorConfig`, `ActorCredentials` | Wiring of `actor` nodes to the observer's model proxy. |
 | `Recorder` | Receives every seeded and staged file, for the experiment observer. |
 
@@ -249,11 +249,11 @@ devices released.
 ### OpenPLC programs
 
 `ProvisionOpenPLCNodes` reads each openplc node's program archive; an Editor project is first
-compiled by `OpenPLCCompiler` in a one-shot container with no network and no capability. Each
-program is then loaded through the runtime's REST API at the container's address: wait for the
-API, create a framework account with a fresh random password, log in, upload, wait for the
-runtime's build. Programs are started only once all are built, so no start waits on another
-node's compilation.
+compiled by `OpenPLCCompiler` in a one-shot container with no network and no capability, unless the
+compiler remembers the same project under the same image. Each program is then handed to its
+runtime through the REST API at the container's address: wait for the API, create a framework
+account with a fresh random password, log in, upload. The runtimes build their programs together,
+and all are started once every build has ended.
 
 ## Boundaries
 
