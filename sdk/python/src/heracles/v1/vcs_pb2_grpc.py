@@ -510,26 +510,24 @@ class VersionControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def UnlinkScenario(self, request, context):
-        """UnlinkScenario removes a scenario's Git storage, keeping its sources,
-        after writing a verified recovery archive; it requires the token of an
-        InspectRemoval of this state. Nothing on GitHub is touched.
+        """UnlinkScenario removes a scenario's Git storage for good, keeping its
+        sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def ListRecoveries(self, request, context):
-        """ListRecoveries lists the recovery archives, newest first.
+        """ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
+        deleted scenarios.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def RestoreRecovery(self, request, context):
-        """RestoreRecovery brings a saved scenario back under a new id: sources,
-        Git storage with every branch and commit, binding, and remote state,
-        verified against the archive's manifest (RECOVERY_CORRUPT otherwise).
-        It works offline.
+        """RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
+        brings a deleted scenario back.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

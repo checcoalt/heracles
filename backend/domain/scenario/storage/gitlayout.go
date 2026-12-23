@@ -16,8 +16,6 @@ import (
 
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
-
-	"golang.org/x/sys/unix"
 )
 
 // Paths of a scenario's private version-control area in the local metadata
@@ -450,8 +448,8 @@ func (is *ImportStaging) PackPath() (string, error) {
 }
 
 // Publish validates the staged scenario, gives it a fresh instance
-// identity, writes binding and any remote state, and publishes it as id,
-// atomically exchanging directories on replacement. The caller holds id's lock.
+// identity, writes binding and any remote state, and publishes it as id. A
+// replaced scenario moves to the trash first. The caller holds id's lock.
 func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, binding Binding, remote RemoteState) error {
 	logging.Trace(ctx, nil, "publish import staging", "scenario_id", id, "replace", is.replace)
 	if _, err := r.loadDir(is.st.path, id); err != nil {
@@ -463,7 +461,7 @@ func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, 
 	if err := os.RemoveAll(filepath.Join(is.st.path, localTmpRel)); err != nil {
 		return fmt.Errorf("import %q: %w", id, err)
 	}
-	// Write identity, binding and remote state, then publish or exchange.
+	// Write identity, binding and remote state, then publish.
 	instance, err := writeInstance(is.st.path, false)
 	if err != nil {
 		return fmt.Errorf("import %q: %w", id, err)
@@ -484,32 +482,13 @@ func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, 
 	if !is.replace {
 		return is.st.publish(ctx, r, id)
 	}
-	return is.replaceExisting(r, id)
-}
-
-// replaceExisting atomically exchanges the staging with scenario id's
-// directory (renameat2 RENAME_EXCHANGE); the old scenario takes the staging's
-// marker so a crash leaves a backup RecoverStaging removes.
-func (is *ImportStaging) replaceExisting(r *Repository, id string) error {
-	dir, err := r.existingScenarioDir(id)
+	trashed, err := r.Delete(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(is.st.path, dirPerm); err != nil {
-		return err
+	if err := is.st.publish(ctx, r, id); err != nil {
+		return errors.Join(err, r.RestoreTrashed(ctx, trashed, id))
 	}
-	marker := filepath.Join(dir, stagingMarker)
-	if err := writeFileAtomic(dir, marker, []byte(filepath.Base(is.st.path))); err != nil {
-		return err
-	}
-	if err := unix.Renameat2(unix.AT_FDCWD, is.st.path, unix.AT_FDCWD, dir, unix.RENAME_EXCHANGE); err != nil {
-		_ = os.Remove(marker)
-		return fmt.Errorf("replace scenario %q atomically: %w", id, err)
-	}
-	// Publication succeeded: cleanup errors are ignored.
-	_ = os.Remove(filepath.Join(dir, stagingMarker))
-	is.st.discard()
-	is.st.published = true
 	return nil
 }
 

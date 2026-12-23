@@ -89,7 +89,6 @@ const SAVED: Record<string, string | string[]> = {
   'vcs.preparation_max': '8',
   'vcs.commit_message_max_bytes': '65536',
   'vcs.history_page_size': '50',
-  'vcs.recovery_dir': 'var/recovery',
   'github.enabled': 'true',
   'github.client_id': 'Iv23li8W5uhAcLkCqPyi',
   'github.app_slug': 'heracles-cps',

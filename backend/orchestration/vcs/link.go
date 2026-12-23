@@ -177,16 +177,14 @@ func (s *Service) importScenario(ctx context.Context, id, path, branch string, r
 	}
 	binding := origin
 	binding.Path, binding.BaseBranch = path, branch
-	var rev, recovery string
+	var rev string
 	if replacement == nil {
 		rev, err = s.sources.Create(ctx, id, func() error {
 			return staging.Publish(ctx, repo, id, binding, state)
 		})
 	} else {
 		rev, err = s.sources.Mutate(ctx, id, replacement.ExpectedRevision, sources.All(), func() error {
-			var err error
-			recovery, err = s.publishReplacement(ctx, id, replacement, staging, binding, state, failure)
-			return err
+			return s.publishReplacement(ctx, id, replacement, staging, binding, state, failure)
 		})
 	}
 	if err != nil {
@@ -200,10 +198,7 @@ func (s *Service) importScenario(ctx context.Context, id, path, branch string, r
 	if err != nil {
 		return LinkResult{}, err
 	}
-	if replacement != nil {
-		s.forget(id)
-	}
-	return LinkResult{Revision: rev, Binding: written, Recovery: recovery}, nil
+	return LinkResult{Revision: rev, Binding: written}, nil
 }
 
 // checkReplacement refuses, before anything is downloaded, a replacement
@@ -223,32 +218,25 @@ func (s *Service) checkReplacement(ctx context.Context, id string, replacement *
 	return err
 }
 
-// publishReplacement replaces scenario id with the loaded staging: it
-// archives the existing instance through GuardRemoval and returns the
-// archive's name. The caller holds the scenario lock.
-func (s *Service) publishReplacement(ctx context.Context, id string, replacement *ImportReplacement, staging *storage.ImportStaging, binding Binding, state storage.RemoteState, failure func(error) error) (string, error) {
+// publishReplacement replaces scenario id with the loaded staging: the
+// existing instance passes GuardRemoval and moves to the trash. The caller
+// holds the scenario lock.
+func (s *Service) publishReplacement(ctx context.Context, id string, replacement *ImportReplacement, staging *storage.ImportStaging, binding Binding, state storage.RemoteState, failure func(error) error) error {
 	if err := s.checkNotRunning(id); err != nil {
-		return "", err
+		return err
 	}
-	// Validate the candidate before archiving or exchanging the instance.
+	// Validate the candidate before the existing instance moves.
 	repo := s.repo()
 	if _, err := repo.LoadScenarioDir(ctx, staging.Dir(), id); err != nil {
-		return "", err
+		return err
 	}
-	recovery, err := s.GuardRemoval(ctx, id, replacement.ExpectedRevision, replacement.RemovalToken, replacement.EditingSession, storage.RecoveryForReplace)
-	if err != nil {
-		return "", err
+	if err := s.GuardRemoval(ctx, id, replacement.RemovalToken, replacement.EditingSession); err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
-		return "", failure(err)
+		return failure(err)
 	}
-	if err := staging.Publish(ctx, repo, id, binding, state); err != nil {
-		return "", err
-	}
-	// Drop the previous storage's records before the lock admits another
-	// commit request.
-	s.forget(id)
-	return recovery, nil
+	return staging.Publish(ctx, repo, id, binding, state)
 }
 
 // replicationLimits are the configured bounds of a local replication.

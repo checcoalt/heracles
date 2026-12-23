@@ -12,8 +12,6 @@ import (
 
 	"heracles/backend/adapters/gitstore"
 	"heracles/backend/domain/vcs"
-
-	"golang.org/x/sys/unix"
 )
 
 // TestMaterializeTypesIsTransactional checks MaterializeTypes copies all
@@ -162,37 +160,6 @@ func TestImportReplacementValidationFailureKeepsTheExistingScenario(t *testing.T
 	}
 	if _, err := os.Stat(filepath.Join(dir, srcRel, "files", "run.py")); err != nil {
 		t.Fatal("failed replacement removed sources")
-	}
-}
-
-// TestImportReplacementRecoveryAfterAtomicExchange checks recovery removes the
-// marked backup left by a crash right after the exchange.
-func TestImportReplacementRecoveryAfterAtomicExchange(t *testing.T) {
-	r, dir, _ := linkedFixture(t)
-	st, err := r.NewImportStaging(t.Context(), "demo", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeNested(t, filepath.Join(st.SrcDir(), "scenario.yaml"), "id: demo\nname: downloaded\nnodes: []\n")
-	// Reproduce a process stopping immediately after the exchange, before
-	// cleanup: the old instance is the marked staging, the new one is live.
-	if err := writeFileAtomic(dir, filepath.Join(dir, stagingMarker), []byte(filepath.Base(st.st.path))); err != nil {
-		t.Fatal(err)
-	}
-	if err := unix.Renameat2(unix.AT_FDCWD, st.st.path, unix.AT_FDCWD, dir, unix.RENAME_EXCHANGE); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.RecoverStaging(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if data, _ := os.ReadFile(filepath.Join(dir, srcRel, "scenario.yaml")); !strings.Contains(string(data), "downloaded") {
-		t.Fatalf("recovery removed the replacement: %q", data)
-	}
-	if _, err := os.Stat(st.st.path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("old replacement staging survived recovery")
-	}
-	if err := r.RecoverStaging(t.Context()); err != nil {
-		t.Fatal(err)
 	}
 }
 

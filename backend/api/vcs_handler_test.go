@@ -55,11 +55,10 @@ type fakeVersionControl struct {
 	gotPush             vcs.PushRequest
 	gotUpdate           vcs.UpdateRequest
 
-	prPreview  vcs.PullRequestPreview
-	prResult   vcs.PullRequestResult
-	removal    vcs.RemovalReport
-	unlink     vcs.UnlinkResult
-	recoveries vcs.RecoveryList
+	prPreview vcs.PullRequestPreview
+	prResult  vcs.PullRequestResult
+	removal   vcs.RemovalReport
+	unlinked  string
 
 	gotPullRequest    vcs.PullRequestRequest
 	gotRemovalToken   string
@@ -210,21 +209,10 @@ func (f *fakeVersionControl) InspectRemoval(ctx context.Context, id, requester s
 	return f.removal, f.err
 }
 
-func (f *fakeVersionControl) UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (vcs.UnlinkResult, error) {
+func (f *fakeVersionControl) UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (string, error) {
 	f.remoteCall(ctx, "UnlinkScenario", id, nil)
 	f.gotRevision, f.gotRemovalToken, f.gotEditingSession = expectedRevision, token, requester
-	return f.unlink, f.err
-}
-
-func (f *fakeVersionControl) ListRecoveries(ctx context.Context) (vcs.RecoveryList, error) {
-	f.remoteCall(ctx, "ListRecoveries", "", nil)
-	return f.recoveries, f.err
-}
-
-func (f *fakeVersionControl) RestoreRecovery(ctx context.Context, name, newID string) (vcs.LinkResult, error) {
-	f.remoteCall(ctx, "RestoreRecovery", newID, nil)
-	f.gotName = name
-	return f.link, f.err
+	return f.unlinked, f.err
 }
 
 // newVCSClient serves the handler over a test server and returns a client.
@@ -289,18 +277,15 @@ func TestVersionControlRoundTrips(t *testing.T) {
 		t.Fatalf("ListRepositoryScenarios = %+v, %v", paths, err)
 	}
 	imported, err := client.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "plant"}))
-	if err != nil || svc.gotImport != (vcs.ImportRequest{RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "plant"}) || imported.Msg.GetRevision() != "r1" || imported.Msg.GetBinding().GetWorkBranch() != "feature" || imported.Msg.GetBinding().GetState() != "tok" || imported.Msg.GetRecovery() != "" {
+	if err != nil || svc.gotImport != (vcs.ImportRequest{RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "plant"}) || imported.Msg.GetRevision() != "r1" || imported.Msg.GetBinding().GetWorkBranch() != "feature" || imported.Msg.GetBinding().GetState() != "tok" {
 		t.Fatalf("ImportScenario = %+v, %v", imported, err)
 	}
-	// A confirmed replacement carries the reviewed state and brings the
-	// recovery archive back, as the GitHub import does.
-	svc.link.Recovery = "plant-before.heracles-recovery.tar.gz"
+	// A confirmed replacement carries the reviewed state.
 	replaced, err := client.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "plant",
 		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"}}))
-	if err != nil || svc.gotImport.Replacement == nil || *svc.gotImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"}) || replaced.Msg.GetRecovery() != svc.link.Recovery {
+	if err != nil || svc.gotImport.Replacement == nil || *svc.gotImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"}) {
 		t.Fatalf("confirmed ImportScenario = %+v, %v; received %+v", replaced, err, svc.gotImport)
 	}
-	svc.link.Recovery = ""
 	linked, err := client.LinkScenario(ctx, connect.NewRequest(&heraclesv1.LinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r0", RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant"}))
 	if err != nil || svc.gotRevision != "r0" || svc.gotLink.ScenarioPath != "scenarios/plant" || linked.Msg.GetMaterializedTypes()[0] != "box" || linked.Msg.GetBinding().GetSourceRepository() != "/repos/lab.git" {
 		t.Fatalf("LinkScenario = %+v, %v", linked, err)
@@ -518,15 +503,14 @@ func TestVersionControlErrorsCarryCodeAndDetail(t *testing.T) {
 }
 
 // TestDeleteForwardsTheRemovalToken checks the management Delete forwards
-// the removal token and the editing session, answers
-// with the recovery archive, and maps each removal guard refusal to its
+// the removal token and the editing session, and maps each removal guard refusal to its
 // code and VersionControlError detail.
 func TestDeleteForwardsTheRemovalToken(t *testing.T) {
 	ctx := context.Background()
-	mgmt := &fakeManagement{deleteRecovery: "demo-20231114T222320Z-0123abcd.heracles-recovery.tar.gz"}
+	mgmt := &fakeManagement{}
 	client := newMgmtClient(t, mgmt)
 	resp, err := client.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo", ExpectedRevision: "r1", RemovalToken: "tok", EditingSession: "tab-aaaaaaaa"}))
-	if err != nil || mgmt.gotRemovalToken != "tok" || mgmt.gotEditingSession != "tab-aaaaaaaa" || resp.Msg.GetRecovery() != mgmt.deleteRecovery {
+	if err != nil || mgmt.gotRemovalToken != "tok" || mgmt.gotEditingSession != "tab-aaaaaaaa" {
 		t.Fatalf("Delete forwarded token %q, session %q, answered %v, err %v", mgmt.gotRemovalToken, mgmt.gotEditingSession, resp, err)
 	}
 	for _, c := range []struct {
@@ -537,7 +521,6 @@ func TestDeleteForwardsTheRemovalToken(t *testing.T) {
 		{vcs.ErrHistoryLossUnacknowledged, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED},
 		{vcs.ErrRemovalStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE},
 		{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
-		{vcs.ErrRecoveryFailed, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_FAILED},
 	} {
 		mgmt := &fakeManagement{deleteErr: fmt.Errorf("scenario %q: %w", "demo", c.err)}
 		resp, err := newMgmtClient(t, mgmt).Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo", ExpectedRevision: "r1"}))

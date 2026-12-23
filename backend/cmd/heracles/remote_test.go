@@ -174,7 +174,6 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir = t.TempDir(), t.TempDir(), t.TempDir()
 	cfg.VCS = config.VCS{ImportMaxBytes: 1 << 30, ImportMaxObjects: 100_000, SubtreeMaxFiles: 500, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200,
 		DiffMaxBytes: 1 << 20, DiffMaxFileBytes: 1 << 20, OperationTimeout: 30 * time.Second, PreparationTTL: time.Hour, PreparationMax: 2, CommitMessageMaxBytes: 4096, HistoryPageSize: 10}
-	cfg.VCS.RecoveryDir = t.TempDir()
 	logs := &syncLog{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	provider := githubauthtest.NewProvider()
@@ -301,7 +300,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 		t.Fatalf("UpdateFromBase over a diverged work branch = %+v, %v", update, err)
 	}
 	// Re-importing into the occupied local id requires the state the user
-	// reviewed; it replaces the complete instance after keeping its recovery.
+	// reviewed; it replaces the complete instance and trashes the old one.
 	beforeReplacement := status()
 	if _, err := vc.ImportRemoteScenario(ctx, importReq); connect.CodeOf(err) != connect.CodeAlreadyExists {
 		t.Fatalf("unconfirmed replacement = %v", err)
@@ -312,7 +311,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	}
 	importReq.Msg.Replacement = &heraclesv1.ImportReplacement{ExpectedRevision: report.Msg.GetRevision(), RemovalToken: report.Msg.GetToken()}
 	replaced, err := vc.ImportRemoteScenario(ctx, importReq)
-	if err != nil || replaced.Msg.GetRecovery() == "" {
+	if err != nil {
 		t.Fatalf("confirmed replacement = %+v, %v", replaced, err)
 	}
 	if current := status(); current.GetCurrent().GetHash() != next || current.GetBinding().GetWorkBranch() != "" || current.GetBinding().GetState() == beforeReplacement.GetBinding().GetState() {

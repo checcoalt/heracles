@@ -14,7 +14,7 @@ import (
 	"heracles/backend/orchestration/sources"
 )
 
-func TestConfirmedRemoteImportReplacesTheExistingScenarioAndKeepsRecovery(t *testing.T) {
+func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	old := r.importPlant("alpha")
@@ -40,7 +40,7 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndKeepsRecovery(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Binding.Instance == old.Binding.Instance || res.Recovery == "" || res.Revision == report.Revision {
+	if res.Binding.Instance == old.Binding.Instance || res.Revision == report.Revision {
 		t.Fatalf("replacement = %+v", res)
 	}
 	st := r.status("alpha")
@@ -57,16 +57,16 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndKeepsRecovery(t *tes
 	if _, err := r.prepare("alpha"); err != nil {
 		t.Fatalf("previous preparations block the fresh instance: %v", err)
 	}
-	if _, err := r.svc.RestoreRecovery(context.Background(), res.Recovery, "recovered"); err != nil {
+	if _, err := r.library().RestoreFromTrash(context.Background(), r.trash()[0].Name, "recovered"); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(r.src("recovered", "files/local.txt")); string(data) != "saved local work\n" {
-		t.Fatalf("recovery lost local work: %q", data)
+		t.Fatalf("the restored scenario lost local work: %q", data)
 	}
 }
 
 func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
-	for _, kind := range []string{"invalid scenario", "stale revision", "stale token", "missing revision", "missing token", "deployed", "editing", "changed during download", "download failure", "no recovery directory", "authorization ended"} {
+	for _, kind := range []string{"invalid scenario", "stale revision", "stale token", "missing revision", "missing token", "deployed", "editing", "changed during download", "download failure", "authorization ended"} {
 		t.Run(kind, func(t *testing.T) {
 			r := newRemoteFixture(t)
 			r.seed()
@@ -105,9 +105,6 @@ func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
 				want = sources.ErrStaleRevision
 			case "download failure":
 				r.gh.fail = errors.New("offline")
-			case "no recovery directory":
-				r.cfg.VCS.RecoveryDir = ""
-				want = ErrRecoveryFailed
 			case "authorization ended":
 				r.auth.cancel()
 			}
@@ -140,7 +137,7 @@ func TestConfirmedRemoteImportCanReplaceAnUnlinkedLocalScenario(t *testing.T) {
 		t.Fatal("fixture is linked")
 	}
 	res, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha", Replacement: &ImportReplacement{ExpectedRevision: report.Revision, RemovalToken: report.Token}})
-	if err != nil || res.Recovery != "" {
+	if err != nil {
 		t.Fatalf("replace unlinked = %+v, %v", res, err)
 	}
 	if st := r.status("alpha"); !st.Linked || len(st.Changes) != 0 {

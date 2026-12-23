@@ -343,12 +343,11 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 		fake.gotRemoteImport != (vcs.RemoteImportRequest{Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "plant", PublicationOwner: "me", PublicationName: "plant"}) {
 		t.Fatalf("ImportRemoteScenario = %+v, %v (got %+v)", imported, err, fake.gotRemoteImport)
 	}
-	fake.link.Recovery = "previous.heracles-recovery.tar.gz"
 	confirmed, err := b.vcs.ImportRemoteScenario(ctx, withCSRF(b, &heraclesv1.ImportRemoteScenarioRequest{
 		Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: ".", ScenarioId: "plant",
 		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"},
 	}))
-	if err != nil || fake.gotRemoteImport.Replacement == nil || *fake.gotRemoteImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"}) || confirmed.Msg.GetRecovery() != fake.link.Recovery {
+	if err != nil || fake.gotRemoteImport.Replacement == nil || *fake.gotRemoteImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"}) {
 		t.Fatalf("replacement on the wire = %+v, %v; received %+v", confirmed, err, fake.gotRemoteImport)
 	}
 	linked, err := b.vcs.LinkRemoteScenario(ctx, withCSRF(b, &heraclesv1.LinkRemoteScenarioRequest{

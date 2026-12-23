@@ -285,6 +285,50 @@ class DeleteResponse(_message.Message):
     recovery: str
     def __init__(self, recovery: _Optional[str] = ...) -> None: ...
 
+class ListTrashRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class TrashedScenario(_message.Message):
+    __slots__ = ("name", "scenario_id", "deleted_at")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
+    DELETED_AT_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    scenario_id: str
+    deleted_at: _timestamp_pb2.Timestamp
+    def __init__(self, name: _Optional[str] = ..., scenario_id: _Optional[str] = ..., deleted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+class ListTrashResponse(_message.Message):
+    __slots__ = ("scenarios",)
+    SCENARIOS_FIELD_NUMBER: _ClassVar[int]
+    scenarios: _containers.RepeatedCompositeFieldContainer[TrashedScenario]
+    def __init__(self, scenarios: _Optional[_Iterable[_Union[TrashedScenario, _Mapping]]] = ...) -> None: ...
+
+class RestoreFromTrashRequest(_message.Message):
+    __slots__ = ("name", "scenario_id")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    scenario_id: str
+    def __init__(self, name: _Optional[str] = ..., scenario_id: _Optional[str] = ...) -> None: ...
+
+class RestoreFromTrashResponse(_message.Message):
+    __slots__ = ("revision",)
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    revision: str
+    def __init__(self, revision: _Optional[str] = ...) -> None: ...
+
+class PurgeFromTrashRequest(_message.Message):
+    __slots__ = ("name",)
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    def __init__(self, name: _Optional[str] = ...) -> None: ...
+
+class PurgeFromTrashResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
 class UpdateMetadataRequest(_message.Message):
     __slots__ = ("scenario_id", "description", "icon", "expected_revision")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]

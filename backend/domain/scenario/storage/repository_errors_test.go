@@ -26,18 +26,22 @@ func chmodRestore(t *testing.T, path string, mode os.FileMode) func() {
 	return func() { _ = os.Chmod(path, orig) }
 }
 
-// TestDeleteRemoveAllFails checks Delete surfaces an os.RemoveAll failure
+// TestPurgeRemoveAllFails checks PurgeTrashed surfaces an os.RemoveAll failure
 // (here: a descriptor directory whose parent cannot be written to, so its
 // entries cannot be unlinked) rather than reporting success.
-func TestDeleteRemoveAllFails(t *testing.T) {
-	root := t.TempDir()
+func TestPurgeRemoveAllFails(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "scenarios")
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir())
+	name, err := r.Delete(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	srcDir := filepath.Join(root, "demo", "src")
-	defer chmodRestore(t, srcDir, 0o500)()
+	defer chmodRestore(t, filepath.Join(home, "trash", name, "src"), 0o500)()
 
-	if err := r.Delete(t.Context(), "demo"); err == nil {
+	if err := r.PurgeTrashed(t.Context(), name); err == nil {
 		t.Fatal("expected an error when a descriptor's directory cannot be unlinked")
 	}
 }

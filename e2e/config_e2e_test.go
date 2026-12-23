@@ -135,47 +135,31 @@ func TestPutConfigRefusesAConcurrentMigrationLock(t *testing.T) {
 	}
 }
 
-// stripRecoveryDir returns a config.toml without vcs.recovery_dir, as a
-// home written before the recovery archives existed has it.
-func stripRecoveryDir(text string) string {
-	return regexp.MustCompile(`(?m)^\s*recovery_dir\s*=.*\n`).ReplaceAllString(text, "")
+// stripRepositoryRoots returns a config.toml without
+// vcs.local_repository_roots, as a home written before the key existed has it.
+func stripRepositoryRoots(text string) string {
+	return regexp.MustCompile(`(?m)^\s*local_repository_roots\s*=.*\n`).ReplaceAllString(text, "")
 }
 
 // TestStartupMigratesAHomeIntoTheHomeLayout checks a directory a migration
 // adds to an older home's configuration lies in the home, not relative to
-// the binary's working directory: the removal of a linked scenario writes
-// its recovery archive there.
+// the binary's working directory: a repository there can be imported.
 func TestStartupMigratesAHomeIntoTheHomeLayout(t *testing.T) {
-	srv := harness.Start(t, harness.FromHome(stripRecoveryDir))
+	srv := harness.Start(t, harness.FromHome(stripRepositoryRoots))
 	home := filepath.Dir(srv.ConfigPath())
 	current, err := os.ReadFile(srv.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "recovery_dir = " + strconv.Quote(filepath.Join(home, "var", "recovery"))
+	want := "local_repository_roots = [" + strconv.Quote(filepath.Join(home, "repositories")) + "]"
 	if !strings.Contains(string(current), want) {
 		t.Fatalf("the migrated config.toml lacks %s:\n%s", want, current)
 	}
-	if out := srv.Output(); !strings.Contains(out, "updated: added vcs.recovery_dir") {
+	if out := srv.Output(); !strings.Contains(out, "updated: added vcs.local_repository_roots") {
 		t.Fatalf("the startup output does not report the migration:\n%s", out)
 	}
-	// The directory is the home's: a scenario with Git storage can be
-	// removed, which writes its recovery archive there.
 	repoDir, _ := localRepository(t, srv)
-	const id = "e2e-migrated-home-removal"
-	ctx := context.Background()
-	if _, err := srv.VersionControl.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: id})); err != nil {
+	if _, err := srv.VersionControl.ImportScenario(context.Background(), connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "e2e-migrated-home"})); err != nil {
 		t.Fatalf("ImportScenario: %v", err)
-	}
-	report, err := srv.VersionControl.InspectRemoval(ctx, connect.NewRequest(&heraclesv1.InspectRemovalRequest{ScenarioId: id}))
-	if err != nil || report.Msg.GetRecoveryDir() != filepath.Join(home, "var", "recovery") {
-		t.Fatalf("InspectRemoval = %+v, %v; want the home's recovery directory", report, err)
-	}
-	deleted, err := srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: report.Msg.GetRevision(), RemovalToken: report.Msg.GetToken()}))
-	if err != nil || deleted.Msg.GetRecovery() == "" {
-		t.Fatalf("Delete of a linked scenario in a migrated home = %+v, %v", deleted, err)
-	}
-	if _, err := os.Stat(filepath.Join(home, "var", "recovery", deleted.Msg.GetRecovery())); err != nil {
-		t.Fatalf("the recovery archive is not in the home: %v", err)
 	}
 }

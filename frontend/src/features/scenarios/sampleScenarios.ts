@@ -2,7 +2,7 @@ import type { LogLine } from '../../components';
 import type { DeployLog, ScenarioSummary } from './types';
 import { pretend } from '../../api/pretend';
 import { sampleRisks, type Removal } from './dialogs/Confirm';
-import type { ImportCalls, RecoveryArchive, RepositoryBrowse } from './dialogs/repositories';
+import type { ImportCalls, RepositoryBrowse, TrashedScenario } from './dialogs/repositories';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -242,25 +242,17 @@ export function sampleRepositoryBrowse(): RepositoryBrowse {
   };
 }
 
-/** The recovery archives the sample keeps. */
-const RECOVERIES: readonly RecoveryArchive[] = [
+/** The deleted scenarios of the sample. */
+const TRASH: readonly TrashedScenario[] = [
   {
-    name: 'ospf-routing-20261211T101500Z.tar.gz',
+    name: 'ospf-routing-20261211T101500Z-0123abcd',
     scenario: 'ospf-routing',
-    reason: 'delete',
-    createdAt: new Date(Date.now() - 2 * DAY),
-    sizeBytes: 3_200_000,
-    branches: 2,
-    damaged: false,
+    deletedAt: new Date(Date.now() - 2 * DAY),
   },
   {
-    name: 'mqtt-old-20261130T080000Z.tar.gz',
+    name: 'mqtt-old-20261130T080000Z-4567cdef',
     scenario: 'mqtt-old',
-    reason: 'unlink',
-    createdAt: new Date(Date.now() - 14 * DAY),
-    sizeBytes: 1_100_000,
-    branches: 1,
-    damaged: false,
+    deletedAt: new Date(Date.now() - 14 * DAY),
   },
 ];
 
@@ -275,6 +267,7 @@ export function sampleImportCalls(added: (id: string) => void = () => undefined)
       throw new Error('The scenarios folder is not writable. Check its permissions, then try again.');
     added(id);
   };
+  let trash = TRASH;
   return {
     importArchive: async (_file, id, progress) => {
       for (let p = 0; p <= 1; p += 0.25) {
@@ -285,11 +278,15 @@ export function sampleImportCalls(added: (id: string) => void = () => undefined)
     },
     importLocal: (_from, id) => done(id, 800),
     importGitHub: (_from, id) => done(id, 1100),
-    recoveries: async () => {
+    trash: async () => {
       await pretend(300);
-      return { configured: true, archives: RECOVERIES };
+      return trash;
     },
     restore: (_name, id) => done(id, 800),
+    purge: async (name) => {
+      await pretend(300);
+      trash = trash.filter((t) => t.name !== name);
+    },
     browse: sampleRepositoryBrowse(),
   };
 }

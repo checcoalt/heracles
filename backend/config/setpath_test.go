@@ -155,7 +155,6 @@ func TestSetPathEditsTheExposureKeys(t *testing.T) {
 		"github.app_slug":                   "heracles-lab",
 		"github.use_environment_proxy":      "true",
 		"observer.model_proxy.listen":       "172.30.0.1:11434",
-		"vcs.recovery_dir":                  "/var/lib/heracles/recovery",
 	}
 	for path, value := range scalars {
 		if err := SetPath(cfg, path, value); err != nil {
@@ -174,8 +173,7 @@ func TestSetPathEditsTheExposureKeys(t *testing.T) {
 		}
 	}
 	if cfg.API.Address != "0.0.0.0:9090" || cfg.Deployment.DefaultPidsLimit != 2048 ||
-		!cfg.GitHub.UseEnvironmentProxy || cfg.Observer.ModelProxy.Listen != "172.30.0.1:11434" ||
-		cfg.VCS.RecoveryDir != "/var/lib/heracles/recovery" {
+		!cfg.GitHub.UseEnvironmentProxy || cfg.Observer.ModelProxy.Listen != "172.30.0.1:11434" {
 		t.Fatalf("scalar edits not applied: %+v", cfg)
 	}
 	if cfg.Deployment.DNSBlackhole.String() != "192.0.2.1" || cfg.Deployment.PublishedPortAddress.String() != "127.0.0.2" {

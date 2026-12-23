@@ -77,18 +77,12 @@ export interface Replacement {
   revision: string;
 }
 
-/** A recovery archive a deleted or unlinked scenario left. */
-export interface RecoveryArchive {
+/** A deleted scenario still in the trash. */
+export interface TrashedScenario {
   name: string;
-  /** The scenario's id when it was saved. */
+  /** The id it had. */
   scenario: string;
-  /** "delete" or "unlink". */
-  reason: string;
-  createdAt: Date;
-  sizeBytes: number;
-  branches: number;
-  /** Its manifest cannot be read: it cannot be restored. */
-  damaged: boolean;
+  deletedAt: Date;
 }
 
 /** The calls of the import dialogs of the Scenarios page. */
@@ -104,9 +98,11 @@ export interface ImportCalls {
   importLocal: (from: LocalSource, id: string, replace?: Replacement) => Promise<void>;
   /** Imports a scenario from GitHub (ImportRemoteScenario). */
   importGitHub: (from: RemoteSource, id: string, replace?: Replacement) => Promise<void>;
-  /** The recovery archives, newest first; `configured` is false without a recovery folder. */
-  recoveries: () => Promise<{ configured: boolean; archives: readonly RecoveryArchive[] }>;
-  /** Restores an archive under a new id (RestoreRecovery). */
+  /** The deleted scenarios, newest first (ListTrash). */
+  trash: () => Promise<readonly TrashedScenario[]>;
+  /** Restores a deleted scenario under a free id (RestoreFromTrash). */
   restore: (name: string, id: string) => Promise<void>;
+  /** Removes a deleted scenario for good (PurgeFromTrash). */
+  purge: (name: string) => Promise<void>;
   browse: RepositoryBrowse;
 }

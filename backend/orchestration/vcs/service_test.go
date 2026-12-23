@@ -241,7 +241,6 @@ func newFixture(t *testing.T) *fixture {
 			PreparationMax:        2,
 			CommitMessageMaxBytes: 4096,
 			HistoryPageSize:       10,
-			RecoveryDir:           t.TempDir(),
 		},
 	}
 	writeFile(t, filepath.Join(f.shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")

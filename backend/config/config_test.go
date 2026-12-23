@@ -301,7 +301,6 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"zero vcs import objects", "import_max_objects = 200000", "import_max_objects = 0", "vcs.import_max_objects"},
 		{"negative subtree files", "subtree_max_files = 5000", "subtree_max_files = -1", "vcs.subtree_max_files"},
 		{"zero history page", "history_page_size = 50", "history_page_size = 0", "vcs.history_page_size"},
-		{"blank recovery dir", "history_page_size = 50", "history_page_size = 50\nrecovery_dir = \"  \"", "vcs.recovery_dir"},
 		{"zero shell buffer", "read_buffer_bytes = 4096", "read_buffer_bytes = 0", "shell.read_buffer_bytes"},
 		{"zero terminal dimension", "max_terminal_dimension = 1000", "max_terminal_dimension = 0", "shell.max_terminal_dimension"},
 		{"zero display buffer", "read_buffer_bytes = 65536", "read_buffer_bytes = 0", "display.read_buffer_bytes"},
@@ -362,7 +361,6 @@ func TestParseAcceptsOptionalValues(t *testing.T) {
 	}{
 		{"no scenario-list retries", `["600ms", "1500ms"]`, "[]", func(c *AppConfig) bool { return len(c.UI.ScenarioListRetryBackoff) == 0 }},
 		{"no repository roots", `local_repository_roots = ["repositories"]`, "local_repository_roots = []", func(c *AppConfig) bool { return len(c.VCS.LocalRepositoryRoots) == 0 }},
-		{"a recovery dir", "history_page_size = 50", "history_page_size = 50\nrecovery_dir = \"/data/recovery\"", func(c *AppConfig) bool { return c.VCS.RecoveryDir == "/data/recovery" }},
 		{"an exact cors origin", "idle_timeout = \"120s\"\n", "idle_timeout = \"120s\"\ncors_origin = \"http://localhost:5173\"\n", func(c *AppConfig) bool { return c.API.CORSOrigin == "http://localhost:5173" }},
 		{"the context's own dockerfile", `openplc_dockerfile = "openplc-runner/Dockerfile"`, `openplc_dockerfile = ""`, func(c *AppConfig) bool { return c.Deployment.OpenPLCDockerfile == "" }},
 		{"an absolute bind allowlist entry", "bind_mount_allowlist = []", `bind_mount_allowlist = ["/srv/heracles"]`, func(c *AppConfig) bool {

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/vcs` is the version-control service of scenarios. It imports a scenario from a local Git repository or from GitHub, links an existing scenario to one, reports its status and history, creates and switches branches, prepares and records commits, fetches, fast-forwards, pushes, opens pull requests, guards the removal of a linked scenario with a recovery archive, and computes the source provenance a deploy records. It belongs to the orchestration layer. `api` serves it through the `VersionControl` interface, [`orchestration/management`](management.md) calls `GuardRemoval` before a delete, and the orchestrator calls `SnapshotProvenance` during a deploy. Below it, every access to a scenario's sources and private Git storage goes through the scenario lock of [`orchestration/sources`](sources.md) and the files of [`domain/scenario/storage`](../domain/scenario/storage.md); Git operations go through the `Opener`, `Store` and `Remote` interfaces of [`domain/vcs`](../domain/vcs.md), which [`adapters/gitstore`](../adapters/gitstore.md) implements; GitHub's REST API goes through [`domain/github`](../domain/github.md).
+`backend/orchestration/vcs` is the version-control service of scenarios. It imports a scenario from a local Git repository or from GitHub, links an existing scenario to one, reports its status and history, creates and switches branches, prepares and records commits, fetches, fast-forwards, pushes, opens pull requests, guards the removal of a scenario, and computes the source provenance a deploy records. It belongs to the orchestration layer. `api` serves it through the `VersionControl` interface, [`orchestration/management`](management.md) calls `GuardRemoval` before a delete, and the orchestrator calls `SnapshotProvenance` during a deploy. Below it, every access to a scenario's sources and private Git storage goes through the scenario lock of [`orchestration/sources`](sources.md) and the files of [`domain/scenario/storage`](../domain/scenario/storage.md); Git operations go through the `Opener`, `Store` and `Remote` interfaces of [`domain/vcs`](../domain/vcs.md), which [`adapters/gitstore`](../adapters/gitstore.md) implements; GitHub's REST API goes through [`domain/github`](../domain/github.md).
 
 ## Data model
 
@@ -149,22 +149,20 @@ An outcome that may have reached GitHub is `ErrPushUncertain` and leaves no reco
 
 ```mermaid
 flowchart TD
-    A["GuardRemoval(id, revision, token)"] --> B{another editing session or unsaved work}
+    A["GuardRemoval(id, token)"] --> B{another editing session or unsaved work}
     B -- yes --> X1[ErrEditingInProgress]
     B -- no --> C{linked}
     C -- no --> U{token absent or current}
-    U -- yes --> OK1[allowed, no archive]
+    U -- yes --> OK[the caller removes]
     U -- no --> X2[ErrRemovalStale]
     C -- yes --> D{token current}
     D -- no --> X3[ErrHistoryLossUnacknowledged or ErrRemovalStale]
     D -- yes --> E{a push or a pull request being sent}
     E -- yes --> X4[ErrRemoteOperationPending]
-    E -- no --> F[write and verify the archive in vcs.recovery_dir]
-    F -- fails --> X5[ErrRecoveryFailed]
-    F -- ok --> OK2[the caller removes]
+    E -- no --> OK
 ```
 
-`InspectRemoval` computes the token from what the removal summary shows: the sources' content, the binding state, every branch and remote-tracking reference, the remote state and the editing sessions. Its unpublished count per branch is the commits no remote-tracking reference reaches; for a scenario linked to a local repository, which has none, the base head stands for the source. `RestoreRecovery` brings an archive back offline as a new scenario with a new instance identity.
+`InspectRemoval` computes the token from what the removal summary shows: the sources' content, the binding state, every branch and remote-tracking reference, the remote state and the editing sessions. Its unpublished count per branch is the commits no remote-tracking reference reaches; for a scenario linked to a local repository, which has none, the base head stands for the source. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history; an unlinked one keeps its sources and loses its Git storage for good.
 
 ## Boundaries
 
@@ -203,8 +201,8 @@ flowchart LR
     DG -. implemented by .-> GH
 ```
 
-- **Config keys:** every key of [`[vcs]`](../../../config-reference.md#vcs) (repository roots, limits, timeouts, preparation TTL and count, history page size, recovery directory) and, for remote operations, the transfer, pull request and timeout keys of [`[github]`](../../../config-reference.md#github).
-- **Host resources:** the scenario's `src/` and `.heracles/git/` (bare repository, `binding.json`, `remote.json`, `preparations/`, `transactions/`, `incoming/`) through storage and the Git adapter; local repositories under `vcs.local_repository_roots`, read only; the recovery archives in `vcs.recovery_dir`; HTTPS to GitHub through the adapters.
+- **Config keys:** every key of [`[vcs]`](../../../config-reference.md#vcs) (repository roots, limits, timeouts, preparation TTL and count, history page size) and, for remote operations, the transfer, pull request and timeout keys of [`[github]`](../../../config-reference.md#github).
+- **Host resources:** the scenario's `src/` and `.heracles/git/` (bare repository, `binding.json`, `remote.json`, `preparations/`, `transactions/`, `incoming/`) through storage and the Git adapter; local repositories under `vcs.local_repository_roots`, read only; HTTPS to GitHub through the adapters.
 - **Logging:** the `api` handlers log each request's outcome. The service logs DEBUG for its decisions (a commit found from an earlier attempt, a dropped preparation, a reused pull request, a recorded fetch failure), WARN for a record it could not write, and TRACE for its network and source-replacement steps. Lines go to the context's logger, else to the one passed to `New`, tagged `orchestration/vcs`. The stores it opens trace on the same context's logger (see [`logging`](../logging.md)).
 
 ## Invariants and errors
@@ -213,9 +211,9 @@ flowchart LR
 - A remote operation ends with its authorization and confirms the repository's numeric id before fetching or pushing, so a name now held by another repository never receives the scenario's data.
 - A source replacement is all or nothing across `src/`, branches and binding; an interrupted one is completed by recovery.
 - At most one push or pull request creation per scenario is on the wire; another one, a change of publication and a removal are refused meanwhile (`ErrRemoteOperationPending`).
-- A linked scenario is never removed without a verified recovery archive.
+- A linked scenario is never removed without the token of its current state.
 - Every refusal is a sentinel in `errors.go` that `api` maps to a structured reason (`ErrBindingChanged`, `ErrDirtySources`, `ErrPushUncertain`, `ErrRemovalStale`, and so on), plus `*RemoteRateLimitedError` and `*DivergedError`. Revision errors of `orchestration/sources` pass through unchanged.
 
 ## Tests
 
-T1 and T2 tests in `backend/orchestration/vcs/`, run with `-race`, against a real `Service` over the real `gitstore` adapter, a `gitstoretest` Git server and a REST double of GitHub: local import, link and commits, branches and `.gitignore`, root-level scenarios, remote import, fetch, fast-forward, push, pull requests, removal and recovery, provenance. `errors_test.go` and `remotefailure_test.go` cover the error mappings. The wire boundary is tested in `api`.
+T1 and T2 tests in `backend/orchestration/vcs/`, run with `-race`, against a real `Service` over the real `gitstore` adapter, a `gitstoretest` Git server and a REST double of GitHub: local import, link and commits, branches and `.gitignore`, root-level scenarios, remote import, fetch, fast-forward, push, pull requests, removal, provenance. `errors_test.go` and `remotefailure_test.go` cover the error mappings. The wire boundary is tested in `api`.

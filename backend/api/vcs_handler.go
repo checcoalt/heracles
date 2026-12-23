@@ -80,7 +80,7 @@ func (h *VersionControlHandler) ImportScenario(ctx context.Context, req *connect
 		return nil, mapVCSError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario imported from repository", "scenario_id", id, "repository", res.Binding.SourceRepository, "branch", res.Binding.BaseBranch)
-	return connect.NewResponse(&heraclesv1.ImportScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding), Recovery: res.Recovery}), nil
+	return connect.NewResponse(&heraclesv1.ImportScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
 }
 
 // importReplacement maps the confirmation of an import over an occupied id;
@@ -333,9 +333,6 @@ var versionControlErrors = []struct {
 	{vcs.ErrPullRequestInvalid, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID},
 	{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
 	{vcs.ErrRemovalStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE},
-	{vcs.ErrRecoveryFailed, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_FAILED},
-	{vcs.ErrRecoveryCorrupt, connect.CodeDataLoss, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_CORRUPT},
-	{vcs.ErrRecoveryNotFound, connect.CodeNotFound, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND},
 	{vcs.ErrEditingInProgress, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_EDITING_IN_PROGRESS},
 }
 

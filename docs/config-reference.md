@@ -22,9 +22,9 @@ Relative paths in the file resolve against the process's working directory, whic
 When `<home>/config.toml` does not exist, it is created from the checkout's `config.toml` with the home layout resolved into it:
 
 - `paths.scenarios_dir` becomes `<home>/scenarios`, `paths.custom_node_types_dir` `<home>/nodes/custom`, `paths.vm_dir` `<home>/vm`, and `management.upload_dir` `<home>/uploads`;
-- a relative entry of `vcs.local_repository_roots`, a relative `vcs.recovery_dir` and a relative `wireless.work_dir` become `<home>/<value>`; absolute ones are kept.
+- a relative entry of `vcs.local_repository_roots` and a relative `wireless.work_dir` become `<home>/<value>`; absolute ones are kept.
 
-The scenarios, custom node types, VM, repository root and recovery directories are created empty, and the checkout's `custom-node-examples/`, when present, is copied into the custom node-type directory. The built-in node types, protocol descriptors, tutorials and frontend build keep their checkout-relative paths, so they follow the running version.
+The scenarios, custom node types, VM and repository root directories are created empty, and the checkout's `custom-node-examples/`, when present, is copied into the custom node-type directory. The built-in node types, protocol descriptors, tutorials and frontend build keep their checkout-relative paths, so they follow the running version.
 
 ### Several instances on one host
 
@@ -235,7 +235,6 @@ A scenario's local version control. All limits positive.
 | `preparation_max` | `8` | Live preparations per scenario. |
 | `commit_message_max_bytes` | `65536` | Length of a commit message. |
 | `history_page_size` | `50` | Commits one history read returns. |
-| `recovery_dir` | `"var/recovery"` | Where a linked scenario's recovery archive is written before it is deleted or unlinked; keep it outside `paths.scenarios_dir`. Optional; when unset, deleting or unlinking a linked scenario is refused. Not only spaces. Resolved into the home on first run. |
 
 ## `[github]`
 

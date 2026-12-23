@@ -96,23 +96,6 @@ func (r *Repository) SrcDir(id string) (string, error) {
 	return filepath.Join(dir, srcRel), nil
 }
 
-// Delete removes scenario id's directory entirely, refusing an id that does
-// not name an existing scenario.
-func (r *Repository) Delete(ctx context.Context, id string) error {
-	logging.Trace(ctx, nil, "delete scenario", "scenario_id", id)
-	dir, err := r.Dir(id)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(filepath.Join(dir, descriptorRel)); err != nil {
-		return fmt.Errorf("scenario %q: %w", id, err)
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("delete scenario %q: %w", id, err)
-	}
-	return nil
-}
-
 // Create makes a new scenario id with the given name, description and icon
 // and a fresh instance identity, atomically through a staging directory.
 // With template empty the scenario is empty; otherwise it starts as a copy

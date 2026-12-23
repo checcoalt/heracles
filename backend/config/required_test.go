@@ -26,7 +26,6 @@ var optionalKeys = map[string]bool{
 	"vcs.local_repository_roots":      true,
 	"vcs.author_name":                 true,
 	"vcs.author_email":                true,
-	"vcs.recovery_dir":                true,
 	"github.app_slug":                 true,
 	"ui.scenario_list_retry_backoff":  true,
 	"observer.actor_workspace":        true,

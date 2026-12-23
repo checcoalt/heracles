@@ -52,7 +52,7 @@ classDiagram
     }
     class RemovalGuard {
         <<interface>>
-        +GuardRemoval(ctx, id, revision, token, requester, reason) string
+        +GuardRemoval(ctx, id, token, requester)
     }
     class RunningChecker {
         <<interface>>
@@ -205,10 +205,10 @@ flowchart TD
     RUN -- no --> G[RemovalGuard.GuardRemoval]
     G -- refused --> E2[guard's error, nothing removed]
     G -- accepted --> X[Repository.Delete]
-    X --> OUT[return the recovery archive name, empty when none]
+    X --> OUT[in the trash]
 ```
 
-The running check and the guard run under the scenario's lock, so neither a deploy nor another writer can interleave. The guard refuses while another editing session or unsaved work is open and, for a scenario linked to a repository, writes a verified recovery archive first. Nothing on GitHub is touched.
+The running check and the guard run under the scenario's lock, so neither a deploy nor another writer can interleave. The guard refuses while another editing session or unsaved work is open and, for a scenario linked to a repository, without the token of its current state. Nothing on GitHub is touched. The scenario moves to the [trash](../domain/scenario/storage.md#trash): `ListTrash` lists it, `RestoreFromTrash` brings it back whole under a free id, taking that id's lock, and `PurgeFromTrash` removes it for good.
 
 ### Watching the node-type library
 

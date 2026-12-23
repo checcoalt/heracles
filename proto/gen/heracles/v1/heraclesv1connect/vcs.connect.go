@@ -350,16 +350,18 @@ type VersionControlServiceClient interface {
 	// operations being sent -- and the token that confirms exactly this
 	// state to ManagementService.Delete or UnlinkScenario.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
-	// UnlinkScenario removes a scenario's Git storage, keeping its sources,
-	// after writing a verified recovery archive; it requires the token of an
-	// InspectRemoval of this state. Nothing on GitHub is touched.
+	// UnlinkScenario removes a scenario's Git storage for good, keeping its
+	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
 	UnlinkScenario(context.Context, *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error)
-	// ListRecoveries lists the recovery archives, newest first.
+	// ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
+	// deleted scenarios.
+	//
+	// Deprecated: do not use.
 	ListRecoveries(context.Context, *connect.Request[v1.ListRecoveriesRequest]) (*connect.Response[v1.ListRecoveriesResponse], error)
-	// RestoreRecovery brings a saved scenario back under a new id: sources,
-	// Git storage with every branch and commit, binding, and remote state,
-	// verified against the archive's manifest (RECOVERY_CORRUPT otherwise).
-	// It works offline.
+	// RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
+	// brings a deleted scenario back.
+	//
+	// Deprecated: do not use.
 	RestoreRecovery(context.Context, *connect.Request[v1.RestoreRecoveryRequest]) (*connect.Response[v1.RestoreRecoveryResponse], error)
 }
 
@@ -736,11 +738,15 @@ func (c *versionControlServiceClient) UnlinkScenario(ctx context.Context, req *c
 }
 
 // ListRecoveries calls heracles.v1.VersionControlService.ListRecoveries.
+//
+// Deprecated: do not use.
 func (c *versionControlServiceClient) ListRecoveries(ctx context.Context, req *connect.Request[v1.ListRecoveriesRequest]) (*connect.Response[v1.ListRecoveriesResponse], error) {
 	return c.listRecoveries.CallUnary(ctx, req)
 }
 
 // RestoreRecovery calls heracles.v1.VersionControlService.RestoreRecovery.
+//
+// Deprecated: do not use.
 func (c *versionControlServiceClient) RestoreRecovery(ctx context.Context, req *connect.Request[v1.RestoreRecoveryRequest]) (*connect.Response[v1.RestoreRecoveryResponse], error) {
 	return c.restoreRecovery.CallUnary(ctx, req)
 }
@@ -933,16 +939,18 @@ type VersionControlServiceHandler interface {
 	// operations being sent -- and the token that confirms exactly this
 	// state to ManagementService.Delete or UnlinkScenario.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
-	// UnlinkScenario removes a scenario's Git storage, keeping its sources,
-	// after writing a verified recovery archive; it requires the token of an
-	// InspectRemoval of this state. Nothing on GitHub is touched.
+	// UnlinkScenario removes a scenario's Git storage for good, keeping its
+	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
 	UnlinkScenario(context.Context, *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error)
-	// ListRecoveries lists the recovery archives, newest first.
+	// ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
+	// deleted scenarios.
+	//
+	// Deprecated: do not use.
 	ListRecoveries(context.Context, *connect.Request[v1.ListRecoveriesRequest]) (*connect.Response[v1.ListRecoveriesResponse], error)
-	// RestoreRecovery brings a saved scenario back under a new id: sources,
-	// Git storage with every branch and commit, binding, and remote state,
-	// verified against the archive's manifest (RECOVERY_CORRUPT otherwise).
-	// It works offline.
+	// RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
+	// brings a deleted scenario back.
+	//
+	// Deprecated: do not use.
 	RestoreRecovery(context.Context, *connect.Request[v1.RestoreRecoveryRequest]) (*connect.Response[v1.RestoreRecoveryResponse], error)
 }
 

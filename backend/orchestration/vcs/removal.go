@@ -8,11 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"sort"
-	"time"
 
-	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/orchestration/editing"
 )
@@ -34,7 +31,7 @@ type RemovalBranch struct {
 type RemovalReport struct {
 	Revision string
 	// Linked is false for a scenario without Git storage: its removal needs
-	// no token and keeps no recovery.
+	// no token.
 	Linked      bool
 	Uncommitted []Change
 	Branches    []RemovalBranch
@@ -45,9 +42,6 @@ type RemovalReport struct {
 	// RemotePending reports a push or a pull request being sent now: the
 	// removal is refused until it ends.
 	RemotePending bool
-	// RecoveryDir is where the recovery archive would be written; empty
-	// when none is configured, which refuses the removal.
-	RecoveryDir string
 	// Token confirms this state to DeleteScenario or UnlinkScenario; present
 	// for every scenario, linked or not, since it covers the editing
 	// sessions too.
@@ -55,34 +49,6 @@ type RemovalReport struct {
 	// Sessions are the editing sessions open on the scenario, the caller's
 	// own marked as requester (editing.Session.Blocks says which refuse).
 	Sessions []editing.Session
-}
-
-// UnlinkResult is an unlink's outcome.
-type UnlinkResult struct {
-	Revision string
-	// Recovery names the archive written before the Git storage went.
-	Recovery string
-}
-
-// RecoveryList is the recovery archives of vcs.recovery_dir.
-type RecoveryList struct {
-	// Configured is false when no vcs.recovery_dir is set: nothing can be
-	// listed, and a linked scenario cannot be removed.
-	Configured bool
-	Recoveries []RecoveryInfo
-}
-
-// RecoveryInfo describes a recovery archive.
-type RecoveryInfo struct {
-	Name      string
-	Size      int64
-	Scenario  string
-	Reason    string
-	CreatedAt time.Time
-	Revision  string
-	Branches  []RecoveryBranch
-	// Damaged reports an archive whose manifest cannot be read.
-	Damaged bool
 }
 
 // InspectRemoval reports what deleting or unlinking scenario id would put at
@@ -113,7 +79,7 @@ func (s *Service) InspectRemoval(ctx context.Context, id, requester string) (Rem
 			return err
 		}
 		defer func() { _ = store.Close() }()
-		r.Linked, r.RecoveryDir = true, s.cfg.VCS.RecoveryDir
+		r.Linked = true
 		_, current, err := heads(store, binding)
 		if err != nil {
 			return err
@@ -259,89 +225,71 @@ func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// GuardRemoval checks that scenario id may be removed at revision rev and
-// returns the name of the recovery archive it wrote, "" for an unlinked
-// scenario. No other editing session may hold it; a linked scenario needs
-// the current InspectRemoval token, no pending remote operation, and a
-// verified archive in vcs.recovery_dir. The caller holds the scenario lock.
-func (s *Service) GuardRemoval(ctx context.Context, id, rev, token, requester, reason string) (string, error) {
+// GuardRemoval checks that scenario id may be removed: no other editing
+// session holds it, and a linked scenario has the current InspectRemoval
+// token and no remote operation in flight. The caller holds the scenario
+// lock.
+func (s *Service) GuardRemoval(ctx context.Context, id, token, requester string) error {
 	repo := s.repo()
 	instance, err := repo.EnsureInstance(ctx, id)
 	if err != nil {
-		return "", err
+		return err
 	}
 	sessions, err := s.editing.Sessions(ctx, id, instance, requester)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := editing.RefuseRemoval(sessions); err != nil {
-		return "", fmt.Errorf("scenario %q: %w", id, err)
+		return fmt.Errorf("scenario %q: %w", id, err)
 	}
 	binding, err := repo.ReadBinding(ctx, id, instance)
 	if errors.Is(err, ErrNotLinked) {
 		if token != "" && token != unlinkedRemovalToken(instance, sessions) {
-			return "", ErrRemovalStale
+			return ErrRemovalStale
 		}
-		return "", nil
+		return nil
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
 	if token == "" {
-		return "", fmt.Errorf("scenario %q: %w", id, ErrHistoryLossUnacknowledged)
+		return fmt.Errorf("scenario %q: %w", id, ErrHistoryLossUnacknowledged)
 	}
 	store, err := s.openStore(ctx, id)
 	if err != nil {
-		return "", err
+		return err
 	}
 	working, err := repo.ListWorkingFiles(ctx, id, s.cache(id))
 	if err != nil {
 		_ = store.Close()
-		return "", err
+		return err
 	}
 	current, err := s.removalTokenOf(ctx, id, binding, store, working, sessions)
 	if err != nil {
 		_ = store.Close()
-		return "", err
+		return err
 	}
-	branches, err := store.Branches()
 	_ = store.Close()
-	if err != nil {
-		return "", repositoryError(err)
-	}
 	if current != token {
-		return "", ErrRemovalStale
+		return ErrRemovalStale
 	}
 	if s.isPublishing(id) {
-		return "", ErrRemoteOperationPending
-	}
-	dir := s.cfg.VCS.RecoveryDir
-	if dir == "" {
-		return "", fmt.Errorf("%w: vcs.recovery_dir is not configured", ErrRecoveryFailed)
-	}
-	info := storage.RecoveryInfo{Reason: reason, Revision: rev}
-	for _, b := range branches {
-		info.Branches = append(info.Branches, storage.RecoveryBranch{Name: b.Name, Head: b.Hash})
-	}
-	path, err := repo.WriteRecovery(ctx, id, dir, info, s.now())
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrRecoveryFailed, err)
+		return ErrRemoteOperationPending
 	}
 	// The storage these records belong to is about to go.
 	s.forget(id)
-	return filepath.Base(path), nil
+	return nil
 }
 
-// UnlinkScenario removes scenario id's Git storage and keeps its sources,
-// after GuardRemoval wrote a recovery archive. Nothing on GitHub is touched.
-func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (UnlinkResult, error) {
+// UnlinkScenario removes scenario id's Git storage for good, keeps its
+// sources and returns their revision. Nothing on GitHub is touched.
+func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (string, error) {
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
 	if err := s.checkNotRunning(id); err != nil {
-		return UnlinkResult{}, err
+		return "", err
 	}
-	var out UnlinkResult
-	rev, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
+	return s.sources.ReadAt(ctx, id, expectedRevision, func() error {
 		if err := s.checkNotRunning(id); err != nil {
 			return err
 		}
@@ -352,17 +300,11 @@ func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, toke
 		if _, err := s.repo().ReadBinding(ctx, id, instance); err != nil {
 			return err
 		}
-		if out.Recovery, err = s.GuardRemoval(ctx, id, expectedRevision, token, requester, storage.RecoveryForUnlink); err != nil {
+		if err := s.GuardRemoval(ctx, id, token, requester); err != nil {
 			return err
 		}
 		return s.repo().RemoveGitArea(ctx, id)
 	})
-	if err != nil {
-		return UnlinkResult{}, err
-	}
-	s.forget(id)
-	out.Revision = rev
-	return out, nil
 }
 
 // forget drops every in-memory record of scenario id: its blob cache,
@@ -388,70 +330,4 @@ func (s *Service) dropCache(id string) {
 	s.mu.Lock()
 	delete(s.caches, id)
 	s.mu.Unlock()
-}
-
-// ListRecoveries lists the recovery archives of vcs.recovery_dir, newest
-// first.
-func (s *Service) ListRecoveries(ctx context.Context) (RecoveryList, error) {
-	if err := ctx.Err(); err != nil {
-		return RecoveryList{}, err
-	}
-	dir := s.cfg.VCS.RecoveryDir
-	if dir == "" {
-		return RecoveryList{}, nil
-	}
-	list, err := storage.ListRecoveries(ctx, dir)
-	if err != nil {
-		return RecoveryList{}, err
-	}
-	out := RecoveryList{Configured: true, Recoveries: make([]RecoveryInfo, 0, len(list))}
-	for _, r := range list {
-		m := r.Manifest
-		out.Recoveries = append(out.Recoveries, RecoveryInfo{Name: r.Name, Size: r.Size, Scenario: m.Scenario, Reason: m.Reason, CreatedAt: m.CreatedAt,
-			Revision: m.Revision, Branches: m.Branches, Damaged: r.Damaged})
-	}
-	return out, nil
-}
-
-// RestoreRecovery restores recovery archive name as the new scenario newID,
-// with a new instance identity, verifying every entry while unpacking. It
-// works offline.
-func (s *Service) RestoreRecovery(ctx context.Context, name, newID string) (LinkResult, error) {
-	if err := ctx.Err(); err != nil {
-		return LinkResult{}, err
-	}
-	repo := s.repo()
-	path, err := storage.RecoveryPath(ctx, s.cfg.VCS.RecoveryDir, name)
-	if err != nil {
-		return LinkResult{}, err
-	}
-	ctx, cancel := s.withTimeout(ctx)
-	defer cancel()
-	staging, err := repo.NewImportStaging(ctx, newID, false)
-	if err != nil {
-		return LinkResult{}, err
-	}
-	defer staging.Discard()
-	binding, state, _, err := staging.ExtractRecovery(ctx, path)
-	if err != nil {
-		return LinkResult{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return LinkResult{}, err
-	}
-	rev, err := s.sources.Create(ctx, newID, func() error {
-		return staging.Publish(ctx, repo, newID, binding, state)
-	})
-	if err != nil {
-		return LinkResult{}, err
-	}
-	instance, err := repo.EnsureInstance(ctx, newID)
-	if err != nil {
-		return LinkResult{}, err
-	}
-	written, err := repo.ReadBinding(ctx, newID, instance)
-	if err != nil {
-		return LinkResult{}, err
-	}
-	return LinkResult{Revision: rev, Binding: written}, nil
 }

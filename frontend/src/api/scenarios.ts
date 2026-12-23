@@ -88,9 +88,7 @@ export function removalFromWire(r: RemovalReport): Removal {
         ? `${counted(gone, 'editing session')} on another device or tab ${gone === 1 ? 'no longer answers' : 'no longer answer'}.${unsaved ? ' Releasing gives up the changes not saved there.' : ''} Release, then delete.`
         : r.remotePending
           ? 'A push or a pull request is being sent. Wait for it to end, then delete.'
-          : r.linked && r.recoveryDir === ''
-            ? 'No recovery folder is configured, so its Git history could not be kept. Set one in Settings, then delete.'
-            : undefined;
+          : undefined;
   const release = live === 0 ? others.map((e) => ({ session: e.sessionId, generation: e.generation })) : [];
   return {
     risks,

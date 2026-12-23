@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../../components';
@@ -8,7 +8,6 @@ import {
   ImportGitHubDialog,
   ImportRepositoryDialog,
   RestoreDialog,
-  recoveryDescription,
 } from './ImportDialogs';
 import type { ImportCalls } from './repositories';
 
@@ -217,39 +216,40 @@ describe('ImportArchiveDialog', () => {
 });
 
 describe('RestoreDialog', () => {
-  it('lists the recovery archives and restores the chosen one under a new id', async () => {
+  it('lists the deleted scenarios and restores the chosen one under its id', async () => {
     const calls = spied();
     wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
     const dialog = screen.getByRole('dialog');
     await within(dialog).findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
     await userEvent.click(within(dialog).getByRole('radio', { name: /mqtt-old/ }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
-    expect(calls.restore).toHaveBeenCalledWith('mqtt-old-20261130T080000Z.tar.gz', 'mqtt-old');
+    expect(calls.restore).toHaveBeenCalledWith('mqtt-old-20261130T080000Z-4567cdef', 'mqtt-old');
   });
 
-  it('says when no recovery folder is configured', async () => {
+  it('deletes one permanently only after asking, then lists what is left', async () => {
     const calls = spied();
-    calls.recoveries = () => Promise.resolve({ configured: false, archives: [] });
+    const purge = vi.spyOn(calls, 'purge');
     wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
-    expect(await screen.findByText('No recovery folder is configured')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
+    expect(within(dialog).getByText('Delete ospf-routing permanently?')).toBeTruthy();
+    expect(purge).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
+    expect(purge).toHaveBeenCalledWith('ospf-routing-20261211T101500Z-0123abcd');
+    await waitFor(
+      () => {
+        expect(within(dialog).queryByRole('radio', { name: /ospf-routing/ })).toBeNull();
+        expect(within(dialog).getByRole('textbox', { name: 'Id' })).toHaveProperty('value', 'mqtt-old');
+      },
+      { timeout: 3000 },
+    );
   });
 
-  it('describes an archive by what removed it, when, and its size', () => {
-    const now = new Date('2026-12-16T10:00:00Z');
-    expect(
-      recoveryDescription(
-        {
-          name: 'a',
-          scenario: 'a',
-          reason: 'delete',
-          createdAt: new Date('2026-12-14T10:00:00Z'),
-          sizeBytes: 2048,
-          branches: 1,
-          damaged: false,
-        },
-        now,
-      ),
-    ).toMatch(/^Deleted .*, 1 branch, 2\.0 KiB$/);
+  it('says when the trash is empty', async () => {
+    const calls = { ...spied(), trash: () => Promise.resolve([]) };
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    expect(await screen.findByText('The trash is empty.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   });
 });

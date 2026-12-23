@@ -123,13 +123,6 @@ func TestBootstrapCreatesHomeLayout(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(home, "repositories")); err != nil || !info.IsDir() {
 		t.Fatalf("repositories root not created: %v", err)
 	}
-	// So does the recovery directory, outside the scenarios.
-	if cfg.VCS.RecoveryDir != filepath.Join(home, "var", "recovery") {
-		t.Fatalf("VCS.RecoveryDir = %q", cfg.VCS.RecoveryDir)
-	}
-	if info, err := os.Stat(cfg.VCS.RecoveryDir); err != nil || !info.IsDir() {
-		t.Fatalf("recovery directory not created: %v", err)
-	}
 	// The wireless daemons' work directory is written by the server too, so
 	// it lives in the home, never in the working directory (the read-only
 	// framework checkout, in a container).
@@ -313,12 +306,10 @@ func TestBootstrapMigratesAnOlderHomeIntoTheHomeLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A home from before the recovery directory and the local repository
-	// roots existed: both lines gone.
-	older := regexp.MustCompile(`(?m)^\s*recovery_dir\s*=.*\n`).ReplaceAllString(string(current), "")
-	older = regexp.MustCompile(`(?m)^\s*local_repository_roots\s*=.*\n`).ReplaceAllString(older, "")
-	if older == string(current) || strings.Contains(older, "recovery_dir") || strings.Contains(older, "local_repository_roots") {
-		t.Fatal("the keys were not taken out of the bootstrapped config")
+	// A home from before the local repository roots existed: the line gone.
+	older := regexp.MustCompile(`(?m)^\s*local_repository_roots\s*=.*\n`).ReplaceAllString(string(current), "")
+	if older == string(current) || strings.Contains(older, "local_repository_roots") {
+		t.Fatal("the key was not taken out of the bootstrapped config")
 	}
 	if err := os.WriteFile(configPath, []byte(older), 0o600); err != nil {
 		t.Fatal(err)
@@ -331,13 +322,12 @@ func TestBootstrapMigratesAnOlderHomeIntoTheHomeLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Bootstrap() of the older home: %v", err)
 	}
-	if !migration.Applied() || len(migration.Added) != 2 {
-		t.Fatalf("migration = %+v, want the two keys added", migration)
+	if !migration.Applied() || len(migration.Added) != 1 {
+		t.Fatalf("migration = %+v, want the key added", migration)
 	}
-	wantRecovery := "vcs.recovery_dir = " + strconv.Quote(filepath.Join(home, "var", "recovery"))
 	wantRoots := "vcs.local_repository_roots = [" + strconv.Quote(filepath.Join(home, "repositories")) + "]"
-	if migration.Added[0] != wantRoots || migration.Added[1] != wantRecovery {
-		t.Fatalf("migration added %v, want %q and %q", migration.Added, wantRoots, wantRecovery)
+	if migration.Added[0] != wantRoots {
+		t.Fatalf("migration added %v, want %q", migration.Added, wantRoots)
 	}
 	migrated, err := Load(configPath)
 	if err != nil {
@@ -345,9 +335,6 @@ func TestBootstrapMigratesAnOlderHomeIntoTheHomeLayout(t *testing.T) {
 	}
 	if !reflect.DeepEqual(migrated, fresh) {
 		t.Fatalf("a migrated home differs from a new one:\n%+v\nwant\n%+v", migrated, fresh)
-	}
-	if !filepath.IsAbs(migrated.VCS.RecoveryDir) || !strings.HasPrefix(migrated.VCS.RecoveryDir, home) {
-		t.Fatalf("recovery_dir = %q, want a directory of the home", migrated.VCS.RecoveryDir)
 	}
 }
 

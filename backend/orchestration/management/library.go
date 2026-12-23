@@ -54,6 +54,9 @@ var (
 	// ErrScenarioFileUnsafe re-exports storage.ErrUnsafePath: a file path
 	// that leaves src/files/, lexically or through a symlink.
 	ErrScenarioFileUnsafe = storage.ErrUnsafePath
+	// ErrNotInTrash re-exports storage.ErrNotInTrash: no deleted scenario
+	// has the name.
+	ErrNotInTrash = storage.ErrNotInTrash
 	// ErrTemplateNotFound re-exports tutorial.ErrTemplateNotFound: no
 	// tutorial chapter embeds the template id.
 	ErrTemplateNotFound = tutorial.ErrTemplateNotFound
@@ -64,14 +67,15 @@ var (
 	errClosed = errors.New("management: library is closed")
 )
 
-// RemovalGuard checks, under the scenario lock the caller holds, that
-// removing a scenario loses nothing (orchestration/vcs.Service).
+// TrashedScenario is storage.TrashedScenario.
+type TrashedScenario = storage.TrashedScenario
+
+// RemovalGuard checks, under the scenario lock the caller holds, that a
+// scenario may be removed (orchestration/vcs.Service).
 type RemovalGuard interface {
 	// GuardRemoval refuses while another editing session or unsaved work is
-	// open on scenario id, checks token against the inspected state and, for
-	// a linked scenario, writes a verified recovery archive whose name it
-	// returns.
-	GuardRemoval(ctx context.Context, id, revision, token, requester, reason string) (string, error)
+	// open on scenario id, and checks token against the inspected state.
+	GuardRemoval(ctx context.Context, id, token, requester string) error
 }
 
 // RunningChecker reports whether a scenario is registered in the runtime.
@@ -116,7 +120,10 @@ type Management interface {
 	TutorialChapterImages(ctx context.Context, slug string) ([]tutorial.Image, error)
 	GetTopology(ctx context.Context, scenarioID string) (schema.Topology, string, error)
 	PutTopology(ctx context.Context, scenarioID, expectedRevision string, topology schema.Topology) (string, error)
-	Delete(ctx context.Context, scenarioID, expectedRevision, removalToken, editingSession string) (string, error)
+	Delete(ctx context.Context, scenarioID, expectedRevision, removalToken, editingSession string) error
+	ListTrash(ctx context.Context) ([]TrashedScenario, error)
+	RestoreFromTrash(ctx context.Context, name, scenarioID string) (string, error)
+	PurgeFromTrash(ctx context.Context, name string) error
 	UpdateMetadata(ctx context.Context, scenarioID, expectedRevision, description, icon string) (string, error)
 	WatchScenario(ctx context.Context, scenarioID string, emit func(sources.Change) error) error
 	ListNodeTypes(ctx context.Context, scenarioID string) ([]schema.NodeType, error)

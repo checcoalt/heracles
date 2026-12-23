@@ -103,26 +103,38 @@ func (o *Library) PutTopology(ctx context.Context, id, expectedRevision string, 
 	})
 }
 
-// Delete removes scenario id's source at expectedRevision. Under the
-// scenario's lock it refuses a registered scenario, then lets the guard
-// check editing sessions and write a linked scenario's recovery archive,
-// whose name it returns. Nothing on GitHub is touched.
-func (o *Library) Delete(ctx context.Context, id, expectedRevision, removalToken, editingSession string) (string, error) {
-	var recovery string
-	err := o.sources.Remove(ctx, id, expectedRevision, func() error {
+// Delete moves scenario id to the trash at expectedRevision. Under the
+// scenario's lock it refuses a registered scenario, then asks the guard.
+// Nothing on GitHub is touched.
+func (o *Library) Delete(ctx context.Context, id, expectedRevision, removalToken, editingSession string) error {
+	return o.sources.Remove(ctx, id, expectedRevision, func() error {
 		if o.running.IsRunning(id) {
 			return fmt.Errorf("scenario %q: %w", id, ErrScenarioRunning)
 		}
-		var err error
-		if recovery, err = o.guard.GuardRemoval(ctx, id, expectedRevision, removalToken, editingSession, storage.RecoveryForDelete); err != nil {
+		if err := o.guard.GuardRemoval(ctx, id, removalToken, editingSession); err != nil {
 			return err
 		}
-		return o.repo().Delete(ctx, id)
+		_, err := o.repo().Delete(ctx, id)
+		return err
 	})
-	if err != nil {
-		return "", err
-	}
-	return recovery, nil
+}
+
+// ListTrash lists the deleted scenarios, newest first.
+func (o *Library) ListTrash(ctx context.Context) ([]TrashedScenario, error) {
+	return o.repo().ListTrash(ctx)
+}
+
+// RestoreFromTrash brings deleted scenario name back as id, whole: sources,
+// secrets, history and runs. It returns the scenario's revision.
+func (o *Library) RestoreFromTrash(ctx context.Context, name, id string) (string, error) {
+	return o.sources.Create(ctx, id, func() error {
+		return o.repo().RestoreTrashed(ctx, name, id)
+	})
+}
+
+// PurgeFromTrash removes deleted scenario name for good.
+func (o *Library) PurgeFromTrash(ctx context.Context, name string) error {
+	return o.repo().PurgeTrashed(ctx, name)
 }
 
 // WatchScenario sends emit scenario id's source revisions: the current one,

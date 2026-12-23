@@ -126,7 +126,7 @@ export interface ScenariosPageProps {
   deployLog: (id: string) => Promise<DeployLog | undefined>;
   /** Saves a deploy log as a file. */
   saveDeployLog: (id: string, log: DeployLog) => void;
-  /** The imports: an archive, a local repository, GitHub, a recovery archive. */
+  /** The imports: an archive, a local repository, GitHub, the trash. */
   imports: ImportCalls;
   /** How often the list refreshes, so a phase that changes elsewhere shows; 5 s when left out. */
   pollMs?: number;
@@ -347,7 +347,7 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
                   kind: 'item',
                   label: 'Restore a deleted scenario',
                   icon: RestoreIcon,
-                  description: 'From its recovery archive',
+                  description: 'From the trash',
                   onSelect: () => {
                     setOpen({ kind: 'restore' });
                   },

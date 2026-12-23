@@ -109,7 +109,7 @@ func TestDelete(t *testing.T) {
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 
-	if err := r.Delete(t.Context(), "demo"); err != nil {
+	if _, err := r.Delete(t.Context(), "demo"); err != nil {
 		t.Fatalf("Delete(demo) = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "demo")); !os.IsNotExist(err) {
@@ -120,7 +120,7 @@ func TestDelete(t *testing.T) {
 // TestDeleteMissing checks Delete fails for an absent scenario.
 func TestDeleteMissing(t *testing.T) {
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
-	if err := r.Delete(t.Context(), "absent"); err == nil {
+	if _, err := r.Delete(t.Context(), "absent"); err == nil {
 		t.Error("Delete of a missing scenario should error")
 	}
 }
@@ -128,7 +128,7 @@ func TestDeleteMissing(t *testing.T) {
 // TestDeleteEscapingID checks Delete refuses an id escaping the root.
 func TestDeleteEscapingID(t *testing.T) {
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
-	if err := r.Delete(t.Context(), "../evil"); err == nil {
+	if _, err := r.Delete(t.Context(), "../evil"); err == nil {
 		t.Error("Delete with an escaping id should error")
 	}
 }

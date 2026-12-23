@@ -230,17 +230,19 @@ service VersionControlService {
   // operations being sent -- and the token that confirms exactly this
   // state to ManagementService.Delete or UnlinkScenario.
   rpc InspectRemoval(InspectRemovalRequest) returns (RemovalReport);
-  // UnlinkScenario removes a scenario's Git storage, keeping its sources,
-  // after writing a verified recovery archive; it requires the token of an
-  // InspectRemoval of this state. Nothing on GitHub is touched.
+  // UnlinkScenario removes a scenario's Git storage for good, keeping its
+  // sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
   rpc UnlinkScenario(UnlinkScenarioRequest) returns (UnlinkScenarioResponse);
-  // ListRecoveries lists the recovery archives, newest first.
-  rpc ListRecoveries(ListRecoveriesRequest) returns (ListRecoveriesResponse);
-  // RestoreRecovery brings a saved scenario back under a new id: sources,
-  // Git storage with every branch and commit, binding, and remote state,
-  // verified against the archive's manifest (RECOVERY_CORRUPT otherwise).
-  // It works offline.
-  rpc RestoreRecovery(RestoreRecoveryRequest) returns (RestoreRecoveryResponse);
+  // ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
+  // deleted scenarios.
+  rpc ListRecoveries(ListRecoveriesRequest) returns (ListRecoveriesResponse) {
+    option deprecated = true;
+  }
+  // RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
+  // brings a deleted scenario back.
+  rpc RestoreRecovery(RestoreRecoveryRequest) returns (RestoreRecoveryResponse) {
+    option deprecated = true;
+  }
 }
 
 // InspectRepositoryRequest names a local repository, or nothing.
@@ -310,8 +312,8 @@ message ImportScenarioRequest {
 message ImportScenarioResponse {
   string revision = 1;
   Binding binding = 2;
-  // recovery names the archive kept before replacing a linked scenario.
-  string recovery = 3;
+  // recovery is no longer sent: a replaced scenario moves to the trash.
+  string recovery = 3 [deprecated = true];
 }
 
 // LinkScenarioRequest names the repository an existing scenario is linked
@@ -1020,12 +1022,12 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 52;
   // The scenario changed since its removal summary: inspect again.
   VERSION_CONTROL_REASON_REMOVAL_STALE = 53;
-  // The recovery archive could not be written; nothing was removed.
-  VERSION_CONTROL_REASON_RECOVERY_FAILED = 54;
-  // The recovery archive is damaged.
-  VERSION_CONTROL_REASON_RECOVERY_CORRUPT = 55;
-  // No such recovery archive.
-  VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND = 56;
+  // No longer sent.
+  VERSION_CONTROL_REASON_RECOVERY_FAILED = 54 [deprecated = true];
+  // No longer sent.
+  VERSION_CONTROL_REASON_RECOVERY_CORRUPT = 55 [deprecated = true];
+  // No longer sent.
+  VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND = 56 [deprecated = true];
   // An editing session other than the caller's is open on the scenario, or
   // the caller's own reports unsaved work (editing.proto): nothing is
   // removed until that work is saved, its session closed, or -- for a
@@ -1193,8 +1195,7 @@ message RemovalBranch {
 // RemovalReport is what a removal would put at risk.
 message RemovalReport {
   string revision = 1;
-  // linked is false for a scenario without Git storage: no token, no
-  // recovery.
+  // linked is false for a scenario without Git storage: no token.
   bool linked = 2;
   repeated Change uncommitted = 3;
   repeated RemovalBranch branches = 4;
@@ -1205,9 +1206,8 @@ message RemovalReport {
   // remote_pending: a push or a pull request being sent
   // refuses the removal.
   bool remote_pending = 6;
-  // recovery_dir is where the recovery archive goes; empty when none is
-  // configured, which refuses the removal.
-  string recovery_dir = 7;
+  // recovery_dir is no longer sent.
+  string recovery_dir = 7 [deprecated = true];
   // token confirms this state to the removal; present for every scenario,
   // linked or not, since it covers the editing sessions too.
   string token = 8;
@@ -1229,8 +1229,8 @@ message UnlinkScenarioRequest {
 // UnlinkScenarioResponse is an unlink's outcome.
 message UnlinkScenarioResponse {
   string revision = 1;
-  // recovery names the archive written first.
-  string recovery = 2;
+  // recovery is no longer sent.
+  string recovery = 2 [deprecated = true];
 }
 
 // ListRecoveriesRequest is empty.

@@ -135,18 +135,18 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 		t.Fatalf("second import = %v, want ALREADY_EXISTS", err)
 	}
 	// Confirmed with the reviewed state, the same import replaces the
-	// scenario whole and keeps its recovery archive, like a GitHub import.
+	// scenario whole and moves the old one to the trash, like a GitHub import.
 	review, err := srv.VersionControl.InspectRemoval(ctx, connect.NewRequest(&heraclesv1.InspectRemovalRequest{ScenarioId: id}))
 	if err != nil {
 		t.Fatalf("InspectRemoval before the replacement: %v", err)
 	}
 	replaced, err := srv.VersionControl.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: id,
 		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: review.Msg.GetRevision(), RemovalToken: review.Msg.GetToken()}}))
-	if err != nil || replaced.Msg.GetRecovery() == "" || replaced.Msg.GetRevision() == review.Msg.GetRevision() {
+	if err != nil || replaced.Msg.GetRevision() == review.Msg.GetRevision() {
 		t.Fatalf("confirmed replacement = %+v, %v", replaced, err)
 	}
-	if _, err := os.Stat(filepath.Join(srv.RecoveryDir(), replaced.Msg.GetRecovery())); err != nil {
-		t.Fatalf("the replacement's recovery archive is missing: %v", err)
+	if trash := trashed(t, srv); len(trash) != 1 || trash[0].GetScenarioId() != id {
+		t.Fatalf("trash after the replacement = %+v", trash)
 	}
 	status, err = srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
 	if err != nil || status.Msg.GetCurrent().GetHash() != head || len(status.Msg.GetChanges()) != 0 || status.Msg.GetRevision() != replaced.Msg.GetRevision() {
@@ -302,10 +302,20 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	}
 }
 
+// trashed lists the deleted scenarios.
+func trashed(t *testing.T, srv *harness.Server) []*heraclesv1.TrashedScenario {
+	t.Helper()
+	list, err := srv.Management.ListTrash(context.Background(), connect.NewRequest(&heraclesv1.ListTrashRequest{}))
+	if err != nil {
+		t.Fatalf("ListTrash: %v", err)
+	}
+	return list.Msg.GetScenarios()
+}
+
 // removalFlow removes linked scenario id, whose branches are branches: the
-// removal confirms the state it inspected and writes a recovery archive
-// first; the archive restores every branch and the saved sources under a
-// new id, a damaged one restores nothing, and an unlink keeps the sources.
+// removal confirms the state it inspected and moves the scenario to the
+// trash; a restore brings back every branch and the saved sources under a
+// new id, a purge is final, and an unlink keeps the sources.
 func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heraclesv1.ListBranchesResponse) {
 	t.Helper()
 	ctx := context.Background()
@@ -317,11 +327,11 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 		}
 		return report.Msg
 	}
-	// Archives already there (a confirmed replacement earlier in the flow
-	// keeps one) are not this removal's.
-	existing, _ := os.ReadDir(srv.RecoveryDir())
+	// What is already there (a confirmed replacement earlier in the flow
+	// left one) is not this removal's.
+	existing := trashed(t, srv)
 	report := inspect(id)
-	if !report.GetLinked() || report.GetToken() == "" || len(report.GetBranches()) != 3 || report.GetRemote() != nil || report.GetRecoveryDir() != srv.RecoveryDir() {
+	if !report.GetLinked() || report.GetToken() == "" || len(report.GetBranches()) != 3 || report.GetRemote() != nil {
 		t.Fatalf("InspectRemoval = %+v", report)
 	}
 	// Never without a removal token.
@@ -338,39 +348,39 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 	if connect.CodeOf(err) != connect.CodeAborted || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE {
 		t.Fatalf("Delete with a stale token = %v", err)
 	}
-	if entries, _ := os.ReadDir(srv.RecoveryDir()); len(entries) != len(existing) {
-		t.Fatalf("a refused delete wrote %v", entries)
+	if trash := trashed(t, srv); len(trash) != len(existing) {
+		t.Fatalf("a refused delete reached the trash: %v", trash)
 	}
 	report = inspect(id)
 	if len(report.GetUncommitted()) != 1 {
 		t.Fatalf("uncommitted = %+v", report.GetUncommitted())
 	}
-	deleted, err := srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), RemovalToken: report.GetToken()}))
-	if err != nil || deleted.Msg.GetRecovery() == "" {
-		t.Fatalf("Delete = %+v, %v", deleted, err)
+	if _, err := srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), RemovalToken: report.GetToken()})); err != nil {
+		t.Fatalf("Delete = %v", err)
 	}
-	archive := filepath.Join(srv.RecoveryDir(), deleted.Msg.GetRecovery())
-	if _, err := os.Stat(archive); err != nil {
-		t.Fatalf("recovery archive: %v", err)
+	known := map[string]bool{}
+	for _, e := range existing {
+		known[e.GetName()] = true
 	}
-	recoveries, err := srv.VersionControl.ListRecoveries(ctx, connect.NewRequest(&heraclesv1.ListRecoveriesRequest{}))
-	if err != nil || !recoveries.Msg.GetConfigured() || len(recoveries.Msg.GetRecoveries()) != len(existing)+1 {
-		t.Fatalf("ListRecoveries = %+v, %v", recoveries, err)
-	}
-	if r := recoveries.Msg.GetRecoveries()[0]; r.GetName() != deleted.Msg.GetRecovery() || r.GetScenario() != id || r.GetReason() != "delete" || r.GetDamaged() || len(r.GetBranches()) != 3 {
-		t.Fatalf("recovery = %+v", r)
+	var name string
+	for _, e := range trashed(t, srv) {
+		if !known[e.GetName()] {
+			name = e.GetName()
+		}
 	}
 
-	// The archive brings every branch and the saved sources back.
+	// A restore brings every branch and the saved sources back.
 	const restoredID = "e2e-vcs-restored"
 	t.Cleanup(func() { teardownScenario(srv, restoredID) })
-	restored, err := srv.VersionControl.RestoreRecovery(ctx, connect.NewRequest(&heraclesv1.RestoreRecoveryRequest{Name: deleted.Msg.GetRecovery(), ScenarioId: restoredID}))
-	if err != nil || restored.Msg.GetBinding().GetWorkBranch() != branches.GetWorkBranch() {
-		t.Fatalf("RestoreRecovery = %+v, %v", restored, err)
+	if _, err := srv.Management.RestoreFromTrash(ctx, connect.NewRequest(&heraclesv1.RestoreFromTrashRequest{Name: name, ScenarioId: restoredID})); err != nil {
+		t.Fatalf("RestoreFromTrash = %v", err)
 	}
 	after, err := srv.VersionControl.ListBranches(ctx, connect.NewRequest(&heraclesv1.ListBranchesRequest{ScenarioId: restoredID}))
 	if err != nil || len(after.Msg.GetBranches()) != len(branches.GetBranches()) {
 		t.Fatalf("restored branches = %+v, %v", after, err)
+	}
+	if after.Msg.GetWorkBranch() != branches.GetWorkBranch() {
+		t.Fatalf("restored work branch = %q, want %q", after.Msg.GetWorkBranch(), branches.GetWorkBranch())
 	}
 	for i, b := range branches.GetBranches() {
 		if got := after.Msg.GetBranches()[i]; got.GetName() != b.GetName() || got.GetCommit() != b.GetCommit() {
@@ -382,28 +392,20 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 		t.Fatalf("restored draft = %+v, %v", draft, err)
 	}
 
-	// A damaged archive restores nothing.
-	data, err := os.ReadFile(archive)
-	if err != nil {
-		t.Fatal(err)
+	// A purge is final.
+	for _, e := range existing {
+		if _, err := srv.Management.PurgeFromTrash(ctx, connect.NewRequest(&heraclesv1.PurgeFromTrashRequest{Name: e.GetName()})); err != nil {
+			t.Fatalf("PurgeFromTrash = %v", err)
+		}
 	}
-	data[len(data)/2] ^= 0xff
-	const damaged = "e2e-damaged-20231114T222320Z-0123abcd.heracles-recovery.tar.gz"
-	if err := os.WriteFile(filepath.Join(srv.RecoveryDir(), damaged), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err = srv.VersionControl.RestoreRecovery(ctx, connect.NewRequest(&heraclesv1.RestoreRecoveryRequest{Name: damaged, ScenarioId: "e2e-vcs-damaged"}))
-	if connect.CodeOf(err) != connect.CodeDataLoss || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_CORRUPT {
-		t.Fatalf("RestoreRecovery of a damaged archive = %v", err)
-	}
-	if _, err := srv.Management.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "e2e-vcs-damaged"})); connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("a damaged restore left a scenario: %v", err)
+	if trash := trashed(t, srv); len(trash) != 0 {
+		t.Fatalf("trash after the purge = %+v", trash)
 	}
 
 	// Unlinking keeps the sources and leaves a scenario without Git storage.
 	report = inspect(restoredID)
 	unlinked, err := srv.VersionControl.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: restoredID, ExpectedRevision: report.GetRevision(), RemovalToken: report.GetToken()}))
-	if err != nil || unlinked.Msg.GetRecovery() == "" {
+	if err != nil || unlinked.Msg.GetRevision() == "" {
 		t.Fatalf("UnlinkScenario = %+v, %v", unlinked, err)
 	}
 	status, err := srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: restoredID}))

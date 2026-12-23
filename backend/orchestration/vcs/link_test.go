@@ -303,7 +303,7 @@ func TestImportStagesSourcesFromTheReplicatedHead(t *testing.T) {
 // TestConfirmedLocalImportReplacesTheExistingScenario: an import from a
 // local repository into an occupied id follows the GitHub import's rule --
 // refused without the confirmation of the reviewed state, replaced whole
-// with its recovery archive kept once confirmed.
+// with the old one in the trash once confirmed.
 func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	f := newFixture(t)
 	path, head := f.bareSource("lab.git", repoFiles)
@@ -337,7 +337,7 @@ func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	}
 	req.Replacement = &ImportReplacement{ExpectedRevision: report.Revision, RemovalToken: report.Token}
 	res, err := f.svc.ImportScenario(ctx, req)
-	if err != nil || res.Recovery == "" || res.Binding.Instance == old.Binding.Instance || res.Binding.SourceRepository != path {
+	if err != nil || res.Binding.Instance == old.Binding.Instance || res.Binding.SourceRepository != path {
 		t.Fatalf("confirmed replacement = %+v, %v", res, err)
 	}
 	st := f.status("plant")
@@ -350,11 +350,11 @@ func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	if _, err := os.Stat(f.src("plant", "files/local.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the replacement kept the old local file")
 	}
-	if _, err := f.svc.RestoreRecovery(ctx, res.Recovery, "plant-before"); err != nil {
-		t.Fatalf("RestoreRecovery: %v", err)
+	if _, err := f.library().RestoreFromTrash(ctx, f.trash()[0].Name, "plant-before"); err != nil {
+		t.Fatalf("RestoreFromTrash: %v", err)
 	}
 	if data, _ := os.ReadFile(f.src("plant-before", "files/local.txt")); string(data) != "saved local work\n" {
-		t.Fatalf("the recovery lost the local work: %q", data)
+		t.Fatalf("the restored scenario lost the local work: %q", data)
 	}
 }
 

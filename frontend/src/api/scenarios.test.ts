@@ -74,7 +74,6 @@ describe('removalFromWire', () => {
         revision: 'r7',
         token: 't',
         linked: true,
-        recoveryDir: '/home/u/.heracles/recoveries',
         branches: [{ name: 'main' }, { name: 'experiment', unpublished: 3 }],
         uncommitted: [{ path: 'a' }],
         editingSessions: [{ sessionId: 'mine', requester: true }],
@@ -102,9 +101,7 @@ describe('removalFromWire', () => {
     expect(removalFromWire(create(RemovalReportSchema, { remotePending: true })).refusal).toMatch(
       /is being sent/,
     );
-    expect(removalFromWire(create(RemovalReportSchema, { linked: true })).refusal).toMatch(
-      /No recovery folder/,
-    );
+    expect(removalFromWire(create(RemovalReportSchema, { linked: true })).refusal).toBeUndefined();
     expect(removalFromWire(create(RemovalReportSchema, {})).refusal).toBeUndefined();
   });
 

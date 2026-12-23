@@ -207,7 +207,6 @@ func toProtoVCSConfig(v config.VCS) *heraclesv1.VcsConfig {
 		CommitMessageMaxBytes: clampInt32(v.CommitMessageMaxBytes),
 		HistoryPageSize:       clampInt32(v.HistoryPageSize),
 		LocalRepositoryRoots:  v.LocalRepositoryRoots,
-		RecoveryDir:           v.RecoveryDir,
 	}
 }
 

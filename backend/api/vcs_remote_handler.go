@@ -89,7 +89,7 @@ func (h *VersionControlHandler) ImportRemoteScenario(ctx context.Context, req *c
 		return nil, mapVCSError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario imported from GitHub", "scenario_id", id, "repository", res.Binding.Remote.Base.Owner+"/"+res.Binding.Remote.Base.Name, "branch", res.Binding.BaseBranch)
-	return connect.NewResponse(&heraclesv1.ImportScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding), Recovery: res.Recovery}), nil
+	return connect.NewResponse(&heraclesv1.ImportScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
 }
 
 // LinkRemoteScenario links a local scenario to GitHub.

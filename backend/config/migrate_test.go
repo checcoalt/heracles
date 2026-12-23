@@ -728,17 +728,16 @@ func TestMigrateNeedsAWellFormedCanonicalConfig(t *testing.T) {
 }
 
 // partialGitHubConfig writes an enabled [github] table that ends at
-// attempt_poll_interval, without vcs.recovery_dir and the editing keys.
+// attempt_poll_interval, without the editing keys.
 func partialGitHubConfig(t *testing.T) (path, canonical string, text []byte) {
 	t.Helper()
 	path, canonical, text = olderConfig(t, true, true)
 	s := string(text)
 	s = regexp.MustCompile(`(?s)(attempt_poll_interval\s*=[^\n]*\n).*?(\n\[)`).ReplaceAllString(s, "${1}${2}")
-	s = regexp.MustCompile(`(?m)^recovery_dir\s*=.*\n`).ReplaceAllString(s, "")
 	s = regexp.MustCompile(`(?s)(\[github\]\nenabled = )false`).ReplaceAllString(s, "${1}true")
 	// A client ID of the user's own, unlike the template's default.
 	s = regexp.MustCompile(`(?m)^client_id = "[^"]*"`).ReplaceAllString(s, `client_id = "Iv1.exampleOtherApp"`)
-	for _, gone := range []string{"fetch_max_bytes", "pull_request_rename_limit", "recovery_dir", "editing_heartbeat", "unreachable_after"} {
+	for _, gone := range []string{"fetch_max_bytes", "pull_request_rename_limit", "editing_heartbeat", "unreachable_after"} {
 		if strings.Contains(s, gone) {
 			t.Fatalf("%s was not taken out of the repository config.toml", gone)
 		}
@@ -760,10 +759,10 @@ func TestMigrateCompletesAPartialGitHubSection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate() error = %v", err)
 	}
-	if !m.Applied() || len(m.Added) != 18 {
+	if !m.Applied() || len(m.Added) != 17 {
 		t.Fatalf("Migrate() added %d keys: %v", len(m.Added), m.Added)
 	}
-	for _, want := range []string{"github.fetch_max_bytes = ", "github.pull_request_rename_limit = ", "vcs.recovery_dir = ", "ui.editing_heartbeat = ", "editing.unreachable_after = "} {
+	for _, want := range []string{"github.fetch_max_bytes = ", "github.pull_request_rename_limit = ", "ui.editing_heartbeat = ", "editing.unreachable_after = "} {
 		found := false
 		for _, added := range m.Added {
 			found = found || strings.HasPrefix(added, want)
@@ -783,8 +782,8 @@ func TestMigrateCompletesAPartialGitHubSection(t *testing.T) {
 	if !cfg.GitHub.Enabled || cfg.GitHub.ClientID != "Iv1.exampleOtherApp" {
 		t.Fatalf("the user's GitHub settings were not kept: %+v", cfg.GitHub)
 	}
-	if cfg.GitHub.FetchMaxBytes != want.GitHub.FetchMaxBytes || cfg.GitHub.PullRequestRenameLimit != want.GitHub.PullRequestRenameLimit || cfg.VCS.RecoveryDir != want.VCS.RecoveryDir {
-		t.Fatalf("migrated limits = %+v / %q, want the canonical ones", cfg.GitHub, cfg.VCS.RecoveryDir)
+	if cfg.GitHub.FetchMaxBytes != want.GitHub.FetchMaxBytes || cfg.GitHub.PullRequestRenameLimit != want.GitHub.PullRequestRenameLimit {
+		t.Fatalf("migrated limits = %+v, want the canonical ones", cfg.GitHub)
 	}
 	migrated, err := os.ReadFile(path)
 	if err != nil {
@@ -845,7 +844,7 @@ func TestEveryCanonicalKeyMigratesOnItsOwn(t *testing.T) {
 			t.Fatalf("canonicalKeys() lists %s, which belongs to the user", k)
 		}
 	}
-	for _, want := range []string{"ui.editing_heartbeat", "editing.unreachable_after", "github.fetch_max_bytes", "github.pull_request_rename_limit", "vcs.recovery_dir", "api.allowed_origins", "hardware.idle_cmd", "observer.model_proxy.listen"} {
+	for _, want := range []string{"ui.editing_heartbeat", "editing.unreachable_after", "github.fetch_max_bytes", "github.pull_request_rename_limit", "vcs.history_page_size", "api.allowed_origins", "hardware.idle_cmd", "observer.model_proxy.listen"} {
 		if !names[want] {
 			t.Fatalf("canonicalKeys() lacks %s: %v", want, keys)
 		}

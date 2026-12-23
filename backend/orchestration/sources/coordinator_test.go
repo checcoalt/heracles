@@ -374,7 +374,7 @@ func TestDeleteAndRecreateInvalidatesRevisions(t *testing.T) {
 	if err != nil || rev != created {
 		t.Fatalf("Read after Create = %q, %v; want the created revision %q", rev, err, created)
 	}
-	if err := f.coord.Remove(ctx, "fresh", rev, func() error { return f.repo.Delete(t.Context(), "fresh") }); err != nil {
+	if err := f.coord.Remove(ctx, "fresh", rev, func() error { _, err := f.repo.Delete(t.Context(), "fresh"); return err }); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(f.root, "fresh")); !errors.Is(err, fs.ErrNotExist) {
@@ -582,10 +582,10 @@ func TestFailedObservationAfterTheBody(t *testing.T) {
 		call func(ctx context.Context, f *fixture, rev string) (string, error)
 	}{
 		{"Read", func(ctx context.Context, f *fixture, _ string) (string, error) {
-			return f.coord.Read(ctx, "demo", func() error { return f.repo.Delete(t.Context(), "demo") })
+			return f.coord.Read(ctx, "demo", func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err })
 		}},
 		{"Mutate", func(ctx context.Context, f *fixture, rev string) (string, error) {
-			return f.coord.Mutate(ctx, "demo", rev, All(), func() error { return f.repo.Delete(t.Context(), "demo") })
+			return f.coord.Mutate(ctx, "demo", rev, All(), func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err })
 		}},
 		{"Create", func(ctx context.Context, f *fixture, _ string) (string, error) {
 			return f.coord.Create(ctx, "fresh", func() error { return nil })
@@ -678,7 +678,7 @@ func TestBrokenDescriptorStillHasRevision(t *testing.T) {
 			}); err == nil {
 				t.Fatal("expected the load to report the broken descriptor")
 			}
-			if err := f.coord.Remove(context.Background(), "demo", rev, func() error { return f.repo.Delete(t.Context(), "demo") }); err != nil {
+			if err := f.coord.Remove(context.Background(), "demo", rev, func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err }); err != nil {
 				t.Fatalf("Remove of a broken scenario: %v", err)
 			}
 		})
@@ -695,7 +695,7 @@ func TestNodesFileKeepsTheScenarioObservable(t *testing.T) {
 	}
 	write(t, f.path("nodes"), "x")
 	rev := f.read(t)
-	if err := f.coord.Remove(t.Context(), "demo", rev, func() error { return f.repo.Delete(t.Context(), "demo") }); err != nil {
+	if err := f.coord.Remove(t.Context(), "demo", rev, func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err }); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 }
@@ -1177,7 +1177,7 @@ func TestRecordsShrinkBack(t *testing.T) {
 	if got := recordedIDs(f.coord); !slices.Equal(got, []string{"demo"}) {
 		t.Fatalf("records after many distinct ids = %d (%v...), want only demo", len(got), got[:min(len(got), 5)])
 	}
-	if err := f.coord.Remove(ctx, "demo", f.read(t), func() error { return f.repo.Delete(t.Context(), "demo") }); err != nil {
+	if err := f.coord.Remove(ctx, "demo", f.read(t), func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err }); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if got := recordedIDs(f.coord); len(got) != 0 {

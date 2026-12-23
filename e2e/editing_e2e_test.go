@@ -232,8 +232,8 @@ func TestEditingSessionsGuardRemovalAgainstTheBinary(t *testing.T) {
 
 // TestEditingSessionsGuardUnlinkAgainstTheBinary repeats the guard on a
 // scenario linked to a local repository: with a session open elsewhere,
-// unlinking its Git storage and deleting it are both refused and no
-// recovery archive is written; once that session closes, the unlink
+// unlinking its Git storage and deleting it are both refused and
+// nothing reaches the trash; once that session closes, the unlink
 // proceeds as before. A session on another scenario never blocks.
 func TestEditingSessionsGuardUnlinkAgainstTheBinary(t *testing.T) {
 	srv := harness.Start(t)
@@ -266,8 +266,8 @@ func TestEditingSessionsGuardUnlinkAgainstTheBinary(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_EDITING_IN_PROGRESS {
 		t.Fatalf("Delete with a session open = %v, want FailedPrecondition EDITING_IN_PROGRESS", err)
 	}
-	if recoveries, err := srv.VersionControl.ListRecoveries(ctx, connect.NewRequest(&heraclesv1.ListRecoveriesRequest{})); err != nil || len(recoveries.Msg.GetRecoveries()) != 0 {
-		t.Fatalf("a refused removal wrote an archive: %+v, %v", recoveries, err)
+	if trash, err := srv.Management.ListTrash(ctx, connect.NewRequest(&heraclesv1.ListTrashRequest{})); err != nil || len(trash.Msg.GetScenarios()) != 0 {
+		t.Fatalf("a refused removal reached the trash: %+v, %v", trash, err)
 	}
 	if status, err := srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id})); err != nil || !status.Msg.GetLinked() {
 		t.Fatalf("status after the refusals = %+v, %v; want still linked", status, err)
@@ -283,7 +283,7 @@ func TestEditingSessionsGuardUnlinkAgainstTheBinary(t *testing.T) {
 		t.Fatalf("sessions after the close = %+v", report.GetEditingSessions())
 	}
 	unlinked, err := srv.VersionControl.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), RemovalToken: report.GetToken()}))
-	if err != nil || unlinked.Msg.GetRecovery() == "" {
+	if err != nil || unlinked.Msg.GetRevision() == "" {
 		t.Fatalf("UnlinkScenario once the session closed = %+v, %v", unlinked, err)
 	}
 }

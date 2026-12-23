@@ -187,21 +187,55 @@ func (h *ManagementHandler) PreviewNetworkScript(_ context.Context, req *connect
 	return connect.NewResponse(&heraclesv1.PreviewNetworkScriptResponse{Script: render.NetworkScript(config)}), nil
 }
 
-// Delete removes a scenario's source from the backend entirely; the request
-// names the caller's own editing session, if any, and for a linked scenario
-// confirms an InspectRemoval token; the answer names the recovery archive
-// written first.
+// Delete moves a scenario to the trash; the request names the caller's own
+// editing session, if any, and for a linked scenario confirms an
+// InspectRemoval token.
 func (h *ManagementHandler) Delete(ctx context.Context, req *connect.Request[heraclesv1.DeleteRequest]) (*connect.Response[heraclesv1.DeleteResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	recovery, err := h.mgmt.Delete(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken(), req.Msg.GetEditingSession())
+	if err := h.mgmt.Delete(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken(), req.Msg.GetEditingSession()); err != nil {
+		return nil, mapManagementReadError(err)
+	}
+	logging.FromContext(ctx, h.logger).Info("scenario deleted", "scenario_id", id)
+	return connect.NewResponse(&heraclesv1.DeleteResponse{}), nil
+}
+
+// ListTrash lists the deleted scenarios, newest first.
+func (h *ManagementHandler) ListTrash(ctx context.Context, _ *connect.Request[heraclesv1.ListTrashRequest]) (*connect.Response[heraclesv1.ListTrashResponse], error) {
+	list, err := h.mgmt.ListTrash(ctx)
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("scenario deleted", "scenario_id", id, "recovery", recovery)
-	return connect.NewResponse(&heraclesv1.DeleteResponse{Recovery: recovery}), nil
+	out := &heraclesv1.ListTrashResponse{}
+	for _, t := range list {
+		out.Scenarios = append(out.Scenarios, &heraclesv1.TrashedScenario{Name: t.Name, ScenarioId: t.Scenario, DeletedAt: timestamppb.New(t.DeletedAt)})
+	}
+	return connect.NewResponse(out), nil
+}
+
+// RestoreFromTrash brings a deleted scenario back under a free id.
+func (h *ManagementHandler) RestoreFromTrash(ctx context.Context, req *connect.Request[heraclesv1.RestoreFromTrashRequest]) (*connect.Response[heraclesv1.RestoreFromTrashResponse], error) {
+	id, err := scenarioID(req.Msg.GetScenarioId())
+	if err != nil {
+		return nil, err
+	}
+	revision, err := h.mgmt.RestoreFromTrash(ctx, req.Msg.GetName(), id)
+	if err != nil {
+		return nil, mapManagementReadError(err)
+	}
+	logging.FromContext(ctx, h.logger).Info("scenario restored", "scenario_id", id, "name", req.Msg.GetName())
+	return connect.NewResponse(&heraclesv1.RestoreFromTrashResponse{Revision: revision}), nil
+}
+
+// PurgeFromTrash removes a deleted scenario for good.
+func (h *ManagementHandler) PurgeFromTrash(ctx context.Context, req *connect.Request[heraclesv1.PurgeFromTrashRequest]) (*connect.Response[heraclesv1.PurgeFromTrashResponse], error) {
+	if err := h.mgmt.PurgeFromTrash(ctx, req.Msg.GetName()); err != nil {
+		return nil, mapManagementReadError(err)
+	}
+	logging.FromContext(ctx, h.logger).Info("scenario purged", "name", req.Msg.GetName())
+	return connect.NewResponse(&heraclesv1.PurgeFromTrashResponse{}), nil
 }
 
 // UpdateMetadata replaces a scenario's description and icon, provided the
@@ -804,6 +838,7 @@ func mapManagementError(err error, def connect.Code) *connect.Error {
 		errors.Is(err, orchestration.ErrUploadNotFound),
 		errors.Is(err, orchestration.ErrTemplateNotFound),
 		errors.Is(err, orchestration.ErrChapterNotFound),
+		errors.Is(err, orchestration.ErrNotInTrash),
 		errors.Is(err, fs.ErrNotExist):
 		return connect.NewError(connect.CodeNotFound, sanitizeError(err))
 	default:

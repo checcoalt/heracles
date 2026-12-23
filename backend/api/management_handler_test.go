@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"heracles/backend/orchestration"
+	"heracles/backend/orchestration/management"
 	"heracles/backend/schema"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
@@ -85,7 +86,8 @@ type fakeManagement struct {
 	deleteErr         error
 	gotRemovalToken   string
 	gotEditingSession string
-	deleteRecovery    string
+	trash             []management.TrashedScenario
+	gotTrashName      string
 
 	gotUpdateDesc, gotUpdateIcon string
 	updateMetadataErr            error
@@ -247,13 +249,25 @@ func (f *fakeManagement) AbortUpload(_ context.Context, id string) error {
 	return f.abortErr
 }
 
-func (f *fakeManagement) Delete(_ context.Context, id, expected, removalToken, editingSession string) (string, error) {
+func (f *fakeManagement) Delete(_ context.Context, id, expected, removalToken, editingSession string) error {
 	f.gotID = id
 	f.gotRemovalToken, f.gotEditingSession = removalToken, editingSession
-	if _, err := f.mutated(expected, f.deleteErr); err != nil {
-		return "", err
-	}
-	return f.deleteRecovery, nil
+	_, err := f.mutated(expected, f.deleteErr)
+	return err
+}
+
+func (f *fakeManagement) ListTrash(context.Context) ([]management.TrashedScenario, error) {
+	return f.trash, f.deleteErr
+}
+
+func (f *fakeManagement) RestoreFromTrash(_ context.Context, name, id string) (string, error) {
+	f.gotTrashName, f.gotID = name, id
+	return "r1", f.deleteErr
+}
+
+func (f *fakeManagement) PurgeFromTrash(_ context.Context, name string) error {
+	f.gotTrashName = name
+	return f.deleteErr
 }
 
 func (f *fakeManagement) UpdateMetadata(_ context.Context, id, expected, description, icon string) (string, error) {
@@ -2074,5 +2088,32 @@ func TestNodeTypeEditsRequireIDAndRevision(t *testing.T) {
 	}
 	if mgmt.gotTypeID != "" || mgmt.gotDeleteName != "" {
 		t.Fatalf("the library was reached: type %q, image %q", mgmt.gotTypeID, mgmt.gotDeleteName)
+	}
+}
+
+// TestTrashOverTheWire checks the deleted scenarios are listed, restored and
+// purged by name, and a name the trash does not hold is NotFound.
+func TestTrashOverTheWire(t *testing.T) {
+	ctx := context.Background()
+	at := time.Date(2026, 12, 11, 10, 15, 0, 0, time.UTC)
+	mgmt := &fakeManagement{trash: []management.TrashedScenario{{Name: "lab.v2-x", Scenario: "lab.v2", DeletedAt: at}}}
+	client := newMgmtClient(t, mgmt)
+	list, err := client.ListTrash(ctx, connect.NewRequest(&heraclesv1.ListTrashRequest{}))
+	if err != nil || len(list.Msg.GetScenarios()) != 1 {
+		t.Fatalf("ListTrash = %+v, %v", list, err)
+	}
+	if s := list.Msg.GetScenarios()[0]; s.GetName() != "lab.v2-x" || s.GetScenarioId() != "lab.v2" || !s.GetDeletedAt().AsTime().Equal(at) {
+		t.Fatalf("trashed scenario = %+v", s)
+	}
+	restore := connect.NewRequest(&heraclesv1.RestoreFromTrashRequest{Name: "lab.v2-x", ScenarioId: "back"})
+	if resp, err := client.RestoreFromTrash(ctx, restore); err != nil || resp.Msg.GetRevision() != "r1" || mgmt.gotTrashName != "lab.v2-x" || mgmt.gotID != "back" {
+		t.Fatalf("RestoreFromTrash = %+v, %v", resp, err)
+	}
+	mgmt.deleteErr = fmt.Errorf("%q: %w", "gone", orchestration.ErrNotInTrash)
+	if _, err := client.PurgeFromTrash(ctx, connect.NewRequest(&heraclesv1.PurgeFromTrashRequest{Name: "gone"})); connect.CodeOf(err) != connect.CodeNotFound || mgmt.gotTrashName != "gone" {
+		t.Fatalf("PurgeFromTrash of an unknown name = %v", err)
+	}
+	if _, err := client.RestoreFromTrash(ctx, connect.NewRequest(&heraclesv1.RestoreFromTrashRequest{Name: "x"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("RestoreFromTrash without an id = %v", err)
 	}
 }

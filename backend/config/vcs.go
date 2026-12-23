@@ -49,20 +49,16 @@ type VCS struct {
 	CommitMessageMaxBytes int `toml:"commit_message_max_bytes"`
 	// HistoryPageSize caps the commits one history read returns.
 	HistoryPageSize int `toml:"history_page_size"`
-	// RecoveryDir is where a linked scenario's recovery archive is written
-	// before it is deleted or unlinked; empty refuses both.
-	RecoveryDir string `toml:"recovery_dir"`
 }
 
-// validate checks every root and the recovery directory are not blank and
-// every limit is positive.
+// validate checks every root is not blank and every limit is positive.
 func (v VCS) validate() error {
 	for _, root := range v.LocalRepositoryRoots {
 		if strings.TrimSpace(root) == "" {
 			return errors.New("config: vcs.local_repository_roots must not contain a blank entry")
 		}
 	}
-	if err := cmp.Or(
+	return cmp.Or(
 		positive("vcs.import_max_bytes", v.ImportMaxBytes),
 		positive("vcs.import_max_objects", v.ImportMaxObjects),
 		positive("vcs.subtree_max_files", v.SubtreeMaxFiles),
@@ -77,11 +73,5 @@ func (v VCS) validate() error {
 		positive("vcs.preparation_max", v.PreparationMax),
 		positive("vcs.commit_message_max_bytes", v.CommitMessageMaxBytes),
 		positive("vcs.history_page_size", v.HistoryPageSize),
-	); err != nil {
-		return err
-	}
-	if v.RecoveryDir != "" && strings.TrimSpace(v.RecoveryDir) == "" {
-		return errors.New("config: vcs.recovery_dir must not be blank")
-	}
-	return nil
+	)
 }

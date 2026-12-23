@@ -53,7 +53,6 @@ func storageDirs(home string) []string {
 		filepath.Join(home, "nodes", "custom"),
 		filepath.Join(home, "vm"),
 		filepath.Join(home, "repositories"),
-		filepath.Join(home, "recovery"),
 	}
 }
 
@@ -68,7 +67,6 @@ func patchConfig(template, home, address string, o options) (string, error) {
 		{"custom_node_types_dir", filepath.Join(home, "nodes", "custom")},
 		{"vm_dir", filepath.Join(home, "vm")},
 		{"upload_dir", filepath.Join(home, "uploads")},
-		{"recovery_dir", filepath.Join(home, "recovery")},
 		{"work_dir", filepath.Join(home, "wireless")},
 		{"address", address},
 	}
@@ -203,12 +201,6 @@ func freePort() (int, error) {
 // under for the server to import from.
 func (s *Server) RepositoriesDir() string {
 	return filepath.Join(s.home, "repositories")
-}
-
-// RecoveryDir is where the server writes the recovery archives of removed
-// scenarios.
-func (s *Server) RecoveryDir() string {
-	return filepath.Join(s.home, "recovery")
 }
 
 // ConfigPath is the config.toml the server was started with.

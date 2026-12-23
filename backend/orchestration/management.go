@@ -70,6 +70,7 @@ var (
 	ErrScenarioFileUnsafe   = management.ErrScenarioFileUnsafe
 	ErrTemplateNotFound     = management.ErrTemplateNotFound
 	ErrChapterNotFound      = management.ErrChapterNotFound
+	ErrNotInTrash           = management.ErrNotInTrash
 	ErrNotOpenPLCProgram    = management.ErrNotOpenPLCProgram
 	ErrOpenPLCCompile       = management.ErrOpenPLCCompile
 	ErrUploadNotFound       = management.ErrUploadNotFound

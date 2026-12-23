@@ -124,14 +124,14 @@ flowchart TD
     B --> C["homeConfig: canonical config.toml with the home layout"]
     C --> D{"home/config.toml exists?"}
     D -- yes --> E["migrate it, missing keys taking the home values"]
-    D -- no --> F["create scenarios, nodes/custom, vm, repository roots, recovery dir"]
+    D -- no --> F["create scenarios, nodes/custom, vm, repository roots"]
     F --> G["copy custom-node-examples into nodes/custom"]
     G --> H[write config.toml]
     E --> I[return path and Migration]
     H --> I
 ```
 
-`Home` picks the data root: `$HERACLES_HOME`, else `~/.heracles`. `homeConfig` is the single description of a home's layout: scenarios, custom node types, VM images and uploads move under the home, and a relative repository root, recovery directory or wireless work directory is resolved into it. Every other path, read-only framework content included, keeps the canonical value, relative to the working directory. A symlink among the examples fails the bootstrap, and an example never overwrites a file the home already has, so a home whose `config.toml` was deleted keeps its own node types.
+`Home` picks the data root: `$HERACLES_HOME`, else `~/.heracles`. `homeConfig` is the single description of a home's layout: scenarios, custom node types, VM images and uploads move under the home, and a relative repository root or wireless work directory is resolved into it. Every other path, read-only framework content included, keeps the canonical value, relative to the working directory. A symlink among the examples fails the bootstrap, and an example never overwrites a file the home already has, so a home whose `config.toml` was deleted keeps its own node types.
 
 ### Migrating an older file
 

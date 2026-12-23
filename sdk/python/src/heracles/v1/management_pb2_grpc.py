@@ -94,6 +94,21 @@ class ManagementServiceStub:
                 request_serializer=heracles_dot_v1_dot_management__pb2.DeleteRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.DeleteResponse.FromString,
                 _registered_method=True)
+        self.ListTrash = channel.unary_unary(
+                '/heracles.v1.ManagementService/ListTrash',
+                request_serializer=heracles_dot_v1_dot_management__pb2.ListTrashRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.ListTrashResponse.FromString,
+                _registered_method=True)
+        self.RestoreFromTrash = channel.unary_unary(
+                '/heracles.v1.ManagementService/RestoreFromTrash',
+                request_serializer=heracles_dot_v1_dot_management__pb2.RestoreFromTrashRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.RestoreFromTrashResponse.FromString,
+                _registered_method=True)
+        self.PurgeFromTrash = channel.unary_unary(
+                '/heracles.v1.ManagementService/PurgeFromTrash',
+                request_serializer=heracles_dot_v1_dot_management__pb2.PurgeFromTrashRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_management__pb2.PurgeFromTrashResponse.FromString,
+                _registered_method=True)
         self.UpdateMetadata = channel.unary_unary(
                 '/heracles.v1.ManagementService/UpdateMetadata',
                 request_serializer=heracles_dot_v1_dot_management__pb2.UpdateMetadataRequest.SerializeToString,
@@ -325,6 +340,31 @@ class ManagementServiceServicer:
         is refused with FAILED_PRECONDITION and a VersionControlError
         HISTORY_LOSS_UNACKNOWLEDGED detail, so consenting to the delete and
         consenting to losing commits are two distinct acts.
+
+        The scenario moves to the trash, whole: sources, stored secrets, local
+        history and recorded runs.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListTrash(self, request, context):
+        """ListTrash lists the deleted scenarios, newest first.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RestoreFromTrash(self, request, context):
+        """RestoreFromTrash brings a deleted scenario back, whole, under an id that
+        must be free (ALREADY_EXISTS). NOT_FOUND when the trash has no such name.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def PurgeFromTrash(self, request, context):
+        """PurgeFromTrash removes a deleted scenario for good.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -632,6 +672,21 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     servicer.Delete,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.DeleteRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.DeleteResponse.SerializeToString,
+            ),
+            'ListTrash': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListTrash,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.ListTrashRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.ListTrashResponse.SerializeToString,
+            ),
+            'RestoreFromTrash': grpc.unary_unary_rpc_method_handler(
+                    servicer.RestoreFromTrash,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.RestoreFromTrashRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.RestoreFromTrashResponse.SerializeToString,
+            ),
+            'PurgeFromTrash': grpc.unary_unary_rpc_method_handler(
+                    servicer.PurgeFromTrash,
+                    request_deserializer=heracles_dot_v1_dot_management__pb2.PurgeFromTrashRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_management__pb2.PurgeFromTrashResponse.SerializeToString,
             ),
             'UpdateMetadata': grpc.unary_unary_rpc_method_handler(
                     servicer.UpdateMetadata,
@@ -1045,6 +1100,87 @@ class ManagementService:
             '/heracles.v1.ManagementService/Delete',
             heracles_dot_v1_dot_management__pb2.DeleteRequest.SerializeToString,
             heracles_dot_v1_dot_management__pb2.DeleteResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListTrash(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/heracles.v1.ManagementService/ListTrash',
+            heracles_dot_v1_dot_management__pb2.ListTrashRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.ListTrashResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RestoreFromTrash(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/heracles.v1.ManagementService/RestoreFromTrash',
+            heracles_dot_v1_dot_management__pb2.RestoreFromTrashRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.RestoreFromTrashResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def PurgeFromTrash(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/heracles.v1.ManagementService/PurgeFromTrash',
+            heracles_dot_v1_dot_management__pb2.PurgeFromTrashRequest.SerializeToString,
+            heracles_dot_v1_dot_management__pb2.PurgeFromTrashResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -437,7 +437,7 @@ func TestRecreatedScenarioGetsNewInstance(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	first := mustObserve(t, r, "demo")
-	if err := r.Delete(t.Context(), "demo"); err != nil {
+	if _, err := r.Delete(t.Context(), "demo"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if err := r.Create(t.Context(), "demo", "Demo", "", "", ""); err != nil {
@@ -1019,7 +1019,7 @@ func TestOperationsTraceThroughTheContextLogger(t *testing.T) {
 	if err := snap.Remove(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListRecoveries(ctx, t.TempDir()); err != nil {
+	if _, err := r.ListTrash(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
@@ -1027,7 +1027,7 @@ func TestOperationsTraceThroughTheContextLogger(t *testing.T) {
 		`msg="read scenario file" scenario_id=demo path=files/run.py`,
 		`msg="snapshot changes checked" scenario_id=demo changed=0`,
 		`msg="remove snapshot" scenario_id=demo`,
-		`msg="list recovery archives"`,
+		`msg="list trash"`,
 	} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("trace output lacks %q:\n%s", want, buf.String())

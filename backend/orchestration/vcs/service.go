@@ -1,6 +1,6 @@
 // Package vcs is the version-control service of scenarios: import and link
 // from a local repository or GitHub, status, commits, branches, fetch,
-// fast-forward, push, pull requests, guarded removal and recovery archives.
+// fast-forward, push, pull requests, and guarded removal.
 // Sources and private Git storage are read and written under the
 // sources.Coordinator scenario lock, never held during a network call.
 package vcs
@@ -54,8 +54,6 @@ type (
 	Remote = storage.Remote
 	// RemoteRepository is storage.RemoteRepository.
 	RemoteRepository = storage.RemoteRepository
-	// RecoveryBranch is storage.RecoveryBranch.
-	RecoveryBranch = storage.RecoveryBranch
 	// Freshness is domainvcs.Freshness.
 	Freshness = domainvcs.Freshness
 	// RelationKind is domainvcs.RelationKind.
@@ -133,8 +131,6 @@ type LinkRequest struct {
 type LinkResult struct {
 	Revision string
 	Binding  Binding
-	// Recovery is the archive kept before replacing an existing scenario.
-	Recovery string
 	// Materialized are the type ids copied into src/nodes/ by the link.
 	Materialized []string
 }
@@ -234,9 +230,7 @@ type VersionControl interface {
 	PrepareCommit(ctx context.Context, id, expectedRevision, expectedBinding string, includeSecrets bool) (Preparation, error)
 	Commit(ctx context.Context, id, prepID, message string, author Author) (CommitResult, error)
 	InspectRemoval(ctx context.Context, id, requester string) (RemovalReport, error)
-	UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (UnlinkResult, error)
-	ListRecoveries(ctx context.Context) (RecoveryList, error)
-	RestoreRecovery(ctx context.Context, name, newID string) (LinkResult, error)
+	UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (string, error)
 }
 
 // Service implements VersionControl.

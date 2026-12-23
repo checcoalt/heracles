@@ -119,18 +119,16 @@ func (f *fakeCompiler) CompileOpenPLCProject(context.Context, []byte) ([]byte, e
 	return f.out, f.err
 }
 
-// recordingGuard is a RemovalGuard that records its calls and answers with
-// recovery or err.
+// recordingGuard is a RemovalGuard that records its calls and answers err.
 type recordingGuard struct {
-	calls    []string
-	recovery string
-	err      error
+	calls []string
+	err   error
 }
 
-// GuardRemoval records the call and answers recovery and err.
-func (g *recordingGuard) GuardRemoval(_ context.Context, id, revision, token, requester, reason string) (string, error) {
-	g.calls = append(g.calls, id+" "+revision+" "+token+" "+requester+" "+reason)
-	return g.recovery, g.err
+// GuardRemoval records the call and answers err.
+func (g *recordingGuard) GuardRemoval(_ context.Context, id, token, requester string) error {
+	g.calls = append(g.calls, id+" "+token+" "+requester)
+	return g.err
 }
 
 // revisionOf returns scenario id's current source revision.
@@ -276,8 +274,9 @@ func TestGetPutTopologyRoundTrip(t *testing.T) {
 }
 
 // TestDeleteGoesThroughTheRemovalGuard checks Delete asks the guard, under
-// the scenario lock, with the revision and token it got: a refusal leaves
-// the scenario in place, an accepted removal returns the recovery's name.
+// the scenario lock, with the token and session it got: a refusal leaves the
+// scenario in place, an accepted removal moves it to the trash, from where
+// it is restored or purged.
 func TestDeleteGoesThroughTheRemovalGuard(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
@@ -285,22 +284,31 @@ func TestDeleteGoesThroughTheRemovalGuard(t *testing.T) {
 	guard := o.guard.(*recordingGuard)
 	rev := revisionOf(t, o)
 	guard.err = errors.New("refused by the guard")
-	if _, err := o.Delete(context.Background(), "demo", rev, "tok", ""); err == nil || err.Error() != "refused by the guard" {
+	if err := o.Delete(context.Background(), "demo", rev, "tok", "tab"); err == nil || err.Error() != "refused by the guard" {
 		t.Fatalf("Delete refused by the guard = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(scenarios, "demo", "src", "scenario.yaml")); err != nil {
 		t.Fatalf("a refused delete removed the scenario: %v", err)
 	}
-	guard.err, guard.recovery = nil, "demo-20261006T100000Z-0123abcd.heracles-recovery.tar.gz"
-	recovery, err := o.Delete(context.Background(), "demo", rev, "tok", "")
-	if err != nil || recovery != guard.recovery {
-		t.Fatalf("Delete = %q, %v", recovery, err)
+	guard.err = nil
+	if err := o.Delete(context.Background(), "demo", rev, "tok", "tab"); err != nil {
+		t.Fatalf("Delete = %v", err)
 	}
-	if len(guard.calls) != 2 || guard.calls[1] != "demo "+rev+" tok  delete" {
+	if len(guard.calls) != 2 || guard.calls[1] != "demo tok tab" {
 		t.Fatalf("guard calls = %v", guard.calls)
 	}
 	if _, err := os.Stat(filepath.Join(scenarios, "demo")); !os.IsNotExist(err) {
 		t.Fatalf("scenario directory still exists, err = %v", err)
+	}
+	trash, err := o.ListTrash(t.Context())
+	if err != nil || len(trash) != 1 || trash[0].Scenario != "demo" {
+		t.Fatalf("ListTrash = %+v, %v", trash, err)
+	}
+	if restored, err := o.RestoreFromTrash(t.Context(), trash[0].Name, "demo"); err != nil || restored != revisionOf(t, o) {
+		t.Fatalf("RestoreFromTrash = %q, %v", restored, err)
+	}
+	if err := o.PurgeFromTrash(t.Context(), trash[0].Name); !errors.Is(err, ErrNotInTrash) {
+		t.Fatalf("PurgeFromTrash of a restored scenario = %v", err)
 	}
 }
 
@@ -312,7 +320,7 @@ func TestDeleteRefusesRunning(t *testing.T) {
 	reg := staticRunningChecker{running: map[string]bool{"demo": true}}
 	o := newLibrary(t, testMgmtConfig(scenarios, t.TempDir(), t.TempDir()), reg)
 
-	_, err := o.Delete(context.Background(), "demo", revisionOf(t, o), "", "")
+	err := o.Delete(context.Background(), "demo", revisionOf(t, o), "", "")
 	if !errors.Is(err, ErrScenarioRunning) {
 		t.Fatalf("expected ErrScenarioRunning, got %v", err)
 	}

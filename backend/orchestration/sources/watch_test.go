@@ -163,7 +163,7 @@ func TestWatchEndsOnRemoval(t *testing.T) {
 	f := newFixture(t)
 	w, _ := f.watch(t)
 	f.mutate(t, "files/run.py", "print('v2')\n")
-	if err := f.coord.Remove(t.Context(), "demo", f.read(t), func() error { return f.repo.Delete(t.Context(), "demo") }); err != nil {
+	if err := f.coord.Remove(t.Context(), "demo", f.read(t), func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err }); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	_, err := w.Next(t.Context())

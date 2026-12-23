@@ -89,7 +89,17 @@ service ManagementService {
   // is refused with FAILED_PRECONDITION and a VersionControlError
   // HISTORY_LOSS_UNACKNOWLEDGED detail, so consenting to the delete and
   // consenting to losing commits are two distinct acts.
+  //
+  // The scenario moves to the trash, whole: sources, stored secrets, local
+  // history and recorded runs.
   rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // ListTrash lists the deleted scenarios, newest first.
+  rpc ListTrash(ListTrashRequest) returns (ListTrashResponse);
+  // RestoreFromTrash brings a deleted scenario back, whole, under an id that
+  // must be free (ALREADY_EXISTS). NOT_FOUND when the trash has no such name.
+  rpc RestoreFromTrash(RestoreFromTrashRequest) returns (RestoreFromTrashResponse);
+  // PurgeFromTrash removes a deleted scenario for good.
+  rpc PurgeFromTrash(PurgeFromTrashRequest) returns (PurgeFromTrashResponse);
   // UpdateMetadata replaces a scenario's description and icon,
   // leaving its id, name, and topology untouched. It is atomic: a scenario
   // that fails validation is left as it was.
@@ -418,9 +428,7 @@ message DeleteRequest {
   // removal_token is the token of a VersionControlService.InspectRemoval of
   // this very state; required for a scenario linked to a repository
   // (HISTORY_LOSS_UNACKNOWLEDGED without it, REMOVAL_STALE when the state
-  // changed since). A verified recovery archive is written before anything
-  // is deleted (RECOVERY_FAILED otherwise); a push or pull request being
-  // sent refuses the delete (REMOTE_OPERATION_PENDING). For an unlinked
+  // changed since). A push or pull request being sent refuses the delete (REMOTE_OPERATION_PENDING). For an unlinked
   // scenario it may be empty; when given it must still match the summary.
   // Whatever the scenario, an editing session open on it from another
   // context, or the caller's own with unsaved work, refuses the delete
@@ -435,11 +443,45 @@ message DeleteRequest {
 // DeleteResponse is the (empty) reply for Delete; success is the absence of
 // an error.
 message DeleteResponse {
-  // recovery names the recovery archive written before a linked scenario
-  // was deleted (VersionControlService.RestoreRecovery brings it back);
-  // empty for an unlinked scenario.
-  string recovery = 1;
+  // recovery is no longer sent: ListTrash lists the deleted scenarios.
+  string recovery = 1 [deprecated = true];
 }
+
+// ListTrashRequest is empty.
+message ListTrashRequest {}
+
+// TrashedScenario is a deleted scenario still in the trash.
+message TrashedScenario {
+  // name identifies it to RestoreFromTrash and PurgeFromTrash.
+  string name = 1;
+  // scenario_id is the id it had.
+  string scenario_id = 2;
+  google.protobuf.Timestamp deleted_at = 3;
+}
+
+// ListTrashResponse lists the deleted scenarios, newest first.
+message ListTrashResponse {
+  repeated TrashedScenario scenarios = 1;
+}
+
+// RestoreFromTrashRequest names a deleted scenario and the id it returns as.
+message RestoreFromTrashRequest {
+  string name = 1;
+  string scenario_id = 2;
+}
+
+// RestoreFromTrashResponse is the restored scenario's source revision.
+message RestoreFromTrashResponse {
+  string revision = 1;
+}
+
+// PurgeFromTrashRequest names a deleted scenario.
+message PurgeFromTrashRequest {
+  string name = 1;
+}
+
+// PurgeFromTrashResponse is empty; success is the absence of an error.
+message PurgeFromTrashResponse {}
 
 // UpdateMetadataRequest names the scenario to update and carries its new
 // description and icon. Every field replaces the current value; an empty

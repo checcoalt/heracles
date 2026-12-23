@@ -8007,8 +8007,9 @@ type VcsConfig struct {
 	// local_repository_roots are the backend-side directories a local source
 	// repository may be imported or linked from; empty disables both.
 	LocalRepositoryRoots []string `protobuf:"bytes,17,rep,name=local_repository_roots,json=localRepositoryRoots,proto3" json:"local_repository_roots,omitempty"`
-	// recovery_dir is where a linked scenario's recovery archive is written
-	// before it is deleted or unlinked; empty refuses both.
+	// recovery_dir is no longer sent: a deleted scenario moves to the trash.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/control.proto.
 	RecoveryDir   string `protobuf:"bytes,18,opt,name=recovery_dir,json=recoveryDir,proto3" json:"recovery_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8163,6 +8164,7 @@ func (x *VcsConfig) GetLocalRepositoryRoots() []string {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/control.proto.
 func (x *VcsConfig) GetRecoveryDir() string {
 	if x != nil {
 		return x.RecoveryDir
@@ -9320,7 +9322,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"restart_ms\"1\n" +
 	"\x0eEthernetConfig\x12\x1f\n" +
 	"\vnetem_limit\x18\x01 \x01(\x03R\n" +
-	"netemLimit\"\xae\x06\n" +
+	"netemLimit\"\xb2\x06\n" +
 	"\tVcsConfig\x12\x1f\n" +
 	"\vauthor_name\x18\x01 \x01(\tR\n" +
 	"authorName\x12!\n" +
@@ -9340,8 +9342,8 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x0fpreparation_max\x18\x0e \x01(\x05R\x0epreparationMax\x127\n" +
 	"\x18commit_message_max_bytes\x18\x0f \x01(\x05R\x15commitMessageMaxBytes\x12*\n" +
 	"\x11history_page_size\x18\x10 \x01(\x05R\x0fhistoryPageSize\x124\n" +
-	"\x16local_repository_roots\x18\x11 \x03(\tR\x14localRepositoryRoots\x12!\n" +
-	"\frecovery_dir\x18\x12 \x01(\tR\vrecoveryDir\"<\n" +
+	"\x16local_repository_roots\x18\x11 \x03(\tR\x14localRepositoryRoots\x12%\n" +
+	"\frecovery_dir\x18\x12 \x01(\tB\x02\x18\x01R\vrecoveryDir\"<\n" +
 	"\rEditingConfig\x12+\n" +
 	"\x11unreachable_after\x18\x01 \x01(\tR\x10unreachableAfter\"\x91\f\n" +
 	"\fGithubConfig\x12\x18\n" +

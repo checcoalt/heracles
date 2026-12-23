@@ -53,14 +53,14 @@ func (f *fixture) inspect(id string) RemovalReport {
 	return rep
 }
 
-// recoveries lists the archive names in the recovery directory.
-func (f *fixture) recoveries() []string {
-	entries, _ := os.ReadDir(f.cfg.VCS.RecoveryDir)
-	var out []string
-	for _, e := range entries {
-		out = append(out, e.Name())
+// trash lists the deleted scenarios.
+func (f *fixture) trash() []storage.TrashedScenario {
+	f.t.Helper()
+	list, err := f.repo.ListTrash(context.Background())
+	if err != nil {
+		f.t.Fatalf("ListTrash: %v", err)
 	}
-	return out
+	return list
 }
 
 // library is the management library over the fixture, guarded by its
@@ -94,7 +94,7 @@ func (noCompiler) CompileOpenPLCProject(context.Context, []byte) ([]byte, error)
 func TestInspectRemovalReportsWhatIsAtRisk(t *testing.T) {
 	r := newRemovalFixture(t)
 	rep := r.inspect("alpha")
-	if !rep.Linked || rep.Revision != r.status("alpha").Revision || rep.RemotePending || rep.RecoveryDir != r.cfg.VCS.RecoveryDir || rep.Token == "" {
+	if !rep.Linked || rep.Revision != r.status("alpha").Revision || rep.RemotePending || rep.Token == "" {
 		t.Fatalf("report = %+v", rep)
 	}
 	if len(rep.Uncommitted) != 1 || !strings.HasSuffix(rep.Uncommitted[0].Path, "files/draft.py") {
@@ -164,18 +164,13 @@ func TestInspectRemovalCountsCommitsOnTheBaseBranch(t *testing.T) {
 	}
 }
 
-func TestUnlinkWritesARecoveryThatRestoresEverything(t *testing.T) {
+func TestUnlinkKeepsTheSourcesOnly(t *testing.T) {
 	ctx := context.Background()
 	r := newRemovalFixture(t)
-	before := r.status("alpha")
 	pushes := r.srv.Pushes.Load()
 	rep := r.inspect("alpha")
-	res, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, "")
-	if err != nil || res.Recovery == "" || res.Revision == "" {
-		t.Fatalf("UnlinkScenario = %+v, %v", res, err)
-	}
-	if got := r.recoveries(); len(got) != 1 || got[0] != res.Recovery {
-		t.Fatalf("recovery directory = %v", got)
+	if rev, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); err != nil || rev == "" {
+		t.Fatalf("UnlinkScenario = %q, %v", rev, err)
 	}
 	// The sources stay, the Git storage goes, GitHub is untouched.
 	if st := r.status("alpha"); st.Linked {
@@ -190,107 +185,77 @@ func TestUnlinkWritesARecoveryThatRestoresEverything(t *testing.T) {
 	if r.srv.Pushes.Load() != pushes || r.srv.Branch("owner", "repo", "work") != r.pushed || r.gh.creates != 0 {
 		t.Fatal("unlinking touched GitHub")
 	}
-	list, err := r.svc.ListRecoveries(ctx)
-	if err != nil || !list.Configured || len(list.Recoveries) != 1 {
-		t.Fatalf("ListRecoveries = %+v, %v", list, err)
-	}
-	if info := list.Recoveries[0]; info.Name != res.Recovery || info.Scenario != "alpha" || info.Reason != storage.RecoveryForUnlink ||
-		info.Revision != rep.Revision || len(info.Branches) != 3 || info.Damaged || info.Size <= 0 {
-		t.Fatalf("recovery = %+v", info)
-	}
-	// Offline: the restore needs nothing from GitHub.
-	r.gh.fail = errors.New("offline")
-	r.srv.FailRequests(1000)
-	restored, err := r.svc.RestoreRecovery(ctx, res.Recovery, "restored")
-	if err != nil {
-		t.Fatalf("RestoreRecovery: %v", err)
-	}
-	if b := restored.Binding; b.Remote != before.Binding.Remote || b.WorkBranch != "side" || b.BaseBranch != "trunk" || b.Path != "scenarios/plant" || b.Instance == before.Binding.Instance {
-		t.Fatalf("restored binding = %+v, before %+v", b, before.Binding)
-	}
-	branches, err := r.svc.ListBranches(ctx, "restored")
-	if err != nil {
-		t.Fatal(err)
-	}
-	heads := map[string]string{}
-	for _, b := range branches.Branches {
-		heads[b.Name] = b.Hash
-	}
-	if heads["side"] != r.side || heads["work"] != r.work || heads["trunk"] != r.seed || len(heads) != 3 {
-		t.Fatalf("restored branches = %v", heads)
-	}
-	history, err := r.svc.History(ctx, "restored", "work", 10)
-	if err != nil || len(history) != 3 || history[0].Hash != r.work || history[1].Hash != r.pushed || history[2].Hash != r.seed {
-		t.Fatalf("restored history of work = %+v, %v", history, err)
-	}
-	st := r.status("restored")
-	if st.Current.Hash != r.side || len(st.Changes) != 1 || !strings.HasSuffix(st.Changes[0].Path, "files/draft.py") {
-		t.Fatalf("restored status = %+v", st)
-	}
-	if st.Remote == nil || st.Remote.BaseHead != r.seed || st.Remote.Base.LocalOnly != 3 {
-		t.Fatalf("restored remote state = %+v", st.Remote)
-	}
-	// The archive stays for another restore, but never over a taken id.
-	if _, err := r.svc.RestoreRecovery(ctx, res.Recovery, "restored"); !errors.Is(err, management.ErrScenarioExists) {
-		t.Fatalf("RestoreRecovery over a taken id = %v", err)
-	}
-	if _, err := r.svc.RestoreRecovery(ctx, "../"+res.Recovery, "other"); !errors.Is(err, ErrRecoveryNotFound) {
-		t.Fatalf("RestoreRecovery(traversal) = %v", err)
-	}
 }
 
-func TestDeleteGuardedByTheServiceKeepsARecovery(t *testing.T) {
+// TestDeletedScenarioComesBackWhole checks a delete needs the token of the
+// current state, moves the scenario to the trash, and that a restore brings
+// back its sources, branches, binding and remote state, offline.
+func TestDeletedScenarioComesBackWhole(t *testing.T) {
 	ctx := context.Background()
 	r := newRemovalFixture(t)
 	lib := r.library()
 	rep := r.inspect("alpha")
-	// Without the token of this state, nothing is removed or written.
-	if _, err := lib.Delete(ctx, "alpha", rep.Revision, "", ""); !errors.Is(err, ErrHistoryLossUnacknowledged) {
+	// Without the token of this state, nothing is removed.
+	if err := lib.Delete(ctx, "alpha", rep.Revision, "", ""); !errors.Is(err, ErrHistoryLossUnacknowledged) {
 		t.Fatalf("Delete without a token = %v", err)
 	}
 	writeFile(t, r.src("alpha", "files/draft.py"), "print('draft 2')\n")
 	stale := rep
 	rep = r.inspect("alpha")
-	if _, err := lib.Delete(ctx, "alpha", rep.Revision, stale.Token, ""); !errors.Is(err, ErrRemovalStale) {
+	if err := lib.Delete(ctx, "alpha", rep.Revision, stale.Token, ""); !errors.Is(err, ErrRemovalStale) {
 		t.Fatalf("Delete with a stale token = %v", err)
 	}
-	if len(r.recoveries()) != 0 || !r.status("alpha").Linked {
-		t.Fatal("a refused delete wrote a recovery or removed the scenario")
+	if len(r.trash()) != 0 || !r.status("alpha").Linked {
+		t.Fatal("a refused delete removed the scenario")
 	}
-	recovery, err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, "")
-	if err != nil || recovery == "" {
-		t.Fatalf("Delete = %q, %v", recovery, err)
+	before := r.status("alpha")
+	if err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, ""); err != nil {
+		t.Fatalf("Delete = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(r.root, "alpha")); !os.IsNotExist(err) {
 		t.Fatalf("the scenario is still there: %v", err)
 	}
-	list, err := r.svc.ListRecoveries(ctx)
-	if err != nil || len(list.Recoveries) != 1 || list.Recoveries[0].Reason != storage.RecoveryForDelete {
-		t.Fatalf("ListRecoveries = %+v, %v", list, err)
+	trash := r.trash()
+	if len(trash) != 1 || trash[0].Scenario != "alpha" {
+		t.Fatalf("trash = %+v", trash)
 	}
-	restored, err := r.svc.RestoreRecovery(ctx, recovery, "alpha")
-	if err != nil || restored.Binding.WorkBranch != "side" {
-		t.Fatalf("RestoreRecovery under the old id = %+v, %v", restored, err)
+	// Offline: the restore needs nothing from GitHub.
+	r.gh.fail = errors.New("offline")
+	r.srv.FailRequests(1000)
+	if _, err := lib.RestoreFromTrash(ctx, trash[0].Name, "restored"); err != nil {
+		t.Fatalf("RestoreFromTrash: %v", err)
 	}
-	if b, err := os.ReadFile(r.src("alpha", "files/draft.py")); err != nil || string(b) != "print('draft 2')\n" {
+	after := r.status("restored")
+	if after.Binding != before.Binding || after.Current.Hash != r.side || len(after.Changes) != 1 ||
+		after.Remote == nil || after.Remote.BaseHead != r.seed || after.Remote.Base.LocalOnly != 3 {
+		t.Fatalf("restored status = %+v, before %+v", after, before)
+	}
+	history, err := r.svc.History(ctx, "restored", "work", 10)
+	if err != nil || len(history) != 3 || history[0].Hash != r.work || history[1].Hash != r.pushed || history[2].Hash != r.seed {
+		t.Fatalf("restored history of work = %+v, %v", history, err)
+	}
+	if b, err := os.ReadFile(r.src("restored", "files/draft.py")); err != nil || string(b) != "print('draft 2')\n" {
 		t.Fatalf("restored draft = %q, %v", b, err)
 	}
-	// A scenario without Git storage needs no token and keeps no recovery.
+	// A scenario without Git storage needs no token and goes to the trash too.
 	writeFile(t, r.src("plain", "scenario.yaml"), "id: plain\nnodes: []\n")
 	plain := r.inspect("plain")
 	if plain.Linked || plain.Token == "" || len(plain.Sessions) != 0 {
 		t.Fatalf("report of an unlinked scenario = %+v", plain)
 	}
-	if recovery, err := lib.Delete(ctx, "plain", plain.Revision, "", ""); err != nil || recovery != "" {
-		t.Fatalf("Delete of an unlinked scenario = %q, %v", recovery, err)
+	if err := lib.Delete(ctx, "plain", plain.Revision, "", ""); err != nil {
+		t.Fatalf("Delete of an unlinked scenario = %v", err)
 	}
-	if _, err := r.svc.UnlinkScenario(ctx, "alpha", "x", "", ""); !errors.Is(err, sources.ErrStaleRevision) {
+	if trash := r.trash(); len(trash) != 1 || trash[0].Scenario != "plain" {
+		t.Fatalf("trash = %+v", trash)
+	}
+	if _, err := r.svc.UnlinkScenario(ctx, "restored", "x", "", ""); !errors.Is(err, sources.ErrStaleRevision) {
 		t.Fatalf("UnlinkScenario at a stale revision = %v", err)
 	}
 }
 
 // TestRemovalNeedsNoVerificationOfAnUncertainPush checks a push whose answer
-// was lost does not hold a removal: the archive keeps its commits.
+// was lost does not hold a removal.
 func TestRemovalNeedsNoVerificationOfAnUncertainPush(t *testing.T) {
 	ctx := context.Background()
 	r := newRemovalFixture(t)
@@ -304,104 +269,27 @@ func TestRemovalNeedsNoVerificationOfAnUncertainPush(t *testing.T) {
 	if rep.RemotePending {
 		t.Fatalf("report after an uncertain push = %+v", rep)
 	}
-	if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); err != nil || len(r.recoveries()) != 1 {
-		t.Fatalf("UnlinkScenario after an uncertain push = %v, %d archives", err, len(r.recoveries()))
+	if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); err != nil {
+		t.Fatalf("UnlinkScenario after an uncertain push = %v", err)
 	}
 }
 
-func TestRemovalStopsWhenTheRecoveryCannotBeWritten(t *testing.T) {
-	ctx := context.Background()
-	t.Run("not configured", func(t *testing.T) {
-		r := newRemovalFixture(t)
-		r.cfg.VCS.RecoveryDir = ""
-		rep := r.inspect("alpha")
-		if rep.RecoveryDir != "" {
-			t.Fatalf("report = %+v", rep)
-		}
-		if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRecoveryFailed) {
-			t.Fatalf("UnlinkScenario without a recovery directory = %v", err)
-		}
-		if list, err := r.svc.ListRecoveries(ctx); err != nil || list.Configured || len(list.Recoveries) != 0 {
-			t.Fatalf("ListRecoveries = %+v, %v", list, err)
-		}
-		if _, err := r.svc.RestoreRecovery(ctx, "alpha-20231114T222320Z-0123abcd.heracles-recovery.tar.gz", "x"); !errors.Is(err, ErrRecoveryNotFound) {
-			t.Fatalf("RestoreRecovery without a recovery directory = %v", err)
-		}
-		if !r.status("alpha").Linked {
-			t.Fatal("the failed unlink removed the Git storage")
-		}
-	})
-	t.Run("unwritable", func(t *testing.T) {
-		r := newRemovalFixture(t)
-		if err := os.Chmod(r.cfg.VCS.RecoveryDir, 0o500); err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = os.Chmod(r.cfg.VCS.RecoveryDir, 0o700) }()
-		rep := r.inspect("alpha")
-		if _, err := r.library().Delete(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRecoveryFailed) {
-			t.Fatalf("Delete into an unwritable directory = %v", err)
-		}
-		if st := r.status("alpha"); !st.Linked || st.Current.Hash != r.side {
-			t.Fatal("the failed delete removed something")
-		}
-	})
-	t.Run("running", func(t *testing.T) {
-		r := newRemovalFixture(t)
-		rep := r.inspect("alpha")
-		r.running.running["alpha"] = true
-		if _, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrDeployActive) {
-			t.Fatalf("UnlinkScenario of a running scenario = %v", err)
-		}
-		if len(r.recoveries()) != 0 {
-			t.Fatal("a refused unlink wrote a recovery")
-		}
-	})
-}
-
-func TestADamagedRecoveryRestoresNothing(t *testing.T) {
-	ctx := context.Background()
+func TestUnlinkOfARunningScenarioIsRefused(t *testing.T) {
 	r := newRemovalFixture(t)
 	rep := r.inspect("alpha")
-	res, err := r.svc.UnlinkScenario(ctx, "alpha", rep.Revision, rep.Token, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(r.cfg.VCS.RecoveryDir, res.Recovery)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data[len(data)/2] ^= 0xff
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.svc.RestoreRecovery(ctx, res.Recovery, "broken"); !errors.Is(err, ErrRecoveryCorrupt) {
-		t.Fatalf("RestoreRecovery of a damaged archive = %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(r.root, "broken")); !os.IsNotExist(err) {
-		t.Fatalf("a damaged restore left a scenario: %v", err)
+	r.running.running["alpha"] = true
+	if _, err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrDeployActive) {
+		t.Fatalf("UnlinkScenario of a running scenario = %v", err)
 	}
 }
 
-func TestRecoveryOfALocalLinkWorksWithoutGitHub(t *testing.T) {
-	ctx := context.Background()
+func TestInspectRemovalOfALocalLink(t *testing.T) {
 	f := newFixture(t)
 	path, head := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	rep := f.inspect("plant")
 	if !rep.Linked || rep.Remote != nil || rep.RemotePending || len(rep.Branches) != 1 || rep.Branches[0].Head != head {
 		t.Fatalf("report of a local link = %+v", rep)
-	}
-	res, err := f.svc.UnlinkScenario(ctx, "plant", rep.Revision, rep.Token, "")
-	if err != nil {
-		t.Fatalf("UnlinkScenario: %v", err)
-	}
-	restored, err := f.svc.RestoreRecovery(ctx, res.Recovery, "copy")
-	if err != nil || restored.Binding.SourceRepository != path || restored.Binding.Remote.IsSet() {
-		t.Fatalf("RestoreRecovery = %+v, %v", restored, err)
-	}
-	if st := f.status("copy"); st.Current.Hash != head || len(st.Changes) != 0 {
-		t.Fatalf("restored status = %+v", st)
 	}
 }
 
@@ -444,7 +332,7 @@ func TestAnEditingSessionElsewhereRefusesEveryRemoval(t *testing.T) {
 			if err != nil || len(rep.Sessions) != 1 || rep.Sessions[0].Requester || !rep.Sessions[0].Blocks() || rep.Token == "" {
 				t.Fatalf("InspectRemoval = %+v, %v", rep, err)
 			}
-			if _, err := lib.Delete(ctx, id, rep.Revision, rep.Token, ""); !errors.Is(err, ErrEditingInProgress) {
+			if err := lib.Delete(ctx, id, rep.Revision, rep.Token, ""); !errors.Is(err, ErrEditingInProgress) {
 				t.Fatalf("Delete with a session open elsewhere = %v", err)
 			}
 			if linked {
@@ -454,10 +342,10 @@ func TestAnEditingSessionElsewhereRefusesEveryRemoval(t *testing.T) {
 			}
 			// Nor does naming another session as one's own help: the open one
 			// still blocks.
-			if _, err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-bbbbbbbb"); !errors.Is(err, ErrEditingInProgress) {
+			if err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-bbbbbbbb"); !errors.Is(err, ErrEditingInProgress) {
 				t.Fatalf("Delete as an unrelated session = %v", err)
 			}
-			if len(f.recoveries()) != 0 {
+			if len(f.trash()) != 0 {
 				t.Fatal("a refused removal wrote a recovery")
 			}
 			if _, err := os.Stat(f.src(id, "scenario.yaml")); err != nil {
@@ -472,7 +360,7 @@ func TestAnEditingSessionElsewhereRefusesEveryRemoval(t *testing.T) {
 			if err != nil || !rep.Sessions[0].Requester || !rep.Sessions[0].Blocks() {
 				t.Fatalf("InspectRemoval as the dirty session = %+v, %v", rep, err)
 			}
-			if _, err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-aaaaaaaa"); !errors.Is(err, ErrEditingInProgress) {
+			if err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-aaaaaaaa"); !errors.Is(err, ErrEditingInProgress) {
 				t.Fatalf("Delete from the session with unsaved work = %v", err)
 			}
 			if _, err := f.editing.Update(ctx, id, "tab-aaaaaaaa", 2, cleanWork); err != nil {
@@ -480,14 +368,14 @@ func TestAnEditingSessionElsewhereRefusesEveryRemoval(t *testing.T) {
 			}
 			// The report changed since the summary: its token is stale, whatever
 			// the session now says.
-			if _, err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-aaaaaaaa"); !errors.Is(err, ErrRemovalStale) {
+			if err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-aaaaaaaa"); !errors.Is(err, ErrRemovalStale) {
 				t.Fatalf("Delete with the token of an earlier report = %v", err)
 			}
 			rep, err = f.svc.InspectRemoval(ctx, id, "tab-aaaaaaaa")
 			if err != nil || rep.Sessions[0].Blocks() {
 				t.Fatalf("InspectRemoval as the clean session = %+v, %v", rep, err)
 			}
-			if _, err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-aaaaaaaa"); err != nil {
+			if err := lib.Delete(ctx, id, rep.Revision, rep.Token, "tab-aaaaaaaa"); err != nil {
 				t.Fatalf("Delete from the clean session = %v", err)
 			}
 			if _, err := os.Stat(filepath.Join(f.root, id)); !os.IsNotExist(err) {
@@ -514,22 +402,22 @@ func TestASessionOpenedAfterTheSummaryInvalidatesIt(t *testing.T) {
 	// refuses the removal; once it closes, the old token no longer fits the
 	// state the summary showed either way.
 	f.open("plain", cleanWork)
-	if _, err := lib.Delete(ctx, "plain", rep.Revision, rep.Token, ""); !errors.Is(err, ErrEditingInProgress) {
+	if err := lib.Delete(ctx, "plain", rep.Revision, rep.Token, ""); !errors.Is(err, ErrEditingInProgress) {
 		t.Fatalf("Delete after an editor opened = %v", err)
 	}
 	if err := f.editing.Close(ctx, "plain", "tab-aaaaaaaa"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lib.Delete(ctx, "plain", rep.Revision, rep.Token, ""); err != nil {
+	if err := lib.Delete(ctx, "plain", rep.Revision, rep.Token, ""); err != nil {
 		t.Fatalf("Delete with the summary's token once the editor closed = %v", err)
 	}
 	// A plain scenario needs no token at all, but a wrong one is refused.
 	writeFile(t, f.src("other", "scenario.yaml"), "id: other\nnodes: []\n")
 	other := f.inspect("other")
-	if _, err := lib.Delete(ctx, "other", other.Revision, "not-the-token", ""); !errors.Is(err, ErrRemovalStale) {
+	if err := lib.Delete(ctx, "other", other.Revision, "not-the-token", ""); !errors.Is(err, ErrRemovalStale) {
 		t.Fatalf("Delete with a wrong token = %v", err)
 	}
-	if _, err := lib.Delete(ctx, "other", other.Revision, "", ""); err != nil {
+	if err := lib.Delete(ctx, "other", other.Revision, "", ""); err != nil {
 		t.Fatalf("Delete without a token = %v", err)
 	}
 }
@@ -547,7 +435,7 @@ func TestAnUnreachableSessionBlocksUntilReleasedExplicitly(t *testing.T) {
 	if len(rep.Sessions) != 1 || rep.Sessions[0].Reachable || !rep.Sessions[0].Blocks() {
 		t.Fatalf("report with a silent session = %+v", rep.Sessions)
 	}
-	if _, err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrEditingInProgress) {
+	if err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrEditingInProgress) {
 		t.Fatalf("Delete with a silent session = %v", err)
 	}
 	// The explicit release, at the generation seen, then the removal with a
@@ -555,14 +443,14 @@ func TestAnUnreachableSessionBlocksUntilReleasedExplicitly(t *testing.T) {
 	if err := f.editing.Release(ctx, "alpha", "tab-aaaaaaaa", rep.Sessions[0].Generation); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
-	if _, err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRemovalStale) {
+	if err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRemovalStale) {
 		t.Fatalf("Delete with the summary from before the release = %v", err)
 	}
 	rep = f.inspect("alpha")
 	if len(rep.Sessions) != 0 {
 		t.Fatalf("sessions after the release = %+v", rep.Sessions)
 	}
-	if _, err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, ""); err != nil {
+	if err := lib.Delete(ctx, "alpha", rep.Revision, rep.Token, ""); err != nil {
 		t.Fatalf("Delete after the release = %v", err)
 	}
 }
@@ -577,7 +465,7 @@ func TestOtherScenariosSessionsNeverBlock(t *testing.T) {
 	if len(rep.Sessions) != 0 {
 		t.Fatalf("sessions of another scenario shown: %+v", rep.Sessions)
 	}
-	if _, err := f.library().Delete(ctx, "two", rep.Revision, rep.Token, ""); err != nil {
+	if err := f.library().Delete(ctx, "two", rep.Revision, rep.Token, ""); err != nil {
 		t.Fatalf("Delete of a scenario without sessions = %v", err)
 	}
 	if got := f.inspect("one"); len(got.Sessions) != 1 {

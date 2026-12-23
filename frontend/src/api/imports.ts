@@ -1,24 +1,10 @@
 import { timestampDate } from '@bufbuild/protobuf/wkt';
-import type { ImportCalls, RecoveryArchive, Replacement } from '../features/scenarios/dialogs/repositories';
-import { vcsClient } from './client';
+import type { ImportCalls, Replacement } from '../features/scenarios/dialogs/repositories';
+import { managementClient, vcsClient } from './client';
 import { call } from './errors';
 import { withSession } from './github';
-import type { Recovery } from './generated/heracles/v1/vcs_pb';
 import { uploadFile } from './upload';
 import { repositoryBrowse } from './vcs';
-
-/** A recovery archive as the restore dialog lists it. */
-export function recoveryFromWire(r: Recovery): RecoveryArchive {
-  return {
-    name: r.name,
-    scenario: r.scenario || r.name,
-    reason: r.reason,
-    createdAt: r.createdAt ? timestampDate(r.createdAt) : new Date(0),
-    sizeBytes: Number(r.size),
-    branches: r.branches.length,
-    damaged: r.damaged,
-  };
-}
 
 /** The confirmation of an occupied id, as the wire names it; none means never overwrite. */
 function replacement(r: Replacement | undefined) {
@@ -55,14 +41,21 @@ export const importsApi: ImportCalls = {
         );
       }),
     ),
-  recoveries: () =>
-    call(async () => {
-      const r = await vcsClient.listRecoveries({});
-      return { configured: r.configured, archives: r.recoveries.map(recoveryFromWire) };
-    }),
+  trash: () =>
+    call(async () =>
+      (await managementClient.listTrash({})).scenarios.map((t) => ({
+        name: t.name,
+        scenario: t.scenarioId,
+        deletedAt: t.deletedAt ? timestampDate(t.deletedAt) : new Date(0),
+      })),
+    ),
   restore: (name, id) =>
     call(async () => {
-      await vcsClient.restoreRecovery({ name, scenarioId: id });
+      await managementClient.restoreFromTrash({ name, scenarioId: id });
+    }),
+  purge: (name) =>
+    call(async () => {
+      await managementClient.purgeFromTrash({ name });
     }),
   browse: repositoryBrowse(),
 };

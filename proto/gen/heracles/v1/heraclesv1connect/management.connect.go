@@ -85,6 +85,15 @@ const (
 	// ManagementServiceDeleteProcedure is the fully-qualified name of the ManagementService's Delete
 	// RPC.
 	ManagementServiceDeleteProcedure = "/heracles.v1.ManagementService/Delete"
+	// ManagementServiceListTrashProcedure is the fully-qualified name of the ManagementService's
+	// ListTrash RPC.
+	ManagementServiceListTrashProcedure = "/heracles.v1.ManagementService/ListTrash"
+	// ManagementServiceRestoreFromTrashProcedure is the fully-qualified name of the ManagementService's
+	// RestoreFromTrash RPC.
+	ManagementServiceRestoreFromTrashProcedure = "/heracles.v1.ManagementService/RestoreFromTrash"
+	// ManagementServicePurgeFromTrashProcedure is the fully-qualified name of the ManagementService's
+	// PurgeFromTrash RPC.
+	ManagementServicePurgeFromTrashProcedure = "/heracles.v1.ManagementService/PurgeFromTrash"
 	// ManagementServiceUpdateMetadataProcedure is the fully-qualified name of the ManagementService's
 	// UpdateMetadata RPC.
 	ManagementServiceUpdateMetadataProcedure = "/heracles.v1.ManagementService/UpdateMetadata"
@@ -216,7 +225,17 @@ type ManagementServiceClient interface {
 	// is refused with FAILED_PRECONDITION and a VersionControlError
 	// HISTORY_LOSS_UNACKNOWLEDGED detail, so consenting to the delete and
 	// consenting to losing commits are two distinct acts.
+	//
+	// The scenario moves to the trash, whole: sources, stored secrets, local
+	// history and recorded runs.
 	Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error)
+	// ListTrash lists the deleted scenarios, newest first.
+	ListTrash(context.Context, *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error)
+	// RestoreFromTrash brings a deleted scenario back, whole, under an id that
+	// must be free (ALREADY_EXISTS). NOT_FOUND when the trash has no such name.
+	RestoreFromTrash(context.Context, *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error)
+	// PurgeFromTrash removes a deleted scenario for good.
+	PurgeFromTrash(context.Context, *connect.Request[v1.PurgeFromTrashRequest]) (*connect.Response[v1.PurgeFromTrashResponse], error)
 	// UpdateMetadata replaces a scenario's description and icon,
 	// leaving its id, name, and topology untouched. It is atomic: a scenario
 	// that fails validation is left as it was.
@@ -431,6 +450,24 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(managementServiceMethods.ByName("Delete")),
 			connect.WithClientOptions(opts...),
 		),
+		listTrash: connect.NewClient[v1.ListTrashRequest, v1.ListTrashResponse](
+			httpClient,
+			baseURL+ManagementServiceListTrashProcedure,
+			connect.WithSchema(managementServiceMethods.ByName("ListTrash")),
+			connect.WithClientOptions(opts...),
+		),
+		restoreFromTrash: connect.NewClient[v1.RestoreFromTrashRequest, v1.RestoreFromTrashResponse](
+			httpClient,
+			baseURL+ManagementServiceRestoreFromTrashProcedure,
+			connect.WithSchema(managementServiceMethods.ByName("RestoreFromTrash")),
+			connect.WithClientOptions(opts...),
+		),
+		purgeFromTrash: connect.NewClient[v1.PurgeFromTrashRequest, v1.PurgeFromTrashResponse](
+			httpClient,
+			baseURL+ManagementServicePurgeFromTrashProcedure,
+			connect.WithSchema(managementServiceMethods.ByName("PurgeFromTrash")),
+			connect.WithClientOptions(opts...),
+		),
 		updateMetadata: connect.NewClient[v1.UpdateMetadataRequest, v1.UpdateMetadataResponse](
 			httpClient,
 			baseURL+ManagementServiceUpdateMetadataProcedure,
@@ -579,6 +616,9 @@ type managementServiceClient struct {
 	putTopology           *connect.Client[v1.PutTopologyRequest, v1.PutTopologyResponse]
 	previewNetworkScript  *connect.Client[v1.PreviewNetworkScriptRequest, v1.PreviewNetworkScriptResponse]
 	delete                *connect.Client[v1.DeleteRequest, v1.DeleteResponse]
+	listTrash             *connect.Client[v1.ListTrashRequest, v1.ListTrashResponse]
+	restoreFromTrash      *connect.Client[v1.RestoreFromTrashRequest, v1.RestoreFromTrashResponse]
+	purgeFromTrash        *connect.Client[v1.PurgeFromTrashRequest, v1.PurgeFromTrashResponse]
 	updateMetadata        *connect.Client[v1.UpdateMetadataRequest, v1.UpdateMetadataResponse]
 	watchScenario         *connect.Client[v1.WatchScenarioRequest, v1.ScenarioChangedEvent]
 	listNodeTypes         *connect.Client[v1.ListNodeTypesRequest, v1.ListNodeTypesResponse]
@@ -656,6 +696,21 @@ func (c *managementServiceClient) PreviewNetworkScript(ctx context.Context, req 
 // Delete calls heracles.v1.ManagementService.Delete.
 func (c *managementServiceClient) Delete(ctx context.Context, req *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error) {
 	return c.delete.CallUnary(ctx, req)
+}
+
+// ListTrash calls heracles.v1.ManagementService.ListTrash.
+func (c *managementServiceClient) ListTrash(ctx context.Context, req *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error) {
+	return c.listTrash.CallUnary(ctx, req)
+}
+
+// RestoreFromTrash calls heracles.v1.ManagementService.RestoreFromTrash.
+func (c *managementServiceClient) RestoreFromTrash(ctx context.Context, req *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error) {
+	return c.restoreFromTrash.CallUnary(ctx, req)
+}
+
+// PurgeFromTrash calls heracles.v1.ManagementService.PurgeFromTrash.
+func (c *managementServiceClient) PurgeFromTrash(ctx context.Context, req *connect.Request[v1.PurgeFromTrashRequest]) (*connect.Response[v1.PurgeFromTrashResponse], error) {
+	return c.purgeFromTrash.CallUnary(ctx, req)
 }
 
 // UpdateMetadata calls heracles.v1.ManagementService.UpdateMetadata.
@@ -831,7 +886,17 @@ type ManagementServiceHandler interface {
 	// is refused with FAILED_PRECONDITION and a VersionControlError
 	// HISTORY_LOSS_UNACKNOWLEDGED detail, so consenting to the delete and
 	// consenting to losing commits are two distinct acts.
+	//
+	// The scenario moves to the trash, whole: sources, stored secrets, local
+	// history and recorded runs.
 	Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error)
+	// ListTrash lists the deleted scenarios, newest first.
+	ListTrash(context.Context, *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error)
+	// RestoreFromTrash brings a deleted scenario back, whole, under an id that
+	// must be free (ALREADY_EXISTS). NOT_FOUND when the trash has no such name.
+	RestoreFromTrash(context.Context, *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error)
+	// PurgeFromTrash removes a deleted scenario for good.
+	PurgeFromTrash(context.Context, *connect.Request[v1.PurgeFromTrashRequest]) (*connect.Response[v1.PurgeFromTrashResponse], error)
 	// UpdateMetadata replaces a scenario's description and icon,
 	// leaving its id, name, and topology untouched. It is atomic: a scenario
 	// that fails validation is left as it was.
@@ -1042,6 +1107,24 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 		connect.WithSchema(managementServiceMethods.ByName("Delete")),
 		connect.WithHandlerOptions(opts...),
 	)
+	managementServiceListTrashHandler := connect.NewUnaryHandler(
+		ManagementServiceListTrashProcedure,
+		svc.ListTrash,
+		connect.WithSchema(managementServiceMethods.ByName("ListTrash")),
+		connect.WithHandlerOptions(opts...),
+	)
+	managementServiceRestoreFromTrashHandler := connect.NewUnaryHandler(
+		ManagementServiceRestoreFromTrashProcedure,
+		svc.RestoreFromTrash,
+		connect.WithSchema(managementServiceMethods.ByName("RestoreFromTrash")),
+		connect.WithHandlerOptions(opts...),
+	)
+	managementServicePurgeFromTrashHandler := connect.NewUnaryHandler(
+		ManagementServicePurgeFromTrashProcedure,
+		svc.PurgeFromTrash,
+		connect.WithSchema(managementServiceMethods.ByName("PurgeFromTrash")),
+		connect.WithHandlerOptions(opts...),
+	)
 	managementServiceUpdateMetadataHandler := connect.NewUnaryHandler(
 		ManagementServiceUpdateMetadataProcedure,
 		svc.UpdateMetadata,
@@ -1198,6 +1281,12 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 			managementServicePreviewNetworkScriptHandler.ServeHTTP(w, r)
 		case ManagementServiceDeleteProcedure:
 			managementServiceDeleteHandler.ServeHTTP(w, r)
+		case ManagementServiceListTrashProcedure:
+			managementServiceListTrashHandler.ServeHTTP(w, r)
+		case ManagementServiceRestoreFromTrashProcedure:
+			managementServiceRestoreFromTrashHandler.ServeHTTP(w, r)
+		case ManagementServicePurgeFromTrashProcedure:
+			managementServicePurgeFromTrashHandler.ServeHTTP(w, r)
 		case ManagementServiceUpdateMetadataProcedure:
 			managementServiceUpdateMetadataHandler.ServeHTTP(w, r)
 		case ManagementServiceWatchScenarioProcedure:
@@ -1293,6 +1382,18 @@ func (UnimplementedManagementServiceHandler) PreviewNetworkScript(context.Contex
 
 func (UnimplementedManagementServiceHandler) Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.Delete is not implemented"))
+}
+
+func (UnimplementedManagementServiceHandler) ListTrash(context.Context, *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.ListTrash is not implemented"))
+}
+
+func (UnimplementedManagementServiceHandler) RestoreFromTrash(context.Context, *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.RestoreFromTrash is not implemented"))
+}
+
+func (UnimplementedManagementServiceHandler) PurgeFromTrash(context.Context, *connect.Request[v1.PurgeFromTrashRequest]) (*connect.Response[v1.PurgeFromTrashResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.PurgeFromTrash is not implemented"))
 }
 
 func (UnimplementedManagementServiceHandler) UpdateMetadata(context.Context, *connect.Request[v1.UpdateMetadataRequest]) (*connect.Response[v1.UpdateMetadataResponse], error) {

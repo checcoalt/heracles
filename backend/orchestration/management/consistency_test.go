@@ -54,7 +54,7 @@ func TestEveryMutationRequiresRevision(t *testing.T) {
 			_, err := o.RenameScenarioFile(ctx, "demo", "", "a.bin", "b.bin")
 			return err
 		},
-		"Delete": func() error { _, err := o.Delete(ctx, "demo", "", "", ""); return err },
+		"Delete": func() error { err := o.Delete(ctx, "demo", "", "", ""); return err },
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, sources.ErrRevisionRequired) {
@@ -92,7 +92,7 @@ func TestStaleTabCannotOverwrite(t *testing.T) {
 	if !strings.Contains(string(data), "from tab one") || strings.Contains(string(data), "from tab two") {
 		t.Fatalf("descriptor = %q, want only the first tab's write", data)
 	}
-	if _, err := o.Delete(ctx, "demo", seen, "", ""); !errors.Is(err, sources.ErrStaleRevision) {
+	if err := o.Delete(ctx, "demo", seen, "", ""); !errors.Is(err, sources.ErrStaleRevision) {
 		t.Fatalf("stale Delete = %v, want ErrStaleRevision", err)
 	}
 }
@@ -347,7 +347,7 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 			_, err := o.PutTopology(ctx, "demo", "any", scenariotest.Typed(schema.Topology{}))
 			return err
 		},
-		"Delete":         func() error { _, err := o.Delete(ctx, "demo", "any", "", ""); return err },
+		"Delete":         func() error { err := o.Delete(ctx, "demo", "any", "", ""); return err },
 		"UpdateMetadata": func() error { _, err := o.UpdateMetadata(ctx, "demo", "any", "d", "i"); return err },
 		"ListNodeTypes":  func() error { _, err := o.ListNodeTypes(ctx, ""); return err },
 		"WatchNodeTypes": func() error { _, err := o.WatchNodeTypes(ctx, ""); return err },
@@ -399,7 +399,7 @@ func TestMissingScenarioIsNotExist(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func() error{
 		"GetTopology":    func() error { _, _, err := o.GetTopology(ctx, "ghost"); return err },
-		"Delete":         func() error { _, err := o.Delete(ctx, "ghost", "any", "", ""); return err },
+		"Delete":         func() error { err := o.Delete(ctx, "ghost", "any", "", ""); return err },
 		"UpdateMetadata": func() error { _, err := o.UpdateMetadata(ctx, "ghost", "any", "d", "i"); return err },
 	}
 	for name, call := range calls {

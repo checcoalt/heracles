@@ -225,7 +225,7 @@ export function ExportDialog({
   );
 }
 
-/** Delete: what is lost first, then the id typed to confirm; a recovery archive is kept. */
+/** Delete: what is lost first, then the id typed to confirm; it goes to the trash. */
 export function DeleteDialog({
   open,
   onClose,
@@ -292,7 +292,7 @@ export function DeleteDialog({
       title={`Delete ${scenario.name}?`}
       size="md"
       busy={busy}
-      busyNote="Deleting and keeping a recovery archive."
+      busyNote="Moving it to the trash."
       footer={(close) => (
         <>
           <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
@@ -343,7 +343,7 @@ export function DeleteDialog({
         !failure && <Progress label="Checking what would be lost" />
       ) : (
         <>
-          <p className="sc-dialog-text">What is lost with it:</p>
+          <p className="sc-dialog-text">Not saved anywhere else:</p>
           <RiskList
             risks={risks}
             empty="Nothing beyond the scenario itself: no unsaved or unpublished work."
@@ -351,8 +351,7 @@ export function DeleteDialog({
         </>
       )}
       <p className="sc-dialog-text">
-        A recovery archive is kept in{' '}
-        <Identifier value={`~/.heracles/recoveries/${scenario.id}`} copy={false} />; restore it from Import.
+        It moves to the trash with everything it holds: restore it, or delete it permanently, from Import.
       </p>
       <TypeToConfirm
         id={scenario.id}

@@ -2,12 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 
 	"heracles/backend/logging"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // InspectRemoval reports what deleting or unlinking a scenario would put at
@@ -26,7 +26,6 @@ func (h *VersionControlHandler) InspectRemoval(ctx context.Context, req *connect
 		Linked:          r.Linked,
 		Uncommitted:     toProtoChanges(r.Uncommitted),
 		RemotePending:   r.RemotePending,
-		RecoveryDir:     r.RecoveryDir,
 		Token:           r.Token,
 		EditingSessions: toProtoEditingSessions(r.Sessions),
 	}
@@ -41,53 +40,26 @@ func (h *VersionControlHandler) InspectRemoval(ctx context.Context, req *connect
 	return connect.NewResponse(out), nil
 }
 
-// UnlinkScenario removes a scenario's Git storage after writing its
-// recovery archive.
+// UnlinkScenario removes a scenario's Git storage and keeps its sources.
 func (h *VersionControlHandler) UnlinkScenario(ctx context.Context, req *connect.Request[heraclesv1.UnlinkScenarioRequest]) (*connect.Response[heraclesv1.UnlinkScenarioResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	res, err := h.svc.UnlinkScenario(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken(), req.Msg.GetEditingSession())
+	revision, err := h.svc.UnlinkScenario(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken(), req.Msg.GetEditingSession())
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("scenario unlinked", "scenario_id", id, "recovery", res.Recovery)
-	return connect.NewResponse(&heraclesv1.UnlinkScenarioResponse{Revision: res.Revision, Recovery: res.Recovery}), nil
+	logging.FromContext(ctx, h.logger).Info("scenario unlinked", "scenario_id", id)
+	return connect.NewResponse(&heraclesv1.UnlinkScenarioResponse{Revision: revision}), nil
 }
 
-// ListRecoveries lists the recovery archives, newest first.
-func (h *VersionControlHandler) ListRecoveries(ctx context.Context, _ *connect.Request[heraclesv1.ListRecoveriesRequest]) (*connect.Response[heraclesv1.ListRecoveriesResponse], error) {
-	list, err := h.svc.ListRecoveries(ctx)
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	out := &heraclesv1.ListRecoveriesResponse{Configured: list.Configured}
-	for _, r := range list.Recoveries {
-		rec := &heraclesv1.Recovery{
-			Name: r.Name, Size: r.Size, Scenario: r.Scenario, Reason: r.Reason, Revision: r.Revision, Damaged: r.Damaged,
-		}
-		if !r.CreatedAt.IsZero() {
-			rec.CreatedAt = timestamppb.New(r.CreatedAt)
-		}
-		for _, b := range r.Branches {
-			rec.Branches = append(rec.Branches, &heraclesv1.Branch{Name: b.Name, Commit: b.Head})
-		}
-		out.Recoveries = append(out.Recoveries, rec)
-	}
-	return connect.NewResponse(out), nil
+// ListRecoveries is deprecated: ManagementHandler.ListTrash replaces it.
+func (h *VersionControlHandler) ListRecoveries(context.Context, *connect.Request[heraclesv1.ListRecoveriesRequest]) (*connect.Response[heraclesv1.ListRecoveriesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("deleted scenarios are listed by ManagementService.ListTrash"))
 }
 
-// RestoreRecovery brings a saved scenario back under a new id.
-func (h *VersionControlHandler) RestoreRecovery(ctx context.Context, req *connect.Request[heraclesv1.RestoreRecoveryRequest]) (*connect.Response[heraclesv1.RestoreRecoveryResponse], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	res, err := h.svc.RestoreRecovery(ctx, req.Msg.GetName(), id)
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	logging.FromContext(ctx, h.logger).Info("scenario restored from recovery", "scenario_id", id, "recovery", req.Msg.GetName())
-	return connect.NewResponse(&heraclesv1.RestoreRecoveryResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
+// RestoreRecovery is deprecated: ManagementHandler.RestoreFromTrash replaces it.
+func (h *VersionControlHandler) RestoreRecovery(context.Context, *connect.Request[heraclesv1.RestoreRecoveryRequest]) (*connect.Response[heraclesv1.RestoreRecoveryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("deleted scenarios are restored by ManagementService.RestoreFromTrash"))
 }

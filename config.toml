@@ -118,7 +118,7 @@ pull_always = false
 
 [wireless]
 # Written by the server. A home's config (~/.heracles) gets a relative value
-# resolved under the home, like the vcs recovery directory; with -config a
+# resolved under the home, like the vcs repository roots; with -config a
 # relative path is the working directory's.
 work_dir = "var/wireless"
 daemon_stop_timeout = "3s"
@@ -173,7 +173,6 @@ preparation_ttl = "15m"
 preparation_max = 8
 commit_message_max_bytes = 65536
 history_page_size = 50
-recovery_dir = "var/recovery"
 
 [github]
 enabled = true

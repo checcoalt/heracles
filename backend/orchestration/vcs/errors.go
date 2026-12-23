@@ -173,13 +173,6 @@ var (
 	// ErrRemovalStale is returned when the scenario changed since the
 	// removal summary the client confirms.
 	ErrRemovalStale = errors.New("the scenario changed since its removal summary was read")
-	// ErrRecoveryFailed is returned when the recovery archive could not be
-	// written or verified: nothing was removed.
-	ErrRecoveryFailed = errors.New("the recovery archive could not be written; nothing was removed")
-	// ErrRecoveryCorrupt is storage.ErrRecoveryCorrupt.
-	ErrRecoveryCorrupt = storage.ErrRecoveryCorrupt
-	// ErrRecoveryNotFound is storage.ErrRecoveryNotFound.
-	ErrRecoveryNotFound = storage.ErrRecoveryNotFound
 )
 
 // RemoteRateLimitedError is a GitHub rate limit with the wait it asks for.

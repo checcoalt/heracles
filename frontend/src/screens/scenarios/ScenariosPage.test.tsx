@@ -120,7 +120,7 @@ describe('ScenariosPage', { timeout: 20_000 }, () => {
     await userEvent.click(within(menu).getByRole('menuitem', { name: /Delete/, hidden: true }));
     const dialog = await screen.findByRole('dialog');
     const del = await within(dialog).findByRole('button', { name: 'Delete scenario' }, { timeout: 10_000 });
-    await screen.findByText(/What is lost with it/, {}, { timeout: 10_000 });
+    await screen.findByText(/Not saved anywhere else/, {}, { timeout: 10_000 });
     await userEvent.click(del);
     expect(within(dialog).getByText(/exactly, to confirm/)).toBeTruthy();
     await userEvent.type(within(dialog).getByLabelText(`Type ${first.id} to confirm`), first.id);

@@ -317,17 +317,18 @@ func TestAllowedOriginSet(t *testing.T) {
 	}
 }
 
-// TestRetiredGitHubKeysAreIgnored checks a home written before the pull
-// request listing became one page still loads.
-func TestRetiredGitHubKeysAreIgnored(t *testing.T) {
+// TestRetiredKeysAreIgnored checks a home that still sets keys no longer
+// read loads.
+func TestRetiredKeysAreIgnored(t *testing.T) {
 	text, err := os.ReadFile("../../config.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const key = "remote_message_max_bytes = 512\n"
 	older := strings.Replace(string(text), key, key+"pull_request_page_size = 100\npull_request_max_pages = 10\n", 1)
-	if older == string(text) {
-		t.Fatal("the repository config.toml has no remote_message_max_bytes")
+	older = strings.Replace(older, "[vcs]\n", "[vcs]\nrecovery_dir = \"var/recovery\"\n", 1)
+	if strings.Count(older, "\n") != strings.Count(string(text), "\n")+3 {
+		t.Fatal("the retired keys were not added to the repository config.toml")
 	}
 	if _, err := Parse([]byte(older)); err != nil {
 		t.Fatalf("Parse() = %v", err)

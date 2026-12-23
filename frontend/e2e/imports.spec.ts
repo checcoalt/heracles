@@ -119,24 +119,15 @@ test('Import an archive uploads it in slices and commits the upload', async ({ p
   ]);
 });
 
-test('Restore lists the recovery archives and restores one under a new id', async ({ page }) => {
+test('Restore lists the deleted scenarios and restores one under a free id', async ({ page }) => {
   let sent: unknown;
+  const name = 'ospf-lab-20261211T101500Z-0123abcd';
   await standInBackend(page, {
     'GitHubService/GetSession': SESSION,
-    'VersionControlService/ListRecoveries': {
-      configured: true,
-      recoveries: [
-        {
-          name: 'ospf-lab-20261211T101500Z.tar.gz',
-          size: '3200000',
-          scenario: 'ospf-lab',
-          reason: 'delete',
-          createdAt: '2026-12-11T10:15:00Z',
-          branches: [{ name: 'main' }],
-        },
-      ],
+    'ManagementService/ListTrash': {
+      scenarios: [{ name, scenarioId: 'ospf-lab', deletedAt: '2026-12-11T10:15:00Z' }],
     },
-    'VersionControlService/RestoreRecovery': {
+    'ManagementService/RestoreFromTrash': {
       fromBody: (body) => {
         sent = body;
         return { revision: 'r1' };
@@ -148,9 +139,9 @@ test('Restore lists the recovery archives and restores one under a new id', asyn
   await page.getByRole('menuitem', { name: /Restore a deleted scenario/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Restore a deleted scenario' });
   await expect(dialog.getByRole('radio', { name: /ospf-lab/ })).toBeChecked();
-  // ospf-lab is still taken in the list: an archive is restored under a new id.
+  // ospf-lab is taken again in the list: it comes back under another id.
   await dialog.getByRole('textbox', { name: 'Id' }).fill('ospf-lab-2');
   await dialog.getByRole('button', { name: 'Restore' }).click();
   await expect(toast(page, 'Imported ospf-lab-2 as ospf-lab-2.')).toBeVisible();
-  expect(sent).toEqual({ name: 'ospf-lab-20261211T101500Z.tar.gz', scenarioId: 'ospf-lab-2' });
+  expect(sent).toEqual({ name, scenarioId: 'ospf-lab-2' });
 });

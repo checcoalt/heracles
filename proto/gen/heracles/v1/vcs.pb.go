@@ -596,11 +596,17 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING VersionControlReason = 52
 	// The scenario changed since its removal summary: inspect again.
 	VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE VersionControlReason = 53
-	// The recovery archive could not be written; nothing was removed.
+	// No longer sent.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_FAILED VersionControlReason = 54
-	// The recovery archive is damaged.
+	// No longer sent.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_CORRUPT VersionControlReason = 55
-	// No such recovery archive.
+	// No longer sent.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND VersionControlReason = 56
 	// An editing session other than the caller's is open on the scenario, or
 	// the caller's own reports unsaved work (editing.proto): nothing is
@@ -1271,7 +1277,9 @@ type ImportScenarioResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	Binding  *Binding               `protobuf:"bytes,2,opt,name=binding,proto3" json:"binding,omitempty"`
-	// recovery names the archive kept before replacing a linked scenario.
+	// recovery is no longer sent: a replaced scenario moves to the trash.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	Recovery      string `protobuf:"bytes,3,opt,name=recovery,proto3" json:"recovery,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1321,6 +1329,7 @@ func (x *ImportScenarioResponse) GetBinding() *Binding {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *ImportScenarioResponse) GetRecovery() string {
 	if x != nil {
 		return x.Recovery
@@ -5603,8 +5612,7 @@ func (x *RemovalBranch) GetBase() bool {
 type RemovalReport struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// linked is false for a scenario without Git storage: no token, no
-	// recovery.
+	// linked is false for a scenario without Git storage: no token.
 	Linked      bool             `protobuf:"varint,2,opt,name=linked,proto3" json:"linked,omitempty"`
 	Uncommitted []*Change        `protobuf:"bytes,3,rep,name=uncommitted,proto3" json:"uncommitted,omitempty"`
 	Branches    []*RemovalBranch `protobuf:"bytes,4,rep,name=branches,proto3" json:"branches,omitempty"`
@@ -5615,8 +5623,9 @@ type RemovalReport struct {
 	// remote_pending: a push or a pull request being sent
 	// refuses the removal.
 	RemotePending bool `protobuf:"varint,6,opt,name=remote_pending,json=remotePending,proto3" json:"remote_pending,omitempty"`
-	// recovery_dir is where the recovery archive goes; empty when none is
-	// configured, which refuses the removal.
+	// recovery_dir is no longer sent.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	RecoveryDir string `protobuf:"bytes,7,opt,name=recovery_dir,json=recoveryDir,proto3" json:"recovery_dir,omitempty"`
 	// token confirms this state to the removal; present for every scenario,
 	// linked or not, since it covers the editing sessions too.
@@ -5701,6 +5710,7 @@ func (x *RemovalReport) GetRemotePending() bool {
 	return false
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *RemovalReport) GetRecoveryDir() string {
 	if x != nil {
 		return x.RecoveryDir
@@ -5796,7 +5806,9 @@ func (x *UnlinkScenarioRequest) GetEditingSession() string {
 type UnlinkScenarioResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// recovery names the archive written first.
+	// recovery is no longer sent.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 	Recovery      string `protobuf:"bytes,2,opt,name=recovery,proto3" json:"recovery,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5839,6 +5851,7 @@ func (x *UnlinkScenarioResponse) GetRevision() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
 func (x *UnlinkScenarioResponse) GetRecovery() string {
 	if x != nil {
 		return x.Recovery
@@ -6174,11 +6187,11 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\rscenario_path\x18\x03 \x01(\tR\fscenarioPath\x12\x1f\n" +
 	"\vscenario_id\x18\x04 \x01(\tR\n" +
 	"scenarioId\x12@\n" +
-	"\vreplacement\x18\x05 \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"\x80\x01\n" +
+	"\vreplacement\x18\x05 \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"\x84\x01\n" +
 	"\x16ImportScenarioResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12.\n" +
-	"\abinding\x18\x02 \x01(\v2\x14.heracles.v1.BindingR\abinding\x12\x1a\n" +
-	"\brecovery\x18\x03 \x01(\tR\brecovery\"\xc9\x01\n" +
+	"\abinding\x18\x02 \x01(\v2\x14.heracles.v1.BindingR\abinding\x12\x1e\n" +
+	"\brecovery\x18\x03 \x01(\tB\x02\x18\x01R\brecovery\"\xc9\x01\n" +
 	"\x13LinkScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +
@@ -6551,15 +6564,15 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\vunpublished\x18\x03 \x01(\x05R\vunpublished\x12\x16\n" +
 	"\x06capped\x18\x04 \x01(\bR\x06capped\x12\x1a\n" +
 	"\bselected\x18\x05 \x01(\bR\bselected\x12\x12\n" +
-	"\x04base\x18\x06 \x01(\bR\x04base\"\x8d\x03\n" +
+	"\x04base\x18\x06 \x01(\bR\x04base\"\x91\x03\n" +
 	"\rRemovalReport\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
 	"\x06linked\x18\x02 \x01(\bR\x06linked\x125\n" +
 	"\vuncommitted\x18\x03 \x03(\v2\x13.heracles.v1.ChangeR\vuncommitted\x126\n" +
 	"\bbranches\x18\x04 \x03(\v2\x1a.heracles.v1.RemovalBranchR\bbranches\x121\n" +
 	"\x06remote\x18\x05 \x01(\v2\x19.heracles.v1.RemoteStatusR\x06remote\x12%\n" +
-	"\x0eremote_pending\x18\x06 \x01(\bR\rremotePending\x12!\n" +
-	"\frecovery_dir\x18\a \x01(\tR\vrecoveryDir\x12\x14\n" +
+	"\x0eremote_pending\x18\x06 \x01(\bR\rremotePending\x12%\n" +
+	"\frecovery_dir\x18\a \x01(\tB\x02\x18\x01R\vrecoveryDir\x12\x14\n" +
 	"\x05token\x18\b \x01(\tR\x05token\x12F\n" +
 	"\x10editing_sessions\x18\t \x03(\v2\x1b.heracles.v1.EditingSessionR\x0feditingSessions\"\xb3\x01\n" +
 	"\x15UnlinkScenarioRequest\x12\x1f\n" +
@@ -6567,10 +6580,10 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"scenarioId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12#\n" +
 	"\rremoval_token\x18\x03 \x01(\tR\fremovalToken\x12'\n" +
-	"\x0fediting_session\x18\x04 \x01(\tR\x0eeditingSession\"P\n" +
+	"\x0fediting_session\x18\x04 \x01(\tR\x0eeditingSession\"T\n" +
 	"\x16UnlinkScenarioResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\x12\x1a\n" +
-	"\brecovery\x18\x02 \x01(\tR\brecovery\"\x17\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\x12\x1e\n" +
+	"\brecovery\x18\x02 \x01(\tB\x02\x18\x01R\brecovery\"\x17\n" +
 	"\x15ListRecoveriesRequest\"\x88\x02\n" +
 	"\bRecovery\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
@@ -6634,7 +6647,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\x1aUPDATE_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18UPDATE_OUTCOME_UNCHANGED\x10\x01\x12 \n" +
 	"\x1cUPDATE_OUTCOME_ALREADY_AHEAD\x10\x02\x12!\n" +
-	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xc7\x15\n" +
+	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xd3\x15\n" +
 	"\x14VersionControlReason\x12&\n" +
 	"\"VERSION_CONTROL_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!VERSION_CONTROL_REASON_NOT_LINKED\x10\x01\x12)\n" +
@@ -6690,10 +6703,10 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	",VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED\x102\x12/\n" +
 	"+VERSION_CONTROL_REASON_PULL_REQUEST_INVALID\x103\x123\n" +
 	"/VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING\x104\x12(\n" +
-	"$VERSION_CONTROL_REASON_REMOVAL_STALE\x105\x12*\n" +
-	"&VERSION_CONTROL_REASON_RECOVERY_FAILED\x106\x12+\n" +
-	"'VERSION_CONTROL_REASON_RECOVERY_CORRUPT\x107\x12-\n" +
-	")VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND\x108\x12.\n" +
+	"$VERSION_CONTROL_REASON_REMOVAL_STALE\x105\x12.\n" +
+	"&VERSION_CONTROL_REASON_RECOVERY_FAILED\x106\x1a\x02\b\x01\x12/\n" +
+	"'VERSION_CONTROL_REASON_RECOVERY_CORRUPT\x107\x1a\x02\b\x01\x121\n" +
+	")VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND\x108\x1a\x02\b\x01\x12.\n" +
 	"*VERSION_CONTROL_REASON_EDITING_IN_PROGRESS\x109\x12+\n" +
 	"'VERSION_CONTROL_REASON_BRANCH_PROTECTED\x10:\x12)\n" +
 	"%VERSION_CONTROL_REASON_AUTHOR_INVALID\x10;*\xb7\x01\n" +
@@ -6707,7 +6720,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"$GIT_HUB_PULL_REQUEST_OUTCOME_CREATED\x10\x01\x12'\n" +
 	"#GIT_HUB_PULL_REQUEST_OUTCOME_REUSED\x10\x02\x120\n" +
 	"(GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED\x10\x03\x1a\x02\b\x01\x124\n" +
-	",GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING\x10\x04\x1a\x02\b\x012\x82\x15\n" +
+	",GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING\x10\x04\x1a\x02\b\x012\x8c\x15\n" +
 	"\x15VersionControlService\x12b\n" +
 	"\x11InspectRepository\x12%.heracles.v1.InspectRepositoryRequest\x1a&.heracles.v1.InspectRepositoryResponse\x12t\n" +
 	"\x17ListRepositoryScenarios\x12+.heracles.v1.ListRepositoryScenariosRequest\x1a,.heracles.v1.ListRepositoryScenariosResponse\x12Y\n" +
@@ -6737,9 +6750,9 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\x17CreateGitHubPullRequest\x12+.heracles.v1.CreateGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\x12w\n" +
 	"\x1aReconcileGitHubPullRequest\x12..heracles.v1.ReconcileGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\"\x03\x88\x02\x01\x12P\n" +
 	"\x0eInspectRemoval\x12\".heracles.v1.InspectRemovalRequest\x1a\x1a.heracles.v1.RemovalReport\x12Y\n" +
-	"\x0eUnlinkScenario\x12\".heracles.v1.UnlinkScenarioRequest\x1a#.heracles.v1.UnlinkScenarioResponse\x12Y\n" +
-	"\x0eListRecoveries\x12\".heracles.v1.ListRecoveriesRequest\x1a#.heracles.v1.ListRecoveriesResponse\x12\\\n" +
-	"\x0fRestoreRecovery\x12#.heracles.v1.RestoreRecoveryRequest\x1a$.heracles.v1.RestoreRecoveryResponseB\x93\x01\n" +
+	"\x0eUnlinkScenario\x12\".heracles.v1.UnlinkScenarioRequest\x1a#.heracles.v1.UnlinkScenarioResponse\x12^\n" +
+	"\x0eListRecoveries\x12\".heracles.v1.ListRecoveriesRequest\x1a#.heracles.v1.ListRecoveriesResponse\"\x03\x88\x02\x01\x12a\n" +
+	"\x0fRestoreRecovery\x12#.heracles.v1.RestoreRecoveryRequest\x1a$.heracles.v1.RestoreRecoveryResponse\"\x03\x88\x02\x01B\x93\x01\n" +
 	"\x0fcom.heracles.v1B\bVcsProtoP\x01Z)heracles/proto/gen/heracles/v1;heraclesv1\xa2\x02\x03HXX\xaa\x02\vHeracles.V1\xca\x02\vHeracles\\V1\xe2\x02\x17Heracles\\V1\\GPBMetadata\xea\x02\fHeracles::V1b\x06proto3"
 
 var (

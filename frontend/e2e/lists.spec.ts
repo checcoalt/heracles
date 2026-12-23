@@ -44,7 +44,6 @@ test('Scenarios deletes a scenario in the state the user confirmed', async ({ pa
       revision: 'r9',
       token: 'tok-1',
       linked: true,
-      recoveryDir: '/home/u/.heracles/recoveries',
       uncommitted: [{ path: 'src/topology.yaml' }],
     },
   });

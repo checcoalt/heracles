@@ -10,15 +10,14 @@ import {
   Skeleton,
   TextField,
 } from '../../../components';
-import { formatBytes } from '../../../format/bytes';
 import { errorMessage } from '../../../format/errorMessage';
+import { useResource } from '../../../hooks/useResource';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
 import { GitHubRepositoryFields, LocalRepositoryFields } from './RepositoryFields';
 import {
   scenarioName,
   type ImportCalls,
   type LocalSource,
-  type RecoveryArchive,
   type RemoteSource,
   type Replacement,
 } from './repositories';
@@ -135,7 +134,7 @@ function ImportIdField({ imp }: { imp: ImportId }) {
               {
                 value: 'replace',
                 label: `Replace ${imp.id}`,
-                description: 'The current scenario is deleted first; a recovery archive is kept.',
+                description: 'The current scenario moves to the trash.',
               },
             ]}
             value={imp.replace ? 'replace' : 'rename'}
@@ -436,102 +435,114 @@ export function ImportGitHubDialog({
   );
 }
 
-/** "Deleted 2 days ago, 2 branches, 3.2 MB": what the restore list says of an archive. */
-export function recoveryDescription(r: RecoveryArchive, now: Date): string {
-  const what = r.reason === 'unlink' ? 'Unlinked' : 'Deleted';
-  const branches = `${String(r.branches)} ${r.branches === 1 ? 'branch' : 'branches'}`;
-  return `${what} ${formatRelative(r.createdAt, now).toLowerCase()}, ${branches}, ${formatBytes(r.sizeBytes)}`;
-}
-
-/** Restore a deleted or unlinked scenario from its recovery archive, under a new id. */
+/**
+ * Restore a deleted scenario from the trash, whole, under a free id; or remove it from there for
+ * good, which asks once more.
+ */
 export function RestoreDialog({ open, onClose, taken, onImported, calls }: ImportProps) {
-  const [list, setList] = useState<{ configured: boolean; archives: readonly RecoveryArchive[] }>();
-  const [listError, setListError] = useState<string>();
-  const [archive, setArchive] = useState('');
+  const list = useResource(calls.trash);
+  const [picked, setPicked] = useState('');
+  const [purging, setPurging] = useState(false);
   const imp = useImportId(taken);
   const importing = useImporting();
+  const chosen = list.data?.find((t) => t.name === picked) ?? list.data?.[0];
   const suggest = imp.suggest;
+  const scenario = chosen?.scenario;
 
   useEffect(() => {
-    let live = true;
-    calls.recoveries().then(
-      (r) => {
-        if (!live) return;
-        setList(r);
-        const first = r.archives.find((a) => !a.damaged);
-        if (first) {
-          setArchive(first.name);
-          suggest(first.scenario);
-        }
-      },
-      (e: unknown) => {
-        if (live) setListError(errorMessage(e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-    // The list is read once per opening; `suggest` changes with every keystroke.
+    if (scenario) suggest(scenario);
+    // Only another choice changes the suggestion; `suggest` changes with every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calls]);
+  }, [scenario]);
 
-  const pick = (v: string) => {
-    setArchive(v);
-    imp.suggest(list?.archives.find((r) => r.name === v)?.scenario ?? '');
-  };
-  const submit = async () => {
-    if (!archive || !imp.validate()) {
+  const restore = async () => {
+    if (!chosen || !imp.validate()) {
       focusFirstError();
       return;
     }
     await importing.run(
-      () => calls.restore(archive, imp.id),
+      () => calls.restore(chosen.name, imp.id),
       () => {
         onImported({ id: imp.id, name: imp.id, replaced: false });
       },
     );
   };
+  const purge = async (name: string) => {
+    await importing.run(
+      () => calls.purge(name),
+      () => {
+        setPurging(false);
+        list.setData((l) => l?.filter((t) => t.name !== name));
+      },
+    );
+  };
   const now = new Date();
-  const usable = list?.archives.some((a) => !a.damaged) === true;
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="Restore a deleted scenario"
       busy={importing.busy}
-      busyNote="Unpacking the recovery archive."
+      busyNote={purging ? 'Deleting it for good.' : 'Restoring the scenario.'}
       footer={
-        usable
-          ? footer(importing.busy, imp, () => void submit(), 'Restore')
-          : (close) => <Button label="Close" variant="ghost" onClick={close} />
+        !chosen ? (
+          (close) => <Button label="Close" variant="ghost" onClick={close} />
+        ) : purging ? (
+          <>
+            <Button
+              label="Keep it"
+              variant="ghost"
+              onClick={() => {
+                setPurging(false);
+              }}
+            />
+            <Button
+              label="Delete permanently"
+              variant="danger"
+              busy={importing.busy}
+              onClick={() => void purge(chosen.name)}
+            />
+          </>
+        ) : (
+          (close) => (
+            <>
+              <Button
+                label="Delete permanently"
+                variant="ghost"
+                onClick={() => {
+                  setPurging(true);
+                }}
+              />
+              {footer(importing.busy, imp, () => void restore(), 'Restore')(close)}
+            </>
+          )
+        )
       }
     >
-      <Failure text={importing.failure} what="restore" />
-      {listError && (
-        <Banner tone="danger" title="Could not list the recovery archives.">
-          {listError}
+      <Failure text={importing.failure} what={purging ? 'deletion' : 'restore'} />
+      {list.failure && (
+        <Banner tone="danger" title="Could not list the deleted scenarios.">
+          {list.failure}
         </Banner>
       )}
-      {!list && !listError && <Skeleton width={0.8} />}
-      {list && !list.configured && (
-        <Banner tone="info" title="No recovery folder is configured">
-          Set vcs.recovery_dir in Settings: deleting or unlinking a scenario under version control then keeps
-          a recovery archive there.
+      {!list.data && !list.failure && <Skeleton width={0.8} />}
+      {list.data?.length === 0 && <p>The trash is empty.</p>}
+      {chosen && purging && (
+        <Banner tone="warning" title={`Delete ${chosen.scenario} permanently?`}>
+          Its files, passwords, local history and recorded runs cannot be brought back.
         </Banner>
       )}
-      {list?.configured && list.archives.length === 0 && <p>No scenario was deleted or unlinked yet.</p>}
-      {usable && (
+      {chosen && !purging && (
         <>
           <RadioGroup
-            legend="Recovery archive"
-            options={list.archives.map((r) => ({
-              value: r.name,
-              label: r.scenario,
-              description: recoveryDescription(r, now),
-              ...(r.damaged && { disabledReason: 'The archive is damaged: it cannot be restored.' }),
+            legend="Deleted scenario"
+            options={(list.data ?? []).map((t) => ({
+              value: t.name,
+              label: t.scenario,
+              description: `Deleted ${formatRelative(t.deletedAt, now).toLowerCase()}`,
             }))}
-            value={archive}
-            onChange={pick}
+            value={chosen.name}
+            onChange={setPicked}
           />
           <ImportIdField imp={imp} />
         </>

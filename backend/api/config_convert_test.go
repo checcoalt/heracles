@@ -269,7 +269,6 @@ func TestToProtoConfigMapsTheRemainingSections(t *testing.T) {
 			BranchNameMaxBytes: 1016, DiffMaxBytes: 1017, DiffMaxFileBytes: 1018,
 			OperationTimeout: 53 * time.Second, PreparationTTL: 54 * time.Second,
 			PreparationMax: 8, CommitMessageMaxBytes: 1019, HistoryPageSize: 9,
-			RecoveryDir: "/srv/recovery",
 		},
 		GitHub: config.GitHub{
 			Enabled: true, ClientID: "Iv1.client", AppSlug: "lab-app", UseEnvironmentProxy: true,
@@ -365,7 +364,7 @@ func TestToProtoConfigMapsTheRemainingSections(t *testing.T) {
 		t.Errorf("Deployment exposure keys = %v", dep)
 	}
 	vcs := got.GetVcs()
-	if !slices.Equal(vcs.GetLocalRepositoryRoots(), []string{"/srv/repos"}) || vcs.GetRecoveryDir() != "/srv/recovery" {
+	if !slices.Equal(vcs.GetLocalRepositoryRoots(), []string{"/srv/repos"}) {
 		t.Errorf("Vcs exposure keys = %v", vcs)
 	}
 	gh := got.GetGithub()

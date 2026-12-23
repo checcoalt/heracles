@@ -23,7 +23,10 @@ classDiagram
         +CreateSnapshot(ctx, id, state) Snapshot
         +MaterializeTypes(ctx, id) ids
         +BeginSourceReplacement(ctx, id, binding, refs, stores)
-        +WriteRecovery(ctx, id, dir, info, now) path
+        +Delete(ctx, id) name
+        +ListTrash(ctx) TrashedScenario list
+        +RestoreTrashed(ctx, name, id)
+        +PurgeTrashed(ctx, name)
         +RecoverLocal(ctx, id, stores)
     }
     class SourceState {
@@ -64,7 +67,6 @@ classDiagram
         +SrcDir() string
         +RepositoryDir() string
         +Publish(ctx, repo, id, binding, remote)
-        +ExtractRecovery(ctx, path)
     }
     class TypeWatcher {
         +Events() TypeChangedEvent channel
@@ -88,9 +90,9 @@ classDiagram
 | `SourceState` | Everything a source revision depends on; `Revision` digests it without reading any file, and `ModTime` dates it by the newest regular file of `src/` (the zero time for a tree with no file). |
 | `Snapshot` | A hard-link copy of `src/` with the shared types inlined into `src/nodes/`, read by a deploy or an export. |
 | `Binding`, `Remote`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, GitHub identity, the last fetch and its outcome. |
-| `LinkStaging`, `ImportStaging`, `Incoming` | Marked directories assembled outside the lock and published in one rename or exchange. |
+| `LinkStaging`, `ImportStaging`, `Incoming` | Marked directories assembled outside the lock and published in one rename. |
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
-| `RecoveryManifest` | The first entry of a recovery archive: every other entry with its type, mode, size and SHA-256. |
+| `TrashedScenario` | A deleted scenario still in the trash: the entry's name, the id it had and when it was deleted. |
 | `EditingSession` | One browser tab's recorded editing session, in `.heracles/editing.json`. |
 | `TypeWatcher` | An fsnotify watcher that reports node-type files written in the library or in a scenario's `src/nodes/`. |
 
@@ -181,15 +183,15 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 
 `MaterializeTypes` copies the shared types a scenario references into its `src/nodes/`, and `SourceReplacement` swaps `src/` with a tree staged from a commit. Both write a journal under `.heracles/git/transactions/<op>-<random>/`, in state `prepared` and then `publishing`. On a process's first access to a scenario, `RecoverLocal` empties `tmp/` and `snapshots/`, removes link stagings, stale preparations and incoming downloads, then replays each journal: a `prepared` one is dropped, a `publishing` one is rolled forward. A journal it cannot resolve is `ErrRecoveryNeeded` and stays in place. `RecoverTransactions` replays only the journals, so snapshots in use are left alone.
 
-### Recovery archives
+### Trash
 
-Before a linked scenario is deleted, unlinked or replaced, `WriteRecovery` writes a gzip'd tar to a directory outside the scenarios root: a manifest first, then `src/`, the bare repository, `binding.json` and `remote.json`. The archive is written to a temporary file, synced, renamed and read back in full against its manifest before the caller removes anything. `ImportStaging.ExtractRecovery` verifies the archive entry by entry while it restores it into a new staging, and refuses a symlink whose target resolves outside the restored `src/`. Any damage that changes what the archive decodes to, an entry whose compressed bytes do not decode included, is `ErrRecoveryCorrupt`; a flipped bit inside a redundant part of the deflate encoding decodes to the same bytes under a valid checksum, and the archive still extracts.
+`Delete` moves a scenario's directory, whole, to `trash/` beside the scenarios root, in one rename: sources, secrets, Git area and recorded runs. The entry's name is the scenario's id, the UTC time and a random suffix, so the trash needs no index. A replacing import deletes the scenario it replaces the same way, and brings it back when the new one cannot be published. `RestoreTrashed` moves an entry back under any free id, with the identity it had; `PurgeTrashed` removes it for good. Nothing empties the trash on its own.
 
 ## Boundaries
 
-- **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`), the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`) and `recovery_dir`, and the watcher's buffer size (`orchestration.event_buffer_size`, at least one).
-- **Host resources**: the scenarios root, the two node-type directories and the recovery directory. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`. A replacing import exchanges two directories with `renameat2(RENAME_EXCHANGE)`. The type watcher holds inotify watches.
-- **Logging**: every `Repository` method that does I/O takes a `ctx` first, and so do the I/O methods of `Snapshot`, `SourceReplacement.Commit`, `ImportStaging.ExtractRecovery` and the free functions `ListRecoveries`, `RecoveryPath` and `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. The type watcher, which outlives any request, logs through the logger it is given: a watcher error at WARN, a dropped event at DEBUG.
+- **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`), the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`), and the watcher's buffer size (`orchestration.event_buffer_size`, at least one).
+- **Host resources**: the scenarios root, the trash beside it and the two node-type directories. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`. The type watcher holds inotify watches.
+- **Logging**: every `Repository` method that does I/O takes a `ctx` first, and so do the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. The type watcher, which outlives any request, logs through the logger it is given: a watcher error at WARN, a dropped event at DEBUG.
 
 ## Invariants and errors
 
@@ -197,10 +199,10 @@ Before a linked scenario is deleted, unlinked or replaced, `WriteRecovery` write
 - `src/` is the only exported part; `.heracles/` never reaches an export, a commit or a deploy.
 - An export or a commit carries no node's secret in clear unless its caller asks for the stored values.
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
-- Import, templates, duplicates, checkouts and recovery restores never place a symlink whose target resolves outside `src/`.
+- Import, templates, duplicates and checkouts never place a symlink whose target resolves outside `src/`.
 - `EnsureInstance` creates a missing or malformed `instance.json`; `Instance` only reads it, and reports a missing or malformed identity as none, so a caller that must not write (the editing heartbeat) can use it without the scenario lock.
-- Typed errors: `ErrExists`, `ErrSourceUnstable` (the source changed while it was read), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrRecoveryCorrupt`, the file errors (`ErrFileNotFound`, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`).
+- Typed errors: `ErrExists`, `ErrSourceUnstable` (the source changed while it was read), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`).
 
 ## Tests
 
-T1 and T2 tests sit next to the code (`*_test.go`) and run over temporary directories with the repository's real node-type library: load and save round trips, revisions and snapshots, archives and their refusals (`archive*_test.go`), the Git area, transactions and their replay (`git*_test.go`), recovery archives and every kind of damage (`recovery_test.go`), and the watcher (`typewatch_test.go`). `orchestration/sources` covers the package together with the lock coordinator.
+T1 and T2 tests sit next to the code (`*_test.go`) and run over temporary directories with the repository's real node-type library: load and save round trips, revisions and snapshots, archives and their refusals (`archive*_test.go`), the Git area, transactions and their replay (`git*_test.go`), the trash (`trash_test.go`), and the watcher (`typewatch_test.go`). `orchestration/sources` covers the package together with the lock coordinator.

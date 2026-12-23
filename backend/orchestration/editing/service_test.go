@@ -449,7 +449,8 @@ func TestARegistrationDuringARemovalFindsTheScenarioGone(t *testing.T) {
 		if s, err := f.svc.Sessions(ctx, "demo", instance, ""); err != nil || len(s) != 0 {
 			return errors.New("a session was registered under the removal's lock")
 		}
-		return f.repo.Delete(ctx, "demo")
+		_, err = f.repo.Delete(ctx, "demo")
+		return err
 	})
 	if err != nil {
 		t.Fatalf("removal: %v", err)

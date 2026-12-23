@@ -559,13 +559,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'vcs.recovery_dir',
-    label: 'Recovery dir',
-    description:
-      "Where a linked scenario's recovery archive is written before it is deleted or unlinked; keep it outside paths.scenarios_dir. Optional; when unset, deleting or unlinking a linked scenario is refused. Not only spaces. Resolved into the home on first run.",
-    kind: 'text',
-  },
-  {
     key: 'github.enabled',
     label: 'GitHub sign-in on',
     description: 'Turns the integration and the origin policy on.',

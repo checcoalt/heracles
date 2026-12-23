@@ -96,7 +96,7 @@ func TestWatchScenario(t *testing.T) {
 	}
 	expect(sources.Change{Revision: rev, Parts: sources.PartFiles})
 
-	if _, err := o.Delete(ctx, "demo", rev, "", ""); err != nil {
+	if err := o.Delete(ctx, "demo", rev, "", ""); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if err := <-ended; !errors.Is(err, sources.ErrScenarioRemoved) {

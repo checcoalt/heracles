@@ -77,9 +77,6 @@ func migrateHome(path, canonical string, cfg *AppConfig) (Migration, error) {
 // custom node types from frameworkRoot and writes cfg to path.
 func createHome(frameworkRoot, path string, cfg *AppConfig) error {
 	dirs := append([]string{cfg.Paths.ScenariosDir, cfg.Paths.CustomNodeTypesDir, cfg.Paths.VMDir}, cfg.VCS.LocalRepositoryRoots...)
-	if cfg.VCS.RecoveryDir != "" {
-		dirs = append(dirs, cfg.VCS.RecoveryDir)
-	}
 	for _, dir := range dirs {
 		// #nosec G301 -- node containers, running as other users, read the home's content through bind mounts; config.toml itself is written 0600.
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -97,7 +94,7 @@ func createHome(frameworkRoot, path string, cfg *AppConfig) error {
 
 // homeConfig is the configuration a new home gets: the canonical config.toml
 // with scenarios, custom node types, VM images and uploads under home, and a
-// relative repository root, recovery or wireless work directory resolved
+// relative repository root or wireless work directory resolved
 // into it. Every other value, read-only framework paths included, is kept.
 func homeConfig(canonical, home string) (*AppConfig, error) {
 	cfg, err := Load(canonical)
@@ -113,7 +110,6 @@ func homeConfig(canonical, home string) (*AppConfig, error) {
 			cfg.VCS.LocalRepositoryRoots[i] = filepath.Join(home, root)
 		}
 	}
-	cfg.VCS.RecoveryDir = inHome(home, cfg.VCS.RecoveryDir)
 	cfg.Wireless.WorkDir = inHome(home, cfg.Wireless.WorkDir)
 	return cfg, nil
 }

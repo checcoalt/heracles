@@ -1479,9 +1479,8 @@ message VcsConfig {
   // local_repository_roots are the backend-side directories a local source
   // repository may be imported or linked from; empty disables both.
   repeated string local_repository_roots = 17;
-  // recovery_dir is where a linked scenario's recovery archive is written
-  // before it is deleted or unlinked; empty refuses both.
-  string recovery_dir = 18;
+  // recovery_dir is no longer sent: a deleted scenario moves to the trash.
+  string recovery_dir = 18 [deprecated = true];
 }
 
 // EditingConfig is config.toml's [editing] section: browser editing

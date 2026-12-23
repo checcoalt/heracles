@@ -31,7 +31,6 @@ upload_dir = "var/uploads"
 
 [vcs]
 local_repository_roots = ["repositories"]
-recovery_dir = "var/recovery"
 
 [github]
 enabled = true
@@ -65,7 +64,6 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 				`custom_node_types_dir = "/tmp/heracles-e2e-x/nodes/custom"`,
 				`vm_dir = "/tmp/heracles-e2e-x/vm"`,
 				`upload_dir = "/tmp/heracles-e2e-x/uploads"`,
-				`recovery_dir = "/tmp/heracles-e2e-x/recovery"`,
 				`work_dir = "/tmp/heracles-e2e-x/wireless"`,
 				`local_repository_roots = ["/tmp/heracles-e2e-x/repositories"]`,
 				"\naddress = \"127.0.0.1:41000\"",
@@ -101,7 +99,7 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 		{
 			name:    "FromHome's edit runs last",
 			opts:    options{editConfig: func(text string) string { return strings.ReplaceAll(text, "[editing]\n", "") }},
-			want:    []string{`recovery_dir = "/tmp/heracles-e2e-x/recovery"`},
+			want:    []string{`vm_dir = "/tmp/heracles-e2e-x/vm"`},
 			notWant: []string{"[editing]"},
 		},
 	}
@@ -255,7 +253,6 @@ func TestServerPaths(t *testing.T) {
 	s := &Server{home: "/h", BaseURL: "http://127.0.0.1:9"}
 	for _, c := range [][2]string{
 		{s.RepositoriesDir(), "/h/repositories"},
-		{s.RecoveryDir(), "/h/recovery"},
 		{s.ConfigPath(), "/h/config.toml"},
 		{s.ShellURL("sc", "n1"), "ws://127.0.0.1:9/ws/scenarios/sc/nodes/n1/shell"},
 		{s.DisplayURL("sc", "n1"), "ws://127.0.0.1:9/ws/scenarios/sc/nodes/n1/display"},
