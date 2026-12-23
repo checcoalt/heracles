@@ -398,10 +398,10 @@ func TestDeployIssuesTheOpcuaPKIIntoTheLiveSource(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	if want := filepath.Join(pki, "plc1.der"); certBind != want {
+	if want := filepath.Join(pki, "nodes", "plc1.der"); certBind != want {
 		t.Fatalf("certificate mounted from %s, want the live %s", certBind, want)
 	}
-	for _, f := range []string{"ca.der", "ca.key.pem", "plc1.der", "plc1.key.pem"} {
+	for _, f := range []string{"ca.der", "ca.key.pem", "nodes/plc1.der", "nodes/plc1.key.pem"} {
 		if _, err := os.Stat(filepath.Join(pki, f)); err != nil {
 			t.Fatalf("live pki lacks %s: %v", f, err)
 		}
@@ -409,7 +409,7 @@ func TestDeployIssuesTheOpcuaPKIIntoTheLiveSource(t *testing.T) {
 	if err := destroy(ctx, o); err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(pki, "plc1.der")); err != nil {
+	if _, err := os.Stat(filepath.Join(pki, "nodes", "plc1.der")); err != nil {
 		t.Fatalf("pki gone after the run: %v", err)
 	}
 }

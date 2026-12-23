@@ -3,7 +3,6 @@ package docker
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 
 	"heracles/backend/logging"
@@ -112,15 +111,14 @@ func (c *Client) EnsureImage(ctx context.Context, ref string, always bool) error
 	return nil
 }
 
-// pull fetches an image, draining the daemon's progress stream until the
-// transfer completes.
+// pull fetches an image and waits for the transfer, whose failures the daemon
+// reports inside its progress stream.
 func (c *Client) pull(ctx context.Context, ref string) error {
 	r, err := c.api.ImagePull(ctx, ref, client.ImagePullOptions{})
 	if err != nil {
 		return fmt.Errorf("pull image %q: %w", ref, err)
 	}
-	defer func() { _ = r.Close() }()
-	if _, err := io.Copy(io.Discard, r); err != nil {
+	if err := r.Wait(ctx); err != nil {
 		return fmt.Errorf("pull image %q: %w", ref, err)
 	}
 	logging.Trace(ctx, nil, "pulled image", "image", ref)

@@ -276,8 +276,8 @@ Every pin of the `Dockerfile` is an `ARG` with the pinned default (`OPENPLC_RUNT
 `LIBIEC61850_COMMIT`, `MBEDTLS_VERSION`, `MBEDTLS_COMMIT`, which `build.sh` reads from its
 environment). An entry in `[deployment.build_args.openplc]` (see
 [`[deployment]`](../../config-reference.md#deployment)) overrides one of them when the backend builds
-the image. `backend/domain/deployment/buildargs_test.go` checks the defaults listed as comments in
-the checkout's `config.toml`, and `build.sh`'s own fallbacks, against the `Dockerfile`.
+the image. `backend/domain/deployment/buildargs_test.go` checks `build.sh`'s own fallbacks against the
+`Dockerfile`.
 
 The runtime refuses programs built by a different toolchain (v4.1 replaced MatIEC with STruC++), so
 a scenario's compiled `program.zip` is tied to this runtime; v4.3.0 runs what Editor v4.3 compiles,

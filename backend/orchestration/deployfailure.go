@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,16 +17,9 @@ import (
 )
 
 // The deploy failure record's place under a scenario's directory, next to
-// the deploy log that explains it, and its format.
+// the deploy log that explains it, and the shape of its reason.
 const (
 	deployFailureRel = "var/deploy-failure.json"
-	// deployFailureVersion is the only record format read and written.
-	deployFailureVersion = 1
-	// deployFailureOutcome is the one outcome recorded so far.
-	deployFailureOutcome = "failed"
-	// maxDeployFailureBytes bounds what is read back: a record is one short
-	// line, so anything larger is not one.
-	maxDeployFailureBytes = 16 << 10
 	// maxFailureReasonBytes keeps a reason short enough for a list row.
 	maxFailureReasonBytes = 240
 	// reasonEllipsis ends a reason that was cut.
@@ -37,10 +29,6 @@ const (
 // deployFailure is the record of a scenario's last deploy, kept while that
 // deploy is the latest attempt and it failed.
 type deployFailure struct {
-	// Version is the record's format version.
-	Version int `json:"version"`
-	// Outcome is how the deploy ended; always deployFailureOutcome.
-	Outcome string `json:"outcome"`
 	// Reason is why, in one line.
 	Reason string `json:"reason"`
 	// Time is when the deploy failed.
@@ -71,7 +59,7 @@ func failureReason(msg string) string {
 func writeDeployFailure(ctx context.Context, scenarioDir, reason string, when time.Time) error {
 	path := filepath.Join(scenarioDir, deployFailureRel)
 	logging.Trace(ctx, nil, "write deploy failure record", "path", path)
-	data, err := json.Marshal(deployFailure{Version: deployFailureVersion, Outcome: deployFailureOutcome, Reason: reason, Time: when.UTC()})
+	data, err := json.Marshal(deployFailure{Reason: reason, Time: when.UTC()})
 	if err != nil {
 		return fmt.Errorf("encode deploy failure record: %w", err)
 	}
@@ -118,25 +106,11 @@ func readDeployFailure(ctx context.Context, scenarioDir string) (string, bool, e
 	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
 		return "", false, errors.New("deploy failure record is not a plain file")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxDeployFailureBytes+1))
-	if err != nil {
-		return "", false, fmt.Errorf("read deploy failure record: %w", err)
-	}
-	if len(data) > maxDeployFailureBytes {
-		return "", false, fmt.Errorf("deploy failure record is larger than %d bytes", maxDeployFailureBytes)
-	}
 	var rec deployFailure
-	if err := json.Unmarshal(data, &rec); err != nil {
+	if err := json.NewDecoder(f).Decode(&rec); err != nil {
 		return "", false, fmt.Errorf("decode deploy failure record: %w", err)
 	}
-	if rec.Version != deployFailureVersion {
-		return "", false, fmt.Errorf("deploy failure record has unknown version %d", rec.Version)
-	}
-	if rec.Outcome != deployFailureOutcome {
-		return "", false, fmt.Errorf("deploy failure record has unknown outcome %q", rec.Outcome)
-	}
-	// The same cut as at writing, so a record edited by hand still fits a row
-	return failureReason(rec.Reason), true, nil
+	return rec.Reason, true, nil
 }
 
 // removeDeployFailure deletes scenarioDir's deploy failure record, if any:

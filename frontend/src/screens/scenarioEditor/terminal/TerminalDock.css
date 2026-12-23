@@ -296,10 +296,6 @@
   .sc-term-steps {
     max-width: 50%;
   }
-
-  .sc-term-step__time {
-    display: none;
-  }
 }
 
 /* Tool row: search, filters, then Follow, Wrap and Download. */
@@ -411,13 +407,6 @@
   font-family: var(--type-code-family);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sc-term-step__time {
-  color: var(--text-secondary);
-  font-family: var(--type-code-family);
-  font-size: var(--type-caption-size);
-  font-variant-numeric: tabular-nums;
 }
 
 .sc-term-step__state {

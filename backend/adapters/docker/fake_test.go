@@ -116,6 +116,12 @@ func (p fakePull) Read(b []byte) (int, error) { return p.ReadCloser.Read(b) }
 // Close closes the progress stream.
 func (p fakePull) Close() error { return p.ReadCloser.Close() }
 
+// Wait drains the progress stream.
+func (p fakePull) Wait(context.Context) error {
+	_, err := io.Copy(io.Discard, p)
+	return err
+}
+
 // ContainerCreate answers through containerCreate.
 func (f *fakeAPI) ContainerCreate(_ context.Context, opts client.ContainerCreateOptions) (client.ContainerCreateResult, error) {
 	f.record("create")

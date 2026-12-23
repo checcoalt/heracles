@@ -279,8 +279,17 @@ func (c *Client) prune(ctx context.Context, kind ResourceKind) (PruneResult, err
 		return PruneResult{Deleted: len(r.Report.ContainersDeleted), SpaceReclaimedBytes: r.Report.SpaceReclaimed}, wrap("prune containers", err)
 	case KindImages:
 		// dangling=false widens the prune from untagged images to every unused one
+		before, err := c.api.ImageList(ctx, client.ImageListOptions{})
+		if err != nil {
+			return PruneResult{}, wrap("prune images", err)
+		}
 		r, err := c.api.ImagePrune(ctx, client.ImagePruneOptions{Filters: client.Filters{}.Add("dangling", "false")})
-		return PruneResult{Deleted: len(r.Report.ImagesDeleted), SpaceReclaimedBytes: r.Report.SpaceReclaimed}, wrap("prune images", err)
+		if err != nil {
+			return PruneResult{}, wrap("prune images", err)
+		}
+		// The report also lists every tag and layer it dropped
+		after, err := c.api.ImageList(ctx, client.ImageListOptions{})
+		return PruneResult{Deleted: max(0, len(before.Items)-len(after.Items)), SpaceReclaimedBytes: r.Report.SpaceReclaimed}, wrap("prune images", err)
 	case KindVolumes:
 		// All reaches named volumes too, not only anonymous ones
 		r, err := c.api.VolumePrune(ctx, client.VolumePruneOptions{All: true})

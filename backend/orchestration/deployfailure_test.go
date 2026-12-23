@@ -76,7 +76,7 @@ func TestDeployFailureRecordRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatalf("the record is not JSON: %v\n%s", err, raw)
 	}
-	want := map[string]any{"version": float64(1), "outcome": "failed", "reason": "deploy node \"plc1\": boom", "time": "2026-12-15T09:30:00Z"}
+	want := map[string]any{"reason": "deploy node \"plc1\": boom", "time": "2026-12-15T09:30:00Z"}
 	if len(fields) != len(want) {
 		t.Fatalf("record = %s, want exactly the fields %v", raw, want)
 	}
@@ -121,17 +121,12 @@ func TestWriteDeployFailureNeedsAVarDirectory(t *testing.T) {
 	}
 }
 
-// TestReadDeployFailureRefusesWhatIsNotARecord checks a corrupt record, one
-// of another version or outcome, an oversized one and anything but a plain
-// file are errors, never a failure to report.
+// TestReadDeployFailureRefusesWhatIsNotARecord checks a corrupt record and
+// anything but a plain file are errors, never a failure to report.
 func TestReadDeployFailureRefusesWhatIsNotARecord(t *testing.T) {
 	contents := map[string]string{
-		"corrupt":         `{"version":1,"outcome":"fai`,
-		"empty":           "",
-		"unknown version": `{"version":2,"outcome":"failed","reason":"boom","time":"2026-12-15T09:30:00Z"}`,
-		"no version":      `{"outcome":"failed","reason":"boom"}`,
-		"unknown outcome": `{"version":1,"outcome":"succeeded","reason":"","time":"2026-12-15T09:30:00Z"}`,
-		"oversized":       `{"version":1,"outcome":"failed","reason":"` + strings.Repeat("x", maxDeployFailureBytes) + `"}`,
+		"corrupt": `{"reason":"bo`,
+		"empty":   "",
 	}
 	for name, content := range contents {
 		dir := t.TempDir()
@@ -142,7 +137,7 @@ func TestReadDeployFailureRefusesWhatIsNotARecord(t *testing.T) {
 	}
 
 	linked := t.TempDir()
-	writeFailureFile(t, linked, `{"version":1,"outcome":"failed","reason":"boom"}`)
+	writeFailureFile(t, linked, `{"reason":"boom"}`)
 	target := filepath.Join(linked, "elsewhere.json")
 	if err := os.Rename(filepath.Join(linked, deployFailureRel), target); err != nil {
 		t.Fatal(err)
@@ -160,16 +155,6 @@ func TestReadDeployFailureRefusesWhatIsNotARecord(t *testing.T) {
 	}
 	if _, failed, err := readDeployFailure(t.Context(), asDir); err == nil || failed {
 		t.Errorf("directory: read = %v, %v; want an error", failed, err)
-	}
-}
-
-// TestReadDeployFailureCutsALongReason checks a record edited by hand to a
-// long, multi-line reason still yields one row-sized line.
-func TestReadDeployFailureCutsALongReason(t *testing.T) {
-	dir := t.TempDir()
-	writeFailureFile(t, dir, `{"version":1,"outcome":"failed","reason":"boom\nrollback: bang","time":"2026-12-15T09:30:00Z"}`)
-	if reason, failed, err := readDeployFailure(t.Context(), dir); reason != "boom" || !failed || err != nil {
-		t.Fatalf("read = %q, %v, %v; want the first line", reason, failed, err)
 	}
 }
 

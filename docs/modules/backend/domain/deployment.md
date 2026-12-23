@@ -39,7 +39,6 @@ classDiagram
         -string networkID
         -string networkSubnet
         -map pinned
-        -map claimedDevices
         +Deploy(ctx, nodes, links, buses, layout, report) error
         +RedeployNode(ctx, node, allNodes, links, buses, layout) string
         +Restart(ctx, node, nodes) started, error
@@ -119,7 +118,7 @@ classDiagram
 | `runtimeProfile` | Per-runtime table (`runtimeProfiles`): the framework image, fixed capabilities, devices and sysctls, and the stage function that writes the runtime's files. |
 | `Deployer` | The container lifecycle port; `adapters/docker.Client` implements it. |
 | `EgressRules`, `HostBoundary` | The host boundary port and its production implementation. |
-| `DeviceClaims` | Host-wide record of which scenario holds each hardware-in-the-loop device. |
+| `DeviceClaims` | Host-wide record of which node of which scenario holds each hardware-in-the-loop device. |
 | `OpenPLCCompiler` | Compiles an OpenPLC Editor project in a one-shot container of the OpenPLC image. One instance serves every scenario and check; it remembers its last 16 results, refusals included, by project content and image id. |
 | `ActorConfig`, `ActorCredentials` | Wiring of `actor` nodes to the observer's model proxy. |
 | `Recorder` | Receives every seeded and staged file, for the experiment observer. |
@@ -295,7 +294,7 @@ flowchart TB
 - **Host resources.** Containers, images, one bridge network per scenario and one-shot probe and
   compile containers, through Docker, each named and labelled with the home id (above); nftables rules and bridge port flags, through
   `EgressRules`; files under the scenario's spec directory (`var/`) and the OPC UA PKI under
-  `src/pki`; the devices of `[hardware.devices]`.
+  `src/pki` (the CA, and each node's certificate and key in `nodes/`); the devices of `[hardware.devices]`.
 - **Logging.** The package logs at `DEBUG` when it waits again for a container's address and at
   `WARN` when a one-shot container cannot be removed, through the logger the context carries
   (see [logging](../logging.md)). Progress of `Deploy`, `BuildImages`, `WaitVMsReady`,

@@ -38,60 +38,41 @@ export const SAMPLE_NODES: readonly TerminalNode[] = [
   { name: 'kali-1', running: true },
 ];
 
+/** One of the session's own lines, as the backend writes them. */
+const O = (time: string, message: string, level: LogLine['level'] = 'info') =>
+  L(time, level, 'orchestration', message);
+
 const START: readonly LogLine[] = [
-  L('14:02:11.204', 'info', 'orchestration', 'deploy started', { scenario_id: 'swat-s1', nodes: '6' }),
-  L('14:02:11.230', 'debug', 'deployment', 'plan ready', { networks: '1', nodes: '6' }),
-  L('14:02:11.380', 'info', 'ethernet', 'network created', {
-    network: 'swat-s1-lan',
-    subnet: '10.10.0.0/24',
-  }),
-  L('14:02:11.402', 'info', 'deployment', 'node starting', { node: 'lit-101', image: 'node-runner:3.14' }),
-  L('14:02:12.015', 'info', 'deployment', 'node started', { node: 'lit-101' }),
-  L('14:02:12.020', 'info', 'deployment', 'node starting', { node: 'hmi-1', image: 'node-runner:3.14' }),
-  L('14:02:12.611', 'info', 'deployment', 'node started', { node: 'hmi-1' }),
-  L('14:02:12.630', 'info', 'deployment', 'node starting', { node: 'plc-1', image: 'openplc-runner:3.0' }),
+  O('14:02:11.204', 'starting signal bus'),
+  O('14:02:11.230', 'deploying nodes'),
+  O('14:02:11.380', 'network heracles-4ae2e36b-swat-s1-net ready (172.30.0.0/16)'),
+  O('14:02:12.015', 'node lit-101 started'),
+  O('14:02:12.611', 'node hmi-1 started'),
 ];
 
-const PLC_STALE = L('14:02:13.410', 'warn', 'docker', 'image is older than its build context', {
-  node: 'plc-1',
-  image: 'openplc-runner:3.0',
-  age: '9d',
-});
-
 const REST: readonly LogLine[] = [
-  L('14:02:14.120', 'info', 'deployment', 'node started', { node: 'plc-1' }),
-  L('14:02:14.130', 'info', 'deployment', 'node starting', { node: 'historian', image: 'node-runner:3.14' }),
-  L('14:02:14.902', 'info', 'deployment', 'node started', { node: 'historian' }),
-  L('14:02:14.910', 'info', 'deployment', 'node starting', {
-    node: 'eng-ws',
-    image: 'eng-workstation.qcow2',
+  O('14:02:14.120', 'node plc-1 started'),
+  O('14:02:14.902', 'node historian started'),
+  O('14:02:15.640', 'node eng-ws started'),
+  O('14:02:15.861', 'node kali-1 started'),
+  L('14:02:15.865', 'warn', 'deployment', 'cannot read a container address yet, trying again', {
+    attempt: '1',
   }),
-  L('14:02:15.300', 'debug', 'qemu', 'console socket ready', {
-    node: 'eng-ws',
-    path: '/run/heracles/eng-ws.sock',
-  }),
-  L('14:02:16.640', 'info', 'deployment', 'node started', { node: 'eng-ws' }),
-  L('14:02:16.650', 'info', 'deployment', 'node starting', { node: 'kali-1', image: 'kali-rolling:2026.4' }),
-  L('14:02:16.861', 'info', 'deployment', 'node started', { node: 'kali-1' }),
-  L('14:02:16.874', 'info', 'orchestration', 'scenario deployed', {
-    scenario_id: 'swat-s1',
-    nodes: '6',
-    took: '5.67s',
-  }),
+  O('14:02:15.868', 'provisioning openplc node "plc-1"'),
+  O('14:02:15.869', 'openplc node "plc-1" running'),
+  O('14:02:15.870', 'waiting for guest "eng-ws"'),
+  O('14:02:16.640', 'guest "eng-ws" ready'),
+  O('14:02:16.874', 'running'),
 ];
 
 const FAILURE: readonly LogLine[] = [
-  L('14:02:12.702', 'warn', 'docker', 'image missing, cannot pull a local build', {
-    node: 'plc-1',
-    image: 'openplc-runner:3.0',
-  }),
-  L('14:02:12.710', 'error', 'deployment', 'node failed to start', { node: 'plc-1', err: 'image not built' }),
-  L('14:02:12.716', 'warn', 'orchestration', 'rolling back', { started: '2' }),
-  L('14:02:13.450', 'info', 'orchestration', 'rollback done', { stopped: '2', removed_networks: '1' }),
-  L('14:02:13.452', 'error', 'orchestration', 'deploy failed', {
-    scenario_id: 'swat-s1',
-    err: 'node plc-1: image openplc-runner:3.0 not built',
-  }),
+  L('14:02:13.440', 'warn', 'docker', 'cannot read the disk usage'),
+  L('14:02:13.441', 'warn', 'docker', 'pull failed, using the local image'),
+  O(
+    '14:02:13.452',
+    'deploy nodes: deploy node "plc-1": No such image: heracles/openplc-runner:latest',
+    'error',
+  ),
 ];
 
 const BUILD: readonly LogLine[] = [
@@ -114,7 +95,7 @@ const DEPLOYING: TerminalTab = {
   label: 'Deploy',
   kind: 'deploy',
   busy: true,
-  lines: [...START, PLC_STALE],
+  lines: START,
 };
 
 /** The deploy tab of a finished deploy. */
@@ -122,7 +103,7 @@ const DEPLOYED: TerminalTab = {
   id: 'deploy',
   label: 'Deploy',
   kind: 'deploy',
-  lines: [...START, PLC_STALE, ...REST],
+  lines: [...START, ...REST],
 };
 
 /** The build tab of the build before. */

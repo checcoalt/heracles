@@ -93,9 +93,9 @@ describe('TerminalDock tabs', () => {
     render(<Dock base={FAILED_TABS} />);
     const tab = screen.getByRole('tab', { name: 'Deploy (failed)' });
     expect(tab.textContent).toContain('2 warnings');
-    expect(tab.textContent).toContain('2 errors');
+    expect(tab.textContent).toContain('1 error');
     expect(document.getElementById(tab.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-      '2 warnings, 2 errors',
+      '2 warnings, 1 error',
     );
   });
 
@@ -246,23 +246,26 @@ describe('TerminalDock log tools', () => {
     expect(log.querySelectorAll('.hs-log__line')).toHaveLength(1);
     expect(screen.getByText(`${String(before - 1)} lines hidden`)).toBeTruthy();
     await userEvent.selectOptions(nth(screen.getAllByRole('combobox', { name: 'Level' }), 0), 'all');
-    await userEvent.selectOptions(nth(screen.getAllByRole('combobox', { name: 'Component' }), 0), 'qemu');
+    await userEvent.selectOptions(
+      nth(screen.getAllByRole('combobox', { name: 'Component' }), 0),
+      'deployment',
+    );
     expect(log.querySelectorAll('.hs-log__line')).toHaveLength(1);
   });
 
   it('filters the deploy log to a step, shown as a chip that clears it', async () => {
     render(<Dock base={FAILED_TABS} />);
     const steps = screen.getByRole('navigation', { name: 'Deploy steps' });
-    const plc = within(steps).getByRole('button', { name: /plc-1.*Failed: image not built/ });
+    const plc = within(steps).getByRole('button', { name: /plc-1.*Failed: .*No such image/ });
     expect(within(steps).getByRole('button', { name: /lit-101.*Stopped/ })).toBeTruthy();
     expect(within(steps).getByRole('button', { name: /historian.*Not started/ })).toBeTruthy();
     await userEvent.click(plc);
     expect(plc.getAttribute('aria-pressed')).toBe('true');
     const log = screen.getByRole('log', { name: /Deploy log/ });
-    expect(log.querySelectorAll('.hs-log__line')).toHaveLength(3);
+    expect(log.querySelectorAll('.hs-log__line')).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'Remove Node: plc-1' }));
     expect(plc.getAttribute('aria-pressed')).toBe('false');
-    expect(log.querySelectorAll('.hs-log__line').length).toBeGreaterThan(3);
+    expect(log.querySelectorAll('.hs-log__line').length).toBeGreaterThan(1);
   });
 
   it('turns Follow off when the log scrolls up and back on when pressed', async () => {
@@ -297,9 +300,7 @@ describe('TerminalDock log tools', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Download the full log' }));
     const [name, text] = onDownload.mock.calls[0] as [string, string];
     expect(name).toBe('deploy.log');
-    expect(text.split('\n')[0]).toBe(
-      '14:02:11.204 INFO  [orchestration] "deploy started" scenario_id=swat-s1 nodes=6',
-    );
+    expect(text.split('\n')[0]).toBe('14:02:11.204 INFO  [orchestration] "starting signal bus"');
   });
 });
 
@@ -309,7 +310,7 @@ describe('TerminalDock states', () => {
     const dock = screen.getByRole('region', { name: 'Terminal' });
     expect(dock.textContent).toContain('Running, 4 tabs');
     expect(dock.textContent).toContain('2 warnings');
-    expect(dock.textContent).toContain('2 errors');
+    expect(dock.textContent).toContain('1 error');
     await userEvent.click(screen.getByRole('button', { name: 'Show the terminal' }));
     expect(screen.getByRole('tab', { name: 'Deploy (failed)' })).toBeTruthy();
   });

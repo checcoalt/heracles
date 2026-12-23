@@ -9,13 +9,13 @@ const ICON: Record<StepState, IconComponent> = {
   stopped: StopIcon,
 };
 
-/** The state in words: "Starting", "Waiting", "Not started", "Stopped"; the cause when it failed. */
+/** The state in words: "Creating", "Waiting", "Not started", "Stopped"; the cause when it failed. */
 function stateText(step: DeployStep): string {
   switch (step.state) {
     case 'done':
       return 'Done';
     case 'running':
-      return step.node ? 'Starting' : 'Creating';
+      return 'Creating';
     case 'waiting':
       return step.notStarted ? 'Not started' : 'Waiting';
     case 'failed':
@@ -37,8 +37,7 @@ export interface StepsColumnProps {
 }
 
 /**
- * The narrow column beside the Deploy log: the networks, then one row per node with its state and
- * time. Choosing a row filters the log to its lines; choosing it again clears the filter.
+ * The narrow column beside the Deploy log: the networks, then one row per node with its state. Choosing a row filters the log to its lines; choosing it again clears the filter.
  */
 export function StepsColumn({ steps, chosen, onChoose, width, id }: StepsColumnProps) {
   return (
@@ -64,8 +63,7 @@ export function StepsColumn({ steps, chosen, onChoose, width, id }: StepsColumnP
               >
                 <Icon className={s.state === 'running' ? 'hs-icon hs-spinner' : 'hs-icon'} aria-hidden />
                 <span className="sc-term-step__name">{s.id}</span>
-                {s.took && <span className="sc-term-step__time">{s.took}</span>}
-                {/* Done and its time say enough; the other states need their word */}
+                {/* The icon says done; the other states need their word */}
                 {s.state === 'done' ? (
                   <span className="hs-visually-hidden">, done</span>
                 ) : (

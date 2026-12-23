@@ -59,8 +59,8 @@ func TestEnsureOpcuaPKIIssuesACAAndANodeCertificate(t *testing.T) {
 	if _, err := readKey(files.key); err != nil {
 		t.Fatalf("read node key: %v", err)
 	}
-	if filepath.Dir(files.cert) != filepath.Join(src, OpcuaPKIDir) {
-		t.Fatalf("certificate at %s, want under src/pki", files.cert)
+	if filepath.Dir(files.cert) != filepath.Join(src, OpcuaPKIDir, opcuaNodesDir) {
+		t.Fatalf("certificate at %s, want under src/pki/nodes", files.cert)
 	}
 }
 
@@ -88,6 +88,40 @@ func TestEnsureOpcuaPKIReusesWhatExists(t *testing.T) {
 	if err := cert.CheckSignatureFrom(ca); err != nil || hmi.caCert != first.caCert {
 		t.Fatalf("second node not under the same CA: %v", err)
 	}
+}
+
+// TestEnsureOpcuaPKIKeepsTheCAFromANodeOfItsName checks a node named "ca" gets
+// its own certificate, and a CA such a node once overwrote is issued again.
+func TestEnsureOpcuaPKIKeepsTheCAFromANodeOfItsName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), OpcuaPKIDir)
+	files, err := ensureNodePKI(dir, "ca", testPKIConfig, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCA := func() {
+		t.Helper()
+		ca, err := readCert(files.caCert)
+		if err != nil || !ca.IsCA {
+			t.Fatalf("the CA's file holds %+v, %v; want a CA", ca, err)
+		}
+		if cert, err := readCert(files.cert); err != nil || cert.CheckSignatureFrom(ca) != nil {
+			t.Fatalf("node ca's certificate is not the CA's: %v", err)
+		}
+	}
+	checkCA()
+	for from, to := range map[string]string{files.cert: files.caCert, files.key: filepath.Join(dir, opcuaCAKey)} {
+		data, err := os.ReadFile(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(to, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ensureNodePKI(dir, "ca", testPKIConfig, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	checkCA()
 }
 
 // TestEnsureOpcuaPKIReissuesUnderANewCA checks a node certificate that no
@@ -148,8 +182,8 @@ func TestOpcuaPKIBindsMountsTheNodePKIAndTrustedCertificates(t *testing.T) {
 		t.Fatalf("opcuaPKIBinds: %v", err)
 	}
 	want := []string{
-		filepath.Join(pki, "plc.der") + ":" + opcuaCertMount + ":ro",
-		filepath.Join(pki, "plc.key.pem") + ":" + opcuaKeyMount + ":ro",
+		filepath.Join(pki, opcuaNodesDir, "plc.der") + ":" + opcuaCertMount + ":ro",
+		filepath.Join(pki, opcuaNodesDir, "plc.key.pem") + ":" + opcuaKeyMount + ":ro",
 		filepath.Join(pki, opcuaCACert) + ":" + opcuaTrustCAMount + ":ro",
 		filepath.Join(src, "devices/kepware.der") + ":" + opcuaTrustMount + "/trusted-0-0.der:ro",
 		filepath.Join(src, "devices/s7.pem") + ":" + opcuaTrustMount + "/trusted-0-1.pem:ro",
@@ -225,7 +259,7 @@ func TestEnsureOpcuaPKIIssuesOnlyForSecuredNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureOpcuaPKI: %v", err)
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(filepath.Join(dir, opcuaNodesDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,8 +267,8 @@ func TestEnsureOpcuaPKIIssuesOnlyForSecuredNodes(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if want := []string{"ca.der", "ca.key.pem", "plc.der", "plc.key.pem"}; !slices.Equal(names, want) {
-		t.Fatalf("pki = %v, want %v", names, want)
+	if want := []string{"plc.der", "plc.key.pem"}; !slices.Equal(names, want) {
+		t.Fatalf("node certificates = %v, want %v", names, want)
 	}
 	outside := t.TempDir()
 	linked := t.TempDir()

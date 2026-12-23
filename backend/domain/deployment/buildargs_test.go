@@ -24,7 +24,6 @@ func TestParseDockerfileArgs(t *testing.T) {
 		{"default", "ARG A=1\nFROM scratch", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}}},
 		{"no default", "ARG A\n", []DockerfileArg{{Name: "A"}}},
 		{"empty default", "ARG A=\n", []DockerfileArg{{Name: "A", HasDefault: true}}},
-		{"quoted defaults", "ARG A=\"x y\"\nARG B='z'\n", []DockerfileArg{{Name: "A", Default: "x y", HasDefault: true}, {Name: "B", Default: "z", HasDefault: true}}},
 		{"several on one line", "ARG A=1 B\n", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}, {Name: "B"}}},
 		{"lower-case instruction", "arg A=1\n", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}}},
 		{"redeclared in a stage keeps the global default", "ARG A=1\nFROM x\nARG A\n", []DockerfileArg{{Name: "A", Default: "1", HasDefault: true}}},
@@ -146,53 +145,12 @@ func TestOpenPLCCompilerRefusesUndeclaredBuildArg(t *testing.T) {
 var repoRoot = filepath.Join("..", "..", "..")
 
 // buildArgImages names each [deployment.build_args.<image>] table and the
-// [deployment] keys of its build context and Dockerfile.
-var buildArgImages = []struct{ table, contextKey, dockerfileKey string }{
-	{"frr", "frr_context", ""},
-	{"openplc", "openplc_context", "openplc_dockerfile"},
-	{"runner", "runner_context", ""},
-	{"qemu", "qemu_context", ""},
-}
-
-// canonicalDefaults returns, for the build_args tables of the checkout's
-// config.toml, the commented "# NAME = "value"" lines, the [deployment]
-// string keys, and every uncommented line setting an override.
-func canonicalDefaults(t *testing.T) (tables map[string]map[string]string, deployment map[string]string, overrides []string) {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repoRoot, "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	header := regexp.MustCompile(`^\[([a-z_.]+)\]`)
-	commented := regexp.MustCompile(`^#\s*([A-Z][A-Z0-9_]*)\s*=\s*"(.*)"\s*$`)
-	key := regexp.MustCompile(`^([a-z_]+)\s*=\s*"(.*)"\s*$`)
-	override := regexp.MustCompile(`^"?[A-Za-z0-9_-]+"?\s*=`)
-	tables = map[string]map[string]string{}
-	deployment = map[string]string{}
-	section := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if m := header.FindStringSubmatch(line); m != nil {
-			section = m[1]
-			continue
-		}
-		if image, ok := strings.CutPrefix(section, "deployment.build_args."); ok {
-			if tables[image] == nil {
-				tables[image] = map[string]string{}
-			}
-			if m := commented.FindStringSubmatch(line); m != nil {
-				tables[image][m[1]] = m[2]
-			}
-			if override.MatchString(line) {
-				overrides = append(overrides, image+": "+line)
-			}
-			continue
-		}
-		if m := key.FindStringSubmatch(line); section == "deployment" && m != nil {
-			deployment[m[1]] = m[2]
-		}
-	}
-	return tables, deployment, overrides
+// image's build context and Dockerfile.
+var buildArgImages = []struct{ table, context, dockerfile string }{
+	{"frr", "runners/frr", ""},
+	{"openplc", "runners", "openplc-runner/Dockerfile"},
+	{"runner", "runners/node-runner", ""},
+	{"qemu", "runners/qemu-runner", ""},
 }
 
 // documentedArgs returns the ARG names the build_args table of
@@ -224,36 +182,25 @@ func documentedArgs(t *testing.T) map[string][]string {
 	return out
 }
 
-// TestCanonicalBuildArgsMatchTheDockerfiles checks the checkout's config.toml
-// lists, commented out, every ARG default of each runner Dockerfile and no
-// other, with the same value, sets no override, and that the configuration
-// reference names the same ARGs.
-func TestCanonicalBuildArgsMatchTheDockerfiles(t *testing.T) {
-	tables, deployment, overrides := canonicalDefaults(t)
-	if len(overrides) > 0 {
-		t.Errorf("config.toml sets build argument overrides %v; the checkout's tables stay empty", overrides)
-	}
+// TestDocumentedBuildArgsMatchTheDockerfiles checks the configuration
+// reference lists every ARG with a default of each Dockerfile and no other,
+// and that no default holds the quote ParseDockerfileArgs does not read.
+func TestDocumentedBuildArgsMatchTheDockerfiles(t *testing.T) {
 	documented := documentedArgs(t)
 	for _, image := range buildArgImages {
 		t.Run(image.table, func(t *testing.T) {
-			img := FrameworkImage{Ref: image.table, ContextDir: filepath.Join(repoRoot, deployment[image.contextKey])}
-			if image.dockerfileKey != "" {
-				img.Dockerfile = deployment[image.dockerfileKey]
-			}
-			args, err := img.ResolveBuildArgs()
+			args, err := FrameworkImage{Ref: image.table, ContextDir: filepath.Join(repoRoot, image.context), Dockerfile: image.dockerfile}.ResolveBuildArgs()
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := map[string]string{}
 			var names []string
 			for _, a := range args {
+				if strings.ContainsAny(a.Name+a.Default, `"'`) {
+					t.Errorf("ARG %s = %s holds a quote", a.Name, a.Default)
+				}
 				if a.HasDefault {
-					want[a.Name] = a.Default
 					names = append(names, a.Name)
 				}
-			}
-			if got := tables[image.table]; !reflect.DeepEqual(got, want) {
-				t.Errorf("config.toml [deployment.build_args.%s] comments = %v, want the Dockerfile defaults %v", image.table, got, want)
 			}
 			if got := documented[image.table]; !sameNames(got, names) {
 				t.Errorf("docs/config-reference.md lists %v for %s, want %v", got, image.table, names)

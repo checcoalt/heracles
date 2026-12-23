@@ -146,9 +146,8 @@ image (`image.packages` without a `base`).
 3. To try the new pins, override them in `[deployment.build_args.frr]` of the configuration in use
    and deploy, or build by hand with `docker build --build-arg FRR_VERSION=... --build-arg
    FRR_COMMIT=... -t heracles/frr:latest runners/frr`.
-4. To adopt them, change the `ARG` defaults in the `Dockerfile` and the commented defaults in the
-   checkout's `config.toml` (a backend test checks the two agree), then run the integration tests
-   below, which build the `Dockerfile` defaults.
+4. To adopt them, change the `ARG` defaults in the `Dockerfile`, then run the integration tests
+   below, which build them.
 5. Update the values named on this page.
 
 ## Tests

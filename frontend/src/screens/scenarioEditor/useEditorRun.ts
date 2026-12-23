@@ -91,6 +91,8 @@ export function useEditorRun({
   const [problems, setProblems] = useState<ProblemCheck>({ status: 'checking', problems: [] });
   // The operation of this tab that owns the phase, if any; reads wait while it runs.
   const op = useRef<'deploy' | 'stop' | 'pause' | 'resume'>(undefined);
+  // The deploy that waits for the canvas to be saved, not sent yet; Stop drops it.
+  const saving = useRef<object>(undefined);
   const live = useRef(true);
   const streams = useRef(new Set<AbortController>());
   const latest = useRef({ calls, revision, notify, record: run.record });
@@ -191,8 +193,13 @@ export function useEditorRun({
     const total = nodeCount;
     setRun((r) => ({ phase: 'starting', progress: { done: 0, total }, record: r.record }));
     setDeployTab(logTab('deploy'));
+    const waiting = {};
+    saving.current = waiting;
     void (async () => {
       const at = await rev();
+      // Stop came while the canvas was being saved: nothing was deployed.
+      if (saving.current !== waiting) return;
+      saving.current = undefined;
       await stream(
         'deploy',
         (signal) => c.deploy(scenario, at, record, signal),
@@ -212,6 +219,13 @@ export function useEditorRun({
 
   const stop = () => {
     if (op.current === 'stop') return;
+    if (saving.current) {
+      saving.current = undefined;
+      setDeployTab(undefined);
+      setRun((r) => ({ phase: 'stopped', record: r.record }));
+      void settle('deploy');
+      return;
+    }
     // Destroy also cancels a deploy that is starting: its stream ends with the rollback.
     op.current = 'stop';
     const c = latest.current.calls;

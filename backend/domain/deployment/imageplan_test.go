@@ -27,23 +27,6 @@ func TestImagePlanRunner(t *testing.T) {
 	}
 }
 
-func TestNodeImageRepository(t *testing.T) {
-	cases := []struct {
-		input string
-		want  string
-	}{
-		{"kali", "heracles/kali"},
-		{"Attacker_Node", "heracles/attacker_node"},
-		{"My Node 123!", "heracles/my-node-123"},
-		{"", "heracles/custom"},
-	}
-	for _, c := range cases {
-		if got := nodeImageRepository(c.input); got != c.want {
-			t.Errorf("nodeImageRepository(%q) = %q, want %q", c.input, got, c.want)
-		}
-	}
-}
-
 func TestImagePlanPackagesOnRunner(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	node := schema.Node{
@@ -55,7 +38,7 @@ func TestImagePlanPackagesOnRunner(t *testing.T) {
 	if err != nil || build == nil {
 		t.Fatalf("packages plan wrong: %v", err)
 	}
-	if !strings.HasPrefix(ref, "heracles/plc:") || build.Tag != ref {
+	if !strings.HasPrefix(ref, builtRepository+":") || build.Tag != ref {
 		t.Fatalf("packages tag wrong: ref=%q", ref)
 	}
 	df := build.Dockerfile
@@ -76,7 +59,7 @@ func TestImagePlanPackagesOnBase(t *testing.T) {
 	if err != nil || build == nil {
 		t.Fatalf("packages plan wrong: %v", err)
 	}
-	if !strings.HasPrefix(ref, "heracles/kali:") || build.Tag != ref {
+	if !strings.HasPrefix(ref, builtRepository+":") || build.Tag != ref {
 		t.Fatalf("packages tag wrong: ref=%q", ref)
 	}
 	df := build.Dockerfile
@@ -101,7 +84,7 @@ func TestImagePlanNetworkPackagesOnFRR(t *testing.T) {
 	if err != nil || build == nil {
 		t.Fatalf("packages plan wrong: %v", err)
 	}
-	if !strings.HasPrefix(ref, "heracles/router-1:") || build.Tag != ref {
+	if !strings.HasPrefix(ref, builtRepository+":") || build.Tag != ref {
 		t.Fatalf("packages tag wrong: ref=%q", ref)
 	}
 	df := build.Dockerfile
@@ -170,21 +153,28 @@ func TestImagePlanBuild(t *testing.T) {
 	}}
 	ref, build, err := m.imagePlan(node)
 	if err != nil || build == nil || build.Dockerfile != "FROM alpine\nRUN true\n" ||
-		!strings.HasPrefix(ref, "heracles/a:") {
+		!strings.HasPrefix(ref, builtRepository+":") {
 		t.Fatalf("build plan wrong: %+v err=%v", build, err)
 	}
 }
 
-func TestHashedTagStableAndSensitive(t *testing.T) {
-	a := hashedTag("heracles/node", "FROM x\nRUN a\n")
-	if a != hashedTag("heracles/node", "FROM x\nRUN a\n") {
-		t.Fatal("hashedTag not stable for equal inputs")
+// TestImagePlanSharesTheImageOfEqualSources checks two nodes with the same
+// packages run one image, and other packages another.
+func TestImagePlanSharesTheImageOfEqualSources(t *testing.T) {
+	m := testManager(&fakeDeployer{})
+	ref := func(name, pkg string) string {
+		ref, _, err := m.imagePlan(schema.Node{Name: name, Runtime: schema.RuntimeController,
+			Image: &schema.ImageSource{Packages: &schema.ImagePackages{Pip: []string{pkg}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
 	}
-	if a == hashedTag("heracles/node", "FROM x\nRUN b\n") {
-		t.Fatal("hashedTag did not change with the Dockerfile")
+	if a, b := ref("a", "numpy"), ref("b", "numpy"); a != b {
+		t.Errorf("equal sources run %s and %s", a, b)
 	}
-	if a == hashedTag("heracles/other", "FROM x\nRUN a\n") {
-		t.Fatal("hashedTag did not change with the repo")
+	if a, b := ref("a", "numpy"), ref("a", "scipy"); a == b {
+		t.Errorf("different sources share %s", a)
 	}
 }
 
@@ -204,8 +194,8 @@ func TestBuildImagesRunnerFirstThenDistinct(t *testing.T) {
 	if len(f.built) != 2 || f.built[0] != testRunnerImage {
 		t.Fatalf("built = %v, want the runner first then one derived image", f.built)
 	}
-	if !strings.HasPrefix(f.built[1], "heracles/plc:") {
-		t.Fatalf("second build = %q, want a content-hash tag under heracles/plc", f.built[1])
+	if !strings.HasPrefix(f.built[1], builtRepository+":") {
+		t.Fatalf("second build = %q, want a content-hash tag under heracles/node", f.built[1])
 	}
 	want := []string{
 		"building " + testRunnerImage, testRunnerImage + ": output of " + testRunnerImage, "built " + testRunnerImage,

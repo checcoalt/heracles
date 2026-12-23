@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { consoleLine, logText, type LogLine } from '../../../components';
 import type { TerminalTab } from '../types';
-import { deriveSteps, formatElapsed, timeMs } from './deploySteps';
+import { deriveSteps } from './deploySteps';
 import { afterClose, clampSplit, isFixed, nodeTabId, shownIn, splitAfterKey, splitGroups } from './layout';
 import { componentsOf, countOf, filterLines, inStep, problemCounts } from './logFilter';
 import { findIn, findMatches, matchLabel, searchParts, stepMatch } from './logSearch';
@@ -24,10 +24,10 @@ const line = (
 
 const LINES: LogLine[] = [
   line('debug', 'deployment', 'plan ready'),
-  line('info', 'ethernet', 'network created', { network: 'lan' }),
-  line('info', 'deployment', 'node started', { node: 'plc-1' }),
-  line('warn', 'docker', 'image old', { node: 'plc-1' }),
-  line('error', 'deployment', 'node failed', { node: 'hmi-1', err: 'image not built' }),
+  line('info', 'ethernet', 'network lan ready (10.0.0.0/24)'),
+  line('info', 'deployment', 'node plc-1 started'),
+  line('warn', 'docker', 'waiting for guest "plc-1"', { image: 'old' }),
+  line('error', 'deployment', 'deploy node "hmi-1": image not built'),
 ];
 
 describe('filterLines', () => {
@@ -47,12 +47,14 @@ describe('filterLines', () => {
     expect(comp.lines).toHaveLength(3);
     expect(comp.hidden).toBe(2);
     const step = filterLines(LINES, { level: 'info', component: '', step: 'plc-1' });
-    expect(step.lines.map((l) => l.message)).toEqual(['node started', 'image old']);
+    expect(step.lines.map((l) => l.message)).toEqual(['node plc-1 started', 'waiting for guest "plc-1"']);
     expect(step.hidden).toBe(0);
   });
 
   it('puts network lines without a node in the networks step', () => {
-    expect(LINES.filter((l) => inStep(l, 'networks')).map((l) => l.message)).toEqual(['network created']);
+    expect(LINES.filter((l) => inStep(l, 'networks')).map((l) => l.message)).toEqual([
+      'network lan ready (10.0.0.0/24)',
+    ]);
   });
 
   it('lists components sorted and counts problems', () => {
@@ -75,11 +77,15 @@ describe('search', () => {
   });
 
   it('searches the component, the message and the attributes as LogView writes them', () => {
-    expect(searchParts(LINES[3] ?? line('info', '', ''))).toEqual(['[docker]', '"image old"', ' node=plc-1']);
+    expect(searchParts(LINES[3] ?? line('info', '', ''))).toEqual([
+      '[docker]',
+      '"waiting for guest \\"plc-1\\""',
+      ' image=old',
+    ]);
     const matches = findMatches(LINES.map(searchParts), 'plc-1', false);
     expect(matches.map((m) => [m.line, m.part])).toEqual([
-      [2, 2],
-      [3, 2],
+      [2, 1],
+      [3, 1],
     ]);
   });
 
@@ -94,51 +100,52 @@ describe('search', () => {
 });
 
 describe('deriveSteps', () => {
-  it('reads times and formats durations', () => {
-    expect(timeMs('14:02:11.204')).toBe(((14 * 60 + 2) * 60 + 11) * 1000 + 204);
-    expect(timeMs('1:00:00.5')).toBe(3_600_500);
-    expect(timeMs('later')).toBeUndefined();
-    expect(formatElapsed(612)).toBe('0.6s');
-    expect(formatElapsed(65_000)).toBe('1m 05s');
-  });
+  const states = (steps: ReturnType<typeof deriveSteps>) => steps.map((s) => [s.id, s.state]);
 
-  it('lists the networks, the nodes in order, and the planned nodes still waiting', () => {
-    const deploying = RUNNING_TABS[0]?.lines.slice(0, 9) ?? [];
-    const steps = deriveSteps(deploying, { nodes: SAMPLE_DEPLOY_NODES, busy: true, failed: false });
-    expect(steps.map((s) => [s.id, s.state])).toEqual([
+  it('has a node waiting until the backend says it started', () => {
+    const steps = deriveSteps(RUNNING_TABS[0]?.lines.slice(0, 5) ?? [], {
+      nodes: SAMPLE_DEPLOY_NODES,
+      busy: true,
+      failed: false,
+    });
+    expect(states(steps)).toEqual([
       ['networks', 'done'],
       ['lit-101', 'done'],
       ['hmi-1', 'done'],
-      ['plc-1', 'running'],
+      ['plc-1', 'waiting'],
       ['historian', 'waiting'],
       ['eng-ws', 'waiting'],
       ['kali-1', 'waiting'],
     ]);
-    expect(steps[1]?.took).toBe('0.6s');
   });
 
-  it('gives a failed node its cause and stops the started ones after a rollback', () => {
+  it('ends a deploy that worked with every step done, a node nobody planned included', () => {
+    const steps = deriveSteps(RUNNING_TABS[0]?.lines ?? [], {
+      nodes: ['kali-1'],
+      busy: false,
+      failed: false,
+    });
+    expect(steps).toHaveLength(7);
+    expect(steps.every((s) => s.state === 'done')).toBe(true);
+  });
+
+  it('gives a failed node its cause, and has the started ones stopped', () => {
     const steps = deriveSteps(FAILED_TABS[0]?.lines ?? [], {
       nodes: SAMPLE_DEPLOY_NODES,
       busy: false,
       failed: true,
     });
-    const plc = steps.find((s) => s.id === 'plc-1');
-    expect(plc).toMatchObject({ state: 'failed', cause: 'image not built' });
+    expect(steps.find((s) => s.id === 'plc-1')?.state).toBe('failed');
+    expect(steps.find((s) => s.id === 'plc-1')?.cause).toContain('No such image');
     expect(steps.find((s) => s.id === 'lit-101')?.state).toBe('stopped');
     expect(steps.find((s) => s.id === 'historian')).toMatchObject({ state: 'waiting', notStarted: true });
   });
 
-  it('marks a node still starting when the deploy ended as stopped, and a network error as failed', () => {
-    const steps = deriveSteps(
-      [
-        line('error', 'ethernet', 'network create failed', { err: 'address in use' }),
-        line('info', 'deployment', 'node starting', { node: 'a' }),
-      ],
-      { busy: false, failed: true },
-    );
-    expect(steps[0]).toMatchObject({ state: 'failed', cause: 'address in use' });
-    expect(steps[1]?.state).toBe('stopped');
+  it('fails the networks on their own error, and creates them while the deploy runs', () => {
+    const failed = [line('error', 'orchestration', 'deploy nodes: ensure network: address in use')];
+    expect(deriveSteps(failed, { busy: false, failed: true })[0]?.state).toBe('failed');
+    const begun = [line('info', 'orchestration', 'deploying nodes')];
+    expect(deriveSteps(begun, { busy: true, failed: false })[0]?.state).toBe('running');
     expect(deriveSteps([], { busy: false, failed: false })).toEqual([{ id: 'networks', state: 'waiting' }]);
   });
 });

@@ -88,6 +88,12 @@ RUN uv sync --frozen --no-dev
 RUN uv pip install pip
 
 FROM ${DEBIAN_IMAGE}
+# The MQTT broker role runs mosquitto as a child process (a sanctioned CLI exception);
+# setcap grants a GOOSE node's interpreter its capability (below). Both before the
+# application, so a change to it downloads nothing
+RUN apt-get update && apt-get install -y --no-install-recommends mosquitto libcap2-bin \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY --from=python /opt/python /opt/python
 COPY --from=builder /app/.venv /app/.venv
@@ -109,14 +115,8 @@ ENV PATH="/app/.venv/bin:$PATH" \
 # bin, where it still finds the venv; the backend makes it the Entrypoint of the nodes
 # that add CAP_NET_RAW (gooseInterpreter in backend/domain/deployment).
 RUN cp /opt/python/bin/python3.14t /app/.venv/bin/python-goose \
-    && apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
     && setcap cap_net_raw+eip /app/.venv/bin/python-goose \
-    && apt-get purge -y --auto-remove libcap2-bin \
-    && rm -rf /var/lib/apt/lists/*
-
-# The MQTT broker role runs mosquitto as a child process (a sanctioned CLI exception)
-RUN apt-get update && apt-get install -y --no-install-recommends mosquitto \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get purge -y --auto-remove libcap2-bin
 
 # Fail the build if anything a node loads turns the GIL back on
 RUN python -m runner.gil

@@ -10,34 +10,12 @@ import (
 	"heracles/backend/schema"
 )
 
-// builtNamespace prefixes the repository of an image built from a node's
-// source: "heracles/<node>", tagged by a hash of its Dockerfile.
-const builtNamespace = "heracles"
+// builtRepository is the repository of every image built from a node's source,
+// tagged by its Dockerfile's hash, so nodes with the same source share it.
+const builtRepository = "heracles/node"
 
 // runnerUser is the unprivileged user of the runner image.
 const runnerUser = "runner"
-
-// nodeImageRepository returns "heracles/<node>" for a built image of node,
-// lowercased, with every character Docker refuses in a repository replaced
-// by "-".
-func nodeImageRepository(nodeName string) string {
-	name := strings.ToLower(strings.TrimSpace(nodeName))
-	var sb strings.Builder
-	sb.WriteString(builtNamespace)
-	sb.WriteByte('/')
-	for _, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
-			sb.WriteRune(r)
-		} else {
-			sb.WriteRune('-')
-		}
-	}
-	res := strings.Trim(sb.String(), "-._")
-	if res == builtNamespace+"/" {
-		return builtNamespace + "/custom"
-	}
-	return res
-}
 
 // imagePlan resolves node's image source to the reference it runs and, when
 // it must be built, the build spec. A ref is pulled; no source runs the
@@ -45,7 +23,6 @@ func nodeImageRepository(nodeName string) string {
 // packages layer with no base building on frameworkBase's image.
 func (m *Manager) imagePlan(node schema.Node) (string, *docker.BuildSpec, error) {
 	src := node.Image
-	repo := nodeImageRepository(node.Name)
 	switch {
 	case src == nil:
 		runner := m.cfg.Framework[FrameworkRunner]
@@ -57,7 +34,7 @@ func (m *Manager) imagePlan(node schema.Node) (string, *docker.BuildSpec, error)
 	case src.Ref != "":
 		return src.Ref, nil, nil
 	case src.Build != nil:
-		tag := hashedTag(repo, src.Build.Dockerfile)
+		tag := builtTag(src.Build.Dockerfile)
 		return tag, &docker.BuildSpec{Tag: tag, Dockerfile: src.Build.Dockerfile}, nil
 	case src.Packages != nil:
 		base := src.Packages.Base
@@ -66,7 +43,7 @@ func (m *Manager) imagePlan(node schema.Node) (string, *docker.BuildSpec, error)
 			base = m.cfg.Framework[key].Ref
 		}
 		dockerfile := packagesDockerfile(base, src.Packages, key == FrameworkRunner)
-		tag := hashedTag(repo, dockerfile)
+		tag := builtTag(dockerfile)
 		return tag, &docker.BuildSpec{Tag: tag, Dockerfile: dockerfile}, nil
 	default:
 		return "", nil, fmt.Errorf("node %q has no image source", node.Name)
@@ -116,9 +93,8 @@ func packagesDockerfile(base string, p *schema.ImagePackages, onRunner bool) str
 	return sb.String()
 }
 
-// hashedTag tags repo with a short hash of dockerfile, so identical inputs
-// share one image.
-func hashedTag(repo, dockerfile string) string {
+// builtTag is the image a node's dockerfile builds.
+func builtTag(dockerfile string) string {
 	sum := sha256.Sum256([]byte(dockerfile))
-	return repo + ":" + hex.EncodeToString(sum[:])[:12]
+	return builtRepository + ":" + hex.EncodeToString(sum[:])[:12]
 }

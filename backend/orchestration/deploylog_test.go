@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // writeDeployLog writes content as dir's var/deploy.log.
@@ -65,33 +64,6 @@ func TestOpenDeployLogMissingOrNotPlain(t *testing.T) {
 	}
 	if _, err := openDeployLog(t.Context(), directory); !errors.Is(err, ErrDeployLogNotFound) {
 		t.Fatalf("directory: err = %v, want ErrDeployLogNotFound", err)
-	}
-}
-
-// TestDownloadDeployLogClosesOnContextCancel checks a cancelled ctx
-// unblocks/closes the returned reader even if the caller never reads or
-// closes it itself, so a client disconnect does not leak an open file.
-func TestDownloadDeployLogClosesOnContextCancel(t *testing.T) {
-	dir := t.TempDir()
-	writeDeployLog(t, dir, "hello")
-	rc, err := openDeployLog(t.Context(), dir)
-	if err != nil {
-		t.Fatalf("openDeployLog: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	wrapped := closeOnDone(ctx, rc)
-	cancel()
-
-	deadline := time.After(time.Second)
-	for {
-		if _, err := wrapped.Read(make([]byte, 1)); err != nil {
-			break
-		}
-		select {
-		case <-deadline:
-			t.Fatal("reader was never closed after context cancellation")
-		case <-time.After(time.Millisecond):
-		}
 	}
 }
 

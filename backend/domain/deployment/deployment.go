@@ -101,17 +101,19 @@ type Manager struct {
 	scenarioID string
 	cfg        ManagerConfig
 
-	mu             sync.RWMutex
-	containers     []container // in deployment order
-	networkID      string
-	networkSubnet  string
-	claimedDevices map[string]string // hardware device logical name -> the node holding it
-	pinned         map[string]string // egress allow hostname -> the IPv4 address this deploy pinned
-	paused         []string          // ids PauseAll froze and no Unpause has thawed yet
+	mu            sync.RWMutex
+	containers    []container // in deployment order
+	networkID     string
+	networkSubnet string
+	pinned        map[string]string // egress allow hostname -> the IPv4 address this deploy pinned
+	paused        []string          // ids PauseAll froze and no Unpause has thawed yet
 }
 
 // NewManager builds a manager over dep for scenario scenarioID.
 func NewManager(dep Deployer, scenarioID string, cfg ManagerConfig) *Manager {
+	if cfg.DeviceClaims == nil {
+		cfg.DeviceClaims = &DeviceClaims{}
+	}
 	return &Manager{dep: dep, scenarioID: scenarioID, cfg: cfg}
 }
 
@@ -150,7 +152,7 @@ func (m *Manager) prepare(ctx context.Context, nodes []schema.Node, report func(
 	}
 	m.revokeActors()
 	m.mu.Lock()
-	m.containers, m.pinned, m.claimedDevices = nil, nil, nil
+	m.containers, m.pinned = nil, nil
 	m.mu.Unlock()
 	if err := m.pinHosts(ctx, nodes); err != nil {
 		return fmt.Errorf("resolve egress hosts: %w", err)
@@ -709,12 +711,10 @@ func (m *Manager) releaseScenario(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	if m.cfg.DeviceClaims != nil {
-		m.cfg.DeviceClaims.release(m.scenarioID)
-	}
+	m.cfg.DeviceClaims.release(m.scenarioID)
 	m.mu.Lock()
 	m.networkID, m.networkSubnet = "", ""
-	m.claimedDevices, m.pinned = nil, nil
+	m.pinned = nil
 	m.mu.Unlock()
 	return errors.Join(errs...)
 }

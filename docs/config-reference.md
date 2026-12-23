@@ -144,7 +144,7 @@ Node containers.
 
 ### `[deployment.build_args.<image>]`
 
-Overrides of the build arguments of each framework image Heracles builds, one table per image: `frr` (`frr_image`), `openplc` (`openplc_image`), `runner` (`runner_image`) and `qemu` (`qemu_image`). The pins themselves are the `ARG` defaults of each image's Dockerfile (base images by digest, upstream versions with their commit or checksum). A key here names one of those `ARG`s and replaces its default when the image is built; nothing else. The tables are empty by default; the checkout's `config.toml` lists every `ARG` with its current default as a comment.
+Overrides of the build arguments of each framework image Heracles builds, one table per image: `frr` (`frr_image`), `openplc` (`openplc_image`), `runner` (`runner_image`) and `qemu` (`qemu_image`). The pins themselves are the `ARG` defaults of each image's Dockerfile (base images by digest, upstream versions with their commit or checksum). A key here names one of those `ARG`s and replaces its default when the image is built; nothing else. The tables are empty by default.
 
 | Table | `ARG`s with a pinned default |
 | :--- | :--- |
@@ -155,7 +155,7 @@ Overrides of the build arguments of each framework image Heracles builds, one ta
 
 - **Names** match `^[A-Z][A-Z0-9_]*$`; **values** are non-empty and on one line. A name the image's Dockerfile does not declare is refused by `PutConfig` and fails the deploy that builds the image, naming the `ARG`s it does declare.
 - **Reading them.** `GetConfig` lists, per image, every `ARG` with its Dockerfile default, its effective value and whether it is overridden.
-- **Bumping a pin.** Set the override, deploy, and run the integration tests of the images it affects. Framework images are rebuilt at every deploy that needs them, and a changed argument invalidates Docker's cache from the first step that uses it, so the new value takes effect at the next deploy. To make it the default for everyone, change the `ARG` in the Dockerfile instead (and its comment in the checkout's `config.toml`, which a backend test checks).
+- **Bumping a pin.** Set the override, deploy, and run the integration tests of the images it affects. Framework images are rebuilt at every deploy that needs them, and a changed argument invalidates Docker's cache from the first step that uses it, so the new value takes effect at the next deploy. To make it the default for everyone, change the `ARG` in the Dockerfile instead.
 - **Upgrades.** A migration never adds or rewrites entries here: an upgrade's new pins reach a home unless it overrides them.
 
 ## `[wireless]`

@@ -95,8 +95,8 @@ type ManagerConfig struct {
 	Actor *ActorConfig
 	// Recorder receives the seeded and staged files; nil records nothing.
 	Recorder Recorder
-	// DeviceClaims is the host-wide record of held hardware devices; nil
-	// checks only within the scenario.
+	// DeviceClaims is the host-wide record of held hardware devices; NewManager
+	// gives the manager one of its own when nil.
 	DeviceClaims *DeviceClaims
 	// NetworkAttachTimeout and NetworkAttachInterval bound the wait for a
 	// started container's address.

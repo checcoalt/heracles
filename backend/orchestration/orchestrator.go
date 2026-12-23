@@ -84,7 +84,7 @@ type Orchestrator struct {
 	// radio to one scenario at a time.
 	hostClaims medium.Claims
 	// devClaims keeps a hardware-in-the-loop device to one scenario at a time.
-	devClaims *deployment.DeviceClaims
+	devClaims deployment.DeviceClaims
 	// portClaims keeps each published host port to one running scenario,
 	// and portProbe finds the ones other programs hold (nil probes none).
 	portClaims *deployment.PortClaims
@@ -139,7 +139,6 @@ func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Co
 		host:       a.Host,
 		radio:      a.Radio,
 		radioLinks: a.RadioLinks,
-		devClaims:  deployment.NewDeviceClaims(),
 		portClaims: deployment.NewPortClaims(),
 		portProbe:  a.PortProbe,
 		compiler: deployment.NewOpenPLCCompiler(a.Deployer, builtImages(cfg)[deployment.FrameworkOpenPLC], cfg.Deployment.OpenPLCCompileTimeout,
@@ -327,7 +326,7 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 		Resolver:              o.resolver,
 		DNSBlackhole:          cfg.Deployment.DNSBlackhole,
 		PublishAddress:        cfg.Deployment.PublishedPortAddress,
-		DeviceClaims:          o.devClaims,
+		DeviceClaims:          &o.devClaims,
 		PullAlways:            cfg.Deployment.PullAlways,
 		Actor:                 o.actorConfig(),
 		NetworkAttachTimeout:  cfg.Deployment.NetworkAttachTimeout,

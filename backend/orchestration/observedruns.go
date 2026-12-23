@@ -86,8 +86,8 @@ func (o *Orchestrator) ListObservedFiles(ctx context.Context, scenarioID, runID 
 	return observer.ListFiles(ctx, dir, runID)
 }
 
-// DownloadObservedFile opens one file of a run. The reader is closed early
-// if ctx ends before the caller is done with it.
+// DownloadObservedFile opens one file of a run. The caller closes the
+// reader.
 func (o *Orchestrator) DownloadObservedFile(ctx context.Context, scenarioID, runID, path string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -96,16 +96,12 @@ func (o *Orchestrator) DownloadObservedFile(ctx context.Context, scenarioID, run
 	if err != nil {
 		return nil, err
 	}
-	rc, err := observer.OpenFile(ctx, dir, runID, path)
-	if err != nil {
-		return nil, err
-	}
-	return closeOnDone(ctx, rc), nil
+	return observer.OpenFile(ctx, dir, runID, path)
 }
 
 // DownloadObservedRun opens run runID of scenarioID whole, as a
 // gzip-compressed tar of its files; a run in progress yields a snapshot.
-// The reader is closed early if ctx ends before the caller is done with it.
+// The caller closes the reader.
 func (o *Orchestrator) DownloadObservedRun(ctx context.Context, scenarioID, runID string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -114,11 +110,7 @@ func (o *Orchestrator) DownloadObservedRun(ctx context.Context, scenarioID, runI
 	if err != nil {
 		return nil, err
 	}
-	rc, err := observer.ArchiveRun(ctx, dir, runID)
-	if err != nil {
-		return nil, err
-	}
-	return closeOnDone(ctx, rc), nil
+	return observer.ArchiveRun(ctx, dir, runID)
 }
 
 // DeleteObservedRuns deletes the runs named in refs, after checking none is

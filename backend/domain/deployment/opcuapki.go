@@ -32,7 +32,8 @@ type OpcuaPKIConfig struct {
 }
 
 // The scenario PKI's files, relative to the scenario's source directory: the
-// CA certificate and key, and one certificate and key per node. Certificates
+// CA certificate and key, and one certificate and key per node in a folder of
+// their own, so no node's name can be a CA file's. Certificates
 // are DER, as OPC UA exchanges them; keys are PEM PKCS#8, named .pem, the
 // extension by which asyncua tells a PEM key.
 const (
@@ -40,6 +41,7 @@ const (
 	OpcuaPKIDir     = "pki"
 	opcuaCACert     = "ca.der"
 	opcuaCAKey      = "ca.key.pem"
+	opcuaNodesDir   = "nodes"
 	opcuaCertExt    = ".der"
 	opcuaKeyExt     = ".key.pem"
 	opcuaPKIDirPerm = 0o755
@@ -100,7 +102,7 @@ func EnsureOpcuaPKI(srcDir string, nodes []schema.Node, cfg OpcuaPKIConfig, now 
 // ensureNodePKI returns the paths of the CA's certificate and of node's
 // certificate and key in dir, issuing whichever is missing or stale.
 func ensureNodePKI(dir, node string, cfg OpcuaPKIConfig, now time.Time) (opcuaPKIFiles, error) {
-	if err := os.MkdirAll(dir, opcuaPKIDirPerm); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, opcuaNodesDir), opcuaPKIDirPerm); err != nil {
 		return opcuaPKIFiles{}, fmt.Errorf("create opcua pki directory: %w", err)
 	}
 	files := nodePKIFiles(dir, node)
@@ -122,17 +124,17 @@ func ensureNodePKI(dir, node string, cfg OpcuaPKIConfig, now time.Time) (opcuaPK
 func nodePKIFiles(dir, node string) opcuaPKIFiles {
 	return opcuaPKIFiles{
 		caCert: filepath.Join(dir, opcuaCACert),
-		cert:   filepath.Join(dir, node+opcuaCertExt),
-		key:    filepath.Join(dir, node+opcuaKeyExt),
+		cert:   filepath.Join(dir, opcuaNodesDir, node+opcuaCertExt),
+		key:    filepath.Join(dir, opcuaNodesDir, node+opcuaKeyExt),
 	}
 }
 
 // loadOrIssueCA loads the scenario CA, or issues and writes a new one when
-// either of its files is missing.
+// either of its files is missing or the certificate is not a CA's.
 func loadOrIssueCA(certPath, keyPath string, cfg OpcuaPKIConfig, now time.Time) (*x509.Certificate, *rsa.PrivateKey, error) {
 	cert, certErr := readCert(certPath)
 	key, keyErr := readKey(keyPath)
-	if certErr == nil && keyErr == nil {
+	if certErr == nil && keyErr == nil && cert.IsCA {
 		return cert, key, nil
 	}
 	// Only a missing file is reissued; an unreadable one is an error to report.

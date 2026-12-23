@@ -145,18 +145,16 @@ Each build and each deploy starts `var/deploy.log` afresh, opened without follow
 A deploy that fails tears its session down and leaves the registry, so nothing in memory says it failed. The orchestrator therefore writes `var/deploy-failure.json` next to the deploy log, before the scenario leaves the registry:
 
 ```json
-{"version":1,"outcome":"failed","reason":"deploy node \"plc1\": image not found","time":"2026-12-15T09:30:00Z"}
+{"reason":"deploy node \"plc1\": image not found","time":"2026-12-15T09:30:00Z"}
 ```
 
 | Field | Meaning |
 | :--- | :--- |
-| `version` | The format version, `1`. A record of another version is not read. |
-| `outcome` | `failed`, the only outcome recorded. |
 | `reason` | The message of the session's failed event, cut to its first line (the failure itself; what the rollback left behind follows on other lines) and to 240 bytes. |
 | `time` | When the deploy failed, in UTC. |
 
 - **Written** by `runUntilTeardown` when `Session.Run` returns a `session.StartupError` and the run context was not cancelled: a startup cut short by `Destroy` or `Shutdown` is not a failed deploy, and neither is a scenario that came up and failed later. The file is written to a temporary name and renamed, with the deploy log's mode. A record that cannot be written is logged at `WARN`; the deploy's own error has already reached the stream and the log.
-- **Read** by `List` and `Status` for a scenario with no session. A record that cannot be read (corrupt, another version, not a plain file) counts as absent and logs one `WARN` line; it never fails the listing.
+- **Read** by `List` and `Status` for a scenario with no session. A record that cannot be read (corrupt, not a plain file) counts as absent and logs one `WARN` line; it never fails the listing.
 - **Removed** when a deploy of the scenario registers its session and when a build of it starts, which are the moments `var/deploy.log` starts afresh. A deploy refused before its session exists leaves it. `Destroy` on a scenario that is not running changes nothing, so the failure stays until a new attempt; deleting the scenario removes it with the directory.
 
 The record is on disk, so the listing still reports the failure after a backend restart. `Status` answers a scenario with no session with an empty phase and that failure.

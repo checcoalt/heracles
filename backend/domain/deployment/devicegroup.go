@@ -26,28 +26,27 @@ const deviceProbeLogLines = 8
 // never join.
 var errDeviceRootGroup = errors.New("is owned by group 0 (root); give it a dedicated group on the host (for example uucp or dialout)")
 
-// DeviceClaims records, host-wide, which scenario holds each
-// hardware-in-the-loop device, so two scenarios never share one. Build it
-// with NewDeviceClaims.
+// DeviceClaims records, host-wide, which node of which scenario holds each
+// hardware-in-the-loop device, so no two share one. The zero value is ready.
 type DeviceClaims struct {
 	mu   sync.Mutex
-	held map[string]string // device logical name -> scenario id
+	held map[string]deviceHolder // by device logical name
 }
 
-// NewDeviceClaims returns an empty record.
-func NewDeviceClaims() *DeviceClaims {
-	return &DeviceClaims{held: map[string]string{}}
-}
+// deviceHolder is the node holding a device.
+type deviceHolder struct{ scenario, node string }
 
-// claim records device as held by scenario; a device another scenario holds
-// is an error.
-func (c *DeviceClaims) claim(scenario, device string) error {
+// claim records device as held by h; one held by another node is an error.
+func (c *DeviceClaims) claim(h deviceHolder, device string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if holder, ok := c.held[device]; ok && holder != scenario {
-		return fmt.Errorf("device %q is held by scenario %q", device, holder)
+	if holder, ok := c.held[device]; ok && holder != h {
+		return fmt.Errorf("device %q is held by node %q of scenario %q", device, holder.node, holder.scenario)
 	}
-	c.held[device] = scenario
+	if c.held == nil {
+		c.held = map[string]deviceHolder{}
+	}
+	c.held[device] = h
 	return nil
 }
 
@@ -55,7 +54,7 @@ func (c *DeviceClaims) claim(scenario, device string) error {
 func (c *DeviceClaims) release(scenario string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	maps.DeleteFunc(c.held, func(_, holder string) bool { return holder == scenario })
+	maps.DeleteFunc(c.held, func(_ string, h deviceHolder) bool { return h.scenario == scenario })
 }
 
 // hilDevice claims the device a hardware-in-the-loop plant names and returns
@@ -70,20 +69,9 @@ func (m *Manager) hilDevice(node schema.Node) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("node %q: device %q is not in this host's [hardware.devices] inventory", node.Name, device)
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if claimant, claimed := m.claimedDevices[device]; claimed && claimant != node.Name {
-		return "", fmt.Errorf("node %q: device %q is already claimed by node %q in this scenario", node.Name, device, claimant)
+	if err := m.cfg.DeviceClaims.claim(deviceHolder{m.scenarioID, node.Name}, device); err != nil {
+		return "", fmt.Errorf("node %q: %w", node.Name, err)
 	}
-	if m.cfg.DeviceClaims != nil {
-		if err := m.cfg.DeviceClaims.claim(m.scenarioID, device); err != nil {
-			return "", fmt.Errorf("node %q: %w", node.Name, err)
-		}
-	}
-	if m.claimedDevices == nil {
-		m.claimedDevices = make(map[string]string)
-	}
-	m.claimedDevices[device] = node.Name
 	return devPath, nil
 }
 

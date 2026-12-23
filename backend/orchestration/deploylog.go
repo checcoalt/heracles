@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sync"
 	"syscall"
 
 	"heracles/backend/logging"
@@ -27,8 +26,7 @@ const (
 var ErrDeployLogNotFound = errors.New("deploy log not found")
 
 // DownloadDeployLog opens id's var/deploy.log, the log of its latest build
-// or deploy, whether or not it is running. The reader is closed early if
-// ctx ends before the caller closes it.
+// or deploy, whether or not it is running. The caller closes the reader.
 func (o *Orchestrator) DownloadDeployLog(ctx context.Context, id string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -37,38 +35,7 @@ func (o *Orchestrator) DownloadDeployLog(ctx context.Context, id string) (io.Rea
 	if err != nil {
 		return nil, err
 	}
-	rc, err := openDeployLog(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
-	return closeOnDone(ctx, rc), nil
-}
-
-// closeOnDone ties rc's lifetime to ctx: if ctx ends before the caller
-// closes rc, rc is closed, which unblocks any read in flight.
-func closeOnDone(ctx context.Context, rc io.ReadCloser) io.ReadCloser {
-	c := &ctxReadCloser{ReadCloser: rc, stop: make(chan struct{})}
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = rc.Close()
-		case <-c.stop:
-		}
-	}()
-	return c
-}
-
-// ctxReadCloser is a reader closed when its context ends.
-type ctxReadCloser struct {
-	io.ReadCloser
-	stop chan struct{}
-	once sync.Once
-}
-
-// Close closes the reader and stops the context watch.
-func (c *ctxReadCloser) Close() error {
-	c.once.Do(func() { close(c.stop) })
-	return c.ReadCloser.Close()
+	return openDeployLog(ctx, dir)
 }
 
 // createDeployLog starts scenarioDir's var/deploy.log afresh for a build or

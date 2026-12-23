@@ -1353,6 +1353,28 @@ func TestOpenPLCProgramCompilesOnlyAProject(t *testing.T) {
 	}
 }
 
+// TestMaterializedBindsNeverShareAFile checks binds whose nodes and paths
+// differ only in where a "/" or a "_" falls each keep their own content.
+func TestMaterializedBindsNeverShareAFile(t *testing.T) {
+	src, spec := t.TempDir(), t.TempDir()
+	m := testManager(&fakeDeployer{})
+	seen := map[string]string{}
+	for _, b := range [][2]string{{"n", "a/b"}, {"n", "a_b"}, {"n_a", "b"}, {"n", "a%2Fb"}} {
+		file := filepath.Join(src, b[1])
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(b[1]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		host, err := m.materializeBind(t.Context(), src, spec, b[0], b[1])
+		if err != nil || filepath.Dir(host) != spec || seen[host] != "" {
+			t.Fatalf("%v copied to %s, %v; already used by %q", b, host, err, seen[host])
+		}
+		seen[host] = b[0] + ":" + b[1]
+	}
+}
+
 // TestSpecForEmulatedVMNeedsNoKVM checks an emulated guest's container maps no
 // KVM device, so it starts on a host without one.
 func TestSpecForEmulatedVMNeedsNoKVM(t *testing.T) {
@@ -2389,18 +2411,22 @@ func TestTeardownWithoutNetworkSkipsRemoveNetwork(t *testing.T) {
 // TestDeviceClaimsKeepADeviceToOneScenario refuses a second scenario's claim
 // until the first releases it.
 func TestDeviceClaimsKeepADeviceToOneScenario(t *testing.T) {
-	c := NewDeviceClaims()
-	if err := c.claim("one", "mcu-a"); err != nil {
+	c := &DeviceClaims{}
+	one, two := deviceHolder{"one", "plant"}, deviceHolder{"two", "plant"}
+	if err := c.claim(one, "mcu-a"); err != nil {
 		t.Fatalf("first claim: %v", err)
 	}
-	if err := c.claim("one", "mcu-a"); err != nil {
+	if err := c.claim(one, "mcu-a"); err != nil {
 		t.Fatalf("a scenario reclaiming its own device: %v", err)
 	}
-	if err := c.claim("two", "mcu-a"); err == nil {
+	if err := c.claim(two, "mcu-a"); err == nil {
 		t.Fatal("a second scenario claimed a held device")
 	}
+	if err := c.claim(deviceHolder{"one", "other"}, "mcu-a"); err == nil {
+		t.Fatal("another node of the scenario claimed a held device")
+	}
 	c.release("one")
-	if err := c.claim("two", "mcu-a"); err != nil {
+	if err := c.claim(two, "mcu-a"); err != nil {
 		t.Fatalf("claim after release: %v", err)
 	}
 }

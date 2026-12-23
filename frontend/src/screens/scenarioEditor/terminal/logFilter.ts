@@ -1,3 +1,4 @@
+import { startedNode } from '../../../api/run';
 import type { LogLevel, LogLine } from '../../../components';
 import type { LevelFilter } from './types';
 
@@ -15,15 +16,15 @@ export const LEVEL_OPTIONS: readonly { value: LevelFilter; label: string }[] = [
 /** The step id of the networks row of the Deploy tab. */
 export const NETWORKS_STEP = 'networks';
 
-/** The node a line is about, from its `node` attribute. */
+/** The node a line is about: the backend names it as `node X started`, `node "X"` or `guest "X"`. */
 export function lineNode(line: LogLine): string | undefined {
-  return line.attrs?.node;
+  return startedNode(line) ?? /\b(?:node|guest) "([^"]+)"/.exec(line.message)?.[1];
 }
 
 /** Whether a line belongs to a deploy step: the node's own lines, or the network lines. */
 export function inStep(line: LogLine, step: string): boolean {
   if (step !== NETWORKS_STEP) return lineNode(line) === step;
-  return lineNode(line) === undefined && (line.attrs?.network !== undefined || /network/i.test(line.message));
+  return lineNode(line) === undefined && /\bnetwork\b/i.test(line.message);
 }
 
 /** What a structured log shows: a level floor, one component, one deploy step. */

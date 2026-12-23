@@ -627,7 +627,7 @@ nodes:
 		t.Fatalf("Destroy() = %v", err)
 	}
 	runDir := filepath.Join(root, "demo", observer.DirName, id)
-	spec, err := os.ReadFile(filepath.Join(runDir, "specs", "plc_files_conf.txt"))
+	spec, err := os.ReadFile(filepath.Join(runDir, "specs", "plc%2Ffiles%2Fconf.txt"))
 	if err != nil || string(spec) != "authored" {
 		t.Fatalf("recorded spec = %q, %v; want the materialized bind", spec, err)
 	}

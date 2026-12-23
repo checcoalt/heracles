@@ -23,7 +23,8 @@ type DockerfileArg struct {
 
 // ParseDockerfileArgs returns the ARGs the Dockerfile read from r declares,
 // in declaration order, each once; the first default given to a name wins.
-// Line continuations are joined and comments skipped.
+// Line continuations are joined and comments skipped; a default holds no
+// quote and no space.
 func ParseDockerfileArgs(r io.Reader) ([]DockerfileArg, error) {
 	var args []DockerfileArg
 	index := map[string]int{}
@@ -42,13 +43,13 @@ func ParseDockerfileArgs(r io.Reader) ([]DockerfileArg, error) {
 		if strings.HasPrefix(instruction, "#") {
 			continue
 		}
-		fields := shellFields(instruction)
+		fields := strings.Fields(instruction)
 		if len(fields) < 2 || !strings.EqualFold(fields[0], "ARG") {
 			continue
 		}
 		for _, field := range fields[1:] {
 			name, value, hasDefault := strings.Cut(field, "=")
-			arg := DockerfileArg{Name: name, Default: unquote(value), HasDefault: hasDefault}
+			arg := DockerfileArg{Name: name, Default: value, HasDefault: hasDefault}
 			i, seen := index[name]
 			switch {
 			case !seen:
@@ -63,48 +64,6 @@ func ParseDockerfileArgs(r io.Reader) ([]DockerfileArg, error) {
 		return nil, fmt.Errorf("read Dockerfile: %w", err)
 	}
 	return args, nil
-}
-
-// shellFields splits s at whitespace outside double or single quotes,
-// keeping the quotes in the fields.
-func shellFields(s string) []string {
-	var fields []string
-	var field strings.Builder
-	var quote rune
-	inField := false
-	for _, r := range s {
-		switch {
-		case quote != 0:
-			field.WriteRune(r)
-			if r == quote {
-				quote = 0
-			}
-		case r == '"' || r == '\'':
-			quote, inField = r, true
-			field.WriteRune(r)
-		case r == ' ' || r == '\t':
-			if inField {
-				fields = append(fields, field.String())
-				field.Reset()
-				inField = false
-			}
-		default:
-			inField = true
-			field.WriteRune(r)
-		}
-	}
-	if inField {
-		fields = append(fields, field.String())
-	}
-	return fields
-}
-
-// unquote strips one pair of matching double or single quotes from s.
-func unquote(s string) string {
-	if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
-		return s[1 : len(s)-1]
-	}
-	return s
 }
 
 // BuildArg is one build argument of a framework image: its Dockerfile

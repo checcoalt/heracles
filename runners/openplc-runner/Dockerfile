@@ -67,16 +67,12 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=editor /opt/openplc-editor /opt/openplc-editor
 
-# The bridge's venv on the runtime's interpreter, with the runner package copied
-# into site-packages: the runtime puts only that directory on sys.path.
+# The bridge's venv on the runtime's interpreter, with the locked dependencies.
 COPY --from=lock /requirements.txt /tmp/heracles-requirements.txt
-COPY node-runner/src/runner /tmp/heracles-runner
 RUN python3 -m venv venvs/heracles_bridge \
  && venvs/heracles_bridge/bin/pip install --no-cache-dir --require-hashes \
         -r /tmp/heracles-requirements.txt \
- && cp -r /tmp/heracles-runner \
-        "$(venvs/heracles_bridge/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/runner" \
- && rm -rf /tmp/heracles-requirements.txt /tmp/heracles-runner
+ && rm /tmp/heracles-requirements.txt
 
 # pyiec61850 in the bridge's site-packages, libiec61850 in ldconfig's cache.
 COPY --from=iec61850-builder /opt/iec61850/python/ /tmp/pyiec61850/
@@ -92,12 +88,20 @@ RUN cc -shared -fPIC -O2 -Wall -Wextra -Werror \
         /tmp/heracles-image-read.c -o /usr/local/lib/libheracles_image_read.so \
  && rm /tmp/heracles-image-read.c
 
-# The bridge plugin, then the patched runtime source rebuilt into plc_main.
-COPY openplc-runner/heracles_bridge.py core/src/drivers/plugins/python/heracles_bridge/heracles_bridge.py
+# The patched runtime source rebuilt into plc_main; the patches write into the
+# bridge's plugin directory.
 COPY openplc-runner/patch_runtime.py /tmp/patch_runtime.py
-RUN python3 /tmp/patch_runtime.py \
+RUN mkdir -p core/src/drivers/plugins/python/heracles_bridge \
+ && python3 /tmp/patch_runtime.py \
  && cmake --build build --target plc_main --parallel 2 \
  && rm /tmp/patch_runtime.py
+
+# The bridge plugin, and the runner package in site-packages: the runtime puts only
+# that directory on sys.path. Last, so a change to either rebuilds nothing above.
+COPY openplc-runner/heracles_bridge.py core/src/drivers/plugins/python/heracles_bridge/heracles_bridge.py
+COPY node-runner/src/runner /tmp/heracles-runner
+RUN mv /tmp/heracles-runner \
+        "$(venvs/heracles_bridge/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/runner"
 
 # Healthy while the bridge exchanges I/O, or, with no bridge, while the REST API answers.
 COPY openplc-runner/healthcheck.py /opt/heracles-healthcheck.py

@@ -8,6 +8,8 @@ import (
 	"io"
 	"maps"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -215,12 +217,14 @@ func TestLiveHomes(t *testing.T) {
 // host, widens the image prune to every unused image and the volume prune to
 // named volumes, and maps the result.
 func TestPruneEachKind(t *testing.T) {
-	f := &fakeAPI{
+	var f *fakeAPI
+	f = &fakeAPI{
 		containerPrune: func() (client.ContainerPruneResult, error) {
 			return client.ContainerPruneResult{Report: container.PruneReport{ContainersDeleted: []string{"a", "b"}, SpaceReclaimed: 10}}, nil
 		},
 		imagePrune: func() (client.ImagePruneResult, error) {
-			return client.ImagePruneResult{Report: image.PruneReport{ImagesDeleted: []image.DeleteResponse{{Deleted: "x"}}, SpaceReclaimed: 7}}, nil
+			f.images = f.images[:1]
+			return client.ImagePruneResult{Report: image.PruneReport{ImagesDeleted: []image.DeleteResponse{{Untagged: "x:1"}, {Deleted: "x"}, {Deleted: "layer"}}, SpaceReclaimed: 7}}, nil
 		},
 		volumePrune: func() (client.VolumePruneResult, error) {
 			return client.VolumePruneResult{Report: volume.PruneReport{VolumesDeleted: []string{"v"}, SpaceReclaimed: 3}}, nil
@@ -232,6 +236,8 @@ func TestPruneEachKind(t *testing.T) {
 			return client.BuildCachePruneResult{Report: build.CachePruneReport{SpaceReclaimed: 5}}, nil
 		},
 	}
+	// The report's three records are one image: its tag, itself and a layer
+	f.images = []image.Summary{{ID: "used"}, {ID: "unused"}}
 	c := newFakeClient(f)
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -1085,6 +1091,27 @@ func TestPullStreamFailure(t *testing.T) {
 	}
 	if err := newFakeClient(f).EnsureImage(context.Background(), "img", false); !errors.Is(err, errDaemon) {
 		t.Fatalf("EnsureImage = %v, want the stream failure", err)
+	}
+}
+
+// TestPullReportsAFailureInsideTheStream checks a pull the daemon accepts and
+// then reports as failed in its progress stream is a failure, through the SDK's
+// own client.
+func TestPullReportsAFailureInsideTheStream(t *testing.T) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/images/create") {
+			_, _ = w.Write([]byte(`{"status":"Pulling"}` + "\n" + `{"error":"unexpected EOF","errorDetail":{"message":"unexpected EOF"}}` + "\n"))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer daemon.Close()
+	api, err := client.New(client.WithHost("tcp://"+daemon.Listener.Addr().String()), client.WithAPIVersion("1.44"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Client{api: api}).EnsureImage(t.Context(), "alpine:3", false); err == nil || !strings.Contains(err.Error(), "unexpected EOF") {
+		t.Fatalf("EnsureImage = %v, want the failure the stream reports", err)
 	}
 }
 

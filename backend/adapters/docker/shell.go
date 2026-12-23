@@ -70,17 +70,9 @@ func (s *execShellSession) Close() error {
 // truncatedOutputNote line. ctx bounds the whole run: once it is done the
 // connection is closed and ctx's error returned.
 func (c *Client) Exec(ctx context.Context, id string, argv []string) (int, string, error) {
-	created, err := c.api.ExecCreate(ctx, id, client.ExecCreateOptions{
-		Cmd:          argv,
-		AttachStdout: true,
-		AttachStderr: true,
-	})
+	execID, attached, err := c.startExec(ctx, id, "exec", client.ExecCreateOptions{Cmd: argv})
 	if err != nil {
-		return 0, "", fmt.Errorf("create exec in %s: %w", id, err)
-	}
-	attached, err := c.api.ExecAttach(ctx, created.ID, client.ExecAttachOptions{})
-	if err != nil {
-		return 0, "", fmt.Errorf("attach exec in %s: %w", id, err)
+		return 0, "", err
 	}
 	defer attached.Close()
 
@@ -95,12 +87,27 @@ func (c *Client) Exec(ctx context.Context, id string, argv []string) (int, strin
 	if copyErr != nil {
 		return 0, "", fmt.Errorf("read exec output in %s: %w", id, copyErr)
 	}
-	code, err := c.waitExecExit(ctx, created.ID)
+	code, err := c.waitExecExit(ctx, execID)
 	if err != nil {
 		return 0, "", fmt.Errorf("inspect exec in %s: %w", id, err)
 	}
 	logging.Trace(ctx, nil, "exec completed", "container_id", id, "exit_code", code)
 	return code, out.String(), nil
+}
+
+// startExec creates and attaches opts' exec in container id, its output
+// attached; what names it in errors.
+func (c *Client) startExec(ctx context.Context, id, what string, opts client.ExecCreateOptions) (string, client.HijackedResponse, error) {
+	opts.AttachStdout, opts.AttachStderr = true, true
+	created, err := c.api.ExecCreate(ctx, id, opts)
+	if err != nil {
+		return "", client.HijackedResponse{}, fmt.Errorf("create %s in %s: %w", what, id, err)
+	}
+	attached, err := c.api.ExecAttach(ctx, created.ID, client.ExecAttachOptions{TTY: opts.TTY})
+	if err != nil {
+		return "", client.HijackedResponse{}, fmt.Errorf("attach %s in %s: %w", what, id, err)
+	}
+	return created.ID, attached.HijackedResponse, nil
 }
 
 // waitExecExit inspects an exec until the daemon reports it no longer
@@ -125,22 +132,12 @@ func (c *Client) waitExecExit(ctx context.Context, execID string) (int, error) {
 // OpenShell starts argv as a TTY exec session with stdin attached and returns
 // as soon as it is attached.
 func (c *Client) OpenShell(ctx context.Context, id string, argv []string) (ShellSession, error) {
-	created, err := c.api.ExecCreate(ctx, id, client.ExecCreateOptions{
-		Cmd:          argv,
-		TTY:          true,
-		AttachStdin:  true,
-		AttachStdout: true,
-		AttachStderr: true,
-	})
+	execID, attached, err := c.startExec(ctx, id, "shell exec", client.ExecCreateOptions{Cmd: argv, TTY: true, AttachStdin: true})
 	if err != nil {
-		return nil, fmt.Errorf("create shell exec in %s: %w", id, err)
-	}
-	attached, err := c.api.ExecAttach(ctx, created.ID, client.ExecAttachOptions{TTY: true})
-	if err != nil {
-		return nil, fmt.Errorf("attach shell exec in %s: %w", id, err)
+		return nil, err
 	}
 	logging.Trace(ctx, nil, "opened interactive shell", "container_id", id)
-	return &execShellSession{api: c.api, execID: created.ID, hijack: attached.HijackedResponse}, nil
+	return &execShellSession{api: c.api, execID: execID, hijack: attached}, nil
 }
 
 // OpenBridge starts argv, a byte bridge such as socat, as an exec session
@@ -150,19 +147,9 @@ func (c *Client) OpenShell(ctx context.Context, id string, argv []string) (Shell
 // sees, so it exits when the session closes; a TTY exec outlives its
 // connection.
 func (c *Client) OpenBridge(ctx context.Context, id, user string, argv []string) (ShellSession, error) {
-	created, err := c.api.ExecCreate(ctx, id, client.ExecCreateOptions{
-		User:         user,
-		Cmd:          argv,
-		AttachStdin:  true,
-		AttachStdout: true,
-		AttachStderr: true,
-	})
+	_, attached, err := c.startExec(ctx, id, "bridge exec", client.ExecCreateOptions{User: user, Cmd: argv, AttachStdin: true})
 	if err != nil {
-		return nil, fmt.Errorf("create bridge exec in %s: %w", id, err)
-	}
-	attached, err := c.api.ExecAttach(ctx, created.ID, client.ExecAttachOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("attach bridge exec in %s: %w", id, err)
+		return nil, err
 	}
 	logging.Trace(ctx, nil, "opened bridge", "container_id", id, "user", user)
 
@@ -172,7 +159,7 @@ func (c *Client) OpenBridge(ctx context.Context, id, user string, argv []string)
 		_, err := stdcopy.StdCopy(pw, pw, attached.Reader)
 		pw.CloseWithError(err)
 	}()
-	return &bridgeSession{out: pr, hijack: attached.HijackedResponse}, nil
+	return &bridgeSession{out: pr, hijack: attached}, nil
 }
 
 // bridgeSession is a ShellSession over the daemon's hijacked exec

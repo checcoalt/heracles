@@ -8,12 +8,8 @@ export type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'stopped';
 export interface DeployStep {
   /** "networks", or the node name. */
   id: string;
-  /** The node the step starts; absent for the networks. */
-  node?: string;
   state: StepState;
-  /** How long it took, "1.2s", once it is done or failed. */
-  took?: string;
-  /** Why it failed: "image not built". */
+  /** Why it failed, in the backend's words. */
   cause?: string;
   /** The deploy failed before this node started. */
   notStarted?: boolean;

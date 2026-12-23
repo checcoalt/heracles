@@ -136,11 +136,45 @@ describe('useEditorRun', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('drops a deploy stopped while the canvas is being saved, and deploys the next one once', async () => {
+    const saves: (() => void)[] = [];
+    const calls = sampleRunCalls(0, NODES);
+    const deploy = vi.spyOn(calls, 'deploy');
+    const destroy = vi.spyOn(calls, 'destroy');
+    const revision = () =>
+      new Promise<string>((r) => {
+        saves.push(() => {
+          r('r7');
+        });
+      });
+    const { result } = setup({ revision }, calls);
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    act(() => {
+      result.current.actions.onCancelDeploy();
+    });
+    expect(result.current.run.phase).toBe('stopped');
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    act(() => {
+      for (const saved of saves) saved();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+    expect(deploy).toHaveBeenCalledTimes(1);
+    expect(destroy).not.toHaveBeenCalled();
+  });
+
   it('stops, cancelling a deploy, and shows stopping until the teardown ends', async () => {
     const calls = sampleRunCalls(5, NODES);
     const { result } = setup({}, calls);
-    act(() => {
+    // Past the save, so the deploy is under way
+    await act(async () => {
       result.current.actions.onDeploy();
+      await Promise.resolve();
     });
     act(() => {
       result.current.actions.onCancelDeploy();

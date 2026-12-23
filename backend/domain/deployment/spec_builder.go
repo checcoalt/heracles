@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -200,7 +201,8 @@ func (m *Manager) applyHostAccess(ctx context.Context, spec *docker.ContainerSpe
 }
 
 // materializeBind copies the file rel names under srcDir to specDir, named
-// after node and rel's whole path, and returns the copy's path.
+// after node and rel's whole path, escaped so that no two binds share a name,
+// and returns the copy's path.
 func (m *Manager) materializeBind(ctx context.Context, srcDir, specDir, node, rel string) (string, error) {
 	hostPath, err := resolveSrcPath(srcDir, rel, "bind")
 	if err != nil {
@@ -210,8 +212,7 @@ func (m *Manager) materializeBind(ctx context.Context, srcDir, specDir, node, re
 	if err != nil {
 		return "", fmt.Errorf("read bind %q: %w", rel, err)
 	}
-	flattened := strings.ReplaceAll(rel, "/", "_")
-	return m.writeArtifact(ctx, specDir, node+"_"+flattened, content, specFilePerm)
+	return m.writeArtifact(ctx, specDir, url.PathEscape(node+"/"+rel), content, specFilePerm)
 }
 
 // writeArtifact writes data to filename under specDir with perm, creating
@@ -222,7 +223,7 @@ func (m *Manager) writeArtifact(ctx context.Context, specDir, filename string, d
 		return "", fmt.Errorf("prepare spec dir: %w", err)
 	}
 	hostPath := filepath.Join(specDir, filename)
-	// #nosec G703 -- filename is a node name with a fixed suffix or a flattened relative path, with no separator.
+	// #nosec G703 -- filename is a node name with a fixed suffix or an escaped relative path, with no separator.
 	if err := os.WriteFile(hostPath, data, perm); err != nil {
 		return "", fmt.Errorf("write %s: %w", filename, err)
 	}
