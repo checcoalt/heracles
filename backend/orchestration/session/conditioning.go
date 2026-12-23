@@ -15,7 +15,8 @@ import (
 // (inbound) are subjected to; a zero value lifts a direction's conditioning.
 // The link keeps the new values until teardown, through a rewire of either
 // node too; the scenario's source is untouched. The change is recorded in
-// the run, and the link's captures follow it.
+// the run, and the link's captures follow it. A link whose cable is out
+// because one of its nodes is down is refused with ErrLinkNotWired.
 func (s *Session) ConditionLink(ctx context.Context, node, iface string, outbound, inbound schema.Conditioning) error {
 	ctx, cancel := s.opContext(ctx)
 	defer cancel()
@@ -31,7 +32,7 @@ func (s *Session) ConditionLink(ctx context.Context, node, iface string, outboun
 	if !ok {
 		return fmt.Errorf("scenario %q endpoint %s:%s: %w", s.id, node, iface, ErrLinkNotFound)
 	}
-	netns, err := mgr.Namespaces(ctx, []string{link.A.Node, link.B.Node})
+	netns, err := mgr.RunningNamespaces(ctx, []string{link.A.Node, link.B.Node})
 	if err != nil {
 		return fmt.Errorf("scenario %q: condition %s:%s: %w", s.id, node, iface, err)
 	}

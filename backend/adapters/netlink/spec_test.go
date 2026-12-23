@@ -50,6 +50,7 @@ func TestLinkSpecValidateRejects(t *testing.T) {
 		"relative netns":          {func(s *LinkSpec) { s.A.Netns = "proc/100/ns/net" }, "endpoint A"},
 		"empty iface":             {func(s *LinkSpec) { s.B.Iface = "" }, "endpoint B"},
 		"iface too long":          {func(s *LinkSpec) { s.A.Iface = strings.Repeat("e", maxIfaceLen+1) }, "endpoint A"},
+		"bridge bad char":         {func(s *LinkSpec) { s.A.Bridge = "br 0" }, "endpoint A bridge"},
 		"iface bad char":          {func(s *LinkSpec) { s.B.Iface = "eth 1" }, "endpoint B"},
 		"iface leading -":         {func(s *LinkSpec) { s.B.Iface = "-eth1" }, "endpoint B"},
 		"iface leading .":         {func(s *LinkSpec) { s.A.Iface = ".eth1" }, "endpoint A"},

@@ -436,7 +436,8 @@ class ControlServiceServicer:
         """ConditionLink changes, on a running scenario's wired link, what the
         frames leaving and arriving at one of its endpoints are subjected to,
         until teardown; the scenario's source is untouched. Each change is
-        recorded in the observer run.
+        recorded in the observer run. A link that is out because one of its nodes
+        is down answers FAILED_PRECONDITION.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

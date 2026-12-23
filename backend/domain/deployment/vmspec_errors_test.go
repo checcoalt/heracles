@@ -45,11 +45,16 @@ func TestVMInterfacesRejectsBadAddress(t *testing.T) {
 	}
 }
 
-// TestVMInterfacesRejectsNoLink checks a vm node no link touches fails: it
-// would boot with no network at all, which is never what a scenario means.
-func TestVMInterfacesRejectsNoLink(t *testing.T) {
-	if _, err := compileVMSpec(vmNode("win1"), nil, nil); err == nil {
-		t.Fatal("expected an error for a vm node with no addressed link")
+// TestVMInterfacesRejectsNoAddress checks a vm node with no addressed wired
+// interface fails, saying so: it would boot with no network at all.
+func TestVMInterfacesRejectsNoAddress(t *testing.T) {
+	bare := vmNode("win1")
+	unaddressed := vmNode("win1")
+	unaddressed.Interfaces = []schema.Interface{{Name: "eth1"}}
+	for name, node := range map[string]schema.Node{"no interface": bare, "an unaddressed one": unaddressed} {
+		if _, err := compileVMSpec(node, []schema.Node{node}, nil); err == nil || !strings.Contains(err.Error(), "no wired interface with an address") {
+			t.Errorf("%s: err = %v, want one naming the missing address", name, err)
+		}
 	}
 }
 

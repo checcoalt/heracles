@@ -2824,8 +2824,10 @@ export const EndpointSchema: GenMessage<Endpoint> = /*@__PURE__*/
   messageDesc(file_heracles_v1_topology, 57);
 
 /**
- * Interface is one network interface a node declares: the end of a wired
- * link, or a radio when radio is set. Mirrors schema.Interface.
+ * Interface is one network interface a node declares: a wired one, or a radio
+ * when radio is set. It belongs to the node; a link only names it, and a wired
+ * interface no link plugs into is deployed all the same, without a cable.
+ * Mirrors schema.Interface.
  *
  * @generated from message heracles.v1.Interface
  */

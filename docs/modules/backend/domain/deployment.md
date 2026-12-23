@@ -42,11 +42,12 @@ classDiagram
         -map claimedDevices
         +Deploy(ctx, nodes, links, buses, layout, report) error
         +RedeployNode(ctx, node, allNodes, links, buses, layout) string
-        +Restart(ctx, id, nodes) error
+        +Restart(ctx, node, nodes) started, error
         +PauseAll(ctx, report) error
         +ResumeAll(ctx, report) error
         +Teardown(ctx) error
         +Namespaces(ctx, nodes) map
+        +RunningNamespaces(ctx, nodes) map
         +ContainerID(node) string
         +BuildImages(ctx, nodes, report) error
         +WaitVMsReady(ctx, nodes, timeout, interval, report) error
@@ -190,7 +191,9 @@ a Dockerfile, or a packages layer tagged by a hash of its Dockerfile). The stage
 the runtime's files under `Layout.SpecDir`: the runner JSON spec for plant, controller and
 openplc nodes (`compileSpec`), the qemu-runner spec and disk mounts for vm nodes
 (`compileVMSpec`, which writes every launch trait explicitly, defaults and the effective CPU
-model resolved, and `kernel_args` and `initrd` only when set), the generated script of network, proxy and dns nodes. A device the node's own
+model resolved, and `kernel_args` and `initrd` only when set; its interfaces are the node's wired
+interfaces with an address, cabled or not, in declaration order, and `GuestBridges` names the bridge
+the launcher gives each), the generated script of network, proxy and dns nodes. A device the node's own
 unprivileged process opens (a hardware-in-the-loop serial line) has its owning gid read by a
 one-shot probe container, since the daemon's `/dev` may differ from the backend's. Last,
 `applySecurity` drops every capability, sets `no-new-privileges` unless allowed, and applies the
@@ -209,13 +212,18 @@ sequenceDiagram
     M->>D: Remove(old id)
     M->>D: Deploy(spec)
     M->>E: IsolateBridgePorts(subnet)
-    M->>E: ApplyScenarioRules(all nodes)
+    M->>E: ApplyScenarioRules(running nodes)
     M-->>S: new id
 ```
 
 A restarted or recreated container gets a new management veth, possibly a new address, so both
 operations re-isolate the bridge and rewrite the egress rules of the whole scenario in one
-replacing batch. `RedeployNode` reuses the hostnames already pinned. When a
+replacing batch. A node other than the target that does not run (exited, stopped, or removed from
+the daemon) gets no rule, so its old address keeps no grant; its own restart writes it again. A
+running node whose rule cannot be made is still an error, and so is a target that does not come up.
+When a step after the container's start fails, `Restart` returns `started` and `RedeployNode` the
+new id along with the error, so the caller can still wire the running container.
+`RunningNamespaces` resolves the namespaces of the nodes that run and leaves the others out. `RedeployNode` reuses the hostnames already pinned. When a
 `Teardown` ran while a redeploy was starting its container, the new container is removed and the
 redeploy fails.
 
@@ -344,6 +352,8 @@ and no label.
   the model proxy, whatever the node authored.
 - A failed `Deploy` leaves nothing it started behind unless removal itself fails, in which case
   the error says how many containers survive and the boundary stays in place.
+- A vm needs a wired interface with an address, cabled or not, and an address on every linked
+  interface: the guest takes them by DHCP.
 - Errors name the node and wrap the adapter's error; a container that exits before getting an
   address is reported with its exit code and the tail of its log.
 

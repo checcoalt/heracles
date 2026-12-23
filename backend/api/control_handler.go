@@ -464,6 +464,7 @@ func mapControlError(err error) *connect.Error {
 		errors.Is(err, orchestration.ErrNotDeployable),
 		errors.Is(err, orchestration.ErrWifiBusy),
 		errors.Is(err, orchestration.ErrHardwareNode),
+		errors.Is(err, orchestration.ErrLinkNotWired),
 		errors.Is(err, orchestration.ErrNotAVMNode),
 		errors.Is(err, orchestration.ErrRunInProgress),
 		errors.Is(err, orchestration.ErrModelProxyDisabled),

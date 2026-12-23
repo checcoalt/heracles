@@ -554,6 +554,12 @@ func (l *recordingLinker) Remove(_ context.Context, spec netlink.LinkSpec) error
 	return nil
 }
 
+// CreateUnplugged accepts every uncabled interface.
+func (l *recordingLinker) CreateUnplugged(context.Context, netlink.Endpoint) error { return nil }
+
+// RemoveInNetns accepts every removal.
+func (l *recordingLinker) RemoveInNetns(context.Context, netlink.IfaceRef) error { return nil }
+
 func (l *recordingLinker) Statistics(context.Context, netlink.IfaceRef) (netlink.LinkStatistics, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

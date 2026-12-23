@@ -80,10 +80,13 @@ func (s AddressSpec) validate(subject string) error {
 	return validateAddressing(subject, s.Address, s.Gateway, s.Routes)
 }
 
-// Endpoint is one side of a veth link: the interface to create, its
-// addressing, and the conditioning of the frames it transmits.
+// Endpoint is a node's wired interface to create, as one side of a veth link
+// or unplugged: its addressing, and the conditioning of what it transmits.
 type Endpoint struct {
 	AddressSpec
+	// Bridge names a bridge of the namespace the interface joins when that
+	// bridge exists; empty, or a bridge not there yet, joins none.
+	Bridge string
 	// Egress is the conditioning of the frames leaving this endpoint; the zero
 	// value leaves the direction unconditioned.
 	Egress Conditioning
@@ -95,7 +98,24 @@ func (e Endpoint) validate(subject string) error {
 	if err := e.AddressSpec.validate(subject); err != nil {
 		return err
 	}
+	if e.Bridge != "" {
+		if err := validateIface(subject+" bridge", e.Bridge); err != nil {
+			return err
+		}
+	}
 	return e.Egress.validate(subject + " egress")
+}
+
+// validateUnplugged reports the first reason e could not be created with no
+// cable, or nil: a malformed field, or an egress it has no wire to condition.
+func (e Endpoint) validateUnplugged() error {
+	if err := e.validate("interface"); err != nil {
+		return err
+	}
+	if !e.Egress.IsZero() {
+		return fmt.Errorf("interface %q: an unplugged interface transmits nothing to condition", e.Iface)
+	}
+	return nil
 }
 
 // Conditioning is what a netem qdisc imposes on one direction of a link.

@@ -235,7 +235,8 @@ type ControlServiceClient interface {
 	// ConditionLink changes, on a running scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
 	// until teardown; the scenario's source is untouched. Each change is
-	// recorded in the observer run.
+	// recorded in the observer run. A link that is out because one of its nodes
+	// is down answers FAILED_PRECONDITION.
 	ConditionLink(context.Context, *connect.Request[v1.ConditionLinkRequest]) (*connect.Response[v1.ConditionLinkResponse], error)
 	// SignalDiagnostics reports an electrical signal's current value in a
 	// running scenario.
@@ -832,7 +833,8 @@ type ControlServiceHandler interface {
 	// ConditionLink changes, on a running scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
 	// until teardown; the scenario's source is untouched. Each change is
-	// recorded in the observer run.
+	// recorded in the observer run. A link that is out because one of its nodes
+	// is down answers FAILED_PRECONDITION.
 	ConditionLink(context.Context, *connect.Request[v1.ConditionLinkRequest]) (*connect.Response[v1.ConditionLinkResponse], error)
 	// SignalDiagnostics reports an electrical signal's current value in a
 	// running scenario.

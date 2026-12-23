@@ -180,6 +180,9 @@ func (d *recordingDeployer) Netns(_ context.Context, id string) (string, error) 
 	if d.netnsErr != nil {
 		return "", d.netnsErr
 	}
+	if d.down[id] {
+		return "", fmt.Errorf("container %s is not running", id)
+	}
 	// Real Docker gives a restarted container a fresh network namespace
 	// without changing its container id, so the fake ties the path to a
 	// per-id epoch (bumped by Restart) rather than to id alone -- otherwise
@@ -353,10 +356,16 @@ func (d *recordingDeployer) Exec(_ context.Context, _ string, argv []string) (in
 	return 0, "guest ready", nil
 }
 
-// Inspect reports a running container, or inspectErr.
-func (d *recordingDeployer) Inspect(context.Context, string) (docker.ContainerState, error) {
+// Inspect reports a running container, an exited one once id is down, or
+// inspectErr.
+func (d *recordingDeployer) Inspect(_ context.Context, id string) (docker.ContainerState, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.inspectErr != nil {
 		return docker.ContainerState{}, d.inspectErr
+	}
+	if d.down[id] {
+		return docker.ContainerState{State: docker.StatusExited, ExitCode: d.exitCode[id]}, nil
 	}
 	return docker.ContainerState{State: docker.StatusRunning, IP: "172.30.0.2"}, nil
 }
@@ -421,6 +430,9 @@ type recordingLinker struct {
 	// conditioned records SetConditioning calls; conditionErr fails them.
 	conditioned  []conditionCall
 	conditionErr error
+	// plugged holds what stands at each interface: "cable" or "no cable". A
+	// name already taken in its namespace is refused, as the kernel does.
+	plugged map[netlink.IfaceRef]string
 }
 
 // conditionCall is one recorded SetConditioning call.
@@ -435,14 +447,67 @@ func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error
 	if l.createErr != nil {
 		return l.createErr
 	}
+	if err := errors.Join(l.plug(spec.A.IfaceRef, "cable"), l.plug(spec.B.IfaceRef, "cable")); err != nil {
+		return err
+	}
 	l.created = append(l.created, spec)
 	return nil
+}
+
+// plug takes ref for what, failing when it is taken. The caller holds mu.
+func (l *recordingLinker) plug(ref netlink.IfaceRef, what string) error {
+	if l.plugged[ref] != "" {
+		return fmt.Errorf("%s already exists in %s", ref.Iface, ref.Netns)
+	}
+	if l.plugged == nil {
+		l.plugged = map[netlink.IfaceRef]string{}
+	}
+	l.plugged[ref] = what
+	return nil
+}
+
+// CreateUnplugged takes e's interface with no cable in it.
+func (l *recordingLinker) CreateUnplugged(_ context.Context, e netlink.Endpoint) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.plug(e.IfaceRef, "no cable")
+}
+
+// RemoveInNetns frees ref.
+func (l *recordingLinker) RemoveInNetns(_ context.Context, ref netlink.IfaceRef) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.plugged, ref)
+	return nil
+}
+
+// interfaces returns what stands at each interface now, as "node:iface" to
+// "cable" or "no cable", for the nodes mgr runs, in their namespaces of now.
+func (l *recordingLinker) interfaces(t *testing.T, mgr *deployment.Manager, nodes []schema.Node) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, n := range nodes {
+		netns, err := mgr.RunningNamespaces(t.Context(), []string{n.Name})
+		if err != nil {
+			t.Fatalf("RunningNamespaces: %v", err)
+		}
+		l.mu.Lock()
+		for ref, what := range l.plugged {
+			if ref.Netns == netns[n.Name] {
+				out[n.Name+":"+ref.Iface] = what
+			}
+		}
+		l.mu.Unlock()
+	}
+	return out
 }
 
 func (l *recordingLinker) Remove(_ context.Context, spec netlink.LinkSpec) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.removed = append(l.removed, spec)
+	delete(l.plugged, spec.A.IfaceRef)
+	delete(l.plugged, spec.B.IfaceRef)
 	return nil
 }
 

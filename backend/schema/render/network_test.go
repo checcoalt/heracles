@@ -164,7 +164,7 @@ var bridgeLoopHead = []string{
 	"(seen=; while :; do",
 	"  for n in $(ls /sys/class/net); do",
 	`    case "$n" in lo|eth0|br0) continue ;; esac`,
-	`    i=$(cat /sys/class/net/"$n"/ifindex 2>/dev/null) || continue`,
+	`    i=$(stat -L -c %i /sys/class/net/"$n" 2>/dev/null) || continue`,
 	`    case " $seen " in *" $n:$i "*) continue ;; esac`,
 }
 

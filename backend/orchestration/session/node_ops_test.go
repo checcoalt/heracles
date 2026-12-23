@@ -47,8 +47,8 @@ func runningSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer, 
 	t.Helper()
 	specDir := t.TempDir()
 	mgr := newDeploymentManagerForTest(t, dep, sc.Nodes, sc.Links, specDir)
-	ethernetMgr := ethernet.NewManager(lnk, sc.Links, nil, addrInGuestNodes(sc.Nodes))
-	netnsByNode, err := resolveNamespaces(t.Context(), mgr, sc.Links, nil)
+	ethernetMgr := ethernet.NewManager(lnk, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes))
+	netnsByNode, err := resolveNamespaces(t.Context(), mgr, sc)
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestRebuildingANodeRewiresItsCANBus(t *testing.T) {
 			canMedium := &recordingCanMedium{}
 			s, mgr := runningSession(t, &schema.Scenario{ID: "demo", Nodes: nodes, Buses: buses}, &recordingDeployer{}, &recordingLinker{})
 			s.canMgr = canbus.NewManager(canMedium, buses, 500_000, 16, 100*time.Millisecond, nil)
-			netnsByNode, err := resolveNamespaces(t.Context(), mgr, nil, buses)
+			netnsByNode, err := mgr.Namespaces(t.Context(), []string{"ecu1", "ecu2"})
 			if err != nil {
 				t.Fatalf("Namespaces: %v", err)
 			}

@@ -35,6 +35,13 @@ func (l *Ledger) Add(r Resource) {
 	l.resources = append(l.resources, r)
 }
 
+// Holds reports whether a resource whose Tag satisfies match is tracked.
+func (l *Ledger) Holds(match func(tag any) bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.resources, func(r Resource) bool { return match(r.Tag) })
+}
+
 // ReleaseAll releases every resource in reverse acquisition order and empties
 // the ledger, returning the first error. A resource whose release fails is
 // forgotten, so a second ReleaseAll is a no-op.

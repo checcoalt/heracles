@@ -46,3 +46,10 @@ func createWhenParentExists(name, parent string, steps []string) []string {
 		"  fi",
 	)
 }
+
+// ifaceInstance renders the command printing what identifies one instance of
+// the interface dev (a quoted shell word): its sysfs inode. The kernel never
+// gives a recreated interface the inode of the old one, as it may its ifindex.
+func ifaceInstance(dev string) string {
+	return "stat -L -c %i /sys/class/net/" + dev + " 2>/dev/null"
+}

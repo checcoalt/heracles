@@ -364,7 +364,7 @@ func (s *Session) deployNodes(ctx context.Context, mgr *deployment.Manager, run 
 // nodeMedia creates the wired medium over the deployed scenario and returns
 // every medium in attach order: wifi, links, hardware, CAN bus.
 func (s *Session) nodeMedia() []mediumEntry {
-	ethernetMgr := ethernet.NewManager(s.linker, s.sc.Links, s.sc.Nodes, addrInGuestNodes(s.sc.Nodes))
+	ethernetMgr := ethernet.NewManager(s.linker, s.sc.Links, s.sc.Nodes, deployment.GuestBridges(s.sc.Nodes))
 	s.mu.Lock()
 	s.ethernetMgr = ethernetMgr
 	s.mu.Unlock()
@@ -384,7 +384,7 @@ func (s *Session) canEntry() mediumEntry {
 // observing the wired scenario.
 func (s *Session) wire(ctx context.Context, mgr *deployment.Manager, media []mediumEntry) error {
 	s.Emit(events.EventInfo, "wiring links")
-	netnsByNode, err := resolveNamespaces(ctx, mgr, s.sc.Links, s.sc.Buses)
+	netnsByNode, err := resolveNamespaces(ctx, mgr, s.sc)
 	if err != nil {
 		return err
 	}

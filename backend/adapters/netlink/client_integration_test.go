@@ -4,16 +4,19 @@ package netlink
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
 	nl "github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
+	"golang.org/x/sys/unix"
 )
 
 // TestCreateRemoveIntegration wires a real veth link between two named network
@@ -1044,5 +1047,194 @@ func TestRemoveSurvivingPeerWhenNamespacePathGone(t *testing.T) {
 	}
 	if err = client.Remove(context.Background(), spec); err != nil {
 		t.Fatalf("not idempotent: %v", err)
+	}
+}
+
+// newNamespaces creates two empty named namespaces, deleted when the test
+// ends, and returns their paths; the thread stays locked in its own.
+func newNamespaces(t *testing.T) (a, b string) {
+	t.Helper()
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	orig, err := netns.Get()
+	if err != nil {
+		t.Fatalf("get current netns: %v", err)
+	}
+	t.Cleanup(func() { _ = orig.Close() })
+	paths := make([]string, 2)
+	for i, side := range []string{"a", "b"} {
+		name := fmt.Sprintf("hup-%s-%d", side, time.Now().UnixNano())
+		h, err := netns.NewNamed(name)
+		if err != nil {
+			t.Fatalf("create netns %s: %v", name, err)
+		}
+		t.Cleanup(func() { _ = netns.DeleteNamed(name) })
+		_ = h.Close()
+		paths[i] = filepath.Join("/run/netns", name)
+	}
+	if err := netns.Set(orig); err != nil {
+		t.Fatalf("restore netns: %v", err)
+	}
+	return paths[0], paths[1]
+}
+
+// linkNames returns the names of every interface seen through h.
+func linkNames(t *testing.T, h *nl.Handle) []string {
+	t.Helper()
+	links, err := h.LinkList()
+	if err != nil {
+		t.Fatalf("list links: %v", err)
+	}
+	names := make([]string, len(links))
+	for i, l := range links {
+		names[i] = l.Attrs().Name
+	}
+	slices.Sort(names)
+	return names
+}
+
+// assertInterface checks eth1 seen through h is administratively up, has
+// carrier or not as wanted, and carries e's MAC, address and default route.
+func assertInterface(t *testing.T, h *nl.Handle, e Endpoint, carrier bool) {
+	t.Helper()
+	link, err := h.LinkByName(e.Iface)
+	if err != nil {
+		t.Fatalf("find %s: %v", e.Iface, err)
+	}
+	flags := link.Attrs().RawFlags
+	if want := uint32(unix.IFF_UP | unix.IFF_BROADCAST | unix.IFF_MULTICAST); flags&want != want || flags&unix.IFF_NOARP != 0 {
+		t.Errorf("%s flags = %#x, want an up Ethernet card", e.Iface, flags)
+	}
+	if got := flags&unix.IFF_LOWER_UP != 0; got != carrier {
+		t.Errorf("%s carrier = %v (oper %s), want %v", e.Iface, got, link.Attrs().OperState, carrier)
+	}
+	if link.Attrs().HardwareAddr.String() != e.MAC {
+		t.Errorf("%s mac = %s, want %s", e.Iface, link.Attrs().HardwareAddr, e.MAC)
+	}
+	addrs, err := h.AddrList(link, nl.FAMILY_V4)
+	if err != nil || len(addrs) != 1 || addrs[0].IPNet.String() != e.Address {
+		t.Errorf("%s addresses = %v (%v), want %s", e.Iface, addrs, err, e.Address)
+	}
+	routes, err := h.RouteList(link, nl.FAMILY_V4)
+	if err != nil || !slices.ContainsFunc(routes, func(r nl.Route) bool { return r.Gw.String() == e.Gateway }) {
+		t.Errorf("%s routes = %v (%v), want one via %s", e.Iface, routes, err, e.Gateway)
+	}
+}
+
+// TestUnpluggedInterfaceIntegration checks an unplugged interface is up,
+// addressed and without carrier, is the only thing added to the node and adds
+// nothing to the host, gives its name to a cable and takes it back, and that
+// a taken name fails without touching its holder. Needs root.
+func TestUnpluggedInterfaceIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netlink integration test needs root")
+	}
+	nsA, nsB := newNamespaces(t)
+	hA, host := handleIn(t, nsA), handleIn(t, hostNetnsPath)
+	hostBefore, before := linkNames(t, host), linkNames(t, hA)
+	c, ctx := New(1000), t.Context()
+	a := Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: nsA, Iface: "eth1"}, MAC: "02:00:00:00:00:0a", Address: "10.91.0.1/24", Gateway: "10.91.0.254"}}
+	b := Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: nsB, Iface: "eth1"}, Address: "10.91.0.2/24"}}
+
+	if err := c.CreateUnplugged(ctx, a); err != nil {
+		t.Fatalf("CreateUnplugged: %v", err)
+	}
+	assertInterface(t, hA, a, false)
+	want := append(slices.Clone(before), "eth1")
+	slices.Sort(want)
+	if got := linkNames(t, hA); !slices.Equal(got, want) {
+		t.Errorf("node interfaces = %v, want %v", got, want)
+	}
+	if got := linkNames(t, host); !slices.Equal(got, hostBefore) {
+		t.Errorf("host interfaces = %v, want %v", got, hostBefore)
+	}
+
+	// The name is taken: the second create fails and the first one stays
+	if err := c.CreateUnplugged(ctx, a); !errors.Is(err, unix.EEXIST) {
+		t.Errorf("second CreateUnplugged = %v, want EEXIST", err)
+	}
+	assertInterface(t, hA, a, false)
+
+	// Plug a cable in, then pull it out
+	if err := c.RemoveInNetns(ctx, a.IfaceRef); err != nil {
+		t.Fatalf("RemoveInNetns: %v", err)
+	}
+	link := LinkSpec{A: a, B: b}
+	if err := c.Create(ctx, link); err != nil {
+		t.Fatalf("Create over a freed name: %v", err)
+	}
+	assertInterface(t, hA, a, true)
+	if err := c.Remove(ctx, link); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if err := c.CreateUnplugged(ctx, a); err != nil {
+		t.Fatalf("CreateUnplugged after the cable: %v", err)
+	}
+	assertInterface(t, hA, a, false)
+
+	// Nothing is left once it is removed
+	if err := c.RemoveInNetns(ctx, a.IfaceRef); err != nil {
+		t.Fatalf("RemoveInNetns: %v", err)
+	}
+	if got := linkNames(t, hA); !slices.Equal(got, before) {
+		t.Errorf("node interfaces = %v, want %v", got, before)
+	}
+}
+
+// TestUnpluggedInterfaceFailureIntegration checks an unplugged interface whose
+// address the kernel refuses is removed again. Needs root.
+func TestUnpluggedInterfaceFailureIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netlink integration test needs root")
+	}
+	nsA, _ := newNamespaces(t)
+	e := Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: nsA, Iface: "eth1"}, MAC: "01:00:00:00:00:01"}}
+	if err := New(1000).CreateUnplugged(t.Context(), e); err == nil {
+		t.Fatal("CreateUnplugged with a multicast MAC succeeded")
+	}
+	if existsIn(t, nsA, "eth1") {
+		t.Fatal("eth1 left behind")
+	}
+}
+
+// TestBridgeRejoinIntegration checks an interface created over again, by a
+// cable or unplugged, joins the bridge its endpoint names once that exists,
+// and is created without it before. Needs root.
+func TestBridgeRejoinIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("netlink integration test needs root")
+	}
+	nsA, nsB := newNamespaces(t)
+	hA := handleIn(t, nsA)
+	c, ctx := New(1000), t.Context()
+	a := Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: nsA, Iface: "eth1"}}, Bridge: "vmbr0"}
+	link := LinkSpec{A: a, B: Endpoint{AddressSpec: AddressSpec{IfaceRef: IfaceRef{Netns: nsB, Iface: "eth1"}}}}
+
+	if err := c.Create(ctx, link); err != nil {
+		t.Fatalf("Create before the bridge: %v", err)
+	}
+	if got := masterOf(t, nsA, "eth1"); got != 0 {
+		t.Fatalf("master = %d before the bridge exists", got)
+	}
+	la := nl.NewLinkAttrs()
+	la.Name = "vmbr0"
+	if err := hA.LinkAdd(&nl.Bridge{LinkAttrs: la}); err != nil {
+		t.Fatalf("add bridge: %v", err)
+	}
+	br, err := hA.LinkByName("vmbr0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, step := range []func() error{
+		func() error { return errors.Join(c.Remove(ctx, link), c.CreateUnplugged(ctx, a)) },
+		func() error { return errors.Join(c.RemoveInNetns(ctx, a.IfaceRef), c.Create(ctx, link)) },
+	} {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		if got := masterOf(t, nsA, "eth1"); got != br.Attrs().Index {
+			t.Errorf("step %d: master = %d, want vmbr0 (%d)", i, got, br.Attrs().Index)
+		}
 	}
 }

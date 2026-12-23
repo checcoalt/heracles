@@ -40,6 +40,12 @@ func TestClientRefusesBeforeTouchingTheKernel(t *testing.T) {
 		"assign invalid spec": {
 			func() error { return c.AssignAddress(ctx, AddressSpec{IfaceRef: ref, Address: "10.0.0.1"}) }, "assign address",
 		},
+		"unplugged invalid spec": {
+			func() error { return c.CreateUnplugged(ctx, Endpoint{}) }, "create unplugged interface",
+		},
+		"unplugged conditioned": {
+			func() error { return c.CreateUnplugged(ctx, conditionedLink.A) }, "nothing to condition",
+		},
 		"rename invalid ref": {
 			func() error { return c.RenameIn(ctx, IfaceRef{Iface: "lo"}, "lo", 0, 0) }, "rename",
 		},
@@ -77,6 +83,9 @@ func TestClientMissingNamespace(t *testing.T) {
 	link.A.Netns = missingNetns
 	if err := c.Create(ctx, link); err == nil || !strings.Contains(err.Error(), "open netns") {
 		t.Fatalf("Create() = %v, want an open netns error", err)
+	}
+	if err := c.CreateUnplugged(ctx, Endpoint{AddressSpec: AddressSpec{IfaceRef: gone}}); err == nil || !strings.Contains(err.Error(), "open netns") {
+		t.Fatalf("CreateUnplugged() = %v, want an open netns error", err)
 	}
 	if _, err := c.Statistics(ctx, gone); err == nil {
 		t.Fatal("Statistics() in a missing namespace succeeded")

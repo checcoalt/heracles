@@ -76,13 +76,14 @@ func NewManager(host Medium, buses []schema.Bus, defaultBitrate, txQueueFrames i
 }
 
 // tap returns the relay tap reporting bus's frames to the recorder by
-// sender name, or nil when there is no recorder.
-func (m *Manager) tap(bus schema.Bus) socketcan.Tap {
+// sender name, or nil when there is no recorder. members are the wired
+// members, in the order of the relay's sockets.
+func (m *Manager) tap(bus schema.Bus, members []string) socketcan.Tap {
 	if m.rec == nil {
 		return nil
 	}
 	return func(at time.Time, from int, frame [socketcan.FrameSize]byte) {
-		m.rec.CANFrame(bus.Name, bus.Members[from], at, frame)
+		m.rec.CANFrame(bus.Name, members[from], at, frame)
 	}
 }
 
@@ -92,7 +93,7 @@ func (m *Manager) tap(bus schema.Bus) socketcan.Tap {
 // joined to the returned error.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	for i, bus := range m.buses {
-		if _, err := m.attachOne(ctx, i, bus, netnsByNode); err != nil {
+		if _, err := m.attachOne(ctx, i, bus, bus.Members, netnsByNode); err != nil {
 			return errors.Join(fmt.Errorf("bus %d: %w", i, err), m.Teardown(ctx))
 		}
 		if report != nil {
@@ -102,14 +103,14 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 	return nil
 }
 
-// attachOne wires bus index: a vcan interface and a socket per member,
-// then a relay over the sockets, built but not started. On failure it
+// attachOne wires bus index between members: a vcan interface and a socket
+// for each, then a relay over the sockets, built but not started. On failure it
 // closes the sockets it opened and releases what it put on the ledger, so a
 // bus is never left half-wired; a release failure is joined to the error.
-func (m *Manager) attachOne(ctx context.Context, index int, bus schema.Bus, netnsByNode map[string]string) (*socketcan.Relay, error) {
+func (m *Manager) attachOne(ctx context.Context, index int, bus schema.Bus, members []string, netnsByNode map[string]string) (*socketcan.Relay, error) {
 	iface := busIface(index)
-	conns := make([]socketcan.Conn, 0, len(bus.Members))
-	for _, node := range bus.Members {
+	conns := make([]socketcan.Conn, 0, len(members))
+	for _, node := range members {
 		conn, err := m.attachMember(ctx, index, iface, node, netnsByNode)
 		if err != nil {
 			for _, c := range conns {
@@ -121,7 +122,7 @@ func (m *Manager) attachOne(ctx context.Context, index int, bus schema.Bus, netn
 	}
 
 	// The relay owns the sockets from here: Stop closes them.
-	relay := socketcan.NewRelay(ctx, conns, m.bitrate(bus), m.txQueueFrames, m.restart, m.tap(bus))
+	relay := socketcan.NewRelay(ctx, conns, m.bitrate(bus), m.txQueueFrames, m.restart, m.tap(bus, members))
 	m.mu.Lock()
 	m.relays[index] = relay
 	m.mu.Unlock()
@@ -188,16 +189,28 @@ func (m *Manager) RemoveNodeBuses(ctx context.Context, node string) (busIdx []in
 }
 
 // AttachBuses rebuilds the buses busIdx (as returned by RemoveNodeBuses)
-// and starts each relay at once, since no later Run will.
+// between the members that are running, those in netnsByNode, and starts each
+// relay at once, since no later Run will. A bus with no running member stays
+// down; a member left out joins again when its own restart rebuilds the bus.
+// Every bus is tried and the errors are joined.
 func (m *Manager) AttachBuses(ctx context.Context, busIdx []int, netnsByNode map[string]string) error {
+	var errs []error
 	for _, i := range busIdx {
-		relay, err := m.attachOne(ctx, i, m.buses[i], netnsByNode)
+		running := slices.DeleteFunc(slices.Clone(m.buses[i].Members), func(node string) bool {
+			_, ok := netnsByNode[node]
+			return !ok
+		})
+		if len(running) == 0 {
+			continue
+		}
+		relay, err := m.attachOne(ctx, i, m.buses[i], running, netnsByNode)
 		if err != nil {
-			return fmt.Errorf("bus %d: %w", i, err)
+			errs = append(errs, fmt.Errorf("bus %d: %w", i, err))
+			continue
 		}
 		relay.Start()
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // Run starts every relay Attach built and blocks until ctx is cancelled,

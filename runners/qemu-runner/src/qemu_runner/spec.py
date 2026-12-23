@@ -54,7 +54,7 @@ class SpecError(ValueError):
 
 @dataclass(frozen=True)
 class Interface:
-    """One guest interface: the container veth, the guest's address and MAC, and the DHCP side.
+    """One guest interface: the container's own, the guest's address and MAC, and the DHCP side.
 
     ``address`` (IPv4 CIDR) is handed to the guest by DHCP on ``mac``.
     ``host_address`` (IPv4 CIDR, same subnet) is the container's bridge address
@@ -78,7 +78,7 @@ class Ready:
 
 @dataclass(frozen=True)
 class VMSpec:
-    """A validated VM spec: what to boot, how, with how much, and onto which links.
+    """A validated VM spec: what to boot, how, with how much, and with which interfaces.
 
     ``disk``, ``usb_image`` and ``initrd`` are absolute paths inside the
     container; with ``boot`` ``kernel``, ``disk`` is the kernel image,

@@ -76,13 +76,14 @@ func policerBurstBytes(rate string) int64 {
 
 // tcRule renders one poll-loop rule: a filter running action at pref on each
 // of iface's hooks, applied once per instance of the interfaces in deps. The
-// shell variable state holds the deps' ifindex key it was last applied for.
+// shell variable state holds the deps' instances (ifaceInstance) it was last
+// applied for.
 func tcRule(state string, pref int, iface string, hooks, deps []string, action string) []string {
 	exists := make([]string, len(deps))
 	keys := make([]string, len(deps))
 	for i, d := range deps {
 		exists[i] = fmt.Sprintf("[ -e /sys/class/net/%s ]", shQuote(d))
-		keys[i] = fmt.Sprintf("$(cat /sys/class/net/%s/ifindex 2>/dev/null)", shQuote(d))
+		keys[i] = "$(" + ifaceInstance(shQuote(d)) + ")"
 	}
 	dev := shQuote(iface)
 	lines := []string{

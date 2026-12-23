@@ -594,7 +594,7 @@ func TestBootVMReachable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, map[string]bool{vmName: true})
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, GuestBridges(nodes))
 	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
@@ -721,7 +721,7 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, map[string]bool{})
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
 	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
@@ -1097,7 +1097,7 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, map[string]bool{})
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
 	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
@@ -1218,7 +1218,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, map[string]bool{})
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
 	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
@@ -1394,7 +1394,7 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, map[string]bool{})
+	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
 	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}

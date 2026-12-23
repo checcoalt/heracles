@@ -23,6 +23,8 @@ import (
 	"heracles/backend/domain/scenario"
 	"heracles/backend/schema"
 	"heracles/backend/schema/render"
+
+	cerrdefs "github.com/containerd/errdefs"
 )
 
 // fakeDeployer records what it was asked to do instead of touching Docker, so
@@ -98,6 +100,10 @@ type fakeDeployer struct {
 	copyOut  []byte
 	copyErr  bool
 	copied   []string
+	// exited and gone hold the ids of containers that stopped and of ones the
+	// daemon no longer knows; exitOnNetns stops that id at its Netns call.
+	exited, gone map[string]bool
+	exitOnNetns  string
 }
 
 func (f *fakeDeployer) Ping(context.Context) error { return nil }
@@ -137,7 +143,10 @@ func (f *fakeDeployer) Deploy(_ context.Context, spec docker.ContainerSpec) (str
 }
 
 func (f *fakeDeployer) Netns(_ context.Context, id string) (string, error) {
-	if f.netnsErr {
+	if id == f.exitOnNetns {
+		f.exited = map[string]bool{id: true}
+	}
+	if f.netnsErr || f.exited[id] {
 		return "", errors.New("netns failed")
 	}
 	return "/proc/ns/" + id, nil
@@ -239,7 +248,13 @@ func (f *fakeDeployer) Logs(_ context.Context, id string, _ bool, _ int) (io.Rea
 	return io.NopCloser(strings.NewReader("log " + id)), nil
 }
 
-func (f *fakeDeployer) Inspect(_ context.Context, _ string) (docker.ContainerState, error) {
+func (f *fakeDeployer) Inspect(_ context.Context, id string) (docker.ContainerState, error) {
+	if f.gone[id] {
+		return docker.ContainerState{}, fmt.Errorf("inspect container %s: %w", id, cerrdefs.ErrNotFound)
+	}
+	if f.exited[id] {
+		return docker.ContainerState{State: docker.StatusExited}, nil
+	}
 	if f.inspectErr {
 		return docker.ContainerState{}, errors.New("inspect failed")
 	}
@@ -1276,12 +1291,12 @@ func TestOpenPLCProgramCompilesOnlyAProject(t *testing.T) {
 	}
 }
 
-// TestSpecForVMNodeNoLink checks a vm with no addressed link fails specFor rather
-// than deploying a launcher with nothing to serve.
-func TestSpecForVMNodeNoLink(t *testing.T) {
+// TestSpecForVMNodeNoAddress checks a vm with no addressed interface fails
+// specFor rather than deploying a launcher with nothing to serve.
+func TestSpecForVMNodeNoAddress(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	if _, err := m.specFor(t.Context(), vmNode("workstation"), nil, nil, nil, Layout{SpecDir: t.TempDir(), VMDir: "/srv/vm"}); err == nil {
-		t.Fatal("expected an error for a vm with no addressed link")
+		t.Fatal("expected an error for a vm with no addressed interface")
 	}
 }
 

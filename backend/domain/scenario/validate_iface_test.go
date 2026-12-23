@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -84,8 +85,8 @@ func TestValidateInterfacesAndGateway(t *testing.T) {
 }
 
 // TestValidateLinksInterfaceRules checks the rules spanning interfaces and
-// links: a wired interface takes one cable, an addressed wired interface needs
-// one, and two interfaces never share a MAC.
+// links: a wired interface takes at most one cable, a link names declared
+// interfaces, and two interfaces never share a MAC.
 func TestValidateLinksInterfaceRules(t *testing.T) {
 	const head = `
 id: s
@@ -100,10 +101,6 @@ links:
   - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]
   - endpoints: [{node: b, iface: eth1}, {node: a, iface: eth1}]
 `, "already terminates link 1"},
-		"addressed but uncabled": {head + `
-links:
-  - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]
-`, `node "a" interface "eth2" has address 10.0.1.1/24 but no link`},
 		"undeclared interface": {head + `
 links:
   - endpoints: [{node: a, iface: eth9}, {node: b, iface: eth1}]
@@ -118,5 +115,50 @@ nodes:
 		if _, err := Parse([]byte(tc.yaml)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+// TestUncabledInterfaceRoundTrip checks an interface keeps its address, MAC
+// and gateway with no link on it, or with no link in the scenario at all, and
+// survives being encoded and parsed again.
+func TestUncabledInterfaceRoundTrip(t *testing.T) {
+	const nodes = `
+id: s
+nodes:
+  - {name: a, image: img, gateway: 10.0.1.254, interfaces: [{name: eth1, address: 10.0.0.1/24}, {name: eth2, address: 10.0.1.1/24, mac: "02:aa:bb:cc:dd:ee"}]}
+  - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}]}
+`
+	for name, yaml := range map[string]string{
+		"one interface uncabled": nodes + "links:\n  - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]\n",
+		"no link at all":         nodes,
+	} {
+		t.Run(name, func(t *testing.T) {
+			sc, err := Parse([]byte(yaml))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			d, err := DecodeDescriptor([]byte(yaml))
+			if err != nil {
+				t.Fatalf("DecodeDescriptor: %v", err)
+			}
+			d.SetTopology(sc.Topology(), func(string) ([]byte, bool, error) { return nil, false, errors.New("no library") })
+			data, err := d.Marshal()
+			if err != nil {
+				t.Fatalf("Marshal: %v", err)
+			}
+			again, err := Parse(data)
+			if err != nil {
+				t.Fatalf("Parse of the encoded scenario: %v", err)
+			}
+			for _, got := range []*schema.Scenario{sc, again} {
+				want := schema.Interface{Name: "eth2", Address: "10.0.1.1/24", MAC: "02:aa:bb:cc:dd:ee"}
+				if iface, _ := got.Nodes[0].Interface("eth2"); iface != want || got.Nodes[0].Gateway != "10.0.1.254" {
+					t.Errorf("a = %+v, want eth2 %+v and its gateway kept", got.Nodes[0], want)
+				}
+			}
+			if problems := DeployProblems(sc); len(problems) != 0 {
+				t.Errorf("DeployProblems = %v, want none", problems)
+			}
+		})
 	}
 }

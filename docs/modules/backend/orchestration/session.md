@@ -96,7 +96,7 @@ flowchart TD
     R --> X[phase failed]
 ```
 
-Each step emits an event, so the GUI shows the deploy's progress. The domain steps report finer progress through a `report` callback, which the session turns into info events: `deployment.Manager.Deploy` reports the network, each image and each started node, and each medium's `Attach` reports every link, radio, host resource and CAN bus it wires. A failure rolls back what was brought up so far: it silences the exit watchers, stops observing, tears the media down in order, then removes the containers. The returned error joins the cause with everything the rollback could not undo. The start instant is set by the signal bus once every simulated node is ready, or once `[signal] start_timeout` expires; late nodes join the instant's grid when they become ready.
+Each step emits an event, so the GUI shows the deploy's progress. The domain steps report finer progress through a `report` callback, which the session turns into info events: `deployment.Manager.Deploy` reports the network, each image and each started node, and each medium's `Attach` reports every link, uncabled interface, radio, host resource and CAN bus it wires. A failure rolls back what was brought up so far: it silences the exit watchers, stops observing, tears the media down in order, then removes the containers. The returned error joins the cause with everything the rollback could not undo. The start instant is set by the signal bus once every simulated node is ready, or once `[signal] start_timeout` expires; late nodes join the instant's grid when they become ready.
 
 ### Supervise and teardown
 
@@ -122,7 +122,11 @@ sequenceDiagram
 
 ### Node operations
 
-`RestartNode` restarts a container in place. `RemoveNode` rebuilds a container from the session's definition, and then waits for a VM guest. `StopNode` disconnects a node's links and then stops its container. Each operation runs under `ops`, with a context that also ends when the scenario stops. They refuse a scenario that is not running, an unknown node, and a node that holds host hardware or is linked to one. A restarted or rebuilt container gets a fresh network namespace, so the node is rewired: its links are recreated through the new namespace and their captures restart, its radios are reapplied, and its CAN bus interfaces are recreated. Before stopping a node, the session marks the stop as its own (`quietExit`), so the exit watcher does not report it as a node exit.
+`RestartNode` restarts a container in place. `RemoveNode` rebuilds a container from the session's definition, then waits for a VM guest or loads and starts an OpenPLC node's program, as the deploy does. `StopNode` disconnects a node's links and then stops its container. Each operation, like a pause and a resume, runs under `ops`. A client that left before its turn came is refused; once the operation has begun, only the scenario's stop cancels it, so a client that disconnects halfway never leaves a node stopped or half wired. They refuse a scenario that is not running, an unknown node, and a node that holds host hardware or is linked to one. A restarted or rebuilt container gets a fresh network namespace, so the node is rewired: its interfaces and links are recreated through the new namespace and the links' captures restart, its radios are reapplied, and its CAN buses are rebuilt. Every medium is tried, and the errors are joined.
+
+An interface follows its node and a cable needs both of its nodes. When a node stops, exits or loses its container, its neighbours keep their interfaces with no cable in them (up, addressed, no carrier). When a node comes back, the links to its running neighbours are wired, and the others stay out until those neighbours are restarted; a CAN bus likewise comes up between its running members. A restart or rebuild that starts no container puts the old one, if it is still there, back under watch.
+
+Before stopping a node, the session marks the stop as its own (`quietExit`), so the exit watcher does not report it as a node exit.
 
 ### Pause and resume
 
@@ -130,7 +134,7 @@ sequenceDiagram
 
 ### Exits
 
-A watcher waits on every container. When a container stops without the session having caused it, the session disconnects the node's links, records the exit in the observer run and emits a warning. A per-node generation counter keeps a watcher from an earlier container silent.
+A watcher waits on every container. When a container stops without the session having caused it, the session disconnects the node's links, whose other ends stay uncabled, records the exit in the observer run and emits a warning. A per-node generation counter keeps a watcher from an earlier container silent.
 
 ### VM snapshots
 
@@ -192,10 +196,10 @@ flowchart LR
 - A failure the session ends in `failed` with (startup, teardown, pause, resume) is marked by `DockerError` before its message is built, so when the Docker daemon could not be reached the error event and `Failure` start with "the docker daemon cannot be reached" and `FailureErr` is `ErrDockerUnreachable`. A rebuilt node's error event is marked the same way.
 - An exit the session caused (stop, restart, rebuild, teardown) is never reported as a node exit. A pause causes none.
 - The event bus closes when `Run` returns; the deploy log closes after the media recordings are written.
-- Operations return `ErrNotRunning`, `ErrNotPaused`, `ErrNodeNotFound`, `ErrHardwareNode`, `ErrNotAVMNode`, `ErrVMNotReady` (a vm monitor that stayed down past 30 s, for the snapshot calls), `ErrVMMonitorBusy` (a monitor held by another client), `ErrSignalNotFound`, `ErrLinkNotFound` or `ErrInvalidConditioning`, wrapped with the scenario and the node, for the API to map.
+- Operations return `ErrNotRunning`, `ErrNotPaused`, `ErrNodeNotFound`, `ErrHardwareNode`, `ErrNotAVMNode`, `ErrVMNotReady` (a vm monitor that stayed down past 30 s, for the snapshot calls), `ErrVMMonitorBusy` (a monitor held by another client), `ErrSignalNotFound`, `ErrLinkNotFound`, `ErrLinkNotWired` (a link whose cable is out because one of its nodes is down) or `ErrInvalidConditioning`, wrapped with the scenario and the node, for the API to map.
 - A problem in the observer (a capture, a log, a copied file) is a warning and a note in the run, never a scenario failure.
 
 ## Tests
 
-- T1 and T2 next to the sources, against fakes of the deployer, the linker, the CAN medium and a QMP guest (`test_fakes_test.go`): the startup, rollback and teardown (`session_*_test.go`), node operations (`node_ops_test.go`), access and snapshots (`access_test.go`), diagnostics (`diagnostics_test.go`) and observation into a real observer run (`observe_test.go`).
+- T1 and T2 next to the sources, against fakes of the deployer, the linker, the CAN medium and a QMP guest (`test_fakes_test.go`): the startup, rollback and teardown (`session_*_test.go`), node operations (`node_ops_test.go`, and `node_lifecycle_test.go` for interfaces and buses with a neighbour down, a client that leaves, and an OpenPLC rebuild), access and snapshots (`access_test.go`), diagnostics (`diagnostics_test.go`) and observation into a real observer run (`observe_test.go`).
 - T3 lives in the `*_integration_test.go` files (`//go:build integration`): they deploy real scenarios on Docker and need a privileged host.

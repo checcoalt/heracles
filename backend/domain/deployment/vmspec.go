@@ -139,8 +139,8 @@ type vmInterface struct {
 }
 
 // compileVMSpec compiles a validated vm node into qemu-runner's JSON spec,
-// with its linked, addressed interfaces, and its gateway and resolver for
-// the guest's DHCP.
+// with its addressed wired interfaces, cabled or not, and its gateway and
+// resolver for the guest's DHCP.
 func compileVMSpec(node schema.Node, nodes []schema.Node, links []schema.Link) ([]byte, error) {
 	if node.VM == nil {
 		return nil, fmt.Errorf("node %q: runtime vm requires a vm block", node.Name)
@@ -186,32 +186,53 @@ func compileVMSpec(node schema.Node, nodes []schema.Node, links []schema.Link) (
 	return json.Marshal(spec)
 }
 
-// vmInterfaces returns a vm node's linked interfaces, each with a free
-// address for dnsmasq. An unaddressed interface, no link, or a gateway on no
-// linked subnet is an error.
-func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dns string) ([]vmInterface, error) {
-	byName := make(map[string]schema.Node, len(nodes))
+// GuestBridges returns, for each vm node of nodes, the bridge its launcher
+// joins each guest interface to inside the container, by interface name.
+func GuestBridges(nodes []schema.Node) map[string]map[string]string {
+	out := map[string]map[string]string{}
 	for _, n := range nodes {
-		byName[n.Name] = n
+		if n.Runtime != schema.RuntimeVM {
+			continue
+		}
+		out[n.Name] = map[string]string{}
+		for i, iface := range guestInterfaces(n) {
+			// The name qemu_runner/launch.py gives the bridge of interface i
+			out[n.Name][iface.Name] = fmt.Sprintf("vmbr%d", i)
+		}
+	}
+	return out
+}
+
+// guestInterfaces returns the interfaces of a vm node its guest gets, in
+// declaration order: the wired ones with an address, which DHCP hands over.
+func guestInterfaces(node schema.Node) []schema.Interface {
+	var out []schema.Interface
+	for _, i := range node.Interfaces {
+		if !i.Wireless() && i.Address != "" {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// vmInterfaces returns the guest interfaces of a vm node, cabled or not, each
+// with a free address for dnsmasq. A linked interface without an address, no
+// addressed interface at all, or a gateway on none of their subnets is an
+// error.
+func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dns string) ([]vmInterface, error) {
+	peers, err := linkedPeers(node, nodes, links)
+	if err != nil {
+		return nil, err
 	}
 	var out []vmInterface
 	gatewaySet := false
-	for _, l := range links {
-		local, peer, ok := endpointFor(node.Name, l)
-		if !ok {
-			continue
-		}
-		iface, _ := node.Interface(local.Iface)
-		if iface.Address == "" {
-			return nil, fmt.Errorf("vm interface %q needs an address (realised by DHCP)", local.Iface)
-		}
-		peerIface, _ := byName[peer.Node].Interface(peer.Iface)
-		host, err := hostAddress(iface.Address, peerIface.Address, node.Gateway, dns)
+	for _, iface := range guestInterfaces(node) {
+		host, err := hostAddress(iface.Address, peers[iface.Name].Address, node.Gateway, dns)
 		if err != nil {
-			return nil, fmt.Errorf("interface %q: %w", local.Iface, err)
+			return nil, fmt.Errorf("interface %q: %w", iface.Name, err)
 		}
 		vi := vmInterface{
-			Iface:       local.Iface,
+			Iface:       iface.Name,
 			Address:     iface.Address,
 			MAC:         node.EffectiveMAC(iface),
 			HostAddress: host,
@@ -222,12 +243,34 @@ func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dn
 		out = append(out, vi)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("vm node %q has no addressed link", node.Name)
+		return nil, fmt.Errorf("vm node %q has no wired interface with an address, so its guest would have no network", node.Name)
 	}
 	if node.Gateway != "" && !gatewaySet {
-		return nil, fmt.Errorf("vm node %q: gateway %s is on no linked interface's subnet, so the guest could never be handed it", node.Name, node.Gateway)
+		return nil, fmt.Errorf("vm node %q: gateway %s is on no addressed interface's subnet, so the guest could never be handed it", node.Name, node.Gateway)
 	}
 	return out, nil
+}
+
+// linkedPeers returns, by the name of each linked interface of a vm node, the
+// interface at the other end of its link. A linked interface needs an address
+// of its own: the guest takes it by DHCP.
+func linkedPeers(node schema.Node, nodes []schema.Node, links []schema.Link) (map[string]schema.Interface, error) {
+	byName := make(map[string]schema.Node, len(nodes))
+	for _, n := range nodes {
+		byName[n.Name] = n
+	}
+	peers := map[string]schema.Interface{}
+	for _, l := range links {
+		local, peer, ok := endpointFor(node.Name, l)
+		if !ok {
+			continue
+		}
+		if iface, _ := node.Interface(local.Iface); iface.Address == "" {
+			return nil, fmt.Errorf("vm interface %q needs an address (realised by DHCP)", local.Iface)
+		}
+		peers[local.Iface], _ = byName[peer.Node].Interface(peer.Iface)
+	}
+	return peers, nil
 }
 
 // inSubnet reports whether the bare IPv4 address ip lies in the subnet of

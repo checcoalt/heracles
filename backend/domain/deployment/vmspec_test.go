@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,8 +105,42 @@ func TestCompileVMSpecPeerEndpoint(t *testing.T) {
 	}
 }
 
+// TestCompileVMSpecUncabled checks the guest gets every addressed wired
+// interface, cabled or not and in declaration order, a vm with no cable at all
+// included, that an unaddressed uncabled one is left out, and that
+// GuestBridges names each one's bridge by the same order.
+func TestCompileVMSpecUncabled(t *testing.T) {
+	node, _, links := vmTopology("vm", wire{"eth3", "10.0.3.5/24", "peer", "10.0.3.254/24"})
+	node.Gateway = "10.0.1.1"
+	node.Interfaces = append([]schema.Interface{{Name: "eth1", Address: "10.0.1.5/24"}, {Name: "eth2"}}, node.Interfaces...)
+	peer := schema.Node{Name: "peer", Interfaces: []schema.Interface{{Name: links[0].B.Iface, Address: "10.0.3.254/24"}}}
+	nodes := []schema.Node{node, peer}
+	for name, tc := range map[string]struct {
+		links    []schema.Link
+		eth3Host string
+	}{
+		"one cable": {links, "10.0.3.253/24"},
+		"no cable":  {nil, "10.0.3.254/24"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := compiledVMSpec(t, node, nodes, tc.links).Interfaces
+			want := []vmInterface{
+				{Iface: "eth1", Address: "10.0.1.5/24", MAC: schema.DerivedMAC("vm", "eth1"), HostAddress: "10.0.1.254/24", Gateway: "10.0.1.1"},
+				{Iface: "eth3", Address: "10.0.3.5/24", MAC: schema.DerivedMAC("vm", "eth3"), HostAddress: tc.eth3Host},
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("interfaces = %+v, want %+v", got, want)
+			}
+		})
+	}
+	want := map[string]map[string]string{"vm": {"eth1": "vmbr0", "eth3": "vmbr1"}}
+	if got := GuestBridges(nodes); !reflect.DeepEqual(got, want) {
+		t.Fatalf("GuestBridges = %v, want %v", got, want)
+	}
+}
+
 // TestCompileVMSpecMultipleInterfaces checks a vm on several links gets one
-// interface each, in link order.
+// interface each.
 func TestCompileVMSpecMultipleInterfaces(t *testing.T) {
 	node, nodes, links := vmTopology("router",
 		wire{"eth1", "10.10.0.5/24", "a", "10.10.0.1/24"},
@@ -132,7 +168,7 @@ func TestCompileVMSpecErrors(t *testing.T) {
 		name  string
 		wires []wire
 	}{
-		{"no addressed link", nil},
+		{"no addressed interface", nil},
 		{"unaddressed interface", []wire{{"eth1", "", "peer", ""}}},
 		{"subnet too small for a dnsmasq host", []wire{{"eth1", "10.0.0.1/30", "peer", "10.0.0.2/30"}}},
 	}
@@ -300,7 +336,7 @@ func TestCompileVMSpecHostAddressAvoidsGatewayAndResolver(t *testing.T) {
 	}
 }
 
-// TestCompileVMSpecGatewayAndResolverErrors checks a gateway on no linked
+// TestCompileVMSpecGatewayAndResolverErrors checks a gateway on no addressed
 // interface's subnet, and a resolver that does not resolve, fail the spec
 // instead of booting a guest that silently lacks them.
 func TestCompileVMSpecGatewayAndResolverErrors(t *testing.T) {

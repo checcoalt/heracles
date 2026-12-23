@@ -40,6 +40,9 @@ var (
 	ErrVMMonitorBusy = session.ErrVMMonitorBusy
 	// ErrLinkNotFound reports an endpoint that terminates no wired link.
 	ErrLinkNotFound = session.ErrLinkNotFound
+	// ErrLinkNotWired reports a wired link whose cable is out because one of
+	// its nodes is down.
+	ErrLinkNotWired = session.ErrLinkNotWired
 	// ErrInvalidConditioning reports conditioning values a link cannot take.
 	ErrInvalidConditioning = session.ErrInvalidConditioning
 

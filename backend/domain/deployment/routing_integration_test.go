@@ -90,7 +90,7 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	wires := ethernet.NewManager(netlink.New(1000), links, nodes, map[string]bool{})
+	wires := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
 	if err := wires.Attach(t.Context(), netns, nil); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}

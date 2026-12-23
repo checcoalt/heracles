@@ -1633,6 +1633,7 @@ func TestControlErrorMapping(t *testing.T) {
 		{fmt.Errorf("x: %w", orchestration.ErrNotPaused), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", orchestration.ErrNodeNotFound), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", orchestration.ErrHardwareNode), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", orchestration.ErrLinkNotWired), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", orchestration.ErrShuttingDown), connect.CodeUnavailable},
 		{fmt.Errorf("x: %w", orchestration.ErrVMNotReady), connect.CodeUnavailable},
 		{fmt.Errorf("x: %w", orchestration.ErrVMMonitorBusy), connect.CodeUnavailable},

@@ -220,3 +220,20 @@ func TestLedgerConcurrentAdd(t *testing.T) {
 		t.Fatalf("ReleaseAll() = %v after %d releases, want %d", err, released.Load(), n)
 	}
 }
+
+// TestLedgerHolds checks a tag is found while its resource is tracked,
+// failed releases included, and not after its release.
+func TestLedgerHolds(t *testing.T) {
+	var l Ledger
+	var rec recorder
+	is := func(want int) func(any) bool { return func(tag any) bool { return tag == want } }
+	l.Add(rec.resource(1, "a", nil))
+	l.Add(rec.resource(2, "b", errors.New("boom")))
+	if !l.Holds(is(1)) || l.Holds(is(3)) {
+		t.Fatal("Holds: want 1 tracked and 3 not")
+	}
+	_ = l.ReleaseMatching(t.Context(), func(any) bool { return true })
+	if l.Holds(is(1)) || !l.Holds(is(2)) {
+		t.Fatal("Holds after release: want 1 gone and the failed 2 kept")
+	}
+}

@@ -1,6 +1,9 @@
 package docker
 
-import "github.com/moby/moby/client"
+import (
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/client"
+)
 
 // DaemonUnreachable reports whether err, returned by any Client method,
 // means the daemon could not be reached at all, as opposed to a request it
@@ -11,4 +14,10 @@ import "github.com/moby/moby/client"
 // caller's context error instead, and is not one of these.
 func DaemonUnreachable(err error) bool {
 	return client.IsErrConnectionFailed(err)
+}
+
+// NotFound reports whether err, returned by any Client method, means the
+// daemon knows no such container, image or network.
+func NotFound(err error) bool {
+	return cerrdefs.IsNotFound(err)
 }

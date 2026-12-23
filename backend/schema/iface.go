@@ -8,9 +8,10 @@ import (
 	"unicode/utf8"
 )
 
-// Interface is one network interface a node declares: the end of a wired link,
-// or a radio when Radio is set. It is the single owner of the interface's
-// address and MAC; a link only names it (Endpoint).
+// Interface is one network interface a node declares: a wired one, or a radio
+// when Radio is set. It belongs to the node and is the single owner of its
+// address and MAC; a link only names it (Endpoint), and a wired one no link
+// plugs into exists all the same, without a cable.
 type Interface struct {
 	// Name is the interface name inside the node, unique on the node.
 	Name string

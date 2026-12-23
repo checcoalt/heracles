@@ -3,8 +3,6 @@ package scenario
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -97,9 +95,8 @@ func validateNodes(raw []rawNode) ([]schema.Node, error) {
 	return out, nil
 }
 
-// validateLinks checks each link against the nodes. A wired interface is one
-// end of one cable, and an addressed wired interface needs that cable: its
-// address has nowhere else to exist.
+// validateLinks checks each link against the nodes. A wired interface takes at
+// most one cable; one without a cable is an unplugged card, address and all.
 func validateLinks(raw []rawLink, byName map[string]schema.Node) ([]schema.Link, error) {
 	var out []schema.Link
 	cabled := map[schema.Endpoint]int{}
@@ -117,14 +114,6 @@ func validateLinks(raw []rawLink, byName map[string]schema.Node) ([]schema.Link,
 			}
 		}
 		out = append(out, link)
-	}
-	for _, name := range slices.Sorted(maps.Keys(byName)) {
-		n := byName[name]
-		for _, iface := range n.Interfaces {
-			if _, ok := cabled[schema.Endpoint{Node: n.Name, Iface: iface.Name}]; !ok && !iface.Wireless() && iface.Address != "" {
-				return nil, fmt.Errorf("node %q interface %q has address %s but no link: a wired interface exists only as the end of a cable", n.Name, iface.Name, iface.Address)
-			}
-		}
 	}
 	return out, nil
 }

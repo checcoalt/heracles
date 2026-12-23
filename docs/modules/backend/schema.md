@@ -83,7 +83,7 @@ classDiagram
 | `Scenario` | A validated scenario: identity and metadata plus its topology fields. |
 | `Topology` | The editable part of a scenario, what the editor reads and writes back. |
 | `Node` | One node: its `ID`, stable within its topology and kept across a rename (empty in a node type's body), its `Name`, which every reference (links, buses, layout, annotations, signal bindings) uses, runtime, image source, per-runtime spec (`Plant`, `Controller`, `VMSource`, `OpenPLCSource`, `HardwareSpec`, `ProxyConfig`, `DNSConfig`), interfaces, container posture (`Resources`, `ContainerSecurity`, `Egress`) and, for an AI actor, its `ModelProvider` chain. |
-| `Interface` | One interface of a node, sole owner of its address and MAC; a `Radio` makes it wireless, and a radio with a `Port` is a real host radio. |
+| `Interface` | One interface of a node, sole owner of its name, address and MAC, whether or not a link plugs into it; a `Radio` makes it wireless, and a radio with a `Port` is a real host radio. |
 | `Link`, `Endpoint`, `Conditioning` | A cable between two declared interfaces, named by node and interface, with per-direction delay, jitter, loss, corruption and rate. `Wireless` is set by validation, never authored. |
 | `Bus`, `CANBus` | A shared medium joining several nodes; the only kind is CAN. |
 | `NetworkDeviceConfig`, `RoutingConfig` | A `network` node's behavior: bridge or router, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR protocols (OSPF, OSPFv3, BGP, RIP, RIPng, IS-IS) and VRRP. |

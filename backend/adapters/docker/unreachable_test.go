@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 )
 
@@ -138,5 +140,16 @@ func TestDaemonUnreachableThroughEveryManagerCall(t *testing.T) {
 		if err := call(); !DaemonUnreachable(err) {
 			t.Errorf("%s without a daemon = %v, want it recognised as unreachable", name, err)
 		}
+	}
+}
+
+// TestNotFound checks only the daemon's not-found answer counts, through a
+// call's wrapping.
+func TestNotFound(t *testing.T) {
+	if !NotFound(fmt.Errorf("inspect container c1: %w", cerrdefs.ErrNotFound)) {
+		t.Error("a wrapped not-found error is not recognised")
+	}
+	if NotFound(nil) || NotFound(errors.New("boom")) {
+		t.Error("NotFound accepts another error")
 	}
 }

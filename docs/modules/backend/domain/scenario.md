@@ -73,7 +73,7 @@ flowchart TD
     I --> J["schema.Scenario"]
 ```
 
-Every node comes from a library node type, built-in or custom: a node without a `type:` reference is refused, naming the node. A node is overlaid on its type before any rule runs, so validation sees self-contained nodes. A node may not declare its own `ui` (it inherits its type's), a type may not reference another type, and a missing type fails the whole scenario. Each node then passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, seed files, published ports), command and image, the block its runtime requires, protocol bindings, presentation, interfaces and gateway, posture (resources, security, egress, actor, resolver), and finally Dockerfile ownership for `image.build`. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: a wired interface ends at most one cable, an addressed wired interface needs one, and a radio link joins an access point and a station (or two mesh radios) on the same SSID, channel and security scheme.
+Every node comes from a library node type, built-in or custom: a node without a `type:` reference is refused, naming the node. A node is overlaid on its type before any rule runs, so validation sees self-contained nodes. A node may not declare its own `ui` (it inherits its type's), a type may not reference another type, and a missing type fails the whole scenario. Each node then passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, seed files, published ports), command and image, the block its runtime requires, protocol bindings, presentation, interfaces and gateway, posture (resources, security, egress, actor, resolver), and finally Dockerfile ownership for `image.build`. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: a wired interface ends at most one cable, and none is fine (the interface belongs to the node, and deploys without a cable), and a radio link joins an access point and a station (or two mesh radios) on the same SSID, channel and security scheme.
 
 ### Save: write a topology back
 
@@ -141,6 +141,7 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 | `vm_usb_image_unusable` | the node | `general` | `vm.usb_image` |
 | `host_port_duplicate` | the node of the later rule | `container` | the host port and protocol, such as `8086/tcp` |
 | `host_port_taken` | the node | `container` | the binding, such as `127.0.0.1:8086/tcp` |
+| `interface_name_reserved` | the node | `interfaces` | the interface name, such as `eth0` |
 | `image_missing` | the image reference | none | |
 | `script_signals_missing` | the node | `plant` for a plant, `general` for a controller | |
 | `script_signals_conflict` | the node | `plant` for a plant, `general` for a controller | |

@@ -106,7 +106,7 @@ A bus is never left half-wired: the sockets opened so far are closed and the int
 
 ### Rebuilding a node's buses
 
-A relay cannot replace one member's socket, so when a node gets a new namespace (restart, rebuild) every bus it belongs to is rebuilt whole. `RemoveNodeBuses` releases those buses and returns their indices and their members, once each; the caller resolves the members' namespaces again and passes them to `AttachBuses`, which rewires each bus and starts its relay at once, since no later `Run` will. A failed release stays on the ledger for `Teardown` to retry; a failed rebuild releases its partial bus.
+A relay cannot replace one member's socket, so when a node gets a new namespace (restart, rebuild) every bus it belongs to is rebuilt whole. `RemoveNodeBuses` releases those buses and returns their indices and their members, once each; the caller resolves the namespaces of the members that run and passes them to `AttachBuses`, which rewires each bus between those members and starts its relay at once, since no later `Run` will. A member that is stopped is left out, and joins when its own restart rebuilds the bus; a bus with no running member stays down. A failed release stays on the ledger for `Teardown` to retry; a failed rebuild releases its partial bus.
 
 ## Boundaries
 
@@ -115,11 +115,11 @@ A relay cannot replace one member's socket, so when a node gets a new namespace 
 
 ## Invariants and errors
 
-- A bus is wired whole or not at all; on failure everything already wired is released before the error returns.
+- `Attach` needs every member of a bus; `AttachBuses` wires the ones that run. A bus is wired between those members or not at all; on failure everything already wired is released before the error returns.
 - Resources are released in reverse acquisition order, with the caller's context values but not its cancellation, and best-effort: every release is attempted and the first error is returned.
 - Errors name the bus index and the node: `bus <i>: node "<name>": <cause>`, or `bus <i>: no network namespace for node "<name>"`.
 - `RemoveNodeBuses` for a node on no bus, and a second `Teardown`, change nothing.
 
 ## Tests
 
-T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, rollback on each failing step, rollback errors, teardown order and errors, `Run` carrying a frame only once started, bus selection, rebuild and failed rebuild. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).
+T1 and T2 tests in `canbus_test.go` run the `Manager` with a fake `Medium` and the real `socketcan.Relay`: wiring, rollback on each failing step, rollback errors, teardown order and errors, `Run` carrying a frame only once started, bus selection, rebuild, with a member missing too, and failed rebuild. The T4 test with real `vcan` interfaces is `domain/deployment/canbus_integration_test.go` (`//go:build integration`).

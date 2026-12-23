@@ -40,6 +40,7 @@ classDiagram
         +Add(r Resource)
         +ReleaseAll(ctx) error
         +ReleaseMatching(ctx, match) error
+        +Holds(match) bool
     }
     class Resource {
         +any Tag
@@ -124,7 +125,7 @@ Both calls try every selected resource, newest first, and return the first error
 empties the ledger, failures included, so a second teardown is a no-op. `ReleaseMatching`
 releases only the resources whose `Tag` satisfies the predicate, for example the links of one
 rebuilt node, and keeps the others and its own failures in acquisition order, so a later call
-retries them. A `Release` always runs with the caller's context values but never its
+retries them. `Holds` tells whether a tracked resource satisfies the predicate. A `Release` always runs with the caller's context values but never its
 cancellation, so a cancelled operation still frees the host.
 
 ## Boundaries

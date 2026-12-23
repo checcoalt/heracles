@@ -3,7 +3,7 @@
 ``plan`` renders every command line from a validated spec and touches nothing.
 ``run`` executes the plan as root, drops to the unprivileged ``qemu`` user,
 starts QEMU and supervises it until it exits. Interface ``i`` of the spec gets
-the bridge ``vmbr<i>``, holding the container veth and the tap ``vmtap<i>`` of
+the bridge ``vmbr<i>``, holding the container interface and the tap ``vmtap<i>`` of
 the guest's NIC; dnsmasq hands the guest its address on that bridge.
 """
 
@@ -45,9 +45,9 @@ _DHCP_LEASE = "1h"
 _PTY_ANNOUNCE_RE = re.compile(r"char device redirected to (\S+)")
 #: Seconds to wait for that announcement.
 _PTY_ANNOUNCE_TIMEOUT_S = 10.0
-#: Seconds to wait for the backend to move each scenario veth into the container.
+#: Seconds to wait for the backend to put each scenario interface into the container.
 _IFACE_WAIT_TIMEOUT_S = 30.0
-#: Seconds between checks for a missing veth.
+#: Seconds between checks for a missing interface.
 _IFACE_WAIT_POLL_S = 0.2
 #: UEFI firmware code, read-only.
 _OVMF_CODE = "/usr/share/OVMF/OVMF_CODE.fd"
@@ -211,7 +211,7 @@ def _forward_signals(process: subprocess.Popen[str]) -> None:
 
 
 def _wait_for_iface(iface: str) -> None:
-    """Block until the veth iface exists here: the backend moves it in after the container starts.
+    """Block until iface exists here: the backend puts it in after the container starts.
 
     Raises:
         RuntimeError: if it does not appear within _IFACE_WAIT_TIMEOUT_S.

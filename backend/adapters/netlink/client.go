@@ -142,9 +142,108 @@ func (c *Client) attach(ctx context.Context, src *nl.Handle, srcNs netns.NsHandl
 		return err
 	}
 	if !e.Egress.IsZero() {
-		err = c.condition(ctx, h, moved, e.Egress)
+		if err = c.condition(ctx, h, moved, e.Egress); err != nil {
+			return err
+		}
 	}
-	return err
+	return joinBridge(h, moved, e.Bridge)
+}
+
+// joinBridge attaches link to the bridge named name through h; an empty name
+// or a bridge that does not exist leaves it alone.
+func joinBridge(h *nl.Handle, link nl.Link, name string) error {
+	if name == "" {
+		return nil
+	}
+	br, err := h.LinkByName(name)
+	if errors.As(err, new(nl.LinkNotFoundError)) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("find bridge %q: %w", name, err)
+	}
+	if err := h.LinkSetMaster(link, br); err != nil {
+		return fmt.Errorf("join %q to bridge %q: %w", link.Attrs().Name, name, err)
+	}
+	return nil
+}
+
+// CreateUnplugged creates e as a card with no cable in it: present, up and
+// addressed, without carrier. It lives in e's namespace alone and dies with
+// it. On failure no interface is left behind. RemoveInNetns undoes it.
+func (c *Client) CreateUnplugged(ctx context.Context, e Endpoint) error {
+	err := createUnplugged(ctx, e)
+	logging.Trace(ctx, nil, "create unplugged interface", "iface", e.Iface, "netns", e.Netns, "mac", e.MAC,
+		"address", e.Address, "gateway", e.Gateway, "failed", err != nil)
+	if err != nil {
+		return fmt.Errorf("create unplugged interface %s: %w", e.Iface, err)
+	}
+	return nil
+}
+
+// createUnplugged validates e, then creates it as a dummy device whose
+// carrier is off, the one device that needs no second end to report none.
+func createUnplugged(ctx context.Context, e Endpoint) (err error) {
+	if err := e.validateUnplugged(); err != nil {
+		return err
+	}
+	h, err := handleAt(e.Netns)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+	if err = h.LinkAdd(tapDummy(e.Iface)); err != nil {
+		return err
+	}
+	link, err := h.LinkByName(e.Iface)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = h.LinkDel(link)
+		}
+	}()
+
+	// Before it comes up, so it is never seen with a carrier
+	if err = setNoCarrier(ctx, e.Netns, link.Attrs().Index); err != nil {
+		return fmt.Errorf("turn the carrier off: %w", err)
+	}
+	// A dummy starts without the ARP and multicast flags an Ethernet card has
+	if err = errors.Join(h.LinkSetARPOn(link), h.LinkSetMulticastOn(link)); err != nil {
+		return fmt.Errorf("set its Ethernet flags: %w", err)
+	}
+	if e.MAC != "" {
+		hw, _ := net.ParseMAC(e.MAC)
+		if err = h.LinkSetHardwareAddr(link, hw); err != nil {
+			return fmt.Errorf("set mac %s: %w", e.MAC, err)
+		}
+	}
+	if err = h.LinkSetUp(link); err != nil {
+		return fmt.Errorf("bring it up: %w", err)
+	}
+	if link, err = h.LinkByName(e.Iface); err != nil {
+		return err
+	}
+	if err = assignAddress(h, link, e.Address, e.Gateway, e.Routes); err != nil {
+		return err
+	}
+	return joinBridge(h, link, e.Bridge)
+}
+
+// setNoCarrier turns off the carrier of the device at index in the namespace
+// at path. The netlink library has no call for it, so the request is built
+// here and sent from inside the namespace.
+func setNoCarrier(ctx context.Context, path string, index int) error {
+	return nsthread.In(ctx, path, func() error {
+		req := nlattr.NewNetlinkRequest(unix.RTM_SETLINK, unix.NLM_F_ACK)
+		msg := nlattr.NewIfInfomsg(unix.AF_UNSPEC)
+		msg.Index = int32(index) //nolint:gosec // G115: a kernel ifindex is an int32
+		req.AddData(msg)
+		req.AddData(nlattr.NewRtAttr(unix.IFLA_CARRIER, nlattr.Uint8Attr(0)))
+		_, err := req.Execute(unix.NETLINK_ROUTE, 0)
+		return err
+	})
 }
 
 // Remove deletes spec's pair and taps. It tries both endpoints: a vanished

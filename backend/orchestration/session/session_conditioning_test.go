@@ -160,9 +160,10 @@ func TestConditionLinkRefuses(t *testing.T) {
 func TestConditionLinkWaitsForANodeOperation(t *testing.T) {
 	dep := &blockingRestartDeployer{recordingDeployer: &recordingDeployer{}, entered: make(chan struct{})}
 	s, _, _, _ := conditioningSession(t, dep)
-	restartCtx, cancelRestart := context.WithCancel(context.Background())
+	runCtx, cancelRestart := context.WithCancel(context.Background())
+	s.watchCtx = runCtx
 	restarted := make(chan error, 1)
-	go func() { restarted <- s.RestartNode(restartCtx, "rtu") }()
+	go func() { restarted <- s.RestartNode(context.Background(), "rtu") }()
 	<-dep.entered
 
 	conditioned := make(chan error, 1)

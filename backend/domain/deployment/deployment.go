@@ -138,7 +138,7 @@ func (m *Manager) Deploy(ctx context.Context, nodes []schema.Node, links []schem
 	if err := m.startNodes(ctx, nodes, links, buses, layout, report); err != nil {
 		return m.rollback(ctx, err)
 	}
-	if err := m.refreshEgressRules(ctx, nodes); err != nil {
+	if err := m.refreshEgressRules(ctx, nodes, everyNode); err != nil {
 		return m.rollback(ctx, err)
 	}
 	return nil
@@ -178,7 +178,7 @@ func (m *Manager) installBoundary(ctx context.Context) error {
 	if m.cfg.Egress == nil {
 		return nil
 	}
-	if err := m.applyEgressRules(ctx, nil); err != nil {
+	if err := m.applyEgressRules(ctx, nil, everyNode); err != nil {
 		return fmt.Errorf("apply egress boundary: %w", err)
 	}
 	return nil
@@ -209,10 +209,19 @@ func (m *Manager) startNodes(ctx context.Context, nodes []schema.Node, links []s
 	return nil
 }
 
+// everyNode requires every node to run when the egress rules are written.
+func everyNode(string) bool { return true }
+
+// onlyNode requires node alone to run when the egress rules are written.
+func onlyNode(node string) func(string) bool {
+	return func(name string) bool { return name == node }
+}
+
 // applyEgressRules replaces the scenario's host rules with the boundary plus
 // the grant of each node of nodes that has a container; with no nodes it
-// installs the boundary alone.
-func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node) error {
+// installs the boundary alone. A node that is not required and does not run
+// gets no grant, so none outlives it at an address another node may take.
+func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node, required func(node string) bool) error {
 	m.mu.RLock()
 	subnet, networkID := m.networkSubnet, m.networkID
 	m.mu.RUnlock()
@@ -230,13 +239,54 @@ func (m *Manager) applyEgressRules(ctx context.Context, nodes []schema.Node) err
 		if !ok {
 			continue
 		}
-		rule, err := m.nodeRule(ctx, node, id, gateway)
+		grant := func() (nftables.NodeEgress, error) { return m.nodeRule(ctx, node, id, gateway) }
+		var rule nftables.NodeEgress
+		running := true
+		if required(node.Name) {
+			rule, err = grant()
+		} else {
+			rule, running, err = whileRunning(ctx, m, id, grant)
+		}
 		if err != nil {
 			return fmt.Errorf("node %q: %w", node.Name, err)
+		}
+		if !running {
+			logging.FromContext(ctx, nil).Debug("node not running, no egress grant", "node", node.Name)
+			continue
 		}
 		rules = append(rules, rule)
 	}
 	return m.cfg.Egress.ApplyScenarioRules(ctx, m.scenarioID, nftables.ScenarioNetwork{Subnet: prefix, Bridge: bridgeOf(networkID)}, rules)
+}
+
+// whileRunning returns what read reads from container id, or false when the
+// container does not run. A failed read is an error only if the container
+// still runs, since one can stop between the two.
+func whileRunning[T any](ctx context.Context, m *Manager, id string, read func() (T, error)) (value T, running bool, err error) {
+	if running, err = m.running(ctx, id); err != nil || !running {
+		return value, false, err
+	}
+	value, err = read()
+	if err == nil {
+		return value, true, nil
+	}
+	if still, stateErr := m.running(ctx, id); stateErr == nil && !still {
+		return value, false, nil
+	}
+	return value, true, err
+}
+
+// running reports whether container id has a process, frozen or not; one the
+// daemon no longer knows has none.
+func (m *Manager) running(ctx context.Context, id string) (bool, error) {
+	state, err := m.dep.Inspect(ctx, id)
+	if docker.NotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return state.State != docker.StatusExited && state.State != docker.StatusDead, nil
 }
 
 // nodeRule is node's egress grant at its container's current address. A
@@ -380,6 +430,29 @@ func (m *Manager) Namespaces(ctx context.Context, nodes []string) (map[string]st
 	return out, nil
 }
 
+// RunningNamespaces returns the network namespace path of each of nodes that
+// is running, leaving out the ones that are not. Every node is tried: a
+// failed lookup leaves its node out too and joins the returned error.
+func (m *Manager) RunningNamespaces(ctx context.Context, nodes []string) (map[string]string, error) {
+	out := make(map[string]string, len(nodes))
+	var errs []error
+	for _, node := range nodes {
+		id, ok := m.ContainerID(node)
+		if !ok {
+			continue
+		}
+		ns, running, err := whileRunning(ctx, m, id, func() (string, error) { return m.dep.Netns(ctx, id) })
+		if err != nil {
+			errs = append(errs, fmt.Errorf("node %q (%s): %w", node, id, err))
+			continue
+		}
+		if running {
+			out[node] = ns
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
 // lastLogs is the trimmed tail (FailureLogLines lines) of container id's
 // log, or "" when it is disabled or unreadable.
 func (m *Manager) lastLogs(ctx context.Context, id string) string {
@@ -500,31 +573,32 @@ func (f *firstError) add(err error, report func(string)) {
 	}
 }
 
-// Restart restarts container id. Docker gives it a new management veth, maybe
-// a new address, so the management network is isolated again and the egress
-// rules of nodes, the scenario's node list, are rewritten.
-func (m *Manager) Restart(ctx context.Context, id string, nodes []schema.Node) error {
-	if err := m.restartContainer(ctx, id); err != nil {
-		return err
+// Restart restarts node's container. Docker gives it a new management veth,
+// maybe a new address, so the management network is isolated again and the
+// egress rules of nodes, the scenario's node list, are rewritten; the other
+// nodes need not run. started reports whether the container runs again, which
+// it also does when one of those later steps fails.
+func (m *Manager) Restart(ctx context.Context, node string, nodes []schema.Node) (started bool, err error) {
+	id, ok := m.ContainerID(node)
+	if !ok {
+		return false, fmt.Errorf("restart node %q: it has no container", node)
 	}
-	return m.refreshEgressRules(ctx, nodes)
-}
-
-// restartContainer restarts one container and isolates its new management port.
-func (m *Manager) restartContainer(ctx context.Context, id string) error {
 	if err := m.dep.Restart(ctx, id); err != nil {
-		return fmt.Errorf("restart container: %w", err)
+		return false, fmt.Errorf("restart container: %w", err)
 	}
-	return m.isolateManagement(ctx)
+	if err := m.isolateManagement(ctx); err != nil {
+		return true, err
+	}
+	return true, m.refreshEgressRules(ctx, nodes, onlyNode(node))
 }
 
 // refreshEgressRules rewrites the scenario's egress rules for nodes in one
-// replacing batch; a no-op without EgressRules.
-func (m *Manager) refreshEgressRules(ctx context.Context, nodes []schema.Node) error {
+// replacing batch, those required having to run; a no-op without EgressRules.
+func (m *Manager) refreshEgressRules(ctx context.Context, nodes []schema.Node, required func(node string) bool) error {
 	if m.cfg.Egress == nil {
 		return nil
 	}
-	if err := m.applyEgressRules(ctx, nodes); err != nil {
+	if err := m.applyEgressRules(ctx, nodes, required); err != nil {
 		return fmt.Errorf("refresh egress rules: %w", err)
 	}
 	return nil
@@ -652,8 +726,10 @@ func (m *Manager) rollback(ctx context.Context, cause error) error {
 }
 
 // RedeployNode replaces node's container with a fresh one built from node
-// and returns its id. allNodes is the scenario's node list: every node's
-// egress rule is rewritten, since the new container may get a new address.
+// and returns its id. allNodes is the scenario's node list: every running
+// node's egress rule is rewritten, since the new container may get a new
+// address. An error with an id means the new container runs but a later step
+// failed; with an empty id, there is none.
 func (m *Manager) RedeployNode(ctx context.Context, node schema.Node, allNodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout) (string, error) {
 	newID, err := m.redeploy(ctx, node, allNodes, links, buses, layout)
 	if err != nil {
@@ -688,7 +764,7 @@ func (m *Manager) redeploy(ctx context.Context, node schema.Node, allNodes []sch
 	if err := m.isolateManagement(ctx); err != nil {
 		return newID, err
 	}
-	return newID, m.refreshEgressRules(ctx, allNodes)
+	return newID, m.refreshEgressRules(ctx, allNodes, onlyNode(node.Name))
 }
 
 // replaceContainer starts spec and records it as node's container. When a

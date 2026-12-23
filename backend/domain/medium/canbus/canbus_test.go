@@ -570,6 +570,40 @@ func TestAttachBusesRewiresAndStartsBuses(t *testing.T) {
 	expectFrame(t, rec, "b")
 }
 
+// TestAttachBusesWithAMemberDown rebuilds a bus between its running members,
+// naming each sender right though the first member is missing, leaves down a
+// bus with none, and takes the missing member back once it runs again.
+func TestAttachBusesWithAMemberDown(t *testing.T) {
+	host := newFakeMedium()
+	rec := newFrameRecorder()
+	buses := []schema.Bus{
+		{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"a", "b", "c"}},
+		{Name: "can1", Kind: schema.BusKindCAN, Members: []string{"a", "d"}},
+	}
+	mgr := newTestManager(host, buses, rec)
+	t.Cleanup(func() { _ = mgr.Teardown(context.Background()) })
+
+	if err := mgr.AttachBuses(t.Context(), []int{0, 1}, map[string]string{"b": "/ns/b", "c": "/ns/c"}); err != nil {
+		t.Fatalf("AttachBuses: %v", err)
+	}
+	if got, want := host.opsFor("create"), []call{{"create", "/ns/b", "vcan0"}, {"create", "/ns/c", "vcan0"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("wired = %+v, want %+v", got, want)
+	}
+	host.conn(0).in <- [socketcan.FrameSize]byte{}
+	expectFrame(t, rec, "b")
+
+	busIdx, _, err := mgr.RemoveNodeBuses(t.Context(), "a")
+	if err != nil {
+		t.Fatalf("RemoveNodeBuses: %v", err)
+	}
+	if err := mgr.AttachBuses(t.Context(), busIdx, map[string]string{"a": "/ns/a", "b": "/ns/b", "c": "/ns/c", "d": "/ns/d"}); err != nil {
+		t.Fatalf("AttachBuses with every member: %v", err)
+	}
+	if got := len(host.opsFor("create")) - 2; got != 5 {
+		t.Fatalf("wired %d interfaces, want the five of both buses", got)
+	}
+}
+
 // TestAttachBusesFailureReleasesThePartialBus leaves no interface or relay
 // of a bus whose rebuild fails, and nothing for Teardown to release twice.
 func TestAttachBusesFailureReleasesThePartialBus(t *testing.T) {
@@ -627,10 +661,10 @@ func TestBitrateAuthoredOrDefault(t *testing.T) {
 func TestTapReportsSenderByName(t *testing.T) {
 	rec := newFrameRecorder()
 	bus := schema.Bus{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"ecu1", "ecu2"}}
-	newTestManager(newFakeMedium(), nil, rec).tap(bus)(time.Now(), 1, [socketcan.FrameSize]byte{})
+	newTestManager(newFakeMedium(), nil, rec).tap(bus, bus.Members)(time.Now(), 1, [socketcan.FrameSize]byte{})
 	expectFrame(t, rec, "ecu2")
 
-	if newTestManager(newFakeMedium(), nil, nil).tap(bus) != nil {
+	if newTestManager(newFakeMedium(), nil, nil).tap(bus, bus.Members) != nil {
 		t.Fatal("a manager without a recorder built a tap")
 	}
 }

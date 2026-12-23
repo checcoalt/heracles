@@ -528,7 +528,7 @@ func TestRestartReisolatesManagement(t *testing.T) {
 	egress := &fakeEgressRules{}
 	m := isolatingManager(t, dep, egress)
 	before := len(egress.isolatedSubnets)
-	if err := m.Restart(context.Background(), m.containerIDs()[0], sampleNodes); err != nil {
+	if _, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err != nil {
 		t.Fatalf("Restart() = %v", err)
 	}
 	if got := len(egress.isolatedSubnets) - before; got != 1 {
@@ -559,12 +559,14 @@ func TestRestartFailures(t *testing.T) {
 	dep := &fakeDeployer{}
 	egress := &fakeEgressRules{}
 	m := isolatingManager(t, dep, egress)
-	id := m.containerIDs()[0]
 	before := len(egress.isolatedSubnets)
 
+	if started, err := m.Restart(context.Background(), "ghost", sampleNodes); err == nil || started {
+		t.Fatalf("Restart(ghost) = %v, %v, want an error", started, err)
+	}
 	dep.restartErr = true
-	if err := m.Restart(context.Background(), id, sampleNodes); err == nil || !strings.Contains(err.Error(), "restart container") {
-		t.Fatalf("Restart() = %v, want a restart error", err)
+	if started, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err == nil || started || !strings.Contains(err.Error(), "restart container") {
+		t.Fatalf("Restart() = %v, %v, want a restart error and nothing started", started, err)
 	}
 	if len(egress.isolatedSubnets) != before {
 		t.Fatalf("isolatedSubnets = %v, want no isolation after a failed restart", egress.isolatedSubnets)
@@ -572,8 +574,8 @@ func TestRestartFailures(t *testing.T) {
 
 	dep.restartErr = false
 	egress.isolateErr = true
-	if err := m.Restart(context.Background(), id, sampleNodes); err == nil || !strings.Contains(err.Error(), "isolate management network") {
-		t.Fatalf("Restart() = %v, want an isolation error", err)
+	if started, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err == nil || !started || !strings.Contains(err.Error(), "isolate management network") {
+		t.Fatalf("Restart() = %v, %v, want a started container and an isolation error", started, err)
 	}
 }
 
@@ -592,7 +594,7 @@ func TestRestartRefreshesEgressRules(t *testing.T) {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	calls, resolved := egress.applyCalls, len(egress.vethNetns)
-	if err := m.Restart(context.Background(), m.containerIDs()[1], nodes); err != nil {
+	if _, err := m.Restart(context.Background(), nodes[1].Name, nodes); err != nil {
 		t.Fatalf("Restart() = %v", err)
 	}
 	if egress.applyCalls != calls+1 || len(egress.vethNetns) != resolved+1 {
@@ -609,8 +611,8 @@ func TestRestartEgressFailure(t *testing.T) {
 	egress := &fakeEgressRules{}
 	m := isolatingManager(t, &fakeDeployer{}, egress)
 	egress.applyErrOn = egress.applyCalls + 1
-	if err := m.Restart(context.Background(), m.containerIDs()[0], sampleNodes); err == nil || !strings.Contains(err.Error(), "refresh egress rules") {
-		t.Fatalf("Restart() = %v, want a refresh error", err)
+	if started, err := m.Restart(context.Background(), sampleNodes[0].Name, sampleNodes); err == nil || !started || !strings.Contains(err.Error(), "refresh egress rules") {
+		t.Fatalf("Restart() = %v, %v, want a started container and a refresh error", started, err)
 	}
 }
 
@@ -680,5 +682,87 @@ func TestDeployRollbackKeepsSurvivors(t *testing.T) {
 	}
 	if ids := m.containerIDs(); len(ids) != 1 {
 		t.Fatalf("containers = %v, want the survivor kept", ids)
+	}
+}
+
+// TestNodeOperationsSkipStoppedNodes checks restarting or rebuilding a node
+// while another is stopped, or gone from the daemon, rewrites the rules with
+// no grant for that other node, and still fails for a running node whose
+// grant cannot be made and for the target itself when it does not come up.
+func TestNodeOperationsSkipStoppedNodes(t *testing.T) {
+	granted := &schema.Egress{Mode: schema.EgressInternet}
+	image := &schema.ImageSource{Ref: "img"}
+	nodes := []schema.Node{
+		{Name: "a", Runtime: schema.RuntimeImage, Image: image, Egress: granted},
+		{Name: "b", Runtime: schema.RuntimeImage, Image: image, Egress: granted},
+	}
+	idOf := func(node string) string { return "id-heracles-" + testHomeID + "-" + testScenarioID + "-" + node }
+	ops := map[string]func(*Manager) error{
+		"restart": func(m *Manager) error { _, err := m.Restart(t.Context(), "a", nodes); return err },
+		"rebuild": func(m *Manager) error {
+			_, err := m.RedeployNode(t.Context(), nodes[0], nodes, nil, nil, Layout{})
+			return err
+		},
+	}
+	cases := []struct {
+		name      string
+		stop      func(*fakeDeployer, *fakeEgressRules)
+		wantErr   string
+		wantRules int
+	}{
+		{"every node running", func(*fakeDeployer, *fakeEgressRules) {}, "", 2},
+		{"other node exited", func(d *fakeDeployer, _ *fakeEgressRules) { d.exited = map[string]bool{idOf("b"): true} }, "", 1},
+		{"other node exits while its rule is made", func(d *fakeDeployer, _ *fakeEgressRules) {
+			d.exitOnNetns = idOf("b")
+		}, "", 1},
+		{"other node removed from the daemon", func(d *fakeDeployer, _ *fakeEgressRules) { d.gone = map[string]bool{idOf("b"): true} }, "", 1},
+		{"target exited", func(d *fakeDeployer, _ *fakeEgressRules) { d.exited = map[string]bool{idOf("a"): true} }, "exited with code", 2},
+		{"anchor fails on a running node", func(_ *fakeDeployer, e *fakeEgressRules) { e.vethErr = true }, "host veth failed", 2},
+	}
+	for opName, op := range ops {
+		for _, tc := range cases {
+			t.Run(opName+"/"+tc.name, func(t *testing.T) {
+				dep, egress := &fakeDeployer{}, &fakeEgressRules{}
+				cfg := testManagerConfig()
+				cfg.Egress = egress
+				m := NewManager(dep, testScenarioID, cfg)
+				if err := m.Deploy(t.Context(), nodes, nil, nil, Layout{}, nil); err != nil {
+					t.Fatalf("Deploy: %v", err)
+				}
+				tc.stop(dep, egress)
+				err := op(m)
+				if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				if len(egress.appliedNodes) != tc.wantRules {
+					t.Fatalf("grants = %+v, want %d", egress.appliedNodes, tc.wantRules)
+				}
+			})
+		}
+	}
+}
+
+// TestRunningNamespaces checks the nodes that do not run are left out and a
+// running node's failed lookup is an error.
+func TestRunningNamespaces(t *testing.T) {
+	dep := &fakeDeployer{}
+	m := NewManager(dep, testScenarioID, testManagerConfig())
+	if err := m.Deploy(t.Context(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
+	up, down := sampleNodes[0].Name, sampleNodes[1].Name
+	id, _ := m.ContainerID(down)
+	dep.exited = map[string]bool{id: true}
+	got, err := m.RunningNamespaces(t.Context(), []string{up, down, "ghost"})
+	if err != nil || len(got) != 1 || got[up] == "" {
+		t.Fatalf("RunningNamespaces = %v, %v, want %s alone", got, err, up)
+	}
+	dep.netnsErr = true
+	if _, err := m.RunningNamespaces(t.Context(), []string{up}); err == nil || !strings.Contains(err.Error(), up) {
+		t.Fatalf("RunningNamespaces = %v, want the running node's lookup error", err)
+	}
+	dep.inspectErr = true
+	if _, err := m.RunningNamespaces(t.Context(), []string{up}); err == nil {
+		t.Fatal("RunningNamespaces hid a failed inspect")
 	}
 }

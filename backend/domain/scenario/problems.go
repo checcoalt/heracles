@@ -53,6 +53,7 @@ const (
 	CodeCanopenTargetNotOnBus = "canopen_target_not_on_bus"
 	CodeImageMissing          = "image_missing"
 	CodeHostPortDuplicate     = "host_port_duplicate"
+	CodeInterfaceNameReserved = "interface_name_reserved"
 
 	// The host port rule, run by the orchestration, which knows the running
 	// scenarios and probes the host.
@@ -133,6 +134,7 @@ func DeployProblems(sc *schema.Scenario) []Problem {
 	out = append(out, busMemberProblems(sc.Buses)...)
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
+	out = append(out, interfaceNameProblems(sc.Nodes)...)
 	return out
 }
 
@@ -453,4 +455,42 @@ func hostPortProblems(nodes []schema.Node) []Problem {
 		}
 	}
 	return out
+}
+
+// interfaceNameProblems reports each declared interface named like one its
+// node's container already has, which the deploy could not create.
+func interfaceNameProblems(nodes []schema.Node) []Problem {
+	var out []Problem
+	for _, n := range nodes {
+		for _, i := range n.Interfaces {
+			holder := reservedIfaceHolder(n, i.Name)
+			if holder == "" {
+				continue
+			}
+			out = append(out, Problem{
+				Code:    CodeInterfaceNameReserved,
+				Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: i.Name},
+				Section: SectionInterfaces,
+				Message: fmt.Sprintf("Node %q: interface name %s is already taken in the container by %s.", n.Name, i.Name, holder),
+				Remedy:  "Rename the interface.",
+			})
+		}
+	}
+	return out
+}
+
+// reservedIfaceHolder says what holds the interface name in n's container
+// before any declared interface is created, or "" when the name is free.
+func reservedIfaceHolder(n schema.Node, name string) string {
+	switch {
+	case name == "lo":
+		return "the loopback"
+	case name == "eth0":
+		return "Docker's management interface"
+	case name == "br0" && n.NetworkDevice != nil && n.NetworkDevice.Bridges():
+		return "the switch's own bridge"
+	case (name == "hw0" || name == "hwbr0") && n.Hardware != nil:
+		return "the lent host port and its bridge"
+	}
+	return ""
 }

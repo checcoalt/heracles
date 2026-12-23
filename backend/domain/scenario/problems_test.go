@@ -46,6 +46,11 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 		want problemKey
 	}{
 		{
+			name: "interface named like the management interface",
+			yaml: "id: s\nnodes:\n  - {name: n, image: img, interfaces: [{name: eth0}, {name: eth1}]}\n",
+			want: problemKey{CodeInterfaceNameReserved, ProblemTarget{TargetNode, "n", "eth0"}, SectionInterfaces},
+		},
+		{
 			name: "secret unset",
 			yaml: "id: s\nnodes:\n  - {name: n, image: img, env: [\"TOKEN=" + schema.RedactedSecret + "\"]}\n",
 			want: problemKey{CodeSecretUnset, ProblemTarget{TargetNode, "n", "Env[TOKEN#0]"}, SectionSecrets},
@@ -222,6 +227,29 @@ func TestVMImageProblems(t *testing.T) {
 		}
 		if p.Message != c.message || p.Remedy == "" || p.Error() != p.Message+" "+p.Remedy {
 			t.Errorf("texts = %q / %q, want the message %q and a remedy", p.Message, p.Remedy, c.message)
+		}
+	}
+}
+
+// TestReservedIfaceHolder checks which names a node's container already has:
+// the loopback and Docker's interface everywhere, br0 on a switch only, the
+// lent port's names on a hardware node only.
+func TestReservedIfaceHolder(t *testing.T) {
+	plain := schema.Node{Name: "n"}
+	bridge := schema.Node{Name: "sw", NetworkDevice: &schema.NetworkDeviceConfig{}}
+	router := schema.Node{Name: "r", NetworkDevice: &schema.NetworkDeviceConfig{Router: true}}
+	hardware := schema.Node{Name: "hw", Hardware: &schema.HardwareSpec{}}
+	for _, tc := range []struct {
+		node schema.Node
+		name string
+		want bool
+	}{
+		{plain, "lo", true}, {plain, "eth0", true}, {plain, "eth1", false}, {plain, "br0", false}, {plain, "hw0", false},
+		{bridge, "br0", true}, {router, "br0", false},
+		{hardware, "hw0", true}, {hardware, "hwbr0", true},
+	} {
+		if got := reservedIfaceHolder(tc.node, tc.name); (got != "") != tc.want {
+			t.Errorf("%s on %s: holder %q, want taken %v", tc.name, tc.node.Name, got, tc.want)
 		}
 	}
 }

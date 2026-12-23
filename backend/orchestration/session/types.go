@@ -26,6 +26,9 @@ var (
 	ErrWifiBusy       = wifi.ErrHostBusy
 	// ErrLinkNotFound reports an endpoint that terminates no wired link.
 	ErrLinkNotFound = ethernet.ErrNoWiredLink
+	// ErrLinkNotWired reports a wired link whose cable is out because one of
+	// its nodes is down.
+	ErrLinkNotWired = ethernet.ErrNotWired
 	// ErrInvalidConditioning reports conditioning values a link cannot take.
 	ErrInvalidConditioning = ethernet.ErrInvalidConditioning
 	// ErrDockerUnreachable reports an operation that failed because the

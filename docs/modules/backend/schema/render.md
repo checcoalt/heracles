@@ -92,7 +92,7 @@ Each section renders nothing when its fields are empty, so an empty config is a 
 flowchart TD
     T["every second, in the background"] --> E{"interfaces present?"}
     E -- no --> T
-    E -- yes --> K{"ifindex key already applied?"}
+    E -- yes --> K{"instance key already applied?"}
     K -- yes --> T
     K -- no --> R["delete own filter, add it again"]
     R --> OK{all steps succeeded?}
@@ -101,7 +101,7 @@ flowchart TD
     REC --> T
 ```
 
-The deployer wires a node's links after its container starts, so the bridge ports, the VLAN sub-interfaces, the VRRP macvlans, the mirrors and the rate limits are applied by background loops. A bridge port and a `tc` rule are applied once per interface instance: the loop remembers the `ifindex` key it last applied in a shell variable, so a recreated link is configured again while an operator's later change stays. The state lives in the loop's memory rather than under `/run`, which would survive a `docker restart` while the kernel state does not. Every step is chained with `&&`, so a failure leaves the key unrecorded for the next tick instead of ending the script under `set -e`. A sub-interface or macvlan is created when its parent exists and it does not, and deleted again if one of its steps fails.
+The deployer wires a node's links after its container starts, so the bridge ports, the VLAN sub-interfaces, the VRRP macvlans, the mirrors and the rate limits are applied by background loops. A bridge port and a `tc` rule are applied once per interface instance: the loop remembers the key it last applied in a shell variable, so a recreated interface is configured again while an operator's later change stays. The key is the inode of the interface's `/sys/class/net` entry, which every instance gets anew; a recreated interface may take back the `ifindex` of the old one. The state lives in the loop's memory rather than under `/run`, which would survive a `docker restart` while the kernel state does not. Every step is chained with `&&`, so a failure leaves the key unrecorded for the next tick instead of ending the script under `set -e`. A sub-interface or macvlan is created when its parent exists and it does not, and deleted again if one of its steps fails.
 
 ### FRR
 

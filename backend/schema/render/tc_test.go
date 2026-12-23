@@ -49,13 +49,13 @@ func TestMirrorHooks(t *testing.T) {
 	}
 }
 
-// TestTCRule checks a rule is guarded by its interfaces' ifindex key,
+// TestTCRule checks a rule is guarded by its interfaces' instance key,
 // replaces its own filter on every hook, and records the key only once all
 // filters are in.
 func TestTCRule(t *testing.T) {
 	got := strings.Join(tcRule("m1", 1, "eth1", []string{"ingress", "egress"}, []string{"eth1", "eth2"}, "ACT"), "\n")
 	want := `  if [ -e /sys/class/net/'eth1' ] && [ -e /sys/class/net/'eth2' ] && ` +
-		`k="$(cat /sys/class/net/'eth1'/ifindex 2>/dev/null):$(cat /sys/class/net/'eth2'/ifindex 2>/dev/null)" && [ "$k" != "$m1" ]; then` + "\n" +
+		`k="$(stat -L -c %i /sys/class/net/'eth1' 2>/dev/null):$(stat -L -c %i /sys/class/net/'eth2' 2>/dev/null)" && [ "$k" != "$m1" ]; then` + "\n" +
 		"    tc qdisc add dev 'eth1' clsact 2>/dev/null || true\n" +
 		"    tc filter del dev 'eth1' ingress pref 1 2>/dev/null || true\n" +
 		"    tc filter del dev 'eth1' egress pref 1 2>/dev/null || true\n" +

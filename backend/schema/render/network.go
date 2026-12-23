@@ -57,15 +57,16 @@ func bridgeSetup(c *schema.NetworkDeviceConfig) []string {
 
 // bridgePortLoop renders the background loop that enslaves each data
 // interface into br0 and tags its VLANs, once per interface instance: seen
-// holds the "name:ifindex" pairs already done, so an operator's later change
-// to a port stays and a recreated link is configured again.
+// holds the "name:instance" pairs already done (ifaceInstance), so an
+// operator's later change to a port stays and a recreated one is configured
+// again.
 func bridgePortLoop(c *schema.NetworkDeviceConfig) []string {
 	// Skip eth0, Docker's management interface, and interfaces already done.
 	loop := []string{
 		"(seen=; while :; do",
 		"  for n in $(ls /sys/class/net); do",
 		`    case "$n" in lo|eth0|br0) continue ;; esac`,
-		`    i=$(cat /sys/class/net/"$n"/ifindex 2>/dev/null) || continue`,
+		`    i=$(` + ifaceInstance(`"$n"`) + `) || continue`,
 		`    case " $seen " in *" $n:$i "*) continue ;; esac`,
 	}
 	// Every step is chained so a failure leaves the port unrecorded, to be

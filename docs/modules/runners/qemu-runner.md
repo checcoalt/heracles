@@ -44,8 +44,8 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `spec.VMSpec` | The validated spec of one guest: what to boot, with how much, and onto which links. Built only by `spec.load`, which checks every field. |
-| `spec.Interface` | One scenario link: the container veth `iface`, the guest's IPv4 `address` and `mac`, the container-side `host_address` on the same subnet, and the optional `gateway`. |
+| `spec.VMSpec` | The validated spec of one guest: what to boot, with how much, and with which interfaces. Built only by `spec.load`, which checks every field. |
+| `spec.Interface` | One wired interface of the node, cabled or not: the container interface `iface`, the guest's IPv4 `address` and `mac`, the container-side `host_address` on the same subnet, and the optional `gateway`. |
 | `spec.Ready` | The readiness check: a TCP `port` on the guest, or 0 for the DHCP lease. |
 | `launch.Plan` | Every command line of a boot, rendered from the spec without touching the host: the `ip` setup, the `dnsmasq` command, the QEMU command. |
 | `log.ConsoleFormatter` | The launcher's log line, in the backend's console format. |
@@ -67,9 +67,9 @@ flowchart TD
     A["load the spec"] -->|invalid| X1["ERROR line, exit 1"]
     A --> B["stop signals end the launcher"]
     B --> C["clear the previous boot's lease and console record"]
-    C --> D["wait for every scenario veth"]
+    C --> D["wait for every scenario interface"]
     D -->|"30 s without it"| X2["ERROR line, exit 1"]
-    D --> E["bridge vmbr i: veth plus tap vmtap i, bridge address"]
+    D --> E["bridge vmbr i: interface plus tap vmtap i, bridge address"]
     E --> F["UEFI vars copy, /dev/kvm to the qemu user"]
     F --> G["start dnsmasq"]
     G --> H["drop to the qemu user, start QEMU"]
@@ -80,7 +80,7 @@ flowchart TD
     K --> L["wait for QEMU, exit with its status"]
 ```
 
-The container starts before the backend moves the scenario veths into it, so the launcher waits
+The container starts before the backend puts the scenario's interfaces into it, so the launcher waits
 for each one. The setup runs as root with only the container's capabilities; the launcher then
 becomes the unprivileged `qemu` user for good, so QEMU never runs as root and the launcher keeps
 no capability while it supervises it. Every line QEMU prints is logged with the component `qemu`,
@@ -93,15 +93,16 @@ launcher exits with QEMU's status (128 plus the signal number when QEMU was kill
 ```mermaid
 flowchart LR
     subgraph container["vm node's container"]
-        V["veth eth1, from the backend"] --- BR["bridge vmbr0, host_address"]
+        V["eth1, from the backend"] --- BR["bridge vmbr0, host_address"]
         BR --- T["tap vmtap0, owned by qemu"]
         D["dnsmasq: DHCP only"] -. serves .- BR
     end
-    P["peer node"] --- V
+    P["peer node"] -. "when cabled" .- V
     T --- G["guest NIC, spec MAC"]
 ```
 
-Each scenario link is one point-to-point segment. The guest's IP is never set on the veth: dnsmasq
+Each interface is one segment, with the link's other node on it when a cable is in. The guest's IP
+is never set on the container's interface: dnsmasq
 hands it to the guest by a single-address reservation on its MAC, with option 3 (router) set to
 the gateway on the one interface whose subnet holds it and empty elsewhere, and option 6 set to
 the node's resolver when it has one. dnsmasq's DNS server is off. The bridge also reaches the
@@ -109,6 +110,12 @@ link peer, so dnsmasq ignores every MAC without a reservation (`--dhcp-ignore=ta
 stays authoritative for the guest and never answers, or NAKs, a DHCP client on the peer side. The
 bridge holds `host_address`, the free address the backend picked on the subnet, so the container
 can reach the guest.
+
+The bridge serves the guest with or without a cable: when `eth1` has no carrier, the tap still gives
+the bridge one, so the guest boots, takes its address and becomes ready on its own. The guest's NIC
+is plugged into the tap, so its link stays up even while the node's interface has no cable; the
+guest sees a silent segment, not a pulled cable. When a cable comes or goes while the guest runs, the
+backend replaces `eth1` and joins the new one to the same bridge.
 
 ### Readiness
 

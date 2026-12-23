@@ -6088,8 +6088,10 @@ func (x *Endpoint) GetIface() string {
 	return ""
 }
 
-// Interface is one network interface a node declares: the end of a wired
-// link, or a radio when radio is set. Mirrors schema.Interface.
+// Interface is one network interface a node declares: a wired one, or a radio
+// when radio is set. It belongs to the node; a link only names it, and a wired
+// interface no link plugs into is deployed all the same, without a cable.
+// Mirrors schema.Interface.
 type Interface struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name is the interface name inside the node, unique on the node.
