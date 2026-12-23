@@ -921,10 +921,12 @@ def test_secured_server_rejects_a_certificate_outside_its_trust(pki: Path) -> No
 
 
 def test_server_users_need_their_password(pki: Path) -> None:
-    """A server with users accepts a listed name and password and refuses a wrong one."""
+    """A server with users accepts a listed name and password and refuses anything else."""
     server = _security(pki, "plc", users={"op": "secret"})
     assert _exchange(pki, server, _security(pki, "hmi", username="op", password="secret"))
     assert not _exchange(pki, server, _security(pki, "hmi", username="op", password="wrong"))
+    assert not _exchange(pki, server, _security(pki, "hmi", username="op"))
+    assert not _exchange(pki, server, _security(pki, "hmi", username="ghost"))
     assert not _exchange(pki, server, _security(pki, "hmi"))
 
 

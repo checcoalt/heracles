@@ -223,7 +223,7 @@ class _UserManager:
     ) -> User | None:
         """Accept a listed user with its password, refuse anything else."""
         del iserver, certificate  # users log in by name and password only
-        if username is not None and self._users.get(username) == password:
+        if (username, password) in self._users.items():
             return User(role=UserRole.User, name=username)
         return None
 
