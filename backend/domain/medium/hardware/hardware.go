@@ -11,8 +11,6 @@ import (
 	"fmt"
 	"net"
 	"slices"
-	"sync"
-	"time"
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
@@ -39,9 +37,6 @@ type Port interface {
 	MoveToHost(ctx context.Context, spec netlink.MoveSpec) error
 	// Bridge creates a bridge inside a namespace and enslaves members to it.
 	Bridge(ctx context.Context, spec netlink.BridgeSpec) error
-	// RenameIn waits for an interface to appear in its namespace, then
-	// renames it.
-	RenameIn(ctx context.Context, ref netlink.IfaceRef, to string, wait, poll time.Duration) error
 	// AssignAddress gives an interface its MAC, address and default route.
 	AssignAddress(ctx context.Context, spec netlink.AddressSpec) error
 	// RemoveInNetns deletes an interface inside a namespace.
@@ -54,17 +49,12 @@ type Radio interface {
 	// DiscoverRadios lists the 802.11 radios in the caller's namespace, each
 	// with the interface name it currently carries.
 	DiscoverRadios(ctx context.Context) ([]dot11.Radio, error)
-	// MovePhyToNetns hands a whole radio to a namespace.
-	MovePhyToNetns(ctx context.Context, phy, netnsPath string) error
-	// RadioIface returns the name radio's interface carries in the namespace
-	// it was moved to, found by the wiphy's identity.
-	RadioIface(ctx context.Context, netnsPath string, radio dot11.Radio, wait, poll time.Duration) (string, error)
-	// StartAP runs hostapd on iface inside a namespace, tracked under
-	// (node, iface).
-	StartAP(ctx context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) error
-	// StopDaemon stops the daemon started for (node, iface), tolerating one
-	// that is not running.
-	StopDaemon(ctx context.Context, node, iface string) error
+	// PlaceRadio hands a whole radio to a namespace, naming its interface
+	// iface there.
+	PlaceRadio(ctx context.Context, radio dot11.Radio, netnsPath, iface string) error
+	// StartAP runs hostapd on iface inside a namespace and returns how to stop
+	// it.
+	StartAP(ctx context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) (dot11.Stop, error)
 }
 
 // Host is the slice of host facts the lending guards read; the host adapter's
@@ -103,7 +93,7 @@ func (a Attachment) exclusive() bool {
 	return a.Radio != nil || a.Mode == schema.HardwareModePassthrough
 }
 
-// resource names a's host resource in the host-wide Claims.
+// resource names a's host resource in the host-wide medium.Claims.
 func (a Attachment) resource() string {
 	if a.Radio != nil {
 		return "radio " + a.Port
@@ -127,24 +117,17 @@ type RadioClaim struct {
 	Radio schema.Radio
 }
 
-// RenameWait bounds the wait for a moved radio's interface to appear in its
-// new namespace.
-type RenameWait struct {
-	Timeout time.Duration
-	Poll    time.Duration
-}
-
 // Plan is the pure shape of a scenario's hardware attachments, in node order.
 type Plan struct {
 	Attachments []Attachment
 }
 
-// claims returns the host resource each attachment takes, and whether it
+// Claims returns the host resource each attachment takes, exclusive when it
 // takes it whole.
-func (p Plan) claims() []claim {
-	out := make([]claim, 0, len(p.Attachments))
+func (p Plan) Claims() []medium.Claim {
+	out := make([]medium.Claim, 0, len(p.Attachments))
 	for _, a := range p.Attachments {
-		out = append(out, claim{resource: a.resource(), exclusive: a.exclusive()})
+		out = append(out, medium.Claim{Resource: a.resource(), Exclusive: a.exclusive()})
 	}
 	return out
 }
@@ -237,68 +220,6 @@ func nodeIfaces(links []schema.Link, node string) []string {
 	return out
 }
 
-// Claims is the host-wide record of the host resources scenarios hold, so a
-// resource held whole (a passthrough port, a radio) is never shared with
-// another scenario, while macvlans of several scenarios share a port. Build
-// it with NewClaims.
-type Claims struct {
-	mu   sync.Mutex
-	held map[string]*holding
-}
-
-// claim is one Manager's request for a host resource.
-type claim struct {
-	resource  string
-	exclusive bool
-}
-
-// holding is the Managers holding one host resource, never empty, and
-// whether one of them holds it whole.
-type holding struct {
-	exclusive bool
-	holders   map[*Manager]struct{}
-}
-
-// NewClaims returns an empty record.
-func NewClaims() *Claims {
-	return &Claims{held: map[string]*holding{}}
-}
-
-// take records every claim as held by m, all or none; m holds nothing yet. A
-// claim fails when its resource is held and either side takes it whole.
-func (c *Claims) take(m *Manager, claims []claim) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, cl := range claims {
-		if h, ok := c.held[cl.resource]; ok && (cl.exclusive || h.exclusive) {
-			return fmt.Errorf("%s is held by another scenario", cl.resource)
-		}
-	}
-	for _, cl := range claims {
-		h, ok := c.held[cl.resource]
-		if !ok {
-			h = &holding{holders: map[*Manager]struct{}{}}
-			c.held[cl.resource] = h
-		}
-		h.exclusive = h.exclusive || cl.exclusive
-		h.holders[m] = struct{}{}
-	}
-	return nil
-}
-
-// release forgets m as a holder of every resource, and the resources nobody
-// holds any more.
-func (c *Claims) release(m *Manager) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for resource, h := range c.held {
-		delete(h.holders, m)
-		if len(h.holders) == 0 {
-			delete(c.held, resource)
-		}
-	}
-}
-
 // Manager applies a Plan to the host and gives the resources back: Prepare
 // checks the host can lend them, Attach claims them once the nodes exist,
 // Teardown releases them. With an empty plan every method is a no-op.
@@ -306,21 +227,18 @@ type Manager struct {
 	port  Port
 	host  Host
 	radio Radio
-	wait  RenameWait
 	plan  Plan
 	// apiAddress is the control plane's host:port, whose interface is never
 	// lent; empty disables that guard.
 	apiAddress string
-	claims     *Claims
 	ledger     medium.Ledger
 }
 
 // NewManager returns a Manager applying plan through port and radio, with
-// host answering the guards, wait bounding a moved radio's rename, apiAddress
-// the control plane's listen address, and claims the host-wide record shared
-// by every scenario's Manager.
-func NewManager(port Port, host Host, radio Radio, wait RenameWait, plan Plan, apiAddress string, claims *Claims) *Manager {
-	return &Manager{port: port, host: host, radio: radio, wait: wait, plan: plan, apiAddress: apiAddress, claims: claims}
+// host answering the guards and apiAddress the control plane's listen address.
+// The caller holds plan's Claims while the Manager is in use.
+func NewManager(port Port, host Host, radio Radio, plan Plan, apiAddress string) *Manager {
+	return &Manager{port: port, host: host, radio: radio, plan: plan, apiAddress: apiAddress}
 }
 
 // Active reports whether the plan claims any host hardware.
@@ -426,8 +344,7 @@ func (m *Manager) controlPlaneIface(ctx context.Context) (string, error) {
 
 // Attach claims every planned resource into its node's namespace, after the
 // ethernet medium created the links the bridges enslave. It re-runs the
-// lending guards, takes its resources in the host-wide Claims, then
-// attaches each node, reporting it. What it claimed before a failure is
+// lending guards, then attaches each node, reporting it. What it claimed before a failure is
 // Teardown's to release.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	if !m.Active() {
@@ -439,9 +356,6 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 	}
 	if err := m.checkLendable(ctx, "attach", radios); err != nil {
 		return err
-	}
-	if err := m.claims.take(m, m.plan.claims()); err != nil {
-		return fmt.Errorf("attach hardware: %w", err)
 	}
 	for _, a := range m.plan.Attachments {
 		netns, ok := netnsByNode[a.Node]
@@ -482,27 +396,13 @@ func (m *Manager) attachOne(ctx context.Context, a Attachment, netns string, rad
 // interface as authored, and runs hostapd on it. Only hostapd goes on the
 // ledger: the kernel returns the wiphy to the host when the namespace dies.
 func (m *Manager) attachRadio(ctx context.Context, a Attachment, netns string, radios map[string]dot11.Radio) error {
-	// Resolve the interface the wiphy carries on the host; checkLendable
-	// already refused a radio the host does not have
-	radio := radios[a.Port]
+	// checkLendable already refused a radio the host does not have
+	radio, c := radios[a.Port], a.Radio
 	if radio.Iface == "" {
 		return fmt.Errorf("attach hardware: node %q: radio %q carries no interface to run an access point on", a.Node, a.Port)
 	}
-
-	// Move the radio, then find its interface by wiphy: the kernel renames it
-	// when the node already holds its host name
-	if err := m.radio.MovePhyToNetns(ctx, a.Port, netns); err != nil {
+	if err := m.radio.PlaceRadio(ctx, radio, netns, c.Iface); err != nil {
 		return fmt.Errorf("attach hardware: node %q: claim radio %q: %w", a.Node, a.Port, err)
-	}
-	current, err := m.radio.RadioIface(ctx, netns, radio, m.wait.Timeout, m.wait.Poll)
-	if err != nil {
-		return fmt.Errorf("attach hardware: node %q: find radio %q: %w", a.Node, a.Port, err)
-	}
-
-	// Give the interface its authored name, MAC, address and gateway
-	c := a.Radio
-	if err := m.port.RenameIn(ctx, netlink.IfaceRef{Netns: netns, Iface: current}, c.Iface, m.wait.Timeout, m.wait.Poll); err != nil {
-		return fmt.Errorf("attach hardware: node %q: rename radio %q to %q: %w", a.Node, a.Port, c.Iface, err)
 	}
 	spec := netlink.AddressSpec{IfaceRef: netlink.IfaceRef{Netns: netns, Iface: c.Iface}, MAC: c.MAC, Address: c.Address, Gateway: c.Gateway, Routes: c.Routes}
 	if err := m.port.AssignAddress(ctx, spec); err != nil {
@@ -510,13 +410,11 @@ func (m *Manager) attachRadio(ctx context.Context, a Attachment, netns string, r
 	}
 
 	// Run the authored access point and record how to stop it
-	if err := m.radio.StartAP(ctx, a.Node, netns, c.Iface, medium.AccessPoint(c.Radio)); err != nil {
+	stop, err := m.radio.StartAP(ctx, a.Node, netns, c.Iface, medium.AccessPoint(c.Radio))
+	if err != nil {
 		return fmt.Errorf("attach hardware: node %q: start access point: %w", a.Node, err)
 	}
-	node, iface := a.Node, c.Iface
-	m.ledger.Add(medium.Resource{
-		Release: func(ctx context.Context) error { return m.radio.StopDaemon(ctx, node, iface) },
-	})
+	m.ledger.Add(medium.Resource{Release: stop})
 	return nil
 }
 
@@ -563,10 +461,7 @@ func (m *Manager) claim(ctx context.Context, a Attachment, netns string) error {
 }
 
 // Teardown releases every resource Attach recorded, in reverse acquisition
-// order and best-effort, frees the host-wide claims, and returns the first
-// release error.
+// order and best-effort, and returns the first release error.
 func (m *Manager) Teardown(ctx context.Context) error {
-	err := m.ledger.ReleaseAll(ctx)
-	m.claims.release(m)
-	return err
+	return m.ledger.ReleaseAll(ctx)
 }

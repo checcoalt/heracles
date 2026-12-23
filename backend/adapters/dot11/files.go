@@ -9,17 +9,6 @@ import (
 	"unicode"
 )
 
-// validateWorkPath refuses a node or interface name that is not a single
-// path element, so the daemon's work dir stays under the client's.
-func validateWorkPath(node, iface string) error {
-	for _, part := range []string{node, iface} {
-		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "/\x00") {
-			return fmt.Errorf("work dir component %q is not a single path element", part)
-		}
-	}
-	return nil
-}
-
 // writeWorkFile writes content to dir/name with owner-only permissions and
 // returns the file's path; dir must exist.
 func writeWorkFile(dir, name, content string) (string, error) {
@@ -102,14 +91,4 @@ func logTail(path string, n int) string {
 		}
 		return -1
 	}, string(data)))
-}
-
-// removeWorkDir deletes a daemon's work dir, then its node directory if no
-// other radio's dir is left in it.
-func removeWorkDir(dir string) error {
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	_ = os.Remove(filepath.Dir(dir))
-	return nil
 }

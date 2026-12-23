@@ -566,48 +566,43 @@ func (f *fakeRadio) DiscoverRadios(context.Context) ([]dot11.Radio, error) {
 	}, nil
 }
 
-func (f *fakeRadio) MovePhyToNetns(_ context.Context, phy, _ string) error {
+func (f *fakeRadio) PlaceRadio(_ context.Context, radio dot11.Radio, _, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.moved = append(f.moved, phy)
+	f.moved = append(f.moved, radio.Phy)
 	return nil
 }
 
-// RadioIface answers the radio's host name: no name collides in these tests.
-func (f *fakeRadio) RadioIface(_ context.Context, _ string, radio dot11.Radio, _, _ time.Duration) (string, error) {
-	return radio.Iface, nil
-}
-
-func (f *fakeRadio) RenameIn(context.Context, netlink.IfaceRef, string, time.Duration, time.Duration) error {
-	return nil
-}
 func (f *fakeRadio) AssignAddress(context.Context, netlink.AddressSpec) error { return nil }
 
-func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ dot11.HostapdConfig) error {
+// stop returns a daemon stop that records node.
+func (f *fakeRadio) stop(node string) dot11.Stop {
+	return func(context.Context) error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.stopped = append(f.stopped, node)
+		return nil
+	}
+}
+
+func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ dot11.HostapdConfig) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedAPs = append(f.startedAPs, node)
-	return nil
+	return f.stop(node), nil
 }
 
-func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ dot11.StationConfig) error {
+func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ dot11.StationConfig) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedSta = append(f.startedSta, node)
-	return nil
-}
-
-func (f *fakeRadio) StopDaemon(_ context.Context, node, _ string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.stopped = append(f.stopped, node)
-	return nil
+	return f.stop(node), nil
 }
 
 func (f *fakeRadio) SetMonitor(context.Context, string, string, float64) error { return nil }
 func (f *fakeRadio) SetMeshPoint(context.Context, string, string) error        { return nil }
-func (f *fakeRadio) JoinMesh(context.Context, string, string, string, dot11.MeshConfig) error {
-	return nil
+func (f *fakeRadio) JoinMesh(context.Context, string, string, string, dot11.MeshConfig) (dot11.Stop, error) {
+	return nil, nil
 }
 
 func (f *fakeRadio) snapshot() (loaded int, unloaded bool, moved, ap, sta, stopped []string) {
@@ -682,7 +677,7 @@ func testMedia(wifiMgr *wifi.Manager) []mediumEntry {
 
 // noWifi is a wifi medium with no radios.
 func noWifi() *wifi.Manager {
-	return wifi.NewManager(nil, nil, wifi.Plan{}, wifi.RenameWait{})
+	return wifi.NewManager(nil, nil, wifi.Plan{})
 }
 
 // noCanBus is a CAN medium with no buses.
@@ -763,7 +758,7 @@ func newDeploymentManagerForTest(t *testing.T, dep deployment.Deployer, nodes []
 
 // noHardware is a hardware medium with nothing to lend.
 func noHardware() *hardware.Manager {
-	return hardware.NewManager(nil, nil, nil, hardware.RenameWait{}, hardware.Plan{}, "", hardware.NewClaims())
+	return hardware.NewManager(nil, nil, nil, hardware.Plan{}, "")
 }
 
 // oneSignalScenario is a scenario with one signal and no nodes.

@@ -26,7 +26,7 @@ import (
 // Options configures a Client.
 type Options struct {
 	// WorkDir holds each daemon's config, secrets and log, one directory per
-	// node radio, removed when the daemon stops.
+	// daemon, removed when it stops.
 	WorkDir string
 	// HwsimModule is the kernel module that provides simulated radios.
 	HwsimModule string
@@ -36,40 +36,37 @@ type Options struct {
 	StartGrace time.Duration
 	// LogTailBytes bounds the daemon log quoted when it dies at start.
 	LogTailBytes int
+	// MoveTimeout bounds the wait for a moved radio's interface to appear in
+	// its new namespace, looked for every MovePoll.
+	MoveTimeout, MovePoll time.Duration
 }
 
 // Client drives host 802.11 radios and the hostapd/wpa_supplicant daemons
 // that run on them. Every method traces through the logger ctx carries.
 type Client struct {
-	workDir     string
-	hwsimModule string
-	daemons     *supervisor
+	opts Options
 }
 
 // NewClient returns a Client configured by opts.
 func NewClient(opts Options) *Client {
-	return &Client{
-		workDir:     opts.WorkDir,
-		hwsimModule: opts.HwsimModule,
-		daemons:     newSupervisor(opts.StopTimeout, opts.StartGrace, opts.LogTailBytes),
-	}
+	return &Client{opts: opts}
 }
 
 // Load loads the hwsim module with n radios; it fails if the module is
 // already resident or modprobe fails.
 func (c *Client) Load(ctx context.Context, n int) error {
-	err := checkModuleNotLoaded(os.DirFS("/sys/module"), c.hwsimModule)
+	err := checkModuleNotLoaded(os.DirFS("/sys/module"), c.opts.HwsimModule)
 	if err == nil {
-		err = runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", c.hwsimModule, "radios="+strconv.Itoa(n))
+		err = runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", c.opts.HwsimModule, "radios="+strconv.Itoa(n))
 	}
-	logging.Trace(ctx, nil, "load radio module", "module", c.hwsimModule, "radios", n, "failed", err != nil)
+	logging.Trace(ctx, nil, "load radio module", "module", c.opts.HwsimModule, "radios", n, "failed", err != nil)
 	return err
 }
 
 // Unload removes the hwsim module, destroying every simulated radio.
 func (c *Client) Unload(ctx context.Context) error {
-	err := runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", "-r", c.hwsimModule)
-	logging.Trace(ctx, nil, "unload radio module", "module", c.hwsimModule, "failed", err != nil)
+	err := runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", "-r", c.opts.HwsimModule)
+	logging.Trace(ctx, nil, "unload radio module", "module", c.opts.HwsimModule, "failed", err != nil)
 	return err
 }
 
@@ -80,25 +77,48 @@ func (c *Client) DiscoverRadios(ctx context.Context) ([]Radio, error) {
 	return radios, err
 }
 
-// MovePhyToNetns moves wiphy phy into the namespace at netnsPath via iw,
-// which addresses the namespace by the PID parsed from the path.
-func (c *Client) MovePhyToNetns(ctx context.Context, phy, netnsPath string) error {
-	pid, err := pidFromNetns(netnsPath)
-	if err == nil {
-		err = runHost(ctx, []uintptr{unix.CAP_NET_ADMIN}, "iw", "phy", phy, "set", "netns", strconv.Itoa(pid))
-	}
-	logging.Trace(ctx, nil, "move radio", "phy", phy, "netns", netnsPath, "failed", err != nil)
+// PlaceRadio moves radio into the namespace at netnsPath and names its
+// interface iface there. The kernel renames a moved interface whose name is
+// taken, so it is found by its wiphy; ctx cancels the wait for it.
+func (c *Client) PlaceRadio(ctx context.Context, radio Radio, netnsPath, iface string) error {
+	err := c.placeRadio(ctx, radio, netnsPath, iface)
+	logging.Trace(ctx, nil, "place radio", "phy", radio.Phy, "wiphy", radio.Index, "netns", netnsPath, "iface", iface, "failed", err != nil)
 	return err
 }
 
-// RadioIface returns the name radio's interface carries inside the namespace
-// at netnsPath, found by wiphy index because the move may have renamed it.
-// It polls every poll for up to wait until the moved radio shows there; ctx
-// cancels the wait.
-func (c *Client) RadioIface(ctx context.Context, netnsPath string, radio Radio, wait, poll time.Duration) (string, error) {
-	name, err := waitRadioIface(ctx, netnsPath, radio, wait, poll)
-	logging.Trace(ctx, nil, "find radio interface", "phy", radio.Phy, "wiphy", radio.Index, "iface", name, "netns", netnsPath, "failed", err != nil)
-	return name, err
+// placeRadio moves the radio through iw, which addresses the namespace by the
+// PID parsed from the path, then finds and renames its interface.
+func (c *Client) placeRadio(ctx context.Context, radio Radio, netnsPath, iface string) error {
+	pid, err := pidFromNetns(netnsPath)
+	if err != nil {
+		return err
+	}
+	if err := runHost(ctx, []uintptr{unix.CAP_NET_ADMIN}, "iw", "phy", radio.Phy, "set", "netns", strconv.Itoa(pid)); err != nil {
+		return fmt.Errorf("move radio %q: %w", radio.Phy, err)
+	}
+	current, err := waitRadioIface(ctx, netnsPath, radio, c.opts.MoveTimeout, c.opts.MovePoll)
+	if err != nil {
+		return fmt.Errorf("find radio %q after its move: %w", radio.Phy, err)
+	}
+	if err := renameIn(ctx, netnsPath, current, iface); err != nil {
+		return fmt.Errorf("rename radio %q from %q to %q: %w", radio.Phy, current, iface, err)
+	}
+	return nil
+}
+
+// renameIn renames interface from to to inside netnsPath and leaves it down;
+// one that already holds the name is left alone.
+func renameIn(ctx context.Context, netnsPath, from, to string) error {
+	if from == to {
+		return nil
+	}
+	return nsthread.In(ctx, netnsPath, func() error {
+		link, err := nl.LinkByName(from)
+		if err != nil {
+			return err
+		}
+		return errors.Join(nl.LinkSetDown(link), nl.LinkSetName(link, to))
+	})
 }
 
 // waitRadioIface polls radioIfaceIn until the radio's interface shows, the
@@ -143,10 +163,14 @@ func radioIfaceIn(ctx context.Context, netnsPath string, radio Radio) (string, e
 	return radioIface(names, radio.Phy)
 }
 
+// Stop ends a daemon and removes its files; one already gone is no error. It
+// can be called again after a failure.
+type Stop func(ctx context.Context) error
+
 // StartAP writes the MAC ACL and hostapd.conf, then runs hostapd on iface in
-// netnsPath.
-func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, cfg HostapdConfig) error {
-	err := c.runDaemon(ctx, node, iface, netnsPath, "hostapd.conf", func(dir string) ([]string, error) {
+// netnsPath. node names the daemon in its work dir and in the logs.
+func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, cfg HostapdConfig) (Stop, error) {
+	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "hostapd.conf", func(dir string) ([]string, error) {
 		if err := cfg.validate(iface); err != nil {
 			return nil, err
 		}
@@ -162,13 +186,16 @@ func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, cfg
 		return []string{"hostapd", path}, err
 	})
 	logging.Trace(ctx, nil, "start access point", "node", node, "iface", iface, "netns", netnsPath, "failed", err != nil)
-	return err
+	if errors.Is(err, errExitedAtStart) && cfg.FrequencyMHz >= 5000 {
+		err = fmt.Errorf("%w (a 5 GHz access point needs the host's Wi-Fi country, set with: iw reg set <country code>)", err)
+	}
+	return stop, err
 }
 
 // StartStation writes any EAP trust and credential files and the station
 // config, then runs wpa_supplicant on iface in netnsPath.
-func (c *Client) StartStation(ctx context.Context, node, netnsPath, iface string, cfg StationConfig) error {
-	err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant.conf", func(dir string) ([]string, error) {
+func (c *Client) StartStation(ctx context.Context, node, netnsPath, iface string, cfg StationConfig) (Stop, error) {
+	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant.conf", func(dir string) ([]string, error) {
 		if err := cfg.Security.validate(); err != nil {
 			return nil, err
 		}
@@ -184,13 +211,13 @@ func (c *Client) StartStation(ctx context.Context, node, netnsPath, iface string
 		return wpaSupplicantArgs(iface, path), err
 	})
 	logging.Trace(ctx, nil, "start station", "node", node, "iface", iface, "netns", netnsPath, "failed", err != nil)
-	return err
+	return stop, err
 }
 
 // JoinMesh writes a mode=5 config and runs wpa_supplicant on iface in
 // netnsPath; wpa_supplicant switches the interface to mesh point itself.
-func (c *Client) JoinMesh(ctx context.Context, node, netnsPath, iface string, cfg MeshConfig) error {
-	err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant-mesh.conf", func(dir string) ([]string, error) {
+func (c *Client) JoinMesh(ctx context.Context, node, netnsPath, iface string, cfg MeshConfig) (Stop, error) {
+	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant-mesh.conf", func(dir string) ([]string, error) {
 		conf, err := renderWpaSupplicantMeshConf(cfg)
 		if err != nil {
 			return nil, err
@@ -199,61 +226,66 @@ func (c *Client) JoinMesh(ctx context.Context, node, netnsPath, iface string, cf
 		return wpaSupplicantArgs(iface, path), err
 	})
 	logging.Trace(ctx, nil, "join mesh", "node", node, "iface", iface, "netns", netnsPath, "failed", err != nil)
+	return stop, err
+}
+
+// workDirPrefix starts the name of every daemon's work dir.
+const workDirPrefix = "radio-"
+
+// Reset removes the work dirs, secrets included, that a crashed previous run
+// left; its daemons died with it. Call it before any daemon starts.
+func (c *Client) Reset(ctx context.Context) error {
+	stale, err := filepath.Glob(filepath.Join(c.opts.WorkDir, workDirPrefix+"*"))
+	for _, dir := range stale {
+		err = errors.Join(err, os.RemoveAll(dir))
+	}
+	logging.Trace(ctx, nil, "remove stale daemon files", "count", len(stale), "failed", err != nil)
 	return err
 }
 
-// runDaemon reserves (node, iface), lets prepare write the daemon's files
-// under its work dir and return its argv, then starts it in netnsPath. Any
-// failure releases the reservation and removes the work dir.
-func (c *Client) runDaemon(ctx context.Context, node, iface, netnsPath, confName string, prepare func(dir string) ([]string, error)) error {
-	if err := validateWorkPath(node, iface); err != nil {
-		return err
+// runDaemon creates a work dir, lets prepare write the daemon's files there and
+// return its argv, then starts it in netnsPath and returns how to stop it. A
+// failure removes the work dir.
+func (c *Client) runDaemon(ctx context.Context, node, iface, netnsPath, confName string, prepare func(dir string) ([]string, error)) (Stop, error) {
+	if err := os.MkdirAll(c.opts.WorkDir, 0o750); err != nil {
+		return nil, fmt.Errorf("prepare work dir: %w", err)
 	}
-	key := daemonKey(node, iface)
-	if err := c.daemons.reserve(key); err != nil {
-		return err
-	}
-	dir := filepath.Join(c.workDir, node, iface)
-	err := c.startPrepared(ctx, key, dir, netnsPath, confName, prepare)
+	dir, err := os.MkdirTemp(c.opts.WorkDir, workDirPrefix+node+"-"+iface+"-")
 	if err != nil {
-		c.daemons.release(key)
-		_ = removeWorkDir(dir)
+		return nil, fmt.Errorf("prepare work dir: %w", err)
 	}
-	return err
+	d, err := c.startPrepared(ctx, dir, netnsPath, confName, prepare)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		escalated, err := d.stop()
+		if escalated {
+			logging.FromContext(ctx, nil).DebugContext(ctx, "wifi daemon ignored SIGTERM and was killed", "node", node, "iface", iface)
+		}
+		logging.Trace(ctx, nil, "stop wifi daemon", "node", node, "iface", iface, "failed", err != nil)
+		if err != nil {
+			return fmt.Errorf("stop daemon for node %s radio %s: %w", node, iface, err)
+		}
+		return nil
+	}, nil
 }
 
-// startPrepared creates the work dir, lets prepare write the daemon's files,
-// and starts the daemon in netnsPath under the supervisor.
-func (c *Client) startPrepared(ctx context.Context, key, dir, netnsPath, confName string, prepare func(dir string) ([]string, error)) error {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("prepare work dir: %w", err)
-	}
+// startPrepared lets prepare write the daemon's files into dir, then starts it
+// in netnsPath.
+func (c *Client) startPrepared(ctx context.Context, dir, netnsPath, confName string, prepare func(dir string) ([]string, error)) (*daemon, error) {
 	argv, err := prepare(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	//nolint:noctx // long-lived daemon tracked by StopDaemon; a CommandContext would kill it when the starting call ends
+	//nolint:noctx // long-lived daemon ended by its Stop; a CommandContext would kill it when the starting call ends
 	cmd := exec.Command(argv[0], argv[1:]...) // #nosec G204 -- fixed binary name, framework-built arguments
 	cmd.Env = []string{}
 	cmd.SysProcAttr = daemonAttr([]uintptr{unix.CAP_NET_ADMIN, unix.CAP_NET_RAW})
-	return c.daemons.start(key, dir, filepath.Join(dir, confName+".log"), cmd, func(cmd *exec.Cmd) error {
+	return c.startDaemon(dir, filepath.Join(dir, confName+".log"), cmd, func(cmd *exec.Cmd) error {
 		return startInNetns(ctx, netnsPath, cmd)
 	})
-}
-
-// StopDaemon stops (node, iface)'s daemon with SIGTERM, kills it after the
-// stop timeout, and returns once it is reaped and its work dir removed. An
-// untracked daemon is a no-op.
-func (c *Client) StopDaemon(ctx context.Context, node, iface string) error {
-	stopped, escalated, err := c.daemons.stop(daemonKey(node, iface))
-	if escalated {
-		logging.FromContext(ctx, nil).DebugContext(ctx, "wifi daemon ignored SIGTERM and was killed", "node", node, "iface", iface)
-	}
-	logging.Trace(ctx, nil, "stop wifi daemon", "node", node, "iface", iface, "stopped", stopped, "failed", err != nil)
-	if err != nil {
-		return fmt.Errorf("stop daemon for node %s radio %s: %w", node, iface, err)
-	}
-	return nil
 }
 
 // SetMonitor sets iface inside netnsPath to monitor mode tuned to freqMHz;

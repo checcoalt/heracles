@@ -27,8 +27,7 @@ classDiagram
         -registry Registry
         -runs Runs
         -sources Coordinator
-        -wifiLock HostLock
-        -hwClaims Claims
+        -hostClaims medium Claims
         -devClaims DeviceClaims
         -actors modelproxy Registry
         -exchanges Hub

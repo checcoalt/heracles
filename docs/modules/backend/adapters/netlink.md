@@ -16,7 +16,6 @@ classDiagram
         +SetConditioning(ctx, IfaceRef, Conditioning) error
         +Statistics(ctx, IfaceRef) LinkStatistics
         +AssignAddress(ctx, AddressSpec) error
-        +RenameIn(ctx, IfaceRef, to, wait, poll) error
         +Macvlan(ctx, MacvlanSpec) error
         +MoveToNetns(ctx, MoveSpec) error
         +MoveToHost(ctx, MoveSpec) error

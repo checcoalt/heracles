@@ -93,6 +93,9 @@ func startControlPlane(ctx context.Context, w io.Writer, cfg *config.AppConfig, 
 		svc.Close()
 		return nil, nil, err
 	}
+	if err := adapters.radio.Reset(ctx); err != nil {
+		logger.Warn("could not remove the wifi files a previous run left", "error", err)
+	}
 	return svc, bound, nil
 }
 
@@ -156,6 +159,8 @@ func buildAdapters(cfg *config.AppConfig) (hostAdapters, error) {
 		StopTimeout:  cfg.Wireless.DaemonStopTimeout,
 		StartGrace:   cfg.Wireless.DaemonStartGrace,
 		LogTailBytes: cfg.Wireless.DaemonLogTailBytes,
+		MoveTimeout:  cfg.Wireless.RadioRenameTimeout,
+		MovePoll:     cfg.Wireless.RadioRenamePollInterval,
 	})
 	return hostAdapters{
 		home:      home,

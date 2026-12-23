@@ -39,6 +39,7 @@ func hwsimClient(t *testing.T, n int) (*Client, string, []Radio) {
 	c := NewClient(Options{
 		WorkDir: workDir, HwsimModule: "mac80211_hwsim", StopTimeout: 2 * time.Second,
 		StartGrace: 500 * time.Millisecond, LogTailBytes: 2048,
+		MoveTimeout: time.Second, MovePoll: 10 * time.Millisecond,
 	})
 	if err := c.Load(t.Context(), n); err != nil {
 		t.Skipf("load mac80211_hwsim (is the module available?): %v", err)
@@ -51,10 +52,10 @@ func hwsimClient(t *testing.T, n int) (*Client, string, []Radio) {
 	return c, workDir, radios
 }
 
-// stopAtEnd stops (node, iface)'s daemon when the test ends, even on failure.
-func stopAtEnd(t *testing.T, c *Client, node, iface string) {
+// stopAtEnd stops a daemon when the test ends, even on failure.
+func stopAtEnd(t *testing.T, stop Stop) {
 	t.Helper()
-	t.Cleanup(func() { _ = c.StopDaemon(context.Background(), node, iface) })
+	t.Cleanup(func() { _ = stop(context.Background()) })
 }
 
 // waitUp fails the test unless iface comes up within 5 s.
@@ -79,55 +80,29 @@ func iwOutput(args ...string) (string, error) {
 	return string(out), err
 }
 
-// TestMovePhyToNetnsIntegration moves a discovered radio into another
-// process's namespace through the real iw call.
-func TestMovePhyToNetnsIntegration(t *testing.T) {
-	c, _, radios := hwsimClient(t, 1)
-	if radios[0].Iface == "" {
-		t.Fatalf("radio %+v has no interface", radios[0])
-	}
-	//nolint:noctx,gosec // fixed args, test fixture
-	holder := exec.Command("unshare", "-n", "sleep", "30")
-	if err := holder.Start(); err != nil {
-		t.Fatalf("start namespace holder: %v", err)
-	}
-	defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
-	time.Sleep(100 * time.Millisecond) // let unshare enter its namespace
-
-	if err := c.MovePhyToNetns(t.Context(), radios[0].Phy, fmt.Sprintf("/proc/%d/ns/net", holder.Process.Pid)); err != nil {
-		t.Fatalf("MovePhyToNetns() = %v", err)
-	}
-	if _, err := net.InterfaceByName(radios[0].Iface); err == nil {
-		t.Fatalf("%s still in the host namespace after the move", radios[0].Iface)
-	}
-}
-
-// TestStartAPStopDaemonIntegration starts hostapd, refuses a second daemon
-// on the same radio, stops it with its work dir, and treats a second stop
-// as a no-op.
-func TestStartAPStopDaemonIntegration(t *testing.T) {
+// TestStartAPStopIntegration starts hostapd, stops it with its work dir, and
+// treats a second stop as a no-op.
+func TestStartAPStopIntegration(t *testing.T) {
 	c, workDir, radios := hwsimClient(t, 1)
 	iface := radios[0].Iface
 	cfg := HostapdConfig{SSID: "heracles-it", FrequencyMHz: 2412, Security: Security{Mode: SecurityOpen}}
 
 	const node = "it-node"
-	if err := c.StartAP(t.Context(), node, selfNetns, iface, cfg); err != nil {
+	stop, err := c.StartAP(t.Context(), node, selfNetns, iface, cfg)
+	if err != nil {
 		t.Fatalf("StartAP() = %v", err)
 	}
-	stopAtEnd(t, c, node, iface)
+	stopAtEnd(t, stop)
 	waitUp(t, iface)
 
-	if err := c.StartAP(t.Context(), node, selfNetns, iface, cfg); !errors.Is(err, errDaemonRunning) {
-		t.Fatalf("second StartAP() = %v, want errDaemonRunning", err)
+	if err := stop(t.Context()); err != nil {
+		t.Fatalf("stop = %v", err)
 	}
-	if err := c.StopDaemon(t.Context(), node, iface); err != nil {
-		t.Fatalf("StopDaemon() = %v", err)
+	if left, err := os.ReadDir(workDir); err != nil || len(left) != 0 {
+		t.Fatalf("work dir after the stop = %v, %v; want it empty", left, err)
 	}
-	if _, err := os.Stat(filepath.Join(workDir, node, iface)); !os.IsNotExist(err) {
-		t.Fatalf("work dir left after StopDaemon: %v", err)
-	}
-	if err := c.StopDaemon(t.Context(), node, iface); err != nil {
-		t.Fatalf("second StopDaemon() = %v, want nil", err)
+	if err := stop(t.Context()); err != nil {
+		t.Fatalf("second stop = %v, want nil", err)
 	}
 }
 
@@ -142,17 +117,22 @@ func TestStartAPMACAllowlistIntegration(t *testing.T) {
 	}
 
 	const node = "it-acl-node"
-	if err := c.StartAP(t.Context(), node, selfNetns, iface, cfg); err != nil {
+	stop, err := c.StartAP(t.Context(), node, selfNetns, iface, cfg)
+	if err != nil {
 		t.Fatalf("StartAP() = %v", err)
 	}
-	stopAtEnd(t, c, node, iface)
+	stopAtEnd(t, stop)
 	waitUp(t, iface)
 
-	acceptPath := filepath.Join(workDir, node, iface, "hostapd.accept")
+	dirs, err := filepath.Glob(filepath.Join(workDir, workDirPrefix+"*"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatalf("work dirs = %v, %v; want one", dirs, err)
+	}
+	acceptPath := filepath.Join(dirs[0], "hostapd.accept")
 	if content, err := os.ReadFile(acceptPath); err != nil || string(content) != "aa:bb:cc:dd:ee:01\n" {
 		t.Fatalf("accept_mac_file = %q, %v", content, err)
 	}
-	conf, err := os.ReadFile(filepath.Join(workDir, node, iface, "hostapd.conf"))
+	conf, err := os.ReadFile(filepath.Join(dirs[0], "hostapd.conf"))
 	if err != nil {
 		t.Fatalf("read hostapd.conf: %v", err)
 	}
@@ -206,34 +186,23 @@ func TestSetMeshPointIntegration(t *testing.T) {
 	}
 }
 
-// TestRadioIfaceAfterANameCollisionIntegration moves a first radio into a
-// namespace and renames it to the second radio's host name, then moves the
-// second, which the kernel must rename: RadioIface finds each radio by its
-// wiphy, whatever name it carries.
-func TestRadioIfaceAfterANameCollisionIntegration(t *testing.T) {
-	c, _, radios := hwsimClient(t, 2)
-	first, second := radios[0], radios[1]
-
-	// A process holding a fresh namespace; killing it returns the radios
+// holdNamespace returns the path of a fresh namespace a process holds until
+// the test ends; its end returns the radios.
+func holdNamespace(t *testing.T) string {
+	t.Helper()
 	//nolint:noctx,gosec // fixed args, test fixture
 	holder := exec.Command("unshare", "-n", "sleep", "60")
 	if err := holder.Start(); err != nil {
 		t.Fatalf("start namespace holder: %v", err)
 	}
-	defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
-	netnsPath := fmt.Sprintf("/proc/%d/ns/net", holder.Process.Pid)
+	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
 	time.Sleep(100 * time.Millisecond) // let unshare enter its namespace
+	return fmt.Sprintf("/proc/%d/ns/net", holder.Process.Pid)
+}
 
-	ctx := t.Context()
-	if err := c.MovePhyToNetns(ctx, first.Phy, netnsPath); err != nil {
-		t.Fatalf("move %s: %v", first.Phy, err)
-	}
-	name, err := c.RadioIface(ctx, netnsPath, first, time.Second, 10*time.Millisecond)
-	if err != nil {
-		t.Fatalf("RadioIface(%s): %v", first.Phy, err)
-	}
-
-	// Rename the first radio's interface to the name the second one carries
+// linkIn returns the link named name in the namespace at netnsPath.
+func linkIn(t *testing.T, netnsPath, name string) nl.Link {
+	t.Helper()
 	ns, err := netns.GetFromPath(netnsPath)
 	if err != nil {
 		t.Fatalf("open %s: %v", netnsPath, err)
@@ -246,21 +215,109 @@ func TestRadioIfaceAfterANameCollisionIntegration(t *testing.T) {
 	defer h.Close()
 	link, err := h.LinkByName(name)
 	if err != nil {
-		t.Fatalf("find %s: %v", name, err)
+		t.Fatalf("find %s in %s: %v", name, netnsPath, err)
 	}
-	if err := h.LinkSetName(link, second.Iface); err != nil {
-		t.Fatalf("rename %s to %s: %v", name, second.Iface, err)
-	}
+	return link
+}
 
-	if err := c.MovePhyToNetns(ctx, second.Phy, netnsPath); err != nil {
-		t.Fatalf("move %s: %v", second.Phy, err)
+// TestPlaceRadioIntegration places two radios in one namespace, the first
+// under the name the second carries on the host, which the kernel must then
+// rename on the move: each ends with its own card and authored name.
+func TestPlaceRadioIntegration(t *testing.T) {
+	c, _, radios := hwsimClient(t, 2)
+	first, second := radios[0], radios[1]
+	netnsPath := holdNamespace(t)
+
+	if err := c.PlaceRadio(t.Context(), first, netnsPath, second.Iface); err != nil {
+		t.Fatalf("PlaceRadio(%s): %v", first.Phy, err)
 	}
-	got, err := c.RadioIface(ctx, netnsPath, second, time.Second, 10*time.Millisecond)
-	if err != nil || got == second.Iface {
-		t.Fatalf("RadioIface(%s) = %q, %v; want a name other than %q", second.Phy, got, err, second.Iface)
+	if err := c.PlaceRadio(t.Context(), second, netnsPath, "field0"); err != nil {
+		t.Fatalf("PlaceRadio(%s): %v", second.Phy, err)
 	}
-	if still, err := c.RadioIface(ctx, netnsPath, first, time.Second, 10*time.Millisecond); err != nil || still != second.Iface {
-		t.Fatalf("RadioIface(%s) = %q, %v; want %q", first.Phy, still, err, second.Iface)
+	for name, radio := range map[string]Radio{second.Iface: first, "field0": second} {
+		if got := linkIn(t, netnsPath, name).Attrs().HardwareAddr.String(); got != radio.MAC {
+			t.Errorf("%s has MAC %s, want %s of %s", name, got, radio.MAC, radio.Phy)
+		}
+	}
+}
+
+// TestRenameInIntegration renames an up interface inside another namespace,
+// and leaves alone one that already holds the name.
+func TestRenameInIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	netnsPath := holdNamespace(t)
+	if out, err := exec.Command("nsenter", "--net="+netnsPath, "ip", "link", "add", "old0", "up", "type", "dummy").CombinedOutput(); err != nil { //nolint:noctx,gosec // test fixture
+		t.Fatalf("add old0: %v: %s", err, out)
+	}
+	for _, from := range []string{"old0", "new0"} {
+		if err := renameIn(t.Context(), netnsPath, from, "new0"); err != nil {
+			t.Fatalf("renameIn(%s) = %v", from, err)
+		}
+		linkIn(t, netnsPath, "new0")
+	}
+	if err := renameIn(t.Context(), netnsPath, "missing0", "new1"); err == nil {
+		t.Fatal("renaming a missing interface = nil error")
+	}
+}
+
+// TestSameNamesTwiceIntegration runs two daemons for the same node and
+// interface names, as two scenarios may have: stopping one leaves the other
+// and its files alone.
+func TestSameNamesTwiceIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	c, dir := testClient(t)
+	start := func() Stop {
+		stop, err := c.runDaemon(t.Context(), "ap", "wlan0", selfNetns, "sleep", func(string) ([]string, error) { return []string{"sleep", "30"}, nil })
+		if err != nil {
+			t.Fatalf("runDaemon = %v", err)
+		}
+		stopAtEnd(t, stop)
+		return stop
+	}
+	first, second := start(), start()
+	for left, stop := range []Stop{second, first} {
+		if err := stop(t.Context()); err != nil {
+			t.Fatalf("stop = %v", err)
+		}
+		if dirs, err := os.ReadDir(dir); err != nil || len(dirs) != 1-left {
+			t.Fatalf("work dirs = %v, %v; want %d", dirs, err, 1-left)
+		}
+	}
+}
+
+// TestRealDaemonsIntegration starts the real wpa_supplicant and hostapd on an
+// interface that is no radio: both must accept the rendered config and fail
+// only on the driver, leaving no file behind.
+func TestRealDaemonsIntegration(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	c, dir := testClient(t)
+	c.opts.StartGrace, c.opts.LogTailBytes = 5*time.Second, 4096
+	peap := &EnterpriseSecurity{EAPMethod: EAPMethodPEAPMSCHAPv2, Identity: "alice", Password: "pw", RadiusServerAddr: "10.0.0.2:1812", RadiusSharedSecret: "s"}
+	sec := Security{Mode: SecurityWPA3Enterprise, Enterprise: peap}
+
+	_, apErr := c.StartAP(t.Context(), "ap", selfNetns, "lo", HostapdConfig{SSID: "s", FrequencyMHz: 5180, Security: sec})
+	_, staErr := c.StartStation(t.Context(), "sta", selfNetns, "lo", StationConfig{SSID: "s", Security: sec})
+	for name, err := range map[string]error{"hostapd": apErr, "wpa_supplicant": staErr} {
+		if !errors.Is(err, errExitedAtStart) {
+			t.Errorf("%s = %v, want it to exit at start", name, err)
+			continue
+		}
+		t.Logf("%s: %v", name, err)
+		if text := err.Error(); strings.Contains(text, "Line ") || strings.Contains(text, "errors found in configuration") {
+			t.Errorf("%s refused its config: %v", name, err)
+		}
+	}
+	if apErr == nil || !strings.Contains(apErr.Error(), "iw reg set") {
+		t.Errorf("hostapd at 5 GHz = %v, want the country hint", apErr)
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Errorf("work dir = %v, %v; want it empty", left, err)
 	}
 }
 
@@ -273,17 +330,19 @@ func TestStationWrongPassphraseIntegration(t *testing.T) {
 
 	const apNode, staNode = "it-wrongpass-ap", "it-wrongpass-sta"
 	apCfg := HostapdConfig{SSID: "heracles-it-wrongpass", FrequencyMHz: 2412, Security: Security{Mode: SecurityWPA2PSK, Passphrase: "correctpassphrase1"}}
-	if err := c.StartAP(t.Context(), apNode, selfNetns, apIface, apCfg); err != nil {
+	stop, err := c.StartAP(t.Context(), apNode, selfNetns, apIface, apCfg)
+	if err != nil {
 		t.Fatalf("StartAP() = %v", err)
 	}
-	stopAtEnd(t, c, apNode, apIface)
+	stopAtEnd(t, stop)
 	waitUp(t, apIface)
 
 	staCfg := StationConfig{SSID: "heracles-it-wrongpass", Security: Security{Mode: SecurityWPA2PSK, Passphrase: "wrongpassphrase1"}}
-	if err := c.StartStation(t.Context(), staNode, selfNetns, staIface, staCfg); err != nil {
+	stopSta, err := c.StartStation(t.Context(), staNode, selfNetns, staIface, staCfg)
+	if err != nil {
 		t.Fatalf("StartStation() = %v", err)
 	}
-	stopAtEnd(t, c, staNode, staIface)
+	stopAtEnd(t, stopSta)
 
 	// Association must never happen, so the wait always runs out
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
@@ -302,10 +361,11 @@ func TestJoinMeshIntegration(t *testing.T) {
 
 	const node1, node2 = "it-mesh-1", "it-mesh-2"
 	for _, r := range []struct{ node, iface string }{{node1, iface1}, {node2, iface2}} {
-		if err := c.JoinMesh(t.Context(), r.node, selfNetns, r.iface, cfg); err != nil {
+		stop, err := c.JoinMesh(t.Context(), r.node, selfNetns, r.iface, cfg)
+		if err != nil {
 			t.Fatalf("JoinMesh(%s) = %v", r.node, err)
 		}
-		stopAtEnd(t, c, r.node, r.iface)
+		stopAtEnd(t, stop)
 	}
 
 	deadline := time.Now().Add(10 * time.Second)

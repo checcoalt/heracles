@@ -231,6 +231,7 @@ func TestRenderWpaSupplicantConfModes(t *testing.T) {
 		"wpa2":     {Security{Mode: SecurityWPA2PSK, Passphrase: "hunter22"}, eapTLSFiles{}, []string{`  psk="hunter22"`, "  key_mgmt=WPA-PSK"}, []string{"ieee80211w"}},
 		"wpa2 pmf": {Security{Mode: SecurityWPA2PSK, Passphrase: "hunter22", Pmf: true}, eapTLSFiles{}, []string{"  ieee80211w=2"}, nil},
 		"wpa3":     {Security{Mode: SecurityWPA3SAE, Passphrase: "hunter22"}, eapTLSFiles{}, []string{`  sae_password="hunter22"`, "  key_mgmt=SAE", "  ieee80211w=2"}, nil},
+		"wpa3 ent": {Security{Mode: SecurityWPA3Enterprise, Enterprise: peap}, eapTLSFiles{}, []string{"  key_mgmt=WPA-EAP-SHA256", "  ieee80211w=2"}, nil},
 		"peap":     {Security{Mode: SecurityWPA2Enterprise, Enterprise: peap}, eapTLSFiles{}, []string{"  key_mgmt=WPA-EAP", "  eap=PEAP", `  identity="alice"`, `  password="pw"`, `  phase2="auth=MSCHAPV2"`}, []string{"ieee80211w"}},
 		"ttls":     {Security{Mode: SecurityWPA2Enterprise, Enterprise: ttls}, eapTLSFiles{}, []string{"  eap=TTLS"}, nil},
 		"tls wpa3": {Security{Mode: SecurityWPA3Enterprise, Enterprise: tls}, tlsFiles, []string{"  ieee80211w=2", "  eap=TLS", `  ca_cert="/w/ca.pem"`, `  client_cert="/w/client.pem"`, `  private_key="/w/client-key.pem"`}, []string{"password"}},

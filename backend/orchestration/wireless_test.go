@@ -11,6 +11,7 @@ import (
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
+	"heracles/backend/schema"
 )
 
 // wireDeployer wraps recordingDeployer with a Netns format wifi.Manager's
@@ -58,20 +59,10 @@ func (f *fakeRadio) DiscoverRadios(context.Context) ([]dot11.Radio, error) {
 	}, nil
 }
 
-func (f *fakeRadio) MovePhyToNetns(_ context.Context, phy, _ string) error {
+func (f *fakeRadio) PlaceRadio(_ context.Context, radio dot11.Radio, _, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.moved = append(f.moved, phy)
-	return nil
-}
-
-// RadioIface answers the radio's host name: no name collides in these tests.
-func (f *fakeRadio) RadioIface(_ context.Context, _ string, radio dot11.Radio, _, _ time.Duration) (string, error) {
-	return radio.Iface, nil
-}
-
-// RenameIn accepts every rename.
-func (f *fakeRadio) RenameIn(context.Context, netlink.IfaceRef, string, time.Duration, time.Duration) error {
+	f.moved = append(f.moved, radio.Phy)
 	return nil
 }
 
@@ -80,25 +71,28 @@ func (f *fakeRadio) AssignAddress(context.Context, netlink.AddressSpec) error {
 	return nil
 }
 
-func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ dot11.HostapdConfig) error {
+// stop returns a daemon stop that records node.
+func (f *fakeRadio) stop(node string) dot11.Stop {
+	return func(context.Context) error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.stopped = append(f.stopped, node)
+		return nil
+	}
+}
+
+func (f *fakeRadio) StartAP(_ context.Context, node, _, _ string, _ dot11.HostapdConfig) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedAPs = append(f.startedAPs, node)
-	return nil
+	return f.stop(node), nil
 }
 
-func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ dot11.StationConfig) error {
+func (f *fakeRadio) StartStation(_ context.Context, node, _, _ string, _ dot11.StationConfig) (dot11.Stop, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startedSta = append(f.startedSta, node)
-	return nil
-}
-
-func (f *fakeRadio) StopDaemon(_ context.Context, node, _ string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.stopped = append(f.stopped, node)
-	return nil
+	return f.stop(node), nil
 }
 
 func (f *fakeRadio) SetMonitor(context.Context, string, string, float64) error {
@@ -109,8 +103,8 @@ func (f *fakeRadio) SetMeshPoint(context.Context, string, string) error {
 	return nil
 }
 
-func (f *fakeRadio) JoinMesh(context.Context, string, string, string, dot11.MeshConfig) error {
-	return nil
+func (f *fakeRadio) JoinMesh(context.Context, string, string, string, dot11.MeshConfig) (dot11.Stop, error) {
+	return nil, nil
 }
 
 func (f *fakeRadio) snapshot() (loaded int, unloaded bool, moved, ap, sta, stopped []string) {
@@ -219,8 +213,8 @@ links:
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
 
-	if _, err := o.Deploy(context.Background(), "demo2", revisionFor(o, "demo2"), true); !errors.Is(err, ErrWifiBusy) {
-		t.Fatalf("Deploy(demo2) = %v, want ErrWifiBusy", err)
+	if _, err := o.Deploy(context.Background(), "demo2", revisionFor(o, "demo2"), true); !errors.Is(err, ErrHostBusy) {
+		t.Fatalf("Deploy(demo2) = %v, want ErrHostBusy", err)
 	}
 }
 
@@ -243,5 +237,25 @@ func TestDeployWirelessReleasesAfterDestroy(t *testing.T) {
 	}
 	if err := destroy(context.Background(), o); err != nil {
 		t.Fatalf("second Destroy() = %v", err)
+	}
+}
+
+// TestClaimMediaRefusesAHeldPort checks a passthrough port another scenario
+// holds is refused before anything deploys, until that scenario releases it.
+func TestClaimMediaRefusesAHeldPort(t *testing.T) {
+	o := newWirelessTestOrch(t, t.TempDir(), &wireDeployer{&recordingDeployer{}}, &fakeRadio{})
+	o.cfg.Hardware.Ports = map[string]string{"lab": "enp3s0"}
+	sc := &schema.Scenario{Nodes: []schema.Node{{
+		Name: "plc", Hardware: &schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "lab", Mode: schema.HardwareModePassthrough},
+	}}}
+	if _, _, err := o.claimMedia("a", sc); err != nil {
+		t.Fatalf("claimMedia(a) = %v", err)
+	}
+	if _, _, err := o.claimMedia("b", sc); !errors.Is(err, ErrHostBusy) {
+		t.Fatalf("claimMedia(b) = %v, want ErrHostBusy", err)
+	}
+	o.releaseClaims("a")
+	if _, _, err := o.claimMedia("b", sc); err != nil {
+		t.Fatalf("claimMedia(b) after a's release = %v", err)
 	}
 }

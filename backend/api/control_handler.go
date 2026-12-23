@@ -458,7 +458,7 @@ func mapControlError(err error) *connect.Error {
 		return connect.NewError(connect.CodeAlreadyExists, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrNotPaused),
 		errors.Is(err, orchestration.ErrNotDeployable),
-		errors.Is(err, orchestration.ErrWifiBusy),
+		errors.Is(err, orchestration.ErrHostBusy),
 		errors.Is(err, orchestration.ErrHardwareNode),
 		errors.Is(err, orchestration.ErrLinkNotWired),
 		errors.Is(err, orchestration.ErrNotAVMNode),

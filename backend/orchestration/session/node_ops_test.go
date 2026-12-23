@@ -197,7 +197,15 @@ func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
 			}
 			radio := &fakeRadio{}
 			s, _ := runningSession(t, &schema.Scenario{ID: "demo", Nodes: nodes, Links: links}, &recordingDeployer{}, &recordingLinker{})
-			s.wifiMgr = wifi.NewManager(radio, radio, plan, wifi.RenameWait{})
+			s.wifiMgr = wifi.NewManager(radio, radio, plan)
+			netnsByNode, err := resolveNamespaces(t.Context(), s.mgr, s.sc)
+			if err != nil {
+				t.Fatalf("resolveNamespaces: %v", err)
+			}
+			if err := s.wifiMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+				t.Fatalf("Attach: %v", err)
+			}
+			radio.moved, radio.startedAPs, radio.startedSta = nil, nil, nil
 
 			if err := op.call(s, "sta1"); err != nil {
 				t.Fatalf("%s: %v", op.name, err)
@@ -207,6 +215,21 @@ func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
 				t.Fatalf("stopped %v, stations %v, APs %v, moved %v; want only sta1's radio moved and restarted", stopped, sta, ap, moved)
 			}
 		})
+	}
+}
+
+// TestResolveNamespacesReachesALoneRadio checks a node whose only interface is
+// an unlinked radio, as a monitor's, gets its namespace.
+func TestResolveNamespacesReachesALoneRadio(t *testing.T) {
+	sc := linkedScenario()
+	sc.Nodes = append(sc.Nodes, schema.Node{
+		Name: "sniffer", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"},
+		Interfaces: []schema.Interface{{Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleMonitor, FrequencyMHz: 2412}}},
+	})
+	mgr := newDeploymentManagerForTest(t, &recordingDeployer{}, sc.Nodes, sc.Links, t.TempDir())
+	netnsByNode, err := resolveNamespaces(t.Context(), mgr, sc)
+	if err != nil || netnsByNode["sniffer"] == "" || len(netnsByNode) != 3 {
+		t.Fatalf("resolveNamespaces = %v, %v; want all three nodes", netnsByNode, err)
 	}
 }
 

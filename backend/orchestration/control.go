@@ -28,7 +28,7 @@ var (
 	// ErrShuttingDown refuses a deploy once the backend's shutdown started.
 	ErrShuttingDown   = errors.New("backend is shutting down")
 	ErrNodeNotFound   = session.ErrNodeNotFound
-	ErrWifiBusy       = session.ErrWifiBusy
+	ErrHostBusy       = session.ErrHostBusy
 	ErrHardwareNode   = session.ErrHardwareNode
 	ErrNotAVMNode     = session.ErrNotAVMNode
 	ErrSignalNotFound = session.ErrSignalNotFound

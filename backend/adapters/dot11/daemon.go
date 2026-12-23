@@ -6,20 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
-
-// errDaemonRunning means a daemon is already tracked for the radio.
-var errDaemonRunning = errors.New("a daemon is already running for this radio")
-
-// daemonKey identifies the daemon of one node's radio interface.
-func daemonKey(node, iface string) string {
-	return node + "/" + iface
-}
 
 // wpaSupplicantArgs is wpa_supplicant's argv on iface with configPath; the
 // nl80211 driver is pinned, since the default probe may pick wext.
@@ -27,67 +18,32 @@ func wpaSupplicantArgs(iface, configPath string) []string {
 	return []string{"wpa_supplicant", "-D", "nl80211", "-i", iface, "-c", configPath}
 }
 
-// daemon is one tracked child; reaped closes once it has been waited on.
+// errExitedAtStart reports a daemon that ended within its start grace.
+var errExitedAtStart = errors.New("exited at start")
+
+// daemon is one running child; reaped closes once it has been waited on.
 type daemon struct {
 	proc   *os.Process
 	reaped chan struct{}
 	// dir holds the daemon's config, secrets and log; removed on stop.
 	dir string
-}
-
-// supervisor tracks the running hostapd/wpa_supplicant daemons.
-type supervisor struct {
 	// stopTimeout is the SIGTERM grace period before a kill.
 	stopTimeout time.Duration
-	// startGrace is how long a fresh daemon must survive to count as started.
-	startGrace time.Duration
-	// tailBytes bounds the log tail quoted when a daemon dies at start.
-	tailBytes int
-	// mu guards daemons.
-	mu sync.Mutex
-	// daemons maps daemonKey to its daemon; nil marks a reserved key still
-	// starting.
-	daemons map[string]*daemon
 }
 
-// newSupervisor returns an empty supervisor.
-func newSupervisor(stopTimeout, startGrace time.Duration, tailBytes int) *supervisor {
-	return &supervisor{stopTimeout: stopTimeout, startGrace: startGrace, tailBytes: tailBytes, daemons: make(map[string]*daemon)}
-}
-
-// reserve claims key for a starting daemon, refusing one already tracked.
-func (s *supervisor) reserve(key string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.daemons[key]; ok {
-		return fmt.Errorf("%s: %w", key, errDaemonRunning)
-	}
-	s.daemons[key] = nil
-	return nil
-}
-
-// release drops a reservation whose daemon never started.
-func (s *supervisor) release(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if d, ok := s.daemons[key]; ok && d == nil {
-		delete(s.daemons, key)
-	}
-}
-
-// start launches cmd under a reserved key with its output in logPath, and
-// tracks it once it has survived startGrace. A daemon that exits sooner
-// rejected its config: the error quotes the log tail.
-func (s *supervisor) start(key, dir, logPath string, cmd *exec.Cmd, launch func(*exec.Cmd) error) error {
+// startDaemon launches cmd with its output in logPath, under dir, and returns
+// it once it has survived c.startGrace. A daemon that exits sooner rejected its
+// config: the error quotes the log tail.
+func (c *Client) startDaemon(dir, logPath string, cmd *exec.Cmd, launch func(*exec.Cmd) error) (*daemon, error) {
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- framework-built path under the work dir
 	if err != nil {
-		return fmt.Errorf("open daemon log: %w", err)
+		return nil, fmt.Errorf("open daemon log: %w", err)
 	}
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := launch(cmd); err != nil {
 		_ = logFile.Close()
-		return fmt.Errorf("start %s: %w", filepath.Base(cmd.Path), err)
+		return nil, fmt.Errorf("start %s: %w", filepath.Base(cmd.Path), err)
 	}
 
 	// Reap the child however it exits, or it lingers as a zombie
@@ -100,47 +56,32 @@ func (s *supervisor) start(key, dir, logPath string, cmd *exec.Cmd, launch func(
 
 	select {
 	case <-reaped:
-		return fmt.Errorf("%s exited at start: %s", filepath.Base(cmd.Path), logTail(logPath, s.tailBytes))
-	case <-time.After(s.startGrace):
+		return nil, fmt.Errorf("%s %w: %s", filepath.Base(cmd.Path), errExitedAtStart, logTail(logPath, c.opts.LogTailBytes))
+	case <-time.After(c.opts.StartGrace):
 	}
-	s.mu.Lock()
-	s.daemons[key] = &daemon{proc: cmd.Process, reaped: reaped, dir: dir}
-	s.mu.Unlock()
-	return nil
+	return &daemon{proc: cmd.Process, reaped: reaped, dir: dir, stopTimeout: c.opts.StopTimeout}, nil
 }
 
-// stop sends SIGTERM to key's daemon, kills it after stopTimeout, and once it
-// is reaped untracks it and removes its work dir. An untracked key is a
-// no-op; escalated reports a kill.
-func (s *supervisor) stop(key string) (stopped, escalated bool, err error) {
-	s.mu.Lock()
-	d, ok := s.daemons[key]
-	s.mu.Unlock()
-	if !ok {
-		return false, false, nil
-	}
-	if d == nil {
-		return false, false, fmt.Errorf("%s: daemon is still starting", key)
-	}
+// stop sends SIGTERM to the daemon, kills it after stopTimeout, waits until it
+// is reaped, then removes its work dir. A daemon already gone is no error, so a
+// failed stop can be tried again; escalated reports a kill.
+func (d *daemon) stop() (escalated bool, err error) {
 	if err := d.proc.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return false, false, fmt.Errorf("signal: %w", err)
+		return false, fmt.Errorf("signal: %w", err)
 	}
 	select {
 	case <-d.reaped:
-	case <-time.After(s.stopTimeout):
+	case <-time.After(d.stopTimeout):
 		escalated = true
 		if err := d.proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			return false, true, fmt.Errorf("kill: %w", err)
+			return true, fmt.Errorf("kill: %w", err)
 		}
 		<-d.reaped
 	}
-	s.mu.Lock()
-	delete(s.daemons, key)
-	s.mu.Unlock()
-	if err := removeWorkDir(d.dir); err != nil {
-		return true, escalated, fmt.Errorf("remove work dir: %w", err)
+	if err := os.RemoveAll(d.dir); err != nil {
+		return escalated, fmt.Errorf("remove work dir: %w", err)
 	}
-	return true, escalated, nil
+	return escalated, nil
 }
 
 // daemonAttr confines a daemon as far as the process API allows: caps in

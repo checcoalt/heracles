@@ -7,19 +7,6 @@ import (
 	"testing"
 )
 
-// TestValidateWorkPath accepts a single path element and refuses names
-// that would escape the work dir.
-func TestValidateWorkPath(t *testing.T) {
-	if err := validateWorkPath("ap", "wlan0"); err != nil {
-		t.Fatalf("valid = %v", err)
-	}
-	for _, bad := range [][2]string{{"", "wlan0"}, {"..", "wlan0"}, {"ap", "."}, {"a/b", "wlan0"}, {"ap", "w\x00"}} {
-		if err := validateWorkPath(bad[0], bad[1]); err == nil {
-			t.Errorf("validateWorkPath(%q, %q) = nil error", bad[0], bad[1])
-		}
-	}
-}
-
 // TestWriteWorkFile writes an owner-only file and returns its path.
 func TestWriteWorkFile(t *testing.T) {
 	dir := t.TempDir()

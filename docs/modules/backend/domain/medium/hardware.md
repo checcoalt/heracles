@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/medium/hardware` lends real host hardware to a scenario, in the domain layer. A wired port is claimed into a hardware node's network namespace, as a macvlan sub-interface or as the whole port moved, and bridged to that node's emulated links; a real 802.11 radio is moved into the node whose interface declares it and run as an access point. `orchestration` builds a `Plan` and a `Manager` for each deploy and owns the one host-wide `Claims`; `orchestration/session` calls `Prepare` before the nodes are deployed, then drives the `Manager` through the [medium](../medium.md) roles `Attacher` and `Teardowner`. The package reaches the host only through three ports: `Port` ([adapters/netlink](../../adapters/netlink.md)), `Radio` ([adapters/dot11](../../adapters/dot11.md)) and `Host` ([adapters/host](../../adapters/host.md)). The node's container is only the namespace: all the work happens from the host.
+`backend/domain/medium/hardware` lends real host hardware to a scenario, in the domain layer. A wired port is claimed into a hardware node's network namespace, as a macvlan sub-interface or as the whole port moved, and bridged to that node's emulated links; a real 802.11 radio is moved into the node whose interface declares it and run as an access point. `orchestration` builds a `Plan` and a `Manager` for each deploy, after taking the plan's resources in the host-wide `medium.Claims`; `orchestration/session` calls `Prepare` before the nodes are deployed, then drives the `Manager` through the [medium](../medium.md) roles `Attacher` and `Teardowner`. The package reaches the host only through three ports: `Port` ([adapters/netlink](../../adapters/netlink.md)), `Radio` ([adapters/dot11](../../adapters/dot11.md)) and `Host` ([adapters/host](../../adapters/host.md)). The node's container is only the namespace: all the work happens from the host.
 
 
 ## Data model
@@ -11,7 +11,7 @@
 classDiagram
     class Plan {
         +Attachments Attachment[]
-        -claims() claim[]
+        +Claims() Claim[]
         -claimsRadio() bool
     }
     class Attachment {
@@ -32,17 +32,11 @@ classDiagram
     class Manager {
         -plan Plan
         -apiAddress string
-        -claims Claims
         -ledger Ledger
         +Active() bool
         +Prepare(ctx) error
         +Attach(ctx, netnsByNode, report) error
         +Teardown(ctx) error
-    }
-    class Claims {
-        -held map~string, holding~
-        -take(m, resources) error
-        -release(m)
     }
     class Port {
         <<interface>>
@@ -56,7 +50,6 @@ classDiagram
     Plan *-- Attachment
     Attachment *-- RadioClaim
     Manager *-- Plan
-    Manager o-- Claims
     Manager --> Port
     Manager --> Radio
     Manager --> Host
@@ -68,7 +61,6 @@ classDiagram
 | `Attachment` | One node's claim on one host resource: a wired port (`Mode`, `Links`) or a radio (`Radio` set). `Port` is already the host name, never the authored logical name. |
 | `RadioClaim` | What a claimed radio becomes in its node: the declaring interface's name, MAC, address, gateway and routes, and the authored access point. |
 | `Manager` | Applies a `Plan` to the host and gives it back; records every acquired resource on a `medium.Ledger`. |
-| `Claims` | Host-wide record of the host resources every scenario holds, shared by every scenario's `Manager`: for each resource, its holders and whether one holds it whole. |
 | `Port`, `Radio`, `Host` | The ports to netlink, the 802.11 driver and the host's routing facts. |
 
 ## Data flows
@@ -97,7 +89,6 @@ sequenceDiagram
     participant M as Manager
     participant H as Host
     participant R as Radio
-    participant C as Claims
     participant P as Port
     S->>M: Prepare(ctx)
     M->>R: DiscoverRadios, only if a radio is planned
@@ -107,36 +98,35 @@ sequenceDiagram
     S->>M: Attach(ctx, netnsByNode, report)
     M->>R: DiscoverRadios
     M->>H: same guards, on the host as it is now
-    M->>C: take every resource, all or none
     loop each attachment
         alt wired port
             M->>P: Macvlan or MoveToNetns, as hw0
             M->>P: Bridge hwbr0 with hw0 and the node's links
         else radio
-            M->>R: MovePhyToNetns, RadioIface
-            M->>P: RenameIn, AssignAddress
+            M->>R: PlaceRadio
+            M->>P: AssignAddress
             M->>R: StartAP
         end
     end
     M-->>S: on failure, the error; the session calls Teardown
 ```
 
-The guards refuse a resource the host does not have, one carrying a default route, and the interface the control plane's listen address sits on; for a radio the guarded name is the interface its wiphy carries. A guard that cannot read the host fails the stage. The guards query `Host` with the stage's `ctx`, so the host probes trace through the logger it carries. `Attach` re-runs them because the host may have changed since `Prepare`, and reports each attachment once claimed: the host port and its mode, or the host radio and the access point it serves. A moved radio's interface is found by its wiphy, because the kernel renames it when the node already holds its host name; it is then renamed to the authored interface name.
+The guards refuse a resource the host does not have, one carrying a default route, and the interface the control plane's listen address sits on; for a radio the guarded name is the interface its wiphy carries. A guard that cannot read the host fails the stage. The guards query `Host` with the stage's `ctx`, so the host probes trace through the logger it carries. `Attach` re-runs them because the host may have changed since `Prepare`, and reports each attachment once claimed: the host port and its mode, or the host radio and the access point it serves.
 
 ### Teardown
 
-`Teardown` releases the ledger in reverse acquisition order, best-effort, and removes this `Manager` from the `Claims`; a resource stays held while another scenario still holds it. A macvlan is deleted, a passthrough port is moved back to the host under its host name, a bridge is removed, and a radio's hostapd is stopped. The radio itself is not on the ledger: the kernel returns the wiphy to the host, unconfigured, when the node's namespace is destroyed. The session tears the media down before it removes the nodes, so a passthrough port is back on the host before its namespace goes.
+`Teardown` releases the ledger in reverse acquisition order, best-effort. A macvlan is deleted, a passthrough port is moved back to the host under its host name, a bridge is removed, and a radio's hostapd is stopped. The radio itself is not on the ledger: the kernel returns the wiphy to the host, unconfigured, when the node's namespace is destroyed. The session tears the media down before it removes the nodes, so a passthrough port is back on the host before its namespace goes.
 
 ## Boundaries
 
-- **Configuration.** The package reads no configuration itself. `orchestration` passes it the inventory `hardware.ports` ([`[hardware]`](../../../../config-reference.md#hardware)), the radio rename wait `wireless.radio_rename_timeout` and `wireless.radio_rename_poll_interval` ([`[wireless]`](../../../../config-reference.md#wireless)), and `api.address` ([`[api]`](../../../../config-reference.md#api)).
+- **Configuration.** The package reads no configuration itself. `orchestration` passes it the inventory `hardware.ports` ([`[hardware]`](../../../../config-reference.md#hardware)) and `api.address` ([`[api]`](../../../../config-reference.md#api)).
 - **Host resources.** Real network interfaces and wiphys, moved or sub-interfaced into node namespaces; a bridge `hwbr0` and a claimed interface `hw0` inside a hardware node's namespace; hostapd processes, through the dot11 adapter.
 
 ## Invariants and errors
 
 - With an empty plan, `Prepare`, `Attach` and `Teardown` do nothing and touch neither the host nor the drivers.
 - No resource is claimed unless the guards pass on the host as it is at `Attach`.
-- A passthrough port or a radio is held by one scenario at a time: another scenario's claim on it, whole or as a macvlan, fails until the holder tears down. Macvlans of several scenarios share a port, and a passthrough claim on that port fails until every one of them has torn down.
+- `Plan.Claims` marks a passthrough port or a radio exclusive, so one scenario at a time holds it; macvlans of several scenarios share a port. A conflict refuses the deploy before any node exists.
 - What a failed `Attach` claimed stays on the ledger until `Teardown`, which the session calls.
 - `Teardown` attempts every release, returns the first error, and is a no-op when called again.
 - Errors are prefixed with the stage (`prepare hardware:`, `attach hardware:`) and name the node and the resource.

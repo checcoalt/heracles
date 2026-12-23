@@ -17,6 +17,7 @@ import (
 	"heracles/backend/config"
 	"heracles/backend/domain/capture"
 	"heracles/backend/domain/deployment"
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/canbus"
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/hardware"
@@ -79,10 +80,9 @@ type Orchestrator struct {
 	// watchers; nil when the proxy is disabled.
 	exchanges *modelproxy.Hub
 
-	wifiLock wifi.HostLock
-
-	// hwClaims keeps a passthrough port or a radio to one scenario at a time.
-	hwClaims *hardware.Claims
+	// hostClaims keeps the simulated radios, a passthrough port or a real
+	// radio to one scenario at a time.
+	hostClaims medium.Claims
 	// devClaims keeps a hardware-in-the-loop device to one scenario at a time.
 	devClaims *deployment.DeviceClaims
 	// portClaims keeps each published host port to one running scenario,
@@ -90,7 +90,7 @@ type Orchestrator struct {
 	portClaims *deployment.PortClaims
 	portProbe  deployment.PortProbe
 
-	// radioLinks renames and addresses radio interfaces in node namespaces.
+	// radioLinks addresses radio interfaces in node namespaces.
 	radioLinks wifi.Links
 
 	putConfigMu sync.Mutex
@@ -137,7 +137,6 @@ func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Co
 		host:       a.Host,
 		radio:      a.Radio,
 		radioLinks: a.RadioLinks,
-		hwClaims:   hardware.NewClaims(),
 		devClaims:  deployment.NewDeviceClaims(),
 		portClaims: deployment.NewPortClaims(),
 		portProbe:  a.PortProbe,
@@ -568,20 +567,19 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	}
 	pkiDir, err := o.ensureOpcuaPKI(id, sc)
 	if err != nil {
-		o.portClaims.Release(id)
+		o.releaseClaims(id)
 		return Progress{}, err
 	}
 	wifiMgr, hwMgr, err := o.claimMedia(id, sc)
 	if err != nil {
-		o.portClaims.Release(id)
+		o.releaseClaims(id)
 		return Progress{}, err
 	}
 	// An actor's model calls are recorded into the run, so it cannot go without one
 	var run *observer.Run
 	if record || sc.HasActor() {
 		if run, err = o.openRun(ctx, id, dir, revision, snap); err != nil {
-			o.wifiLock.Release(id)
-			o.portClaims.Release(id)
+			o.releaseClaims(id)
 			return Progress{}, err
 		}
 	}
@@ -646,28 +644,33 @@ func (o *Orchestrator) loadDeployable(ctx context.Context, id string, snap *stor
 	return sc, nil
 }
 
-// claimMedia builds scenario id's wireless and hardware managers, claiming
-// the host's single wireless stack when the scenario uses it; on failure
-// nothing stays claimed.
+// releaseClaims frees the host ports and resources scenario id holds.
+func (o *Orchestrator) releaseClaims(id string) {
+	o.hostClaims.Release(id)
+	o.portClaims.Release(id)
+}
+
+// claimMedia builds scenario id's wireless and hardware managers, claiming the
+// host resources both plans take; on failure nothing stays claimed.
 func (o *Orchestrator) claimMedia(id string, sc *schema.Scenario) (*wifi.Manager, *hardware.Manager, error) {
-	cfg := o.cfg
 	wifiPlan, err := wifi.BuildPlan(sc.Nodes, sc.Links)
 	if err != nil {
 		return nil, nil, fmt.Errorf("build wifi plan: %w", err)
 	}
-	wifiMgr := wifi.NewManager(o.radio, o.radioLinks, wifiPlan, wifi.RenameWait{Timeout: cfg.Wireless.RadioRenameTimeout, Poll: cfg.Wireless.RadioRenamePollInterval})
-	if wifiMgr.Active() {
-		if err := o.wifiLock.Claim(id); err != nil {
-			return nil, nil, err
-		}
-	}
-	hwPlan, err := hardware.BuildPlan(sc.Nodes, sc.Links, cfg.Hardware.Ports)
+	hwPlan, err := hardware.BuildPlan(sc.Nodes, sc.Links, o.cfg.Hardware.Ports)
 	if err != nil {
-		o.wifiLock.Release(id)
 		return nil, nil, err
 	}
-	hwWait := hardware.RenameWait{Timeout: cfg.Wireless.RadioRenameTimeout, Poll: cfg.Wireless.RadioRenamePollInterval}
-	return wifiMgr, hardware.NewManager(o.port, o.host, o.radio, hwWait, hwPlan, cfg.API.Address, o.hwClaims), nil
+	claims := hwPlan.Claims()
+	if len(wifiPlan.Radios) > 0 {
+		// mac80211_hwsim is one module for the whole host
+		claims = append(claims, medium.Claim{Resource: "the simulated wifi radios", Exclusive: true})
+	}
+	if err := o.hostClaims.Take(id, claims); err != nil {
+		return nil, nil, err
+	}
+	return wifi.NewManager(o.radio, o.radioLinks, wifiPlan),
+		hardware.NewManager(o.port, o.host, o.radio, hwPlan, o.cfg.API.Address), nil
 }
 
 // openRun opens scenario id's observer run, noting in it when its sources
@@ -746,8 +749,7 @@ func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, 
 		}
 		o.runs.Remove(id)
 	}
-	o.wifiLock.Release(id)
-	o.portClaims.Release(id)
+	o.releaseClaims(id)
 	if err := snap.Remove(ctx); err != nil {
 		o.logger.Warn("cannot remove deploy snapshot", "scenario_id", id, "error", err)
 	}

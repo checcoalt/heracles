@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"heracles/backend/domain/deployment"
+	"heracles/backend/domain/medium"
 	"heracles/backend/domain/medium/ethernet"
-	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/domain/scenario/storage"
 )
 
@@ -23,7 +23,7 @@ var (
 	ErrHardwareNode   = errors.New("node attaches real host hardware; remove is not supported for hardware nodes")
 	ErrNotAVMNode     = errors.New("node has no guest framebuffer; display is only supported for vm nodes")
 	ErrSignalNotFound = errors.New("signal not found in scenario")
-	ErrWifiBusy       = wifi.ErrHostBusy
+	ErrHostBusy       = medium.ErrHostBusy
 	// ErrLinkNotFound reports an endpoint that terminates no wired link.
 	ErrLinkNotFound = ethernet.ErrNoWiredLink
 	// ErrLinkNotWired reports a wired link whose cable is out because one of

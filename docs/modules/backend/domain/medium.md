@@ -4,8 +4,9 @@
 
 `domain/medium` is the contract shared by the scenario's media, in the domain layer. It defines
 the optional roles a medium's `Manager` can play (`Runner`, `Attacher`, `Teardowner`,
-`GuestMounter`), the `Ledger` on which a `Manager` records the host resources it acquired, and
-one helper the media share: the conversion of an authored radio into the
+`GuestMounter`), the `Ledger` on which a `Manager` records the host resources it acquired,
+the `Claims` that keep an exclusive host resource to one scenario at a time, and one helper the media
+share: the conversion of an authored radio into the
 [`dot11`](../adapters/dot11.md) adapter's configuration. It
 holds no logic of a single medium. The five medium packages under it (`signalloop`, `canbus`,
 `ethernet`, `wifi`, `hardware`) implement the roles; `orchestration/session` drives them. The
@@ -46,7 +47,16 @@ classDiagram
         +any Tag
         +Release(ctx) error
     }
+    class Claims {
+        +Take(scenario, claims) error
+        +Release(scenario)
+    }
+    class Claim {
+        +string Resource
+        +bool Exclusive
+    }
     Ledger *-- Resource
+    Claims *-- Claim
     GuestMounter ..> Mount
 ```
 
@@ -59,6 +69,7 @@ classDiagram
 | `Mount` | One bind mount: the `Manager`'s host path and the fixed path the guest-side runner expects. |
 | `Resource` | One acquired host resource: the `Release` that undoes it, and an optional `Tag` for selective release. |
 | `Ledger` | The ordered record of a `Manager`'s `Resource`s, safe for concurrent use; the zero value is ready. |
+| `Claims`, `Claim` | The host resources each scenario holds in this process: the simulated radios, real ports, real radios. `Take` records a scenario's claims all or none, and fails with `ErrHostBusy` when another scenario holds one of them and either side is exclusive. Separate backend processes are not coordinated. |
 
 The roles are satisfied structurally. The media implement them as follows:
 

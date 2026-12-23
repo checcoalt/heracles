@@ -5,8 +5,8 @@
 `domain/medium/wifi` is the simulated Wi-Fi medium, in the domain layer. `BuildPlan` derives from
 the scenario's nodes and links the simulated radios and the pairs of radios each wireless link
 joins; `Manager` realises that plan on `mac80211_hwsim` radios and their `hostapd` and
-`wpa_supplicant` daemons; `HostLock` gives the host's hwsim module to one scenario at a time.
-`orchestration` builds the plan and the `Manager` and holds the `HostLock`; `orchestration/session`
+`wpa_supplicant` daemons. `orchestration` builds both and gives the host's hwsim module to one
+scenario at a time, through the [`medium`](../medium.md) `Claims`; `orchestration/session`
 drives the `Manager` through the [`domain/medium`](../medium.md) roles. The package reaches the
 host only through two ports, `Driver` (satisfied by [`adapters/dot11`](../../adapters/dot11.md))
 and `Links` (satisfied by [`adapters/netlink`](../../adapters/netlink.md)), and reads the
@@ -54,19 +54,13 @@ classDiagram
         <<interface>>
         +Load(ctx, n) error
         +DiscoverRadios(ctx) List~Radio~
-        +MovePhyToNetns(ctx, phy, netnsPath) error
-        +StartAP(ctx, node, netnsPath, iface, cfg) error
-        +StopDaemon(ctx, node, iface) error
+        +PlaceRadio(ctx, radio, netnsPath, iface) error
+        +StartAP(ctx, node, netnsPath, iface, cfg) Stop, error
         +Unload(ctx) error
     }
     class Links {
         <<interface>>
-        +RenameIn(ctx, ref, to, wait, poll) error
         +AssignAddress(ctx, spec) error
-    }
-    class HostLock {
-        +Claim(id) error
-        +Release(id)
     }
     class Ledger
     Plan *-- RadioSpec
@@ -82,10 +76,8 @@ classDiagram
 | `Plan` | The derived wireless shape of a scenario: every simulated radio in hwsim load order, and every wireless link's `Association`. |
 | `RadioSpec` | One simulated wireless interface: its node, its hwsim MAC (`02:00:00:00:<index>:00`, the identity that finds it on the host), the interface name and effective MAC, the authored `schema.Radio`, and its address, gateway and routes. |
 | `Association` | The two radios of one wireless link, keyed by node and interface. An ap/station link has the access point in A; a mesh link keeps the link's endpoint order. |
-| `Manager` | Applies a `Plan` to the host and records a daemon stop for every placed radio on a `medium.Ledger`. |
-| `Driver`, `Links` | The ports to the 802.11 adapter (module, radios, daemons) and to the netlink adapter (rename, address). |
-| `RenameWait` | How long, and how often, to look for a moved radio's interface in its new namespace. |
-| `HostLock` | Process-wide exclusion on hwsim: one scenario holds it, others get `ErrHostBusy`. |
+| `Manager` | Applies a `Plan` to the host and records how to stop every daemon on a `medium.Ledger`, tagged with its node. |
+| `Driver`, `Links` | The ports to the 802.11 adapter (module, radios, daemons) and to the netlink adapter (address). |
 
 ## Data flows
 
@@ -125,20 +117,19 @@ sequenceDiagram
     M->>D: DiscoverRadios
     loop each RadioSpec
         M->>M: check station has an access point, host radio and namespace exist
-        M->>D: MovePhyToNetns, RadioIface
-        M->>L: RenameIn to the authored name
+        M->>D: PlaceRadio, under the authored name
         opt mesh radio
             M->>D: SetMeshPoint
         end
         M->>L: AssignAddress
         M->>D: StartAP, StartStation, SetMonitor or JoinMesh
-        M->>M: ledger records StopDaemon
+        M->>M: ledger records the daemon's Stop
     end
 ```
 
 `Prepare` loads hwsim with one radio per `RadioSpec`, before the nodes exist. `Attach` finds each
-host radio by its hwsim MAC, moves it into its node's namespace, finds it there by wiphy (the
-kernel may rename it), gives it the authored name and addressing, and starts the daemon of its
+host radio by its hwsim MAC, places it in its node's namespace under the authored name, addresses
+it, and starts the daemon of its
 role; it then reports the radio to the caller's `report` (`radio <node>:<iface> started as <role>`). A mesh radio becomes a mesh point while still down, so `wpa_supplicant` never cycles the link
 and drops its routes. If a radio fails, the daemons already started are
 `Teardown`'s to stop, newest first.
@@ -148,7 +139,7 @@ and drops its routes. If a radio fails, the daemons already started are
 `Reapply(ctx, node, netnsPath)` serves a node whose container was rebuilt: it stops the node's
 daemons, places the node's radios again in the new namespace and restarts them. On failure it
 stops every daemon of the node again, so none of its radios is left half running. A node without
-radios is a no-op. The ledger entries `Attach` recorded still stop the new daemons at `Teardown`.
+radios is a no-op. A daemon that would not stop stays on the ledger for `Teardown` to try again.
 
 ### Teardown
 
@@ -158,10 +149,8 @@ the first error is returned.
 
 ## Boundaries
 
-- **Configuration.** The package reads no configuration. `orchestration` builds its `RenameWait`
-  from `radio_rename_timeout` and `radio_rename_poll_interval` in
-  [`[wireless]`](../../../../config-reference.md#wireless); the other `[wireless]` keys configure
-  the `dot11` adapter.
+- **Configuration.** The package reads no configuration: the
+  [`[wireless]`](../../../../config-reference.md#wireless) keys configure the `dot11` adapter.
 - **Host resources**, all through the ports: the `mac80211_hwsim` kernel module, the hwsim wiphys
   moved into node network namespaces, their interface names, MACs, addresses and routes, and one
   `hostapd` or `wpa_supplicant` process per radio that has a daemon.
@@ -179,14 +168,11 @@ the first error is returned.
 - `Reapply` leaves the node with all its radios running or none; its errors start with
   `reapply wifi:`. The error of a daemon it could not stop is joined to the returned one.
 - `Teardown` is best-effort and not cancelled by its context.
-- `HostLock` holds one non-empty scenario id: `Claim` is idempotent for the owner, fails with
-  `ErrHostBusy` for another scenario, and refuses an empty id; `Release` by a non-owner is a no-op.
-  The lock is in-process: two backend processes on one host are not coordinated.
-- A `Manager` is driven by one goroutine at a time; `HostLock` is safe for concurrent use.
+- A `Manager` is driven by one goroutine at a time.
 
 ## Tests
 
-- T1 and T2, in `plan_test.go`, `manager_test.go` and `hostlock_test.go`: the plan derivation, and
+- T1 and T2, in `plan_test.go` and `manager_test.go`: the plan derivation, and
   the `Manager` against a fake `Driver` and `Links` that records the resulting host state, with
   every failing step and the teardown after it.
 - T4, in `manager_integration_test.go` (`//go:build integration`, root, `mac80211_hwsim`, `iw`,

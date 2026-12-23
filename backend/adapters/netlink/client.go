@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"time"
 
 	"heracles/backend/adapters/internal/nsthread"
 	"heracles/backend/logging"
@@ -469,59 +468,6 @@ func assignAddress(h *nl.Handle, link nl.Link, addr, gw string, dsts []string) e
 		}
 	}
 	return nil
-}
-
-// RenameIn waits up to wait, polling every poll, for ref's interface to appear
-// in its namespace, then renames it to to, bringing it down first. ctx
-// cancels the wait.
-func (c *Client) RenameIn(ctx context.Context, ref IfaceRef, to string, wait, poll time.Duration) error {
-	err := renameIn(ctx, ref, to, wait, poll)
-	logging.Trace(ctx, nil, "rename interface", "from", ref.Iface, "to", to, "netns", ref.Netns, "failed", err != nil)
-	if err != nil {
-		return fmt.Errorf("rename %s to %s: %w", ref.Iface, to, err)
-	}
-	return nil
-}
-
-// renameIn validates ref and to, waits for the interface, then renames it
-// unless it already holds to.
-func renameIn(ctx context.Context, ref IfaceRef, to string, wait, poll time.Duration) error {
-	if err := ref.Validate(); err != nil {
-		return err
-	}
-	if err := validateIface("rename", to); err != nil {
-		return err
-	}
-	h, err := handleAt(ref.Netns)
-	if err != nil {
-		return err
-	}
-	defer h.Close()
-	link, err := waitForLink(ctx, h, ref.Iface, wait, poll)
-	if err != nil {
-		return err
-	}
-	return renameDown(h, link, to)
-}
-
-// waitForLink returns the link named name as seen through h, polling every
-// poll until wait elapses or ctx ends.
-func waitForLink(ctx context.Context, h *nl.Handle, name string, wait, poll time.Duration) (nl.Link, error) {
-	deadline := time.Now().Add(wait)
-	for {
-		link, err := h.LinkByName(name)
-		if err == nil {
-			return link, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("did not appear within %s: %w", wait, err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(poll):
-		}
-	}
 }
 
 // Macvlan creates a macvlan sub-interface over spec.Parent on the host and

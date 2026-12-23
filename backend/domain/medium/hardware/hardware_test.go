@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
@@ -52,11 +51,6 @@ func (f *fakePort) Bridge(_ context.Context, s netlink.BridgeSpec) error {
 	return f.record(fmt.Sprintf("bridge %s[%s]@%s", s.Name, strings.Join(s.Members, ","), s.Netns))
 }
 
-// RenameIn records the call.
-func (f *fakePort) RenameIn(_ context.Context, ref netlink.IfaceRef, to string, _, _ time.Duration) error {
-	return f.record(fmt.Sprintf("rename %s->%s@%s", ref.Iface, to, ref.Netns))
-}
-
 // AssignAddress records the call.
 func (f *fakePort) AssignAddress(_ context.Context, s netlink.AddressSpec) error {
 	return f.record(fmt.Sprintf("address %s mac=%s addr=%s gw=%s@%s", s.Iface, s.MAC, s.Address, s.Gateway, s.Netns))
@@ -75,9 +69,6 @@ type fakeRadio struct {
 	failOn      string
 	// startedAPs maps each node to the hostapd config StartAP received.
 	startedAPs map[string]dot11.HostapdConfig
-	// inNetns is the name each phy's interface carries once moved; a phy
-	// absent from it kept its host name.
-	inNetns map[string]string
 	// startedIfaces are the interfaces StartAP ran on, in call order.
 	startedIfaces []string
 }
@@ -96,36 +87,22 @@ func (f *fakeRadio) DiscoverRadios(context.Context) ([]dot11.Radio, error) {
 	return f.discovered, f.discoverErr
 }
 
-// MovePhyToNetns records the call.
-func (f *fakeRadio) MovePhyToNetns(_ context.Context, phy, netnsPath string) error {
-	return f.record(fmt.Sprintf("move-phy %s@%s", phy, netnsPath))
-}
-
-// RadioIface records the lookup and answers the interface's name in the
-// namespace.
-func (f *fakeRadio) RadioIface(_ context.Context, netnsPath string, radio dot11.Radio, _, _ time.Duration) (string, error) {
-	if err := f.record(fmt.Sprintf("find-iface %s@%s", radio.Phy, netnsPath)); err != nil {
-		return "", err
-	}
-	if name, ok := f.inNetns[radio.Phy]; ok {
-		return name, nil
-	}
-	return radio.Iface, nil
+// PlaceRadio records the call.
+func (f *fakeRadio) PlaceRadio(_ context.Context, radio dot11.Radio, netnsPath, iface string) error {
+	return f.record(fmt.Sprintf("place %s as %s@%s", radio.Phy, iface, netnsPath))
 }
 
 // StartAP records the call and the config it received.
-func (f *fakeRadio) StartAP(_ context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) error {
+func (f *fakeRadio) StartAP(_ context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) (dot11.Stop, error) {
 	if f.startedAPs == nil {
 		f.startedAPs = make(map[string]dot11.HostapdConfig)
 	}
 	f.startedAPs[node] = cfg
 	f.startedIfaces = append(f.startedIfaces, iface)
-	return f.record(fmt.Sprintf("start-ap %s@%s", node, netnsPath))
-}
-
-// StopDaemon records the call.
-func (f *fakeRadio) StopDaemon(_ context.Context, node, iface string) error {
-	return f.record("stop-ap " + node + "/" + iface)
+	if err := f.record(fmt.Sprintf("start-ap %s@%s", node, netnsPath)); err != nil {
+		return nil, err
+	}
+	return func(context.Context) error { return f.record("stop-ap " + node + "/" + iface) }, nil
 }
 
 // fakeHost is a scripted Host.
@@ -156,9 +133,6 @@ func (f *fakeHost) DefaultRouteInterfaces(context.Context) ([]string, error) {
 func (f *fakeHost) InterfaceForAddress(context.Context, string) (string, error) {
 	return f.apiIface, f.apiIfaceErr
 }
-
-// testWait bounds the fake rename, which never waits.
-var testWait = RenameWait{Timeout: time.Second, Poll: time.Millisecond}
 
 // nsOne and nsSeven are the namespace paths the tests hand to Attach.
 const (
@@ -226,7 +200,7 @@ func labRadio() *fakeRadio {
 // newManager builds a Manager with a loopback control plane and its own
 // Claims.
 func newManager(p Port, h *fakeHost, r *fakeRadio, plan Plan) *Manager {
-	return NewManager(p, h, r, testWait, plan, "127.0.0.1:8080", NewClaims())
+	return NewManager(p, h, r, plan, "127.0.0.1:8080")
 }
 
 // TestBuildPlan checks the attachments BuildPlan derives from nodes, links
@@ -422,7 +396,7 @@ func TestPrepareAccepts(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &fakePort{}
-			m := NewManager(p, healthyHost(), tc.radio, testWait, tc.plan, tc.apiAddress, NewClaims())
+			m := NewManager(p, healthyHost(), tc.radio, tc.plan, tc.apiAddress)
 			if err := m.Prepare(t.Context()); err != nil {
 				t.Fatalf("Prepare: %v", err)
 			}
@@ -458,7 +432,7 @@ func TestPrepareRefuses(t *testing.T) {
 			h := healthyHost()
 			tc.host(h)
 			p := &fakePort{}
-			m := NewManager(p, h, tc.radio, testWait, tc.plan, "10.0.0.5:8080", NewClaims())
+			m := NewManager(p, h, tc.radio, tc.plan, "10.0.0.5:8080")
 			err := m.Prepare(t.Context())
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.HasPrefix(err.Error(), "prepare hardware: ") {
 				t.Fatalf("Prepare error = %v, want a prepare error containing %q", err, tc.wantErr)
@@ -619,8 +593,7 @@ func TestAttachRechecksTheGuardsOnTheHostAsItIsNow(t *testing.T) {
 	}
 }
 
-// TestAttachRadio checks the radio sequence: move, find by wiphy, rename,
-// address, then hostapd with the authored network.
+// TestAttachRadio checks the radio sequence: place, address, then hostapd with the authored network.
 func TestAttachRadio(t *testing.T) {
 	p := &fakePort{}
 	r := labRadio()
@@ -633,11 +606,10 @@ func TestAttachRadio(t *testing.T) {
 	if want := []string{"host radio phy1 serves node ap-real as access point wlan0"}; !slices.Equal(reported, want) {
 		t.Fatalf("reported %q, want %q", reported, want)
 	}
-	if want := []string{"move-phy phy1@" + nsSeven, "find-iface phy1@" + nsSeven, "start-ap ap-real@" + nsSeven}; !reflect.DeepEqual(r.calls, want) {
+	if want := []string{"place phy1 as wlan0@" + nsSeven, "start-ap ap-real@" + nsSeven}; !reflect.DeepEqual(r.calls, want) {
 		t.Fatalf("radio calls = %v, want %v", r.calls, want)
 	}
 	want := []string{
-		"rename wlp2s0->wlan0@" + nsSeven,
 		"address wlan0 mac= addr=10.30.2.1/24 gw=10.30.2.254@" + nsSeven,
 	}
 	if !reflect.DeepEqual(p.calls, want) {
@@ -656,29 +628,11 @@ func TestAttachRadio(t *testing.T) {
 	}
 }
 
-// TestAttachRadioRenamesTheMovedInterfaceNotItsHostName checks the rename
-// targets the name the kernel gave the moved card when the node already held
-// its host name.
-func TestAttachRadioRenamesTheMovedInterfaceNotItsHostName(t *testing.T) {
-	p := &fakePort{}
-	r := &fakeRadio{
-		discovered: []dot11.Radio{{Phy: "phy1", Index: 1, Iface: "wlan0", MAC: "aa:bb:cc:dd:ee:ff"}},
-		inNetns:    map[string]string{"phy1": "wlan1"},
-	}
-	m := newManager(p, healthyHost(), r, radioPlan())
-	if err := m.Attach(t.Context(), map[string]string{"ap-real": nsSeven}, nil); err != nil {
-		t.Fatalf("Attach: %v", err)
-	}
-	if len(p.calls) == 0 || p.calls[0] != "rename wlan1->wlan0@"+nsSeven {
-		t.Fatalf("port calls = %v, want the moved card (wlan1) renamed", p.calls)
-	}
-}
-
 // TestAttachRadioStopsAtTheFailedStep checks each failing step of the radio
 // sequence stops the ones after it, names itself, and leaves no hostapd to
 // stop.
 func TestAttachRadioStopsAtTheFailedStep(t *testing.T) {
-	addressed := []string{"rename wlp2s0->wlan0@" + nsSeven, "address wlan0 mac= addr=10.30.2.1/24 gw=10.30.2.254@" + nsSeven}
+	addressed := []string{"address wlan0 mac= addr=10.30.2.1/24 gw=10.30.2.254@" + nsSeven}
 	failing := func(op string) *fakeRadio {
 		r := labRadio()
 		r.failOn = op
@@ -692,9 +646,7 @@ func TestAttachRadioStopsAtTheFailedStep(t *testing.T) {
 		wantPort   []string
 	}{
 		{name: "wiphy with no interface", radio: &fakeRadio{discovered: []dot11.Radio{{Phy: "phy1"}}}, wantErr: "carries no interface"},
-		{name: "move", radio: failing("move-phy"), wantErr: `claim radio "phy1"`},
-		{name: "lookup in the namespace", radio: failing("find-iface"), wantErr: `find radio "phy1"`},
-		{name: "rename", radio: labRadio(), portFailOn: "rename", wantErr: `rename radio "phy1" to "wlan0"`, wantPort: addressed[:1]},
+		{name: "placement", radio: failing("place"), wantErr: `claim radio "phy1"`},
 		{name: "address", radio: labRadio(), portFailOn: "address", wantErr: `address radio "wlan0"`, wantPort: addressed},
 		{name: "hostapd start", radio: failing("start-ap"), wantErr: "start access point", wantPort: addressed},
 	}
@@ -751,93 +703,5 @@ func TestAttachReportsARadioDiscoveryFailure(t *testing.T) {
 	}
 	if len(r.calls) != 0 {
 		t.Fatalf("radio calls = %v, want none", r.calls)
-	}
-}
-
-// claimStep is one scenario's Attach or Teardown in a Claims sequence.
-type claimStep struct {
-	who     string
-	attach  bool
-	refused bool
-}
-
-// TestClaimsAcrossScenarios checks the host-wide record across scenarios: a
-// passthrough port or a radio is refused while any other scenario holds it,
-// shared or whole; macvlans share a port; each release frees only its own
-// holder.
-func TestClaimsAcrossScenarios(t *testing.T) {
-	macvlan, passthrough := wiredPlan(schema.HardwareModeMacvlan), wiredPlan(schema.HardwareModePassthrough)
-	attach := func(who string) claimStep { return claimStep{who: who, attach: true} }
-	refuse := func(who string) claimStep { return claimStep{who: who, attach: true, refused: true} }
-	release := func(who string) claimStep { return claimStep{who: who} }
-	cases := []struct {
-		name  string
-		plans map[string]Plan
-		steps []claimStep
-	}{
-		{
-			name:  "passthrough is refused to a second passthrough until released",
-			plans: map[string]Plan{"a": passthrough, "b": passthrough},
-			steps: []claimStep{attach("a"), refuse("b"), release("a"), attach("b")},
-		},
-		{
-			name:  "radio is refused to a second scenario until released",
-			plans: map[string]Plan{"a": radioPlan(), "b": radioPlan()},
-			steps: []claimStep{attach("a"), refuse("b"), release("a"), attach("b")},
-		},
-		{
-			name:  "macvlan is refused on a port held in passthrough",
-			plans: map[string]Plan{"a": passthrough, "b": macvlan},
-			steps: []claimStep{attach("a"), refuse("b"), release("a"), attach("b")},
-		},
-		{
-			name:  "passthrough is refused on a port a macvlan shares",
-			plans: map[string]Plan{"a": macvlan, "b": passthrough},
-			steps: []claimStep{attach("a"), refuse("b"), release("a"), attach("b")},
-		},
-		{
-			name:  "macvlans of several scenarios share a port",
-			plans: map[string]Plan{"a": macvlan, "b": macvlan, "c": macvlan},
-			steps: []claimStep{attach("a"), attach("b"), attach("c")},
-		},
-		{
-			name:  "releasing one shared holder keeps the port held by the other",
-			plans: map[string]Plan{"a": macvlan, "b": macvlan, "c": passthrough},
-			steps: []claimStep{attach("a"), attach("b"), release("a"), refuse("c"), release("b"), attach("c")},
-		},
-		{
-			name:  "a refused claim holds nothing",
-			plans: map[string]Plan{"a": passthrough, "b": macvlan, "c": passthrough},
-			steps: []claimStep{attach("a"), refuse("b"), release("a"), attach("c")},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			claims := NewClaims()
-			managers := map[string]*Manager{}
-			for who, plan := range tc.plans {
-				managers[who] = NewManager(&fakePort{}, healthyHost(), labRadio(), testWait, plan, "", claims)
-			}
-			netns := map[string]string{"plc-real": nsOne, "ap-real": nsSeven}
-			for i, step := range tc.steps {
-				m := managers[step.who]
-				if !step.attach {
-					if err := m.Teardown(t.Context()); err != nil {
-						t.Fatalf("step %d: %s Teardown: %v", i, step.who, err)
-					}
-					continue
-				}
-				err := m.Attach(t.Context(), netns, nil)
-				if step.refused {
-					if err == nil || !strings.Contains(err.Error(), "held by another scenario") {
-						t.Fatalf("step %d: %s Attach error = %v, want the resource held by another scenario", i, step.who, err)
-					}
-					continue
-				}
-				if err != nil {
-					t.Fatalf("step %d: %s Attach: %v", i, step.who, err)
-				}
-			}
-		})
 	}
 }

@@ -14,104 +14,65 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// testSupervisor has short timings for daemons that are plain shell
-// processes.
-func testSupervisor() *supervisor {
-	return newSupervisor(200*time.Millisecond, 50*time.Millisecond, 256)
-}
-
-// startShell reserves key and starts script as its daemon in a fresh work dir.
-func startShell(t *testing.T, s *supervisor, key, script string) (string, error) {
+// startShell starts script as a daemon of c, whose timings are short, in a
+// fresh work dir.
+func startShell(t *testing.T, c *Client, script string) (*daemon, error) {
 	t.Helper()
-	if err := s.reserve(key); err != nil {
-		t.Fatalf("reserve: %v", err)
-	}
 	dir := t.TempDir()
 	cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
-	return dir, s.start(key, dir, filepath.Join(dir, "d.log"), cmd, func(c *exec.Cmd) error { return c.Start() })
+	return c.startDaemon(dir, filepath.Join(dir, "d.log"), cmd, (*exec.Cmd).Start)
 }
 
-// TestSupervisorReserve refuses a second daemon for a tracked key and frees a
-// released reservation.
-func TestSupervisorReserve(t *testing.T) {
-	s := testSupervisor()
-	if err := s.reserve("ap/wlan0"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.reserve("ap/wlan0"); !errors.Is(err, errDaemonRunning) {
-		t.Fatalf("second reserve = %v, want errDaemonRunning", err)
-	}
-	if _, _, err := s.stop("ap/wlan0"); err == nil {
-		t.Fatal("stop of a starting daemon = nil error")
-	}
-	s.release("ap/wlan0")
-	if err := s.reserve("ap/wlan0"); err != nil {
-		t.Fatalf("reserve after release = %v", err)
-	}
-}
-
-// TestSupervisorStartStop tracks a daemon that survives the grace period,
-// then stops it, untracks it and removes its work dir.
-func TestSupervisorStartStop(t *testing.T) {
-	s := testSupervisor()
-	dir, err := startShell(t, s, "ap/wlan0", "sleep 30")
-	if err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	if err := s.reserve("ap/wlan0"); !errors.Is(err, errDaemonRunning) {
-		t.Fatalf("reserve while running = %v, want errDaemonRunning", err)
-	}
-	stopped, escalated, err := s.stop("ap/wlan0")
-	if err != nil || !stopped || escalated {
-		t.Fatalf("stop = %v, %v, %v; want stopped without a kill", stopped, escalated, err)
-	}
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("work dir still present: %v", err)
-	}
-	if stopped, _, err := s.stop("ap/wlan0"); stopped || err != nil {
-		t.Fatalf("second stop = %v, %v; want a no-op", stopped, err)
+// TestDaemonStop stops a daemon that survived the grace period, killing one
+// that ignores SIGTERM, removes its work dir, and can be repeated.
+func TestDaemonStop(t *testing.T) {
+	for script, wantKill := range map[string]bool{"sleep 30": false, `trap "" TERM; sleep 30`: true} {
+		t.Run(script, func(t *testing.T) {
+			c, _ := testClient(t)
+			c.opts.StopTimeout = 200 * time.Millisecond
+			d, err := startShell(t, c, script)
+			if err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			if killed, err := d.stop(); err != nil || killed != wantKill {
+				t.Fatalf("stop = %v, %v; want killed %v", killed, err, wantKill)
+			}
+			if err := syscall.Kill(d.proc.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+				t.Fatalf("process still there: %v", err)
+			}
+			if _, err := os.Stat(d.dir); !os.IsNotExist(err) {
+				t.Fatalf("work dir still present: %v", err)
+			}
+			if killed, err := d.stop(); err != nil || killed {
+				t.Fatalf("second stop = %v, %v; want a no-op", killed, err)
+			}
+		})
 	}
 }
 
-// TestSupervisorStopEscalates kills a daemon that ignores SIGTERM.
-func TestSupervisorStopEscalates(t *testing.T) {
-	s := testSupervisor()
-	if _, err := startShell(t, s, "sta/wlan0", `trap "" TERM; sleep 30`); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	stopped, escalated, err := s.stop("sta/wlan0")
-	if err != nil || !stopped || !escalated {
-		t.Fatalf("stop = %v, %v, %v; want a kill", stopped, escalated, err)
-	}
-}
-
-// TestSupervisorEarlyExit reports a daemon that dies at start with its log
-// tail and does not track it.
-func TestSupervisorEarlyExit(t *testing.T) {
+// TestStartDaemonEarlyExit reports a daemon that dies at start with its log
+// tail.
+func TestStartDaemonEarlyExit(t *testing.T) {
 	// A long grace keeps a loaded machine from counting the dying shell as
-	// started; start still returns as soon as the shell exits.
-	s := newSupervisor(200*time.Millisecond, 10*time.Second, 256)
-	_, err := startShell(t, s, "ap/wlan0", "echo 'invalid ssid length'; exit 1")
-	if err == nil || !strings.Contains(err.Error(), "invalid ssid length") {
+	// started; the start still returns as soon as the shell exits.
+	c, _ := testClient(t)
+	c.opts.StartGrace = 10 * time.Second
+	_, err := startShell(t, c, "echo 'invalid ssid length'; exit 1")
+	if !errors.Is(err, errExitedAtStart) || !strings.Contains(err.Error(), "invalid ssid length") {
 		t.Fatalf("start = %v, want the log tail", err)
 	}
-	s.release("ap/wlan0")
-	if stopped, _, err := s.stop("ap/wlan0"); stopped || err != nil {
-		t.Fatalf("stop = %v, %v; want nothing tracked", stopped, err)
-	}
 }
 
-// TestSupervisorStartErrors reports an unopenable log and a failed launch.
-func TestSupervisorStartErrors(t *testing.T) {
-	s := testSupervisor()
+// TestStartDaemonErrors reports an unopenable log and a failed launch.
+func TestStartDaemonErrors(t *testing.T) {
+	c, _ := testClient(t)
+	dir := t.TempDir()
 	cmd := exec.CommandContext(t.Context(), "true")
-	if err := s.start("k", t.TempDir(), filepath.Join(t.TempDir(), "missing", "d.log"), cmd, func(c *exec.Cmd) error { return c.Start() }); err == nil {
+	if _, err := c.startDaemon(dir, filepath.Join(dir, "missing", "d.log"), cmd, (*exec.Cmd).Start); err == nil {
 		t.Fatal("unopenable log = nil error")
 	}
 	want := errors.New("launch failed")
-	dir := t.TempDir()
-	err := s.start("k", dir, filepath.Join(dir, "d.log"), exec.CommandContext(t.Context(), "true"), func(*exec.Cmd) error { return want })
-	if !errors.Is(err, want) {
+	if _, err := c.startDaemon(dir, filepath.Join(dir, "d.log"), cmd, func(*exec.Cmd) error { return want }); !errors.Is(err, want) {
 		t.Fatalf("failed launch = %v, want %v", err, want)
 	}
 }

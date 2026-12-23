@@ -436,9 +436,11 @@ func writeSupplicantEAP(sb *strings.Builder, mode SecurityMode, ent *EnterpriseS
 	default:
 		return fmt.Errorf("unknown eap method %q", ent.EAPMethod)
 	}
-	sb.WriteString("  key_mgmt=WPA-EAP\n")
+	// The access point offers one key management per mode (writeHostapdSecurity)
 	if mode == SecurityWPA3Enterprise {
-		sb.WriteString("  ieee80211w=2\n")
+		sb.WriteString("  key_mgmt=WPA-EAP-SHA256\n  ieee80211w=2\n")
+	} else {
+		sb.WriteString("  key_mgmt=WPA-EAP\n")
 	}
 	fmt.Fprintf(sb, "  eap=%s\n", method)
 	fmt.Fprintf(sb, "  identity=\"%s\"\n", ent.Identity)

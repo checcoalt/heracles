@@ -46,12 +46,6 @@ func TestClientRefusesBeforeTouchingTheKernel(t *testing.T) {
 		"unplugged conditioned": {
 			func() error { return c.CreateUnplugged(ctx, conditionedLink.A) }, "nothing to condition",
 		},
-		"rename invalid ref": {
-			func() error { return c.RenameIn(ctx, IfaceRef{Iface: "lo"}, "lo", 0, 0) }, "rename",
-		},
-		"rename to invalid name": {
-			func() error { return c.RenameIn(ctx, ref, "bad name", 0, 0) }, "rename",
-		},
 		"macvlan invalid spec":   {func() error { return c.Macvlan(ctx, MacvlanSpec{}) }, "create macvlan"},
 		"move in invalid spec":   {func() error { return c.MoveToNetns(ctx, MoveSpec{}) }, "into netns"},
 		"move out invalid spec":  {func() error { return c.MoveToHost(ctx, MoveSpec{}) }, "to the host"},

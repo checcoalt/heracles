@@ -74,7 +74,7 @@ func TestLendARealPortReal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildPlan: %v", err)
 	}
-	m := NewManager(client, host.New(), nil, RenameWait{}, plan, "", NewClaims())
+	m := NewManager(client, host.New(), nil, plan, "")
 	t.Cleanup(func() {
 		if err := m.Teardown(context.Background()); err != nil {
 			t.Errorf("Teardown: %v", err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
@@ -21,41 +20,26 @@ type Driver interface {
 	Unload(ctx context.Context) error
 	// DiscoverRadios lists the radios in the host namespace.
 	DiscoverRadios(ctx context.Context) ([]dot11.Radio, error)
-	// MovePhyToNetns moves a radio into the namespace at netnsPath.
-	MovePhyToNetns(ctx context.Context, phy, netnsPath string) error
-	// RadioIface returns the name the moved radio's interface carries in
-	// its new namespace, which the kernel may have changed.
-	RadioIface(ctx context.Context, netnsPath string, radio dot11.Radio, wait, poll time.Duration) (string, error)
-	// StartAP starts hostapd for (node, iface).
-	StartAP(ctx context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) error
-	// StartStation starts a station wpa_supplicant for (node, iface).
-	StartStation(ctx context.Context, node, netnsPath, iface string, cfg dot11.StationConfig) error
-	// StopDaemon stops the daemon of (node, iface); none running is a no-op.
-	StopDaemon(ctx context.Context, node, iface string) error
+	// PlaceRadio moves a radio into the namespace at netnsPath and names its
+	// interface iface there.
+	PlaceRadio(ctx context.Context, radio dot11.Radio, netnsPath, iface string) error
+	// StartAP starts hostapd on iface and returns how to stop it.
+	StartAP(ctx context.Context, node, netnsPath, iface string, cfg dot11.HostapdConfig) (dot11.Stop, error)
+	// StartStation starts a station wpa_supplicant and returns how to stop it.
+	StartStation(ctx context.Context, node, netnsPath, iface string, cfg dot11.StationConfig) (dot11.Stop, error)
 	// SetMonitor puts iface in monitor mode on freqMHz; it starts no daemon.
 	SetMonitor(ctx context.Context, netnsPath, iface string, freqMHz float64) error
 	// SetMeshPoint makes a down iface a mesh point.
 	SetMeshPoint(ctx context.Context, netnsPath, iface string) error
-	// JoinMesh starts a mesh wpa_supplicant for (node, iface).
-	JoinMesh(ctx context.Context, node, netnsPath, iface string, cfg dot11.MeshConfig) error
+	// JoinMesh starts a mesh wpa_supplicant and returns how to stop it.
+	JoinMesh(ctx context.Context, node, netnsPath, iface string, cfg dot11.MeshConfig) (dot11.Stop, error)
 }
 
-// Links renames and addresses a radio's interface inside its node's
-// namespace; adapters/netlink.Client satisfies it.
+// Links addresses a radio's interface inside its node's namespace;
+// adapters/netlink.Client satisfies it.
 type Links interface {
-	// RenameIn renames ref to to, waiting for ref to appear.
-	RenameIn(ctx context.Context, ref netlink.IfaceRef, to string, wait, poll time.Duration) error
 	// AssignAddress sets the interface's MAC, address and routes.
 	AssignAddress(ctx context.Context, spec netlink.AddressSpec) error
-}
-
-// RenameWait bounds the wait for a moved radio's interface to appear in its
-// new namespace.
-type RenameWait struct {
-	// Timeout is the longest wait.
-	Timeout time.Duration
-	// Poll is how often the interface is looked for.
-	Poll time.Duration
 }
 
 // Manager realises a Plan on hwsim radios: Prepare loads them, Attach places
@@ -65,20 +49,17 @@ type RenameWait struct {
 type Manager struct {
 	driver Driver
 	links  Links
-	wait   RenameWait
 	plan   Plan
-	// ledger holds a daemon stop for every radio Attach placed.
+	// ledger holds how to stop every running daemon, tagged with its node.
 	ledger medium.Ledger
 }
 
-// NewManager returns a Manager that realises plan through driver and links,
-// waiting up to wait for a moved radio's interface.
-func NewManager(driver Driver, links Links, plan Plan, wait RenameWait) *Manager {
-	return &Manager{driver: driver, links: links, plan: plan, wait: wait}
+// NewManager returns a Manager that realises plan through driver and links.
+func NewManager(driver Driver, links Links, plan Plan) *Manager {
+	return &Manager{driver: driver, links: links, plan: plan}
 }
 
-// Active reports whether the plan has any radio, so the caller knows whether
-// to claim the HostLock.
+// Active reports whether the plan has any radio.
 func (w *Manager) Active() bool {
 	return len(w.plan.Radios) > 0
 }
@@ -110,9 +91,6 @@ func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 		if err := w.attachOne(ctx, r, byMAC, netnsByNode); err != nil {
 			return fmt.Errorf("attach wifi: %w", err)
 		}
-		w.ledger.Add(medium.Resource{Release: func(ctx context.Context) error {
-			return w.driver.StopDaemon(ctx, r.Node, r.Name)
-		}})
 		if report != nil {
 			report(fmt.Sprintf("radio %s:%s started as %s", r.Node, r.Name, r.Radio.Role))
 		}
@@ -123,13 +101,12 @@ func (w *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 // Reapply places node's radios again in its rebuilt namespace at netnsPath
 // and restarts their daemons, after stopping the old ones. On failure it
 // stops every daemon of node, so none of its radios is left half running.
-// The ledger entries Attach recorded still stop the new daemons at Teardown.
 func (w *Manager) Reapply(ctx context.Context, node, netnsPath string) error {
 	radios := w.plan.radiosOf(node)
 	if len(radios) == 0 {
 		return nil
 	}
-	if err := w.stopRadios(ctx, radios); err != nil {
+	if err := w.stopNode(ctx, node); err != nil {
 		return fmt.Errorf("reapply wifi: %w", err)
 	}
 	byMAC, err := w.radiosByMAC(ctx)
@@ -139,13 +116,13 @@ func (w *Manager) Reapply(ctx context.Context, node, netnsPath string) error {
 	netnsByNode := map[string]string{node: netnsPath}
 	for _, r := range radios {
 		if err := w.attachOne(ctx, r, byMAC, netnsByNode); err != nil {
-			return fmt.Errorf("reapply wifi: %w", errors.Join(err, w.stopRadios(context.WithoutCancel(ctx), radios)))
+			return fmt.Errorf("reapply wifi: %w", errors.Join(err, w.stopNode(ctx, node)))
 		}
 	}
 	return nil
 }
 
-// Teardown stops every daemon Attach started, then unloads mac80211_hwsim,
+// Teardown stops every running daemon, then unloads mac80211_hwsim,
 // best-effort, returning the first error. Neither step is cancelled by ctx.
 func (w *Manager) Teardown(ctx context.Context) error {
 	if !w.Active() {
@@ -171,27 +148,21 @@ func (w *Manager) radiosByMAC(ctx context.Context) (map[string]dot11.Radio, erro
 	return byMAC, nil
 }
 
-// stopRadios stops the daemon of every radio, tolerating ones not running,
-// and returns the first error.
-func (w *Manager) stopRadios(ctx context.Context, radios []RadioSpec) error {
-	var first error
-	for _, r := range radios {
-		if err := w.driver.StopDaemon(ctx, r.Node, r.Name); err != nil && first == nil {
-			first = fmt.Errorf("stop node %q radio %q: %w", r.Node, r.Name, err)
-		}
-	}
-	return first
+// stopNode stops every daemon node's radios run; those that fail stay on the
+// ledger.
+func (w *Manager) stopNode(ctx context.Context, node string) error {
+	return w.ledger.ReleaseMatching(ctx, func(tag any) bool { return tag == node })
 }
 
 // attachOne checks r's preconditions, moves its radio into the node, names
-// and addresses it, and starts the daemon of its role.
+// and addresses it, and starts the daemon of its role, recorded on the ledger.
 func (w *Manager) attachOne(ctx context.Context, r RadioSpec, byMAC map[string]dot11.Radio, netnsByNode map[string]string) error {
 	host, netnsPath, err := w.target(r, byMAC, netnsByNode)
 	if err != nil {
 		return err
 	}
-	if err := w.place(ctx, r, host, netnsPath); err != nil {
-		return err
+	if err := w.driver.PlaceRadio(ctx, host, netnsPath, r.Name); err != nil {
+		return fmt.Errorf("place node %q radio %q: %w", r.Node, r.Name, err)
 	}
 	if err := w.address(ctx, r, netnsPath); err != nil {
 		return err
@@ -217,24 +188,6 @@ func (w *Manager) target(r RadioSpec, byMAC map[string]dot11.Radio, netnsByNode 
 	return host, netnsPath, nil
 }
 
-// place moves host into netnsPath and renames its interface to r.Name.
-func (w *Manager) place(ctx context.Context, r RadioSpec, host dot11.Radio, netnsPath string) error {
-	if err := w.driver.MovePhyToNetns(ctx, host.Phy, netnsPath); err != nil {
-		return fmt.Errorf("move node %q radio %q: %w", r.Node, r.Name, err)
-	}
-
-	// The kernel renames a moved interface whose name is taken there, so it
-	// is found by its wiphy before being given the authored name
-	current, err := w.driver.RadioIface(ctx, netnsPath, host, w.wait.Timeout, w.wait.Poll)
-	if err != nil {
-		return fmt.Errorf("find node %q radio %q: %w", r.Node, r.Name, err)
-	}
-	if err := w.links.RenameIn(ctx, netlink.IfaceRef{Netns: netnsPath, Iface: current}, r.Name, w.wait.Timeout, w.wait.Poll); err != nil {
-		return fmt.Errorf("rename node %q radio %q: %w", r.Node, r.Name, err)
-	}
-	return nil
-}
-
 // address gives r's interface its MAC, address and routes. A mesh radio is
 // made a mesh point first, while still down: wpa_supplicant would otherwise
 // retype it with a down/up that drops the routes.
@@ -257,21 +210,25 @@ func (w *Manager) address(ctx context.Context, r RadioSpec, netnsPath string) er
 // start starts the daemon of r's role: hostapd for an access point,
 // wpa_supplicant for a station or a mesh point; a monitor is only tuned.
 func (w *Manager) start(ctx context.Context, r RadioSpec, netnsPath string) error {
+	var stop dot11.Stop
 	var err error
 	switch r.Radio.Role {
 	case schema.RadioRoleAP:
-		err = w.driver.StartAP(ctx, r.Node, netnsPath, r.Name, medium.AccessPoint(r.Radio))
+		stop, err = w.driver.StartAP(ctx, r.Node, netnsPath, r.Name, medium.AccessPoint(r.Radio))
 	case schema.RadioRoleStation:
 		cfg := dot11.StationConfig{SSID: r.Radio.SSID, Security: medium.Security(r.Radio.Security)}
-		err = w.driver.StartStation(ctx, r.Node, netnsPath, r.Name, cfg)
+		stop, err = w.driver.StartStation(ctx, r.Node, netnsPath, r.Name, cfg)
 	case schema.RadioRoleMonitor:
 		err = w.driver.SetMonitor(ctx, netnsPath, r.Name, r.Radio.FrequencyMHz)
 	case schema.RadioRoleMesh:
 		cfg := dot11.MeshConfig{MeshID: r.Radio.SSID, FrequencyMHz: r.Radio.FrequencyMHz, Security: medium.Security(r.Radio.Security)}
-		err = w.driver.JoinMesh(ctx, r.Node, netnsPath, r.Name, cfg)
+		stop, err = w.driver.JoinMesh(ctx, r.Node, netnsPath, r.Name, cfg)
 	}
 	if err != nil {
 		return fmt.Errorf("start %s node %q radio %q: %w", r.Radio.Role, r.Node, r.Name, err)
+	}
+	if stop != nil {
+		w.ledger.Add(medium.Resource{Tag: r.Node, Release: stop})
 	}
 	return nil
 }

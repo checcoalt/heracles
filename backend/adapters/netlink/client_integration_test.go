@@ -370,23 +370,6 @@ func TestHardwareAttachmentIntegration(t *testing.T) {
 		t.Fatal("AssignAddress accepted a malformed gateway")
 	}
 
-	// RenameIn to the name the interface already carries is a no-op, not a
-	// "file exists" from colliding with itself
-	if err := c.RenameIn(context.Background(), IfaceRef{Netns: nsPath, Iface: peer}, peer, time.Second, 10*time.Millisecond); err != nil {
-		t.Fatalf("RenameIn to its own name: %v", err)
-	}
-	if !existsIn(t, nsPath, peer) {
-		t.Fatal("RenameIn to its own name lost the interface")
-	}
-
-	// RenameIn renames an interface once it is there
-	if err := c.RenameIn(context.Background(), IfaceRef{Netns: nsPath, Iface: peer}, "eth9", time.Second, 10*time.Millisecond); err != nil {
-		t.Fatalf("RenameIn: %v", err)
-	}
-	if !existsIn(t, nsPath, "eth9") {
-		t.Fatal("RenameIn did not rename the interface")
-	}
-
 	move := MoveSpec{HostName: port, Netns: nsPath, Iface: "hw0"}
 	if err := c.MoveToNetns(context.Background(), move); err != nil {
 		t.Fatalf("MoveToNetns: %v", err)

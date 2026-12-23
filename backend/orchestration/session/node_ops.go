@@ -453,7 +453,7 @@ func nodeLinks(links []schema.Link, name string) []schema.Link {
 
 // resolveNamespaces returns the network namespace of every node sc's media
 // reach: those on links or on a CAN bus, which must run, and those that only
-// declare wired interfaces, left out when they already exited.
+// declare interfaces, a lone radio included, left out when they already exited.
 func resolveNamespaces(ctx context.Context, mgr *deployment.Manager, sc *schema.Scenario) (map[string]string, error) {
 	members := memberNodes(sc.Links, sc.Buses)
 	netnsByNode, err := mgr.Namespaces(ctx, members)
@@ -462,15 +462,15 @@ func resolveNamespaces(ctx context.Context, mgr *deployment.Manager, sc *schema.
 	}
 	var others []string
 	for _, n := range sc.Nodes {
-		if hasWired(n) && !slices.Contains(members, n.Name) {
+		if len(n.Interfaces) > 0 && !slices.Contains(members, n.Name) {
 			others = append(others, n.Name)
 		}
 	}
-	uncabled, err := mgr.RunningNamespaces(ctx, others)
+	unlinked, err := mgr.RunningNamespaces(ctx, others)
 	if err != nil {
 		return nil, err
 	}
-	maps.Copy(netnsByNode, uncabled)
+	maps.Copy(netnsByNode, unlinked)
 	return netnsByNode, nil
 }
 

@@ -48,7 +48,7 @@ func TestHandlersMapCancellationToCanceled(t *testing.T) {
 // TestControlRefusalsAreFailedPrecondition checks a scenario that cannot be
 // deployed or a busy wifi medium is the caller's precondition, not a fault.
 func TestControlRefusalsAreFailedPrecondition(t *testing.T) {
-	for _, sentinel := range []error{orchestration.ErrNotDeployable, orchestration.ErrWifiBusy} {
+	for _, sentinel := range []error{orchestration.ErrNotDeployable, orchestration.ErrHostBusy} {
 		if got := mapControlError(fmt.Errorf("deploy: %w", sentinel)).Code(); got != connect.CodeFailedPrecondition {
 			t.Errorf("%v = %v, want FailedPrecondition", sentinel, got)
 		}
