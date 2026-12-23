@@ -64,6 +64,10 @@ type ContainerSpec struct {
 	Entrypoint []string
 	// Cmd overrides the image command; empty keeps the image default.
 	Cmd []string
+	// Init runs the command under Docker's own init as PID 1: it forwards the
+	// stop signal and reaps orphans. PID 1 ignores a signal it does not handle,
+	// so a plain command there would sit out the whole stop grace.
+	Init bool
 	// Env passes environment variables as "KEY=value" entries.
 	Env []string
 	// Binds mounts host paths as "hostPath:containerPath" entries.
@@ -266,6 +270,9 @@ func toCreateConfig(spec ContainerSpec) (*container.Config, *container.HostConfi
 			Memory:     spec.MemoryBytes,
 			CpusetCpus: spec.CpusetCpus,
 		},
+	}
+	if spec.Init {
+		host.Init = &spec.Init
 	}
 	if spec.PidsLimit != 0 {
 		host.PidsLimit = &spec.PidsLimit

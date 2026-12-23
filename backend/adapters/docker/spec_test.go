@@ -128,8 +128,13 @@ func TestToCreateConfigFull(t *testing.T) {
 		Cmd:      []string{"python", "/app/sim.py"},
 		Env:      []string{"RATE=10"},
 		Binds:    []string{"/srv/var/bus:/bus"},
+		Init:     true,
 	}
 	cfg, host := toCreateConfig(spec)
+
+	if host.Init == nil || !*host.Init {
+		t.Error("Init not set, want Docker's init as PID 1")
+	}
 
 	if cfg.Image != spec.Image {
 		t.Errorf("Image = %q, want %q", cfg.Image, spec.Image)

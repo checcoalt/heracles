@@ -235,8 +235,10 @@ the teardown. Both report each failure and return the first.
 
 ### Teardown
 
-`Teardown` revokes the actor tokens, then stops and removes the containers newest first, each
-Docker call bounded by `CleanupTimeout`. A container that `PauseAll` froze is unpaused first, so
+`Teardown` revokes the actor tokens, then stops and removes the containers all at once, each
+Docker call bounded by `CleanupTimeout`, so it takes as long as the slowest one. A node
+given a command, by the scenario or by Heracles, runs it under Docker's init, which ends it at once
+on a stop; an image left to its own command keeps PID 1, since it may bring its own init. A container that `PauseAll` froze is unpaused first, so
 the stop's grace period applies to running processes; a failed unpause counts only if the
 container then survives the removal. If a container cannot be removed it stays owned, and so
 do the boundary, the network and the device claims that confine it; a later `Teardown` retries.

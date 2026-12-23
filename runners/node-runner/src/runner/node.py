@@ -10,9 +10,10 @@ OpenPLC runtime (`runner.openplc`) over the PLC's image table.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
-import threading
+import queue
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -761,7 +762,10 @@ class NodeRuntime:
             # The stepper may hold a serial port or an FMU instance.
             self._stepper.close()
             raise
-        self._stop = threading.Event()
+        # A queue, not an Event: a signal handler that sets the Event its own
+        # thread is waiting on can deadlock, while SimpleQueue.put is reentrant
+        self._stopped = False
+        self._wake: queue.SimpleQueue[None] = queue.SimpleQueue()
         self._logger = logging.getLogger(f"runner.{spec.runtime}")
         self._io_interval_ns = spec.logging.io_snapshot_interval_ms * _NS_PER_MS
         self.on_step: Callable[[], None] | None = None
@@ -781,12 +785,12 @@ class NodeRuntime:
         try:
             self._prepare()
             # A stop that landed before the connection existed had nothing to cut
-            if self._stop.is_set():
+            if self._stopped:
                 return
             self._loop(self._bus.wait_start(self._name), on_first_step)
         except BusError as error:
             # stop() cuts the connection, ending the exchange it interrupted
-            if not self._stop.is_set():
+            if not self._stopped:
                 raise NodeError(str(error)) from error
         except (HilError, ProgramError, ModelError, FmuError, OSError, RuntimeError) as error:
             raise NodeError(str(error)) from error
@@ -825,7 +829,8 @@ class NodeRuntime:
 
     def stop(self) -> None:
         """End the loop and cut the field-bus connection; safe from a signal handler."""
-        self._stop.set()
+        self._stopped = True
+        self._wake.put(None)
         self._bus.interrupt()
 
     def _loop(self, start_ns: int, on_first_step: Callable[[], None] | None) -> None:
@@ -885,10 +890,12 @@ class NodeRuntime:
 
         A wait that ends early, as a wall-clock step can make it, is resumed.
         """
-        while True:
-            stopped = self._stop.wait(max(deadline_ns - time.monotonic_ns(), 0) / _NS_PER_SECOND)
-            if stopped or time.monotonic_ns() >= deadline_ns:
-                return stopped
+        while not self._stopped:
+            with contextlib.suppress(queue.Empty):
+                self._wake.get(timeout=max(deadline_ns - time.monotonic_ns(), 0) / _NS_PER_SECOND)
+            if time.monotonic_ns() >= deadline_ns:
+                break
+        return self._stopped
 
     def _log_signals(self) -> None:
         """Log the ``io`` line: every value in the node's data table, one attribute each."""

@@ -201,7 +201,7 @@ flowchart LR
         SES["orchestration/session: console, display, QMP"]
     end
     subgraph ctr["vm node's container"]
-        LA["launcher, PID 1"]
+        LA["launcher"]
         DN["dnsmasq"]
         QE["QEMU, as qemu"]
         PR["ready and console commands"]

@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +33,8 @@ import (
 // fail; stopErr makes every Stop fail; honorCtx makes Stop and Remove refuse a
 // cancelled context before recording anything, like a real daemon call would.
 type fakeDeployer struct {
+	// mu guards what a teardown records, which stops every node at once.
+	mu         sync.Mutex
 	deployed   []docker.ContainerSpec
 	built      []string
 	buildSpecs []docker.BuildSpec
@@ -153,6 +156,8 @@ func (f *fakeDeployer) Netns(_ context.Context, id string) (string, error) {
 }
 
 func (f *fakeDeployer) Stop(ctx context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.honorCtx && ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -192,6 +197,8 @@ func (f *fakeDeployer) Pause(_ context.Context, id string) error {
 
 // Unpause records id, or fails with unpauseErr.
 func (f *fakeDeployer) Unpause(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.lifecycle = append(f.lifecycle, "unpause "+id)
 	if f.unpauseErr {
 		return errors.New("unpause failed")
@@ -201,6 +208,8 @@ func (f *fakeDeployer) Unpause(_ context.Context, id string) error {
 }
 
 func (f *fakeDeployer) Remove(ctx context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.honorCtx && ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -378,6 +387,23 @@ func mountsFor(nodes ...string) map[string][]medium.Mount {
 		m[n] = []medium.Mount{busMount()}
 	}
 	return m
+}
+
+// TestSpecForRunsACommandUnderInit checks a node given a command runs it under
+// Docker's init, and an image left to its own command stays PID 1.
+func TestSpecForRunsACommandUnderInit(t *testing.T) {
+	m := testManager(&fakeDeployer{})
+	node := sampleNodes[0]
+	for _, cmd := range [][]string{nil, {"sleep", "infinity"}} {
+		node.Cmd = cmd
+		spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{Mounts: mountsFor("plc1")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.Init != (cmd != nil) {
+			t.Errorf("command %v: Init = %v; an image's own command keeps PID 1", cmd, spec.Init)
+		}
+	}
 }
 
 // TestSpecForImageNode checks an image node maps onto a spec running the author's
@@ -1703,19 +1729,43 @@ func TestDeployRollbackSurvivesCancelledContext(t *testing.T) {
 	}
 }
 
-// TestTeardownReverseOrder checks containers are removed in reverse start order.
-func TestTeardownReverseOrder(t *testing.T) {
+// TestTeardownStopsEveryNodeAtOnce checks no node waits for another one's
+// stop grace: each stop returns only once all of them were asked.
+func TestTeardownStopsEveryNodeAtOnce(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	if err := m.Teardown(context.Background()); err != nil {
+	var asked sync.WaitGroup
+	asked.Add(len(sampleNodes))
+	m.dep = meetingStopDeployer{fakeDeployer: f, asked: &asked}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := m.Teardown(ctx); err != nil {
 		t.Fatalf("Teardown() = %v", err)
 	}
-	want := []string{"id-heracles-testhome-demo-sim1", "id-heracles-testhome-demo-plc1"}
-	if len(f.removed) != 2 || f.removed[0] != want[0] || f.removed[1] != want[1] {
-		t.Fatalf("removed %v, want %v", f.removed, want)
+	if len(f.removed) != len(sampleNodes) {
+		t.Fatalf("removed %v, want every node", f.removed)
+	}
+}
+
+// meetingStopDeployer is a fakeDeployer whose Stop waits for every other.
+type meetingStopDeployer struct {
+	*fakeDeployer
+	asked *sync.WaitGroup
+}
+
+// Stop returns once every node's stop was asked, or with ctx's error.
+func (d meetingStopDeployer) Stop(ctx context.Context, _ string) error {
+	d.asked.Done()
+	all := make(chan struct{})
+	go func() { d.asked.Wait(); close(all) }()
+	select {
+	case <-all:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

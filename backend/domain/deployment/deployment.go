@@ -630,8 +630,8 @@ func (m *Manager) isolateManagement(ctx context.Context) error {
 	return nil
 }
 
-// Teardown stops and removes every container this manager started, newest
-// first, each Docker call bounded by CleanupTimeout. When a container
+// Teardown stops and removes every container this manager started, all at
+// once, each Docker call bounded by CleanupTimeout. When a container
 // survives, it stays owned together with the boundary, network and device
 // claims that confine it, so a later Teardown retries.
 func (m *Manager) Teardown(ctx context.Context) error {
@@ -643,35 +643,47 @@ func (m *Manager) Teardown(ctx context.Context) error {
 	return errors.Join(append(errs, m.releaseScenario(ctx))...)
 }
 
-// removeContainers stops and removes every container, keeping the ones it
-// could not remove, and returns the errors met and how many it kept.
+// removeContainers stops and removes every container, all at once, keeping
+// the ones it could not remove, and returns the errors met and how many it
+// kept.
 func (m *Manager) removeContainers(ctx context.Context) ([]error, int) {
 	m.mu.RLock()
 	containers := append([]container(nil), m.containers...)
 	m.mu.RUnlock()
 
-	var errs []error
+	errs := make([]error, len(containers))
+	removed := make([]bool, len(containers))
+	var wg sync.WaitGroup
+	for i, c := range containers {
+		wg.Go(func() { removed[i], errs[i] = m.removeContainer(ctx, c.id) })
+	}
+	wg.Wait()
 	var kept []container
-	for i := len(containers) - 1; i >= 0; i-- {
-		c := containers[i]
-		if c.id == "" {
-			continue
-		}
-		// A frozen container is thawed first, so it gets the stop's grace period
-		thawErr := m.thaw(ctx, c.id)
-		// A failed graceful stop is reported; the forced remove still runs
-		if err := m.cleanup(ctx, c.id, m.dep.Stop); err != nil {
-			errs = append(errs, err)
-		}
-		if err := m.cleanup(ctx, c.id, m.dep.Remove); err != nil {
-			errs = append(errs, err, thawErr)
-			kept = append([]container{c}, kept...)
+	for i, c := range containers {
+		if !removed[i] {
+			kept = append(kept, c)
 		}
 	}
 	m.mu.Lock()
 	m.containers = kept
 	m.mu.Unlock()
 	return errs, len(kept)
+}
+
+// removeContainer stops and removes container id, if any, and reports whether
+// it is gone.
+func (m *Manager) removeContainer(ctx context.Context, id string) (bool, error) {
+	if id == "" {
+		return true, nil
+	}
+	// A frozen container is thawed first, so it gets the stop's grace period
+	thawErr := m.thaw(ctx, id)
+	// A failed graceful stop is reported; the forced remove still runs
+	stopErr := m.cleanup(ctx, id, m.dep.Stop)
+	if err := m.cleanup(ctx, id, m.dep.Remove); err != nil {
+		return false, errors.Join(stopErr, err, thawErr)
+	}
+	return true, stopErr
 }
 
 // releaseScenario removes the boundary and network that confined the

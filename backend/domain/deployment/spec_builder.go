@@ -65,6 +65,8 @@ func (m *Manager) specFor(ctx context.Context, node schema.Node, nodes []schema.
 		return docker.ContainerSpec{}, fmt.Errorf("node %q: %w", node.Name, err)
 	}
 	applySecurity(&spec, node.Security, m.cfg.DefaultPidsLimit)
+	// An image that runs its own command may bring its own init
+	spec.Init = len(spec.Cmd) > 0 || len(spec.Entrypoint) > 0
 	return spec, nil
 }
 

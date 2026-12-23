@@ -1,6 +1,7 @@
 """Tests for the node assembly: builders, and a controller served over Modbus."""
 
 import json
+import signal
 import socket
 import threading
 import time
@@ -1140,14 +1141,16 @@ class _SteppedClock:
         self.now_ns = now_ns
         self.waits: list[int] = []
         self._limit = waits
+        self.stop: Callable[[], None] = lambda: None
 
     def monotonic_ns(self) -> int:
         return self.now_ns
 
-    def wait(self, timeout: float) -> bool:
+    def get(self, timeout: float) -> None:
         self.waits.append(round(timeout * 1e9))
         self.now_ns += round(timeout * 1e9)
-        return len(self.waits) > self._limit
+        if len(self.waits) > self._limit:
+            self.stop()
 
 
 _MS = 1_000_000
@@ -1165,7 +1168,8 @@ def _timed_runtime(clock: _SteppedClock, work_ms: list[int]) -> NodeRuntime:
     runtime._stepper = _TimedStepper()
     runtime._stepper.dt = 0.1
     runtime._bus = _FakeBus()  # type: ignore[assignment]
-    runtime._stop = clock  # type: ignore[assignment]
+    runtime._wake = clock  # type: ignore[assignment]
+    clock.stop = lambda: setattr(runtime, "_stopped", True)
     return runtime
 
 
@@ -1262,11 +1266,10 @@ def test_build_stack_rejects_a_non_positive_interval(raw: str) -> None:
 class _EarlyClock(_SteppedClock):
     """A clock whose first wait ends halfway through, as a wall-clock adjustment can cut it."""
 
-    def wait(self, timeout: float) -> bool:
+    def get(self, timeout: float) -> None:
         waited = round(timeout * 1e9)
         self.now_ns += waited // 2 if not self.waits else waited
         self.waits.append(waited)
-        return len(self.waits) > self._limit
 
 
 def test_sleep_until_resumes_a_wait_that_ended_early(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1538,3 +1541,18 @@ def test_build_stack_reads_goose_and_mms_identity() -> None:
     )
     assert isinstance(icd, GooseIcdStack)
     assert icd._identity == MmsIdentity(vendor="Acme", revision="3.2")
+
+
+def test_a_stop_signal_never_hangs_the_waiting_thread() -> None:
+    """A stop from a signal handler ends the wait it interrupts, whatever instant it lands on."""
+    previous = signal.getsignal(signal.SIGALRM)
+    try:
+        for i in range(2000):
+            runtime = NodeRuntime(load(json.dumps(_IDLE_JSON)))
+            signal.signal(signal.SIGALRM, lambda *_, r=runtime: r.stop())
+            signal.setitimer(signal.ITIMER_REAL, 1e-4 + i * 5e-8)
+            while not runtime._sleep_until(time.monotonic_ns() + 20_000):
+                pass
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
