@@ -50,6 +50,7 @@ import './VMImagesPage.css';
 import { errorMessage } from '../../format/errorMessage';
 import { useQueryFilters } from '../../hooks/useQueryFilters';
 import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
+import { useCopy } from '../../hooks/useCopy';
 import { useResource } from '../../hooks/useResource';
 import { useReturnFocus } from '../../hooks/useReturnFocus';
 import { NoMatches } from '../../features/lists/NoMatches';
@@ -124,6 +125,7 @@ function placeholder(file: File, name: string, verdict: Verdict | undefined): VM
  */
 export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProps) {
   const toast = useToast();
+  const copy = useCopy();
   const navigate = useNavigate();
   const { data: lib = null, setData: setLib, status, failure, stale, refreshing, reload } = useResource(load);
   // The filters live in the address, so a reload, Back or a shared link shows the same list.
@@ -294,18 +296,7 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
         label: 'Copy name',
         icon: CopyIcon,
         onSelect: () => {
-          void navigator.clipboard.writeText(i.name).then(
-            () => {
-              toast({ text: `Copied ${i.name}.` });
-            },
-            () => {
-              toast({
-                tone: 'danger',
-                text: 'Copying is blocked.',
-                detail: 'Select the name and press Ctrl+C.',
-              });
-            },
-          );
+          copy(i.name, `Copied ${i.name}.`, 'Select the name and press Ctrl+C.');
         },
       },
       { kind: 'separator' },

@@ -15,7 +15,7 @@ import { formatBytes } from '../../../format/bytes';
 import { ageCutoff, counted, olderThan, totalBytes, type AgeUnit } from '../runs';
 import type { ObservedRun, ScenarioRef } from '../types';
 import { RunList } from './DeleteRunsDialog';
-import { errorMessage } from '../../../format/errorMessage';
+import { useSubmit } from '../../../hooks/useSubmit';
 
 const CUSTOM = 'custom';
 
@@ -63,8 +63,7 @@ export function CleanUpRunsDialog({
   const [amountInvalid, setAmountInvalid] = useState(false);
   const [unit, setUnit] = useState<AgeUnit>('hours');
   const [scenario, setScenario] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, failure: error, run } = useSubmit();
   const [at] = useState(() => now ?? new Date());
   const validator = useFormValidator();
 
@@ -87,14 +86,7 @@ export function CleanUpRunsDialog({
       focusFirstError();
       return;
     }
-    setBusy(true);
-    setError('');
-    try {
-      await onConfirm(going);
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onConfirm(going));
   };
 
   return (

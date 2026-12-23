@@ -140,9 +140,9 @@ export function GitHubAccountSection() {
           busy={busy === 'verify'}
           onClick={() => {
             setBusy('verify');
-            void verify().then(() => {
+            void verify().then((ok) => {
               setBusy(null);
-              toast({ tone: 'success', text: `GitHub confirmed ${account.login}.` });
+              if (ok) toast({ tone: 'success', text: `GitHub confirmed ${account.login}.` });
             });
           }}
         />
@@ -174,8 +174,9 @@ export function GitHubAccountSection() {
                 busy={busy === 'disconnect'}
                 onClick={() => {
                   setBusy('disconnect');
-                  void disconnect().then(() => {
+                  void disconnect().then((ok) => {
                     setBusy(null);
+                    if (!ok) return;
                     setConfirming(false);
                     toast({ tone: 'info', text: `Disconnected ${account.login}.` });
                   });

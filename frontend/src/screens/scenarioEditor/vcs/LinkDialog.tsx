@@ -9,7 +9,7 @@ import type {
   RemoteSource,
   RepositoryBrowse,
 } from '../../../features/scenarios/dialogs/repositories';
-import { errorMessage } from '../../../format/errorMessage';
+import { useSubmit } from '../../../hooks/useSubmit';
 
 export type LinkDialogProps = {
   browse: RepositoryBrowse;
@@ -29,23 +29,14 @@ export function LinkDialog(props: LinkDialogProps) {
   const { browse, onCancel, onLinked } = props;
   const [local, setLocal] = useState<LocalSource>();
   const [remote, setRemote] = useState<RemoteSource>();
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string>();
+  const { busy, failure: refusal, run } = useSubmit();
   const ready = props.to === 'local' ? local !== undefined : remote !== undefined;
 
-  const link = async () => {
-    setBusy(true);
-    setRefusal(undefined);
-    try {
+  const link = () =>
+    run(async () => {
       if (props.to === 'local' && local) await props.onLink(local);
       if (props.to === 'github' && remote) await props.onLink(remote);
-      onLinked();
-    } catch (e) {
-      setRefusal(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+    }, onLinked);
 
   return (
     <Dialog

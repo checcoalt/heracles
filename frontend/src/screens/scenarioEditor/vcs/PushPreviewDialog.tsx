@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Button, Dialog, RelativeTime } from '../../../components';
+import { Banner, Button, Dialog, RelativeTime } from '../../../components';
 import type { VcsCommit } from './types';
 import './VersionControlPanel.css';
 import { count } from '../../../format/plural';
+import { useSubmit } from '../../../hooks/useSubmit';
 
 export interface PushPreviewDialogProps {
   /** "owner/name". */
@@ -17,7 +17,7 @@ export interface PushPreviewDialogProps {
 
 /** What a push will send, before it sends it: the destination and every commit, newest first. */
 export function PushPreviewDialog({ repository, branch, commits, onCancel, onPush }: PushPreviewDialogProps) {
-  const [busy, setBusy] = useState(false);
+  const { busy, failure, run } = useSubmit();
   const label = `Push ${count(commits.length, 'commit')}`;
   return (
     <Dialog
@@ -29,20 +29,15 @@ export function PushPreviewDialog({ repository, branch, commits, onCancel, onPus
       footer={(close) => (
         <>
           <Button label="Cancel" onClick={close} />
-          <Button
-            label={label}
-            variant="primary"
-            busy={busy}
-            onClick={() => {
-              setBusy(true);
-              void Promise.resolve(onPush()).finally(() => {
-                setBusy(false);
-              });
-            }}
-          />
+          <Button label={label} variant="primary" busy={busy} onClick={() => void run(onPush)} />
         </>
       )}
     >
+      {failure && (
+        <Banner tone="danger" live title="Nothing was pushed.">
+          {failure}
+        </Banner>
+      )}
       <p>
         To <span className="sc-vcs__mono">{repository}</span>, branch{' '}
         <span className="sc-vcs__mono">{branch}</span>. Nothing on GitHub is overwritten: if the branch moved

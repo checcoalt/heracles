@@ -204,7 +204,8 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
   `management.upload_chunk_bytes` and `management.max_file_bytes`, plus 64 KiB. A WebSocket close
   reason is cut to 123 bytes.
 - **Host resources.** None directly: every host effect goes through the orchestration services. The
-  static site reads files under `paths.frontend_dist_dir`.
+  static site reads files under `paths.frontend_dist_dir`, which a browser keeps when they are named
+  after their content (`/assets/`) and asks about again at every visit otherwise.
 - **Security.** The API has no authentication, and its reads carry the scenario's secrets: keep
   `server.address` on loopback or a trusted network. The WebSocket origin check stops a foreign page in
   the operator's browser, not a client that reaches the port. While the GitHub integration is

@@ -19,10 +19,10 @@ export interface GitHubApi {
   signIn: (then?: () => void) => void;
   /** Cancels the attempt in progress. */
   cancel: () => void;
-  /** Forgets the credentials on this machine; the authorization stays on GitHub. */
-  disconnect: () => Promise<void>;
-  /** Asks GitHub to confirm the account again. */
-  verify: () => Promise<void>;
+  /** Forgets the credentials on this machine; the authorization stays on GitHub. True when it did. */
+  disconnect: () => Promise<boolean>;
+  /** Asks GitHub to confirm the account again; true when it did. */
+  verify: () => Promise<boolean>;
 }
 
 const Ctx = createContext<GitHubApi | null>(null);
@@ -92,14 +92,16 @@ export function GitHubProvider({ calls, initial = UNREAD, children }: GitHubProv
     [toast],
   );
 
-  /** Runs a call and applies its session; a failure is reported, the held session stays. */
+  /** Runs a call and applies its session; a failure is reported, and answers false. */
   const run = useCallback(
     async (step: () => Promise<SessionSnapshot>) => {
       try {
         apply(await step());
+        return true;
       } catch (e) {
         if (held.current) toast({ tone: 'danger', text: 'GitHub did not answer.', detail: errorMessage(e) });
         else setFailure(errorMessage(e));
+        return false;
       }
     },
     [apply, toast],

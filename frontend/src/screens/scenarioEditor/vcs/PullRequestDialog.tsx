@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Banner, Button, Dialog, Skeleton, TextField, Textarea, focusFirstError } from '../../../components';
 import { errorMessage } from '../../../format/errorMessage';
 import { count } from '../../../format/plural';
+import { useSubmit } from '../../../hooks/useSubmit';
 import type { PullRequestPreview, PullRequestResult } from './types';
 import './VersionControlPanel.css';
 
@@ -30,11 +31,12 @@ const TITLE_REQUIRED = 'Write a title that says what the pull request proposes.'
  */
 export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDialogProps) {
   const [preview, setPreview] = useState<PullRequestPreview>();
-  const [failure, setFailure] = useState<string>();
+  const [unread, setUnread] = useState<string>();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [titleError, setTitleError] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const { busy, failure: refused, run } = useSubmit();
+  const failure = refused ?? unread;
 
   useEffect(() => {
     let live = true;
@@ -47,7 +49,7 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
         setBody(p.body);
       })
       .catch((e: unknown) => {
-        if (live) setFailure(errorMessage(e));
+        if (live) setUnread(errorMessage(e));
       });
     return () => {
       live = false;
@@ -61,15 +63,9 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
       focusFirstError();
       return;
     }
-    setBusy(true);
-    setFailure(undefined);
-    try {
+    await run(async () => {
       onOpened(await calls.create(preview.confirm, { title: title.trim(), body }));
-    } catch (e) {
-      setFailure(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const blocked =

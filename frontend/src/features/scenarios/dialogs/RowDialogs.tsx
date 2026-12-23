@@ -21,7 +21,8 @@ import { LoadFailed } from '../../loading/LoadFailed';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
 import { useNameAndId } from './identity';
 import './dialogs.css';
-import { errorMessage } from '../../../format/errorMessage';
+import { useCopy } from '../../../hooks/useCopy';
+import { useSubmit } from '../../../hooks/useSubmit';
 import { NameAndIdFields } from './NameAndIdFields';
 
 interface RowDialogProps {
@@ -45,19 +46,11 @@ export function EditDetailsDialog({
   const { name } = scenario;
   const [description, setDescription] = useState(scenario.description ?? '');
   const [icon, setIcon] = useState(iconId);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
   const dirty = description !== (scenario.description ?? '') || icon !== iconId;
 
   const save = async () => {
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onSaved({ name, description, icon });
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onSaved({ name, description, icon }));
   };
 
   return (
@@ -116,21 +109,13 @@ export function DuplicateDialog({
   onDuplicated: (v: { id: string; name: string }) => Promise<void>;
 }) {
   const ident = useNameAndId(taken, `${scenario.name} copy`);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
   const submit = async () => {
     if (!ident.validate()) {
       focusFirstError();
       return;
     }
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onDuplicated({ id: ident.id, name: ident.name.trim() });
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onDuplicated({ id: ident.id, name: ident.name.trim() }));
   };
   return (
     <Dialog
@@ -172,18 +157,10 @@ export function ExportDialog({
   onExported: (file: string, includeSecrets: boolean) => Promise<void>;
 }) {
   const [secrets, setSecrets] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
   const file = `${scenario.id}.tar.gz`;
   const submit = async () => {
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onExported(file, secrets);
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onExported(file, secrets));
   };
   return (
     <Dialog
@@ -247,25 +224,20 @@ export function DeleteDialog({
   const risks = removal?.risks ?? null;
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [refused, setFailure] = useState<string>();
-  const failure = refused ?? check.stale?.reason ?? check.failure;
-  const [releasing, setReleasing] = useState(false);
+  const { busy, failure: refused, run } = useSubmit();
+  const releasing = useSubmit();
+  const failure = refused ?? releasing.failure ?? check.stale?.reason ?? check.failure;
 
   const release = async (sessions: NonNullable<Removal['release']>) => {
     if (!onRelease) return;
-    setReleasing(true);
-    setFailure(undefined);
-    try {
-      await onRelease(sessions);
-      // What was inspected no longer holds: nothing can be deleted until the new check answers.
-      check.setData(undefined);
-      check.reload();
-    } catch (e) {
-      setFailure(errorMessage(e));
-    } finally {
-      setReleasing(false);
-    }
+    await releasing.run(
+      () => onRelease(sessions),
+      () => {
+        // What was inspected no longer holds: nothing can be deleted until the new check answers.
+        check.setData(undefined);
+        check.reload();
+      },
+    );
   };
 
   const running = ['starting', 'running', 'pausing', 'paused'].includes(scenario.phase);
@@ -276,14 +248,7 @@ export function DeleteDialog({
       return;
     }
     if (!removal) return;
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onDeleted(removal);
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onDeleted(removal));
   };
   return (
     <Dialog
@@ -328,7 +293,7 @@ export function DeleteDialog({
                 <Button
                   label="Release"
                   size="sm"
-                  busy={releasing}
+                  busy={releasing.busy}
                   onClick={() => {
                     if (removal.release) void release(removal.release);
                   }}
@@ -373,17 +338,9 @@ export function StopDialog({
   scenario,
   onStopped,
 }: RowDialogProps & { onStopped: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
   const submit = async () => {
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onStopped();
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onStopped());
   };
   return (
     <Dialog
@@ -420,15 +377,14 @@ export function LogDrawer({
   scenario,
   load,
   onDownload,
-  onCopied,
 }: RowDialogProps & {
   /** Reads a scenario's log of its latest build or deploy; undefined before the first. */
   load: (id: string) => Promise<DeployLog | undefined>;
   /** Saves the log as the backend wrote it. */
   onDownload: (log: DeployLog) => void;
-  onCopied: () => void;
 }) {
   const { id } = scenario;
+  const copy = useCopy();
   const read = useCallback(() => load(id), [load, id]);
   const log = useResource(read);
   const data = log.data;
@@ -445,9 +401,8 @@ export function LogDrawer({
             icon={CopyIcon}
             {...(data ? {} : { disabledReason: 'There is no log to copy.' })}
             onClick={() => {
-              if (!data) return;
-              void navigator.clipboard.writeText(logText(data.lines));
-              onCopied();
+              if (data)
+                copy(logText(data.lines), 'Copied the deploy log.', 'Select the lines and press Ctrl+C.');
             }}
           />
           <Button

@@ -1,9 +1,8 @@
-import { useState } from 'react';
 import { Banner, Button, Dialog } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
 import { counted, startedText, totalBytes } from '../runs';
 import type { ObservedRun } from '../types';
-import { errorMessage } from '../../../format/errorMessage';
+import { useSubmit } from '../../../hooks/useSubmit';
 
 /** How many runs a list names before it says "and N more". */
 const LISTED = 5;
@@ -42,21 +41,13 @@ export function RunList({ runs, nameOf }: { runs: readonly ObservedRun[]; nameOf
  * the reason and deletes the rest, so a mixed selection never fails as a whole.
  */
 export function DeleteRunsDialog({ open, onClose, runs, nameOf, onConfirm }: DeleteRunsDialogProps) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, failure: error, run } = useSubmit();
   const deletable = runs.filter((r) => !r.inProgress);
   const kept = runs.filter((r) => r.inProgress);
   const what = counted(deletable.length, 'run');
 
   const confirm = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      await onConfirm(deletable);
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onConfirm(deletable));
   };
 
   return (

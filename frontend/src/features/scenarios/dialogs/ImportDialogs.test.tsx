@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../../components';
@@ -20,6 +20,7 @@ function spied(): ImportCalls {
     ...calls,
     importLocal: vi.fn(() => Promise.resolve()),
     importGitHub: vi.fn(() => Promise.resolve()),
+    archiveLimit: () => Promise.resolve(1024),
     importArchive: vi.fn(() => Promise.resolve()),
     restore: vi.fn(() => Promise.resolve()),
   };
@@ -62,6 +63,53 @@ describe('ImportRepositoryDialog', () => {
       undefined,
     );
     expect(onImported).toHaveBeenCalledWith({ id: 'swat-stage2', name: 'swat-stage2', replaced: false });
+  });
+
+  it('imports from the branch chosen last, however late an older one answers', async () => {
+    const calls = spied();
+    const answers = new Map<string, (paths: string[]) => void>();
+    calls.browse = {
+      ...calls.browse,
+      inspectLocal: () =>
+        Promise.resolve({ path: '/labs', head: 'main', branches: ['main', 'slow', 'fast'] }),
+      localScenarios: (_key, branch) =>
+        new Promise((r) => {
+          answers.set(branch, (paths) => {
+            r({ paths, truncated: false });
+          });
+        }),
+    };
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={vi.fn()}
+      />,
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Repository path' }), '/labs');
+    await userEvent.click(dialog.getByRole('button', { name: 'Find scenarios' }));
+    const branch = await dialog.findByRole('combobox', { name: 'Branch' });
+    await userEvent.selectOptions(branch, 'slow');
+    await userEvent.selectOptions(branch, 'fast');
+    act(() => {
+      answers.get('fast')?.(['new']);
+    });
+    await dialog.findByText(/^1 on fast/);
+    await act(async () => {
+      answers.get('slow')?.(['old']);
+      answers.get('main')?.(['older']);
+      await Promise.resolve();
+    });
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+    expect(calls.importLocal).toHaveBeenCalledWith(
+      { path: '/labs', branch: 'fast', scenarioPath: 'new' },
+      'new',
+      undefined,
+    );
   });
 
   it('says when the branch holds no scenario', async () => {
@@ -166,6 +214,24 @@ describe('ImportGitHubDialog', () => {
     );
   });
 
+  it('says what is missing when no scenario is chosen', async () => {
+    const calls = spied();
+    wrap(
+      <ImportGitHubDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={vi.fn()}
+        signedIn
+      />,
+    );
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Import' }));
+    expect(screen.getByText('Find the repository and pick a scenario first.')).toBeTruthy();
+    expect(calls.importGitHub).not.toHaveBeenCalled();
+  });
+
   it('asks to connect an account first', () => {
     const onSignIn = vi.fn();
     wrap(
@@ -195,6 +261,15 @@ describe('ImportArchiveDialog', () => {
     expect(within(dialog).getByText('swat-stage1 is already a scenario. Choose another id.')).toBeTruthy();
     expect(within(dialog).queryByRole('radio', { name: /Replace/ })).toBeNull();
     expect(calls.importArchive).not.toHaveBeenCalled();
+  });
+
+  it('refuses an archive larger than the backend takes', async () => {
+    const calls = spied();
+    wrap(<ImportArchiveDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByText(/up to 1.0 KiB/);
+    await userEvent.upload(dialog.getByLabelText('Archive'), new File(['x'.repeat(2048)], 'big.tar.gz'));
+    expect(dialog.getByText(/the limit is 1.0 KiB/)).toBeTruthy();
   });
 
   it('uploads the archive under the id suggested by its name', async () => {

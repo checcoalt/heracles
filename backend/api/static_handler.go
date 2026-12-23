@@ -63,6 +63,14 @@ func NewStaticSiteHandler(dir string, logger *slog.Logger) (string, http.Handler
 			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 			return
 		}
+		// A build names the files under assets/ after their content; every other
+		// one keeps its name, so the browser asks whether it changed. An error
+		// answer drops the header.
+		if strings.HasPrefix(clean, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		fileServer.ServeHTTP(w, r)
 	})
 }

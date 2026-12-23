@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Banner, Button, Dialog, focusFirstError, IconPicker, Textarea } from '../../../components';
 import { useNameAndId } from './identity';
-import { errorMessage } from '../../../format/errorMessage';
+import { useSubmit } from '../../../hooks/useSubmit';
 import { NameAndIdFields } from './NameAndIdFields';
 
 export interface NewScenarioDialogProps {
@@ -22,24 +22,15 @@ export function NewScenarioDialog({ open, onClose, taken, onCreated }: NewScenar
   const ident = useNameAndId(taken);
   const [description, setDescription] = useState('');
   const [icon, setIcon] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
   const dirty = ident.name !== '' || description !== '' || icon !== '';
 
   const submit = async () => {
-    setFailure(undefined);
     if (!ident.validate()) {
       focusFirstError();
       return;
     }
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onCreated({ id: ident.id, name: ident.name.trim(), description, icon });
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onCreated({ id: ident.id, name: ident.name.trim(), description, icon }));
   };
 
   return (

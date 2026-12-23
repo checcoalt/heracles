@@ -1,6 +1,6 @@
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import type { ImportCalls, Replacement } from '../features/scenarios/dialogs/repositories';
-import { managementClient, vcsClient } from './client';
+import { controlClient, managementClient, vcsClient } from './client';
 import { call } from './errors';
 import { withSession } from './github';
 import { uploadFile } from './upload';
@@ -13,6 +13,11 @@ function replacement(r: Replacement | undefined) {
 
 /** The calls of the Scenarios page's import dialogs. */
 export const importsApi: ImportCalls = {
+  archiveLimit: () =>
+    call(
+      async () =>
+        Number((await controlClient.getConfig({})).running?.management?.importMaxBytes) || undefined,
+    ),
   importArchive: (file, id, progress, signal) =>
     uploadFile({ case: 'scenarioImport', value: { scenarioId: id } }, file, progress, signal),
   importLocal: (from, id, replace) =>

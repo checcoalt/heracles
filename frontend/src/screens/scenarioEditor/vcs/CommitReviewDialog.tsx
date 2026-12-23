@@ -4,6 +4,7 @@ import type { CommitResult, Preparation } from './types';
 import { CHANGE_KIND } from './vcsText';
 import './VersionControlPanel.css';
 import { count } from '../../../format/plural';
+import { useSubmit } from '../../../hooks/useSubmit';
 
 export interface CommitReviewDialogProps {
   preparation: Preparation;
@@ -39,7 +40,7 @@ export function CommitReviewDialog({
   const [message, setMessage] = useState(initialMessage);
   const [error, setError] = useState<string>();
   const [selected, setSelected] = useState(preparation.changes[0]?.path);
-  const [busy, setBusy] = useState(false);
+  const { busy, failure, run } = useSubmit();
   const [staleFor, setStaleFor] = useState<string>();
   const stale = staleFor === preparation.id;
   const n = preparation.changes.length;
@@ -52,14 +53,11 @@ export function CommitReviewDialog({
       document.getElementById(fieldId)?.focus();
       return;
     }
-    setBusy(true);
-    try {
+    await run(async () => {
       const result = await onCommit(preparation.id, message.trim());
       if (result === 'stale') setStaleFor(preparation.id);
       else onCommitted();
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   return (
@@ -93,6 +91,11 @@ export function CommitReviewDialog({
       {preparation.includeSecrets && (
         <Banner tone="warning" title="This commit holds secrets in clear">
           Anyone who can read the repository can read them, also after a later commit removes them.
+        </Banner>
+      )}
+      {failure && (
+        <Banner tone="danger" live title="Nothing was committed.">
+          {failure}
         </Banner>
       )}
       {stale && (

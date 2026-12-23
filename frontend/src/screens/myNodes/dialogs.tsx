@@ -12,7 +12,7 @@ import {
 import { idFromName } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType } from '../../features/nodeTypes/types';
 import { LoadFailedNotice } from '../../features/loading/LoadFailed';
-import { errorMessage } from '../../format/errorMessage';
+import { useSubmit } from '../../hooks/useSubmit';
 import { useResource } from '../../hooks/useResource';
 
 // The backend's rule for the id of an authored type.
@@ -32,17 +32,9 @@ export function DeleteNodeTypeDialog({
   /** Deletes the type; a rejection is shown in the dialog. */
   onDeleted: () => Promise<void>;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
   const submit = async () => {
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onDeleted();
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onDeleted());
   };
   const disk = type.vm ? ` The disk ${type.vm.disk} stays in VM images.` : '';
   return (
@@ -99,8 +91,7 @@ export function DuplicateNodeTypeDialog({
   const [id, setId] = useState(initialId);
   const [idEdited, setIdEdited] = useState(false);
   const [shown, setShown] = useState({ name: false, id: false });
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
   const dirty = name !== initialName || id !== initialId;
   const nameError = name.trim() ? undefined : 'Enter a name.';
   const idProblem = idError(id, taken);
@@ -110,14 +101,7 @@ export function DuplicateNodeTypeDialog({
       focusFirstError();
       return;
     }
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onDuplicated({ id, name: name.trim() });
-    } catch (e) {
-      setFailure(errorMessage(e));
-      setBusy(false);
-    }
+    await run(() => onDuplicated({ id, name: name.trim() }));
   };
   return (
     <Dialog

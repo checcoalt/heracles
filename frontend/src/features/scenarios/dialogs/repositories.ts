@@ -87,6 +87,8 @@ export interface TrashedScenario {
 
 /** The calls of the import dialogs of the Scenarios page. */
 export interface ImportCalls {
+  /** The largest archive the backend takes (management.import_max_bytes). */
+  archiveLimit: () => Promise<number | undefined>;
   /** Uploads an exported archive as a new scenario; the signal cancels it. */
   importArchive: (
     file: File,

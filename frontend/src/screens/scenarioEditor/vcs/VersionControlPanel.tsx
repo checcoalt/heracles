@@ -673,11 +673,11 @@ export function VersionControlPanel({
             setPushing(false);
           }}
           onPush={async () => {
-            if (await attempt(onPush, 'Could not push.'))
-              toast({
-                tone: 'success',
-                text: `Pushed ${count(unpushed.length, 'commit')} to ${remote.repository}`,
-              });
+            await onPush();
+            toast({
+              tone: 'success',
+              text: `Pushed ${count(unpushed.length, 'commit')} to ${remote.repository}`,
+            });
             setPushing(false);
           }}
         />

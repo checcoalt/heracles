@@ -49,6 +49,9 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
   const [error, setError] = useState<string>();
   const [listError, setListError] = useState<string>();
 
+  // The newest question to the backend: the answer to an older one is dropped.
+  const asked = useRef(0);
+
   // The latest callback, so a parent that passes a new one each render does not re-report.
   const report = useRef(onChange);
   useEffect(() => {
@@ -62,16 +65,19 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
 
   /** Lists the scenarios of one branch and picks the first. */
   const list = async (key: string, b: string) => {
+    const mine = ++asked.current;
     setPaths(undefined);
+    setScenarioPath('');
     setListError(undefined);
     try {
       const p = await scenarios(key, b);
+      if (mine !== asked.current) return;
       setPaths(p);
       setScenarioPath(p.paths[0] ?? (mode === 'link' ? '.' : ''));
       if (p.paths.length === 0 && mode === 'import')
         setListError(`No scenario on ${b}: no folder holds src/scenario.yaml. Check the branch.`);
     } catch (e) {
-      setListError(errorMessage(e));
+      if (mine === asked.current) setListError(errorMessage(e));
     }
   };
 
@@ -80,14 +86,16 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
     const p = problem(text);
     setError(p);
     if (p) return;
+    const mine = ++asked.current;
     setLooking(true);
     try {
       const r = await inspect(text.trim());
+      if (mine !== asked.current) return;
       setFound(r);
       setBranch(r.start);
       if (r.start) await list(r.key, r.start);
     } catch (e) {
-      setError(errorMessage(e));
+      if (mine === asked.current) setError(errorMessage(e));
     } finally {
       setLooking(false);
     }
@@ -115,6 +123,7 @@ function SourceFields({ mode, repository, problem, inspect, scenarios, onChange 
           hint={repository.hint}
           error={error}
           onChange={(e) => {
+            asked.current += 1;
             setText(e.target.value);
             setFound(undefined);
           }}

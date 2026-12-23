@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { Banner, Button, Dialog, focusFirstError } from '../../components';
 import { idFromName, useNameAndId } from '../../features/scenarios/dialogs/identity';
+import { useSubmit } from '../../hooks/useSubmit';
 import { freeScenario } from './catalog';
 import type { TutorialTemplate } from './types';
 import { NameAndIdFields } from '../../features/scenarios/dialogs/NameAndIdFields';
@@ -26,24 +26,19 @@ export function TryItDialog({ open, onClose, template, taken, create, onCreated 
   // The id the name suggests, so the proposed name and id always agree.
   const free = freeScenario(template.name, idFromName(template.name), taken);
   const ident = useNameAndId(taken, free.name);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
 
   const submit = async () => {
-    setFailure(undefined);
     if (!ident.validate()) {
       focusFirstError();
       return;
     }
-    setBusy(true);
-    try {
-      await create({ id: ident.id, name: ident.name.trim(), templateId: template.id });
-      onCreated(ident.id);
-    } catch (e) {
-      setFailure(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
+    await run(
+      () => create({ id: ident.id, name: ident.name.trim(), templateId: template.id }),
+      () => {
+        onCreated(ident.id);
+      },
+    );
   };
 
   return (

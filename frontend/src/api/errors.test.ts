@@ -14,13 +14,18 @@ describe('toApiError', () => {
   });
 
   it('reads a backend that is down, and a fetch that never left, as unreachable', () => {
-    const down = toApiError(new ConnectError('upstream', Code.Unavailable));
+    const down = toApiError(new ConnectError('HTTP 502', Code.Unavailable));
     expect(down.failure).toBe('unreachable');
     expect(down.message).toBe('The Heracles backend is not reachable.');
     const offline = toApiError(
       new ConnectError('Failed to fetch', Code.Unknown, undefined, undefined, new TypeError('x')),
     );
     expect(offline.failure).toBe('unreachable');
+  });
+
+  it('keeps the reason of a backend that could not reach another service', () => {
+    const e = toApiError(new ConnectError('GitHub did not answer within 10s', Code.Unavailable));
+    expect(e.message).toBe('GitHub did not answer within 10s');
   });
 
   it('wraps anything else and leaves an ApiError as it is', () => {

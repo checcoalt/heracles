@@ -9,6 +9,7 @@ import {
   focusFirstError,
 } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
+import { useSubmit } from '../../../hooks/useSubmit';
 import { SnapshotIcon, SpinnerIcon } from '../../../icons';
 import { newestFirst, nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
 import './dialogs.css';
@@ -62,8 +63,7 @@ export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDia
   const [typed, setTyped] = useState<string>();
   const name = typed ?? nextSnapshotName(snapshots ?? []);
   const [touched, setTouched] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run, clear } = useSubmit();
   const error = failure ?? (touched ? snapshotNameError(name) : undefined);
   const existing = snapshots?.find((s) => s.name === name);
 
@@ -73,14 +73,7 @@ export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDia
       focusFirstError();
       return;
     }
-    setBusy(true);
-    try {
-      await onTake(name);
-      onClose();
-    } catch (e) {
-      setFailure(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
+    await run(() => onTake(name), onClose);
   };
 
   return (
@@ -113,7 +106,7 @@ export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDia
         value={name}
         onChange={(e) => {
           setTyped(e.target.value.trim());
-          setFailure(undefined);
+          clear();
         }}
         onBlur={() => {
           setTouched(true);
@@ -140,18 +133,10 @@ export function RestoreDialog({ node, snapshots, onRestore, onTakeSnapshot, onCl
   const list = snapshots ? newestFirst(snapshots) : undefined;
   const [chosen, setChosen] = useState<string>();
   const value = chosen ?? list?.[0]?.name ?? '';
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { busy, failure, run } = useSubmit();
 
   const restore = async () => {
-    setBusy(true);
-    try {
-      await onRestore(value);
-      onClose();
-    } catch (e) {
-      setFailure(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
+    await run(() => onRestore(value), onClose);
   };
 
   const empty = list?.length === 0;

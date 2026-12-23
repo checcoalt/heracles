@@ -15,13 +15,13 @@ import {
   TableOfContents,
   TextField,
   useCurrentHeading,
-  useToast,
   type SearchResultGroup,
 } from '../../components';
 import { CloseIcon, CopyIcon, DocsIcon, ExternalIcon, SearchIcon } from '../../icons';
 import type { GuideIndex, GuidePageBody, GuidePageMeta, SearchSection } from '../../../build/guide/types';
 import { hitCount, searchGuide, MIN_QUERY } from './search';
 import './DocsPage.css';
+import { useCopy } from '../../hooks/useCopy';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { savedSingleKeyShortcuts } from '../../hooks/useSingleKeyShortcuts';
 import { NoMatches } from '../../features/lists/NoMatches';
@@ -152,7 +152,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
   const slug = (params['*'] ?? params.slug ?? '').replace(/\/+$/, '') || undefined;
   const { hash } = useLocation();
   const navigate = useNavigate();
-  const toast = useToast();
+  const copy = useCopy();
   const rootRef = useRef<HTMLDivElement>(null);
   const [layout, measureRoot] = useLayout();
 
@@ -560,18 +560,7 @@ export function DocsPage({ guide, loadPage, loadSearch, webLink = true }: DocsPa
               variant="ghost"
               icon={CopyIcon}
               onClick={() => {
-                navigator.clipboard.writeText(window.location.href).then(
-                  () => {
-                    toast({ tone: 'success', text: 'Link copied.' });
-                  },
-                  () => {
-                    toast({
-                      tone: 'danger',
-                      text: 'Copying is blocked.',
-                      detail: 'Copy the address from the browser bar.',
-                    });
-                  },
-                );
+                copy(window.location.href, 'Link copied.', 'Copy the address from the browser bar.');
               }}
             />
             {webLink && (

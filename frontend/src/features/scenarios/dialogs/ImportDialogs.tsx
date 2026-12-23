@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -12,6 +12,7 @@ import {
 } from '../../../components';
 import { errorMessage } from '../../../format/errorMessage';
 import { useResource } from '../../../hooks/useResource';
+import { useSubmit } from '../../../hooks/useSubmit';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
 import { GitHubRepositoryFields, LocalRepositoryFields } from './RepositoryFields';
 import {
@@ -192,31 +193,6 @@ function Failure({ text, what }: { text: string | undefined; what: string }) {
   ) : null;
 }
 
-/**
- * Runs an import with the dialog busy, then reports it; a refusal stays in the dialog with the
- * backend's reason.
- */
-function useImporting() {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  return {
-    busy,
-    failure,
-    run: async (work: () => Promise<void>, done: () => void) => {
-      setBusy(true);
-      setFailure(undefined);
-      try {
-        await work();
-        done();
-      } catch (e) {
-        setFailure(errorMessage(e));
-      } finally {
-        setBusy(false);
-      }
-    },
-  };
-}
-
 /** The archive's name without its extension. */
 const archiveName = (file: File) => file.name.replace(/\.(tar\.gz|tgz)$/i, '');
 
@@ -245,8 +221,9 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string>();
   const [progress, setProgress] = useState<number>();
+  const { data: limit } = useResource(calls.archiveLimit);
   const imp = useImportId(taken);
-  const importing = useImporting();
+  const importing = useSubmit();
   // An upload stops when the dialog goes away, so nothing keeps sending in the background.
   const nextSignal = useCancelOnLeave();
 
@@ -287,7 +264,7 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
       <FileDrop
         label="Archive"
         accept={['.tar.gz', '.tgz']}
-        maxBytes={512 * 1024 * 1024}
+        {...(limit === undefined ? {} : { maxBytes: limit })}
         file={file}
         error={fileError}
         {...(progress === undefined ? {} : { progress })}
@@ -302,35 +279,54 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
   );
 }
 
-/** Import from a Git repository on the backend's machine: path and branch, then the scenario in it. */
-export function ImportRepositoryDialog({
+/** What the two imports from a repository differ in. */
+interface FromRepositoryProps<S> extends Omit<ImportProps, 'calls'>, ReplaceProps {
+  title: string;
+  size?: 'lg';
+  busyNote: string;
+  /** The repository's own name, for a scenario that is its root folder. */
+  repositoryName: (source: S) => string;
+  importFrom: (source: S, id: string, replacement: Replacement | undefined) => Promise<void>;
+  /** The fields that choose the source. */
+  fields: (onChange: (source: S | undefined) => void) => ReactNode;
+  /** What must come first, instead of the form. */
+  gate?: ReactNode;
+}
+
+/** An import from a repository: a source, then the id, replacing the scenario of that id if asked. */
+function FromRepositoryDialog<S extends { scenarioPath: string }>({
   open,
   onClose,
   taken,
   onImported,
-  calls,
   inspect,
-}: ImportProps & ReplaceProps) {
-  const [source, setSource] = useState<LocalSource>();
+  title,
+  size,
+  busyNote,
+  repositoryName,
+  importFrom,
+  fields,
+  gate,
+}: FromRepositoryProps<S>) {
+  const [source, setSource] = useState<S>();
   const [sourceError, setSourceError] = useState<string>();
   const imp = useImportId(taken, inspect);
-  const importing = useImporting();
+  const importing = useSubmit();
 
-  const pick = (s: LocalSource | undefined) => {
+  const pick = (s: S | undefined) => {
     setSource(s);
     setSourceError(undefined);
-    if (s) imp.suggest(scenarioName(s.scenarioPath, s.path.split('/').pop() ?? ''));
+    if (s) imp.suggest(scenarioName(s.scenarioPath, repositoryName(s)));
   };
   const submit = async () => {
-    const missing = source ? undefined : 'Find the repository and pick a scenario first.';
-    setSourceError(missing);
+    setSourceError(source ? undefined : 'Find the repository and pick a scenario first.');
     if (!imp.validate() || !source) {
       focusFirstError();
       return;
     }
     const replacement = imp.replacement();
     await importing.run(
-      () => calls.importLocal(source, imp.id, replacement),
+      () => importFrom(source, imp.id, replacement),
       () => {
         onImported({
           id: imp.id,
@@ -345,93 +341,78 @@ export function ImportRepositoryDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Import from a Git repository"
+      title={title}
+      {...(size && { size })}
       dirty={source !== undefined}
       busy={importing.busy}
-      busyNote="Copying the scenario and its history out of the repository."
-      footer={footer(importing.busy, imp, () => void submit())}
+      busyNote={busyNote}
+      footer={
+        gate
+          ? (close) => <Button label="Cancel" variant="ghost" onClick={close} />
+          : footer(importing.busy, imp, () => void submit())
+      }
     >
-      <Failure text={importing.failure} what="import" />
-      {sourceError && (
-        <Banner tone="warning" live title="No scenario chosen yet.">
-          {sourceError}
-        </Banner>
+      {gate ?? (
+        <>
+          <Failure text={importing.failure} what="import" />
+          {sourceError && (
+            <Banner tone="warning" live title="No scenario chosen yet.">
+              {sourceError}
+            </Banner>
+          )}
+          {fields(pick)}
+          {source && <ImportIdField imp={imp} />}
+        </>
       )}
-      <LocalRepositoryFields mode="import" browse={calls.browse} onChange={pick} />
-      {source && <ImportIdField imp={imp} />}
     </Dialog>
+  );
+}
+
+/** Import from a Git repository on the backend's machine: path and branch, then the scenario in it. */
+export function ImportRepositoryDialog({ calls, ...props }: ImportProps & ReplaceProps) {
+  return (
+    <FromRepositoryDialog<LocalSource>
+      {...props}
+      title="Import from a Git repository"
+      busyNote="Copying the scenario and its history out of the repository."
+      repositoryName={(s) => s.path.split('/').pop() ?? ''}
+      importFrom={calls.importLocal}
+      fields={(onChange) => <LocalRepositoryFields mode="import" browse={calls.browse} onChange={onChange} />}
+    />
   );
 }
 
 /** Import from GitHub: a repository the account can read, a branch, then the scenario. */
 export function ImportGitHubDialog({
-  open,
-  onClose,
-  taken,
-  onImported,
   calls,
-  inspect,
   signedIn,
   onSignIn,
+  ...props
 }: ImportProps & ReplaceProps & { signedIn: boolean; onSignIn?: () => void }) {
-  const [source, setSource] = useState<RemoteSource>();
-  const imp = useImportId(taken, inspect);
-  const importing = useImporting();
-
-  const pick = (s: RemoteSource | undefined) => {
-    setSource(s);
-    if (s) imp.suggest(scenarioName(s.scenarioPath, s.name));
-  };
-  const submit = async () => {
-    if (!imp.validate() || !source) {
-      focusFirstError();
-      return;
-    }
-    const replacement = imp.replacement();
-    await importing.run(
-      () => calls.importGitHub(source, imp.id, replacement),
-      () => {
-        onImported({
-          id: imp.id,
-          name: scenarioName(source.scenarioPath, imp.id),
-          replaced: replacement !== undefined,
-        });
-      },
-    );
-  };
-
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
+    <FromRepositoryDialog<RemoteSource>
+      {...props}
       title="Import from GitHub"
       size="lg"
-      dirty={source !== undefined}
-      busy={importing.busy}
       busyNote="Fetching the branch's history and copying the scenario."
-      footer={
-        signedIn
-          ? footer(importing.busy, imp, () => void submit())
-          : (close) => <Button label="Cancel" variant="ghost" onClick={close} />
-      }
-    >
-      {!signedIn ? (
-        <Banner
-          tone="info"
-          title="Connect a GitHub account first"
-          actions={<Button label="Connect GitHub account" variant="primary" onClick={onSignIn} />}
-        >
-          Heracles reads repositories once you sign in with its GitHub App. It reads the repositories you
-          grant it, nothing else.
-        </Banner>
-      ) : (
-        <>
-          <Failure text={importing.failure} what="import" />
-          <GitHubRepositoryFields mode="import" browse={calls.browse} onChange={pick} />
-          {source && <ImportIdField imp={imp} />}
-        </>
+      repositoryName={(s) => s.name}
+      importFrom={calls.importGitHub}
+      fields={(onChange) => (
+        <GitHubRepositoryFields mode="import" browse={calls.browse} onChange={onChange} />
       )}
-    </Dialog>
+      {...(!signedIn && {
+        gate: (
+          <Banner
+            tone="info"
+            title="Connect a GitHub account first"
+            actions={<Button label="Connect GitHub account" variant="primary" onClick={onSignIn} />}
+          >
+            Heracles reads repositories once you sign in with its GitHub App. It reads the repositories you
+            grant it, nothing else.
+          </Banner>
+        ),
+      })}
+    />
   );
 }
 
@@ -444,7 +425,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
   const [picked, setPicked] = useState('');
   const [purging, setPurging] = useState(false);
   const imp = useImportId(taken);
-  const importing = useImporting();
+  const importing = useSubmit();
   const chosen = list.data?.find((t) => t.name === picked) ?? list.data?.[0];
   const suggest = imp.suggest;
   const scenario = chosen?.scenario;

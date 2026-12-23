@@ -96,14 +96,5 @@ export const Stop: Story = {
 };
 
 export const DeployLog: Story = {
-  render: () => (
-    <LogDrawer
-      open
-      onClose={noop}
-      scenario={failed}
-      load={calls.deployLog}
-      onDownload={noop}
-      onCopied={noop}
-    />
-  ),
+  render: () => <LogDrawer open onClose={noop} scenario={failed} load={calls.deployLog} onDownload={noop} />,
 };

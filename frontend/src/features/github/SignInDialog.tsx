@@ -39,12 +39,17 @@ function Waiting({ children }: { children: string }) {
 
 /** The code to type on GitHub, with Copy and the button that opens GitHub. */
 function CodeStep({ attempt }: { attempt: Attempt }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'yes' | 'failed'>();
   const minutes = useMinutesLeft(attempt.expiresAt);
   const copy = () => {
-    void navigator.clipboard.writeText(attempt.userCode).then(() => {
-      setCopied(true);
-    });
+    navigator.clipboard.writeText(attempt.userCode).then(
+      () => {
+        setCopied('yes');
+      },
+      () => {
+        setCopied('failed');
+      },
+    );
   };
   return (
     <>
@@ -55,8 +60,18 @@ function CodeStep({ attempt }: { attempt: Attempt }) {
             <span className="sc-gh-code__value" aria-label={attempt.userCode.split('').join(' ')}>
               {attempt.userCode}
             </span>
-            <Button label={copied ? 'Copied' : 'Copy code'} icon={CopyIcon} size="sm" onClick={copy} />
+            <Button
+              label={copied === 'yes' ? 'Copied' : 'Copy code'}
+              icon={CopyIcon}
+              size="sm"
+              onClick={copy}
+            />
           </div>
+          {copied === 'failed' && (
+            <span className="sc-gh-steps__hint" role="status">
+              Copying is blocked. Select the code and press Ctrl+C.
+            </span>
+          )}
         </li>
         <li>
           <span className="sc-gh-steps__title">Enter it on GitHub and authorize Heracles</span>

@@ -339,6 +339,25 @@ describe('VersionControlPanel commit review', () => {
     );
   });
 
+  it('keeps the review open with the reason when the commit fails', async () => {
+    const onCommit = () => Promise.reject(new Error('the disk is full'));
+    renderPanel(AHEAD_WITH_CHANGES, { onCommit });
+    await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Commit message' }), 'Tune');
+    await userEvent.click(dialog.getByRole('button', { name: /^Commit \d/ }));
+    expect(await dialog.findByText('the disk is full')).toBeTruthy();
+    expect(dialog.getByText('Nothing was committed.')).toBeTruthy();
+  });
+
+  it('keeps the push open with the reason when it fails', async () => {
+    renderPanel(READY_TO_PUSH, { onPush: () => Promise.reject(new Error('GitHub did not answer')) });
+    await userEvent.click(screen.getByRole('button', { name: 'Review and push' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: /^Push \d/ }));
+    expect(await dialog.findByText('GitHub did not answer')).toBeTruthy();
+  });
+
   it('refuses a stale commit and prepares it again on Review again', async () => {
     let n = 0;
     const onPrepareCommit = vi.fn(() => ({

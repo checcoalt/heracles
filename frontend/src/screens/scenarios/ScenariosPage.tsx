@@ -593,9 +593,6 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
           onDownload={(log) => {
             calls.saveDeployLog(current.id, log);
           }}
-          onCopied={() => {
-            say('Copied the deploy log.');
-          }}
         />
       )}
     </div>

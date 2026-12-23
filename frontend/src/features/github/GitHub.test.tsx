@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { GitHubAccountSection } from './GitHubAccountSection';
@@ -55,6 +55,37 @@ describe('GitHub account', () => {
     await elapse(1000 + MOCK_ATTEMPT_POLL_MS);
     expect(screen.getByText('The authorization was denied')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Get a new code' })).toBeTruthy();
+  });
+
+  it('does not call a failed verify or disconnect done', async () => {
+    const read = () =>
+      Promise.resolve({
+        epoch: 'a',
+        version: 1,
+        pollMs: 600_000,
+        attemptPollMs: 600_000,
+        session: mockSession('authorized'),
+      });
+    const refuse = () => Promise.reject(new Error('GitHub did not answer within 10s'));
+    render(
+      <ToastProvider>
+        <GitHubProvider
+          calls={{ read, start: read, poll: read, cancel: read, logout: refuse, verify: refuse }}
+        >
+          <GitHubAccountSection />
+        </GitHubProvider>
+      </ToastProvider>,
+    );
+    await elapse(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Verify now' }));
+    await elapse(0);
+    expect(screen.queryAllByText(/GitHub confirmed/)).toHaveLength(0);
+    expect(screen.getAllByText('GitHub did not answer within 10s').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disconnect' }));
+    await elapse(0);
+    expect(screen.queryAllByText(/^Disconnected/)).toHaveLength(0);
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('says why GitHub cannot be used when the backend does not report the session', async () => {

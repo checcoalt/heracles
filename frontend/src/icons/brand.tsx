@@ -10,7 +10,7 @@ export const BRAND_PREFIX = 'si:';
  * that takes an icon takes a logo too. The glyph is filled with the text color and inset to the
  * optical size of a Lucide outline icon.
  */
-export function brandIcon(icon: SimpleIcon): LucideIcon {
+export function brandIcon(icon: Pick<SimpleIcon, 'title' | 'path'>): LucideIcon {
   const Logo = forwardRef<SVGSVGElement, LucideProps>(function Logo(
     { size = 24, color = 'currentColor', children, ...rest },
     ref,

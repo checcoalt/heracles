@@ -74,6 +74,32 @@ func TestNewStaticSiteHandlerFallsBackToIndex(t *testing.T) {
 	}
 }
 
+// TestNewStaticSiteHandlerCaching checks the page itself is asked for again at
+// every visit, so an update shows, while a file named after its content is kept,
+// and a missing one is not remembered as missing.
+func TestNewStaticSiteHandlerCaching(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"index.html", "favicon.svg", "assets/index-abc123.js"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, handler := NewStaticSiteHandler(dir, slog.New(slog.DiscardHandler))
+	for path, want := range map[string]string{
+		"/": "no-cache", "/scenarios/demo": "no-cache", "/favicon.svg": "no-cache",
+		"/assets/index-abc123.js": "public, max-age=31536000, immutable", "/assets/index-gone.js": "",
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
+		if got := rec.Header().Get("Cache-Control"); got != want {
+			t.Errorf("GET %s = %d, Cache-Control %q, want %q", path, rec.Code, got, want)
+		}
+	}
+}
+
 // TestNewStaticSiteHandlerMissingIndex checks a dir that exists but has no
 // index.html (a partial or corrupt build) degrades to the explanatory
 // message, instead of a bare stdlib 404 with no explanation.
