@@ -132,6 +132,19 @@ describe('mergeTopology', () => {
     expect(f?.case === 'arrow' && f.value.startAnchor?.node).toBe('plc-main');
   });
 
+  it('leaves the versions it merges as they were', () => {
+    const base = edited('r1', (t) => {
+      for (const n of t.nodes) n.id = `id-${n.name}`;
+    });
+    const mine = clone(TopologySchema, base);
+    // The node the arrow starts from is gone in theirs.
+    const theirs = clone(TopologySchema, base);
+    theirs.nodes = theirs.nodes.filter((n) => n.name !== 'plc-1');
+    mergeTopology(base, mine, theirs);
+    expect(mine.annotations).toEqual(BASE.annotations);
+    expect(theirs.annotations).toEqual(BASE.annotations);
+  });
+
   it('keeps what each side added', () => {
     const mine = edited('r1', (t) => {
       t.nodes.push(create(NodeSchema, { name: 'ids-1' }));

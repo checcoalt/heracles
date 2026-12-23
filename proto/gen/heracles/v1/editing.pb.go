@@ -17,7 +17,7 @@
 // until ReleaseEditingSession, an explicit decision of the person removing
 // the scenario at the generation they saw (refused for a session still
 // heard). No timeout releases anything. A released session learns it on its
-// next call (SESSION_RELEASED) and keeps the text it holds.
+// next call (SESSION_UNKNOWN) and registers again with the work it holds.
 //
 // Identity is the session id the tab generated: these calls need no GitHub
 // session and work with the integration disabled.
@@ -165,8 +165,9 @@ const (
 	EditingReason_EDITING_REASON_UNSPECIFIED EditingReason = 0
 	// The session is not registered on the scenario: open it (again).
 	EditingReason_EDITING_REASON_SESSION_UNKNOWN EditingReason = 1
-	// The session was released from another context; its work is given up
-	// there, not here: the tab keeps what it holds.
+	// Not sent: a released session is SESSION_UNKNOWN.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/editing.proto.
 	EditingReason_EDITING_REASON_SESSION_RELEASED EditingReason = 2
 	// The session can still be heard: it is released only from its own tab.
 	EditingReason_EDITING_REASON_SESSION_LIVE EditingReason = 3
@@ -1024,11 +1025,11 @@ const file_heracles_v1_editing_proto_rawDesc = "" +
 	"\x1aEDITING_CANVAS_STATE_SAVED\x10\x01\x12 \n" +
 	"\x1cEDITING_CANVAS_STATE_UNSAVED\x10\x02\x12\x1f\n" +
 	"\x1bEDITING_CANVAS_STATE_SAVING\x10\x03\x12\x1e\n" +
-	"\x1aEDITING_CANVAS_STATE_ERROR\x10\x04*\xd7\x01\n" +
+	"\x1aEDITING_CANVAS_STATE_ERROR\x10\x04*\xdb\x01\n" +
 	"\rEditingReason\x12\x1e\n" +
 	"\x1aEDITING_REASON_UNSPECIFIED\x10\x00\x12\"\n" +
-	"\x1eEDITING_REASON_SESSION_UNKNOWN\x10\x01\x12#\n" +
-	"\x1fEDITING_REASON_SESSION_RELEASED\x10\x02\x12\x1f\n" +
+	"\x1eEDITING_REASON_SESSION_UNKNOWN\x10\x01\x12'\n" +
+	"\x1fEDITING_REASON_SESSION_RELEASED\x10\x02\x1a\x02\b\x01\x12\x1f\n" +
 	"\x1bEDITING_REASON_SESSION_LIVE\x10\x03\x12 \n" +
 	"\x1cEDITING_REASON_SESSION_STALE\x10\x04\x12\x1a\n" +
 	"\x16EDITING_REASON_INVALID\x10\x052\x9e\x04\n" +

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
-import { useAutosave } from './useAutosave';
+import { RETRY_MS, useAutosave } from './useAutosave';
 
 /** Runs the timers and lets the save's promise settle. */
 async function tick(ms: number): Promise<void> {
@@ -94,6 +94,26 @@ describe('useAutosave', () => {
     await tick(200);
     expect(write).not.toHaveBeenCalled();
     expect(result.current.save).toBe('saved');
+  });
+
+  it('saves on its own once an unreachable backend answers again', async () => {
+    const write = vi
+      .fn<(v: number) => Promise<void>>()
+      .mockRejectedValueOnce(new ApiError('down', 'unreachable'))
+      .mockRejectedValueOnce(new ApiError('down', 'unreachable'))
+      .mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, noMerge, 100), {
+      initialProps: { v: 1 },
+    });
+    rerender({ v: 2 });
+    await tick(100);
+    await tick(RETRY_MS);
+    expect(result.current.problem).toEqual({ kind: 'offline' });
+    await tick(RETRY_MS);
+    expect(result.current.problem).toBeUndefined();
+    expect(result.current.save).toBe('saved');
+    await tick(3 * RETRY_MS);
+    expect(write).toHaveBeenCalledTimes(3);
   });
 
   it('tells an unreachable backend from a refused save, and waits for Retry', async () => {

@@ -17,7 +17,7 @@
 // until ReleaseEditingSession, an explicit decision of the person removing
 // the scenario at the generation they saw (refused for a session still
 // heard). No timeout releases anything. A released session learns it on its
-// next call (SESSION_RELEASED) and keeps the text it holds.
+// next call (SESSION_UNKNOWN) and registers again with the work it holds.
 //
 // Identity is the session id the tab generated: these calls need no GitHub
 // session and work with the integration disabled.
@@ -39,16 +39,15 @@ service EditingService {
   // UpdateEditingSession reports the work the session holds: every
   // transition of a buffer or of the canvas, with a sequence number so a
   // late report never overwrites a newer one. SESSION_UNKNOWN when the
-  // session is not registered (reopen it), SESSION_RELEASED when it was
-  // released from another context.
+  // session is not registered, or no longer: open it again.
   rpc UpdateEditingSession(UpdateEditingSessionRequest) returns (EditingSessionResponse);
   // TouchEditingSession is the heartbeat that keeps the session reachable;
-  // it takes no lock and changes nothing recorded. SESSION_UNKNOWN,
-  // SESSION_RELEASED and NOT_FOUND as for UpdateEditingSession.
+  // it takes no lock and changes nothing recorded. SESSION_UNKNOWN
+  // and NOT_FOUND as for UpdateEditingSession.
   rpc TouchEditingSession(TouchEditingSessionRequest) returns (TouchEditingSessionResponse);
   // CloseEditingSession ends the session: the tab leaves with everything
-  // saved. A tab that leaves with unsaved work does not call it, so the
-  // protection stays until that work is resolved or the session released.
+  // saved or discarded. A tab closed with unsaved work does not call it, so
+  // the protection stays until the session is released.
   rpc CloseEditingSession(CloseEditingSessionRequest) returns (CloseEditingSessionResponse);
   // ReleaseEditingSession drops a session that is not reachable, at the
   // generation the caller saw: whatever unsaved work it reported is given
@@ -169,9 +168,8 @@ enum EditingReason {
   EDITING_REASON_UNSPECIFIED = 0;
   // The session is not registered on the scenario: open it (again).
   EDITING_REASON_SESSION_UNKNOWN = 1;
-  // The session was released from another context; its work is given up
-  // there, not here: the tab keeps what it holds.
-  EDITING_REASON_SESSION_RELEASED = 2;
+  // Not sent: a released session is SESSION_UNKNOWN.
+  EDITING_REASON_SESSION_RELEASED = 2 [deprecated = true];
   // The session can still be heard: it is released only from its own tab.
   EDITING_REASON_SESSION_LIVE = 3;
   // The session reported again since the generation given.

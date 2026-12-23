@@ -156,7 +156,7 @@ export const Empty: Story = { args: { empty: true } };
 export const Loading: Story = { args: { loading: true } };
 
 /** The backend is not reachable: edits wait in this tab, Deploy and Build need it. */
-export const Offline: Story = { args: { online: false, pendingChanges: 3, initial: { libraryOpen: false } } };
+export const Offline: Story = { args: { online: false, initial: { libraryOpen: false } } };
 
 /** An expanded editor (1000 px): opening a right-hand panel puts the library away. */
 export const ExpandedWidth: Story = {

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/errors';
 import { ToastProvider } from '../../components';
 import { FAILED_TABS, NO_ACTIONS, RUNNING_TABS, SAMPLE_LIBRARY, SAMPLE_USAGE } from './sampleEditor';
 import { ScenarioEditor, type ScenarioEditorProps } from './ScenarioEditor';
@@ -322,13 +323,13 @@ describe('ScenarioEditor run', () => {
 
   it('keeps edits locally when the backend is down, and retries on request', async () => {
     const onRetryConnection = vi.fn();
-    renderEditor({ online: false, pendingChanges: 3, actions: { ...NO_ACTIONS, onRetryConnection } });
+    renderEditor({ online: false, actions: { ...NO_ACTIONS, onRetryConnection } });
     // The toast region holds an alert of its own, empty until a toast is urgent.
     const alerts = screen
       .getAllByRole('alert')
       .map((a) => a.textContent)
       .join(' ');
-    expect(alerts).toContain('Your last 3 changes are kept in this tab');
+    expect(alerts).toContain('Your edits are kept in this tab');
     expect(screen.getByText('Not saved')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Deploy scenario' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Retry now' }));
@@ -415,30 +416,73 @@ describe('ScenarioEditorScreen', () => {
     updatedAt: '2026-12-14T10:00:00Z',
   };
   /** The screen on the sample canvas, with `manage` as its More menu calls. */
-  const renderScreen = (manage: ScenarioManageCalls = sampleScenarioCalls(), at = '/scenarios/swat-s1') => {
-    const opened = sampleOpened();
-    render(
-      <MemoryRouter initialEntries={[at]}>
-        <ToastProvider>
-          <ScenarioEditorScreen
-            scenario={SCENARIO}
-            opened={opened}
-            onReload={() => undefined}
-            editing={SAMPLE_EDITING}
-            manage={manage}
-            runCalls={sampleRunCalls()}
-            connectShell={fakeShell}
-          />
-        </ToastProvider>
-      </MemoryRouter>,
+  const renderScreen = (
+    manage: ScenarioManageCalls = sampleScenarioCalls(),
+    at = '/scenarios/swat-s1',
+    save?: () => Promise<void>,
+  ) => {
+    const opened = { ...sampleOpened(), ...(save && { save }) };
+    const editor = (
+      <ScenarioEditorScreen
+        scenario={SCENARIO}
+        opened={opened}
+        onReload={() => undefined}
+        editing={SAMPLE_EDITING}
+        manage={manage}
+        runCalls={sampleRunCalls()}
+        connectShell={fakeShell}
+      />
     );
-    return opened;
+    const router = createMemoryRouter(
+      [
+        { path: '/scenarios/:id', element: editor },
+        { path: '/scenarios', element: <p>the list</p> },
+      ],
+      { initialEntries: [at] },
+    );
+    render(
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>,
+    );
+    return { ...opened, router };
+  };
+  /** Deletes a node, then leaves for the scenario list before the autosave is due. */
+  const editAndLeave = async (router: ReturnType<typeof renderScreen>['router']) => {
+    const [node] = within(screen.getByRole('region', { name: 'Topology canvas' })).getAllByRole('button', {
+      name: /^plc-1/,
+    });
+    act(() => {
+      node?.focus();
+    });
+    await userEvent.keyboard('{Delete}');
+    await act(() => router.navigate('/scenarios'));
   };
   /** Chooses an entry of the More menu. */
   const more = async (entry: string) => {
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
     await userEvent.click(screen.getByRole('menuitem', { name: new RegExp(entry), hidden: true }));
   };
+
+  it('saves the canvas before it leaves for another page', async () => {
+    const save = vi.fn(() => Promise.resolve());
+    const { router } = renderScreen(undefined, undefined, save);
+    await editAndLeave(router);
+    expect(await screen.findByText('the list')).toBeTruthy();
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it('asks before it leaves with a change the backend refused', async () => {
+    const save = vi.fn(() => Promise.reject(new ApiError('node name taken', 'invalid')));
+    const { router } = renderScreen(undefined, undefined, save);
+    await editAndLeave(router);
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(router.state.location.pathname).toBe('/scenarios/swat-s1');
+    await act(() => router.navigate('/scenarios'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByText('the list')).toBeTruthy();
+  });
 
   it('names the browser tab after the scenario', () => {
     renderScreen();

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +24,6 @@ import (
 var (
 	// ErrSessionUnknown: the session is not registered on the scenario.
 	ErrSessionUnknown = errors.New("the editing session is not registered on the scenario")
-	// ErrSessionReleased: the session was released from another context.
-	ErrSessionReleased = errors.New("the editing session was released from another context")
 	// ErrSessionLive: the session can still be heard, so only its own tab
 	// may end it.
 	ErrSessionLive = errors.New("the editing session is still reachable")
@@ -136,9 +135,6 @@ type memory struct {
 	instance string
 	// seen is when each session was last heard.
 	seen map[string]time.Time
-	// released records the sessions released from another context, so a
-	// tab that comes back learns why it is unknown.
-	released map[string]struct{}
 }
 
 // New builds a Service over the shared coordinator; now is its clock
@@ -159,7 +155,7 @@ func New(cfg *config.AppConfig, coord *sources.Coordinator, now func() time.Time
 func (s *Service) memoryOf(id, instance string) *memory {
 	m := s.scenarios[id]
 	if m == nil || m.instance != instance {
-		m = &memory{instance: instance, seen: map[string]time.Time{}, released: map[string]struct{}{}}
+		m = &memory{instance: instance, seen: map[string]time.Time{}}
 		s.scenarios[id] = m
 	}
 	return m
@@ -300,7 +296,6 @@ func (s *Service) Open(ctx context.Context, id string, req OpenRequest) (uint64,
 		return kept, true, nil
 	}, func(m *memory) {
 		m.seen[req.SessionID] = s.now()
-		delete(m.released, req.SessionID)
 	})
 	if err != nil {
 		return 0, err
@@ -324,25 +319,13 @@ func without(sessions []storage.EditingSession, sessionID string) ([]storage.Edi
 	return kept, removed, found
 }
 
-// find returns the index of the session named, or the refusal: released
-// when m records it as released from another context, unknown otherwise.
-// A nil m holds nothing.
-func (s *Service) find(m *memory, sessions []storage.EditingSession, sessionID string) (int, error) {
-	for i, cur := range sessions {
-		if cur.ID == sessionID {
-			return i, nil
-		}
+// find returns the index of the session named, or ErrSessionUnknown.
+func find(sessions []storage.EditingSession, sessionID string) (int, error) {
+	i := slices.IndexFunc(sessions, func(cur storage.EditingSession) bool { return cur.ID == sessionID })
+	if i < 0 {
+		return i, ErrSessionUnknown
 	}
-	if m == nil {
-		return -1, ErrSessionUnknown
-	}
-	s.mu.Lock()
-	_, released := m.released[sessionID]
-	s.mu.Unlock()
-	if released {
-		return -1, ErrSessionReleased
-	}
-	return -1, ErrSessionUnknown
+	return i, nil
 }
 
 // Update records the work session sessionID holds, as its report sequence
@@ -353,8 +336,8 @@ func (s *Service) Update(ctx context.Context, id, sessionID string, sequence uin
 		return 0, err
 	}
 	var generation uint64
-	err := s.record(ctx, id, func(m *memory, sessions []storage.EditingSession) ([]storage.EditingSession, bool, error) {
-		i, err := s.find(m, sessions, sessionID)
+	err := s.record(ctx, id, func(_ *memory, sessions []storage.EditingSession) ([]storage.EditingSession, bool, error) {
+		i, err := find(sessions, sessionID)
 		if err != nil {
 			return nil, false, err
 		}
@@ -379,8 +362,7 @@ func (s *Service) Update(ctx context.Context, id, sessionID string, sequence uin
 
 // Touch is the heartbeat: it records that the session was heard, without
 // the scenario lock and without writing anything to the scenario. A session
-// that is not recorded is refused as released or unknown, so the tab
-// learns it.
+// that is not recorded is refused as unknown, so the tab registers again.
 func (s *Service) Touch(ctx context.Context, id, sessionID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -402,10 +384,7 @@ func (s *Service) Touch(ctx context.Context, id, sessionID string) error {
 	if err != nil {
 		return s.forgetIfGone(id, err)
 	}
-	s.mu.Lock()
-	m := s.peek(id, instance)
-	s.mu.Unlock()
-	if _, err := s.find(m, sessions, sessionID); err != nil {
+	if _, err := find(sessions, sessionID); err != nil {
 		return err
 	}
 	// Remember the heartbeat; a later record change drops it if the
@@ -437,7 +416,7 @@ func (s *Service) Release(ctx context.Context, id, sessionID string, generation 
 		return err
 	}
 	return s.record(ctx, id, func(m *memory, sessions []storage.EditingSession) ([]storage.EditingSession, bool, error) {
-		i, err := s.find(m, sessions, sessionID)
+		i, err := find(sessions, sessionID)
 		if err != nil {
 			return nil, false, err
 		}
@@ -453,21 +432,7 @@ func (s *Service) Release(ctx context.Context, id, sessionID string, generation 
 			return nil, false, ErrSessionStale
 		}
 		return append(sessions[:i:i], sessions[i+1:]...), true, nil
-	}, func(m *memory) {
-		m.markReleased(sessionID)
-	})
-}
-
-// markReleased records sessionID as released, forgetting an arbitrary
-// earlier release once MaxSessions are held: that tab then reads as unknown.
-func (m *memory) markReleased(sessionID string) {
-	if len(m.released) >= MaxSessions {
-		for old := range m.released {
-			delete(m.released, old)
-			break
-		}
-	}
-	m.released[sessionID] = struct{}{}
+	}, func(*memory) {})
 }
 
 // heardWithin reports whether since is within editing.unreachable_after of

@@ -6,6 +6,9 @@ import type { SaveState } from './types';
 /** How long the canvas stays still before it is saved, so a drag is one save, not fifty. */
 export const AUTOSAVE_MS = 800;
 
+/** How often saving is tried again while the backend is out of reach. */
+export const RETRY_MS = 5000;
+
 /** Conflicts in a row before saving gives up: someone else saves faster than this tab can merge. */
 const MAX_CONFLICTS = 5;
 
@@ -14,7 +17,7 @@ export type SaveProblem = { kind: 'offline' } | { kind: 'refused'; reason: strin
 
 export interface Autosave<T> {
   save: SaveState;
-  /** Why the last save failed; saving waits for `retry` while set. */
+  /** Why the last save failed; saving waits for `retry`, or for the backend to answer again. */
   problem?: SaveProblem;
   /** Saves again now. */
   retry: () => void;
@@ -27,8 +30,8 @@ export interface Autosave<T> {
 /**
  * Saves `value` a moment after it stops changing, one save at a time: a change during a save is
  * saved right after it. A conflict (someone else saved first) runs `merge`, which brings their
- * work into `value`; the merge is then saved like any change. Any other failure stops saving until
- * the user retries, so an offline backend is not hammered.
+ * work into `value`; the merge is then saved like any change. A backend out of reach is tried again
+ * every few seconds; any other failure stops saving until the user retries.
  */
 export function useAutosave<T>(
   value: T,
@@ -106,19 +109,32 @@ export function useAutosave<T>(
     };
   }, [value, flush, delayMs]);
 
+  const retry = useCallback(() => {
+    stopped.current = false;
+    conflicts.current = 0;
+    void flush();
+  }, [flush]);
+
+  const offline = problem?.kind === 'offline';
+  useEffect(() => {
+    if (!offline) return;
+    const t = window.setInterval(retry, RETRY_MS);
+    return () => {
+      window.clearInterval(t);
+    };
+  }, [offline, retry]);
+
+  const settle = useCallback(async () => {
+    await running.current;
+    if (!stopped.current && latest.current !== saved.current) await flush();
+    await running.current;
+  }, [flush]);
+
   return {
     save,
     ...(problem && { problem }),
-    retry: () => {
-      stopped.current = false;
-      conflicts.current = 0;
-      void flush();
-    },
-    settle: async () => {
-      await running.current;
-      if (!stopped.current && latest.current !== saved.current) await flush();
-      await running.current;
-    },
+    retry,
+    settle,
     accept: (v: T) => {
       saved.current = v;
       latest.current = v;

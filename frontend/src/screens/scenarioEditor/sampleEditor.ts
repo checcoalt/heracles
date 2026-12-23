@@ -171,7 +171,7 @@ export function sampleOpened(session = 'sample'): OpenScenario {
     model: SAMPLE_MODEL,
     save: () => pretend(300),
     latest: () => Promise.resolve(undefined),
-    rebase: (model) => ({ model, pending: false, carry: (state) => state }),
+    rebase: (model) => ({ model, pending: false, changed: false }),
     watch: () => () => undefined,
   };
 }

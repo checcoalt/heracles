@@ -120,8 +120,6 @@ export interface ScenarioEditorProps {
   connectShell?: ShellConnector;
   /** The backend answers; when false the editor keeps edits locally and says so. */
   online?: boolean;
-  /** Edits kept in this tab while the backend is not reachable. */
-  pendingChanges?: number;
   /** A notice above the canvas, such as a save that failed; shown while given. */
   notice?: ReactNode;
   /** The scenario is still loading. */
@@ -228,11 +226,6 @@ function nodeStatus(phase: RunState['phase'], running: boolean): Status {
   return running ? 'running' : 'stopped';
 }
 
-/** "3 changes", "1 change". */
-function changeCount(n: number): string {
-  return `${String(n)} ${n === 1 ? 'change' : 'changes'}`;
-}
-
 /**
  * The scenario editor's frame: the header, the node library, the canvas with its tool bar, the
  * terminal dock, and the right-hand panels with their activity bar. It owns how these share the
@@ -251,7 +244,6 @@ export function ScenarioEditor({
   onCloseTerminalTab,
   connectShell,
   online = true,
-  pendingChanges = 0,
   notice,
   loading = false,
   empty = false,
@@ -720,10 +712,8 @@ export function ScenarioEditor({
                   title="The Heracles backend is not reachable."
                   actions={<Button label="Retry now" size="sm" onClick={actions.onRetryConnection} />}
                 >
-                  {pendingChanges > 0
-                    ? `Your last ${changeCount(pendingChanges)} are kept in this tab and saved when it is back.`
-                    : 'Your edits are kept in this tab and saved when it is back.'}{' '}
-                  Deploy and Build need the backend.
+                  Your edits are kept in this tab and saved when it is back. Deploy and Build need the
+                  backend.
                 </Banner>
               )}
             </div>

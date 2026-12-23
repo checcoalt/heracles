@@ -22,7 +22,7 @@ import { saveNodeData } from './rename';
 import {
   commit,
   live,
-  rebaseHistory,
+  replace,
   redo,
   redoLabel,
   settle,
@@ -178,11 +178,11 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
       change((m) => withPositions(m, at));
     },
     /**
-     * Takes a state saved elsewhere and merged with this tab's. `carry` brings the other client's
-     * work into each undo and redo step too, so undoing a step of this tab never undoes theirs.
+     * Takes a state saved elsewhere and merged with this tab's. When they changed the canvas
+     * (`changed`) the undo steps go, so undoing a step of this tab never undoes their work.
      */
-    adopt: (next: CanvasModel, carry: (state: CanvasModel) => CanvasModel) => {
-      setHistory((h) => rebaseHistory(h, next, carry));
+    adopt: (next: CanvasModel, changed: boolean) => {
+      setHistory((h) => (changed ? start(next) : replace(h, next)));
     },
     /** A gesture is running: a state saved elsewhere waits until it ends. */
     gesturing: history.base !== undefined,

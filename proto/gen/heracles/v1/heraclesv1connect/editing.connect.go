@@ -17,7 +17,7 @@
 // until ReleaseEditingSession, an explicit decision of the person removing
 // the scenario at the generation they saw (refused for a session still
 // heard). No timeout releases anything. A released session learns it on its
-// next call (SESSION_RELEASED) and keeps the text it holds.
+// next call (SESSION_UNKNOWN) and registers again with the work it holds.
 //
 // Identity is the session id the tab generated: these calls need no GitHub
 // session and work with the integration disabled.
@@ -85,16 +85,15 @@ type EditingServiceClient interface {
 	// UpdateEditingSession reports the work the session holds: every
 	// transition of a buffer or of the canvas, with a sequence number so a
 	// late report never overwrites a newer one. SESSION_UNKNOWN when the
-	// session is not registered (reopen it), SESSION_RELEASED when it was
-	// released from another context.
+	// session is not registered, or no longer: open it again.
 	UpdateEditingSession(context.Context, *connect.Request[v1.UpdateEditingSessionRequest]) (*connect.Response[v1.EditingSessionResponse], error)
 	// TouchEditingSession is the heartbeat that keeps the session reachable;
-	// it takes no lock and changes nothing recorded. SESSION_UNKNOWN,
-	// SESSION_RELEASED and NOT_FOUND as for UpdateEditingSession.
+	// it takes no lock and changes nothing recorded. SESSION_UNKNOWN
+	// and NOT_FOUND as for UpdateEditingSession.
 	TouchEditingSession(context.Context, *connect.Request[v1.TouchEditingSessionRequest]) (*connect.Response[v1.TouchEditingSessionResponse], error)
 	// CloseEditingSession ends the session: the tab leaves with everything
-	// saved. A tab that leaves with unsaved work does not call it, so the
-	// protection stays until that work is resolved or the session released.
+	// saved or discarded. A tab closed with unsaved work does not call it, so
+	// the protection stays until the session is released.
 	CloseEditingSession(context.Context, *connect.Request[v1.CloseEditingSessionRequest]) (*connect.Response[v1.CloseEditingSessionResponse], error)
 	// ReleaseEditingSession drops a session that is not reachable, at the
 	// generation the caller saw: whatever unsaved work it reported is given
@@ -192,16 +191,15 @@ type EditingServiceHandler interface {
 	// UpdateEditingSession reports the work the session holds: every
 	// transition of a buffer or of the canvas, with a sequence number so a
 	// late report never overwrites a newer one. SESSION_UNKNOWN when the
-	// session is not registered (reopen it), SESSION_RELEASED when it was
-	// released from another context.
+	// session is not registered, or no longer: open it again.
 	UpdateEditingSession(context.Context, *connect.Request[v1.UpdateEditingSessionRequest]) (*connect.Response[v1.EditingSessionResponse], error)
 	// TouchEditingSession is the heartbeat that keeps the session reachable;
-	// it takes no lock and changes nothing recorded. SESSION_UNKNOWN,
-	// SESSION_RELEASED and NOT_FOUND as for UpdateEditingSession.
+	// it takes no lock and changes nothing recorded. SESSION_UNKNOWN
+	// and NOT_FOUND as for UpdateEditingSession.
 	TouchEditingSession(context.Context, *connect.Request[v1.TouchEditingSessionRequest]) (*connect.Response[v1.TouchEditingSessionResponse], error)
 	// CloseEditingSession ends the session: the tab leaves with everything
-	// saved. A tab that leaves with unsaved work does not call it, so the
-	// protection stays until that work is resolved or the session released.
+	// saved or discarded. A tab closed with unsaved work does not call it, so
+	// the protection stays until the session is released.
 	CloseEditingSession(context.Context, *connect.Request[v1.CloseEditingSessionRequest]) (*connect.Response[v1.CloseEditingSessionResponse], error)
 	// ReleaseEditingSession drops a session that is not reachable, at the
 	// generation the caller saw: whatever unsaved work it reported is given

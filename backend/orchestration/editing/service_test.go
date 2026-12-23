@@ -209,7 +209,7 @@ func TestCloseRemovesTheSessionAndTheLastOneRemovesTheRecord(t *testing.T) {
 	if _, err := os.Stat(f.recordPath()); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the record outlived the last session: %v", err)
 	}
-	// A closed session is unknown, not released.
+	// A closed session is unknown.
 	if err := f.svc.Touch(ctx, "demo", "tab-aaaaaaaa"); !errors.Is(err, ErrSessionUnknown) {
 		t.Fatalf("Touch after Close = %v", err)
 	}
@@ -350,11 +350,11 @@ func TestOnlyAnUnreachableSessionCanBeReleasedAndOnlyExplicitly(t *testing.T) {
 	if got := f.sessions(""); len(got) != 0 {
 		t.Fatalf("sessions after the release = %+v", got)
 	}
-	// The released tab, coming back, learns it: its text is its own to keep.
-	if err := f.svc.Touch(ctx, "demo", "tab-aaaaaaaa"); !errors.Is(err, ErrSessionReleased) {
+	// The released tab, coming back, learns that it is not registered.
+	if err := f.svc.Touch(ctx, "demo", "tab-aaaaaaaa"); !errors.Is(err, ErrSessionUnknown) {
 		t.Fatalf("Touch after the release = %v", err)
 	}
-	if _, err := f.svc.Update(ctx, "demo", "tab-aaaaaaaa", 7, dirty); !errors.Is(err, ErrSessionReleased) {
+	if _, err := f.svc.Update(ctx, "demo", "tab-aaaaaaaa", 7, dirty); !errors.Is(err, ErrSessionUnknown) {
 		t.Fatalf("Update after the release = %v", err)
 	}
 	// It may open again, deliberately, as a new session.
@@ -511,7 +511,7 @@ func TestTouchNeverWritesTheScenario(t *testing.T) {
 	}
 }
 
-func TestARaceOfReleaseAndReopenNeverLeavesTheSessionMarkedReleased(t *testing.T) {
+func TestARaceOfReleaseAndReopenLeavesTheSessionRegistered(t *testing.T) {
 	ctx := t.Context()
 	f := newFixture(t)
 	for i := range 50 {
@@ -647,7 +647,7 @@ func TestAFailedWriteChangesNeitherTheRecordNorTheMemory(t *testing.T) {
 	if _, err := f.svc.Update(ctx, "demo", "tab-aaaaaaaa", 1, clean); err == nil {
 		t.Fatal("Update succeeded without writing the record")
 	}
-	// The session is still recorded as it was, and not marked released.
+	// The session is still recorded as it was.
 	if got := f.sessions(""); len(got) != 2 || got[0].Generation != gen || got[0].Reachable {
 		t.Fatalf("sessions after the failed writes = %+v", got)
 	}
@@ -656,21 +656,8 @@ func TestAFailedWriteChangesNeitherTheRecordNorTheMemory(t *testing.T) {
 	}
 }
 
-func TestReleasesRememberedPerScenarioAreBounded(t *testing.T) {
-	m := &memory{seen: map[string]time.Time{}, released: map[string]struct{}{}}
-	for i := range MaxSessions + 10 {
-		m.markReleased(fmt.Sprintf("tab-%08d", i))
-	}
-	if len(m.released) != MaxSessions {
-		t.Fatalf("released = %d, want %d", len(m.released), MaxSessions)
-	}
-	if _, ok := m.released[fmt.Sprintf("tab-%08d", MaxSessions+9)]; !ok {
-		t.Fatal("the latest release was not kept")
-	}
-}
-
 // remembered counts the sessions the service holds in memory for scenario
-// id: heard and released.
+// id.
 func remembered(s *Service, id string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -678,7 +665,7 @@ func remembered(s *Service, id string) int {
 	if m == nil {
 		return 0
 	}
-	return len(m.seen) + len(m.released)
+	return len(m.seen)
 }
 
 // markHeard records session of scenario id as heard at when.

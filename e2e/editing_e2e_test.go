@@ -199,8 +199,8 @@ func TestEditingSessionsGuardRemovalAgainstTheBinary(t *testing.T) {
 		t.Fatalf("ReleaseEditingSession(A) once unreachable: %v", err)
 	}
 	_, err = srv.Editing.TouchEditingSession(ctx, connect.NewRequest(&heraclesv1.TouchEditingSessionRequest{ScenarioId: id, SessionId: sessionA}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || editingReason(t, err) != heraclesv1.EditingReason_EDITING_REASON_SESSION_RELEASED {
-		t.Fatalf("TouchEditingSession(A) after its release = %v, want FailedPrecondition SESSION_RELEASED", err)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || editingReason(t, err) != heraclesv1.EditingReason_EDITING_REASON_SESSION_UNKNOWN {
+		t.Fatalf("TouchEditingSession(A) after its release = %v, want FailedPrecondition SESSION_UNKNOWN", err)
 	}
 	if report = inspectAs(t, srv, id, ""); len(report.GetEditingSessions()) != 0 {
 		t.Fatalf("sessions after the release = %+v", report.GetEditingSessions())

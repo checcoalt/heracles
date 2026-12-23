@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
 import { Banner, Button, useToast } from '../../components';
 import { DuplicateDialog, EditDetailsDialog, ExportDialog } from '../../features/scenarios/dialogs';
 import type { ScenarioSummary } from '../../features/scenarios/types';
@@ -17,7 +17,9 @@ import type { OpenScenario } from '../../api/topology';
 import { FilesPanel } from './files/FilesPanel';
 import { useScenarioFiles } from './files/useScenarioFiles';
 import { buffersToWire, scenarioFilesApi } from '../../api/scenarioFiles';
-import type { EditingCalls } from '../../api/editing';
+import { isClean, type EditingCalls } from '../../api/editing';
+import { LeaveDialog } from '../../features/leave/LeaveDialog';
+import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
 import { useEditingSession } from './useEditingSession';
 import { scenarioVcsApi } from '../../api/vcs';
 import { useVcs } from './vcs/useVcs';
@@ -94,19 +96,34 @@ export function ScenarioEditorScreen({
     scenarioFiles.panel.onRetry?.();
     vcs.refresh();
   });
+  const canvasSaved = autosave.save === 'saved';
   // The Git letters follow what this tab saves: the canvas, or a file.
   const { refresh: refreshVcs } = vcs;
   useEffect(() => {
-    if (autosave.save === 'saved') refreshVcs();
-  }, [autosave.save, scenarioFiles.panel.files, refreshVcs]);
+    if (canvasSaved) refreshVcs();
+  }, [canvasSaved, scenarioFiles.panel.files, refreshVcs]);
   // The file whose change is open, from its Git letter in the Files panel.
   const [changeOf, setChangeOf] = useState<string>();
   // What this tab holds unsaved, so a delete or unlink made elsewhere waits for it.
   const work = useMemo(
-    () => ({ canvasSaved: autosave.save === 'saved', buffers: buffersToWire(scenarioFiles.buffers) }),
-    [autosave.save, scenarioFiles.buffers],
+    () => ({ canvasSaved, buffers: buffersToWire(scenarioFiles.buffers) }),
+    [canvasSaved, scenarioFiles.buffers],
   );
   useEditingSession(editing, initial.id, work);
+  // Moving to another page saves the canvas first, and asks only about what cannot be saved.
+  const unsaved = !isClean(work);
+  useUnloadWarning(unsaved);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname,
+  );
+  const leaving = blocker.state === 'blocked';
+  const { settle } = autosave;
+  useEffect(() => {
+    if (leaving) void settle();
+  }, [leaving, settle]);
+  useEffect(() => {
+    if (blocker.state === 'blocked' && !unsaved) blocker.proceed();
+  }, [blocker, unsaved]);
   const [open, setOpen] = useState<'details' | 'duplicate' | 'export'>();
   // The run, its problems and its Deploy and Build logs, through ControlService.
   const editorRun = useEditorRun({
@@ -120,7 +137,7 @@ export function ScenarioEditorScreen({
     },
     nodeCount: engine.model.nodes.length,
     actorNode: engine.model.nodes.find((n) => n.node.config.draft.image.actor)?.node.name,
-    saved: autosave.save === 'saved',
+    saved: canvasSaved,
     notify: toast,
   });
   const { run } = editorRun;
@@ -191,6 +208,16 @@ export function ScenarioEditorScreen({
           void navigate('/tutorials');
         }}
         {...(startPanel && { initial: { panel: startPanel } })}
+      />
+      <LeaveDialog
+        open={leaving && (autosave.problem !== undefined || work.buffers.length > 0)}
+        subject={scenario.name || scenario.id}
+        onStay={() => {
+          blocker.reset?.();
+        }}
+        onDiscard={() => {
+          blocker.proceed?.();
+        }}
       />
       {changeOf !== undefined && (
         <FileChangeDialog

@@ -652,13 +652,13 @@ export interface OpenScenario {
   /**
    * The canvas with a newer topology merged in: what each side changed is kept, mine where both
    * changed the same field. The merge becomes the base of the next save. `pending` says whether
-   * the merge still differs from what is saved, so it needs a save of its own. `carry` brings the
-   * same newer topology into another state of the canvas, such as an undo step.
+   * the merge still differs from what is saved, so it needs a save of its own; `changed`, whether
+   * the newer topology differs from the one this tab started from.
    */
   rebase: (
     model: CanvasModel,
     theirs: Topology,
-  ) => { model: CanvasModel; pending: boolean; carry: (state: CanvasModel) => CanvasModel };
+  ) => { model: CanvasModel; pending: boolean; changed: boolean };
   /**
    * Follows the scenario's saves: `changed` hears each revision this tab did not make, with the
    * parts that changed. Returns the way to stop.
@@ -760,16 +760,14 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
         return theirs.revision === (await revisions.settled(revision)) ? undefined : theirs;
       });
     const rebase = (model: CanvasModel, theirs: Topology) => {
-      const was = base;
-      /** A state of this tab with their changes since `was` merged in. */
-      const onto = (state: CanvasModel) => mergeTopology(was, modelToWire(state, was), theirs);
-      const merged = onto(model);
+      const merged = mergeTopology(base, modelToWire(model, base), theirs);
+      const changed = !same({ ...base, revision: theirs.revision }, theirs);
       base = theirs;
       revision = theirs.revision;
       return {
         model: adopted(merged, model, library, icon),
         pending: !same(merged, theirs),
-        carry: (state: CanvasModel) => adopted(onto(state), state, library, icon),
+        changed,
       };
     };
     const watch = (changed: (revision: string, parts: readonly ScenarioSourcePart[]) => void) => {

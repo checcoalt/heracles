@@ -45,15 +45,6 @@ export function settle<T>(h: History<T>, label: string): History<T> {
   return { present: h.present, past: past.slice(-HISTORY_LIMIT), future: [] };
 }
 
-/**
- * The history with `present` taken from elsewhere and every step carried along by `carry`, so
- * undo and redo still work and keep what came from elsewhere.
- */
-export function rebaseHistory<T>(h: History<T>, present: T, carry: (state: T) => T): History<T> {
-  const along = (s: Step<T>) => ({ ...s, state: carry(s.state) });
-  return { present, past: h.past.map(along), future: h.future.map(along) };
-}
-
 /** The history one step back; unchanged when there is nothing to undo. */
 export function undo<T>(h: History<T>): History<T> {
   const step = h.past.at(-1);

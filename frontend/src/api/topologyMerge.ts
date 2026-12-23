@@ -1,4 +1,4 @@
-import { create, type DescMessage, type Message } from '@bufbuild/protobuf';
+import { clone, create, type DescMessage, type Message } from '@bufbuild/protobuf';
 import {
   AnnotationSchema,
   BusLayoutSchema,
@@ -132,10 +132,10 @@ function linkKey(l: Link): string {
   return ends.join('|');
 }
 
-/** Rewrites an annotation's node anchors through `rename`. */
+/** The annotation with its node anchors renamed; `a` itself is left as it is. */
 function withAnchors(a: Annotation, rename: (n: string) => string): Annotation {
   if (a.shape.case !== 'arrow') return a;
-  const out = create(AnnotationSchema, a);
+  const out = clone(AnnotationSchema, a);
   if (out.shape.case !== 'arrow') return out;
   const v = out.shape.value;
   if (v.startAnchor) v.startAnchor = { ...v.startAnchor, node: rename(v.startAnchor.node) };

@@ -4,7 +4,6 @@ import {
   HISTORY_LIMIT,
   commit,
   live,
-  rebaseHistory,
   redo,
   redoLabel,
   replace,
@@ -107,20 +106,6 @@ describe('align and distribute', () => {
 });
 
 describe('history', () => {
-  it('carries a change from elsewhere into every step, so undo keeps it', () => {
-    // States are sets of node names; the other client added "x".
-    let h = start<readonly string[]>(['a']);
-    h = commit(h, ['a', 'b'], 'add of b');
-    h = commit(h, ['a', 'b', 'c'], 'add of c');
-    h = undo(h);
-    const carry = (s: readonly string[]) => [...s, 'x'];
-    h = rebaseHistory(h, ['a', 'b', 'x'], carry);
-    expect(h.present).toEqual(['a', 'b', 'x']);
-    expect(undo(h).present).toEqual(['a', 'x']);
-    expect(redo(h).present).toEqual(['a', 'b', 'c', 'x']);
-    expect(undoLabel(h)).toBe('Undo add of b');
-  });
-
   it('undoes and redoes with labels, and drops the redo steps on a new edit', () => {
     let h = start(0);
     h = commit(h, 1, 'move of plc-1');

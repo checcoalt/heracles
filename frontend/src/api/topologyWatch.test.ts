@@ -52,3 +52,14 @@ describe('the scenario watch', () => {
     expect(changed.mock.calls.map((c) => c[0] as string)).toEqual(['r3']);
   });
 });
+
+describe('the merge of a newer topology', () => {
+  it('says whether it changed the canvas, not only the revision', async () => {
+    const at = (revision: string, names: string[]) =>
+      create(TopologySchema, { revision, nodes: names.map((name) => ({ id: name, name })) });
+    backend.getTopology.mockResolvedValue(at('r1', ['a']));
+    const opened = await openScenario('lab');
+    expect(opened.rebase(opened.model, at('r2', ['a'])).changed).toBe(false);
+    expect(opened.rebase(opened.model, at('r3', ['a', 'b'])).changed).toBe(true);
+  });
+});

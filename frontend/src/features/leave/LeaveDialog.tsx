@@ -3,8 +3,8 @@ import { count } from '../../format/plural';
 
 export interface LeaveDialogProps {
   open: boolean;
-  /** How many changes are not saved. */
-  changes: number;
+  /** How many changes are not saved, when the page counts them. */
+  changes?: number;
   /** What the changes belong to, as the sentence names it: "DVWA", "the settings". */
   subject: string;
   onStay: () => void;
@@ -42,7 +42,8 @@ export function LeaveDialog({
       }
     >
       <p>
-        {count(changes, 'change')} to {subject} {changes === 1 ? 'is' : 'are'} not saved.
+        {changes === undefined ? 'Your last changes' : count(changes, 'change')} to {subject}{' '}
+        {changes === 1 ? 'is' : 'are'} not saved.
       </p>
     </Dialog>
   );

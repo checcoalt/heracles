@@ -83,8 +83,7 @@ class EditingServiceServicer:
         """UpdateEditingSession reports the work the session holds: every
         transition of a buffer or of the canvas, with a sequence number so a
         late report never overwrites a newer one. SESSION_UNKNOWN when the
-        session is not registered (reopen it), SESSION_RELEASED when it was
-        released from another context.
+        session is not registered, or no longer: open it again.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -92,8 +91,8 @@ class EditingServiceServicer:
 
     def TouchEditingSession(self, request, context):
         """TouchEditingSession is the heartbeat that keeps the session reachable;
-        it takes no lock and changes nothing recorded. SESSION_UNKNOWN,
-        SESSION_RELEASED and NOT_FOUND as for UpdateEditingSession.
+        it takes no lock and changes nothing recorded. SESSION_UNKNOWN
+        and NOT_FOUND as for UpdateEditingSession.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -101,8 +100,8 @@ class EditingServiceServicer:
 
     def CloseEditingSession(self, request, context):
         """CloseEditingSession ends the session: the tab leaves with everything
-        saved. A tab that leaves with unsaved work does not call it, so the
-        protection stays until that work is resolved or the session released.
+        saved or discarded. A tab closed with unsaved work does not call it, so
+        the protection stays until the session is released.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

@@ -41,25 +41,27 @@ describe('useEditingSession', () => {
     expect(calls.open).toHaveBeenCalledWith('demo', expect.any(String), expect.any(String), CLEAN);
     rerender({ work: DIRTY });
     await vi.advanceTimersByTimeAsync(0);
-    expect(calls.update).toHaveBeenLastCalledWith('demo', expect.any(String), 2n, DIRTY);
+    expect(calls.update).toHaveBeenLastCalledWith('demo', expect.any(String), 1n, DIRTY);
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     expect(calls.touch).toHaveBeenCalledOnce();
   });
 
-  it('closes on leaving only when everything is saved', async () => {
+  it('closes with the editor, but a tab closed with unsaved work leaves it open', async () => {
     const calls = fakeCalls();
-    const dirty = renderHook(() => {
-      useEditingSession(calls, 'demo', DIRTY);
-    });
+    const { rerender, unmount } = renderHook(
+      ({ work }) => {
+        useEditingSession(calls, 'demo', work);
+      },
+      { initialProps: { work: DIRTY } },
+    );
     await vi.advanceTimersByTimeAsync(0);
-    dirty.unmount();
+    window.dispatchEvent(new Event('pagehide'));
     expect(calls.close).not.toHaveBeenCalled();
-    const clean = renderHook(() => {
-      useEditingSession(calls, 'demo', CLEAN);
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    clean.unmount();
-    expect(calls.close).toHaveBeenCalledOnce();
+    rerender({ work: CLEAN });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(calls.close).toHaveBeenLastCalledWith('demo', expect.any(String), true);
+    unmount();
+    expect(calls.close).toHaveBeenCalledTimes(2);
   });
 
   it('reopens a session the backend no longer knows', async () => {
@@ -72,10 +74,23 @@ describe('useEditingSession', () => {
     );
     await vi.advanceTimersByTimeAsync(0);
     // The backend forgot the session (it was released, or restarted without it).
-    calls.update.mockRejectedValueOnce(new ApiError('unknown session', 'not-found'));
+    calls.update.mockRejectedValueOnce(new ApiError('unknown session', 'refused'));
     rerender({ work: DIRTY });
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.open).toHaveBeenCalledTimes(2);
     expect(calls.open).toHaveBeenLastCalledWith('demo', expect.any(String), expect.any(String), DIRTY);
+  });
+
+  it('registers again from the heartbeat, after a lost session or a backend that was down', async () => {
+    const calls = fakeCalls();
+    calls.open.mockRejectedValueOnce(new ApiError('down', 'unreachable'));
+    renderHook(() => {
+      useEditingSession(calls, 'demo', DIRTY);
+    });
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    expect(calls.open).toHaveBeenCalledTimes(2);
+    calls.touch.mockRejectedValueOnce(new ApiError('unknown session', 'refused'));
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    expect(calls.open).toHaveBeenCalledTimes(3);
   });
 });

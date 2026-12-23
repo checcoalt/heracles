@@ -31,7 +31,7 @@ export function useScenarioSync(
     const theirs = await opened.latest();
     if (!theirs) return;
     const merged = opened.rebase(canvas.current.model, theirs);
-    canvas.current.adopt(merged.model, merged.carry);
+    canvas.current.adopt(merged.model, merged.changed);
     if (!merged.pending) saver.current?.accept(merged.model);
   }, [opened]);
 

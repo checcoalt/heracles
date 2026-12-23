@@ -138,7 +138,6 @@ func TestEditingSessionRefusalsCarryReasons(t *testing.T) {
 		reason heraclesv1.EditingReason
 	}{
 		{editing.ErrSessionUnknown, connect.CodeFailedPrecondition, heraclesv1.EditingReason_EDITING_REASON_SESSION_UNKNOWN},
-		{editing.ErrSessionReleased, connect.CodeFailedPrecondition, heraclesv1.EditingReason_EDITING_REASON_SESSION_RELEASED},
 		{editing.ErrSessionLive, connect.CodeFailedPrecondition, heraclesv1.EditingReason_EDITING_REASON_SESSION_LIVE},
 		{editing.ErrSessionStale, connect.CodeAborted, heraclesv1.EditingReason_EDITING_REASON_SESSION_STALE},
 		{editing.ErrInvalidSession, connect.CodeInvalidArgument, heraclesv1.EditingReason_EDITING_REASON_INVALID},
