@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"heracles/backend/adapters/docker"
-	"heracles/backend/adapters/netlink"
 	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/schema"
 )
@@ -66,39 +65,6 @@ func TestMetrics(t *testing.T) {
 	dep.statsErr = errors.New("stats boom")
 	if _, err := s.Metrics(t.Context(), "plc1"); !errors.Is(err, dep.statsErr) {
 		t.Fatalf("Metrics = %v, want the stats error", err)
-	}
-}
-
-// TestLinkDiagnostics checks an interface's counters are read in its node's
-// namespace, and that each lookup failure is an error.
-func TestLinkDiagnostics(t *testing.T) {
-	dep := &recordingDeployer{}
-	lnk := &recordingLinker{stats: netlink.LinkStatistics{TxPackets: 1, RxPackets: 2, TxDropped: 3, RxDropped: 4}}
-	s, _ := deployedSession(t, dep, lnk)
-	s.linker = lnk
-	got, err := s.LinkDiagnostics(t.Context(), "plc1", "eth1")
-	if want := (LinkDiagnostics{TxPackets: 1, RxPackets: 2, TxDropped: 3, RxDropped: 4}); err != nil || got != want {
-		t.Fatalf("LinkDiagnostics = %+v, %v; want %+v", got, err, want)
-	}
-
-	cases := []struct {
-		name  string
-		node  string
-		fault func()
-		want  error
-	}{
-		{"unknown node", "ghost", func() {}, ErrNodeNotFound},
-		{"no namespace", "plc1", func() { dep.netnsErr = errors.New("netns boom") }, nil},
-		{"counters unreadable", "plc1", func() { dep.netnsErr = nil; lnk.statsErr = errors.New("stats boom") }, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			tc.fault()
-			_, err := s.LinkDiagnostics(t.Context(), tc.node, "eth1")
-			if err == nil || (tc.want != nil && !errors.Is(err, tc.want)) {
-				t.Fatalf("LinkDiagnostics = %v, want an error (%v)", err, tc.want)
-			}
-		})
 	}
 }
 

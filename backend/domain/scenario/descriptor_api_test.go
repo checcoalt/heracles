@@ -466,18 +466,13 @@ func TestValidateTypeBody(t *testing.T) {
 }
 
 // TestDecodeType checks a type file becomes a NodeType named by its id, with
-// its category and flattened package catalog, and every refusal.
+// its category, whatever package_catalog an older export left in it, and every
+// refusal.
 func TestDecodeType(t *testing.T) {
 	body := `
 runtime: image
 image: {packages: {base: "debian:12", apt: [curl]}}
-package_catalog:
-  version: 2
-  categories:
-    - id: net
-      label: Network
-      apt: [nmap, {name: tcpdump, default: true, requires_cap: [NET_RAW]}]
-      pip: [scapy]
+package_catalog: {version: 2, categories: [{id: net, apt: [nmap]}]}
 `
 	got, err := DecodeType([]byte(body), "box", "tools")
 	if err != nil {
@@ -486,19 +481,6 @@ package_catalog:
 	if got.ID != "box" || got.Category != "tools" || got.Node.Name != "box" || got.Node.ID != "" || got.Node.Runtime != schema.RuntimeImage {
 		t.Fatalf("DecodeType = %+v, want box in tools", got)
 	}
-	want := &schema.PackageCatalog{
-		Version:    2,
-		Categories: []schema.PackageCategory{{ID: "net", Label: "Network"}},
-		Entries: []schema.PackageEntry{
-			{Name: "nmap", Category: "net", Ecosystem: schema.PackageEcosystemApt},
-			{Name: "tcpdump", Category: "net", Ecosystem: schema.PackageEcosystemApt, Default: true, RequiresCap: []schema.Capability{"NET_RAW"}},
-			{Name: "scapy", Category: "net", Ecosystem: schema.PackageEcosystemPip},
-		},
-	}
-	if !reflect.DeepEqual(got.Catalog, want) {
-		t.Fatalf("Catalog = %+v, want %+v", got.Catalog, want)
-	}
-
 	refusals := []struct {
 		name, body, want string
 	}{
@@ -507,13 +489,6 @@ package_catalog:
 		{"carries a node id", "id: x\nimage: img\n", "must not set name or id"},
 		{"provider API key", "image: img\nactor: true\nmodel_providers: [{name: p, base_url: \"https://api.example.invalid/v1\", model: m, api_key: k}]\n", "set it on each node"},
 		{"invalid node", "runtime: nope\n", "unknown runtime"},
-		{"category without id", "image: img\npackage_catalog: {categories: [{label: L, apt: [a]}]}\n", "id is required"},
-		{"duplicate category", "image: img\npackage_catalog: {categories: [{id: c, label: L, apt: [a]}, {id: c, label: M, apt: [b]}]}\n", "duplicate category"},
-		{"category without label", "image: img\npackage_catalog: {categories: [{id: c, apt: [a]}]}\n", "label is required"},
-		{"empty category", "image: img\npackage_catalog: {categories: [{id: c, label: L}]}\n", "at least one apt or pip"},
-		{"unnamed apt entry", "image: img\npackage_catalog: {categories: [{id: c, label: L, apt: [{default: true}]}]}\n", "name is required"},
-		{"unnamed pip entry", "image: img\npackage_catalog: {categories: [{id: c, label: L, pip: [{default: true}]}]}\n", "name is required"},
-		{"unknown capability", "image: img\npackage_catalog: {categories: [{id: c, label: L, apt: [{name: a, requires_cap: [NOPE]}]}]}\n", "not a known Linux capability"},
 	}
 	for _, c := range refusals {
 		t.Run(c.name, func(t *testing.T) {
@@ -548,46 +523,6 @@ func TestEncodeTypeRoundTrips(t *testing.T) {
 			n.ID = ""
 			if !reflect.DeepEqual(got.Node, n) {
 				t.Fatalf("round trip changed the node\ngot  %+v\nwant %+v", got.Node, n)
-			}
-		})
-	}
-}
-
-// TestKeepCatalog checks the stored catalog is carried into a body that has
-// none, and every case where the body is kept as is.
-func TestKeepCatalog(t *testing.T) {
-	const withCatalog = "image: img\npackage_catalog: {categories: [{id: c, label: L, apt: [a]}]}\n"
-	cases := []struct {
-		name, current, body string
-		wantCatalog         bool
-		wantErr             bool
-	}{
-		{"carried", withCatalog, "image: other\n", true, false},
-		{"body has its own", withCatalog, "image: other\npackage_catalog: {categories: [{id: d, label: M, pip: [b]}]}\n", true, false},
-		{"current has none", "image: img\n", "image: other\n", false, false},
-		{"current undecodable", "image: [img\n", "image: other\n", false, false},
-		{"body undecodable", withCatalog, "image: [other\n", false, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			out, err := KeepCatalog([]byte(c.current), []byte(c.body))
-			if c.wantErr {
-				if err == nil {
-					t.Fatalf("KeepCatalog = %q, want an error", out)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("KeepCatalog: %v", err)
-			}
-			if got := strings.Contains(string(out), "package_catalog"); got != c.wantCatalog {
-				t.Fatalf("KeepCatalog = %q, catalog present %v, want %v", out, got, c.wantCatalog)
-			}
-			if !strings.Contains(string(out), "other") {
-				t.Fatalf("KeepCatalog = %q, lost the new body", out)
-			}
-			if c.name == "body has its own" && strings.Contains(string(out), "id: c") {
-				t.Fatalf("KeepCatalog = %q, replaced the body's own catalog", out)
 			}
 		})
 	}

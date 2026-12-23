@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/vcs"
@@ -199,12 +198,6 @@ func (h *VersionControlHandler) Push(ctx context.Context, req *connect.Request[h
 	return connect.NewResponse(toProtoPushResult(res)), nil
 }
 
-// ReconcilePush is deprecated: the preview of the next push reads whether an
-// uncertain one arrived.
-func (h *VersionControlHandler) ReconcilePush(context.Context, *connect.Request[heraclesv1.ReconcilePushRequest]) (*connect.Response[heraclesv1.PushResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("push again: a push that arrived leaves nothing to push"))
-}
-
 // Pull fast-forwards the work branch from the fetched publication branch.
 func (h *VersionControlHandler) Pull(ctx context.Context, req *connect.Request[heraclesv1.PullRequest]) (*connect.Response[heraclesv1.UpdateResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
@@ -216,7 +209,7 @@ func (h *VersionControlHandler) Pull(ctx context.Context, req *connect.Request[h
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("pull applied", "scenario_id", id, "outcome", toProtoUpdateOutcome(res.Outcome).String())
+	logging.FromContext(ctx, h.logger).Info("pull applied", "scenario_id", id, "outcome", updateOutcomeToProto[res.Outcome].String())
 	return connect.NewResponse(toProtoUpdateResult(res)), nil
 }
 
@@ -231,7 +224,7 @@ func (h *VersionControlHandler) UpdateFromBase(ctx context.Context, req *connect
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("update from base applied", "scenario_id", id, "outcome", toProtoUpdateOutcome(res.Outcome).String(), "base_advanced", res.BaseAdvanced)
+	logging.FromContext(ctx, h.logger).Info("update from base applied", "scenario_id", id, "outcome", updateOutcomeToProto[res.Outcome].String(), "base_advanced", res.BaseAdvanced)
 	return connect.NewResponse(toProtoUpdateResult(res)), nil
 }
 
@@ -245,7 +238,7 @@ func remoteErrorDetail(err error, detail *heraclesv1.VersionControlError) {
 	}
 	var rl *vcs.RemoteRateLimitedError
 	if errors.As(err, &rl) {
-		detail.RetryAfterSeconds = int64((rl.RetryAfter + time.Second - 1) / time.Second)
+		detail.RetryAfterSeconds = wholeSeconds(rl.RetryAfter)
 	}
 }
 
@@ -325,17 +318,11 @@ func toProtoPushResult(r vcs.PushResult) *heraclesv1.PushResponse {
 	return out
 }
 
-// toProtoUpdateOutcome maps an update outcome.
-func toProtoUpdateOutcome(o vcs.UpdateOutcome) heraclesv1.UpdateOutcome {
-	switch o {
-	case vcs.UpdateUnchanged:
-		return heraclesv1.UpdateOutcome_UPDATE_OUTCOME_UNCHANGED
-	case vcs.UpdateAlreadyAhead:
-		return heraclesv1.UpdateOutcome_UPDATE_OUTCOME_ALREADY_AHEAD
-	case vcs.UpdateFastForwarded:
-		return heraclesv1.UpdateOutcome_UPDATE_OUTCOME_FAST_FORWARDED
-	}
-	return heraclesv1.UpdateOutcome_UPDATE_OUTCOME_UNSPECIFIED
+// updateOutcomeToProto maps update outcomes.
+var updateOutcomeToProto = map[vcs.UpdateOutcome]heraclesv1.UpdateOutcome{
+	vcs.UpdateUnchanged:     heraclesv1.UpdateOutcome_UPDATE_OUTCOME_UNCHANGED,
+	vcs.UpdateAlreadyAhead:  heraclesv1.UpdateOutcome_UPDATE_OUTCOME_ALREADY_AHEAD,
+	vcs.UpdateFastForwarded: heraclesv1.UpdateOutcome_UPDATE_OUTCOME_FAST_FORWARDED,
 }
 
 // toProtoUpdateResult maps an update result.
@@ -344,7 +331,7 @@ func toProtoUpdateResult(r vcs.UpdateResult) *heraclesv1.UpdateResponse {
 		Revision:        r.Revision,
 		Binding:         toProtoBinding(r.Binding),
 		SourcesReplaced: r.SourcesReplaced,
-		Outcome:         toProtoUpdateOutcome(r.Outcome),
+		Outcome:         updateOutcomeToProto[r.Outcome],
 		BaseAdvanced:    r.BaseAdvanced,
 	}
 }

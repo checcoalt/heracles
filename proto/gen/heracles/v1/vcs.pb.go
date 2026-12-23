@@ -10,7 +10,7 @@
 // base repository, push, and open a pull request. Local operations work
 // offline. There is no merge, rebase, force push, or reset of any kind.
 //
-// Remote operations (InspectRemoteRepository through ReconcilePush, and
+// Remote operations (InspectRemoteRepository through Push, and
 // the pull request methods) run under the GitHub authorization of the
 // calling browser session: they need the heracles_session cookie
 // (github.proto), and those that change local or remote state also the
@@ -354,12 +354,6 @@ const (
 	PushOutcome_PUSH_OUTCOME_UNSPECIFIED PushOutcome = 0
 	// The remote branch has the commit.
 	PushOutcome_PUSH_OUTCOME_PUBLISHED PushOutcome = 1
-	// Not sent: only ReconcilePush answered these.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	PushOutcome_PUSH_OUTCOME_NOT_PUBLISHED PushOutcome = 2
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	PushOutcome_PUSH_OUTCOME_NOTHING_PENDING PushOutcome = 3
 )
 
 // Enum value maps for PushOutcome.
@@ -367,14 +361,10 @@ var (
 	PushOutcome_name = map[int32]string{
 		0: "PUSH_OUTCOME_UNSPECIFIED",
 		1: "PUSH_OUTCOME_PUBLISHED",
-		2: "PUSH_OUTCOME_NOT_PUBLISHED",
-		3: "PUSH_OUTCOME_NOTHING_PENDING",
 	}
 	PushOutcome_value = map[string]int32{
-		"PUSH_OUTCOME_UNSPECIFIED":     0,
-		"PUSH_OUTCOME_PUBLISHED":       1,
-		"PUSH_OUTCOME_NOT_PUBLISHED":   2,
-		"PUSH_OUTCOME_NOTHING_PENDING": 3,
+		"PUSH_OUTCOME_UNSPECIFIED": 0,
+		"PUSH_OUTCOME_PUBLISHED":   1,
 	}
 )
 
@@ -550,10 +540,6 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_PUSH_REJECTED VersionControlReason = 33
 	// The push may have been applied; verify it (UNAVAILABLE).
 	VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN VersionControlReason = 34
-	// Not sent: REMOTE_OPERATION_PENDING covers it.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	VersionControlReason_VERSION_CONTROL_REASON_PUSH_PENDING VersionControlReason = 35
 	// The histories diverged; merge outside Heracles (FAILED_PRECONDITION).
 	VersionControlReason_VERSION_CONTROL_REASON_DIVERGED VersionControlReason = 36
 	// The remote-tracking commit changed since it was read (ABORTED).
@@ -581,10 +567,6 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE VersionControlReason = 46
 	// The preview cannot show the whole proposal: open it on GitHub.
 	VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE VersionControlReason = 47
-	// Not sent: REMOTE_OPERATION_PENDING covers it.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_PENDING VersionControlReason = 48
 	// A creation may or may not have reached GitHub: verify it.
 	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN VersionControlReason = 49
 	// GitHub refused the creation (its reasons in the message).
@@ -596,18 +578,6 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING VersionControlReason = 52
 	// The scenario changed since its removal summary: inspect again.
 	VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE VersionControlReason = 53
-	// No longer sent.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_FAILED VersionControlReason = 54
-	// No longer sent.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_CORRUPT VersionControlReason = 55
-	// No longer sent.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND VersionControlReason = 56
 	// An editing session other than the caller's is open on the scenario, or
 	// the caller's own reports unsaved work (editing.proto): nothing is
 	// removed until that work is saved, its session closed, or -- for a
@@ -660,7 +630,6 @@ var (
 		32: "VERSION_CONTROL_REASON_REMOTE_CHANGED",
 		33: "VERSION_CONTROL_REASON_PUSH_REJECTED",
 		34: "VERSION_CONTROL_REASON_PUSH_UNCERTAIN",
-		35: "VERSION_CONTROL_REASON_PUSH_PENDING",
 		36: "VERSION_CONTROL_REASON_DIVERGED",
 		37: "VERSION_CONTROL_REASON_TARGET_CHANGED",
 		38: "VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED",
@@ -673,15 +642,11 @@ var (
 		45: "VERSION_CONTROL_REASON_PREVIEW_STALE",
 		46: "VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE",
 		47: "VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE",
-		48: "VERSION_CONTROL_REASON_PULL_REQUEST_PENDING",
 		49: "VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN",
 		50: "VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED",
 		51: "VERSION_CONTROL_REASON_PULL_REQUEST_INVALID",
 		52: "VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING",
 		53: "VERSION_CONTROL_REASON_REMOVAL_STALE",
-		54: "VERSION_CONTROL_REASON_RECOVERY_FAILED",
-		55: "VERSION_CONTROL_REASON_RECOVERY_CORRUPT",
-		56: "VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND",
 		57: "VERSION_CONTROL_REASON_EDITING_IN_PROGRESS",
 		58: "VERSION_CONTROL_REASON_BRANCH_PROTECTED",
 		59: "VERSION_CONTROL_REASON_AUTHOR_INVALID",
@@ -722,7 +687,6 @@ var (
 		"VERSION_CONTROL_REASON_REMOTE_CHANGED":              32,
 		"VERSION_CONTROL_REASON_PUSH_REJECTED":               33,
 		"VERSION_CONTROL_REASON_PUSH_UNCERTAIN":              34,
-		"VERSION_CONTROL_REASON_PUSH_PENDING":                35,
 		"VERSION_CONTROL_REASON_DIVERGED":                    36,
 		"VERSION_CONTROL_REASON_TARGET_CHANGED":              37,
 		"VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED":          38,
@@ -735,15 +699,11 @@ var (
 		"VERSION_CONTROL_REASON_PREVIEW_STALE":               45,
 		"VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE":          46,
 		"VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE":          47,
-		"VERSION_CONTROL_REASON_PULL_REQUEST_PENDING":        48,
 		"VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN":      49,
 		"VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED":       50,
 		"VERSION_CONTROL_REASON_PULL_REQUEST_INVALID":        51,
 		"VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING":    52,
 		"VERSION_CONTROL_REASON_REMOVAL_STALE":               53,
-		"VERSION_CONTROL_REASON_RECOVERY_FAILED":             54,
-		"VERSION_CONTROL_REASON_RECOVERY_CORRUPT":            55,
-		"VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND":          56,
 		"VERSION_CONTROL_REASON_EDITING_IN_PROGRESS":         57,
 		"VERSION_CONTROL_REASON_BRANCH_PROTECTED":            58,
 		"VERSION_CONTROL_REASON_AUTHOR_INVALID":              59,
@@ -839,12 +799,6 @@ const (
 	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED GitHubPullRequestOutcome = 1
 	// An open pull request of the pair already existed and is returned.
 	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_REUSED GitHubPullRequestOutcome = 2
-	// Not sent: only ReconcileGitHubPullRequest answered these.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED GitHubPullRequestOutcome = 3
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING GitHubPullRequestOutcome = 4
 )
 
 // Enum value maps for GitHubPullRequestOutcome.
@@ -853,15 +807,11 @@ var (
 		0: "GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED",
 		1: "GIT_HUB_PULL_REQUEST_OUTCOME_CREATED",
 		2: "GIT_HUB_PULL_REQUEST_OUTCOME_REUSED",
-		3: "GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED",
-		4: "GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING",
 	}
 	GitHubPullRequestOutcome_value = map[string]int32{
-		"GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED":     0,
-		"GIT_HUB_PULL_REQUEST_OUTCOME_CREATED":         1,
-		"GIT_HUB_PULL_REQUEST_OUTCOME_REUSED":          2,
-		"GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED":     3,
-		"GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING": 4,
+		"GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED": 0,
+		"GIT_HUB_PULL_REQUEST_OUTCOME_CREATED":     1,
+		"GIT_HUB_PULL_REQUEST_OUTCOME_REUSED":      2,
 	}
 )
 
@@ -1274,13 +1224,9 @@ func (x *ImportScenarioRequest) GetReplacement() *ImportReplacement {
 
 // ImportScenarioResponse is the new scenario's first revision and binding.
 type ImportScenarioResponse struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	Binding  *Binding               `protobuf:"bytes,2,opt,name=binding,proto3" json:"binding,omitempty"`
-	// recovery is no longer sent: a replaced scenario moves to the trash.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	Recovery      string `protobuf:"bytes,3,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Binding       *Binding               `protobuf:"bytes,2,opt,name=binding,proto3" json:"binding,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1327,14 +1273,6 @@ func (x *ImportScenarioResponse) GetBinding() *Binding {
 		return x.Binding
 	}
 	return nil
-}
-
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *ImportScenarioResponse) GetRecovery() string {
-	if x != nil {
-		return x.Recovery
-	}
-	return ""
 }
 
 // LinkScenarioRequest names the repository an existing scenario is linked
@@ -2050,86 +1988,6 @@ func (x *Comparison) GetMergeBase() string {
 	return ""
 }
 
-// PendingPush is a push whose outcome is not recorded yet.
-type PendingPush struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Branch string                 `protobuf:"bytes,1,opt,name=branch,proto3" json:"branch,omitempty"`
-	// old_commit is the remote head the push started from, empty for a new
-	// branch; new_commit the commit pushed.
-	OldCommit string                 `protobuf:"bytes,2,opt,name=old_commit,json=oldCommit,proto3" json:"old_commit,omitempty"`
-	NewCommit string                 `protobuf:"bytes,3,opt,name=new_commit,json=newCommit,proto3" json:"new_commit,omitempty"`
-	StartedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	// uncertain is set once the push ended without a certain outcome.
-	Uncertain     bool `protobuf:"varint,5,opt,name=uncertain,proto3" json:"uncertain,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PendingPush) Reset() {
-	*x = PendingPush{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PendingPush) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PendingPush) ProtoMessage() {}
-
-func (x *PendingPush) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PendingPush.ProtoReflect.Descriptor instead.
-func (*PendingPush) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *PendingPush) GetBranch() string {
-	if x != nil {
-		return x.Branch
-	}
-	return ""
-}
-
-func (x *PendingPush) GetOldCommit() string {
-	if x != nil {
-		return x.OldCommit
-	}
-	return ""
-}
-
-func (x *PendingPush) GetNewCommit() string {
-	if x != nil {
-		return x.NewCommit
-	}
-	return ""
-}
-
-func (x *PendingPush) GetStartedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.StartedAt
-	}
-	return nil
-}
-
-func (x *PendingPush) GetUncertain() bool {
-	if x != nil {
-		return x.Uncertain
-	}
-	return false
-}
-
 // RemoteStatus is the remote state at one revision.
 type RemoteStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2152,25 +2010,14 @@ type RemoteStatus struct {
 	// publication compares the selected branch with publication_head, or
 	// with base_head when that branch is not on the publication repository:
 	// local_only is the commits not yet published.
-	Publication *Comparison `protobuf:"bytes,8,opt,name=publication,proto3" json:"publication,omitempty"`
-	// Fields 9 to 12 are not set: an uncertain push or creation leaves no
-	// record.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	Pending *PendingPush `protobuf:"bytes,9,opt,name=pending,proto3" json:"pending,omitempty"`
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	PushInFlight bool `protobuf:"varint,10,opt,name=push_in_flight,json=pushInFlight,proto3" json:"push_in_flight,omitempty"`
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	PendingPullRequest *PendingGitHubPullRequest `protobuf:"bytes,11,opt,name=pending_pull_request,json=pendingPullRequest,proto3" json:"pending_pull_request,omitempty"`
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	PullRequestInFlight bool `protobuf:"varint,12,opt,name=pull_request_in_flight,json=pullRequestInFlight,proto3" json:"pull_request_in_flight,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	Publication   *Comparison `protobuf:"bytes,8,opt,name=publication,proto3" json:"publication,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RemoteStatus) Reset() {
 	*x = RemoteStatus{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[18]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2182,7 +2029,7 @@ func (x *RemoteStatus) String() string {
 func (*RemoteStatus) ProtoMessage() {}
 
 func (x *RemoteStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[18]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2195,7 +2042,7 @@ func (x *RemoteStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteStatus.ProtoReflect.Descriptor instead.
 func (*RemoteStatus) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{18}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RemoteStatus) GetBaseHead() string {
@@ -2254,132 +2101,6 @@ func (x *RemoteStatus) GetPublication() *Comparison {
 	return nil
 }
 
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *RemoteStatus) GetPending() *PendingPush {
-	if x != nil {
-		return x.Pending
-	}
-	return nil
-}
-
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *RemoteStatus) GetPushInFlight() bool {
-	if x != nil {
-		return x.PushInFlight
-	}
-	return false
-}
-
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *RemoteStatus) GetPendingPullRequest() *PendingGitHubPullRequest {
-	if x != nil {
-		return x.PendingPullRequest
-	}
-	return nil
-}
-
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *RemoteStatus) GetPullRequestInFlight() bool {
-	if x != nil {
-		return x.PullRequestInFlight
-	}
-	return false
-}
-
-// PendingGitHubPullRequest is a pull request creation awaiting its outcome.
-type PendingGitHubPullRequest struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	HeadBranch string                 `protobuf:"bytes,1,opt,name=head_branch,json=headBranch,proto3" json:"head_branch,omitempty"`
-	HeadSha    string                 `protobuf:"bytes,2,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
-	BaseBranch string                 `protobuf:"bytes,3,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
-	BaseSha    string                 `protobuf:"bytes,4,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
-	Title      string                 `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
-	StartedAt  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	// uncertain: the creation ended without a certain outcome.
-	Uncertain     bool `protobuf:"varint,7,opt,name=uncertain,proto3" json:"uncertain,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PendingGitHubPullRequest) Reset() {
-	*x = PendingGitHubPullRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[19]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PendingGitHubPullRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PendingGitHubPullRequest) ProtoMessage() {}
-
-func (x *PendingGitHubPullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[19]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PendingGitHubPullRequest.ProtoReflect.Descriptor instead.
-func (*PendingGitHubPullRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{19}
-}
-
-func (x *PendingGitHubPullRequest) GetHeadBranch() string {
-	if x != nil {
-		return x.HeadBranch
-	}
-	return ""
-}
-
-func (x *PendingGitHubPullRequest) GetHeadSha() string {
-	if x != nil {
-		return x.HeadSha
-	}
-	return ""
-}
-
-func (x *PendingGitHubPullRequest) GetBaseBranch() string {
-	if x != nil {
-		return x.BaseBranch
-	}
-	return ""
-}
-
-func (x *PendingGitHubPullRequest) GetBaseSha() string {
-	if x != nil {
-		return x.BaseSha
-	}
-	return ""
-}
-
-func (x *PendingGitHubPullRequest) GetTitle() string {
-	if x != nil {
-		return x.Title
-	}
-	return ""
-}
-
-func (x *PendingGitHubPullRequest) GetStartedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.StartedAt
-	}
-	return nil
-}
-
-func (x *PendingGitHubPullRequest) GetUncertain() bool {
-	if x != nil {
-		return x.Uncertain
-	}
-	return false
-}
-
 // Commit describes one commit.
 type Commit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2397,7 +2118,7 @@ type Commit struct {
 
 func (x *Commit) Reset() {
 	*x = Commit{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[20]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2409,7 +2130,7 @@ func (x *Commit) String() string {
 func (*Commit) ProtoMessage() {}
 
 func (x *Commit) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[20]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2422,7 +2143,7 @@ func (x *Commit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Commit.ProtoReflect.Descriptor instead.
 func (*Commit) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{20}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Commit) GetHash() string {
@@ -2493,7 +2214,7 @@ type Change struct {
 
 func (x *Change) Reset() {
 	*x = Change{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[21]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2505,7 +2226,7 @@ func (x *Change) String() string {
 func (*Change) ProtoMessage() {}
 
 func (x *Change) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[21]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2518,7 +2239,7 @@ func (x *Change) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Change.ProtoReflect.Descriptor instead.
 func (*Change) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{21}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Change) GetPath() string {
@@ -2594,7 +2315,7 @@ type ListBranchesRequest struct {
 
 func (x *ListBranchesRequest) Reset() {
 	*x = ListBranchesRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[22]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2606,7 +2327,7 @@ func (x *ListBranchesRequest) String() string {
 func (*ListBranchesRequest) ProtoMessage() {}
 
 func (x *ListBranchesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[22]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2619,7 +2340,7 @@ func (x *ListBranchesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBranchesRequest.ProtoReflect.Descriptor instead.
 func (*ListBranchesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{22}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListBranchesRequest) GetScenarioId() string {
@@ -2642,7 +2363,7 @@ type ListBranchesResponse struct {
 
 func (x *ListBranchesResponse) Reset() {
 	*x = ListBranchesResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[23]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2654,7 +2375,7 @@ func (x *ListBranchesResponse) String() string {
 func (*ListBranchesResponse) ProtoMessage() {}
 
 func (x *ListBranchesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[23]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2667,7 +2388,7 @@ func (x *ListBranchesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBranchesResponse.ProtoReflect.Descriptor instead.
 func (*ListBranchesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{23}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListBranchesResponse) GetBranches() []*Branch {
@@ -2706,7 +2427,7 @@ type GetHistoryRequest struct {
 
 func (x *GetHistoryRequest) Reset() {
 	*x = GetHistoryRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[24]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2718,7 +2439,7 @@ func (x *GetHistoryRequest) String() string {
 func (*GetHistoryRequest) ProtoMessage() {}
 
 func (x *GetHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[24]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2731,7 +2452,7 @@ func (x *GetHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHistoryRequest.ProtoReflect.Descriptor instead.
 func (*GetHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{24}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetHistoryRequest) GetScenarioId() string {
@@ -2765,7 +2486,7 @@ type GetHistoryResponse struct {
 
 func (x *GetHistoryResponse) Reset() {
 	*x = GetHistoryResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[25]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2777,7 +2498,7 @@ func (x *GetHistoryResponse) String() string {
 func (*GetHistoryResponse) ProtoMessage() {}
 
 func (x *GetHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[25]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2790,7 +2511,7 @@ func (x *GetHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHistoryResponse.ProtoReflect.Descriptor instead.
 func (*GetHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{25}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetHistoryResponse) GetCommits() []*Commit {
@@ -2814,7 +2535,7 @@ type CreateBranchRequest struct {
 
 func (x *CreateBranchRequest) Reset() {
 	*x = CreateBranchRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[26]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2826,7 +2547,7 @@ func (x *CreateBranchRequest) String() string {
 func (*CreateBranchRequest) ProtoMessage() {}
 
 func (x *CreateBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[26]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2839,7 +2560,7 @@ func (x *CreateBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBranchRequest.ProtoReflect.Descriptor instead.
 func (*CreateBranchRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{26}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CreateBranchRequest) GetScenarioId() string {
@@ -2890,7 +2611,7 @@ type SwitchBranchRequest struct {
 
 func (x *SwitchBranchRequest) Reset() {
 	*x = SwitchBranchRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[27]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2902,7 +2623,7 @@ func (x *SwitchBranchRequest) String() string {
 func (*SwitchBranchRequest) ProtoMessage() {}
 
 func (x *SwitchBranchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[27]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2915,7 +2636,7 @@ func (x *SwitchBranchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchBranchRequest.ProtoReflect.Descriptor instead.
 func (*SwitchBranchRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{27}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SwitchBranchRequest) GetScenarioId() string {
@@ -2960,7 +2681,7 @@ type BranchResponse struct {
 
 func (x *BranchResponse) Reset() {
 	*x = BranchResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[28]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2972,7 +2693,7 @@ func (x *BranchResponse) String() string {
 func (*BranchResponse) ProtoMessage() {}
 
 func (x *BranchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[28]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2985,7 +2706,7 @@ func (x *BranchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BranchResponse.ProtoReflect.Descriptor instead.
 func (*BranchResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{28}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *BranchResponse) GetRevision() string {
@@ -3025,7 +2746,7 @@ type PrepareCommitRequest struct {
 
 func (x *PrepareCommitRequest) Reset() {
 	*x = PrepareCommitRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[29]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3037,7 +2758,7 @@ func (x *PrepareCommitRequest) String() string {
 func (*PrepareCommitRequest) ProtoMessage() {}
 
 func (x *PrepareCommitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[29]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3050,7 +2771,7 @@ func (x *PrepareCommitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareCommitRequest.ProtoReflect.Descriptor instead.
 func (*PrepareCommitRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{29}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PrepareCommitRequest) GetScenarioId() string {
@@ -3111,7 +2832,7 @@ type Preparation struct {
 
 func (x *Preparation) Reset() {
 	*x = Preparation{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[30]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3123,7 +2844,7 @@ func (x *Preparation) String() string {
 func (*Preparation) ProtoMessage() {}
 
 func (x *Preparation) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[30]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3136,7 +2857,7 @@ func (x *Preparation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Preparation.ProtoReflect.Descriptor instead.
 func (*Preparation) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{30}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Preparation) GetPreparationId() string {
@@ -3225,7 +2946,7 @@ type CommitRequest struct {
 
 func (x *CommitRequest) Reset() {
 	*x = CommitRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[31]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3237,7 +2958,7 @@ func (x *CommitRequest) String() string {
 func (*CommitRequest) ProtoMessage() {}
 
 func (x *CommitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[31]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3250,7 +2971,7 @@ func (x *CommitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitRequest.ProtoReflect.Descriptor instead.
 func (*CommitRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{31}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CommitRequest) GetScenarioId() string {
@@ -3299,7 +3020,7 @@ type CommitResponse struct {
 
 func (x *CommitResponse) Reset() {
 	*x = CommitResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[32]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3311,7 +3032,7 @@ func (x *CommitResponse) String() string {
 func (*CommitResponse) ProtoMessage() {}
 
 func (x *CommitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[32]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3324,7 +3045,7 @@ func (x *CommitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitResponse.ProtoReflect.Descriptor instead.
 func (*CommitResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{32}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CommitResponse) GetCommit() *Commit {
@@ -3352,7 +3073,7 @@ type InspectRemoteRepositoryRequest struct {
 
 func (x *InspectRemoteRepositoryRequest) Reset() {
 	*x = InspectRemoteRepositoryRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[33]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3364,7 +3085,7 @@ func (x *InspectRemoteRepositoryRequest) String() string {
 func (*InspectRemoteRepositoryRequest) ProtoMessage() {}
 
 func (x *InspectRemoteRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[33]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3377,7 +3098,7 @@ func (x *InspectRemoteRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectRemoteRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*InspectRemoteRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{33}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *InspectRemoteRepositoryRequest) GetOwner() string {
@@ -3417,7 +3138,7 @@ type GitHubRepository struct {
 
 func (x *GitHubRepository) Reset() {
 	*x = GitHubRepository{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[34]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3429,7 +3150,7 @@ func (x *GitHubRepository) String() string {
 func (*GitHubRepository) ProtoMessage() {}
 
 func (x *GitHubRepository) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[34]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3442,7 +3163,7 @@ func (x *GitHubRepository) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubRepository.ProtoReflect.Descriptor instead.
 func (*GitHubRepository) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{34}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GitHubRepository) GetIdentity() *RemoteRepository {
@@ -3533,7 +3254,7 @@ type RemoteRepositoryInfo struct {
 
 func (x *RemoteRepositoryInfo) Reset() {
 	*x = RemoteRepositoryInfo{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[35]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3545,7 +3266,7 @@ func (x *RemoteRepositoryInfo) String() string {
 func (*RemoteRepositoryInfo) ProtoMessage() {}
 
 func (x *RemoteRepositoryInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[35]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3558,7 +3279,7 @@ func (x *RemoteRepositoryInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteRepositoryInfo.ProtoReflect.Descriptor instead.
 func (*RemoteRepositoryInfo) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{35}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RemoteRepositoryInfo) GetRepository() *GitHubRepository {
@@ -3587,7 +3308,7 @@ type ListRemoteScenariosRequest struct {
 
 func (x *ListRemoteScenariosRequest) Reset() {
 	*x = ListRemoteScenariosRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[36]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3599,7 +3320,7 @@ func (x *ListRemoteScenariosRequest) String() string {
 func (*ListRemoteScenariosRequest) ProtoMessage() {}
 
 func (x *ListRemoteScenariosRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[36]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3612,7 +3333,7 @@ func (x *ListRemoteScenariosRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRemoteScenariosRequest.ProtoReflect.Descriptor instead.
 func (*ListRemoteScenariosRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{36}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListRemoteScenariosRequest) GetOwner() string {
@@ -3650,7 +3371,7 @@ type ListRemoteScenariosResponse struct {
 
 func (x *ListRemoteScenariosResponse) Reset() {
 	*x = ListRemoteScenariosResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[37]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3662,7 +3383,7 @@ func (x *ListRemoteScenariosResponse) String() string {
 func (*ListRemoteScenariosResponse) ProtoMessage() {}
 
 func (x *ListRemoteScenariosResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[37]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3675,7 +3396,7 @@ func (x *ListRemoteScenariosResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRemoteScenariosResponse.ProtoReflect.Descriptor instead.
 func (*ListRemoteScenariosResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{37}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListRemoteScenariosResponse) GetPaths() []string {
@@ -3715,7 +3436,7 @@ type ImportRemoteScenarioRequest struct {
 
 func (x *ImportRemoteScenarioRequest) Reset() {
 	*x = ImportRemoteScenarioRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[38]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3727,7 +3448,7 @@ func (x *ImportRemoteScenarioRequest) String() string {
 func (*ImportRemoteScenarioRequest) ProtoMessage() {}
 
 func (x *ImportRemoteScenarioRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[38]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3740,7 +3461,7 @@ func (x *ImportRemoteScenarioRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportRemoteScenarioRequest.ProtoReflect.Descriptor instead.
 func (*ImportRemoteScenarioRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{38}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ImportRemoteScenarioRequest) GetOwner() string {
@@ -3811,7 +3532,7 @@ type ImportReplacement struct {
 
 func (x *ImportReplacement) Reset() {
 	*x = ImportReplacement{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[39]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3823,7 +3544,7 @@ func (x *ImportReplacement) String() string {
 func (*ImportReplacement) ProtoMessage() {}
 
 func (x *ImportReplacement) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[39]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3836,7 +3557,7 @@ func (x *ImportReplacement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportReplacement.ProtoReflect.Descriptor instead.
 func (*ImportReplacement) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{39}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ImportReplacement) GetExpectedRevision() string {
@@ -3876,7 +3597,7 @@ type LinkRemoteScenarioRequest struct {
 
 func (x *LinkRemoteScenarioRequest) Reset() {
 	*x = LinkRemoteScenarioRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[40]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3888,7 +3609,7 @@ func (x *LinkRemoteScenarioRequest) String() string {
 func (*LinkRemoteScenarioRequest) ProtoMessage() {}
 
 func (x *LinkRemoteScenarioRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[40]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3901,7 +3622,7 @@ func (x *LinkRemoteScenarioRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkRemoteScenarioRequest.ProtoReflect.Descriptor instead.
 func (*LinkRemoteScenarioRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{40}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *LinkRemoteScenarioRequest) GetScenarioId() string {
@@ -3959,7 +3680,7 @@ type SetPublicationRequest struct {
 
 func (x *SetPublicationRequest) Reset() {
 	*x = SetPublicationRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[41]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3971,7 +3692,7 @@ func (x *SetPublicationRequest) String() string {
 func (*SetPublicationRequest) ProtoMessage() {}
 
 func (x *SetPublicationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[41]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3984,7 +3705,7 @@ func (x *SetPublicationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPublicationRequest.ProtoReflect.Descriptor instead.
 func (*SetPublicationRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{41}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *SetPublicationRequest) GetScenarioId() string {
@@ -4025,7 +3746,7 @@ type SetPublicationResponse struct {
 
 func (x *SetPublicationResponse) Reset() {
 	*x = SetPublicationResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[42]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4037,7 +3758,7 @@ func (x *SetPublicationResponse) String() string {
 func (*SetPublicationResponse) ProtoMessage() {}
 
 func (x *SetPublicationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[42]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4050,7 +3771,7 @@ func (x *SetPublicationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPublicationResponse.ProtoReflect.Descriptor instead.
 func (*SetPublicationResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{42}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SetPublicationResponse) GetBinding() *Binding {
@@ -4070,7 +3791,7 @@ type FetchRemoteRequest struct {
 
 func (x *FetchRemoteRequest) Reset() {
 	*x = FetchRemoteRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[43]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4082,7 +3803,7 @@ func (x *FetchRemoteRequest) String() string {
 func (*FetchRemoteRequest) ProtoMessage() {}
 
 func (x *FetchRemoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[43]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4095,7 +3816,7 @@ func (x *FetchRemoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchRemoteRequest.ProtoReflect.Descriptor instead.
 func (*FetchRemoteRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{43}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *FetchRemoteRequest) GetScenarioId() string {
@@ -4115,7 +3836,7 @@ type PreviewPushRequest struct {
 
 func (x *PreviewPushRequest) Reset() {
 	*x = PreviewPushRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[44]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4127,7 +3848,7 @@ func (x *PreviewPushRequest) String() string {
 func (*PreviewPushRequest) ProtoMessage() {}
 
 func (x *PreviewPushRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[44]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4140,7 +3861,7 @@ func (x *PreviewPushRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewPushRequest.ProtoReflect.Descriptor instead.
 func (*PreviewPushRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{44}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PreviewPushRequest) GetScenarioId() string {
@@ -4184,7 +3905,7 @@ type PushPreview struct {
 
 func (x *PushPreview) Reset() {
 	*x = PushPreview{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[45]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4196,7 +3917,7 @@ func (x *PushPreview) String() string {
 func (*PushPreview) ProtoMessage() {}
 
 func (x *PushPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[45]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4209,7 +3930,7 @@ func (x *PushPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushPreview.ProtoReflect.Descriptor instead.
 func (*PushPreview) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{45}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *PushPreview) GetDestination() *RemoteRepository {
@@ -4310,7 +4031,7 @@ type PushRequest struct {
 
 func (x *PushRequest) Reset() {
 	*x = PushRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[46]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4322,7 +4043,7 @@ func (x *PushRequest) String() string {
 func (*PushRequest) ProtoMessage() {}
 
 func (x *PushRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[46]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4335,7 +4056,7 @@ func (x *PushRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushRequest.ProtoReflect.Descriptor instead.
 func (*PushRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{46}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PushRequest) GetScenarioId() string {
@@ -4366,51 +4087,6 @@ func (x *PushRequest) GetExpectedRemoteHead() string {
 	return ""
 }
 
-// ReconcilePushRequest names the scenario.
-type ReconcilePushRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ScenarioId    string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReconcilePushRequest) Reset() {
-	*x = ReconcilePushRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[47]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReconcilePushRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReconcilePushRequest) ProtoMessage() {}
-
-func (x *ReconcilePushRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[47]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReconcilePushRequest.ProtoReflect.Descriptor instead.
-func (*ReconcilePushRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{47}
-}
-
-func (x *ReconcilePushRequest) GetScenarioId() string {
-	if x != nil {
-		return x.ScenarioId
-	}
-	return ""
-}
-
 // PushResponse is a push's outcome and the status after.
 type PushResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4423,7 +4099,7 @@ type PushResponse struct {
 
 func (x *PushResponse) Reset() {
 	*x = PushResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[48]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4435,7 +4111,7 @@ func (x *PushResponse) String() string {
 func (*PushResponse) ProtoMessage() {}
 
 func (x *PushResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[48]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4448,7 +4124,7 @@ func (x *PushResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushResponse.ProtoReflect.Descriptor instead.
 func (*PushResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{48}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *PushResponse) GetOutcome() PushOutcome {
@@ -4489,7 +4165,7 @@ type PullRequest struct {
 
 func (x *PullRequest) Reset() {
 	*x = PullRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[49]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4501,7 +4177,7 @@ func (x *PullRequest) String() string {
 func (*PullRequest) ProtoMessage() {}
 
 func (x *PullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[49]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4514,7 +4190,7 @@ func (x *PullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullRequest.ProtoReflect.Descriptor instead.
 func (*PullRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{49}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *PullRequest) GetScenarioId() string {
@@ -4568,7 +4244,7 @@ type UpdateFromBaseRequest struct {
 
 func (x *UpdateFromBaseRequest) Reset() {
 	*x = UpdateFromBaseRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[50]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4580,7 +4256,7 @@ func (x *UpdateFromBaseRequest) String() string {
 func (*UpdateFromBaseRequest) ProtoMessage() {}
 
 func (x *UpdateFromBaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[50]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4593,7 +4269,7 @@ func (x *UpdateFromBaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateFromBaseRequest.ProtoReflect.Descriptor instead.
 func (*UpdateFromBaseRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{50}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *UpdateFromBaseRequest) GetScenarioId() string {
@@ -4647,7 +4323,7 @@ type UpdateResponse struct {
 
 func (x *UpdateResponse) Reset() {
 	*x = UpdateResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[51]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4659,7 +4335,7 @@ func (x *UpdateResponse) String() string {
 func (*UpdateResponse) ProtoMessage() {}
 
 func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[51]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4672,7 +4348,7 @@ func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResponse.ProtoReflect.Descriptor instead.
 func (*UpdateResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{51}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *UpdateResponse) GetRevision() string {
@@ -4730,7 +4406,7 @@ type VersionControlError struct {
 
 func (x *VersionControlError) Reset() {
 	*x = VersionControlError{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[52]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4742,7 +4418,7 @@ func (x *VersionControlError) String() string {
 func (*VersionControlError) ProtoMessage() {}
 
 func (x *VersionControlError) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[52]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4755,7 +4431,7 @@ func (x *VersionControlError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VersionControlError.ProtoReflect.Descriptor instead.
 func (*VersionControlError) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{52}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *VersionControlError) GetReason() VersionControlReason {
@@ -4817,7 +4493,7 @@ type PreviewGitHubPullRequestRequest struct {
 
 func (x *PreviewGitHubPullRequestRequest) Reset() {
 	*x = PreviewGitHubPullRequestRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[53]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4829,7 +4505,7 @@ func (x *PreviewGitHubPullRequestRequest) String() string {
 func (*PreviewGitHubPullRequestRequest) ProtoMessage() {}
 
 func (x *PreviewGitHubPullRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[53]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4842,7 +4518,7 @@ func (x *PreviewGitHubPullRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewGitHubPullRequestRequest.ProtoReflect.Descriptor instead.
 func (*PreviewGitHubPullRequestRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{53}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *PreviewGitHubPullRequestRequest) GetScenarioId() string {
@@ -4866,7 +4542,7 @@ type GitHubPullRequestSide struct {
 
 func (x *GitHubPullRequestSide) Reset() {
 	*x = GitHubPullRequestSide{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[54]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4878,7 +4554,7 @@ func (x *GitHubPullRequestSide) String() string {
 func (*GitHubPullRequestSide) ProtoMessage() {}
 
 func (x *GitHubPullRequestSide) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[54]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4891,7 +4567,7 @@ func (x *GitHubPullRequestSide) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubPullRequestSide.ProtoReflect.Descriptor instead.
 func (*GitHubPullRequestSide) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{54}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GitHubPullRequestSide) GetRepository() *RemoteRepository {
@@ -4935,7 +4611,7 @@ type GitHubPullRequest struct {
 
 func (x *GitHubPullRequest) Reset() {
 	*x = GitHubPullRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[55]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4947,7 +4623,7 @@ func (x *GitHubPullRequest) String() string {
 func (*GitHubPullRequest) ProtoMessage() {}
 
 func (x *GitHubPullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[55]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4960,7 +4636,7 @@ func (x *GitHubPullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubPullRequest.ProtoReflect.Descriptor instead.
 func (*GitHubPullRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{55}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GitHubPullRequest) GetNumber() int32 {
@@ -5056,10 +4732,6 @@ type GitHubPullRequestPreview struct {
 	// open is the pair's open pull request, unset when none. others and
 	// list_truncated are not set: only the open one is listed.
 	Open *GitHubPullRequest `protobuf:"bytes,17,opt,name=open,proto3" json:"open,omitempty"`
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	Others []*GitHubPullRequest `protobuf:"bytes,18,rep,name=others,proto3" json:"others,omitempty"`
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	ListTruncated bool `protobuf:"varint,19,opt,name=list_truncated,json=listTruncated,proto3" json:"list_truncated,omitempty"`
 	// blocked is why a new pull request cannot be created from here,
 	// UNSPECIFIED when it can.
 	Blocked        VersionControlReason `protobuf:"varint,20,opt,name=blocked,proto3,enum=heracles.v1.VersionControlReason" json:"blocked,omitempty"`
@@ -5074,7 +4746,7 @@ type GitHubPullRequestPreview struct {
 
 func (x *GitHubPullRequestPreview) Reset() {
 	*x = GitHubPullRequestPreview{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[56]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5086,7 +4758,7 @@ func (x *GitHubPullRequestPreview) String() string {
 func (*GitHubPullRequestPreview) ProtoMessage() {}
 
 func (x *GitHubPullRequestPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[56]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5099,7 +4771,7 @@ func (x *GitHubPullRequestPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubPullRequestPreview.ProtoReflect.Descriptor instead.
 func (*GitHubPullRequestPreview) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{56}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *GitHubPullRequestPreview) GetAccount() string {
@@ -5221,22 +4893,6 @@ func (x *GitHubPullRequestPreview) GetOpen() *GitHubPullRequest {
 	return nil
 }
 
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *GitHubPullRequestPreview) GetOthers() []*GitHubPullRequest {
-	if x != nil {
-		return x.Others
-	}
-	return nil
-}
-
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *GitHubPullRequestPreview) GetListTruncated() bool {
-	if x != nil {
-		return x.ListTruncated
-	}
-	return false
-}
-
 func (x *GitHubPullRequestPreview) GetBlocked() VersionControlReason {
 	if x != nil {
 		return x.Blocked
@@ -5288,7 +4944,7 @@ type CreateGitHubPullRequestRequest struct {
 
 func (x *CreateGitHubPullRequestRequest) Reset() {
 	*x = CreateGitHubPullRequestRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[57]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5300,7 +4956,7 @@ func (x *CreateGitHubPullRequestRequest) String() string {
 func (*CreateGitHubPullRequestRequest) ProtoMessage() {}
 
 func (x *CreateGitHubPullRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[57]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5313,7 +4969,7 @@ func (x *CreateGitHubPullRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateGitHubPullRequestRequest.ProtoReflect.Descriptor instead.
 func (*CreateGitHubPullRequestRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{57}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *CreateGitHubPullRequestRequest) GetScenarioId() string {
@@ -5358,51 +5014,6 @@ func (x *CreateGitHubPullRequestRequest) GetBody() string {
 	return ""
 }
 
-// ReconcileGitHubPullRequestRequest names the scenario.
-type ReconcileGitHubPullRequestRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ScenarioId    string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReconcileGitHubPullRequestRequest) Reset() {
-	*x = ReconcileGitHubPullRequestRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[58]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReconcileGitHubPullRequestRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReconcileGitHubPullRequestRequest) ProtoMessage() {}
-
-func (x *ReconcileGitHubPullRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[58]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReconcileGitHubPullRequestRequest.ProtoReflect.Descriptor instead.
-func (*ReconcileGitHubPullRequestRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{58}
-}
-
-func (x *ReconcileGitHubPullRequestRequest) GetScenarioId() string {
-	if x != nil {
-		return x.ScenarioId
-	}
-	return ""
-}
-
 // GitHubPullRequestResult is a creation's outcome.
 type GitHubPullRequestResult struct {
 	state       protoimpl.MessageState   `protogen:"open.v1"`
@@ -5417,7 +5028,7 @@ type GitHubPullRequestResult struct {
 
 func (x *GitHubPullRequestResult) Reset() {
 	*x = GitHubPullRequestResult{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[59]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5429,7 +5040,7 @@ func (x *GitHubPullRequestResult) String() string {
 func (*GitHubPullRequestResult) ProtoMessage() {}
 
 func (x *GitHubPullRequestResult) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[59]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5442,7 +5053,7 @@ func (x *GitHubPullRequestResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubPullRequestResult.ProtoReflect.Descriptor instead.
 func (*GitHubPullRequestResult) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{59}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *GitHubPullRequestResult) GetOutcome() GitHubPullRequestOutcome {
@@ -5479,7 +5090,7 @@ type InspectRemovalRequest struct {
 
 func (x *InspectRemovalRequest) Reset() {
 	*x = InspectRemovalRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[60]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5491,7 +5102,7 @@ func (x *InspectRemovalRequest) String() string {
 func (*InspectRemovalRequest) ProtoMessage() {}
 
 func (x *InspectRemovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[60]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5504,7 +5115,7 @@ func (x *InspectRemovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectRemovalRequest.ProtoReflect.Descriptor instead.
 func (*InspectRemovalRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{60}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *InspectRemovalRequest) GetScenarioId() string {
@@ -5538,7 +5149,7 @@ type RemovalBranch struct {
 
 func (x *RemovalBranch) Reset() {
 	*x = RemovalBranch{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[61]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5550,7 +5161,7 @@ func (x *RemovalBranch) String() string {
 func (*RemovalBranch) ProtoMessage() {}
 
 func (x *RemovalBranch) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[61]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5563,7 +5174,7 @@ func (x *RemovalBranch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovalBranch.ProtoReflect.Descriptor instead.
 func (*RemovalBranch) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{61}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *RemovalBranch) GetName() string {
@@ -5623,10 +5234,6 @@ type RemovalReport struct {
 	// remote_pending: a push or a pull request being sent
 	// refuses the removal.
 	RemotePending bool `protobuf:"varint,6,opt,name=remote_pending,json=remotePending,proto3" json:"remote_pending,omitempty"`
-	// recovery_dir is no longer sent.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	RecoveryDir string `protobuf:"bytes,7,opt,name=recovery_dir,json=recoveryDir,proto3" json:"recovery_dir,omitempty"`
 	// token confirms this state to the removal; present for every scenario,
 	// linked or not, since it covers the editing sessions too.
 	Token string `protobuf:"bytes,8,opt,name=token,proto3" json:"token,omitempty"`
@@ -5640,7 +5247,7 @@ type RemovalReport struct {
 
 func (x *RemovalReport) Reset() {
 	*x = RemovalReport{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[62]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5652,7 +5259,7 @@ func (x *RemovalReport) String() string {
 func (*RemovalReport) ProtoMessage() {}
 
 func (x *RemovalReport) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[62]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5665,7 +5272,7 @@ func (x *RemovalReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovalReport.ProtoReflect.Descriptor instead.
 func (*RemovalReport) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{62}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *RemovalReport) GetRevision() string {
@@ -5710,14 +5317,6 @@ func (x *RemovalReport) GetRemotePending() bool {
 	return false
 }
 
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *RemovalReport) GetRecoveryDir() string {
-	if x != nil {
-		return x.RecoveryDir
-	}
-	return ""
-}
-
 func (x *RemovalReport) GetToken() string {
 	if x != nil {
 		return x.Token
@@ -5746,7 +5345,7 @@ type UnlinkScenarioRequest struct {
 
 func (x *UnlinkScenarioRequest) Reset() {
 	*x = UnlinkScenarioRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[63]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5758,7 +5357,7 @@ func (x *UnlinkScenarioRequest) String() string {
 func (*UnlinkScenarioRequest) ProtoMessage() {}
 
 func (x *UnlinkScenarioRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[63]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5771,7 +5370,7 @@ func (x *UnlinkScenarioRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlinkScenarioRequest.ProtoReflect.Descriptor instead.
 func (*UnlinkScenarioRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{63}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *UnlinkScenarioRequest) GetScenarioId() string {
@@ -5804,19 +5403,15 @@ func (x *UnlinkScenarioRequest) GetEditingSession() string {
 
 // UnlinkScenarioResponse is an unlink's outcome.
 type UnlinkScenarioResponse struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// recovery is no longer sent.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-	Recovery      string `protobuf:"bytes,2,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UnlinkScenarioResponse) Reset() {
 	*x = UnlinkScenarioResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[64]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5828,7 +5423,7 @@ func (x *UnlinkScenarioResponse) String() string {
 func (*UnlinkScenarioResponse) ProtoMessage() {}
 
 func (x *UnlinkScenarioResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[64]
+	mi := &file_heracles_v1_vcs_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5841,7 +5436,7 @@ func (x *UnlinkScenarioResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlinkScenarioResponse.ProtoReflect.Descriptor instead.
 func (*UnlinkScenarioResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{64}
+	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *UnlinkScenarioResponse) GetRevision() string {
@@ -5849,314 +5444,6 @@ func (x *UnlinkScenarioResponse) GetRevision() string {
 		return x.Revision
 	}
 	return ""
-}
-
-// Deprecated: Marked as deprecated in heracles/v1/vcs.proto.
-func (x *UnlinkScenarioResponse) GetRecovery() string {
-	if x != nil {
-		return x.Recovery
-	}
-	return ""
-}
-
-// ListRecoveriesRequest is empty.
-type ListRecoveriesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListRecoveriesRequest) Reset() {
-	*x = ListRecoveriesRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[65]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListRecoveriesRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListRecoveriesRequest) ProtoMessage() {}
-
-func (x *ListRecoveriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[65]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListRecoveriesRequest.ProtoReflect.Descriptor instead.
-func (*ListRecoveriesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{65}
-}
-
-// Recovery describes one recovery archive.
-type Recovery struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Name     string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Size     int64                  `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
-	Scenario string                 `protobuf:"bytes,3,opt,name=scenario,proto3" json:"scenario,omitempty"`
-	// reason is "delete" or "unlink".
-	Reason    string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Revision  string                 `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
-	Branches  []*Branch              `protobuf:"bytes,7,rep,name=branches,proto3" json:"branches,omitempty"`
-	// damaged: the manifest cannot be read.
-	Damaged       bool `protobuf:"varint,8,opt,name=damaged,proto3" json:"damaged,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Recovery) Reset() {
-	*x = Recovery{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[66]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Recovery) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Recovery) ProtoMessage() {}
-
-func (x *Recovery) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[66]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Recovery.ProtoReflect.Descriptor instead.
-func (*Recovery) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{66}
-}
-
-func (x *Recovery) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *Recovery) GetSize() int64 {
-	if x != nil {
-		return x.Size
-	}
-	return 0
-}
-
-func (x *Recovery) GetScenario() string {
-	if x != nil {
-		return x.Scenario
-	}
-	return ""
-}
-
-func (x *Recovery) GetReason() string {
-	if x != nil {
-		return x.Reason
-	}
-	return ""
-}
-
-func (x *Recovery) GetCreatedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.CreatedAt
-	}
-	return nil
-}
-
-func (x *Recovery) GetRevision() string {
-	if x != nil {
-		return x.Revision
-	}
-	return ""
-}
-
-func (x *Recovery) GetBranches() []*Branch {
-	if x != nil {
-		return x.Branches
-	}
-	return nil
-}
-
-func (x *Recovery) GetDamaged() bool {
-	if x != nil {
-		return x.Damaged
-	}
-	return false
-}
-
-// ListRecoveriesResponse lists the recovery archives.
-type ListRecoveriesResponse struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Recoveries []*Recovery            `protobuf:"bytes,1,rep,name=recoveries,proto3" json:"recoveries,omitempty"`
-	// configured is false when no vcs.recovery_dir is set.
-	Configured    bool `protobuf:"varint,2,opt,name=configured,proto3" json:"configured,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListRecoveriesResponse) Reset() {
-	*x = ListRecoveriesResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[67]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListRecoveriesResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListRecoveriesResponse) ProtoMessage() {}
-
-func (x *ListRecoveriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[67]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListRecoveriesResponse.ProtoReflect.Descriptor instead.
-func (*ListRecoveriesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{67}
-}
-
-func (x *ListRecoveriesResponse) GetRecoveries() []*Recovery {
-	if x != nil {
-		return x.Recoveries
-	}
-	return nil
-}
-
-func (x *ListRecoveriesResponse) GetConfigured() bool {
-	if x != nil {
-		return x.Configured
-	}
-	return false
-}
-
-// RestoreRecoveryRequest names the archive and the new scenario id.
-type RestoreRecoveryRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	ScenarioId    string                 `protobuf:"bytes,2,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RestoreRecoveryRequest) Reset() {
-	*x = RestoreRecoveryRequest{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[68]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RestoreRecoveryRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RestoreRecoveryRequest) ProtoMessage() {}
-
-func (x *RestoreRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[68]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RestoreRecoveryRequest.ProtoReflect.Descriptor instead.
-func (*RestoreRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{68}
-}
-
-func (x *RestoreRecoveryRequest) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *RestoreRecoveryRequest) GetScenarioId() string {
-	if x != nil {
-		return x.ScenarioId
-	}
-	return ""
-}
-
-// RestoreRecoveryResponse is the restored scenario.
-type RestoreRecoveryResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	Binding       *Binding               `protobuf:"bytes,2,opt,name=binding,proto3" json:"binding,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RestoreRecoveryResponse) Reset() {
-	*x = RestoreRecoveryResponse{}
-	mi := &file_heracles_v1_vcs_proto_msgTypes[69]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RestoreRecoveryResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RestoreRecoveryResponse) ProtoMessage() {}
-
-func (x *RestoreRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_vcs_proto_msgTypes[69]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RestoreRecoveryResponse.ProtoReflect.Descriptor instead.
-func (*RestoreRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_vcs_proto_rawDescGZIP(), []int{69}
-}
-
-func (x *RestoreRecoveryResponse) GetRevision() string {
-	if x != nil {
-		return x.Revision
-	}
-	return ""
-}
-
-func (x *RestoreRecoveryResponse) GetBinding() *Binding {
-	if x != nil {
-		return x.Binding
-	}
-	return nil
 }
 
 var File_heracles_v1_vcs_proto protoreflect.FileDescriptor
@@ -6187,11 +5474,10 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\rscenario_path\x18\x03 \x01(\tR\fscenarioPath\x12\x1f\n" +
 	"\vscenario_id\x18\x04 \x01(\tR\n" +
 	"scenarioId\x12@\n" +
-	"\vreplacement\x18\x05 \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"\x84\x01\n" +
+	"\vreplacement\x18\x05 \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"d\n" +
 	"\x16ImportScenarioResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12.\n" +
-	"\abinding\x18\x02 \x01(\v2\x14.heracles.v1.BindingR\abinding\x12\x1e\n" +
-	"\brecovery\x18\x03 \x01(\tB\x02\x18\x01R\brecovery\"\xc9\x01\n" +
+	"\abinding\x18\x02 \x01(\v2\x14.heracles.v1.BindingR\abinding\"\xc9\x01\n" +
 	"\x13LinkScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +
@@ -6248,16 +5534,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\flocal_capped\x18\x05 \x01(\bR\vlocalCapped\x12#\n" +
 	"\rremote_capped\x18\x06 \x01(\bR\fremoteCapped\x12\x1d\n" +
 	"\n" +
-	"merge_base\x18\a \x01(\tR\tmergeBase\"\xbc\x01\n" +
-	"\vPendingPush\x12\x16\n" +
-	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x1d\n" +
-	"\n" +
-	"old_commit\x18\x02 \x01(\tR\toldCommit\x12\x1d\n" +
-	"\n" +
-	"new_commit\x18\x03 \x01(\tR\tnewCommit\x129\n" +
-	"\n" +
-	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12\x1c\n" +
-	"\tuncertain\x18\x05 \x01(\bR\tuncertain\"\x88\x05\n" +
+	"merge_base\x18\a \x01(\tR\tmergeBase\"\x90\x03\n" +
 	"\fRemoteStatus\x12\x1b\n" +
 	"\tbase_head\x18\x01 \x01(\tR\bbaseHead\x12)\n" +
 	"\x10publication_head\x18\x02 \x01(\tR\x0fpublicationHead\x12;\n" +
@@ -6267,23 +5544,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\afailure\x18\x05 \x01(\tR\afailure\x12:\n" +
 	"\tfreshness\x18\x06 \x01(\x0e2\x1c.heracles.v1.RemoteFreshnessR\tfreshness\x12+\n" +
 	"\x04base\x18\a \x01(\v2\x17.heracles.v1.ComparisonR\x04base\x129\n" +
-	"\vpublication\x18\b \x01(\v2\x17.heracles.v1.ComparisonR\vpublication\x126\n" +
-	"\apending\x18\t \x01(\v2\x18.heracles.v1.PendingPushB\x02\x18\x01R\apending\x12(\n" +
-	"\x0epush_in_flight\x18\n" +
-	" \x01(\bB\x02\x18\x01R\fpushInFlight\x12[\n" +
-	"\x14pending_pull_request\x18\v \x01(\v2%.heracles.v1.PendingGitHubPullRequestB\x02\x18\x01R\x12pendingPullRequest\x127\n" +
-	"\x16pull_request_in_flight\x18\f \x01(\bB\x02\x18\x01R\x13pullRequestInFlight\"\x81\x02\n" +
-	"\x18PendingGitHubPullRequest\x12\x1f\n" +
-	"\vhead_branch\x18\x01 \x01(\tR\n" +
-	"headBranch\x12\x19\n" +
-	"\bhead_sha\x18\x02 \x01(\tR\aheadSha\x12\x1f\n" +
-	"\vbase_branch\x18\x03 \x01(\tR\n" +
-	"baseBranch\x12\x19\n" +
-	"\bbase_sha\x18\x04 \x01(\tR\abaseSha\x12\x14\n" +
-	"\x05title\x18\x05 \x01(\tR\x05title\x129\n" +
-	"\n" +
-	"started_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12\x1c\n" +
-	"\tuncertain\x18\a \x01(\bR\tuncertain\"\xd1\x01\n" +
+	"\vpublication\x18\b \x01(\v2\x17.heracles.v1.ComparisonR\vpublication\"\xd1\x01\n" +
 	"\x06Commit\x12\x12\n" +
 	"\x04hash\x18\x01 \x01(\tR\x04hash\x12\x18\n" +
 	"\aparents\x18\x02 \x03(\tR\aparents\x12\x1f\n" +
@@ -6451,10 +5712,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"scenarioId\x12)\n" +
 	"\x10expected_binding\x18\x02 \x01(\tR\x0fexpectedBinding\x12.\n" +
 	"\x13expected_local_head\x18\x03 \x01(\tR\x11expectedLocalHead\x120\n" +
-	"\x14expected_remote_head\x18\x04 \x01(\tR\x12expectedRemoteHead\"7\n" +
-	"\x14ReconcilePushRequest\x12\x1f\n" +
-	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\"\x95\x01\n" +
+	"\x14expected_remote_head\x18\x04 \x01(\tR\x12expectedRemoteHead\"\x95\x01\n" +
 	"\fPushResponse\x122\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2\x18.heracles.v1.PushOutcomeR\aoutcome\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x129\n" +
@@ -6509,7 +5767,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\bhead_sha\x18\a \x01(\tR\aheadSha\x12\x19\n" +
 	"\bbase_sha\x18\b \x01(\tR\abaseSha\x129\n" +
 	"\n" +
-	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xa4\b\n" +
+	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xbd\a\n" +
 	"\x18GitHubPullRequestPreview\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x126\n" +
 	"\x04head\x18\x02 \x01(\v2\".heracles.v1.GitHubPullRequestSideR\x04head\x126\n" +
@@ -6530,9 +5788,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\rscenario_path\x18\x0e \x01(\tR\fscenarioPath\x12'\n" +
 	"\x0foutside_changes\x18\x0f \x01(\x05R\x0eoutsideChanges\x12 \n" +
 	"\vuncommitted\x18\x10 \x01(\x05R\vuncommitted\x122\n" +
-	"\x04open\x18\x11 \x01(\v2\x1e.heracles.v1.GitHubPullRequestR\x04open\x12:\n" +
-	"\x06others\x18\x12 \x03(\v2\x1e.heracles.v1.GitHubPullRequestB\x02\x18\x01R\x06others\x12)\n" +
-	"\x0elist_truncated\x18\x13 \x01(\bB\x02\x18\x01R\rlistTruncated\x12;\n" +
+	"\x04open\x18\x11 \x01(\v2\x1e.heracles.v1.GitHubPullRequestR\x04open\x12;\n" +
 	"\ablocked\x18\x14 \x01(\x0e2!.heracles.v1.VersionControlReasonR\ablocked\x12'\n" +
 	"\x0fblocked_message\x18\x15 \x01(\tR\x0eblockedMessage\x12'\n" +
 	"\x0fsuggested_title\x18\x16 \x01(\tR\x0esuggestedTitle\x12%\n" +
@@ -6545,10 +5801,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\bhead_sha\x18\x03 \x01(\tR\aheadSha\x12\x19\n" +
 	"\bbase_sha\x18\x04 \x01(\tR\abaseSha\x12\x14\n" +
 	"\x05title\x18\x05 \x01(\tR\x05title\x12\x12\n" +
-	"\x04body\x18\x06 \x01(\tR\x04body\"D\n" +
-	"!ReconcileGitHubPullRequestRequest\x12\x1f\n" +
-	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\"\xbc\x01\n" +
+	"\x04body\x18\x06 \x01(\tR\x04body\"\xbc\x01\n" +
 	"\x17GitHubPullRequestResult\x12?\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2%.heracles.v1.GitHubPullRequestOutcomeR\aoutcome\x12A\n" +
 	"\fpull_request\x18\x02 \x01(\v2\x1e.heracles.v1.GitHubPullRequestR\vpullRequest\x12\x1d\n" +
@@ -6564,15 +5817,14 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\vunpublished\x18\x03 \x01(\x05R\vunpublished\x12\x16\n" +
 	"\x06capped\x18\x04 \x01(\bR\x06capped\x12\x1a\n" +
 	"\bselected\x18\x05 \x01(\bR\bselected\x12\x12\n" +
-	"\x04base\x18\x06 \x01(\bR\x04base\"\x91\x03\n" +
+	"\x04base\x18\x06 \x01(\bR\x04base\"\xea\x02\n" +
 	"\rRemovalReport\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
 	"\x06linked\x18\x02 \x01(\bR\x06linked\x125\n" +
 	"\vuncommitted\x18\x03 \x03(\v2\x13.heracles.v1.ChangeR\vuncommitted\x126\n" +
 	"\bbranches\x18\x04 \x03(\v2\x1a.heracles.v1.RemovalBranchR\bbranches\x121\n" +
 	"\x06remote\x18\x05 \x01(\v2\x19.heracles.v1.RemoteStatusR\x06remote\x12%\n" +
-	"\x0eremote_pending\x18\x06 \x01(\bR\rremotePending\x12%\n" +
-	"\frecovery_dir\x18\a \x01(\tB\x02\x18\x01R\vrecoveryDir\x12\x14\n" +
+	"\x0eremote_pending\x18\x06 \x01(\bR\rremotePending\x12\x14\n" +
 	"\x05token\x18\b \x01(\tR\x05token\x12F\n" +
 	"\x10editing_sessions\x18\t \x03(\v2\x1b.heracles.v1.EditingSessionR\x0feditingSessions\"\xb3\x01\n" +
 	"\x15UnlinkScenarioRequest\x12\x1f\n" +
@@ -6580,35 +5832,9 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"scenarioId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12#\n" +
 	"\rremoval_token\x18\x03 \x01(\tR\fremovalToken\x12'\n" +
-	"\x0fediting_session\x18\x04 \x01(\tR\x0eeditingSession\"T\n" +
+	"\x0fediting_session\x18\x04 \x01(\tR\x0eeditingSession\"4\n" +
 	"\x16UnlinkScenarioResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\x12\x1e\n" +
-	"\brecovery\x18\x02 \x01(\tB\x02\x18\x01R\brecovery\"\x17\n" +
-	"\x15ListRecoveriesRequest\"\x88\x02\n" +
-	"\bRecovery\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\x03R\x04size\x12\x1a\n" +
-	"\bscenario\x18\x03 \x01(\tR\bscenario\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\x129\n" +
-	"\n" +
-	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1a\n" +
-	"\brevision\x18\x06 \x01(\tR\brevision\x12/\n" +
-	"\bbranches\x18\a \x03(\v2\x13.heracles.v1.BranchR\bbranches\x12\x18\n" +
-	"\adamaged\x18\b \x01(\bR\adamaged\"o\n" +
-	"\x16ListRecoveriesResponse\x125\n" +
-	"\n" +
-	"recoveries\x18\x01 \x03(\v2\x15.heracles.v1.RecoveryR\n" +
-	"recoveries\x12\x1e\n" +
-	"\n" +
-	"configured\x18\x02 \x01(\bR\n" +
-	"configured\"M\n" +
-	"\x16RestoreRecoveryRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
-	"\vscenario_id\x18\x02 \x01(\tR\n" +
-	"scenarioId\"e\n" +
-	"\x17RestoreRecoveryResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\x12.\n" +
-	"\abinding\x18\x02 \x01(\v2\x14.heracles.v1.BindingR\abinding*\xae\x01\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision*\xae\x01\n" +
 	"\x0fRemoteFreshness\x12 \n" +
 	"\x1cREMOTE_FRESHNESS_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18REMOTE_FRESHNESS_UNKNOWN\x10\x01\x12\x1c\n" +
@@ -6637,17 +5863,15 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\fBranchOrigin\x12\x1d\n" +
 	"\x19BRANCH_ORIGIN_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15BRANCH_ORIGIN_CURRENT\x10\x01\x12\x16\n" +
-	"\x12BRANCH_ORIGIN_BASE\x10\x02*\x91\x01\n" +
+	"\x12BRANCH_ORIGIN_BASE\x10\x02*G\n" +
 	"\vPushOutcome\x12\x1c\n" +
 	"\x18PUSH_OUTCOME_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16PUSH_OUTCOME_PUBLISHED\x10\x01\x12\"\n" +
-	"\x1aPUSH_OUTCOME_NOT_PUBLISHED\x10\x02\x1a\x02\b\x01\x12$\n" +
-	"\x1cPUSH_OUTCOME_NOTHING_PENDING\x10\x03\x1a\x02\b\x01*\x92\x01\n" +
+	"\x16PUSH_OUTCOME_PUBLISHED\x10\x01*\x92\x01\n" +
 	"\rUpdateOutcome\x12\x1e\n" +
 	"\x1aUPDATE_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18UPDATE_OUTCOME_UNCHANGED\x10\x01\x12 \n" +
 	"\x1cUPDATE_OUTCOME_ALREADY_AHEAD\x10\x02\x12!\n" +
-	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xd3\x15\n" +
+	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xdd\x13\n" +
 	"\x14VersionControlReason\x12&\n" +
 	"\"VERSION_CONTROL_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!VERSION_CONTROL_REASON_NOT_LINKED\x10\x01\x12)\n" +
@@ -6684,8 +5908,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"#VERSION_CONTROL_REASON_REMOTE_MOVED\x10\x1f\x12)\n" +
 	"%VERSION_CONTROL_REASON_REMOTE_CHANGED\x10 \x12(\n" +
 	"$VERSION_CONTROL_REASON_PUSH_REJECTED\x10!\x12)\n" +
-	"%VERSION_CONTROL_REASON_PUSH_UNCERTAIN\x10\"\x12+\n" +
-	"#VERSION_CONTROL_REASON_PUSH_PENDING\x10#\x1a\x02\b\x01\x12#\n" +
+	"%VERSION_CONTROL_REASON_PUSH_UNCERTAIN\x10\"\x12#\n" +
 	"\x1fVERSION_CONTROL_REASON_DIVERGED\x10$\x12)\n" +
 	"%VERSION_CONTROL_REASON_TARGET_CHANGED\x10%\x12-\n" +
 	")VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED\x10&\x12/\n" +
@@ -6697,16 +5920,12 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	")VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED\x10,\x12(\n" +
 	"$VERSION_CONTROL_REASON_PREVIEW_STALE\x10-\x12-\n" +
 	")VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE\x10.\x12-\n" +
-	")VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE\x10/\x123\n" +
-	"+VERSION_CONTROL_REASON_PULL_REQUEST_PENDING\x100\x1a\x02\b\x01\x121\n" +
+	")VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE\x10/\x121\n" +
 	"-VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN\x101\x120\n" +
 	",VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED\x102\x12/\n" +
 	"+VERSION_CONTROL_REASON_PULL_REQUEST_INVALID\x103\x123\n" +
 	"/VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING\x104\x12(\n" +
 	"$VERSION_CONTROL_REASON_REMOVAL_STALE\x105\x12.\n" +
-	"&VERSION_CONTROL_REASON_RECOVERY_FAILED\x106\x1a\x02\b\x01\x12/\n" +
-	"'VERSION_CONTROL_REASON_RECOVERY_CORRUPT\x107\x1a\x02\b\x01\x121\n" +
-	")VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND\x108\x1a\x02\b\x01\x12.\n" +
 	"*VERSION_CONTROL_REASON_EDITING_IN_PROGRESS\x109\x12+\n" +
 	"'VERSION_CONTROL_REASON_BRANCH_PROTECTED\x10:\x12)\n" +
 	"%VERSION_CONTROL_REASON_AUTHOR_INVALID\x10;*\xb7\x01\n" +
@@ -6714,13 +5933,11 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"&GIT_HUB_PULL_REQUEST_STATE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fGIT_HUB_PULL_REQUEST_STATE_OPEN\x10\x01\x12%\n" +
 	"!GIT_HUB_PULL_REQUEST_STATE_CLOSED\x10\x02\x12%\n" +
-	"!GIT_HUB_PULL_REQUEST_STATE_MERGED\x10\x03*\x83\x02\n" +
+	"!GIT_HUB_PULL_REQUEST_STATE_MERGED\x10\x03*\x9b\x01\n" +
 	"\x18GitHubPullRequestOutcome\x12,\n" +
 	"(GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED\x10\x00\x12(\n" +
 	"$GIT_HUB_PULL_REQUEST_OUTCOME_CREATED\x10\x01\x12'\n" +
-	"#GIT_HUB_PULL_REQUEST_OUTCOME_REUSED\x10\x02\x120\n" +
-	"(GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED\x10\x03\x1a\x02\b\x01\x124\n" +
-	",GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING\x10\x04\x1a\x02\b\x012\x8c\x15\n" +
+	"#GIT_HUB_PULL_REQUEST_OUTCOME_REUSED\x10\x022\xfc\x11\n" +
 	"\x15VersionControlService\x12b\n" +
 	"\x11InspectRepository\x12%.heracles.v1.InspectRepositoryRequest\x1a&.heracles.v1.InspectRepositoryResponse\x12t\n" +
 	"\x17ListRepositoryScenarios\x12+.heracles.v1.ListRepositoryScenariosRequest\x1a,.heracles.v1.ListRepositoryScenariosResponse\x12Y\n" +
@@ -6742,17 +5959,13 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\x0eSetPublication\x12\".heracles.v1.SetPublicationRequest\x1a#.heracles.v1.SetPublicationResponse\x12Q\n" +
 	"\vFetchRemote\x12\x1f.heracles.v1.FetchRemoteRequest\x1a!.heracles.v1.VersionControlStatus\x12H\n" +
 	"\vPreviewPush\x12\x1f.heracles.v1.PreviewPushRequest\x1a\x18.heracles.v1.PushPreview\x12;\n" +
-	"\x04Push\x12\x18.heracles.v1.PushRequest\x1a\x19.heracles.v1.PushResponse\x12R\n" +
-	"\rReconcilePush\x12!.heracles.v1.ReconcilePushRequest\x1a\x19.heracles.v1.PushResponse\"\x03\x88\x02\x01\x12=\n" +
+	"\x04Push\x12\x18.heracles.v1.PushRequest\x1a\x19.heracles.v1.PushResponse\x12=\n" +
 	"\x04Pull\x12\x18.heracles.v1.PullRequest\x1a\x1b.heracles.v1.UpdateResponse\x12Q\n" +
 	"\x0eUpdateFromBase\x12\".heracles.v1.UpdateFromBaseRequest\x1a\x1b.heracles.v1.UpdateResponse\x12o\n" +
 	"\x18PreviewGitHubPullRequest\x12,.heracles.v1.PreviewGitHubPullRequestRequest\x1a%.heracles.v1.GitHubPullRequestPreview\x12l\n" +
-	"\x17CreateGitHubPullRequest\x12+.heracles.v1.CreateGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\x12w\n" +
-	"\x1aReconcileGitHubPullRequest\x12..heracles.v1.ReconcileGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\"\x03\x88\x02\x01\x12P\n" +
+	"\x17CreateGitHubPullRequest\x12+.heracles.v1.CreateGitHubPullRequestRequest\x1a$.heracles.v1.GitHubPullRequestResult\x12P\n" +
 	"\x0eInspectRemoval\x12\".heracles.v1.InspectRemovalRequest\x1a\x1a.heracles.v1.RemovalReport\x12Y\n" +
-	"\x0eUnlinkScenario\x12\".heracles.v1.UnlinkScenarioRequest\x1a#.heracles.v1.UnlinkScenarioResponse\x12^\n" +
-	"\x0eListRecoveries\x12\".heracles.v1.ListRecoveriesRequest\x1a#.heracles.v1.ListRecoveriesResponse\"\x03\x88\x02\x01\x12a\n" +
-	"\x0fRestoreRecovery\x12#.heracles.v1.RestoreRecoveryRequest\x1a$.heracles.v1.RestoreRecoveryResponse\"\x03\x88\x02\x01B\x93\x01\n" +
+	"\x0eUnlinkScenario\x12\".heracles.v1.UnlinkScenarioRequest\x1a#.heracles.v1.UnlinkScenarioResponseB\x93\x01\n" +
 	"\x0fcom.heracles.v1B\bVcsProtoP\x01Z)heracles/proto/gen/heracles/v1;heraclesv1\xa2\x02\x03HXX\xaa\x02\vHeracles.V1\xca\x02\vHeracles\\V1\xe2\x02\x17Heracles\\V1\\GPBMetadata\xea\x02\fHeracles::V1b\x06proto3"
 
 var (
@@ -6768,230 +5981,204 @@ func file_heracles_v1_vcs_proto_rawDescGZIP() []byte {
 }
 
 var file_heracles_v1_vcs_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_heracles_v1_vcs_proto_msgTypes = make([]protoimpl.MessageInfo, 70)
+var file_heracles_v1_vcs_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
 var file_heracles_v1_vcs_proto_goTypes = []any{
-	(RemoteFreshness)(0),                      // 0: heracles.v1.RemoteFreshness
-	(RelationKind)(0),                         // 1: heracles.v1.RelationKind
-	(ChangeKind)(0),                           // 2: heracles.v1.ChangeKind
-	(FileMode)(0),                             // 3: heracles.v1.FileMode
-	(BranchOrigin)(0),                         // 4: heracles.v1.BranchOrigin
-	(PushOutcome)(0),                          // 5: heracles.v1.PushOutcome
-	(UpdateOutcome)(0),                        // 6: heracles.v1.UpdateOutcome
-	(VersionControlReason)(0),                 // 7: heracles.v1.VersionControlReason
-	(GitHubPullRequestState)(0),               // 8: heracles.v1.GitHubPullRequestState
-	(GitHubPullRequestOutcome)(0),             // 9: heracles.v1.GitHubPullRequestOutcome
-	(*InspectRepositoryRequest)(nil),          // 10: heracles.v1.InspectRepositoryRequest
-	(*InspectRepositoryResponse)(nil),         // 11: heracles.v1.InspectRepositoryResponse
-	(*Branch)(nil),                            // 12: heracles.v1.Branch
-	(*ListRepositoryScenariosRequest)(nil),    // 13: heracles.v1.ListRepositoryScenariosRequest
-	(*ListRepositoryScenariosResponse)(nil),   // 14: heracles.v1.ListRepositoryScenariosResponse
-	(*ImportScenarioRequest)(nil),             // 15: heracles.v1.ImportScenarioRequest
-	(*ImportScenarioResponse)(nil),            // 16: heracles.v1.ImportScenarioResponse
-	(*LinkScenarioRequest)(nil),               // 17: heracles.v1.LinkScenarioRequest
-	(*LinkScenarioResponse)(nil),              // 18: heracles.v1.LinkScenarioResponse
-	(*Binding)(nil),                           // 19: heracles.v1.Binding
-	(*RemoteBinding)(nil),                     // 20: heracles.v1.RemoteBinding
-	(*RemoteRepository)(nil),                  // 21: heracles.v1.RemoteRepository
-	(*GetStatusRequest)(nil),                  // 22: heracles.v1.GetStatusRequest
-	(*DiffFileRequest)(nil),                   // 23: heracles.v1.DiffFileRequest
-	(*DiffFileResponse)(nil),                  // 24: heracles.v1.DiffFileResponse
-	(*VersionControlStatus)(nil),              // 25: heracles.v1.VersionControlStatus
-	(*Comparison)(nil),                        // 26: heracles.v1.Comparison
-	(*PendingPush)(nil),                       // 27: heracles.v1.PendingPush
-	(*RemoteStatus)(nil),                      // 28: heracles.v1.RemoteStatus
-	(*PendingGitHubPullRequest)(nil),          // 29: heracles.v1.PendingGitHubPullRequest
-	(*Commit)(nil),                            // 30: heracles.v1.Commit
-	(*Change)(nil),                            // 31: heracles.v1.Change
-	(*ListBranchesRequest)(nil),               // 32: heracles.v1.ListBranchesRequest
-	(*ListBranchesResponse)(nil),              // 33: heracles.v1.ListBranchesResponse
-	(*GetHistoryRequest)(nil),                 // 34: heracles.v1.GetHistoryRequest
-	(*GetHistoryResponse)(nil),                // 35: heracles.v1.GetHistoryResponse
-	(*CreateBranchRequest)(nil),               // 36: heracles.v1.CreateBranchRequest
-	(*SwitchBranchRequest)(nil),               // 37: heracles.v1.SwitchBranchRequest
-	(*BranchResponse)(nil),                    // 38: heracles.v1.BranchResponse
-	(*PrepareCommitRequest)(nil),              // 39: heracles.v1.PrepareCommitRequest
-	(*Preparation)(nil),                       // 40: heracles.v1.Preparation
-	(*CommitRequest)(nil),                     // 41: heracles.v1.CommitRequest
-	(*CommitResponse)(nil),                    // 42: heracles.v1.CommitResponse
-	(*InspectRemoteRepositoryRequest)(nil),    // 43: heracles.v1.InspectRemoteRepositoryRequest
-	(*GitHubRepository)(nil),                  // 44: heracles.v1.GitHubRepository
-	(*RemoteRepositoryInfo)(nil),              // 45: heracles.v1.RemoteRepositoryInfo
-	(*ListRemoteScenariosRequest)(nil),        // 46: heracles.v1.ListRemoteScenariosRequest
-	(*ListRemoteScenariosResponse)(nil),       // 47: heracles.v1.ListRemoteScenariosResponse
-	(*ImportRemoteScenarioRequest)(nil),       // 48: heracles.v1.ImportRemoteScenarioRequest
-	(*ImportReplacement)(nil),                 // 49: heracles.v1.ImportReplacement
-	(*LinkRemoteScenarioRequest)(nil),         // 50: heracles.v1.LinkRemoteScenarioRequest
-	(*SetPublicationRequest)(nil),             // 51: heracles.v1.SetPublicationRequest
-	(*SetPublicationResponse)(nil),            // 52: heracles.v1.SetPublicationResponse
-	(*FetchRemoteRequest)(nil),                // 53: heracles.v1.FetchRemoteRequest
-	(*PreviewPushRequest)(nil),                // 54: heracles.v1.PreviewPushRequest
-	(*PushPreview)(nil),                       // 55: heracles.v1.PushPreview
-	(*PushRequest)(nil),                       // 56: heracles.v1.PushRequest
-	(*ReconcilePushRequest)(nil),              // 57: heracles.v1.ReconcilePushRequest
-	(*PushResponse)(nil),                      // 58: heracles.v1.PushResponse
-	(*PullRequest)(nil),                       // 59: heracles.v1.PullRequest
-	(*UpdateFromBaseRequest)(nil),             // 60: heracles.v1.UpdateFromBaseRequest
-	(*UpdateResponse)(nil),                    // 61: heracles.v1.UpdateResponse
-	(*VersionControlError)(nil),               // 62: heracles.v1.VersionControlError
-	(*PreviewGitHubPullRequestRequest)(nil),   // 63: heracles.v1.PreviewGitHubPullRequestRequest
-	(*GitHubPullRequestSide)(nil),             // 64: heracles.v1.GitHubPullRequestSide
-	(*GitHubPullRequest)(nil),                 // 65: heracles.v1.GitHubPullRequest
-	(*GitHubPullRequestPreview)(nil),          // 66: heracles.v1.GitHubPullRequestPreview
-	(*CreateGitHubPullRequestRequest)(nil),    // 67: heracles.v1.CreateGitHubPullRequestRequest
-	(*ReconcileGitHubPullRequestRequest)(nil), // 68: heracles.v1.ReconcileGitHubPullRequestRequest
-	(*GitHubPullRequestResult)(nil),           // 69: heracles.v1.GitHubPullRequestResult
-	(*InspectRemovalRequest)(nil),             // 70: heracles.v1.InspectRemovalRequest
-	(*RemovalBranch)(nil),                     // 71: heracles.v1.RemovalBranch
-	(*RemovalReport)(nil),                     // 72: heracles.v1.RemovalReport
-	(*UnlinkScenarioRequest)(nil),             // 73: heracles.v1.UnlinkScenarioRequest
-	(*UnlinkScenarioResponse)(nil),            // 74: heracles.v1.UnlinkScenarioResponse
-	(*ListRecoveriesRequest)(nil),             // 75: heracles.v1.ListRecoveriesRequest
-	(*Recovery)(nil),                          // 76: heracles.v1.Recovery
-	(*ListRecoveriesResponse)(nil),            // 77: heracles.v1.ListRecoveriesResponse
-	(*RestoreRecoveryRequest)(nil),            // 78: heracles.v1.RestoreRecoveryRequest
-	(*RestoreRecoveryResponse)(nil),           // 79: heracles.v1.RestoreRecoveryResponse
-	(*timestamppb.Timestamp)(nil),             // 80: google.protobuf.Timestamp
-	(*EditingSession)(nil),                    // 81: heracles.v1.EditingSession
+	(RemoteFreshness)(0),                    // 0: heracles.v1.RemoteFreshness
+	(RelationKind)(0),                       // 1: heracles.v1.RelationKind
+	(ChangeKind)(0),                         // 2: heracles.v1.ChangeKind
+	(FileMode)(0),                           // 3: heracles.v1.FileMode
+	(BranchOrigin)(0),                       // 4: heracles.v1.BranchOrigin
+	(PushOutcome)(0),                        // 5: heracles.v1.PushOutcome
+	(UpdateOutcome)(0),                      // 6: heracles.v1.UpdateOutcome
+	(VersionControlReason)(0),               // 7: heracles.v1.VersionControlReason
+	(GitHubPullRequestState)(0),             // 8: heracles.v1.GitHubPullRequestState
+	(GitHubPullRequestOutcome)(0),           // 9: heracles.v1.GitHubPullRequestOutcome
+	(*InspectRepositoryRequest)(nil),        // 10: heracles.v1.InspectRepositoryRequest
+	(*InspectRepositoryResponse)(nil),       // 11: heracles.v1.InspectRepositoryResponse
+	(*Branch)(nil),                          // 12: heracles.v1.Branch
+	(*ListRepositoryScenariosRequest)(nil),  // 13: heracles.v1.ListRepositoryScenariosRequest
+	(*ListRepositoryScenariosResponse)(nil), // 14: heracles.v1.ListRepositoryScenariosResponse
+	(*ImportScenarioRequest)(nil),           // 15: heracles.v1.ImportScenarioRequest
+	(*ImportScenarioResponse)(nil),          // 16: heracles.v1.ImportScenarioResponse
+	(*LinkScenarioRequest)(nil),             // 17: heracles.v1.LinkScenarioRequest
+	(*LinkScenarioResponse)(nil),            // 18: heracles.v1.LinkScenarioResponse
+	(*Binding)(nil),                         // 19: heracles.v1.Binding
+	(*RemoteBinding)(nil),                   // 20: heracles.v1.RemoteBinding
+	(*RemoteRepository)(nil),                // 21: heracles.v1.RemoteRepository
+	(*GetStatusRequest)(nil),                // 22: heracles.v1.GetStatusRequest
+	(*DiffFileRequest)(nil),                 // 23: heracles.v1.DiffFileRequest
+	(*DiffFileResponse)(nil),                // 24: heracles.v1.DiffFileResponse
+	(*VersionControlStatus)(nil),            // 25: heracles.v1.VersionControlStatus
+	(*Comparison)(nil),                      // 26: heracles.v1.Comparison
+	(*RemoteStatus)(nil),                    // 27: heracles.v1.RemoteStatus
+	(*Commit)(nil),                          // 28: heracles.v1.Commit
+	(*Change)(nil),                          // 29: heracles.v1.Change
+	(*ListBranchesRequest)(nil),             // 30: heracles.v1.ListBranchesRequest
+	(*ListBranchesResponse)(nil),            // 31: heracles.v1.ListBranchesResponse
+	(*GetHistoryRequest)(nil),               // 32: heracles.v1.GetHistoryRequest
+	(*GetHistoryResponse)(nil),              // 33: heracles.v1.GetHistoryResponse
+	(*CreateBranchRequest)(nil),             // 34: heracles.v1.CreateBranchRequest
+	(*SwitchBranchRequest)(nil),             // 35: heracles.v1.SwitchBranchRequest
+	(*BranchResponse)(nil),                  // 36: heracles.v1.BranchResponse
+	(*PrepareCommitRequest)(nil),            // 37: heracles.v1.PrepareCommitRequest
+	(*Preparation)(nil),                     // 38: heracles.v1.Preparation
+	(*CommitRequest)(nil),                   // 39: heracles.v1.CommitRequest
+	(*CommitResponse)(nil),                  // 40: heracles.v1.CommitResponse
+	(*InspectRemoteRepositoryRequest)(nil),  // 41: heracles.v1.InspectRemoteRepositoryRequest
+	(*GitHubRepository)(nil),                // 42: heracles.v1.GitHubRepository
+	(*RemoteRepositoryInfo)(nil),            // 43: heracles.v1.RemoteRepositoryInfo
+	(*ListRemoteScenariosRequest)(nil),      // 44: heracles.v1.ListRemoteScenariosRequest
+	(*ListRemoteScenariosResponse)(nil),     // 45: heracles.v1.ListRemoteScenariosResponse
+	(*ImportRemoteScenarioRequest)(nil),     // 46: heracles.v1.ImportRemoteScenarioRequest
+	(*ImportReplacement)(nil),               // 47: heracles.v1.ImportReplacement
+	(*LinkRemoteScenarioRequest)(nil),       // 48: heracles.v1.LinkRemoteScenarioRequest
+	(*SetPublicationRequest)(nil),           // 49: heracles.v1.SetPublicationRequest
+	(*SetPublicationResponse)(nil),          // 50: heracles.v1.SetPublicationResponse
+	(*FetchRemoteRequest)(nil),              // 51: heracles.v1.FetchRemoteRequest
+	(*PreviewPushRequest)(nil),              // 52: heracles.v1.PreviewPushRequest
+	(*PushPreview)(nil),                     // 53: heracles.v1.PushPreview
+	(*PushRequest)(nil),                     // 54: heracles.v1.PushRequest
+	(*PushResponse)(nil),                    // 55: heracles.v1.PushResponse
+	(*PullRequest)(nil),                     // 56: heracles.v1.PullRequest
+	(*UpdateFromBaseRequest)(nil),           // 57: heracles.v1.UpdateFromBaseRequest
+	(*UpdateResponse)(nil),                  // 58: heracles.v1.UpdateResponse
+	(*VersionControlError)(nil),             // 59: heracles.v1.VersionControlError
+	(*PreviewGitHubPullRequestRequest)(nil), // 60: heracles.v1.PreviewGitHubPullRequestRequest
+	(*GitHubPullRequestSide)(nil),           // 61: heracles.v1.GitHubPullRequestSide
+	(*GitHubPullRequest)(nil),               // 62: heracles.v1.GitHubPullRequest
+	(*GitHubPullRequestPreview)(nil),        // 63: heracles.v1.GitHubPullRequestPreview
+	(*CreateGitHubPullRequestRequest)(nil),  // 64: heracles.v1.CreateGitHubPullRequestRequest
+	(*GitHubPullRequestResult)(nil),         // 65: heracles.v1.GitHubPullRequestResult
+	(*InspectRemovalRequest)(nil),           // 66: heracles.v1.InspectRemovalRequest
+	(*RemovalBranch)(nil),                   // 67: heracles.v1.RemovalBranch
+	(*RemovalReport)(nil),                   // 68: heracles.v1.RemovalReport
+	(*UnlinkScenarioRequest)(nil),           // 69: heracles.v1.UnlinkScenarioRequest
+	(*UnlinkScenarioResponse)(nil),          // 70: heracles.v1.UnlinkScenarioResponse
+	(*timestamppb.Timestamp)(nil),           // 71: google.protobuf.Timestamp
+	(*EditingSession)(nil),                  // 72: heracles.v1.EditingSession
 }
 var file_heracles_v1_vcs_proto_depIdxs = []int32{
-	12,  // 0: heracles.v1.InspectRepositoryResponse.branches:type_name -> heracles.v1.Branch
-	49,  // 1: heracles.v1.ImportScenarioRequest.replacement:type_name -> heracles.v1.ImportReplacement
-	19,  // 2: heracles.v1.ImportScenarioResponse.binding:type_name -> heracles.v1.Binding
-	19,  // 3: heracles.v1.LinkScenarioResponse.binding:type_name -> heracles.v1.Binding
-	20,  // 4: heracles.v1.Binding.remote:type_name -> heracles.v1.RemoteBinding
-	21,  // 5: heracles.v1.RemoteBinding.base:type_name -> heracles.v1.RemoteRepository
-	21,  // 6: heracles.v1.RemoteBinding.publication:type_name -> heracles.v1.RemoteRepository
-	31,  // 7: heracles.v1.DiffFileResponse.change:type_name -> heracles.v1.Change
-	19,  // 8: heracles.v1.VersionControlStatus.binding:type_name -> heracles.v1.Binding
-	30,  // 9: heracles.v1.VersionControlStatus.base:type_name -> heracles.v1.Commit
-	30,  // 10: heracles.v1.VersionControlStatus.current:type_name -> heracles.v1.Commit
-	31,  // 11: heracles.v1.VersionControlStatus.changes:type_name -> heracles.v1.Change
-	28,  // 12: heracles.v1.VersionControlStatus.remote:type_name -> heracles.v1.RemoteStatus
-	1,   // 13: heracles.v1.Comparison.kind:type_name -> heracles.v1.RelationKind
-	80,  // 14: heracles.v1.PendingPush.started_at:type_name -> google.protobuf.Timestamp
-	80,  // 15: heracles.v1.RemoteStatus.verified_at:type_name -> google.protobuf.Timestamp
-	80,  // 16: heracles.v1.RemoteStatus.attempted_at:type_name -> google.protobuf.Timestamp
-	0,   // 17: heracles.v1.RemoteStatus.freshness:type_name -> heracles.v1.RemoteFreshness
-	26,  // 18: heracles.v1.RemoteStatus.base:type_name -> heracles.v1.Comparison
-	26,  // 19: heracles.v1.RemoteStatus.publication:type_name -> heracles.v1.Comparison
-	27,  // 20: heracles.v1.RemoteStatus.pending:type_name -> heracles.v1.PendingPush
-	29,  // 21: heracles.v1.RemoteStatus.pending_pull_request:type_name -> heracles.v1.PendingGitHubPullRequest
-	80,  // 22: heracles.v1.PendingGitHubPullRequest.started_at:type_name -> google.protobuf.Timestamp
-	80,  // 23: heracles.v1.Commit.authored_at:type_name -> google.protobuf.Timestamp
-	2,   // 24: heracles.v1.Change.kind:type_name -> heracles.v1.ChangeKind
-	3,   // 25: heracles.v1.Change.from_mode:type_name -> heracles.v1.FileMode
-	3,   // 26: heracles.v1.Change.to_mode:type_name -> heracles.v1.FileMode
-	12,  // 27: heracles.v1.ListBranchesResponse.branches:type_name -> heracles.v1.Branch
-	30,  // 28: heracles.v1.GetHistoryResponse.commits:type_name -> heracles.v1.Commit
-	4,   // 29: heracles.v1.CreateBranchRequest.origin:type_name -> heracles.v1.BranchOrigin
-	19,  // 30: heracles.v1.BranchResponse.binding:type_name -> heracles.v1.Binding
-	19,  // 31: heracles.v1.Preparation.binding:type_name -> heracles.v1.Binding
-	31,  // 32: heracles.v1.Preparation.changes:type_name -> heracles.v1.Change
-	80,  // 33: heracles.v1.Preparation.expires_at:type_name -> google.protobuf.Timestamp
-	30,  // 34: heracles.v1.CommitResponse.commit:type_name -> heracles.v1.Commit
-	19,  // 35: heracles.v1.CommitResponse.binding:type_name -> heracles.v1.Binding
-	21,  // 36: heracles.v1.GitHubRepository.identity:type_name -> heracles.v1.RemoteRepository
-	21,  // 37: heracles.v1.GitHubRepository.parent:type_name -> heracles.v1.RemoteRepository
-	21,  // 38: heracles.v1.GitHubRepository.source:type_name -> heracles.v1.RemoteRepository
-	44,  // 39: heracles.v1.RemoteRepositoryInfo.repository:type_name -> heracles.v1.GitHubRepository
-	12,  // 40: heracles.v1.RemoteRepositoryInfo.branches:type_name -> heracles.v1.Branch
-	49,  // 41: heracles.v1.ImportRemoteScenarioRequest.replacement:type_name -> heracles.v1.ImportReplacement
-	19,  // 42: heracles.v1.SetPublicationResponse.binding:type_name -> heracles.v1.Binding
-	21,  // 43: heracles.v1.PushPreview.destination:type_name -> heracles.v1.RemoteRepository
-	30,  // 44: heracles.v1.PushPreview.commits:type_name -> heracles.v1.Commit
-	31,  // 45: heracles.v1.PushPreview.outside_changes:type_name -> heracles.v1.Change
-	7,   // 46: heracles.v1.PushPreview.blocked:type_name -> heracles.v1.VersionControlReason
-	31,  // 47: heracles.v1.PushPreview.changes:type_name -> heracles.v1.Change
-	5,   // 48: heracles.v1.PushResponse.outcome:type_name -> heracles.v1.PushOutcome
-	25,  // 49: heracles.v1.PushResponse.status:type_name -> heracles.v1.VersionControlStatus
-	19,  // 50: heracles.v1.UpdateResponse.binding:type_name -> heracles.v1.Binding
-	6,   // 51: heracles.v1.UpdateResponse.outcome:type_name -> heracles.v1.UpdateOutcome
-	7,   // 52: heracles.v1.VersionControlError.reason:type_name -> heracles.v1.VersionControlReason
-	21,  // 53: heracles.v1.GitHubPullRequestSide.repository:type_name -> heracles.v1.RemoteRepository
-	8,   // 54: heracles.v1.GitHubPullRequest.state:type_name -> heracles.v1.GitHubPullRequestState
-	80,  // 55: heracles.v1.GitHubPullRequest.created_at:type_name -> google.protobuf.Timestamp
-	64,  // 56: heracles.v1.GitHubPullRequestPreview.head:type_name -> heracles.v1.GitHubPullRequestSide
-	64,  // 57: heracles.v1.GitHubPullRequestPreview.base:type_name -> heracles.v1.GitHubPullRequestSide
-	30,  // 58: heracles.v1.GitHubPullRequestPreview.commits:type_name -> heracles.v1.Commit
-	31,  // 59: heracles.v1.GitHubPullRequestPreview.changes:type_name -> heracles.v1.Change
-	65,  // 60: heracles.v1.GitHubPullRequestPreview.open:type_name -> heracles.v1.GitHubPullRequest
-	65,  // 61: heracles.v1.GitHubPullRequestPreview.others:type_name -> heracles.v1.GitHubPullRequest
-	7,   // 62: heracles.v1.GitHubPullRequestPreview.blocked:type_name -> heracles.v1.VersionControlReason
-	9,   // 63: heracles.v1.GitHubPullRequestResult.outcome:type_name -> heracles.v1.GitHubPullRequestOutcome
-	65,  // 64: heracles.v1.GitHubPullRequestResult.pull_request:type_name -> heracles.v1.GitHubPullRequest
-	31,  // 65: heracles.v1.RemovalReport.uncommitted:type_name -> heracles.v1.Change
-	71,  // 66: heracles.v1.RemovalReport.branches:type_name -> heracles.v1.RemovalBranch
-	28,  // 67: heracles.v1.RemovalReport.remote:type_name -> heracles.v1.RemoteStatus
-	81,  // 68: heracles.v1.RemovalReport.editing_sessions:type_name -> heracles.v1.EditingSession
-	80,  // 69: heracles.v1.Recovery.created_at:type_name -> google.protobuf.Timestamp
-	12,  // 70: heracles.v1.Recovery.branches:type_name -> heracles.v1.Branch
-	76,  // 71: heracles.v1.ListRecoveriesResponse.recoveries:type_name -> heracles.v1.Recovery
-	19,  // 72: heracles.v1.RestoreRecoveryResponse.binding:type_name -> heracles.v1.Binding
-	10,  // 73: heracles.v1.VersionControlService.InspectRepository:input_type -> heracles.v1.InspectRepositoryRequest
-	13,  // 74: heracles.v1.VersionControlService.ListRepositoryScenarios:input_type -> heracles.v1.ListRepositoryScenariosRequest
-	15,  // 75: heracles.v1.VersionControlService.ImportScenario:input_type -> heracles.v1.ImportScenarioRequest
-	17,  // 76: heracles.v1.VersionControlService.LinkScenario:input_type -> heracles.v1.LinkScenarioRequest
-	22,  // 77: heracles.v1.VersionControlService.GetStatus:input_type -> heracles.v1.GetStatusRequest
-	23,  // 78: heracles.v1.VersionControlService.DiffFile:input_type -> heracles.v1.DiffFileRequest
-	32,  // 79: heracles.v1.VersionControlService.ListBranches:input_type -> heracles.v1.ListBranchesRequest
-	34,  // 80: heracles.v1.VersionControlService.GetHistory:input_type -> heracles.v1.GetHistoryRequest
-	36,  // 81: heracles.v1.VersionControlService.CreateBranch:input_type -> heracles.v1.CreateBranchRequest
-	37,  // 82: heracles.v1.VersionControlService.SwitchBranch:input_type -> heracles.v1.SwitchBranchRequest
-	39,  // 83: heracles.v1.VersionControlService.PrepareCommit:input_type -> heracles.v1.PrepareCommitRequest
-	41,  // 84: heracles.v1.VersionControlService.Commit:input_type -> heracles.v1.CommitRequest
-	43,  // 85: heracles.v1.VersionControlService.InspectRemoteRepository:input_type -> heracles.v1.InspectRemoteRepositoryRequest
-	46,  // 86: heracles.v1.VersionControlService.ListRemoteScenarios:input_type -> heracles.v1.ListRemoteScenariosRequest
-	48,  // 87: heracles.v1.VersionControlService.ImportRemoteScenario:input_type -> heracles.v1.ImportRemoteScenarioRequest
-	50,  // 88: heracles.v1.VersionControlService.LinkRemoteScenario:input_type -> heracles.v1.LinkRemoteScenarioRequest
-	51,  // 89: heracles.v1.VersionControlService.SetPublication:input_type -> heracles.v1.SetPublicationRequest
-	53,  // 90: heracles.v1.VersionControlService.FetchRemote:input_type -> heracles.v1.FetchRemoteRequest
-	54,  // 91: heracles.v1.VersionControlService.PreviewPush:input_type -> heracles.v1.PreviewPushRequest
-	56,  // 92: heracles.v1.VersionControlService.Push:input_type -> heracles.v1.PushRequest
-	57,  // 93: heracles.v1.VersionControlService.ReconcilePush:input_type -> heracles.v1.ReconcilePushRequest
-	59,  // 94: heracles.v1.VersionControlService.Pull:input_type -> heracles.v1.PullRequest
-	60,  // 95: heracles.v1.VersionControlService.UpdateFromBase:input_type -> heracles.v1.UpdateFromBaseRequest
-	63,  // 96: heracles.v1.VersionControlService.PreviewGitHubPullRequest:input_type -> heracles.v1.PreviewGitHubPullRequestRequest
-	67,  // 97: heracles.v1.VersionControlService.CreateGitHubPullRequest:input_type -> heracles.v1.CreateGitHubPullRequestRequest
-	68,  // 98: heracles.v1.VersionControlService.ReconcileGitHubPullRequest:input_type -> heracles.v1.ReconcileGitHubPullRequestRequest
-	70,  // 99: heracles.v1.VersionControlService.InspectRemoval:input_type -> heracles.v1.InspectRemovalRequest
-	73,  // 100: heracles.v1.VersionControlService.UnlinkScenario:input_type -> heracles.v1.UnlinkScenarioRequest
-	75,  // 101: heracles.v1.VersionControlService.ListRecoveries:input_type -> heracles.v1.ListRecoveriesRequest
-	78,  // 102: heracles.v1.VersionControlService.RestoreRecovery:input_type -> heracles.v1.RestoreRecoveryRequest
-	11,  // 103: heracles.v1.VersionControlService.InspectRepository:output_type -> heracles.v1.InspectRepositoryResponse
-	14,  // 104: heracles.v1.VersionControlService.ListRepositoryScenarios:output_type -> heracles.v1.ListRepositoryScenariosResponse
-	16,  // 105: heracles.v1.VersionControlService.ImportScenario:output_type -> heracles.v1.ImportScenarioResponse
-	18,  // 106: heracles.v1.VersionControlService.LinkScenario:output_type -> heracles.v1.LinkScenarioResponse
-	25,  // 107: heracles.v1.VersionControlService.GetStatus:output_type -> heracles.v1.VersionControlStatus
-	24,  // 108: heracles.v1.VersionControlService.DiffFile:output_type -> heracles.v1.DiffFileResponse
-	33,  // 109: heracles.v1.VersionControlService.ListBranches:output_type -> heracles.v1.ListBranchesResponse
-	35,  // 110: heracles.v1.VersionControlService.GetHistory:output_type -> heracles.v1.GetHistoryResponse
-	38,  // 111: heracles.v1.VersionControlService.CreateBranch:output_type -> heracles.v1.BranchResponse
-	38,  // 112: heracles.v1.VersionControlService.SwitchBranch:output_type -> heracles.v1.BranchResponse
-	40,  // 113: heracles.v1.VersionControlService.PrepareCommit:output_type -> heracles.v1.Preparation
-	42,  // 114: heracles.v1.VersionControlService.Commit:output_type -> heracles.v1.CommitResponse
-	45,  // 115: heracles.v1.VersionControlService.InspectRemoteRepository:output_type -> heracles.v1.RemoteRepositoryInfo
-	47,  // 116: heracles.v1.VersionControlService.ListRemoteScenarios:output_type -> heracles.v1.ListRemoteScenariosResponse
-	16,  // 117: heracles.v1.VersionControlService.ImportRemoteScenario:output_type -> heracles.v1.ImportScenarioResponse
-	18,  // 118: heracles.v1.VersionControlService.LinkRemoteScenario:output_type -> heracles.v1.LinkScenarioResponse
-	52,  // 119: heracles.v1.VersionControlService.SetPublication:output_type -> heracles.v1.SetPublicationResponse
-	25,  // 120: heracles.v1.VersionControlService.FetchRemote:output_type -> heracles.v1.VersionControlStatus
-	55,  // 121: heracles.v1.VersionControlService.PreviewPush:output_type -> heracles.v1.PushPreview
-	58,  // 122: heracles.v1.VersionControlService.Push:output_type -> heracles.v1.PushResponse
-	58,  // 123: heracles.v1.VersionControlService.ReconcilePush:output_type -> heracles.v1.PushResponse
-	61,  // 124: heracles.v1.VersionControlService.Pull:output_type -> heracles.v1.UpdateResponse
-	61,  // 125: heracles.v1.VersionControlService.UpdateFromBase:output_type -> heracles.v1.UpdateResponse
-	66,  // 126: heracles.v1.VersionControlService.PreviewGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestPreview
-	69,  // 127: heracles.v1.VersionControlService.CreateGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestResult
-	69,  // 128: heracles.v1.VersionControlService.ReconcileGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestResult
-	72,  // 129: heracles.v1.VersionControlService.InspectRemoval:output_type -> heracles.v1.RemovalReport
-	74,  // 130: heracles.v1.VersionControlService.UnlinkScenario:output_type -> heracles.v1.UnlinkScenarioResponse
-	77,  // 131: heracles.v1.VersionControlService.ListRecoveries:output_type -> heracles.v1.ListRecoveriesResponse
-	79,  // 132: heracles.v1.VersionControlService.RestoreRecovery:output_type -> heracles.v1.RestoreRecoveryResponse
-	103, // [103:133] is the sub-list for method output_type
-	73,  // [73:103] is the sub-list for method input_type
-	73,  // [73:73] is the sub-list for extension type_name
-	73,  // [73:73] is the sub-list for extension extendee
-	0,   // [0:73] is the sub-list for field type_name
+	12, // 0: heracles.v1.InspectRepositoryResponse.branches:type_name -> heracles.v1.Branch
+	47, // 1: heracles.v1.ImportScenarioRequest.replacement:type_name -> heracles.v1.ImportReplacement
+	19, // 2: heracles.v1.ImportScenarioResponse.binding:type_name -> heracles.v1.Binding
+	19, // 3: heracles.v1.LinkScenarioResponse.binding:type_name -> heracles.v1.Binding
+	20, // 4: heracles.v1.Binding.remote:type_name -> heracles.v1.RemoteBinding
+	21, // 5: heracles.v1.RemoteBinding.base:type_name -> heracles.v1.RemoteRepository
+	21, // 6: heracles.v1.RemoteBinding.publication:type_name -> heracles.v1.RemoteRepository
+	29, // 7: heracles.v1.DiffFileResponse.change:type_name -> heracles.v1.Change
+	19, // 8: heracles.v1.VersionControlStatus.binding:type_name -> heracles.v1.Binding
+	28, // 9: heracles.v1.VersionControlStatus.base:type_name -> heracles.v1.Commit
+	28, // 10: heracles.v1.VersionControlStatus.current:type_name -> heracles.v1.Commit
+	29, // 11: heracles.v1.VersionControlStatus.changes:type_name -> heracles.v1.Change
+	27, // 12: heracles.v1.VersionControlStatus.remote:type_name -> heracles.v1.RemoteStatus
+	1,  // 13: heracles.v1.Comparison.kind:type_name -> heracles.v1.RelationKind
+	71, // 14: heracles.v1.RemoteStatus.verified_at:type_name -> google.protobuf.Timestamp
+	71, // 15: heracles.v1.RemoteStatus.attempted_at:type_name -> google.protobuf.Timestamp
+	0,  // 16: heracles.v1.RemoteStatus.freshness:type_name -> heracles.v1.RemoteFreshness
+	26, // 17: heracles.v1.RemoteStatus.base:type_name -> heracles.v1.Comparison
+	26, // 18: heracles.v1.RemoteStatus.publication:type_name -> heracles.v1.Comparison
+	71, // 19: heracles.v1.Commit.authored_at:type_name -> google.protobuf.Timestamp
+	2,  // 20: heracles.v1.Change.kind:type_name -> heracles.v1.ChangeKind
+	3,  // 21: heracles.v1.Change.from_mode:type_name -> heracles.v1.FileMode
+	3,  // 22: heracles.v1.Change.to_mode:type_name -> heracles.v1.FileMode
+	12, // 23: heracles.v1.ListBranchesResponse.branches:type_name -> heracles.v1.Branch
+	28, // 24: heracles.v1.GetHistoryResponse.commits:type_name -> heracles.v1.Commit
+	4,  // 25: heracles.v1.CreateBranchRequest.origin:type_name -> heracles.v1.BranchOrigin
+	19, // 26: heracles.v1.BranchResponse.binding:type_name -> heracles.v1.Binding
+	19, // 27: heracles.v1.Preparation.binding:type_name -> heracles.v1.Binding
+	29, // 28: heracles.v1.Preparation.changes:type_name -> heracles.v1.Change
+	71, // 29: heracles.v1.Preparation.expires_at:type_name -> google.protobuf.Timestamp
+	28, // 30: heracles.v1.CommitResponse.commit:type_name -> heracles.v1.Commit
+	19, // 31: heracles.v1.CommitResponse.binding:type_name -> heracles.v1.Binding
+	21, // 32: heracles.v1.GitHubRepository.identity:type_name -> heracles.v1.RemoteRepository
+	21, // 33: heracles.v1.GitHubRepository.parent:type_name -> heracles.v1.RemoteRepository
+	21, // 34: heracles.v1.GitHubRepository.source:type_name -> heracles.v1.RemoteRepository
+	42, // 35: heracles.v1.RemoteRepositoryInfo.repository:type_name -> heracles.v1.GitHubRepository
+	12, // 36: heracles.v1.RemoteRepositoryInfo.branches:type_name -> heracles.v1.Branch
+	47, // 37: heracles.v1.ImportRemoteScenarioRequest.replacement:type_name -> heracles.v1.ImportReplacement
+	19, // 38: heracles.v1.SetPublicationResponse.binding:type_name -> heracles.v1.Binding
+	21, // 39: heracles.v1.PushPreview.destination:type_name -> heracles.v1.RemoteRepository
+	28, // 40: heracles.v1.PushPreview.commits:type_name -> heracles.v1.Commit
+	29, // 41: heracles.v1.PushPreview.outside_changes:type_name -> heracles.v1.Change
+	7,  // 42: heracles.v1.PushPreview.blocked:type_name -> heracles.v1.VersionControlReason
+	29, // 43: heracles.v1.PushPreview.changes:type_name -> heracles.v1.Change
+	5,  // 44: heracles.v1.PushResponse.outcome:type_name -> heracles.v1.PushOutcome
+	25, // 45: heracles.v1.PushResponse.status:type_name -> heracles.v1.VersionControlStatus
+	19, // 46: heracles.v1.UpdateResponse.binding:type_name -> heracles.v1.Binding
+	6,  // 47: heracles.v1.UpdateResponse.outcome:type_name -> heracles.v1.UpdateOutcome
+	7,  // 48: heracles.v1.VersionControlError.reason:type_name -> heracles.v1.VersionControlReason
+	21, // 49: heracles.v1.GitHubPullRequestSide.repository:type_name -> heracles.v1.RemoteRepository
+	8,  // 50: heracles.v1.GitHubPullRequest.state:type_name -> heracles.v1.GitHubPullRequestState
+	71, // 51: heracles.v1.GitHubPullRequest.created_at:type_name -> google.protobuf.Timestamp
+	61, // 52: heracles.v1.GitHubPullRequestPreview.head:type_name -> heracles.v1.GitHubPullRequestSide
+	61, // 53: heracles.v1.GitHubPullRequestPreview.base:type_name -> heracles.v1.GitHubPullRequestSide
+	28, // 54: heracles.v1.GitHubPullRequestPreview.commits:type_name -> heracles.v1.Commit
+	29, // 55: heracles.v1.GitHubPullRequestPreview.changes:type_name -> heracles.v1.Change
+	62, // 56: heracles.v1.GitHubPullRequestPreview.open:type_name -> heracles.v1.GitHubPullRequest
+	7,  // 57: heracles.v1.GitHubPullRequestPreview.blocked:type_name -> heracles.v1.VersionControlReason
+	9,  // 58: heracles.v1.GitHubPullRequestResult.outcome:type_name -> heracles.v1.GitHubPullRequestOutcome
+	62, // 59: heracles.v1.GitHubPullRequestResult.pull_request:type_name -> heracles.v1.GitHubPullRequest
+	29, // 60: heracles.v1.RemovalReport.uncommitted:type_name -> heracles.v1.Change
+	67, // 61: heracles.v1.RemovalReport.branches:type_name -> heracles.v1.RemovalBranch
+	27, // 62: heracles.v1.RemovalReport.remote:type_name -> heracles.v1.RemoteStatus
+	72, // 63: heracles.v1.RemovalReport.editing_sessions:type_name -> heracles.v1.EditingSession
+	10, // 64: heracles.v1.VersionControlService.InspectRepository:input_type -> heracles.v1.InspectRepositoryRequest
+	13, // 65: heracles.v1.VersionControlService.ListRepositoryScenarios:input_type -> heracles.v1.ListRepositoryScenariosRequest
+	15, // 66: heracles.v1.VersionControlService.ImportScenario:input_type -> heracles.v1.ImportScenarioRequest
+	17, // 67: heracles.v1.VersionControlService.LinkScenario:input_type -> heracles.v1.LinkScenarioRequest
+	22, // 68: heracles.v1.VersionControlService.GetStatus:input_type -> heracles.v1.GetStatusRequest
+	23, // 69: heracles.v1.VersionControlService.DiffFile:input_type -> heracles.v1.DiffFileRequest
+	30, // 70: heracles.v1.VersionControlService.ListBranches:input_type -> heracles.v1.ListBranchesRequest
+	32, // 71: heracles.v1.VersionControlService.GetHistory:input_type -> heracles.v1.GetHistoryRequest
+	34, // 72: heracles.v1.VersionControlService.CreateBranch:input_type -> heracles.v1.CreateBranchRequest
+	35, // 73: heracles.v1.VersionControlService.SwitchBranch:input_type -> heracles.v1.SwitchBranchRequest
+	37, // 74: heracles.v1.VersionControlService.PrepareCommit:input_type -> heracles.v1.PrepareCommitRequest
+	39, // 75: heracles.v1.VersionControlService.Commit:input_type -> heracles.v1.CommitRequest
+	41, // 76: heracles.v1.VersionControlService.InspectRemoteRepository:input_type -> heracles.v1.InspectRemoteRepositoryRequest
+	44, // 77: heracles.v1.VersionControlService.ListRemoteScenarios:input_type -> heracles.v1.ListRemoteScenariosRequest
+	46, // 78: heracles.v1.VersionControlService.ImportRemoteScenario:input_type -> heracles.v1.ImportRemoteScenarioRequest
+	48, // 79: heracles.v1.VersionControlService.LinkRemoteScenario:input_type -> heracles.v1.LinkRemoteScenarioRequest
+	49, // 80: heracles.v1.VersionControlService.SetPublication:input_type -> heracles.v1.SetPublicationRequest
+	51, // 81: heracles.v1.VersionControlService.FetchRemote:input_type -> heracles.v1.FetchRemoteRequest
+	52, // 82: heracles.v1.VersionControlService.PreviewPush:input_type -> heracles.v1.PreviewPushRequest
+	54, // 83: heracles.v1.VersionControlService.Push:input_type -> heracles.v1.PushRequest
+	56, // 84: heracles.v1.VersionControlService.Pull:input_type -> heracles.v1.PullRequest
+	57, // 85: heracles.v1.VersionControlService.UpdateFromBase:input_type -> heracles.v1.UpdateFromBaseRequest
+	60, // 86: heracles.v1.VersionControlService.PreviewGitHubPullRequest:input_type -> heracles.v1.PreviewGitHubPullRequestRequest
+	64, // 87: heracles.v1.VersionControlService.CreateGitHubPullRequest:input_type -> heracles.v1.CreateGitHubPullRequestRequest
+	66, // 88: heracles.v1.VersionControlService.InspectRemoval:input_type -> heracles.v1.InspectRemovalRequest
+	69, // 89: heracles.v1.VersionControlService.UnlinkScenario:input_type -> heracles.v1.UnlinkScenarioRequest
+	11, // 90: heracles.v1.VersionControlService.InspectRepository:output_type -> heracles.v1.InspectRepositoryResponse
+	14, // 91: heracles.v1.VersionControlService.ListRepositoryScenarios:output_type -> heracles.v1.ListRepositoryScenariosResponse
+	16, // 92: heracles.v1.VersionControlService.ImportScenario:output_type -> heracles.v1.ImportScenarioResponse
+	18, // 93: heracles.v1.VersionControlService.LinkScenario:output_type -> heracles.v1.LinkScenarioResponse
+	25, // 94: heracles.v1.VersionControlService.GetStatus:output_type -> heracles.v1.VersionControlStatus
+	24, // 95: heracles.v1.VersionControlService.DiffFile:output_type -> heracles.v1.DiffFileResponse
+	31, // 96: heracles.v1.VersionControlService.ListBranches:output_type -> heracles.v1.ListBranchesResponse
+	33, // 97: heracles.v1.VersionControlService.GetHistory:output_type -> heracles.v1.GetHistoryResponse
+	36, // 98: heracles.v1.VersionControlService.CreateBranch:output_type -> heracles.v1.BranchResponse
+	36, // 99: heracles.v1.VersionControlService.SwitchBranch:output_type -> heracles.v1.BranchResponse
+	38, // 100: heracles.v1.VersionControlService.PrepareCommit:output_type -> heracles.v1.Preparation
+	40, // 101: heracles.v1.VersionControlService.Commit:output_type -> heracles.v1.CommitResponse
+	43, // 102: heracles.v1.VersionControlService.InspectRemoteRepository:output_type -> heracles.v1.RemoteRepositoryInfo
+	45, // 103: heracles.v1.VersionControlService.ListRemoteScenarios:output_type -> heracles.v1.ListRemoteScenariosResponse
+	16, // 104: heracles.v1.VersionControlService.ImportRemoteScenario:output_type -> heracles.v1.ImportScenarioResponse
+	18, // 105: heracles.v1.VersionControlService.LinkRemoteScenario:output_type -> heracles.v1.LinkScenarioResponse
+	50, // 106: heracles.v1.VersionControlService.SetPublication:output_type -> heracles.v1.SetPublicationResponse
+	25, // 107: heracles.v1.VersionControlService.FetchRemote:output_type -> heracles.v1.VersionControlStatus
+	53, // 108: heracles.v1.VersionControlService.PreviewPush:output_type -> heracles.v1.PushPreview
+	55, // 109: heracles.v1.VersionControlService.Push:output_type -> heracles.v1.PushResponse
+	58, // 110: heracles.v1.VersionControlService.Pull:output_type -> heracles.v1.UpdateResponse
+	58, // 111: heracles.v1.VersionControlService.UpdateFromBase:output_type -> heracles.v1.UpdateResponse
+	63, // 112: heracles.v1.VersionControlService.PreviewGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestPreview
+	65, // 113: heracles.v1.VersionControlService.CreateGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestResult
+	68, // 114: heracles.v1.VersionControlService.InspectRemoval:output_type -> heracles.v1.RemovalReport
+	70, // 115: heracles.v1.VersionControlService.UnlinkScenario:output_type -> heracles.v1.UnlinkScenarioResponse
+	90, // [90:116] is the sub-list for method output_type
+	64, // [64:90] is the sub-list for method input_type
+	64, // [64:64] is the sub-list for extension type_name
+	64, // [64:64] is the sub-list for extension extendee
+	0,  // [0:64] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_vcs_proto_init() }
@@ -7006,7 +6193,7 @@ func file_heracles_v1_vcs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_vcs_proto_rawDesc), len(file_heracles_v1_vcs_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   70,
+			NumMessages:   61,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

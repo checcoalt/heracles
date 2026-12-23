@@ -168,8 +168,6 @@ enum EditingReason {
   EDITING_REASON_UNSPECIFIED = 0;
   // The session is not registered on the scenario: open it (again).
   EDITING_REASON_SESSION_UNKNOWN = 1;
-  // Not sent: a released session is SESSION_UNKNOWN.
-  EDITING_REASON_SESSION_RELEASED = 2 [deprecated = true];
   // The session can still be heard: it is released only from its own tab.
   EDITING_REASON_SESSION_LIVE = 3;
   // The session reported again since the generation given.

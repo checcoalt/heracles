@@ -61,7 +61,6 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 	if err != nil {
 		t.Fatalf("NewLibrary: %v", err)
 	}
-	t.Cleanup(func() { _ = lib.Close() })
 	svc := &services{
 		orch:      orch,
 		library:   lib,
@@ -153,11 +152,11 @@ func TestBuildModelProxy(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	runOf := func(string) *observer.Run { return nil }
 
-	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), modelproxy.NewHub(1), runOf, logger); err != nil {
+	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), runOf, logger); err != nil {
 		t.Fatalf("buildModelProxy: %v", err)
 	}
 	cfg.Observer.ModelProxy.FailoverErrors = 0
-	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), modelproxy.NewHub(1), runOf, logger); err == nil {
+	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), runOf, logger); err == nil {
 		t.Fatal("buildModelProxy accepted a zero failover threshold")
 	}
 }

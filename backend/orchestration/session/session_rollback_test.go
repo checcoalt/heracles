@@ -42,7 +42,7 @@ func TestRunUnloadsWifiWhenHardwarePrepareFails(t *testing.T) {
 		ID: "demo", Scenario: oneSignalScenario(), Dir: t.TempDir(), Deployer: &recordingDeployer{}, Linker: &recordingLinker{},
 		WifiMgr:     wifi.NewManager(radio, radio, plan),
 		HardwareMgr: hardware.NewManager(nil, failingHost{}, nil, hwPlan, ""),
-		Bus:         events.NewEventBus[events.Event](16), Deployment: testDeployment(), SignalMaxConns: 64,
+		Bus:         events.NewEventBus(16), Deployment: testDeployment(), SignalMaxConns: 64,
 	})
 	evs, _ := s.Events()
 

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/adapters/netlink"
 	"heracles/backend/schema"
 )
 
@@ -30,7 +29,6 @@ func TestOperationsOnAScenarioNotRunning(t *testing.T) {
 		{"Events", func() error { _, err := o.Events(ctx, "ghost"); return err }},
 		{"Logs", func() error { _, err := o.Logs(ctx, "ghost", "n", false, 0); return err }},
 		{"Metrics", func() error { _, err := o.Metrics(ctx, "ghost", "n"); return err }},
-		{"LinkDiagnostics", func() error { _, err := o.LinkDiagnostics(ctx, "ghost", "n", "eth0"); return err }},
 		{"SignalDiagnostics", func() error { _, err := o.SignalDiagnostics(ctx, "ghost", "s"); return err }},
 		{"RestartNode", func() error { return o.RestartNode(ctx, "ghost", "n") }},
 		{"StopNode", func() error { return o.StopNode(ctx, "ghost", "n") }},
@@ -384,9 +382,8 @@ func TestRemoveDockerResource(t *testing.T) {
 	}
 }
 
-// TestDiagnosticsOfARunningScenario checks link and signal diagnostics reach
-// the running scenario's session: the linker's counters for a wired
-// endpoint, and a sampled value for a declared signal.
+// TestDiagnosticsOfARunningScenario checks signal diagnostics reach the running
+// scenario's session: a value for a declared signal, a refusal for another.
 func TestDiagnosticsOfARunningScenario(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
@@ -399,18 +396,13 @@ nodes:
 links:
   - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]
 `)
-	lnk := &recordingLinker{stats: netlink.LinkStatistics{TxPackets: 7, RxPackets: 5}}
-	o := newTestOrch(t, root, &recordingDeployer{}, lnk)
+	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false); err != nil {
 		t.Fatalf("Deploy = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
 	waitOrchPhase(t, o, "running")
 
-	link, err := o.LinkDiagnostics(context.Background(), "demo", "a", "eth1")
-	if err != nil || link.TxPackets != 7 || link.RxPackets != 5 {
-		t.Fatalf("LinkDiagnostics = %+v, %v; want the linker's counters", link, err)
-	}
 	if _, err := o.SignalDiagnostics(context.Background(), "demo", "s"); err != nil {
 		t.Fatalf("SignalDiagnostics(s) = %v", err)
 	}

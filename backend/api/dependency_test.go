@@ -271,8 +271,8 @@ func TestDeployRefusedBeforeStartingKeepsItsCode(t *testing.T) {
 // compiles an OpenPLC project answers a daemon that cannot be reached with
 // Unavailable and the Docker detail.
 func TestManagementAnswersAnUnreachableDocker(t *testing.T) {
-	mgmt := &fakeManagement{openplcErr: fmt.Errorf("compile openplc project: %w: dial unix: no such file", orchestration.ErrDockerUnreachable)}
-	_, err := newMgmtClient(t, mgmt).ListOpenPlcVariables(context.Background(), connect.NewRequest(&heraclesv1.ListOpenPlcVariablesRequest{ScenarioId: "demo", Path: "project.zip"}))
+	mgmt := &fakeManagement{signalsErr: fmt.Errorf("compile openplc project: %w: dial unix: no such file", orchestration.ErrDockerUnreachable)}
+	_, err := newMgmtClient(t, mgmt).ListNodeSignals(context.Background(), connect.NewRequest(&heraclesv1.ListNodeSignalsRequest{ScenarioId: "demo", Node: "plc"}))
 	if connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("code = %v, want Unavailable", connect.CodeOf(err))
 	}

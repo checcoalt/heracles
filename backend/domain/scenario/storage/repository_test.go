@@ -316,75 +316,6 @@ func TestListTypesRejectsMalformedYAML(t *testing.T) {
 	}
 }
 
-// TestListTypesPackageCatalog checks a type's package_catalog block is
-// flattened onto NodeType.Catalog, and a type without one has a nil catalog.
-func TestListTypesPackageCatalog(t *testing.T) {
-	typesDir := t.TempDir()
-	writeNodeType(t, filepath.Join(typesDir, "attack"), "kali.yaml",
-		"runtime: image\nimage:\n  packages:\n    base: kalilinux/kali-rolling:latest\n    apt: [nmap]\n"+
-			"package_catalog:\n  version: 1\n  categories:\n"+
-			"    - id: recon\n      label: Reconnaissance\n      apt:\n"+
-			"        - name: nmap\n          default: true\n          requires_cap: [NET_RAW]\n"+
-			"        - masscan\n"+
-			"    - id: ot\n      label: OT clients\n      apt: [python3]\n      pip: [pymodbus]\n")
-	writeNodeType(t, typesDir, "linux.yaml", "runtime: image\nimage: debian:12-slim\n")
-
-	types, err := NewRepository(t.TempDir(), typesDir, t.TempDir()).ListTypes(t.Context(), "")
-	if err != nil {
-		t.Fatalf("ListTypes() = %v", err)
-	}
-	// Sorted category then id: "" linux, then "attack" kali.
-	linux, kali := types[0], types[1]
-	if linux.Catalog != nil {
-		t.Errorf("linux.Catalog = %+v, want nil for a type with no package_catalog", linux.Catalog)
-	}
-	if kali.Catalog == nil {
-		t.Fatalf("kali.Catalog = nil, want a parsed catalog")
-	}
-	if kali.Catalog.Version != 1 || len(kali.Catalog.Categories) != 2 {
-		t.Fatalf("kali.Catalog = %+v, want version 1 with 2 categories", kali.Catalog)
-	}
-	if got := kali.Catalog.Categories[0]; got.ID != "recon" || got.Label != "Reconnaissance" {
-		t.Errorf("category[0] = %+v, want {recon, Reconnaissance} (metadata only, no packages)", got)
-	}
-	if got := kali.Catalog.Categories[1]; got.ID != "ot" || got.Label != "OT clients" {
-		t.Errorf("category[1] = %+v, want {ot, OT clients}", got)
-	}
-
-	want := []schema.PackageEntry{
-		{Name: "nmap", Category: "recon", Ecosystem: schema.PackageEcosystemApt, Default: true, RequiresCap: []schema.Capability{schema.CapabilityNetRaw}},
-		{Name: "masscan", Category: "recon", Ecosystem: schema.PackageEcosystemApt},
-		{Name: "python3", Category: "ot", Ecosystem: schema.PackageEcosystemApt},
-		{Name: "pymodbus", Category: "ot", Ecosystem: schema.PackageEcosystemPip},
-	}
-	if !reflect.DeepEqual(kali.Catalog.Entries, want) {
-		t.Errorf("Entries = %+v, want %+v", kali.Catalog.Entries, want)
-	}
-}
-
-// TestListTypesPackageCatalogInvalid checks each way a package_catalog category
-// or entry can be malformed surfaces an error rather than a partial catalog.
-func TestListTypesPackageCatalogInvalid(t *testing.T) {
-	cases := map[string]string{
-		"missing id":            "    - {label: X, apt: [a]}\n",
-		"missing label":         "    - {id: x, apt: [a]}\n",
-		"empty package":         "    - {id: x, label: X}\n",
-		"duplicate id":          "    - {id: x, label: X, apt: [a]}\n    - {id: x, label: Y, apt: [b]}\n",
-		"mapping entry no name": "    - {id: x, label: X, apt: [{default: true}]}\n",
-		"unknown requires_cap":  "    - {id: x, label: X, apt: [{name: a, requires_cap: [NOT_A_CAP]}]}\n",
-	}
-	for name, cats := range cases {
-		t.Run(name, func(t *testing.T) {
-			typesDir := t.TempDir()
-			writeNodeType(t, typesDir, "n.yaml",
-				"runtime: image\nimage: debian:12-slim\npackage_catalog:\n  version: 1\n  categories:\n"+cats)
-			if _, err := NewRepository(t.TempDir(), typesDir, t.TempDir()).ListTypes(t.Context(), ""); err == nil {
-				t.Errorf("ListTypes() with %s should error", name)
-			}
-		})
-	}
-}
-
 // TestListTypesMissingDir checks a non-existent node-types directory reports
 // an empty list, not an error (a fresh install may have no shared library yet).
 func TestListTypesMissingDir(t *testing.T) {
@@ -498,7 +429,6 @@ func TestCreateTypeInvalid(t *testing.T) {
 		"missing image":   "runtime: image\n",
 		"explicit name":   "name: intruder\n" + minimalTypeBody,
 		"type reference":  "type: kali\n",
-		"invalid catalog": minimalTypeBody + "package_catalog:\n  version: 1\n  categories:\n    - id: dup\n      label: A\n      apt: [x]\n    - id: dup\n      label: B\n      apt: [y]\n",
 	}
 	for what, body := range badBodies {
 		if err := r.CreateType(t.Context(), "my_box", []byte(body)); err == nil {
@@ -690,35 +620,6 @@ func TestCreateTypeResolvesFromScenario(t *testing.T) {
 	}
 }
 
-// TestUpdateTypeKeepsCatalog checks an update that carries no
-// package_catalog keeps the stored one, and one that carries its own wins.
-func TestUpdateTypeKeepsCatalog(t *testing.T) {
-	customDir := t.TempDir()
-	r := NewRepository(t.TempDir(), t.TempDir(), customDir)
-	withCatalog := "runtime: image\nimage: alpine:3.20\npackage_catalog:\n  categories:\n    - {id: net, label: Network, apt: [tcpdump]}\n"
-	if err := r.CreateType(t.Context(), "my_box", []byte(withCatalog)); err != nil {
-		t.Fatalf("CreateType() = %v", err)
-	}
-	rev, err := r.UpdateType(t.Context(), "my_box", typeRevision([]byte(withCatalog)), []byte("runtime: image\nimage: alpine:3.21\n"))
-	if err != nil {
-		t.Fatalf("UpdateType() = %v", err)
-	}
-	got, err := os.ReadFile(filepath.Join(customDir, "my_box.yaml"))
-	if err != nil {
-		t.Fatalf("read updated type: %v", err)
-	}
-	if !strings.Contains(string(got), "tcpdump") || !strings.Contains(string(got), "alpine:3.21") || rev != typeRevision(got) {
-		t.Fatalf("stored body = %q (rev %q), want the new image and the old catalog", got, rev)
-	}
-	replaced := "runtime: image\nimage: alpine:3.21\npackage_catalog:\n  categories:\n    - {id: web, label: Web, pip: [requests]}\n"
-	if _, err := r.UpdateType(t.Context(), "my_box", rev, []byte(replaced)); err != nil {
-		t.Fatalf("UpdateType(replaced) = %v", err)
-	}
-	if got, _ := os.ReadFile(filepath.Join(customDir, "my_box.yaml")); string(got) != replaced {
-		t.Fatalf("stored body = %q, want the update's own catalog", got)
-	}
-}
-
 // TestEncodeTypeRoundTrip checks a node encoded as a type body validates and
 // decodes back to the same node, named after the type id.
 func TestEncodeTypeRoundTrip(t *testing.T) {
@@ -806,59 +707,5 @@ func TestWriteEditingSessionsRefusesBadID(t *testing.T) {
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 	if err := r.WriteEditingSessions(t.Context(), "demo", "inst", []EditingSession{{ID: "bad id!"}}); err == nil {
 		t.Fatal("invalid session id written")
-	}
-}
-
-// TestRenderTypeIsWhatASaveWrites checks RenderType returns the bytes
-// CreateType and UpdateType store, the kept package catalog included, writes
-// nothing, and refuses what they refuse with the same message.
-func TestRenderTypeIsWhatASaveWrites(t *testing.T) {
-	custom := t.TempDir()
-	r := NewRepository(t.TempDir(), t.TempDir(), custom)
-	ctx := t.Context()
-	body := []byte("runtime: image\nimage: {ref: \"alpine:3.20\"}\n")
-
-	rendered, err := r.RenderType(ctx, "my_box", body)
-	if err != nil {
-		t.Fatalf("RenderType(new): %v", err)
-	}
-	if entries, _ := os.ReadDir(custom); len(entries) != 0 {
-		t.Fatalf("RenderType wrote %v", entries)
-	}
-	if err := r.CreateType(ctx, "my_box", body); err != nil {
-		t.Fatalf("CreateType: %v", err)
-	}
-	path := filepath.Join(custom, "my_box.yaml")
-	if stored, _ := os.ReadFile(path); string(stored) != string(rendered) {
-		t.Fatalf("rendered %q, CreateType stored %q", rendered, stored)
-	}
-
-	// An update keeps the stored catalog; the rendering shows it too.
-	withCatalog := []byte("runtime: image\nimage: {ref: \"alpine:3.20\"}\npackage_catalog: {categories: [{id: c, label: L, apt: [a]}]}\n")
-	if err := os.WriteFile(path, withCatalog, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	next := []byte("runtime: image\nimage: {ref: \"debian:12\"}\n")
-	rendered, err = r.RenderType(ctx, "my_box", next)
-	if err != nil {
-		t.Fatalf("RenderType(existing): %v", err)
-	}
-	if stored, _ := os.ReadFile(path); string(stored) != string(withCatalog) {
-		t.Fatalf("RenderType changed the stored type: %q", stored)
-	}
-	if _, err := r.UpdateType(ctx, "my_box", typeRevision(withCatalog), next); err != nil {
-		t.Fatalf("UpdateType: %v", err)
-	}
-	stored, _ := os.ReadFile(path)
-	if string(stored) != string(rendered) || !strings.Contains(string(rendered), "package_catalog") {
-		t.Fatalf("rendered %q, UpdateType stored %q; want the same bytes with the catalog", rendered, stored)
-	}
-
-	for _, c := range []struct{ id, body string }{{"Bad", string(body)}, {"my_box", "runtime: nope\n"}} {
-		_, renderErr := r.RenderType(ctx, c.id, []byte(c.body))
-		saveErr := r.CreateType(ctx, c.id, []byte(c.body))
-		if renderErr == nil || saveErr == nil || renderErr.Error() != saveErr.Error() {
-			t.Fatalf("RenderType(%q) = %v, CreateType = %v; want the same refusal", c.id, renderErr, saveErr)
-		}
 	}
 }

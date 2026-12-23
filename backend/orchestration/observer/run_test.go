@@ -252,30 +252,6 @@ func TestOpenErrors(t *testing.T) {
 	}
 }
 
-// TestCloseEndsDone checks Done stays open until the first Close, and a
-// second Close does not close it again.
-func TestCloseEndsDone(t *testing.T) {
-	r, err := Open(t.Context(), t.TempDir(), "plant", "r", nil, at, testLimits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-r.Done():
-		t.Fatal("Done closed before Close")
-	default:
-	}
-	for range 2 {
-		if err := r.Close(t.Context(), CloseDestroy, at); err != nil {
-			t.Fatalf("Close: %v", err)
-		}
-	}
-	select {
-	case <-r.Done():
-	default:
-		t.Fatal("Done still open after Close")
-	}
-}
-
 // TestCloseWriteError checks Close reports a run.json it cannot rewrite.
 func TestCloseWriteError(t *testing.T) {
 	r, err := Open(t.Context(), t.TempDir(), "plant", "r", nil, at, testLimits)

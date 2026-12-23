@@ -7,15 +7,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"sync"
 
 	"heracles/backend/config"
-	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/nodesignals"
-	"heracles/backend/domain/openplc"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
@@ -42,10 +38,6 @@ var (
 	ErrNodeTypeStale = storage.ErrTypeStale
 	// ErrScenarioFileNotFound is returned when a src/files/ entry is absent.
 	ErrScenarioFileNotFound = errors.New("scenario file not found")
-	// ErrNotOpenPLCProgram re-exports openplc.ErrNotProgram.
-	ErrNotOpenPLCProgram = openplc.ErrNotProgram
-	// ErrOpenPLCCompile re-exports deployment.ErrOpenPLCCompile.
-	ErrOpenPLCCompile = deployment.ErrOpenPLCCompile
 	// ErrScenarioFileNotText re-exports storage.ErrNotText: the file cannot
 	// be read as text.
 	ErrScenarioFileNotText = storage.ErrNotText
@@ -66,8 +58,6 @@ var (
 	// ErrChapterNotFound re-exports tutorial.ErrChapterNotFound: the
 	// catalog has no chapter with the slug.
 	ErrChapterNotFound = tutorial.ErrChapterNotFound
-	// errClosed is returned by WatchNodeTypes once the Library is closed.
-	errClosed = errors.New("management: library is closed")
 )
 
 // TrashedScenario is storage.TrashedScenario.
@@ -130,7 +120,6 @@ type Management interface {
 	UpdateMetadata(ctx context.Context, scenarioID, expectedRevision, description, icon string) (string, error)
 	WatchScenario(ctx context.Context, scenarioID string, emit func(sources.Change) error) error
 	ListNodeTypes(ctx context.Context, scenarioID string) ([]schema.NodeType, error)
-	WatchNodeTypes(ctx context.Context, scenarioID string) (<-chan storage.TypeChangedEvent, error)
 	CreateNodeType(ctx context.Context, id string, node schema.Node) error
 	UpdateNodeType(ctx context.Context, id, expectedRevision string, node schema.Node) (string, error)
 	RenderNodeType(ctx context.Context, id string, node schema.Node) (string, error)
@@ -139,7 +128,6 @@ type Management interface {
 	GetScenarioFile(ctx context.Context, scenarioID, srcPath string) (string, string, error)
 	PutScenarioFile(ctx context.Context, scenarioID, expectedRevision, srcPath, content string) (string, error)
 	DownloadScenarioFile(ctx context.Context, scenarioID, filesPath string) (io.ReadCloser, string, error)
-	ListOpenPLCVariables(ctx context.Context, scenarioID, filesPath string) ([]openplc.Variable, error)
 	ListNodeSignals(ctx context.Context, scenarioID, node string) ([]nodesignals.Signal, error)
 	// ListAllSignals returns the signals of every node that declares some.
 	ListAllSignals(ctx context.Context, scenarioID string) ([]NodeSignals, error)
@@ -168,13 +156,6 @@ type Library struct {
 	uploads  *uploads
 	// tutorials locates the templates a scenario can be created from.
 	tutorials *tutorial.Catalog
-
-	// The node-type watcher holds an OS resource and a goroutine, so it is
-	// started on the first WatchNodeTypes and kept until Close.
-	watchMu    sync.Mutex
-	watcher    *storage.TypeWatcher
-	typeEvents *events.EventBus[storage.TypeChangedEvent]
-	closed     bool
 }
 
 var _ Management = (*Library)(nil)
@@ -200,20 +181,6 @@ func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, running RunningCheck
 		uploads:   newUploads(cfg.Management),
 		tutorials: tutorials,
 	}, nil
-}
-
-// Close stops the node-type watcher, if one was started, and refuses every
-// later WatchNodeTypes; the subscribers' channels then close.
-func (o *Library) Close() error {
-	o.watchMu.Lock()
-	defer o.watchMu.Unlock()
-	o.closed = true
-	if o.watcher == nil {
-		return nil
-	}
-	err := o.watcher.Close()
-	o.watcher, o.typeEvents = nil, nil
-	return err
 }
 
 // repo returns the process's single scenario repository.

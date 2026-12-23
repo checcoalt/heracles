@@ -215,32 +215,7 @@ func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
 	if slices.ContainsFunc(node.ModelProviders, func(p schema.ModelProvider) bool { return p.APIKey != "" }) {
 		return schema.NodeType{}, fmt.Errorf("node type %q: a type must not set a provider's api_key; set it on each node that uses the type", id)
 	}
-	catalog, err := rn.PackageCatalog.toCatalog()
-	if err != nil {
-		return schema.NodeType{}, fmt.Errorf("node type %q: %w", id, err)
-	}
-	return schema.NodeType{ID: id, Category: category, Node: node, Catalog: catalog}, nil
-}
-
-// KeepCatalog carries current's package_catalog into body when body has
-// none: the node editor renders a type's node, never its catalog.
-func KeepCatalog(current, body []byte) ([]byte, error) {
-	var old, next rawNode
-	if err := yaml.Unmarshal(current, &old); err != nil || old.PackageCatalog == nil {
-		return body, nil
-	}
-	if err := yaml.Unmarshal(body, &next); err != nil {
-		return nil, fmt.Errorf("decode node type: %w", err)
-	}
-	if next.PackageCatalog != nil {
-		return body, nil
-	}
-	next.PackageCatalog = old.PackageCatalog
-	out, err := yaml.Marshal(next)
-	if err != nil {
-		return nil, fmt.Errorf("encode node type: %w", err)
-	}
-	return out, nil
+	return schema.NodeType{ID: id, Category: category, Node: node}, nil
 }
 
 // WithCategory appends a top-level `category:` to a type file that declares

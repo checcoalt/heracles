@@ -75,9 +75,6 @@ type Orchestrator struct {
 	// model proxy: deploys mint them, teardowns revoke them. nil when the
 	// proxy is disabled.
 	actors *modelproxy.Registry
-	// exchanges fans the model calls the proxy records out to live
-	// watchers; nil when the proxy is disabled.
-	exchanges *modelproxy.Hub
 
 	// hostClaims keeps the simulated radios, a passthrough port or a real
 	// radio to one scenario at a time.
@@ -151,7 +148,6 @@ func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Co
 	}
 	if cfg.Observer.ModelProxy.Enabled {
 		o.actors = modelproxy.NewRegistry()
-		o.exchanges = modelproxy.NewHub(cfg.Observer.ModelProxy.WatchBufferEvents)
 	}
 	o.savedCfg.Store(cfg)
 	return o
@@ -185,13 +181,6 @@ func (o *Orchestrator) CurrentRun(id string) *observer.Run {
 // disabled.
 func (o *Orchestrator) ActorIdentities() *modelproxy.Registry {
 	return o.actors
-}
-
-// ModelExchanges returns the hub of live model-exchange watchers, for the
-// composition root to hand to the model proxy; nil when the proxy is
-// disabled.
-func (o *Orchestrator) ModelExchanges() *modelproxy.Hub {
-	return o.exchanges
 }
 
 // sessionLogging builds scenario id's logger, which publishes every record
@@ -692,7 +681,7 @@ func (o *Orchestrator) openRun(ctx context.Context, id, dir, revision string, sn
 // what startSession prepared, with a fresh event bus its logger publishes to.
 func (o *Orchestrator) sessionConfig(ctx context.Context, id, dir, pkiDir string, sc *schema.Scenario, snap *storage.Snapshot, run *observer.Run, wifiMgr *wifi.Manager, hwMgr *hardware.Manager) session.Config {
 	cfg := o.cfg
-	bus := events.NewEventBus[events.Event](cfg.Orchestration.EventBufferSize)
+	bus := events.NewEventBus(cfg.Orchestration.EventBufferSize)
 	publish := func(e Event) {
 		e.Scenario = id
 		bus.Publish(e)
@@ -878,16 +867,6 @@ func (o *Orchestrator) Metrics(ctx context.Context, id, node string) (NodeMetric
 	}
 	m, err := rs.Session.Metrics(ctx, node)
 	return m, session.DockerError(err)
-}
-
-// LinkDiagnostics reports the kernel packet counters for one endpoint of a link.
-func (o *Orchestrator) LinkDiagnostics(ctx context.Context, id, node, iface string) (LinkDiagnostics, error) {
-	rs, err := o.live(id)
-	if err != nil {
-		return LinkDiagnostics{}, err
-	}
-	d, err := rs.Session.LinkDiagnostics(ctx, node, iface)
-	return d, session.DockerError(err)
 }
 
 // SignalDiagnostics reports an electrical signal's current values.

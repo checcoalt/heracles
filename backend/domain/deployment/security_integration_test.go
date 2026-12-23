@@ -56,9 +56,7 @@ func runCaptureAndCheckAlive(t *testing.T, containerID string) (stillRunning boo
 // as two containers differing only in Security.CapAdd, and checks tcpdump
 // exits immediately on one (privilege drop failure) and stays running on the
 // other (privilege drop succeeded, now blocked capturing) -- the concrete,
-// automated proof behind the package_catalog `requires_cap` warning the GUI
-// now shows for this exact package
-// (frontend/src/features/scenarios/canvas/config/tabs/ContainerTab.tsx).
+// automated proof of what a node needs to run it.
 //
 // Needs Docker only, not root: neither node has a link, so this never calls
 // ethernet.Manager.Attach (the netlink/netns operation that needs

@@ -6949,12 +6949,12 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x03ref\x18\x01 \x01(\tH\x00R\x03ref\x12/\n" +
 	"\x05build\x18\x02 \x01(\v2\x17.heracles.v1.ImageBuildH\x00R\x05build\x128\n" +
 	"\bpackages\x18\x03 \x01(\v2\x1a.heracles.v1.ImagePackagesH\x00R\bpackagesB\b\n" +
-	"\x06source\"d\n" +
+	"\x06source\",\n" +
 	"\n" +
 	"ImageBuild\x12\x1e\n" +
 	"\n" +
 	"dockerfile\x18\x01 \x01(\tR\n" +
-	"dockerfileJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x04baseR\bcommandsR\x05filesR\acontext\"G\n" +
+	"dockerfile\"G\n" +
 	"\rImagePackages\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x10\n" +
 	"\x03apt\x18\x02 \x03(\tR\x03apt\x12\x10\n" +
@@ -6972,7 +6972,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x06script\x18\x01 \x01(\tR\x06script\x12\x16\n" +
 	"\x06inputs\x18\x02 \x03(\tR\x06inputs\x12\x18\n" +
 	"\aoutputs\x18\x03 \x03(\tR\aoutputs\x12-\n" +
-	"\x04step\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x04step\"\x95\x04\n" +
+	"\x04step\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x04step\"\x89\x04\n" +
 	"\bVmSource\x12\x12\n" +
 	"\x04disk\x18\x01 \x01(\tR\x04disk\x12\x10\n" +
 	"\x03cpu\x18\x03 \x01(\x05R\x03cpu\x12\x1d\n" +
@@ -6992,7 +6992,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x05accel\x18\r \x01(\x0e2\x14.heracles.v1.VmAccelR\x05accel\x12\x1b\n" +
 	"\tcpu_model\x18\x0e \x01(\tR\bcpuModel\x12'\n" +
 	"\x04arch\x18\x0f \x01(\x0e2\x13.heracles.v1.VmArchR\x04arch\x12\x16\n" +
-	"\x06initrd\x18\x10 \x01(\tR\x06initrdJ\x04\b\x02\x10\x03R\x04kind\"\xf5\x01\n" +
+	"\x06initrd\x18\x10 \x01(\tR\x06initrd\"\xf5\x01\n" +
 	"\rOpenPlcSource\x12\x18\n" +
 	"\aprogram\x18\x01 \x01(\tR\aprogram\x122\n" +
 	"\x02io\x18\x02 \x03(\v2\".heracles.v1.OpenPlcSource.IoEntryR\x02io\x12\x16\n" +
@@ -7012,11 +7012,11 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
 	"\fSignalsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"o\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
 	"\x0fInterfaceLayout\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tplacement\x18\x02 \x01(\tR\tplacement\x12\x10\n" +
-	"\x03bus\x18\x05 \x01(\tR\x03busJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x03macR\aaddress\"'\n" +
+	"\x03bus\x18\x05 \x01(\tR\x03bus\"'\n" +
 	"\tBusLayout\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x01R\x01y\"f\n" +
@@ -7129,8 +7129,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x06NodeUI\x12\x12\n" +
 	"\x04icon\x18\x01 \x01(\tR\x04icon\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xc3\n" +
-	"\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xe0\t\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\aruntime\x18\x02 \x01(\x0e2\x14.heracles.v1.RuntimeR\aruntime\x12\x12\n" +
@@ -7167,15 +7166,14 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"interfaces\x18$ \x03(\v2\x16.heracles.v1.InterfaceR\n" +
 	"interfaces\x12\x18\n" +
 	"\agateway\x18% \x01(\tR\agateway\x12\x0e\n" +
-	"\x02id\x18& \x01(\tR\x02idJ\x04\b\x11\x10\x12J\x04\b\v\x10\fJ\x04\b\n" +
-	"\x10\vJ\x04\b\x17\x10\x18J\x04\b\x16\x10\x17J\x04\b\x1a\x10\x1bR\fvolume_pathsR\awifi_apR\x0eradio_positionR\x06jammerR\x06configR\x06radios\".\n" +
+	"\x02id\x18& \x01(\tR\x02id\".\n" +
 	"\bSeedFile\x12\x10\n" +
 	"\x03src\x18\x01 \x01(\tR\x03src\x12\x10\n" +
-	"\x03dst\x18\x02 \x01(\tR\x03dst\"\xb1\x01\n" +
+	"\x03dst\x18\x02 \x01(\tR\x03dst\"\x80\x01\n" +
 	"\fHardwareSpec\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.heracles.v1.HardwareKindR\x04kind\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\tR\x04port\x12-\n" +
-	"\x04mode\x18\x03 \x01(\x0e2\x19.heracles.v1.HardwareModeR\x04modeJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aR\x04ssidR\rfrequency_mhzR\bsecurity\"T\n" +
+	"\x04mode\x18\x03 \x01(\x0e2\x19.heracles.v1.HardwareModeR\x04mode\"T\n" +
 	"\tResources\x12\x10\n" +
 	"\x03cpu\x18\x01 \x01(\x01R\x03cpu\x12\x1d\n" +
 	"\n" +
@@ -7210,7 +7208,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\arecords\x18\x01 \x03(\v2#.heracles.v1.DnsConfig.RecordsEntryR\arecords\x1a:\n" +
 	"\fRecordsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd4\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc7\x04\n" +
 	"\x13NetworkDeviceConfig\x12+\n" +
 	"\x05vlans\x18\x01 \x03(\v2\x15.heracles.v1.VlanRuleR\x05vlans\x12\x10\n" +
 	"\x03stp\x18\x02 \x01(\bR\x03stp\x121\n" +
@@ -7227,7 +7225,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x03vpn\x18\n" +
 	" \x01(\v2\x16.heracles.v1.VpnConfigR\x03vpn\x12!\n" +
 	"\fcustom_lines\x18\v \x03(\tR\vcustomLines\x124\n" +
-	"\arouting\x18\x0e \x01(\v2\x1a.heracles.v1.RoutingConfigR\aroutingJ\x04\b\x0f\x10\x10R\x05diode\"\xe9\x02\n" +
+	"\arouting\x18\x0e \x01(\v2\x1a.heracles.v1.RoutingConfigR\arouting\"\xe9\x02\n" +
 	"\rRoutingConfig\x12\x1b\n" +
 	"\trouter_id\x18\x01 \x01(\tR\brouterId\x12+\n" +
 	"\x04ospf\x18\x02 \x01(\v2\x17.heracles.v1.OspfConfigR\x04ospf\x12(\n" +
@@ -7363,15 +7361,15 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x1f\n" +
 	"\vprivate_key\x18\x03 \x01(\tR\n" +
 	"privateKey\x120\n" +
-	"\x05peers\x18\x04 \x03(\v2\x1a.heracles.v1.WireguardPeerR\x05peers\"_\n" +
+	"\x05peers\x18\x04 \x03(\v2\x1a.heracles.v1.WireguardPeerR\x05peers\"4\n" +
 	"\bEndpoint\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
-	"\x05iface\x18\x02 \x01(\tR\x05ifaceJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\aaddressR\agatewayR\x05radio\"u\n" +
+	"\x05iface\x18\x02 \x01(\tR\x05iface\"u\n" +
 	"\tInterface\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x10\n" +
 	"\x03mac\x18\x03 \x01(\tR\x03mac\x12(\n" +
-	"\x05radio\x18\x04 \x01(\v2\x12.heracles.v1.RadioR\x05radio\"\xaf\x03\n" +
+	"\x05radio\x18\x04 \x01(\v2\x12.heracles.v1.RadioR\x05radio\"\xb9\x02\n" +
 	"\x05Radio\x12*\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x16.heracles.v1.RadioRoleR\x04role\x12\x12\n" +
 	"\x04ssid\x18\x03 \x01(\tR\x04ssid\x12#\n" +
@@ -7383,8 +7381,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"hiddenSsid\x12#\n" +
 	"\rmac_allowlist\x18\r \x03(\tR\fmacAllowlist\x12!\n" +
 	"\fmac_denylist\x18\x0e \x03(\tR\vmacDenylist\x12\x12\n" +
-	"\x04port\x18\x0f \x01(\tR\x04portJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
-	"R\x04nameR\x11channel_width_mhzR\ftx_power_dbmR\x0fnoise_figure_dbR\vtx_gain_dbiR\vrx_gain_dbi\"\xb1\x01\n" +
+	"\x04port\x18\x0f \x01(\tR\x04port\"\xb1\x01\n" +
 	"\rRadioSecurity\x12-\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x19.heracles.v1.SecurityModeR\x04mode\x12\x1e\n" +
 	"\n" +
@@ -7405,30 +7402,29 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"clientCert\x12\x1d\n" +
 	"\n" +
 	"client_key\x18\a \x01(\tR\tclientKey\x12\x17\n" +
-	"\aca_cert\x18\b \x01(\tR\x06caCert\"\xaa\x02\n" +
+	"\aca_cert\x18\b \x01(\tR\x06caCert\"\xdd\x01\n" +
 	"\x04Link\x12#\n" +
 	"\x01a\x18\x01 \x01(\v2\x15.heracles.v1.EndpointR\x01a\x12#\n" +
 	"\x01b\x18\x02 \x01(\v2\x15.heracles.v1.EndpointR\x01b\x12!\n" +
 	"\froute_offset\x18\b \x01(\x01R\vrouteOffset\x123\n" +
 	"\x06a_to_b\x18\t \x01(\v2\x1d.heracles.v1.LinkConditioningR\x04aToB\x123\n" +
 	"\x06b_to_a\x18\n" +
-	" \x01(\v2\x1d.heracles.v1.LinkConditioningR\x04bToAJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bR\n" +
-	"impairmentR\x06switchR\x05radioR\x05cableR\vpropagation\"\xed\x01\n" +
+	" \x01(\v2\x1d.heracles.v1.LinkConditioningR\x04bToA\"\xed\x01\n" +
 	"\x10LinkConditioning\x12/\n" +
 	"\x05delay\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x05delay\x121\n" +
 	"\x06jitter\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x06jitter\x12!\n" +
 	"\floss_percent\x18\x03 \x01(\x01R\vlossPercent\x12'\n" +
 	"\x0fcorrupt_percent\x18\x04 \x01(\x01R\x0ecorruptPercent\x12)\n" +
-	"\x11rate_bits_per_sec\x18\x05 \x01(\x04R\x0erateBitsPerSec\"3\n" +
+	"\x11rate_bits_per_sec\x18\x05 \x01(\x04R\x0erateBitsPerSec\"\x18\n" +
 	"\x06Signal\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02idJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x06periodR\x05noise\"\"\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\"\n" +
 	"\x06CanBus\x12\x18\n" +
-	"\abitrate\x18\x01 \x01(\x05R\abitrate\"\x92\x01\n" +
+	"\abitrate\x18\x01 \x01(\x05R\abitrate\"\x84\x01\n" +
 	"\x03Bus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x14.heracles.v1.BusKindR\x04kind\x12\x18\n" +
 	"\amembers\x18\x03 \x03(\tR\amembers\x12%\n" +
-	"\x03can\x18\x05 \x01(\v2\x13.heracles.v1.CanBusR\x03canJ\x04\b\x04\x10\x05R\x06serial\"\xb4\x04\n" +
+	"\x03can\x18\x05 \x01(\v2\x13.heracles.v1.CanBusR\x03can\"\xb4\x04\n" +
 	"\bTopology\x12'\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x11.heracles.v1.NodeR\x05nodes\x12'\n" +
 	"\x05links\x18\x02 \x03(\v2\x11.heracles.v1.LinkR\x05links\x12-\n" +
@@ -7444,7 +7440,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x17.heracles.v1.NodeLayoutR\x05value:\x028\x01\x1aT\n" +
 	"\x0eBusLayoutEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
-	"\x05value\x18\x02 \x01(\v2\x16.heracles.v1.BusLayoutR\x05value:\x028\x01*\x8d\x02\n" +
+	"\x05value\x18\x02 \x01(\v2\x16.heracles.v1.BusLayoutR\x05value:\x028\x01*\xe5\x01\n" +
 	"\aRuntime\x12\x17\n" +
 	"\x13RUNTIME_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rRUNTIME_IMAGE\x10\x01\x12\x11\n" +
@@ -7458,7 +7454,7 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\vRUNTIME_BUS\x10\n" +
 	"\x12\x11\n" +
 	"\rRUNTIME_PROXY\x10\v\x12\x0f\n" +
-	"\vRUNTIME_DNS\x10\f\"\x04\b\x04\x10\x04\"\x04\b\x06\x10\x06*\vRUNTIME_HMI*\rRUNTIME_AGENT*G\n" +
+	"\vRUNTIME_DNS\x10\f*G\n" +
 	"\x06VmBoot\x12\x17\n" +
 	"\x13VM_BOOT_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fVM_BOOT_DISK\x10\x01\x12\x12\n" +
@@ -7494,10 +7490,10 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x1aSHAPE_GEOMETRY_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18SHAPE_GEOMETRY_RECTANGLE\x10\x01\x12\x1a\n" +
 	"\x16SHAPE_GEOMETRY_ELLIPSE\x10\x02\x12\x1b\n" +
-	"\x17SHAPE_GEOMETRY_TRIANGLE\x10\x03*f\n" +
+	"\x17SHAPE_GEOMETRY_TRIANGLE\x10\x03*I\n" +
 	"\fHardwareKind\x12\x1d\n" +
 	"\x19HARDWARE_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16HARDWARE_KIND_ETHERNET\x10\x01\"\x04\b\x02\x10\x02*\x15HARDWARE_KIND_WIFI_AP*g\n" +
+	"\x16HARDWARE_KIND_ETHERNET\x10\x01*g\n" +
 	"\fHardwareMode\x12\x1d\n" +
 	"\x19HARDWARE_MODE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15HARDWARE_MODE_MACVLAN\x10\x01\x12\x1d\n" +
@@ -7571,10 +7567,10 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x16EAP_METHOD_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eEAP_METHOD_TLS\x10\x01\x12\x1c\n" +
 	"\x18EAP_METHOD_PEAP_MSCHAPV2\x10\x02\x12\x1c\n" +
-	"\x18EAP_METHOD_TTLS_MSCHAPV2\x10\x03*L\n" +
+	"\x18EAP_METHOD_TTLS_MSCHAPV2\x10\x03*5\n" +
 	"\aBusKind\x12\x18\n" +
 	"\x14BUS_KIND_UNSPECIFIED\x10\x00\x12\x10\n" +
-	"\fBUS_KIND_CAN\x10\x01\"\x04\b\x02\x10\x02*\x0fBUS_KIND_SERIALB\x98\x01\n" +
+	"\fBUS_KIND_CAN\x10\x01B\x98\x01\n" +
 	"\x0fcom.heracles.v1B\rTopologyProtoP\x01Z)heracles/proto/gen/heracles/v1;heraclesv1\xa2\x02\x03HXX\xaa\x02\vHeracles.V1\xca\x02\vHeracles\\V1\xe2\x02\x17Heracles\\V1\\GPBMetadata\xea\x02\fHeracles::V1b\x06proto3"
 
 var (

@@ -68,14 +68,6 @@ func TestRemovalOverTheWire(t *testing.T) {
 		t.Fatalf("UnlinkScenario = %+v, %v (revision %q, token %q)", unlinked, err, fake.gotRevision, fake.gotRemovalToken)
 	}
 
-	// The deleted scenarios are ManagementService's.
-	if _, err := client.ListRecoveries(ctx, connect.NewRequest(&heraclesv1.ListRecoveriesRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
-		t.Fatalf("ListRecoveries = %v, want Unimplemented", err)
-	}
-	if _, err := client.RestoreRecovery(ctx, connect.NewRequest(&heraclesv1.RestoreRecoveryRequest{})); connect.CodeOf(err) != connect.CodeUnimplemented {
-		t.Fatalf("RestoreRecovery = %v, want Unimplemented", err)
-	}
-
 	// Ids are checked before anything runs.
 	fake.gotMethod = ""
 	for name, call := range map[string]func() error{

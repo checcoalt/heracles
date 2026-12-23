@@ -88,11 +88,6 @@ type Control interface {
 	Events(ctx context.Context, scenarioID string) (<-chan Event, error)
 	// Logs streams one node's container logs as plain text.
 	Logs(ctx context.Context, scenarioID, node string, follow bool, tail int) (io.ReadCloser, error)
-	// WatchModelExchanges sends emit the model calls an actor node of a
-	// running scenario makes, in its current run: the recorded ones, then
-	// the live ones, body bytes in slices of at most chunkBytes, until the
-	// run closes or ctx ends.
-	WatchModelExchanges(ctx context.Context, scenarioID, node string, chunkBytes int, emit func(ModelExchangeEvent) error) error
 	// RestartNode restarts one node's container without touching the rest of the scenario.
 	RestartNode(ctx context.Context, scenarioID, node string) error
 	// StopNode stops one node's container without removing it (it can be restarted).
@@ -120,8 +115,6 @@ type Control interface {
 	Health(ctx context.Context) ([]Check, error)
 	// Metrics reports one node's observed resource usage.
 	Metrics(ctx context.Context, scenarioID, node string) (NodeMetrics, error)
-	// LinkDiagnostics reports one endpoint's kernel packet counters.
-	LinkDiagnostics(ctx context.Context, scenarioID, node, iface string) (LinkDiagnostics, error)
 	// SignalDiagnostics reports an electrical signal's current value.
 	SignalDiagnostics(ctx context.Context, scenarioID, signalID string) (SignalDiagnostics, error)
 	// ListDockerResources lists every Docker resource on the host, with sizes.
@@ -218,9 +211,6 @@ type LinkStatus = session.LinkStatus
 
 // NodeMetrics aliases session.NodeMetrics.
 type NodeMetrics = session.NodeMetrics
-
-// LinkDiagnostics aliases session.LinkDiagnostics.
-type LinkDiagnostics = session.LinkDiagnostics
 
 // SignalDiagnostics aliases session.SignalDiagnostics.
 type SignalDiagnostics = session.SignalDiagnostics

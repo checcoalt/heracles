@@ -188,24 +188,6 @@ func (h *ControlHandler) Metrics(ctx context.Context, req *connect.Request[herac
 	return connect.NewResponse(toProtoMetrics(m)), nil
 }
 
-// LinkDiagnostics reports one endpoint's kernel packet counters for a wired
-// or wireless link in a running scenario.
-func (h *ControlHandler) LinkDiagnostics(ctx context.Context, req *connect.Request[heraclesv1.LinkDiagnosticsRequest]) (*connect.Response[heraclesv1.LinkDiagnosticsResponse], error) {
-	id, node, err := scenarioAndNode(req.Msg.GetScenarioId(), req.Msg.GetNode())
-	if err != nil {
-		return nil, err
-	}
-	iface := strings.TrimSpace(req.Msg.GetIface())
-	if iface == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("iface is required"))
-	}
-	d, err := h.control.LinkDiagnostics(ctx, id, node, iface)
-	if err != nil {
-		return nil, mapControlError(err)
-	}
-	return connect.NewResponse(toProtoLinkDiagnostics(d)), nil
-}
-
 // ConditionLink changes, on a running scenario's wired link, what the frames
 // leaving and arriving at the named endpoint are subjected to.
 func (h *ControlHandler) ConditionLink(ctx context.Context, req *connect.Request[heraclesv1.ConditionLinkRequest]) (*connect.Response[heraclesv1.ConditionLinkResponse], error) {
@@ -441,9 +423,6 @@ func mapControlError(err error) *connect.Error {
 	if unavailable := dependencyError(err); unavailable != nil {
 		return unavailable
 	}
-	if cerr := contextError(err); cerr != nil {
-		return cerr
-	}
 	switch {
 	case errors.Is(err, orchestration.ErrNotRunning),
 		errors.Is(err, orchestration.ErrNodeNotFound),
@@ -462,12 +441,8 @@ func mapControlError(err error) *connect.Error {
 		errors.Is(err, orchestration.ErrHardwareNode),
 		errors.Is(err, orchestration.ErrLinkNotWired),
 		errors.Is(err, orchestration.ErrNotAVMNode),
-		errors.Is(err, orchestration.ErrRunInProgress),
-		errors.Is(err, orchestration.ErrModelProxyDisabled),
-		errors.Is(err, orchestration.ErrNotAnActor):
+		errors.Is(err, orchestration.ErrRunInProgress):
 		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrModelWatchOverflow):
-		return connect.NewError(connect.CodeResourceExhausted, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrShuttingDown),
 		errors.Is(err, orchestration.ErrVMNotReady),
 		errors.Is(err, orchestration.ErrVMMonitorBusy):
@@ -476,9 +451,8 @@ func mapControlError(err error) *connect.Error {
 		errors.Is(err, orchestration.ErrInvalidConditioning),
 		errors.Is(err, orchestration.ErrNothingToDelete):
 		return connect.NewError(connect.CodeInvalidArgument, sanitizeError(err))
-	default:
-		return connect.NewError(connect.CodeInternal, sanitizeError(err))
 	}
+	return commonError(err)
 }
 
 // dependencyError returns the Connect error for a failure to reach
@@ -490,11 +464,7 @@ func dependencyError(err error) *connect.Error {
 	if !errors.Is(err, orchestration.ErrDockerUnreachable) {
 		return nil
 	}
-	cerr := connect.NewError(connect.CodeUnavailable, err)
-	if detail, detailErr := connect.NewErrorDetail(&heraclesv1.DependencyUnavailable{Dependency: heraclesv1.Dependency_DEPENDENCY_DOCKER}); detailErr == nil {
-		cerr.AddDetail(detail)
-	}
-	return cerr
+	return detailedError(connect.CodeUnavailable, err, &heraclesv1.DependencyUnavailable{Dependency: heraclesv1.Dependency_DEPENDENCY_DOCKER})
 }
 
 // toProtoSummary maps a Control summary onto its proto message.
@@ -541,17 +511,6 @@ func toProtoMetrics(m orchestration.NodeMetrics) *heraclesv1.NodeMetrics {
 		NetRxBytes:    m.NetRxBytes,
 		NetTxBytes:    m.NetTxBytes,
 		UptimeSeconds: m.UptimeSeconds,
-	}
-}
-
-// toProtoLinkDiagnostics maps a Control link-diagnostics sample onto its
-// proto message.
-func toProtoLinkDiagnostics(d orchestration.LinkDiagnostics) *heraclesv1.LinkDiagnosticsResponse {
-	return &heraclesv1.LinkDiagnosticsResponse{
-		TxPackets: d.TxPackets,
-		RxPackets: d.RxPackets,
-		TxDropped: d.TxDropped,
-		RxDropped: d.RxDropped,
 	}
 }
 

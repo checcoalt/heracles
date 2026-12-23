@@ -355,4 +355,3 @@ The OpenAI-compatible reverse proxy `actor` nodes call instead of a model provid
 | `allowed_paths` | `["/chat/completions", "/completions", "/embeddings", "/models"]` | Request paths, relative to a provider's base URL, an actor may call. At least one, each a clean path starting with `/`. |
 | `failover_errors` | `3` | Consecutive provider errors that move an actor to the next provider of its chain. Positive. |
 | `max_request_bytes` | `8388608` | Size of an actor's request body. Positive. |
-| `watch_buffer_events` | `4096` | Live exchange events one watcher may fall behind before it is dropped. Positive. |

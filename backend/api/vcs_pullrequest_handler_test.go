@@ -64,10 +64,6 @@ func TestPullRequestCallsResolveTheSessionByEffect(t *testing.T) {
 		res.Msg.GetOutcome() != heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED || res.Msg.GetPullRequest().GetNumber() != 4 {
 		t.Fatalf("creation = %+v, %v (got %+v)", res, err, fake.gotPullRequest)
 	}
-	// Its old verification says what replaces it.
-	if _, err := b.vcs.ReconcileGitHubPullRequest(ctx, withCSRF(b, &heraclesv1.ReconcileGitHubPullRequestRequest{ScenarioId: "plant"})); connect.CodeOf(err) != connect.CodeUnimplemented {
-		t.Fatalf("verification = %v, want Unimplemented", err)
-	}
 	// A blank scenario id is refused before the session is even read.
 	if _, err := b.vcs.CreateGitHubPullRequest(ctx, withCSRF(b, &heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: " "})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("creation with a blank id = %v", err)

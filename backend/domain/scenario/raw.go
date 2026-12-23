@@ -128,7 +128,9 @@ type rawNode struct {
 	Interfaces     *[]rawInterface       `yaml:"interfaces,omitempty"`
 	Gateway        string                `yaml:"gateway,omitempty"`
 	Category       string                `yaml:"category,omitempty"`
-	PackageCatalog *rawPackageCatalog    `yaml:"package_catalog,omitempty"`
+	// PackageCatalog is accepted and ignored: node types of older exports
+	// carry one.
+	PackageCatalog any                   `yaml:"package_catalog,omitempty"`
 	Resources      *rawResources         `yaml:"resources,omitempty"`
 	Security       *rawContainerSecurity `yaml:"security,omitempty"`
 	Egress         *rawEgress            `yaml:"egress,omitempty"`
@@ -413,43 +415,6 @@ type rawImagePackages struct {
 	Base string   `yaml:"base,omitempty"`
 	Apt  []string `yaml:"apt,omitempty"`
 	Pip  []string `yaml:"pip,omitempty"`
-}
-
-// rawPackageCatalog is the on-disk suggested-package catalog of a buildable
-// node type, packages nested per category; toCatalog flattens it.
-type rawPackageCatalog struct {
-	Version    int                  `yaml:"version,omitempty"`
-	Categories []rawPackageCategory `yaml:"categories,omitempty"`
-}
-
-// rawPackageCategory is one catalog category with its apt and pip packages.
-type rawPackageCategory struct {
-	ID    string            `yaml:"id,omitempty"`
-	Label string            `yaml:"label,omitempty"`
-	Apt   []rawPackageEntry `yaml:"apt,omitempty"`
-	Pip   []rawPackageEntry `yaml:"pip,omitempty"`
-}
-
-// rawPackageEntry is one catalog package: a bare name, or a mapping when it
-// is selected by default or needs capabilities.
-type rawPackageEntry struct {
-	Name        string              `yaml:"name,omitempty"`
-	Default     bool                `yaml:"default,omitempty"`
-	RequiresCap []schema.Capability `yaml:"requires_cap,omitempty"`
-}
-
-// UnmarshalYAML accepts a bare package name or a strict mapping.
-func (e *rawPackageEntry) UnmarshalYAML(value *yaml.Node) error {
-	if value.Kind == yaml.ScalarNode {
-		return value.Decode(&e.Name)
-	}
-	type plain rawPackageEntry
-	var p plain
-	if err := decodeStrict(value, &p); err != nil {
-		return err
-	}
-	*e = rawPackageEntry(p)
-	return nil
 }
 
 // rawPlant is the on-disk plant spec.

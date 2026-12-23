@@ -137,7 +137,7 @@ A `Node` has an `id` (field 38) besides its `name`, so a client merging concurre
 
 `ListDockerResources` names, for each container, volume and network, the home of the Heracles instance that created it (`home_id`) and whether that is the answering instance (`this_home`), so a client can tell its own resources from another instance's on the same daemon. `PruneDocker` reaches the whole host, other instances included, but never a running container nor a network or volume in use.
 
-Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs, `CheckScenario`, and the RPCs on a running scenario: pause, resume, logs, metrics, link diagnostics and conditioning, the node and snapshot RPCs), and the `ManagementService` RPCs that compile an OpenPLC project, answer UNAVAILABLE with a `DependencyUnavailable` detail (`dependency` = `DEPENDENCY_DOCKER`) when the backend could not reach the Docker daemon. `Build`, `Deploy` and `Destroy` are streams: they deliver the events of the failure, whose error event names Docker first (a deploy's or a destroy's message starts with "the docker daemon cannot be reached", a build's `error` attribute does), then end with that same UNAVAILABLE and detail; a build, deploy or destroy that fails for any other reason ends its stream without an error, as before. The daemon is unreachable when the socket is missing or refuses the connection, its permissions keep the backend out, or the daemon's host does not answer the connection. An UNAVAILABLE without the detail did not come from this cause: it is a proxy that could not reach the backend, or a backend shutting down. Any other Docker failure keeps its own code.
+Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs, `CheckScenario`, and the RPCs on a running scenario: pause, resume, logs, metrics, link conditioning, the node and snapshot RPCs), and the `ManagementService` RPCs that compile an OpenPLC project, answer UNAVAILABLE with a `DependencyUnavailable` detail (`dependency` = `DEPENDENCY_DOCKER`) when the backend could not reach the Docker daemon. `Build`, `Deploy` and `Destroy` are streams: they deliver the events of the failure, whose error event names Docker first (a deploy's or a destroy's message starts with "the docker daemon cannot be reached", a build's `error` attribute does), then end with that same UNAVAILABLE and detail; a build, deploy or destroy that fails for any other reason ends its stream without an error, as before. The daemon is unreachable when the socket is missing or refuses the connection, its permissions keep the backend out, or the daemon's host does not answer the connection. An UNAVAILABLE without the detail did not come from this cause: it is a proxy that could not reach the backend, or a backend shutting down. Any other Docker failure keeps its own code.
 
 ### VM snapshots
 
@@ -145,7 +145,7 @@ Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs,
 
 ## Versioning and compatibility
 
-- **One package, `heracles.v1`.** Every change is additive. A new field takes the next free number; a removed field or enum value leaves `reserved` behind, both its number and its name, and its number is never reused. For example, `CanConfig` reserves field 3 (`restart_ms`), and its duration `restart` is field 4; `AppConfig` reserves field 12 for the section of an optional extension this repository does not ship, so a build carrying it keeps its number; `VmSource` reserves field 2 (`kind`, the guest OS), replaced by the launch traits `boot` (9, `VmBoot`), `kernel_args` (10), `disk_bus` (11, `VmDiskBus`), `display` (12, `VmDisplay`), `accel` (13, `VmAccel`), `cpu_model` (14) and `arch` (15, `VmArch`), whose `_UNSPECIFIED` value means the default. The `VmKind` enum is gone: an old client loses the field.
+- **One package, `heracles.v1`.** Every element of the contract is in use: a call, a field or an enum value nothing serves is removed, with nothing left in its place.
 - **Enums** start with an `_UNSPECIFIED` value at 0, so an unset field is never mistaken for a real value.
 - **Lint.** `proto/buf.yaml` applies buf's `STANDARD` rules, except `RPC_RESPONSE_STANDARD_NAME` and `RPC_REQUEST_RESPONSE_UNIQUE`: the four lifecycle streams share `Event`.
 - **Breaking changes.** `buf breaking` runs with the `FILE` rules against the `main` branch, so a change that would break a deployed client (a renumbered or retyped field, a removed or renamed element) fails.
@@ -185,7 +185,6 @@ flowchart TB
 
 ## Invariants and errors
 
-- A field number, once released, is never reassigned; removed fields stay `reserved` by number and name.
 - Every enum has a zero `_UNSPECIFIED` value.
 - The committed Go, TypeScript and Python bindings match the `.proto` files.
 - Errors travel as Connect or gRPC status codes. A refusal a client acts on carries a typed detail: `SourceConflict`, `VersionControlError`, `GitHubError`, `EditingError` or `DependencyUnavailable`.

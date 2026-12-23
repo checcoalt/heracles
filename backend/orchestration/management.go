@@ -6,7 +6,6 @@ import (
 
 	"heracles/backend/config"
 	"heracles/backend/domain/nodesignals"
-	"heracles/backend/domain/openplc"
 	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
@@ -72,8 +71,6 @@ var (
 	ErrTemplateNotFound     = management.ErrTemplateNotFound
 	ErrChapterNotFound      = management.ErrChapterNotFound
 	ErrNotInTrash           = management.ErrNotInTrash
-	ErrNotOpenPLCProgram    = management.ErrNotOpenPLCProgram
-	ErrOpenPLCCompile       = management.ErrOpenPLCCompile
 	ErrUploadNotFound       = management.ErrUploadNotFound
 	ErrUploadOffset         = management.ErrUploadOffset
 	ErrNodeNotInScenario    = management.ErrNodeNotInScenario
@@ -106,9 +103,6 @@ type TutorialChapter = tutorial.Chapter
 // TutorialImage aliases tutorial.Image.
 type TutorialImage = tutorial.Image
 
-// OpenPLCVariable aliases openplc.Variable.
-type OpenPLCVariable = openplc.Variable
-
 // NodeSignal aliases nodesignals.Signal.
 type NodeSignal = nodesignals.Signal
 
@@ -124,9 +118,6 @@ const (
 	SignalDirectionOutput = nodesignals.DirectionOutput
 	SignalDirectionMemory = nodesignals.DirectionMemory
 )
-
-// TypeChangedEvent aliases storage.TypeChangedEvent.
-type TypeChangedEvent = storage.TypeChangedEvent
 
 // Management aliases management.Management.
 type Management = management.Management

@@ -52,9 +52,6 @@ func TestClientRefusesBeforeTouchingTheKernel(t *testing.T) {
 		"bridge invalid spec":    {func() error { return c.Bridge(ctx, BridgeSpec{}) }, "create bridge"},
 		"remove invalid ref":     {func() error { return c.RemoveInNetns(ctx, IfaceRef{}) }, "remove"},
 		"isolate invalid subnet": {func() error { return c.IsolateBridgePorts(ctx, "10.0.0.0") }, "parse subnet"},
-		"statistics invalid ref": {
-			func() error { _, err := c.Statistics(ctx, IfaceRef{Iface: "lo"}); return err }, "read statistics",
-		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -80,9 +77,6 @@ func TestClientMissingNamespace(t *testing.T) {
 	}
 	if err := c.CreateUnplugged(ctx, Endpoint{AddressSpec: AddressSpec{IfaceRef: gone}}); err == nil || !strings.Contains(err.Error(), "open netns") {
 		t.Fatalf("CreateUnplugged() = %v, want an open netns error", err)
-	}
-	if _, err := c.Statistics(ctx, gone); err == nil {
-		t.Fatal("Statistics() in a missing namespace succeeded")
 	}
 	if _, err := c.HostVeth(ctx, missingNetns, netip.MustParseAddr("10.0.0.1")); err == nil {
 		t.Fatal("HostVeth() in a missing namespace succeeded")

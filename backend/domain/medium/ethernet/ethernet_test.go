@@ -91,11 +91,6 @@ func (f *fakeLinker) Remove(_ context.Context, spec netlink.LinkSpec) error {
 	return nil
 }
 
-// Statistics returns zero counters.
-func (f *fakeLinker) Statistics(context.Context, netlink.IfaceRef) (netlink.LinkStatistics, error) {
-	return netlink.LinkStatistics{}, nil
-}
-
 // SetConditioning records the change, unless it is listed to fail.
 func (f *fakeLinker) SetConditioning(_ context.Context, ref netlink.IfaceRef, c netlink.Conditioning) error {
 	f.conditionNum++

@@ -29,7 +29,6 @@ class EditingReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     EDITING_REASON_UNSPECIFIED: _ClassVar[EditingReason]
     EDITING_REASON_SESSION_UNKNOWN: _ClassVar[EditingReason]
-    EDITING_REASON_SESSION_RELEASED: _ClassVar[EditingReason]
     EDITING_REASON_SESSION_LIVE: _ClassVar[EditingReason]
     EDITING_REASON_SESSION_STALE: _ClassVar[EditingReason]
     EDITING_REASON_INVALID: _ClassVar[EditingReason]
@@ -44,7 +43,6 @@ EDITING_CANVAS_STATE_SAVING: EditingCanvasState
 EDITING_CANVAS_STATE_ERROR: EditingCanvasState
 EDITING_REASON_UNSPECIFIED: EditingReason
 EDITING_REASON_SESSION_UNKNOWN: EditingReason
-EDITING_REASON_SESSION_RELEASED: EditingReason
 EDITING_REASON_SESSION_LIVE: EditingReason
 EDITING_REASON_SESSION_STALE: EditingReason
 EDITING_REASON_INVALID: EditingReason

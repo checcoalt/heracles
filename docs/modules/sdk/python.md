@@ -181,7 +181,7 @@ Every failure the SDK raises is a `HeraclesError`. A gRPC status maps by code al
 | `INVALID_ARGUMENT` | `InvalidArgumentError` |
 | `UNAVAILABLE` | `UnavailableError` (the backend is unreachable or shutting down, or, for a snapshot call, a vm still booting or its monitor held by another client: the error a retry loop catches) |
 | `DEADLINE_EXCEEDED` | `DeadlineExceededError` (a call ran past the client's deadline) |
-| `RESOURCE_EXHAUSTED` | `ResourceExhaustedError` (a backend limit, such as a model watcher's) |
+| `RESOURCE_EXHAUSTED` | `ResourceExhaustedError` (a backend limit) |
 | any other | `HeraclesError` |
 
 The SDK raises three classes of its own: `ScenarioNotFoundError` (a `NotFoundError`) when the listing has no such scenario, `EpisodeFailedError` when a deploy does not reach the running phase (the gRPC error, if any, is its `__cause__`), and `UnsupportedFormatError`. Calls made directly on `Heracles.control` or `Heracles.management` raise `grpc.RpcError`, untranslated.

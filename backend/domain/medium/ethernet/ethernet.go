@@ -32,8 +32,6 @@ type Linker interface {
 	// RemoveInNetns removes an unplugged interface; one already gone counts
 	// as removed.
 	RemoveInNetns(ctx context.Context, ref netlink.IfaceRef) error
-	// Statistics reads ref's kernel packet counters, without mutating anything.
-	Statistics(ctx context.Context, ref netlink.IfaceRef) (netlink.LinkStatistics, error)
 	// SetConditioning replaces what the frames ref transmits are subjected
 	// to; the zero value lifts it.
 	SetConditioning(ctx context.Context, ref netlink.IfaceRef, c netlink.Conditioning) error

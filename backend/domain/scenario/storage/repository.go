@@ -730,37 +730,14 @@ func (r *Repository) UpdateType(ctx context.Context, id, expectedRevision string
 	if err := scenario.ValidateTypeBody(id, body); err != nil {
 		return "", err
 	}
-	path, current, err := r.currentCustomType(id, expectedRevision)
+	path, err := r.currentCustomType(id, expectedRevision)
 	if err != nil {
-		return "", err
-	}
-	if body, err = scenario.KeepCatalog(current, body); err != nil {
 		return "", err
 	}
 	if err := writeFileAtomic(filepath.Dir(path), path, body); err != nil {
 		return "", err
 	}
 	return typeRevision(body), nil
-}
-
-// RenderType returns the bytes CreateType or UpdateType would write for
-// body as type id, and writes nothing: body validated as they validate it
-// and, when id names a user-authored type, carrying that type's package
-// catalog as UpdateType keeps it.
-func (r *Repository) RenderType(ctx context.Context, id string, body []byte) ([]byte, error) {
-	logging.Trace(ctx, nil, "render node type", "type_id", id)
-	if err := scenario.ValidateTypeBody(id, body); err != nil {
-		return nil, err
-	}
-	// #nosec G304 -- id passed the authored-type id rule, so the path stays in the custom directory.
-	current, err := os.ReadFile(filepath.Join(r.customNodeTypesDir, id+".yaml"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return body, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read node type %q: %w", id, err)
-	}
-	return scenario.KeepCatalog(current, body)
 }
 
 // DeleteType removes the user-authored type id from customNodeTypesDir when
@@ -770,7 +747,7 @@ func (r *Repository) DeleteType(ctx context.Context, id, expectedRevision string
 	if !scenario.ValidTypeID(id) {
 		return fmt.Errorf("invalid node type id %q", id)
 	}
-	path, _, err := r.currentCustomType(id, expectedRevision)
+	path, err := r.currentCustomType(id, expectedRevision)
 	if err != nil {
 		return err
 	}
@@ -780,24 +757,24 @@ func (r *Repository) DeleteType(ctx context.Context, id, expectedRevision string
 	return nil
 }
 
-// currentCustomType returns the path and content of the user-authored type
+// currentCustomType returns the path of the user-authored type
 // id, provided expectedRevision names its current content.
-func (r *Repository) currentCustomType(id, expectedRevision string) (string, []byte, error) {
+func (r *Repository) currentCustomType(id, expectedRevision string) (string, error) {
 	if expectedRevision == "" {
-		return "", nil, ErrTypeRevisionRequired
+		return "", ErrTypeRevisionRequired
 	}
 	path, err := r.customTypePath(id)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	current, err := readTypeFile(path, id)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if typeRevision(current) != expectedRevision {
-		return "", nil, fmt.Errorf("node type %q: %w", id, ErrTypeStale)
+		return "", fmt.Errorf("node type %q: %w", id, ErrTypeStale)
 	}
-	return path, current, nil
+	return path, nil
 }
 
 // customTypePath resolves id to its existing file under customNodeTypesDir,

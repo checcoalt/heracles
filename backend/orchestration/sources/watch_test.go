@@ -156,6 +156,37 @@ func TestWatchReportsSharedTypeChanges(t *testing.T) {
 	}
 }
 
+// TestWatchKeepsAWriteThatRacesALibraryWrite checks a file written while Next
+// waits to re-read the revision, after a library write, is reported as
+// PartFiles and not as a node-type change alone.
+func TestWatchKeepsAWriteThatRacesALibraryWrite(t *testing.T) {
+	f := newFixture(t)
+	w, _ := f.watch(t)
+	if err := f.coord.UpdateCatalog(t.Context(), func() error { return nil }); err != nil {
+		t.Fatalf("UpdateCatalog: %v", err)
+	}
+	got := make(chan Change, 1)
+	rev, err := f.coord.Mutate(t.Context(), "demo", f.read(t), Paths("files/run.py"), func() error {
+		go func() {
+			change, _ := w.Next(t.Context())
+			got <- change
+		}()
+		// Next has taken the library write and now waits for this one's lock
+		for taken := false; !taken; time.Sleep(time.Millisecond) {
+			f.coord.mu.Lock()
+			taken = !w.recheck
+			f.coord.mu.Unlock()
+		}
+		return os.WriteFile(f.path("files/run.py"), []byte("print('v2')\n"), 0o600)
+	})
+	if err != nil {
+		t.Fatalf("Mutate: %v", err)
+	}
+	if change := <-got; change.Revision != rev || change.Parts&PartFiles == 0 {
+		t.Fatalf("Next = %+v, want %s with PartFiles", change, rev)
+	}
+}
+
 // TestWatchEndsOnRemoval checks a deletion ends every watcher of the
 // scenario with ErrScenarioRemoved, a not-found error, and frees their
 // slots.

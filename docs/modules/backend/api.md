@@ -111,7 +111,7 @@ a Docker daemon the backend could not reach Unavailable with a `DependencyUnavai
 a client's own cancellation is Canceled, a deadline DeadlineExceeded, a deploy that arrives after
 shutdown began Unavailable, a snapshot call on a vm whose QMP monitor is not up yet
 (`orchestration.ErrVMNotReady`, most often right after a deploy) or held by another client
-(`orchestration.ErrVMMonitorBusy`) Unavailable without a detail, so the caller may retry, and an unknown error Internal.
+(`orchestration.ErrVMMonitorBusy`) Unavailable without a detail, so the caller may retry, a scenario that does not exist NotFound, and an unknown error Internal.
 A change that succeeds is logged at `INFO` by its handler, with the values it touched, unless the
 running scenario's session already logs it (deploy, destroy, pause, resume, node rebuild, link
 conditioning); a read that succeeds is not logged.
@@ -136,7 +136,7 @@ included, is InvalidArgument, so a radio meant to be protected is never stored o
 
 ### Streams and downloads
 
-`relay` forwards a channel (build, deploy and destroy progress, runtime events, node-type changes)
+`relay` forwards a channel (build, deploy and destroy progress, runtime events)
 until it closes or the client goes away. `Build`, `Deploy` and `Destroy` go through `relayProgress`,
 which relays the `orchestration.Progress`'s events and then ends the stream with the Progress's
 `Err`, mapped by `mapControlError`: Unavailable with the `DependencyUnavailable` detail when the
@@ -146,7 +146,7 @@ report. `forwardLogs` sends a node's log line by line, splitting a
 line longer than the frame size. `sendChunks` sends a download (deploy log, observer file, observer run archive, export,
 scenario file) in frames of `management.export_chunk_bytes`, at least one, so an empty file still
 carries its revision; a read failure is mapped like any error, a send failure ends the stream as it
-is. `WatchModelExchanges` turns each step of an actor's model call into one `ModelExchangeEvent`.
+is.
 `DownloadObservedRun` identifies the run like `DownloadObservedFile` and streams the gzip-compressed
 tar `orchestration` builds; an unknown scenario or run is NotFound, and a failure while archiving
 reaches the client as the stream's error.
@@ -167,7 +167,7 @@ Every Control RPC maps `orchestration.ErrDockerUnreachable` to Unavailable with 
 called by `mapControlError`, attached as the `SourceConflict` detail is): the Docker RPCs
 (`ListDockerResources`, `PruneDocker`, `RemoveDockerContainer`, `RemoveDockerImage`,
 `RemoveDockerVolume`, `RemoveDockerNetwork`), `CheckScenario`, a `Deploy` refused before it starts,
-and the RPCs on a running scenario (`Pause`, `Resume`, `Logs`, `Metrics`, `LinkDiagnostics`,
+and the RPCs on a running scenario (`Pause`, `Resume`, `Logs`, `Metrics`,
 `ConditionLink`, `RestartNode`, `StopNode`, `RemoveNode`, `Snapshot`, `RestoreSnapshot`,
 `ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see Streams and
 downloads). `mapManagementError` calls `dependencyError` too, for the Management RPCs that compile

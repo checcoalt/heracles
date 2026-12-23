@@ -66,10 +66,7 @@ var firmwareToProto = map[schema.Firmware]heraclesv1.Firmware{
 
 var protoToFirmware = invert(firmwareToProto)
 
-// capabilityToProto is the one shared Capability mapping every field that
-// carries a capability list reuses (ContainerSecurity.CapAdd,
-// PackageEntry.RequiresCap) -- "centralized and reused," not one enum per
-// field.
+// capabilityToProto maps the Linux capabilities.
 var capabilityToProto = map[schema.Capability]heraclesv1.Capability{
 	schema.CapabilityChown:             heraclesv1.Capability_CAPABILITY_CHOWN,
 	schema.CapabilityDacOverride:       heraclesv1.Capability_CAPABILITY_DAC_OVERRIDE,

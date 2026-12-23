@@ -67,57 +67,6 @@ func runShellCommand(t *testing.T, srv *harness.Server, scenarioID, node, cmd st
 	}
 }
 
-// TestControlLinkDiagnosticsReflectsRealTraffic checks LinkDiagnostics
-// reports real kernel packet counters for a wired link between two
-// deployed nodes: pinging across it from one node's shell moves its
-// tx_packets and the peer's rx_packets, not just structurally-present zero
-// counters.
-func TestControlLinkDiagnosticsReflectsRealTraffic(t *testing.T) {
-	srv := harness.Start(t)
-	ctx := context.Background()
-	const id = "e2e-link"
-	const nodeA, nodeB = "a", "b"
-	const ifaceA, ifaceB = "eth1", "eth1"
-	const addrA, addrB = "10.77.0.1/24", "10.77.0.2/24"
-
-	deployTopology(t, srv, id, &heraclesv1.Topology{
-		Nodes: []*heraclesv1.Node{
-			alpineNode(nodeA, &heraclesv1.Interface{Name: ifaceA, Address: addrA}),
-			alpineNode(nodeB, &heraclesv1.Interface{Name: ifaceB, Address: addrB}),
-		},
-		Links: []*heraclesv1.Link{{
-			A: &heraclesv1.Endpoint{Node: nodeA, Iface: ifaceA},
-			B: &heraclesv1.Endpoint{Node: nodeB, Iface: ifaceB},
-		}},
-	})
-
-	before, err := srv.Control.LinkDiagnostics(ctx, connect.NewRequest(&heraclesv1.LinkDiagnosticsRequest{ScenarioId: id, Node: nodeA, Iface: ifaceA}))
-	if err != nil {
-		t.Fatalf("LinkDiagnostics (before): %v", err)
-	}
-
-	peerIP := strings.SplitN(addrB, "/", 2)[0]
-	if out := runShellCommand(t, srv, id, nodeA, "ping -c 3 -W 2 "+peerIP); !strings.Contains(out, pingOK) {
-		t.Errorf("ping from %s to %s: want no loss, got:\n%s", nodeA, peerIP, out)
-	}
-
-	afterA, err := srv.Control.LinkDiagnostics(ctx, connect.NewRequest(&heraclesv1.LinkDiagnosticsRequest{ScenarioId: id, Node: nodeA, Iface: ifaceA}))
-	if err != nil {
-		t.Fatalf("LinkDiagnostics (node a, after): %v", err)
-	}
-	if afterA.Msg.GetTxPackets() <= before.Msg.GetTxPackets() {
-		t.Errorf("LinkDiagnostics: node %s tx_packets = %d, want more than the pre-ping count %d", nodeA, afterA.Msg.GetTxPackets(), before.Msg.GetTxPackets())
-	}
-
-	afterB, err := srv.Control.LinkDiagnostics(ctx, connect.NewRequest(&heraclesv1.LinkDiagnosticsRequest{ScenarioId: id, Node: nodeB, Iface: ifaceB}))
-	if err != nil {
-		t.Fatalf("LinkDiagnostics (node b, after): %v", err)
-	}
-	if afterB.Msg.GetRxPackets() < 3 {
-		t.Errorf("LinkDiagnostics: node %s rx_packets = %d, want at least the 3 echo requests from %s", nodeB, afterB.Msg.GetRxPackets(), nodeA)
-	}
-}
-
 // tankPlantScript is a plant script whose one sensor, level, drains at
 // 1.0/s from 10.0; it declares its signals in SENSORS and ACTUATORS.
 const tankPlantScript = `SENSORS = ("level",)

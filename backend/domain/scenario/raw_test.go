@@ -4,8 +4,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // fullOverRawNode returns a rawNode with every mergeable field set to a
@@ -127,20 +125,5 @@ func TestMergeRawNodeInheritsActor(t *testing.T) {
 	got := mergeRawNode(rawNode{Runtime: "image", Actor: true}, rawNode{Name: "instance", Type: "agent"})
 	if !got.Actor {
 		t.Fatal("instance lost the type's actor flag")
-	}
-}
-
-// TestRawPackageEntryUnmarshal checks the scalar and mapping forms, and that
-// a mapping with an unknown key is refused rather than silently dropped.
-func TestRawPackageEntryUnmarshal(t *testing.T) {
-	var e rawPackageEntry
-	if err := yaml.Unmarshal([]byte("tcpdump"), &e); err != nil || e.Name != "tcpdump" {
-		t.Fatalf("scalar = %+v, %v", e, err)
-	}
-	if err := yaml.Unmarshal([]byte("{name: tcpdump, default: true, requires_cap: [NET_RAW]}"), &e); err != nil || !e.Default || len(e.RequiresCap) != 1 {
-		t.Fatalf("mapping = %+v, %v", e, err)
-	}
-	if err := yaml.Unmarshal([]byte("{name: tcpdump, requires_caps: [NET_RAW]}"), &e); err == nil {
-		t.Fatal("unknown key accepted")
 	}
 }

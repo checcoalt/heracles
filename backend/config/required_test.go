@@ -46,7 +46,6 @@ var optionalKeys = map[string]bool{
 	"observer.model_proxy.allowed_paths":       true,
 	"observer.model_proxy.failover_errors":     true,
 	"observer.model_proxy.max_request_bytes":   true,
-	"observer.model_proxy.watch_buffer_events": true,
 }
 
 // TestParseRequiresEveryKey removes each key of the canonical config.toml

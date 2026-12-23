@@ -81,10 +81,9 @@ type Proxy struct {
 }
 
 // New builds a Proxy that authenticates callers against identities, records
-// into the run runOf returns for the caller's scenario, publishes the
-// recorded bytes to hub and forwards each call to its route's active
-// provider. It fails on a failover threshold or request cap below 1.
-func New(cfg Config, identities *Registry, hub *Hub, runOf func(scenario string) *observer.Run, logger *slog.Logger) (*Proxy, error) {
+// into the run runOf returns for the caller's scenario and forwards each call
+// to its route's active provider. It fails on a failover threshold or request cap below 1.
+func New(cfg Config, identities *Registry, runOf func(scenario string) *observer.Run, logger *slog.Logger) (*Proxy, error) {
 	if cfg.FailoverErrors < 1 {
 		return nil, errors.New("modelproxy: failover errors must be at least 1")
 	}
@@ -95,7 +94,7 @@ func New(cfg Config, identities *Registry, hub *Hub, runOf func(scenario string)
 	p := &Proxy{
 		cfg:        cfg,
 		identities: identities,
-		rec:        &recorder{runOf: runOf, hub: hub, now: time.Now},
+		rec:        &recorder{runOf: runOf, now: time.Now},
 		logger:     logger,
 		slots:      make(chan struct{}, maxCalls),
 	}

@@ -52,7 +52,6 @@ func newTestLibrary(t *testing.T, cfg *config.AppConfig, o *Orchestrator, coord 
 	if err != nil {
 		t.Fatalf("NewLibrary: %v", err)
 	}
-	t.Cleanup(func() { _ = lib.Close() })
 	return lib
 }
 

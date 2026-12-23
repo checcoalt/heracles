@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"log/slog"
 
 	"heracles/backend/logging"
@@ -113,11 +111,7 @@ func (h *EditingHandler) ReleaseEditingSession(ctx context.Context, req *connect
 
 // editingErrors maps each editing sentinel to its Connect code and wire
 // reason (editing.proto, EditingReason).
-var editingErrors = []struct {
-	err    error
-	code   connect.Code
-	reason heraclesv1.EditingReason
-}{
+var editingErrors = refusals[heraclesv1.EditingReason]{
 	{editing.ErrSessionUnknown, connect.CodeFailedPrecondition, heraclesv1.EditingReason_EDITING_REASON_SESSION_UNKNOWN},
 	{editing.ErrSessionLive, connect.CodeFailedPrecondition, heraclesv1.EditingReason_EDITING_REASON_SESSION_LIVE},
 	{editing.ErrSessionStale, connect.CodeAborted, heraclesv1.EditingReason_EDITING_REASON_SESSION_STALE},
@@ -128,25 +122,13 @@ var editingErrors = []struct {
 // editing refusal with its EditingError detail, a source conflict with its
 // detail, a missing scenario NotFound, a cancelled call, or Internal.
 func mapEditingError(err error) *connect.Error {
-	for _, c := range editingErrors {
-		if errors.Is(err, c.err) {
-			cerr := connect.NewError(c.code, err)
-			if d, derr := connect.NewErrorDetail(&heraclesv1.EditingError{Reason: c.reason}); derr == nil {
-				cerr.AddDetail(d)
-			}
-			return cerr
-		}
+	if code, reason, ok := editingErrors.find(err); ok {
+		return detailedError(code, err, &heraclesv1.EditingError{Reason: reason})
 	}
 	if conflict := sourceConflictError(err); conflict != nil {
 		return conflict
 	}
-	if cerr := contextError(err); cerr != nil {
-		return cerr
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return connect.NewError(connect.CodeNotFound, err)
-	}
-	return connect.NewError(connect.CodeInternal, err)
+	return commonError(err)
 }
 
 // bufferStateToProto maps buffer states to the wire; bufferStateFromProto is

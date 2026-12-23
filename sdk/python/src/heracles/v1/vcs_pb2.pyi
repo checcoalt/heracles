@@ -53,8 +53,6 @@ class PushOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     PUSH_OUTCOME_UNSPECIFIED: _ClassVar[PushOutcome]
     PUSH_OUTCOME_PUBLISHED: _ClassVar[PushOutcome]
-    PUSH_OUTCOME_NOT_PUBLISHED: _ClassVar[PushOutcome]
-    PUSH_OUTCOME_NOTHING_PENDING: _ClassVar[PushOutcome]
 
 class UpdateOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -100,7 +98,6 @@ class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VERSION_CONTROL_REASON_REMOTE_CHANGED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PUSH_REJECTED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PUSH_UNCERTAIN: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_PUSH_PENDING: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_DIVERGED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_TARGET_CHANGED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED: _ClassVar[VersionControlReason]
@@ -113,15 +110,11 @@ class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VERSION_CONTROL_REASON_PREVIEW_STALE: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_PULL_REQUEST_PENDING: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOVAL_STALE: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_RECOVERY_FAILED: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_RECOVERY_CORRUPT: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_EDITING_IN_PROGRESS: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_BRANCH_PROTECTED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_AUTHOR_INVALID: _ClassVar[VersionControlReason]
@@ -138,8 +131,6 @@ class GitHubPullRequestOutcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper
     GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED: _ClassVar[GitHubPullRequestOutcome]
     GIT_HUB_PULL_REQUEST_OUTCOME_CREATED: _ClassVar[GitHubPullRequestOutcome]
     GIT_HUB_PULL_REQUEST_OUTCOME_REUSED: _ClassVar[GitHubPullRequestOutcome]
-    GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED: _ClassVar[GitHubPullRequestOutcome]
-    GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING: _ClassVar[GitHubPullRequestOutcome]
 REMOTE_FRESHNESS_UNSPECIFIED: RemoteFreshness
 REMOTE_FRESHNESS_UNKNOWN: RemoteFreshness
 REMOTE_FRESHNESS_CURRENT: RemoteFreshness
@@ -165,8 +156,6 @@ BRANCH_ORIGIN_CURRENT: BranchOrigin
 BRANCH_ORIGIN_BASE: BranchOrigin
 PUSH_OUTCOME_UNSPECIFIED: PushOutcome
 PUSH_OUTCOME_PUBLISHED: PushOutcome
-PUSH_OUTCOME_NOT_PUBLISHED: PushOutcome
-PUSH_OUTCOME_NOTHING_PENDING: PushOutcome
 UPDATE_OUTCOME_UNSPECIFIED: UpdateOutcome
 UPDATE_OUTCOME_UNCHANGED: UpdateOutcome
 UPDATE_OUTCOME_ALREADY_AHEAD: UpdateOutcome
@@ -206,7 +195,6 @@ VERSION_CONTROL_REASON_REMOTE_MOVED: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_CHANGED: VersionControlReason
 VERSION_CONTROL_REASON_PUSH_REJECTED: VersionControlReason
 VERSION_CONTROL_REASON_PUSH_UNCERTAIN: VersionControlReason
-VERSION_CONTROL_REASON_PUSH_PENDING: VersionControlReason
 VERSION_CONTROL_REASON_DIVERGED: VersionControlReason
 VERSION_CONTROL_REASON_TARGET_CHANGED: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED: VersionControlReason
@@ -219,15 +207,11 @@ VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED: VersionControlReason
 VERSION_CONTROL_REASON_PREVIEW_STALE: VersionControlReason
 VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE: VersionControlReason
 VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE: VersionControlReason
-VERSION_CONTROL_REASON_PULL_REQUEST_PENDING: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: VersionControlReason
 VERSION_CONTROL_REASON_REMOVAL_STALE: VersionControlReason
-VERSION_CONTROL_REASON_RECOVERY_FAILED: VersionControlReason
-VERSION_CONTROL_REASON_RECOVERY_CORRUPT: VersionControlReason
-VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND: VersionControlReason
 VERSION_CONTROL_REASON_EDITING_IN_PROGRESS: VersionControlReason
 VERSION_CONTROL_REASON_BRANCH_PROTECTED: VersionControlReason
 VERSION_CONTROL_REASON_AUTHOR_INVALID: VersionControlReason
@@ -238,8 +222,6 @@ GIT_HUB_PULL_REQUEST_STATE_MERGED: GitHubPullRequestState
 GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED: GitHubPullRequestOutcome
 GIT_HUB_PULL_REQUEST_OUTCOME_CREATED: GitHubPullRequestOutcome
 GIT_HUB_PULL_REQUEST_OUTCOME_REUSED: GitHubPullRequestOutcome
-GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED: GitHubPullRequestOutcome
-GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING: GitHubPullRequestOutcome
 
 class InspectRepositoryRequest(_message.Message):
     __slots__ = ("path",)
@@ -300,14 +282,12 @@ class ImportScenarioRequest(_message.Message):
     def __init__(self, repository_path: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ..., scenario_id: _Optional[str] = ..., replacement: _Optional[_Union[ImportReplacement, _Mapping]] = ...) -> None: ...
 
 class ImportScenarioResponse(_message.Message):
-    __slots__ = ("revision", "binding", "recovery")
+    __slots__ = ("revision", "binding")
     REVISION_FIELD_NUMBER: _ClassVar[int]
     BINDING_FIELD_NUMBER: _ClassVar[int]
-    RECOVERY_FIELD_NUMBER: _ClassVar[int]
     revision: str
     binding: Binding
-    recovery: str
-    def __init__(self, revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ..., recovery: _Optional[str] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ...) -> None: ...
 
 class LinkScenarioRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision", "repository_path", "branch", "scenario_path")
@@ -425,22 +405,8 @@ class Comparison(_message.Message):
     merge_base: str
     def __init__(self, known: _Optional[bool] = ..., kind: _Optional[_Union[RelationKind, str]] = ..., local_only: _Optional[int] = ..., remote_only: _Optional[int] = ..., local_capped: _Optional[bool] = ..., remote_capped: _Optional[bool] = ..., merge_base: _Optional[str] = ...) -> None: ...
 
-class PendingPush(_message.Message):
-    __slots__ = ("branch", "old_commit", "new_commit", "started_at", "uncertain")
-    BRANCH_FIELD_NUMBER: _ClassVar[int]
-    OLD_COMMIT_FIELD_NUMBER: _ClassVar[int]
-    NEW_COMMIT_FIELD_NUMBER: _ClassVar[int]
-    STARTED_AT_FIELD_NUMBER: _ClassVar[int]
-    UNCERTAIN_FIELD_NUMBER: _ClassVar[int]
-    branch: str
-    old_commit: str
-    new_commit: str
-    started_at: _timestamp_pb2.Timestamp
-    uncertain: bool
-    def __init__(self, branch: _Optional[str] = ..., old_commit: _Optional[str] = ..., new_commit: _Optional[str] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., uncertain: _Optional[bool] = ...) -> None: ...
-
 class RemoteStatus(_message.Message):
-    __slots__ = ("base_head", "publication_head", "verified_at", "attempted_at", "failure", "freshness", "base", "publication", "pending", "push_in_flight", "pending_pull_request", "pull_request_in_flight")
+    __slots__ = ("base_head", "publication_head", "verified_at", "attempted_at", "failure", "freshness", "base", "publication")
     BASE_HEAD_FIELD_NUMBER: _ClassVar[int]
     PUBLICATION_HEAD_FIELD_NUMBER: _ClassVar[int]
     VERIFIED_AT_FIELD_NUMBER: _ClassVar[int]
@@ -449,10 +415,6 @@ class RemoteStatus(_message.Message):
     FRESHNESS_FIELD_NUMBER: _ClassVar[int]
     BASE_FIELD_NUMBER: _ClassVar[int]
     PUBLICATION_FIELD_NUMBER: _ClassVar[int]
-    PENDING_FIELD_NUMBER: _ClassVar[int]
-    PUSH_IN_FLIGHT_FIELD_NUMBER: _ClassVar[int]
-    PENDING_PULL_REQUEST_FIELD_NUMBER: _ClassVar[int]
-    PULL_REQUEST_IN_FLIGHT_FIELD_NUMBER: _ClassVar[int]
     base_head: str
     publication_head: str
     verified_at: _timestamp_pb2.Timestamp
@@ -461,29 +423,7 @@ class RemoteStatus(_message.Message):
     freshness: RemoteFreshness
     base: Comparison
     publication: Comparison
-    pending: PendingPush
-    push_in_flight: bool
-    pending_pull_request: PendingGitHubPullRequest
-    pull_request_in_flight: bool
-    def __init__(self, base_head: _Optional[str] = ..., publication_head: _Optional[str] = ..., verified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., attempted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., freshness: _Optional[_Union[RemoteFreshness, str]] = ..., base: _Optional[_Union[Comparison, _Mapping]] = ..., publication: _Optional[_Union[Comparison, _Mapping]] = ..., pending: _Optional[_Union[PendingPush, _Mapping]] = ..., push_in_flight: _Optional[bool] = ..., pending_pull_request: _Optional[_Union[PendingGitHubPullRequest, _Mapping]] = ..., pull_request_in_flight: _Optional[bool] = ...) -> None: ...
-
-class PendingGitHubPullRequest(_message.Message):
-    __slots__ = ("head_branch", "head_sha", "base_branch", "base_sha", "title", "started_at", "uncertain")
-    HEAD_BRANCH_FIELD_NUMBER: _ClassVar[int]
-    HEAD_SHA_FIELD_NUMBER: _ClassVar[int]
-    BASE_BRANCH_FIELD_NUMBER: _ClassVar[int]
-    BASE_SHA_FIELD_NUMBER: _ClassVar[int]
-    TITLE_FIELD_NUMBER: _ClassVar[int]
-    STARTED_AT_FIELD_NUMBER: _ClassVar[int]
-    UNCERTAIN_FIELD_NUMBER: _ClassVar[int]
-    head_branch: str
-    head_sha: str
-    base_branch: str
-    base_sha: str
-    title: str
-    started_at: _timestamp_pb2.Timestamp
-    uncertain: bool
-    def __init__(self, head_branch: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_branch: _Optional[str] = ..., base_sha: _Optional[str] = ..., title: _Optional[str] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., uncertain: _Optional[bool] = ...) -> None: ...
+    def __init__(self, base_head: _Optional[str] = ..., publication_head: _Optional[str] = ..., verified_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., attempted_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., freshness: _Optional[_Union[RemoteFreshness, str]] = ..., base: _Optional[_Union[Comparison, _Mapping]] = ..., publication: _Optional[_Union[Comparison, _Mapping]] = ...) -> None: ...
 
 class Commit(_message.Message):
     __slots__ = ("hash", "parents", "author_name", "author_email", "authored_at", "message")
@@ -825,12 +765,6 @@ class PushRequest(_message.Message):
     expected_remote_head: str
     def __init__(self, scenario_id: _Optional[str] = ..., expected_binding: _Optional[str] = ..., expected_local_head: _Optional[str] = ..., expected_remote_head: _Optional[str] = ...) -> None: ...
 
-class ReconcilePushRequest(_message.Message):
-    __slots__ = ("scenario_id",)
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
-
 class PushResponse(_message.Message):
     __slots__ = ("outcome", "commit", "status")
     OUTCOME_FIELD_NUMBER: _ClassVar[int]
@@ -940,7 +874,7 @@ class GitHubPullRequest(_message.Message):
     def __init__(self, number: _Optional[int] = ..., state: _Optional[_Union[GitHubPullRequestState, str]] = ..., draft: _Optional[bool] = ..., title: _Optional[str] = ..., url: _Optional[str] = ..., author: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_sha: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class GitHubPullRequestPreview(_message.Message):
-    __slots__ = ("account", "head", "base", "local_head", "unpublished", "unpublished_capped", "merge_base", "multiple_merge_bases", "commits", "commits_capped", "changes", "changes_complete", "patch_truncated", "scenario_path", "outside_changes", "uncommitted", "open", "others", "list_truncated", "blocked", "blocked_message", "suggested_title", "suggested_body", "binding_state")
+    __slots__ = ("account", "head", "base", "local_head", "unpublished", "unpublished_capped", "merge_base", "multiple_merge_bases", "commits", "commits_capped", "changes", "changes_complete", "patch_truncated", "scenario_path", "outside_changes", "uncommitted", "open", "blocked", "blocked_message", "suggested_title", "suggested_body", "binding_state")
     ACCOUNT_FIELD_NUMBER: _ClassVar[int]
     HEAD_FIELD_NUMBER: _ClassVar[int]
     BASE_FIELD_NUMBER: _ClassVar[int]
@@ -958,8 +892,6 @@ class GitHubPullRequestPreview(_message.Message):
     OUTSIDE_CHANGES_FIELD_NUMBER: _ClassVar[int]
     UNCOMMITTED_FIELD_NUMBER: _ClassVar[int]
     OPEN_FIELD_NUMBER: _ClassVar[int]
-    OTHERS_FIELD_NUMBER: _ClassVar[int]
-    LIST_TRUNCATED_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     SUGGESTED_TITLE_FIELD_NUMBER: _ClassVar[int]
@@ -982,14 +914,12 @@ class GitHubPullRequestPreview(_message.Message):
     outside_changes: int
     uncommitted: int
     open: GitHubPullRequest
-    others: _containers.RepeatedCompositeFieldContainer[GitHubPullRequest]
-    list_truncated: bool
     blocked: VersionControlReason
     blocked_message: str
     suggested_title: str
     suggested_body: str
     binding_state: str
-    def __init__(self, account: _Optional[str] = ..., head: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., base: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., local_head: _Optional[str] = ..., unpublished: _Optional[int] = ..., unpublished_capped: _Optional[bool] = ..., merge_base: _Optional[str] = ..., multiple_merge_bases: _Optional[bool] = ..., commits: _Optional[_Iterable[_Union[Commit, _Mapping]]] = ..., commits_capped: _Optional[bool] = ..., changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., changes_complete: _Optional[bool] = ..., patch_truncated: _Optional[bool] = ..., scenario_path: _Optional[str] = ..., outside_changes: _Optional[int] = ..., uncommitted: _Optional[int] = ..., open: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., others: _Optional[_Iterable[_Union[GitHubPullRequest, _Mapping]]] = ..., list_truncated: _Optional[bool] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ..., suggested_title: _Optional[str] = ..., suggested_body: _Optional[str] = ..., binding_state: _Optional[str] = ...) -> None: ...
+    def __init__(self, account: _Optional[str] = ..., head: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., base: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., local_head: _Optional[str] = ..., unpublished: _Optional[int] = ..., unpublished_capped: _Optional[bool] = ..., merge_base: _Optional[str] = ..., multiple_merge_bases: _Optional[bool] = ..., commits: _Optional[_Iterable[_Union[Commit, _Mapping]]] = ..., commits_capped: _Optional[bool] = ..., changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., changes_complete: _Optional[bool] = ..., patch_truncated: _Optional[bool] = ..., scenario_path: _Optional[str] = ..., outside_changes: _Optional[int] = ..., uncommitted: _Optional[int] = ..., open: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ..., suggested_title: _Optional[str] = ..., suggested_body: _Optional[str] = ..., binding_state: _Optional[str] = ...) -> None: ...
 
 class CreateGitHubPullRequestRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_binding", "head_sha", "base_sha", "title", "body")
@@ -1006,12 +936,6 @@ class CreateGitHubPullRequestRequest(_message.Message):
     title: str
     body: str
     def __init__(self, scenario_id: _Optional[str] = ..., expected_binding: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_sha: _Optional[str] = ..., title: _Optional[str] = ..., body: _Optional[str] = ...) -> None: ...
-
-class ReconcileGitHubPullRequestRequest(_message.Message):
-    __slots__ = ("scenario_id",)
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
 class GitHubPullRequestResult(_message.Message):
     __slots__ = ("outcome", "pull_request", "head_moved")
@@ -1048,14 +972,13 @@ class RemovalBranch(_message.Message):
     def __init__(self, name: _Optional[str] = ..., head: _Optional[str] = ..., unpublished: _Optional[int] = ..., capped: _Optional[bool] = ..., selected: _Optional[bool] = ..., base: _Optional[bool] = ...) -> None: ...
 
 class RemovalReport(_message.Message):
-    __slots__ = ("revision", "linked", "uncommitted", "branches", "remote", "remote_pending", "recovery_dir", "token", "editing_sessions")
+    __slots__ = ("revision", "linked", "uncommitted", "branches", "remote", "remote_pending", "token", "editing_sessions")
     REVISION_FIELD_NUMBER: _ClassVar[int]
     LINKED_FIELD_NUMBER: _ClassVar[int]
     UNCOMMITTED_FIELD_NUMBER: _ClassVar[int]
     BRANCHES_FIELD_NUMBER: _ClassVar[int]
     REMOTE_FIELD_NUMBER: _ClassVar[int]
     REMOTE_PENDING_FIELD_NUMBER: _ClassVar[int]
-    RECOVERY_DIR_FIELD_NUMBER: _ClassVar[int]
     TOKEN_FIELD_NUMBER: _ClassVar[int]
     EDITING_SESSIONS_FIELD_NUMBER: _ClassVar[int]
     revision: str
@@ -1064,10 +987,9 @@ class RemovalReport(_message.Message):
     branches: _containers.RepeatedCompositeFieldContainer[RemovalBranch]
     remote: RemoteStatus
     remote_pending: bool
-    recovery_dir: str
     token: str
     editing_sessions: _containers.RepeatedCompositeFieldContainer[_editing_pb2.EditingSession]
-    def __init__(self, revision: _Optional[str] = ..., linked: _Optional[bool] = ..., uncommitted: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., branches: _Optional[_Iterable[_Union[RemovalBranch, _Mapping]]] = ..., remote: _Optional[_Union[RemoteStatus, _Mapping]] = ..., remote_pending: _Optional[bool] = ..., recovery_dir: _Optional[str] = ..., token: _Optional[str] = ..., editing_sessions: _Optional[_Iterable[_Union[_editing_pb2.EditingSession, _Mapping]]] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ..., linked: _Optional[bool] = ..., uncommitted: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., branches: _Optional[_Iterable[_Union[RemovalBranch, _Mapping]]] = ..., remote: _Optional[_Union[RemoteStatus, _Mapping]] = ..., remote_pending: _Optional[bool] = ..., token: _Optional[str] = ..., editing_sessions: _Optional[_Iterable[_Union[_editing_pb2.EditingSession, _Mapping]]] = ...) -> None: ...
 
 class UnlinkScenarioRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision", "removal_token", "editing_session")
@@ -1082,57 +1004,7 @@ class UnlinkScenarioRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ..., editing_session: _Optional[str] = ...) -> None: ...
 
 class UnlinkScenarioResponse(_message.Message):
-    __slots__ = ("revision", "recovery")
+    __slots__ = ("revision",)
     REVISION_FIELD_NUMBER: _ClassVar[int]
-    RECOVERY_FIELD_NUMBER: _ClassVar[int]
     revision: str
-    recovery: str
-    def __init__(self, revision: _Optional[str] = ..., recovery: _Optional[str] = ...) -> None: ...
-
-class ListRecoveriesRequest(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
-class Recovery(_message.Message):
-    __slots__ = ("name", "size", "scenario", "reason", "created_at", "revision", "branches", "damaged")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    SIZE_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_FIELD_NUMBER: _ClassVar[int]
-    REASON_FIELD_NUMBER: _ClassVar[int]
-    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    BRANCHES_FIELD_NUMBER: _ClassVar[int]
-    DAMAGED_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    size: int
-    scenario: str
-    reason: str
-    created_at: _timestamp_pb2.Timestamp
-    revision: str
-    branches: _containers.RepeatedCompositeFieldContainer[Branch]
-    damaged: bool
-    def __init__(self, name: _Optional[str] = ..., size: _Optional[int] = ..., scenario: _Optional[str] = ..., reason: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., revision: _Optional[str] = ..., branches: _Optional[_Iterable[_Union[Branch, _Mapping]]] = ..., damaged: _Optional[bool] = ...) -> None: ...
-
-class ListRecoveriesResponse(_message.Message):
-    __slots__ = ("recoveries", "configured")
-    RECOVERIES_FIELD_NUMBER: _ClassVar[int]
-    CONFIGURED_FIELD_NUMBER: _ClassVar[int]
-    recoveries: _containers.RepeatedCompositeFieldContainer[Recovery]
-    configured: bool
-    def __init__(self, recoveries: _Optional[_Iterable[_Union[Recovery, _Mapping]]] = ..., configured: _Optional[bool] = ...) -> None: ...
-
-class RestoreRecoveryRequest(_message.Message):
-    __slots__ = ("name", "scenario_id")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    scenario_id: str
-    def __init__(self, name: _Optional[str] = ..., scenario_id: _Optional[str] = ...) -> None: ...
-
-class RestoreRecoveryResponse(_message.Message):
-    __slots__ = ("revision", "binding")
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    BINDING_FIELD_NUMBER: _ClassVar[int]
-    revision: str
-    binding: Binding
-    def __init__(self, revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ...) -> None: ...

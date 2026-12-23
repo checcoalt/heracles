@@ -27,10 +27,6 @@ enum Runtime {
   RUNTIME_PROXY = 11;
   // RUNTIME_DNS serves the scenario's own names; see DnsConfig.
   RUNTIME_DNS = 12;
-
-  // An HMI or an agent is a RUNTIME_IMAGE node.
-  reserved 4, 6;
-  reserved "RUNTIME_HMI", "RUNTIME_AGENT";
 }
 
 // ImageSource is where a node's container image comes from. Mirrors
@@ -50,8 +46,6 @@ message ImageSource {
 // with no build context: files a node needs at run time come through
 // Node.binds. Mirrors schema.ImageBuild.
 message ImageBuild {
-  reserved 2, 3, 4, 5;
-  reserved "base", "commands", "files", "context";
   // dockerfile is the full Dockerfile text.
   string dockerfile = 1;
 }
@@ -167,9 +161,6 @@ enum Firmware {
 message VmSource {
   // disk is the name of the guest disk image in the vm/ library.
   string disk = 1;
-  // Field 2 was kind, the guest OS, replaced by the launch traits below.
-  reserved 2;
-  reserved "kind";
   // cpu is the number of virtual CPUs.
   int32 cpu = 3;
   // memory_mib is the guest RAM in MiB.
@@ -247,9 +238,6 @@ message ProtocolBinding {
 // bar its pin sits in. It is canvas-only -- the deployer does not read it; the
 // interface's address and MAC are its Node.interfaces entry.
 message InterfaceLayout {
-  reserved 3, 4;
-  reserved "mac", "address";
-
   string name = 1;
   // placement is "top", "right", "bottom", or "left", selecting which side of
   // the node the pin renders on.
@@ -467,20 +455,6 @@ message NodeUI {
 // Node is a scenario node's authoring spec. Mirrors schema.Node. name is the
 // node's scenario-unique identity.
 message Node {
-  reserved 17;
-  reserved "volume_paths";
-
-  reserved 11;
-  reserved "wifi_ap";
-
-  reserved 10;
-  reserved "radio_position";
-
-  reserved 23;
-  reserved "jammer";
-
-  reserved 22;
-  reserved "config";
   string name = 1;
   Runtime runtime = 2;
   // type is the library node type this node was placed from, kept so a
@@ -545,8 +519,6 @@ message Node {
   // shell script generated from these fields verbatim, never a hand-edited
   // one.
   NetworkDeviceConfig network_device = 25;
-  reserved 26;
-  reserved "radios";
   // security tunes the container's isolation posture; unset means the
   // deployer's secure defaults apply unmodified. Mirrors
   // schema.Node.Security.
@@ -616,9 +588,6 @@ message SeedFile {
 // HardwareKind is what a hardware node attaches. Mirrors
 // schema.HardwareKind.
 enum HardwareKind {
-  reserved 2;
-  reserved "HARDWARE_KIND_WIFI_AP";
-
   HARDWARE_KIND_UNSPECIFIED = 0;
   // HARDWARE_KIND_ETHERNET attaches a wired port: a real device (a PLC) or a
   // whole segment reached through a real router, switch, or firewall. A real
@@ -644,9 +613,6 @@ enum HardwareMode {
 // resolves it, which is what keeps a scenario referring to real hardware
 // portable across hosts.
 message HardwareSpec {
-  reserved 4, 5, 6;
-  reserved "ssid", "frequency_mhz", "security";
-
   HardwareKind kind = 1;
   // port is the logical port name, a key of the host's [hardware.ports].
   string port = 2;
@@ -843,8 +809,6 @@ message NetworkDeviceConfig {
   // routing is the node's dynamic routing (OSPF, BGP), run by FRR beside
   // routes; like routes it makes the node a router. Unset means none.
   RoutingConfig routing = 14;
-  reserved 15;
-  reserved "diode";
 }
 
 // RoutingConfig is a network node's dynamic routing protocols. At least one
@@ -1102,9 +1066,6 @@ message VpnConfig {
 // Endpoint is one side of a link: the node it attaches to and the interface
 // name to create inside that node. Mirrors schema.Endpoint.
 message Endpoint {
-  reserved 3, 4, 5;
-  reserved "address", "gateway", "radio";
-
   string node = 1;
   // iface names one of the node's Interfaces; a link between two wireless
   // interfaces is a wireless association.
@@ -1132,9 +1093,6 @@ message Interface {
 // and security. Mirrors schema.Radio. There is no physical-layer model:
 // mac80211_hwsim delivers every frame between radios.
 message Radio {
-  reserved 1, 5, 6, 7, 8, 9;
-  reserved "name", "channel_width_mhz", "tx_power_dbm", "noise_figure_db", "tx_gain_dbi", "rx_gain_dbi";
-
   RadioRole role = 2;
   // ssid is the network name; required for both roles, and must match the
   // SSID of the radio at the other end of any link this one terminates.
@@ -1250,8 +1208,6 @@ message EnterpriseSecurity {
 
 // Link is a network cable joining two nodes. Mirrors schema.Link.
 message Link {
-  reserved 3, 4, 5, 6, 7;
-  reserved "impairment", "switch", "radio", "cable", "propagation";
   Endpoint a = 1;
   Endpoint b = 2;
   // route_offset shifts a wired link's middle segment off its automatic
@@ -1286,16 +1242,12 @@ message Signal {
   // id is the scenario-unique identifier a node's sensors/actuators/inputs/
   // outputs reference by name.
   string id = 1;
-  reserved 2, 3;
-  reserved "period", "noise";
 }
 
 // BusKind is the shared medium a Bus carries. Mirrors schema.BusKind.
 enum BusKind {
   BUS_KIND_UNSPECIFIED = 0;
   BUS_KIND_CAN = 1;
-  reserved 2;
-  reserved "BUS_KIND_SERIAL";
 }
 
 // CanBus is a BUS_KIND_CAN bus's line settings. Mirrors schema.CANBus.
@@ -1312,8 +1264,6 @@ message Bus {
   BusKind kind = 2;
   // members are the names of the nodes on the bus, at least two.
   repeated string members = 3;
-  reserved 4;
-  reserved "serial";
   // can is optional on, and only valid on, a BUS_KIND_CAN bus; unset, the
   // bus runs at the host's configured default bitrate.
   CanBus can = 5;

@@ -76,9 +76,6 @@ type ModelProxy struct {
 	FailoverErrors int `toml:"failover_errors"`
 	// MaxRequestBytes caps an actor's request body.
 	MaxRequestBytes int64 `toml:"max_request_bytes"`
-	// WatchBufferEvents is how many live exchange events one watcher may
-	// fall behind before it is dropped.
-	WatchBufferEvents int `toml:"watch_buffer_events"`
 }
 
 // validate checks the listen address, the limits and the allowed paths of
@@ -96,7 +93,6 @@ func (m ModelProxy) validate() error {
 		positive("observer.model_proxy.idle_timeout", m.IdleTimeout),
 		positive("observer.model_proxy.failover_errors", m.FailoverErrors),
 		positive("observer.model_proxy.max_request_bytes", m.MaxRequestBytes),
-		positive("observer.model_proxy.watch_buffer_events", m.WatchBufferEvents),
 	); err != nil {
 		return err
 	}

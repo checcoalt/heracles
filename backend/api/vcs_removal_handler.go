@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 
 	"heracles/backend/logging"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
@@ -52,14 +51,4 @@ func (h *VersionControlHandler) UnlinkScenario(ctx context.Context, req *connect
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario unlinked", "scenario_id", id)
 	return connect.NewResponse(&heraclesv1.UnlinkScenarioResponse{Revision: revision}), nil
-}
-
-// ListRecoveries is deprecated: ManagementHandler.ListTrash replaces it.
-func (h *VersionControlHandler) ListRecoveries(context.Context, *connect.Request[heraclesv1.ListRecoveriesRequest]) (*connect.Response[heraclesv1.ListRecoveriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("deleted scenarios are listed by ManagementService.ListTrash"))
-}
-
-// RestoreRecovery is deprecated: ManagementHandler.RestoreFromTrash replaces it.
-func (h *VersionControlHandler) RestoreRecovery(context.Context, *connect.Request[heraclesv1.RestoreRecoveryRequest]) (*connect.Response[heraclesv1.RestoreRecoveryResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("deleted scenarios are restored by ManagementService.RestoreFromTrash"))
 }

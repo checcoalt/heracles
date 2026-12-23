@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/schema/render` turns validated [`schema`](../schema.md) values into the text a `network`, `proxy` or `dns` node runs: the `/bin/sh` entrypoint of a network node (bridge, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR configuration it embeds), the `socat` script of a proxy node and the `dnsmasq` script of a dns node. It is a leaf of the backend: it imports only `schema` and the Go standard library, performs no I/O, never fails and does not log (its callers log, see [logging](../logging.md)). `domain/deployment` writes its output into the scenario's spec directory and runs it as the node's command or entrypoint; `api` returns the network script to the editor's preview (`PreviewNetworkScript`) without deploying anything.
+`backend/schema/render` turns validated [`schema`](../schema.md) values into the text a `network`, `proxy` or `dns` node runs: the `/bin/sh` entrypoint of a network node (bridge, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR configuration it embeds), the `socat` script of a proxy node and the `dnsmasq` script of a dns node. It is a leaf of the backend: it imports only `schema` and the Go standard library, performs no I/O, never fails and does not log (its callers log, see [logging](../logging.md)). `domain/deployment` writes its output into the scenario's spec directory and runs it as the node's command or entrypoint.
 
 
 ## Data model
@@ -112,22 +112,19 @@ The deployer wires a node's links after its container starts, so the bridge port
 ```mermaid
 sequenceDiagram
     participant D as domain/deployment
-    participant A as api
     participant R as schema/render
     participant N as node container
     D->>R: NetworkScript, ProxyScript or DNSScript
     R-->>D: script text
     D->>D: write it under the scenario's spec directory
     D->>N: mount it and run it with /bin/sh
-    A->>R: NetworkScript(config) for PreviewNetworkScript
-    R-->>A: script text, returned to the editor
 ```
 
 A proxy script runs one `socat` listener per port, each dialing the upstream address the deployer resolved, never the name. A dns script runs `dnsmasq` in the foreground, authoritative only (no upstream, no `/etc/hosts`), logging every query, with one host record per name in name order; every other name gets NXDOMAIN.
 
 ## Boundaries
 
-- **Callers:** `domain/deployment` (`stageNetworkScript`, `stageProxyScript`, `stageDNSScript`) and `api` (`PreviewNetworkScript`). The preview renders a config that has not been validated; its output is only shown, never run.
+- **Callers:** `domain/deployment` (`stageNetworkScript`, `stageProxyScript`, `stageDNSScript`).
 - **Configuration:** none. The package reads no `config.toml` key.
 - **Host resources:** none. The scripts it renders act inside the node's container: interfaces and `br0`, `tc` filters, `iptables` and `ip6tables` chains, `/etc/frr`, `/etc/wireguard`. IP forwarding is not set by the script, since `/proc/sys` is read-only in the container: `domain/deployment` sets it through the container's sysctls.
 

@@ -985,11 +985,4 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'bytes',
     advanced: true,
   },
-  {
-    key: 'observer.model_proxy.watch_buffer_events',
-    label: 'Watch buffer events',
-    description: 'Live exchange events one watcher may fall behind before it is dropped. Positive.',
-    kind: 'number',
-    advanced: true,
-  },
 ];

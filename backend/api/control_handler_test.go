@@ -45,7 +45,6 @@ type fakeControl struct {
 	statusFn        func(context.Context, string) (orchestration.Status, error)
 	eventsFn        func(context.Context, string) (<-chan orchestration.Event, error)
 	logsFn          func(context.Context, string, string, bool, int) (io.ReadCloser, error)
-	watchModelFn    func(context.Context, string, string, int, func(orchestration.ModelExchangeEvent) error) error
 	restartFn       func(context.Context, string, string) error
 	stopNodeFn      func(context.Context, string, string) error
 	conditionLinkFn func(context.Context, string, string, string, schema.Conditioning, schema.Conditioning) error
@@ -58,7 +57,6 @@ type fakeControl struct {
 	displayFn       func(context.Context, string, string) (orchestration.ShellSession, error)
 	healthFn        func(context.Context) ([]orchestration.Check, error)
 	metricsFn       func(context.Context, string, string) (orchestration.NodeMetrics, error)
-	linkDiagFn      func(context.Context, string, string, string) (orchestration.LinkDiagnostics, error)
 	signalDiagFn    func(context.Context, string, string) (orchestration.SignalDiagnostics, error)
 	getConfigFn     func(context.Context) (orchestration.ConfigView, error)
 	putConfigFn     func(context.Context, map[string]string, map[string][]string, []string) (orchestration.ResolvedConfig, error)
@@ -156,13 +154,6 @@ func (f *fakeControl) Logs(ctx context.Context, id, node string, follow bool, ta
 	return io.NopCloser(strings.NewReader("")), nil
 }
 
-func (f *fakeControl) WatchModelExchanges(ctx context.Context, id, node string, chunkBytes int, emit func(orchestration.ModelExchangeEvent) error) error {
-	if f.watchModelFn != nil {
-		return f.watchModelFn(ctx, id, node, chunkBytes, emit)
-	}
-	return nil
-}
-
 func (f *fakeControl) RestartNode(ctx context.Context, id, node string) error {
 	if f.restartFn != nil {
 		return f.restartFn(ctx, id, node)
@@ -231,13 +222,6 @@ func (f *fakeControl) Metrics(ctx context.Context, id, node string) (orchestrati
 		return f.metricsFn(ctx, id, node)
 	}
 	return orchestration.NodeMetrics{}, nil
-}
-
-func (f *fakeControl) LinkDiagnostics(ctx context.Context, id, node, iface string) (orchestration.LinkDiagnostics, error) {
-	if f.linkDiagFn != nil {
-		return f.linkDiagFn(ctx, id, node, iface)
-	}
-	return orchestration.LinkDiagnostics{}, nil
 }
 
 func (f *fakeControl) SignalDiagnostics(ctx context.Context, id, signalID string) (orchestration.SignalDiagnostics, error) {
@@ -893,33 +877,6 @@ func TestMetricsOverWire(t *testing.T) {
 	_, err = client.Metrics(context.Background(), connect.NewRequest(&heraclesv1.MetricsRequest{ScenarioId: "demo", Node: " "}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("Metrics empty node: code = %v, want InvalidArgument", connect.CodeOf(err))
-	}
-}
-
-func TestLinkDiagnosticsOverWire(t *testing.T) {
-	var gotID, gotNode, gotIface string
-	ctrl := &fakeControl{linkDiagFn: func(_ context.Context, id, node, iface string) (orchestration.LinkDiagnostics, error) {
-		gotID, gotNode, gotIface = id, node, iface
-		return orchestration.LinkDiagnostics{TxPackets: 10, RxPackets: 8, TxDropped: 1, RxDropped: 0}, nil
-	}}
-	client := newTestClient(t, ctrl)
-
-	resp, err := client.LinkDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.LinkDiagnosticsRequest{ScenarioId: "demo", Node: "plc1", Iface: "eth1"}))
-	if err != nil {
-		t.Fatalf("LinkDiagnostics() = %v", err)
-	}
-	if gotID != "demo" || gotNode != "plc1" || gotIface != "eth1" {
-		t.Errorf("args: id=%q node=%q iface=%q", gotID, gotNode, gotIface)
-	}
-	d := resp.Msg
-	if d.GetTxPackets() != 10 || d.GetRxPackets() != 8 || d.GetTxDropped() != 1 {
-		t.Errorf("diagnostics = %+v", d)
-	}
-
-	// An empty iface is rejected before reaching the control plane.
-	_, err = client.LinkDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.LinkDiagnosticsRequest{ScenarioId: "demo", Node: "plc1", Iface: " "}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Errorf("LinkDiagnostics empty iface: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/schema"
 )
 
@@ -55,29 +54,6 @@ func (s *Session) Metrics(ctx context.Context, node string) (NodeMetrics, error)
 		NetRxBytes:    m.NetRxBytes,
 		NetTxBytes:    m.NetTxBytes,
 		UptimeSeconds: m.UptimeSeconds,
-	}, nil
-}
-
-// LinkDiagnostics reports the kernel packet counters of node's iface, read
-// in its container's namespace.
-func (s *Session) LinkDiagnostics(ctx context.Context, node, iface string) (LinkDiagnostics, error) {
-	id, err := s.containerID(node)
-	if err != nil {
-		return LinkDiagnostics{}, err
-	}
-	nsPath, err := s.deployer.Netns(ctx, id)
-	if err != nil {
-		return LinkDiagnostics{}, s.nodeErr(node, err)
-	}
-	stats, err := s.linker.Statistics(ctx, ethernet.IfaceRef{Netns: nsPath, Iface: iface})
-	if err != nil {
-		return LinkDiagnostics{}, s.nodeErr(node, err)
-	}
-	return LinkDiagnostics{
-		TxPackets: stats.TxPackets,
-		RxPackets: stats.RxPackets,
-		TxDropped: stats.TxDropped,
-		RxDropped: stats.RxDropped,
 	}, nil
 }
 

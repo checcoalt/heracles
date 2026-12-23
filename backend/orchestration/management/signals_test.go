@@ -1,6 +1,7 @@
 package management
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -63,4 +64,33 @@ func TestListNodeSignals(t *testing.T) {
 	if _, err := o.ListNodeSignals(ctx, "absent", "tank"); err == nil {
 		t.Error("a missing scenario listed signals")
 	}
+}
+
+// openPLCProgram builds a compiled program archive declaring one REAL input.
+func openPLCProgram(t *testing.T) []byte {
+	t.Helper()
+	return zipOf(t, map[string]string{
+		"configuration.cpp": "    { LocatedArea::Input, LocatedSize::DWord, 0, 0, {0, 0, 0}, nullptr }  // LEVEL AT %ID0\n",
+		"debug-map.json":    `{"leaves": [{"path": "INSTANCE0.LEVEL", "type": "REAL"}]}`,
+	})
+}
+
+// zipOf builds a zip archive of files, by archive path.
+func zipOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, content := range files {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

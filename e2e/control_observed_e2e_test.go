@@ -17,9 +17,8 @@ import (
 )
 
 // TestControlObservedRuns checks a deploy's run is listed in progress with
-// the id Status reports, watching model calls is refused with the model
-// proxy off, its files can be listed and downloaded, deleting it is refused
-// while it is live, and after Destroy it is closed and deleted.
+// the id Status reports, its files can be listed and downloaded, deleting it is
+// refused while it is live, and after Destroy it is closed and deleted.
 func TestControlObservedRuns(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -27,10 +26,6 @@ func TestControlObservedRuns(t *testing.T) {
 	createAndDeploy(t, srv, id)
 
 	runID := currentRunID(t, srv, id)
-
-	// The canonical config leaves the model proxy off: no actor call to watch
-	err := streamErr(srv.Control.WatchModelExchanges(ctx, connect.NewRequest(&heraclesv1.WatchModelExchangesRequest{ScenarioId: id, Node: boxNode})))
-	requireCode(t, "WatchModelExchanges with the proxy off", err, connect.CodeFailedPrecondition)
 
 	list, err := srv.Control.ListObservedRuns(ctx, connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: id}))
 	if err != nil {

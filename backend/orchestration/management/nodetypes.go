@@ -7,7 +7,6 @@ import (
 
 	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/scenario/storage"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/schema"
 )
 
@@ -18,77 +17,6 @@ func (o *Library) ListNodeTypes(ctx context.Context, scenarioID string) ([]schem
 		return nil, err
 	}
 	return o.repo().ListTypes(ctx, scenarioID)
-}
-
-// WatchNodeTypes streams every shared-library type change plus, when
-// scenarioID is set, that scenario's local ones. The channel closes once ctx
-// is done or the Library closes.
-func (o *Library) WatchNodeTypes(ctx context.Context, scenarioID string) (<-chan storage.TypeChangedEvent, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bus, err := o.typeEventBus()
-	if err != nil {
-		return nil, err
-	}
-	in, unsubscribe := bus.Subscribe()
-	out := make(chan storage.TypeChangedEvent, 1)
-	go func() {
-		defer close(out)
-		defer unsubscribe()
-		forwardTypeEvents(ctx, in, out, scenarioID)
-	}()
-	return out, nil
-}
-
-// typeEventBus starts the shared TypeWatcher and its fan-out bus on first
-// use and returns the bus; a closed Library refuses.
-func (o *Library) typeEventBus() (*events.EventBus[storage.TypeChangedEvent], error) {
-	o.watchMu.Lock()
-	defer o.watchMu.Unlock()
-	if o.closed {
-		return nil, errClosed
-	}
-	if o.typeEvents != nil {
-		return o.typeEvents, nil
-	}
-	paths, size := o.cfg.Paths, o.cfg.Orchestration.EventBufferSize
-	w, err := storage.NewTypeWatcher(paths.NodeTypesDir, paths.CustomNodeTypesDir, paths.ScenariosDir, size, o.logger)
-	if err != nil {
-		return nil, fmt.Errorf("start node-type watcher: %w", err)
-	}
-	bus := events.NewEventBus[storage.TypeChangedEvent](size)
-	go func() {
-		for ev := range w.Events() {
-			bus.Publish(ev)
-		}
-		bus.Close()
-	}()
-	o.watcher, o.typeEvents = w, bus
-	return bus, nil
-}
-
-// forwardTypeEvents copies the events of in relevant to scenarioID to out
-// until ctx is done or in closes.
-func forwardTypeEvents(ctx context.Context, in <-chan storage.TypeChangedEvent, out chan<- storage.TypeChangedEvent, scenarioID string) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case ev, ok := <-in:
-			if !ok {
-				return
-			}
-			if ev.ScenarioID != "" && ev.ScenarioID != scenarioID {
-				continue
-			}
-			select {
-			case out <- ev:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}
 }
 
 // CreateNodeType renders node as the YAML of the new custom type id; the
@@ -133,8 +61,7 @@ func (o *Library) RenderNodeType(ctx context.Context, id string, node schema.Nod
 	if err != nil {
 		return "", err
 	}
-	out, err := o.repo().RenderType(ctx, id, body)
-	return string(out), err
+	return string(body), scenario.ValidateTypeBody(id, body)
 }
 
 // DeleteNodeType removes custom type id at expectedRevision. Scenarios that

@@ -884,33 +884,6 @@ func (c *Client) RemoveInNetns(ctx context.Context, ref IfaceRef) error {
 	return nil
 }
 
-// Statistics reads ref's kernel packet counters without mutating anything.
-func (c *Client) Statistics(ctx context.Context, ref IfaceRef) (LinkStatistics, error) {
-	stats, err := statistics(ref)
-	logging.Trace(ctx, nil, "read statistics", "iface", ref.Iface, "netns", ref.Netns, "tx_packets", stats.TxPackets,
-		"rx_packets", stats.RxPackets, "tx_dropped", stats.TxDropped, "rx_dropped", stats.RxDropped, "failed", err != nil)
-	if err != nil {
-		return LinkStatistics{}, fmt.Errorf("read statistics of %s: %w", ref.Iface, err)
-	}
-	return stats, nil
-}
-
-// statistics validates ref, then reads its interface's counters.
-func statistics(ref IfaceRef) (LinkStatistics, error) {
-	if err := ref.Validate(); err != nil {
-		return LinkStatistics{}, err
-	}
-	h, link, err := linkIn(ref)
-	if err != nil {
-		return LinkStatistics{}, err
-	}
-	defer h.Close()
-	if link.Attrs().Statistics == nil {
-		return LinkStatistics{}, fmt.Errorf("no statistics available for %q", ref.Iface)
-	}
-	return toLinkStatistics(link.Attrs().Statistics), nil
-}
-
 // openNetns opens the namespace at path; the caller closes it.
 func openNetns(path string) (netns.NsHandle, error) {
 	ns, err := netns.GetFromPath(path)

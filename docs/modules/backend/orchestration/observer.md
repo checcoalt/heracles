@@ -16,7 +16,6 @@ classDiagram
         -Limits limits
         -record record
         +Close(reason, now)
-        +Done() chan
         +Reserve(n) bool
         +Note(msg)
         +RecordStart()
@@ -112,7 +111,7 @@ sequenceDiagram
     O->>O: forget the scenario
 ```
 
-`Open` claims the first free id under `observed/`: the UTC second of the deploy, with `-2`, `-3`, ... for a deploy within the same second, using `os.Mkdir` as the atomic check. Only an orderly teardown writes a closing, with the reason `destroy`, `shutdown` or `failed`, so a run without one was cut short by a crash. Only the first `Close` counts: it writes the closing and closes `Done`, which ends the model proxy's live watchers of the run; a later `Close` changes nothing and returns nil.
+`Open` claims the first free id under `observed/`: the UTC second of the deploy, with `-2`, `-3`, ... for a deploy within the same second, using `os.Mkdir` as the atomic check. Only an orderly teardown writes a closing, with the reason `destroy`, `shutdown` or `failed`, so a run without one was cut short by a crash. Only the first `Close` counts: it writes the closing; a later `Close` changes nothing and returns nil.
 
 ### Writing a stream under the budget
 

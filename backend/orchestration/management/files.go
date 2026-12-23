@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 
-	"heracles/backend/domain/openplc"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/orchestration/sources"
 )
@@ -127,51 +126,4 @@ func filesScope(filesPaths ...string) sources.Scope {
 		rel[i] = storage.FilesDir + "/" + p
 	}
 	return sources.Paths(rel...)
-}
-
-// ListOpenPLCVariables lists the located variables of the OpenPLC program at
-// filesPath, compiling an Editor project first so its errors surface before
-// any deploy.
-func (o *Library) ListOpenPLCVariables(ctx context.Context, id, filesPath string) ([]openplc.Variable, error) {
-	maxBytes := o.cfg.Management.MaxFileBytes
-	data, err := o.readScenarioFile(ctx, id, filesPath, maxBytes)
-	if err != nil {
-		return nil, err
-	}
-	program, err := o.programArchive(ctx, data)
-	if err != nil {
-		return nil, fmt.Errorf("program %q: %w", filesPath, err)
-	}
-	return openplc.ProgramVariables(program, maxBytes)
-}
-
-// readScenarioFile reads scenario id's file at filesPath, refusing one
-// larger than maxBytes as not a program.
-func (o *Library) readScenarioFile(ctx context.Context, id, filesPath string, maxBytes int64) ([]byte, error) {
-	rc, _, err := o.DownloadScenarioFile(ctx, id, filesPath)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rc.Close() }()
-	data, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("read program %q: %w", filesPath, err)
-	}
-	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("program %q is larger than %d bytes: %w", filesPath, maxBytes, ErrNotOpenPLCProgram)
-	}
-	return data, nil
-}
-
-// programArchive returns data as the runtime's program archive, compiling
-// it when it is an Editor project.
-func (o *Library) programArchive(ctx context.Context, data []byte) ([]byte, error) {
-	kind, err := openplc.ClassifyArchive(data)
-	if err != nil {
-		return nil, err
-	}
-	if kind == openplc.Project {
-		return o.compiler.CompileOpenPLCProject(ctx, data)
-	}
-	return data, nil
 }

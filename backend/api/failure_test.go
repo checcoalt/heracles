@@ -45,6 +45,23 @@ func TestHandlersMapCancellationToCanceled(t *testing.T) {
 	}
 }
 
+// TestHandlersMapAMissingScenarioToNotFound checks every handler's error
+// mapper answers a scenario that does not exist with NotFound, without the
+// path it was looked for at.
+func TestHandlersMapAMissingScenarioToNotFound(t *testing.T) {
+	err := fmt.Errorf("scenario %q: %w", "ghost", &fs.PathError{Op: "open", Path: "/srv/scenarios/ghost", Err: fs.ErrNotExist})
+	for name, cerr := range map[string]*connect.Error{
+		"control":    mapControlError(err),
+		"management": mapManagementReadError(err),
+		"vcs":        mapVCSError(err),
+		"editing":    mapEditingError(err),
+	} {
+		if cerr.Code() != connect.CodeNotFound || strings.Contains(cerr.Message(), "/srv") {
+			t.Errorf("%s = %v, want NotFound without the host path", name, cerr)
+		}
+	}
+}
+
 // TestControlRefusalsAreFailedPrecondition checks a scenario that cannot be
 // deployed or a busy wifi medium is the caller's precondition, not a fault.
 func TestControlRefusalsAreFailedPrecondition(t *testing.T) {

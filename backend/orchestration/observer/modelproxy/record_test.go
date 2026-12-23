@@ -38,7 +38,7 @@ func newTestRecorder(t *testing.T) (*recorder, string) {
 // newRecorderOn returns a recorder on the fixed clock whose testCaller
 // scenario records into run.
 func newRecorderOn(run *observer.Run) *recorder {
-	return &recorder{runOf: fakeRuns{testCaller.Scenario: run}.of, hub: NewHub(testBufferEvents), now: func() time.Time { return fixedNow }}
+	return &recorder{runOf: fakeRuns{testCaller.Scenario: run}.of, now: func() time.Time { return fixedNow }}
 }
 
 // openTestRun opens a real observer run in a fresh directory with a budget
@@ -255,7 +255,7 @@ func TestRecorderOpenErrors(t *testing.T) {
 		{name: "caller directory is read-only", runs: fakeRuns{testCaller.Scenario: {Dir: readOnly}}, want: "create body file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := &recorder{runOf: tc.runs.of, hub: NewHub(testBufferEvents), now: time.Now}
+			rec := &recorder{runOf: tc.runs.of, now: time.Now}
 			if _, err := rec.open(t.Context(), testCaller, "p", "POST", "/"); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("open = %v, want %q", err, tc.want)
 			}
@@ -284,8 +284,7 @@ func TestTeeResponseBreaksTheRecord(t *testing.T) {
 }
 
 // TestCloseReportsAnIndexItCannotWrite checks close fails when the index
-// line cannot be encoded, reserved or written, and still announces the end
-// to the watchers.
+// line cannot be encoded, reserved or written.
 func TestCloseReportsAnIndexItCannotWrite(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -314,12 +313,6 @@ func TestCloseReportsAnIndexItCannotWrite(t *testing.T) {
 			}
 			if err := ex.close(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("close = %v, want %q", err, tc.want)
-			}
-			rec.hub.mu.Lock()
-			inFlight := len(rec.hub.flights)
-			rec.hub.mu.Unlock()
-			if inFlight != 0 {
-				t.Fatal("a failed close left the exchange in flight")
 			}
 		})
 	}

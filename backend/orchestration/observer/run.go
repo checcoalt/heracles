@@ -143,8 +143,6 @@ type Run struct {
 
 	mu     sync.Mutex
 	record record
-	// done is closed by the first Close.
-	done chan struct{}
 }
 
 // Open creates the run of one deploy of scenario at revision, whose sources
@@ -158,7 +156,7 @@ func Open(ctx context.Context, scenarioDir, scenario, revision string, source *S
 	if err != nil {
 		return nil, err
 	}
-	r := &Run{ID: id, Dir: dir, limits: limits, done: make(chan struct{})}
+	r := &Run{ID: id, Dir: dir, limits: limits}
 	r.record = record{FormatVersion: FormatVersion, ID: id, Scenario: scenario, Revision: revision, Source: source, Started: started}
 	// No other goroutine sees r yet: mu is not needed
 	if err := r.writeLocked(); err != nil {
@@ -193,7 +191,7 @@ func claimRunDir(root, base string) (string, string, error) {
 }
 
 // Close records in run.json that an orderly teardown ended the run at now,
-// for reason, and closes Done. Only the first Close counts: a later one
+// for reason. Only the first Close counts: a later one
 // changes nothing and returns nil. ctx carries the logger.
 func (r *Run) Close(ctx context.Context, reason CloseReason, now time.Time) error {
 	r.mu.Lock()
@@ -201,19 +199,12 @@ func (r *Run) Close(ctx context.Context, reason CloseReason, now time.Time) erro
 	if r.record.Closed != nil {
 		return nil
 	}
-	close(r.done)
 	r.record.Closed = &closing{At: now.UTC(), Reason: reason}
 	if err := r.writeLocked(); err != nil {
 		return err
 	}
 	logging.Trace(ctx, nil, "observer run closed", "run", r.ID, "reason", reason)
 	return nil
-}
-
-// Done is closed by the first Close, so a live reader of the run knows
-// nothing more will be recorded.
-func (r *Run) Done() <-chan struct{} {
-	return r.done
 }
 
 // Reserve claims n bytes of the run's budget before they are written. It

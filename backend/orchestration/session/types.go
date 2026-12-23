@@ -127,14 +127,6 @@ type NodeMetrics struct {
 	UptimeSeconds int64
 }
 
-// LinkDiagnostics is one endpoint's kernel packet counters.
-type LinkDiagnostics struct {
-	TxPackets uint64
-	RxPackets uint64
-	TxDropped uint64
-	RxDropped uint64
-}
-
 // SignalDiagnostics is an electrical signal's current value and the
 // sampling step it comes from.
 type SignalDiagnostics struct {

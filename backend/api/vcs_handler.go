@@ -265,22 +265,15 @@ func mapVCSError(err error) *connect.Error {
 	if vcsErr := versionControlError(err); vcsErr != nil {
 		return vcsErr
 	}
-	if cerr := contextError(err); cerr != nil {
-		return cerr
-	}
 	if errors.Is(err, orchestration.ErrScenarioExists) {
 		return connect.NewError(connect.CodeAlreadyExists, err)
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	return commonError(err)
 }
 
 // versionControlErrors maps each version-control sentinel to its Connect
 // code and wire reason (vcs.proto, VersionControlReason).
-var versionControlErrors = []struct {
-	err    error
-	code   connect.Code
-	reason heraclesv1.VersionControlReason
-}{
+var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 	{vcs.ErrNotLinked, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOT_LINKED},
 	{vcs.ErrAlreadyLinked, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_ALREADY_LINKED},
 	{vcs.ErrLinkAmbiguous, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_LINK_AMBIGUOUS},
@@ -345,13 +338,9 @@ func versionControlError(err error) *connect.Error {
 	if !ok {
 		return nil
 	}
-	cerr := connect.NewError(code, err)
 	detail := &heraclesv1.VersionControlError{Reason: reason}
 	remoteErrorDetail(err, detail)
-	if d, detailErr := connect.NewErrorDetail(detail); detailErr == nil {
-		cerr.AddDetail(d)
-	}
-	return cerr
+	return detailedError(code, err, detail)
 }
 
 // versionControlCode is the Connect code and wire reason of a
@@ -361,12 +350,7 @@ func versionControlCode(err error) (connect.Code, heraclesv1.VersionControlReaso
 	if errors.As(err, &rl) {
 		return connect.CodeResourceExhausted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED, true
 	}
-	for _, c := range versionControlErrors {
-		if errors.Is(err, c.err) {
-			return c.code, c.reason, true
-		}
-	}
-	return connect.CodeUnknown, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_UNSPECIFIED, false
+	return versionControlErrors.find(err)
 }
 
 // versionControlReason is the wire reason of a version-control refusal,

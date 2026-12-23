@@ -33,7 +33,7 @@ class ControlServiceStub:
     UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
     when the backend could not reach the daemon; any other failure keeps its
     own code. That covers CheckScenario, the operations on a running scenario
-    (Pause, Resume, Logs, Metrics, LinkDiagnostics, ConditionLink, the node
+    (Pause, Resume, Logs, Metrics, ConditionLink, the node
     and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
     their stream with that same error, after the events of the failure; any
     other failure of theirs is an error event on a stream that ends cleanly.
@@ -95,11 +95,6 @@ class ControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_control__pb2.LogsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.LogLine.FromString,
                 _registered_method=True)
-        self.WatchModelExchanges = channel.unary_stream(
-                '/heracles.v1.ControlService/WatchModelExchanges',
-                request_serializer=heracles_dot_v1_dot_control__pb2.WatchModelExchangesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.ModelExchangeEvent.FromString,
-                _registered_method=True)
         self.RestartNode = channel.unary_unary(
                 '/heracles.v1.ControlService/RestartNode',
                 request_serializer=heracles_dot_v1_dot_control__pb2.RestartNodeRequest.SerializeToString,
@@ -139,11 +134,6 @@ class ControlServiceStub:
                 '/heracles.v1.ControlService/Metrics',
                 request_serializer=heracles_dot_v1_dot_control__pb2.MetricsRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_control__pb2.NodeMetrics.FromString,
-                _registered_method=True)
-        self.LinkDiagnostics = channel.unary_unary(
-                '/heracles.v1.ControlService/LinkDiagnostics',
-                request_serializer=heracles_dot_v1_dot_control__pb2.LinkDiagnosticsRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_control__pb2.LinkDiagnosticsResponse.FromString,
                 _registered_method=True)
         self.ConditionLink = channel.unary_unary(
                 '/heracles.v1.ControlService/ConditionLink',
@@ -235,7 +225,7 @@ class ControlServiceServicer:
     UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
     when the backend could not reach the daemon; any other failure keeps its
     own code. That covers CheckScenario, the operations on a running scenario
-    (Pause, Resume, Logs, Metrics, LinkDiagnostics, ConditionLink, the node
+    (Pause, Resume, Logs, Metrics, ConditionLink, the node
     and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
     their stream with that same error, after the events of the failure; any
     other failure of theirs is an error event on a stream that ends cleanly.
@@ -334,24 +324,6 @@ class ControlServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def WatchModelExchanges(self, request, context):
-        """WatchModelExchanges streams the model calls one actor node makes through
-        the observer's model proxy, in its scenario's current run, as the raw
-        bytes the proxy records: the backend never parses the model dialect. It
-        first replays every exchange already recorded, then follows new ones
-        live, chunk by chunk as the proxy relays them. Every exchange arrives
-        exactly once and whole, exchanges in order of start; an exchange in
-        flight at subscribe time arrives whole once it finishes. The stream ends
-        when the run closes (destroy or redeploy) or the client cancels. A
-        client too slow for the live calls is dropped with RESOURCE_EXHAUSTED
-        and resubscribes for a fresh replay. A scenario not running answers
-        NOT_FOUND; a node that is not one of its actors, or a disabled proxy,
-        FAILED_PRECONDITION.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def RestartNode(self, request, context):
         """RestartNode restarts one node's container without touching the rest of the
         scenario.
@@ -418,15 +390,6 @@ class ControlServiceServicer:
     def Metrics(self, request, context):
         """Metrics reports one node's observed resource usage (CPU, memory, network,
         uptime). It blocks briefly while the daemon samples CPU.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def LinkDiagnostics(self, request, context):
-        """LinkDiagnostics reports one endpoint's kernel packet counters for a
-        wired or wireless link in a running scenario -- a live-diagnostics
-        sample, polled the same way Metrics is.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -618,11 +581,6 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_control__pb2.LogsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.LogLine.SerializeToString,
             ),
-            'WatchModelExchanges': grpc.unary_stream_rpc_method_handler(
-                    servicer.WatchModelExchanges,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.WatchModelExchangesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.ModelExchangeEvent.SerializeToString,
-            ),
             'RestartNode': grpc.unary_unary_rpc_method_handler(
                     servicer.RestartNode,
                     request_deserializer=heracles_dot_v1_dot_control__pb2.RestartNodeRequest.FromString,
@@ -662,11 +620,6 @@ def add_ControlServiceServicer_to_server(servicer, server):
                     servicer.Metrics,
                     request_deserializer=heracles_dot_v1_dot_control__pb2.MetricsRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_control__pb2.NodeMetrics.SerializeToString,
-            ),
-            'LinkDiagnostics': grpc.unary_unary_rpc_method_handler(
-                    servicer.LinkDiagnostics,
-                    request_deserializer=heracles_dot_v1_dot_control__pb2.LinkDiagnosticsRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_control__pb2.LinkDiagnosticsResponse.SerializeToString,
             ),
             'ConditionLink': grpc.unary_unary_rpc_method_handler(
                     servicer.ConditionLink,
@@ -764,7 +717,7 @@ class ControlService:
     UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
     when the backend could not reach the daemon; any other failure keeps its
     own code. That covers CheckScenario, the operations on a running scenario
-    (Pause, Resume, Logs, Metrics, LinkDiagnostics, ConditionLink, the node
+    (Pause, Resume, Logs, Metrics, ConditionLink, the node
     and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
     their stream with that same error, after the events of the failure; any
     other failure of theirs is an error event on a stream that ends cleanly.
@@ -1041,33 +994,6 @@ class ControlService:
             _registered_method=True)
 
     @staticmethod
-    def WatchModelExchanges(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_stream(
-            request,
-            target,
-            '/heracles.v1.ControlService/WatchModelExchanges',
-            heracles_dot_v1_dot_control__pb2.WatchModelExchangesRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.ModelExchangeEvent.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def RestartNode(request,
             target,
             options=(),
@@ -1273,33 +1199,6 @@ class ControlService:
             '/heracles.v1.ControlService/Metrics',
             heracles_dot_v1_dot_control__pb2.MetricsRequest.SerializeToString,
             heracles_dot_v1_dot_control__pb2.NodeMetrics.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def LinkDiagnostics(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ControlService/LinkDiagnostics',
-            heracles_dot_v1_dot_control__pb2.LinkDiagnosticsRequest.SerializeToString,
-            heracles_dot_v1_dot_control__pb2.LinkDiagnosticsResponse.FromString,
             options,
             channel_credentials,
             insecure,

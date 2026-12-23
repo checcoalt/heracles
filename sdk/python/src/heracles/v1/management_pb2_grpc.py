@@ -84,11 +84,6 @@ class ManagementServiceStub:
                 request_serializer=heracles_dot_v1_dot_management__pb2.PutTopologyRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.PutTopologyResponse.FromString,
                 _registered_method=True)
-        self.PreviewNetworkScript = channel.unary_unary(
-                '/heracles.v1.ManagementService/PreviewNetworkScript',
-                request_serializer=heracles_dot_v1_dot_management__pb2.PreviewNetworkScriptRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_management__pb2.PreviewNetworkScriptResponse.FromString,
-                _registered_method=True)
         self.Delete = channel.unary_unary(
                 '/heracles.v1.ManagementService/Delete',
                 request_serializer=heracles_dot_v1_dot_management__pb2.DeleteRequest.SerializeToString,
@@ -124,11 +119,6 @@ class ManagementServiceStub:
                 request_serializer=heracles_dot_v1_dot_management__pb2.ListNodeTypesRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.ListNodeTypesResponse.FromString,
                 _registered_method=True)
-        self.WatchNodeTypes = channel.unary_stream(
-                '/heracles.v1.ManagementService/WatchNodeTypes',
-                request_serializer=heracles_dot_v1_dot_management__pb2.WatchNodeTypesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_management__pb2.NodeTypeChangedEvent.FromString,
-                _registered_method=True)
         self.CreateNodeType = channel.unary_unary(
                 '/heracles.v1.ManagementService/CreateNodeType',
                 request_serializer=heracles_dot_v1_dot_management__pb2.CreateNodeTypeRequest.SerializeToString,
@@ -163,11 +153,6 @@ class ManagementServiceStub:
                 '/heracles.v1.ManagementService/PutScenarioFile',
                 request_serializer=heracles_dot_v1_dot_management__pb2.PutScenarioFileRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_management__pb2.PutScenarioFileResponse.FromString,
-                _registered_method=True)
-        self.ListOpenPlcVariables = channel.unary_unary(
-                '/heracles.v1.ManagementService/ListOpenPlcVariables',
-                request_serializer=heracles_dot_v1_dot_management__pb2.ListOpenPlcVariablesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_management__pb2.ListOpenPlcVariablesResponse.FromString,
                 _registered_method=True)
         self.ListNodeSignals = channel.unary_unary(
                 '/heracles.v1.ManagementService/ListNodeSignals',
@@ -321,14 +306,6 @@ class ManagementServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def PreviewNetworkScript(self, request, context):
-        """PreviewNetworkScript renders a network_device config into the script a
-        deploy would run for it, touching no scenario or session state.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def Delete(self, request, context):
         """Delete removes a scenario's source from the backend entirely, provided
         expected_revision is current. It refuses to delete a scenario that is
@@ -411,16 +388,6 @@ class ManagementServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def WatchNodeTypes(self, request, context):
-        """WatchNodeTypes streams an event whenever a node type changes on disk:
-        the shared library, or (with scenario_id set) that scenario's own
-        src/nodes/, including edits made outside this API. It works whether or
-        not the scenario is deployed, and ends only when the client disconnects.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def CreateNodeType(self, request, context):
         """CreateNodeType adds a user-authored node type to the shared library's
         writable custom category, validated whole before anything is written.
@@ -491,18 +458,6 @@ class ManagementServiceServicer:
         src/files/ if it does not yet exist. Same path restriction as
         GetScenarioFile; content past the server's configured size cap is
         rejected.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ListOpenPlcVariables(self, request, context):
-        """ListOpenPlcVariables lists the located variables an OpenPLC program
-        declares -- name, address, type, and whether the Heracles bridge can map
-        it -- so an openplc node's io map can take them from the program. path is
-        relative to src/files/, like DownloadScenarioFile's, and names an OpenPLC
-        Editor v4.3 project, compiled first, or a program it compiled; any other
-        file, or a project that does not compile, is INVALID_ARGUMENT.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -664,11 +619,6 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_management__pb2.PutTopologyRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.PutTopologyResponse.SerializeToString,
             ),
-            'PreviewNetworkScript': grpc.unary_unary_rpc_method_handler(
-                    servicer.PreviewNetworkScript,
-                    request_deserializer=heracles_dot_v1_dot_management__pb2.PreviewNetworkScriptRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_management__pb2.PreviewNetworkScriptResponse.SerializeToString,
-            ),
             'Delete': grpc.unary_unary_rpc_method_handler(
                     servicer.Delete,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.DeleteRequest.FromString,
@@ -704,11 +654,6 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_management__pb2.ListNodeTypesRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.ListNodeTypesResponse.SerializeToString,
             ),
-            'WatchNodeTypes': grpc.unary_stream_rpc_method_handler(
-                    servicer.WatchNodeTypes,
-                    request_deserializer=heracles_dot_v1_dot_management__pb2.WatchNodeTypesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_management__pb2.NodeTypeChangedEvent.SerializeToString,
-            ),
             'CreateNodeType': grpc.unary_unary_rpc_method_handler(
                     servicer.CreateNodeType,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.CreateNodeTypeRequest.FromString,
@@ -743,11 +688,6 @@ def add_ManagementServiceServicer_to_server(servicer, server):
                     servicer.PutScenarioFile,
                     request_deserializer=heracles_dot_v1_dot_management__pb2.PutScenarioFileRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_management__pb2.PutScenarioFileResponse.SerializeToString,
-            ),
-            'ListOpenPlcVariables': grpc.unary_unary_rpc_method_handler(
-                    servicer.ListOpenPlcVariables,
-                    request_deserializer=heracles_dot_v1_dot_management__pb2.ListOpenPlcVariablesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_management__pb2.ListOpenPlcVariablesResponse.SerializeToString,
             ),
             'ListNodeSignals': grpc.unary_unary_rpc_method_handler(
                     servicer.ListNodeSignals,
@@ -1058,33 +998,6 @@ class ManagementService:
             _registered_method=True)
 
     @staticmethod
-    def PreviewNetworkScript(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ManagementService/PreviewNetworkScript',
-            heracles_dot_v1_dot_management__pb2.PreviewNetworkScriptRequest.SerializeToString,
-            heracles_dot_v1_dot_management__pb2.PreviewNetworkScriptResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def Delete(request,
             target,
             options=(),
@@ -1274,33 +1187,6 @@ class ManagementService:
             _registered_method=True)
 
     @staticmethod
-    def WatchNodeTypes(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_stream(
-            request,
-            target,
-            '/heracles.v1.ManagementService/WatchNodeTypes',
-            heracles_dot_v1_dot_management__pb2.WatchNodeTypesRequest.SerializeToString,
-            heracles_dot_v1_dot_management__pb2.NodeTypeChangedEvent.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def CreateNodeType(request,
             target,
             options=(),
@@ -1479,33 +1365,6 @@ class ManagementService:
             '/heracles.v1.ManagementService/PutScenarioFile',
             heracles_dot_v1_dot_management__pb2.PutScenarioFileRequest.SerializeToString,
             heracles_dot_v1_dot_management__pb2.PutScenarioFileResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ListOpenPlcVariables(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.ManagementService/ListOpenPlcVariables',
-            heracles_dot_v1_dot_management__pb2.ListOpenPlcVariablesRequest.SerializeToString,
-            heracles_dot_v1_dot_management__pb2.ListOpenPlcVariablesResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -18,7 +18,6 @@ classDiagram
         +Create(ctx, id, name, description, icon, template)
         +Import(ctx, id, archive, maxBytes, maxEntries)
         +Duplicate(ctx, snapshot, id, name)
-        +RenderType(ctx, id, body) bytes
         +ScanSource(ctx, id) SourceEntry list
         +CreateSnapshot(ctx, id, state) Snapshot
         +ExportSnapshot(ctx, snapshot, includeSecrets) ReadCloser
@@ -68,10 +67,6 @@ classDiagram
         +RepositoryDir() string
         +Publish(ctx, repo, id, binding, remote)
     }
-    class TypeWatcher {
-        +Events() TypeChangedEvent channel
-        +Close()
-    }
     Repository ..> SourceState : scans
     SourceState *-- SourceEntry
     SourceState *-- TypeDependency
@@ -94,7 +89,6 @@ classDiagram
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
 | `TrashedScenario` | A deleted scenario still in the trash: the entry's name, the id it had and when it was deleted. |
 | `EditingSession` | One browser tab's recorded editing session, in `.heracles/editing.json`. |
-| `TypeWatcher` | An fsnotify watcher that reports node-type files written in the library or in a scenario's `src/nodes/`. |
 
 A scenario directory holds:
 
@@ -156,8 +150,6 @@ A scenario from before the store keeps working: its clear values load as they ar
 
 `Duplicate` copies a snapshot of another scenario under a new id and name with the bytes an export without secrets publishes (`publishedFiles`, the sealing path of `ExportSnapshot`), so the copy holds the placeholders and no stored value. It copies files instead of linking them, verifies each one against the fingerprint the snapshot recorded (`ErrSourceUnstable`), keeps only symlinks that resolve inside `src/`, and leaves out the shared node types the snapshot inlined, which the copy goes on referencing. Nothing of the source's `.heracles/` is copied: the copy has a fresh `instance.json`, no secrets, no repository link and no history. It is staged and published like `Create` (below).
 
-`RenderType` returns the bytes `CreateType` or `UpdateType` would write for a body, validated as they validate it and, when the id names a custom type, carrying that type's package catalog as `UpdateType` keeps it; it writes nothing.
-
 ### Create and import
 
 ```mermaid
@@ -189,9 +181,9 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 
 ## Boundaries
 
-- **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`), the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`), and the watcher's buffer size (`orchestration.event_buffer_size`, at least one).
-- **Host resources**: the scenarios root, the trash beside it and the two node-type directories. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`. The type watcher holds inotify watches.
-- **Logging**: every `Repository` method that does I/O takes a `ctx` first, and so do the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. The type watcher, which outlives any request, logs through the logger it is given: a watcher error at WARN, a dropped event at DEBUG.
+- **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`) and the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`).
+- **Host resources**: the scenarios root, the trash beside it and the two node-type directories. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`.
+- **Logging**: every `Repository` method that does I/O takes a `ctx` first, and so do the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own.
 
 ## Invariants and errors
 
@@ -205,4 +197,4 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 
 ## Tests
 
-T1 and T2 tests sit next to the code (`*_test.go`) and run over temporary directories with the repository's real node-type library: load and save round trips, revisions and snapshots, archives and their refusals (`archive*_test.go`), the Git area, transactions and their replay (`git*_test.go`), the trash (`trash_test.go`), and the watcher (`typewatch_test.go`). `orchestration/sources` covers the package together with the lock coordinator.
+T1 and T2 tests sit next to the code (`*_test.go`) and run over temporary directories with the repository's real node-type library: load and save round trips, revisions and snapshots, archives and their refusals (`archive*_test.go`), the Git area, transactions and their replay (`git*_test.go`) and the trash (`trash_test.go`). `orchestration/sources` covers the package together with the lock coordinator.

@@ -161,7 +161,6 @@ const SAVED: Record<string, string | string[]> = {
   'observer.model_proxy.allowed_paths': ['/chat/completions', '/completions', '/embeddings', '/models'],
   'observer.model_proxy.failover_errors': '3',
   'observer.model_proxy.max_request_bytes': '8388608',
-  'observer.model_proxy.watch_buffer_events': '4096',
   'hardware.ports.uplink-a': 'enp3s0',
   'hardware.devices.mcu-a': '/dev/ttyACM0',
   'deployment.build_args.runner.UV_IMAGE': 'ghcr.io/astral-sh/uv:0.9.30',

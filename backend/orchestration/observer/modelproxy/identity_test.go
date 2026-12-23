@@ -66,8 +66,8 @@ func TestRegistryReissueReplacesToken(t *testing.T) {
 	}
 }
 
-// TestRegistryRevoke checks revoking a scenario drops only its tokens, as
-// Issued reports, and revoking an unknown scenario is a no-op.
+// TestRegistryRevoke checks revoking a scenario drops only its tokens,
+// and revoking an unknown scenario is a no-op.
 func TestRegistryRevoke(t *testing.T) {
 	reg := NewRegistry()
 	gone, _ := reg.Issue("plant", "attacker", chain)
@@ -80,9 +80,6 @@ func TestRegistryRevoke(t *testing.T) {
 	}
 	if _, ok := reg.Resolve(kept); !ok {
 		t.Fatal("another scenario's token was revoked")
-	}
-	if reg.Issued(Caller{Scenario: "plant", Node: "attacker"}) || !reg.Issued(Caller{Scenario: "other", Node: "attacker"}) {
-		t.Fatal("Issued disagrees with the revocation")
 	}
 
 	// A revoked caller can be issued a new token
@@ -125,7 +122,7 @@ func TestRegistryIssueRejects(t *testing.T) {
 			if _, err := reg.Issue(tc.scenario, tc.node, tc.providers); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Issue = %v, want %q", err, tc.want)
 			}
-			if reg.Issued(Caller{Scenario: tc.scenario, Node: tc.node}) {
+			if len(reg.tokens) != 0 {
 				t.Fatal("a refused caller holds a token")
 			}
 		})

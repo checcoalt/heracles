@@ -9,8 +9,6 @@ import (
 
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
-	"heracles/backend/schema"
-	"heracles/backend/schema/render"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
 
@@ -177,16 +175,6 @@ func (h *ManagementHandler) PutTopology(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&heraclesv1.PutTopologyResponse{Revision: rev}), nil
 }
 
-// PreviewNetworkScript renders a network_device config into the script a
-// deploy would write for it; it touches no scenario or session state.
-func (h *ManagementHandler) PreviewNetworkScript(_ context.Context, req *connect.Request[heraclesv1.PreviewNetworkScriptRequest]) (*connect.Response[heraclesv1.PreviewNetworkScriptResponse], error) {
-	config := fromProtoNetworkDevice(req.Msg.GetNetworkDevice())
-	if config == nil {
-		config = &schema.NetworkDeviceConfig{}
-	}
-	return connect.NewResponse(&heraclesv1.PreviewNetworkScriptResponse{Script: render.NetworkScript(config)}), nil
-}
-
 // Delete moves a scenario to the trash; the request names the caller's own
 // editing session, if any, and for a linked scenario confirms an
 // InspectRemoval token.
@@ -270,27 +258,10 @@ func (h *ManagementHandler) ListNodeTypes(ctx context.Context, req *connect.Requ
 			Id:       t.ID,
 			Category: t.Category,
 			Node:     toProtoNode(t.Node),
-			Catalog:  toProtoPackageCatalog(t.Catalog),
 			Revision: t.Revision,
 		}
 	}
 	return connect.NewResponse(out), nil
-}
-
-// WatchNodeTypes streams every node-type change relevant to the request's
-// scenario until the client disconnects, deployed or not.
-func (h *ManagementHandler) WatchNodeTypes(ctx context.Context, req *connect.Request[heraclesv1.WatchNodeTypesRequest], stream *connect.ServerStream[heraclesv1.NodeTypeChangedEvent]) error {
-	id, err := optionalScenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return err
-	}
-	events, err := h.mgmt.WatchNodeTypes(ctx, id)
-	if err != nil {
-		return mapManagementReadError(err)
-	}
-	return relay(ctx, events, stream, func(ev orchestration.TypeChangedEvent) *heraclesv1.NodeTypeChangedEvent {
-		return &heraclesv1.NodeTypeChangedEvent{TypeId: ev.TypeID, ScenarioId: ev.ScenarioID}
-	})
 }
 
 // WatchScenario streams a scenario's source revisions, the current one
@@ -343,37 +314,6 @@ func toProtoScenarioChange(change orchestration.SourceChange) *heraclesv1.Scenar
 		}
 	}
 	return ev
-}
-
-// packageEcosystemToProto maps schema.PackageEcosystem to its wire enum.
-var packageEcosystemToProto = map[schema.PackageEcosystem]heraclesv1.PackageEcosystem{
-	schema.PackageEcosystemApt: heraclesv1.PackageEcosystem_PACKAGE_ECOSYSTEM_APT,
-	schema.PackageEcosystemPip: heraclesv1.PackageEcosystem_PACKAGE_ECOSYSTEM_PIP,
-}
-
-// toProtoPackageCatalog maps an orchestration package catalog to its proto form,
-// preserving nil (a type with no catalog). Categories carry no packages --
-// every apt/pip entry lives flattened in Entries, tagged by category id and
-// ecosystem (see orchestration.PackageEntry).
-func toProtoPackageCatalog(c *schema.PackageCatalog) *heraclesv1.PackageCatalog {
-	if c == nil {
-		return nil
-	}
-	cats := make([]*heraclesv1.PackageCategory, len(c.Categories))
-	for i, cat := range c.Categories {
-		cats[i] = &heraclesv1.PackageCategory{Id: cat.ID, Label: cat.Label}
-	}
-	entries := make([]*heraclesv1.PackageEntry, len(c.Entries))
-	for i, e := range c.Entries {
-		entries[i] = &heraclesv1.PackageEntry{
-			Name:        e.Name,
-			Category:    e.Category,
-			Ecosystem:   packageEcosystemToProto[e.Ecosystem],
-			Default:     e.Default,
-			RequiresCap: toProtoCapabilities(e.RequiresCap),
-		}
-	}
-	return &heraclesv1.PackageCatalog{Version: clampInt32(c.Version), Categories: cats, Entries: entries}
 }
 
 // CreateNodeType adds a user-authored node type to the shared library's
@@ -534,28 +474,6 @@ func (h *ManagementHandler) ListScenarioFiles(ctx context.Context, req *connect.
 	out := &heraclesv1.ListScenarioFilesResponse{Entries: make([]*heraclesv1.ScenarioFileEntry, len(entries)), Revision: rev}
 	for i, e := range entries {
 		out.Entries[i] = &heraclesv1.ScenarioFileEntry{Path: e.Path, IsDir: e.IsDir, SizeBytes: e.SizeBytes}
-	}
-	return connect.NewResponse(out), nil
-}
-
-// ListOpenPlcVariables lists the located variables of a compiled OpenPLC
-// program in a scenario's src/files/; a file that is not one is
-// InvalidArgument.
-func (h *ManagementHandler) ListOpenPlcVariables(ctx context.Context, req *connect.Request[heraclesv1.ListOpenPlcVariablesRequest]) (*connect.Response[heraclesv1.ListOpenPlcVariablesResponse], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	vars, err := h.mgmt.ListOpenPLCVariables(ctx, id, req.Msg.GetPath())
-	if err != nil {
-		if errors.Is(err, orchestration.ErrNotOpenPLCProgram) || errors.Is(err, orchestration.ErrOpenPLCCompile) {
-			return nil, mapManagementError(err, connect.CodeInvalidArgument)
-		}
-		return nil, mapManagementReadError(err)
-	}
-	out := &heraclesv1.ListOpenPlcVariablesResponse{Variables: make([]*heraclesv1.OpenPlcVariable, len(vars))}
-	for i, v := range vars {
-		out.Variables[i] = &heraclesv1.OpenPlcVariable{Name: v.Name, Address: v.Address, Type: v.Type, Supported: v.Supported(), Reason: v.Reason}
 	}
 	return connect.NewResponse(out), nil
 }
@@ -855,11 +773,7 @@ func mapManagementReadError(err error) *connect.Error {
 
 // sourceConflictErrors maps each source-coordination sentinel to its Connect
 // code and wire reason (management.proto, "Source revisions").
-var sourceConflictErrors = []struct {
-	err    error
-	code   connect.Code
-	reason heraclesv1.SourceConflictReason
-}{
+var sourceConflictErrors = refusals[heraclesv1.SourceConflictReason]{
 	{orchestration.ErrRevisionRequired, connect.CodeInvalidArgument, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_REVISION_REQUIRED},
 	{orchestration.ErrStaleRevision, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION},
 	{orchestration.ErrExternalChange, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_EXTERNAL_CHANGE},
@@ -871,15 +785,9 @@ var sourceConflictErrors = []struct {
 // shared with ControlHandler, whose List, Build, and Deploy read sources
 // through the same coordinator.
 func sourceConflictError(err error) *connect.Error {
-	for _, c := range sourceConflictErrors {
-		if !errors.Is(err, c.err) {
-			continue
-		}
-		cerr := connect.NewError(c.code, err)
-		if detail, detailErr := connect.NewErrorDetail(&heraclesv1.SourceConflict{Reason: c.reason}); detailErr == nil {
-			cerr.AddDetail(detail)
-		}
-		return cerr
+	code, reason, ok := sourceConflictErrors.find(err)
+	if !ok {
+		return nil
 	}
-	return nil
+	return detailedError(code, err, &heraclesv1.SourceConflict{Reason: reason})
 }

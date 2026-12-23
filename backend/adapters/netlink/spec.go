@@ -267,18 +267,6 @@ func (s BridgeSpec) Validate() error {
 	return nil
 }
 
-// LinkStatistics is the kernel's cumulative packet counters for one interface.
-type LinkStatistics struct {
-	// TxPackets is the number of frames transmitted.
-	TxPackets uint64
-	// RxPackets is the number of frames received.
-	RxPackets uint64
-	// TxDropped is the number of frames dropped on transmit.
-	TxDropped uint64
-	// RxDropped is the number of frames dropped on receive.
-	RxDropped uint64
-}
-
 // ValidateIfaceName reports why name is not an interface name this adapter
 // accepts, or nil.
 func ValidateIfaceName(name string) error {

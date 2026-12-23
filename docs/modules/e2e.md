@@ -103,7 +103,7 @@ Every other key keeps its shipped value, so the suite runs the real defaults: im
 
 ### A test
 
-Every node of a test comes from a library node type, as the backend requires: plain nodes are `linux` endpoints on `alpine:3.20`, the tank is a `plant`, the router a `router`, and the vm node a custom type the test creates. Most tests follow one shape: `createScenario` (which registers `teardownScenario`), `putTopology`, `deploy`, then stimulate and observe through the wire (Status, Logs, SignalDiagnostics, LinkDiagnostics, the shell, a run's captures), and assert on what comes back. Waits poll with a deadline (`waitFor`, `firstSample`, `waitSignal`); the one fixed wait is the capture window of `TestModbusStacksStartAtTheStart`, a span measured from the recorded start instant. `teardownScenario` destroys and deletes the scenario best effort; the server's own stop is the backstop.
+Every node of a test comes from a library node type, as the backend requires: plain nodes are `linux` endpoints on `alpine:3.20`, the tank is a `plant`, the router a `router`, and the vm node a custom type the test creates. Most tests follow one shape: `createScenario` (which registers `teardownScenario`), `putTopology`, `deploy`, then stimulate and observe through the wire (Status, Logs, SignalDiagnostics, the shell, a run's captures), and assert on what comes back. Waits poll with a deadline (`waitFor`, `firstSample`, `waitSignal`); the one fixed wait is the capture window of `TestModbusStacksStartAtTheStart`, a span measured from the recorded start instant. `teardownScenario` destroys and deletes the scenario best effort; the server's own stop is the backstop.
 
 ## What the suite covers
 
@@ -112,9 +112,9 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `control_e2e_test.go` | Deploy, Status, List and Destroy; Pause and Resume; RestartNode; Metrics; Health; NotFound from Destroy, RemoveNode and ListSnapshots on a scenario not running. |
 | `control_node_e2e_test.go` | The Events subscription; StopNode; RemoveNode replacing the container; snapshot RPCs refused on a node that is not a vm. |
 | `control_ops_e2e_test.go` | ListDockerResources (this home's container and network, with their home id); PruneDocker (opt-in); Logs; DownloadDeployLog; GetConfig and PutConfig. |
-| `control_observed_e2e_test.go` | A deploy's observed run: listing, files, download, WatchModelExchanges refused with the model proxy off, deletion refused while live and done after Destroy. |
+| `control_observed_e2e_test.go` | A deploy's observed run: listing, files, download, deletion refused while live and done after Destroy. |
 | `control_check_e2e_test.go` | CheckScenario on a clean scenario and on a one-member CAN bus; Deploy refused for the same problem; NotFound for an unknown scenario. |
-| `control_stimulate_e2e_test.go` | LinkDiagnostics counters moved by a ping across a link; SignalDiagnostics following a plant script. |
+| `control_stimulate_e2e_test.go` | SignalDiagnostics following a plant script. |
 | `control_conditioning_e2e_test.go` | A 100% loss direction at deploy: a's capture holds what it sent, b's nothing; ConditionLink lifts it and the run records the change. |
 | `control_vm_e2e_test.go` | Build of a Dockerfile image; Snapshot, ListSnapshots, RestoreSnapshot and the VNC display on a vm node, under KVM or emulated. |
 | `start_e2e_test.go` | Synchronized start, on the templates of `e2e/testdata/tutorials`: first steps at the recorded start instant, a restarted plant rejoining its grid, Modbus stacks starting at the start. |

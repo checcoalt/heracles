@@ -154,11 +154,7 @@ func setSessionCookie(dst, request http.Header, value string) {
 }
 
 // githubErrors maps each service refusal to its Connect code and reason.
-var githubErrors = []struct {
-	err    error
-	code   connect.Code
-	reason heraclesv1.GitHubErrorReason
-}{
+var githubErrors = refusals[heraclesv1.GitHubErrorReason]{
 	{githubauth.ErrIntegrationDisabled, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_INTEGRATION_DISABLED},
 	{githubauth.ErrInsecureConfiguration, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_INSECURE_CONFIGURATION},
 	{githubauth.ErrSessionRequired, connect.CodeUnauthenticated, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_SESSION_REQUIRED},
@@ -183,12 +179,8 @@ var githubErrors = []struct {
 
 // githubReason is the wire reason of a service error, or UNSPECIFIED.
 func githubReason(err error) heraclesv1.GitHubErrorReason {
-	for _, c := range githubErrors {
-		if errors.Is(err, c.err) {
-			return c.reason
-		}
-	}
-	return heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_UNSPECIFIED
+	_, reason, _ := githubErrors.find(err)
+	return reason
 }
 
 // gitHubAuthError returns the Connect error of a githubauth refusal, with
@@ -196,30 +188,26 @@ func githubReason(err error) heraclesv1.GitHubErrorReason {
 // handler shares it, so a remote operation's session refusal reads exactly
 // like GitHubService's.
 func gitHubAuthError(err error) *connect.Error {
-	for _, c := range githubErrors {
-		if errors.Is(err, c.err) {
-			cerr := connect.NewError(c.code, err)
-			addGitHubDetail(cerr, err)
-			return cerr
-		}
+	code, _, ok := githubErrors.find(err)
+	if !ok {
+		return nil
 	}
-	return nil
+	return detailedError(code, err, gitHubErrorDetail(err))
 }
 
-// addGitHubDetail attaches err's GitHubError detail to cerr.
-func addGitHubDetail(cerr *connect.Error, err error) {
-	if detail, detailErr := connect.NewErrorDetail(&heraclesv1.GitHubError{Reason: githubReason(err), RetryAfterSeconds: retryAfterSeconds(err)}); detailErr == nil {
-		cerr.AddDetail(detail)
-	}
+// gitHubErrorDetail is err's GitHubError detail.
+func gitHubErrorDetail(err error) *heraclesv1.GitHubError {
+	return &heraclesv1.GitHubError{Reason: githubReason(err), RetryAfterSeconds: retryAfterSeconds(err)}
 }
 
-// retryAfterSeconds is a rate limit's wait in whole seconds, rounded up.
+// retryAfterSeconds is a rate limit's wait in whole seconds, 0 for any other
+// error.
 func retryAfterSeconds(err error) int64 {
 	var rl *githubauth.RateLimitedError
 	if !errors.As(err, &rl) {
 		return 0
 	}
-	return int64((rl.RetryAfter + time.Second - 1) / time.Second)
+	return wholeSeconds(rl.RetryAfter)
 }
 
 // githubError converts a refusal: its code and GitHubError detail, and the
@@ -228,8 +216,7 @@ func githubError(err error, cookie string, request http.Header) error {
 	cerr := contextError(err)
 	if cerr == nil {
 		if cerr = gitHubAuthError(err); cerr == nil {
-			cerr = connect.NewError(connect.CodeInternal, err)
-			addGitHubDetail(cerr, err)
+			cerr = detailedError(connect.CodeInternal, err, gitHubErrorDetail(err))
 		}
 	}
 	setSessionCookie(cerr.Meta(), request, cookie)
@@ -243,12 +230,12 @@ func toProtoGitHubSession(s githubauth.Snapshot) *heraclesv1.GitHubSession {
 		Epoch:        s.Epoch,
 		StateVersion: s.Version,
 		Integration: &heraclesv1.GitHubIntegration{
-			State:             toProtoIntegrationState(s.Integration.State),
+			State:             integrationStateToProto[s.Integration.State],
 			Problems:          s.Integration.Problems,
 			AuthorizationsUrl: s.Integration.AuthorizationsURL,
 			InstallationUrl:   s.Integration.InstallationURL,
 		},
-		Status:                toProtoAuthStatus(s.Status),
+		Status:                authStatusToProto[s.Status],
 		Attempt:               toProtoGitHubAttempt(s.Attempt),
 		AuthorizedAt:          optionalTimestamp(s.AuthorizedAt),
 		ReauthorizationReason: githubReason(s.ReauthReason),
@@ -275,7 +262,7 @@ func toProtoGitHubAttempt(a *githubauth.Attempt) *heraclesv1.GitHubAuthorization
 	}
 	return &heraclesv1.GitHubAuthorizationAttempt{
 		AttemptId:         a.ID,
-		Status:            toProtoAttemptStatus(a.Status),
+		Status:            attemptStatusToProto[a.Status],
 		UserCode:          a.UserCode,
 		VerificationUri:   a.VerificationURI,
 		ExpiresAt:         optionalTimestamp(a.ExpiresAt),
@@ -293,53 +280,29 @@ func optionalTimestamp(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// toProtoIntegrationState converts an integration state.
-func toProtoIntegrationState(s githubauth.IntegrationState) heraclesv1.GitHubIntegrationState {
-	switch s {
-	case githubauth.IntegrationDisabled:
-		return heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_DISABLED
-	case githubauth.IntegrationUnavailable:
-		return heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_UNAVAILABLE
-	case githubauth.IntegrationReady:
-		return heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_READY
-	}
-	return heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_UNSPECIFIED
+// integrationStateToProto maps integration states.
+var integrationStateToProto = map[githubauth.IntegrationState]heraclesv1.GitHubIntegrationState{
+	githubauth.IntegrationDisabled:    heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_DISABLED,
+	githubauth.IntegrationUnavailable: heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_UNAVAILABLE,
+	githubauth.IntegrationReady:       heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_READY,
 }
 
-// toProtoAuthStatus converts an authorization state.
-func toProtoAuthStatus(s githubauth.AuthStatus) heraclesv1.GitHubAuthStatus {
-	switch s {
-	case githubauth.StatusUnauthenticated:
-		return heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNAUTHENTICATED
-	case githubauth.StatusAuthorizing:
-		return heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZING
-	case githubauth.StatusAuthorized:
-		return heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED
-	case githubauth.StatusReauthorizationRequired:
-		return heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_REAUTHORIZATION_REQUIRED
-	}
-	return heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNSPECIFIED
+// authStatusToProto maps authorization states.
+var authStatusToProto = map[githubauth.AuthStatus]heraclesv1.GitHubAuthStatus{
+	githubauth.StatusUnauthenticated:         heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNAUTHENTICATED,
+	githubauth.StatusAuthorizing:             heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZING,
+	githubauth.StatusAuthorized:              heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED,
+	githubauth.StatusReauthorizationRequired: heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_REAUTHORIZATION_REQUIRED,
 }
 
-// toProtoAttemptStatus converts an attempt status.
-func toProtoAttemptStatus(s githubauth.AttemptStatus) heraclesv1.GitHubAttemptStatus {
-	switch s {
-	case githubauth.AttemptRequestingCode:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_REQUESTING_CODE
-	case githubauth.AttemptAwaitingUser:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AWAITING_USER
-	case githubauth.AttemptVerifying:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_VERIFYING
-	case githubauth.AttemptAuthorized:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AUTHORIZED
-	case githubauth.AttemptDenied:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_DENIED
-	case githubauth.AttemptExpired:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_EXPIRED
-	case githubauth.AttemptCancelled:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_CANCELLED
-	case githubauth.AttemptFailed:
-		return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_FAILED
-	}
-	return heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED
+// attemptStatusToProto maps attempt statuses.
+var attemptStatusToProto = map[githubauth.AttemptStatus]heraclesv1.GitHubAttemptStatus{
+	githubauth.AttemptRequestingCode: heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_REQUESTING_CODE,
+	githubauth.AttemptAwaitingUser:   heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AWAITING_USER,
+	githubauth.AttemptVerifying:      heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_VERIFYING,
+	githubauth.AttemptAuthorized:     heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_AUTHORIZED,
+	githubauth.AttemptDenied:         heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_DENIED,
+	githubauth.AttemptExpired:        heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_EXPIRED,
+	githubauth.AttemptCancelled:      heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_CANCELLED,
+	githubauth.AttemptFailed:         heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_FAILED,
 }

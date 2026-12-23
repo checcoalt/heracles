@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 
 	"heracles/backend/logging"
 	"heracles/backend/orchestration/vcs"
@@ -51,12 +50,6 @@ func (h *VersionControlHandler) CreateGitHubPullRequest(ctx context.Context, req
 	out := toProtoPullRequestResult(res)
 	logging.FromContext(ctx, h.logger).Info("pull request settled", "scenario_id", id, "outcome", out.GetOutcome().String(), "number", out.GetPullRequest().GetNumber())
 	return connect.NewResponse(out), nil
-}
-
-// ReconcileGitHubPullRequest is deprecated: CreateGitHubPullRequest reuses
-// the pull request an uncertain creation left.
-func (h *VersionControlHandler) ReconcileGitHubPullRequest(context.Context, *connect.Request[heraclesv1.ReconcileGitHubPullRequestRequest]) (*connect.Response[heraclesv1.GitHubPullRequestResult], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("open the pull request again: an open one is reused"))
 }
 
 // pullRequestOutcomeToProto maps creation outcomes.

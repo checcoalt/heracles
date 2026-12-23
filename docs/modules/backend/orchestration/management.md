@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/management` is the authoring surface: it creates, edits, imports, exports and deletes scenarios, manages the files under a scenario's `src/files/`, and serves the shared libraries (node types, protocol descriptors, VM disk images) and the tutorial catalog. It sits in the orchestration layer, beside the lifecycle surface `Control`, and shares with it only the per-scenario locks of [`sources`](sources.md) and a `RunningChecker`. Its caller is `api` (the Connect `ManagementService` and `TutorialService` handlers); `cmd/heracles` builds it. It calls the [`sources`](sources.md) coordinator around every access to a scenario's files, the [`storage`](../domain/scenario/storage.md) repository and type watcher, the pure decoders of [`domain/scenario`](../domain/scenario.md) and [`domain/openplc`](../domain/openplc.md), the [`domain/tutorial`](../domain/tutorial.md) catalog, and three collaborators behind interfaces: the version-control service as `RemovalGuard`, and the orchestrator as `RunningChecker` and `OpenPLCCompiler`.
+`backend/orchestration/management` is the authoring surface: it creates, edits, imports, exports and deletes scenarios, manages the files under a scenario's `src/files/`, and serves the shared libraries (node types, protocol descriptors, VM disk images) and the tutorial catalog. It sits in the orchestration layer, beside the lifecycle surface `Control`, and shares with it only the per-scenario locks of [`sources`](sources.md) and a `RunningChecker`. Its caller is `api` (the Connect `ManagementService` and `TutorialService` handlers); `cmd/heracles` builds it. It calls the [`sources`](sources.md) coordinator around every access to a scenario's files, the [`storage`](../domain/scenario/storage.md) repository, the pure decoders of [`domain/scenario`](../domain/scenario.md) and [`domain/openplc`](../domain/openplc.md), the [`domain/tutorial`](../domain/tutorial.md) catalog, and three collaborators behind interfaces: the version-control service as `RemovalGuard`, and the orchestrator as `RunningChecker` and `OpenPLCCompiler`.
 
 Every read of a scenario's sources returns the revision its content belongs to; every write requires the revision the caller last saw and returns the one it produced.
 
@@ -18,10 +18,6 @@ classDiagram
         -sources Coordinator
         -uploads uploads
         -tutorials Catalog
-        -watcher TypeWatcher
-        -typeEvents EventBus
-        -closed bool
-        +Close() error
     }
     class uploads {
         -sessions map
@@ -106,7 +102,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Management` | The authoring surface `api` depends on; `Library` is its only implementation, and the api tests use a fake. |
-| `Library` | Holds the configuration, the shared source coordinator, the upload registry, the tutorial catalog and the node-type watcher started on first use. |
+| `Library` | Holds the configuration, the shared source coordinator, the upload registry and the tutorial catalog. |
 | `uploads`, `uploadSession` | The in-memory registry of open upload sessions under the `[management]` limits; a session is one staged file and the bytes received so far. |
 | `UploadKind` | What a session's payload becomes on commit: a scenario import or a VM image. |
 | `vmLibrary` | The `vm/` image library: its directory and the largest image it stores. |
@@ -114,7 +110,7 @@ classDiagram
 | `VMImage` | One image of the library: file name, size, modification time, its users, what its first bytes say (the embedded [`vmimage.Info`](../domain/vmimage.md): format, roles, problem, fix) and whether it could not be read. |
 | `VMImageInspection` | What `InspectVMImage` returns for a file not uploaded yet: the `vmimage.Info` of its first bytes, and for its name the problem `BeginUpload` would refuse it with (empty when the name is valid and free) and whether that problem is a taken name. |
 | `VMImageUser`, `VMImageUserKind` | One shared node type or scenario whose vm nodes name the image as disk or USB image: kind, id and display name. |
-| `RemovalGuard`, `RunningChecker`, `OpenPLCCompiler`, `DiskProbe`, `KVMProbe` | The collaborators a delete, an OpenPLC variable listing and the VM image listing need, kept behind interfaces so the package does not import their owners (the host adapter's `Probe` is the `DiskProbe`, the [diagnostics](diagnostics.md) service is the `KVMProbe`). |
+| `RemovalGuard`, `RunningChecker`, `OpenPLCCompiler`, `DiskProbe`, `KVMProbe` | The collaborators a delete, a signal listing and the VM image listing need, kept behind interfaces so the package does not import their owners (the host adapter's `Probe` is the `DiskProbe`, the [diagnostics](diagnostics.md) service is the `KVMProbe`). |
 
 The exported errors (`ErrScenarioExists`, `ErrNodeTypeNotFound`, `ErrScenarioFileNotFound`, `ErrUploadOffset`, `ErrVMImageExists`, ...) are the sentinels `api` maps to Connect codes with `errors.Is`; several re-export the storage, tutorial (`ErrTemplateNotFound`, `ErrChapterNotFound`), openplc and deployment ones. `TutorialChapterImages(ctx, slug)` hands a chapter's slug to the catalog's `ChapterImages`, which reads the images the chapter cites. The per-function reference is in the doc comments of `backend/orchestration/management`.
 
@@ -201,10 +197,6 @@ flowchart TD
 
 The running check and the guard run under the scenario's lock, so neither a deploy nor another writer can interleave. The guard refuses while another editing session or unsaved work is open and, for a scenario linked to a repository, without the token of its current state. Nothing on GitHub is touched. The scenario moves to the [trash](../domain/scenario/storage.md#trash): `ListTrash` lists it, `RestoreFromTrash` brings it back whole under a free id, taking that id's lock, and `PurgeFromTrash` removes it for good.
 
-### Watching the node-type library
-
-The first `WatchNodeTypes` starts one `storage.TypeWatcher` and an [`EventBus`](events.md) that fans its events out; later calls only subscribe. Each subscriber receives the shared library's changes and the local type changes of its own scenario, until its context ends or the `Library` closes. After `Close`, a new watch is refused.
-
 ### Watching a scenario's saves
 
 `WatchScenario(ctx, id, emit)` relays a [`sources`](sources.md) `Watcher` to `emit`: the current revision first, then one change per write that went through the coordinator (a topology, metadata or file write, a version-control operation, a library write that moved the revision), each with the areas it touched, coalesced while `emit` runs. It returns `sources.ErrScenarioRemoved` once the scenario is deleted, the context's error once it ends, and `emit`'s error as it is, and frees the watcher on every path. The bounds (16 watchers per scenario, 256 in all) are the coordinator's.
@@ -215,7 +207,7 @@ A node's `id` stays as the client sent it; a node without one is written with it
 
 ### Rendering a node type
 
-`RenderNodeType` returns the YAML `CreateNodeType` or `UpdateNodeType` would store for an id and a node, and writes nothing. It runs the save's own steps: `scenario.EncodeType` renders the body, and `storage.RenderType` validates it and, for an existing custom type, carries its package catalog as an update keeps it. A definition a save refuses fails with the same error. It takes no library lock, and does not check that the id is free or that a revision is current.
+`RenderNodeType` returns the YAML `CreateNodeType` or `UpdateNodeType` would store for an id and a node, and writes nothing. It runs the save's own steps: `scenario.EncodeType` renders the body and `scenario.ValidateTypeBody` validates it. A definition a save refuses fails with the same error. It takes no library lock, and does not check that the id is free or that a revision is current.
 
 ### Listing the VM images
 
@@ -248,14 +240,14 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 
 `NodeVMImage(srcDir, name)` answers the orchestrator's check before a deploy ([orchestration](../orchestration.md), "Check before deploy"): what is the file a vm node names as `disk` or `usb_image`. A name under `files/` (`deployment.VMFilesPrefix`) is looked up under `srcDir`, the scenario's `src/` or a deploy's snapshot of it; any other name in the library. The file is opened as the listing opens it, through an `os.Root` on that folder, and only its first 64 KiB are read. A name with no file behind it is `ErrVMImageNotFound` (a library folder that does not exist holds no image). A directory, a link or a path that leaves the folder, and a file the server may not read come back `Unreadable` with the listing's sentences, never as an error.
 
-### OpenPLC variables and the protocol library
+### Node signals and the protocol library
 
-`ListOpenPLCVariables` downloads the file under the scenario's lock, refuses one larger than `max_file_bytes`, compiles it through the `OpenPLCCompiler` when it is an Editor project, and lists the located variables of the resulting program. `ListNodeSignals` loads the scenario under its lock and reads one node's signals (`ListAllSignals`, those of every node from one load, each with its error) from its code at rest with `nodesignals.Of` over the scenario's `src/` (see [nodesignals](../domain/nodesignals.md)), compiling an Editor project the same way; a node the scenario lacks is `ErrNodeNotInScenario`, code that does not say (no constants, a malformed literal, an unreadable FMU or program, a legacy list that disagrees) is `ErrNodeSignals` wrapping why. `ListProtocolTypes` reads `protocol_types_dir` through an `os.Root` and decodes each `*.yaml` with `scenario.DecodeProtocolType`, sorted by id; a missing directory is an empty library, and one invalid descriptor fails the listing.
+`ListNodeSignals` loads the scenario under its lock and reads one node's signals (`ListAllSignals`, those of every node from one load, each with its error) from its code at rest with `nodesignals.Of` over the scenario's `src/` (see [nodesignals](../domain/nodesignals.md)), compiling an OpenPLC Editor project through the `OpenPLCCompiler`; a node the scenario lacks is `ErrNodeNotInScenario`, code that does not say (no constants, a malformed literal, an unreadable FMU or program, a legacy list that disagrees) is `ErrNodeSignals` wrapping why. `ListProtocolTypes` reads `protocol_types_dir` through an `os.Root` and decodes each `*.yaml` with `scenario.DecodeProtocolType`, sorted by id; a missing directory is an empty library, and one invalid descriptor fails the listing.
 
 ## Boundaries
 
-- `config.toml`: [`[paths]`](../../../config-reference.md#paths) `scenarios_dir`, `node_types_dir`, `custom_node_types_dir` (the type watcher), `protocol_types_dir` and `vm_dir`; [`[management]`](../../../config-reference.md#management) `import_max_bytes`, `max_file_bytes`, `vm_image_max_bytes`, `upload_dir`, `upload_chunk_bytes`, `upload_ttl` and `max_upload_sessions`; [`[vcs]`](../../../config-reference.md#vcs) `subtree_max_files` (the entry cap of an import); [`[orchestration]`](../../../config-reference.md#orchestration) `event_buffer_size` (the type watcher and its bus).
-- Host resources: the staged files under `upload_dir` (mode 0600), the images under `vm_dir` (published by hard link, mode 0644 so the QEMU process in the vm container can read them), the protocol descriptor directory, and one fsnotify watcher over the node-type directories. The scenario directories are reached only through `storage`.
+- `config.toml`: [`[paths]`](../../../config-reference.md#paths) `scenarios_dir`, `node_types_dir`, `custom_node_types_dir`, `protocol_types_dir` and `vm_dir`; [`[management]`](../../../config-reference.md#management) `import_max_bytes`, `max_file_bytes`, `vm_image_max_bytes`, `upload_dir`, `upload_chunk_bytes`, `upload_ttl` and `max_upload_sessions`; [`[vcs]`](../../../config-reference.md#vcs) `subtree_max_files` (the entry cap of an import).
+- Host resources: the staged files under `upload_dir` (mode 0600), the images under `vm_dir` (published by hard link, mode 0644 so the QEMU process in the vm container can read them), and the protocol descriptor directory. The scenario directories are reached only through `storage`.
 - Logging: the package traces its own I/O at TRACE through the context logger, logs at DEBUG an expired upload session, a removed orphan, a cross-filesystem image copy, a VM image it cannot read and a VM image link it does not follow, and at WARN a staged file it cannot remove, a snapshot a duplicate cannot remove and a scenario the VM image listing cannot load. The api handlers log each request's outcome.
 
 ## Invariants and errors

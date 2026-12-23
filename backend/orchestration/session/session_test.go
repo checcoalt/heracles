@@ -23,7 +23,7 @@ func newTestSession(sc *schema.Scenario, dir string, dep *recordingDeployer, lnk
 		Linker:         lnk,
 		WifiMgr:        noWifi(),
 		HardwareMgr:    noHardware(),
-		Bus:            events.NewEventBus[events.Event](16),
+		Bus:            events.NewEventBus(16),
 		Deployment:     testDeployment(),
 		VMDir:          "vm",
 		ReadyTimeout:   time.Second,
@@ -140,7 +140,7 @@ func TestSessionDeployFailure(t *testing.T) {
 		Linker:         &recordingLinker{},
 		WifiMgr:        noWifi(),
 		HardwareMgr:    noHardware(),
-		Bus:            events.NewEventBus[events.Event](16),
+		Bus:            events.NewEventBus(16),
 		Deployment:     testDeployment(),
 		VMDir:          "vm",
 		ReadyTimeout:   time.Second,
@@ -184,7 +184,7 @@ func TestSessionDeployFailureReportsAFailedMedium(t *testing.T) {
 		Linker:         &recordingLinker{},
 		WifiMgr:        noWifi(),
 		HardwareMgr:    noHardware(),
-		Bus:            events.NewEventBus[events.Event](16),
+		Bus:            events.NewEventBus(16),
 		Deployment:     testDeployment(),
 		VMDir:          "vm",
 		ReadyTimeout:   time.Second,
@@ -320,7 +320,7 @@ func TestSessionRunsACANBus(t *testing.T) {
 	s := New(Config{
 		ID: "demo", Scenario: sc, Dir: t.TempDir(), Deployer: &recordingDeployer{}, Linker: &recordingLinker{},
 		CANMedium: canMedium, WifiMgr: noWifi(), HardwareMgr: noHardware(),
-		Bus: events.NewEventBus[events.Event](64), Deployment: testDeployment(), SignalMaxConns: 64,
+		Bus: events.NewEventBus(64), Deployment: testDeployment(), SignalMaxConns: 64,
 		CANDefaultBitrate: 500_000, CANTxQueueFrames: 16, CANRestart: 100 * time.Millisecond,
 	})
 	evs, _ := s.Events()

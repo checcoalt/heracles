@@ -260,7 +260,6 @@ func toProtoObserverConfig(o config.Observer) *heraclesv1.ObserverConfig {
 			IdleTimeout:       o.ModelProxy.IdleTimeout.String(),
 			FailoverErrors:    clampInt32(o.ModelProxy.FailoverErrors),
 			MaxRequestBytes:   o.ModelProxy.MaxRequestBytes,
-			WatchBufferEvents: clampInt32(o.ModelProxy.WatchBufferEvents),
 			Listen:            o.ModelProxy.Listen,
 			AllowedPaths:      o.ModelProxy.AllowedPaths,
 		},

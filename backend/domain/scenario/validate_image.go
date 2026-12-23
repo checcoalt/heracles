@@ -8,69 +8,6 @@ import (
 	"heracles/backend/schema"
 )
 
-// toCatalog validates a raw catalog (unique non-empty ids and labels, at
-// least one package per category) and flattens it into PackageCatalog.Entries
-// tagged by category and ecosystem; a nil receiver maps to nil.
-func (rc *rawPackageCatalog) toCatalog() (*schema.PackageCatalog, error) {
-	if rc == nil {
-		return nil, nil
-	}
-	seen := make(map[string]struct{}, len(rc.Categories))
-	cats := make([]schema.PackageCategory, len(rc.Categories))
-	var entries []schema.PackageEntry
-	for i, c := range rc.Categories {
-		if c.ID == "" {
-			return nil, fmt.Errorf("package_catalog category %d: id is required", i)
-		}
-		if _, dup := seen[c.ID]; dup {
-			return nil, fmt.Errorf("package_catalog: duplicate category id %q", c.ID)
-		}
-		seen[c.ID] = struct{}{}
-		if c.Label == "" {
-			return nil, fmt.Errorf("package_catalog category %q: label is required", c.ID)
-		}
-		if len(c.Apt) == 0 && len(c.Pip) == 0 {
-			return nil, fmt.Errorf("package_catalog category %q: at least one apt or pip package is required", c.ID)
-		}
-		cats[i] = schema.PackageCategory{ID: c.ID, Label: c.Label}
-		added, err := toPackageEntries(c.ID, schema.PackageEcosystemApt, c.Apt)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, added...)
-		added, err = toPackageEntries(c.ID, schema.PackageEcosystemPip, c.Pip)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, added...)
-	}
-	return &schema.PackageCatalog{Version: rc.Version, Categories: cats, Entries: entries}, nil
-}
-
-// toPackageEntries validates and maps one category's raw apt or pip list
-// (ecosystem picks which) into domain entries tagged by categoryID/ecosystem.
-func toPackageEntries(categoryID string, ecosystem schema.PackageEcosystem, raw []rawPackageEntry) ([]schema.PackageEntry, error) {
-	entries := make([]schema.PackageEntry, len(raw))
-	for i, e := range raw {
-		if e.Name == "" {
-			return nil, fmt.Errorf("package_catalog category %q: %s entry %d: name is required", categoryID, ecosystem, i)
-		}
-		for _, c := range e.RequiresCap {
-			if !c.Valid() {
-				return nil, fmt.Errorf("package_catalog category %q: %s entry %q: requires_cap: %q is not a known Linux capability", categoryID, ecosystem, e.Name, c)
-			}
-		}
-		entries[i] = schema.PackageEntry{
-			Name:        e.Name,
-			Category:    categoryID,
-			Ecosystem:   ecosystem,
-			Default:     e.Default,
-			RequiresCap: e.RequiresCap,
-		}
-	}
-	return entries, nil
-}
-
 // validate checks that exactly one image source is set and validates it; a
 // nil receiver (no image) yields nil.
 func (ri *rawImage) validate() (*schema.ImageSource, error) {

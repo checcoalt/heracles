@@ -252,7 +252,7 @@ func TestToProtoConfigMapsTheRemainingSections(t *testing.T) {
 			ModelProxy: config.ModelProxy{
 				Enabled: true, Listen: "0.0.0.0:11434",
 				ReadHeaderTimeout: 66 * time.Second, ReadTimeout: 67 * time.Second, IdleTimeout: 68 * time.Second,
-				AllowedPaths: []string{"/v1/chat/completions"}, FailoverErrors: 22, MaxRequestBytes: 1034, WatchBufferEvents: 35,
+				AllowedPaths: []string{"/v1/chat/completions"}, FailoverErrors: 22, MaxRequestBytes: 1034,
 			},
 		},
 	}
@@ -318,7 +318,7 @@ func TestToProtoConfigMapsTheRemainingSections(t *testing.T) {
 	if o.GetChunkBytes() != 1031 || o.GetMaxRunBytes() != 1032 || o.GetSignalSampleInterval() != "65ms" ||
 		o.GetActorWorkspace() != "/workspace" || o.GetMediaQueueRecords() != 18 || !mp.GetEnabled() ||
 		mp.GetReadHeaderTimeout() != "1m6s" || mp.GetReadTimeout() != "1m7s" ||
-		mp.GetIdleTimeout() != "1m8s" || mp.GetFailoverErrors() != 22 || mp.GetMaxRequestBytes() != 1034 || mp.GetWatchBufferEvents() != 35 {
+		mp.GetIdleTimeout() != "1m8s" || mp.GetFailoverErrors() != 22 || mp.GetMaxRequestBytes() != 1034 {
 		t.Errorf("Observer = %v", o)
 	}
 	// The keys bounding what the host exposes cross the wire like any other.

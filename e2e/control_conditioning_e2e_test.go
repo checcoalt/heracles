@@ -48,11 +48,6 @@ func TestControlConditionLinkEndToEnd(t *testing.T) {
 	})
 	runID := currentRunID(t, srv, id)
 
-	// The link is wired; the backend's output tells why when it is not
-	if _, err := srv.Control.LinkDiagnostics(ctx, connect.NewRequest(&heraclesv1.LinkDiagnosticsRequest{ScenarioId: id, Node: nodeA, Iface: iface})); err != nil {
-		t.Fatalf("LinkDiagnostics: %v", err)
-	}
-
 	// a pings b while its direction drops everything, then without the loss
 	ipA := net.ParseIP(strings.SplitN(addrA, "/", 2)[0]).To4()
 	peerIP := strings.SplitN(addrB, "/", 2)[0]

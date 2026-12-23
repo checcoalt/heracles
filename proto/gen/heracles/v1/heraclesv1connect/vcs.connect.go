@@ -10,7 +10,7 @@
 // base repository, push, and open a pull request. Local operations work
 // offline. There is no merge, rebase, force push, or reset of any kind.
 //
-// Remote operations (InspectRemoteRepository through ReconcilePush, and
+// Remote operations (InspectRemoteRepository through Push, and
 // the pull request methods) run under the GitHub authorization of the
 // calling browser session: they need the heracles_session cookie
 // (github.proto), and those that change local or remote state also the
@@ -131,9 +131,6 @@ const (
 	// VersionControlServicePushProcedure is the fully-qualified name of the VersionControlService's
 	// Push RPC.
 	VersionControlServicePushProcedure = "/heracles.v1.VersionControlService/Push"
-	// VersionControlServiceReconcilePushProcedure is the fully-qualified name of the
-	// VersionControlService's ReconcilePush RPC.
-	VersionControlServiceReconcilePushProcedure = "/heracles.v1.VersionControlService/ReconcilePush"
 	// VersionControlServicePullProcedure is the fully-qualified name of the VersionControlService's
 	// Pull RPC.
 	VersionControlServicePullProcedure = "/heracles.v1.VersionControlService/Pull"
@@ -146,21 +143,12 @@ const (
 	// VersionControlServiceCreateGitHubPullRequestProcedure is the fully-qualified name of the
 	// VersionControlService's CreateGitHubPullRequest RPC.
 	VersionControlServiceCreateGitHubPullRequestProcedure = "/heracles.v1.VersionControlService/CreateGitHubPullRequest"
-	// VersionControlServiceReconcileGitHubPullRequestProcedure is the fully-qualified name of the
-	// VersionControlService's ReconcileGitHubPullRequest RPC.
-	VersionControlServiceReconcileGitHubPullRequestProcedure = "/heracles.v1.VersionControlService/ReconcileGitHubPullRequest"
 	// VersionControlServiceInspectRemovalProcedure is the fully-qualified name of the
 	// VersionControlService's InspectRemoval RPC.
 	VersionControlServiceInspectRemovalProcedure = "/heracles.v1.VersionControlService/InspectRemoval"
 	// VersionControlServiceUnlinkScenarioProcedure is the fully-qualified name of the
 	// VersionControlService's UnlinkScenario RPC.
 	VersionControlServiceUnlinkScenarioProcedure = "/heracles.v1.VersionControlService/UnlinkScenario"
-	// VersionControlServiceListRecoveriesProcedure is the fully-qualified name of the
-	// VersionControlService's ListRecoveries RPC.
-	VersionControlServiceListRecoveriesProcedure = "/heracles.v1.VersionControlService/ListRecoveries"
-	// VersionControlServiceRestoreRecoveryProcedure is the fully-qualified name of the
-	// VersionControlService's RestoreRecovery RPC.
-	VersionControlServiceRestoreRecoveryProcedure = "/heracles.v1.VersionControlService/RestoreRecovery"
 )
 
 // VersionControlServiceClient is a client for the heracles.v1.VersionControlService service.
@@ -305,11 +293,6 @@ type VersionControlServiceClient interface {
 	// have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
 	// a merge, rebase, or reset. Session and CSRF.
 	Push(context.Context, *connect.Request[v1.PushRequest]) (*connect.Response[v1.PushResponse], error)
-	// ReconcilePush is deprecated and answers UNIMPLEMENTED: an uncertain push
-	// is settled by the next PreviewPush.
-	//
-	// Deprecated: do not use.
-	ReconcilePush(context.Context, *connect.Request[v1.ReconcilePushRequest]) (*connect.Response[v1.PushResponse], error)
 	// Pull fast-forwards the selected branch to the publication repository's
 	// copy of it as last fetched. Requires the remote-tracking commit the client
 	// saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
@@ -339,11 +322,6 @@ type VersionControlServiceClient interface {
 	// is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
 	// by the backend. Session and CSRF.
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
-	// ReconcileGitHubPullRequest is deprecated and answers UNIMPLEMENTED: an
-	// uncertain creation is settled by the next CreateGitHubPullRequest.
-	//
-	// Deprecated: do not use.
-	ReconcileGitHubPullRequest(context.Context, *connect.Request[v1.ReconcileGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
 	// this installation holds, the remote state and its reliability, remote
@@ -353,16 +331,6 @@ type VersionControlServiceClient interface {
 	// UnlinkScenario removes a scenario's Git storage for good, keeping its
 	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
 	UnlinkScenario(context.Context, *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error)
-	// ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
-	// deleted scenarios.
-	//
-	// Deprecated: do not use.
-	ListRecoveries(context.Context, *connect.Request[v1.ListRecoveriesRequest]) (*connect.Response[v1.ListRecoveriesResponse], error)
-	// RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
-	// brings a deleted scenario back.
-	//
-	// Deprecated: do not use.
-	RestoreRecovery(context.Context, *connect.Request[v1.RestoreRecoveryRequest]) (*connect.Response[v1.RestoreRecoveryResponse], error)
 }
 
 // NewVersionControlServiceClient constructs a client for the heracles.v1.VersionControlService
@@ -496,12 +464,6 @@ func NewVersionControlServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(versionControlServiceMethods.ByName("Push")),
 			connect.WithClientOptions(opts...),
 		),
-		reconcilePush: connect.NewClient[v1.ReconcilePushRequest, v1.PushResponse](
-			httpClient,
-			baseURL+VersionControlServiceReconcilePushProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("ReconcilePush")),
-			connect.WithClientOptions(opts...),
-		),
 		pull: connect.NewClient[v1.PullRequest, v1.UpdateResponse](
 			httpClient,
 			baseURL+VersionControlServicePullProcedure,
@@ -526,12 +488,6 @@ func NewVersionControlServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(versionControlServiceMethods.ByName("CreateGitHubPullRequest")),
 			connect.WithClientOptions(opts...),
 		),
-		reconcileGitHubPullRequest: connect.NewClient[v1.ReconcileGitHubPullRequestRequest, v1.GitHubPullRequestResult](
-			httpClient,
-			baseURL+VersionControlServiceReconcileGitHubPullRequestProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("ReconcileGitHubPullRequest")),
-			connect.WithClientOptions(opts...),
-		),
 		inspectRemoval: connect.NewClient[v1.InspectRemovalRequest, v1.RemovalReport](
 			httpClient,
 			baseURL+VersionControlServiceInspectRemovalProcedure,
@@ -544,53 +500,37 @@ func NewVersionControlServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(versionControlServiceMethods.ByName("UnlinkScenario")),
 			connect.WithClientOptions(opts...),
 		),
-		listRecoveries: connect.NewClient[v1.ListRecoveriesRequest, v1.ListRecoveriesResponse](
-			httpClient,
-			baseURL+VersionControlServiceListRecoveriesProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("ListRecoveries")),
-			connect.WithClientOptions(opts...),
-		),
-		restoreRecovery: connect.NewClient[v1.RestoreRecoveryRequest, v1.RestoreRecoveryResponse](
-			httpClient,
-			baseURL+VersionControlServiceRestoreRecoveryProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("RestoreRecovery")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
 // versionControlServiceClient implements VersionControlServiceClient.
 type versionControlServiceClient struct {
-	inspectRepository          *connect.Client[v1.InspectRepositoryRequest, v1.InspectRepositoryResponse]
-	listRepositoryScenarios    *connect.Client[v1.ListRepositoryScenariosRequest, v1.ListRepositoryScenariosResponse]
-	importScenario             *connect.Client[v1.ImportScenarioRequest, v1.ImportScenarioResponse]
-	linkScenario               *connect.Client[v1.LinkScenarioRequest, v1.LinkScenarioResponse]
-	getStatus                  *connect.Client[v1.GetStatusRequest, v1.VersionControlStatus]
-	diffFile                   *connect.Client[v1.DiffFileRequest, v1.DiffFileResponse]
-	listBranches               *connect.Client[v1.ListBranchesRequest, v1.ListBranchesResponse]
-	getHistory                 *connect.Client[v1.GetHistoryRequest, v1.GetHistoryResponse]
-	createBranch               *connect.Client[v1.CreateBranchRequest, v1.BranchResponse]
-	switchBranch               *connect.Client[v1.SwitchBranchRequest, v1.BranchResponse]
-	prepareCommit              *connect.Client[v1.PrepareCommitRequest, v1.Preparation]
-	commit                     *connect.Client[v1.CommitRequest, v1.CommitResponse]
-	inspectRemoteRepository    *connect.Client[v1.InspectRemoteRepositoryRequest, v1.RemoteRepositoryInfo]
-	listRemoteScenarios        *connect.Client[v1.ListRemoteScenariosRequest, v1.ListRemoteScenariosResponse]
-	importRemoteScenario       *connect.Client[v1.ImportRemoteScenarioRequest, v1.ImportScenarioResponse]
-	linkRemoteScenario         *connect.Client[v1.LinkRemoteScenarioRequest, v1.LinkScenarioResponse]
-	setPublication             *connect.Client[v1.SetPublicationRequest, v1.SetPublicationResponse]
-	fetchRemote                *connect.Client[v1.FetchRemoteRequest, v1.VersionControlStatus]
-	previewPush                *connect.Client[v1.PreviewPushRequest, v1.PushPreview]
-	push                       *connect.Client[v1.PushRequest, v1.PushResponse]
-	reconcilePush              *connect.Client[v1.ReconcilePushRequest, v1.PushResponse]
-	pull                       *connect.Client[v1.PullRequest, v1.UpdateResponse]
-	updateFromBase             *connect.Client[v1.UpdateFromBaseRequest, v1.UpdateResponse]
-	previewGitHubPullRequest   *connect.Client[v1.PreviewGitHubPullRequestRequest, v1.GitHubPullRequestPreview]
-	createGitHubPullRequest    *connect.Client[v1.CreateGitHubPullRequestRequest, v1.GitHubPullRequestResult]
-	reconcileGitHubPullRequest *connect.Client[v1.ReconcileGitHubPullRequestRequest, v1.GitHubPullRequestResult]
-	inspectRemoval             *connect.Client[v1.InspectRemovalRequest, v1.RemovalReport]
-	unlinkScenario             *connect.Client[v1.UnlinkScenarioRequest, v1.UnlinkScenarioResponse]
-	listRecoveries             *connect.Client[v1.ListRecoveriesRequest, v1.ListRecoveriesResponse]
-	restoreRecovery            *connect.Client[v1.RestoreRecoveryRequest, v1.RestoreRecoveryResponse]
+	inspectRepository        *connect.Client[v1.InspectRepositoryRequest, v1.InspectRepositoryResponse]
+	listRepositoryScenarios  *connect.Client[v1.ListRepositoryScenariosRequest, v1.ListRepositoryScenariosResponse]
+	importScenario           *connect.Client[v1.ImportScenarioRequest, v1.ImportScenarioResponse]
+	linkScenario             *connect.Client[v1.LinkScenarioRequest, v1.LinkScenarioResponse]
+	getStatus                *connect.Client[v1.GetStatusRequest, v1.VersionControlStatus]
+	diffFile                 *connect.Client[v1.DiffFileRequest, v1.DiffFileResponse]
+	listBranches             *connect.Client[v1.ListBranchesRequest, v1.ListBranchesResponse]
+	getHistory               *connect.Client[v1.GetHistoryRequest, v1.GetHistoryResponse]
+	createBranch             *connect.Client[v1.CreateBranchRequest, v1.BranchResponse]
+	switchBranch             *connect.Client[v1.SwitchBranchRequest, v1.BranchResponse]
+	prepareCommit            *connect.Client[v1.PrepareCommitRequest, v1.Preparation]
+	commit                   *connect.Client[v1.CommitRequest, v1.CommitResponse]
+	inspectRemoteRepository  *connect.Client[v1.InspectRemoteRepositoryRequest, v1.RemoteRepositoryInfo]
+	listRemoteScenarios      *connect.Client[v1.ListRemoteScenariosRequest, v1.ListRemoteScenariosResponse]
+	importRemoteScenario     *connect.Client[v1.ImportRemoteScenarioRequest, v1.ImportScenarioResponse]
+	linkRemoteScenario       *connect.Client[v1.LinkRemoteScenarioRequest, v1.LinkScenarioResponse]
+	setPublication           *connect.Client[v1.SetPublicationRequest, v1.SetPublicationResponse]
+	fetchRemote              *connect.Client[v1.FetchRemoteRequest, v1.VersionControlStatus]
+	previewPush              *connect.Client[v1.PreviewPushRequest, v1.PushPreview]
+	push                     *connect.Client[v1.PushRequest, v1.PushResponse]
+	pull                     *connect.Client[v1.PullRequest, v1.UpdateResponse]
+	updateFromBase           *connect.Client[v1.UpdateFromBaseRequest, v1.UpdateResponse]
+	previewGitHubPullRequest *connect.Client[v1.PreviewGitHubPullRequestRequest, v1.GitHubPullRequestPreview]
+	createGitHubPullRequest  *connect.Client[v1.CreateGitHubPullRequestRequest, v1.GitHubPullRequestResult]
+	inspectRemoval           *connect.Client[v1.InspectRemovalRequest, v1.RemovalReport]
+	unlinkScenario           *connect.Client[v1.UnlinkScenarioRequest, v1.UnlinkScenarioResponse]
 }
 
 // InspectRepository calls heracles.v1.VersionControlService.InspectRepository.
@@ -693,13 +633,6 @@ func (c *versionControlServiceClient) Push(ctx context.Context, req *connect.Req
 	return c.push.CallUnary(ctx, req)
 }
 
-// ReconcilePush calls heracles.v1.VersionControlService.ReconcilePush.
-//
-// Deprecated: do not use.
-func (c *versionControlServiceClient) ReconcilePush(ctx context.Context, req *connect.Request[v1.ReconcilePushRequest]) (*connect.Response[v1.PushResponse], error) {
-	return c.reconcilePush.CallUnary(ctx, req)
-}
-
 // Pull calls heracles.v1.VersionControlService.Pull.
 func (c *versionControlServiceClient) Pull(ctx context.Context, req *connect.Request[v1.PullRequest]) (*connect.Response[v1.UpdateResponse], error) {
 	return c.pull.CallUnary(ctx, req)
@@ -720,13 +653,6 @@ func (c *versionControlServiceClient) CreateGitHubPullRequest(ctx context.Contex
 	return c.createGitHubPullRequest.CallUnary(ctx, req)
 }
 
-// ReconcileGitHubPullRequest calls heracles.v1.VersionControlService.ReconcileGitHubPullRequest.
-//
-// Deprecated: do not use.
-func (c *versionControlServiceClient) ReconcileGitHubPullRequest(ctx context.Context, req *connect.Request[v1.ReconcileGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error) {
-	return c.reconcileGitHubPullRequest.CallUnary(ctx, req)
-}
-
 // InspectRemoval calls heracles.v1.VersionControlService.InspectRemoval.
 func (c *versionControlServiceClient) InspectRemoval(ctx context.Context, req *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error) {
 	return c.inspectRemoval.CallUnary(ctx, req)
@@ -735,20 +661,6 @@ func (c *versionControlServiceClient) InspectRemoval(ctx context.Context, req *c
 // UnlinkScenario calls heracles.v1.VersionControlService.UnlinkScenario.
 func (c *versionControlServiceClient) UnlinkScenario(ctx context.Context, req *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error) {
 	return c.unlinkScenario.CallUnary(ctx, req)
-}
-
-// ListRecoveries calls heracles.v1.VersionControlService.ListRecoveries.
-//
-// Deprecated: do not use.
-func (c *versionControlServiceClient) ListRecoveries(ctx context.Context, req *connect.Request[v1.ListRecoveriesRequest]) (*connect.Response[v1.ListRecoveriesResponse], error) {
-	return c.listRecoveries.CallUnary(ctx, req)
-}
-
-// RestoreRecovery calls heracles.v1.VersionControlService.RestoreRecovery.
-//
-// Deprecated: do not use.
-func (c *versionControlServiceClient) RestoreRecovery(ctx context.Context, req *connect.Request[v1.RestoreRecoveryRequest]) (*connect.Response[v1.RestoreRecoveryResponse], error) {
-	return c.restoreRecovery.CallUnary(ctx, req)
 }
 
 // VersionControlServiceHandler is an implementation of the heracles.v1.VersionControlService
@@ -894,11 +806,6 @@ type VersionControlServiceHandler interface {
 	// have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
 	// a merge, rebase, or reset. Session and CSRF.
 	Push(context.Context, *connect.Request[v1.PushRequest]) (*connect.Response[v1.PushResponse], error)
-	// ReconcilePush is deprecated and answers UNIMPLEMENTED: an uncertain push
-	// is settled by the next PreviewPush.
-	//
-	// Deprecated: do not use.
-	ReconcilePush(context.Context, *connect.Request[v1.ReconcilePushRequest]) (*connect.Response[v1.PushResponse], error)
 	// Pull fast-forwards the selected branch to the publication repository's
 	// copy of it as last fetched. Requires the remote-tracking commit the client
 	// saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
@@ -928,11 +835,6 @@ type VersionControlServiceHandler interface {
 	// is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
 	// by the backend. Session and CSRF.
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
-	// ReconcileGitHubPullRequest is deprecated and answers UNIMPLEMENTED: an
-	// uncertain creation is settled by the next CreateGitHubPullRequest.
-	//
-	// Deprecated: do not use.
-	ReconcileGitHubPullRequest(context.Context, *connect.Request[v1.ReconcileGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
 	// this installation holds, the remote state and its reliability, remote
@@ -942,16 +844,6 @@ type VersionControlServiceHandler interface {
 	// UnlinkScenario removes a scenario's Git storage for good, keeping its
 	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
 	UnlinkScenario(context.Context, *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error)
-	// ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
-	// deleted scenarios.
-	//
-	// Deprecated: do not use.
-	ListRecoveries(context.Context, *connect.Request[v1.ListRecoveriesRequest]) (*connect.Response[v1.ListRecoveriesResponse], error)
-	// RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
-	// brings a deleted scenario back.
-	//
-	// Deprecated: do not use.
-	RestoreRecovery(context.Context, *connect.Request[v1.RestoreRecoveryRequest]) (*connect.Response[v1.RestoreRecoveryResponse], error)
 }
 
 // NewVersionControlServiceHandler builds an HTTP handler from the service implementation. It
@@ -1081,12 +973,6 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 		connect.WithSchema(versionControlServiceMethods.ByName("Push")),
 		connect.WithHandlerOptions(opts...),
 	)
-	versionControlServiceReconcilePushHandler := connect.NewUnaryHandler(
-		VersionControlServiceReconcilePushProcedure,
-		svc.ReconcilePush,
-		connect.WithSchema(versionControlServiceMethods.ByName("ReconcilePush")),
-		connect.WithHandlerOptions(opts...),
-	)
 	versionControlServicePullHandler := connect.NewUnaryHandler(
 		VersionControlServicePullProcedure,
 		svc.Pull,
@@ -1111,12 +997,6 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 		connect.WithSchema(versionControlServiceMethods.ByName("CreateGitHubPullRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	versionControlServiceReconcileGitHubPullRequestHandler := connect.NewUnaryHandler(
-		VersionControlServiceReconcileGitHubPullRequestProcedure,
-		svc.ReconcileGitHubPullRequest,
-		connect.WithSchema(versionControlServiceMethods.ByName("ReconcileGitHubPullRequest")),
-		connect.WithHandlerOptions(opts...),
-	)
 	versionControlServiceInspectRemovalHandler := connect.NewUnaryHandler(
 		VersionControlServiceInspectRemovalProcedure,
 		svc.InspectRemoval,
@@ -1127,18 +1007,6 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 		VersionControlServiceUnlinkScenarioProcedure,
 		svc.UnlinkScenario,
 		connect.WithSchema(versionControlServiceMethods.ByName("UnlinkScenario")),
-		connect.WithHandlerOptions(opts...),
-	)
-	versionControlServiceListRecoveriesHandler := connect.NewUnaryHandler(
-		VersionControlServiceListRecoveriesProcedure,
-		svc.ListRecoveries,
-		connect.WithSchema(versionControlServiceMethods.ByName("ListRecoveries")),
-		connect.WithHandlerOptions(opts...),
-	)
-	versionControlServiceRestoreRecoveryHandler := connect.NewUnaryHandler(
-		VersionControlServiceRestoreRecoveryProcedure,
-		svc.RestoreRecovery,
-		connect.WithSchema(versionControlServiceMethods.ByName("RestoreRecovery")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/heracles.v1.VersionControlService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1183,8 +1051,6 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 			versionControlServicePreviewPushHandler.ServeHTTP(w, r)
 		case VersionControlServicePushProcedure:
 			versionControlServicePushHandler.ServeHTTP(w, r)
-		case VersionControlServiceReconcilePushProcedure:
-			versionControlServiceReconcilePushHandler.ServeHTTP(w, r)
 		case VersionControlServicePullProcedure:
 			versionControlServicePullHandler.ServeHTTP(w, r)
 		case VersionControlServiceUpdateFromBaseProcedure:
@@ -1193,16 +1059,10 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 			versionControlServicePreviewGitHubPullRequestHandler.ServeHTTP(w, r)
 		case VersionControlServiceCreateGitHubPullRequestProcedure:
 			versionControlServiceCreateGitHubPullRequestHandler.ServeHTTP(w, r)
-		case VersionControlServiceReconcileGitHubPullRequestProcedure:
-			versionControlServiceReconcileGitHubPullRequestHandler.ServeHTTP(w, r)
 		case VersionControlServiceInspectRemovalProcedure:
 			versionControlServiceInspectRemovalHandler.ServeHTTP(w, r)
 		case VersionControlServiceUnlinkScenarioProcedure:
 			versionControlServiceUnlinkScenarioHandler.ServeHTTP(w, r)
-		case VersionControlServiceListRecoveriesProcedure:
-			versionControlServiceListRecoveriesHandler.ServeHTTP(w, r)
-		case VersionControlServiceRestoreRecoveryProcedure:
-			versionControlServiceRestoreRecoveryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1292,10 +1152,6 @@ func (UnimplementedVersionControlServiceHandler) Push(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.Push is not implemented"))
 }
 
-func (UnimplementedVersionControlServiceHandler) ReconcilePush(context.Context, *connect.Request[v1.ReconcilePushRequest]) (*connect.Response[v1.PushResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.ReconcilePush is not implemented"))
-}
-
 func (UnimplementedVersionControlServiceHandler) Pull(context.Context, *connect.Request[v1.PullRequest]) (*connect.Response[v1.UpdateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.Pull is not implemented"))
 }
@@ -1312,22 +1168,10 @@ func (UnimplementedVersionControlServiceHandler) CreateGitHubPullRequest(context
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.CreateGitHubPullRequest is not implemented"))
 }
 
-func (UnimplementedVersionControlServiceHandler) ReconcileGitHubPullRequest(context.Context, *connect.Request[v1.ReconcileGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.ReconcileGitHubPullRequest is not implemented"))
-}
-
 func (UnimplementedVersionControlServiceHandler) InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.InspectRemoval is not implemented"))
 }
 
 func (UnimplementedVersionControlServiceHandler) UnlinkScenario(context.Context, *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.UnlinkScenario is not implemented"))
-}
-
-func (UnimplementedVersionControlServiceHandler) ListRecoveries(context.Context, *connect.Request[v1.ListRecoveriesRequest]) (*connect.Response[v1.ListRecoveriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.ListRecoveries is not implemented"))
-}
-
-func (UnimplementedVersionControlServiceHandler) RestoreRecovery(context.Context, *connect.Request[v1.RestoreRecoveryRequest]) (*connect.Response[v1.RestoreRecoveryResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.RestoreRecovery is not implemented"))
 }

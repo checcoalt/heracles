@@ -60,10 +60,8 @@ type record struct {
 type recorder struct {
 	// runOf returns the run a scenario is recorded in, nil when it has none.
 	runOf func(scenario string) *observer.Run
-	// hub fans every recorded byte out to the live watchers.
-	hub *Hub
-	now func() time.Time
-	seq atomic.Uint64
+	now   func() time.Time
+	seq   atomic.Uint64
 	// indexMu serializes index appends, so lines never interleave.
 	indexMu sync.Mutex
 }
@@ -74,7 +72,6 @@ type exchange struct {
 	rec *recorder
 	run *observer.Run
 	dir string
-	key watchKey
 
 	mu       sync.Mutex
 	meta     record
@@ -86,8 +83,8 @@ type exchange struct {
 
 // open starts recording one exchange of c with provider: it finds the open
 // run of c's scenario, creates c's directory and the request body file there,
-// stamps the exchange's id and announces it to the live watchers. It fails
-// when the scenario has no open run or the files cannot be created.
+// and stamps the exchange's id. It fails when the scenario has no open run or
+// the files cannot be created.
 func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri string) (*exchange, error) {
 	run := r.runOf(c.Scenario)
 	if run == nil {
@@ -97,24 +94,15 @@ func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri str
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return nil, fmt.Errorf("modelproxy: create record dir: %w", err)
 	}
-	key := watchKey{run: run, node: c.Node}
-	var ex *exchange
-	// Stamp under the hub's lock, so watchers see starts in id order
-	err := r.hub.begin(key, func() (record, error) {
-		started := r.now().UTC()
-		id := fmt.Sprintf("%s-%06d", started.Format(idTimeLayout), r.seq.Add(1))
-		reqFile, err := createBodyFile(dir, id+requestSuffix)
-		if err != nil {
-			return record{}, err
-		}
-		ex = &exchange{rec: r, run: run, dir: dir, key: key, reqFile: reqFile, meta: record{
-			ID: id, Scenario: c.Scenario, Node: c.Node, Provider: provider, Method: method, URI: uri, Started: started,
-		}}
-		return ex.meta, nil
-	})
+	started := r.now().UTC()
+	id := fmt.Sprintf("%s-%06d", started.Format(idTimeLayout), r.seq.Add(1))
+	reqFile, err := createBodyFile(dir, id+requestSuffix)
 	if err != nil {
 		return nil, err
 	}
+	ex := &exchange{rec: r, run: run, dir: dir, reqFile: reqFile, meta: record{
+		ID: id, Scenario: c.Scenario, Node: c.Node, Provider: provider, Method: method, URI: uri, Started: started,
+	}}
 	logging.Trace(ctx, nil, "model call record opened", "run", run.ID, "id", ex.meta.ID, "provider", provider, "uri", uri)
 	return ex, nil
 }
@@ -122,7 +110,7 @@ func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri str
 // teeRequest wraps the request body so every byte forwarded upstream is
 // first written to the request file.
 func (e *exchange) teeRequest(body io.ReadCloser) io.ReadCloser {
-	return &teeBody{src: body, ex: e, file: e.reqFile, count: &e.meta.RequestBytes, kind: RequestBytes}
+	return &teeBody{src: body, ex: e, file: e.reqFile, count: &e.meta.RequestBytes}
 }
 
 // teeResponse records the upstream status and content type, creates the
@@ -141,9 +129,8 @@ func (e *exchange) teeResponse(ctx context.Context, status int, contentType stri
 	e.meta.Status = status
 	e.meta.ResponseContentType = contentType
 	e.mu.Unlock()
-	e.rec.hub.publish(e.key, Event{Kind: ResponseStarted, ID: e.meta.ID, Status: status, ContentType: contentType})
 	logging.Trace(ctx, nil, "model call response recording", "id", e.meta.ID, "status", status)
-	return &teeBody{src: body, ex: e, file: f, count: &e.meta.ResponseBytes, kind: ResponseBytes}, nil
+	return &teeBody{src: body, ex: e, file: f, count: &e.meta.ResponseBytes}, nil
 }
 
 // fail keeps err as the exchange's error unless an earlier one is recorded.
@@ -173,9 +160,9 @@ func (e *exchange) recordBroken() bool {
 	return e.broken
 }
 
-// close closes the body files, appends the exchange's record to the node's
-// index and announces its end to the live watchers. A body read arriving
-// after close fails on the closed file instead of relaying unrecorded bytes.
+// close closes the body files and appends the exchange's record to the node's
+// index. A body read arriving after close fails on the closed file instead of
+// relaying unrecorded bytes.
 func (e *exchange) close(ctx context.Context) error {
 	e.mu.Lock()
 	e.meta.Finished = e.rec.now().UTC()
@@ -185,8 +172,6 @@ func (e *exchange) close(ctx context.Context) error {
 	}
 	meta := e.meta
 	e.mu.Unlock()
-	// Watchers learn of the end whatever happens to the index line
-	defer e.rec.hub.finish(e.key, meta)
 	errs = append(errs, e.rec.appendIndex(e.run, e.dir, meta))
 	logging.Trace(ctx, nil, "model call recorded", "id", meta.ID, "status", meta.Status, "request_bytes", meta.RequestBytes, "response_bytes", meta.ResponseBytes)
 	return errors.Join(errs...)
@@ -231,8 +216,6 @@ type teeBody struct {
 	ex    *exchange
 	file  *os.File
 	count *int64
-	// kind is the watcher event the recorded bytes are published as.
-	kind EventKind
 }
 
 // Read reads from src and records what it read. Bytes it cannot record are
@@ -251,8 +234,8 @@ func (t *teeBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// record writes data to the body file within the run's budget, counts it
-// and publishes it to the watchers. A failure breaks the exchange's record.
+// record writes data to the body file within the run's budget and counts it.
+// A failure breaks the exchange's record.
 func (t *teeBody) record(data []byte) error {
 	t.ex.mu.Lock()
 	defer t.ex.mu.Unlock()
@@ -266,7 +249,6 @@ func (t *teeBody) record(data []byte) error {
 		return err
 	}
 	*t.count += int64(len(data))
-	t.ex.rec.hub.publish(t.ex.key, Event{Kind: t.kind, ID: t.ex.meta.ID, Data: data})
 	return nil
 }
 

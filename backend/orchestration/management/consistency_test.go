@@ -350,7 +350,6 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 		"Delete":         func() error { err := o.Delete(ctx, "demo", "any", "", ""); return err },
 		"UpdateMetadata": func() error { _, err := o.UpdateMetadata(ctx, "demo", "any", "d", "i"); return err },
 		"ListNodeTypes":  func() error { _, err := o.ListNodeTypes(ctx, ""); return err },
-		"WatchNodeTypes": func() error { _, err := o.WatchNodeTypes(ctx, ""); return err },
 		"CreateNodeType": func() error { return o.CreateNodeType(ctx, "my_box", node) },
 		"UpdateNodeType": func() error { _, err := o.UpdateNodeType(ctx, "my_box", "r1", node); return err },
 		"DeleteNodeType": func() error { return o.DeleteNodeType(ctx, "my_box", "r1") },
@@ -375,15 +374,14 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 			_, err := o.RenameScenarioFile(ctx, "demo", "any", "x.bin", "y.bin")
 			return err
 		},
-		"ListOpenPLCVariables": func() error { _, err := o.ListOpenPLCVariables(ctx, "demo", "x.zip"); return err },
-		"ListVMImages":         func() error { _, err := o.ListVMImages(ctx); return err },
-		"InspectVMImage":       func() error { _, err := o.InspectVMImage(ctx, "disk.qcow2", nil); return err },
-		"NodeVMImage":          func() error { _, err := o.NodeVMImage(ctx, "", "disk.qcow2"); return err },
-		"DeleteVMImage":        func() error { return o.DeleteVMImage(ctx, "disk.qcow2") },
-		"BeginUpload":          func() error { _, _, err := o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2"); return err },
-		"AppendUpload":         func() error { _, err := o.AppendUpload(ctx, "x", 0, nil); return err },
-		"CommitUpload":         func() error { return o.CommitUpload(ctx, "x") },
-		"AbortUpload":          func() error { return o.AbortUpload(ctx, "x") },
+		"ListVMImages":   func() error { _, err := o.ListVMImages(ctx); return err },
+		"InspectVMImage": func() error { _, err := o.InspectVMImage(ctx, "disk.qcow2", nil); return err },
+		"NodeVMImage":    func() error { _, err := o.NodeVMImage(ctx, "", "disk.qcow2"); return err },
+		"DeleteVMImage":  func() error { return o.DeleteVMImage(ctx, "disk.qcow2") },
+		"BeginUpload":    func() error { _, _, err := o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2"); return err },
+		"AppendUpload":   func() error { _, err := o.AppendUpload(ctx, "x", 0, nil); return err },
+		"CommitUpload":   func() error { return o.CommitUpload(ctx, "x") },
+		"AbortUpload":    func() error { return o.AbortUpload(ctx, "x") },
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, context.Canceled) {

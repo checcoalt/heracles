@@ -231,4 +231,3 @@ idle_timeout = "120s"
 allowed_paths = ["/chat/completions", "/completions", "/embeddings", "/models"]
 failover_errors = 3
 max_request_bytes = 8388608
-watch_buffer_events = 4096

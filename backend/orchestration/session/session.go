@@ -53,7 +53,7 @@ type Session struct {
 	hwMgr         *hardware.Manager
 	sigMgr        *signalloop.Manager
 	canMgr        *canbus.Manager
-	bus           *events.EventBus[events.Event]
+	bus           *events.EventBus
 	logger        *slog.Logger
 	deployLogFile io.Closer
 
@@ -135,7 +135,7 @@ type Config struct {
 	CANMedium   canbus.Medium
 	WifiMgr     *wifi.Manager
 	HardwareMgr *hardware.Manager
-	Bus         *events.EventBus[events.Event]
+	Bus         *events.EventBus
 	// Deployment configures the scenario's deployment manager; the session
 	// adds only its seed recorder.
 	Deployment    deployment.ManagerConfig

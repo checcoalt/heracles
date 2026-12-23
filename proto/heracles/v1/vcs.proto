@@ -10,7 +10,7 @@
 // base repository, push, and open a pull request. Local operations work
 // offline. There is no merge, rebase, force push, or reset of any kind.
 //
-// Remote operations (InspectRemoteRepository through ReconcilePush, and
+// Remote operations (InspectRemoteRepository through Push, and
 // the pull request methods) run under the GitHub authorization of the
 // calling browser session: they need the heracles_session cookie
 // (github.proto), and those that change local or remote state also the
@@ -185,11 +185,6 @@ service VersionControlService {
   // have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
   // a merge, rebase, or reset. Session and CSRF.
   rpc Push(PushRequest) returns (PushResponse);
-  // ReconcilePush is deprecated and answers UNIMPLEMENTED: an uncertain push
-  // is settled by the next PreviewPush.
-  rpc ReconcilePush(ReconcilePushRequest) returns (PushResponse) {
-    option deprecated = true;
-  }
   // Pull fast-forwards the selected branch to the publication repository's
   // copy of it as last fetched. Requires the remote-tracking commit the client
   // saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
@@ -219,11 +214,6 @@ service VersionControlService {
   // is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
   // by the backend. Session and CSRF.
   rpc CreateGitHubPullRequest(CreateGitHubPullRequestRequest) returns (GitHubPullRequestResult);
-  // ReconcileGitHubPullRequest is deprecated and answers UNIMPLEMENTED: an
-  // uncertain creation is settled by the next CreateGitHubPullRequest.
-  rpc ReconcileGitHubPullRequest(ReconcileGitHubPullRequestRequest) returns (GitHubPullRequestResult) {
-    option deprecated = true;
-  }
   // InspectRemoval reports what deleting or unlinking a scenario would put
   // at risk -- uncommitted changes, local branches with the commits only
   // this installation holds, the remote state and its reliability, remote
@@ -233,16 +223,6 @@ service VersionControlService {
   // UnlinkScenario removes a scenario's Git storage for good, keeping its
   // sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
   rpc UnlinkScenario(UnlinkScenarioRequest) returns (UnlinkScenarioResponse);
-  // ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
-  // deleted scenarios.
-  rpc ListRecoveries(ListRecoveriesRequest) returns (ListRecoveriesResponse) {
-    option deprecated = true;
-  }
-  // RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
-  // brings a deleted scenario back.
-  rpc RestoreRecovery(RestoreRecoveryRequest) returns (RestoreRecoveryResponse) {
-    option deprecated = true;
-  }
 }
 
 // InspectRepositoryRequest names a local repository, or nothing.
@@ -312,8 +292,6 @@ message ImportScenarioRequest {
 message ImportScenarioResponse {
   string revision = 1;
   Binding binding = 2;
-  // recovery is no longer sent: a replaced scenario moves to the trash.
-  string recovery = 3 [deprecated = true];
 }
 
 // LinkScenarioRequest names the repository an existing scenario is linked
@@ -459,18 +437,6 @@ message Comparison {
   string merge_base = 7;
 }
 
-// PendingPush is a push whose outcome is not recorded yet.
-message PendingPush {
-  string branch = 1;
-  // old_commit is the remote head the push started from, empty for a new
-  // branch; new_commit the commit pushed.
-  string old_commit = 2;
-  string new_commit = 3;
-  google.protobuf.Timestamp started_at = 4;
-  // uncertain is set once the push ended without a certain outcome.
-  bool uncertain = 5;
-}
-
 // RemoteStatus is the remote state at one revision.
 message RemoteStatus {
   // base_head is the base branch on the base repository as last fetched;
@@ -493,24 +459,6 @@ message RemoteStatus {
   // with base_head when that branch is not on the publication repository:
   // local_only is the commits not yet published.
   Comparison publication = 8;
-  // Fields 9 to 12 are not set: an uncertain push or creation leaves no
-  // record.
-  PendingPush pending = 9 [deprecated = true];
-  bool push_in_flight = 10 [deprecated = true];
-  PendingGitHubPullRequest pending_pull_request = 11 [deprecated = true];
-  bool pull_request_in_flight = 12 [deprecated = true];
-}
-
-// PendingGitHubPullRequest is a pull request creation awaiting its outcome.
-message PendingGitHubPullRequest {
-  string head_branch = 1;
-  string head_sha = 2;
-  string base_branch = 3;
-  string base_sha = 4;
-  string title = 5;
-  google.protobuf.Timestamp started_at = 6;
-  // uncertain: the creation ended without a certain outcome.
-  bool uncertain = 7;
 }
 
 // Commit describes one commit.
@@ -826,19 +774,11 @@ message PushRequest {
   string expected_remote_head = 4;
 }
 
-// ReconcilePushRequest names the scenario.
-message ReconcilePushRequest {
-  string scenario_id = 1;
-}
-
 // PushOutcome is how a push ended.
 enum PushOutcome {
   PUSH_OUTCOME_UNSPECIFIED = 0;
   // The remote branch has the commit.
   PUSH_OUTCOME_PUBLISHED = 1;
-  // Not sent: only ReconcilePush answered these.
-  PUSH_OUTCOME_NOT_PUBLISHED = 2 [deprecated = true];
-  PUSH_OUTCOME_NOTHING_PENDING = 3 [deprecated = true];
 }
 
 // PushResponse is a push's outcome and the status after.
@@ -980,8 +920,6 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_PUSH_REJECTED = 33;
   // The push may have been applied; verify it (UNAVAILABLE).
   VERSION_CONTROL_REASON_PUSH_UNCERTAIN = 34;
-  // Not sent: REMOTE_OPERATION_PENDING covers it.
-  VERSION_CONTROL_REASON_PUSH_PENDING = 35 [deprecated = true];
   // The histories diverged; merge outside Heracles (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_DIVERGED = 36;
   // The remote-tracking commit changed since it was read (ABORTED).
@@ -1009,8 +947,6 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE = 46;
   // The preview cannot show the whole proposal: open it on GitHub.
   VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE = 47;
-  // Not sent: REMOTE_OPERATION_PENDING covers it.
-  VERSION_CONTROL_REASON_PULL_REQUEST_PENDING = 48 [deprecated = true];
   // A creation may or may not have reached GitHub: verify it.
   VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN = 49;
   // GitHub refused the creation (its reasons in the message).
@@ -1022,12 +958,6 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 52;
   // The scenario changed since its removal summary: inspect again.
   VERSION_CONTROL_REASON_REMOVAL_STALE = 53;
-  // No longer sent.
-  VERSION_CONTROL_REASON_RECOVERY_FAILED = 54 [deprecated = true];
-  // No longer sent.
-  VERSION_CONTROL_REASON_RECOVERY_CORRUPT = 55 [deprecated = true];
-  // No longer sent.
-  VERSION_CONTROL_REASON_RECOVERY_NOT_FOUND = 56 [deprecated = true];
   // An editing session other than the caller's is open on the scenario, or
   // the caller's own reports unsaved work (editing.proto): nothing is
   // removed until that work is saved, its session closed, or -- for a
@@ -1123,8 +1053,6 @@ message GitHubPullRequestPreview {
   // open is the pair's open pull request, unset when none. others and
   // list_truncated are not set: only the open one is listed.
   GitHubPullRequest open = 17;
-  repeated GitHubPullRequest others = 18 [deprecated = true];
-  bool list_truncated = 19 [deprecated = true];
   // blocked is why a new pull request cannot be created from here,
   // UNSPECIFIED when it can.
   VersionControlReason blocked = 20;
@@ -1146,11 +1074,6 @@ message CreateGitHubPullRequestRequest {
   string body = 6;
 }
 
-// ReconcileGitHubPullRequestRequest names the scenario.
-message ReconcileGitHubPullRequestRequest {
-  string scenario_id = 1;
-}
-
 // GitHubPullRequestOutcome is how a creation ended.
 enum GitHubPullRequestOutcome {
   GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED = 0;
@@ -1158,9 +1081,6 @@ enum GitHubPullRequestOutcome {
   GIT_HUB_PULL_REQUEST_OUTCOME_CREATED = 1;
   // An open pull request of the pair already existed and is returned.
   GIT_HUB_PULL_REQUEST_OUTCOME_REUSED = 2;
-  // Not sent: only ReconcileGitHubPullRequest answered these.
-  GIT_HUB_PULL_REQUEST_OUTCOME_NOT_CREATED = 3 [deprecated = true];
-  GIT_HUB_PULL_REQUEST_OUTCOME_NOTHING_PENDING = 4 [deprecated = true];
 }
 
 // GitHubPullRequestResult is a creation's outcome.
@@ -1206,8 +1126,6 @@ message RemovalReport {
   // remote_pending: a push or a pull request being sent
   // refuses the removal.
   bool remote_pending = 6;
-  // recovery_dir is no longer sent.
-  string recovery_dir = 7 [deprecated = true];
   // token confirms this state to the removal; present for every scenario,
   // linked or not, since it covers the editing sessions too.
   string token = 8;
@@ -1229,42 +1147,4 @@ message UnlinkScenarioRequest {
 // UnlinkScenarioResponse is an unlink's outcome.
 message UnlinkScenarioResponse {
   string revision = 1;
-  // recovery is no longer sent.
-  string recovery = 2 [deprecated = true];
-}
-
-// ListRecoveriesRequest is empty.
-message ListRecoveriesRequest {}
-
-// Recovery describes one recovery archive.
-message Recovery {
-  string name = 1;
-  int64 size = 2;
-  string scenario = 3;
-  // reason is "delete" or "unlink".
-  string reason = 4;
-  google.protobuf.Timestamp created_at = 5;
-  string revision = 6;
-  repeated Branch branches = 7;
-  // damaged: the manifest cannot be read.
-  bool damaged = 8;
-}
-
-// ListRecoveriesResponse lists the recovery archives.
-message ListRecoveriesResponse {
-  repeated Recovery recoveries = 1;
-  // configured is false when no vcs.recovery_dir is set.
-  bool configured = 2;
-}
-
-// RestoreRecoveryRequest names the archive and the new scenario id.
-message RestoreRecoveryRequest {
-  string name = 1;
-  string scenario_id = 2;
-}
-
-// RestoreRecoveryResponse is the restored scenario.
-message RestoreRecoveryResponse {
-  string revision = 1;
-  Binding binding = 2;
 }

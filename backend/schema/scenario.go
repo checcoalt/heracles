@@ -68,57 +68,11 @@ type NodeLayout struct {
 	Interfaces []InterfaceLayout
 }
 
-// PackageCatalog is a buildable node type's suggested-package catalog: named
-// UI sections and the flat list of packages, each tagged with its section.
-type PackageCatalog struct {
-	Version    int
-	Categories []PackageCategory
-	Entries    []PackageEntry
-}
-
-// PackageCategory is one named UI section of a PackageCatalog.
-type PackageCategory struct {
-	ID    string
-	Label string
-}
-
-// PackageEcosystem is which package manager installs a PackageEntry.
-type PackageEcosystem string
-
-const (
-	// PackageEcosystemApt installs via apt.
-	PackageEcosystemApt PackageEcosystem = "apt"
-	// PackageEcosystemPip installs via pip.
-	PackageEcosystemPip PackageEcosystem = "pip"
-)
-
-// allPackageEcosystems lists every PackageEcosystem value.
-var allPackageEcosystems = []PackageEcosystem{PackageEcosystemApt, PackageEcosystemPip}
-
-// Valid reports whether e is one of the known package ecosystems.
-func (e PackageEcosystem) Valid() bool {
-	return slices.Contains(allPackageEcosystems, e)
-}
-
-// PackageEntry is one package a PackageCatalog offers as a toggle.
-type PackageEntry struct {
-	Name string
-	// Category is a PackageCategory.ID of the same catalog.
-	Category  string
-	Ecosystem PackageEcosystem
-	// Default selects the package when the node is first placed.
-	Default bool
-	// RequiresCap lists the capabilities the package needs at run time; the
-	// editor surfaces them, the framework never grants them on its own.
-	RequiresCap []Capability
-}
-
 // NodeType is one reusable node body in the shared library.
 type NodeType struct {
 	ID       string
 	Category string
 	Node     Node
-	Catalog  *PackageCatalog
 	// Revision is a digest of the type file's content: the expected
 	// revision an update of the type must name.
 	Revision string

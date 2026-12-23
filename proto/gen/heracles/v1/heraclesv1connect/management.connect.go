@@ -79,9 +79,6 @@ const (
 	// ManagementServicePutTopologyProcedure is the fully-qualified name of the ManagementService's
 	// PutTopology RPC.
 	ManagementServicePutTopologyProcedure = "/heracles.v1.ManagementService/PutTopology"
-	// ManagementServicePreviewNetworkScriptProcedure is the fully-qualified name of the
-	// ManagementService's PreviewNetworkScript RPC.
-	ManagementServicePreviewNetworkScriptProcedure = "/heracles.v1.ManagementService/PreviewNetworkScript"
 	// ManagementServiceDeleteProcedure is the fully-qualified name of the ManagementService's Delete
 	// RPC.
 	ManagementServiceDeleteProcedure = "/heracles.v1.ManagementService/Delete"
@@ -103,9 +100,6 @@ const (
 	// ManagementServiceListNodeTypesProcedure is the fully-qualified name of the ManagementService's
 	// ListNodeTypes RPC.
 	ManagementServiceListNodeTypesProcedure = "/heracles.v1.ManagementService/ListNodeTypes"
-	// ManagementServiceWatchNodeTypesProcedure is the fully-qualified name of the ManagementService's
-	// WatchNodeTypes RPC.
-	ManagementServiceWatchNodeTypesProcedure = "/heracles.v1.ManagementService/WatchNodeTypes"
 	// ManagementServiceCreateNodeTypeProcedure is the fully-qualified name of the ManagementService's
 	// CreateNodeType RPC.
 	ManagementServiceCreateNodeTypeProcedure = "/heracles.v1.ManagementService/CreateNodeType"
@@ -127,9 +121,6 @@ const (
 	// ManagementServicePutScenarioFileProcedure is the fully-qualified name of the ManagementService's
 	// PutScenarioFile RPC.
 	ManagementServicePutScenarioFileProcedure = "/heracles.v1.ManagementService/PutScenarioFile"
-	// ManagementServiceListOpenPlcVariablesProcedure is the fully-qualified name of the
-	// ManagementService's ListOpenPlcVariables RPC.
-	ManagementServiceListOpenPlcVariablesProcedure = "/heracles.v1.ManagementService/ListOpenPlcVariables"
 	// ManagementServiceListNodeSignalsProcedure is the fully-qualified name of the ManagementService's
 	// ListNodeSignals RPC.
 	ManagementServiceListNodeSignalsProcedure = "/heracles.v1.ManagementService/ListNodeSignals"
@@ -212,9 +203,6 @@ type ManagementServiceClient interface {
 	// the editing contract, not deploy readiness: a draft that Deploy would
 	// still refuse is saved.
 	PutTopology(context.Context, *connect.Request[v1.PutTopologyRequest]) (*connect.Response[v1.PutTopologyResponse], error)
-	// PreviewNetworkScript renders a network_device config into the script a
-	// deploy would run for it, touching no scenario or session state.
-	PreviewNetworkScript(context.Context, *connect.Request[v1.PreviewNetworkScriptRequest]) (*connect.Response[v1.PreviewNetworkScriptResponse], error)
 	// Delete removes a scenario's source from the backend entirely, provided
 	// expected_revision is current. It refuses to delete a scenario that is
 	// deployed in any phase -- starting, running, paused, or stopping
@@ -262,11 +250,6 @@ type ManagementServiceClient interface {
 	// load/save already uses -- see ListNodeTypesRequest's own doc comment.
 	// A type is a shared template: its values are public.
 	ListNodeTypes(context.Context, *connect.Request[v1.ListNodeTypesRequest]) (*connect.Response[v1.ListNodeTypesResponse], error)
-	// WatchNodeTypes streams an event whenever a node type changes on disk:
-	// the shared library, or (with scenario_id set) that scenario's own
-	// src/nodes/, including edits made outside this API. It works whether or
-	// not the scenario is deployed, and ends only when the client disconnects.
-	WatchNodeTypes(context.Context, *connect.Request[v1.WatchNodeTypesRequest]) (*connect.ServerStreamForClient[v1.NodeTypeChangedEvent], error)
 	// CreateNodeType adds a user-authored node type to the shared library's
 	// writable custom category, validated whole before anything is written.
 	// It refuses an id any library type already has, framework types
@@ -307,13 +290,6 @@ type ManagementServiceClient interface {
 	// GetScenarioFile; content past the server's configured size cap is
 	// rejected.
 	PutScenarioFile(context.Context, *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error)
-	// ListOpenPlcVariables lists the located variables an OpenPLC program
-	// declares -- name, address, type, and whether the Heracles bridge can map
-	// it -- so an openplc node's io map can take them from the program. path is
-	// relative to src/files/, like DownloadScenarioFile's, and names an OpenPLC
-	// Editor v4.3 project, compiled first, or a program it compiled; any other
-	// file, or a project that does not compile, is INVALID_ARGUMENT.
-	ListOpenPlcVariables(context.Context, *connect.Request[v1.ListOpenPlcVariablesRequest]) (*connect.Response[v1.ListOpenPlcVariablesResponse], error)
 	// ListNodeSignals returns the signals a node declares in its code, read
 	// from the scenario's sources at rest: a script's SENSORS and ACTUATORS or
 	// INPUTS and OUTPUTS constants, an FMU's input and output variables, an
@@ -439,12 +415,6 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(managementServiceMethods.ByName("PutTopology")),
 			connect.WithClientOptions(opts...),
 		),
-		previewNetworkScript: connect.NewClient[v1.PreviewNetworkScriptRequest, v1.PreviewNetworkScriptResponse](
-			httpClient,
-			baseURL+ManagementServicePreviewNetworkScriptProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("PreviewNetworkScript")),
-			connect.WithClientOptions(opts...),
-		),
 		delete: connect.NewClient[v1.DeleteRequest, v1.DeleteResponse](
 			httpClient,
 			baseURL+ManagementServiceDeleteProcedure,
@@ -487,12 +457,6 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(managementServiceMethods.ByName("ListNodeTypes")),
 			connect.WithClientOptions(opts...),
 		),
-		watchNodeTypes: connect.NewClient[v1.WatchNodeTypesRequest, v1.NodeTypeChangedEvent](
-			httpClient,
-			baseURL+ManagementServiceWatchNodeTypesProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("WatchNodeTypes")),
-			connect.WithClientOptions(opts...),
-		),
 		createNodeType: connect.NewClient[v1.CreateNodeTypeRequest, v1.CreateNodeTypeResponse](
 			httpClient,
 			baseURL+ManagementServiceCreateNodeTypeProcedure,
@@ -533,12 +497,6 @@ func NewManagementServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			httpClient,
 			baseURL+ManagementServicePutScenarioFileProcedure,
 			connect.WithSchema(managementServiceMethods.ByName("PutScenarioFile")),
-			connect.WithClientOptions(opts...),
-		),
-		listOpenPlcVariables: connect.NewClient[v1.ListOpenPlcVariablesRequest, v1.ListOpenPlcVariablesResponse](
-			httpClient,
-			baseURL+ManagementServiceListOpenPlcVariablesProcedure,
-			connect.WithSchema(managementServiceMethods.ByName("ListOpenPlcVariables")),
 			connect.WithClientOptions(opts...),
 		),
 		listNodeSignals: connect.NewClient[v1.ListNodeSignalsRequest, v1.ListNodeSignalsResponse](
@@ -615,7 +573,6 @@ type managementServiceClient struct {
 	duplicateScenario     *connect.Client[v1.DuplicateScenarioRequest, v1.DuplicateScenarioResponse]
 	getTopology           *connect.Client[v1.GetTopologyRequest, v1.Topology]
 	putTopology           *connect.Client[v1.PutTopologyRequest, v1.PutTopologyResponse]
-	previewNetworkScript  *connect.Client[v1.PreviewNetworkScriptRequest, v1.PreviewNetworkScriptResponse]
 	delete                *connect.Client[v1.DeleteRequest, v1.DeleteResponse]
 	listTrash             *connect.Client[v1.ListTrashRequest, v1.ListTrashResponse]
 	restoreFromTrash      *connect.Client[v1.RestoreFromTrashRequest, v1.RestoreFromTrashResponse]
@@ -623,7 +580,6 @@ type managementServiceClient struct {
 	updateMetadata        *connect.Client[v1.UpdateMetadataRequest, v1.UpdateMetadataResponse]
 	watchScenario         *connect.Client[v1.WatchScenarioRequest, v1.ScenarioChangedEvent]
 	listNodeTypes         *connect.Client[v1.ListNodeTypesRequest, v1.ListNodeTypesResponse]
-	watchNodeTypes        *connect.Client[v1.WatchNodeTypesRequest, v1.NodeTypeChangedEvent]
 	createNodeType        *connect.Client[v1.CreateNodeTypeRequest, v1.CreateNodeTypeResponse]
 	updateNodeType        *connect.Client[v1.UpdateNodeTypeRequest, v1.UpdateNodeTypeResponse]
 	renderNodeType        *connect.Client[v1.RenderNodeTypeRequest, v1.RenderNodeTypeResponse]
@@ -631,7 +587,6 @@ type managementServiceClient struct {
 	listProtocolTypes     *connect.Client[v1.ListProtocolTypesRequest, v1.ListProtocolTypesResponse]
 	getScenarioFile       *connect.Client[v1.GetScenarioFileRequest, v1.GetScenarioFileResponse]
 	putScenarioFile       *connect.Client[v1.PutScenarioFileRequest, v1.PutScenarioFileResponse]
-	listOpenPlcVariables  *connect.Client[v1.ListOpenPlcVariablesRequest, v1.ListOpenPlcVariablesResponse]
 	listNodeSignals       *connect.Client[v1.ListNodeSignalsRequest, v1.ListNodeSignalsResponse]
 	downloadScenarioFile  *connect.Client[v1.DownloadScenarioFileRequest, v1.DownloadScenarioFileResponse]
 	listScenarioFiles     *connect.Client[v1.ListScenarioFilesRequest, v1.ListScenarioFilesResponse]
@@ -689,11 +644,6 @@ func (c *managementServiceClient) PutTopology(ctx context.Context, req *connect.
 	return c.putTopology.CallUnary(ctx, req)
 }
 
-// PreviewNetworkScript calls heracles.v1.ManagementService.PreviewNetworkScript.
-func (c *managementServiceClient) PreviewNetworkScript(ctx context.Context, req *connect.Request[v1.PreviewNetworkScriptRequest]) (*connect.Response[v1.PreviewNetworkScriptResponse], error) {
-	return c.previewNetworkScript.CallUnary(ctx, req)
-}
-
 // Delete calls heracles.v1.ManagementService.Delete.
 func (c *managementServiceClient) Delete(ctx context.Context, req *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error) {
 	return c.delete.CallUnary(ctx, req)
@@ -729,11 +679,6 @@ func (c *managementServiceClient) ListNodeTypes(ctx context.Context, req *connec
 	return c.listNodeTypes.CallUnary(ctx, req)
 }
 
-// WatchNodeTypes calls heracles.v1.ManagementService.WatchNodeTypes.
-func (c *managementServiceClient) WatchNodeTypes(ctx context.Context, req *connect.Request[v1.WatchNodeTypesRequest]) (*connect.ServerStreamForClient[v1.NodeTypeChangedEvent], error) {
-	return c.watchNodeTypes.CallServerStream(ctx, req)
-}
-
 // CreateNodeType calls heracles.v1.ManagementService.CreateNodeType.
 func (c *managementServiceClient) CreateNodeType(ctx context.Context, req *connect.Request[v1.CreateNodeTypeRequest]) (*connect.Response[v1.CreateNodeTypeResponse], error) {
 	return c.createNodeType.CallUnary(ctx, req)
@@ -767,11 +712,6 @@ func (c *managementServiceClient) GetScenarioFile(ctx context.Context, req *conn
 // PutScenarioFile calls heracles.v1.ManagementService.PutScenarioFile.
 func (c *managementServiceClient) PutScenarioFile(ctx context.Context, req *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error) {
 	return c.putScenarioFile.CallUnary(ctx, req)
-}
-
-// ListOpenPlcVariables calls heracles.v1.ManagementService.ListOpenPlcVariables.
-func (c *managementServiceClient) ListOpenPlcVariables(ctx context.Context, req *connect.Request[v1.ListOpenPlcVariablesRequest]) (*connect.Response[v1.ListOpenPlcVariablesResponse], error) {
-	return c.listOpenPlcVariables.CallUnary(ctx, req)
 }
 
 // ListNodeSignals calls heracles.v1.ManagementService.ListNodeSignals.
@@ -874,9 +814,6 @@ type ManagementServiceHandler interface {
 	// the editing contract, not deploy readiness: a draft that Deploy would
 	// still refuse is saved.
 	PutTopology(context.Context, *connect.Request[v1.PutTopologyRequest]) (*connect.Response[v1.PutTopologyResponse], error)
-	// PreviewNetworkScript renders a network_device config into the script a
-	// deploy would run for it, touching no scenario or session state.
-	PreviewNetworkScript(context.Context, *connect.Request[v1.PreviewNetworkScriptRequest]) (*connect.Response[v1.PreviewNetworkScriptResponse], error)
 	// Delete removes a scenario's source from the backend entirely, provided
 	// expected_revision is current. It refuses to delete a scenario that is
 	// deployed in any phase -- starting, running, paused, or stopping
@@ -924,11 +861,6 @@ type ManagementServiceHandler interface {
 	// load/save already uses -- see ListNodeTypesRequest's own doc comment.
 	// A type is a shared template: its values are public.
 	ListNodeTypes(context.Context, *connect.Request[v1.ListNodeTypesRequest]) (*connect.Response[v1.ListNodeTypesResponse], error)
-	// WatchNodeTypes streams an event whenever a node type changes on disk:
-	// the shared library, or (with scenario_id set) that scenario's own
-	// src/nodes/, including edits made outside this API. It works whether or
-	// not the scenario is deployed, and ends only when the client disconnects.
-	WatchNodeTypes(context.Context, *connect.Request[v1.WatchNodeTypesRequest], *connect.ServerStream[v1.NodeTypeChangedEvent]) error
 	// CreateNodeType adds a user-authored node type to the shared library's
 	// writable custom category, validated whole before anything is written.
 	// It refuses an id any library type already has, framework types
@@ -969,13 +901,6 @@ type ManagementServiceHandler interface {
 	// GetScenarioFile; content past the server's configured size cap is
 	// rejected.
 	PutScenarioFile(context.Context, *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error)
-	// ListOpenPlcVariables lists the located variables an OpenPLC program
-	// declares -- name, address, type, and whether the Heracles bridge can map
-	// it -- so an openplc node's io map can take them from the program. path is
-	// relative to src/files/, like DownloadScenarioFile's, and names an OpenPLC
-	// Editor v4.3 project, compiled first, or a program it compiled; any other
-	// file, or a project that does not compile, is INVALID_ARGUMENT.
-	ListOpenPlcVariables(context.Context, *connect.Request[v1.ListOpenPlcVariablesRequest]) (*connect.Response[v1.ListOpenPlcVariablesResponse], error)
 	// ListNodeSignals returns the signals a node declares in its code, read
 	// from the scenario's sources at rest: a script's SENSORS and ACTUATORS or
 	// INPUTS and OUTPUTS constants, an FMU's input and output variables, an
@@ -1097,12 +1022,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 		connect.WithSchema(managementServiceMethods.ByName("PutTopology")),
 		connect.WithHandlerOptions(opts...),
 	)
-	managementServicePreviewNetworkScriptHandler := connect.NewUnaryHandler(
-		ManagementServicePreviewNetworkScriptProcedure,
-		svc.PreviewNetworkScript,
-		connect.WithSchema(managementServiceMethods.ByName("PreviewNetworkScript")),
-		connect.WithHandlerOptions(opts...),
-	)
 	managementServiceDeleteHandler := connect.NewUnaryHandler(
 		ManagementServiceDeleteProcedure,
 		svc.Delete,
@@ -1145,12 +1064,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 		connect.WithSchema(managementServiceMethods.ByName("ListNodeTypes")),
 		connect.WithHandlerOptions(opts...),
 	)
-	managementServiceWatchNodeTypesHandler := connect.NewServerStreamHandler(
-		ManagementServiceWatchNodeTypesProcedure,
-		svc.WatchNodeTypes,
-		connect.WithSchema(managementServiceMethods.ByName("WatchNodeTypes")),
-		connect.WithHandlerOptions(opts...),
-	)
 	managementServiceCreateNodeTypeHandler := connect.NewUnaryHandler(
 		ManagementServiceCreateNodeTypeProcedure,
 		svc.CreateNodeType,
@@ -1191,12 +1104,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 		ManagementServicePutScenarioFileProcedure,
 		svc.PutScenarioFile,
 		connect.WithSchema(managementServiceMethods.ByName("PutScenarioFile")),
-		connect.WithHandlerOptions(opts...),
-	)
-	managementServiceListOpenPlcVariablesHandler := connect.NewUnaryHandler(
-		ManagementServiceListOpenPlcVariablesProcedure,
-		svc.ListOpenPlcVariables,
-		connect.WithSchema(managementServiceMethods.ByName("ListOpenPlcVariables")),
 		connect.WithHandlerOptions(opts...),
 	)
 	managementServiceListNodeSignalsHandler := connect.NewUnaryHandler(
@@ -1279,8 +1186,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 			managementServiceGetTopologyHandler.ServeHTTP(w, r)
 		case ManagementServicePutTopologyProcedure:
 			managementServicePutTopologyHandler.ServeHTTP(w, r)
-		case ManagementServicePreviewNetworkScriptProcedure:
-			managementServicePreviewNetworkScriptHandler.ServeHTTP(w, r)
 		case ManagementServiceDeleteProcedure:
 			managementServiceDeleteHandler.ServeHTTP(w, r)
 		case ManagementServiceListTrashProcedure:
@@ -1295,8 +1200,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 			managementServiceWatchScenarioHandler.ServeHTTP(w, r)
 		case ManagementServiceListNodeTypesProcedure:
 			managementServiceListNodeTypesHandler.ServeHTTP(w, r)
-		case ManagementServiceWatchNodeTypesProcedure:
-			managementServiceWatchNodeTypesHandler.ServeHTTP(w, r)
 		case ManagementServiceCreateNodeTypeProcedure:
 			managementServiceCreateNodeTypeHandler.ServeHTTP(w, r)
 		case ManagementServiceUpdateNodeTypeProcedure:
@@ -1311,8 +1214,6 @@ func NewManagementServiceHandler(svc ManagementServiceHandler, opts ...connect.H
 			managementServiceGetScenarioFileHandler.ServeHTTP(w, r)
 		case ManagementServicePutScenarioFileProcedure:
 			managementServicePutScenarioFileHandler.ServeHTTP(w, r)
-		case ManagementServiceListOpenPlcVariablesProcedure:
-			managementServiceListOpenPlcVariablesHandler.ServeHTTP(w, r)
 		case ManagementServiceListNodeSignalsProcedure:
 			managementServiceListNodeSignalsHandler.ServeHTTP(w, r)
 		case ManagementServiceDownloadScenarioFileProcedure:
@@ -1378,10 +1279,6 @@ func (UnimplementedManagementServiceHandler) PutTopology(context.Context, *conne
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.PutTopology is not implemented"))
 }
 
-func (UnimplementedManagementServiceHandler) PreviewNetworkScript(context.Context, *connect.Request[v1.PreviewNetworkScriptRequest]) (*connect.Response[v1.PreviewNetworkScriptResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.PreviewNetworkScript is not implemented"))
-}
-
 func (UnimplementedManagementServiceHandler) Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.Delete is not implemented"))
 }
@@ -1410,10 +1307,6 @@ func (UnimplementedManagementServiceHandler) ListNodeTypes(context.Context, *con
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.ListNodeTypes is not implemented"))
 }
 
-func (UnimplementedManagementServiceHandler) WatchNodeTypes(context.Context, *connect.Request[v1.WatchNodeTypesRequest], *connect.ServerStream[v1.NodeTypeChangedEvent]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.WatchNodeTypes is not implemented"))
-}
-
 func (UnimplementedManagementServiceHandler) CreateNodeType(context.Context, *connect.Request[v1.CreateNodeTypeRequest]) (*connect.Response[v1.CreateNodeTypeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.CreateNodeType is not implemented"))
 }
@@ -1440,10 +1333,6 @@ func (UnimplementedManagementServiceHandler) GetScenarioFile(context.Context, *c
 
 func (UnimplementedManagementServiceHandler) PutScenarioFile(context.Context, *connect.Request[v1.PutScenarioFileRequest]) (*connect.Response[v1.PutScenarioFileResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.PutScenarioFile is not implemented"))
-}
-
-func (UnimplementedManagementServiceHandler) ListOpenPlcVariables(context.Context, *connect.Request[v1.ListOpenPlcVariablesRequest]) (*connect.Response[v1.ListOpenPlcVariablesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ManagementService.ListOpenPlcVariables is not implemented"))
 }
 
 func (UnimplementedManagementServiceHandler) ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error) {

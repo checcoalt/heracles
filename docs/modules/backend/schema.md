@@ -87,7 +87,7 @@ classDiagram
 | `Link`, `Endpoint`, `Conditioning` | A cable between two declared interfaces, named by node and interface, with per-direction delay, jitter, loss, corruption and rate. `Wireless` is set by validation, never authored. |
 | `Bus`, `CANBus` | A shared medium joining several nodes; the only kind is CAN. |
 | `NetworkDeviceConfig`, `RoutingConfig` | A `network` node's behavior: bridge or router, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR protocols (OSPF, OSPFv3, BGP, RIP, RIPng, IS-IS) and VRRP. |
-| `NodeType`, `PackageCatalog` | A reusable node body of the shared library, with its revision and suggested packages. |
+| `NodeType` | A reusable node body of the shared library, with its revision. |
 | `ProtocolType`, `FieldSpec`, `SignalSchema` | A protocol library entry: roles, config fields and the per-signal table the editor renders. |
 | `Annotation`, `AnnotationAnchor` | A canvas-only drawing (arrow, boundary, zone, subnet label, text, image, shape); it drives nothing at deploy. The kinds share one struct, each using the fields named for it: `Dashed` styles an arrow, a zone or a shape, `Alt` is an image's text alternative, `Locked` marks any drawing the editor must not move or edit, and `StartAnchor` and `EndAnchor` attach an arrow's ends to a side (`AnchorSide`: `top`, `right`, `bottom`, `left`) of a node, nil for a free point. |
 

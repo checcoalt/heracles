@@ -136,11 +136,6 @@ class VersionControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.PushRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_vcs__pb2.PushResponse.FromString,
                 _registered_method=True)
-        self.ReconcilePush = channel.unary_unary(
-                '/heracles.v1.VersionControlService/ReconcilePush',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.ReconcilePushRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.PushResponse.FromString,
-                _registered_method=True)
         self.Pull = channel.unary_unary(
                 '/heracles.v1.VersionControlService/Pull',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.PullRequest.SerializeToString,
@@ -161,11 +156,6 @@ class VersionControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.CreateGitHubPullRequestRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_vcs__pb2.GitHubPullRequestResult.FromString,
                 _registered_method=True)
-        self.ReconcileGitHubPullRequest = channel.unary_unary(
-                '/heracles.v1.VersionControlService/ReconcileGitHubPullRequest',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.ReconcileGitHubPullRequestRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.GitHubPullRequestResult.FromString,
-                _registered_method=True)
         self.InspectRemoval = channel.unary_unary(
                 '/heracles.v1.VersionControlService/InspectRemoval',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.InspectRemovalRequest.SerializeToString,
@@ -175,16 +165,6 @@ class VersionControlServiceStub:
                 '/heracles.v1.VersionControlService/UnlinkScenario',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.UnlinkScenarioRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_vcs__pb2.UnlinkScenarioResponse.FromString,
-                _registered_method=True)
-        self.ListRecoveries = channel.unary_unary(
-                '/heracles.v1.VersionControlService/ListRecoveries',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.ListRecoveriesRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.ListRecoveriesResponse.FromString,
-                _registered_method=True)
-        self.RestoreRecovery = channel.unary_unary(
-                '/heracles.v1.VersionControlService/RestoreRecovery',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.RestoreRecoveryRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.RestoreRecoveryResponse.FromString,
                 _registered_method=True)
 
 
@@ -433,14 +413,6 @@ class VersionControlServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ReconcilePush(self, request, context):
-        """ReconcilePush is deprecated and answers UNIMPLEMENTED: an uncertain push
-        is settled by the next PreviewPush.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def Pull(self, request, context):
         """Pull fast-forwards the selected branch to the publication repository's
         copy of it as last fetched. Requires the remote-tracking commit the client
@@ -490,14 +462,6 @@ class VersionControlServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ReconcileGitHubPullRequest(self, request, context):
-        """ReconcileGitHubPullRequest is deprecated and answers UNIMPLEMENTED: an
-        uncertain creation is settled by the next CreateGitHubPullRequest.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def InspectRemoval(self, request, context):
         """InspectRemoval reports what deleting or unlinking a scenario would put
         at risk -- uncommitted changes, local branches with the commits only
@@ -512,22 +476,6 @@ class VersionControlServiceServicer:
     def UnlinkScenario(self, request, context):
         """UnlinkScenario removes a scenario's Git storage for good, keeping its
         sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def ListRecoveries(self, request, context):
-        """ListRecoveries is UNIMPLEMENTED: ManagementService.ListTrash lists the
-        deleted scenarios.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def RestoreRecovery(self, request, context):
-        """RestoreRecovery is UNIMPLEMENTED: ManagementService.RestoreFromTrash
-        brings a deleted scenario back.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -636,11 +584,6 @@ def add_VersionControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.PushRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_vcs__pb2.PushResponse.SerializeToString,
             ),
-            'ReconcilePush': grpc.unary_unary_rpc_method_handler(
-                    servicer.ReconcilePush,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.ReconcilePushRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.PushResponse.SerializeToString,
-            ),
             'Pull': grpc.unary_unary_rpc_method_handler(
                     servicer.Pull,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.PullRequest.FromString,
@@ -661,11 +604,6 @@ def add_VersionControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.CreateGitHubPullRequestRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_vcs__pb2.GitHubPullRequestResult.SerializeToString,
             ),
-            'ReconcileGitHubPullRequest': grpc.unary_unary_rpc_method_handler(
-                    servicer.ReconcileGitHubPullRequest,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.ReconcileGitHubPullRequestRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.GitHubPullRequestResult.SerializeToString,
-            ),
             'InspectRemoval': grpc.unary_unary_rpc_method_handler(
                     servicer.InspectRemoval,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.InspectRemovalRequest.FromString,
@@ -675,16 +613,6 @@ def add_VersionControlServiceServicer_to_server(servicer, server):
                     servicer.UnlinkScenario,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.UnlinkScenarioRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_vcs__pb2.UnlinkScenarioResponse.SerializeToString,
-            ),
-            'ListRecoveries': grpc.unary_unary_rpc_method_handler(
-                    servicer.ListRecoveries,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.ListRecoveriesRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.ListRecoveriesResponse.SerializeToString,
-            ),
-            'RestoreRecovery': grpc.unary_unary_rpc_method_handler(
-                    servicer.RestoreRecovery,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.RestoreRecoveryRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.RestoreRecoveryResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1240,33 +1168,6 @@ class VersionControlService:
             _registered_method=True)
 
     @staticmethod
-    def ReconcilePush(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/ReconcilePush',
-            heracles_dot_v1_dot_vcs__pb2.ReconcilePushRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.PushResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def Pull(request,
             target,
             options=(),
@@ -1375,33 +1276,6 @@ class VersionControlService:
             _registered_method=True)
 
     @staticmethod
-    def ReconcileGitHubPullRequest(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/ReconcileGitHubPullRequest',
-            heracles_dot_v1_dot_vcs__pb2.ReconcileGitHubPullRequestRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.GitHubPullRequestResult.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def InspectRemoval(request,
             target,
             options=(),
@@ -1445,60 +1319,6 @@ class VersionControlService:
             '/heracles.v1.VersionControlService/UnlinkScenario',
             heracles_dot_v1_dot_vcs__pb2.UnlinkScenarioRequest.SerializeToString,
             heracles_dot_v1_dot_vcs__pb2.UnlinkScenarioResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def ListRecoveries(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/ListRecoveries',
-            heracles_dot_v1_dot_vcs__pb2.ListRecoveriesRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.ListRecoveriesResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def RestoreRecovery(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/RestoreRecovery',
-            heracles_dot_v1_dot_vcs__pb2.RestoreRecoveryRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.RestoreRecoveryResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -127,8 +127,13 @@ func (w *Watcher) Next(ctx context.Context) (Change, error) {
 			return Change{}, err
 		}
 		if recheck {
-			// A library write does not know which scenarios use the type.
-			rev, err := w.c.Read(ctx, w.id, func() error { return nil })
+			// A library write does not know which scenarios use the type. The
+			// revision covers every write up to this read, so take their parts too
+			rev, err := w.c.Read(ctx, w.id, func() error {
+				later, _, err := w.take()
+				change.Parts |= later.Parts
+				return err
+			})
 			if err != nil {
 				return Change{}, err
 			}

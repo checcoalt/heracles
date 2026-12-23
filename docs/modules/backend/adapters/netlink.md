@@ -14,7 +14,6 @@ classDiagram
         +Create(ctx, LinkSpec) error
         +Remove(ctx, LinkSpec) error
         +SetConditioning(ctx, IfaceRef, Conditioning) error
-        +Statistics(ctx, IfaceRef) LinkStatistics
         +AssignAddress(ctx, AddressSpec) error
         +Macvlan(ctx, MacvlanSpec) error
         +MoveToNetns(ctx, MoveSpec) error
@@ -67,7 +66,6 @@ classDiagram
 | `LinkSpec` | A veth pair joining endpoints A and B in two different namespaces; A owns the pair. |
 | `Conditioning` | Delay, jitter, loss, corruption and rate of one direction; the zero value is a clean direction. |
 | `MacvlanSpec`, `MoveSpec`, `BridgeSpec` | The three ways of lending a host port: a macvlan over it, the whole interface moved into the node, a bridge inside the node joining it with the node's link veths. |
-| `LinkStatistics` | The kernel's packet and drop counters of one interface. |
 
 Every spec has a `Validate` that checks interface names against the kernel's rules (at most 15 characters of alphanumerics, `_`, `.` and `-`, starting with an alphanumeric), absolute namespace paths, CIDRs, and a gateway inside the interface's subnet. `ValidateIfaceName`, `TapName`, `TapPrefix` and `MaxDuration` are exported for scenario validation, the wireless adapter and the capture domain.
 
@@ -130,6 +128,6 @@ A macvlan is born in the node. A passthrough port is moved whole: it travels und
 
 ## Tests
 
-- T1: `spec_test.go`, `conditioning_test.go` and `links_test.go` cover spec validation, the netlink objects conditioning installs, and the pure helpers (temporary names, bridge and address lookups, routes, counters); `client_test.go` checks, without privileges, that every method refuses bad input and that a missing namespace fails or counts as removed.
+- T1: `spec_test.go`, `conditioning_test.go` and `links_test.go` cover spec validation, the netlink objects conditioning installs, and the pure helpers (temporary names, bridge and address lookups, routes); `client_test.go` checks, without privileges, that every method refuses bad input and that a missing namespace fails or counts as removed.
 - T4: `client_integration_test.go` (`//go:build integration`, root) runs real links with addresses and routes, nothing left behind by a name already taken, conditioning with traffic and the tap, the uncabled interface (address, MAC, no carrier, nothing left behind, replaced by a cable), joining a bridge again, hardware attachment, two lent ports coming back under each other's names, bridge port isolation, and removal after the namespace path vanished.
 - `client.go` holds only kernel calls; its success paths run only in T4.

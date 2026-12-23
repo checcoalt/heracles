@@ -82,7 +82,7 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string
 	// The library reads the vm nodes' image files for the checks before a deploy
 	svc.orch.UseVMImages(svc.library)
 	if cfg.Observer.ModelProxy.Enabled {
-		if svc.modelProxy, err = buildModelProxy(cfg, svc.orch.ActorIdentities(), svc.orch.ModelExchanges(), svc.orch.CurrentRun, logger); err != nil {
+		if svc.modelProxy, err = buildModelProxy(cfg, svc.orch.ActorIdentities(), svc.orch.CurrentRun, logger); err != nil {
 			return nil, fmt.Errorf("build model proxy: %w", err)
 		}
 	}
@@ -109,24 +109,21 @@ func bindControlPlane(ctx context.Context, w io.Writer, cfg *config.AppConfig, c
 }
 
 // Close stops the services' background work: the GitHub sessions and
-// workers, then the management library; either may not exist yet.
+// workers, which may not exist yet.
 func (s *services) Close() {
 	if s.github.auth != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), s.stopGrace)
 		defer cancel()
 		_ = s.github.auth.Shutdown(ctx)
 	}
-	if s.library != nil {
-		_ = s.library.Close()
-	}
 }
 
 // buildModelProxy builds the observer's model proxy over the orchestrator's
-// actor identities, live-watcher hub and open runs. Each actor brings its
+// actor identities and open runs. Each actor brings its
 // own provider chain, bound to its identity token at deploy.
-func buildModelProxy(cfg *config.AppConfig, identities *modelproxy.Registry, hub *modelproxy.Hub, runOf func(scenario string) *observer.Run, logger *slog.Logger) (*modelproxy.Proxy, error) {
+func buildModelProxy(cfg *config.AppConfig, identities *modelproxy.Registry, runOf func(scenario string) *observer.Run, logger *slog.Logger) (*modelproxy.Proxy, error) {
 	mp := cfg.Observer.ModelProxy
-	return modelproxy.New(modelproxy.Config{AllowedPaths: mp.AllowedPaths, FailoverErrors: mp.FailoverErrors, MaxRequestBytes: mp.MaxRequestBytes}, identities, hub, runOf, logger)
+	return modelproxy.New(modelproxy.Config{AllowedPaths: mp.AllowedPaths, FailoverErrors: mp.FailoverErrors, MaxRequestBytes: mp.MaxRequestBytes}, identities, runOf, logger)
 }
 
 // newServerHandler is the server's whole HTTP surface: every Connect

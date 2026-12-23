@@ -81,7 +81,6 @@ func newLibrary(t *testing.T, cfg *config.AppConfig, running RunningChecker) *Li
 	if err != nil {
 		t.Fatalf("NewLibrary: %v", err)
 	}
-	t.Cleanup(func() { _ = lib.Close() })
 	return lib
 }
 
@@ -105,18 +104,12 @@ type fakeKVM bool
 // KVMUsable answers f.
 func (f fakeKVM) KVMUsable(context.Context) bool { return bool(f) }
 
-// fakeCompiler is an OpenPLCCompiler answering every project with out and
-// err, counting its calls.
-type fakeCompiler struct {
-	out   []byte
-	err   error
-	calls int
-}
+// fakeCompiler is an OpenPLCCompiler answering every project with nothing.
+type fakeCompiler struct{}
 
-// CompileOpenPLCProject counts the call and answers out and err.
-func (f *fakeCompiler) CompileOpenPLCProject(context.Context, []byte) ([]byte, error) {
-	f.calls++
-	return f.out, f.err
+// CompileOpenPLCProject answers an empty program.
+func (*fakeCompiler) CompileOpenPLCProject(context.Context, []byte) ([]byte, error) {
+	return nil, nil
 }
 
 // recordingGuard is a RemovalGuard that records its calls and answers err.
@@ -665,10 +658,6 @@ func TestScenarioFileReadsRefuseUnsafePaths(t *testing.T) {
 			if err == nil {
 				_ = rc.Close()
 			}
-			return err
-		},
-		"ListOpenPLCVariables": func(path string) error {
-			_, err := o.ListOpenPLCVariables(ctx, "demo", path)
 			return err
 		},
 	}

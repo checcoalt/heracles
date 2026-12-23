@@ -2,36 +2,36 @@ package events
 
 import "sync"
 
-// EventBus fans each published value out to every current subscriber; a
-// subscriber whose buffer is full misses the value, so a slow one never
+// EventBus fans each published event out to every current subscriber; a
+// subscriber whose buffer is full misses the event, so a slow one never
 // blocks the publisher.
-type EventBus[T any] struct {
+type EventBus struct {
 	bufferSize int
 
 	mu     sync.Mutex
-	subs   map[chan T]struct{}
+	subs   map[chan Event]struct{}
 	closed bool
 }
 
 // defaultBufferSize replaces a non-positive bufferSize.
 const defaultBufferSize = 1
 
-// NewEventBus returns a bus whose subscribers each buffer bufferSize values
+// NewEventBus returns a bus whose subscribers each buffer bufferSize events
 // (defaultBufferSize when not positive) before dropping.
-func NewEventBus[T any](bufferSize int) *EventBus[T] {
+func NewEventBus(bufferSize int) *EventBus {
 	if bufferSize <= 0 {
 		bufferSize = defaultBufferSize
 	}
-	return &EventBus[T]{bufferSize: bufferSize, subs: make(map[chan T]struct{})}
+	return &EventBus{bufferSize: bufferSize, subs: make(map[chan Event]struct{})}
 }
 
-// Subscribe returns a channel of values and a function to stop receiving;
+// Subscribe returns a channel of events and a function to stop receiving;
 // on a closed bus the channel is already closed.
-func (b *EventBus[T]) Subscribe() (<-chan T, func()) {
+func (b *EventBus) Subscribe() (<-chan Event, func()) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	ch := make(chan T, b.bufferSize)
+	ch := make(chan Event, b.bufferSize)
 	if b.closed {
 		close(ch)
 		return ch, func() {}
@@ -50,7 +50,7 @@ func (b *EventBus[T]) Subscribe() (<-chan T, func()) {
 }
 
 // Publish delivers e to every subscriber with room in its buffer.
-func (b *EventBus[T]) Publish(e T) {
+func (b *EventBus) Publish(e Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -65,7 +65,7 @@ func (b *EventBus[T]) Publish(e T) {
 }
 
 // Close ends the bus, closing every subscriber's channel.
-func (b *EventBus[T]) Close() {
+func (b *EventBus) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {

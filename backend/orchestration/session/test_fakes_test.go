@@ -421,7 +421,6 @@ type recordingLinker struct {
 	created   []netlink.LinkSpec
 	removed   []netlink.LinkSpec
 	createErr error
-	stats     netlink.LinkStatistics
 	statsErr  error
 	// conditioned records SetConditioning calls; conditionErr fails them.
 	conditioned  []conditionCall
@@ -505,12 +504,6 @@ func (l *recordingLinker) Remove(_ context.Context, spec netlink.LinkSpec) error
 	delete(l.plugged, spec.A.IfaceRef)
 	delete(l.plugged, spec.B.IfaceRef)
 	return nil
-}
-
-func (l *recordingLinker) Statistics(context.Context, netlink.IfaceRef) (netlink.LinkStatistics, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.stats, l.statsErr
 }
 
 // SetConditioning records each conditioning change, failing with

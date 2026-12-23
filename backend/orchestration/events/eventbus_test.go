@@ -15,7 +15,7 @@ func pending(ch <-chan Event) (e Event, received, open bool) {
 
 // TestEventBusFanOut checks every subscriber receives a published value.
 func TestEventBusFanOut(t *testing.T) {
-	b := NewEventBus[Event](4)
+	b := NewEventBus(4)
 	ch1, un1 := b.Subscribe()
 	ch2, un2 := b.Subscribe()
 	defer un1()
@@ -33,7 +33,7 @@ func TestEventBusFanOut(t *testing.T) {
 // TestEventBusDoesNotReplay checks a subscriber misses values published
 // before it subscribed.
 func TestEventBusDoesNotReplay(t *testing.T) {
-	b := NewEventBus[Event](4)
+	b := NewEventBus(4)
 	b.Publish(Event{Message: "early"})
 
 	ch, un := b.Subscribe()
@@ -47,7 +47,7 @@ func TestEventBusDoesNotReplay(t *testing.T) {
 // TestEventBusDropsNewestWhenFull checks a full subscriber keeps what it
 // buffered and misses the later values, without blocking Publish.
 func TestEventBusDropsNewestWhenFull(t *testing.T) {
-	b := NewEventBus[Event](2)
+	b := NewEventBus(2)
 	ch, un := b.Subscribe()
 	defer un()
 
@@ -69,7 +69,7 @@ func TestEventBusDropsNewestWhenFull(t *testing.T) {
 // size falls back to a one-value buffer.
 func TestEventBusNonPositiveBufferSizeBuffersOne(t *testing.T) {
 	for _, size := range []int{0, -1} {
-		b := NewEventBus[Event](size)
+		b := NewEventBus(size)
 		ch, un := b.Subscribe()
 
 		b.Publish(Event{Message: "x"})
@@ -88,7 +88,7 @@ func TestEventBusNonPositiveBufferSizeBuffersOne(t *testing.T) {
 // TestEventBusUnsubscribe checks unsubscribing closes the channel, stops
 // delivery, and is idempotent.
 func TestEventBusUnsubscribe(t *testing.T) {
-	b := NewEventBus[Event](4)
+	b := NewEventBus(4)
 	ch, un := b.Subscribe()
 	other, unOther := b.Subscribe()
 	defer unOther()
@@ -108,7 +108,7 @@ func TestEventBusUnsubscribe(t *testing.T) {
 // TestEventBusClose checks Close closes every channel, makes Publish a
 // no-op, hands later subscribers a closed channel, and is idempotent.
 func TestEventBusClose(t *testing.T) {
-	b := NewEventBus[Event](4)
+	b := NewEventBus(4)
 	ch, un := b.Subscribe()
 
 	b.Close()

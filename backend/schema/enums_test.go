@@ -73,7 +73,6 @@ func enumValues() map[reflect.Type][]string {
 		reflect.TypeFor[InterfaceNetworkType](): enumStrings(allInterfaceNetworkTypes),
 		reflect.TypeFor[MirrorDirection]():      enumStrings(allMirrorDirections),
 		reflect.TypeFor[OSPF6Algorithm]():       enumStrings(allOSPF6Algorithms),
-		reflect.TypeFor[PackageEcosystem]():     enumStrings(allPackageEcosystems),
 		reflect.TypeFor[PasswordAuthMode]():     enumStrings(allPasswordAuthModes),
 		reflect.TypeFor[RadioRole]():            enumStrings(allRadioRoles),
 		reflect.TypeFor[RouteSource]():          enumStrings(allRouteSources),

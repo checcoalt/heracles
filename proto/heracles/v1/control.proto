@@ -21,7 +21,7 @@ import "heracles/v1/vcs.proto";
 // UNAVAILABLE with a DependencyUnavailable detail naming DEPENDENCY_DOCKER
 // when the backend could not reach the daemon; any other failure keeps its
 // own code. That covers CheckScenario, the operations on a running scenario
-// (Pause, Resume, Logs, Metrics, LinkDiagnostics, ConditionLink, the node
+// (Pause, Resume, Logs, Metrics, ConditionLink, the node
 // and snapshot RPCs) and the Docker RPCs. Build, Deploy and Destroy end
 // their stream with that same error, after the events of the failure; any
 // other failure of theirs is an error event on a stream that ends cleanly.
@@ -69,19 +69,6 @@ service ControlService {
   // open and new lines arrive live; otherwise it ends once the existing logs are
   // sent. The client cancels the call to stop following.
   rpc Logs(LogsRequest) returns (stream LogLine);
-  // WatchModelExchanges streams the model calls one actor node makes through
-  // the observer's model proxy, in its scenario's current run, as the raw
-  // bytes the proxy records: the backend never parses the model dialect. It
-  // first replays every exchange already recorded, then follows new ones
-  // live, chunk by chunk as the proxy relays them. Every exchange arrives
-  // exactly once and whole, exchanges in order of start; an exchange in
-  // flight at subscribe time arrives whole once it finishes. The stream ends
-  // when the run closes (destroy or redeploy) or the client cancels. A
-  // client too slow for the live calls is dropped with RESOURCE_EXHAUSTED
-  // and resubscribes for a fresh replay. A scenario not running answers
-  // NOT_FOUND; a node that is not one of its actors, or a disabled proxy,
-  // FAILED_PRECONDITION.
-  rpc WatchModelExchanges(WatchModelExchangesRequest) returns (stream ModelExchangeEvent);
   // RestartNode restarts one node's container without touching the rest of the
   // scenario.
   rpc RestartNode(RestartNodeRequest) returns (RestartNodeResponse);
@@ -113,10 +100,6 @@ service ControlService {
   // Metrics reports one node's observed resource usage (CPU, memory, network,
   // uptime). It blocks briefly while the daemon samples CPU.
   rpc Metrics(MetricsRequest) returns (NodeMetrics);
-  // LinkDiagnostics reports one endpoint's kernel packet counters for a
-  // wired or wireless link in a running scenario -- a live-diagnostics
-  // sample, polled the same way Metrics is.
-  rpc LinkDiagnostics(LinkDiagnosticsRequest) returns (LinkDiagnosticsResponse);
   // ConditionLink changes, on a running scenario's wired link, what the
   // frames leaving and arriving at one of its endpoints are subjected to,
   // until teardown; the scenario's source is untouched. Each change is
@@ -254,8 +237,6 @@ enum ProblemTargetKind {
   // PROBLEM_TARGET_KIND_IMAGE is a framework image, fixed by building the
   // images.
   PROBLEM_TARGET_KIND_IMAGE = 3;
-  // PROBLEM_TARGET_KIND_SCENARIO is no longer sent.
-  PROBLEM_TARGET_KIND_SCENARIO = 4 [deprecated = true];
 }
 
 // DestroyRequest names the scenario to stop.
@@ -429,28 +410,6 @@ message NodeMetrics {
   int64 uptime_seconds = 7;
 }
 
-// LinkDiagnosticsRequest names one endpoint of a link in a running scenario
-// by the node it belongs to and its interface name -- the same pair a
-// scenario's LinkSpec endpoint carries.
-message LinkDiagnosticsRequest {
-  // scenario_id is the running scenario's identifier.
-  string scenario_id = 1;
-  // node is the scenario-unique name of the node the interface belongs to.
-  string node = 2;
-  // iface is the interface name on that node.
-  string iface = 3;
-}
-
-// LinkDiagnosticsResponse is one endpoint's kernel packet counters,
-// cumulative since the interface was created. Mirrors
-// orchestration.LinkDiagnostics.
-message LinkDiagnosticsResponse {
-  uint64 tx_packets = 1;
-  uint64 rx_packets = 2;
-  uint64 tx_dropped = 3;
-  uint64 rx_dropped = 4;
-}
-
 // SignalDiagnosticsRequest names the signal to sample in a running scenario.
 message SignalDiagnosticsRequest {
   // scenario_id is the running scenario's identifier.
@@ -462,8 +421,6 @@ message SignalDiagnosticsRequest {
 // SignalDiagnosticsResponse is an electrical signal's current value.
 // Mirrors orchestration.SignalDiagnostics.
 message SignalDiagnosticsResponse {
-  reserved 1, 2;
-  reserved "clean", "sampled";
   // value is the signal's value on the field bus.
   double value = 4;
   // seq is the number of sampling steps applied so far, so a poller can
@@ -636,8 +593,6 @@ message NodeStatus {
 // LinkStatus describes one network cable in a scenario. Mirrors
 // orchestration.LinkStatus.
 message LinkStatus {
-  reserved 3, 4, 5;
-  reserved "delay", "jitter", "loss_percent";
   // a and b are the names of the nodes the cable joins.
   string a = 1;
   string b = 2;
@@ -699,72 +654,6 @@ message EventAttr {
 message LogLine {
   // text is the log line, without its trailing newline.
   string text = 1;
-}
-
-// WatchModelExchangesRequest names the actor node whose model calls to watch.
-message WatchModelExchangesRequest {
-  // scenario_id is the running scenario's identifier.
-  string scenario_id = 1;
-  // node is the scenario-unique name of the actor node.
-  string node = 2;
-}
-
-// ModelExchangeEvent is one step of one model call (an exchange): its start,
-// a slice of its request or response body, its response status, or its end.
-// The steps of one exchange arrive in that order; steps of concurrent
-// exchanges may interleave, told apart by exchange_id.
-message ModelExchangeEvent {
-  // exchange_id names the exchange, as in the run's
-  // model/<node>/exchanges.jsonl.
-  string exchange_id = 1;
-  // step is what happened to the exchange.
-  oneof step {
-    // started opens the exchange.
-    ModelExchangeStarted started = 2;
-    // request_chunk is the next ordered slice of the request body as sent
-    // to the provider.
-    bytes request_chunk = 3;
-    // response_started carries the head of the provider's response; absent
-    // when no response arrived.
-    ModelExchangeResponseStarted response_started = 4;
-    // response_chunk is the next ordered slice of the response body as
-    // relayed to the actor, streamed SSE included.
-    bytes response_chunk = 5;
-    // finished closes the exchange; no step of it follows.
-    ModelExchangeFinished finished = 6;
-  }
-}
-
-// ModelExchangeStarted describes the call an exchange forwards.
-message ModelExchangeStarted {
-  // provider names the provider of the actor's chain the call went to.
-  string provider = 1;
-  // method is the HTTP method of the call.
-  string method = 2;
-  // uri is the request URI the actor called, relative to the proxy.
-  string uri = 3;
-  // started is when the proxy received the call.
-  google.protobuf.Timestamp started = 4;
-}
-
-// ModelExchangeResponseStarted is the head of the provider's response.
-message ModelExchangeResponseStarted {
-  // status is the provider's HTTP status.
-  int32 status = 1;
-  // content_type is the response's Content-Type, e.g. text/event-stream for
-  // a streamed completion.
-  string content_type = 2;
-}
-
-// ModelExchangeFinished is how an exchange ended.
-message ModelExchangeFinished {
-  // finished is when the exchange's record was closed.
-  google.protobuf.Timestamp finished = 1;
-  // status is the provider's HTTP status; 0 when no response arrived.
-  int32 status = 2;
-  // error is the first failure that cut the exchange short; empty when it
-  // completed.
-  string error = 3;
 }
 
 // Dependency names something outside the backend that an RPC needs.
@@ -903,8 +792,6 @@ message DockerImageInfo {
 // instances included, but never removes a running container nor a network
 // or volume a container uses.
 message PruneDockerRequest {
-  reserved 1, 2;
-  reserved "containers", "images";
   DockerResourceKind kind = 3;
 }
 
@@ -942,8 +829,6 @@ message RemoveDockerNetworkResponse {}
 
 // PruneDockerResponse reports what a prune reclaimed.
 message PruneDockerResponse {
-  reserved 1, 2;
-  reserved "containers_deleted", "images_deleted";
   int64 space_reclaimed_bytes = 3;
   // deleted is how many resources were removed; the build cache counts none.
   int32 deleted = 4;
@@ -1142,8 +1027,6 @@ message GetConfigResponse {
   AppConfig config = 1;
   // running is the configuration the running process uses, fixed at boot.
   AppConfig running = 2;
-  reserved 3;
-  reserved "host_only_keys";
 }
 
 // PutConfigRequest edits the backend's configuration. updates maps a dotted
@@ -1190,16 +1073,8 @@ message AppConfig {
   DiagnosticsConfig diagnostics = 8;
   HardwareConfig hardware = 9;
   LoggingConfig logging = 10;
-  // ui is never set: the web client keeps its own timings.
-  UiConfig ui = 11 [deprecated = true];
-  // Field 12 belongs to the section of an optional extension this
-  // repository does not ship; reserved so builds carrying it stay compatible.
-  reserved 12;
-  reserved "apollo";
   DisplayConfig display = 13;
   HostUsageConfig host_usage = 14;
-  reserved 15;
-  reserved "serial";
   SignalConfig signal = 16;
   CanConfig can = 17;
   EthernetConfig ethernet = 18;
@@ -1332,9 +1207,6 @@ message BuildArg {
 
 // WirelessConfig is config.toml's [wireless] section: the wireless daemons.
 message WirelessConfig {
-  reserved 3;
-  reserved "wmediumd_control_timeout";
-
   string work_dir = 1;
   string daemon_stop_timeout = 2;
   string daemon_start_grace = 4;
@@ -1370,9 +1242,6 @@ message DisplayConfig {
 // DiagnosticsConfig is config.toml's [diagnostics] section: what the host
 // readiness checks look for.
 message DiagnosticsConfig {
-  reserved 1;
-  reserved "qemu_binary";
-
   repeated string wireless_binaries = 2;
   string hwsim_module = 3;
   int64 min_free_bytes = 4;
@@ -1404,34 +1273,6 @@ message LoggingConfig {
   string io_snapshot_interval = 4;
 }
 
-// UiConfig held timings of the web client, which keeps them itself; nothing
-// sends it.
-message UiConfig {
-  int64 deployment_poll_interval_ms = 1;
-  // One wait per automatic retry of a failed scenario-list fetch; empty means
-  // no retries.
-  repeated int64 scenario_list_retry_backoff_ms = 2;
-  int64 node_metrics_poll_interval_ms = 3;
-  int64 host_usage_poll_interval_ms = 4;
-  int64 autosave_debounce_ms = 5;
-  int64 undo_coalesce_window_ms = 6;
-  int64 copy_feedback_ms = 7;
-  int64 toast_duration_ms = 8;
-  int64 error_toast_duration_ms = 9;
-  int64 toolbar_auto_hide_delay_ms = 10;
-  int64 upload_row_linger_ms = 11;
-  // editing_heartbeat_ms is how often an open scenario editor tells the
-  // backend its editing session is still reachable (editing.proto).
-  int64 editing_heartbeat_ms = 12;
-  int64 canvas_refit_debounce_ms = 13;
-  // signals_poll_interval_ms is how often the runtime panel's Signals tab
-  // re-reads the signal values while shown.
-  int64 signals_poll_interval_ms = 14;
-  // source_request_timeout_ms bounds each request the scenario editor makes
-  // to load or save the scenario's sources.
-  int64 source_request_timeout_ms = 15;
-}
-
 // SignalConfig is config.toml's [signal] section: the analog signal bus.
 message SignalConfig {
   int32 max_connections = 1;
@@ -1448,8 +1289,6 @@ message SignalConfig {
 message CanConfig {
   int32 default_bitrate = 1;
   int32 tx_queue_frames = 2;
-  reserved 3;
-  reserved "restart_ms";
   // restart is how long a bus-off controller waits before it restarts, as
   // a Go duration string.
   string restart = 4;
@@ -1482,8 +1321,6 @@ message VcsConfig {
   // local_repository_roots are the backend-side directories a local source
   // repository may be imported or linked from; empty disables both.
   repeated string local_repository_roots = 17;
-  // recovery_dir is no longer sent: a deleted scenario moves to the trash.
-  string recovery_dir = 18 [deprecated = true];
 }
 
 // EditingConfig is config.toml's [editing] section: browser editing
@@ -1515,9 +1352,6 @@ message GithubConfig {
   string remote_operation_timeout = 18;
   string remote_stale_after = 19;
   int64 remote_message_max_bytes = 20;
-  // Fields 21 and 22 are not set: the listing is one page.
-  int32 pull_request_page_size = 21 [deprecated = true];
-  int32 pull_request_max_pages = 22 [deprecated = true];
   int64 pull_request_response_max_bytes = 23;
   int32 pull_request_max_files = 24;
   int64 pull_request_diff_max_bytes = 25;
@@ -1548,15 +1382,12 @@ message ObserverConfig {
 // ModelProxyConfig is config.toml's [observer.model_proxy] section; each
 // actor's provider chain lives in its scenario (Node.model_providers).
 message ModelProxyConfig {
-  reserved 2;
-  reserved "provider";
   bool enabled = 1;
   string read_header_timeout = 3;
   string read_timeout = 4;
   string idle_timeout = 5;
   int32 failover_errors = 6;
   int64 max_request_bytes = 7;
-  int32 watch_buffer_events = 8;
   // listen is the proxy's "host:port" listen address, reached by every
   // scenario through its own network gateway.
   string listen = 9;

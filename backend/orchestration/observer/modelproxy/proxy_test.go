@@ -34,11 +34,9 @@ type proxyFixture struct {
 	proxy *httptest.Server
 	root  string
 	token string
-	// reg issued token; run is the open run the proxy records into, and hub
-	// its watchers' hub.
+	// reg issued token; run is the open run the proxy records into.
 	reg *Registry
 	run *observer.Run
-	hub *Hub
 }
 
 // newProxyFixture starts a proxy whose test caller's chain is the single
@@ -65,14 +63,13 @@ func startProxy(t *testing.T, cfg Config, budget int64, providers []schema.Model
 		t.Fatalf("Issue: %v", err)
 	}
 	run := openTestRun(t, budget)
-	hub := NewHub(testBufferEvents)
-	p, err := New(cfg, reg, hub, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
+	p, err := New(cfg, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
-	return proxyFixture{proxy: srv, root: run.Dir, token: token, reg: reg, run: run, hub: hub}
+	return proxyFixture{proxy: srv, root: run.Dir, token: token, reg: reg, run: run}
 }
 
 // activeProvider returns the index of the provider now serving the
@@ -111,7 +108,7 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		{FailoverErrors: 0, MaxRequestBytes: 1},
 		{FailoverErrors: 1, MaxRequestBytes: 0},
 	} {
-		if _, err := New(cfg, NewRegistry(), NewHub(testBufferEvents), fakeRuns{}.of, slog.New(slog.DiscardHandler)); err == nil {
+		if _, err := New(cfg, NewRegistry(), fakeRuns{}.of, slog.New(slog.DiscardHandler)); err == nil {
 			t.Errorf("New(%+v) succeeded, want an error", cfg)
 		}
 	}
@@ -711,7 +708,7 @@ func TestProxyBoundsConcurrentCalls(t *testing.T) {
 				tokens[i] = token
 			}
 			run := openTestRun(t, 1<<30)
-			p, err := New(testConfig, reg, NewHub(testBufferEvents), fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
+			p, err := New(testConfig, reg, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -732,7 +729,7 @@ func TestProxyBoundsConcurrentCalls(t *testing.T) {
 			for range held {
 				select {
 				case <-arrived:
-				case <-time.After(waitTimeout):
+				case <-time.After(5 * time.Second):
 					t.Fatal("the held calls never reached the upstream")
 				}
 			}
@@ -769,9 +766,9 @@ func TestProxyBoundsConcurrentCalls(t *testing.T) {
 }
 
 // postWithin posts an empty JSON body to url with token, giving up after
-// waitTimeout; the caller closes the response body.
+// five seconds; the caller closes the response body.
 func postWithin(ctx context.Context, url, token string) (*http.Response, error) {
-	ctx, cancel := context.WithTimeout(ctx, waitTimeout)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
 	if err != nil {

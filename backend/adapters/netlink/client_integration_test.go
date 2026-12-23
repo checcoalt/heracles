@@ -142,21 +142,11 @@ func TestCreateRemoveIntegration(t *testing.T) {
 		t.Errorf("vethb = %v (%v), want a non-zero transmit queue", vethb, err)
 	}
 
-	// Counters move with traffic
-	before, err := c.Statistics(context.Background(), IfaceRef{Netns: spec.A.Netns, Iface: spec.A.Iface})
-	if err != nil {
-		t.Fatalf("Statistics() = %v", err)
-	}
+	// Traffic leaves through the pair
+	before := txPackets(t, h, spec.A.Iface)
 	sendUDP(t, orig, spec.A.Netns, "10.123.0.2:9", 10)
-	after, err := c.Statistics(context.Background(), IfaceRef{Netns: spec.A.Netns, Iface: spec.A.Iface})
-	if err != nil {
-		t.Fatalf("Statistics() = %v", err)
-	}
-	if after.TxPackets < before.TxPackets+10 {
-		t.Errorf("TxPackets %d -> %d, want at least 10 more", before.TxPackets, after.TxPackets)
-	}
-	if _, err := c.Statistics(context.Background(), IfaceRef{Netns: spec.A.Netns, Iface: "does-not-exist"}); err == nil {
-		t.Error("Statistics() on a missing interface should fail")
+	if after := txPackets(t, h, spec.A.Iface); after < before+10 {
+		t.Errorf("TxPackets %d -> %d, want at least 10 more", before, after)
 	}
 
 	if err := c.Remove(context.Background(), spec); err != nil {

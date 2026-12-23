@@ -30,7 +30,6 @@ classDiagram
         +Remove(ctx, spec) error
         +CreateUnplugged(ctx, endpoint) error
         +RemoveInNetns(ctx, ref) error
-        +Statistics(ctx, ref) LinkStatistics
         +SetConditioning(ctx, ref, c) error
     }
     class end {
@@ -53,7 +52,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Manager` | Owns the scenario's links as they are now (conditioning included), the wired interfaces of every node with their addressing, and the ledger of what stands at each. |
-| `Linker` | The kernel port: create, remove and condition a veth pair, create and remove an uncabled interface, and read an interface's counters. `Statistics` is not used by the `Manager`; the session reads link counters through the same port. |
+| `Linker` | The kernel port: create, remove and condition a veth pair, and create and remove an uncabled interface. |
 | `end` | What one interface carries, cabled or not: MAC, address, and the node's gateway with its routes when the gateway lies in that interface's subnet. Built once by `NewManager`. |
 | `plugs` | A ledger tag: the endpoints a resource realises, two for a cable and one for an uncabled interface. It answers what stands at an interface, and lets a node's be removed without knowing its namespace. |
 | `ErrNoWiredLink`, `ErrNotWired`, `ErrInvalidConditioning` | The errors of `Condition` a caller can tell apart. |

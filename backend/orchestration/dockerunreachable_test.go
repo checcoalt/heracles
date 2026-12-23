@@ -102,10 +102,6 @@ func runningOperations() []runningOperation {
 			_, err := o.Metrics(ctx, "demo", "rtu")
 			return err
 		}},
-		{name: "LinkDiagnostics", call: func(ctx context.Context, o *Orchestrator) error {
-			_, err := o.LinkDiagnostics(ctx, "demo", "rtu", "eth1")
-			return err
-		}},
 	}
 }
 

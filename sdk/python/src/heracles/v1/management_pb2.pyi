@@ -19,12 +19,6 @@ class ScenarioSourcePart(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SCENARIO_SOURCE_PART_NODE_TYPES: _ClassVar[ScenarioSourcePart]
     SCENARIO_SOURCE_PART_OTHER: _ClassVar[ScenarioSourcePart]
 
-class PackageEcosystem(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    PACKAGE_ECOSYSTEM_UNSPECIFIED: _ClassVar[PackageEcosystem]
-    PACKAGE_ECOSYSTEM_APT: _ClassVar[PackageEcosystem]
-    PACKAGE_ECOSYSTEM_PIP: _ClassVar[PackageEcosystem]
-
 class VMImageFormat(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     VM_IMAGE_FORMAT_UNSPECIFIED: _ClassVar[VMImageFormat]
@@ -80,9 +74,6 @@ SCENARIO_SOURCE_PART_DESCRIPTOR: ScenarioSourcePart
 SCENARIO_SOURCE_PART_FILES: ScenarioSourcePart
 SCENARIO_SOURCE_PART_NODE_TYPES: ScenarioSourcePart
 SCENARIO_SOURCE_PART_OTHER: ScenarioSourcePart
-PACKAGE_ECOSYSTEM_UNSPECIFIED: PackageEcosystem
-PACKAGE_ECOSYSTEM_APT: PackageEcosystem
-PACKAGE_ECOSYSTEM_PIP: PackageEcosystem
 VM_IMAGE_FORMAT_UNSPECIFIED: VMImageFormat
 VM_IMAGE_FORMAT_UNKNOWN: VMImageFormat
 VM_IMAGE_FORMAT_QCOW2: VMImageFormat
@@ -255,18 +246,6 @@ class PutTopologyResponse(_message.Message):
     revision: str
     def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
-class PreviewNetworkScriptRequest(_message.Message):
-    __slots__ = ("network_device",)
-    NETWORK_DEVICE_FIELD_NUMBER: _ClassVar[int]
-    network_device: _topology_pb2.NetworkDeviceConfig
-    def __init__(self, network_device: _Optional[_Union[_topology_pb2.NetworkDeviceConfig, _Mapping]] = ...) -> None: ...
-
-class PreviewNetworkScriptResponse(_message.Message):
-    __slots__ = ("script",)
-    SCRIPT_FIELD_NUMBER: _ClassVar[int]
-    script: str
-    def __init__(self, script: _Optional[str] = ...) -> None: ...
-
 class DeleteRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision", "removal_token", "editing_session")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
@@ -280,10 +259,8 @@ class DeleteRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ..., editing_session: _Optional[str] = ...) -> None: ...
 
 class DeleteResponse(_message.Message):
-    __slots__ = ("recovery",)
-    RECOVERY_FIELD_NUMBER: _ClassVar[int]
-    recovery: str
-    def __init__(self, recovery: _Optional[str] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class ListTrashRequest(_message.Message):
     __slots__ = ()
@@ -373,65 +350,17 @@ class ListNodeTypesResponse(_message.Message):
     types: _containers.RepeatedCompositeFieldContainer[NodeType]
     def __init__(self, types: _Optional[_Iterable[_Union[NodeType, _Mapping]]] = ...) -> None: ...
 
-class WatchNodeTypesRequest(_message.Message):
-    __slots__ = ("scenario_id",)
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
-
-class NodeTypeChangedEvent(_message.Message):
-    __slots__ = ("type_id", "scenario_id")
-    TYPE_ID_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    type_id: str
-    scenario_id: str
-    def __init__(self, type_id: _Optional[str] = ..., scenario_id: _Optional[str] = ...) -> None: ...
-
 class NodeType(_message.Message):
-    __slots__ = ("id", "category", "node", "catalog", "revision")
+    __slots__ = ("id", "category", "node", "revision")
     ID_FIELD_NUMBER: _ClassVar[int]
     CATEGORY_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
-    CATALOG_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     id: str
     category: str
     node: _topology_pb2.Node
-    catalog: PackageCatalog
     revision: str
-    def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[_topology_pb2.Node, _Mapping]] = ..., catalog: _Optional[_Union[PackageCatalog, _Mapping]] = ..., revision: _Optional[str] = ...) -> None: ...
-
-class PackageCatalog(_message.Message):
-    __slots__ = ("version", "categories", "entries")
-    VERSION_FIELD_NUMBER: _ClassVar[int]
-    CATEGORIES_FIELD_NUMBER: _ClassVar[int]
-    ENTRIES_FIELD_NUMBER: _ClassVar[int]
-    version: int
-    categories: _containers.RepeatedCompositeFieldContainer[PackageCategory]
-    entries: _containers.RepeatedCompositeFieldContainer[PackageEntry]
-    def __init__(self, version: _Optional[int] = ..., categories: _Optional[_Iterable[_Union[PackageCategory, _Mapping]]] = ..., entries: _Optional[_Iterable[_Union[PackageEntry, _Mapping]]] = ...) -> None: ...
-
-class PackageCategory(_message.Message):
-    __slots__ = ("id", "label")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    LABEL_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    label: str
-    def __init__(self, id: _Optional[str] = ..., label: _Optional[str] = ...) -> None: ...
-
-class PackageEntry(_message.Message):
-    __slots__ = ("name", "category", "ecosystem", "default", "requires_cap")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    CATEGORY_FIELD_NUMBER: _ClassVar[int]
-    ECOSYSTEM_FIELD_NUMBER: _ClassVar[int]
-    DEFAULT_FIELD_NUMBER: _ClassVar[int]
-    REQUIRES_CAP_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    category: str
-    ecosystem: PackageEcosystem
-    default: bool
-    requires_cap: _containers.RepeatedScalarFieldContainer[_topology_pb2.Capability]
-    def __init__(self, name: _Optional[str] = ..., category: _Optional[str] = ..., ecosystem: _Optional[_Union[PackageEcosystem, str]] = ..., default: _Optional[bool] = ..., requires_cap: _Optional[_Iterable[_Union[_topology_pb2.Capability, str]]] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[_topology_pb2.Node, _Mapping]] = ..., revision: _Optional[str] = ...) -> None: ...
 
 class CreateNodeTypeRequest(_message.Message):
     __slots__ = ("id", "node")
@@ -817,20 +746,6 @@ class SourceConflict(_message.Message):
     reason: SourceConflictReason
     def __init__(self, reason: _Optional[_Union[SourceConflictReason, str]] = ...) -> None: ...
 
-class ListOpenPlcVariablesRequest(_message.Message):
-    __slots__ = ("scenario_id", "path")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    PATH_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    path: str
-    def __init__(self, scenario_id: _Optional[str] = ..., path: _Optional[str] = ...) -> None: ...
-
-class ListOpenPlcVariablesResponse(_message.Message):
-    __slots__ = ("variables",)
-    VARIABLES_FIELD_NUMBER: _ClassVar[int]
-    variables: _containers.RepeatedCompositeFieldContainer[OpenPlcVariable]
-    def __init__(self, variables: _Optional[_Iterable[_Union[OpenPlcVariable, _Mapping]]] = ...) -> None: ...
-
 class ListNodeSignalsRequest(_message.Message):
     __slots__ = ("scenario_id", "node")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
@@ -870,17 +785,3 @@ class NodeSignal(_message.Message):
     type: str
     source: str
     def __init__(self, name: _Optional[str] = ..., direction: _Optional[_Union[SignalDirection, str]] = ..., address: _Optional[str] = ..., type: _Optional[str] = ..., source: _Optional[str] = ...) -> None: ...
-
-class OpenPlcVariable(_message.Message):
-    __slots__ = ("name", "address", "type", "supported", "reason")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    ADDRESS_FIELD_NUMBER: _ClassVar[int]
-    TYPE_FIELD_NUMBER: _ClassVar[int]
-    SUPPORTED_FIELD_NUMBER: _ClassVar[int]
-    REASON_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    address: str
-    type: str
-    supported: bool
-    reason: str
-    def __init__(self, name: _Optional[str] = ..., address: _Optional[str] = ..., type: _Optional[str] = ..., supported: _Optional[bool] = ..., reason: _Optional[str] = ...) -> None: ...

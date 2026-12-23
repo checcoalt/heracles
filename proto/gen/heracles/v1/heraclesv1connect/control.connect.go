@@ -63,9 +63,6 @@ const (
 	ControlServiceEventsProcedure = "/heracles.v1.ControlService/Events"
 	// ControlServiceLogsProcedure is the fully-qualified name of the ControlService's Logs RPC.
 	ControlServiceLogsProcedure = "/heracles.v1.ControlService/Logs"
-	// ControlServiceWatchModelExchangesProcedure is the fully-qualified name of the ControlService's
-	// WatchModelExchanges RPC.
-	ControlServiceWatchModelExchangesProcedure = "/heracles.v1.ControlService/WatchModelExchanges"
 	// ControlServiceRestartNodeProcedure is the fully-qualified name of the ControlService's
 	// RestartNode RPC.
 	ControlServiceRestartNodeProcedure = "/heracles.v1.ControlService/RestartNode"
@@ -86,9 +83,6 @@ const (
 	ControlServiceHealthProcedure = "/heracles.v1.ControlService/Health"
 	// ControlServiceMetricsProcedure is the fully-qualified name of the ControlService's Metrics RPC.
 	ControlServiceMetricsProcedure = "/heracles.v1.ControlService/Metrics"
-	// ControlServiceLinkDiagnosticsProcedure is the fully-qualified name of the ControlService's
-	// LinkDiagnostics RPC.
-	ControlServiceLinkDiagnosticsProcedure = "/heracles.v1.ControlService/LinkDiagnostics"
 	// ControlServiceConditionLinkProcedure is the fully-qualified name of the ControlService's
 	// ConditionLink RPC.
 	ControlServiceConditionLinkProcedure = "/heracles.v1.ControlService/ConditionLink"
@@ -184,19 +178,6 @@ type ControlServiceClient interface {
 	// open and new lines arrive live; otherwise it ends once the existing logs are
 	// sent. The client cancels the call to stop following.
 	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.ServerStreamForClient[v1.LogLine], error)
-	// WatchModelExchanges streams the model calls one actor node makes through
-	// the observer's model proxy, in its scenario's current run, as the raw
-	// bytes the proxy records: the backend never parses the model dialect. It
-	// first replays every exchange already recorded, then follows new ones
-	// live, chunk by chunk as the proxy relays them. Every exchange arrives
-	// exactly once and whole, exchanges in order of start; an exchange in
-	// flight at subscribe time arrives whole once it finishes. The stream ends
-	// when the run closes (destroy or redeploy) or the client cancels. A
-	// client too slow for the live calls is dropped with RESOURCE_EXHAUSTED
-	// and resubscribes for a fresh replay. A scenario not running answers
-	// NOT_FOUND; a node that is not one of its actors, or a disabled proxy,
-	// FAILED_PRECONDITION.
-	WatchModelExchanges(context.Context, *connect.Request[v1.WatchModelExchangesRequest]) (*connect.ServerStreamForClient[v1.ModelExchangeEvent], error)
 	// RestartNode restarts one node's container without touching the rest of the
 	// scenario.
 	RestartNode(context.Context, *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error)
@@ -228,10 +209,6 @@ type ControlServiceClient interface {
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
-	// LinkDiagnostics reports one endpoint's kernel packet counters for a
-	// wired or wireless link in a running scenario -- a live-diagnostics
-	// sample, polled the same way Metrics is.
-	LinkDiagnostics(context.Context, *connect.Request[v1.LinkDiagnosticsRequest]) (*connect.Response[v1.LinkDiagnosticsResponse], error)
 	// ConditionLink changes, on a running scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
 	// until teardown; the scenario's source is untouched. Each change is
@@ -358,12 +335,6 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("Logs")),
 			connect.WithClientOptions(opts...),
 		),
-		watchModelExchanges: connect.NewClient[v1.WatchModelExchangesRequest, v1.ModelExchangeEvent](
-			httpClient,
-			baseURL+ControlServiceWatchModelExchangesProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("WatchModelExchanges")),
-			connect.WithClientOptions(opts...),
-		),
 		restartNode: connect.NewClient[v1.RestartNodeRequest, v1.RestartNodeResponse](
 			httpClient,
 			baseURL+ControlServiceRestartNodeProcedure,
@@ -410,12 +381,6 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+ControlServiceMetricsProcedure,
 			connect.WithSchema(controlServiceMethods.ByName("Metrics")),
-			connect.WithClientOptions(opts...),
-		),
-		linkDiagnostics: connect.NewClient[v1.LinkDiagnosticsRequest, v1.LinkDiagnosticsResponse](
-			httpClient,
-			baseURL+ControlServiceLinkDiagnosticsProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("LinkDiagnostics")),
 			connect.WithClientOptions(opts...),
 		),
 		conditionLink: connect.NewClient[v1.ConditionLinkRequest, v1.ConditionLinkResponse](
@@ -529,7 +494,6 @@ type controlServiceClient struct {
 	status                *connect.Client[v1.StatusRequest, v1.StatusResponse]
 	events                *connect.Client[v1.EventsRequest, v1.Event]
 	logs                  *connect.Client[v1.LogsRequest, v1.LogLine]
-	watchModelExchanges   *connect.Client[v1.WatchModelExchangesRequest, v1.ModelExchangeEvent]
 	restartNode           *connect.Client[v1.RestartNodeRequest, v1.RestartNodeResponse]
 	stopNode              *connect.Client[v1.StopNodeRequest, v1.StopNodeResponse]
 	removeNode            *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
@@ -538,7 +502,6 @@ type controlServiceClient struct {
 	listSnapshots         *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
 	health                *connect.Client[v1.HealthRequest, v1.HealthResponse]
 	metrics               *connect.Client[v1.MetricsRequest, v1.NodeMetrics]
-	linkDiagnostics       *connect.Client[v1.LinkDiagnosticsRequest, v1.LinkDiagnosticsResponse]
 	conditionLink         *connect.Client[v1.ConditionLinkRequest, v1.ConditionLinkResponse]
 	signalDiagnostics     *connect.Client[v1.SignalDiagnosticsRequest, v1.SignalDiagnosticsResponse]
 	listDockerResources   *connect.Client[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse]
@@ -607,11 +570,6 @@ func (c *controlServiceClient) Logs(ctx context.Context, req *connect.Request[v1
 	return c.logs.CallServerStream(ctx, req)
 }
 
-// WatchModelExchanges calls heracles.v1.ControlService.WatchModelExchanges.
-func (c *controlServiceClient) WatchModelExchanges(ctx context.Context, req *connect.Request[v1.WatchModelExchangesRequest]) (*connect.ServerStreamForClient[v1.ModelExchangeEvent], error) {
-	return c.watchModelExchanges.CallServerStream(ctx, req)
-}
-
 // RestartNode calls heracles.v1.ControlService.RestartNode.
 func (c *controlServiceClient) RestartNode(ctx context.Context, req *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error) {
 	return c.restartNode.CallUnary(ctx, req)
@@ -650,11 +608,6 @@ func (c *controlServiceClient) Health(ctx context.Context, req *connect.Request[
 // Metrics calls heracles.v1.ControlService.Metrics.
 func (c *controlServiceClient) Metrics(ctx context.Context, req *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error) {
 	return c.metrics.CallUnary(ctx, req)
-}
-
-// LinkDiagnostics calls heracles.v1.ControlService.LinkDiagnostics.
-func (c *controlServiceClient) LinkDiagnostics(ctx context.Context, req *connect.Request[v1.LinkDiagnosticsRequest]) (*connect.Response[v1.LinkDiagnosticsResponse], error) {
-	return c.linkDiagnostics.CallUnary(ctx, req)
 }
 
 // ConditionLink calls heracles.v1.ControlService.ConditionLink.
@@ -782,19 +735,6 @@ type ControlServiceHandler interface {
 	// open and new lines arrive live; otherwise it ends once the existing logs are
 	// sent. The client cancels the call to stop following.
 	Logs(context.Context, *connect.Request[v1.LogsRequest], *connect.ServerStream[v1.LogLine]) error
-	// WatchModelExchanges streams the model calls one actor node makes through
-	// the observer's model proxy, in its scenario's current run, as the raw
-	// bytes the proxy records: the backend never parses the model dialect. It
-	// first replays every exchange already recorded, then follows new ones
-	// live, chunk by chunk as the proxy relays them. Every exchange arrives
-	// exactly once and whole, exchanges in order of start; an exchange in
-	// flight at subscribe time arrives whole once it finishes. The stream ends
-	// when the run closes (destroy or redeploy) or the client cancels. A
-	// client too slow for the live calls is dropped with RESOURCE_EXHAUSTED
-	// and resubscribes for a fresh replay. A scenario not running answers
-	// NOT_FOUND; a node that is not one of its actors, or a disabled proxy,
-	// FAILED_PRECONDITION.
-	WatchModelExchanges(context.Context, *connect.Request[v1.WatchModelExchangesRequest], *connect.ServerStream[v1.ModelExchangeEvent]) error
 	// RestartNode restarts one node's container without touching the rest of the
 	// scenario.
 	RestartNode(context.Context, *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error)
@@ -826,10 +766,6 @@ type ControlServiceHandler interface {
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
-	// LinkDiagnostics reports one endpoint's kernel packet counters for a
-	// wired or wireless link in a running scenario -- a live-diagnostics
-	// sample, polled the same way Metrics is.
-	LinkDiagnostics(context.Context, *connect.Request[v1.LinkDiagnosticsRequest]) (*connect.Response[v1.LinkDiagnosticsResponse], error)
 	// ConditionLink changes, on a running scenario's wired link, what the
 	// frames leaving and arriving at one of its endpoints are subjected to,
 	// until teardown; the scenario's source is untouched. Each change is
@@ -952,12 +888,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("Logs")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceWatchModelExchangesHandler := connect.NewServerStreamHandler(
-		ControlServiceWatchModelExchangesProcedure,
-		svc.WatchModelExchanges,
-		connect.WithSchema(controlServiceMethods.ByName("WatchModelExchanges")),
-		connect.WithHandlerOptions(opts...),
-	)
 	controlServiceRestartNodeHandler := connect.NewUnaryHandler(
 		ControlServiceRestartNodeProcedure,
 		svc.RestartNode,
@@ -1004,12 +934,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		ControlServiceMetricsProcedure,
 		svc.Metrics,
 		connect.WithSchema(controlServiceMethods.ByName("Metrics")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlServiceLinkDiagnosticsHandler := connect.NewUnaryHandler(
-		ControlServiceLinkDiagnosticsProcedure,
-		svc.LinkDiagnostics,
-		connect.WithSchema(controlServiceMethods.ByName("LinkDiagnostics")),
 		connect.WithHandlerOptions(opts...),
 	)
 	controlServiceConditionLinkHandler := connect.NewUnaryHandler(
@@ -1130,8 +1054,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceEventsHandler.ServeHTTP(w, r)
 		case ControlServiceLogsProcedure:
 			controlServiceLogsHandler.ServeHTTP(w, r)
-		case ControlServiceWatchModelExchangesProcedure:
-			controlServiceWatchModelExchangesHandler.ServeHTTP(w, r)
 		case ControlServiceRestartNodeProcedure:
 			controlServiceRestartNodeHandler.ServeHTTP(w, r)
 		case ControlServiceStopNodeProcedure:
@@ -1148,8 +1070,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceHealthHandler.ServeHTTP(w, r)
 		case ControlServiceMetricsProcedure:
 			controlServiceMetricsHandler.ServeHTTP(w, r)
-		case ControlServiceLinkDiagnosticsProcedure:
-			controlServiceLinkDiagnosticsHandler.ServeHTTP(w, r)
 		case ControlServiceConditionLinkProcedure:
 			controlServiceConditionLinkHandler.ServeHTTP(w, r)
 		case ControlServiceSignalDiagnosticsProcedure:
@@ -1231,10 +1151,6 @@ func (UnimplementedControlServiceHandler) Logs(context.Context, *connect.Request
 	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Logs is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) WatchModelExchanges(context.Context, *connect.Request[v1.WatchModelExchangesRequest], *connect.ServerStream[v1.ModelExchangeEvent]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.WatchModelExchanges is not implemented"))
-}
-
 func (UnimplementedControlServiceHandler) RestartNode(context.Context, *connect.Request[v1.RestartNodeRequest]) (*connect.Response[v1.RestartNodeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RestartNode is not implemented"))
 }
@@ -1265,10 +1181,6 @@ func (UnimplementedControlServiceHandler) Health(context.Context, *connect.Reque
 
 func (UnimplementedControlServiceHandler) Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Metrics is not implemented"))
-}
-
-func (UnimplementedControlServiceHandler) LinkDiagnostics(context.Context, *connect.Request[v1.LinkDiagnosticsRequest]) (*connect.Response[v1.LinkDiagnosticsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.LinkDiagnostics is not implemented"))
 }
 
 func (UnimplementedControlServiceHandler) ConditionLink(context.Context, *connect.Request[v1.ConditionLinkRequest]) (*connect.Response[v1.ConditionLinkResponse], error) {

@@ -553,15 +553,15 @@ func TestGitHubErrorMapping(t *testing.T) {
 	if toProtoGitHubAttempt(nil) != nil || toProtoGitHubAttempt(&githubauth.Attempt{}) != nil || optionalTimestamp(time.Time{}) != nil {
 		t.Fatal("empty values are not left unset")
 	}
-	if toProtoIntegrationState(0) != heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_UNSPECIFIED || toProtoAuthStatus(0) != heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNSPECIFIED || toProtoAttemptStatus(0) != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED {
+	if integrationStateToProto[0] != heraclesv1.GitHubIntegrationState_GIT_HUB_INTEGRATION_STATE_UNSPECIFIED || authStatusToProto[0] != heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNSPECIFIED || attemptStatusToProto[0] != heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED {
 		t.Fatal("an unknown state is not UNSPECIFIED")
 	}
 	for _, st := range []githubauth.AttemptStatus{githubauth.AttemptRequestingCode, githubauth.AttemptVerifying, githubauth.AttemptDenied, githubauth.AttemptExpired, githubauth.AttemptFailed} {
-		if toProtoAttemptStatus(st) == heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED {
+		if attemptStatusToProto[st] == heraclesv1.GitHubAttemptStatus_GIT_HUB_ATTEMPT_STATUS_UNSPECIFIED {
 			t.Fatalf("attempt status %d unmapped", st)
 		}
 	}
-	if toProtoAuthStatus(githubauth.StatusReauthorizationRequired) == heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNSPECIFIED {
+	if authStatusToProto[githubauth.StatusReauthorizationRequired] == heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_UNSPECIFIED {
 		t.Fatal("reauthorization unmapped")
 	}
 }

@@ -76,9 +76,6 @@ service ManagementService {
   // the editing contract, not deploy readiness: a draft that Deploy would
   // still refuse is saved.
   rpc PutTopology(PutTopologyRequest) returns (PutTopologyResponse);
-  // PreviewNetworkScript renders a network_device config into the script a
-  // deploy would run for it, touching no scenario or session state.
-  rpc PreviewNetworkScript(PreviewNetworkScriptRequest) returns (PreviewNetworkScriptResponse);
   // Delete removes a scenario's source from the backend entirely, provided
   // expected_revision is current. It refuses to delete a scenario that is
   // deployed in any phase -- starting, running, paused, or stopping
@@ -126,11 +123,6 @@ service ManagementService {
   // load/save already uses -- see ListNodeTypesRequest's own doc comment.
   // A type is a shared template: its values are public.
   rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
-  // WatchNodeTypes streams an event whenever a node type changes on disk:
-  // the shared library, or (with scenario_id set) that scenario's own
-  // src/nodes/, including edits made outside this API. It works whether or
-  // not the scenario is deployed, and ends only when the client disconnects.
-  rpc WatchNodeTypes(WatchNodeTypesRequest) returns (stream NodeTypeChangedEvent);
   // CreateNodeType adds a user-authored node type to the shared library's
   // writable custom category, validated whole before anything is written.
   // It refuses an id any library type already has, framework types
@@ -171,13 +163,6 @@ service ManagementService {
   // GetScenarioFile; content past the server's configured size cap is
   // rejected.
   rpc PutScenarioFile(PutScenarioFileRequest) returns (PutScenarioFileResponse);
-  // ListOpenPlcVariables lists the located variables an OpenPLC program
-  // declares -- name, address, type, and whether the Heracles bridge can map
-  // it -- so an openplc node's io map can take them from the program. path is
-  // relative to src/files/, like DownloadScenarioFile's, and names an OpenPLC
-  // Editor v4.3 project, compiled first, or a program it compiled; any other
-  // file, or a project that does not compile, is INVALID_ARGUMENT.
-  rpc ListOpenPlcVariables(ListOpenPlcVariablesRequest) returns (ListOpenPlcVariablesResponse);
   // ListNodeSignals returns the signals a node declares in its code, read
   // from the scenario's sources at rest: a script's SENSORS and ACTUATORS or
   // INPUTS and OUTPUTS constants, an FMU's input and output variables, an
@@ -405,18 +390,6 @@ message PutTopologyResponse {
   string revision = 1;
 }
 
-// PreviewNetworkScriptRequest carries the network_device config to compile.
-// Stateless: no scenario_id, since compiling a config touches nothing on
-// disk and needs no scenario context.
-message PreviewNetworkScriptRequest {
-  NetworkDeviceConfig network_device = 1;
-}
-
-// PreviewNetworkScriptResponse carries the compiled shell script text.
-message PreviewNetworkScriptResponse {
-  string script = 1;
-}
-
 // DeleteRequest names the scenario to remove.
 message DeleteRequest {
   // scenario_id is the scenario's identifier.
@@ -424,8 +397,6 @@ message DeleteRequest {
   // expected_revision is the source revision the client last saw (for
   // example a ControlService.List summary's); required.
   string expected_revision = 2;
-  reserved 3;
-  reserved "acknowledge_history_loss";
 
   // removal_token is the token of a VersionControlService.InspectRemoval of
   // this very state; required for a scenario linked to a repository
@@ -444,10 +415,7 @@ message DeleteRequest {
 
 // DeleteResponse is the (empty) reply for Delete; success is the absence of
 // an error.
-message DeleteResponse {
-  // recovery is no longer sent: ListTrash lists the deleted scenarios.
-  string recovery = 1 [deprecated = true];
-}
+message DeleteResponse {}
 
 // ListTrashRequest is empty.
 message ListTrashRequest {}
@@ -551,22 +519,6 @@ message ListNodeTypesResponse {
   repeated NodeType types = 1;
 }
 
-// WatchNodeTypesRequest optionally scopes the stream to one scenario's own
-// local overrides in addition to the shared library; empty means the
-// shared library only (e.g. the My Nodes library editor).
-message WatchNodeTypesRequest {
-  string scenario_id = 1;
-}
-
-// NodeTypeChangedEvent reports that one node type changed on disk.
-// scenario_id is empty for a shared-library change (relevant to every open
-// canvas) or set for a change under that one scenario's own src/nodes/
-// (relevant only to a canvas open on that scenario).
-message NodeTypeChangedEvent {
-  string type_id = 1;
-  string scenario_id = 2;
-}
-
 // NodeType is one reusable node body in the shared library, keyed by the id a
 // scenario's `type:` field references.
 message NodeType {
@@ -579,68 +531,9 @@ message NodeType {
   // protocol bindings, and ui metadata. It carries no name (a scenario node
   // that references this type supplies its own).
   Node node = 3;
-  // catalog is the type's suggested-package catalog for the image builder, or
-  // unset when the descriptor declares none. Authoring metadata only: the
-  // framework never reads it to build or deploy.
-  PackageCatalog catalog = 4;
   // revision is an opaque digest of the type file's content, the expected
   // revision an UpdateNodeType of this type must carry.
   string revision = 5;
-}
-
-// PackageCatalog is a buildable node type's suggested-package catalog: named
-// UI sections (categories) plus the flat list of packages they group
-// (entries) a graphical image builder offers as toggles when a node's
-// `packages` image source is edited.
-message PackageCatalog {
-  // version is the catalog schema version the descriptor declares.
-  int32 version = 1;
-  // categories are the UI sections offered as toggle groups, in descriptor
-  // order. Metadata only -- their packages live in entries, tagged by
-  // category id, not nested here.
-  repeated PackageCategory categories = 2;
-  // entries are every apt/pip package across the whole catalog, each tagged
-  // with which category it belongs to and which ecosystem installs it.
-  repeated PackageEntry entries = 3;
-}
-
-// PackageCategory is one named UI section a PackageCatalog groups packages
-// into (e.g. "Traffic & Capture").
-message PackageCategory {
-  // id is the category's stable identifier, unique within its catalog.
-  string id = 1;
-  // label is the category's human-readable name, shown on the toggle group.
-  string label = 2;
-}
-
-// PackageEcosystem is which package manager installs a PackageEntry.
-enum PackageEcosystem {
-  PACKAGE_ECOSYSTEM_UNSPECIFIED = 0;
-  PACKAGE_ECOSYSTEM_APT = 1;
-  PACKAGE_ECOSYSTEM_PIP = 2;
-}
-
-// PackageEntry is one package a PackageCatalog offers as a toggle, tagged by
-// which PackageCategory section it belongs to and which ecosystem installs
-// it -- both explicit fields, not inferred from which list/array it sits in.
-message PackageEntry {
-  // name is the apt/pip package name to add.
-  string name = 1;
-  // category is the PackageCategory.id this entry belongs to, in the same
-  // catalog.
-  string category = 2;
-  // ecosystem is which package manager installs name.
-  PackageEcosystem ecosystem = 3;
-  // default marks this one package selected by default when the node is
-  // first placed -- a per-package choice, not a whole-category one.
-  bool default = 4;
-  // requires_cap lists the Linux capabilities this package needs at runtime
-  // beyond the framework's secure-by-default "drop everything" -- not to
-  // install it, only to function once running. Authoring metadata only: the
-  // framework never grants these on its own; the image-builder UI surfaces
-  // them so an author adds them to the node's own security.cap_add
-  // deliberately.
-  repeated Capability requires_cap = 5;
 }
 
 // CreateNodeTypeRequest names the new type and carries its full definition.
@@ -649,8 +542,6 @@ message CreateNodeTypeRequest {
   // letter, at most 63 characters); it becomes the id a scenario's `type:`
   // field references and the file name under the library's custom category.
   string id = 1;
-  reserved 2;
-  reserved "body";
   // node is the complete type definition: runtime, image source, runtime
   // blocks, ui metadata. Its name is ignored -- a type file carries none, the
   // referencing scenario node supplies it -- and the server renders the stored
@@ -668,8 +559,6 @@ message CreateNodeTypeResponse {}
 message UpdateNodeTypeRequest {
   // id is the type's identifier under the custom category.
   string id = 1;
-  reserved 2;
-  reserved "body";
   // node is the complete replacement definition; same rules as
   // CreateNodeTypeRequest.node.
   Node node = 3;
@@ -1158,19 +1047,6 @@ message SourceConflict {
   SourceConflictReason reason = 1;
 }
 
-// ListOpenPlcVariablesRequest names a compiled program in a scenario's
-// src/files/.
-message ListOpenPlcVariablesRequest {
-  string scenario_id = 1;
-  string path = 2;
-}
-
-// ListOpenPlcVariablesResponse lists the program's located variables in
-// declaration order.
-message ListOpenPlcVariablesResponse {
-  repeated OpenPlcVariable variables = 1;
-}
-
 // ListNodeSignalsRequest names a node of a scenario, or all of them.
 message ListNodeSignalsRequest {
   string scenario_id = 1;
@@ -1225,18 +1101,4 @@ message NodeSignal {
   // source is the file the signal was read from, relative to src/
   // ("scenario.yaml" for a list still authored in the scenario file).
   string source = 5;
-}
-
-// OpenPlcVariable is one located variable an OpenPLC program declares.
-message OpenPlcVariable {
-  // name is the variable's name as the compiler records it (upper case).
-  string name = 1;
-  // address is its located address, such as %ID0.
-  string address = 2;
-  // type is its IEC type, such as REAL; empty when the program does not say.
-  string type = 3;
-  // supported reports whether the Heracles bridge reads it as its type.
-  bool supported = 4;
-  // reason says why the bridge cannot map it; empty when it can.
-  string reason = 5;
 }

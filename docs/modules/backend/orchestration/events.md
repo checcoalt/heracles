@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/events` defines the runtime events of a scenario, the generic bus that fans values out to subscribers, and a `log/slog` logger that publishes its records as events. It sits in the orchestration layer and imports only the Go standard library. The orchestrator creates one bus per running scenario and wraps the scenario's logger with `NewEventLogger`, so that the session's lifecycle log calls also feed the scenario's event stream. The API layer turns each `Event` into its wire message. The management service reuses the bus, with another value type, to announce node-type changes. The package does no I/O and does not log.
+`backend/orchestration/events` defines the runtime events of a scenario, the bus that fans them out to subscribers, and a `log/slog` logger that publishes its records as events. It sits in the orchestration layer and imports only the Go standard library. The orchestrator creates one bus per running scenario and wraps the scenario's logger with `NewEventLogger`, so that the session's lifecycle log calls also feed the scenario's event stream. The API layer turns each `Event` into its wire message. The package does no I/O and does not log.
 
 
 ## Data model
@@ -29,7 +29,7 @@ classDiagram
         EventError
         +String() string
     }
-    class EventBus~T~ {
+    class EventBus {
         -bufferSize int
         -subs map
         -closed bool
@@ -46,7 +46,7 @@ classDiagram
     }
     Event --> EventKind
     Event *-- Attr
-    EventBus ..> Event : carries for scenarios
+    EventBus ..> Event : carries
     eventHandler ..> EventKind : maps levels to
 ```
 
@@ -55,7 +55,7 @@ classDiagram
 | `Event` | One entry of a scenario's event stream: severity, scenario id, bare message, time, and, for an event a log record produced, its level name, component and attributes. |
 | `Attr` | One attribute of a logged event, its key qualified by its groups and its value rendered as text. |
 | `EventKind` | The severity of an event: `info`, `warning` or `error`. |
-| `EventBus[T]` | Fans each published value out to the current subscribers, each with its own bounded buffer. |
+| `EventBus` | Fans each published event out to the current subscribers, each with its own bounded buffer. |
 | `eventHandler` | The unexported `slog.Handler` behind `NewEventLogger`: it turns each record into an `Event`, publishes it, then hands the record to the wrapped handler. |
 
 ## Data flows
@@ -101,7 +101,7 @@ The GUI's deploy shell and `deploy.log` viewer render each event as `HH:MM:SS LE
 
 ## Boundaries
 
-- **Callers:** `orchestration` (one `EventBus[Event]` per session, the event logger in `sessionLogging`, the `Event` and `EventKind` aliases of the control interface), `orchestration/session` (lifecycle and deploy-progress events through the logger, or straight on the bus when the session has no logger), `orchestration/management` (an `EventBus` of node-type change events), and `api`, which maps an `Event` onto the proto `Event`, structured fields included.
+- **Callers:** `orchestration` (one `EventBus` per session, the event logger in `sessionLogging`, the `Event` and `EventKind` aliases of the control interface), `orchestration/session` (lifecycle and deploy-progress events through the logger, or straight on the bus when the session has no logger), and `api`, which maps an `Event` onto the proto `Event`, structured fields included.
 - **Configuration:** none read here. Callers size every bus with `event_buffer_size` from the [`[orchestration]` section](../../../config-reference.md#orchestration).
 - **Host resources:** none.
 

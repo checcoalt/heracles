@@ -122,8 +122,3 @@ func indexHolding(addrs []nl.Addr, ip netip.Addr) (int, error) {
 	}
 	return 0, fmt.Errorf("no interface in the namespace holds %s", ip)
 }
-
-// toLinkStatistics copies the kernel counters this adapter reports.
-func toLinkStatistics(s *nl.LinkStatistics) LinkStatistics {
-	return LinkStatistics{TxPackets: s.TxPackets, RxPackets: s.RxPackets, TxDropped: s.TxDropped, RxDropped: s.RxDropped}
-}

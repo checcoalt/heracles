@@ -55,7 +55,7 @@ func TestObservedSessionRecordsIntoItsRun(t *testing.T) {
 	}
 	sc.Nodes[0].SeedFiles = []schema.SeedFile{{Src: "seed.txt", Dst: "/data/seed.txt"}}
 	run := openTestRun(t, dir)
-	bus := events.NewEventBus[events.Event](256)
+	bus := events.NewEventBus(256)
 	logger := events.NewEventLogger(slog.New(slog.NewTextHandler(io.Discard, nil)), func(e events.Event) { //nolint:sloglint // the event logger publishes only enabled records, so the base must be enabled
 		e.Scenario = "demo"
 		bus.Publish(e)
@@ -147,7 +147,7 @@ func TestObservedPaths(t *testing.T) {
 func TestEmitPublishesAtTheKindsLevel(t *testing.T) {
 	kinds := []events.EventKind{events.EventInfo, events.EventWarning, events.EventError}
 	for _, withLogger := range []bool{true, false} {
-		bus := events.NewEventBus[events.Event](8)
+		bus := events.NewEventBus(8)
 		s := &Session{id: "demo", bus: bus}
 		if withLogger {
 			s.logger = events.NewEventLogger(slog.New(slog.NewTextHandler(io.Discard, nil)), func(e events.Event) { //nolint:sloglint // the event logger publishes only enabled records, so the base must be enabled

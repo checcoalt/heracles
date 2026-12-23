@@ -197,16 +197,6 @@ func TestIndexHolding(t *testing.T) {
 	}
 }
 
-// TestToLinkStatistics checks every reported counter is copied and nothing
-// else.
-func TestToLinkStatistics(t *testing.T) {
-	got := toLinkStatistics(&nl.LinkStatistics{TxPackets: 1, RxPackets: 2, TxDropped: 3, RxDropped: 4, TxBytes: 99})
-	want := LinkStatistics{TxPackets: 1, RxPackets: 2, TxDropped: 3, RxDropped: 4}
-	if got != want {
-		t.Fatalf("toLinkStatistics() = %+v, want %+v", got, want)
-	}
-}
-
 // TestConsistentDump checks an interrupted dump is re-run until it is
 // consistent, its partial result is never returned, other errors are not
 // retried, and the retries are bounded.

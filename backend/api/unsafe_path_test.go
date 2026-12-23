@@ -21,7 +21,7 @@ func TestUnsafeScenarioPathIsInvalidArgument(t *testing.T) {
 	if got := mapManagementError(refused, connect.CodeInternal).Code(); got != connect.CodeInvalidArgument {
 		t.Fatalf("mapManagementError = %v, want InvalidArgument", got)
 	}
-	client := newMgmtClient(t, &fakeManagement{getFileErr: refused, downloadErr: refused, openplcErr: refused})
+	client := newMgmtClient(t, &fakeManagement{getFileErr: refused, downloadErr: refused})
 	ctx := context.Background()
 	calls := map[string]func() error{
 		"GetScenarioFile": func() error {
@@ -36,10 +36,6 @@ func TestUnsafeScenarioPathIsInvalidArgument(t *testing.T) {
 			for stream.Receive() { //nolint:revive // draining to reach the terminal error
 			}
 			return stream.Err()
-		},
-		"ListOpenPlcVariables": func() error {
-			_, err := client.ListOpenPlcVariables(ctx, connect.NewRequest(&heraclesv1.ListOpenPlcVariablesRequest{ScenarioId: "demo", Path: "../x"}))
-			return err
 		},
 	}
 	for name, call := range calls {

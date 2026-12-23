@@ -1217,9 +1217,12 @@ func TestTeardownThawsAPausedScenarioFirst(t *testing.T) {
 			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
 				t.Fatalf("Teardown = %v, want %q", err, tc.wantErr)
 			}
-			id := f.removed[0]
-			if !slices.Equal(f.lifecycle[:3], []string{"unpause " + id, "stop " + id, "remove " + id}) {
-				t.Fatalf("lifecycle = %v, want unpause, stop, remove", f.lifecycle)
+			// The two teardowns run at once: check the order within each
+			for _, id := range f.removed {
+				own := slices.DeleteFunc(slices.Clone(f.lifecycle), func(call string) bool { return !strings.HasSuffix(call, " "+id) })
+				if !slices.Equal(own, []string{"unpause " + id, "stop " + id, "remove " + id}) {
+					t.Fatalf("lifecycle of %s = %v, want unpause, stop, remove", id, own)
+				}
 			}
 		})
 	}

@@ -165,10 +165,6 @@ const (
 	EditingReason_EDITING_REASON_UNSPECIFIED EditingReason = 0
 	// The session is not registered on the scenario: open it (again).
 	EditingReason_EDITING_REASON_SESSION_UNKNOWN EditingReason = 1
-	// Not sent: a released session is SESSION_UNKNOWN.
-	//
-	// Deprecated: Marked as deprecated in heracles/v1/editing.proto.
-	EditingReason_EDITING_REASON_SESSION_RELEASED EditingReason = 2
 	// The session can still be heard: it is released only from its own tab.
 	EditingReason_EDITING_REASON_SESSION_LIVE EditingReason = 3
 	// The session reported again since the generation given.
@@ -182,18 +178,16 @@ var (
 	EditingReason_name = map[int32]string{
 		0: "EDITING_REASON_UNSPECIFIED",
 		1: "EDITING_REASON_SESSION_UNKNOWN",
-		2: "EDITING_REASON_SESSION_RELEASED",
 		3: "EDITING_REASON_SESSION_LIVE",
 		4: "EDITING_REASON_SESSION_STALE",
 		5: "EDITING_REASON_INVALID",
 	}
 	EditingReason_value = map[string]int32{
-		"EDITING_REASON_UNSPECIFIED":      0,
-		"EDITING_REASON_SESSION_UNKNOWN":  1,
-		"EDITING_REASON_SESSION_RELEASED": 2,
-		"EDITING_REASON_SESSION_LIVE":     3,
-		"EDITING_REASON_SESSION_STALE":    4,
-		"EDITING_REASON_INVALID":          5,
+		"EDITING_REASON_UNSPECIFIED":     0,
+		"EDITING_REASON_SESSION_UNKNOWN": 1,
+		"EDITING_REASON_SESSION_LIVE":    3,
+		"EDITING_REASON_SESSION_STALE":   4,
+		"EDITING_REASON_INVALID":         5,
 	}
 )
 
@@ -1025,11 +1019,10 @@ const file_heracles_v1_editing_proto_rawDesc = "" +
 	"\x1aEDITING_CANVAS_STATE_SAVED\x10\x01\x12 \n" +
 	"\x1cEDITING_CANVAS_STATE_UNSAVED\x10\x02\x12\x1f\n" +
 	"\x1bEDITING_CANVAS_STATE_SAVING\x10\x03\x12\x1e\n" +
-	"\x1aEDITING_CANVAS_STATE_ERROR\x10\x04*\xdb\x01\n" +
+	"\x1aEDITING_CANVAS_STATE_ERROR\x10\x04*\xb2\x01\n" +
 	"\rEditingReason\x12\x1e\n" +
 	"\x1aEDITING_REASON_UNSPECIFIED\x10\x00\x12\"\n" +
-	"\x1eEDITING_REASON_SESSION_UNKNOWN\x10\x01\x12'\n" +
-	"\x1fEDITING_REASON_SESSION_RELEASED\x10\x02\x1a\x02\b\x01\x12\x1f\n" +
+	"\x1eEDITING_REASON_SESSION_UNKNOWN\x10\x01\x12\x1f\n" +
 	"\x1bEDITING_REASON_SESSION_LIVE\x10\x03\x12 \n" +
 	"\x1cEDITING_REASON_SESSION_STALE\x10\x04\x12\x1a\n" +
 	"\x16EDITING_REASON_INVALID\x10\x052\x9e\x04\n" +

@@ -18,7 +18,6 @@ class ProblemTargetKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROBLEM_TARGET_KIND_NODE: _ClassVar[ProblemTargetKind]
     PROBLEM_TARGET_KIND_BUS: _ClassVar[ProblemTargetKind]
     PROBLEM_TARGET_KIND_IMAGE: _ClassVar[ProblemTargetKind]
-    PROBLEM_TARGET_KIND_SCENARIO: _ClassVar[ProblemTargetKind]
 
 class EventKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -53,7 +52,6 @@ PROBLEM_TARGET_KIND_UNSPECIFIED: ProblemTargetKind
 PROBLEM_TARGET_KIND_NODE: ProblemTargetKind
 PROBLEM_TARGET_KIND_BUS: ProblemTargetKind
 PROBLEM_TARGET_KIND_IMAGE: ProblemTargetKind
-PROBLEM_TARGET_KIND_SCENARIO: ProblemTargetKind
 EVENT_KIND_UNSPECIFIED: EventKind
 EVENT_KIND_INFO: EventKind
 EVENT_KIND_WARNING: EventKind
@@ -301,28 +299,6 @@ class NodeMetrics(_message.Message):
     uptime_seconds: int
     def __init__(self, node: _Optional[str] = ..., cpu_percent: _Optional[float] = ..., mem_bytes: _Optional[int] = ..., mem_limit_bytes: _Optional[int] = ..., net_rx_bytes: _Optional[int] = ..., net_tx_bytes: _Optional[int] = ..., uptime_seconds: _Optional[int] = ...) -> None: ...
 
-class LinkDiagnosticsRequest(_message.Message):
-    __slots__ = ("scenario_id", "node", "iface")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    NODE_FIELD_NUMBER: _ClassVar[int]
-    IFACE_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    node: str
-    iface: str
-    def __init__(self, scenario_id: _Optional[str] = ..., node: _Optional[str] = ..., iface: _Optional[str] = ...) -> None: ...
-
-class LinkDiagnosticsResponse(_message.Message):
-    __slots__ = ("tx_packets", "rx_packets", "tx_dropped", "rx_dropped")
-    TX_PACKETS_FIELD_NUMBER: _ClassVar[int]
-    RX_PACKETS_FIELD_NUMBER: _ClassVar[int]
-    TX_DROPPED_FIELD_NUMBER: _ClassVar[int]
-    RX_DROPPED_FIELD_NUMBER: _ClassVar[int]
-    tx_packets: int
-    rx_packets: int
-    tx_dropped: int
-    rx_dropped: int
-    def __init__(self, tx_packets: _Optional[int] = ..., rx_packets: _Optional[int] = ..., tx_dropped: _Optional[int] = ..., rx_dropped: _Optional[int] = ...) -> None: ...
-
 class SignalDiagnosticsRequest(_message.Message):
     __slots__ = ("scenario_id", "signal_id")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
@@ -500,60 +476,6 @@ class LogLine(_message.Message):
     TEXT_FIELD_NUMBER: _ClassVar[int]
     text: str
     def __init__(self, text: _Optional[str] = ...) -> None: ...
-
-class WatchModelExchangesRequest(_message.Message):
-    __slots__ = ("scenario_id", "node")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    NODE_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    node: str
-    def __init__(self, scenario_id: _Optional[str] = ..., node: _Optional[str] = ...) -> None: ...
-
-class ModelExchangeEvent(_message.Message):
-    __slots__ = ("exchange_id", "started", "request_chunk", "response_started", "response_chunk", "finished")
-    EXCHANGE_ID_FIELD_NUMBER: _ClassVar[int]
-    STARTED_FIELD_NUMBER: _ClassVar[int]
-    REQUEST_CHUNK_FIELD_NUMBER: _ClassVar[int]
-    RESPONSE_STARTED_FIELD_NUMBER: _ClassVar[int]
-    RESPONSE_CHUNK_FIELD_NUMBER: _ClassVar[int]
-    FINISHED_FIELD_NUMBER: _ClassVar[int]
-    exchange_id: str
-    started: ModelExchangeStarted
-    request_chunk: bytes
-    response_started: ModelExchangeResponseStarted
-    response_chunk: bytes
-    finished: ModelExchangeFinished
-    def __init__(self, exchange_id: _Optional[str] = ..., started: _Optional[_Union[ModelExchangeStarted, _Mapping]] = ..., request_chunk: _Optional[bytes] = ..., response_started: _Optional[_Union[ModelExchangeResponseStarted, _Mapping]] = ..., response_chunk: _Optional[bytes] = ..., finished: _Optional[_Union[ModelExchangeFinished, _Mapping]] = ...) -> None: ...
-
-class ModelExchangeStarted(_message.Message):
-    __slots__ = ("provider", "method", "uri", "started")
-    PROVIDER_FIELD_NUMBER: _ClassVar[int]
-    METHOD_FIELD_NUMBER: _ClassVar[int]
-    URI_FIELD_NUMBER: _ClassVar[int]
-    STARTED_FIELD_NUMBER: _ClassVar[int]
-    provider: str
-    method: str
-    uri: str
-    started: _timestamp_pb2.Timestamp
-    def __init__(self, provider: _Optional[str] = ..., method: _Optional[str] = ..., uri: _Optional[str] = ..., started: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
-
-class ModelExchangeResponseStarted(_message.Message):
-    __slots__ = ("status", "content_type")
-    STATUS_FIELD_NUMBER: _ClassVar[int]
-    CONTENT_TYPE_FIELD_NUMBER: _ClassVar[int]
-    status: int
-    content_type: str
-    def __init__(self, status: _Optional[int] = ..., content_type: _Optional[str] = ...) -> None: ...
-
-class ModelExchangeFinished(_message.Message):
-    __slots__ = ("finished", "status", "error")
-    FINISHED_FIELD_NUMBER: _ClassVar[int]
-    STATUS_FIELD_NUMBER: _ClassVar[int]
-    ERROR_FIELD_NUMBER: _ClassVar[int]
-    finished: _timestamp_pb2.Timestamp
-    status: int
-    error: str
-    def __init__(self, finished: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., status: _Optional[int] = ..., error: _Optional[str] = ...) -> None: ...
 
 class DependencyUnavailable(_message.Message):
     __slots__ = ("dependency",)
@@ -958,7 +880,7 @@ class PutConfigResponse(_message.Message):
     def __init__(self, config: _Optional[_Union[AppConfig, _Mapping]] = ...) -> None: ...
 
 class AppConfig(_message.Message):
-    __slots__ = ("paths", "orchestration", "api", "deployment", "wireless", "management", "shell", "diagnostics", "hardware", "logging", "ui", "display", "host_usage", "signal", "can", "ethernet", "vcs", "editing", "github", "observer")
+    __slots__ = ("paths", "orchestration", "api", "deployment", "wireless", "management", "shell", "diagnostics", "hardware", "logging", "display", "host_usage", "signal", "can", "ethernet", "vcs", "editing", "github", "observer")
     PATHS_FIELD_NUMBER: _ClassVar[int]
     ORCHESTRATION_FIELD_NUMBER: _ClassVar[int]
     API_FIELD_NUMBER: _ClassVar[int]
@@ -969,7 +891,6 @@ class AppConfig(_message.Message):
     DIAGNOSTICS_FIELD_NUMBER: _ClassVar[int]
     HARDWARE_FIELD_NUMBER: _ClassVar[int]
     LOGGING_FIELD_NUMBER: _ClassVar[int]
-    UI_FIELD_NUMBER: _ClassVar[int]
     DISPLAY_FIELD_NUMBER: _ClassVar[int]
     HOST_USAGE_FIELD_NUMBER: _ClassVar[int]
     SIGNAL_FIELD_NUMBER: _ClassVar[int]
@@ -989,7 +910,6 @@ class AppConfig(_message.Message):
     diagnostics: DiagnosticsConfig
     hardware: HardwareConfig
     logging: LoggingConfig
-    ui: UiConfig
     display: DisplayConfig
     host_usage: HostUsageConfig
     signal: SignalConfig
@@ -999,7 +919,7 @@ class AppConfig(_message.Message):
     editing: EditingConfig
     github: GithubConfig
     observer: ObserverConfig
-    def __init__(self, paths: _Optional[_Union[PathsConfig, _Mapping]] = ..., orchestration: _Optional[_Union[OrchestrationConfig, _Mapping]] = ..., api: _Optional[_Union[ApiConfig, _Mapping]] = ..., deployment: _Optional[_Union[DeploymentConfig, _Mapping]] = ..., wireless: _Optional[_Union[WirelessConfig, _Mapping]] = ..., management: _Optional[_Union[ManagementConfig, _Mapping]] = ..., shell: _Optional[_Union[ShellConfig, _Mapping]] = ..., diagnostics: _Optional[_Union[DiagnosticsConfig, _Mapping]] = ..., hardware: _Optional[_Union[HardwareConfig, _Mapping]] = ..., logging: _Optional[_Union[LoggingConfig, _Mapping]] = ..., ui: _Optional[_Union[UiConfig, _Mapping]] = ..., display: _Optional[_Union[DisplayConfig, _Mapping]] = ..., host_usage: _Optional[_Union[HostUsageConfig, _Mapping]] = ..., signal: _Optional[_Union[SignalConfig, _Mapping]] = ..., can: _Optional[_Union[CanConfig, _Mapping]] = ..., ethernet: _Optional[_Union[EthernetConfig, _Mapping]] = ..., vcs: _Optional[_Union[VcsConfig, _Mapping]] = ..., editing: _Optional[_Union[EditingConfig, _Mapping]] = ..., github: _Optional[_Union[GithubConfig, _Mapping]] = ..., observer: _Optional[_Union[ObserverConfig, _Mapping]] = ...) -> None: ...
+    def __init__(self, paths: _Optional[_Union[PathsConfig, _Mapping]] = ..., orchestration: _Optional[_Union[OrchestrationConfig, _Mapping]] = ..., api: _Optional[_Union[ApiConfig, _Mapping]] = ..., deployment: _Optional[_Union[DeploymentConfig, _Mapping]] = ..., wireless: _Optional[_Union[WirelessConfig, _Mapping]] = ..., management: _Optional[_Union[ManagementConfig, _Mapping]] = ..., shell: _Optional[_Union[ShellConfig, _Mapping]] = ..., diagnostics: _Optional[_Union[DiagnosticsConfig, _Mapping]] = ..., hardware: _Optional[_Union[HardwareConfig, _Mapping]] = ..., logging: _Optional[_Union[LoggingConfig, _Mapping]] = ..., display: _Optional[_Union[DisplayConfig, _Mapping]] = ..., host_usage: _Optional[_Union[HostUsageConfig, _Mapping]] = ..., signal: _Optional[_Union[SignalConfig, _Mapping]] = ..., can: _Optional[_Union[CanConfig, _Mapping]] = ..., ethernet: _Optional[_Union[EthernetConfig, _Mapping]] = ..., vcs: _Optional[_Union[VcsConfig, _Mapping]] = ..., editing: _Optional[_Union[EditingConfig, _Mapping]] = ..., github: _Optional[_Union[GithubConfig, _Mapping]] = ..., observer: _Optional[_Union[ObserverConfig, _Mapping]] = ...) -> None: ...
 
 class PathsConfig(_message.Message):
     __slots__ = ("scenarios_dir", "node_types_dir", "protocol_types_dir", "vm_dir", "frontend_dist_dir", "custom_node_types_dir", "tutorials_dir")
@@ -1243,40 +1163,6 @@ class LoggingConfig(_message.Message):
     io_snapshot_interval: str
     def __init__(self, level: _Optional[str] = ..., format: _Optional[str] = ..., color: _Optional[bool] = ..., io_snapshot_interval: _Optional[str] = ...) -> None: ...
 
-class UiConfig(_message.Message):
-    __slots__ = ("deployment_poll_interval_ms", "scenario_list_retry_backoff_ms", "node_metrics_poll_interval_ms", "host_usage_poll_interval_ms", "autosave_debounce_ms", "undo_coalesce_window_ms", "copy_feedback_ms", "toast_duration_ms", "error_toast_duration_ms", "toolbar_auto_hide_delay_ms", "upload_row_linger_ms", "editing_heartbeat_ms", "canvas_refit_debounce_ms", "signals_poll_interval_ms", "source_request_timeout_ms")
-    DEPLOYMENT_POLL_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_LIST_RETRY_BACKOFF_MS_FIELD_NUMBER: _ClassVar[int]
-    NODE_METRICS_POLL_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
-    HOST_USAGE_POLL_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
-    AUTOSAVE_DEBOUNCE_MS_FIELD_NUMBER: _ClassVar[int]
-    UNDO_COALESCE_WINDOW_MS_FIELD_NUMBER: _ClassVar[int]
-    COPY_FEEDBACK_MS_FIELD_NUMBER: _ClassVar[int]
-    TOAST_DURATION_MS_FIELD_NUMBER: _ClassVar[int]
-    ERROR_TOAST_DURATION_MS_FIELD_NUMBER: _ClassVar[int]
-    TOOLBAR_AUTO_HIDE_DELAY_MS_FIELD_NUMBER: _ClassVar[int]
-    UPLOAD_ROW_LINGER_MS_FIELD_NUMBER: _ClassVar[int]
-    EDITING_HEARTBEAT_MS_FIELD_NUMBER: _ClassVar[int]
-    CANVAS_REFIT_DEBOUNCE_MS_FIELD_NUMBER: _ClassVar[int]
-    SIGNALS_POLL_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
-    SOURCE_REQUEST_TIMEOUT_MS_FIELD_NUMBER: _ClassVar[int]
-    deployment_poll_interval_ms: int
-    scenario_list_retry_backoff_ms: _containers.RepeatedScalarFieldContainer[int]
-    node_metrics_poll_interval_ms: int
-    host_usage_poll_interval_ms: int
-    autosave_debounce_ms: int
-    undo_coalesce_window_ms: int
-    copy_feedback_ms: int
-    toast_duration_ms: int
-    error_toast_duration_ms: int
-    toolbar_auto_hide_delay_ms: int
-    upload_row_linger_ms: int
-    editing_heartbeat_ms: int
-    canvas_refit_debounce_ms: int
-    signals_poll_interval_ms: int
-    source_request_timeout_ms: int
-    def __init__(self, deployment_poll_interval_ms: _Optional[int] = ..., scenario_list_retry_backoff_ms: _Optional[_Iterable[int]] = ..., node_metrics_poll_interval_ms: _Optional[int] = ..., host_usage_poll_interval_ms: _Optional[int] = ..., autosave_debounce_ms: _Optional[int] = ..., undo_coalesce_window_ms: _Optional[int] = ..., copy_feedback_ms: _Optional[int] = ..., toast_duration_ms: _Optional[int] = ..., error_toast_duration_ms: _Optional[int] = ..., toolbar_auto_hide_delay_ms: _Optional[int] = ..., upload_row_linger_ms: _Optional[int] = ..., editing_heartbeat_ms: _Optional[int] = ..., canvas_refit_debounce_ms: _Optional[int] = ..., signals_poll_interval_ms: _Optional[int] = ..., source_request_timeout_ms: _Optional[int] = ...) -> None: ...
-
 class SignalConfig(_message.Message):
     __slots__ = ("max_connections", "exchange_timeout", "start_margin", "start_timeout")
     MAX_CONNECTIONS_FIELD_NUMBER: _ClassVar[int]
@@ -1306,7 +1192,7 @@ class EthernetConfig(_message.Message):
     def __init__(self, netem_limit: _Optional[int] = ...) -> None: ...
 
 class VcsConfig(_message.Message):
-    __slots__ = ("author_name", "author_email", "import_max_bytes", "import_max_objects", "subtree_max_files", "subtree_max_file_bytes", "subtree_max_bytes", "subtree_max_path_bytes", "branch_name_max_bytes", "diff_max_bytes", "diff_max_file_bytes", "operation_timeout", "preparation_ttl", "preparation_max", "commit_message_max_bytes", "history_page_size", "local_repository_roots", "recovery_dir")
+    __slots__ = ("author_name", "author_email", "import_max_bytes", "import_max_objects", "subtree_max_files", "subtree_max_file_bytes", "subtree_max_bytes", "subtree_max_path_bytes", "branch_name_max_bytes", "diff_max_bytes", "diff_max_file_bytes", "operation_timeout", "preparation_ttl", "preparation_max", "commit_message_max_bytes", "history_page_size", "local_repository_roots")
     AUTHOR_NAME_FIELD_NUMBER: _ClassVar[int]
     AUTHOR_EMAIL_FIELD_NUMBER: _ClassVar[int]
     IMPORT_MAX_BYTES_FIELD_NUMBER: _ClassVar[int]
@@ -1324,7 +1210,6 @@ class VcsConfig(_message.Message):
     COMMIT_MESSAGE_MAX_BYTES_FIELD_NUMBER: _ClassVar[int]
     HISTORY_PAGE_SIZE_FIELD_NUMBER: _ClassVar[int]
     LOCAL_REPOSITORY_ROOTS_FIELD_NUMBER: _ClassVar[int]
-    RECOVERY_DIR_FIELD_NUMBER: _ClassVar[int]
     author_name: str
     author_email: str
     import_max_bytes: int
@@ -1342,8 +1227,7 @@ class VcsConfig(_message.Message):
     commit_message_max_bytes: int
     history_page_size: int
     local_repository_roots: _containers.RepeatedScalarFieldContainer[str]
-    recovery_dir: str
-    def __init__(self, author_name: _Optional[str] = ..., author_email: _Optional[str] = ..., import_max_bytes: _Optional[int] = ..., import_max_objects: _Optional[int] = ..., subtree_max_files: _Optional[int] = ..., subtree_max_file_bytes: _Optional[int] = ..., subtree_max_bytes: _Optional[int] = ..., subtree_max_path_bytes: _Optional[int] = ..., branch_name_max_bytes: _Optional[int] = ..., diff_max_bytes: _Optional[int] = ..., diff_max_file_bytes: _Optional[int] = ..., operation_timeout: _Optional[str] = ..., preparation_ttl: _Optional[str] = ..., preparation_max: _Optional[int] = ..., commit_message_max_bytes: _Optional[int] = ..., history_page_size: _Optional[int] = ..., local_repository_roots: _Optional[_Iterable[str]] = ..., recovery_dir: _Optional[str] = ...) -> None: ...
+    def __init__(self, author_name: _Optional[str] = ..., author_email: _Optional[str] = ..., import_max_bytes: _Optional[int] = ..., import_max_objects: _Optional[int] = ..., subtree_max_files: _Optional[int] = ..., subtree_max_file_bytes: _Optional[int] = ..., subtree_max_bytes: _Optional[int] = ..., subtree_max_path_bytes: _Optional[int] = ..., branch_name_max_bytes: _Optional[int] = ..., diff_max_bytes: _Optional[int] = ..., diff_max_file_bytes: _Optional[int] = ..., operation_timeout: _Optional[str] = ..., preparation_ttl: _Optional[str] = ..., preparation_max: _Optional[int] = ..., commit_message_max_bytes: _Optional[int] = ..., history_page_size: _Optional[int] = ..., local_repository_roots: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class EditingConfig(_message.Message):
     __slots__ = ("unreachable_after",)
@@ -1352,7 +1236,7 @@ class EditingConfig(_message.Message):
     def __init__(self, unreachable_after: _Optional[str] = ...) -> None: ...
 
 class GithubConfig(_message.Message):
-    __slots__ = ("enabled", "request_timeout", "max_response_bytes", "retry_limit", "retry_backoff", "refresh_margin", "refresh_retry_limit", "session_idle_timeout", "session_max_lifetime", "max_sessions", "session_poll_interval", "attempt_poll_interval", "fetch_max_bytes", "fetch_max_objects", "object_max_bytes", "push_max_bytes", "listing_max_bytes", "remote_operation_timeout", "remote_stale_after", "remote_message_max_bytes", "pull_request_page_size", "pull_request_max_pages", "pull_request_response_max_bytes", "pull_request_max_files", "pull_request_diff_max_bytes", "pull_request_title_max_bytes", "pull_request_body_max_bytes", "pull_request_rename_similarity", "pull_request_rename_limit", "client_id", "app_slug", "use_environment_proxy")
+    __slots__ = ("enabled", "request_timeout", "max_response_bytes", "retry_limit", "retry_backoff", "refresh_margin", "refresh_retry_limit", "session_idle_timeout", "session_max_lifetime", "max_sessions", "session_poll_interval", "attempt_poll_interval", "fetch_max_bytes", "fetch_max_objects", "object_max_bytes", "push_max_bytes", "listing_max_bytes", "remote_operation_timeout", "remote_stale_after", "remote_message_max_bytes", "pull_request_response_max_bytes", "pull_request_max_files", "pull_request_diff_max_bytes", "pull_request_title_max_bytes", "pull_request_body_max_bytes", "pull_request_rename_similarity", "pull_request_rename_limit", "client_id", "app_slug", "use_environment_proxy")
     ENABLED_FIELD_NUMBER: _ClassVar[int]
     REQUEST_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     MAX_RESPONSE_BYTES_FIELD_NUMBER: _ClassVar[int]
@@ -1373,8 +1257,6 @@ class GithubConfig(_message.Message):
     REMOTE_OPERATION_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     REMOTE_STALE_AFTER_FIELD_NUMBER: _ClassVar[int]
     REMOTE_MESSAGE_MAX_BYTES_FIELD_NUMBER: _ClassVar[int]
-    PULL_REQUEST_PAGE_SIZE_FIELD_NUMBER: _ClassVar[int]
-    PULL_REQUEST_MAX_PAGES_FIELD_NUMBER: _ClassVar[int]
     PULL_REQUEST_RESPONSE_MAX_BYTES_FIELD_NUMBER: _ClassVar[int]
     PULL_REQUEST_MAX_FILES_FIELD_NUMBER: _ClassVar[int]
     PULL_REQUEST_DIFF_MAX_BYTES_FIELD_NUMBER: _ClassVar[int]
@@ -1405,8 +1287,6 @@ class GithubConfig(_message.Message):
     remote_operation_timeout: str
     remote_stale_after: str
     remote_message_max_bytes: int
-    pull_request_page_size: int
-    pull_request_max_pages: int
     pull_request_response_max_bytes: int
     pull_request_max_files: int
     pull_request_diff_max_bytes: int
@@ -1417,7 +1297,7 @@ class GithubConfig(_message.Message):
     client_id: str
     app_slug: str
     use_environment_proxy: bool
-    def __init__(self, enabled: _Optional[bool] = ..., request_timeout: _Optional[str] = ..., max_response_bytes: _Optional[int] = ..., retry_limit: _Optional[int] = ..., retry_backoff: _Optional[str] = ..., refresh_margin: _Optional[str] = ..., refresh_retry_limit: _Optional[int] = ..., session_idle_timeout: _Optional[str] = ..., session_max_lifetime: _Optional[str] = ..., max_sessions: _Optional[int] = ..., session_poll_interval: _Optional[str] = ..., attempt_poll_interval: _Optional[str] = ..., fetch_max_bytes: _Optional[int] = ..., fetch_max_objects: _Optional[int] = ..., object_max_bytes: _Optional[int] = ..., push_max_bytes: _Optional[int] = ..., listing_max_bytes: _Optional[int] = ..., remote_operation_timeout: _Optional[str] = ..., remote_stale_after: _Optional[str] = ..., remote_message_max_bytes: _Optional[int] = ..., pull_request_page_size: _Optional[int] = ..., pull_request_max_pages: _Optional[int] = ..., pull_request_response_max_bytes: _Optional[int] = ..., pull_request_max_files: _Optional[int] = ..., pull_request_diff_max_bytes: _Optional[int] = ..., pull_request_title_max_bytes: _Optional[int] = ..., pull_request_body_max_bytes: _Optional[int] = ..., pull_request_rename_similarity: _Optional[int] = ..., pull_request_rename_limit: _Optional[int] = ..., client_id: _Optional[str] = ..., app_slug: _Optional[str] = ..., use_environment_proxy: _Optional[bool] = ...) -> None: ...
+    def __init__(self, enabled: _Optional[bool] = ..., request_timeout: _Optional[str] = ..., max_response_bytes: _Optional[int] = ..., retry_limit: _Optional[int] = ..., retry_backoff: _Optional[str] = ..., refresh_margin: _Optional[str] = ..., refresh_retry_limit: _Optional[int] = ..., session_idle_timeout: _Optional[str] = ..., session_max_lifetime: _Optional[str] = ..., max_sessions: _Optional[int] = ..., session_poll_interval: _Optional[str] = ..., attempt_poll_interval: _Optional[str] = ..., fetch_max_bytes: _Optional[int] = ..., fetch_max_objects: _Optional[int] = ..., object_max_bytes: _Optional[int] = ..., push_max_bytes: _Optional[int] = ..., listing_max_bytes: _Optional[int] = ..., remote_operation_timeout: _Optional[str] = ..., remote_stale_after: _Optional[str] = ..., remote_message_max_bytes: _Optional[int] = ..., pull_request_response_max_bytes: _Optional[int] = ..., pull_request_max_files: _Optional[int] = ..., pull_request_diff_max_bytes: _Optional[int] = ..., pull_request_title_max_bytes: _Optional[int] = ..., pull_request_body_max_bytes: _Optional[int] = ..., pull_request_rename_similarity: _Optional[int] = ..., pull_request_rename_limit: _Optional[int] = ..., client_id: _Optional[str] = ..., app_slug: _Optional[str] = ..., use_environment_proxy: _Optional[bool] = ...) -> None: ...
 
 class ObserverConfig(_message.Message):
     __slots__ = ("chunk_bytes", "max_run_bytes", "signal_sample_interval", "actor_workspace", "media_queue_records", "model_proxy")
@@ -1436,14 +1316,13 @@ class ObserverConfig(_message.Message):
     def __init__(self, chunk_bytes: _Optional[int] = ..., max_run_bytes: _Optional[int] = ..., signal_sample_interval: _Optional[str] = ..., actor_workspace: _Optional[str] = ..., media_queue_records: _Optional[int] = ..., model_proxy: _Optional[_Union[ModelProxyConfig, _Mapping]] = ...) -> None: ...
 
 class ModelProxyConfig(_message.Message):
-    __slots__ = ("enabled", "read_header_timeout", "read_timeout", "idle_timeout", "failover_errors", "max_request_bytes", "watch_buffer_events", "listen", "allowed_paths")
+    __slots__ = ("enabled", "read_header_timeout", "read_timeout", "idle_timeout", "failover_errors", "max_request_bytes", "listen", "allowed_paths")
     ENABLED_FIELD_NUMBER: _ClassVar[int]
     READ_HEADER_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     READ_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     IDLE_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     FAILOVER_ERRORS_FIELD_NUMBER: _ClassVar[int]
     MAX_REQUEST_BYTES_FIELD_NUMBER: _ClassVar[int]
-    WATCH_BUFFER_EVENTS_FIELD_NUMBER: _ClassVar[int]
     LISTEN_FIELD_NUMBER: _ClassVar[int]
     ALLOWED_PATHS_FIELD_NUMBER: _ClassVar[int]
     enabled: bool
@@ -1452,7 +1331,6 @@ class ModelProxyConfig(_message.Message):
     idle_timeout: str
     failover_errors: int
     max_request_bytes: int
-    watch_buffer_events: int
     listen: str
     allowed_paths: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, enabled: _Optional[bool] = ..., read_header_timeout: _Optional[str] = ..., read_timeout: _Optional[str] = ..., idle_timeout: _Optional[str] = ..., failover_errors: _Optional[int] = ..., max_request_bytes: _Optional[int] = ..., watch_buffer_events: _Optional[int] = ..., listen: _Optional[str] = ..., allowed_paths: _Optional[_Iterable[str]] = ...) -> None: ...
+    def __init__(self, enabled: _Optional[bool] = ..., read_header_timeout: _Optional[str] = ..., read_timeout: _Optional[str] = ..., idle_timeout: _Optional[str] = ..., failover_errors: _Optional[int] = ..., max_request_bytes: _Optional[int] = ..., listen: _Optional[str] = ..., allowed_paths: _Optional[_Iterable[str]] = ...) -> None: ...

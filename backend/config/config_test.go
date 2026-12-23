@@ -449,7 +449,6 @@ idle_timeout = "120s"
 allowed_paths = ["/chat/completions"]
 failover_errors = 3
 max_request_bytes = 1024
-watch_buffer_events = 16
 `
 
 // TestParseModelProxy checks an enabled proxy decodes, and a disabled one
@@ -459,7 +458,7 @@ func TestParseModelProxy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	want := ModelProxy{Enabled: true, Listen: "0.0.0.0:8090", ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, AllowedPaths: []string{"/chat/completions"}, FailoverErrors: 3, MaxRequestBytes: 1024, WatchBufferEvents: 16}
+	want := ModelProxy{Enabled: true, Listen: "0.0.0.0:8090", ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, AllowedPaths: []string{"/chat/completions"}, FailoverErrors: 3, MaxRequestBytes: 1024}
 	if !reflect.DeepEqual(cfg.Observer.ModelProxy, want) {
 		t.Fatalf("Observer.ModelProxy = %+v, want %+v", cfg.Observer.ModelProxy, want)
 	}
@@ -480,7 +479,6 @@ func TestParseModelProxyInvalid(t *testing.T) {
 		{"zero idle timeout", `idle_timeout = "120s"`, `idle_timeout = "0s"`, "observer.model_proxy.idle_timeout"},
 		{"zero failover errors", "failover_errors = 3", "failover_errors = 0", "observer.model_proxy.failover_errors"},
 		{"zero request bytes", "max_request_bytes = 1024", "max_request_bytes = 0", "observer.model_proxy.max_request_bytes"},
-		{"zero watch buffer", "watch_buffer_events = 16", "watch_buffer_events = 0", "observer.model_proxy.watch_buffer_events"},
 		{"no allowed paths", `allowed_paths = ["/chat/completions"]`, "allowed_paths = []", "observer.model_proxy.allowed_paths"},
 		{"relative allowed path", `allowed_paths = ["/chat/completions"]`, `allowed_paths = ["chat/completions"]`, "observer.model_proxy.allowed_paths"},
 		{"unclean allowed path", `allowed_paths = ["/chat/completions"]`, `allowed_paths = ["/chat/../models"]`, "observer.model_proxy.allowed_paths"},

@@ -96,7 +96,6 @@ type fakeManagement struct {
 	listTypesErr         error
 	gotListTypesScenario string
 
-	watchNodeTypesFn func(ctx context.Context, scenarioID string) (<-chan orchestration.TypeChangedEvent, error)
 	// watchScenarioFn scripts WatchScenario; nil ends the stream at once.
 	watchScenarioFn func(ctx context.Context, scenarioID string, emit func(orchestration.SourceChange) error) error
 
@@ -136,9 +135,6 @@ type fakeManagement struct {
 	gotDownloadPath string
 	downloadBody    string
 	downloadErr     error
-	// openplcVars and openplcErr answer ListOpenPLCVariables.
-	openplcVars []orchestration.OpenPLCVariable
-	openplcErr  error
 	// signals and signalsErr answer ListNodeSignals; gotNode records its node.
 	signals    []orchestration.NodeSignal
 	allSignals []orchestration.NodeSignals
@@ -285,15 +281,6 @@ func (f *fakeManagement) ListNodeTypes(_ context.Context, scenarioID string) ([]
 	return f.nodeTypes, nil
 }
 
-func (f *fakeManagement) WatchNodeTypes(ctx context.Context, scenarioID string) (<-chan orchestration.TypeChangedEvent, error) {
-	if f.watchNodeTypesFn != nil {
-		return f.watchNodeTypesFn(ctx, scenarioID)
-	}
-	ch := make(chan orchestration.TypeChangedEvent)
-	close(ch)
-	return ch, nil
-}
-
 func (f *fakeManagement) WatchScenario(ctx context.Context, scenarioID string, emit func(orchestration.SourceChange) error) error {
 	if f.watchScenarioFn != nil {
 		return f.watchScenarioFn(ctx, scenarioID, emit)
@@ -358,12 +345,6 @@ func (f *fakeManagement) DownloadScenarioFile(_ context.Context, id, path string
 		return nil, "", f.downloadErr
 	}
 	return io.NopCloser(strings.NewReader(f.downloadBody)), f.revision, nil
-}
-
-func (f *fakeManagement) ListOpenPLCVariables(_ context.Context, id, path string) ([]orchestration.OpenPLCVariable, error) {
-	f.gotID = id
-	f.gotDownloadPath = path
-	return f.openplcVars, f.openplcErr
 }
 
 func (f *fakeManagement) ListNodeSignals(_ context.Context, id, node string) ([]orchestration.NodeSignal, error) {
@@ -735,65 +716,6 @@ func TestGetTopologyNotFound(t *testing.T) {
 	}
 }
 
-// TestPreviewNetworkScript checks the RPC renders a router's config into the
-// deploy's script (no bridge, no ip_forward) and touches no scenario state.
-func TestPreviewNetworkScript(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	req := &heraclesv1.PreviewNetworkScriptRequest{
-		NetworkDevice: &heraclesv1.NetworkDeviceConfig{Router: true},
-	}
-	resp, err := client.PreviewNetworkScript(context.Background(), connect.NewRequest(req))
-	if err != nil {
-		t.Fatalf("PreviewNetworkScript: %v", err)
-	}
-	if strings.Contains(resp.Msg.GetScript(), "ip link add br0 type bridge") {
-		t.Fatalf("script = %q, want a router to skip bridging", resp.Msg.GetScript())
-	}
-}
-
-// TestPreviewNetworkScriptRendersRouting checks a routing block sent over the
-// wire reaches the compiled script: the preview shows the FRR daemons enabled
-// and the OSPF and BGP sections a deploy would write.
-func TestPreviewNetworkScriptRendersRouting(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	req := &heraclesv1.PreviewNetworkScriptRequest{
-		NetworkDevice: &heraclesv1.NetworkDeviceConfig{Routing: &heraclesv1.RoutingConfig{
-			Ospf: &heraclesv1.OspfConfig{Interfaces: []*heraclesv1.OspfInterface{{Iface: "eth1", Area: "0"}}},
-			Bgp: &heraclesv1.BgpConfig{Asn: 65001, Neighbors: []*heraclesv1.BgpNeighbor{
-				{Address: "10.0.0.2", RemoteAsn: 65002},
-			}},
-		}},
-	}
-	resp, err := client.PreviewNetworkScript(context.Background(), connect.NewRequest(req))
-	if err != nil {
-		t.Fatalf("PreviewNetworkScript: %v", err)
-	}
-	script := resp.Msg.GetScript()
-	for _, want := range []string{"ospfd=yes", "bgpd=yes", "interface eth1\n ip ospf area 0", "router bgp 65001", "neighbor 10.0.0.2 activate"} {
-		if !strings.Contains(script, want) {
-			t.Errorf("script missing %q:\n%s", want, script)
-		}
-	}
-	if strings.Contains(script, "ip link add br0 type bridge") {
-		t.Errorf("a routing node must not bridge:\n%s", script)
-	}
-}
-
-// TestPreviewNetworkScriptNilConfig checks an absent network_device (a
-// caller that sent no config at all) previews the same script an
-// otherwise-empty *orchestration.NetworkDeviceConfig would -- the bridging
-// default -- rather than erroring.
-func TestPreviewNetworkScriptNilConfig(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	resp, err := client.PreviewNetworkScript(context.Background(), connect.NewRequest(&heraclesv1.PreviewNetworkScriptRequest{}))
-	if err != nil {
-		t.Fatalf("PreviewNetworkScript: %v", err)
-	}
-	if !strings.Contains(resp.Msg.GetScript(), "ip link add br0 type bridge") {
-		t.Fatalf("script = %q, want the default bridging preset", resp.Msg.GetScript())
-	}
-}
-
 func TestPutTopology(t *testing.T) {
 	mgmt := &fakeManagement{}
 	client := newMgmtClient(t, mgmt)
@@ -993,58 +915,6 @@ func TestListNodeTypesError(t *testing.T) {
 	_, err := client.ListNodeTypes(context.Background(), connect.NewRequest(&heraclesv1.ListNodeTypesRequest{}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))
-	}
-}
-
-func TestWatchNodeTypesStreamsEvents(t *testing.T) {
-	ch := make(chan orchestration.TypeChangedEvent, 2)
-	ch <- orchestration.TypeChangedEvent{TypeID: "linux", ScenarioID: ""}
-	ch <- orchestration.TypeChangedEvent{TypeID: "router", ScenarioID: "demo"}
-	close(ch)
-	var gotScenario string
-	mgmt := &fakeManagement{watchNodeTypesFn: func(_ context.Context, scenarioID string) (<-chan orchestration.TypeChangedEvent, error) {
-		gotScenario = scenarioID
-		return ch, nil
-	}}
-	client := newMgmtClient(t, mgmt)
-	stream, err := client.WatchNodeTypes(context.Background(), connect.NewRequest(&heraclesv1.WatchNodeTypesRequest{ScenarioId: "demo"}))
-	if err != nil {
-		t.Fatalf("WatchNodeTypes() = %v", err)
-	}
-	var msgs []*heraclesv1.NodeTypeChangedEvent
-	for stream.Receive() {
-		msgs = append(msgs, stream.Msg())
-	}
-	if err := stream.Err(); err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
-	if gotScenario != "demo" {
-		t.Fatalf("scenario_id = %q, want it passed through to Management.WatchNodeTypes", gotScenario)
-	}
-	if len(msgs) != 2 {
-		t.Fatalf("msgs = %+v, want 2 entries", msgs)
-	}
-	if msgs[0].GetTypeId() != "linux" || msgs[0].GetScenarioId() != "" {
-		t.Fatalf("msgs[0] = %+v, want {linux, \"\"}", msgs[0])
-	}
-	if msgs[1].GetTypeId() != "router" || msgs[1].GetScenarioId() != "demo" {
-		t.Fatalf("msgs[1] = %+v, want {router, demo}", msgs[1])
-	}
-}
-
-func TestWatchNodeTypesError(t *testing.T) {
-	mgmt := &fakeManagement{watchNodeTypesFn: func(context.Context, string) (<-chan orchestration.TypeChangedEvent, error) {
-		return nil, fmt.Errorf("start node-type watcher: %w", errors.New("boom"))
-	}}
-	client := newMgmtClient(t, mgmt)
-	stream, err := client.WatchNodeTypes(context.Background(), connect.NewRequest(&heraclesv1.WatchNodeTypesRequest{}))
-	if err != nil {
-		t.Fatalf("WatchNodeTypes() = %v", err)
-	}
-	for stream.Receive() { //nolint:revive // draining to reach the terminal error
-	}
-	if connect.CodeOf(stream.Err()) != connect.CodeInternal {
-		t.Fatalf("code = %v, want Internal", connect.CodeOf(stream.Err()))
 	}
 }
 
@@ -1274,37 +1144,6 @@ func TestDownloadScenarioFileStreamsChunks(t *testing.T) {
 	}
 	if mgmt.gotDownloadPath != "images/a.png" {
 		t.Fatalf("path = %q", mgmt.gotDownloadPath)
-	}
-}
-
-// TestListOpenPlcVariablesOverWire checks a program's variables reach the
-// client with every field, and a file that is not a program is
-// InvalidArgument.
-func TestListOpenPlcVariablesOverWire(t *testing.T) {
-	mgmt := &fakeManagement{openplcVars: []orchestration.OpenPLCVariable{
-		{Name: "LEVEL", Address: "%ID0", Type: "REAL"},
-		{Name: "COUNT", Address: "%MD1", Type: "DINT", Reason: "not a REAL"},
-	}}
-	client := newMgmtClient(t, mgmt)
-	resp, err := client.ListOpenPlcVariables(context.Background(), connect.NewRequest(&heraclesv1.ListOpenPlcVariablesRequest{ScenarioId: "demo", Path: "tank.zip"}))
-	if err != nil {
-		t.Fatalf("ListOpenPlcVariables: %v", err)
-	}
-	vars := resp.Msg.GetVariables()
-	if len(vars) != 2 || vars[0].GetName() != "LEVEL" || vars[0].GetAddress() != "%ID0" || vars[0].GetType() != "REAL" ||
-		!vars[0].GetSupported() || vars[1].GetSupported() || vars[1].GetReason() != "not a REAL" || mgmt.gotDownloadPath != "tank.zip" {
-		t.Fatalf("variables = %+v", vars)
-	}
-
-	mgmt.openplcErr = fmt.Errorf("x: %w", orchestration.ErrNotOpenPLCProgram)
-	_, err = client.ListOpenPlcVariables(context.Background(), connect.NewRequest(&heraclesv1.ListOpenPlcVariablesRequest{ScenarioId: "demo", Path: "notes.txt"}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("not a program: code = %v, want InvalidArgument", connect.CodeOf(err))
-	}
-	mgmt.openplcErr = fmt.Errorf("x: %w", orchestration.ErrOpenPLCCompile)
-	_, err = client.ListOpenPlcVariables(context.Background(), connect.NewRequest(&heraclesv1.ListOpenPlcVariablesRequest{ScenarioId: "demo", Path: "project.zip"}))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("does not compile: code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
 }
 

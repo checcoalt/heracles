@@ -91,14 +91,6 @@ func (r *Registry) Resolve(token string) (Caller, bool) {
 	return rt.caller, true
 }
 
-// Issued reports whether c holds a live token.
-func (r *Registry) Issued(c Caller) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	_, ok := r.tokens[c]
-	return ok
-}
-
 // routeOf returns the route token was issued for, and false for an unknown
 // or revoked token.
 func (r *Registry) routeOf(token string) (*route, bool) {

@@ -361,8 +361,4 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	if err != nil || published.Msg.GetBinding().GetState() != binding.State || fake.gotBinding != "tok" || fake.gotName != "me/plant" {
 		t.Fatalf("SetPublication = %+v, %v", published, err)
 	}
-	// The old verification of a push says what replaces it.
-	if _, err := b.vcs.ReconcilePush(ctx, withCSRF(b, &heraclesv1.ReconcilePushRequest{ScenarioId: "plant"})); connect.CodeOf(err) != connect.CodeUnimplemented {
-		t.Fatalf("ReconcilePush = %v, want Unimplemented", err)
-	}
 }
