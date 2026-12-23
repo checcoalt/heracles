@@ -1,5 +1,5 @@
 import { clone, create } from '@bufbuild/protobuf';
-import { durationFromMs, durationMs } from '@bufbuild/protobuf/wkt';
+import { durationOf, msOf } from './duration';
 import { nodeBox, type CanvasModel } from '../screens/scenarioEditor/canvas/useCanvas';
 import {
   ANNOTATION_COLORS,
@@ -129,8 +129,8 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
 function conditioningFromWire(c: LinkConditioning | undefined): Conditioning | undefined {
   if (!c) return undefined;
   const out: Conditioning = {
-    ...(c.delay && { delayMs: durationMs(c.delay) }),
-    ...(c.jitter && { jitterMs: durationMs(c.jitter) }),
+    ...(c.delay && { delayMs: msOf(c.delay) }),
+    ...(c.jitter && { jitterMs: msOf(c.jitter) }),
     ...(c.lossPercent > 0 && { lossPercent: c.lossPercent }),
     ...(c.corruptPercent > 0 && { corruptPercent: c.corruptPercent }),
     ...(c.rateBitsPerSec > 0n && { rateBitsPerSec: Number(c.rateBitsPerSec) }),
@@ -143,8 +143,8 @@ function conditioningToWire(c: Conditioning | undefined): LinkConditioning | und
   if (!c) return undefined;
   return create(LinkSchema, {
     aToB: {
-      ...(c.delayMs !== undefined && { delay: durationFromMs(c.delayMs) }),
-      ...(c.jitterMs !== undefined && { jitter: durationFromMs(c.jitterMs) }),
+      ...(c.delayMs !== undefined && { delay: durationOf(c.delayMs) }),
+      ...(c.jitterMs !== undefined && { jitter: durationOf(c.jitterMs) }),
       lossPercent: c.lossPercent ?? 0,
       corruptPercent: c.corruptPercent ?? 0,
       rateBitsPerSec:

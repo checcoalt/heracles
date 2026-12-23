@@ -44,6 +44,8 @@ function Direction({ title, value, onChange, errors, locked }: DirectionProps) {
         label="Delay"
         unit="ms"
         unitName="milliseconds"
+        decimals={3}
+        step={1}
         min={0}
         max={60000}
         optional
@@ -55,6 +57,8 @@ function Direction({ title, value, onChange, errors, locked }: DirectionProps) {
         label="Jitter"
         unit="ms"
         unitName="milliseconds"
+        decimals={3}
+        step={1}
         min={0}
         max={60000}
         optional
@@ -68,7 +72,8 @@ function Direction({ title, value, onChange, errors, locked }: DirectionProps) {
         unit="%"
         unitName="percent"
         min={0}
-        decimals={1}
+        decimals={4}
+        step={0.1}
         max={100}
         optional
         value={value.lossPercent ?? null}
@@ -80,7 +85,8 @@ function Direction({ title, value, onChange, errors, locked }: DirectionProps) {
         unit="%"
         unitName="percent"
         min={0}
-        decimals={1}
+        decimals={4}
+        step={0.1}
         max={100}
         optional
         value={value.corruptPercent ?? null}

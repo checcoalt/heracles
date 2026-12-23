@@ -1,4 +1,5 @@
-import { timestampDate, type Duration, type Timestamp } from '@bufbuild/protobuf/wkt';
+import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt';
+import { msOf } from './duration';
 import type { DownloadRun } from '../screens/observedRuns/downloads';
 import type {
   DeleteResult,
@@ -23,17 +24,12 @@ function iso(t: Timestamp): string {
   return timestampDate(t).toISOString();
 }
 
-/** A wire duration in milliseconds. */
-function millis(d: Duration): number {
-  return Number(d.seconds) * 1000 + d.nanos / 1e6;
-}
-
 /** What a link direction did to its frames; a field the wire leaves unset or zero stays absent. */
 function conditioningFromWire(c: WireConditioning | undefined): LinkConditioning | undefined {
   if (!c) return undefined;
   return {
-    ...(c.delay && millis(c.delay) > 0 && { delayMs: millis(c.delay) }),
-    ...(c.jitter && millis(c.jitter) > 0 && { jitterMs: millis(c.jitter) }),
+    ...(c.delay && msOf(c.delay) > 0 && { delayMs: msOf(c.delay) }),
+    ...(c.jitter && msOf(c.jitter) > 0 && { jitterMs: msOf(c.jitter) }),
     ...(c.lossPercent > 0 && { lossPercent: c.lossPercent }),
     ...(c.rateBitsPerSec > 0n && { rateKbit: Number(c.rateBitsPerSec) / 1000 }),
   };

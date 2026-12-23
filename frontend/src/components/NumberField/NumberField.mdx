@@ -23,9 +23,9 @@ minus and plus stepper buttons. The range goes in the hint ("From 10 to 60000 ms
   limit the stepper stays visible, is marked `aria-disabled`, and its tooltip says why ("0 is the
   minimum").
 - **Decimals:** with `decimals` (default 0) the field takes up to that many fraction digits after
-  a dot ("0.5"); the arrows and steppers move by the last digit (0.1) and Shift by 1; values are
-  written back rounded, without trailing zeros. More digits than allowed is an error, never rounded
-  silently.
+  a dot ("0.5"); the arrows and steppers move by the last digit (0.1), or by `step`, and Shift by ten
+  times that. More digits than allowed is an error. A stored value with more digits shows rounded
+  and stays as it is until the text is edited.
 - **Typing is forgiving:** spaces, thousands separators and the field's own unit are accepted
   ("1,000", "250 ms"). On leaving the field a valid value is written back in its plain form.
 - **Validation:** on leaving the field and on submit. A value out of range or not a number gets an

@@ -23,10 +23,12 @@ export interface NumberFieldProps {
   steppers?: boolean;
   disabledReason?: string;
   /**
-   * Fraction digits allowed, typed with a dot: 1 accepts 0.5. The arrow keys and buttons step by one
-   * unit of the last digit (0.1), Shift by 1. Default 0, a whole number.
+   * Fraction digits allowed, typed with a dot: 1 accepts 0.5. Default 0, a whole number. A value with
+   * more digits shows rounded, and stays as it is until the text is edited.
    */
   decimals?: number;
+  /** What the arrow keys and buttons step by, ten times that with Shift; one unit of the last digit by default. */
+  step?: number;
   /** Reports whether the currently typed text is invalid so parent forms can prevent stale submits. */
   onInvalidChange?: (invalid: boolean) => void;
 }
@@ -66,9 +68,9 @@ export function NumberField({
   steppers = true,
   disabledReason,
   decimals = 0,
+  step = 10 ** -decimals,
   onInvalidChange,
 }: NumberFieldProps) {
-  const step = 10 ** -decimals;
   const show = (n: number) => formatNumber(n, decimals);
   const controlId = useId();
   const [text, setText] = useState(value === null ? '' : show(value));
@@ -130,8 +132,11 @@ export function NumberField({
       setOwn(undefined);
       setShown(null);
       if (value !== null) onChange(null);
-    } else {
+    } else if (value === null || text !== show(value)) {
       commit(res.next);
+    } else {
+      // Left as it was: the value may have more digits than the text shows.
+      setOwn(undefined);
     }
     return true;
   };
@@ -143,8 +148,7 @@ export function NumberField({
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    // Whole numbers step by 1 and Shift by 10; decimals step by their last digit and Shift by 1.
-    const big = decimals > 0 ? (e.shiftKey ? 1 : step) : e.shiftKey ? 10 : 1;
+    const big = e.shiftKey ? step * 10 : step;
     const steps: Record<string, number> = { ArrowUp: big, ArrowDown: -big, PageUp: 10, PageDown: -10 };
     const by = steps[e.key];
     if (by !== undefined) commit(current + by);

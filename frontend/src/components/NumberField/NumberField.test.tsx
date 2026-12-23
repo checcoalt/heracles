@@ -85,6 +85,25 @@ describe('NumberField', () => {
     expect(screen.getByRole('textbox', { name: 'Loss' }).getAttribute('aria-invalid')).toBe('true');
   });
 
+  it('leaves a value with more digits than it shows alone until it is edited', async () => {
+    function Loss() {
+      const [v, setV] = useState<number | null>(0.04);
+      return (
+        <>
+          <NumberField label="Loss" min={0} max={100} decimals={1} step={0.5} value={v} onChange={setV} />
+          <span data-testid="v">{String(v)}</span>
+        </>
+      );
+    }
+    render(<Loss />);
+    await userEvent.click(screen.getByRole('textbox', { name: 'Loss' }));
+    await userEvent.tab();
+    expect(screen.getByTestId('v').textContent).toBe('0.04');
+    await userEvent.click(screen.getByRole('textbox', { name: 'Loss' }));
+    await userEvent.keyboard('{ArrowUp}');
+    expect(screen.getByTestId('v').textContent).toBe('0.5');
+  });
+
   it('announces the unit to assistive technology before any error occurs', () => {
     render(<Harness />);
     const input = screen.getByRole('textbox', { name: 'Scan cycle' });

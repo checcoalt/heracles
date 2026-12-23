@@ -1,5 +1,6 @@
 import { clone, create, equals } from '@bufbuild/protobuf';
-import { durationFromMs, durationMs, type Duration } from '@bufbuild/protobuf/wkt';
+import type { Duration } from '@bufbuild/protobuf/wkt';
+import { durationOf, msOf } from './duration';
 import { fromDraft, toDraft } from '../features/nodeTypes/nodeTypeForm';
 import type { NodeConfig, ProtocolInfo, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
 import { NodeTypeSchema, type ProtocolType } from './generated/heracles/v1/management_pb';
@@ -42,12 +43,12 @@ export function protocolsFromWire(types: readonly ProtocolType[]): ProtocolInfo[
 
 /** Milliseconds of a step, or null when the node takes the default. */
 function stepOf(d: Duration | undefined): number | null {
-  return d ? durationMs(d) : null;
+  return d ? msOf(d) : null;
 }
 
 /** A step to write: unset for the default. */
 function stepTo(ms: number | null): Duration | undefined {
-  return ms === null ? undefined : durationFromMs(ms);
+  return ms === null ? undefined : durationOf(ms);
 }
 
 /** The runner a node's settings make it: the one whose part it carries. */

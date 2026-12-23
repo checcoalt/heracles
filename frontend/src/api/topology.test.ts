@@ -1,5 +1,5 @@
 import { clone, create } from '@bufbuild/protobuf';
-import { durationFromMs } from '@bufbuild/protobuf/wkt';
+import { durationOf } from './duration';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 import { NodeTypeSchema } from './generated/heracles/v1/management_pb';
@@ -56,7 +56,7 @@ const WIRE = create(TopologySchema, {
       a: { node: 'plc-1', iface: 'eth0' },
       b: { node: 'ap-1', iface: 'eth0' },
       routeOffset: 12,
-      aToB: { delay: durationFromMs(20), lossPercent: 1 },
+      aToB: { delay: durationOf(0.4), lossPercent: 1 },
     },
   ],
   layout: {
@@ -173,7 +173,7 @@ describe('modelFromWire', () => {
       {
         a: { node: 'plc-1', iface: 'eth0' },
         b: { node: 'ap-1', iface: 'eth0' },
-        aToB: { delayMs: 20, lossPercent: 1 },
+        aToB: { delayMs: 0.4, lossPercent: 1 },
       },
     ]);
     expect(model.drawings.map((d) => d.kind)).toEqual(['area', 'flow', 'note']);

@@ -259,9 +259,17 @@ export function InterfacesTab(p: SectionProps) {
       {p.interfaces.length > 0 && (
         <Accordion
           variant="card"
-          defaultOpen={p.focusInterface ? [p.focusInterface] : p.interfaces.slice(0, 1).map((i) => i.name)}
+          defaultOpen={[
+            String(
+              Math.max(
+                0,
+                p.interfaces.findIndex((i) => i.name === p.focusInterface),
+              ),
+            ),
+          ]}
           sections={p.interfaces.map((i, n) => ({
-            id: i.name || String(n),
+            // By place: the name changes as it is typed.
+            id: String(n),
             title: i.name || 'New interface',
             tag: MEDIUM_LABEL[i.medium],
             aside: summary(i, farEnd(i)),

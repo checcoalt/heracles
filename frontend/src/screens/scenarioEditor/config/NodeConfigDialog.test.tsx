@@ -43,6 +43,35 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(next.config.openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
   });
 
+  it('keeps an interface card open while its name is typed', async () => {
+    const user = userEvent.setup();
+    const node = {
+      ...plc,
+      interfaces: ['eth1', 'eth2'].map((name) => ({
+        name,
+        medium: 'ethernet' as const,
+        edge: 'top' as const,
+      })),
+    };
+    render(
+      <NodeConfigDialog
+        node={node}
+        taken={new Set()}
+        ctx={CTX}
+        initialInterface="eth2"
+        onSave={vi.fn()}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(tab('Interfaces'));
+    const cards = () => screen.getAllByRole('group').filter((g) => g instanceof HTMLDetailsElement);
+    expect(cards().map((c) => c.hasAttribute('open'))).toEqual([false, true]);
+    const field = screen.getAllByRole('textbox', { name: 'Name', hidden: true })[1];
+    if (!field) throw new Error('no name');
+    await user.type(field, '9');
+    expect(cards().map((c) => c.hasAttribute('open'))).toEqual([false, true]);
+  });
+
   it('adds a CAN interface on the first bus', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
