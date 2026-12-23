@@ -111,7 +111,7 @@ func TestRenderNodeTypeIsWhatASaveStores(t *testing.T) {
 }
 
 // TestRenderNodeTypeRefusesWhatASaveRefuses checks an invalid id and a
-// placeholder standing for no stored value fail with the save's message.
+// provider API key fail with the save's message.
 func TestRenderNodeTypeRefusesWhatASaveRefuses(t *testing.T) {
 	o := newTestMgmt(t, t.TempDir(), t.TempDir(), t.TempDir())
 	ctx := context.Background()
@@ -119,8 +119,8 @@ func TestRenderNodeTypeRefusesWhatASaveRefuses(t *testing.T) {
 		id   string
 		node schema.Node
 	}{
-		"invalid id":         {"Bad-Id", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}}},
-		"orphan placeholder": {"my_box", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}, Env: []string{"TOKEN=" + schema.RedactedSecret}}},
+		"invalid id":       {"Bad-Id", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}}},
+		"provider API key": {"my_box", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}, Actor: true, ModelProviders: []schema.ModelProvider{{Name: "p", BaseURL: "https://api.example.invalid/v1", Model: "m", APIKey: "k"}}}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -130,39 +130,5 @@ func TestRenderNodeTypeRefusesWhatASaveRefuses(t *testing.T) {
 				t.Fatalf("RenderNodeType = %v, CreateNodeType = %v; want the same refusal", renderErr, saveErr)
 			}
 		})
-	}
-}
-
-// TestRenderNodeTypeNeverReturnsAStoredSecret checks a secret sent as the
-// placeholder is rendered as the placeholder, while the save it previews
-// still keeps the stored value.
-func TestRenderNodeTypeNeverReturnsAStoredSecret(t *testing.T) {
-	custom := t.TempDir()
-	o := newTestMgmt(t, t.TempDir(), t.TempDir(), custom)
-	ctx := context.Background()
-	node := func(token string) schema.Node {
-		return schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}, Env: []string{"TOKEN=" + token}}
-	}
-	if err := o.CreateNodeType(ctx, "my_box", node("s3cret")); err != nil {
-		t.Fatalf("CreateNodeType: %v", err)
-	}
-
-	yaml, err := o.RenderNodeType(ctx, "my_box", node(schema.RedactedSecret))
-	if err != nil {
-		t.Fatalf("RenderNodeType: %v", err)
-	}
-	if strings.Contains(yaml, "s3cret") || !strings.Contains(yaml, "TOKEN="+schema.RedactedSecret) {
-		t.Fatalf("rendering = %q, want the placeholder and no stored value", yaml)
-	}
-	types, err := o.ListNodeTypes(ctx, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := o.UpdateNodeType(ctx, "my_box", types[0].Revision, node(schema.RedactedSecret)); err != nil {
-		t.Fatalf("UpdateNodeType: %v", err)
-	}
-	stored, _ := os.ReadFile(filepath.Join(custom, "my_box.yaml"))
-	if !strings.Contains(string(stored), "TOKEN=s3cret") {
-		t.Fatalf("the save lost the stored secret: %q", stored)
 	}
 }

@@ -55,13 +55,12 @@ func assertRedacted(t *testing.T, msg proto.Message) {
 	}
 }
 
-// TestReadsRedactSecrets checks every read of authored nodes returns their
+// TestReadsRedactSecrets checks every read of a scenario's nodes returns their
 // secrets as the placeholder and their other values as they are.
 func TestReadsRedactSecrets(t *testing.T) {
 	ctx := context.Background()
 	mgmt := &fakeManagement{
 		topologyNodes: []schema.Node{secretNode()},
-		nodeTypes:     []schema.NodeType{{ID: "box", Category: "custom", Node: secretNode()}},
 		template:      &schema.Scenario{Name: "t", Nodes: []schema.Node{secretNode()}},
 		protocolTypes: secretProtocols,
 	}
@@ -73,11 +72,6 @@ func TestReadsRedactSecrets(t *testing.T) {
 		t.Fatalf("GetTopology: %v", err)
 	}
 	assertRedacted(t, topology.Msg)
-	types, err := client.ListNodeTypes(ctx, connect.NewRequest(&heraclesv1.ListNodeTypesRequest{}))
-	if err != nil {
-		t.Fatalf("ListNodeTypes: %v", err)
-	}
-	assertRedacted(t, types.Msg)
 	template, err := tutorials.GetTemplate(ctx, connect.NewRequest(&heraclesv1.GetTemplateRequest{TemplateId: "t"}))
 	if err != nil {
 		t.Fatalf("GetTemplate: %v", err)
@@ -92,7 +86,6 @@ func TestReadsFailClosedWithoutProtocolLibrary(t *testing.T) {
 	ctx := context.Background()
 	mgmt := &fakeManagement{
 		topologyNodes:        []schema.Node{secretNode()},
-		nodeTypes:            []schema.NodeType{{ID: "box", Node: secretNode()}},
 		template:             &schema.Scenario{Name: "t", Nodes: []schema.Node{secretNode()}},
 		listProtocolTypesErr: errors.New("protocols unreadable"),
 	}
@@ -100,7 +93,6 @@ func TestReadsFailClosedWithoutProtocolLibrary(t *testing.T) {
 	tutorials := newTutorialClient(t, mgmt)
 	reads := map[string]error{}
 	_, reads["GetTopology"] = client.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
-	_, reads["ListNodeTypes"] = client.ListNodeTypes(ctx, connect.NewRequest(&heraclesv1.ListNodeTypesRequest{}))
 	_, reads["GetTemplate"] = tutorials.GetTemplate(ctx, connect.NewRequest(&heraclesv1.GetTemplateRequest{TemplateId: "t"}))
 	for name, err := range reads {
 		if connect.CodeOf(err) != connect.CodeInternal {

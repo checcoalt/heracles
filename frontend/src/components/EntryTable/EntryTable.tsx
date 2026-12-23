@@ -19,11 +19,6 @@ export interface EntryTableColumn {
    * should then say what empty means ("Any").
    */
   options?: readonly { value: string; label: string }[];
-  /**
-   * The text a backend sends in place of a stored secret: a cell holding it shows as set, never
-   * the text itself, and a value typed in replaces it.
-   */
-  redacted?: string;
 }
 
 export type EntryTableRow = Readonly<Record<string, string>>;
@@ -136,8 +131,6 @@ export function EntryTable({
               <tr key={i}>
                 {columns.map((c) => {
                   const message = errors[i]?.[c.key];
-                  // A stored secret shows as set; typing replaces it.
-                  const masked = c.redacted !== undefined && r[c.key] === c.redacted;
                   return (
                     <td key={c.key}>
                       <div
@@ -178,10 +171,9 @@ export function EntryTable({
                           </>
                         ) : (
                           <input
-                            {...(masked && { type: 'password' })}
-                            value={masked ? '' : (r[c.key] ?? '')}
+                            value={r[c.key] ?? ''}
                             aria-label={`${c.label}, row ${String(i + 1)}`}
-                            placeholder={masked ? 'Set, type to replace' : c.placeholder}
+                            placeholder={c.placeholder}
                             readOnly={readOnly}
                             spellCheck={false}
                             autoComplete="off"

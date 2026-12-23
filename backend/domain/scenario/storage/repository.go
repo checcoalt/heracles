@@ -217,7 +217,7 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
-	d, load, store, err := r.mergedTopology(dir, id, t)
+	d, load, err := r.mergedTopology(dir, id, t)
 	if err != nil {
 		return err
 	}
@@ -226,37 +226,28 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
-	store[descriptorFile] = secrets
 	d.SetTopology(sealed, load)
 	out, err := d.Marshal()
 	if err != nil {
 		return err
 	}
-	return writeSealed(dir, map[string][]byte{descriptorFile: out}, store)
+	return writeSealed(dir, out, secrets)
 }
 
 // mergedTopology overlays t on the descriptor of scenario id, rooted at
 // dir, and validates the result as a load will read it back. It returns the
-// descriptor, the type loader with the stored secrets, and the store.
-func (r *Repository) mergedTopology(dir, id string, t schema.Topology) (*scenario.Descriptor, scenario.TypeLoader, secretStore, error) {
-	src, err := readSecretSource(filepath.Join(dir, srcRel))
+// descriptor and the type loader.
+func (r *Repository) mergedTopology(dir, id string, t schema.Topology) (*scenario.Descriptor, scenario.TypeLoader, error) {
+	d, err := readDescriptor(dir, id)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("read scenario %q: %w", id, err)
+		return nil, nil, err
 	}
-	store, err := readSecretStore(dir)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	d, err := scenario.DecodeDescriptor(src.files[descriptorFile])
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	load := r.loader(src, store)
+	load := r.typeLoader(dir)
 	d.SetTopology(t, load)
 	if _, err := d.Resolve(load); err != nil {
-		return nil, nil, nil, fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
+		return nil, nil, fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
 	}
-	return d, load, store, nil
+	return d, load, nil
 }
 
 // readDescriptor decodes the descriptor of the scenario rooted at dir; id
@@ -283,26 +274,23 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	src, err := readSecretSource(filepath.Join(dir, srcRel))
-	if err != nil {
-		return fmt.Errorf("read scenario %q: %w", id, err)
-	}
 	store, legacy, err := readSecrets(dir)
 	if err != nil {
 		return err
 	}
-	d, err := scenario.DecodeDescriptor(src.files[descriptorFile])
+	d, err := readDescriptor(dir, id)
 	if err != nil {
 		return err
 	}
 	d.SetMetadata(description, icon)
-	if src.files[descriptorFile], err = d.Marshal(); err != nil {
+	out, err := d.Marshal()
+	if err != nil {
 		return err
 	}
-	if err := r.sealDescriptor(id, src, store, legacy, keys); err != nil {
+	if out, err = seal(id, out, r.typeLoader(dir), store, legacy, keys); err != nil {
 		return fmt.Errorf("metadata for scenario %q is invalid: %w", id, err)
 	}
-	return writeSealed(dir, map[string][]byte{descriptorFile: src.files[descriptorFile]}, store)
+	return writeSealed(dir, out, store)
 }
 
 // writeSourceFile atomically writes data to path under scenarioDir's src/,
@@ -400,13 +388,13 @@ func (r *Repository) Load(ctx context.Context, id string) (*schema.Scenario, err
 	if err != nil {
 		return nil, err
 	}
-	return r.loadWithSecrets(filepath.Join(dir, srcRel), dir, id)
+	return r.loadWithSecrets(dir, dir, id)
 }
 
-// loadWithSecrets loads the source under srcDir with the secrets the
+// loadWithSecrets loads the source under root/src with the secrets the
 // scenario rooted at dir stores.
-func (r *Repository) loadWithSecrets(srcDir, dir, id string) (*schema.Scenario, error) {
-	src, err := readSecretSource(srcDir)
+func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, error) {
+	data, err := readSource(root)
 	if err != nil {
 		return nil, fmt.Errorf("read scenario %q: %w", id, err)
 	}
@@ -414,7 +402,7 @@ func (r *Repository) loadWithSecrets(srcDir, dir, id string) (*schema.Scenario, 
 	if err != nil {
 		return nil, err
 	}
-	return r.loadRevealed(id, src, store, legacy)
+	return loadRevealed(id, data, r.typeLoader(root), store, legacy)
 }
 
 // loadDir decodes, resolves types for, and validates the scenario rooted at

@@ -119,27 +119,3 @@ describe('EntryTable select columns', () => {
     ]);
   });
 });
-
-describe('EntryTable redacted values', () => {
-  it('shows a stored secret as set, never its placeholder, and a typed value replaces it', async () => {
-    const onChange = vi.fn();
-    render(
-      <EntryTable
-        label="Environment"
-        noun="variable"
-        columns={[
-          { key: 'name', label: 'Name' },
-          { key: 'value', label: 'Value', redacted: '[REDACTED]' },
-        ]}
-        rows={[{ name: 'API_KEY', value: '[REDACTED]' }]}
-        onChange={onChange}
-      />,
-    );
-    const cell = screen.getByLabelText<HTMLInputElement>('Value, row 1');
-    expect(cell.value).toBe('');
-    expect(cell.type).toBe('password');
-    expect(cell.placeholder).toBe('Set, type to replace');
-    await userEvent.type(cell, 'k');
-    expect(onChange).toHaveBeenLastCalledWith([{ name: 'API_KEY', value: 'k' }]);
-  });
-});

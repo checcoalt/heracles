@@ -224,7 +224,7 @@ func (h *ManagementHandler) UpdateMetadata(ctx context.Context, req *connect.Req
 }
 
 // ListNodeTypes returns every node type in the shared library, optionally
-// scoped to one scenario, their secrets redacted.
+// scoped to one scenario. A type's values are public, so none is redacted.
 func (h *ManagementHandler) ListNodeTypes(ctx context.Context, req *connect.Request[heraclesv1.ListNodeTypesRequest]) (*connect.Response[heraclesv1.ListNodeTypesResponse], error) {
 	id, err := optionalScenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -232,9 +232,6 @@ func (h *ManagementHandler) ListNodeTypes(ctx context.Context, req *connect.Requ
 	}
 	types, err := h.mgmt.ListNodeTypes(ctx, id)
 	if err != nil {
-		return nil, mapManagementReadError(err)
-	}
-	if types, err = redactSecrets(ctx, h.mgmt, types); err != nil {
 		return nil, mapManagementReadError(err)
 	}
 	out := &heraclesv1.ListNodeTypesResponse{Types: make([]*heraclesv1.NodeType, len(types))}

@@ -194,7 +194,7 @@ sequenceDiagram
     L->>R: remove the snapshot
 ```
 
-`DuplicateScenario` copies a scenario's sources under a new id and name. It reads a snapshot taken at the expected revision, as `Export` does, so the source may be running and a stale revision writes nothing. The source's lock is released before the new id's is taken, so two duplicates never wait on each other. The copy is what an export without secrets publishes: the descriptor and the scenario's own node types sealed, no stored value. It has a fresh instance identity, no link to a repository, no history and no runtime state, and it goes on referencing the shared node types instead of holding the copies the snapshot inlined. A taken id is `ErrScenarioExists`, an invalid one the refusal `CreateScenario` gives, an unknown source `fs.ErrNotExist`.
+`DuplicateScenario` copies a scenario's sources under a new id and name. It reads a snapshot taken at the expected revision, as `Export` does, so the source may be running and a stale revision writes nothing. The source's lock is released before the new id's is taken, so two duplicates never wait on each other. The copy is what an export without secrets publishes: the descriptor sealed, no stored value. It has a fresh instance identity, no link to a repository, no history and no runtime state, and it goes on referencing the shared node types instead of holding the copies the snapshot inlined. A taken id is `ErrScenarioExists`, an invalid one the refusal `CreateScenario` gives, an unknown source `fs.ErrNotExist`.
 
 ### Deleting a scenario
 
@@ -221,11 +221,11 @@ The first `WatchNodeTypes` starts one `storage.TypeWatcher` and an [`EventBus`](
 
 ### Node ids
 
-A node's `id` stays as the client sent it; a node without one is written with its name as id by `PutTopology` (`domain/scenario`), so a later rename keeps it. `DuplicateScenario` copies the descriptor, ids included: ids are unique per topology, not across scenarios. A node type's body never carries an id: `encodeType` drops the one a placed node sends, so `CreateNodeType`, `UpdateNodeType` and `RenderNodeType` ignore it.
+A node's `id` stays as the client sent it; a node without one is written with its name as id by `PutTopology` (`domain/scenario`), so a later rename keeps it. `DuplicateScenario` copies the descriptor, ids included: ids are unique per topology, not across scenarios. A node type's body never carries an id: `scenario.EncodeType` drops the one a placed node sends, so `CreateNodeType`, `UpdateNodeType` and `RenderNodeType` ignore it.
 
 ### Rendering a node type
 
-`RenderNodeType` returns the YAML `CreateNodeType` or `UpdateNodeType` would store for an id and a node, and writes nothing. It runs the save's own steps: `encodeType` restores the placeholders and renders the body, and `storage.RenderType` validates it and, for an existing custom type, carries its package catalog as an update keeps it. A definition a save refuses fails with the same error. The answer renders the node as it was sent, so a secret sent as the placeholder stays the placeholder and no stored value is returned. It takes no library lock, and does not check that the id is free or that a revision is current.
+`RenderNodeType` returns the YAML `CreateNodeType` or `UpdateNodeType` would store for an id and a node, and writes nothing. It runs the save's own steps: `scenario.EncodeType` renders the body, and `storage.RenderType` validates it and, for an existing custom type, carries its package catalog as an update keeps it. A definition a save refuses fails with the same error. It takes no library lock, and does not check that the id is free or that a revision is current.
 
 ### Listing the VM images
 
@@ -279,7 +279,7 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 - No read returns content mixed from two revisions, and no write succeeds against a revision other than the current one.
 - A VM image is never visible under its name until complete, and an existing image is never overwritten.
 - A duplicate appears only once complete, never overwrites a scenario, and never holds a stored secret of its source.
-- `RenderNodeType` writes nothing and never returns a stored secret.
+- `RenderNodeType` writes nothing.
 - A VM image name is a bare file name not starting with `.`; a directory under `vm_dir` is never listed or deleted as an image.
 - The listing reads at most `vmimage.HeaderBytes` of an image, only through the `os.Root` of `vm_dir`: a link out of the library is never followed, and a special file is never opened for reading.
 - An image that cannot be read or judged is one `Unreadable` or `Unknown` entry; the other images are listed normally.

@@ -2805,9 +2805,7 @@ func (x *RenderNodeTypeRequest) GetNode() *Node {
 // RenderNodeTypeResponse carries the rendered type file.
 type RenderNodeTypeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// yaml is the text of the type's <id>.yaml file as a save would write it,
-	// except that a secret sent as the "[REDACTED]" placeholder stays the
-	// placeholder: a stored secret is never returned.
+	// yaml is the text of the type's <id>.yaml file as a save would write it.
 	Yaml          string `protobuf:"bytes,1,opt,name=yaml,proto3" json:"yaml,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

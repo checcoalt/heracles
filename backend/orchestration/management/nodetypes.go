@@ -93,11 +93,9 @@ func forwardTypeEvents(ctx context.Context, in <-chan storage.TypeChangedEvent, 
 
 // CreateNodeType renders node as the YAML of the new custom type id; the
 // write is serialized with every scenario operation, which resolves types.
-// A secret sent as schema.RedactedSecret takes the value of the type node
-// was placed from.
 func (o *Library) CreateNodeType(ctx context.Context, id string, node schema.Node) error {
 	err := o.sources.UpdateCatalog(ctx, func() error {
-		body, err := o.encodeType(ctx, id, node)
+		body, err := scenario.EncodeType(node)
 		if err != nil {
 			return err
 		}
@@ -110,12 +108,11 @@ func (o *Library) CreateNodeType(ctx context.Context, id string, node schema.Nod
 }
 
 // UpdateNodeType replaces custom type id with node at expectedRevision and
-// returns the revision it wrote. A secret sent as schema.RedactedSecret
-// keeps its stored value.
+// returns the revision it wrote.
 func (o *Library) UpdateNodeType(ctx context.Context, id, expectedRevision string, node schema.Node) (string, error) {
 	var rev string
 	err := o.sources.UpdateCatalog(ctx, func() error {
-		body, err := o.encodeType(ctx, id, node)
+		body, err := scenario.EncodeType(node)
 		if err != nil {
 			return err
 		}
@@ -125,38 +122,18 @@ func (o *Library) UpdateNodeType(ctx context.Context, id, expectedRevision strin
 	return rev, nodeTypeNotFoundError(id, err)
 }
 
-// encodeType restores node's redacted secrets and renders it as the YAML
-// body of type id.
-func (o *Library) encodeType(ctx context.Context, id string, node schema.Node) ([]byte, error) {
-	if err := o.keepTypeSecrets(ctx, id, &node); err != nil {
-		return nil, err
-	}
-	return scenario.EncodeType(node)
-}
-
 // RenderNodeType returns the YAML a CreateNodeType or UpdateNodeType of id
 // and node would store, refusing what they refuse as invalid, and writes
-// nothing. A secret sent as schema.RedactedSecret stays the placeholder in
-// the answer, so no stored value is returned.
+// nothing.
 func (o *Library) RenderNodeType(ctx context.Context, id string, node schema.Node) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	// Rendered first: restoring the stored secrets below may write through
-	// the maps node shares with this copy.
-	shown, err := scenario.EncodeType(node)
+	body, err := scenario.EncodeType(node)
 	if err != nil {
 		return "", err
 	}
-	// Validate the body a save would write, stored secrets included.
-	stored, err := o.encodeType(ctx, id, node)
-	if err != nil {
-		return "", err
-	}
-	if _, err := o.repo().RenderType(ctx, id, stored); err != nil {
-		return "", err
-	}
-	out, err := o.repo().RenderType(ctx, id, shown)
+	out, err := o.repo().RenderType(ctx, id, body)
 	return string(out), err
 }
 

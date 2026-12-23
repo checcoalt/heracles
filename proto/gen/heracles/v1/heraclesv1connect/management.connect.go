@@ -241,6 +241,7 @@ type ManagementServiceClient interface {
 	// lives under. With scenario_id set, a type also checks that scenario's
 	// own src/nodes/ first, the same local-first resolution its topology
 	// load/save already uses -- see ListNodeTypesRequest's own doc comment.
+	// A type is a shared template: its values are public and never redacted.
 	ListNodeTypes(context.Context, *connect.Request[v1.ListNodeTypesRequest]) (*connect.Response[v1.ListNodeTypesResponse], error)
 	// WatchNodeTypes streams an event whenever a node type changes on disk:
 	// the shared library, or (with scenario_id set) that scenario's own
@@ -854,6 +855,7 @@ type ManagementServiceHandler interface {
 	// lives under. With scenario_id set, a type also checks that scenario's
 	// own src/nodes/ first, the same local-first resolution its topology
 	// load/save already uses -- see ListNodeTypesRequest's own doc comment.
+	// A type is a shared template: its values are public and never redacted.
 	ListNodeTypes(context.Context, *connect.Request[v1.ListNodeTypesRequest]) (*connect.Response[v1.ListNodeTypesResponse], error)
 	// WatchNodeTypes streams an event whenever a node type changes on disk:
 	// the shared library, or (with scenario_id set) that scenario's own

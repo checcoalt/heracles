@@ -12,7 +12,6 @@ import (
 	"strings"
 	"syscall"
 
-	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
 )
@@ -157,9 +156,6 @@ func (r *Repository) MaterializeTypes(ctx context.Context, id string) ([]string,
 		files[i] = nodesRel + "/" + p.name
 		ids[i] = strings.TrimSuffix(p.name, ".yaml")
 	}
-	if err := r.sealMaterialized(ctx, dir, pending, files); err != nil {
-		return nil, err
-	}
 	tx, err := r.beginTransaction(id, journal{Op: opMaterialize, Files: files})
 	if err != nil {
 		return nil, err
@@ -185,33 +181,6 @@ func (r *Repository) MaterializeTypes(ctx context.Context, id string) ([]string,
 		return nil, err
 	}
 	return ids, nil
-}
-
-// sealMaterialized takes the clear secrets of the pending types, to be
-// written at files, out into the store of the scenario rooted at dir.
-func (r *Repository) sealMaterialized(ctx context.Context, dir string, pending []pendingType, files []string) error {
-	keys, err := r.secretKeys(ctx)
-	if err != nil {
-		return err
-	}
-	store, err := readSecretStore(dir)
-	if err != nil {
-		return err
-	}
-	sealed := false
-	for i := range pending {
-		content, secrets, err := scenario.SealType(pending[i].content, typeIDOf(files[i]), keys)
-		if err != nil {
-			return err
-		}
-		pending[i].content = content
-		store.merge(files[i], secrets)
-		sealed = sealed || len(secrets) > 0
-	}
-	if !sealed {
-		return nil
-	}
-	return writeSecretStore(dir, store)
 }
 
 // publishMaterialized links every staged file of a materialization into

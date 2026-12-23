@@ -114,6 +114,7 @@ service ManagementService {
   // lives under. With scenario_id set, a type also checks that scenario's
   // own src/nodes/ first, the same local-first resolution its topology
   // load/save already uses -- see ListNodeTypesRequest's own doc comment.
+  // A type is a shared template: its values are public and never redacted.
   rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
   // WatchNodeTypes streams an event whenever a node type changes on disk:
   // the shared library, or (with scenario_id set) that scenario's own
@@ -650,9 +651,7 @@ message RenderNodeTypeRequest {
 
 // RenderNodeTypeResponse carries the rendered type file.
 message RenderNodeTypeResponse {
-  // yaml is the text of the type's <id>.yaml file as a save would write it,
-  // except that a secret sent as the "[REDACTED]" placeholder stays the
-  // placeholder: a stored secret is never returned.
+  // yaml is the text of the type's <id>.yaml file as a save would write it.
   string yaml = 1;
 }
 

@@ -27,7 +27,7 @@ func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string
 	if err != nil {
 		return err
 	}
-	published, err := r.publishedFiles(ctx, s.SrcDir(), from, s.id, false)
+	published, err := r.publishedFiles(ctx, s.root, from, s.id, false)
 	if err != nil {
 		return fmt.Errorf("duplicate scenario %q: %w", s.id, err)
 	}

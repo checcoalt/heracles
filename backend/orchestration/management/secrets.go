@@ -26,30 +26,6 @@ func (o *Library) keepScenarioSecrets(ctx context.Context, id string, next *sche
 	return keepSecrets(next, sc.Topology(), types)
 }
 
-// keepTypeSecrets puts back in node, the body about to be written as node
-// type id, the stored value of every secret sent as the placeholder: the
-// value type id has, or for a new type the value of the type node was
-// placed from.
-func (o *Library) keepTypeSecrets(ctx context.Context, id string, node *schema.Node) error {
-	next := schema.Topology{Nodes: []schema.Node{*node}}
-	if !hasPlaceholder(&next) {
-		return nil
-	}
-	types, err := o.repo().ListTypes(ctx, "")
-	if err != nil {
-		return err
-	}
-	var current schema.Topology
-	if stored, ok := typeNode(types, id, *node); ok {
-		current.Nodes = []schema.Node{stored}
-	}
-	if err := keepSecrets(&next, current, types); err != nil {
-		return err
-	}
-	*node = next.Nodes[0]
-	return nil
-}
-
 // keepSecrets restores every placeholder of next from current; a node
 // current lacks takes its values from its type. A placeholder that stands
 // for no value is an error, so it is never written.

@@ -120,17 +120,17 @@ conditioning); a read that succeeds is not logged.
 
 ```mermaid
 flowchart LR
-    R["GetTopology / ListNodeTypes / GetTemplate"] --> P["ListProtocolTypes"]
+    R["GetTopology / GetTemplate"] --> P["ListProtocolTypes"]
     P -->|fails| I["Internal: nothing sent"]
     P --> X["schema.RedactSecrets"] --> W["wire: secrets as [REDACTED]"]
-    U["PutTopology / CreateNodeType / UpdateNodeType"] --> M["management: placeholder present?"]
+    U["PutTopology"] --> M["management: placeholder present?"]
     M -->|no| S["save"]
     M -->|yes| K["restore from stored value or the node's type"]
     K -->|no value| E["InvalidArgument"]
     K --> S
 ```
 
-Authored secrets are write-only on the wire. Every read of authored nodes replaces each secret
+A scenario's secrets are write-only on the wire. Every read of its nodes replaces each secret
 `schema` tags (wireless and 802.1X secrets, routing and WireGuard keys, actor provider keys, node
 `Env` values whose name `schema.SecretEnvName` accepts, such as `TOKEN` or `DB_PASSWORD`) and each
 protocol config field its descriptor marks `secret` with
@@ -144,8 +144,8 @@ provider key in the scenario's local metadata, out of `src/`. `Export` and `Prep
 `Commit` and `Push` too) carry the placeholders, even for a source still holding clear values,
 unless the request sets `include_secrets`, which puts the stored values back in the archive or the
 commit. `DuplicateScenario` gives the copy the same placeholders and none of the stored values.
-`RenderNodeType` answers the YAML a save would store, except that a secret sent as the placeholder
-stays the placeholder, so a preview never returns a stored value. A wireless security mode the backend does not know, UNSPECIFIED
+A node type is a shared template: its values are public and `ListNodeTypes` returns them as they
+are. A wireless security mode the backend does not know, UNSPECIFIED
 included, is InvalidArgument, so a radio meant to be protected is never stored open.
 
 ### Streams and downloads
@@ -230,7 +230,7 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
 - A request id, scenario id or node name is trimmed; an empty one is InvalidArgument, as is a
   snapshot name with a space or control character, a leading quote, or only digits (QEMU would
   match an all-digit name against snapshot ids).
-- An authored secret never leaves in a read; a placeholder is never stored.
+- A node's secret never leaves in a read, and its placeholder is never stored as its value.
 - Every failed request is logged once: `ERROR` for Internal, Unknown, Unavailable and DataLoss,
   `WARN` for a refusal, `DEBUG` when the client went away or polled a scenario that is not running.
   A GitHub refusal is logged by its reason, never by its message.

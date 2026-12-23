@@ -32,7 +32,6 @@ import {
 } from '../../format/entryParts';
 import type { Draft, TabId } from './nodeTypeForm';
 import { formatBytes } from '../../format/bytes';
-import { REDACTED_SECRET } from '../../format/secrets';
 import { useVmImageChoices } from './vmImageChoices';
 import type { Egress, ImageSpec, VmSpec, VmTraits } from './types';
 import { defaultCpuModel } from './vmTraits';
@@ -568,10 +567,10 @@ function Execution(p: PanelProps) {
         list="env"
         label="Environment"
         noun="variable"
-        hint="Values whose names look secret are hidden after saving: they show as set."
+        hint="A type is a shared template: set passwords and keys on the nodes that use it."
         columns={[
           { key: 'name', label: 'Name', placeholder: 'TZ', mono: true, width: '40%' },
-          { key: 'value', label: 'Value', placeholder: 'UTC', mono: true, redacted: REDACTED_SECRET },
+          { key: 'value', label: 'Value', placeholder: 'UTC', mono: true },
         ]}
         split={splitEnv}
         join={joinEnv}

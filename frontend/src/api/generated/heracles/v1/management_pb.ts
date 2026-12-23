@@ -1210,9 +1210,7 @@ export const RenderNodeTypeRequestSchema: GenMessage<RenderNodeTypeRequest> = /*
  */
 export type RenderNodeTypeResponse = Message<"heracles.v1.RenderNodeTypeResponse"> & {
   /**
-   * yaml is the text of the type's <id>.yaml file as a save would write it,
-   * except that a secret sent as the "[REDACTED]" placeholder stays the
-   * placeholder: a stored secret is never returned.
+   * yaml is the text of the type's <id>.yaml file as a save would write it.
    *
    * @generated from field: string yaml = 1;
    */
@@ -3206,6 +3204,7 @@ export const ManagementService: GenService<{
    * lives under. With scenario_id set, a type also checks that scenario's
    * own src/nodes/ first, the same local-first resolution its topology
    * load/save already uses -- see ListNodeTypesRequest's own doc comment.
+   * A type is a shared template: its values are public and never redacted.
    *
    * @generated from rpc heracles.v1.ManagementService.ListNodeTypes
    */

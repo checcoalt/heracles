@@ -3,6 +3,7 @@ package scenario
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"heracles/backend/schema"
 
@@ -192,7 +193,8 @@ func ValidTypeID(id string) bool {
 
 // DecodeType turns a type file into a validated NodeType named id; a type
 // file must not carry a name or a node id of its own, which the referencing
-// node supplies.
+// node supplies, nor a provider's API key: a type is a shared template and
+// its values are public.
 func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
 	rn, err := decodeNodeType(data)
 	if err != nil {
@@ -205,6 +207,9 @@ func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
 	node, err := rn.validate()
 	if err != nil {
 		return schema.NodeType{}, fmt.Errorf("node type %q: %w", id, err)
+	}
+	if slices.ContainsFunc(node.ModelProviders, func(p schema.ModelProvider) bool { return p.APIKey != "" }) {
+		return schema.NodeType{}, fmt.Errorf("node type %q: a type must not set a provider's api_key; set it on each node that uses the type", id)
 	}
 	catalog, err := rn.PackageCatalog.toCatalog()
 	if err != nil {

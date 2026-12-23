@@ -132,47 +132,6 @@ func TestPutTopologyRefusesAPlaceholderWithoutValue(t *testing.T) {
 	}
 }
 
-// TestNodeTypeWritesKeepRedactedSecrets checks an update sending the
-// placeholder keeps the type's stored value, and a new type can take a
-// placeholder only from the type its node was placed from.
-func TestNodeTypeWritesKeepRedactedSecrets(t *testing.T) {
-	custom := t.TempDir()
-	o := newTestMgmt(t, t.TempDir(), t.TempDir(), custom)
-	ctx := context.Background()
-	box := schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}, Env: []string{"TOKEN=stored"}}
-	if err := o.CreateNodeType(ctx, "box", box); err != nil {
-		t.Fatalf("CreateNodeType: %v", err)
-	}
-	types, err := o.ListNodeTypes(ctx, "")
-	if err != nil || len(types) != 1 {
-		t.Fatalf("ListNodeTypes = %+v, %v", types, err)
-	}
-
-	edited := box
-	edited.Env = []string{"TOKEN=" + schema.RedactedSecret, "MODE=x"}
-	if _, err := o.UpdateNodeType(ctx, "box", types[0].Revision, edited); err != nil {
-		t.Fatalf("UpdateNodeType: %v", err)
-	}
-	derived := schema.Node{Type: "box", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}, Env: []string{"TOKEN=" + schema.RedactedSecret}}
-	if err := o.CreateNodeType(ctx, "derived", derived); err != nil {
-		t.Fatalf("CreateNodeType(from box) = %v", err)
-	}
-	orphan := schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}, Env: []string{"TOKEN=" + schema.RedactedSecret}}
-	if err := o.CreateNodeType(ctx, "orphan", orphan); err == nil || !strings.Contains(err.Error(), "no current value") {
-		t.Fatalf("CreateNodeType(placeholder without a type) = %v, want a no-current-value error", err)
-	}
-
-	for file, want := range map[string]string{"box.yaml": "TOKEN=stored", "derived.yaml": "TOKEN=stored"} {
-		data, err := os.ReadFile(filepath.Join(custom, file))
-		if err != nil || !strings.Contains(string(data), want) || strings.Contains(string(data), schema.RedactedSecret) {
-			t.Errorf("%s = %q (err %v), want %q and no placeholder", file, data, err, want)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(custom, "orphan.yaml")); !os.IsNotExist(err) {
-		t.Errorf("orphan.yaml exists after a refused create (stat err %v)", err)
-	}
-}
-
 // TestPutTopologyKeepsSecretsThroughARename checks a node's secret follows its
 // id, not its name: through a rename, a swap of names, a rename onto a deleted
 // node's name, and a new node taking a renamed one's name.

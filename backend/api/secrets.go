@@ -13,19 +13,14 @@ type protocolLister interface {
 	ListProtocolTypes(ctx context.Context) ([]schema.ProtocolType, error)
 }
 
-// redactSecrets returns a copy of v, read from the scenario sources, with
+// redactSecrets returns a copy of t, read from the scenario sources, with
 // every authored secret replaced by schema.RedactedSecret, protocol binding
 // credentials included: secrets are write-only on the wire. It fails, and
 // returns nothing, when the protocol library cannot be read.
-func redactSecrets[T any](ctx context.Context, protocols protocolLister, v T) (T, error) {
-	var zero T
+func redactSecrets(ctx context.Context, protocols protocolLister, t schema.Topology) (schema.Topology, error) {
 	types, err := protocols.ListProtocolTypes(ctx)
 	if err != nil {
-		return zero, fmt.Errorf("read protocol types to redact secrets: %w", err)
+		return schema.Topology{}, fmt.Errorf("read protocol types to redact secrets: %w", err)
 	}
-	out, err := schema.RedactSecrets(v, schema.SecretConfigKeysOf(types))
-	if err != nil {
-		return zero, err
-	}
-	return out, nil
+	return schema.RedactSecrets(t, schema.SecretConfigKeysOf(types))
 }

@@ -45,7 +45,7 @@ func duplicateForTest(t *testing.T, r *Repository, id, name string) error {
 
 // TestDuplicateCopiesTheSealedSource checks the copy has the new id and
 // name, the source's description, icon, files, directories and symlinks, a
-// sealed descriptor and node type, and no inlined shared type.
+// sealed descriptor, its own node type, and no inlined shared type.
 func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 	root := t.TempDir()
 	r := duplicateFixture(t, root)
@@ -55,7 +55,9 @@ func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 		t.Fatalf("Duplicate: %v", err)
 	}
 	assertSealed(t, "the copy's descriptor", readSourceFile(t, root, "copy", "scenario.yaml"))
-	assertSealed(t, "the copy's node type", readSourceFile(t, root, "copy", "nodes/box.yaml"))
+	if got := readSourceFile(t, root, "copy", "nodes/box.yaml"); got != legacyType {
+		t.Fatalf("the copy's node type = %q, want it as authored", got)
+	}
 	if got := readSourceFile(t, root, "copy", "files/plc/pid.py"); got != "print('pid')\n" {
 		t.Fatalf("copied file = %q", got)
 	}

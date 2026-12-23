@@ -35,6 +35,3 @@ export const GENERATE = {
   /** A WireGuard private key is 32 random bytes; wg clamps them when it reads the key. */
   wireguardKey: () => randomBase64(32),
 };
-
-/** What the backend sends in place of an authored secret it stores (schema.RedactedSecret). */
-export const REDACTED_SECRET = '[REDACTED]';

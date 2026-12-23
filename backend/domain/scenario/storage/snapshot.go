@@ -309,7 +309,7 @@ func (r *Repository) LoadSnapshot(ctx context.Context, s *Snapshot) (*schema.Sce
 	if err != nil {
 		return nil, err
 	}
-	return r.loadWithSecrets(s.SrcDir(), dir, s.id)
+	return r.loadWithSecrets(s.root, dir, s.id)
 }
 
 // ExportSnapshot streams snapshot s's src/ as a gzip'd tar archive written
@@ -323,7 +323,7 @@ func (r *Repository) ExportSnapshot(ctx context.Context, s *Snapshot, includeSec
 	dir, err := r.Dir(s.id)
 	var published map[string][]byte
 	if err == nil {
-		published, err = r.publishedFiles(ctx, s.SrcDir(), dir, s.id, includeSecrets)
+		published, err = r.publishedFiles(ctx, s.root, dir, s.id, includeSecrets)
 	}
 	if err != nil {
 		_ = s.Remove(ctx)

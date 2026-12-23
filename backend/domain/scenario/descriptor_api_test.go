@@ -503,6 +503,7 @@ package_catalog:
 		{"undecodable", "runtime: [image\n", "parse node type"},
 		{"carries a name", "name: x\nimage: img\n", "must not set name"},
 		{"carries a node id", "id: x\nimage: img\n", "must not set name or id"},
+		{"provider API key", "image: img\nactor: true\nmodel_providers: [{name: p, base_url: \"https://api.example.invalid/v1\", model: m, api_key: k}]\n", "set it on each node"},
 		{"invalid node", "runtime: nope\n", "unknown runtime"},
 		{"category without id", "image: img\npackage_catalog: {categories: [{label: L, apt: [a]}]}\n", "id is required"},
 		{"duplicate category", "image: img\npackage_catalog: {categories: [{id: c, label: L, apt: [a]}, {id: c, label: M, apt: [b]}]}\n", "duplicate category"},

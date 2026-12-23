@@ -120,13 +120,13 @@ sequenceDiagram
     participant D as scenario.Descriptor
     C->>R: SaveTopology(ctx, id, topology)
     R->>D: read descriptor, SetTopology(real values)
-    R->>D: Resolve(type loader, stored type secrets filled)
+    R->>D: Resolve(type loader)
     D-->>R: validated or error
-    R->>R: ExtractSecrets, keep what the node inherits from its type
+    R->>R: ExtractSecrets, except what the node takes from its type
     R->>R: write secrets.json (0600)
     R->>R: stage in .heracles/tmp, rename onto src/scenario.yaml
     C->>R: Load(ctx, id)
-    R->>D: Resolve(type loader, stored type secrets filled)
+    R->>D: Resolve(type loader)
     R->>R: schema.FillSecrets from secrets.json
     R->>D: Resolve again when a value was filled
     R-->>C: schema.Scenario
@@ -136,17 +136,15 @@ The type loader resolves a `type:` reference local-first: the scenario's `src/no
 
 ### Secrets out of the source
 
-No write leaves an authored secret in `src/`: the file carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the `src/`-relative file (`scenario.yaml`, `nodes/<id>.yaml`) and then by the secret's path in that file's model. Sealing is done by:
+No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the file (`scenario.yaml`) and then by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import` and `Duplicate` seal the descriptor.
 
-- `SaveTopology` and `SaveMetadata`, for the descriptor;
-- `Create`, `Import` and `Duplicate`, for the descriptor and every type in `src/nodes/`;
-- `MaterializeTypes`, for each type it copies in.
+A node type is a shared template and its values are public: type files are read, copied, exported and committed as they are. A value a node takes unchanged from its type is therefore not a secret, and stays in clear when the node writes the field that holds it. A password in a custom type leaves with every export and commit that carries the type: it belongs on the node.
 
-A provider key marked `export_key: true` is the one secret kept in `src/`. A secret that a node takes unchanged from its type is not written over the type: the type file, or the shared library, keeps providing it. Which protocol binding config keys are secrets comes from `WithSecretKeys`, set by the composition root, since `storage` does not read the protocol library; when that reader fails, the write fails.
+A provider key marked `export_key: true` is the one secret of a node kept in `src/`. Which protocol binding config keys are secrets comes from `WithSecretKeys`, set by the composition root, since `storage` does not read the protocol library; when that reader fails, the write fails.
 
-`Load` and `LoadSnapshot` put the stored values back, the scenario's own types first, and validate the result again, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.ValidateDeployReady` refuses the deploy until it is entered again.
+`Load` and `LoadSnapshot` put the stored values back and validate the result again, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.ValidateDeployReady` refuses the deploy until it is entered again.
 
-What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor and the scenario's types, so a source still holding clear secrets (written before the store, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead. A type file in `src/nodes/` that is a symbolic link and holds a secret cannot be rewritten, and fails the seal.
+What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written before the store, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead.
 
 A scenario from before the store keeps working: its clear values load as they are, and the legacy `.heracles/model-keys.json` is still read. The first save moves the descriptor's secrets to the store and removes the legacy file. Earlier commits keep what they held.
 
@@ -172,7 +170,7 @@ flowchart TD
     E --> H
     G --> H
     H --> I["write a fresh instance.json"]
-    I --> S["seal the descriptor and src/nodes/ into secrets.json"]
+    I --> S["seal the descriptor into secrets.json"]
     S --> J["re-check the id, rename into place"]
     H -->|invalid| K["discard the staging"]
 ```
@@ -197,7 +195,7 @@ Before a linked scenario is deleted, unlinked or replaced, `WriteRecovery` write
 
 - Every single-file write is atomic: staged in `.heracles/tmp/` (or beside the target) and renamed. Multi-file changes go through a journal.
 - `src/` is the only exported part; `.heracles/` never reaches an export, a commit or a deploy.
-- An export or a commit carries no clear secret unless its caller asks for the stored values. The custom types in `custom_node_types_dir` stay as they are, secrets included: they are local, an export does not carry them, and a commit carries a referenced one only as the sealed copy `MaterializeTypes` writes into `src/nodes/`.
+- An export or a commit carries no node's secret in clear unless its caller asks for the stored values.
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
 - Import, templates, duplicates, checkouts and recovery restores never place a symlink whose target resolves outside `src/`.
 - `EnsureInstance` creates a missing or malformed `instance.json`; `Instance` only reads it, and reports a missing or malformed identity as none, so a caller that must not write (the editing heartbeat) can use it without the scenario lock.
