@@ -56,6 +56,10 @@ describe('ProblemsPanel', () => {
     expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ name: 'plant-1', section: 'Plant' }));
     await userEvent.click(screen.getByRole('button', { name: /plant-1 has no sensor/ }));
     expect(onSelect).toHaveBeenCalledWith(plant);
+    // An image is not on the canvas: its text is not a button, only its action is.
+    expect(screen.queryByRole('button', { name: /image is not built/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Build images' }));
+    expect(onAction).toHaveBeenLastCalledWith({ kind: 'build', label: 'Build images' });
   });
 
   it('moves focus to the first problem when the deploy was refused', () => {
@@ -69,9 +73,7 @@ describe('ProblemsPanel', () => {
       />,
     );
     expect(screen.getByText('Fix these to deploy.')).toBeTruthy();
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: /node-runner image is not built/ }),
-    );
+    expect(document.activeElement).toBe(screen.getAllByRole('listitem')[0]);
   });
 
   it('offers Deploy once nothing is left', async () => {

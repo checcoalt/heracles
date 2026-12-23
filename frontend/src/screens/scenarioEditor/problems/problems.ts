@@ -41,18 +41,6 @@ export function problemsWord(n: number): string {
   return `${String(n)} ${n === 1 ? 'problem' : 'problems'}`;
 }
 
-const KIND: Record<Problem['target']['kind'], string> = {
-  node: 'Node',
-  bus: 'Bus',
-  image: 'Image',
-  scenario: 'Scenario',
-};
-
-/** "Node", "Bus", "Image", "Scenario". */
-export function targetKindLabel(kind: Problem['target']['kind']): string {
-  return KIND[kind];
-}
-
 /** "Checked after the last save, 10:42." */
 export function checkedNote(at: Date | undefined): string {
   if (!at) return 'Checked after the last save.';

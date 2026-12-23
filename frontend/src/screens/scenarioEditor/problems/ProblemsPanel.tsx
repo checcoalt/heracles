@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Banner, Button, EmptyState } from '../../../components';
 import { AlertIcon, BuildIcon, CheckIcon, DeployIcon, SettingsIcon } from '../../../icons';
 import type { Problem, ProblemCheck } from '../types';
-import { checkedNote, problemAction, problemsWord, targetKindLabel, type ProblemAction } from './problems';
+import { checkedNote, problemAction, problemsWord, type ProblemAction } from './problems';
 import './ProblemsPanel.css';
 
 export interface ProblemsPanelProps {
@@ -18,8 +18,8 @@ export interface ProblemsPanelProps {
 }
 
 /**
- * The problems that block the deploy, one row each: the target, the problem, the remedy and one
- * action. With none left it says the scenario is ready and offers Deploy.
+ * The problems that block the deploy, one row each: the problem, which names its target, the
+ * remedy and one action. With none left it says the scenario is ready and offers Deploy.
  */
 export function ProblemsPanel({
   check,
@@ -28,7 +28,7 @@ export function ProblemsPanel({
   onAction,
   onDeploy,
 }: ProblemsPanelProps) {
-  const first = useRef<HTMLButtonElement>(null);
+  const first = useRef<HTMLLIElement>(null);
   const { problems } = check;
   // A refused deploy moves focus to the first problem.
   useEffect(() => {
@@ -61,30 +61,40 @@ export function ProblemsPanel({
       <ul className="sc-problems__list">
         {problems.map((p, i) => {
           const action = problemAction(p);
+          const text = (
+            <>
+              <span className="sc-problems__msg">{p.problem}</span>
+              <span className="sc-problems__fix">{p.remedy}</span>
+            </>
+          );
           return (
-            <li key={`${p.code}.${p.target.kind}.${p.target.name}.${String(i)}`} className="sc-problems__row">
+            <li
+              key={`${p.code}.${p.target.kind}.${p.target.name}.${String(i)}`}
+              ref={i === 0 ? first : undefined}
+              tabIndex={-1}
+              className="sc-problems__row"
+            >
               <AlertIcon className="hs-icon sc-problems__icon" aria-hidden />
-              {/* The row itself selects and centers the target */}
-              <button
-                ref={i === 0 ? first : undefined}
-                type="button"
-                className="sc-problems__body"
-                onClick={() => {
-                  onSelect(p);
-                }}
-              >
-                <span className="sc-problems__target">
-                  <span className="sc-problems__kind">{targetKindLabel(p.target.kind)}</span>
-                  <span className="sc-problems__name">{p.target.name}</span>
-                </span>
-                <span className="sc-problems__msg">{p.problem}</span>
-                <span className="sc-problems__fix">{p.remedy}</span>
-              </button>
+              {/* A target on the canvas: the text selects and centers it */}
+              {action?.kind === 'configure' ? (
+                <button
+                  type="button"
+                  className="sc-problems__body"
+                  onClick={() => {
+                    onSelect(p);
+                  }}
+                >
+                  {text}
+                </button>
+              ) : (
+                <div className="sc-problems__body">{text}</div>
+              )}
               {action && (
                 <Button
                   label={action.label}
                   icon={action.kind === 'build' ? BuildIcon : SettingsIcon}
                   size="sm"
+                  className="sc-problems__action"
                   aria-label={action.kind === 'build' ? 'Build images' : `Configure ${action.name}`}
                   onClick={() => {
                     onAction(action);
