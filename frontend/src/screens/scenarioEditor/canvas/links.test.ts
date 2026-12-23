@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ActivityIcon } from '../../../icons';
+import { withConfig } from '../config/sampleConfig';
 import type { LibraryType } from '../types';
 import { busFromType, isBusType, occupiedRects, usageByType } from './editorData';
 import {
@@ -110,13 +111,13 @@ describe('links', () => {
   });
 
   it('counts buses for bus types and keeps new items off them', () => {
-    const can: LibraryType = {
+    const can: LibraryType = withConfig({
       id: 'can-bus',
       name: 'CAN Bus',
       category: 'field',
       icon: ActivityIcon,
       runtime: 'bus',
-    };
+    });
     expect(isBusType(can)).toBe(true);
     const usage = usageByType(SAMPLE_MODEL, [can]);
     expect(usage['can-bus']).toEqual(SAMPLE_MODEL.buses.map((b) => b.name));

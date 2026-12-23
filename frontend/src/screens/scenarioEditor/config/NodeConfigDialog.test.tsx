@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { NodeConfigDialog } from './NodeConfigDialog';
-import { defaultConfig } from './nodeConfig';
+import { sampleConfig } from './sampleConfig';
 import { SecretField } from './SecretField';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
@@ -40,7 +40,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next.name).toBe('plc-7');
-    expect(next.config?.openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
+    expect(next.config.openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
   });
 
   it('adds a CAN interface on the first bus', async () => {
@@ -164,7 +164,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const onSave = vi.fn();
     const provider = { model: 'm', baseUrl: 'https://x', exportKey: false, allowHttp: false };
     const config = {
-      ...defaultConfig(plc),
+      ...sampleConfig(plc),
       providers: [
         { ...provider, name: 'first', key: '' },
         { ...provider, name: 'second', key: '[REDACTED]' },
@@ -185,7 +185,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(screen.getByRole('button', { name: 'Replace API key', hidden: true })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(next.config?.providers).toEqual([{ ...provider, name: 'second', key: '[REDACTED]' }]);
+    expect(next.config.providers).toEqual([{ ...provider, name: 'second', key: '[REDACTED]' }]);
   });
 
   it('is read only while deployed, its Overview opening with the running node', () => {

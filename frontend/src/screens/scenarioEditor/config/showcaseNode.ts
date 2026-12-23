@@ -1,7 +1,8 @@
 import { CpuIcon } from '../../../icons';
 import { DEFAULT_TRAITS } from '../../../features/nodeTypes/vmTraits';
 import type { TopologyNodeData } from '../topology/types';
-import { defaultConfig, type TabId } from './nodeConfig';
+import type { TabId } from './nodeConfig';
+import { sampleConfig } from './sampleConfig';
 
 /** Every tab of the dialog, in order: no single node kind has them all. */
 export const ALL_TABS: readonly TabId[] = [
@@ -22,7 +23,7 @@ export const ALL_TABS: readonly TabId[] = [
   'actor',
 ];
 
-const base: TopologyNodeData = {
+const base: Omit<TopologyNodeData, 'config'> = {
   name: 'showcase-1',
   type: 'Showcase node',
   category: 'control',
@@ -60,14 +61,14 @@ export const SHOWCASE_NODE: TopologyNodeData = {
     { name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a', bitrate: '500 kbit/s' },
   ],
   config: {
-    ...defaultConfig(base),
+    ...sampleConfig(base),
     // OpenPLC, so Signals shows the located variables; Container then lists only additions.
     runner: 'openplc',
     url: 'http://10.10.0.11:8080',
     gateway: '10.10.0.1',
     resolver: 'dns-1',
     draft: {
-      ...defaultConfig(base).draft,
+      ...sampleConfig(base).draft,
       image: {
         source: 'ref',
         ref: 'ghcr.io/octo-lab/historian:2.4',
@@ -114,7 +115,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       { name: 'scada.plant.lan', target: '10.10.0.21' },
     ],
     network: {
-      ...defaultConfig(base).network,
+      ...sampleConfig(base).network,
       router: true,
       vlans: ['eth1 access 10', 'eth3 trunk 10,20'],
       stp: true,

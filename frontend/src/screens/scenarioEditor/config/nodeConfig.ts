@@ -1,4 +1,3 @@
-import { newDraft } from '../../../features/nodeTypes/nodeTypeForm';
 import type { NetworkConfig, NodeConfig, RunnerKind } from './configTypes';
 
 export { ROUTING } from './configTypes';
@@ -13,7 +12,7 @@ export type {
   RunnerKind,
 } from './configTypes';
 import { parseCidr } from '../canvas/ipv4';
-import type { NodeInterface, TopologyNodeData } from '../topology/types';
+import type { NodeInterface } from '../topology/types';
 
 export const EMPTY_NETWORK: NetworkConfig = {
   router: false,
@@ -43,54 +42,6 @@ export const EMPTY_NETWORK: NetworkConfig = {
   wgKey: '',
   wgPeers: [],
 };
-
-/** The runner of a library type, read from its name. */
-export function runnerOf(type: string): RunnerKind | undefined {
-  const t = type.toLowerCase();
-  if (t.includes('openplc')) return 'openplc';
-  if (t.includes('plant')) return 'plant';
-  if (t.includes('controller')) return 'controller';
-  if (t.includes('proxy')) return 'proxy';
-  if (t === 'dns' || t.includes('dns server')) return 'dns';
-  if (t.includes('router') || t.includes('switch') || t.includes('firewall') || t.includes('gateway'))
-    return 'network';
-  return undefined;
-}
-
-/** The configuration a node starts with when it has none yet. */
-export function defaultConfig(node: TopologyNodeData): NodeConfig {
-  const runtime = node.runtime ?? 'container';
-  const runner = runtime === 'container' ? runnerOf(node.type) : undefined;
-  return {
-    runtime,
-    ...(runner ? { runner } : {}),
-    url: '',
-    gateway: '',
-    resolver: '',
-    draft: newDraft(runtime === 'vm' ? 'vm' : 'image'),
-    seedFiles: [],
-    usernsMode: '',
-    allowNewPrivileges: false,
-    securityOpt: [],
-    openplc: { program: '', stepMs: null },
-    plant: { model: 'script', file: '', stepMs: null },
-    controller: { script: '', stepMs: null },
-    proxy: { upstream: '', ports: [] },
-    dns: [],
-    network: {
-      ...EMPTY_NETWORK,
-      // The library type fixes what the device is: a switch bridges, a router routes, a firewall
-      // also filters what it forwards.
-      router: !node.type.toLowerCase().includes('switch'),
-      firewall: node.type.toLowerCase().includes('firewall'),
-    },
-    hardware: { port: '', mode: 'macvlan' },
-    inputs: [],
-    outputs: [],
-    protocols: [],
-    providers: [],
-  };
-}
 
 /** The tabs of the dialog, by id. */
 export type TabId =

@@ -313,6 +313,36 @@ describe('modelToWire', () => {
     expect(saved.nodes[0]?.interfaces[0]?.radio).toEqual(AP.node?.interfaces[0]?.radio);
   });
 
+  it('keeps what the type sets of an added node once its dialog is saved', () => {
+    const web = create(NodeTypeSchema, {
+      id: 'web',
+      node: {
+        runtime: Runtime.IMAGE,
+        image: { source: { case: 'ref', value: 'nginx:1.29' } },
+        controller: { script: 'pid.py' },
+        env: ['MODE=demo'],
+      },
+    });
+    const [type] = libraryFromWire([web], icon);
+    if (!type) throw new Error('no type');
+    const placed = nodeFromType(type, 'web-1', [0, 0]);
+    const node = { ...placed.node, name: 'front', config: { ...placed.node.config, gateway: '10.0.0.1' } };
+    const empty = create(TopologySchema, { revision: 'r1' });
+    const saved = modelToWire(
+      { ...modelFromWire(empty, 'demo', [type], icon), nodes: [{ ...placed, node }] },
+      empty,
+      new Map(),
+      new Map([['web', web.node ?? create(NodeSchema)]]),
+    );
+    expect(saved.nodes[0]).toMatchObject({
+      name: 'front',
+      gateway: '10.0.0.1',
+      image: web.node?.image,
+      controller: web.node?.controller,
+      env: ['MODE=demo'],
+    });
+  });
+
   it('keeps the secrets of a renamed Wi-Fi interface and a renamed provider', () => {
     const enterprise = { radiusServerAddr: '10.0.0.5', radiusSharedSecret: 'shared', password: 'pw' };
     const wire = create(TopologySchema, {

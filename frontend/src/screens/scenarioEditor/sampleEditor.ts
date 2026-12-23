@@ -19,12 +19,11 @@ import { SAMPLE_SCENARIOS } from '../../features/scenarios/sampleScenarios';
 import type { ScenarioSummary } from '../../features/scenarios/types';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { SourceRevisions } from '../../api/sourceRevisions';
-import { SAMPLE_PROTOCOLS } from './config/sampleConfig';
+import { SAMPLE_PROTOCOLS, withConfig } from './config/sampleConfig';
 
 const ETH0 = { name: 'eth0', medium: 'ethernet' } as const;
 
-/** A slice of the built-in library plus one type from My nodes, for stories and tests. */
-export const SAMPLE_LIBRARY: readonly LibraryType[] = [
+const TYPES: readonly Omit<LibraryType, 'config'>[] = [
   {
     id: 'level-sensor',
     name: 'Level sensor',
@@ -90,6 +89,9 @@ export const SAMPLE_LIBRARY: readonly LibraryType[] = [
     interfaces: [ETH0],
   },
 ];
+
+/** A slice of the built-in library plus one type from My nodes, for stories and tests. */
+export const SAMPLE_LIBRARY: readonly LibraryType[] = TYPES.map(withConfig);
 
 /** The nodes of the sample scenario per type, as the card's "In this scenario" reads them. */
 export const SAMPLE_USAGE: Readonly<Record<string, readonly string[]>> = {

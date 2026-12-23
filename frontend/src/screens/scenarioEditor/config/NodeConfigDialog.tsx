@@ -22,15 +22,7 @@ import type { Problem } from '../types';
 import { InterfacesTab } from './InterfacesTab';
 import { ActorTab, ProtocolsTab, RunningSummary, SignalsTab, type NodeRuntimeInfo } from './MoreTabs';
 import { NetworkTab } from './NetworkTab';
-import {
-  checkNode,
-  defaultConfig,
-  tabLabel,
-  tabOfKey,
-  tabsFor,
-  type NodeConfig,
-  type TabId,
-} from './nodeConfig';
+import { checkNode, tabLabel, tabOfKey, tabsFor, type NodeConfig, type TabId } from './nodeConfig';
 import { conditioningErrors } from '../canvas/links';
 import { linkKey, type SceneLink } from '../topology/TopologyScene';
 import type { Conditioning } from '../topology/types';
@@ -77,7 +69,7 @@ export interface LinkChange {
  */
 export function useNodeConfig(props: NodeConfigDialogProps) {
   const { node, taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
-  const initialCfg = node.config ?? defaultConfig(node);
+  const initialCfg = node.config;
   const [name, setName] = useState(node.name);
   const [interfaces, setInterfaces] = useState<readonly NodeInterface[]>(node.interfaces);
   const [cfg, setCfg] = useState<NodeConfig>(initialCfg);

@@ -90,7 +90,11 @@ function colorOf(c: string): AnnotationColor {
 }
 
 /** The library as the editor offers it: every type, built in or from My nodes. */
-export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): LibraryType[] {
+export function libraryFromWire(
+  types: readonly NodeType[],
+  icon: IconFinder,
+  protocols: readonly ProtocolInfo[] = [],
+): LibraryType[] {
   return types.map((t) => {
     const n = t.node ?? create(NodeSchema);
     const src = n.image?.source;
@@ -118,6 +122,7 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
             }
           : { name: i.name, medium: 'ethernet' as const },
       ),
+      config: configFromWire(n, protocols),
     };
   });
 }
@@ -520,7 +525,7 @@ export function modelToWire(
   const nodes = model.nodes.map((p) => {
     const node = baseNode(p.node, known, bodies);
     // The dialog's settings first: the interfaces below are the canvas's own.
-    if (p.node.config) applyConfig(node, p.node.config, protocols);
+    applyConfig(node, p.node.config, protocols);
     node.name = p.node.name;
     // A copy has an id of its own; an unset one reads as the name on the backend.
     node.id = p.node.id ?? '';
@@ -800,7 +805,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
     const protocols = protocolsFromWire(protocolTypes.types);
     const icon: IconFinder = (name) => catalog.findIcon(name) ?? DEFAULT_ICON;
     const bodies = new Map(types.flatMap((t) => (t.node ? [[t.id, t.node] as const] : [])));
-    const library = libraryFromWire(types, icon);
+    const library = libraryFromWire(types, icon, protocols);
     const revisions = new SourceRevisions();
     let base = topology;
     let revision = topology.revision;

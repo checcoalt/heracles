@@ -1,4 +1,5 @@
 import { ActivityIcon, CpuIcon, DropletIcon, MonitorIcon, NetworkIcon, WifiIcon } from '../../../icons';
+import { withConfig } from '../config/sampleConfig';
 import type { SceneBus, SceneLink, PlacedNode } from './TopologyScene';
 import type { NodeInterface, TopologyNodeData } from './types';
 
@@ -10,7 +11,7 @@ const eth = (name: string, edge: 'top' | 'bottom', more: Partial<NodeInterface> 
 });
 
 /** A switch with four ports below. */
-export const SWITCH: TopologyNodeData = {
+export const SWITCH: TopologyNodeData = withConfig({
   name: 'sw-1',
   type: 'Switch',
   category: 'network',
@@ -21,10 +22,10 @@ export const SWITCH: TopologyNodeData = {
     eth('eth3', 'bottom', { linkedTo: 'hmi-1 eth1' }),
     eth('eth4', 'bottom', { linkedTo: 'ap-1 eth1' }),
   ],
-};
+});
 
 /** A PLC with two Ethernet ports, a CAN tap and both signal groups. */
-export const PLC: TopologyNodeData = {
+export const PLC: TopologyNodeData = withConfig({
   name: 'plc-1',
   type: 'OpenPLC',
   category: 'control',
@@ -61,18 +62,18 @@ export const PLC: TopologyNodeData = {
       { name: 'P101', peer: 'plant-1' },
     ],
   },
-};
+});
 
-export const HMI: TopologyNodeData = {
+export const HMI: TopologyNodeData = withConfig({
   name: 'hmi-1',
   type: 'HMI',
   runtime: 'vm',
   category: 'engineering',
   icon: MonitorIcon,
   interfaces: [eth('eth1', 'top', { linkedTo: 'sw-1 eth3', address: '10.10.0.21/24' })],
-};
+});
 
-export const ACCESS_POINT: TopologyNodeData = {
+export const ACCESS_POINT: TopologyNodeData = withConfig({
   name: 'ap-1',
   type: 'Access point',
   category: 'network',
@@ -90,17 +91,17 @@ export const ACCESS_POINT: TopologyNodeData = {
       linkedTo: 'flow-3 wlan0',
     },
   ],
-};
+});
 
-export const ECU: TopologyNodeData = {
+export const ECU: TopologyNodeData = withConfig({
   name: 'ecu-1',
   type: 'CAN ECU',
   category: 'control',
   icon: CpuIcon,
   interfaces: [{ name: 'can0', medium: 'can', edge: 'top', bus: 'can-a', bitrate: '500 kbit/s' }],
-};
+});
 
-export const STATION: TopologyNodeData = {
+export const STATION: TopologyNodeData = withConfig({
   name: 'flow-3',
   type: 'Wi-Fi sensor',
   category: 'field',
@@ -115,10 +116,10 @@ export const STATION: TopologyNodeData = {
       linkedTo: 'ap-1 wlan0',
     },
   ],
-};
+});
 
 /** A plant model feeding the PLC's inputs and driven by its outputs. */
-export const PLANT: TopologyNodeData = {
+export const PLANT: TopologyNodeData = withConfig({
   name: 'plant-1',
   type: 'Plant model',
   category: 'field',
@@ -139,17 +140,17 @@ export const PLANT: TopologyNodeData = {
       { name: 'AIT201', peer: 'plc-1' },
     ],
   },
-};
+});
 
 /** An attacker driven by a model: the actor badge. */
-export const ACTOR: TopologyNodeData = {
+export const ACTOR: TopologyNodeData = withConfig({
   name: 'kali-agent',
   type: 'Kali attacker',
   category: 'attack',
   icon: ActivityIcon,
   actor: true,
   interfaces: [eth('eth1', 'top', { linkedTo: 'sw-1 eth2' })],
-};
+});
 
 /** The scene of the mockup, at near zoom (240 by 80 cards). */
 export const NEAR_NODES: readonly PlacedNode[] = [

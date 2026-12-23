@@ -2,21 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { CpuIcon } from '../../../icons';
 import type { Drawing } from '../drawings/types';
 import type { PlacedNode } from '../topology/TopologyScene';
+import { withConfig } from '../config/sampleConfig';
 import type { TopologyNodeData } from '../topology/types';
 import { copy, freeName, paste, pasteMessage, type CanvasContent } from './clipboard';
 import { addressOf, formatIp, nextFreeAddress, parseCidr } from './ipv4';
 import { linkTarget, nextIfaceName, targetNote } from './linking';
 
-const plc = (name: string, address: string, linkedTo?: string): TopologyNodeData => ({
-  name,
-  type: 'OpenPLC',
-  category: 'control',
-  icon: CpuIcon,
-  interfaces: [
-    { name: 'eth1', medium: 'ethernet', edge: 'top', address, ...(linkedTo ? { linkedTo } : {}) },
-    { name: 'eth2', medium: 'ethernet', edge: 'top' },
-  ],
-});
+const plc = (name: string, address: string, linkedTo?: string): TopologyNodeData =>
+  withConfig({
+    name,
+    type: 'OpenPLC',
+    category: 'control',
+    icon: CpuIcon,
+    interfaces: [
+      { name: 'eth1', medium: 'ethernet', edge: 'top', address, ...(linkedTo ? { linkedTo } : {}) },
+      { name: 'eth2', medium: 'ethernet', edge: 'top' },
+    ],
+  });
 const placed = (node: TopologyNodeData, x = 0, y = 0): PlacedNode => ({ node, x, y });
 
 describe('ipv4', () => {

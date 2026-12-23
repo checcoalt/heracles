@@ -1,5 +1,6 @@
 import type { IconComponent } from '../../icons';
 import type { LogLine } from '../../components';
+import type { NodeConfig } from './config/configTypes';
 import type { Medium, NodeInterface, WifiRole } from './topology/types';
 
 /** The run phases of a scenario, as the backend reports them. */
@@ -52,6 +53,8 @@ export interface LibraryType {
   /** What the host must offer: "KVM on an x86 host". */
   needs?: readonly string[];
   interfaces?: readonly LibraryInterface[];
+  /** The settings a node added from the type starts with. */
+  config: NodeConfig;
   signals?: readonly LibrarySignalGroup[];
 }
 

@@ -57,6 +57,8 @@ export function nodeFromType(type: LibraryType, name: string, at: readonly [numb
     name,
     type: type.name,
     typeId: type.id,
+    runtime: type.config.runtime,
+    config: type.config,
     // A new node: an id of its own, and itself as the origin of its settings.
     id,
     origin: { scenario: '', id },

@@ -10,6 +10,7 @@ import { NODE_TYPE_DRAG } from './NodeLibrary';
 import { NO_ACTIONS, SAMPLE_LIBRARY } from './sampleEditor';
 import { SAMPLE_CHECK } from './problems/sampleProblems';
 import { ScenarioEditor, type ScenarioEditorProps } from './ScenarioEditor';
+import { withConfig } from './config/sampleConfig';
 import type { LibraryType } from './types';
 
 /** The frame driving a real engine; prints the node names so tests read the topology. */
@@ -47,13 +48,13 @@ const names = () => screen.getByTestId('names').textContent.split(',');
 const buses = () => screen.getByTestId('buses').textContent.split(',');
 
 /** A CAN bus type: placing it adds a bus bar, not a node. */
-const CAN_BUS: LibraryType = {
+const CAN_BUS: LibraryType = withConfig({
   id: 'can-bus',
   name: 'CAN Bus (ISO 11898)',
   category: 'field',
   icon: ActivityIcon,
   runtime: 'bus',
-};
+});
 
 beforeEach(() => {
   localStorage.clear();

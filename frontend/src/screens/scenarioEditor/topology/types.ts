@@ -115,8 +115,8 @@ export interface TopologyNodeData {
   outputs?: SignalGroup;
   /** An AI actor node; its runs are always recorded. */
   actor?: boolean;
-  /** What the configuration dialog edits; absent until the node is configured. */
-  config?: NodeConfig;
+  /** What the configuration dialog edits. */
+  config: NodeConfig;
   /** The library type id ("openplc"); `type` is its display name. */
   typeId?: string;
   /** The node's id on the backend: it stays when the node is renamed. */

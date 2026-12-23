@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
-import { checkNode, defaultConfig, runnerOf, summaryRows, tabOfKey, tabsFor } from './nodeConfig';
+import { checkNode, summaryRows, tabOfKey, tabsFor } from './nodeConfig';
+import { sampleConfig } from './sampleConfig';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
 if (!plc) throw new Error('the sample has no OpenPLC');
 
 describe('nodeConfig', () => {
-  it('reads the runner from the type and orders the tabs', () => {
-    expect(runnerOf('OpenPLC')).toBe('openplc');
-    expect(runnerOf('Router')).toBe('network');
-    expect(runnerOf('HMI')).toBeUndefined();
-    const cfg = defaultConfig(plc);
+  it('orders the tabs', () => {
+    const cfg = sampleConfig(plc);
     expect(tabsFor(cfg)).toEqual([
       'overview',
       'interfaces',
@@ -27,14 +25,6 @@ describe('nodeConfig', () => {
     ).toContain('actor');
   });
 
-  it('reads the network device from the library type', () => {
-    const net = (type: string) => defaultConfig({ ...plc, type }).network;
-    expect(net('Linux Switch')).toMatchObject({ router: false, firewall: false });
-    expect(net('Linux Router')).toMatchObject({ router: true, firewall: false });
-    expect(net('Linux Firewall')).toMatchObject({ router: true, firewall: true });
-    expect(runnerOf('Internet Gateway')).toBe('network');
-  });
-
   it('puts each field key in its tab', () => {
     expect(tabOfKey('image.cpu')).toBe('container');
     expect(tabOfKey('image.capAdd.0')).toBe('security');
@@ -44,7 +34,7 @@ describe('nodeConfig', () => {
   });
 
   it('checks the name, the addresses and the providers', () => {
-    const cfg = defaultConfig(plc);
+    const cfg = sampleConfig(plc);
     expect(checkNode('plc-1', plc.interfaces, cfg, new Set(['sw-1']))).toEqual({});
     expect(checkNode('sw-1', plc.interfaces, cfg, new Set(['sw-1'])).name).toBe(
       'A node is already named sw-1.',
@@ -78,7 +68,7 @@ describe('nodeConfig', () => {
   });
 
   it('summarizes only what is set', () => {
-    const cfg = { ...defaultConfig(plc), openplc: { program: 'plc/plc1.st', stepMs: 100 } };
+    const cfg = { ...sampleConfig(plc), openplc: { program: 'plc/plc1.st', stepMs: 100 } };
     const rows = summaryRows(plc.interfaces, cfg);
     expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('plc/plc1.st, step 100 ms');
     expect(rows.some((r) => r.tab === 'container')).toBe(false);
