@@ -116,6 +116,8 @@ export interface ScenarioEditorProps {
   onOpenTerminalTab?: (node: string, kind: 'logs' | 'shell') => void;
   /** A node tab was closed: remove it. */
   onCloseTerminalTab?: (id: string) => void;
+  /** The terminal tabs on screen, whose logs are followed. */
+  onShowTerminalTabs?: (ids: readonly string[]) => void;
   /** Opens node shells for the terminal's shell tabs. */
   connectShell?: ShellConnector;
   /** The backend answers; when false the editor keeps edits locally and says so. */
@@ -242,6 +244,7 @@ export function ScenarioEditor({
   terminalNodes = [],
   onOpenTerminalTab,
   onCloseTerminalTab,
+  onShowTerminalTabs,
   connectShell,
   online = true,
   notice,
@@ -1020,6 +1023,7 @@ export function ScenarioEditor({
                 deployNodes={terminalNodes.map((n) => n.name)}
                 {...(onOpenTerminalTab && { onOpenTab: onOpenTerminalTab })}
                 {...(onCloseTerminalTab && { onCloseTab: onCloseTerminalTab })}
+                {...(onShowTerminalTabs && { onShowTabs: onShowTerminalTabs })}
                 {...(connectShell && { connectShell })}
               />
             </>

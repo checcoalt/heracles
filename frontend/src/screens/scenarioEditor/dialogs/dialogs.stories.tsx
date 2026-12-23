@@ -40,7 +40,7 @@ export const RestoreEmpty: Story = {
 
 /** Download a node's logs. */
 export const DownloadLogs: Story = {
-  render: () => <DownloadLogsDialog node="plc-1" totalLines={48000} onDownload={none} onClose={none} />,
+  render: () => <DownloadLogsDialog node="plc-1" onDownload={none} onClose={none} />,
 };
 
 /** Save canvas as SVG. */

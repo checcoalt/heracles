@@ -65,8 +65,6 @@ describe('useVcs', () => {
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
-    expect(result.current.changeOf('plc/plant.py')?.kind).toBe('modified');
-    expect(result.current.changeOf('scenario.yaml')).toBeUndefined();
   });
 
   it('has no branch badge for a scenario not linked', async () => {
@@ -114,7 +112,7 @@ describe('useVcs', () => {
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
-    const prepared = await act(() => Promise.resolve(result.current.panel.onPrepareCommit?.(false)));
+    const prepared = await act(() => Promise.resolve(result.current.panel.onPrepareCommit(false)));
     expect(prepared).toEqual({ id: 'p1', branch: 'tune-valve', changes: [] });
     expect(onSourcesChange).toHaveBeenCalledWith({ revision: 'r3', replaced: false });
   });

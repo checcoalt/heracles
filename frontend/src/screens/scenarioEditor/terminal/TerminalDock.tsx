@@ -57,15 +57,18 @@ export interface TerminalDockProps {
   onOpenTab?: (node: string, kind: 'logs' | 'shell') => void;
   /** A node tab was closed: the screen removes it. */
   onCloseTab?: (id: string) => void;
+  /** The tabs on screen, one per group, none while the dock is closed. */
+  onShowTabs?: (ids: readonly string[]) => void;
   /** Opens node shells. */
   connectShell?: ShellConnector;
   /** Saves a download; the browser's download by default. */
   onDownload?: (fileName: string, text: string) => void;
-  /** How the dock starts, for stories: the tabs of the second group, the split, each tab's view. */
+  /** How the dock starts, for stories: the tabs of the second group, the split, each tab's view, why shells closed. */
   initial?: {
     second?: readonly string[];
     split?: number;
     views?: Readonly<Record<string, Partial<LogViewState>>>;
+    shellClosed?: Readonly<Record<string, string>>;
   };
 }
 
@@ -89,6 +92,7 @@ export function TerminalDock({
   deployNodes,
   onOpenTab,
   onCloseTab,
+  onShowTabs,
   connectShell,
   onDownload = saveText,
   initial = {},
@@ -103,8 +107,11 @@ export function TerminalDock({
   const [focusGroup, setFocusGroup] = useState<Group>(0);
   const [split, setSplit] = useState(clampSplit(initial.split ?? 50));
   const [views, setViews] = useState<Readonly<Record<string, Partial<LogViewState>>>>(initial.views ?? {});
-  // A shell's closed reason as this view saw it: a string, or null once reconnected.
-  const [shellClosed, setShellClosed] = useState<Readonly<Record<string, string | null>>>({});
+  // Why each shell's connection closed, until it is reconnected or its tab closes.
+  const [shellClosed, setShellClosed] = useState<Readonly<Record<string, string>>>(initial.shellClosed ?? {});
+  const forgetClosed = (id: string) => {
+    setShellClosed((s) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== id)));
+  };
   const [dragging, setDragging] = useState<string>();
   const [sessions] = useState(() => new ShellSessions());
 
@@ -123,6 +130,11 @@ export function TerminalDock({
       setFocusGroup(g);
     }
   }
+
+  const [left, right] = open ? [shown[0]?.id, shown[1]?.id] : [];
+  useEffect(() => {
+    onShowTabs?.([left, right].filter((id) => id !== undefined));
+  }, [onShowTabs, left, right]);
 
   // A shell ends with its tab, and every shell with the dock.
   useEffect(() => {
@@ -160,6 +172,7 @@ export function TerminalDock({
     const fromKeyboard = document.activeElement?.getAttribute('role') === 'tab';
     if (shown[g]?.id === id) want(g, next);
     setSecond((s) => s.filter((x) => x !== id));
+    forgetClosed(id);
     onCloseTab?.(id);
     if (fromKeyboard) focusTab(next ?? groups[g === 0 ? 1 : 0][0]?.id);
   };
@@ -189,10 +202,6 @@ export function TerminalDock({
   const viewOf = (id: string): LogViewState => ({ ...DEFAULT_VIEW, ...views[id] });
   const setView = (id: string, patch: Partial<LogViewState>) => {
     setViews((v) => ({ ...v, [id]: { ...v[id], ...patch } }));
-  };
-  const closedOf = (tab: TerminalTab): string | undefined => {
-    const seen = shellClosed[tab.id];
-    return seen === null ? undefined : (seen ?? tab.closed);
   };
   const fullText = (tab: TerminalTab): string => {
     if (tab.kind === 'build' || tab.kind === 'deploy') return logText(tab.lines);
@@ -390,12 +399,12 @@ export function TerminalDock({
           tab={t}
           sessions={sessions}
           connect={connectShell}
-          closed={closedOf(t)}
+          closed={shellClosed[t.id]}
           onClosed={(reason) => {
             setShellClosed((s) => ({ ...s, [t.id]: reason }));
           }}
           onReconnect={() => {
-            setShellClosed((s) => ({ ...s, [t.id]: null }));
+            forgetClosed(t.id);
           }}
         />
       );

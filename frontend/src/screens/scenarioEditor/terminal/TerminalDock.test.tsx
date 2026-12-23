@@ -323,7 +323,8 @@ describe('TerminalDock states', () => {
   it('keeps a disconnected shell readable with the reason and Reconnect', async () => {
     render(
       <Dock
-        base={[nodeTab('plc-1', 'shell', { text: sampleShellHistory('plc-1'), closed: BACKEND_RESTARTED })]}
+        base={[nodeTab('plc-1', 'shell', { text: sampleShellHistory('plc-1') })]}
+        initial={{ shellClosed: { 'plc-1-shell': BACKEND_RESTARTED } }}
       />,
     );
     expect(screen.getByText(BACKEND_RESTARTED)).toBeTruthy();
@@ -331,6 +332,33 @@ describe('TerminalDock states', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
     expect(screen.queryByText(BACKEND_RESTARTED)).toBeNull();
     expect(screen.getByText('leaves the terminal')).toBeTruthy();
+  });
+
+  it('starts afresh a shell reopened after its connection closed', async () => {
+    render(
+      <Dock
+        base={[nodeTab('plc-1', 'shell'), nodeTab('hmi-1', 'logs')]}
+        initial={{ shellClosed: { 'plc-1-shell': BACKEND_RESTARTED } }}
+      />,
+    );
+    expect(screen.getByText(BACKEND_RESTARTED)).toBeTruthy();
+    screen.getByRole('tab', { name: 'plc-1 shell' }).focus();
+    await userEvent.keyboard('{Delete}');
+    expect(screen.queryByRole('tab', { name: 'plc-1 shell' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'plc-1 shell', hidden: true }));
+    expect(screen.getByRole('tab', { name: 'plc-1 shell', selected: true })).toBeTruthy();
+    expect(screen.queryByText(BACKEND_RESTARTED)).toBeNull();
+  });
+
+  it('tells which tabs are on screen, and none once closed', async () => {
+    const onShowTabs = vi.fn();
+    render(<Dock onShowTabs={onShowTabs} />);
+    expect(onShowTabs).toHaveBeenLastCalledWith(['deploy']);
+    await userEvent.click(screen.getByRole('tab', { name: 'plc-1 logs' }));
+    expect(onShowTabs).toHaveBeenLastCalledWith(['plc-1-logs']);
+    await userEvent.click(screen.getByRole('button', { name: 'Hide the terminal' }));
+    expect(onShowTabs).toHaveBeenLastCalledWith([]);
   });
 
   it('says a stopped node keeps its text and takes no input', () => {

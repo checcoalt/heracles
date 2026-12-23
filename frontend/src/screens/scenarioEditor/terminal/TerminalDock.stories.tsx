@@ -125,8 +125,9 @@ export const DisconnectedShell: Story = {
   args: {
     tabs: [
       ...RUNNING_TABS.filter((t) => t.kind !== 'shell'),
-      nodeTab('plc-1', 'shell', { text: sampleShellHistory('plc-1'), closed: BACKEND_RESTARTED }),
+      nodeTab('plc-1', 'shell', { text: sampleShellHistory('plc-1') }),
     ],
+    initial: { shellClosed: { 'plc-1-shell': BACKEND_RESTARTED } },
     selected: 'plc-1-shell',
   },
 };

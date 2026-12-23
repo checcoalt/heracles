@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/errors';
 import type { RunCalls } from '../../../api/run';
 import type { TerminalTab } from '../types';
@@ -28,13 +28,24 @@ describe('appendCapped', () => {
   });
 });
 
+/** The hook with a logs tab of plc-1 open and on screen. */
+function following(logs: RunCalls['logs'], running: (node: string) => boolean = () => true) {
+  const view = renderHook(() => useNodeTerminal('swat', [DEPLOY], logs, running));
+  act(() => {
+    view.result.current.onOpenTab('plc-1', 'logs');
+    view.result.current.onShowTabs(['plc-1-logs']);
+  });
+  return view;
+}
+
 describe('useNodeTerminal', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('follows a node log into its tab, after the base tabs', async () => {
     const logs = vi.fn(logsOf(['one', 'two']));
-    const { result } = renderHook(() => useNodeTerminal('swat', [DEPLOY], logs, () => true));
-    act(() => {
-      result.current.onOpenTab('plc-1', 'logs');
-    });
+    const { result } = following(logs);
     expect(logs).toHaveBeenCalledWith('swat', 'plc-1', MAX_LOG_LINES, expect.any(AbortSignal));
     expect(result.current.tabs.map((t) => t.id)).toEqual(['deploy', 'plc-1-logs']);
     await waitFor(() => {
@@ -48,39 +59,64 @@ describe('useNodeTerminal', () => {
     });
   });
 
-  it('opens a tab once, and stops following when it closes', async () => {
-    let signal: AbortSignal | undefined;
-    const logs: RunCalls['logs'] = (scenario, node, tail, s) => {
-      signal = s;
-      expect(tail).toBe(MAX_LOG_LINES);
-      return logsOf([])(scenario, node, tail, s);
-    };
-    const { result } = renderHook(() => useNodeTerminal('swat', [], logs, () => true));
+  it('opens a tab once, and stops following when it closes', () => {
+    const logs = vi.fn(logsOf([]));
+    const { result } = following(logs);
     act(() => {
       result.current.onOpenTab('plc-1', 'logs');
     });
-    act(() => {
-      result.current.onOpenTab('plc-1', 'logs');
-    });
-    expect(result.current.tabs).toHaveLength(1);
+    expect(result.current.tabs).toHaveLength(2);
+    expect(logs).toHaveBeenCalledTimes(1);
     act(() => {
       result.current.onCloseTab('plc-1-logs');
     });
-    expect(signal?.aborted).toBe(true);
-    expect(result.current.tabs).toHaveLength(0);
-    await Promise.resolve();
+    expect(logs.mock.calls[0]?.[3].aborted).toBe(true);
+    expect(result.current.tabs).toHaveLength(1);
   });
 
-  it('notes a stream that ended with an error, and is no longer busy', async () => {
-    const logs = logsOf(['last'], new ApiError('container gone', 'failed'));
-    const { result } = renderHook(() => useNodeTerminal('swat', [], logs, () => true));
+  it('follows only the tab on screen, and reads the log anew when it shows again', async () => {
+    let lines = ['one'];
+    const logs = vi.fn<RunCalls['logs']>((...args) => logsOf(lines)(...args));
+    const { result } = following(logs);
+    await waitFor(() => {
+      expect(result.current.tabs[1]?.text).toEqual(['one']);
+    });
     act(() => {
-      result.current.onOpenTab('plc-1', 'logs');
+      result.current.onShowTabs(['deploy']);
+    });
+    expect(logs.mock.calls[0]?.[3].aborted).toBe(true);
+    expect(result.current.tabs[1]?.text).toEqual(['one']);
+    lines = ['one', 'two'];
+    act(() => {
+      result.current.onShowTabs(['plc-1-logs']);
     });
     await waitFor(() => {
-      expect(result.current.tabs[0]?.busy).toBe(false);
+      expect(result.current.tabs[1]?.text).toEqual(['one', 'two']);
     });
-    expect(result.current.tabs[0]?.text).toEqual(['last', '[The log stream ended: container gone]']);
+    expect(logs).toHaveBeenCalledTimes(2);
+  });
+
+  it('notes a stream that ended with an error, and resumes once the node runs again', async () => {
+    vi.useFakeTimers();
+    let up = false;
+    const logs = vi
+      .fn<RunCalls['logs']>()
+      .mockImplementationOnce(logsOf(['last'], new ApiError('container gone', 'failed')))
+      .mockImplementation(logsOf(['last', 'back']));
+    const { result } = following(logs, () => up);
+    const elapse = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    await elapse(10);
+    expect(result.current.tabs[1]).toMatchObject({
+      busy: false,
+      stopped: true,
+      text: ['last', '[The log stream ended: container gone]'],
+    });
+    await elapse(10_000);
+    expect(logs).toHaveBeenCalledTimes(1);
+    up = true;
+    await elapse(3000);
+    expect(logs).toHaveBeenCalledTimes(2);
+    expect(result.current.tabs[1]?.text).toEqual(['last', 'back']);
   });
 
   it('opens a shell tab without a log stream, and marks the tabs of a node that stopped', () => {

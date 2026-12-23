@@ -69,9 +69,9 @@ export interface VersionControlPanelProps {
   pullRequests: PullRequestCalls;
   /**
    * Prepares a commit of the current changes (PrepareCommit), with the secrets this host stores in
-   * clear when asked; the default takes them as they are.
+   * clear when asked.
    */
-  onPrepareCommit?: (includeSecrets: boolean) => Promise<Preparation> | Preparation;
+  onPrepareCommit: (includeSecrets: boolean) => Promise<Preparation> | Preparation;
   /** Records the prepared changes (Commit); 'stale' when the scenario changed since. */
   onCommit: (preparationId: string, message: string) => Promise<CommitResult> | CommitResult;
   /** Links the scenario to a GitHub repository; offered once signed in. */
@@ -229,17 +229,11 @@ export function VersionControlPanel({
     setRefusal(undefined);
     void attempt(() => onSwitchBranch(name), `Could not switch to ${name}.`);
   };
-  /** Prepares the commit and opens its review; the stories' default takes the changes as they are. */
+  /** Prepares the commit and opens its review. */
   const prepare = async () => {
     setPreparing(true);
     await attempt(async () => {
-      setReview(
-        (await onPrepareCommit?.(withSecrets)) ?? {
-          id: `prep-${String(Date.now())}`,
-          branch: status.branch,
-          changes: [...changes],
-        },
-      );
+      setReview(await onPrepareCommit(withSecrets));
     }, 'Could not prepare the commit.');
     setPreparing(false);
   };

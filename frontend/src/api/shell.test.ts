@@ -3,7 +3,7 @@ import {
   SHELL_DROPPED,
   SHELL_EXITED,
   SHELL_UNREACHABLE,
-  inputFrame,
+  inputFrames,
   readFrame,
   shellConnector,
   shellUrl,
@@ -37,14 +37,26 @@ describe('readFrame', () => {
   });
 });
 
-describe('inputFrame', () => {
+describe('inputFrames', () => {
+  /** The bytes frames carry, joined. */
+  const bytesOf = (frames: string[]) =>
+    frames.flatMap((f) => {
+      const { type, data } = JSON.parse(f) as { type: string; data: string };
+      expect(type).toBe('input');
+      return Array.from(atob(data), (c) => c.charCodeAt(0));
+    });
+
   it('sends the keystrokes as UTF-8 in base64', () => {
-    const frame = JSON.parse(inputFrame('ls \u00e8')) as { type: string; data: string };
-    expect(frame.type).toBe('input');
-    // Plain arrays: TextEncoder's Uint8Array comes from another realm than the test's.
-    expect(Array.from(atob(frame.data), (c) => c.charCodeAt(0))).toEqual([
-      ...new TextEncoder().encode('ls \u00e8'),
-    ]);
+    const frames = inputFrames('ls \u00e8');
+    expect(frames).toHaveLength(1);
+    expect(bytesOf(frames)).toEqual([...new TextEncoder().encode('ls \u00e8')]);
+  });
+
+  it('splits a long paste into frames the backend takes, without losing a byte', () => {
+    const paste = '\u00e8'.repeat(50_000);
+    const frames = inputFrames(paste);
+    expect(Math.max(...frames.map((f) => f.length))).toBeLessThan(32 * 1024);
+    expect(new TextDecoder().decode(Uint8Array.from(bytesOf(frames)))).toBe(paste);
   });
 });
 
@@ -96,7 +108,10 @@ describe('shellConnector', () => {
     expect(socket().sent).toEqual([]);
     socket().onopen?.();
     conn.resize(24, 80);
-    expect(socket().sent).toEqual([inputFrame('a'), JSON.stringify({ type: 'resize', rows: 24, cols: 80 })]);
+    expect(socket().sent).toEqual([
+      ...inputFrames('a'),
+      JSON.stringify({ type: 'resize', rows: 24, cols: 80 }),
+    ]);
     socket().frame({ type: 'output', data: btoa('$ ') });
     expect(onOutput).toHaveBeenCalledWith('$ ');
     expect(onClose).not.toHaveBeenCalled();

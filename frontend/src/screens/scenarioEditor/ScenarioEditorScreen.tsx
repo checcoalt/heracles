@@ -178,6 +178,7 @@ export function ScenarioEditorScreen({
         }))}
         onOpenTerminalTab={terminal.onOpenTab}
         onCloseTerminalTab={terminal.onCloseTab}
+        onShowTerminalTabs={terminal.onShowTabs}
         connectShell={connectShell}
         onStopNode={ops.onStopNode}
         onStartNode={ops.onStartNode}

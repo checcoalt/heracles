@@ -59,6 +59,11 @@ const meta = {
     onPush: noop,
     pullRequests: SAMPLE_PULL_REQUESTS,
     browse: sampleRepositoryBrowse(),
+    onPrepareCommit: () => ({
+      id: 'prep-1',
+      branch: AHEAD_WITH_CHANGES.branch,
+      changes: AHEAD_WITH_CHANGES.changes,
+    }),
     onCommit: () => 'committed',
     onLinkGitHub: noop,
     onLinkLocal: noop,

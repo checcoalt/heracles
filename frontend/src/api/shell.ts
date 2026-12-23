@@ -36,12 +36,19 @@ export function readFrame(text: string): ShellFrame | undefined {
   return undefined;
 }
 
-/** The input frame of a terminal's keystrokes, UTF-8 in base64. */
-export function inputFrame(data: string): string {
+/** The most input one frame carries: the backend closes the socket on a message over 32 KiB. */
+const INPUT_BYTES = 16 * 1024;
+
+/** The input frames of a terminal's keystrokes, UTF-8 in base64: one, or several for a long paste. */
+export function inputFrames(data: string): string[] {
   const bytes = new TextEncoder().encode(data);
-  let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return JSON.stringify({ type: 'input', data: btoa(binary) });
+  const frames: string[] = [];
+  for (let at = 0; at < bytes.length; at += INPUT_BYTES) {
+    let binary = '';
+    for (const b of bytes.subarray(at, at + INPUT_BYTES)) binary += String.fromCharCode(b);
+    frames.push(JSON.stringify({ type: 'input', data: btoa(binary) }));
+  }
+  return frames;
 }
 
 /**
@@ -86,7 +93,7 @@ export function shellConnector(scenario: string): ShellConnector {
     };
     return {
       send: (data) => {
-        send(inputFrame(data));
+        for (const f of inputFrames(data)) send(f);
       },
       resize: (rows, cols) => {
         send(JSON.stringify({ type: 'resize', rows, cols }));

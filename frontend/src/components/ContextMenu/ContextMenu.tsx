@@ -85,7 +85,8 @@ export function ContextMenu({ at, label, entries, title, onClose, returnFocus }:
       returnFocus?.focus();
     };
     const onScroll = (e: Event) => {
-      if (outside(e)) onClose();
+      // Only what holds the element the menu is about moves it; a log scrolling elsewhere does not.
+      if (outside(e) && (!returnFocus || (e.target as Node).contains(returnFocus))) onClose();
     };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);

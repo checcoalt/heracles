@@ -32,7 +32,7 @@ export function placeLayer(trigger: HTMLElement, layer: HTMLElement): void {
 /**
  * A layer (menu, popover, listbox) opened from a trigger. It lives in the top layer as a manual
  * popover, so no scrolling container clips it. While open it follows its trigger, and a click
- * outside, Esc or scrolling the page closes it. Esc returns focus to the trigger.
+ * outside, Esc or scrolling what holds the trigger closes it. Esc returns focus to the trigger.
  */
 export function useAnchoredLayer(
   open: boolean,
@@ -70,8 +70,8 @@ export function useAnchoredLayer(
       (t?.matches(focusable) ? t : t?.querySelector<HTMLElement>(focusable))?.focus();
     };
     const onScroll = (e: Event) => {
-      // Scrolling inside the layer itself is fine; scrolling the page detaches it from its trigger.
-      if (!(e.target instanceof Node && layer.current?.contains(e.target))) onClose('scroll');
+      // Only what holds the trigger moves it away from the layer; a log scrolling elsewhere does not.
+      if (!(e.target instanceof Node) || e.target.contains(trigger.current)) onClose('scroll');
     };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);

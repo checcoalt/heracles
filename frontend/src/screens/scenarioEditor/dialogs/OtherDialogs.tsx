@@ -5,15 +5,13 @@ import './dialogs.css';
 
 export interface DownloadLogsDialogProps {
   node: string;
-  /** How many lines the log has, when known. */
-  totalLines?: number;
   /** All lines (undefined) or the last `tail` lines. */
   onDownload: (tail: number | undefined) => void;
   onClose: () => void;
 }
 
 /** Downloads a node's log: all lines by default, or only the last ones. */
-export function DownloadLogsDialog({ node, totalLines, onDownload, onClose }: DownloadLogsDialogProps) {
+export function DownloadLogsDialog({ node, onDownload, onClose }: DownloadLogsDialogProps) {
   const [tail, setTail] = useState('all');
   return (
     <Dialog
@@ -43,13 +41,7 @@ export function DownloadLogsDialog({ node, totalLines, onDownload, onClose }: Do
         value={tail}
         onChange={setTail}
         options={[
-          {
-            value: 'all',
-            label: 'All lines',
-            ...(totalLines !== undefined
-              ? { description: `about ${totalLines.toLocaleString('en-US')} lines` }
-              : {}),
-          },
+          { value: 'all', label: 'All lines' },
           { value: '10000', label: 'Last 10,000 lines' },
           { value: '1000', label: 'Last 1,000 lines' },
         ]}

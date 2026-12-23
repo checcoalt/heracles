@@ -184,15 +184,28 @@ export function PlainLogPanel({ tab, view, onView, searchId, visible, onSave, no
     box.current?.querySelector('[data-current]')?.scrollIntoView({ block: 'nearest' });
   }, [view.query, view.matchCase, current]);
 
-  // Which line holds the current match, and its index within that line.
-  const starts = perLine.reduce<number[]>((acc, _n, i) => {
-    acc.push(i === 0 ? 0 : (acc[i - 1] ?? 0) + (perLine[i - 1] ?? 0));
-    return acc;
-  }, []);
-  const currentAt = perLine.map((n, i) => {
-    const local = current - (starts[i] ?? 0);
-    return local >= 0 && local < n ? local : -1;
-  });
+  // Kept between renders: a log has up to 10,000 lines, and the editor renders at every pan step.
+  const rows = useMemo(() => {
+    const out: ReactNode[] = [];
+    let before = 0;
+    for (const [i, text] of lines.entries()) {
+      // The current match's index within this line, when it is the line that holds it.
+      const local = current - before;
+      const n = perLine[i] ?? 0;
+      before += n;
+      out.push(
+        <div key={i} className="sc-term-plain__line">
+          <MarkedLine
+            text={text}
+            query={view.query}
+            matchCase={view.matchCase}
+            current={local >= 0 && local < n ? local : -1}
+          />
+        </div>,
+      );
+    }
+    return out;
+  }, [lines, perLine, current, view.query, view.matchCase]);
 
   return (
     <div className="sc-term-panel">
@@ -215,11 +228,7 @@ export function PlainLogPanel({ tab, view, onView, searchId, visible, onSave, no
         aria-live={tab.stopped ? 'off' : 'polite'}
         tabIndex={0}
       >
-        {lines.map((l, i) => (
-          <div key={i} className="sc-term-plain__line">
-            <MarkedLine text={l} query={view.query} matchCase={view.matchCase} current={currentAt[i] ?? -1} />
-          </div>
-        ))}
+        {rows}
       </div>
     </div>
   );

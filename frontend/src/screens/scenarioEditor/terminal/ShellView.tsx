@@ -1,5 +1,5 @@
 import '@xterm/xterm/css/xterm.css';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Banner, Button, Kbd } from '../../../components';
 import type { TerminalTab } from '../types';
 import type { ShellOptions, ShellSessions } from './shellSessions';
@@ -30,22 +30,8 @@ export function ShellView({ tab, sessions, connect, closed, onClosed, onReconnec
   const input = tab.stopped !== true;
   const history = tab.text;
 
-  /** The session's options for the current props. */
-  const options = (isClosed: boolean): ShellOptions => ({
-    node,
-    history: history ?? [],
-    connect,
-    input,
-    closed: isClosed,
-    onClose: (reason) => {
-      latest.current(reason);
-    },
-  });
-
-  useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    sessions.attach(tab.id, el, {
+  const options = useMemo<ShellOptions>(
+    () => ({
       node,
       history: history ?? [],
       connect,
@@ -54,11 +40,17 @@ export function ShellView({ tab, sessions, connect, closed, onClosed, onReconnec
       onClose: (reason) => {
         latest.current(reason);
       },
-    });
+    }),
+    [node, history, connect, input, closed],
+  );
+
+  useEffect(() => {
+    if (!host.current) return;
+    sessions.attach(tab.id, host.current, options);
     return () => {
       sessions.detach(tab.id);
     };
-  }, [sessions, tab.id, node, history, connect, input, closed]);
+  }, [sessions, tab.id, options]);
 
   return (
     <div className={closed === undefined ? 'sc-term-shell' : 'sc-term-shell sc-term-shell--closed'}>
@@ -77,7 +69,7 @@ export function ShellView({ tab, sessions, connect, closed, onClosed, onReconnec
                 label="Reconnect"
                 size="sm"
                 onClick={() => {
-                  sessions.reconnect(tab.id, options(false));
+                  sessions.reconnect(tab.id, options);
                   onReconnect();
                 }}
               />

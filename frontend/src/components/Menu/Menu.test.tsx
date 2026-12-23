@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Menu, type MenuEntry } from './Menu';
@@ -34,6 +34,17 @@ describe('Menu', () => {
     await userEvent.keyboard('{Escape}');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('closes when what holds its trigger scrolls, not when a log elsewhere does', async () => {
+    const trigger = setup();
+    const log = document.body.appendChild(document.createElement('div'));
+    await userEvent.click(trigger);
+    fireEvent.scroll(log);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.scroll(document);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    log.remove();
   });
 
   it('runs an item and closes; an unavailable item does nothing', async () => {

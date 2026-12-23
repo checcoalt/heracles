@@ -76,8 +76,6 @@ export interface TerminalTab {
   node?: string;
   /** Plain text lines: a container log, or a shell's output before this view opened. */
   text?: readonly string[];
-  /** A shell whose connection closed: why, shown over the kept output with Reconnect. */
-  closed?: string;
   /** The node stopped: the tab keeps its text and takes no input. */
   stopped?: boolean;
 }

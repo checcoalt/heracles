@@ -27,6 +27,7 @@ export function useLocalVcs(
   | 'onPull'
   | 'onPush'
   | 'pullRequests'
+  | 'onPrepareCommit'
   | 'onCommit'
   | 'onLinkGitHub'
   | 'onLinkLocal'
@@ -79,6 +80,11 @@ export function useLocalVcs(
     },
     pullRequests: SAMPLE_PULL_REQUESTS,
     browse: sampleRepositoryBrowse(),
+    onPrepareCommit: () => ({
+      id: `prep-${String(Date.now())}`,
+      branch: status.branch,
+      changes: [...status.changes],
+    }),
     onCommit: (_id, message) => {
       if (options.stale) return 'stale';
       setStatus((s) => {

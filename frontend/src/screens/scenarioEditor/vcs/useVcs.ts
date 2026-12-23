@@ -1,12 +1,10 @@
 import { useCallback, useMemo } from 'react';
 import { useResource } from '../../../hooks/useResource';
 import type { GitMark } from '../files/types';
-import type { SourcesChange, VcsCalls, VcsChange, VcsStatus, VcsView } from './types';
+import type { SourcesChange, VcsCalls, VcsStatus, VcsView } from './types';
 import type { VersionControlPanelProps } from './VersionControlPanel';
 
 export interface UseVcsOptions {
-  /** How often the status is read again, so a save elsewhere shows; never when left out. */
-  pollMs?: number;
   /** A write changed the sources: adopt the revision, or read everything again when replaced. */
   onSourcesChange?: (change: SourcesChange) => void;
 }
@@ -17,8 +15,6 @@ export interface Vcs {
   panel: Omit<VersionControlPanelProps, 'initial'>;
   /** The header's branch badge; undefined while not linked or not read yet. */
   branch: { name: string; changes: number } | undefined;
-  /** The uncommitted change of a Files panel path (relative to src/files). */
-  changeOf: (path: string) => VcsChange | undefined;
   /** The Git letter of each changed file under src/files, by its Files panel path. */
   gitMarks: ReadonlyMap<string, GitMark>;
   /** Reads the status again, after the editor saved. */
@@ -45,8 +41,8 @@ export function gitMarksOf(status: VcsStatus | undefined): ReadonlyMap<string, G
  * presents the view the user acted on, reports what it did to the sources, then reads the status
  * again; a failure rejects with the backend's reason, which the panel shows.
  */
-export function useVcs(calls: VcsCalls, { pollMs, onSourcesChange }: UseVcsOptions = {}): Vcs {
-  const resource = useResource<VcsView>(calls.load, pollMs);
+export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {}): Vcs {
+  const resource = useResource<VcsView>(calls.load);
   const { data: view, reload } = resource;
 
   /** Runs a write on the view shown, reports its source change, and reads the status again. */
@@ -105,7 +101,6 @@ export function useVcs(calls: VcsCalls, { pollMs, onSourcesChange }: UseVcsOptio
       pullRequests,
     },
     branch: status?.linked ? { name: status.branch, changes: status.changes.length } : undefined,
-    changeOf: (path) => status?.changes.find((c) => c.path === FILES + path),
     gitMarks: gitMarksOf(status),
     refresh: reload,
   };

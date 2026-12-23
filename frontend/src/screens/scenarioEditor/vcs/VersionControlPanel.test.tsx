@@ -45,6 +45,7 @@ function renderPanel(
         onPush={noop}
         pullRequests={SAMPLE_PULL_REQUESTS}
         browse={sampleRepositoryBrowse()}
+        onPrepareCommit={() => ({ id: 'prep-1', branch: status.branch, changes: status.changes })}
         onCommit={() => 'committed'}
         onLinkGitHub={noop}
         onLinkLocal={noop}

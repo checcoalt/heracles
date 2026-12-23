@@ -60,21 +60,3 @@ export function TypeToConfirm({ id, value, onChange, error }: TypeToConfirmProps
     />
   );
 }
-
-/** The risks of replacing or deleting `id`, for the prototype, from what the row knows. */
-export function sampleRisks(id: string, github?: string): Risk[] {
-  const risks: Risk[] = [];
-  if (github)
-    risks.push({
-      title: 'Unpublished branch',
-      detail: `experiment-2 has 3 commits that are not on ${github}.`,
-    });
-  if (id.length % 2 === 0)
-    risks.push({ title: 'Uncommitted changes', detail: '4 files changed since the last commit.' });
-  if (id.includes('dam'))
-    risks.push({
-      title: 'Open in another browser',
-      detail: 'An editing session on another device holds unsaved edits.',
-    });
-  return risks;
-}
