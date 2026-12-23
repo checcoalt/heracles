@@ -9,6 +9,7 @@ import {
   type Side,
 } from '../screens/scenarioEditor/drawings/types';
 import type { PlacedNode, SceneBus, SceneLink } from '../screens/scenarioEditor/topology/TopologyScene';
+import { busTaps } from '../screens/scenarioEditor/topology/wiring';
 import type {
   Conditioning,
   Edge,
@@ -346,14 +347,6 @@ function drawingToWire(d: Drawing, at: (end: FlowEnd) => readonly [number, numbe
   }
 }
 
-/** A bus's bitrate in bit/s, from the text the canvas shows ("500 kbit/s", "1 Mbit/s"). */
-function bitrateOf(text: string | undefined): number | undefined {
-  const m = /^(\d+(?:\.\d+)?) ?([kM]?)bit\/s$/.exec(text ?? '');
-  if (!m) return undefined;
-  const scale = m[2] === 'M' ? 1_000_000 : m[2] === 'k' ? 1000 : 1;
-  return Math.round(Number(m[1]) * scale);
-}
-
 /** The smallest a bus is drawn, so two taps have room. */
 const MIN_BUS_WIDTH = 240;
 
@@ -363,12 +356,6 @@ const MIN_BUS_WIDTH = 240;
  */
 export function modelFromWire(t: Topology, library: readonly LibraryType[], icon: IconFinder): CanvasModel {
   const types = new Map(library.map((l) => [l.id, l]));
-  const linked = new Map<string, string>();
-  for (const l of t.links)
-    if (l.a && l.b) {
-      linked.set(`${l.a.node} ${l.a.iface}`, `${l.b.node} ${l.b.iface}`);
-      linked.set(`${l.b.node} ${l.b.iface}`, `${l.a.node} ${l.a.iface}`);
-    }
   // The buses each node is a member of, in the order the topology lists them.
   const busesOf = new Map<string, string[]>();
   for (const b of t.buses) for (const m of b.members) busesOf.set(m, [...(busesOf.get(m) ?? []), b.name]);
@@ -378,18 +365,14 @@ export function modelFromWire(t: Topology, library: readonly LibraryType[], icon
     const placed = new Map((layout?.interfaces ?? []).map((l) => [l.name, l]));
     const edge = (name: string): Edge => edgeFromWire(placed.get(name)?.placement);
     const declared = new Set(n.interfaces.map((i) => i.name));
-    const wired: NodeInterface[] = n.interfaces.map((i) => {
-      const far = linked.get(`${n.name} ${i.name}`);
-      return {
-        name: i.name,
-        medium: i.radio ? 'wifi' : 'ethernet',
-        edge: edge(i.name),
-        ...(i.radio && radioFields(i.radio)),
-        ...(i.address && { address: i.address }),
-        ...(i.mac && { mac: i.mac }),
-        ...(far && { linkedTo: far }),
-      };
-    });
+    const wired: NodeInterface[] = n.interfaces.map((i) => ({
+      name: i.name,
+      medium: i.radio ? 'wifi' : 'ethernet',
+      edge: edge(i.name),
+      ...(i.radio && radioFields(i.radio)),
+      ...(i.address && { address: i.address }),
+      ...(i.mac && { mac: i.mac }),
+    }));
     // CAN taps are canvas pins only: the layout names them, else one per bus the node is on.
     const memberOf = busesOf.get(n.name) ?? [];
     const memberSet = new Set(memberOf);
@@ -443,14 +426,10 @@ export function modelFromWire(t: Topology, library: readonly LibraryType[], icon
     const at = Object.hasOwn(t.busLayout, b.name) ? t.busLayout[b.name] : undefined;
     return {
       name: b.name,
-      ...(b.can && b.can.bitrate > 0 && { bitrate: `${String(b.can.bitrate / 1000)} kbit/s` }),
+      ...(b.can && b.can.bitrate > 0 && { bitrate: b.can.bitrate }),
       x: at?.x ?? left,
       y: at?.y ?? bottom + 80,
       width: Math.max(MIN_BUS_WIDTH, right - left),
-      taps: members.flatMap((p) => {
-        const pin = p.node.interfaces.find((i) => i.medium === 'can' && i.bus === b.name);
-        return pin ? [{ node: p.node.name, iface: pin.name }] : [];
-      }),
     };
   });
 
@@ -536,13 +515,14 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
   const oldBuses = new Map(base.buses.map((b) => [b.name, b]));
   const buses = model.buses.map((b) => {
     const kept = oldBuses.get(b.name);
-    const members = [...new Set(b.taps.map((t) => t.node))];
+    const on = new Set(busTaps(model.nodes, b.name).map((t) => t.node));
+    // Members keep the order they were saved in, so a merge sees only those that changed.
+    const members = [...new Set([...(kept?.members.filter((m) => on.has(m)) ?? []), ...on])];
     const out = kept
       ? create(BusSchema, { ...clone(BusSchema, kept), members })
       : create(BusSchema, { name: b.name, kind: BusKind.CAN, members });
     // The canvas's bitrate wins; without one the bus keeps what it had (the host default if unset).
-    const bitrate = bitrateOf(b.bitrate);
-    if (bitrate) out.can = create(CanBusSchema, { bitrate });
+    if (b.bitrate) out.can = create(CanBusSchema, { bitrate: b.bitrate });
     return out;
   });
   const busLayout = Object.fromEntries(model.buses.map((b) => [b.name, { x: b.x, y: b.y }]));

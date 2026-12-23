@@ -7,10 +7,12 @@ import './config.css';
 
 export interface BusDialogProps {
   bus: SceneBus;
+  /** Its members' CAN interfaces. */
+  taps: readonly { node: string; iface: string }[];
   /** Why a name cannot be used; undefined when it can. */
   nameError: (name: string) => string | undefined;
   readOnly?: boolean;
-  onSave: (next: { name: string; bitrate: string }) => void;
+  onSave: (next: { name: string; bitrate: number }) => void;
   /** Delete the bus; its members keep their CAN interfaces. When absent there is no Delete. */
   onDelete?: () => void;
   /** Configure a member: open that node's dialog. */
@@ -23,6 +25,7 @@ const LOCKED = 'Stop the scenario to change the bus.';
 /** A CAN bus's dialog: its name, its bitrate and its members. A draft until Save. */
 export function BusDialog({
   bus,
+  taps,
   nameError,
   readOnly = false,
   onSave,
@@ -30,7 +33,7 @@ export function BusDialog({
   onOpenNode,
   onClose,
 }: BusDialogProps) {
-  const initialRate = CAN_BITRATES.find((r) => r.text === bus.bitrate)?.value ?? '500000';
+  const initialRate = String(bus.bitrate ?? 500_000);
   const [name, setName] = useState(bus.name);
   const [rate, setRate] = useState(initialRate);
   const [touched, setTouched] = useState(false);
@@ -44,7 +47,7 @@ export function BusDialog({
       focusFirstError();
       return;
     }
-    onSave({ name, bitrate: CAN_BITRATES.find((r) => r.value === rate)?.text ?? '500 kbit/s' });
+    onSave({ name, bitrate: Number(rate) });
     onClose();
   };
 
@@ -107,7 +110,7 @@ export function BusDialog({
           inline
           legend="Bitrate"
           options={CAN_BITRATES.map((r) => ({
-            value: r.value,
+            value: String(r.value),
             label: r.label,
             ...(readOnly ? { disabledReason: LOCKED } : {}),
           }))}
@@ -117,7 +120,7 @@ export function BusDialog({
       </FieldGroup>
       <h3 className="sc-cfg-sub">Members</h3>
       <ul className="sc-cfg-members">
-        {bus.taps.map((t) => (
+        {taps.map((t) => (
           <li key={`${t.node}.${t.iface}`}>
             <span className="sc-cfg-mono">
               {t.node} {t.iface}

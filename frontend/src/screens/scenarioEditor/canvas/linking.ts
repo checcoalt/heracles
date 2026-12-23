@@ -1,5 +1,6 @@
-import type { PlacedNode } from '../topology/TopologyScene';
+import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import type { Medium, NodeInterface } from '../topology/types';
+import { linkAt } from './links';
 
 /** Where a link being drawn can end on a node: a free port of the medium, a new one, or nowhere and why. */
 export type LinkTarget =
@@ -22,20 +23,23 @@ export function nextIfaceName(interfaces: readonly NodeInterface[], medium: Medi
   }
 }
 
-/** Whether a free interface can take a link: monitor radios never link. */
-function free(i: NodeInterface): boolean {
-  return i.linkedTo === undefined && i.role !== 'monitor';
-}
-
 /**
  * Where a link of `medium` from `from` can end on `to`: its first free port of that medium, or a new
  * interface when the node can grow one, else the reason. A node cannot link to itself; hardware
- * nodes take no new interfaces; vm nodes have no radio.
+ * nodes take no new interfaces; vm nodes have no radio; monitor radios never link. `links` are those
+ * already on the canvas.
  */
-export function linkTarget(from: string, medium: Medium, to: PlacedNode & { runtime?: string }): LinkTarget {
+export function linkTarget(
+  from: string,
+  medium: Medium,
+  to: PlacedNode & { runtime?: string },
+  links: readonly SceneLink[],
+): LinkTarget {
   const name = to.node.name;
   if (name === from) return { node: name, ok: false, reason: 'the same node' };
-  const port = to.node.interfaces.find((i) => i.medium === medium && free(i));
+  const port = to.node.interfaces.find(
+    (i) => i.medium === medium && i.role !== 'monitor' && !linkAt(links, name, i.name),
+  );
   if (port) return { node: name, ok: true, iface: port.name, isNew: false };
   if (to.runtime === 'hardware') return { node: name, ok: false, reason: 'no free port' };
   if (medium === 'wifi' && to.runtime === 'vm') return { node: name, ok: false, reason: `no ${WORD.wifi}` };

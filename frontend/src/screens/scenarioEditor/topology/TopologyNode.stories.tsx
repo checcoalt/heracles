@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { ACTOR, PLC, SWITCH } from './sampleTopology';
+import { ACTOR, LINKS, PLC, SWITCH } from './sampleTopology';
 import { TopologyNode } from './TopologyNode';
 import type { NodeInterface } from './types';
+import { farEnds } from './wiring';
 
 /** Room around the node for its pins, fanned signals, actions and cards. */
 function Stage({ children }: { children: React.ReactNode }) {
@@ -20,6 +21,7 @@ const meta = {
   ],
   args: {
     node: PLC,
+    farEnds: farEnds(LINKS),
     zoom: 'card',
     onOpen: () => undefined,
     onLogs: () => undefined,
@@ -57,7 +59,6 @@ export const ManyInterfaces: Story = {
         name: `eth${String(i + 1)}`,
         medium: 'ethernet',
         edge: 'bottom',
-        ...(i % 3 === 0 ? { linkedTo: 'x' } : {}),
       })),
     },
   },

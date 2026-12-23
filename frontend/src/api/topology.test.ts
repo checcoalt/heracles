@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf';
+import { clone, create } from '@bufbuild/protobuf';
 import { durationFromMs } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ICON } from '../icons/namedIcon';
@@ -16,7 +16,8 @@ import {
 import { libraryFromWire, modelFromWire, modelToWire, withSignals } from './topology';
 import { busFromType, nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
 import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
-import { setBusBitrate } from '../screens/scenarioEditor/canvas/links';
+import { removeNodes, setBusBitrate } from '../screens/scenarioEditor/canvas/links';
+import { busTaps } from '../screens/scenarioEditor/topology/wiring';
 
 const icon = () => DEFAULT_ICON;
 
@@ -142,7 +143,6 @@ describe('modelFromWire', () => {
         edge: 'top',
         address: '10.0.0.2/24',
         mac: '02:00:00:00:00:02',
-        linkedTo: 'ap-1 eth0',
       },
       { name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a' },
     ]);
@@ -160,12 +160,12 @@ describe('modelFromWire', () => {
       name: 'can-a',
       x: 80,
       y: 420,
-      bitrate: '500 kbit/s',
-      taps: [
-        { node: 'plc-1', iface: 'can0' },
-        { node: 'ap-1', iface: 'can0' },
-      ],
+      bitrate: 500_000,
     });
+    expect(busTaps(model.nodes, 'can-a')).toEqual([
+      { node: 'plc-1', iface: 'can0' },
+      { node: 'ap-1', iface: 'can0' },
+    ]);
   });
 
   it('reads links with their conditioning, and the drawings the canvas shows', () => {
@@ -268,6 +268,14 @@ describe('modelToWire', () => {
     expect(plcNode?.interfaces.map((i) => i.edge)).toEqual(['left', 'right']);
   });
 
+  it('keeps the saved order of bus members, and drops a deleted one', () => {
+    const wire = clone(TopologySchema, WIRE);
+    for (const b of wire.buses) b.members.reverse();
+    const model = modelFromWire(wire, library, icon);
+    expect(modelToWire(model, wire).buses[0]?.members).toEqual(['ap-1', 'plc-1']);
+    expect(modelToWire(removeNodes(model, new Set(['ap-1'])), wire).buses[0]?.members).toEqual(['plc-1']);
+  });
+
   it('saves a bus added from the library as a CAN bus with its layout, and no node', () => {
     const empty = create(TopologySchema, { revision: 'r1' });
     const model = modelFromWire(empty, library, icon);
@@ -277,7 +285,7 @@ describe('modelToWire', () => {
     expect(saved.buses).toEqual([create(BusSchema, { name: 'can-bus-1', kind: BusKind.CAN, members: [] })]);
     expect(saved.busLayout['can-bus-1']).toMatchObject({ x: 120, y: 400 });
     // A bitrate chosen in the bus dialog reaches the wire.
-    const rated = modelToWire(setBusBitrate(added, 'can-bus-1', '1 Mbit/s'), empty);
+    const rated = modelToWire(setBusBitrate(added, 'can-bus-1', 1_000_000), empty);
     expect(rated.buses[0]?.can?.bitrate).toBe(1_000_000);
   });
 

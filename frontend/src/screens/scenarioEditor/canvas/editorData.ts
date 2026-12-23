@@ -7,6 +7,7 @@ import { GRID } from '../topology/geometry';
 import type { PlacedNode, SceneBus, SceneSignalWire } from '../topology/TopologyScene';
 import type { Medium, TopologyNodeData } from '../topology/types';
 import type { LibraryType } from '../types';
+import { linkMedium } from './links';
 import { contentBounds, nodeBox, type CanvasModel } from './useCanvas';
 import { visibleBox, type Viewport } from './viewport';
 
@@ -42,7 +43,7 @@ export function minimapData(
 /** The link media on the canvas, for the legend, and whether signal wires are drawn. */
 export function legendData(model: CanvasModel): { media: Medium[]; signals: boolean } {
   const media = new Set<Medium>();
-  for (const n of model.nodes) for (const i of n.node.interfaces) if (i.linkedTo) media.add(i.medium);
+  for (const l of model.links) media.add(linkMedium(model, l));
   if (model.buses.length > 0) media.add('can');
   return {
     media: [...media],
@@ -104,7 +105,7 @@ export function isBusType(type: LibraryType): boolean {
 
 /** A new CAN bus of a library type, with its top-left corner at `at` and no members yet. */
 export function busFromType(name: string, at: readonly [number, number]): SceneBus {
-  return { name, x: at[0], y: at[1], width: NEW_BUS_SIZE.width, taps: [] };
+  return { name, x: at[0], y: at[1], width: NEW_BUS_SIZE.width };
 }
 
 /**

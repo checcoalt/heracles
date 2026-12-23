@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACTOR, LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
 import { TopologyNode } from './TopologyNode';
 import { TopologyScene } from './TopologyScene';
+import { farEnds } from './wiring';
 
 describe('TopologyNode', () => {
   afterEach(() => {
@@ -22,7 +23,9 @@ describe('TopologyNode', () => {
 
   it('labels each pin with its interface, medium and link, and opens its card on focus', async () => {
     const onOpenInterface = vi.fn();
-    render(<TopologyNode node={PLC} zoom="card" onOpenInterface={onOpenInterface} />);
+    render(
+      <TopologyNode node={PLC} zoom="card" farEnds={farEnds(LINKS)} onOpenInterface={onOpenInterface} />,
+    );
     const pin = screen.getByRole('button', { name: 'eth1, Ethernet, linked to sw-1 eth1' });
     act(() => {
       pin.focus();

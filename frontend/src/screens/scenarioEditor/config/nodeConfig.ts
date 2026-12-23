@@ -148,8 +148,8 @@ export interface SummaryRow {
 }
 
 /** "eth1 10.10.0.11/24 to sw-1 eth2; eth2 free". */
-function ifaceText(i: NodeInterface): string {
-  const where = i.linkedTo ? `to ${i.linkedTo}` : i.bus ? `on ${i.bus}` : 'free';
+function ifaceText(i: NodeInterface, linkedTo: string | undefined): string {
+  const where = linkedTo ? `to ${linkedTo}` : i.bus ? `on ${i.bus}` : 'free';
   return [i.name, i.address, where].filter(Boolean).join(' ');
 }
 
@@ -157,10 +157,11 @@ function ifaceText(i: NodeInterface): string {
 export function summaryRows(
   interfaces: readonly NodeInterface[],
   cfg: NodeConfig,
+  farEnd: (iface: string) => string | undefined,
   protocols: readonly ProtocolInfo[],
 ): SummaryRow[] {
   const rows: SummaryRow[] = [];
-  const parts = interfaces.map(ifaceText);
+  const parts = interfaces.map((i) => ifaceText(i, farEnd(i.name)));
   if (cfg.gateway) parts.push(`gateway ${cfg.gateway}`);
   if (parts.length > 0) rows.push({ tab: 'interfaces', text: parts.join('; ') });
   if (cfg.runner === 'openplc' && cfg.openplc.program)

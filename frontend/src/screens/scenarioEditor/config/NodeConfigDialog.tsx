@@ -24,6 +24,7 @@ import { ActorTab, ProtocolsTab, RunningSummary, SignalsTab, type NodeRuntimeInf
 import { NetworkTab } from './NetworkTab';
 import { checkNode, tabLabel, tabOfKey, tabsFor, type NodeConfig, type TabId } from './nodeConfig';
 import { conditioningErrors } from '../canvas/links';
+import { farEnds } from '../topology/wiring';
 import { linkKey, type SceneLink } from '../topology/TopologyScene';
 import type { Conditioning } from '../topology/types';
 import { sameConditioning } from './LinkFields';
@@ -48,7 +49,7 @@ export interface NodeConfigDialogProps {
   initialInterface?: string;
   /** The tabs to show instead of the node kind's, for showcases and tests. */
   tabs?: readonly TabId[];
-  /** The node's wired links, whose conditioning its interface cards edit. */
+  /** The node's links; its interface cards edit the conditioning of the wired ones. */
   links?: readonly SceneLink[];
   /** Saves the node, with the links whose conditioning changed. */
   onSave: (next: TopologyNodeData, links: readonly LinkChange[]) => void;
@@ -167,6 +168,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     openTab: setTab,
     ...(props.initialInterface && { focusInterface: props.initialInterface }),
     links,
+    farEnds: farEnds(links),
     linkDraft: (l) => linkDrafts[linkKey(l)] ?? { aToB: l.aToB ?? {}, bToA: l.bToA ?? {} },
     setLinkDraft: (l, aToB, bToA) => {
       setLinkDrafts((d) => ({ ...d, [linkKey(l)]: { aToB, bToA } }));

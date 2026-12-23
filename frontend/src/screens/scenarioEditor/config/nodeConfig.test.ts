@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { signalWires } from '../canvas/editorData';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
 import { checkNode, summaryRows, tabOfKey, tabsFor } from './nodeConfig';
 import { sampleConfig } from './sampleConfig';
+import { PLANT } from '../topology/sampleTopology';
+import { busTaps } from '../topology/wiring';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
 if (!plc) throw new Error('the sample has no OpenPLC');
@@ -69,19 +72,23 @@ describe('nodeConfig', () => {
 
   it('summarizes only what is set', () => {
     const cfg = { ...sampleConfig(plc), openplc: { program: 'plc/plc1.st', stepMs: 100 } };
-    const rows = summaryRows(plc.interfaces, cfg, []);
+    const rows = summaryRows(plc.interfaces, cfg, () => undefined, []);
     expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('plc/plc1.st, step 100 ms');
     expect(rows.some((r) => r.tab === 'container')).toBe(false);
   });
 });
 
 describe('renameNode', () => {
-  it('renames a node in its links, its peers and the bus taps', () => {
+  it('renames a node in its links, the signals of its peers and the bus taps', () => {
     const after = renameNode(SAMPLE_MODEL, 'plc-1', 'plc-9');
     expect(after.nodes.some((n) => n.node.name === 'plc-9')).toBe(true);
     expect(after.links.some((l) => l.a.node === 'plc-1' || l.b.node === 'plc-1')).toBe(false);
-    const peers = after.nodes.flatMap((n) => n.node.interfaces.map((i) => i.linkedTo ?? ''));
-    expect(peers.some((p) => p.startsWith('plc-1 '))).toBe(false);
-    expect(peers.some((p) => p.startsWith('plc-9 '))).toBe(true);
+    expect(busTaps(after.nodes, 'can-a').map((t) => t.node)).toEqual(['plc-9', 'ecu-1']);
+    const withPlant = { ...SAMPLE_MODEL, nodes: [...SAMPLE_MODEL.nodes, { node: PLANT, x: 0, y: 0 }] };
+    expect(signalWires(renameNode(withPlant, 'plc-1', 'plc-9'))).toContainEqual({
+      from: 'plant-1',
+      to: 'plc-9',
+      count: 3,
+    });
   });
 });

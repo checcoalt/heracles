@@ -4,14 +4,14 @@ import { NodePin, type NodePinProps } from './NodePin';
 import type { NodeInterface } from './types';
 
 /** A pin from an interface, as the node draws it. */
-function pinFor(iface: NodeInterface, extra: Partial<NodePinProps> = {}): NodePinProps {
+function pinFor(iface: NodeInterface, extra: Partial<NodePinProps> = {}, linkedTo?: string): NodePinProps {
   return {
     medium: iface.medium,
     ...(iface.role ? { role: iface.role } : {}),
-    linked: iface.linkedTo !== undefined || iface.medium === 'can',
+    linked: linkedTo !== undefined || iface.medium === 'can',
     name: iface.name,
-    label: `${iface.name}, ${interfaceFacts(iface).medium}`,
-    facts: interfaceFacts(iface),
+    label: `${iface.name}, ${interfaceFacts(iface, linkedTo).medium}`,
+    facts: interfaceFacts(iface, linkedTo),
     placement: 'above',
     style: { left: '50%', top: '50%' },
     ...extra,
@@ -32,13 +32,12 @@ const ETH: NodeInterface = {
   medium: 'ethernet',
   edge: 'top',
   address: '10.10.0.11/24',
-  linkedTo: 'sw-1 eth1',
 };
 
 const meta = {
   title: 'Screens/Scenario editor/Topology/NodePin',
   component: Stage,
-  args: pinFor(ETH),
+  args: pinFor(ETH, {}, 'sw-1 eth1'),
 } satisfies Meta<typeof Stage>;
 
 export default meta;
@@ -57,7 +56,7 @@ export const EthernetFree: Story = { args: pinFor({ name: 'eth2', medium: 'ether
 
 /** Wi-Fi and CAN in their colors; a monitor radio is a dashed ring. */
 export const WifiStation: Story = {
-  args: pinFor({ name: 'wlan0', medium: 'wifi', role: 'station', edge: 'top', linkedTo: 'ap-1 wlan0' }),
+  args: pinFor({ name: 'wlan0', medium: 'wifi', role: 'station', edge: 'top' }, {}, 'ap-1 wlan0'),
 };
 export const WifiMonitor: Story = {
   args: pinFor({ name: 'wlan2', medium: 'wifi', role: 'monitor', edge: 'top' }),
@@ -89,10 +88,14 @@ export const NotAllowed: Story = {
 
 /** The card of a running Ethernet link, with its traffic. */
 export const CardEthernetRunning: Story = {
-  args: pinFor({
-    ...ETH,
-    live: { state: 'up', traffic: 'rx 1.2 Mbit/s, tx 340 kbit/s', errors: '0 dropped, 0 corrupted' },
-  }),
+  args: pinFor(
+    {
+      ...ETH,
+      live: { state: 'up', traffic: 'rx 1.2 Mbit/s, tx 340 kbit/s', errors: '0 dropped, 0 corrupted' },
+    },
+    {},
+    'sw-1 eth1',
+  ),
   play: focusPin,
 };
 
@@ -119,15 +122,18 @@ export const CardAccessPoint: Story = {
 
 /** A station that cannot associate: the warning and what to do. */
 export const CardNotAssociated: Story = {
-  args: pinFor({
-    name: 'wlan0',
-    medium: 'wifi',
-    role: 'station',
-    edge: 'top',
-    ssid: 'plant-wifi',
-    linkedTo: 'ap-1 wlan0',
-    live: { state: 'not-associated', since: '42 s' },
-  }),
+  args: pinFor(
+    {
+      name: 'wlan0',
+      medium: 'wifi',
+      role: 'station',
+      edge: 'top',
+      ssid: 'plant-wifi',
+      live: { state: 'not-associated', since: '42 s' },
+    },
+    {},
+    'ap-1 wlan0',
+  ),
   play: focusPin,
 };
 
@@ -138,7 +144,6 @@ export const CardCan: Story = {
     medium: 'can',
     edge: 'bottom',
     bus: 'can-a',
-    bitrate: '500 kbit/s',
     members: ['plc-1', 'ecu-1'],
     live: { state: 'up', frames: '412 per s' },
   }),

@@ -39,7 +39,6 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       name: 'eth1',
       medium: 'ethernet',
       edge: 'top',
-      linkedTo: 'sw-1 eth2',
       address: '10.10.0.11/24',
       mac: '02:42:0a:0a:00:0b',
     },
@@ -58,7 +57,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       macFilter: 'allow',
       macList: ['02:42:0a:14:00:15', '02:42:0a:14:00:16'],
     },
-    { name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a', bitrate: '500 kbit/s' },
+    { name: 'can0', medium: 'can', edge: 'bottom', bus: 'can-a' },
   ],
   config: {
     ...base.config,

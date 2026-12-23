@@ -425,7 +425,7 @@ export function TopologyCanvas({
       const t = e.target as HTMLElement;
       const r = t.getBoundingClientRect();
       const node = t.closest<HTMLElement>('[data-node]')?.dataset.node;
-      const pinLink = node && t.dataset.pin ? linkAt(model, node, t.dataset.pin) : undefined;
+      const pinLink = node && t.dataset.pin ? linkAt(model.links, node, t.dataset.pin) : undefined;
       if (pinLink) openLinkMenu(linkKey(pinLink), { x: r.left, y: r.bottom }, t);
       else if (t.dataset.bus && onOpenBus) openBusMenu(t.dataset.bus, { x: r.left, y: r.bottom }, t);
       else openMenu(node, { x: r.left, y: r.bottom }, t);
@@ -537,7 +537,10 @@ export function TopologyCanvas({
     ) {
       const node = model.nodes.find((n) => n.node.name === focusedNode);
       const port = node?.node.interfaces.find(
-        (i) => !i.linkedTo && i.role !== 'monitor' && (i.medium === 'ethernet' || i.medium === 'wifi'),
+        (i) =>
+          !linkAt(model.links, focusedNode, i.name) &&
+          i.role !== 'monitor' &&
+          (i.medium === 'ethernet' || i.medium === 'wifi'),
       );
       if (port && (port.medium === 'ethernet' || port.medium === 'wifi')) {
         e.preventDefault();
@@ -561,7 +564,7 @@ export function TopologyCanvas({
   const linkTargets: Record<string, Record<string, PinTarget>> = {};
   if (gesture?.kind === 'link') {
     for (const n of model.nodes) {
-      const t = linkTarget(gesture.from.node, gesture.from.medium, n);
+      const t = linkTarget(gesture.from.node, gesture.from.medium, n, model.links);
       if (t.ok && !t.isNew) linkTargets[n.node.name] = { [t.iface]: 'valid' };
     }
   }
@@ -854,6 +857,7 @@ export function TopologyCanvas({
         <LinkPicker
           from={picker}
           nodes={model.nodes}
+          links={model.links}
           onChoose={(to) => {
             const result = canvas.link(picker, to);
             if (!result.ok) onNotice?.(`Cannot link to ${to}: ${result.text}.`);

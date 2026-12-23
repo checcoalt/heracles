@@ -14,12 +14,14 @@ describe('mediumLabel', () => {
 
 describe('interfaceFacts', () => {
   it('shows only the fields an Ethernet interface sets, and says Linked when stopped', () => {
-    const f = interfaceFacts({
-      ...eth,
-      address: '10.10.0.11/24',
-      linkedTo: 'sw-1 eth1',
-      gateway: '10.10.0.1',
-    });
+    const f = interfaceFacts(
+      {
+        ...eth,
+        address: '10.10.0.11/24',
+        gateway: '10.10.0.1',
+      },
+      'sw-1 eth1',
+    );
     expect(f.status).toEqual({ word: 'Linked', tone: 'neutral' });
     expect(f.rows).toEqual([
       ['Address', '10.10.0.11/24'],
@@ -40,11 +42,13 @@ describe('interfaceFacts', () => {
   });
 
   it('adds the live state while deployed, and waits for values not reported yet', () => {
-    const up = interfaceFacts({
-      ...eth,
-      linkedTo: 'sw-1 eth1',
-      live: { state: 'up', traffic: 'rx 1 Mbit/s' },
-    });
+    const up = interfaceFacts(
+      {
+        ...eth,
+        live: { state: 'up', traffic: 'rx 1 Mbit/s' },
+      },
+      'sw-1 eth1',
+    );
     expect(up.status).toEqual({ word: 'Up', tone: 'success' });
     expect(up.rows).toContainEqual(['Traffic', 'rx 1 Mbit/s']);
     const starting = interfaceFacts({ ...eth, live: { state: 'starting' } });
@@ -68,25 +72,29 @@ describe('interfaceFacts', () => {
     });
     expect(ap.medium).toBe('Wi-Fi, access point');
     expect(ap.rows).toContainEqual(['Stations', '2 associated: flow-3, cam-1']);
-    const sta = interfaceFacts({
-      name: 'wlan0',
-      medium: 'wifi',
-      role: 'station',
-      edge: 'top',
-      linkedTo: 'ap-1 wlan0',
-      live: { state: 'not-associated', since: '42 s' },
-    });
+    const sta = interfaceFacts(
+      {
+        name: 'wlan0',
+        medium: 'wifi',
+        role: 'station',
+        edge: 'top',
+        live: { state: 'not-associated', since: '42 s' },
+      },
+      'ap-1 wlan0',
+    );
     expect(sta.status).toEqual({ word: 'Not associated', tone: 'warning' });
     expect(sta.rows).toContainEqual(['Access point', 'ap-1 wlan0']);
     expect(sta.rows).toContainEqual(['Since', '42 s, retrying', 'warning']);
     expect(sta.foot).toBe('The access point is not answering. Open its logs.');
-    const mesh = interfaceFacts({
-      name: 'wlan1',
-      medium: 'wifi',
-      role: 'mesh',
-      edge: 'top',
-      linkedTo: '3 peers',
-    });
+    const mesh = interfaceFacts(
+      {
+        name: 'wlan1',
+        medium: 'wifi',
+        role: 'mesh',
+        edge: 'top',
+      },
+      '3 peers',
+    );
     expect(mesh.rows).toContainEqual(['Peers', '3 peers']);
   });
 
@@ -109,13 +117,11 @@ describe('interfaceFacts', () => {
       medium: 'can',
       edge: 'bottom',
       bus: 'can-a',
-      bitrate: '500 kbit/s',
       members: ['plc-1', 'ecu-1'],
       live: { state: 'up', frames: '412 per s' },
     });
     expect(f.rows).toEqual([
       ['Bus', 'can-a'],
-      ['Bitrate', '500 kbit/s'],
       ['Members', '2: plc-1, ecu-1'],
       ['Frames', '412 per s'],
     ]);

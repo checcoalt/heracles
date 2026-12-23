@@ -110,9 +110,13 @@ function SignalFan({
   );
 }
 
+const NO_LINKS: ReadonlyMap<string, string> = new Map();
+
 export interface TopologyNodeProps {
   node: TopologyNodeData;
   zoom: NodeZoom;
+  /** What each linked interface of the scene ends on, as `farEnds` reads it from the links. */
+  farEnds?: ReadonlyMap<string, string>;
   /** The node's run state while the scenario is deployed; absent when it is stopped. */
   status?: Status;
   selected?: boolean;
@@ -145,12 +149,8 @@ export interface TopologyNodeProps {
 }
 
 /** "eth1, Ethernet, linked to sw-1 eth1", "eth2, Ethernet, free". */
-function pinLabel(iface: NodeInterface): string {
-  const state = iface.linkedTo
-    ? `linked to ${iface.linkedTo}`
-    : iface.role === 'monitor'
-      ? 'capture only'
-      : 'free';
+function pinLabel(iface: NodeInterface, linkedTo: string | undefined): string {
+  const state = linkedTo ? `linked to ${linkedTo}` : iface.role === 'monitor' ? 'capture only' : 'free';
   return `${iface.name}, ${mediumLabel(iface)}, ${state}`;
 }
 
@@ -168,6 +168,7 @@ function groupLabel(side: 'Inputs' | 'Outputs', g: SignalGroup): string {
 export function TopologyNode({
   node,
   zoom,
+  farEnds = NO_LINKS,
   status,
   selected = false,
   actionsBelow = false,
@@ -236,15 +237,16 @@ export function TopologyNode({
         {shown.map((iface, i) => {
           const target = targets[iface.name];
           const slot = slots[i];
+          const linkedTo = farEnds.get(`${node.name} ${iface.name}`);
           return (
             <NodePin
               key={iface.name}
               medium={iface.medium}
               {...(iface.role ? { role: iface.role } : {})}
-              linked={iface.linkedTo !== undefined || iface.medium === 'can'}
+              linked={linkedTo !== undefined || iface.medium === 'can'}
               name={iface.name}
-              label={pinLabel(iface)}
-              facts={interfaceFacts(iface)}
+              label={pinLabel(iface, linkedTo)}
+              facts={interfaceFacts(iface, linkedTo)}
               placement={edge === 'bottom' ? 'below' : 'above'}
               {...(target ? { target } : {})}
               style={{ left: `${String(slot?.x ?? 0)}px`, top: `${String(slot?.y ?? 0)}px` }}

@@ -2,7 +2,16 @@ import { useState } from 'react';
 import { boxOf, fitAround, snap } from '../drawings/drawGeometry';
 import type { Box, Drawing, DrawTool } from '../drawings/types';
 import type { Conditioning } from '../topology/types';
-import { addBus, findLink, removeBus, removeLink, renameBus, setBusBitrate, setConditioning } from './links';
+import {
+  addBus,
+  findLink,
+  removeBus,
+  removeLink,
+  removeNodes,
+  renameBus,
+  setBusBitrate,
+  setConditioning,
+} from './links';
 import { formOffset, NODE_SIZE } from '../topology/geometry';
 import type { PlacedNode, SceneBus, SceneLink } from '../topology/TopologyScene';
 import type { Medium, NodeZoom, TopologyNodeData } from '../topology/types';
@@ -197,7 +206,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
       setSelectionState(EMPTY);
       setSelectedLink(key);
     },
-    /** Deletes a link, freeing its two interfaces. */
+    /** Deletes a link; its two interfaces are free again. */
     deleteLink: (key: string) => {
       const l = findLink(model, key);
       if (!l) return;
@@ -214,7 +223,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
       change((m) => setConditioning(m, key, aToB, bToA), `conditioning of ${l.a.node} to ${l.b.node}`);
     },
     /** Saves a CAN bus's name and bitrate as one undo step. */
-    saveBus: (name: string, next: { name: string; bitrate: string }) => {
+    saveBus: (name: string, next: { name: string; bitrate: number }) => {
       change((m) => renameBus(setBusBitrate(m, name, next.bitrate), name, next.name), `changes to ${name}`);
     },
     selectAll: () => {
@@ -233,7 +242,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     },
     /** Removes a node added by mistake (the toast's Undo after Add to canvas). */
     removeNode: (name: string) => {
-      change((m) => ({ ...m, nodes: m.nodes.filter((n) => n.node.name !== name) }), `delete of ${name}`);
+      change((m) => removeNodes(m, new Set([name])), `delete of ${name}`);
       setSelection(EMPTY);
     },
     /** Adds a CAN bus (from a library type whose runtime is a bus) as one undo step. */
@@ -281,29 +290,10 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
         nodes.size > 0
           ? nodesWord(target.nodes)
           : `${String(drawings.size)} drawing${drawings.size === 1 ? '' : 's'}`;
-      change(
-        (m) => ({
-          ...m,
-          nodes: m.nodes
-            .filter((n) => !nodes.has(n.node.name))
-            .map((n) => ({
-              ...n,
-              node: {
-                ...n.node,
-                // A surviving interface linked to a deleted node is free again.
-                interfaces: n.node.interfaces.map((i) => {
-                  if (!i.linkedTo || !nodes.has(i.linkedTo.split(' ')[0] ?? '')) return i;
-                  const rest = { ...i };
-                  delete rest.linkedTo;
-                  return rest;
-                }),
-              },
-            })),
-          links: m.links.filter((l) => !nodes.has(l.a.node) && !nodes.has(l.b.node)),
-          drawings: m.drawings.filter((d) => !drawings.has(d.id)),
-        }),
-        `delete of ${what}`,
-      );
+      change((m) => {
+        const rest = removeNodes(m, nodes);
+        return { ...rest, drawings: rest.drawings.filter((d) => !drawings.has(d.id)) };
+      }, `delete of ${what}`);
       setSelection(EMPTY);
     },
 
@@ -389,7 +379,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
             iface: toIface,
             isNew: !target.node.interfaces.some((i) => i.name === toIface),
           }
-        : linkTarget(from.node, from.medium, target);
+        : linkTarget(from.node, from.medium, target, model.links);
       if (!chosen.ok) return { ok: false, text: chosen.reason };
       const link: SceneLink = {
         a: { node: from.node, iface: from.iface },
@@ -400,33 +390,22 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
         (m) => ({
           ...m,
           links: [...m.links, link],
-          nodes: m.nodes.map((n) => {
-            if (n.node.name === from.node)
-              return {
-                ...n,
-                node: {
-                  ...n.node,
-                  interfaces: n.node.interfaces.map((i) =>
-                    i.name === from.iface ? { ...i, linkedTo: `${to} ${chosen.iface}` } : i,
-                  ),
-                },
-              };
-            if (n.node.name !== to) return n;
-            const interfaces = chosen.isNew
-              ? [
-                  ...n.node.interfaces,
-                  {
-                    name: chosen.iface,
-                    medium: from.medium,
-                    edge: 'top' as const,
-                    linkedTo: `${from.node} ${from.iface}`,
-                  },
-                ]
-              : n.node.interfaces.map((i) =>
-                  i.name === chosen.iface ? { ...i, linkedTo: `${from.node} ${from.iface}` } : i,
-                );
-            return { ...n, node: { ...n.node, interfaces } };
-          }),
+          nodes: chosen.isNew
+            ? m.nodes.map((n) =>
+                n.node.name === to
+                  ? {
+                      ...n,
+                      node: {
+                        ...n.node,
+                        interfaces: [
+                          ...n.node.interfaces,
+                          { name: chosen.iface, medium: from.medium, edge: 'top' as const },
+                        ],
+                      },
+                    }
+                  : n,
+              )
+            : m.nodes,
         }),
         label,
       );

@@ -38,8 +38,10 @@ export interface SectionProps {
   openTab: (tab: TabId) => void;
   /** The interface whose card opens first. */
   focusInterface?: string;
-  /** The node's wired links, whose conditioning the interface cards edit. */
+  /** The node's links; the interface cards edit the conditioning of the wired ones. */
   links: readonly SceneLink[];
+  /** What each linked interface ends on, as `farEnds` reads it from the links. */
+  farEnds: ReadonlyMap<string, string>;
   /** A link's conditioning as this draft has it. */
   linkDraft: (link: SceneLink) => { aToB: Conditioning; bToA: Conditioning };
   setLinkDraft: (link: SceneLink, aToB: Conditioning, bToA: Conditioning) => void;

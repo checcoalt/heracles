@@ -17,6 +17,7 @@ import {
 import type { PinTarget } from './NodePin';
 import { TopologyNode, type TopologyNodeProps } from './TopologyNode';
 import type { Conditioning, Medium, NodeZoom, TopologyNodeData } from './types';
+import { bitrateText, busTaps, farEnds } from './wiring';
 import './Topology.css';
 
 /** A node placed on the canvas, its top-left corner on the grid. */
@@ -47,16 +48,14 @@ export function linkKey(l: SceneLink): string {
   return `${l.a.node}.${l.a.iface}-${l.b.node}.${l.b.iface}`;
 }
 
-/** A CAN bus: a bar its members tap. */
+/** A CAN bus: a bar tapped by the CAN interfaces that name it. */
 export interface SceneBus {
   name: string;
-  /** "500 kbit/s". */
-  bitrate?: string;
+  /** In bit/s; absent is the host's default. */
+  bitrate?: number;
   x: number;
   y: number;
   width: number;
-  /** The members' CAN interfaces, by node and interface name. */
-  taps: readonly { node: string; iface: string }[];
   /** Whether Tab stops on the bus's name; a stop when absent. */
   tabStop?: boolean;
 }
@@ -197,7 +196,7 @@ export function TopologyScene({
     selected: l.selected === true,
   }));
   const taps = buses.flatMap((bus) =>
-    bus.taps.flatMap((t) => {
+    busTaps(nodes, bus.name).flatMap((t) => {
       const p = byName.get(t.node);
       const end = p && pinEnd(p, t.iface, zoom);
       if (!end) return [];
@@ -210,6 +209,7 @@ export function TopologyScene({
       ];
     }),
   );
+  const far = farEnds(links);
   const signalWires = wires.flatMap((w) => {
     const a = byName.get(w.from);
     const b = byName.get(w.to);
@@ -256,13 +256,13 @@ export function TopologyScene({
               {/* Named by what it shows, with what it is and does for a screen reader. */}
               {bus.name}
               <span className="hs-visually-hidden">, CAN bus, </span>
-              {bus.bitrate && <span className="sc-topo-bus__rate">{bus.bitrate}</span>}
+              {bus.bitrate && <span className="sc-topo-bus__rate">{bitrateText(bus.bitrate)}</span>}
               <span className="hs-visually-hidden">, configure</span>
             </button>
           ) : (
             <span className="sc-topo-bus__label">
               {bus.name}
-              {bus.bitrate && <span className="sc-topo-bus__rate">{bus.bitrate}</span>}
+              {bus.bitrate && <span className="sc-topo-bus__rate">{bitrateText(bus.bitrate)}</span>}
             </span>
           )}
         </div>
@@ -339,6 +339,7 @@ export function TopologyScene({
         >
           <TopologyNode
             node={p.node}
+            farEnds={far}
             zoom={zoom}
             {...(p.status ? { status: p.status } : {})}
             {...(p.selected ? { selected: true } : {})}

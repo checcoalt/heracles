@@ -25,6 +25,7 @@ import {
   type IconComponent,
 } from '../../../icons';
 import { nextIfaceName } from '../canvas/linking';
+import { linkAt } from '../canvas/links';
 import type { Edge, Medium, NodeInterface, WifiRole } from '../topology/types';
 import { SecretField } from './SecretField';
 import type { SectionProps } from './sectionProps';
@@ -63,24 +64,21 @@ const PIN_SIDES: readonly { value: Edge; label: string; icon: IconComponent }[] 
 ];
 
 /** A short summary of an interface for its card's header. */
-function summary(i: NodeInterface): string {
+function summary(i: NodeInterface, linkedTo: string | undefined): string {
   const role =
     i.medium === 'wifi' ? ROLES.find((r) => r.value === (i.role ?? 'ap'))?.label.toLowerCase() : undefined;
-  const where = i.linkedTo ? `to ${i.linkedTo}` : i.bus ? `on ${i.bus}` : 'free';
+  const where = linkedTo ? `to ${linkedTo}` : i.bus ? `on ${i.bus}` : 'free';
   return [i.address, role, i.ssid, where].filter(Boolean).join(', ');
 }
 
 /** The interfaces, one card each, then how the node reaches outside the scenario. */
 export function InterfacesTab(p: SectionProps) {
   const panelId = useId();
+  const farEnd = (i: NodeInterface) => p.farEnds.get(`${p.node.name} ${i.name}`);
   // Interfaces whose link fields are open; a link with errors after Save opens by itself.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const failing = p.interfaces.filter((i) => {
-    const l = p.links.find(
-      (x) =>
-        (x.a.node === p.node.name && x.a.iface === i.name) ||
-        (x.b.node === p.node.name && x.b.iface === i.name),
-    );
+    const l = linkAt(p.links, p.node.name, i.name);
     const e = l && p.linkErrors(l);
     return e && Object.keys(e.aToB).length + Object.keys(e.bToA).length > 0;
   });
@@ -119,18 +117,12 @@ export function InterfacesTab(p: SectionProps) {
   /** The fields of one interface. */
   const card = (i: NodeInterface, n: number) => {
     const key = `iface.${String(n)}`;
-    const linked = Boolean(i.linkedTo) || Boolean(i.bus);
+    const linkedTo = farEnd(i);
+    const linked = Boolean(linkedTo) || Boolean(i.bus);
     const role = i.role ?? 'ap';
     const enterprise = i.security?.endsWith('enterprise') === true;
     // A wired link of this interface: its conditioning opens under the card's last line.
-    const link =
-      i.medium === 'ethernet'
-        ? p.links.find(
-            (l) =>
-              (l.a.node === p.node.name && l.a.iface === i.name) ||
-              (l.b.node === p.node.name && l.b.iface === i.name),
-          )
-        : undefined;
+    const link = i.medium === 'ethernet' ? linkAt(p.links, p.node.name, i.name) : undefined;
     const linkOpen = openLinks.has(i.name);
     const linkPanel = `${panelId}-${i.name}-link`;
     const linkErrors = link && p.linkErrors(link);
@@ -414,10 +406,10 @@ export function InterfacesTab(p: SectionProps) {
           )}
         </fieldset>
         {/* What the interface is linked to, with its link conditioning when wired. */}
-        {i.linkedTo && (
+        {linkedTo && (
           <div className="sc-cfg-link">
             <span>
-              Linked to <span className="sc-cfg-link__end">{i.linkedTo}</span>
+              Linked to <span className="sc-cfg-link__end">{linkedTo}</span>
             </span>
             {link && (
               <Button
@@ -438,7 +430,7 @@ export function InterfacesTab(p: SectionProps) {
         {link && linkOpen && (
           <div className="sc-cfg-linkbox" id={linkPanel}>
             <p className="sc-cfg-hint">
-              Shared with <span className="sc-cfg-mono">{i.linkedTo}</span>: what each direction does to its
+              Shared with <span className="sc-cfg-mono">{linkedTo}</span>: what each direction does to its
               frames; empty is clean.
             </p>
             <LinkFields
@@ -505,7 +497,7 @@ export function InterfacesTab(p: SectionProps) {
             id: i.name || String(n),
             title: i.name || 'New interface',
             tag: MEDIUM_LABEL[i.medium],
-            aside: summary(i),
+            aside: summary(i, farEnd(i)),
             children: card(i, n),
           }))}
         />

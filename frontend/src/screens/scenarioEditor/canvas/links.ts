@@ -1,7 +1,8 @@
 import { linkKey, type SceneBus, type SceneLink } from '../topology/TopologyScene';
 
 export { linkKey };
-import type { Conditioning, Medium } from '../topology/types';
+import type { FlowEnd } from '../drawings/types';
+import type { Conditioning, Medium, SignalGroup, TopologyNodeData } from '../topology/types';
 import type { CanvasModel } from './model';
 
 const MEDIUM: Record<Medium, string> = { ethernet: 'Ethernet', wifi: 'Wi-Fi', can: 'CAN' };
@@ -23,36 +24,43 @@ export function findLink(model: CanvasModel, key: string): SceneLink | undefined
 }
 
 /** The link that leaves this interface, if any. */
-export function linkAt(model: CanvasModel, node: string, iface: string): SceneLink | undefined {
-  return model.links.find(
+export function linkAt(links: readonly SceneLink[], node: string, iface: string): SceneLink | undefined {
+  return links.find(
     (l) => (l.a.node === node && l.a.iface === iface) || (l.b.node === node && l.b.iface === iface),
   );
 }
 
-/** The model without that link, its two interfaces free again. */
+/** The model without that link. */
 export function removeLink(model: CanvasModel, key: string): CanvasModel {
-  const link = findLink(model, key);
-  if (!link) return model;
-  const freed = new Set([`${link.a.node}.${link.a.iface}`, `${link.b.node}.${link.b.iface}`]);
+  return { ...model, links: model.links.filter((l) => linkKey(l) !== key) };
+}
+
+/** The node with the peer of each linked signal mapped: to another name, or to none. */
+export function mapPeers(node: TopologyNodeData, to: (peer: string) => string | undefined): TopologyNodeData {
+  const group = (g: SignalGroup): SignalGroup => ({
+    ...g,
+    signals: g.signals.map(({ peer, ...s }) => {
+      const next = peer && to(peer);
+      return next ? { ...s, peer: next } : s;
+    }),
+  });
+  return {
+    ...node,
+    ...(node.inputs && { inputs: group(node.inputs) }),
+    ...(node.outputs && { outputs: group(node.outputs) }),
+  };
+}
+
+/** The model without those nodes, their links and the flows drawn from or to them. */
+export function removeNodes(model: CanvasModel, names: ReadonlySet<string>): CanvasModel {
+  const gone = (e: SceneLink['a'] | FlowEnd) => 'node' in e && names.has(e.node);
   return {
     ...model,
-    links: model.links.filter((l) => l !== link),
-    nodes: model.nodes.map((n) =>
-      n.node.interfaces.some((i) => freed.has(`${n.node.name}.${i.name}`))
-        ? {
-            ...n,
-            node: {
-              ...n.node,
-              interfaces: n.node.interfaces.map((i) => {
-                if (!freed.has(`${n.node.name}.${i.name}`)) return i;
-                const free = { ...i };
-                delete free.linkedTo;
-                return free;
-              }),
-            },
-          }
-        : n,
-    ),
+    nodes: model.nodes
+      .filter((n) => !names.has(n.node.name))
+      .map((n) => ({ ...n, node: mapPeers(n.node, (p) => (names.has(p) ? undefined : p)) })),
+    links: model.links.filter((l) => !gone(l.a) && !gone(l.b)),
+    drawings: model.drawings.filter((d) => d.kind !== 'flow' || (!gone(d.from) && !gone(d.to))),
   };
 }
 
@@ -86,31 +94,17 @@ export function conditioningErrors(c: Conditioning): Partial<Record<keyof Condit
     : {};
 }
 
-/** The CAN bitrates the bus dialog offers, with their labels. */
-export const CAN_BITRATES: readonly { value: string; label: string; text: string }[] = [
-  { value: '125000', label: '125k', text: '125 kbit/s' },
-  { value: '250000', label: '250k', text: '250 kbit/s' },
-  { value: '500000', label: '500k', text: '500 kbit/s' },
-  { value: '1000000', label: '1M', text: '1 Mbit/s' },
+/** The CAN bitrates the bus dialog offers, in bit/s. */
+export const CAN_BITRATES: readonly { value: number; label: string }[] = [
+  { value: 125_000, label: '125k' },
+  { value: 250_000, label: '250k' },
+  { value: 500_000, label: '500k' },
+  { value: 1_000_000, label: '1M' },
 ];
 
-/** The model with that bus at a new bitrate, its members' interfaces too. */
-export function setBusBitrate(model: CanvasModel, name: string, text: string): CanvasModel {
-  return {
-    ...model,
-    buses: model.buses.map((b) => (b.name === name ? { ...b, bitrate: text } : b)),
-    nodes: model.nodes.map((n) =>
-      n.node.interfaces.some((i) => i.bus === name)
-        ? {
-            ...n,
-            node: {
-              ...n.node,
-              interfaces: n.node.interfaces.map((i) => (i.bus === name ? { ...i, bitrate: text } : i)),
-            },
-          }
-        : n,
-    ),
-  };
+/** The model with that bus at a new bitrate, in bit/s. */
+export function setBusBitrate(model: CanvasModel, name: string, bitrate: number): CanvasModel {
+  return { ...model, buses: model.buses.map((b) => (b.name === name ? { ...b, bitrate } : b)) };
 }
 
 /** Why a bus cannot take this name; undefined when it can. */
@@ -168,20 +162,5 @@ export function removeBus(model: CanvasModel, name: string): CanvasModel {
           }
         : n,
     ),
-  };
-}
-
-/** The model with each bus's taps of `node` read again from that node's CAN interfaces. */
-export function syncTaps(model: CanvasModel, node: string): CanvasModel {
-  const ifaces = model.nodes.find((n) => n.node.name === node)?.node.interfaces ?? [];
-  return {
-    ...model,
-    buses: model.buses.map((b) => {
-      const wanted = ifaces.filter((i) => i.medium === 'can' && i.bus === b.name).map((i) => i.name);
-      // Taps still wanted keep their place; new ones go last.
-      const kept = b.taps.filter((t) => t.node !== node || wanted.includes(t.iface));
-      const added = wanted.filter((w) => !kept.some((t) => t.node === node && t.iface === w));
-      return { ...b, taps: [...kept, ...added.map((iface) => ({ node, iface }))] };
-    }),
   };
 }

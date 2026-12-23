@@ -33,10 +33,10 @@ function associated(names: readonly string[]): string {
 }
 
 /**
- * The hover card of an interface: its medium, its state, the fields it sets (and only those), and
+ * The hover card of an interface, linked to the far end `linkedTo` or free: its medium, its state, the fields it sets (and only those), and
  * the live state while deployed. Secrets are never values: only that they are set.
  */
-export function interfaceFacts(iface: NodeInterface): PinFacts {
+export function interfaceFacts(iface: NodeInterface, linkedTo?: string): PinFacts {
   const rows: [string, string, ('muted' | 'warning')?][] = [];
   const add = (k: string, v: string | undefined, tone?: 'muted' | 'warning') => {
     if (v !== undefined && v !== '') rows.push(tone ? [k, v, tone] : [k, v]);
@@ -48,13 +48,12 @@ export function interfaceFacts(iface: NodeInterface): PinFacts {
 
   if (iface.medium === 'can') {
     add('Bus', iface.bus);
-    add('Bitrate', iface.bitrate);
     if (iface.members) add('Members', `${String(iface.members.length)}: ${iface.members.join(', ')}`);
   } else if (iface.medium === 'wifi') {
     add('SSID', iface.ssid);
     add('Channel', iface.channel);
-    if (iface.role === 'station') add('Access point', iface.linkedTo);
-    if (iface.role === 'mesh') add('Peers', iface.linkedTo);
+    if (iface.role === 'station') add('Access point', linkedTo);
+    if (iface.role === 'mesh') add('Peers', linkedTo);
     if (!monitor) add('Address', iface.address);
     add('Security', iface.security);
     add('Bridge', iface.bridge);
@@ -63,12 +62,8 @@ export function interfaceFacts(iface: NodeInterface): PinFacts {
     if (iface.address) add('Address', iface.address);
     else add('Address', 'No address', 'muted');
     add('Gateway', iface.gateway);
-    add(
-      'MAC',
-      iface.mac ?? (iface.linkedTo ? undefined : 'derived at deploy'),
-      iface.mac ? undefined : 'muted',
-    );
-    add('Linked to', iface.linkedTo);
+    add('MAC', iface.mac ?? (linkedTo ? undefined : 'derived at deploy'), iface.mac ? undefined : 'muted');
+    add('Linked to', linkedTo);
     add('Conditioning', iface.conditioning);
   }
 
@@ -102,7 +97,7 @@ export function interfaceFacts(iface: NodeInterface): PinFacts {
       add('Errors', live.errors);
       add('Frames', live.frames);
     }
-  } else if (iface.linkedTo || iface.medium === 'can') {
+  } else if (linkedTo || iface.medium === 'can') {
     status = { word: 'Linked', tone: 'neutral' };
   } else {
     status = { word: 'Free', tone: 'neutral' };

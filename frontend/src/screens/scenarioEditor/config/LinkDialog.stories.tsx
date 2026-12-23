@@ -26,21 +26,22 @@ export const LinkDeployed: Story = { args: { readOnly: true } };
 
 const BUS = {
   name: 'can-a',
-  bitrate: '500 kbit/s',
+  bitrate: 500_000,
   x: 0,
   y: 0,
   width: 400,
-  taps: [
-    { node: 'plc-1', iface: 'can0' },
-    { node: 'ecu-1', iface: 'can0' },
-  ],
 };
+const TAPS = [
+  { node: 'plc-1', iface: 'can0' },
+  { node: 'ecu-1', iface: 'can0' },
+];
 
 /** A CAN bus: name, bitrate and members. */
 export const Bus: Story = {
   render: () => (
     <BusDialog
       bus={BUS}
+      taps={TAPS}
       nameError={() => undefined}
       onSave={() => undefined}
       onOpenNode={() => undefined}

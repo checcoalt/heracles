@@ -2,6 +2,7 @@ import { moveDrawing } from '../drawings/drawGeometry';
 import type { Drawing, FlowEnd } from '../drawings/types';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import { addressOf, nextFreeAddress } from './ipv4';
+import type { CanvasModel } from './model';
 
 /** What the canvas holds that copy and paste move around. */
 export interface CanvasContent {
@@ -80,10 +81,11 @@ function usedAddresses(nodes: readonly PlacedNode[]): Set<string> {
 /**
  * The content with the clip pasted, moved by (dx, dy): every node gets a free name and every
  * address a free one in its subnet, so no two nodes share a name or an IP; links and flows follow
- * the new names. Pasting into another scenario works the same way.
+ * the new names. Pasting into another scenario works the same way; a CAN interface whose bus is not
+ * there taps nothing.
  */
 export function paste(
-  content: CanvasContent,
+  content: CanvasModel,
   clip: Clip,
   dx: number,
   dy: number,
@@ -91,6 +93,7 @@ export function paste(
   const taken = new Set(content.nodes.map((n) => n.node.name));
   const used = usedAddresses(content.nodes);
   const renamed = new Map<string, string>();
+  const buses = new Set(content.buses.map((b) => b.name));
   const readdressed: { node: string; address: string }[] = [];
 
   const nodes = clip.nodes.map((p) => {
@@ -98,10 +101,10 @@ export function paste(
     taken.add(name);
     renamed.set(p.node.name, name);
     const interfaces = p.node.interfaces.map((i) => {
-      // A copy starts unlinked and not running: its far ends and live state stay with the original.
+      // A copy is not running: the live state stays with the original.
       const rest = { ...i };
-      delete rest.linkedTo;
       delete rest.live;
+      if (i.bus && !buses.has(i.bus)) delete rest.bus;
       const cur = addressOf(i.address);
       if (!i.address || !cur || !used.has(cur)) {
         if (cur) used.add(cur);
@@ -120,27 +123,10 @@ export function paste(
 
   const rename = (n: string) => renamed.get(n) ?? n;
   const links = clip.links.map((l) => ({
+    ...l,
     a: { node: rename(l.a.node), iface: l.a.iface },
     b: { node: rename(l.b.node), iface: l.b.iface },
   }));
-  // A pasted node's interfaces know their far end again from the pasted links.
-  const linkedNodes = nodes.map((p) => ({
-    ...p,
-    node: {
-      ...p.node,
-      interfaces: p.node.interfaces.map((i) => {
-        const l = links.find(
-          (x) =>
-            (x.a.node === p.node.name && x.a.iface === i.name) ||
-            (x.b.node === p.node.name && x.b.iface === i.name),
-        );
-        if (!l) return i;
-        const far = l.a.node === p.node.name && l.a.iface === i.name ? l.b : l.a;
-        return { ...i, linkedTo: `${far.node} ${far.iface}` };
-      }),
-    },
-  }));
-
   const renameEnd = (e: FlowEnd): FlowEnd => ('x' in e ? e : { ...e, node: rename(e.node) });
   const drawings = clip.drawings.map((d) => {
     const moved = moveDrawing({ ...d, id: newDrawingId(d.kind) }, dx, dy);
@@ -149,12 +135,12 @@ export function paste(
 
   return {
     content: {
-      nodes: [...content.nodes, ...linkedNodes],
+      nodes: [...content.nodes, ...nodes],
       links: [...content.links, ...links],
       drawings: [...content.drawings, ...drawings],
     },
     report: { renamed, readdressed },
-    pasted: { nodes: linkedNodes.map((n) => n.node.name), drawings: drawings.map((d) => d.id) },
+    pasted: { nodes: nodes.map((n) => n.node.name), drawings: drawings.map((d) => d.id) },
   };
 }
 

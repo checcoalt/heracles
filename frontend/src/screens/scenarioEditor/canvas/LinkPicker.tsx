@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import type { PlacedNode } from '../topology/TopologyScene';
+import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
 import { linkTarget, targetNote } from './linking';
 
@@ -7,6 +7,8 @@ export interface LinkPickerProps {
   /** The port the link starts from. */
   from: { node: string; iface: string; medium: Medium };
   nodes: readonly PlacedNode[];
+  /** The links already drawn: their ports are taken. */
+  links: readonly SceneLink[];
   onChoose: (node: string) => void;
   onCancel: () => void;
 }
@@ -16,7 +18,7 @@ export interface LinkPickerProps {
  * with its free port or the new one it would get; the nodes that cannot take it stay listed with
  * the reason, and cannot be chosen.
  */
-export function LinkPicker({ from, nodes, onChoose, onCancel }: LinkPickerProps) {
+export function LinkPicker({ from, nodes, links, onChoose, onCancel }: LinkPickerProps) {
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -27,7 +29,7 @@ export function LinkPicker({ from, nodes, onChoose, onCancel }: LinkPickerProps)
 
   const rows = nodes
     .filter((n) => n.node.name !== from.node && n.node.name.includes(filter.trim()))
-    .map((n) => ({ name: n.node.name, target: linkTarget(from.node, from.medium, n) }));
+    .map((n) => ({ name: n.node.name, target: linkTarget(from.node, from.medium, n, links) }));
   const choosable = rows.filter((r) => r.target.ok);
   const current = choosable[Math.min(active, choosable.length - 1)];
 

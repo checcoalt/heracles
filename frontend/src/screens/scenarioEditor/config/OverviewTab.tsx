@@ -15,7 +15,12 @@ import type { SectionProps } from './sectionProps';
 /** What the node is, its name and web GUI, and what differs from the defaults, a row per tab. */
 export function OverviewTab(p: SectionProps) {
   const Icon = p.node.icon;
-  const rows = summaryRows(p.interfaces, p.cfg, p.ctx.protocols);
+  const rows = summaryRows(
+    p.interfaces,
+    p.cfg,
+    (iface) => p.farEnds.get(`${p.node.name} ${iface}`),
+    p.ctx.protocols,
+  );
   return (
     <div className="sc-cfg-tab">
       <div

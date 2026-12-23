@@ -4,18 +4,21 @@ import type { Drawing } from '../drawings/types';
 import type { PlacedNode } from '../topology/TopologyScene';
 import { withConfig } from '../config/sampleConfig';
 import type { TopologyNodeData } from '../topology/types';
-import { copy, freeName, paste, pasteMessage, type CanvasContent } from './clipboard';
+import { busTaps } from '../topology/wiring';
+import { copy, freeName, paste, pasteMessage } from './clipboard';
 import { addressOf, formatIp, nextFreeAddress, parseCidr } from './ipv4';
+import { SAMPLE_MODEL } from './sampleModel';
 import { linkTarget, nextIfaceName, targetNote } from './linking';
+import type { CanvasModel } from './model';
 
-const plc = (name: string, address: string, linkedTo?: string): TopologyNodeData =>
+const plc = (name: string, address: string): TopologyNodeData =>
   withConfig({
     name,
     type: 'OpenPLC',
     category: 'control',
     icon: CpuIcon,
     interfaces: [
-      { name: 'eth1', medium: 'ethernet', edge: 'top', address, ...(linkedTo ? { linkedTo } : {}) },
+      { name: 'eth1', medium: 'ethernet', edge: 'top', address },
       { name: 'eth2', medium: 'ethernet', edge: 'top' },
     ],
   });
@@ -39,13 +42,16 @@ describe('ipv4', () => {
 });
 
 describe('copy and paste', () => {
-  const content: CanvasContent = {
+  const content: CanvasModel = {
+    buses: [],
     nodes: [
-      placed(plc('plc-1', '10.10.0.11/24', 'hmi-1 eth1'), 40, 60),
-      placed(plc('hmi-1', '10.10.0.21/24', 'plc-1 eth1'), 300, 60),
+      placed(plc('plc-1', '10.10.0.11/24'), 40, 60),
+      placed(plc('hmi-1', '10.10.0.21/24'), 300, 60),
       placed(plc('sw-1', '10.10.0.1/24'), 600, 60),
     ],
-    links: [{ a: { node: 'plc-1', iface: 'eth1' }, b: { node: 'hmi-1', iface: 'eth1' } }],
+    links: [
+      { a: { node: 'plc-1', iface: 'eth1' }, b: { node: 'hmi-1', iface: 'eth1' }, aToB: { delayMs: 20 } },
+    ],
     drawings: [
       { id: 'n', kind: 'note', color: 'neutral', text: 'x', x: 40, y: 200, width: 100, height: 60 },
       {
@@ -66,6 +72,13 @@ describe('copy and paste', () => {
     expect(copy(content, 'swat-s1', ['plc-1'], []).links).toEqual([]);
   });
 
+  it('keeps a copy on its CAN bus, and off a bus the scenario does not have', () => {
+    const clip = copy(SAMPLE_MODEL, 'swat-s1', ['ecu-1'], []);
+    const here = paste(SAMPLE_MODEL, clip, 40, 40).content;
+    expect(busTaps(here.nodes, 'can-a').map((t) => t.node)).toEqual(['plc-1', 'ecu-1', 'ecu-2']);
+    expect(paste(content, clip, 0, 0).content.nodes.at(-1)?.node.interfaces[0]?.bus).toBeUndefined();
+  });
+
   it('names copies with the lowest free number', () => {
     expect(freeName('plc-1', new Set(['plc-1', 'plc-2']))).toBe('plc-3');
     expect(freeName('historian', new Set(['historian']))).toBe('historian-2');
@@ -77,10 +90,11 @@ describe('copy and paste', () => {
     expect(pasted.nodes).toEqual(['plc-2', 'hmi-2']);
     const plc2 = next.nodes.find((n) => n.node.name === 'plc-2');
     expect(plc2).toMatchObject({ x: 80, y: 100 });
-    expect(plc2?.node.interfaces[0]).toMatchObject({ address: '10.10.0.12/24', linkedTo: 'hmi-2 eth1' });
+    expect(plc2?.node.interfaces[0]).toMatchObject({ address: '10.10.0.12/24' });
     expect(next.links.at(-1)).toEqual({
       a: { node: 'plc-2', iface: 'eth1' },
       b: { node: 'hmi-2', iface: 'eth1' },
+      aToB: { delayMs: 20 },
     });
     expect(report.readdressed).toEqual([
       { node: 'plc-2', address: '10.10.0.12' },
@@ -108,8 +122,9 @@ describe('linking', () => {
   });
 
   it('ends on a free port, a new interface, or says why not', () => {
-    const hmi = placed(plc('hmi-1', '10.10.0.21/24', 'plc-1 eth1'));
-    expect(linkTarget('plc-1', 'ethernet', hmi)).toEqual({
+    const hmi = placed(plc('hmi-1', '10.10.0.21/24'));
+    const links = [{ a: { node: 'plc-1', iface: 'eth1' }, b: { node: 'hmi-1', iface: 'eth1' } }];
+    expect(linkTarget('plc-1', 'ethernet', hmi, links)).toEqual({
       node: 'hmi-1',
       ok: true,
       iface: 'eth2',
@@ -117,13 +132,14 @@ describe('linking', () => {
     });
     const full = placed({
       ...plc('sw-1', ''),
-      interfaces: [{ name: 'eth1', medium: 'ethernet', edge: 'top', linkedTo: 'x eth1' }],
+      interfaces: [{ name: 'eth1', medium: 'ethernet', edge: 'top' }],
     });
-    expect(targetNote(linkTarget('plc-1', 'ethernet', full))).toBe('new eth2');
-    expect(targetNote(linkTarget('plc-1', 'ethernet', { ...full, runtime: 'hardware' }))).toBe(
+    const taken = [{ a: { node: 'sw-1', iface: 'eth1' }, b: { node: 'x', iface: 'eth1' } }];
+    expect(targetNote(linkTarget('plc-1', 'ethernet', full, taken))).toBe('new eth2');
+    expect(targetNote(linkTarget('plc-1', 'ethernet', { ...full, runtime: 'hardware' }, taken))).toBe(
       'no free port',
     );
-    expect(targetNote(linkTarget('ap-1', 'wifi', { ...hmi, runtime: 'vm' }))).toBe('no Wi-Fi');
-    expect(targetNote(linkTarget('hmi-1', 'ethernet', hmi))).toBe('the same node');
+    expect(targetNote(linkTarget('ap-1', 'wifi', { ...hmi, runtime: 'vm' }, links))).toBe('no Wi-Fi');
+    expect(targetNote(linkTarget('hmi-1', 'ethernet', hmi, links))).toBe('the same node');
   });
 });

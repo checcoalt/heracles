@@ -16,12 +16,7 @@ export const SWITCH: TopologyNodeData = withConfig({
   type: 'Switch',
   category: 'network',
   icon: NetworkIcon,
-  interfaces: [
-    eth('eth1', 'bottom', { linkedTo: 'plc-1 eth1' }),
-    eth('eth2', 'bottom'),
-    eth('eth3', 'bottom', { linkedTo: 'hmi-1 eth1' }),
-    eth('eth4', 'bottom', { linkedTo: 'ap-1 eth1' }),
-  ],
+  interfaces: [eth('eth1', 'bottom'), eth('eth2', 'bottom'), eth('eth3', 'bottom'), eth('eth4', 'bottom')],
 });
 
 /** A PLC with two Ethernet ports, a CAN tap and both signal groups. */
@@ -32,7 +27,6 @@ export const PLC: TopologyNodeData = withConfig({
   icon: CpuIcon,
   interfaces: [
     eth('eth1', 'top', {
-      linkedTo: 'sw-1 eth1',
       address: '10.10.0.11/24',
       gateway: '10.10.0.1',
       mac: '02:42:0a:0a:00:0b',
@@ -43,7 +37,6 @@ export const PLC: TopologyNodeData = withConfig({
       medium: 'can',
       edge: 'bottom',
       bus: 'can-a',
-      bitrate: '500 kbit/s',
       members: ['plc-1', 'ecu-1'],
     },
   ],
@@ -70,7 +63,7 @@ export const HMI: TopologyNodeData = withConfig({
   runtime: 'vm',
   category: 'engineering',
   icon: MonitorIcon,
-  interfaces: [eth('eth1', 'top', { linkedTo: 'sw-1 eth3', address: '10.10.0.21/24' })],
+  interfaces: [eth('eth1', 'top', { address: '10.10.0.21/24' })],
 });
 
 export const ACCESS_POINT: TopologyNodeData = withConfig({
@@ -79,7 +72,7 @@ export const ACCESS_POINT: TopologyNodeData = withConfig({
   category: 'network',
   icon: WifiIcon,
   interfaces: [
-    eth('eth1', 'top', { linkedTo: 'sw-1 eth4' }),
+    eth('eth1', 'top'),
     {
       name: 'wlan0',
       medium: 'wifi',
@@ -88,7 +81,6 @@ export const ACCESS_POINT: TopologyNodeData = withConfig({
       ssid: 'plant-wifi',
       channel: '6, 2437 MHz',
       security: 'WPA2 personal, passphrase set',
-      linkedTo: 'flow-3 wlan0',
     },
   ],
 });
@@ -98,7 +90,7 @@ export const ECU: TopologyNodeData = withConfig({
   type: 'CAN ECU',
   category: 'control',
   icon: CpuIcon,
-  interfaces: [{ name: 'can0', medium: 'can', edge: 'top', bus: 'can-a', bitrate: '500 kbit/s' }],
+  interfaces: [{ name: 'can0', medium: 'can', edge: 'top', bus: 'can-a' }],
 });
 
 export const STATION: TopologyNodeData = withConfig({
@@ -113,7 +105,6 @@ export const STATION: TopologyNodeData = withConfig({
       role: 'station',
       edge: 'top',
       ssid: 'plant-wifi',
-      linkedTo: 'ap-1 wlan0',
     },
   ],
 });
@@ -147,7 +138,7 @@ const agent = withConfig({
   type: 'Kali attacker',
   category: 'attack',
   icon: ActivityIcon,
-  interfaces: [eth('eth1', 'top', { linkedTo: 'sw-1 eth2' })],
+  interfaces: [eth('eth1', 'top')],
 });
 /** An attacker driven by a model: the actor badge. */
 export const ACTOR: TopologyNodeData = {
@@ -178,14 +169,10 @@ export const LINKS: readonly SceneLink[] = [
 export const NEAR_BUSES: readonly SceneBus[] = [
   {
     name: 'can-a',
-    bitrate: '500 kbit/s',
+    bitrate: 500_000,
     x: 40,
     y: 420,
     width: 420,
-    taps: [
-      { node: 'plc-1', iface: 'can0' },
-      { node: 'ecu-1', iface: 'can0' },
-    ],
   },
 ];
 

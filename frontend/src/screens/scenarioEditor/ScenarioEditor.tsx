@@ -59,7 +59,7 @@ import type { Snapshot } from './dialogs/snapshots';
 import { canvasSvg, themeColors } from './dialogs/svgExport';
 import { useCapture } from './dialogs/useCapture';
 import { saveBlob } from './terminal/logText';
-import { busNameError, findLink, linkMedium } from './canvas/links';
+import { busNameError, findLink } from './canvas/links';
 import { configContext } from './config/configContext';
 import type { ProtocolInfo } from './config/configTypes';
 import type { NodeRuntimeInfo } from './config/MoreTabs';
@@ -79,6 +79,7 @@ import {
   usageByType,
 } from './canvas/editorData';
 import { nodeBox, type CanvasApi } from './canvas/useCanvas';
+import { busTaps } from './topology/wiring';
 import { centerOn, panBy, visibleBox } from './canvas/viewport';
 import { ViewOverlays, oneCardAtATime, type ViewOverlaysProps } from './views/ViewOverlays';
 import './ScenarioEditor.css';
@@ -884,9 +885,7 @@ export function ScenarioEditor({
                 {...(openNode.section && { initialTab: openNode.section })}
                 {...(openNode.iface && { initialInterface: openNode.iface })}
                 links={engine.model.links.filter(
-                  (l) =>
-                    (l.a.node === openNode.name || l.b.node === openNode.name) &&
-                    linkMedium(engine.model, l) === 'ethernet',
+                  (l) => l.a.node === openNode.name || l.b.node === openNode.name,
                 )}
                 onSave={(next, links) => {
                   // The links first: their keys name the node as it was, before a rename.
@@ -914,6 +913,7 @@ export function ScenarioEditor({
             {engine && dialogBus && (
               <BusDialog
                 bus={dialogBus}
+                taps={busTaps(engine.model.nodes, dialogBus.name)}
                 readOnly={deployed}
                 nameError={(name) => busNameError(engine.model, dialogBus.name, name)}
                 onSave={(next) => {

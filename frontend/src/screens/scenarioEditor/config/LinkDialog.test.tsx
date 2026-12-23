@@ -50,23 +50,48 @@ describe('LinkDialog', () => {
 describe('BusDialog', () => {
   const BUS = {
     name: 'can-a',
-    bitrate: '500 kbit/s',
+    bitrate: 1_000_000,
     x: 0,
     y: 0,
     width: 400,
-    taps: [{ node: 'plc-1', iface: 'can0' }],
   };
+  const TAPS = [{ node: 'plc-1', iface: 'can0' }];
+
+  it('keeps the bitrate of the bus when only its name changes', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <BusDialog
+        bus={BUS}
+        taps={TAPS}
+        nameError={() => undefined}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Name', hidden: true }), '2');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(onSave).toHaveBeenCalledWith({ name: 'can-a2', bitrate: 1_000_000 });
+  });
 
   it('saves a new name and bitrate', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
-    render(<BusDialog bus={BUS} nameError={() => undefined} onSave={onSave} onClose={() => undefined} />);
+    render(
+      <BusDialog
+        bus={BUS}
+        taps={TAPS}
+        nameError={() => undefined}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
     const name = screen.getByRole('textbox', { name: 'Name', hidden: true });
     await user.clear(name);
     await user.type(name, 'can-b');
-    await user.click(screen.getByRole('radio', { name: '1M', hidden: true }));
+    await user.click(screen.getByRole('radio', { name: '250k', hidden: true }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
-    expect(onSave).toHaveBeenCalledWith({ name: 'can-b', bitrate: '1 Mbit/s' });
+    expect(onSave).toHaveBeenCalledWith({ name: 'can-b', bitrate: 250_000 });
   });
 
   it('shows why a name is refused', async () => {
@@ -75,6 +100,7 @@ describe('BusDialog', () => {
     render(
       <BusDialog
         bus={BUS}
+        taps={TAPS}
         nameError={(n) => (n === 'can-a' ? undefined : 'Taken.')}
         onSave={onSave}
         onClose={() => undefined}

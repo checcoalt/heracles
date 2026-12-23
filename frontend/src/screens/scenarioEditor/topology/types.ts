@@ -39,8 +39,6 @@ export interface NodeInterface {
   /** Wi-Fi only. */
   role?: WifiRole;
   edge: Edge;
-  /** The far end of its link, "sw-1 eth1"; absent when the interface is free. */
-  linkedTo?: string;
   address?: string;
   gateway?: string;
   mac?: string;
@@ -52,9 +50,8 @@ export interface NodeInterface {
   /** "WPA2 personal"; an authored secret is never shown, only that it is set. */
   security?: string;
   bridge?: string;
-  /** CAN: the bus it taps, its bitrate and members. */
+  /** CAN: the bus it taps, and its members. */
   bus?: string;
-  bitrate?: string;
   /** Wi-Fi: the frequency in MHz; empty takes the default. */
   frequencyMhz?: number;
   /** Wi-Fi access point: the SSID is not broadcast. */
