@@ -181,31 +181,3 @@ func TestNodeVMImageUnreadable(t *testing.T) {
 		}
 	}
 }
-
-// TestNodeVMImageUsesTheListingsCache checks a library image is read once
-// while its file is unchanged, by a node's check as by a listing, and read
-// again once it changes.
-func TestNodeVMImageUsesTheListingsCache(t *testing.T) {
-	o, vmDir := newVMImagesLibrary(t)
-	path := filepath.Join(vmDir, "disk.qcow2")
-	writeFile(t, path, qcow2Header(1<<30))
-	if _, err := o.ListVMImages(t.Context()); err != nil {
-		t.Fatalf("ListVMImages: %v", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Same size and time, other bytes: only a read would notice
-	writeFile(t, path, strings.Repeat("x", int(info.Size())))
-	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := o.NodeVMImage(t.Context(), "", "disk.qcow2"); err != nil || got.Format != vmimage.FormatQcow2 {
-		t.Fatalf("NodeVMImage of an unchanged file = %+v, %v, want the remembered qcow2", got, err)
-	}
-	writeFile(t, path, "now raw, and of another size")
-	if got, err := o.NodeVMImage(t.Context(), "", "disk.qcow2"); err != nil || got.Format != vmimage.FormatRaw {
-		t.Fatalf("NodeVMImage of a changed file = %+v, %v, want it read again", got, err)
-	}
-}

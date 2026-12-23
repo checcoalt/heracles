@@ -1,4 +1,4 @@
-import { managementClient } from './client';
+import { managementClient, uploadClient } from './client';
 import { call, toApiError } from './errors';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { BeginUploadRequestSchema } from './generated/heracles/v1/management_pb';
@@ -28,7 +28,7 @@ export async function uploadFile(
     for (let offset = 0; offset < file.size; offset += slice) {
       if (stopped()) throw cancelled();
       const chunk = new Uint8Array(await file.slice(offset, offset + slice).arrayBuffer());
-      await managementClient.appendUpload({ uploadId: id, offset: BigInt(offset), chunk });
+      await uploadClient.appendUpload({ uploadId: id, offset: BigInt(offset), chunk });
       progress(Math.min(1, (offset + chunk.byteLength) / file.size));
     }
     if (stopped()) throw cancelled();

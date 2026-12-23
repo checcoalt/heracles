@@ -109,7 +109,6 @@ pull_always = false
 # MBEDTLS_COMMIT = "2ca6c285a0dd3f33982dd57299012dacab1ff206"
 
 [deployment.build_args.qemu]
-# UV_IMAGE = "ghcr.io/astral-sh/uv:bookworm-slim@sha256:22334efe746f1b69217d455049b484d7b8cacfb2d5f42555580b62415a98e0a3"
 # DEBIAN_IMAGE = "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
 # PYTHON_RELEASE = "20261211"
 # PYTHON_VERSION = "3.14.11"

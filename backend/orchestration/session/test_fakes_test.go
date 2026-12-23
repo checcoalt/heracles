@@ -53,10 +53,8 @@ type recordingDeployer struct {
 	execReadyAfter int
 	execFatal      bool
 	noShell        bool
-	// notVM makes the console probe fail, as in a container with no guest;
-	// otherwise it prints console.
-	notVM   bool
-	console string
+	// console makes the console probe find the guest's socket.
+	console bool
 	// copied is the tar stream CopyFrom returns; nil fails the copy.
 	copied        []byte
 	openShellErr  error
@@ -335,11 +333,8 @@ func (d *recordingDeployer) Exec(_ context.Context, _ string, argv []string) (in
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.execCalls++
-	if slices.Equal(argv, []string{"python", "-m", "qemu_runner.console"}) {
-		if d.notVM {
-			return 1, "", nil
-		}
-		return 0, d.console, nil
+	if slices.Equal(argv[:2], []string{"test", "-S"}) && !d.console {
+		return 1, "", nil
 	}
 	if d.noShell && len(argv) == 3 && argv[0] == "test" && argv[1] == "-x" {
 		return 1, "", nil

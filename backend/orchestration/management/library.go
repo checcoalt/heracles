@@ -166,8 +166,6 @@ type Library struct {
 	disk     DiskProbe
 	kvm      KVMProbe
 	uploads  *uploads
-	// vmDetected remembers what each vm image is between listings.
-	vmDetected *vmImageCache
 	// tutorials locates the templates a scenario can be created from.
 	tutorials *tutorial.Catalog
 
@@ -191,17 +189,16 @@ func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, running RunningCheck
 		return nil, errors.New("management: NewLibrary needs every collaborator")
 	}
 	return &Library{
-		cfg:        cfg,
-		logger:     logger,
-		running:    running,
-		sources:    coord,
-		guard:      guard,
-		compiler:   compiler,
-		disk:       disk,
-		kvm:        kvm,
-		uploads:    newUploads(cfg.Management),
-		tutorials:  tutorials,
-		vmDetected: newVMImageCache(),
+		cfg:       cfg,
+		logger:    logger,
+		running:   running,
+		sources:   coord,
+		guard:     guard,
+		compiler:  compiler,
+		disk:      disk,
+		kvm:       kvm,
+		uploads:   newUploads(cfg.Management),
+		tutorials: tutorials,
 	}, nil
 }
 

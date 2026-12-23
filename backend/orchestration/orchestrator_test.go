@@ -5,7 +5,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -68,21 +67,11 @@ type recordingDeployer struct {
 	// `test -x <path>`) report "not present", independent of the vm-readiness
 	// scripting above.
 	noShell bool
-	// consolePath, when set, makes the vm console probe (FindConsole's
-	// ["python", "-m", "qemu_runner.console"]) report this container as a vm
-	// node with a guest console already up at that path. Left empty, the
-	// probe reports "not a vm node" (exit 1).
-	consolePath string
 	// OpenShell scripting: openShellErr fails every call; otherwise each call
 	// returns a fresh fakeShellSession, recorded in shellSessions/shellArgv.
 	openShellErr  error
 	shellSessions []*fakeShellSession
 	shellArgv     [][]string
-	// qmpHumanReply scripts every human-monitor-command reply a fake QMP
-	// session (see newFakeQMPSession) sends back, for Snapshot/RestoreSnapshot
-	// tests: empty means success, non-empty simulates an HMP-level failure
-	// message the way QEMU itself reports one.
-	qmpHumanReply string
 	// inventory/inventoryErr script HostInventory; pruneResult/pruneErr
 	// script Prune, which records its arguments in pruned.
 	inventory      docker.HostInventory
@@ -155,54 +144,6 @@ func (s *fakeShellSession) writtenInput() []byte {
 	defer s.mu.Unlock()
 	return append([]byte(nil), s.input...)
 }
-
-// fakeQMPSession is a docker.ShellSession backed by a real full-duplex
-// net.Pipe, with a goroutine on the far end playing a minimal QEMU QMP
-// server: it sends the greeting, accepts qmp_capabilities, then answers
-// every human-monitor-command with humanReply as its "return" text (empty
-// for success, non-empty to simulate an HMP-level failure the way QEMU
-// itself reports one -- see qmp.Client.Snapshot/Restore), and query-block
-// with one snapshot, episode-1.
-type fakeQMPSession struct {
-	net.Conn
-}
-
-func newFakeQMPSession(humanReply string) *fakeQMPSession {
-	client, server := net.Pipe()
-	go serveFakeQMP(server, humanReply)
-	return &fakeQMPSession{Conn: client}
-}
-
-func serveFakeQMP(conn net.Conn, humanReply string) {
-	defer func() { _ = conn.Close() }()
-	enc := json.NewEncoder(conn)
-	dec := json.NewDecoder(conn)
-	if err := enc.Encode(map[string]any{"QMP": map[string]any{"version": map[string]any{}}}); err != nil {
-		return
-	}
-	for {
-		var req struct {
-			Execute string `json:"execute"`
-		}
-		if err := dec.Decode(&req); err != nil {
-			return
-		}
-		reply := map[string]any{"return": map[string]any{}}
-		switch req.Execute {
-		case "human-monitor-command":
-			reply = map[string]any{"return": humanReply}
-		case "query-block":
-			reply = map[string]any{"return": []any{map[string]any{"inserted": map[string]any{"image": map[string]any{
-				"snapshots": []any{map[string]any{"name": "episode-1", "date-sec": 100}},
-			}}}}}
-		}
-		if err := enc.Encode(reply); err != nil {
-			return
-		}
-	}
-}
-
-func (s *fakeQMPSession) Resize(context.Context, uint, uint) error { return nil }
 
 // setDown makes every later daemon call fail with err; nil brings the
 // daemon back.
@@ -355,12 +296,6 @@ func (d *recordingDeployer) Exec(_ context.Context, _ string, argv []string) (in
 		}
 		return 0, "", nil
 	}
-	if len(argv) == 3 && argv[0] == "python" && argv[1] == "-m" && argv[2] == "qemu_runner.console" {
-		if d.consolePath == "" {
-			return 1, "", nil
-		}
-		return 0, d.consolePath + "\n", nil
-	}
 	d.execCalls++
 	if d.execFatal {
 		return 2, "broken spec", nil
@@ -380,8 +315,7 @@ func (d *recordingDeployer) OpenBridge(_ context.Context, _, _ string, argv []st
 	return d.openSession(argv)
 }
 
-// openSession answers a QMP bridge with a fake QMP session and any other
-// command with a silent one.
+// openSession answers any command with a silent session.
 func (d *recordingDeployer) openSession(argv []string) (docker.ShellSession, error) {
 	if err := d.daemon(); err != nil {
 		return nil, err
@@ -392,9 +326,6 @@ func (d *recordingDeployer) openSession(argv []string) (docker.ShellSession, err
 		return nil, d.openShellErr
 	}
 	d.shellArgv = append(d.shellArgv, argv)
-	if len(argv) > 0 && strings.Contains(argv[len(argv)-1], "qmp.sock") {
-		return newFakeQMPSession(d.qmpHumanReply), nil
-	}
 	s := newFakeShellSession()
 	d.shellSessions = append(d.shellSessions, s)
 	return s, nil
@@ -2079,48 +2010,6 @@ nodes:
 	}
 }
 
-// TestShellUsesConsoleForVMNode checks a vm node's container (its
-// qemu_runner.console probe reports a recorded pty path) gets a socat bridge
-// onto the guest's console instead of a shell exec'd in the wrapper
-// container: Shell cannot tell a vm node apart from an ordinary one any
-// other way (see FindConsole).
-func TestShellUsesConsoleForVMNode(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-id: demo
-signals:
-  - id: s
-nodes:
-  - {name: plc1, image: img}
-`)
-	dep := &recordingDeployer{consolePath: "/run/qemu-runner/console.sock"}
-	o := newTestOrch(t, root, dep, &recordingLinker{})
-
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
-
-	sess, err := o.Shell(context.Background(), "demo", "plc1")
-	if err != nil {
-		t.Fatalf("Shell() = %v", err)
-	}
-	defer func() { _ = sess.Close() }()
-
-	dep.mu.Lock()
-	defer dep.mu.Unlock()
-	want := []string{"socat", "-", "UNIX-CONNECT:/run/qemu-runner/console.sock"}
-	if len(dep.shellArgv) != 1 || len(dep.shellArgv[0]) != len(want) {
-		t.Fatalf("shellArgv = %v, want %v", dep.shellArgv, want)
-	}
-	for i := range want {
-		if dep.shellArgv[0][i] != want[i] {
-			t.Fatalf("shellArgv = %v, want %v", dep.shellArgv, want)
-		}
-	}
-}
-
 // TestShellNoUsableShell checks a container with none of the candidate
 // shells fails Shell with a clear error, not a session opened against a
 // nonexistent binary.
@@ -2146,52 +2035,7 @@ nodes:
 	}
 }
 
-// TestDisplay checks a vm node's container (its qemu_runner.console probe
-// reports a recorded pty path -- the same vm-node oracle Shell's console
-// path uses) gets a socat bridge onto QEMU's VNC port.
-func TestDisplay(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-id: demo
-signals:
-  - id: s
-nodes:
-  - {name: plc1, image: img}
-`)
-	dep := &recordingDeployer{consolePath: "/run/qemu-runner/console.sock"}
-	o := newTestOrch(t, root, dep, &recordingLinker{})
-
-	if _, err := o.Display(context.Background(), "demo", "plc1"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Display before deploy = %v, want ErrNotRunning", err)
-	}
-
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
-
-	sess, err := o.Display(context.Background(), "demo", "plc1")
-	if err != nil {
-		t.Fatalf("Display() = %v", err)
-	}
-	defer func() { _ = sess.Close() }()
-
-	dep.mu.Lock()
-	defer dep.mu.Unlock()
-	want := []string{"socat", "-", "TCP-CONNECT:127.0.0.1:5900"}
-	if len(dep.shellArgv) != 1 || len(dep.shellArgv[0]) != len(want) {
-		t.Fatalf("shellArgv = %v, want %v", dep.shellArgv, want)
-	}
-	for i := range want {
-		if dep.shellArgv[0][i] != want[i] {
-			t.Fatalf("shellArgv = %v, want %v", dep.shellArgv, want)
-		}
-	}
-}
-
-// TestDisplayNotAVMNode checks an ordinary node (no qemu_runner.console
-// probe to succeed) fails Display with ErrNotAVMNode, since it has no guest
+// TestDisplayNotAVMNode checks an ordinary node fails Display with ErrNotAVMNode, since it has no guest
 // framebuffer to bridge.
 func TestDisplayNotAVMNode(t *testing.T) {
 	root := t.TempDir()
@@ -2215,49 +2059,7 @@ nodes:
 	}
 }
 
-// TestSnapshotAndRestore checks a vm node's container gets a QMP bridge that
-// actually drives savevm/loadvm, and that success/failure and the
-// not-a-vm/not-running/unknown-scenario paths all match Display's.
-func TestSnapshotAndRestore(t *testing.T) {
-	root := t.TempDir()
-	writeScenario(t, root, "demo", `
-id: demo
-signals:
-  - id: s
-nodes:
-  - {name: plc1, image: img}
-`)
-	dep := &recordingDeployer{consolePath: "/run/qemu-runner/console.sock"}
-	o := newTestOrch(t, root, dep, &recordingLinker{})
-
-	if err := o.Snapshot(context.Background(), "demo", "plc1", "episode-1"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Snapshot before deploy = %v, want ErrNotRunning", err)
-	}
-
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
-
-	if err := o.Snapshot(context.Background(), "demo", "plc1", "episode-1"); err != nil {
-		t.Fatalf("Snapshot() = %v", err)
-	}
-	if err := o.RestoreSnapshot(context.Background(), "demo", "plc1", "episode-1"); err != nil {
-		t.Fatalf("RestoreSnapshot() = %v", err)
-	}
-	if got, err := o.ListSnapshots(context.Background(), "demo", "plc1"); err != nil || len(got) != 1 || got[0].Name != "episode-1" {
-		t.Fatalf("ListSnapshots() = %+v, %v, want episode-1", got, err)
-	}
-
-	dep.qmpHumanReply = "Error: No block device supports snapshots"
-	if err := o.Snapshot(context.Background(), "demo", "plc1", "episode-2"); err == nil {
-		t.Fatal("Snapshot() with a failing HMP reply = nil, want an error")
-	}
-}
-
-// TestSnapshotNotAVMNode checks an ordinary node (no qemu_runner.console
-// probe to succeed) fails Snapshot/RestoreSnapshot with ErrNotAVMNode.
+// TestSnapshotNotAVMNode checks an ordinary node fails Snapshot/RestoreSnapshot with ErrNotAVMNode.
 func TestSnapshotNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `

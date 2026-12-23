@@ -115,18 +115,12 @@ func TestCompileVMSpecUncabled(t *testing.T) {
 	node.Interfaces = append([]schema.Interface{{Name: "eth1", Address: "10.0.1.5/24"}, {Name: "eth2"}}, node.Interfaces...)
 	peer := schema.Node{Name: "peer", Interfaces: []schema.Interface{{Name: links[0].B.Iface, Address: "10.0.3.254/24"}}}
 	nodes := []schema.Node{node, peer}
-	for name, tc := range map[string]struct {
-		links    []schema.Link
-		eth3Host string
-	}{
-		"one cable": {links, "10.0.3.253/24"},
-		"no cable":  {nil, "10.0.3.254/24"},
-	} {
+	for name, links := range map[string][]schema.Link{"one cable": links, "no cable": nil} {
 		t.Run(name, func(t *testing.T) {
-			got := compiledVMSpec(t, node, nodes, tc.links).Interfaces
+			got := compiledVMSpec(t, node, nodes, links).Interfaces
 			want := []vmInterface{
 				{Iface: "eth1", Address: "10.0.1.5/24", MAC: schema.DerivedMAC("vm", "eth1"), HostAddress: "10.0.1.254/24", Gateway: "10.0.1.1"},
-				{Iface: "eth3", Address: "10.0.3.5/24", MAC: schema.DerivedMAC("vm", "eth3"), HostAddress: tc.eth3Host},
+				{Iface: "eth3", Address: "10.0.3.5/24", MAC: schema.DerivedMAC("vm", "eth3"), HostAddress: "10.0.3.253/24"},
 			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("interfaces = %+v, want %+v", got, want)
@@ -237,26 +231,36 @@ func TestCompileVMSpecAuthoredMAC(t *testing.T) {
 	}
 }
 
+// TestCompileVMSpecHostAddressAvoidsEveryNode checks the bridge steps over the
+// address of a node it reaches only through a switch.
+func TestCompileVMSpecHostAddressAvoidsEveryNode(t *testing.T) {
+	node, nodes, links := vmTopology("vm", wire{"eth1", "10.0.0.5/24", "sw1", ""})
+	nodes = append(nodes, schema.Node{Name: "plc", Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.0.254/24"}}})
+	if got := compiledVMSpec(t, node, nodes, links).Interfaces[0].HostAddress; got != "10.0.0.253/24" {
+		t.Fatalf("host_address = %q, want .253 (plc holds .254)", got)
+	}
+}
+
 // TestHostAddress checks dnsmasq gets the highest free address of the
 // guest's IPv4 subnet, and that a subnet it cannot use is refused.
 func TestHostAddress(t *testing.T) {
 	cases := []struct {
-		name, guest, peer string
-		avoid             []string
-		want              string
+		name, guest string
+		avoid       []string
+		want        string
 	}{
-		{"top host of the subnet", "10.10.0.5/24", "10.10.0.1/24", nil, "10.10.0.254/24"},
-		{"steps over the peer", "192.168.10.1/24", "192.168.10.254/24", nil, "192.168.10.253/24"},
-		{"an unaddressed peer excludes nothing", "10.10.0.5/24", "", nil, "10.10.0.254/24"},
-		{"steps over avoided addresses", "10.10.0.5/24", "", []string{"10.10.0.254", "10.10.0.253"}, "10.10.0.252/24"},
-		{"malformed guest", "not-a-cidr", "", nil, ""},
-		{"IPv6 guest", "2001:db8::1/64", "", nil, ""},
-		{"subnet too small", "10.0.0.1/31", "", nil, ""},
-		{"no free address", "10.0.0.1/30", "10.0.0.2/30", nil, ""},
+		{"top host of the subnet", "10.10.0.5/24", []string{"10.10.0.1"}, "10.10.0.254/24"},
+		{"steps over avoided addresses", "10.10.0.5/24", []string{"10.10.0.254", "10.10.0.253"}, "10.10.0.252/24"},
+		{"steps over the guest", "10.10.0.254/24", nil, "10.10.0.253/24"},
+		{"unusable entries exclude nothing", "10.10.0.5/24", []string{"", "garbage", "2001:db8::2"}, "10.10.0.254/24"},
+		{"malformed guest", "not-a-cidr", nil, ""},
+		{"IPv6 guest", "2001:db8::1/64", nil, ""},
+		{"subnet too small", "10.0.0.1/31", nil, ""},
+		{"no free address", "10.0.0.1/30", []string{"10.0.0.2"}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := hostAddress(tc.guest, tc.peer, tc.avoid...)
+			got, err := hostAddress(tc.guest, tc.avoid)
 			if tc.want == "" {
 				if err == nil {
 					t.Fatalf("hostAddress = %q, want an error", got)

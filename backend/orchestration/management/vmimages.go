@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -111,12 +110,11 @@ type VMImageInspection struct {
 // read-only bind mount.
 const imagePerm = 0o644
 
-// vmLibrary is the shared vm/ image library: its directory, the largest
-// image it stores and the detections of the images already read.
+// vmLibrary is the shared vm/ image library: its directory and the
+// largest image it stores.
 type vmLibrary struct {
 	dir      string
 	maxBytes int64
-	detected *vmImageCache
 }
 
 // The problems of an image whose content could not be read.
@@ -125,69 +123,6 @@ const (
 	problemNotRegular = "It is not a regular file: replace it with the image itself."
 	problemUnreadable = "Heracles cannot read this file: give the user that runs the server read permission on it."
 )
-
-// vmImageCache remembers each image's detection by name, valid while the
-// file keeps its size and modification time, so a listing opens only the
-// images that changed. It lives in memory for the process's life.
-type vmImageCache struct {
-	mu      sync.Mutex
-	entries map[string]vmImageDetection
-}
-
-// vmImageDetection is one image's detection and the file state it was read
-// from.
-type vmImageDetection struct {
-	size     int64
-	modified time.Time
-	info     vmimage.Info
-}
-
-// newVMImageCache returns an empty cache.
-func newVMImageCache() *vmImageCache {
-	return &vmImageCache{entries: map[string]vmImageDetection{}}
-}
-
-// get returns the detection of image name read at that size and
-// modification time; an entry read from another state is dropped.
-func (c *vmImageCache) get(name string, size int64, modified time.Time) (vmimage.Info, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.entries[name]
-	if !ok {
-		return vmimage.Info{}, false
-	}
-	if e.size != size || !e.modified.Equal(modified) {
-		delete(c.entries, name)
-		return vmimage.Info{}, false
-	}
-	return cloneInfo(e.info), true
-}
-
-// put records the detection of image name read at that size and
-// modification time.
-func (c *vmImageCache) put(name string, size int64, modified time.Time, info vmimage.Info) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.entries[name] = vmImageDetection{size: size, modified: modified, info: cloneInfo(info)}
-}
-
-// retain drops the entry of every image not in listed.
-func (c *vmImageCache) retain(listed []VMImage) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for name := range c.entries {
-		if !slices.ContainsFunc(listed, func(img VMImage) bool { return img.Name == name }) {
-			delete(c.entries, name)
-		}
-	}
-}
-
-// cloneInfo copies info with its own roles, so a caller never shares the
-// cache's slice.
-func cloneInfo(info vmimage.Info) vmimage.Info {
-	info.UsableAs = slices.Clone(info.UsableAs)
-	return info
-}
 
 // ListVMImages returns every disk image in the shared vm/ library with what
 // it is, what it can be used as and the node types and scenarios that use
@@ -339,8 +274,7 @@ func (o *Library) NodeVMImage(ctx context.Context, srcDir, name string) (VMImage
 		return VMImage{}, err
 	}
 	if strings.HasPrefix(name, deployment.VMFilesPrefix) {
-		// A scenario's own file is read each time: no listing ever drops its entry
-		return vmLibrary{dir: srcDir, detected: newVMImageCache()}.one(ctx, name)
+		return vmLibrary{dir: srcDir}.one(ctx, name)
 	}
 	return o.vmImages().one(ctx, name)
 }
@@ -356,7 +290,7 @@ func (o *Library) DeleteVMImage(ctx context.Context, name string) error {
 
 // vmImages returns the vm/ library the configuration names.
 func (o *Library) vmImages() vmLibrary {
-	return vmLibrary{dir: o.cfg.Paths.VMDir, maxBytes: o.cfg.Management.VMImageMaxBytes, detected: o.vmDetected}
+	return vmLibrary{dir: o.cfg.Paths.VMDir, maxBytes: o.cfg.Management.VMImageMaxBytes}
 }
 
 // list returns every image directly under the library, sorted by name, with
@@ -391,16 +325,13 @@ func (l vmLibrary) list(ctx context.Context) ([]VMImage, error) {
 		img.Info, img.Unreadable = l.inspect(ctx, root, e.Name(), info)
 		images = append(images, img)
 	}
-	l.detected.retain(images)
 	slices.SortFunc(images, func(a, b VMImage) int { return strings.Compare(a.Name, b.Name) })
 	return images, nil
 }
 
-// inspect returns what the image at name under root is, from the cache
-// while its file is unchanged and from its header otherwise; info is the
-// file's own state, a link's when it is one. The second result is true when
-// the file could not be read; that outcome is not cached, since fixing a
-// permission changes neither size nor time.
+// inspect returns what the header of the image at name under root says it is;
+// info is the file's own state, a link's when it is one. The second result is
+// true when the file could not be read.
 func (l vmLibrary) inspect(ctx context.Context, root *os.Root, name string, info fs.FileInfo) (vmimage.Info, bool) {
 	// A link is judged by the file it leads to, which must stay in the library
 	if info.Mode()&fs.ModeSymlink != 0 {
@@ -414,18 +345,13 @@ func (l vmLibrary) inspect(ctx context.Context, root *os.Root, name string, info
 	if !info.Mode().IsRegular() {
 		return unreadableImage(problemNotRegular), true
 	}
-	if cached, ok := l.detected.get(name, info.Size(), info.ModTime()); ok {
-		return cached, false
-	}
 	logging.Trace(ctx, nil, "read vm image header", "dir", l.dir, "name", name)
 	header, err := readImageHeader(root, name)
 	if err != nil {
 		logging.FromContext(ctx, nil).Debug("vm image not readable", "name", name, "error", err)
 		return unreadableImage(problemUnreadable), true
 	}
-	detected := vmimage.Detect(header)
-	l.detected.put(name, info.Size(), info.ModTime(), detected)
-	return detected, false
+	return vmimage.Detect(header), false
 }
 
 // one returns what the image at name under the library is, as a listing

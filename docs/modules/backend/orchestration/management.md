@@ -44,7 +44,6 @@ classDiagram
     class vmLibrary {
         -dir string
         -maxBytes int64
-        -detected vmImageCache
         +list(ctx) VMImage[]
         +checkNew(ctx, name)
         +storeStaged(ctx, path, name)
@@ -86,12 +85,6 @@ classDiagram
         +Info vmimage.Info
         +Unreadable bool
     }
-    class vmImageCache {
-        -entries map name to detection
-        +get(name, size, modified) Info, bool
-        +put(name, size, modified, info)
-        +retain(listed)
-    }
     class VMImageUser {
         +Kind VMImageUserKind
         +ID string
@@ -101,7 +94,6 @@ classDiagram
     VMImage *-- VMImageUser
     Library ..> DiskProbe
     Library ..> KVMProbe
-    Library *-- vmImageCache
     Management <|.. Library
     Library *-- uploads
     uploads o-- "0..max_upload_sessions" uploadSession
@@ -117,8 +109,7 @@ classDiagram
 | `Library` | Holds the configuration, the shared source coordinator, the upload registry, the tutorial catalog and the node-type watcher started on first use. |
 | `uploads`, `uploadSession` | The in-memory registry of open upload sessions under the `[management]` limits; a session is one staged file and the bytes received so far. |
 | `UploadKind` | What a session's payload becomes on commit: a scenario import or a VM image. |
-| `vmLibrary` | The `vm/` image library: its directory, the largest image it stores and the cache of what its images are. |
-| `vmImageCache` | What each image is, by name, valid while the file keeps its size and modification time. In memory, guarded by a mutex, owned by the `Library`. |
+| `vmLibrary` | The `vm/` image library: its directory and the largest image it stores. |
 | `VMImageListing` | What `ListVMImages` returns: the images, the library's folder as configured, the size and free space of its filesystem, the upload size limit and whether the host can run vm nodes under KVM. |
 | `VMImage` | One image of the library: file name, size, modification time, its users, what its first bytes say (the embedded [`vmimage.Info`](../domain/vmimage.md): format, roles, problem, fix) and whether it could not be read. |
 | `VMImageInspection` | What `InspectVMImage` returns for a file not uploaded yet: the `vmimage.Info` of its first bytes, and for its name the problem `BeginUpload` would refuse it with (empty when the name is valid and free) and whether that problem is a taken name. |
@@ -240,18 +231,12 @@ flowchart TD
     C -- yes --> D
     B -- no --> D{regular file?}
     D -- no --> U2[unreadable: not a regular file]
-    D -- yes --> E{cached at this size and time?}
-    E -- yes --> R[cached Info]
-    E -- no --> F[open under the root, read up to 64 KiB]
+    D -- yes --> F[open under the root, read up to 64 KiB]
     F -- error --> U3[unreadable: cannot read]
     F --> G[vmimage.Detect]
-    G --> H[cache by name, size, time]
-    H --> R
 ```
 
 A file the backend cannot judge never fails the listing. A link that dangles or leaves `vm_dir`, a pipe or another special file, and a file this process may not open are listed with `Unreadable` set, the format `Unknown` and a sentence saying what to do; an empty file and a header cut short come back from `Detect` as `Unknown` with their own sentence. A directory is still not an image.
-
-The cache keeps one detection per image name with the size and modification time it was read at. A later listing reuses it without opening the file; an image whose size or time changed is read again, and one that left the directory loses its entry at the end of the listing. An unreadable outcome is not cached, because fixing a permission changes neither size nor time. A link is keyed by its target's size and time. The cache has no configuration key and is lost at restart. A file rewritten in place with the same size within the filesystem's time resolution keeps its old answer until its time moves.
 
 The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the judgment of the `kvm` readiness check on the KVM device, without the tun device. It runs on every listing and is not cached: it opens `/dev/kvm`, checks the API version and creates and drops an empty VM, or reads the CPU flags and the module list when the device cannot be opened.
 
@@ -261,7 +246,7 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 
 ### The image files of a scenario's vm nodes
 
-`NodeVMImage(srcDir, name)` answers the orchestrator's check before a deploy ([orchestration](../orchestration.md), "Check before deploy"): what is the file a vm node names as `disk` or `usb_image`. A name under `files/` (`deployment.VMFilesPrefix`) is looked up under `srcDir`, the scenario's `src/` or a deploy's snapshot of it; any other name in the library. The file is opened as the listing opens it, through an `os.Root` on that folder, and only its first 64 KiB are read; a library image's detection comes from and goes to the listing's cache, while a scenario's own file is read on each call. A name with no file behind it is `ErrVMImageNotFound` (a library folder that does not exist holds no image). A directory, a link or a path that leaves the folder, and a file the server may not read come back `Unreadable` with the listing's sentences, never as an error.
+`NodeVMImage(srcDir, name)` answers the orchestrator's check before a deploy ([orchestration](../orchestration.md), "Check before deploy"): what is the file a vm node names as `disk` or `usb_image`. A name under `files/` (`deployment.VMFilesPrefix`) is looked up under `srcDir`, the scenario's `src/` or a deploy's snapshot of it; any other name in the library. The file is opened as the listing opens it, through an `os.Root` on that folder, and only its first 64 KiB are read. A name with no file behind it is `ErrVMImageNotFound` (a library folder that does not exist holds no image). A directory, a link or a path that leaves the folder, and a file the server may not read come back `Unreadable` with the listing's sentences, never as an error.
 
 ### OpenPLC variables and the protocol library
 
@@ -282,13 +267,12 @@ The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the
 - A VM image name is a bare file name not starting with `.`; a directory under `vm_dir` is never listed or deleted as an image.
 - The listing reads at most `vmimage.HeaderBytes` of an image, only through the `os.Root` of `vm_dir`: a link out of the library is never followed, and a special file is never opened for reading.
 - An image that cannot be read or judged is one `Unreadable` or `Unknown` entry; the other images are listed normally.
-- The detection cache is safe under concurrent listings and holds no entry for an image that is not listed.
 - At most `max_upload_sessions` sessions are open; a session's staged file is removed on commit, abort or expiry.
 - A failed chunk write is rolled back so the client can retry the same offset; a failed rollback is joined to the returned error.
 - A missing scenario fails with `fs.ErrNotExist`, and a file path leaving `src/files/`, lexically or through a symlink, with `ErrScenarioFileUnsafe`, which `api` reports as an invalid argument.
 
 ## Tests
 
-Tier 2 next to the sources, against a real `Library` over temporary directories with a real coordinator and repository and fake collaborators: one file per area (`management_test.go`, `duplicate_test.go` for duplicates and node-type rendering, `uploads_test.go` with an injected clock, `vmimages_test.go` (with the detection of each kind of file a library can hold, the cache and concurrent listings under the race detector), `protocoltypes_test.go`, `library_test.go`, `openplc_test.go`, `tutorials_test.go`), and `consistency_test.go` for revisions, stale writers, exports during writes and cancelled contexts, and `watch_test.go` for node ids through a save, a rename and a duplicate, and for `WatchScenario` over real writes and a delete. `tutorials_test.go` drives the tutorial surface over a fixture catalog, and loads the repository's `tutorials/` against the real `nodes/` library, requiring at least one chapter, every image a chapter cites served by `TutorialChapterImages` and every template it embeds loadable. The wire boundary is tested in `api`.
+Tier 2 next to the sources, against a real `Library` over temporary directories with a real coordinator and repository and fake collaborators: one file per area (`management_test.go`, `duplicate_test.go` for duplicates and node-type rendering, `uploads_test.go` with an injected clock, `vmimages_test.go` (with the detection of each kind of file a library can hold, and concurrent listings), `protocoltypes_test.go`, `library_test.go`, `openplc_test.go`, `tutorials_test.go`), and `consistency_test.go` for revisions, stale writers, exports during writes and cancelled contexts, and `watch_test.go` for node ids through a save, a rename and a duplicate, and for `WatchScenario` over real writes and a delete. `tutorials_test.go` drives the tutorial surface over a fixture catalog, and loads the repository's `tutorials/` against the real `nodes/` library, requiring at least one chapter, every image a chapter cites served by `TutorialChapterImages` and every template it embeds loadable. The wire boundary is tested in `api`.
 
-`vminspect_test.go` covers `InspectVMImage` (the verdict equals the header's detection, the name's problem is word for word `BeginUpload`'s error, the 64 KiB limit, nothing written) and `NodeVMImage` (library and `files/` names, missing files, a directory, links out of the folder, a file without permission, and the listing's cache).
+`vminspect_test.go` covers `InspectVMImage` (the verdict equals the header's detection, the name's problem is word for word `BeginUpload`'s error, the 64 KiB limit, nothing written) and `NodeVMImage` (library and `files/` names, missing files, a directory, links out of the folder and a file without permission).

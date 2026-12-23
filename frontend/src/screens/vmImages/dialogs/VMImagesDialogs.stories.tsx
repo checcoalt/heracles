@@ -114,7 +114,7 @@ export const DeleteUnused: Story = {
   render: () => <DeleteImageDialog open onClose={noop} image={image('pfsense-2.7.qcow2')} onConfirm={noop} />,
 };
 
-/** The fix while the backend cannot convert: the command to run on the host. */
+/** The fix: the command to run on the host. */
 export const FixCommand: Story = {
   render: () => <FixDialog open onClose={noop} image={image('opnsense-24.7.vmdk')} folder="~/.heracles/vm" />,
 };
@@ -123,18 +123,5 @@ export const FixCommand: Story = {
 export const FixDecompress: Story = {
   render: () => (
     <FixDialog open onClose={noop} image={image('mikrotik-chr-7.15.img.xz')} folder="~/.heracles/vm" />
-  ),
-};
-
-/** With ConvertVMImage: what Convert writes, and the button. */
-export const ConvertConfirm: Story = {
-  render: () => (
-    <FixDialog
-      open
-      onClose={noop}
-      image={image('kali-overlay.qcow2')}
-      folder="~/.heracles/vm"
-      onConvert={noop}
-    />
   ),
 };

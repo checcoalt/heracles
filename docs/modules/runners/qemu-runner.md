@@ -6,8 +6,8 @@
 container, and the `heracles/qemu-runner` image that carries it. It is guest-side Python: the
 backend never imports it. [`domain/deployment`](../backend/domain/deployment.md) builds the
 image, writes the node's VM spec, mounts it with the disk, and starts the container with the
-launcher as its main process; it later runs two short commands of this package inside the
-container, the readiness probe and the console lookup. The launcher drives `ip`, `dnsmasq` and
+launcher as its main process; it later runs this package's readiness probe inside the
+container. The launcher drives `ip`, `dnsmasq` and
 QEMU as subprocesses, the sanctioned exception to the no-CLI-wrapper rule: none of them has a
 Python API. It uses only the Python standard library.
 
@@ -66,18 +66,17 @@ kernel command line printable ASCII. No spec value can therefore add an option t
 flowchart TD
     A["load the spec"] -->|invalid| X1["ERROR line, exit 1"]
     A --> B["stop signals end the launcher"]
-    B --> C["clear the previous boot's lease and console record"]
+    B --> C["clear the previous boot's lease and console socket"]
     C --> D["wait for every scenario interface"]
     D -->|"30 s without it"| X2["ERROR line, exit 1"]
     D --> E["bridge vmbr i: interface plus tap vmtap i, bridge address"]
-    E --> F["UEFI vars copy, /dev/kvm to the qemu user"]
+    E --> F["/dev/kvm to the qemu user"]
     F --> G["start dnsmasq"]
     G --> H["drop to the qemu user, start QEMU"]
     H --> I["log QEMU output, wait for the console pty"]
     I -->|"no pty in 10 s, or a stop signal"| X3["terminate QEMU, exit"]
     I --> J["open and serve the console, forward stop signals to QEMU"]
-    J --> K["publish the console record"]
-    K --> L["wait for QEMU, exit with its status"]
+    J --> L["wait for QEMU, exit with its status"]
 ```
 
 The container starts before the backend puts the scenario's interfaces into it, so the launcher waits
@@ -143,11 +142,9 @@ fatal: the backend stops polling and reports the probe's output.
 ```mermaid
 sequenceDiagram
     participant S as backend session
-    participant L as python -m qemu_runner.console
     participant C as console socket
     participant Q as QEMU serial pty
-    S->>L: docker exec
-    L-->>S: socket path, exit 0
+    S->>C: docker exec test -S, is it served yet?
     S->>C: docker exec socat onto the socket
     Q-->>C: guest output, to every client and to stdout
     C->>Q: client input
@@ -156,8 +153,7 @@ sequenceDiagram
 A pty hands each byte to one reader only, so one launcher thread owns the serial pty, mirrors it
 to the container's stdout, and broadcasts it over `/run/qemu-runner/console.sock` to at most 8
 clients; a client that cannot take a chunk at once is dropped rather than stalling the others.
-The lookup exits 0 only once the socket is listening, which is also how the backend tells a vm
-node's container apart. QEMU itself serves VNC on the container's loopback (`127.0.0.1:5900`) and
+Until the socket exists, the backend opens a shell in the launcher's container instead. QEMU itself serves VNC on the container's loopback (`127.0.0.1:5900`) and
 QMP on `/run/qemu-runner/qmp.sock`; the backend bridges onto both with `socat` in the same way.
 The QMP client and the `savevm` and `loadvm` checkpoints are described in
 [`domain/deployment/qmp`](../backend/domain/deployment/qmp.md).
@@ -182,29 +178,28 @@ The spec validation refuses an unknown value, a missing trait, `kernel_args` or 
 kernel boot, `sata` with one, an `initrd` that is not an absolute path, a `cpu_model` that is not a model name followed by `+flag`, `-flag` or
 `key=value` properties (or is `help`), and a kernel command line that is not printable ASCII of
 at most 2048 characters. The old guest `kind` maps to traits in the backend, and the argv of each
-old kind is unchanged byte for byte: `tests/legacy_kind_argv.json` holds the argv rendered
-before the traits and `test_qemu_argv_of_each_legacy_kind_is_unchanged` checks it.
+old kind is unchanged but for the UEFI store's overlay: `tests/legacy_kind_argv.json` holds each argv and `test_qemu_argv_of_each_legacy_kind_is_unchanged` checks it.
 
 Every guest also gets `-nodefaults` (no device the launcher did not add), QEMU's seccomp sandbox
 (no spawning, no privilege changes, no obsolete or resource-control syscalls), one NIC per
 interface on its tap with the spec's MAC (`e1000` or `virtio-net-pci`), `virtio-rng-pci`, the
-serial console on a pty, VNC and QMP. UEFI guests boot from the OVMF code image and a per-boot
-copy of the variable store. The disk and the optional raw USB image are opened with
-`snapshot=on`: guest writes go to an ephemeral overlay and the files are never modified.
+serial console on a pty, VNC and QMP. UEFI guests boot from the OVMF code image. Its variable
+store, the disk and the optional raw USB image are opened with `snapshot=on`: guest writes go to an
+ephemeral qcow2 overlay, which `savevm` needs, and the files are never modified.
 
 ## Boundaries
 
 ```mermaid
 flowchart LR
     subgraph host["backend"]
-        DEP["domain/deployment: image, spec, mounts, readiness, lookups"]
+        DEP["domain/deployment: image, spec, mounts, readiness"]
         SES["orchestration/session: console, display, QMP"]
     end
     subgraph ctr["vm node's container"]
         LA["launcher"]
         DN["dnsmasq"]
         QE["QEMU, as qemu"]
-        PR["ready and console commands"]
+        PR["ready command"]
     end
     DEP -->|"spec.json, disk, devices, caps"| LA
     LA --> DN
@@ -222,16 +217,15 @@ flowchart LR
   `/vm/initrd/<name>`, all mounted read-only; the devices `/dev/kvm` and `/dev/net/tun`; the
   capabilities `NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE`, `SETUID`, `SETGID` and `CHOWN`.
 - **Container state.** The bridges and taps, the mode and owner of `/dev/kvm`, and
-  `/run/qemu-runner/`: the lease file, the console socket and its record, the QMP socket and the
-  UEFI variable store. A restarted container keeps its filesystem, so the launcher clears the
-  previous lease and console record before anything else.
+  `/run/qemu-runner/`: the lease file, the console socket and the QMP socket. A restarted container keeps its filesystem, so the launcher clears the
+  previous lease and console socket before anything else.
 - **Output.** The launcher's own lines and QEMU's go to stderr in the format of
   [CLI output](../../cli-output.md#console-log), colored only on a terminal without `NO_COLOR`;
   the guest's serial console goes to stdout as it is.
 - **The image.** `debian:bookworm-slim` with free-threaded CPython 3.14t from
   python-build-standalone (picked by `uname -m`, x86_64 or aarch64, and checked by sha256),
-  `qemu-system-x86`, `dnsmasq`, `iproute2`, `ovmf` and `socat` from Debian, the package installed
-  by `uv` from `uv.lock` (no runtime dependency), and the `qemu` user (uid 1000). Every build
+  `qemu-system-x86`, `dnsmasq`, `iproute2`, `ovmf` and `socat` from Debian, the package's
+  source on `PYTHONPATH` (it has no dependency to install), and the `qemu` user (uid 1000). Every build
   input is an ARG of the `Dockerfile` with a pinned default; Debian packages are not pinned, since
   the base image digest fixes the release and apt's signatures their integrity. The build fails if
   the launcher's modules turn the GIL on, and the `booting vm` line reports `gil_enabled`, next
@@ -244,7 +238,7 @@ flowchart LR
 
 - QEMU never runs as root, and the launcher holds no capability once QEMU starts.
 - No spec value reaches a command line unvalidated; the disk and USB image are never written.
-- The console record exists only while its socket listens, and never survives into a new boot.
+- The console socket never survives into a new boot.
 - A stop signal always ends the container promptly: before the console is served it ends the
   launcher (terminating QEMU), after it it reaches QEMU.
 - Exit codes: 2 for wrong arguments, 1 when the spec cannot be loaded or the guest cannot start

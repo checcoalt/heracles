@@ -352,12 +352,22 @@ interface FromBody {
   fromBody: (body: unknown) => Answer;
 }
 
+/** A call the app makes in binary: gets the message's bytes, and answers an empty message. */
+interface FromBytes {
+  fromBytes: (body: Uint8Array) => void;
+}
+
 /** An answer, or how to build one from the request. */
-type Stub = Answer | FromBody;
+type Stub = Answer | FromBody | FromBytes;
 
 /** Whether a stub builds its answer from the request. */
 function fromBody(stub: Stub): stub is FromBody {
   return typeof (stub as Partial<FromBody>).fromBody === 'function';
+}
+
+/** Whether a stub reads the request's bytes. */
+function fromBytes(stub: Stub): stub is FromBytes {
+  return typeof (stub as Partial<FromBytes>).fromBytes === 'function';
 }
 
 export async function standInBackend(page: Page, overrides: Record<string, Stub> = {}): Promise<void> {
@@ -366,6 +376,11 @@ export async function standInBackend(page: Page, overrides: Record<string, Stub>
     const key = /heracles\.v1\.([A-Za-z]+\/[A-Za-z]+)/.exec(route.request().url())?.[1] ?? '';
     const unknown: Answer = { status: 501, error: { code: 'unimplemented', message: `no stub for ${key}` } };
     const stub = answers[key] ?? unknown;
+    if (fromBytes(stub)) {
+      stub.fromBytes(route.request().postDataBuffer() ?? new Uint8Array());
+      await route.fulfill({ status: 200, contentType: 'application/proto', body: '' });
+      return;
+    }
     await answer(route, fromBody(stub) ? stub.fromBody(route.request().postDataJSON() as unknown) : stub);
   });
 }

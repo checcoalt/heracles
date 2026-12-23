@@ -5,7 +5,7 @@ function shellWord(s: string): string {
   return /^[\w.+-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The command a user can run in the VM images folder until Heracles converts by itself. */
+/** The command that makes a file usable, run in the VM images folder. */
 export function convertCommand(file: string, format: ImageFormat): string {
   const name = shellWord(file);
   const out = shellWord(file.replace(/\.[^.]*$/, '') + '.qcow2');

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"heracles/backend/domain/deployment/qmp"
+	"heracles/backend/schema"
 )
 
 // qmpGuest is a QMP server answering on an exec session: the greeting, an
@@ -61,6 +62,14 @@ func (g *qmpGuest) commandLines() []string {
 	return slices.Clone(g.lines)
 }
 
+// guestSession is deployedSession with plc1 a vm.
+func guestSession(t *testing.T, dep *recordingDeployer) *Session {
+	t.Helper()
+	s, _ := deployedSession(t, dep, &recordingLinker{})
+	s.sc.Nodes[0].Runtime = schema.RuntimeVM
+	return s
+}
+
 // TestSnapshotAndRestore checks a checkpoint is saved and loaded through
 // QMP's savevm and loadvm, that QEMU's complaint fails the call, and that a
 // node with no guest is ErrNotAVMNode.
@@ -82,8 +91,11 @@ func TestSnapshotAndRestore(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			guest := &qmpGuest{humanReply: tc.reply}
-			dep := &recordingDeployer{guest: guest.serve, notVM: tc.notVM}
-			s, _ := deployedSession(t, dep, &recordingLinker{})
+			dep := &recordingDeployer{guest: guest.serve}
+			s := guestSession(t, dep)
+			if tc.notVM {
+				s, _ = deployedSession(t, dep, &recordingLinker{})
+			}
 
 			err := tc.call(s)
 			switch {
@@ -122,7 +134,7 @@ func TestListSnapshots(t *testing.T) {
 		"snapshots": []any{snapshot("old", 100), snapshot("new", 200)},
 	}}}}}
 	dep := &recordingDeployer{guest: guest.serve}
-	s, _ := deployedSession(t, dep, &recordingLinker{})
+	s := guestSession(t, dep)
 
 	got, err := s.ListSnapshots(t.Context(), "plc1")
 	want := []SnapshotInfo{
@@ -140,8 +152,7 @@ func TestListSnapshots(t *testing.T) {
 	}
 	dep.mu.Unlock()
 
-	notVM := &recordingDeployer{notVM: true}
-	s, _ = deployedSession(t, notVM, &recordingLinker{})
+	s, _ = deployedSession(t, &recordingDeployer{}, &recordingLinker{})
 	if _, err := s.ListSnapshots(t.Context(), "plc1"); !errors.Is(err, ErrNotAVMNode) {
 		t.Fatalf("ListSnapshots on a non-vm node = %v, want ErrNotAVMNode", err)
 	}
@@ -159,7 +170,7 @@ func TestSnapshotGivesUpWhenItsContextEnds(t *testing.T) {
 	for name, op := range ops {
 		t.Run(name, func(t *testing.T) {
 			dep := &recordingDeployer{}
-			s, _ := deployedSession(t, dep, &recordingLinker{})
+			s := guestSession(t, dep)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 			defer cancel()
 
@@ -206,7 +217,7 @@ func TestQMPFailsAtOnceOnAPermanentBridgeError(t *testing.T) {
 					_ = c.Close()
 				}
 			}}
-			s, _ := deployedSession(t, dep, &recordingLinker{})
+			s := guestSession(t, dep)
 			s.vmMonitorTimeout = time.Minute
 
 			err := s.Snapshot(t.Context(), "plc1", "cp1")
@@ -261,7 +272,7 @@ func TestQMPWaitsForTheVMMonitor(t *testing.T) {
 		for name, op := range ops {
 			t.Run(tc.name+"/"+name, func(t *testing.T) {
 				dep := &recordingDeployer{guest: bootingGuest(tc.refusals, &qmpGuest{})}
-				s, _ := deployedSession(t, dep, &recordingLinker{})
+				s := guestSession(t, dep)
 				s.vmMonitorTimeout = 300 * time.Millisecond
 
 				err := op(s)
@@ -293,7 +304,7 @@ func TestQMPWaitsForTheVMMonitor(t *testing.T) {
 // error, not ErrVMNotReady.
 func TestQMPRetryEndsWithItsContext(t *testing.T) {
 	dep := &recordingDeployer{guest: bootingGuest(1<<30, &qmpGuest{})}
-	s, _ := deployedSession(t, dep, &recordingLinker{})
+	s := guestSession(t, dep)
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 
@@ -312,7 +323,7 @@ func TestQMPRetryEndsWithItsContext(t *testing.T) {
 // the greeting wait with ErrVMMonitorBusy and closes its stream.
 func TestQMPHeldMonitorFailsAfterTheGreetingWait(t *testing.T) {
 	dep := &recordingDeployer{}
-	s, _ := deployedSession(t, dep, &recordingLinker{})
+	s := guestSession(t, dep)
 	s.qmpGreetingTimeout = 50 * time.Millisecond
 
 	err := s.Snapshot(t.Context(), "plc1", "cp1")
@@ -353,7 +364,7 @@ func TestQMPCallIsBounded(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	dep := &recordingDeployer{guest: stuckGuest(release)}
-	s, _ := deployedSession(t, dep, &recordingLinker{})
+	s := guestSession(t, dep)
 	s.qmpCallLimit = 100 * time.Millisecond
 
 	err := s.Snapshot(t.Context(), "plc1", "cp1")
@@ -374,7 +385,7 @@ func TestQMPCallIsBounded(t *testing.T) {
 func TestQMPCallsTakeTurnsPerNode(t *testing.T) {
 	release := make(chan struct{})
 	dep := &recordingDeployer{guest: stuckGuest(release)}
-	s, _ := deployedSession(t, dep, &recordingLinker{})
+	s := guestSession(t, dep)
 	streams := func() int {
 		dep.mu.Lock()
 		defer dep.mu.Unlock()
@@ -418,33 +429,39 @@ func TestQMPCallsTakeTurnsPerNode(t *testing.T) {
 func TestShellAndDisplay(t *testing.T) {
 	cases := []struct {
 		name     string
+		vm       bool
 		dep      *recordingDeployer
 		call     func(*Session) (ShellSession, error)
 		wantArgv []string
 		wantErr  error
 	}{
-		{"shell into a container", &recordingDeployer{notVM: true},
+		{"shell into a container", false, &recordingDeployer{},
 			func(s *Session) (ShellSession, error) { return s.Shell(t.Context(), "plc1") }, []string{"/bin/bash"}, nil},
-		{"shell onto a guest console", &recordingDeployer{console: "/run/qemu-runner/console.sock"},
+		{"shell onto a guest console", true, &recordingDeployer{console: true},
 			func(s *Session) (ShellSession, error) { return s.Shell(t.Context(), "plc1") },
 			[]string{"socat", "-", "UNIX-CONNECT:/run/qemu-runner/console.sock"}, nil},
-		{"no shell in the container", &recordingDeployer{notVM: true, noShell: true},
+		{"shell beside a guest still booting", true, &recordingDeployer{},
+			func(s *Session) (ShellSession, error) { return s.Shell(t.Context(), "plc1") }, []string{"/bin/bash"}, nil},
+		{"no shell in the container", false, &recordingDeployer{noShell: true},
 			func(s *Session) (ShellSession, error) { return s.Shell(t.Context(), "plc1") }, nil, errors.New("")},
-		{"display of a guest", &recordingDeployer{},
+		{"display of a guest", true, &recordingDeployer{},
 			func(s *Session) (ShellSession, error) { return s.Display(t.Context(), "plc1") },
 			[]string{"socat", "-", "TCP-CONNECT:127.0.0.1:5900"}, nil},
-		{"display of a container", &recordingDeployer{notVM: true},
+		{"display of a container", false, &recordingDeployer{},
 			func(s *Session) (ShellSession, error) { return s.Display(t.Context(), "plc1") }, nil, ErrNotAVMNode},
-		{"shell of an unknown node", &recordingDeployer{},
+		{"shell of an unknown node", true, &recordingDeployer{},
 			func(s *Session) (ShellSession, error) { return s.Shell(t.Context(), "ghost") }, nil, ErrNodeNotFound},
-		{"display of an unknown node", &recordingDeployer{},
+		{"display of an unknown node", true, &recordingDeployer{},
 			func(s *Session) (ShellSession, error) { return s.Display(t.Context(), "ghost") }, nil, ErrNodeNotFound},
-		{"exec session refused", &recordingDeployer{notVM: true, openShellErr: errors.New("exec boom")},
+		{"exec session refused", false, &recordingDeployer{openShellErr: errors.New("exec boom")},
 			func(s *Session) (ShellSession, error) { return s.Shell(t.Context(), "plc1") }, nil, errors.New("")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := deployedSession(t, tc.dep, &recordingLinker{})
+			if tc.vm {
+				s = guestSession(t, tc.dep)
+			}
 			sess, err := tc.call(s)
 			if tc.wantErr != nil {
 				if err == nil || (tc.wantErr.Error() != "" && !errors.Is(err, tc.wantErr)) {
@@ -471,7 +488,7 @@ func TestShellAndDisplay(t *testing.T) {
 // failures and unknown nodes are errors.
 func TestLogs(t *testing.T) {
 	dep := &recordingDeployer{}
-	s, _ := deployedSession(t, dep, &recordingLinker{})
+	s := guestSession(t, dep)
 
 	rc, err := s.Logs(t.Context(), "plc1", false, 10)
 	if err != nil {

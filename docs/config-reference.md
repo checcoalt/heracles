@@ -151,7 +151,7 @@ Overrides of the build arguments of each framework image Heracles builds, one ta
 | `frr` | `FRR_BASE_IMAGE`, `FRR_VERSION`, `FRR_COMMIT` |
 | `openplc` | `OPENPLC_RUNTIME`, `UV_IMAGE`, `DEBIAN_IMAGE`, `OPENPLC_EDITOR_VERSION`, `OPENPLC_EDITOR_SHA256`, `LIBIEC61850_VERSION`, `LIBIEC61850_COMMIT`, `MBEDTLS_VERSION`, `MBEDTLS_COMMIT` |
 | `runner` | `UV_IMAGE`, `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64`, `SWIG_VERSION`, `SWIG_SHA256_X86_64`, `SWIG_SHA256_AARCH64`, `CMAKE_VERSION`, `CMAKE_SHA256_X86_64`, `CMAKE_SHA256_AARCH64`, `LIBIEC61850_VERSION`, `LIBIEC61850_COMMIT`, `MBEDTLS_VERSION`, `MBEDTLS_COMMIT` |
-| `qemu` | `UV_IMAGE`, `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64` |
+| `qemu` | `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64` |
 
 - **Names** match `^[A-Z][A-Z0-9_]*$`; **values** are non-empty and on one line. A name the image's Dockerfile does not declare is refused by `PutConfig` and fails the deploy that builds the image, naming the `ARG`s it does declare.
 - **Reading them.** `GetConfig` lists, per image, every `ARG` with its Dockerfile default, its effective value and whether it is overridden.

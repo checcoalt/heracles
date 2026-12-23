@@ -4,10 +4,6 @@ The launcher opens the console (``open_console``) and serves it on a thread
 (``serve``): every byte the guest writes goes to the launcher's stdout and to
 every connected client, and every client's input goes to the guest. A pty hands
 each byte to only one reader, so this module is the only one.
-
-Run as ``python -m qemu_runner.console``, it is the lookup the backend's
-``deployment.FindConsole`` executes: it prints the socket path and exits 0 once
-the console is served, and exits 1 otherwise.
 """
 
 from __future__ import annotations
@@ -23,10 +19,9 @@ import tty
 
 from qemu_runner.log import LOGGER_NAME, fields
 
-#: The Unix socket the console is broadcast on.
+#: The Unix socket the console is broadcast on; the backend's deployment.ConsoleServed
+#: looks for it.
 CONSOLE_SOCK_PATH = "/run/qemu-runner/console.sock"
-#: The record holding CONSOLE_SOCK_PATH, written once the socket listens.
-CONSOLE_RECORD_PATH = "/run/qemu-runner/console.path"
 #: Pending connections the socket queues.
 _BACKLOG = 4
 #: Clients served at once; a further connection is closed on accept.
@@ -63,12 +58,6 @@ def open_console(pty_path: str) -> tuple[socket.socket, int]:
         server.close()
         raise OSError(f"cannot open the console on {pty_path!r}: {error}") from error
     return server, pty_fd
-
-
-def publish() -> None:
-    """Record CONSOLE_SOCK_PATH at CONSOLE_RECORD_PATH, for the lookup to print."""
-    with open(CONSOLE_RECORD_PATH, "w", encoding="ascii") as handle:
-        handle.write(CONSOLE_SOCK_PATH + "\n")
 
 
 def serve(server: socket.socket, pty_fd: int) -> None:
@@ -145,20 +134,3 @@ def _broadcast(chunk: bytes, clients: list[socket.socket], lock: threading.Lock)
             clients.remove(conn)
             with contextlib.suppress(OSError):
                 conn.shutdown(socket.SHUT_RDWR)
-
-
-def main() -> int:
-    """Print the served console's socket path and return 0, or return 1 when none is served."""
-    try:
-        with open(CONSOLE_RECORD_PATH, encoding="ascii") as handle:
-            path = handle.read().strip()
-    except OSError:
-        return 1
-    if not path:
-        return 1
-    print(path)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

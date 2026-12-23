@@ -90,11 +90,6 @@ const (
 	notReadyExit = 1
 )
 
-// consoleProbeArgv prints the guest console's socket path once it is
-// served. It succeeds only in a qemu-runner container, which is how a vm
-// node's container is told apart.
-var consoleProbeArgv = []string{"python", "-m", "qemu_runner.console"}
-
 // vmSpec is the JSON spec qemu-runner reads (its spec.py): the disk's mount
 // path, the machine with its launch traits all explicit, and the guest's
 // interfaces with their DHCP reservations.
@@ -216,18 +211,32 @@ func guestInterfaces(node schema.Node) []schema.Interface {
 }
 
 // vmInterfaces returns the guest interfaces of a vm node, cabled or not, each
-// with a free address for dnsmasq. A linked interface without an address, no
+// with an address for dnsmasq that no node of the scenario has. A linked interface without an address, no
 // addressed interface at all, or a gateway on none of their subnets is an
 // error.
 func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dns string) ([]vmInterface, error) {
-	peers, err := linkedPeers(node, nodes, links)
-	if err != nil {
-		return nil, err
+	for _, l := range links {
+		for _, e := range []schema.Endpoint{l.A, l.B} {
+			if e.Node != node.Name {
+				continue
+			}
+			if iface, _ := node.Interface(e.Iface); iface.Address == "" {
+				return nil, fmt.Errorf("vm interface %q needs an address (realised by DHCP)", e.Iface)
+			}
+		}
+	}
+	// dnsmasq answers on the guest's network, so any node's address may be there
+	taken := []string{node.Gateway, dns}
+	for _, n := range nodes {
+		for _, i := range n.Interfaces {
+			ip, _, _ := strings.Cut(i.Address, "/")
+			taken = append(taken, ip)
+		}
 	}
 	var out []vmInterface
 	gatewaySet := false
 	for _, iface := range guestInterfaces(node) {
-		host, err := hostAddress(iface.Address, peers[iface.Name].Address, node.Gateway, dns)
+		host, err := hostAddress(iface.Address, taken)
 		if err != nil {
 			return nil, fmt.Errorf("interface %q: %w", iface.Name, err)
 		}
@@ -251,44 +260,10 @@ func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link, dn
 	return out, nil
 }
 
-// linkedPeers returns, by the name of each linked interface of a vm node, the
-// interface at the other end of its link. A linked interface needs an address
-// of its own: the guest takes it by DHCP.
-func linkedPeers(node schema.Node, nodes []schema.Node, links []schema.Link) (map[string]schema.Interface, error) {
-	byName := make(map[string]schema.Node, len(nodes))
-	for _, n := range nodes {
-		byName[n.Name] = n
-	}
-	peers := map[string]schema.Interface{}
-	for _, l := range links {
-		local, peer, ok := endpointFor(node.Name, l)
-		if !ok {
-			continue
-		}
-		if iface, _ := node.Interface(local.Iface); iface.Address == "" {
-			return nil, fmt.Errorf("vm interface %q needs an address (realised by DHCP)", local.Iface)
-		}
-		peers[local.Iface], _ = byName[peer.Node].Interface(peer.Iface)
-	}
-	return peers, nil
-}
-
-// endpointFor returns the node's own endpoint and its peer on a link, and false
-// when the link does not touch the node.
-func endpointFor(name string, l schema.Link) (local, peer schema.Endpoint, ok bool) {
-	switch name {
-	case l.A.Node:
-		return l.A, l.B, true
-	case l.B.Node:
-		return l.B, l.A, true
-	default:
-		return schema.Endpoint{}, schema.Endpoint{}, false
-	}
-}
-
 // hostAddress picks the highest free address of the guest's IPv4 subnet for
-// dnsmasq, avoiding the guest, its peer and every address in avoid.
-func hostAddress(guest, peer string, avoid ...string) (string, error) {
+// dnsmasq, avoiding the guest and every address in avoid; an entry that is no
+// IPv4 address excludes nothing.
+func hostAddress(guest string, avoid []string) (string, error) {
 	guestIP, subnet, err := net.ParseCIDR(guest)
 	if err != nil {
 		return "", fmt.Errorf("invalid guest address %q: %w", guest, err)
@@ -304,11 +279,7 @@ func hostAddress(guest, peer string, avoid ...string) (string, error) {
 	if hostCount < 4 {
 		return "", fmt.Errorf("subnet %s is too small for a vm dnsmasq address", subnet)
 	}
-	guestHost := binary.BigEndian.Uint32(g)
-	taken := map[uint32]bool{guestHost: true}
-	if peerHost, ok := parseHost(peer); ok {
-		taken[peerHost] = true
-	}
+	taken := map[uint32]bool{binary.BigEndian.Uint32(g): true}
 	for _, a := range avoid {
 		if ip := net.ParseIP(a).To4(); ip != nil {
 			taken[binary.BigEndian.Uint32(ip)] = true
@@ -322,23 +293,6 @@ func hostAddress(guest, peer string, avoid ...string) (string, error) {
 		return fmt.Sprintf("%s/%d", uint32ToIP(candidate), ones), nil
 	}
 	return "", fmt.Errorf("subnet %s has no free address for a vm dnsmasq host", subnet)
-}
-
-// parseHost returns a CIDR address's IPv4 host as a uint32, and false when
-// it is empty or not IPv4.
-func parseHost(cidr string) (uint32, bool) {
-	if cidr == "" {
-		return 0, false
-	}
-	ip, _, err := net.ParseCIDR(cidr)
-	if err != nil {
-		return 0, false
-	}
-	v4 := ip.To4()
-	if v4 == nil {
-		return 0, false
-	}
-	return binary.BigEndian.Uint32(v4), true
 }
 
 // uint32ToIP renders a uint32 as a dotted-quad IPv4 address.

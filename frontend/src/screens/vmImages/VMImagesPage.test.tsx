@@ -52,7 +52,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     expect(titles()).toHaveLength(10);
   });
 
-  it('shows the fix command while the backend cannot convert', async () => {
+  it('shows the command that fixes a file', async () => {
     renderPage();
     await screen.findByRole('list', { name: 'VM images' });
     const row = screen.getByText('opnsense-24.7.vmdk').closest('li');
@@ -64,24 +64,37 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     );
   });
 
-  it('converts on the host when it can, with the row busy meanwhile', async () => {
+  it('keeps the row of a running upload through a refresh, then lists it again', async () => {
     let finish: () => void = () => undefined;
-    const convert = vi.fn(
-      () =>
+    const load = vi.fn(() => Promise.resolve(SAMPLE_LIBRARY));
+    renderPage({
+      load,
+      upload: () =>
         new Promise<void>((r) => {
           finish = r;
         }),
-    );
-    renderPage({ convert });
+    });
     await screen.findByRole('list', { name: 'VM images' });
-    const row = screen.getByText('opnsense-24.7.vmdk').closest('li');
-    if (!row) throw new Error('no row');
-    await userEvent.click(within(row).getByRole('button', { name: 'Convert' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Convert' }));
-    expect(convert).toHaveBeenCalledWith('opnsense-24.7.vmdk', expect.any(Function));
-    expect(within(row).getByRole('status').textContent).toBe('Converting');
+    await userEvent.click(screen.getByRole('button', { name: 'Upload image' }));
+    const dialog = await screen.findByRole('dialog');
+    const input = dialog.querySelector('input[type="file"]');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+    await userEvent.upload(input, new File(['x'], 'new.qcow2'));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Upload' }));
+    await waitFor(() => {
+      expect(titles()).toContain('new.qcow2');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+    expect(titles().filter((t) => t === 'new.qcow2')).toHaveLength(1);
+
     finish();
-    expect((await screen.findAllByText('Converted opnsense-24.7.vmdk.')).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(load).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('asks for the name before deleting an image in use', async () => {
@@ -109,7 +122,13 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
       progress(1);
       return Promise.resolve();
     });
-    renderPage({ upload });
+    const [any] = SAMPLE_LIBRARY.images;
+    if (!any) throw new Error('no sample image');
+    const listed = {
+      ...SAMPLE_LIBRARY,
+      images: [...SAMPLE_LIBRARY.images, { ...any, name: 'opnsense-new.vmdk' }],
+    };
+    renderPage({ upload, load: () => Promise.resolve(upload.mock.calls.length ? listed : SAMPLE_LIBRARY) });
     await userEvent.click(await screen.findByRole('button', { name: 'Upload image' }));
     const dialog = within(await screen.findByRole('dialog'));
     const vmdk = new File([new Uint8Array([0x4b, 0x44, 0x4d, 0x56, 0, 0, 0, 0])], 'vyos-1.4.qcow2');

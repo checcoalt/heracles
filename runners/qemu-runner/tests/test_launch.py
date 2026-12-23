@@ -299,7 +299,7 @@ def test_qemu_kernel_boot_passes_the_initrd(initrd: str | None, tail: list[str])
                 "-drive",
                 f"if=pflash,format=raw,readonly=on,file={launch._OVMF_CODE}",
                 "-drive",
-                f"if=pflash,format=raw,file={launch._OVMF_VARS}",
+                f"if=pflash,format=raw,snapshot=on,file={launch._OVMF_VARS}",
                 "-drive",
                 "file=/vm/win10.qcow2,if=none,id=disk0,format=qcow2,snapshot=on",
                 "-device",
@@ -441,7 +441,6 @@ def _record_run(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     monkeypatch.setattr(launch, "_ensure_runtime_dir", lambda: calls.append("runtime dir"))
     monkeypatch.setattr(launch, "_wait_for_iface", lambda iface: calls.append(("wait", iface)))
     monkeypatch.setattr(launch, "_run", lambda command: calls.append(command[0]))
-    monkeypatch.setattr(launch, "_prepare_ovmf_vars", lambda: calls.append("ovmf"))
     monkeypatch.setattr(launch, "_prepare_kvm_access", lambda: calls.append("kvm"))
     monkeypatch.setattr(launch, "_run_qemu", lambda argv: calls.append(argv[0]))
     return calls
@@ -458,18 +457,10 @@ def test_run_clears_state_and_handles_stop_before_anything_else(
         "runtime dir",
         ("wait", "eth1"),
         *["ip"] * 8,
-        "ovmf",
         "kvm",
         "dnsmasq",
         "qemu-system-x86_64",
     ]
-
-
-def test_run_skips_the_uefi_vars_for_bios(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A BIOS guest gets no OVMF variable store."""
-    calls = _record_run(monkeypatch)
-    launch.run(make_vm())
-    assert "ovmf" not in calls
 
 
 def test_wait_for_iface_polls_until_the_veth_appears(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -520,19 +511,19 @@ def _record_ownership(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...
 def test_ensure_runtime_dir_clears_stale_state_and_shares_the_group(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """It removes the old lease and console record, then sets 0770 before the qemu group."""
+    """It removes the old lease and console socket, then sets 0770 before the qemu group."""
     runtime = tmp_path / "run"
     runtime.mkdir()
-    leases, record = runtime / "dnsmasq.leases", runtime / "console.path"
+    leases, sock = runtime / "dnsmasq.leases", runtime / "console.sock"
     leases.write_text("1 52:54:00:12:34:01 10.10.0.5 * *\n", encoding="ascii")
-    record.write_text("/run/qemu-runner/console.sock\n", encoding="ascii")
+    sock.touch()
     monkeypatch.setattr(launch, "RUNTIME_DIR", str(runtime))
     monkeypatch.setattr(launch, "LEASES_PATH", str(leases))
-    monkeypatch.setattr(console, "CONSOLE_RECORD_PATH", str(record))
+    monkeypatch.setattr(console, "CONSOLE_SOCK_PATH", str(sock))
     calls = _record_ownership(monkeypatch)
     launch._ensure_runtime_dir()
     assert not leases.exists()
-    assert not record.exists()
+    assert not sock.exists()
     assert calls == [("chmod", str(runtime), 0o770), ("chown", str(runtime), -1, 1001)]
 
 
@@ -543,28 +534,10 @@ def test_ensure_runtime_dir_creates_a_missing_directory(
     runtime = tmp_path / "run"
     monkeypatch.setattr(launch, "RUNTIME_DIR", str(runtime))
     monkeypatch.setattr(launch, "LEASES_PATH", str(runtime / "dnsmasq.leases"))
-    monkeypatch.setattr(console, "CONSOLE_RECORD_PATH", str(runtime / "console.path"))
+    monkeypatch.setattr(console, "CONSOLE_SOCK_PATH", str(runtime / "console.sock"))
     _record_ownership(monkeypatch)
     launch._ensure_runtime_dir()
     assert runtime.is_dir()
-
-
-@pytest.mark.parametrize("previous", [None, b"previous boot"], ids=["first boot", "restart"])
-def test_prepare_ovmf_vars_copies_a_fresh_store_for_the_qemu_user(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, previous: bytes | None
-) -> None:
-    """The pristine store replaces any previous copy by unlink, then goes to the qemu user."""
-    template, target = tmp_path / "OVMF_VARS.fd", tmp_path / "vars.fd"
-    template.write_bytes(b"pristine")
-    if previous is not None:
-        target.write_bytes(previous)
-        target.chmod(0o400)  # not writable, as the qemu user's copy is to root here
-    monkeypatch.setattr(launch, "_OVMF_VARS_TEMPLATE", str(template))
-    monkeypatch.setattr(launch, "_OVMF_VARS", str(target))
-    calls = _record_ownership(monkeypatch)
-    launch._prepare_ovmf_vars()
-    assert target.read_bytes() == b"pristine"
-    assert calls == [("chown", str(target), 1000, 1001)]
 
 
 def test_prepare_kvm_access_sets_the_mode_before_the_owner(
@@ -737,7 +710,6 @@ def _stub_qemu(
     monkeypatch.setattr(launch, "_await_console_pty", lambda announced: "/dev/pts/9")
     monkeypatch.setattr(console, "open_console", open_console)
     monkeypatch.setattr(console, "serve", lambda server, fd: steps.append("serve"))
-    monkeypatch.setattr(console, "publish", lambda: steps.append("publish"))
     return steps
 
 
@@ -746,15 +718,14 @@ def _stub_qemu(
 def test_run_qemu_serves_the_console_and_exits_with_qemu_status(
     monkeypatch: pytest.MonkeyPatch, returncode: int, status: int
 ) -> None:
-    """The launcher drops privileges, then serves and publishes the console, then exits as QEMU."""
+    """The launcher drops privileges, then serves the console, then exits as QEMU."""
     process = _FakeQemu(returncode)
     steps = _stub_qemu(monkeypatch, process)
     with pytest.raises(SystemExit) as raised:
         launch._run_qemu(("qemu-system-x86_64",))
     assert raised.value.code == status
     _wait_until(lambda: "serve" in steps)
-    assert steps[:3] == ["drop", "popen", "console /dev/pts/9"]
-    assert set(steps[3:]) == {"serve", "publish"}
+    assert steps == ["drop", "popen", "console /dev/pts/9", "serve"]
     _handler(signal.SIGTERM)(signal.SIGTERM, None)
     assert process.signals == [signal.SIGTERM]  # stop signals now reach QEMU
 
@@ -768,13 +739,13 @@ def test_run_qemu_serves_the_console_and_exits_with_qemu_status(
 def test_run_qemu_terminates_qemu_when_the_console_is_not_served(
     monkeypatch: pytest.MonkeyPatch, error: BaseException
 ) -> None:
-    """Any failure or stop before the console is served terminates QEMU and publishes nothing."""
+    """Any failure or stop before the console is served terminates QEMU."""
     process = _FakeQemu()
     steps = _stub_qemu(monkeypatch, process, console_error=error)
     with pytest.raises(type(error)):
         launch._run_qemu(("qemu-system-x86_64",))
     assert process.terminated
-    assert "publish" not in steps
+    assert "serve" not in steps
 
 
 @pytest.mark.usefixtures("restore_signals")

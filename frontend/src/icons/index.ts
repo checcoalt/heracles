@@ -71,7 +71,6 @@ export {
   Link as LinkIcon,
   Usb as UsbIcon,
   Wrench as FixIcon,
-  ArrowRightLeft as ConvertIcon,
   GraduationCap as TutorialsIcon,
 } from 'lucide-react';
 export { DEFAULT_ICON, loadIconCatalog, loadedIconEntry, useNamedIcon } from './namedIcon';

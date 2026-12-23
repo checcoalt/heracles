@@ -22,7 +22,6 @@ import {
 } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import {
-  ConvertIcon,
   CopyIcon,
   CpuIcon,
   FixIcon,
@@ -64,8 +63,6 @@ export interface VMImagesPageProps {
   upload: (file: File, name: string, progress: (share: number) => void, signal: AbortSignal) => Promise<void>;
   /** Deletes one image. */
   remove: (name: string) => Promise<void>;
-  /** Converts a file to qcow2 (planned ConvertVMImage); unset, the page shows the command instead. */
-  convert?: ((name: string, progress: (share: number) => void) => Promise<void>) | undefined;
 }
 
 const ROLE_ICON: Record<Role, IconComponent> = { disk: StorageIcon, kernel: CpuIcon, usb: UsbIcon };
@@ -93,14 +90,11 @@ type Sort = 'name' | 'size' | 'recent';
 const NO_FILTERS = { q: '', usable: '', use: '', sort: 'name' };
 const ALLOWED = { use: ['', 'used', 'unused'], sort: ['name', 'size', 'recent'] };
 
-/** A running upload or conversion, shown above the list and on its row. */
+/** A running upload, shown above the list and as a row the listing does not have yet. */
 interface Job {
-  kind: 'upload' | 'convert';
-  name: string;
+  row: VMImage;
   share: number;
-  /** Bytes, for an upload's "7.3 of 24.0 GiB". */
-  total?: number;
-  abort?: AbortController;
+  abort: AbortController;
 }
 
 /** The My Nodes editor for a new vm type, with this file chosen as its disk or kernel. */
@@ -128,7 +122,7 @@ function placeholder(file: File, name: string, verdict: Verdict | undefined): VM
  * as, who uses it, and room on the disk for the next upload. Node types are made in My Nodes; a
  * row's New VM node type opens that editor with the file chosen.
  */
-export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImagesPageProps) {
+export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProps) {
   const toast = useToast();
   const navigate = useNavigate();
   const { data: lib = null, setData: setLib, status, failure, stale, refreshing, reload } = useResource(load);
@@ -163,8 +157,8 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
   const setJob = (name: string, change: Partial<Job> | null) => {
     setJobs((all) =>
       change === null
-        ? all.filter((j) => j.name !== name)
-        : all.map((j) => (j.name === name ? { ...j, ...change } : j)),
+        ? all.filter((j) => j.row.name !== name)
+        : all.map((j) => (j.row.name === name ? { ...j, ...change } : j)),
     );
   };
 
@@ -173,9 +167,9 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
     setUploadFile(undefined);
     restore();
     const abort = new AbortController();
-    setJobs((all) => [...all, { kind: 'upload', name, share: 0, total: file.size, abort }]);
+    setJobs((all) => [...all, { row: placeholder(file, name, undefined), share: 0, abort }]);
     const row = placeholder(file, name, await inspect(file, name).catch(() => undefined));
-    setLib((cur) => (cur ? { ...cur, images: [...cur.images, row] } : cur));
+    setJob(name, { row });
     try {
       await upload(
         file,
@@ -186,35 +180,13 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
         abort.signal,
       );
       toast({ tone: 'success', text: `Uploaded ${name}.` });
+      setLib((cur) => (cur ? { ...cur, images: [...cur.images.filter((i) => i.name !== name), row] } : cur));
+      reload();
     } catch (e) {
-      setLib((cur) => (cur ? { ...cur, images: cur.images.filter((i) => i !== row) } : cur));
       if (abort.signal.aborted) toast({ text: `Upload of ${name} cancelled.` });
       else toast({ tone: 'danger', text: `Could not upload ${name}.`, detail: errorMessage(e) });
     } finally {
       setJob(name, null);
-    }
-  };
-
-  /** Converts one file; the copy appears with the next listing. */
-  const startConvert = async (i: VMImage) => {
-    if (!convert) return;
-    setToFix(null);
-    restore();
-    setJobs((all) => [...all, { kind: 'convert', name: i.name, share: 0 }]);
-    try {
-      await convert(i.name, (share) => {
-        setJob(i.name, { share });
-      });
-      toast({
-        tone: 'success',
-        text: `Converted ${i.name}.`,
-        detail: 'The qcow2 copy is in the list; the original stays.',
-      });
-      reload();
-    } catch (e) {
-      toast({ tone: 'danger', text: `Could not convert ${i.name}.`, detail: errorMessage(e) });
-    } finally {
-      setJob(i.name, null);
     }
   };
 
@@ -237,7 +209,10 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
     }
   };
 
-  const images = useMemo(() => lib?.images ?? [], [lib]);
+  const images = useMemo(() => {
+    const listed = lib?.images ?? [];
+    return [...listed, ...jobs.map((j) => j.row).filter((r) => !listed.some((i) => i.name === r.name))];
+  }, [lib, jobs]);
   const shown = useMemo(
     () =>
       sorted(
@@ -289,7 +264,7 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
   /** The row menu: make a node type, fix, copy the name, delete. */
   const entries = (i: VMImage): MenuEntry[] => {
     const bootable = i.usableAs.includes('disk') || i.usableAs.includes('kernel');
-    const busy = jobs.some((j) => j.name === i.name);
+    const busy = jobs.some((j) => j.row.name === i.name);
     return [
       ...(bootable
         ? [
@@ -305,8 +280,8 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
         ? [
             {
               kind: 'item' as const,
-              label: convert && canConvert(i) ? 'Convert to qcow2' : 'Show the fix',
-              icon: convert && canConvert(i) ? ConvertIcon : FixIcon,
+              label: 'Show the fix',
+              icon: FixIcon,
               onSelect: () => {
                 remember();
                 setToFix(i);
@@ -339,7 +314,7 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
         label: 'Delete image',
         icon: TrashIcon,
         danger: true,
-        ...(busy ? { disabledReason: 'Wait for the upload or conversion to end.' } : {}),
+        ...(busy ? { disabledReason: 'Wait for the upload to end.' } : {}),
         onSelect: () => {
           remember();
           setToDelete(i);
@@ -368,7 +343,7 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
     );
 
   const row = (i: VMImage) => {
-    const job = jobs.find((j) => j.name === i.name);
+    const uploading = jobs.some((j) => j.row.name === i.name);
     const removing = deleting.has(i.name);
     const first = i.usableAs[0];
     const bootable = i.usableAs.includes('disk') || i.usableAs.includes('kernel');
@@ -400,9 +375,9 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
     const primary =
       i.fix && canConvert(i) ? (
         <Button
-          label={convert ? 'Convert' : 'Fix'}
+          label="Fix"
           size="sm"
-          icon={convert ? ConvertIcon : FixIcon}
+          icon={FixIcon}
           collapsible
           onClick={() => {
             remember();
@@ -420,13 +395,7 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
           }}
         />
       ) : null;
-    const busyWord = job
-      ? job.kind === 'upload'
-        ? 'Uploading'
-        : 'Converting'
-      : removing
-        ? 'Deleting'
-        : undefined;
+    const busyWord = uploading ? 'Uploading' : removing ? 'Deleting' : undefined;
     return (
       <ListRow
         key={i.name}
@@ -576,31 +545,23 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
         <div className="sc-vm-stack">
           {jobs.map((j) => (
             <Progress
-              key={`${j.kind}:${j.name}`}
-              label={j.kind === 'upload' ? `Uploading ${j.name}` : `Converting ${j.name} to qcow2`}
+              key={j.row.name}
+              label={`Uploading ${j.row.name}`}
               value={j.share}
-              {...(j.total !== undefined
-                ? { valueText: `${formatBytes(j.share * j.total)} of ${formatBytes(j.total)}` }
-                : {})}
-              {...(j.abort
-                ? {
-                    action: (
-                      <Button
-                        label="Cancel upload"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          j.abort?.abort();
-                        }}
-                      />
-                    ),
-                  }
-                : {})}
+              valueText={`${formatBytes(j.share * j.row.sizeBytes)} of ${formatBytes(j.row.sizeBytes)}`}
+              action={
+                <Button
+                  label="Cancel upload"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    j.abort.abort();
+                  }}
+                />
+              }
             />
           ))}
-          {jobs.some((j) => j.kind === 'upload') && (
-            <p className="sc-vm-sub">Keep this tab open until the upload ends.</p>
-          )}
+          <p className="sc-vm-sub">Keep this tab open until the upload ends.</p>
         </div>
       )}
       <section className="sc-vm-stack" ref={listRef} tabIndex={-1} aria-label="VM images list">
@@ -713,7 +674,6 @@ export function VMImagesPage({ load, inspect, upload, remove, convert }: VMImage
           }}
           image={toFix}
           folder={lib.folder}
-          onConvert={convert && canConvert(toFix) ? () => void startConvert(toFix) : undefined}
         />
       )}
     </div>

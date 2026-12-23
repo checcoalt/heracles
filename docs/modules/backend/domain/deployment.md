@@ -17,8 +17,8 @@ and an OpenPLC runtime's REST API over HTTPS. It reads the authored model from
 scripts with [`schema/render`](../schema/render.md), takes the medium mounts as
 [`medium.Mount`](medium.md), and classifies OpenPLC archives with [`domain/openplc`](openplc.md).
 The QMP client of vm snapshots lives in the sub-package [`deployment/qmp`](deployment/qmp.md).
-`FindConsole`, `FindDisplay` and `FindQMP` return a `Bridge`, the socat command and the user it
-runs as, which the caller opens with `Deployer.OpenBridge`, without a TTY: socat reads plain
+`ConsoleBridge`, `DisplayBridge` and `QMPBridge` are each a `Bridge` into a vm node's container, the
+socat command and the user it runs as, which the caller opens with `Deployer.OpenBridge`, without a TTY: socat reads plain
 stdio (`-`), so it sees EOF and exits when the session closes, instead of holding the console (8
 clients at most), the VNC server or the monitor. The QMP bridge also carries `-T 660`, an idle
 timeout above the session's 10 minute bound on one call, as a last resort for a bridge nobody

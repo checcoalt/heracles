@@ -16,7 +16,6 @@ import os
 import pwd
 import queue
 import re
-import shutil
 import signal
 import subprocess  # the launcher drives ip, dnsmasq and qemu, whose CLIs are their only API
 import threading
@@ -35,7 +34,7 @@ _QEMU_USER = "qemu"
 RUNTIME_DIR = "/run/qemu-runner"
 #: dnsmasq's lease file, read by the readiness probe.
 LEASES_PATH = f"{RUNTIME_DIR}/dnsmasq.leases"
-#: QEMU's QMP socket, bridged by the backend's ``deployment.FindQMP``.
+#: QEMU's QMP socket, bridged by the backend's ``deployment.QMPBridge``.
 QMP_SOCK_PATH = f"{RUNTIME_DIR}/qmp.sock"
 #: QEMU's VNC server: display 0 (TCP 5900) on the container's loopback.
 _VNC_DISPLAY = "127.0.0.1:0"
@@ -51,10 +50,8 @@ _IFACE_WAIT_TIMEOUT_S = 30.0
 _IFACE_WAIT_POLL_S = 0.2
 #: UEFI firmware code, read-only.
 _OVMF_CODE = "/usr/share/OVMF/OVMF_CODE.fd"
-#: Pristine UEFI variable store, copied for each boot.
-_OVMF_VARS_TEMPLATE = "/usr/share/OVMF/OVMF_VARS.fd"
-#: Writable per-boot UEFI variable store.
-_OVMF_VARS = f"{RUNTIME_DIR}/OVMF_VARS.fd"
+#: Pristine UEFI variable store, never written.
+_OVMF_VARS = "/usr/share/OVMF/OVMF_VARS.fd"
 #: The KVM device the container is granted.
 _KVM_DEVICE = "/dev/kvm"
 #: QEMU device of each spec NIC model.
@@ -105,8 +102,6 @@ def run(vm: VMSpec) -> NoReturn:
         _wait_for_iface(iface.iface)
     for command in rendered.setup:
         _run(command)
-    if vm.firmware == "uefi":
-        _prepare_ovmf_vars()
     _prepare_kvm_access()
     _run(rendered.dnsmasq)  # dnsmasq daemonizes, so this returns
     _log.info("network ready", extra=fields(interfaces=len(vm.interfaces)))
@@ -136,7 +131,6 @@ def _run_qemu(argv: tuple[str, ...]) -> NoReturn:
         process.wait()
         raise
     threading.Thread(target=console.serve, args=(server, pty_fd), daemon=True).start()
-    console.publish()
     _log.info("qemu running", extra=fields(pid=process.pid, console=console.CONSOLE_SOCK_PATH))
     status = _exit_status(process.wait())
     level = logging.INFO if status == 0 else logging.ERROR
@@ -348,13 +342,17 @@ def _platform_args(vm: VMSpec) -> list[str]:
 
 
 def _firmware_args(firmware: str) -> list[str]:
-    """Return the OVMF code and vars pflash pair for UEFI, nothing for BIOS."""
+    """Return the OVMF code and vars pflash pair for UEFI, nothing for BIOS.
+
+    ``snapshot=on`` sends the guest's variables to a temporary qcow2: each boot
+    starts pristine, and savevm works, which a writable raw drive refuses.
+    """
     if firmware == "uefi":
         return [
             "-drive",
             f"if=pflash,format=raw,readonly=on,file={_OVMF_CODE}",
             "-drive",
-            f"if=pflash,format=raw,file={_OVMF_VARS}",
+            f"if=pflash,format=raw,snapshot=on,file={_OVMF_VARS}",
         ]
     return []
 
@@ -401,29 +399,17 @@ def _option_value(value: str) -> str:
 
 
 def _ensure_runtime_dir() -> None:
-    """Create RUNTIME_DIR, clear the previous boot's lease and console record, share it with qemu.
+    """Create RUNTIME_DIR, clear the previous boot's lease and console socket, share it with qemu.
 
     The directory stays root's, mode 0770 with the qemu user's group, so QEMU
     can create its QMP socket there; the mode is set before the group changes.
     """
     os.makedirs(RUNTIME_DIR, exist_ok=True)
-    for stale in (LEASES_PATH, console.CONSOLE_RECORD_PATH):
+    for stale in (LEASES_PATH, console.CONSOLE_SOCK_PATH):
         with contextlib.suppress(FileNotFoundError):
             os.remove(stale)
     os.chmod(RUNTIME_DIR, 0o770)  # noqa: S103 -- root and the qemu group only, for QMP's socket
     os.chown(RUNTIME_DIR, -1, _qemu_ids()[1])
-
-
-def _prepare_ovmf_vars() -> None:
-    """Copy the pristine UEFI variable store for this boot, owned by the qemu user.
-
-    A previous boot's copy belongs to the qemu user, so it is unlinked rather
-    than overwritten, which would need DAC_OVERRIDE.
-    """
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(_OVMF_VARS)
-    shutil.copyfile(_OVMF_VARS_TEMPLATE, _OVMF_VARS)
-    _chown_to_qemu_user(_OVMF_VARS)
 
 
 def _prepare_kvm_access() -> None:

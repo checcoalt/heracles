@@ -72,6 +72,16 @@ describe('SnapshotDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('proposes a free name once the list arrives', () => {
+    const props = { node: 'hmi-1', onTake: () => Promise.resolve(), onClose: () => undefined };
+    const { rerender } = render(<SnapshotDialog {...props} snapshots={undefined} />);
+    const first = { name: 'snapshot-1', taken: new Date(0), sizeBytes: 1 };
+    rerender(<SnapshotDialog {...props} snapshots={[first]} />);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name', hidden: true }).value).toBe(
+      'snapshot-2',
+    );
+  });
+
   it('shows the backend refusal under the name', async () => {
     const user = userEvent.setup();
     render(

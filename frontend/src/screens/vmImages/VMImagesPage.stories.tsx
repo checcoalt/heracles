@@ -23,20 +23,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Disks, kernels, USB images and three files that need work; Convert shows the command. */
+/** Disks, kernels, USB images and three files that need work; Fix shows the command. */
 export const Default: Story = {};
-
-/** With the planned ConvertVMImage: Convert runs on the host with its progress. */
-export const WithConversion: Story = {
-  args: {
-    convert: async (_name, progress) => {
-      for (let i = 1; i <= 20; i += 1) {
-        await new Promise((r) => window.setTimeout(r, 250));
-        progress(i / 20);
-      }
-    },
-  },
-};
 
 /** The first listing has not come back yet. */
 export const Loading: Story = { args: { load: () => new Promise<VMLibrary>(() => undefined) } };
@@ -79,21 +67,6 @@ export const RefreshFailed: Story = {
     const page = within(canvasElement);
     await userEvent.click(await page.findByRole('button', { name: 'Refresh' }));
     await expect(await page.findByText('Could not refresh.')).toBeTruthy();
-  },
-};
-
-/** A conversion running: its progress above the list and the row busy. */
-export const Converting: Story = {
-  args: { convert: () => new Promise<void>(() => undefined) },
-  play: async ({ canvasElement }) => {
-    const page = within(canvasElement);
-    const name = await page.findByText('opnsense-24.7.vmdk');
-    const row = name.closest('li');
-    if (!row) return;
-    await userEvent.click(within(row).getByRole('button', { name: 'Convert' }));
-    const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Convert' }));
-    await expect(await page.findByText('Converting opnsense-24.7.vmdk to qcow2')).toBeTruthy();
   },
 };
 

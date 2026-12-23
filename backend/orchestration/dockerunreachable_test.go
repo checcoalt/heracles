@@ -75,7 +75,7 @@ type runningOperation struct {
 }
 
 // runningOperations returns every Control operation on a running scenario
-// that reaches the Docker daemon.
+// that reaches the Docker daemon, but those of a vm node (session tests).
 func runningOperations() []runningOperation {
 	return []runningOperation{
 		{name: "Pause", call: func(ctx context.Context, o *Orchestrator) error { return o.Pause(ctx, "demo") }},
@@ -90,20 +90,8 @@ func runningOperations() []runningOperation {
 		{name: "ConditionLink", call: func(ctx context.Context, o *Orchestrator) error {
 			return o.ConditionLink(ctx, "demo", "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{})
 		}},
-		{name: "Snapshot", call: func(ctx context.Context, o *Orchestrator) error { return o.Snapshot(ctx, "demo", "rtu", "s1") }},
-		{name: "RestoreSnapshot", call: func(ctx context.Context, o *Orchestrator) error {
-			return o.RestoreSnapshot(ctx, "demo", "rtu", "s1")
-		}},
-		{name: "ListSnapshots", call: func(ctx context.Context, o *Orchestrator) error {
-			_, err := o.ListSnapshots(ctx, "demo", "rtu")
-			return err
-		}},
 		{name: "Shell", call: func(ctx context.Context, o *Orchestrator) error {
 			_, err := o.Shell(ctx, "demo", "rtu")
-			return err
-		}},
-		{name: "Display", call: func(ctx context.Context, o *Orchestrator) error {
-			_, err := o.Display(ctx, "demo", "rtu")
 			return err
 		}},
 		{name: "Logs", call: func(ctx context.Context, o *Orchestrator) error {

@@ -87,6 +87,7 @@ const SECTIONS: Readonly<Record<string, string>> = {
   signals: 'Signals',
   plant: 'Plant',
   protocols: 'Protocols',
+  container: 'Container',
 };
 
 /**

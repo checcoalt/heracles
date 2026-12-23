@@ -222,32 +222,6 @@ def test_relay_input_drops_the_client_when_the_pty_write_fails() -> None:
     os.close(write_fd)
 
 
-def test_publish_then_lookup_prints_the_socket_path(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """After publish, the lookup prints CONSOLE_SOCK_PATH alone and exits 0."""
-    monkeypatch.setattr(console, "CONSOLE_RECORD_PATH", str(tmp_path / "console.path"))
-    console.publish()
-    assert console.main() == 0
-    assert capsys.readouterr().out == console.CONSOLE_SOCK_PATH + "\n"
-
-
-@pytest.mark.parametrize("content", [None, "", "\n"], ids=["no record", "empty", "blank"])
-def test_lookup_exits_one_without_a_served_console(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    content: str | None,
-) -> None:
-    """No record, or an empty one, means no console yet: exit 1 and print nothing."""
-    record = tmp_path / "console.path"
-    if content is not None:
-        record.write_text(content, encoding="ascii")
-    monkeypatch.setattr(console, "CONSOLE_RECORD_PATH", str(record))
-    assert console.main() == 1
-    assert capsys.readouterr().out == ""
-
-
 def test_open_console_refuses_a_path_that_is_not_a_terminal(sock_path: str) -> None:
     """A path that opens but is no tty fails raw mode: OSError, the fd and socket closed."""
     with pytest.raises(OSError, match="cannot open the console"):

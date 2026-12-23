@@ -116,6 +116,8 @@ describe('problemFromWire', () => {
       }),
     );
     expect(general.section).toBe('Overview');
+    const port = create(ScenarioProblemSchema, { code: 'host_port_taken', section: 'container' });
+    expect(problemFromWire(port).section).toBe('Container');
     expect(general.target.kind).toBe('bus');
   });
 

@@ -7,17 +7,6 @@ import (
 	"heracles/backend/schema"
 )
 
-// TestParseHostIgnoresUnusablePeer checks a peer address that is empty,
-// malformed, or IPv6 is treated as "no peer" rather than failing the whole
-// resolution: the peer is only an address to avoid, not a requirement.
-func TestParseHostIgnoresUnusablePeer(t *testing.T) {
-	for _, peer := range []string{"", "garbage", "2001:db8::2/64"} {
-		if _, ok := parseHost(peer); ok {
-			t.Errorf("parseHost(%q) reported a usable host", peer)
-		}
-	}
-}
-
 // TestVMInterfacesRejectsUnaddressedLink checks a link endpoint on the vm with
 // no address fails the spec: the guest gets its address by DHCP from the
 // reservation, so an unaddressed interface has nothing to reserve.
@@ -55,19 +44,6 @@ func TestVMInterfacesRejectsNoAddress(t *testing.T) {
 		if _, err := compileVMSpec(node, []schema.Node{node}, nil); err == nil || !strings.Contains(err.Error(), "no wired interface with an address") {
 			t.Errorf("%s: err = %v, want one naming the missing address", name, err)
 		}
-	}
-}
-
-// TestEndpointForMatchesEitherEnd checks a link is read from whichever end
-// names the node, and is skipped when neither does.
-func TestEndpointForMatchesEitherEnd(t *testing.T) {
-	l := schema.Link{A: schema.Endpoint{Node: "a", Iface: "eth0"}, B: schema.Endpoint{Node: "b", Iface: "eth1"}}
-	local, peer, ok := endpointFor("b", l)
-	if !ok || local.Iface != "eth1" || peer.Iface != "eth0" {
-		t.Fatalf("endpointFor(b) = %+v, %+v, %v", local, peer, ok)
-	}
-	if _, _, ok := endpointFor("c", l); ok {
-		t.Fatal("endpointFor matched a node on neither end")
 	}
 }
 

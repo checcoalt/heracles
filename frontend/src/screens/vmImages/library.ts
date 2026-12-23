@@ -48,7 +48,7 @@ export function usersText(i: VMImage): string {
     .join(' and ');
 }
 
-/** Heracles can convert it into a qcow2 disk (once ConvertVMImage exists); decompressing is the user's. */
+/** qemu-img makes a qcow2 disk of it, so Fix is the row's main action; an archive only has it in the menu. */
 export function canConvert(i: VMImage): boolean {
   return i.fix === 'convert' || i.fix === 'flatten';
 }

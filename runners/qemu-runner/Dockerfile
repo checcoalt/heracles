@@ -9,11 +9,10 @@
 # same way; aarch64 is not tested on an arm64 host. Debian packages are not pinned: the
 # base image digest fixes the release and apt's signatures their integrity.
 
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:bookworm-slim@sha256:22334efe746f1b69217d455049b484d7b8cacfb2d5f42555580b62415a98e0a3
 ARG DEBIAN_IMAGE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 # Python: fetch the interpreter and check it by sha256
-FROM ${UV_IMAGE} AS python
+FROM ${DEBIAN_IMAGE} AS python
 ARG PYTHON_RELEASE=20261211
 ARG PYTHON_VERSION=3.14.11
 ARG PYTHON_SHA256_X86_64=afe99e4a0ef2e3983e7602e4e4228e8c7288f78c078cd700d5c5071fe1f7eec2
@@ -38,23 +37,6 @@ RUN arch="$(uname -m)" \
 assert sysconfig.get_config_var('Py_GIL_DISABLED'), 'not free-threaded'; \
 assert platform.python_version() == '${PYTHON_VERSION}', platform.python_version()"
 
-# Builder: install the locked (empty) runtime dependencies, then the package
-FROM python AS builder
-
-ENV UV_PYTHON=/opt/python/bin/python3.14t \
-    UV_PYTHON_DOWNLOADS=never \
-    UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    UV_HTTP_TIMEOUT=300
-
-WORKDIR /app
-
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project --no-dev
-
-COPY src ./src
-RUN uv sync --frozen --no-dev
-
 FROM ${DEBIAN_IMAGE}
 
 # QEMU, the DHCP server, the ip tools, the UEFI firmware, and socat for the
@@ -71,13 +53,14 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY --from=python /opt/python /opt/python
-COPY --from=builder /app/.venv /app/.venv
-COPY --from=builder /app/src /app/src
+COPY src /app/src
 
-ENV PATH="/app/.venv/bin:$PATH"
+# The launcher has no dependency to install: the interpreter runs it from its source
+ENV PATH="/opt/python/bin:$PATH" PYTHONPATH=/app/src
 
-# Fail the build if the launcher's modules turn the GIL back on
-RUN python -c "import sys, qemu_runner.__main__, qemu_runner.console, qemu_runner.ready; \
+# Compile the launcher, and fail the build if its modules turn the GIL back on
+RUN python -m compileall -q /app/src \
+    && python -c "import sys, qemu_runner.__main__, qemu_runner.ready; \
 sys.exit('GIL enabled' if sys._is_gil_enabled() else 0)"
 
 # The unprivileged user the launcher becomes before it starts QEMU

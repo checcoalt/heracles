@@ -11,7 +11,6 @@ import (
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 
 	"heracles/backend/config"
 	"heracles/backend/domain/vmimage"
@@ -21,7 +20,7 @@ import (
 // newVMLibrary returns a vmLibrary over a fresh directory capped at maxBytes.
 func newVMLibrary(t *testing.T, maxBytes int64) vmLibrary {
 	t.Helper()
-	return vmLibrary{dir: t.TempDir(), maxBytes: maxBytes, detected: newVMImageCache()}
+	return vmLibrary{dir: t.TempDir(), maxBytes: maxBytes}
 }
 
 // writeFile writes content at path.
@@ -202,85 +201,8 @@ func TestProblemsAreOneASCIISentence(t *testing.T) {
 	}
 }
 
-// TestListVMImagesCache checks an unchanged image is not opened again (new
-// content under the same size and time goes unseen), a changed one is read
-// again, and a deleted one leaves the cache.
-func TestListVMImagesCache(t *testing.T) {
-	l := newVMLibrary(t, 1024)
-	path := filepath.Join(l.dir, "disk.img")
-	qcow2 := qcow2Header(1 << 30)
-	writeFile(t, path, qcow2)
-	stamp := time.Unix(1700000000, 0)
-	if err := os.Chtimes(path, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-	if got := imagesByName(t, l)["disk.img"]; got.Format != vmimage.FormatQcow2 {
-		t.Fatalf("first listing = %+v, want a qcow2", got)
-	}
-
-	// Same size and time, other bytes: the cached answer stands
-	writeFile(t, path, "KDMV"+qcow2[4:])
-	if err := os.Chtimes(path, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-	got := imagesByName(t, l)["disk.img"]
-	if got.Format != vmimage.FormatQcow2 {
-		t.Fatalf("unchanged image = %+v, want the remembered qcow2 without a read", got)
-	}
-	// The caller owns what it gets: changing it must not reach the cache
-	got.UsableAs[0] = vmimage.RoleUSB
-	if again := imagesByName(t, l)["disk.img"]; !slices.Equal(again.UsableAs, []vmimage.Role{vmimage.RoleDisk}) {
-		t.Fatalf("roles after a caller changed its copy = %v, want disk", again.UsableAs)
-	}
-
-	// A new modification time is a new image
-	later := stamp.Add(time.Second)
-	if err := os.Chtimes(path, later, later); err != nil {
-		t.Fatal(err)
-	}
-	if got := imagesByName(t, l)["disk.img"]; got.Format != vmimage.FormatVMDK {
-		t.Fatalf("touched image = %+v, want it read again as a vmdk", got)
-	}
-	// So is a new size
-	writeFile(t, path, qcow2+"tail")
-	if err := os.Chtimes(path, later, later); err != nil {
-		t.Fatal(err)
-	}
-	if got := imagesByName(t, l)["disk.img"]; got.Format != vmimage.FormatQcow2 {
-		t.Fatalf("resized image = %+v, want it read again as a qcow2", got)
-	}
-
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if images := imagesByName(t, l); len(images) != 0 || len(l.detected.entries) != 0 {
-		t.Fatalf("after the delete: %d images, %d cached; want none of either", len(images), len(l.detected.entries))
-	}
-}
-
-// TestVMImageCacheDropsStaleEntry checks a lookup under another size or
-// time misses and forgets the entry, so an image that turned unreadable
-// keeps no old answer.
-func TestVMImageCacheDropsStaleEntry(t *testing.T) {
-	c := newVMImageCache()
-	stamp := time.Unix(1700000000, 0)
-	c.put("a", 10, stamp, vmimage.Info{Format: vmimage.FormatRaw})
-	if _, ok := c.get("absent", 10, stamp); ok {
-		t.Fatal("get of an unknown image hit")
-	}
-	if got, ok := c.get("a", 10, stamp); !ok || got.Format != vmimage.FormatRaw {
-		t.Fatalf("get = %+v, %v; want the entry", got, ok)
-	}
-	if _, ok := c.get("a", 11, stamp); ok {
-		t.Fatal("get under another size hit")
-	}
-	if _, ok := c.get("a", 10, stamp); ok {
-		t.Fatal("the stale entry survived its miss")
-	}
-}
-
 // TestListVMImagesConcurrent lists the library from many goroutines while
-// images change, appear and disappear; the race detector checks the cache.
+// images change, appear and disappear; no listing fails.
 func TestListVMImagesConcurrent(t *testing.T) {
 	l := newVMLibrary(t, 1024)
 	for _, name := range []string{"a.qcow2", "b.qcow2", "c.qcow2"} {
@@ -554,7 +476,7 @@ func TestLibraryVMImages(t *testing.T) {
 // sentinels.
 func TestVMLibraryOverAFile(t *testing.T) {
 	file := stagedFile(t, "not a directory")
-	l := vmLibrary{dir: file, maxBytes: 1024, detected: newVMImageCache()}
+	l := vmLibrary{dir: file, maxBytes: 1024}
 	ops := map[string]func() error{
 		"checkNew": func() error { return l.checkNew(t.Context(), "disk.qcow2") },
 		"remove":   func() error { return l.remove(t.Context(), "disk.qcow2") },

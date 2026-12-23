@@ -20,6 +20,11 @@ export const controlClient = createClient(ControlService, transport);
 export const diagnosticsClient = createClient(DiagnosticsService, transport);
 export const hostUsageClient = createClient(HostUsageService, transport);
 export const managementClient = createClient(ManagementService, transport);
+/** Management in binary, for uploaded bytes: JSON would carry them as base64, a third larger. */
+export const uploadClient = createClient(
+  ManagementService,
+  createConnectTransport({ baseUrl: '/', useBinaryFormat: true }),
+);
 export const tutorialClient = createClient(TutorialService, transport);
 export const vcsClient = createClient(VersionControlService, transport);
 export const editingClient = createClient(EditingService, transport);

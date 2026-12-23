@@ -1,5 +1,7 @@
+import { fromBinary } from '@bufbuild/protobuf';
 import { expect, test, type Page } from '@playwright/test';
 import { standInBackend } from './backend';
+import { AppendUploadRequestSchema } from '../src/api/generated/heracles/v1/management_pb';
 
 /** A toast by its text; the live region's copy of it, hidden, is left out. */
 function toast(page: Page, text: string) {
@@ -87,9 +89,9 @@ test('Import an archive uploads it in slices and commits the upload', async ({ p
       },
     },
     'ManagementService/AppendUpload': {
-      fromBody: (body) => {
-        calls.push(`append ${(body as { offset?: string }).offset ?? '0'}`);
-        return {};
+      fromBytes: (body) => {
+        const { offset, chunk } = fromBinary(AppendUploadRequestSchema, body);
+        calls.push(`append ${String(offset)} ${Buffer.from(chunk).toString()}`);
       },
     },
     'ManagementService/CommitUpload': {
@@ -112,9 +114,9 @@ test('Import an archive uploads it in slices and commits the upload', async ({ p
   await expect(toast(page, 'Imported water-plant as water-plant.')).toBeVisible();
   expect(calls).toEqual([
     'begin {"scenarioImport":{"scenarioId":"water-plant"}}',
-    'append 0',
-    'append 4',
-    'append 8',
+    'append 0 0123',
+    'append 4 4567',
+    'append 8 89',
     'commit',
   ]);
 });

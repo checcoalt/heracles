@@ -7,7 +7,7 @@ and loads the full running state of a `vm` node's guest (RAM and devices) under 
 lists the snapshots saved so far. It
 belongs to the domain layer and does no I/O of its own: it speaks QMP over an `io.ReadWriter`
 that the caller has already opened. Its only caller is `orchestration/session`, which opens a
-`docker exec` bridge onto the node's QMP socket (the argv comes from `deployment.FindQMP`),
+`docker exec` bridge onto the node's QMP socket (the argv comes from `deployment.QMPBridge`),
 wraps it in a `Client`, and serves the Control service's `Snapshot`, `RestoreSnapshot` and
 `ListSnapshots` calls. The package imports only the Go standard library and `backend/logging`. It traces each command,
 each reply and each skipped event at `TRACE` on the logger the context carries; the caller logs

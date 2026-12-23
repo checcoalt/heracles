@@ -10,6 +10,7 @@ import (
 
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/deployment/qmp"
+	"heracles/backend/schema"
 )
 
 const (
@@ -46,18 +47,21 @@ func (s *Session) Logs(ctx context.Context, node string, follow bool, tail int) 
 }
 
 // Shell opens an interactive session into node's container: a bridge onto
-// the guest's serial console for a vm node, a shell for any other.
+// the guest's serial console for a vm node that serves it, a shell for any
+// other.
 func (s *Session) Shell(ctx context.Context, node string) (ShellSession, error) {
 	id, err := s.containerID(node)
 	if err != nil {
 		return nil, err
 	}
-	bridge, ok, err := deployment.FindConsole(ctx, s.deployer, id)
-	if err != nil {
-		return nil, s.nodeErr(node, err)
-	}
-	if ok {
-		return s.openBridge(ctx, node, id, bridge)
+	if s.isVM(node) {
+		served, err := deployment.ConsoleServed(ctx, s.deployer, id)
+		if err != nil {
+			return nil, s.nodeErr(node, err)
+		}
+		if served {
+			return s.openBridge(ctx, node, id, deployment.ConsoleBridge)
+		}
 	}
 	shell, err := deployment.FindShell(ctx, s.deployer, id)
 	if err != nil {
@@ -73,18 +77,27 @@ func (s *Session) Shell(ctx context.Context, node string) (ShellSession, error) 
 // Display opens an interactive bridge onto node's guest framebuffer (QEMU's
 // VNC server); ErrNotAVMNode answers a node that is not a vm.
 func (s *Session) Display(ctx context.Context, node string) (ShellSession, error) {
-	id, err := s.containerID(node)
+	id, err := s.vmContainerID(node)
 	if err != nil {
 		return nil, err
 	}
-	bridge, ok, err := deployment.FindDisplay(ctx, s.deployer, id)
-	if err != nil {
-		return nil, s.nodeErr(node, err)
+	return s.openBridge(ctx, node, id, deployment.DisplayBridge)
+}
+
+// isVM reports whether node is a vm.
+func (s *Session) isVM(node string) bool {
+	n, _ := findNode(s.sc.Nodes, node)
+	return n.Runtime == schema.RuntimeVM
+}
+
+// vmContainerID returns the container of a vm node; ErrNotAVMNode answers any
+// other.
+func (s *Session) vmContainerID(node string) (string, error) {
+	id, err := s.containerID(node)
+	if err == nil && !s.isVM(node) {
+		err = s.nodeErr(node, ErrNotAVMNode)
 	}
-	if !ok {
-		return nil, s.nodeErr(node, ErrNotAVMNode)
-	}
-	return s.openBridge(ctx, node, id, bridge)
+	return id, err
 }
 
 // openBridge opens bridge in node's container id, without a TTY, so its
@@ -141,23 +154,16 @@ func (s *Session) withQMP(ctx context.Context, node string, command func(context
 	limit := fmt.Errorf("%w: the vm's monitor did not answer within %v", context.DeadlineExceeded, s.qmpCallLimit)
 	ctx, cancelLimit := context.WithTimeoutCause(ctx, s.qmpCallLimit, limit)
 	defer cancelLimit()
-	id, err := s.containerID(node)
+	id, err := s.vmContainerID(node)
 	if err != nil {
 		return err
-	}
-	bridge, ok, err := deployment.FindQMP(ctx, s.deployer, id)
-	if err != nil {
-		return s.nodeErr(node, err)
-	}
-	if !ok {
-		return s.nodeErr(node, ErrNotAVMNode)
 	}
 	release, err := s.qmpTurn(ctx, node)
 	if err != nil {
 		return s.nodeErr(node, err)
 	}
 	defer release()
-	if err := s.retryQMP(ctx, id, bridge, command); err != nil {
+	if err := s.retryQMP(ctx, id, deployment.QMPBridge, command); err != nil {
 		return s.nodeErr(node, err)
 	}
 	return nil

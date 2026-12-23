@@ -58,7 +58,9 @@ export interface SnapshotDialogProps {
 
 /** Takes a snapshot of a running VM; an existing name is warned about, not refused. */
 export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDialogProps) {
-  const [name, setName] = useState(() => nextSnapshotName(snapshots ?? []));
+  // The list may arrive after the dialog opens: the default follows it until the user types.
+  const [typed, setTyped] = useState<string>();
+  const name = typed ?? nextSnapshotName(snapshots ?? []);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -92,7 +94,13 @@ export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDia
       footer={(requestClose) => (
         <>
           <Button label="Cancel" variant="ghost" onClick={requestClose} />
-          <Button label="Take snapshot" variant="primary" busy={busy} onClick={() => void take()} />
+          <Button
+            label="Take snapshot"
+            variant="primary"
+            busy={busy}
+            {...(!snapshots && { disabledReason: 'Wait for the list of snapshots.' })}
+            onClick={() => void take()}
+          />
         </>
       )}
     >
@@ -104,7 +112,7 @@ export function SnapshotDialog({ node, snapshots, onTake, onClose }: SnapshotDia
         mono
         value={name}
         onChange={(e) => {
-          setName(e.target.value.trim());
+          setTyped(e.target.value.trim());
           setFailure(undefined);
         }}
         onBlur={() => {
