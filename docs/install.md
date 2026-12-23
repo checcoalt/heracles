@@ -28,7 +28,7 @@ From a checkout of a release tag:
 bash scripts/docker-run.sh
 ```
 
-The script builds the image `heracles:dev` from the checkout the first time, then starts the container `heracles` and prints where the GUI is: the `[api] address` of the configuration, `http://127.0.0.1:8080` by default. To run a published image instead of building one, name it:
+The script builds the image `heracles:dev` from the checkout the first time, then starts the container `heracles`, waits until the server answers and prints where the GUI is: the `[api] address` of the configuration, `http://127.0.0.1:8080` by default. While a step runs, the last lines of its log show under it. To run a published image instead of building one, name it:
 
 ```bash
 HERACLES_IMAGE=ghcr.io/checcoalt/heracles:<version> bash scripts/docker-run.sh
@@ -68,6 +68,7 @@ The control plane wires links into node containers and programs the host's packe
 | `--mount /lib/modules`, read-only | The kernel module checks read the host's module tree; with `--wireless`, `modprobe` loads from it. |
 | `--device /dev/kvm`, `--device /dev/net/tun` and `--group-add` with `/dev/kvm`'s group (`--vms`) | The virtualization check opens `/dev/kvm`, which only its group may; vm nodes get both devices from the daemon. |
 | `--cap-add SYS_MODULE`, entrypoint `heracles-wireless` (`--wireless`) | A copy of the binary whose grant adds `cap_sys_module`, raised into `modprobe` to load and unload `mac80211_hwsim` per wifi scenario. It can load any module, so it is opt-in. |
+| `--tty` | The startup banner and checks are colored only on a terminal, so `docker logs` shows them like the log lines. |
 | `--restart unless-stopped`, `--stop-timeout 90` | Restarts with the daemon; leaves time for the teardown. |
 
 The Docker socket is root-equivalent: the container is the trusted control plane, not a sandbox. Do not add `--security-opt no-new-privileges`: it makes the kernel ignore the binary's file capabilities, and the preflight then fails.

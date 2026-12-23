@@ -77,6 +77,7 @@ sequenceDiagram
     S->>D: docker run with user, groups, namespaces, caps, mounts
     D->>C: start heracles or heracles-wireless
     C->>D: preflight, sweep of this home, serve
+    S->>D: follow the log until the health check passes, for up to 120 s
 ```
 
 Every fact the daemon resolves is read daemon-side, through a throwaway container of the same image, so the script works through any Docker context, including a daemon in a VM. The probes run before the old container is removed, so a failed probe leaves a running instance alone. Stopping goes through `docker stop`, so the binary receives SIGTERM and tears its scenarios down within the stop timeout. [Installing and running](../install.md#what-the-container-is-given-and-why) explains each flag.
@@ -116,7 +117,7 @@ Heracles is AGPL-3.0-or-later; the image carries `LICENSE` in `/opt/heracles`, a
 - The build fails rather than drifts: `GOTOOLCHAIN=local`, `npm ci` against the committed lockfile, the npm `devEngines` names, digest-pinned bases.
 - No secret enters a layer: the build context holds only the allowlisted paths, and the image carries no `HERACLES_HOME`, no `.env` and no home.
 - The default user is non-root; `docker-run.sh` replaces it with the invoking user.
-- `docker-run.sh` exits 1 when no daemon is reachable or a probe fails, with the probe's own output, and 2 for an unknown argument.
+- `docker-run.sh` exits 1 when no daemon is reachable or a probe, the build, the pull or the server's start fails, with its own output, and 2 for an unknown argument.
 - PyPI and the GitHub release come only after the image is pushed and the SDK is built; a failed SDK build can leave a pushed image without a release, never a release without its image.
 
 ## Tests

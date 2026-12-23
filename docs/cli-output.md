@@ -1,6 +1,6 @@
 # CLI output conventions
 
-Every line Heracles prints for an operator follows one contract. In this repository it covers the startup preflight of the `heracles` binary, the quality-gate scripts (`scripts/utils.sh`, `scripts/go-quality.sh`, `scripts/repo-quality.sh` and the `pre-push` hook in `.githooks/`) and the backend's console log (`backend/logging`). The contract fixes one banner, one palette, one vocabulary of five tags, one step marker, one separator, one section header and one summary form. Everything printed is ASCII: no dashes other than `-`, no box drawing, no arrows, no ellipsis character, no middle dot, no curly quotes, no emoji.
+Every line Heracles prints for an operator follows one contract. In this repository it covers the startup preflight of the `heracles` binary, the quality-gate scripts (`scripts/utils.sh`, `scripts/go-quality.sh`, `scripts/repo-quality.sh` and the `pre-push` hook in `.githooks/`), the container launcher (`scripts/docker-run.sh`) and the backend's console log (`backend/logging`). The contract fixes one banner, one palette, one vocabulary of five tags, one step marker, one separator, one section header and one summary form. Everything printed is ASCII: no dashes other than `-`, no box drawing, no arrows, no ellipsis character, no middle dot, no curly quotes, no emoji.
 
 The reference implementations are:
 
@@ -32,7 +32,7 @@ Cyber-Physical Experimentation Framework
 
 ```
 
-The bytes are the same in Go and Bash: a newline, the header color, the eight lines of art, the reset, a newline, the dim tagline, two newlines. Only entry points print it, such as the `heracles` binary at startup; the quality gates do not. The banner is decoration, not a log record: it never goes through `slog`.
+The bytes are the same in Go and Bash: a newline, the header color, the eight lines of art, the reset, a newline, the dim tagline, two newlines. Only entry points print it: the `heracles` binary at startup and `scripts/docker-run.sh`; the quality gates do not. The banner is decoration, not a log record: it never goes through `slog`.
 
 ## Palette
 
@@ -138,7 +138,15 @@ The `pre-push` hook closes with one line of its own: `[OK] pre-push - quality ga
 | `_log_section <title> [badge]` | The section header. |
 | `_summary <title> <passed> <skipped> <failed>` | The gate summary. |
 
-`_run_quiet <command...>` keeps a successful command quiet: on a terminal with color it streams the output dimmed and erases it when the command exits zero; elsewhere it prints the output only on failure.
+`_run_quiet <command...>` keeps a successful command quiet. On a terminal with color, the last 8 lines of its output show dim at column ten, under the step, and are redrawn in place as new lines arrive; each is cut at the width of the terminal. They are erased when the command ends, so only the step and its outcome stay:
+
+```text
+  > Building heracles:dev from this checkout
+         vite v8.4.2 building client environment for production...
+         transforming...
+```
+
+When the command fails, its whole output is printed before the `[FAIL]` line. Without a terminal or color, the output is printed only on failure.
 
 ## Go preflight
 

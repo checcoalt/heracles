@@ -133,28 +133,53 @@ _enforce_strict_skips() {
     done
 }
 
-# _run_quiet runs a command and shows its output only when it fails. On a
-# terminal the output streams dimmed and is erased on success.
+# How many lines of a running command's output a step shows on a terminal.
+STEP_LOG_LINES=8
+
+# _tail_window shows the last STEP_LOG_LINES lines of stdin, dim and indented under
+# the step above, redrawn in place as lines arrive and erased at the end of input.
+_tail_window() {
+    local cols line shown=0 lines=()
+    # Asked of the terminal itself: stdin and stderr are not it here.
+    cols="$({ stty size </dev/tty; } 2>/dev/null | cut -d' ' -f2)"
+    [[ "${cols:-0}" -gt 20 ]] || cols=80
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        # One plain line per row: no escapes, no tabs, only what follows a carriage
+        # return, cut at the width of the terminal so that it never wraps.
+        while [[ "$line" =~ $'\033'\[[0-9\;?]*[A-Za-z] ]]; do line="${line/"${BASH_REMATCH[0]}"/}"; done
+        line="${line%$'\r'}"
+        line="${line##*$'\r'}"
+        line="${line//$'\t'/  }"
+        line="${line//[[:cntrl:]]/}"
+        [[ -n "${line// /}" ]] || continue
+        lines+=("${line:0:cols-10}")
+        [[ ${#lines[@]} -le "$STEP_LOG_LINES" ]] || lines=("${lines[@]:1}")
+        [[ "$shown" -eq 0 ]] || printf '\033[%dA' "$shown"
+        for line in "${lines[@]}"; do
+            printf '\033[K'
+            _log_more "$line"
+        done
+        shown=${#lines[@]}
+    done
+    [[ "$shown" -eq 0 ]] || printf '\033[%dA\033[J' "$shown"
+}
+
+# _run_quiet runs a command and prints its output only when it fails. On a terminal
+# the last lines show under the step while it runs, and are gone when it ends.
 #   _run_quiet <command...>
 _run_quiet() {
-    if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-        printf '\033[s'
-        "$@" 2>&1 | while IFS= read -r line; do
-            printf '%b%s%b\n' "$DIM" "$line" "$RESET"
-        done
-        local rc=${PIPESTATUS[0]}
-        [[ $rc -eq 0 ]] && printf '\033[u\033[J'
-        return "$rc"
-    fi
-    local log
+    local log rc=0
     log="$(mktemp)"
-    if "$@" >"$log" 2>&1; then
-        rm -f "$log"
-        return 0
+    if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+        local -
+        set -o pipefail
+        "$@" 2>&1 | tee "$log" | _tail_window || rc=$?
+    else
+        "$@" >"$log" 2>&1 || rc=$?
     fi
-    cat "$log" >&2
+    [[ "$rc" -eq 0 ]] || cat "$log" >&2
     rm -f "$log"
-    return 1
+    return "$rc"
 }
 
 # _summary closes a gate: a header, the counts, then every check tagged
