@@ -137,7 +137,8 @@ protocol config field its descriptor marks `secret` with
 `schema.RedactedSecret`. A read whose protocol library cannot be listed fails rather than answer
 unredacted. A write that sends the placeholder back keeps the stored value, a new value replaces it
 and an empty value clears it; `orchestration/management` restores the placeholders under the
-write's lock, from the stored topology or, for a node new to it, from the node's type. A placeholder
+write's lock, from the stored topology, where a node is found by its id (by its name
+when it is sent without one), or, for a node new to it, from the node's type. A placeholder
 that stands for no stored value is refused. `storage` keeps every secret but an `export_key`
 provider key in the scenario's local metadata, out of `src/`. `Export` and `PrepareCommit` (so
 `Commit` and `Push` too) carry the placeholders, even for a source still holding clear values,

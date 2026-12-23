@@ -172,3 +172,65 @@ func TestNodeTypeWritesKeepRedactedSecrets(t *testing.T) {
 		t.Errorf("orphan.yaml exists after a refused create (stat err %v)", err)
 	}
 }
+
+// TestPutTopologyKeepsSecretsThroughARename checks a node's secret follows its
+// id, not its name: through a rename, a swap of names, a rename onto a deleted
+// node's name, and a new node taking a renamed one's name.
+func TestPutTopologyKeepsSecretsThroughARename(t *testing.T) {
+	const nodeType = "runtime: image\nimage: {ref: alpine:3.20}\nenv: [TOKEN=of-type]\n"
+	const nodes = "id: demo\nnodes:\n  - {id: x, name: a, type: gateway, env: [TOKEN=of-a]}\n  - {id: y, name: b, type: gateway, env: [TOKEN=of-b]}\n"
+	for name, tc := range map[string]struct {
+		edit func(*schema.Topology)
+		want map[string]string
+	}{
+		"rename":        {func(t *schema.Topology) { t.Nodes[0].Name = "c" }, map[string]string{"c": "of-a", "b": "of-b"}},
+		"swapped names": {func(t *schema.Topology) { t.Nodes[0].Name, t.Nodes[1].Name = "b", "a" }, map[string]string{"b": "of-a", "a": "of-b"}},
+		"rename onto a deleted node's name": {func(t *schema.Topology) {
+			t.Nodes = t.Nodes[:1]
+			t.Nodes[0].Name = "b"
+		}, map[string]string{"b": "of-a"}},
+		"new node under a renamed one's name": {func(t *schema.Topology) {
+			added := t.Nodes[0]
+			added.ID = "z"
+			added.Env = slices.Clone(added.Env)
+			t.Nodes[0].Name = "c"
+			t.Nodes = append(t.Nodes, added)
+		}, map[string]string{"c": "of-a", "b": "of-b", "a": "of-type"}},
+		"new node under a deleted one's name": {func(t *schema.Topology) { t.Nodes[0].ID = "z" }, map[string]string{"a": "of-type", "b": "of-b"}},
+		"client without ids": {func(t *schema.Topology) {
+			for i := range t.Nodes {
+				t.Nodes[i].ID = ""
+			}
+		}, map[string]string{"a": "of-a", "b": "of-b"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scenarios, shared := t.TempDir(), t.TempDir()
+			if err := os.WriteFile(filepath.Join(shared, "gateway.yaml"), []byte(nodeType), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeScenario(t, scenarios, nodes)
+			o := newTestMgmt(t, scenarios, shared, t.TempDir())
+			topo, rev, err := o.GetTopology(t.Context(), "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := redacted(t, topo)
+			tc.edit(&next)
+			if _, err := o.PutTopology(t.Context(), "demo", rev, next); err != nil {
+				t.Fatalf("PutTopology: %v", err)
+			}
+			got, _, err := o.GetTopology(t.Context(), "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Nodes) != len(tc.want) {
+				t.Fatalf("nodes = %+v, want %v", got.Nodes, tc.want)
+			}
+			for node, token := range tc.want {
+				if env := nodeNamed(t, got, node).Env; !slices.Equal(env, []string{"TOKEN=" + token}) {
+					t.Errorf("node %q env = %v, want TOKEN=%s", node, env, token)
+				}
+			}
+		})
+	}
+}

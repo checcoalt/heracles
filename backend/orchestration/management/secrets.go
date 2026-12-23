@@ -40,7 +40,7 @@ func (o *Library) keepTypeSecrets(ctx context.Context, id string, node *schema.N
 		return err
 	}
 	var current schema.Topology
-	if stored, ok := typeNode(types, id, node.Name); ok {
+	if stored, ok := typeNode(types, id, *node); ok {
 		current.Nodes = []schema.Node{stored}
 	}
 	if err := keepSecrets(&next, current, types); err != nil {
@@ -55,27 +55,25 @@ func (o *Library) keepTypeSecrets(ctx context.Context, id string, node *schema.N
 // for no value is an error, so it is never written.
 func keepSecrets(next *schema.Topology, current schema.Topology, types []schema.NodeType) error {
 	current.Nodes = slices.Clone(current.Nodes)
+	// After the saved nodes, so a type stands only for a node not saved yet
 	for _, n := range next.Nodes {
-		if slices.ContainsFunc(current.Nodes, func(c schema.Node) bool { return c.Name == n.Name }) {
-			continue
-		}
-		if stored, ok := typeNode(types, n.Type, n.Name); ok {
-			current.Nodes = append(current.Nodes, stored)
+		if body, ok := typeNode(types, n.Type, n); ok {
+			current.Nodes = append(current.Nodes, body)
 		}
 	}
 	return schema.RestoreSecrets(next, current)
 }
 
-// typeNode returns the body of type id among types, named name so it
-// stands for the node of that name.
-func typeNode(types []schema.NodeType, id, name string) (schema.Node, bool) {
+// typeNode returns the body of type id among types, with the id and name of
+// node so it stands for it.
+func typeNode(types []schema.NodeType, id string, node schema.Node) (schema.Node, bool) {
 	i := slices.IndexFunc(types, func(t schema.NodeType) bool { return t.ID == id })
 	if i < 0 {
 		return schema.Node{}, false
 	}
-	n := types[i].Node
-	n.Name = name
-	return n, true
+	body := types[i].Node
+	body.ID, body.Name = node.ID, node.Name
+	return body, true
 }
 
 // hasPlaceholder reports whether t sends any secret as the placeholder:

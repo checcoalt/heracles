@@ -152,7 +152,7 @@ func (r redactor) redactField(tag string, parent, field reflect.Value) {
 }
 
 // RestoreSecrets replaces every RedactedSecret in next with the value the
-// same secret has in current, matching list entries by name, address or id
+// same secret has in current, matching list entries by id, name or address
 // rather than position. A placeholder with no current value is an error, so
 // the placeholder itself is never written back.
 func RestoreSecrets(next *Topology, current Topology) error {
@@ -291,13 +291,18 @@ func envValue(env reflect.Value, key string, n int) (string, bool) {
 // identityFields name a list entry in its list, in order of preference.
 var identityFields = []string{"Name", "Address", "ID"}
 
+// matchFields find an entry's saved version, in order of preference: a rename
+// keeps a node's id.
+var matchFields = []string{"ID", "Name", "Address"}
+
 // bindingFields identify a protocol binding: its n-th entry with a given
 // protocol and role stands for the n-th such entry of current.
 var bindingFields = []string{"Protocol", "Role"}
 
 // counterpart returns the entry of current that next[i] stands for: the one
-// with the same identity field, the same occurrence of its protocol and
-// role, or the one at index i when the entries have no identity.
+// with the same id, name or address, the first of them next[i] has, the same
+// occurrence of its protocol and role, or the one at index i when the entries
+// have no identity.
 func counterpart(next, current reflect.Value, i int) reflect.Value {
 	if !current.IsValid() {
 		return reflect.Value{}
@@ -306,9 +311,8 @@ func counterpart(next, current reflect.Value, i int) reflect.Value {
 	if elem.Kind() != reflect.Struct {
 		return atIndex(current, i)
 	}
-	// Match a struct entry by its first string identity field.
-	for _, name := range identityFields {
-		if id := elem.FieldByName(name); id.IsValid() && id.Kind() == reflect.String {
+	for _, name := range matchFields {
+		if id := elem.FieldByName(name); id.IsValid() && id.Kind() == reflect.String && id.String() != "" {
 			return nthMatch(current, 0, func(e reflect.Value) bool { return e.FieldByName(name).String() == id.String() })
 		}
 	}
