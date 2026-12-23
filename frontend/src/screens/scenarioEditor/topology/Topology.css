@@ -188,6 +188,8 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-half);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -367,6 +369,7 @@
 .sc-topo-pin__count {
   position: absolute;
   top: 50%;
+  background: var(--bg-canvas);
   color: var(--text-secondary);
   font-family: var(--type-code-family);
   font-size: var(--type-caption-size);

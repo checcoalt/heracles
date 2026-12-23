@@ -27,11 +27,12 @@ interfaces" of the scenario editor canvas.
 - Interfaces are 10 px circles in their medium color (`--canvas-ethernet`, `--canvas-wifi`,
   `--canvas-can`), filled when linked, a ring when free; a Wi-Fi monitor radio is a dashed ring. The
   Wi-Fi role is not drawn: it is in the card.
-- They sit on any of the four edges (`top`, `right`, `bottom`, `left`), per interface, on grid slots
-  20 px apart, centered (an even count leans half a step to the start). Top and bottom edges hold
-  7 pins on the card and 3 on the symbol; left and right edges hold 3 pins, or 2 when a signal
-  diamond occupies the middle. Past an edge's capacity the last slot reads "+N".
-- Signals are neutral diamonds on the sides, one per group with its count; hovering, focusing or
+- They sit on any of the four edges (`top`, `right`, `bottom`, `left`), per interface. On the card they
+  take grid slots 20 px apart, centered (an even count leans half a step to the start): 7 on the top
+  and bottom edges, 3 on the left and right ones. On the symbol they spread evenly over the edge, up
+  to 6. A side whose middle holds a signal diamond takes 2. Past an edge's capacity the last slot reads "+N".
+- Signals are neutral diamonds on the sides, one per group with its count, and one dotted wire joins
+  each pair of nodes whose signals connect; hovering, focusing or
   selecting the node fans out the linked signals (at most four, then "+N more").
 - Each pin is a 24 px button around its mark, named "eth1, Ethernet, linked to sw-1 eth1". While a link
   is dragged, a pin that can take it gets an accent halo; one that cannot is dimmed and struck.

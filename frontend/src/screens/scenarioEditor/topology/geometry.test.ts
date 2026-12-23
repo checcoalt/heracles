@@ -9,6 +9,7 @@ import {
   orthogonalPoints,
   roundedPath,
   slotXs,
+  signalPoints,
   visiblePins,
   type LinkEnd,
 } from './geometry';
@@ -27,7 +28,10 @@ describe('slotXs', () => {
 describe('visiblePins', () => {
   it('folds the pins past the edge capacity into the last slot', () => {
     expect(visiblePins([1, 2, 3], 'symbol')).toEqual({ shown: [1, 2, 3], more: 0 });
-    expect(visiblePins([1, 2, 3, 4, 5], 'symbol')).toEqual({ shown: [1, 2], more: 3 });
+    expect(visiblePins([1, 2, 3, 4, 5, 6], 'symbol').more).toBe(0);
+    expect(visiblePins([1, 2, 3, 4, 5, 6, 7], 'symbol')).toEqual({ shown: [1, 2, 3, 4, 5], more: 2 });
+    expect(edgeCapacity('left', 'symbol')).toBe(6);
+    expect(edgeCapacity('left', 'symbol', true)).toBe(2);
     expect(visiblePins([1, 2, 3, 4, 5, 6, 7], 'card')).toEqual({ shown: [1, 2, 3, 4, 5, 6, 7], more: 0 });
     expect(visiblePins([1, 2, 3, 4, 5, 6, 7, 8], 'card').more).toBe(2);
     expect(edgeCapacity('left', 'card')).toBe(3);
@@ -36,7 +40,28 @@ describe('visiblePins', () => {
   });
 });
 
+describe('signalPoints', () => {
+  it('runs in the gap between two rows, also when the reader is behind the writer', () => {
+    const wire = signalPoints({ x: 240, y: 40, edge: 'right' }, { x: 100, y: 200, edge: 'left' });
+    expect(wire).toEqual([
+      [240, 40],
+      [260, 40],
+      [260, 120],
+      [80, 120],
+      [80, 200],
+      [100, 200],
+    ]);
+  });
+});
+
 describe('edgeSlots', () => {
+  it('spreads the pins of a symbol evenly over its edge', () => {
+    expect(edgeSlots(1, 'top', 'symbol').map((s) => s.x)).toEqual([40]);
+    expect(edgeSlots(3, 'bottom', 'symbol').map((s) => s.x)).toEqual([20, 40, 60]);
+    expect(edgeSlots(6, 'bottom', 'symbol').map((s) => s.x)).toEqual([11, 23, 34, 46, 57, 69]);
+    expect(edgeSlots(2, 'left', 'symbol').map((s) => s.y)).toEqual([27, 53]);
+  });
+
   it('places side pins vertically on grid multiples, avoiding the center when a signal sits there', () => {
     expect(edgeSlots(1, 'left', 'card')).toEqual([{ x: 0, y: 40 }]);
     expect(edgeSlots(2, 'right', 'card')).toEqual([

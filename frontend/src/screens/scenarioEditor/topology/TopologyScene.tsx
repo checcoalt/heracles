@@ -10,6 +10,7 @@ import {
   formOffset,
   linkPath,
   roundedPath,
+  signalPoints,
   visiblePins,
   type LinkEnd,
 } from './geometry';
@@ -213,21 +214,17 @@ export function TopologyScene({
     const a = byName.get(w.from);
     const b = byName.get(w.to);
     if (!a || !b || !a.node.outputs || !b.node.inputs) return [];
-    const x1 = a.x + ox + nw;
-    const y1 = a.y + oy + nh / 2;
-    const x2 = b.x + ox;
-    const y2 = b.y + oy + nh / 2;
-    const mid = Math.round((x1 + x2) / 2 / GRID) * GRID;
+    const from = { x: a.x + ox + nw, y: a.y + oy + nh / 2, edge: 'right' } as const;
+    const to = { x: b.x + ox, y: b.y + oy + nh / 2, edge: 'left' } as const;
+    // A diamond that carries only this wire already shows its count beside it.
+    const counted = a.node.outputs.total === w.count || b.node.inputs.total === w.count;
     return [
       {
         key: `${w.from}-${w.to}`,
-        d: roundedPath([
-          [x1, y1],
-          [mid, y1],
-          [mid, y2],
-          [x2, y2],
-        ]),
-        chip: { x: mid, y: (y1 + y2) / 2, count: w.count },
+        d: roundedPath(signalPoints(from, to)),
+        chip: counted
+          ? undefined
+          : { x: Math.round((from.x + to.x) / 2), y: Math.round((from.y + to.y) / 2), count: w.count },
       },
     ];
   });
@@ -321,15 +318,18 @@ export function TopologyScene({
         ))}
       </svg>
       {layers.flows}
-      {signalWires.map((w) => (
-        <span
-          key={`${w.key}-chip`}
-          className="sc-topo-scene__chip"
-          style={{ left: `${String(w.chip.x)}px`, top: `${String(w.chip.y)}px` }}
-        >
-          {w.chip.count}
-        </span>
-      ))}
+      {signalWires.map(
+        ({ key, chip }) =>
+          chip && (
+            <span
+              key={`${key}-chip`}
+              className="sc-topo-scene__chip"
+              style={{ left: `${String(chip.x)}px`, top: `${String(chip.y)}px` }}
+            >
+              {chip.count}
+            </span>
+          ),
+      )}
       {nodes.map((p) => (
         <div
           key={p.node.name}

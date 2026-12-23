@@ -8,6 +8,7 @@ import type { PinTarget } from '../topology/NodePin';
 import { NODE_SIZE, formOffset } from '../topology/geometry';
 import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
+import { signalWires } from './editorData';
 import { LinkPicker } from './LinkPicker';
 import { linkTarget } from './linking';
 import { findLink, linkAt, linkKey, linkLabel, linkMedium } from './links';
@@ -674,6 +675,7 @@ export function TopologyCanvas({
               : model.links
           }
           buses={model.buses.map((b) => ({ ...b, tabStop: tabStop === `bus:${b.name}` }))}
+          wires={signalWires(model)}
           zoom={form}
           width={worldW}
           height={worldH}

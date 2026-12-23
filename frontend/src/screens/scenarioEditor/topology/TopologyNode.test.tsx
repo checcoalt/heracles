@@ -118,10 +118,15 @@ describe('TopologyNode', () => {
     expect(screen.queryByText('OpenPLC')).toBeNull();
   });
 
-  it('folds pins past the edge capacity into +N, three per edge on the symbol', () => {
-    render(<TopologyNode node={SWITCH} zoom="symbol" />);
-    expect(screen.getByText('+2')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /^eth/ })).toHaveLength(2);
+  it('folds pins past the edge capacity into +N, six per edge on the symbol', () => {
+    const interfaces = Array.from({ length: 8 }, (_, i) => ({
+      name: `eth${String(i + 1)}`,
+      medium: 'ethernet' as const,
+      edge: 'bottom' as const,
+    }));
+    render(<TopologyNode node={{ ...SWITCH, interfaces }} zoom="symbol" />);
+    expect(screen.getByText('+3')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^eth/ })).toHaveLength(5);
   });
 
   it('marks the pins a dragged link can or cannot reach', () => {

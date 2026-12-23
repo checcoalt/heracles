@@ -4,7 +4,7 @@ import type { Category } from '../../../components';
 import { boxOf } from '../drawings/drawGeometry';
 import type { AnnotationColor, Box } from '../drawings/types';
 import { GRID } from '../topology/geometry';
-import type { PlacedNode, SceneBus } from '../topology/TopologyScene';
+import type { PlacedNode, SceneBus, SceneSignalWire } from '../topology/TopologyScene';
 import type { Medium, TopologyNodeData } from '../topology/types';
 import type { LibraryType } from '../types';
 import { contentBounds, nodeBox, type CanvasModel } from './useCanvas';
@@ -50,6 +50,19 @@ export function legendData(model: CanvasModel): { media: Medium[]; signals: bool
       (n) => (n.node.inputs?.signals.length ?? 0) + (n.node.outputs?.signals.length ?? 0) > 0,
     ),
   };
+}
+
+/** One grouped wire per pair of nodes whose signals connect, from the writer to the reader. */
+export function signalWires(model: CanvasModel): SceneSignalWire[] {
+  const counts = new Map<string, SceneSignalWire>();
+  for (const n of model.nodes)
+    for (const s of n.node.outputs?.signals ?? []) {
+      if (!s.peer) continue;
+      const key = `${n.node.name}>${s.peer}`;
+      const wire = counts.get(key) ?? { from: n.node.name, to: s.peer, count: 0 };
+      counts.set(key, { ...wire, count: wire.count + 1 });
+    }
+  return [...counts.values()];
 }
 
 /** A new node of a library type, with the type's interfaces, free and on the top edge. */

@@ -21,9 +21,9 @@ export function formOffset(zoom: NodeZoom): { dx: number; dy: number } {
 }
 
 /** Pins each horizontal edge shows before the last slot turns into "+N". */
-export const MAX_PINS: Record<NodeZoom, number> = { symbol: 3, card: 7 };
+export const MAX_PINS: Record<NodeZoom, number> = { symbol: 6, card: 7 };
 
-/** Pins a side edge (left or right) shows: three on an 80 px height, two when a signal group takes the middle. */
+/** Pins a card's side edge (left or right) shows: three on an 80 px height, two beside a signal group. */
 const MAX_SIDE_PINS = 3;
 
 /** The corner radius of an orthogonal link. */
@@ -31,8 +31,9 @@ export const LINK_RADIUS = 10;
 
 /** How many pins an edge can hold before the last slot turns into "+N". */
 export function edgeCapacity(edge: Edge, zoom: NodeZoom, hasSignal = false): number {
-  if (edge === 'left' || edge === 'right') return hasSignal ? MAX_SIDE_PINS - 1 : MAX_SIDE_PINS;
-  return MAX_PINS[zoom];
+  const side = edge === 'left' || edge === 'right';
+  if (side && hasSignal) return MAX_SIDE_PINS - 1;
+  return side && zoom === 'card' ? MAX_SIDE_PINS : MAX_PINS[zoom];
 }
 
 /** The pins an edge draws: the first ones, and how many fold into "+N" in the last slot. */
@@ -59,9 +60,15 @@ export function slotXs(count: number, width: number): number[] {
   return Array.from({ length: count }, (_, i) => start + i * GRID);
 }
 
+/** Where each of `count` slots sits on an edge `length` px long, with equal space between and around them. */
+function evenly(count: number, length: number): number[] {
+  return Array.from({ length: count }, (_, i) => Math.round((length * (i + 1)) / (count + 1)));
+}
+
 /**
- * The position of each of `count` pin slots on `edge` inside a node of `zoom`. Side edges place
- * two pins symmetrically around the middle (20 and 60 px) and skip the middle when a signal
+ * The position of each of `count` pin slots on `edge` inside a node of `zoom`. A symbol spreads
+ * its pins over the whole edge; a card keeps them on the grid. Side edges of a card place two pins
+ * symmetrically around the middle (20 and 60 px), and any side skips the middle when a signal
  * diamond already sits there.
  */
 export function edgeSlots(
@@ -75,17 +82,19 @@ export function edgeSlots(
   const { width, height } = NODE_SIZE[zoom];
   if (edge === 'top' || edge === 'bottom') {
     const y = edge === 'top' ? 0 : height;
-    return slotXs(n, width).map((x) => ({ x, y }));
+    return (zoom === 'symbol' ? evenly : slotXs)(n, width).map((x) => ({ x, y }));
   }
   const x = edge === 'left' ? 0 : width;
   const ys =
     hasSignal && n <= 2
       ? [GRID, height - GRID].slice(0, n)
-      : n === 1
-        ? [height / 2]
-        : n === 2
-          ? [GRID, height - GRID]
-          : slotXs(n, height);
+      : zoom === 'symbol'
+        ? evenly(n, height)
+        : n === 1
+          ? [height / 2]
+          : n === 2
+            ? [GRID, height - GRID]
+            : slotXs(n, height);
   return ys.map((y) => ({ x, y }));
 }
 
@@ -567,4 +576,21 @@ export function assignLanes(links: readonly LinkEnds[]): (number | undefined)[] 
     placed.push({ axis: run.axis, lane: chosen, from: run.from, to: run.to });
   }
   return lanes;
+}
+
+/**
+ * The corner points of a grouped signal wire, from an output on a right edge to an input on a left
+ * one. Between two rows of nodes it runs along the gap halfway, so it passes no node on the way.
+ */
+export function signalPoints(a: LinkEnd, b: LinkEnd): Point[] {
+  if (Math.abs(a.y - b.y) < NODE_SIZE.card.height + 3 * GRID) return orthogonalPoints(a, b);
+  const midY = snap((a.y + b.y) / 2);
+  return [
+    [a.x, a.y],
+    [a.x + GRID, a.y],
+    [a.x + GRID, midY],
+    [b.x - GRID, midY],
+    [b.x - GRID, b.y],
+    [b.x, b.y],
+  ];
 }
