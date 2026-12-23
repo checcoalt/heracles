@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +20,8 @@ import (
 // touching a live nftables ruleset, so Manager's rule-application wiring can
 // be tested without root or a Docker daemon.
 type fakeEgressRules struct {
+	// mu guards isolatedSubnets: nodes start together.
+	mu                sync.Mutex
 	appliedScenarioID string
 	appliedNetwork    nftables.ScenarioNetwork
 	appliedNodes      []nftables.NodeEgress
@@ -48,6 +52,8 @@ func (f *fakeEgressRules) IsolateBridgePorts(_ context.Context, subnetCIDR strin
 	if f.isolateErr {
 		return errors.New("isolate ports failed")
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.isolatedSubnets = append(f.isolatedSubnets, subnetCIDR)
 	return nil
 }
@@ -503,8 +509,9 @@ func TestDeployIsolationFailureRollsBack(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "isolate management network") {
 		t.Fatalf("Deploy() = %v, want an isolation error", err)
 	}
-	if len(dep.deployed) != 1 || len(dep.removed) != 1 {
-		t.Fatalf("deployed %d, removed %v: want the one started container rolled back", len(dep.deployed), dep.removed)
+	slices.Sort(dep.removed)
+	if len(dep.removed) == 0 || !slices.Equal(dep.removed, dep.deployedIDs()) {
+		t.Fatalf("deployed %v, removed %v: want every started container rolled back", dep.deployedIDs(), dep.removed)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -166,7 +167,7 @@ func TestSessionStartsWithoutANodeNotReadyInTime(t *testing.T) {
 
 // TestDeployStreamCarriesPerNodeProgress checks the session's event stream
 // carries the deploy's per-step progress, in order: the network, each image,
-// each started node, then each wired link, before the scenario runs.
+// the started nodes, then each wired link, before the scenario runs.
 func TestDeployStreamCarriesPerNodeProgress(t *testing.T) {
 	sc := &schema.Scenario{
 		ID: "demo",
@@ -181,17 +182,16 @@ func TestDeployStreamCarriesPerNodeProgress(t *testing.T) {
 	stop := runSession(t, s)
 	defer func() { _ = stop() }()
 
-	want := []string{
-		"deploying nodes",
-		"network heracles-testhome-demo-net ready",
-		"pulling img",
-		"node a started",
-		"node b started",
-		"wiring links",
-		"link a:eth1 - b:eth1 created",
-		"running",
+	for _, w := range []string{"deploying nodes", "network heracles-testhome-demo-net ready", "pulling img"} {
+		waitEvent(t, evs, w)
 	}
-	for _, w := range want {
+	// The nodes start in any order
+	started := []string{waitEvent(t, evs, " started").Message, waitEvent(t, evs, " started").Message}
+	slices.Sort(started)
+	if want := []string{"node a started", "node b started"}; !slices.Equal(started, want) {
+		t.Fatalf("started = %q, want %q", started, want)
+	}
+	for _, w := range []string{"wiring links", "link a:eth1 - b:eth1 created", "running"} {
 		waitEvent(t, evs, w)
 	}
 }

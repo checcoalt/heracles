@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"heracles/backend/adapters/docker"
@@ -118,6 +119,8 @@ type seedCall struct {
 
 // fakeRecorder records every seed and spec file it is told about.
 type fakeRecorder struct {
+	// mu guards seeds: nodes start together.
+	mu    sync.Mutex
 	calls []seedCall
 	// specs maps a spec file's name to its content.
 	specs map[string]string
@@ -125,6 +128,8 @@ type fakeRecorder struct {
 
 // SeedFile records the call.
 func (f *fakeRecorder) SeedFile(_ context.Context, node, containerPath string, content []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, seedCall{node, containerPath, string(content)})
 }
 

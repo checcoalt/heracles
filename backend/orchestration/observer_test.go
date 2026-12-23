@@ -249,6 +249,7 @@ func TestDestroyNotesSourcesChangedInPlace(t *testing.T) {
 	imageScenario(t, root)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	id := deployedRunID(t, o)
+	waitOrchPhase(t, o, "running")
 	f, err := os.OpenFile(filepath.Join(root, "demo", "src", "scenario.yaml"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)

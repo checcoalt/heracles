@@ -83,10 +83,10 @@ func TestDeployWiresActorToModelProxy(t *testing.T) {
 
 	// The fake network is 172.30.0.0/16, so the host answers on 172.30.0.1
 	wantEnv := []string{"MODEL=m", "OPENAI_BASE_URL=http://172.30.0.1:8090", "OPENAI_API_KEY=token-" + testScenarioID + "-attacker"}
-	if got := dep.deployed[0].Env; !reflect.DeepEqual(got, wantEnv) {
+	if got := dep.specOf(t, nodes[0].Name).Env; !reflect.DeepEqual(got, wantEnv) {
 		t.Fatalf("actor env = %q, want %q", got, wantEnv)
 	}
-	if got := dep.deployed[1].Env; len(got) != 0 {
+	if got := dep.specOf(t, "plc1").Env; len(got) != 0 {
 		t.Fatalf("non-actor env = %q, want none", got)
 	}
 	if !reflect.DeepEqual(creds.issued, []string{"attacker"}) {

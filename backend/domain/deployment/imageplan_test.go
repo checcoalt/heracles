@@ -208,8 +208,8 @@ func TestBuildImagesRunnerFirstThenDistinct(t *testing.T) {
 		t.Fatalf("second build = %q, want a content-hash tag under heracles/plc", f.built[1])
 	}
 	want := []string{
-		"building " + testRunnerImage, "output of " + testRunnerImage, "built " + testRunnerImage,
-		"building " + f.built[1], "output of " + f.built[1], "built " + f.built[1],
+		"building " + testRunnerImage, testRunnerImage + ": output of " + testRunnerImage, "built " + testRunnerImage,
+		"building " + f.built[1], f.built[1] + ": output of " + f.built[1], "built " + f.built[1],
 		"pulling alpine",
 	}
 	if !slices.Equal(reported, want) {
@@ -236,8 +236,9 @@ func TestBuildImagesPullsRegistryImagesBeforeAnyNodeStarts(t *testing.T) {
 		t.Fatalf("BuildImages: %v", err)
 	}
 	want := []string{"mosquitto:2 always=true", "wireshark:1 always=true"}
+	slices.Sort(f.pulled)
 	if strings.Join(f.pulled, ",") != strings.Join(want, ",") {
-		t.Fatalf("pulled = %v, want each distinct ref once, sorted, with the pull policy: %v", f.pulled, want)
+		t.Fatalf("pulled = %v, want each distinct ref once, with the pull policy: %v", f.pulled, want)
 	}
 	if len(f.deployed) != 0 {
 		t.Fatalf("deployed = %v, want no container started by the image phase", f.deployed)

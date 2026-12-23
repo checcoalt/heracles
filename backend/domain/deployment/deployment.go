@@ -123,9 +123,7 @@ func NewManager(dep Deployer, scenarioID string, cfg ManagerConfig) *Manager {
 // boundary, mounting what layout declares for each, and reports each step to
 // report (nil discards them). On failure it tears down whatever it started.
 func (m *Manager) Deploy(ctx context.Context, nodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout, report func(string)) error {
-	if report == nil {
-		report = func(string) {}
-	}
+	report = oneAtATime(report)
 	if err := m.prepare(ctx, nodes, report); err != nil {
 		return err
 	}
@@ -184,29 +182,40 @@ func (m *Manager) installBoundary(ctx context.Context) error {
 	return nil
 }
 
-// startNodes creates each node's container in order, records it and reports
-// it started. The management network is isolated after each start, so
-// running nodes never reach the next one over it.
+// startNodes creates and starts the nodes' containers, nodesAtOnce together,
+// and reports each one started. The management network is isolated again
+// after each start. On a failure no other start begins, and it returns once
+// the ones under way have ended, so a rollback finds every container.
 func (m *Manager) startNodes(ctx context.Context, nodes []schema.Node, links []schema.Link, buses []schema.Bus, layout Layout, report func(string)) error {
-	for _, node := range nodes {
+	// The specs share the spec directory and the device claims
+	specs := make([]docker.ContainerSpec, len(nodes))
+	containers := make([]container, len(nodes))
+	for i, node := range nodes {
 		spec, err := m.specFor(ctx, node, nodes, links, buses, layout)
 		if err != nil {
 			return fmt.Errorf("node %q spec: %w", node.Name, err)
 		}
-		id, err := m.dep.Deploy(ctx, spec)
+		specs[i], containers[i] = spec, container{node: node.Name}
+	}
+	m.mu.Lock()
+	m.containers = containers
+	m.mu.Unlock()
+	return atOnce(ctx, nodesAtOnce, len(nodes), func(i int) error {
+		name := nodes[i].Name
+		id, err := m.dep.Deploy(ctx, specs[i])
 		if err != nil {
-			return fmt.Errorf("deploy node %q: %w", node.Name, err)
+			return fmt.Errorf("deploy node %q: %w", name, err)
 		}
 		m.mu.Lock()
-		m.containers = append(m.containers, container{node: node.Name, id: id})
+		m.containers[i].id = id
 		m.mu.Unlock()
-		m.recordSeeds(ctx, node.Name, spec.Files)
+		m.recordSeeds(ctx, name, specs[i].Files)
 		if err := m.isolateManagement(ctx); err != nil {
-			return fmt.Errorf("node %q: %w", node.Name, err)
+			return fmt.Errorf("node %q: %w", name, err)
 		}
-		report("node " + node.Name + " started")
-	}
-	return nil
+		report("node " + name + " started")
+		return nil
+	})
 }
 
 // everyNode requires every node to run when the egress rules are written.

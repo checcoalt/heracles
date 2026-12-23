@@ -134,10 +134,9 @@ flowchart TD
     B --> C[Ensure the scenario network]
     C --> D[Install the subnet-wide boundary]
     D --> E[Build framework and derived images, pull registry images]
-    E --> F{Next node}
-    F -->|spec, stage files, start| G[Isolate management bridge ports]
-    G --> F
-    F -->|all started| H[Write every node's egress grant]
+    E --> F[Compile every node's spec, stage its files]
+    F -->|up to 8 at once| G["Start the node, isolate management bridge ports"]
+    G -->|all started| H[Write every node's egress grant]
     H --> I[Deployed]
     D -.->|error| R["Rollback through Teardown"]
     E -.->|error| R
@@ -147,16 +146,18 @@ flowchart TD
 
 `Deploy` prepares everything before the first container starts: hostnames in egress allowlists are
 resolved once and pinned, so the firewall rule and the node's `/etc/hosts` agree; images are built
-or pulled up front, so no download stalls a half-started scenario. Each node's spec is compiled
-(`specFor`) and its container started in order, and the management bridge is isolated after each
-start, so running nodes never reach the next one over it. Once every node has an address, the
+or pulled up front, so no download stalls a half-started scenario. The
+framework images are built first, then the images derived from them, then the registry images are
+pulled, two at a time within each group. Every node's spec is compiled in turn (`specFor`), then up
+to 8 containers start at once, and the management bridge is isolated right after each start. After a
+failure no other start begins, and the rollback waits for the ones under way. Once every node has an address, the
 egress rules are written in one batch. Any failure after the network exists rolls back through
 `Teardown`, which outlives the caller's cancellation.
 
 `Deploy` reports its progress to the caller's `report` function, in order: the network ready with
-its subnet, each image being built (`building`), each line of its build output (through
-`BuildSpec.Output`), `built`, each registry image being pulled, then `node <name> started` after
-each container starts. The session turns these lines into its event stream.
+its subnet, each image being built (`building`), each line of its build output under the
+image's tag (through `BuildSpec.Output`), `built`, each registry image being pulled, then `node <name> started` after
+each container starts. Within a group the order is the one things happen in. The session turns these lines into its event stream.
 
 `FrameworkImagesFor(nodes)` names, sorted and once each, the framework images those nodes need:
 each runtime's own image (`runtimeProfile.framework`) and the image a node's packages layer or

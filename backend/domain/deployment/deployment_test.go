@@ -33,7 +33,8 @@ import (
 // fail; stopErr makes every Stop fail; honorCtx makes Stop and Remove refuse a
 // cancelled context before recording anything, like a real daemon call would.
 type fakeDeployer struct {
-	// mu guards what a teardown records, which stops every node at once.
+	// mu guards what a deploy and a teardown record, which work on several
+	// nodes at once.
 	mu         sync.Mutex
 	deployed   []docker.ContainerSpec
 	built      []string
@@ -112,6 +113,8 @@ type fakeDeployer struct {
 func (f *fakeDeployer) Ping(context.Context) error { return nil }
 
 func (f *fakeDeployer) Build(_ context.Context, spec docker.BuildSpec) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.buildErr {
 		return errors.New("build failed")
 	}
@@ -124,6 +127,8 @@ func (f *fakeDeployer) Build(_ context.Context, spec docker.BuildSpec) error {
 }
 
 func (f *fakeDeployer) EnsureImage(_ context.Context, ref string, always bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.pullErr {
 		return errors.New("pull failed")
 	}
@@ -134,15 +139,40 @@ func (f *fakeDeployer) EnsureImage(_ context.Context, ref string, always bool) e
 func (f *fakeDeployer) ImageExists(context.Context, string) (bool, error) { return true, nil }
 
 func (f *fakeDeployer) Deploy(_ context.Context, spec docker.ContainerSpec) (string, error) {
+	f.mu.Lock()
 	f.calls++
-	if f.failAt == f.calls {
+	fail := f.failAt == f.calls
+	if !fail {
+		f.deployed = append(f.deployed, spec)
+	}
+	f.mu.Unlock()
+	if fail {
 		return "", errors.New("deploy failed")
 	}
-	f.deployed = append(f.deployed, spec)
 	if f.onDeploy != nil {
 		f.onDeploy()
 	}
 	return "id-" + spec.Name, nil
+}
+
+// specOf returns the spec node was deployed with: nodes start in any order.
+func (f *fakeDeployer) specOf(t *testing.T, node string) docker.ContainerSpec {
+	t.Helper()
+	i := slices.IndexFunc(f.deployed, func(s docker.ContainerSpec) bool { return s.Hostname == node })
+	if i < 0 {
+		t.Fatalf("node %q was not deployed", node)
+	}
+	return f.deployed[i]
+}
+
+// deployedIDs returns, sorted, the ids of the containers deployed.
+func (f *fakeDeployer) deployedIDs() []string {
+	ids := make([]string, len(f.deployed))
+	for i, spec := range f.deployed {
+		ids[i] = "id-" + spec.Name
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (f *fakeDeployer) Netns(_ context.Context, id string) (string, error) {
@@ -741,7 +771,7 @@ func TestDeployBuildsRunnerImageOnce(t *testing.T) {
 }
 
 // TestDeployReportsEachStep checks Deploy reports the network, the image
-// steps with their build output, then each node as it starts, in order.
+// steps with their build output under the image's tag, then each node.
 func TestDeployReportsEachStep(t *testing.T) {
 	nodes := []schema.Node{
 		{Name: "plant", Runtime: schema.RuntimePlant},
@@ -755,12 +785,14 @@ func TestDeployReportsEachStep(t *testing.T) {
 	want := []string{
 		"network heracles-" + testHomeID + "-" + testScenarioID + "-net ready (172.30.0.0/16)",
 		"building " + testRunnerImage,
-		"output of " + testRunnerImage,
+		testRunnerImage + ": output of " + testRunnerImage,
 		"built " + testRunnerImage,
 		"pulling alpine",
-		"node plant started",
 		"node img started",
+		"node plant started",
 	}
+	// The nodes start in any order
+	slices.Sort(reported[len(reported)-2:])
 	if !slices.Equal(reported, want) {
 		t.Fatalf("reported = %q, want %q", reported, want)
 	}
@@ -1618,8 +1650,8 @@ func TestDeployRollback(t *testing.T) {
 	if err == nil {
 		t.Fatal("Deploy() = nil, want an error")
 	}
-	if len(f.removed) != 1 || f.removed[0] != "id-heracles-testhome-demo-plc1" {
-		t.Fatalf("rollback removed %v, want [id-heracles-testhome-demo-plc1]", f.removed)
+	if len(f.removed) != 1 || !slices.Equal(f.removed, f.deployedIDs()) {
+		t.Fatalf("rollback removed %v, want the one started, %v", f.removed, f.deployedIDs())
 	}
 	if len(m.containerIDs()) != 0 {
 		t.Fatalf("ids = %v, want empty after rollback", m.containerIDs())
@@ -1666,7 +1698,7 @@ func TestNamesAndLabelsCarryTheHome(t *testing.T) {
 	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	spec := f.deployed[0]
+	spec := f.specOf(t, sampleNodes[0].Name)
 	if spec.Name != "heracles-testhome-demo-"+sampleNodes[0].Name {
 		t.Errorf("container name = %q, want the home id after the prefix", spec.Name)
 	}
@@ -1710,22 +1742,19 @@ func TestHomeID(t *testing.T) {
 }
 
 // TestDeployRollbackSurvivesCancelledContext checks the rollback of a failed
-// Deploy still reaches the deployer when the context is already cancelled (a
-// Destroy arriving during startup): the started containers must be stopped and
+// Deploy still reaches the deployer when the context is cancelled (a Destroy
+// arriving during startup): the started containers must be stopped and
 // removed on a surviving context, not orphaned by cancelled daemon calls.
 func TestDeployRollbackSurvivesCancelledContext(t *testing.T) {
-	f := &fakeDeployer{failAt: 2, honorCtx: true}
-	m := testManager(f)
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	defer cancel()
+	f := &fakeDeployer{failAt: 2, honorCtx: true, onDeploy: cancel}
+	m := testManager(f)
 	if err := m.Deploy(ctx, sampleNodes, nil, nil, Layout{}, nil); err == nil {
 		t.Fatal("Deploy() = nil, want an error")
 	}
-	if len(f.stopped) != 1 || f.stopped[0] != "id-heracles-testhome-demo-plc1" {
-		t.Fatalf("rollback stopped %v, want [id-heracles-testhome-demo-plc1]", f.stopped)
-	}
-	if len(f.removed) != 1 || f.removed[0] != "id-heracles-testhome-demo-plc1" {
-		t.Fatalf("rollback removed %v, want [id-heracles-testhome-demo-plc1]", f.removed)
+	if want := f.deployedIDs(); len(want) != 1 || !slices.Equal(f.stopped, want) || !slices.Equal(f.removed, want) {
+		t.Fatalf("rollback stopped %v and removed %v, want the one started, %v", f.stopped, f.removed, want)
 	}
 }
 

@@ -12,20 +12,20 @@ import (
 
 // BuildImages makes every image nodes need available before any node starts,
 // reporting each step, and each line of build output, to report: the
-// framework images first, then each distinct derived image once, then every
-// registry image is pulled, so no download stalls a deploy halfway.
+// framework images first, then each distinct image derived from them once,
+// then every registry image is pulled, so no download stalls a deploy
+// halfway. Each of the three groups runs imagesAtOnce together.
 func (m *Manager) BuildImages(ctx context.Context, nodes []schema.Node, report func(string)) error {
-	if report == nil {
-		report = func(string) {}
-	}
-	builds, pulls, framework, err := m.imageNeeds(nodes)
+	report = oneAtATime(report)
+	derived, pulls, framework, err := m.imageNeeds(nodes)
 	if err != nil {
 		return err
 	}
-	for _, key := range slices.Sorted(maps.Keys(framework)) {
+	bases := make(map[string]docker.BuildSpec)
+	for key := range framework {
 		img := m.cfg.Framework[key]
 		// A node with no image source runs the runner itself: no derived build
-		delete(builds, img.Ref)
+		delete(derived, img.Ref)
 		if img.ContextDir == "" {
 			pulls[img.Ref] = true
 			continue
@@ -34,28 +34,26 @@ func (m *Manager) BuildImages(ctx context.Context, nodes []schema.Node, report f
 		if err != nil {
 			return err
 		}
-		if err := m.build(ctx, spec, report); err != nil {
+		bases[spec.Tag] = spec
+	}
+	for _, builds := range []map[string]docker.BuildSpec{bases, derived} {
+		tags := slices.Sorted(maps.Keys(builds))
+		if err := atOnce(ctx, imagesAtOnce, len(tags), func(i int) error { return m.build(ctx, builds[tags[i]], report) }); err != nil {
 			return err
 		}
 	}
-	for _, tag := range slices.Sorted(maps.Keys(builds)) {
-		if err := m.build(ctx, builds[tag], report); err != nil {
-			return err
-		}
-	}
-	for _, ref := range slices.Sorted(maps.Keys(pulls)) {
-		report("pulling " + ref)
-		if err := m.dep.EnsureImage(ctx, ref, m.cfg.PullAlways); err != nil {
-			return err
-		}
-	}
-	return nil
+	refs := slices.Sorted(maps.Keys(pulls))
+	return atOnce(ctx, imagesAtOnce, len(refs), func(i int) error {
+		report("pulling " + refs[i])
+		return m.dep.EnsureImage(ctx, refs[i], m.cfg.PullAlways)
+	})
 }
 
-// build builds spec, reporting its start, each output line and its end.
+// build builds spec, reporting its start, each output line under its tag,
+// since two builds may run together, and its end.
 func (m *Manager) build(ctx context.Context, spec docker.BuildSpec, report func(string)) error {
 	report("building " + spec.Tag)
-	spec.Output = report
+	spec.Output = func(line string) { report(spec.Tag + ": " + line) }
 	if err := m.dep.Build(ctx, spec); err != nil {
 		return err
 	}
