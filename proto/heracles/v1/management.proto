@@ -173,7 +173,8 @@ service ManagementService {
   // OpenPLC program's supported located variables (or a legacy io map). A
   // node the scenario lacks is NOT_FOUND; code that does not say (no
   // constants, a malformed literal, an unreadable FMU or program, a legacy
-  // list that disagrees with the code) is FAILED_PRECONDITION.
+  // list that disagrees with the code) is FAILED_PRECONDITION. Without a
+  // node it reads every node at once, and such code is that node's error.
   rpc ListNodeSignals(ListNodeSignalsRequest) returns (ListNodeSignalsResponse);
   // DownloadScenarioFile streams one file's raw bytes from a scenario's
   // src/files/ (path relative to it), in fixed chunks like Export.
@@ -1126,9 +1127,10 @@ message ListOpenPlcVariablesResponse {
   repeated OpenPlcVariable variables = 1;
 }
 
-// ListNodeSignalsRequest names a node of a scenario.
+// ListNodeSignalsRequest names a node of a scenario, or all of them.
 message ListNodeSignalsRequest {
   string scenario_id = 1;
+  // node is the node to read; empty reads every node of the scenario.
   string node = 2;
 }
 
@@ -1136,7 +1138,19 @@ message ListNodeSignalsRequest {
 // then its actuators, for a controller its outputs then its inputs, for an
 // openplc node its variables in declaration order.
 message ListNodeSignalsResponse {
+  // signals are those of the node the request names.
   repeated NodeSignal signals = 1;
+  // nodes answers a request that names none: the nodes that declare signals,
+  // or whose code does not say, in the scenario's order.
+  repeated NodeSignals nodes = 2;
+}
+
+// NodeSignals is the signals of one node of a scenario.
+message NodeSignals {
+  string node = 1;
+  repeated NodeSignal signals = 2;
+  // error is why the node's code does not say its signals; empty when it does.
+  string error = 3;
 }
 
 // SignalDirection is which way a signal flows, seen from its node.

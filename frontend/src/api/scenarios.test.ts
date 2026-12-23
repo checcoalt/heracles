@@ -44,7 +44,13 @@ describe('summaryFromWire', () => {
     expect(s).not.toHaveProperty('description');
     expect(s).not.toHaveProperty('github');
     expect(s).not.toHaveProperty('failure');
+    expect(s).not.toHaveProperty('loadError');
     expect(s.updatedAt).toBe(new Date(0).toISOString());
+  });
+
+  it('says why a scenario cannot be read', () => {
+    const loadError = 'node "n": unknown type "gone"';
+    expect(summaryFromWire(create(SummarySchema, { id: 'x', loadError })).loadError).toBe(loadError);
   });
 
   it('shows a phase it does not know as stopped', () => {

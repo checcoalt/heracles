@@ -56,14 +56,7 @@ const nodeTypeStore = createNodeTypeStore(nodeTypesApi);
 export function NodeTypesRoute({ children }: { children: ReactNode }) {
   return (
     <NodeTypeStoreContext value={nodeTypeStore}>
-      <VmLibrary>{children}</VmLibrary>
+      <VmImageChoices value={vmImagesApi.choices}>{children}</VmImageChoices>
     </NodeTypeStoreContext>
   );
-}
-
-/** The VM images library for the disk, kernel and USB pickers below it, read when it opens. */
-export function VmLibrary({ children }: { children: ReactNode }) {
-  const { data } = useResource(vmImagesApi.load);
-  const choices = useMemo(() => data?.images ?? [], [data]);
-  return <VmImageChoices value={choices}>{children}</VmImageChoices>;
 }

@@ -89,17 +89,13 @@ function runAction(
 
 /** One scenario in the list: opens the editor, shows its nodes and state, runs it. */
 export function ScenarioRow({ scenario: s, ...actions }: ScenarioRowProps) {
-  const run = runAction(s, actions);
+  // One that cannot be read can only be stopped, if it runs, and deleted.
+  const broken = s.loadError !== undefined;
+  const run = broken && (s.phase === 'stopped' || s.phase === 'failed') ? undefined : runAction(s, actions);
   const icon = useNamedIcon(s.icon);
   const nodes = s.nodeTypes.reduce((n, t) => n + t.count, 0);
   const mix = categoryCounts(s.nodeTypes);
-  const entries: MenuEntry[] = [
-    ...(run.busy
-      ? []
-      : [
-          { kind: 'item' as const, label: run.label, icon: run.icon, onSelect: run.run },
-          { kind: 'separator' as const },
-        ]),
+  const edits: MenuEntry[] = [
     {
       kind: 'item',
       label: 'Edit details',
@@ -135,6 +131,15 @@ export function ScenarioRow({ scenario: s, ...actions }: ScenarioRowProps) {
         ]
       : []),
     { kind: 'separator' },
+  ];
+  const entries: MenuEntry[] = [
+    ...(!run || run.busy
+      ? []
+      : [
+          { kind: 'item' as const, label: run.label, icon: run.icon, onSelect: run.run },
+          { kind: 'separator' as const },
+        ]),
+    ...(broken ? [] : edits),
     {
       kind: 'item',
       label: 'Delete',
@@ -146,16 +151,17 @@ export function ScenarioRow({ scenario: s, ...actions }: ScenarioRowProps) {
     },
   ];
 
-  const detail =
-    s.phase === 'starting' && s.deploy ? (
-      <span>
-        {s.deploy.step}, {s.deploy.done} of {s.deploy.total}
-      </span>
-    ) : s.phase === 'failed' && s.failure ? (
-      s.failure
-    ) : undefined;
+  const detail = broken ? (
+    `Cannot be read: ${s.loadError ?? ''}`
+  ) : s.phase === 'starting' && s.deploy ? (
+    <span>
+      {s.deploy.step}, {s.deploy.done} of {s.deploy.total}
+    </span>
+  ) : s.phase === 'failed' && s.failure ? (
+    s.failure
+  ) : undefined;
   const showLog =
-    s.phase === 'failed' && s.failure ? (
+    !broken && s.phase === 'failed' && s.failure ? (
       <Button
         label="Show log"
         icon={LogIcon}
@@ -192,21 +198,23 @@ export function ScenarioRow({ scenario: s, ...actions }: ScenarioRowProps) {
       description={s.description ?? 'No description'}
       detail={detail}
       detailAction={showLog}
-      detailTone={s.phase === 'failed' ? 'danger' : 'neutral'}
+      detailTone={broken || s.phase === 'failed' ? 'danger' : 'neutral'}
       data={<CategoryMix counts={mix} />}
       dataCompact={<CategoryMix counts={mix} compact maxLines={1} />}
       status={<StatusBadge status={s.phase} collapsible />}
       time={<RelativeTime value={s.updatedAt} label="Updated" />}
       actions={
         <>
-          <Button
-            label={run.label}
-            icon={run.icon}
-            busy={run.busy ?? false}
-            size="sm"
-            aria-label={`${run.label} ${s.name}`}
-            onClick={run.run}
-          />
+          {run && (
+            <Button
+              label={run.label}
+              icon={run.icon}
+              busy={run.busy ?? false}
+              size="sm"
+              aria-label={`${run.label} ${s.name}`}
+              onClick={run.run}
+            />
+          )}
           <Menu label={`Actions for ${s.name}`} iconOnly variant="ghost" size="sm" entries={entries} />
         </>
       }

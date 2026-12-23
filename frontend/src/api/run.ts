@@ -258,14 +258,12 @@ export const runApi: RunCalls = {
   state: (scenario) =>
     run(async () => {
       const status = await controlClient.status({ scenarioId: scenario });
-      if (status.phase !== '')
-        return { phase: phaseFromWire(status.phase), nodes: status.nodes.map(nodeStateFromWire) };
-      // No session: the list remembers a failed deploy and why, which Status never reports.
-      const summary = (await controlClient.list({})).summaries.find((s) => s.id === scenario);
+      // Not running: stopped, or failed while the last deploy is remembered as such.
+      const phase = status.phase || (status.failure ? 'failed' : 'stopped');
       return {
-        phase: phaseFromWire(summary?.phase ?? 'stopped'),
-        ...(summary?.failure && { failure: summary.failure }),
-        nodes: [],
+        phase: phaseFromWire(phase),
+        ...(status.failure && { failure: status.failure }),
+        nodes: status.nodes.map(nodeStateFromWire),
       };
     }),
   build: (scenario, revision, signal) =>

@@ -533,13 +533,29 @@ var signalDirectionToProto = map[orchestration.SignalDirection]heraclesv1.Signal
 	orchestration.SignalDirectionMemory: heraclesv1.SignalDirection_SIGNAL_DIRECTION_MEMORY,
 }
 
-// ListNodeSignals returns the signals a node declares in its code. A node
-// the scenario lacks is NotFound; code that does not say is
-// FailedPrecondition.
+// ListNodeSignals returns the signals a node declares in its code, or those
+// of every node when the request names none. A node the scenario lacks is
+// NotFound; code that does not say is FailedPrecondition for one node, and
+// that node's error among all.
 func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Request[heraclesv1.ListNodeSignalsRequest]) (*connect.Response[heraclesv1.ListNodeSignalsResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
+	}
+	out := &heraclesv1.ListNodeSignalsResponse{}
+	if req.Msg.GetNode() == "" {
+		nodes, err := h.mgmt.ListAllSignals(ctx, id)
+		if err != nil {
+			return nil, mapManagementReadError(err)
+		}
+		for _, n := range nodes {
+			ns := &heraclesv1.NodeSignals{Node: n.Node, Signals: toProtoNodeSignals(n.Signals)}
+			if n.Err != nil {
+				ns.Error = n.Err.Error()
+			}
+			out.Nodes = append(out.Nodes, ns)
+		}
+		return connect.NewResponse(out), nil
 	}
 	signals, err := h.mgmt.ListNodeSignals(ctx, id, req.Msg.GetNode())
 	switch {
@@ -550,9 +566,15 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 	case err != nil:
 		return nil, mapManagementReadError(err)
 	}
-	out := &heraclesv1.ListNodeSignalsResponse{Signals: make([]*heraclesv1.NodeSignal, len(signals))}
+	out.Signals = toProtoNodeSignals(signals)
+	return connect.NewResponse(out), nil
+}
+
+// toProtoNodeSignals maps a node's signals onto their proto messages.
+func toProtoNodeSignals(signals []orchestration.NodeSignal) []*heraclesv1.NodeSignal {
+	out := make([]*heraclesv1.NodeSignal, len(signals))
 	for i, s := range signals {
-		out.Signals[i] = &heraclesv1.NodeSignal{
+		out[i] = &heraclesv1.NodeSignal{
 			Name:      s.Name,
 			Direction: signalDirectionToProto[s.Direction],
 			Address:   s.Address,
@@ -560,7 +582,7 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 			Source:    s.Source,
 		}
 	}
-	return connect.NewResponse(out), nil
+	return out
 }
 
 // UploadScenarioFile stores one file under a scenario's src/files/. A unary

@@ -18,6 +18,9 @@ import type { BufferState } from './types';
 /** What a deletion took, so Undo can put it back: a file's bytes, or an empty folder. */
 type Removed = { kind: 'file'; content: Blob } | { kind: 'folder' } | { kind: 'lost'; reason: string };
 
+/** The files before the listing is read: one list, so nothing that follows them starts again. */
+const NO_FILES: FileListing['files'] = [];
+
 /** How many recent deletions keep their bytes for Undo. */
 const UNDO_KEPT = 5;
 
@@ -134,7 +137,7 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
   };
 
   const panel: ScenarioFilesProps = {
-    files: listing?.files ?? [],
+    files: listing?.files ?? NO_FILES,
     folders: listing?.folders ?? [],
     loading: resource.status === 'loading',
     ...(resource.status === 'failed' && { error: resource.failure }),

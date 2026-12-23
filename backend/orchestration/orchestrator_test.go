@@ -1201,8 +1201,8 @@ nodes:
 
 	// Both scenarios are gone from the registry...
 	for _, id := range []string{"alpha", "bravo"} {
-		if _, err := o.Status(context.Background(), id); !errors.Is(err, ErrNotRunning) {
-			t.Errorf("Status(%s) after Shutdown = %v, want ErrNotRunning", id, err)
+		if st, err := o.Status(context.Background(), id); err != nil || st.Phase != "" {
+			t.Errorf("Status(%s) after Shutdown = %+v, %v; want no phase", id, st, err)
 		}
 	}
 	// ...and both containers were removed.
@@ -1680,6 +1680,35 @@ func TestList(t *testing.T) {
 	}
 }
 
+// TestListKeepsAScenarioThatDoesNotLoad checks a scenario that cannot be
+// read is listed with the reason, hides no other one, and still carries the
+// revision its deletion needs.
+func TestListKeepsAScenarioThatDoesNotLoad(t *testing.T) {
+	root := t.TempDir()
+	writeScenario(t, root, "Bad Name", "id: bad\n")
+	writeScenario(t, root, "gone-type", "id: gone-type\nnodes:\n  - {name: n, type: no_such_type}\n")
+	writeScenario(t, root, "ok", "id: ok\nnodes:\n  - {name: n, image: img}\n")
+	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+	list, err := o.List(t.Context())
+	if err != nil || len(list) != 3 {
+		t.Fatalf("List() = %+v, %v; want the three scenarios", list, err)
+	}
+	if s := list[0]; s.ID != "Bad Name" || s.LoadError == "" || s.Phase != "stopped" {
+		t.Errorf("bad name = %+v", s)
+	}
+	if s := list[1]; s.ID != "gone-type" || !strings.Contains(s.LoadError, "no_such_type") || s.Revision == "" || s.Phase != "stopped" {
+		t.Errorf("deleted type = %+v, want the reason and a revision", s)
+	}
+	if s := list[2]; s.LoadError != "" || s.NodeCount != 1 {
+		t.Errorf("ok = %+v", s)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := o.List(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("List() cut short = %v, want context.Canceled", err)
+	}
+}
+
 // TestListCarriesPhaseAndUpdatedAt checks each listed scenario carries the
 // phase Status reports for its session, "stopped" when it has none, and the
 // modification time of its newest source file.
@@ -1832,8 +1861,8 @@ nodes:
 		t.Fatal("Build() built nothing, want the runner image and the packages node's derived image")
 	}
 	// Build never deploys or registers a running session.
-	if _, err := o.Status(context.Background(), "demo"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Status after Build = %v, want ErrNotRunning (nothing deployed)", err)
+	if st, err := o.Status(context.Background(), "demo"); err != nil || st.Phase != "" {
+		t.Errorf("Status after Build = %+v, %v; want no phase (nothing deployed)", st, err)
 	}
 }
 

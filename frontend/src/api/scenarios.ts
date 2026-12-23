@@ -45,6 +45,7 @@ export function summaryFromWire(s: Summary): ScenarioSummary {
     updatedAt: (s.updatedAt ? timestampDate(s.updatedAt) : new Date(0)).toISOString(),
     ...(github && { github: `${github.owner}/${github.name}` }),
     ...(s.failure && { failure: s.failure }),
+    ...(s.loadError && { loadError: s.loadError }),
   };
 }
 

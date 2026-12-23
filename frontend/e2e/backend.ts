@@ -218,26 +218,26 @@ const PLC_SIGNALS = {
   outputs: ['MV101', 'P101', 'MV201'],
 };
 
-/** The signals a node of the sample declares: the PLC and the plant, the other nodes none. */
-function nodeSignals(body: unknown): Answer {
-  const node = (body as { node?: string }).node;
-  const side = (names: string[], direction: string) => names.map((name) => ({ name, direction }));
-  if (node === 'plc-1')
-    return {
-      signals: [
-        ...side(PLC_SIGNALS.inputs, 'SIGNAL_DIRECTION_INPUT'),
-        ...side(PLC_SIGNALS.outputs, 'SIGNAL_DIRECTION_OUTPUT'),
-      ],
-    };
-  if (node === 'flow-3')
-    return {
-      signals: [
-        ...side(PLC_SIGNALS.inputs.slice(0, 3), 'SIGNAL_DIRECTION_OUTPUT'),
-        ...side(PLC_SIGNALS.outputs.slice(0, 2), 'SIGNAL_DIRECTION_INPUT'),
-      ],
-    };
-  return { signals: [] };
-}
+/** Signals of one direction, as the wire lists them. */
+const side = (names: string[], direction: string) => names.map((name) => ({ name, direction }));
+
+/** The nodes of the sample that declare signals: the PLC and the plant. */
+const NODE_SIGNALS = [
+  {
+    node: 'plc-1',
+    signals: [
+      ...side(PLC_SIGNALS.inputs, 'SIGNAL_DIRECTION_INPUT'),
+      ...side(PLC_SIGNALS.outputs, 'SIGNAL_DIRECTION_OUTPUT'),
+    ],
+  },
+  {
+    node: 'flow-3',
+    signals: [
+      ...side(PLC_SIGNALS.inputs.slice(0, 3), 'SIGNAL_DIRECTION_OUTPUT'),
+      ...side(PLC_SIGNALS.outputs.slice(0, 2), 'SIGNAL_DIRECTION_INPUT'),
+    ],
+  },
+];
 
 /** What each call answers by default, by "Service/Method". */
 const ANSWERS: Record<string, Stub> = {
@@ -271,7 +271,7 @@ const ANSWERS: Record<string, Stub> = {
       },
     ],
   },
-  'ManagementService/ListNodeSignals': { fromBody: nodeSignals },
+  'ManagementService/ListNodeSignals': { nodes: NODE_SIGNALS },
   'ManagementService/PutTopology': { revision: 'r2' },
   'ManagementService/ListNodeTypes': {
     types: [

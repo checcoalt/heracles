@@ -5227,11 +5227,12 @@ func (x *ListOpenPlcVariablesResponse) GetVariables() []*OpenPlcVariable {
 	return nil
 }
 
-// ListNodeSignalsRequest names a node of a scenario.
+// ListNodeSignalsRequest names a node of a scenario, or all of them.
 type ListNodeSignalsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ScenarioId    string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	Node          string                 `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ScenarioId string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
+	// node is the node to read; empty reads every node of the scenario.
+	Node          string `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5284,8 +5285,12 @@ func (x *ListNodeSignalsRequest) GetNode() string {
 // then its actuators, for a controller its outputs then its inputs, for an
 // openplc node its variables in declaration order.
 type ListNodeSignalsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Signals       []*NodeSignal          `protobuf:"bytes,1,rep,name=signals,proto3" json:"signals,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// signals are those of the node the request names.
+	Signals []*NodeSignal `protobuf:"bytes,1,rep,name=signals,proto3" json:"signals,omitempty"`
+	// nodes answers a request that names none: the nodes that declare signals,
+	// or whose code does not say, in the scenario's order.
+	Nodes         []*NodeSignals `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5327,6 +5332,75 @@ func (x *ListNodeSignalsResponse) GetSignals() []*NodeSignal {
 	return nil
 }
 
+func (x *ListNodeSignalsResponse) GetNodes() []*NodeSignals {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+// NodeSignals is the signals of one node of a scenario.
+type NodeSignals struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Node    string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	Signals []*NodeSignal          `protobuf:"bytes,2,rep,name=signals,proto3" json:"signals,omitempty"`
+	// error is why the node's code does not say its signals; empty when it does.
+	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeSignals) Reset() {
+	*x = NodeSignals{}
+	mi := &file_heracles_v1_management_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeSignals) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeSignals) ProtoMessage() {}
+
+func (x *NodeSignals) ProtoReflect() protoreflect.Message {
+	mi := &file_heracles_v1_management_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeSignals.ProtoReflect.Descriptor instead.
+func (*NodeSignals) Descriptor() ([]byte, []int) {
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *NodeSignals) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *NodeSignals) GetSignals() []*NodeSignal {
+	if x != nil {
+		return x.Signals
+	}
+	return nil
+}
+
+func (x *NodeSignals) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 // NodeSignal is one signal a node's code declares.
 type NodeSignal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5348,7 +5422,7 @@ type NodeSignal struct {
 
 func (x *NodeSignal) Reset() {
 	*x = NodeSignal{}
-	mi := &file_heracles_v1_management_proto_msgTypes[82]
+	mi := &file_heracles_v1_management_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5360,7 +5434,7 @@ func (x *NodeSignal) String() string {
 func (*NodeSignal) ProtoMessage() {}
 
 func (x *NodeSignal) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[82]
+	mi := &file_heracles_v1_management_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5373,7 +5447,7 @@ func (x *NodeSignal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeSignal.ProtoReflect.Descriptor instead.
 func (*NodeSignal) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{82}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *NodeSignal) GetName() string {
@@ -5430,7 +5504,7 @@ type OpenPlcVariable struct {
 
 func (x *OpenPlcVariable) Reset() {
 	*x = OpenPlcVariable{}
-	mi := &file_heracles_v1_management_proto_msgTypes[83]
+	mi := &file_heracles_v1_management_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5442,7 +5516,7 @@ func (x *OpenPlcVariable) String() string {
 func (*OpenPlcVariable) ProtoMessage() {}
 
 func (x *OpenPlcVariable) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_management_proto_msgTypes[83]
+	mi := &file_heracles_v1_management_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5455,7 +5529,7 @@ func (x *OpenPlcVariable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPlcVariable.ProtoReflect.Descriptor instead.
 func (*OpenPlcVariable) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_management_proto_rawDescGZIP(), []int{83}
+	return file_heracles_v1_management_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *OpenPlcVariable) GetName() string {
@@ -5797,9 +5871,14 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x16ListNodeSignalsRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\"L\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\"|\n" +
 	"\x17ListNodeSignalsResponse\x121\n" +
-	"\asignals\x18\x01 \x03(\v2\x17.heracles.v1.NodeSignalR\asignals\"\xa2\x01\n" +
+	"\asignals\x18\x01 \x03(\v2\x17.heracles.v1.NodeSignalR\asignals\x12.\n" +
+	"\x05nodes\x18\x02 \x03(\v2\x18.heracles.v1.NodeSignalsR\x05nodes\"j\n" +
+	"\vNodeSignals\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\x121\n" +
+	"\asignals\x18\x02 \x03(\v2\x17.heracles.v1.NodeSignalR\asignals\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xa2\x01\n" +
 	"\n" +
 	"NodeSignal\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12:\n" +
@@ -5913,7 +5992,7 @@ func file_heracles_v1_management_proto_rawDescGZIP() []byte {
 }
 
 var file_heracles_v1_management_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_heracles_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 84)
+var file_heracles_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
 var file_heracles_v1_management_proto_goTypes = []any{
 	(ScenarioSourcePart)(0),               // 0: heracles.v1.ScenarioSourcePart
 	(PackageEcosystem)(0),                 // 1: heracles.v1.PackageEcosystem
@@ -6005,33 +6084,34 @@ var file_heracles_v1_management_proto_goTypes = []any{
 	(*ListOpenPlcVariablesResponse)(nil),  // 87: heracles.v1.ListOpenPlcVariablesResponse
 	(*ListNodeSignalsRequest)(nil),        // 88: heracles.v1.ListNodeSignalsRequest
 	(*ListNodeSignalsResponse)(nil),       // 89: heracles.v1.ListNodeSignalsResponse
-	(*NodeSignal)(nil),                    // 90: heracles.v1.NodeSignal
-	(*OpenPlcVariable)(nil),               // 91: heracles.v1.OpenPlcVariable
-	(*Topology)(nil),                      // 92: heracles.v1.Topology
-	(*NetworkDeviceConfig)(nil),           // 93: heracles.v1.NetworkDeviceConfig
-	(*Node)(nil),                          // 94: heracles.v1.Node
-	(Capability)(0),                       // 95: heracles.v1.Capability
-	(*NodeUI)(nil),                        // 96: heracles.v1.NodeUI
-	(*timestamppb.Timestamp)(nil),         // 97: google.protobuf.Timestamp
+	(*NodeSignals)(nil),                   // 90: heracles.v1.NodeSignals
+	(*NodeSignal)(nil),                    // 91: heracles.v1.NodeSignal
+	(*OpenPlcVariable)(nil),               // 92: heracles.v1.OpenPlcVariable
+	(*Topology)(nil),                      // 93: heracles.v1.Topology
+	(*NetworkDeviceConfig)(nil),           // 94: heracles.v1.NetworkDeviceConfig
+	(*Node)(nil),                          // 95: heracles.v1.Node
+	(Capability)(0),                       // 96: heracles.v1.Capability
+	(*NodeUI)(nil),                        // 97: heracles.v1.NodeUI
+	(*timestamppb.Timestamp)(nil),         // 98: google.protobuf.Timestamp
 }
 var file_heracles_v1_management_proto_depIdxs = []int32{
 	11, // 0: heracles.v1.BeginUploadRequest.scenario_import:type_name -> heracles.v1.ScenarioImportTarget
 	12, // 1: heracles.v1.BeginUploadRequest.vm_image:type_name -> heracles.v1.VMImageTarget
-	92, // 2: heracles.v1.PutTopologyRequest.topology:type_name -> heracles.v1.Topology
-	93, // 3: heracles.v1.PreviewNetworkScriptRequest.network_device:type_name -> heracles.v1.NetworkDeviceConfig
+	93, // 2: heracles.v1.PutTopologyRequest.topology:type_name -> heracles.v1.Topology
+	94, // 3: heracles.v1.PreviewNetworkScriptRequest.network_device:type_name -> heracles.v1.NetworkDeviceConfig
 	0,  // 4: heracles.v1.ScenarioChangedEvent.parts:type_name -> heracles.v1.ScenarioSourcePart
 	39, // 5: heracles.v1.ListNodeTypesResponse.types:type_name -> heracles.v1.NodeType
-	94, // 6: heracles.v1.NodeType.node:type_name -> heracles.v1.Node
+	95, // 6: heracles.v1.NodeType.node:type_name -> heracles.v1.Node
 	40, // 7: heracles.v1.NodeType.catalog:type_name -> heracles.v1.PackageCatalog
 	41, // 8: heracles.v1.PackageCatalog.categories:type_name -> heracles.v1.PackageCategory
 	42, // 9: heracles.v1.PackageCatalog.entries:type_name -> heracles.v1.PackageEntry
 	1,  // 10: heracles.v1.PackageEntry.ecosystem:type_name -> heracles.v1.PackageEcosystem
-	95, // 11: heracles.v1.PackageEntry.requires_cap:type_name -> heracles.v1.Capability
-	94, // 12: heracles.v1.CreateNodeTypeRequest.node:type_name -> heracles.v1.Node
-	94, // 13: heracles.v1.UpdateNodeTypeRequest.node:type_name -> heracles.v1.Node
-	94, // 14: heracles.v1.RenderNodeTypeRequest.node:type_name -> heracles.v1.Node
+	96, // 11: heracles.v1.PackageEntry.requires_cap:type_name -> heracles.v1.Capability
+	95, // 12: heracles.v1.CreateNodeTypeRequest.node:type_name -> heracles.v1.Node
+	95, // 13: heracles.v1.UpdateNodeTypeRequest.node:type_name -> heracles.v1.Node
+	95, // 14: heracles.v1.RenderNodeTypeRequest.node:type_name -> heracles.v1.Node
 	53, // 15: heracles.v1.ListProtocolTypesResponse.types:type_name -> heracles.v1.ProtocolType
-	96, // 16: heracles.v1.ProtocolType.ui:type_name -> heracles.v1.NodeUI
+	97, // 16: heracles.v1.ProtocolType.ui:type_name -> heracles.v1.NodeUI
 	54, // 17: heracles.v1.ProtocolType.runtime:type_name -> heracles.v1.ProtocolRuntime
 	55, // 18: heracles.v1.ProtocolType.roles:type_name -> heracles.v1.ProtocolRole
 	56, // 19: heracles.v1.ProtocolType.config:type_name -> heracles.v1.FieldSpec
@@ -6041,7 +6121,7 @@ var file_heracles_v1_management_proto_depIdxs = []int32{
 	56, // 23: heracles.v1.ProtocolSignalSchema.fields:type_name -> heracles.v1.FieldSpec
 	68, // 24: heracles.v1.ListScenarioFilesResponse.entries:type_name -> heracles.v1.ScenarioFileEntry
 	79, // 25: heracles.v1.ListVMImagesResponse.images:type_name -> heracles.v1.VMImage
-	97, // 26: heracles.v1.VMImage.modified_at:type_name -> google.protobuf.Timestamp
+	98, // 26: heracles.v1.VMImage.modified_at:type_name -> google.protobuf.Timestamp
 	80, // 27: heracles.v1.VMImage.used_by:type_name -> heracles.v1.VMImageUser
 	2,  // 28: heracles.v1.VMImage.format:type_name -> heracles.v1.VMImageFormat
 	3,  // 29: heracles.v1.VMImage.usable_as:type_name -> heracles.v1.VMImageRole
@@ -6049,80 +6129,82 @@ var file_heracles_v1_management_proto_depIdxs = []int32{
 	5,  // 31: heracles.v1.VMImageUser.kind:type_name -> heracles.v1.VMImageUserKind
 	79, // 32: heracles.v1.InspectVMImageResponse.image:type_name -> heracles.v1.VMImage
 	6,  // 33: heracles.v1.SourceConflict.reason:type_name -> heracles.v1.SourceConflictReason
-	91, // 34: heracles.v1.ListOpenPlcVariablesResponse.variables:type_name -> heracles.v1.OpenPlcVariable
-	90, // 35: heracles.v1.ListNodeSignalsResponse.signals:type_name -> heracles.v1.NodeSignal
-	7,  // 36: heracles.v1.NodeSignal.direction:type_name -> heracles.v1.SignalDirection
-	8,  // 37: heracles.v1.ManagementService.Export:input_type -> heracles.v1.ExportRequest
-	10, // 38: heracles.v1.ManagementService.BeginUpload:input_type -> heracles.v1.BeginUploadRequest
-	14, // 39: heracles.v1.ManagementService.AppendUpload:input_type -> heracles.v1.AppendUploadRequest
-	16, // 40: heracles.v1.ManagementService.CommitUpload:input_type -> heracles.v1.CommitUploadRequest
-	18, // 41: heracles.v1.ManagementService.AbortUpload:input_type -> heracles.v1.AbortUploadRequest
-	20, // 42: heracles.v1.ManagementService.CreateScenario:input_type -> heracles.v1.CreateScenarioRequest
-	22, // 43: heracles.v1.ManagementService.DuplicateScenario:input_type -> heracles.v1.DuplicateScenarioRequest
-	24, // 44: heracles.v1.ManagementService.GetTopology:input_type -> heracles.v1.GetTopologyRequest
-	25, // 45: heracles.v1.ManagementService.PutTopology:input_type -> heracles.v1.PutTopologyRequest
-	27, // 46: heracles.v1.ManagementService.PreviewNetworkScript:input_type -> heracles.v1.PreviewNetworkScriptRequest
-	29, // 47: heracles.v1.ManagementService.Delete:input_type -> heracles.v1.DeleteRequest
-	31, // 48: heracles.v1.ManagementService.UpdateMetadata:input_type -> heracles.v1.UpdateMetadataRequest
-	34, // 49: heracles.v1.ManagementService.WatchScenario:input_type -> heracles.v1.WatchScenarioRequest
-	33, // 50: heracles.v1.ManagementService.ListNodeTypes:input_type -> heracles.v1.ListNodeTypesRequest
-	37, // 51: heracles.v1.ManagementService.WatchNodeTypes:input_type -> heracles.v1.WatchNodeTypesRequest
-	43, // 52: heracles.v1.ManagementService.CreateNodeType:input_type -> heracles.v1.CreateNodeTypeRequest
-	45, // 53: heracles.v1.ManagementService.UpdateNodeType:input_type -> heracles.v1.UpdateNodeTypeRequest
-	47, // 54: heracles.v1.ManagementService.RenderNodeType:input_type -> heracles.v1.RenderNodeTypeRequest
-	49, // 55: heracles.v1.ManagementService.DeleteNodeType:input_type -> heracles.v1.DeleteNodeTypeRequest
-	51, // 56: heracles.v1.ManagementService.ListProtocolTypes:input_type -> heracles.v1.ListProtocolTypesRequest
-	60, // 57: heracles.v1.ManagementService.GetScenarioFile:input_type -> heracles.v1.GetScenarioFileRequest
-	62, // 58: heracles.v1.ManagementService.PutScenarioFile:input_type -> heracles.v1.PutScenarioFileRequest
-	86, // 59: heracles.v1.ManagementService.ListOpenPlcVariables:input_type -> heracles.v1.ListOpenPlcVariablesRequest
-	88, // 60: heracles.v1.ManagementService.ListNodeSignals:input_type -> heracles.v1.ListNodeSignalsRequest
-	64, // 61: heracles.v1.ManagementService.DownloadScenarioFile:input_type -> heracles.v1.DownloadScenarioFileRequest
-	66, // 62: heracles.v1.ManagementService.ListScenarioFiles:input_type -> heracles.v1.ListScenarioFilesRequest
-	69, // 63: heracles.v1.ManagementService.UploadScenarioFile:input_type -> heracles.v1.UploadScenarioFileRequest
-	71, // 64: heracles.v1.ManagementService.DeleteScenarioFile:input_type -> heracles.v1.DeleteScenarioFileRequest
-	73, // 65: heracles.v1.ManagementService.MakeScenarioDirectory:input_type -> heracles.v1.MakeScenarioDirectoryRequest
-	75, // 66: heracles.v1.ManagementService.RenameScenarioFile:input_type -> heracles.v1.RenameScenarioFileRequest
-	77, // 67: heracles.v1.ManagementService.ListVMImages:input_type -> heracles.v1.ListVMImagesRequest
-	81, // 68: heracles.v1.ManagementService.InspectVMImage:input_type -> heracles.v1.InspectVMImageRequest
-	83, // 69: heracles.v1.ManagementService.DeleteVMImage:input_type -> heracles.v1.DeleteVMImageRequest
-	9,  // 70: heracles.v1.ManagementService.Export:output_type -> heracles.v1.ExportResponse
-	13, // 71: heracles.v1.ManagementService.BeginUpload:output_type -> heracles.v1.BeginUploadResponse
-	15, // 72: heracles.v1.ManagementService.AppendUpload:output_type -> heracles.v1.AppendUploadResponse
-	17, // 73: heracles.v1.ManagementService.CommitUpload:output_type -> heracles.v1.CommitUploadResponse
-	19, // 74: heracles.v1.ManagementService.AbortUpload:output_type -> heracles.v1.AbortUploadResponse
-	21, // 75: heracles.v1.ManagementService.CreateScenario:output_type -> heracles.v1.CreateScenarioResponse
-	23, // 76: heracles.v1.ManagementService.DuplicateScenario:output_type -> heracles.v1.DuplicateScenarioResponse
-	92, // 77: heracles.v1.ManagementService.GetTopology:output_type -> heracles.v1.Topology
-	26, // 78: heracles.v1.ManagementService.PutTopology:output_type -> heracles.v1.PutTopologyResponse
-	28, // 79: heracles.v1.ManagementService.PreviewNetworkScript:output_type -> heracles.v1.PreviewNetworkScriptResponse
-	30, // 80: heracles.v1.ManagementService.Delete:output_type -> heracles.v1.DeleteResponse
-	32, // 81: heracles.v1.ManagementService.UpdateMetadata:output_type -> heracles.v1.UpdateMetadataResponse
-	35, // 82: heracles.v1.ManagementService.WatchScenario:output_type -> heracles.v1.ScenarioChangedEvent
-	36, // 83: heracles.v1.ManagementService.ListNodeTypes:output_type -> heracles.v1.ListNodeTypesResponse
-	38, // 84: heracles.v1.ManagementService.WatchNodeTypes:output_type -> heracles.v1.NodeTypeChangedEvent
-	44, // 85: heracles.v1.ManagementService.CreateNodeType:output_type -> heracles.v1.CreateNodeTypeResponse
-	46, // 86: heracles.v1.ManagementService.UpdateNodeType:output_type -> heracles.v1.UpdateNodeTypeResponse
-	48, // 87: heracles.v1.ManagementService.RenderNodeType:output_type -> heracles.v1.RenderNodeTypeResponse
-	50, // 88: heracles.v1.ManagementService.DeleteNodeType:output_type -> heracles.v1.DeleteNodeTypeResponse
-	52, // 89: heracles.v1.ManagementService.ListProtocolTypes:output_type -> heracles.v1.ListProtocolTypesResponse
-	61, // 90: heracles.v1.ManagementService.GetScenarioFile:output_type -> heracles.v1.GetScenarioFileResponse
-	63, // 91: heracles.v1.ManagementService.PutScenarioFile:output_type -> heracles.v1.PutScenarioFileResponse
-	87, // 92: heracles.v1.ManagementService.ListOpenPlcVariables:output_type -> heracles.v1.ListOpenPlcVariablesResponse
-	89, // 93: heracles.v1.ManagementService.ListNodeSignals:output_type -> heracles.v1.ListNodeSignalsResponse
-	65, // 94: heracles.v1.ManagementService.DownloadScenarioFile:output_type -> heracles.v1.DownloadScenarioFileResponse
-	67, // 95: heracles.v1.ManagementService.ListScenarioFiles:output_type -> heracles.v1.ListScenarioFilesResponse
-	70, // 96: heracles.v1.ManagementService.UploadScenarioFile:output_type -> heracles.v1.UploadScenarioFileResponse
-	72, // 97: heracles.v1.ManagementService.DeleteScenarioFile:output_type -> heracles.v1.DeleteScenarioFileResponse
-	74, // 98: heracles.v1.ManagementService.MakeScenarioDirectory:output_type -> heracles.v1.MakeScenarioDirectoryResponse
-	76, // 99: heracles.v1.ManagementService.RenameScenarioFile:output_type -> heracles.v1.RenameScenarioFileResponse
-	78, // 100: heracles.v1.ManagementService.ListVMImages:output_type -> heracles.v1.ListVMImagesResponse
-	82, // 101: heracles.v1.ManagementService.InspectVMImage:output_type -> heracles.v1.InspectVMImageResponse
-	84, // 102: heracles.v1.ManagementService.DeleteVMImage:output_type -> heracles.v1.DeleteVMImageResponse
-	70, // [70:103] is the sub-list for method output_type
-	37, // [37:70] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	92, // 34: heracles.v1.ListOpenPlcVariablesResponse.variables:type_name -> heracles.v1.OpenPlcVariable
+	91, // 35: heracles.v1.ListNodeSignalsResponse.signals:type_name -> heracles.v1.NodeSignal
+	90, // 36: heracles.v1.ListNodeSignalsResponse.nodes:type_name -> heracles.v1.NodeSignals
+	91, // 37: heracles.v1.NodeSignals.signals:type_name -> heracles.v1.NodeSignal
+	7,  // 38: heracles.v1.NodeSignal.direction:type_name -> heracles.v1.SignalDirection
+	8,  // 39: heracles.v1.ManagementService.Export:input_type -> heracles.v1.ExportRequest
+	10, // 40: heracles.v1.ManagementService.BeginUpload:input_type -> heracles.v1.BeginUploadRequest
+	14, // 41: heracles.v1.ManagementService.AppendUpload:input_type -> heracles.v1.AppendUploadRequest
+	16, // 42: heracles.v1.ManagementService.CommitUpload:input_type -> heracles.v1.CommitUploadRequest
+	18, // 43: heracles.v1.ManagementService.AbortUpload:input_type -> heracles.v1.AbortUploadRequest
+	20, // 44: heracles.v1.ManagementService.CreateScenario:input_type -> heracles.v1.CreateScenarioRequest
+	22, // 45: heracles.v1.ManagementService.DuplicateScenario:input_type -> heracles.v1.DuplicateScenarioRequest
+	24, // 46: heracles.v1.ManagementService.GetTopology:input_type -> heracles.v1.GetTopologyRequest
+	25, // 47: heracles.v1.ManagementService.PutTopology:input_type -> heracles.v1.PutTopologyRequest
+	27, // 48: heracles.v1.ManagementService.PreviewNetworkScript:input_type -> heracles.v1.PreviewNetworkScriptRequest
+	29, // 49: heracles.v1.ManagementService.Delete:input_type -> heracles.v1.DeleteRequest
+	31, // 50: heracles.v1.ManagementService.UpdateMetadata:input_type -> heracles.v1.UpdateMetadataRequest
+	34, // 51: heracles.v1.ManagementService.WatchScenario:input_type -> heracles.v1.WatchScenarioRequest
+	33, // 52: heracles.v1.ManagementService.ListNodeTypes:input_type -> heracles.v1.ListNodeTypesRequest
+	37, // 53: heracles.v1.ManagementService.WatchNodeTypes:input_type -> heracles.v1.WatchNodeTypesRequest
+	43, // 54: heracles.v1.ManagementService.CreateNodeType:input_type -> heracles.v1.CreateNodeTypeRequest
+	45, // 55: heracles.v1.ManagementService.UpdateNodeType:input_type -> heracles.v1.UpdateNodeTypeRequest
+	47, // 56: heracles.v1.ManagementService.RenderNodeType:input_type -> heracles.v1.RenderNodeTypeRequest
+	49, // 57: heracles.v1.ManagementService.DeleteNodeType:input_type -> heracles.v1.DeleteNodeTypeRequest
+	51, // 58: heracles.v1.ManagementService.ListProtocolTypes:input_type -> heracles.v1.ListProtocolTypesRequest
+	60, // 59: heracles.v1.ManagementService.GetScenarioFile:input_type -> heracles.v1.GetScenarioFileRequest
+	62, // 60: heracles.v1.ManagementService.PutScenarioFile:input_type -> heracles.v1.PutScenarioFileRequest
+	86, // 61: heracles.v1.ManagementService.ListOpenPlcVariables:input_type -> heracles.v1.ListOpenPlcVariablesRequest
+	88, // 62: heracles.v1.ManagementService.ListNodeSignals:input_type -> heracles.v1.ListNodeSignalsRequest
+	64, // 63: heracles.v1.ManagementService.DownloadScenarioFile:input_type -> heracles.v1.DownloadScenarioFileRequest
+	66, // 64: heracles.v1.ManagementService.ListScenarioFiles:input_type -> heracles.v1.ListScenarioFilesRequest
+	69, // 65: heracles.v1.ManagementService.UploadScenarioFile:input_type -> heracles.v1.UploadScenarioFileRequest
+	71, // 66: heracles.v1.ManagementService.DeleteScenarioFile:input_type -> heracles.v1.DeleteScenarioFileRequest
+	73, // 67: heracles.v1.ManagementService.MakeScenarioDirectory:input_type -> heracles.v1.MakeScenarioDirectoryRequest
+	75, // 68: heracles.v1.ManagementService.RenameScenarioFile:input_type -> heracles.v1.RenameScenarioFileRequest
+	77, // 69: heracles.v1.ManagementService.ListVMImages:input_type -> heracles.v1.ListVMImagesRequest
+	81, // 70: heracles.v1.ManagementService.InspectVMImage:input_type -> heracles.v1.InspectVMImageRequest
+	83, // 71: heracles.v1.ManagementService.DeleteVMImage:input_type -> heracles.v1.DeleteVMImageRequest
+	9,  // 72: heracles.v1.ManagementService.Export:output_type -> heracles.v1.ExportResponse
+	13, // 73: heracles.v1.ManagementService.BeginUpload:output_type -> heracles.v1.BeginUploadResponse
+	15, // 74: heracles.v1.ManagementService.AppendUpload:output_type -> heracles.v1.AppendUploadResponse
+	17, // 75: heracles.v1.ManagementService.CommitUpload:output_type -> heracles.v1.CommitUploadResponse
+	19, // 76: heracles.v1.ManagementService.AbortUpload:output_type -> heracles.v1.AbortUploadResponse
+	21, // 77: heracles.v1.ManagementService.CreateScenario:output_type -> heracles.v1.CreateScenarioResponse
+	23, // 78: heracles.v1.ManagementService.DuplicateScenario:output_type -> heracles.v1.DuplicateScenarioResponse
+	93, // 79: heracles.v1.ManagementService.GetTopology:output_type -> heracles.v1.Topology
+	26, // 80: heracles.v1.ManagementService.PutTopology:output_type -> heracles.v1.PutTopologyResponse
+	28, // 81: heracles.v1.ManagementService.PreviewNetworkScript:output_type -> heracles.v1.PreviewNetworkScriptResponse
+	30, // 82: heracles.v1.ManagementService.Delete:output_type -> heracles.v1.DeleteResponse
+	32, // 83: heracles.v1.ManagementService.UpdateMetadata:output_type -> heracles.v1.UpdateMetadataResponse
+	35, // 84: heracles.v1.ManagementService.WatchScenario:output_type -> heracles.v1.ScenarioChangedEvent
+	36, // 85: heracles.v1.ManagementService.ListNodeTypes:output_type -> heracles.v1.ListNodeTypesResponse
+	38, // 86: heracles.v1.ManagementService.WatchNodeTypes:output_type -> heracles.v1.NodeTypeChangedEvent
+	44, // 87: heracles.v1.ManagementService.CreateNodeType:output_type -> heracles.v1.CreateNodeTypeResponse
+	46, // 88: heracles.v1.ManagementService.UpdateNodeType:output_type -> heracles.v1.UpdateNodeTypeResponse
+	48, // 89: heracles.v1.ManagementService.RenderNodeType:output_type -> heracles.v1.RenderNodeTypeResponse
+	50, // 90: heracles.v1.ManagementService.DeleteNodeType:output_type -> heracles.v1.DeleteNodeTypeResponse
+	52, // 91: heracles.v1.ManagementService.ListProtocolTypes:output_type -> heracles.v1.ListProtocolTypesResponse
+	61, // 92: heracles.v1.ManagementService.GetScenarioFile:output_type -> heracles.v1.GetScenarioFileResponse
+	63, // 93: heracles.v1.ManagementService.PutScenarioFile:output_type -> heracles.v1.PutScenarioFileResponse
+	87, // 94: heracles.v1.ManagementService.ListOpenPlcVariables:output_type -> heracles.v1.ListOpenPlcVariablesResponse
+	89, // 95: heracles.v1.ManagementService.ListNodeSignals:output_type -> heracles.v1.ListNodeSignalsResponse
+	65, // 96: heracles.v1.ManagementService.DownloadScenarioFile:output_type -> heracles.v1.DownloadScenarioFileResponse
+	67, // 97: heracles.v1.ManagementService.ListScenarioFiles:output_type -> heracles.v1.ListScenarioFilesResponse
+	70, // 98: heracles.v1.ManagementService.UploadScenarioFile:output_type -> heracles.v1.UploadScenarioFileResponse
+	72, // 99: heracles.v1.ManagementService.DeleteScenarioFile:output_type -> heracles.v1.DeleteScenarioFileResponse
+	74, // 100: heracles.v1.ManagementService.MakeScenarioDirectory:output_type -> heracles.v1.MakeScenarioDirectoryResponse
+	76, // 101: heracles.v1.ManagementService.RenameScenarioFile:output_type -> heracles.v1.RenameScenarioFileResponse
+	78, // 102: heracles.v1.ManagementService.ListVMImages:output_type -> heracles.v1.ListVMImagesResponse
+	82, // 103: heracles.v1.ManagementService.InspectVMImage:output_type -> heracles.v1.InspectVMImageResponse
+	84, // 104: heracles.v1.ManagementService.DeleteVMImage:output_type -> heracles.v1.DeleteVMImageResponse
+	72, // [72:105] is the sub-list for method output_type
+	39, // [39:72] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_management_proto_init() }
@@ -6142,7 +6224,7 @@ func file_heracles_v1_management_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_management_proto_rawDesc), len(file_heracles_v1_management_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   84,
+			NumMessages:   85,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

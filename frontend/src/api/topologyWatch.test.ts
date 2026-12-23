@@ -9,6 +9,7 @@ const backend = vi.hoisted(() => ({
   getTopology: vi.fn(),
   watchScenario: vi.fn(),
   listNodeTypes: vi.fn(() => Promise.resolve({ types: [] })),
+  listNodeSignals: vi.fn(() => Promise.resolve({ nodes: [] })),
   listProtocolTypes: vi.fn(() => Promise.resolve({ types: [] })),
 }));
 vi.mock('./client', async (real) => ({

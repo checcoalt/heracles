@@ -277,8 +277,8 @@ func TestListReportsAFailedDeployUntilANewAttempt(t *testing.T) {
 	if phase, failure := listed(t, o); phase != "failed" || failure != want || strings.Contains(failure, "\n") {
 		t.Fatalf("with no session: phase %q, failure %q; want failed, %q", phase, failure, want)
 	}
-	if st, err := o.Status(ctx, "demo"); !errors.Is(err, ErrNotRunning) {
-		t.Fatalf("Status() = %+v, %v; want ErrNotRunning as before", st, err)
+	if st, err := o.Status(ctx, "demo"); err != nil || st.Phase != "" || st.Failure != want {
+		t.Fatalf("Status() = %+v, %v; want no phase and the failure", st, err)
 	}
 
 	if _, err := o.Destroy(ctx, "demo"); !errors.Is(err, ErrNotRunning) {

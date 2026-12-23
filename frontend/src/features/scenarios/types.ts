@@ -36,6 +36,8 @@ export interface ScenarioSummary {
   deploy?: { step: string; done: number; total: number };
   /** When failed: why, in one sentence. */
   failure?: string;
+  /** Why its sources cannot be read, in one sentence: it can only be deleted. */
+  loadError?: string;
 }
 
 /** What the user can do on one row. */

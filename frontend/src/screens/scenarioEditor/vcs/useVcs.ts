@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useResource } from '../../../hooks/useResource';
 import type { GitMark } from '../files/types';
 import type { SourcesChange, VcsCalls, VcsChange, VcsStatus, VcsView } from './types';
@@ -64,6 +64,11 @@ export function useVcs(calls: VcsCalls, { pollMs, onSourcesChange }: UseVcsOptio
   );
 
   const status = view?.status;
+  // One object while the calls stay: the pull request dialog reads its preview again on a new one.
+  const pullRequests = useMemo(
+    () => ({ preview: calls.previewPullRequest, create: calls.createPullRequest }),
+    [calls],
+  );
   return {
     panel: {
       ...(status && { status }),
@@ -104,7 +109,7 @@ export function useVcs(calls: VcsCalls, { pollMs, onSourcesChange }: UseVcsOptio
       onLinkLocal: (to) => write((v) => calls.linkLocal(v, to)),
       onLinkGitHub: (to) => write((v) => calls.linkGitHub(v, to)),
       browse: calls.browse,
-      pullRequests: { preview: calls.previewPullRequest, create: calls.createPullRequest },
+      pullRequests,
     },
     branch: status?.linked ? { name: status.branch, changes: status.changes.length } : undefined,
     changeOf: (path) => status?.changes.find((c) => c.path === FILES + path),

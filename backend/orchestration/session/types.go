@@ -167,6 +167,9 @@ type Summary struct {
 	// Failure is why the scenario is in the "failed" phase, in one line;
 	// empty in any other phase.
 	Failure string
+	// LoadError is why the scenario could not be read, in one line; the
+	// fields its descriptor fills are then empty.
+	LoadError string
 	// UpdatedAt is when the scenario's sources last changed, zero when
 	// unknown.
 	UpdatedAt time.Time
@@ -186,10 +189,14 @@ type NodeTypeCount struct {
 	Count    int
 }
 
-// Status is a snapshot of one scenario.
+// Status is a snapshot of one scenario; Phase is empty when it is not
+// running.
 type Status struct {
 	ScenarioID string
 	Phase      string
+	// Failure is why the scenario is in the "failed" phase or, when it is
+	// not running, why its last deploy failed; set by the orchestrator.
+	Failure string
 	// RunID is the observer run this execution writes into, set by the
 	// orchestrator, which owns the runs.
 	RunID string

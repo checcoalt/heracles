@@ -55,6 +55,27 @@ describe('ScenariosPage', { timeout: 20_000 }, () => {
     expect(within(list).getAllByRole('link').length).toBe(SAMPLE_SCENARIOS.length);
   });
 
+  it('keeps a scenario that cannot be read in the list, with the reason and only Delete', async () => {
+    const [first, ...others] = SAMPLE_SCENARIOS;
+    if (!first) throw new Error('no sample');
+    const broken: ScenarioSummary = {
+      ...first,
+      id: 'gone-type',
+      name: 'gone-type',
+      phase: 'stopped',
+      loadError: 'unknown type "plc_old"',
+    };
+    await renderPage({ load: () => Promise.resolve([broken, ...others]) });
+    expect(screen.getByText('Cannot be read: unknown type "plc_old"')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Deploy gone-type' })).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'Actions for gone-type' });
+    await userEvent.click(trigger);
+    const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+    if (!menu) throw new Error('no menu');
+    const items = within(menu).getAllByRole('menuitem', { hidden: true });
+    expect(items.map((i) => i.textContent)).toEqual(['Delete']);
+  });
+
   it('opens a scenario inside the app', async () => {
     const router = await renderPage();
     await userEvent.click(screen.getByRole('link', { name: 'Modbus lab' }));

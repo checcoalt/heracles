@@ -155,7 +155,7 @@ export const SAMPLE_DISKS: readonly { name: string; size: string }[] = [
 export const SAMPLE_USB_IMAGES: readonly string[] = ['license-dongle.img', 'tia-portal-install.img'];
 
 /** The sample library as the VM pickers read it, for stories and tests. */
-export const SAMPLE_VM_CHOICES: readonly VmImageChoice[] = [
+const VM_CHOICES: readonly VmImageChoice[] = [
   ...SAMPLE_DISKS.map((d) => ({
     name: d.name,
     sizeBytes: parseSize(d.size),
@@ -163,6 +163,9 @@ export const SAMPLE_VM_CHOICES: readonly VmImageChoice[] = [
   })),
   ...SAMPLE_USB_IMAGES.map((name) => ({ name, sizeBytes: 64 * 1024 ** 2, usableAs: ['usb'] as const })),
 ];
+
+/** Reads the sample VM images library, for the pickers. */
+export const sampleVmChoices = () => Promise.resolve(VM_CHOICES);
 
 /** "3.1 GiB" in bytes. */
 function parseSize(s: string): number {

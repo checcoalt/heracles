@@ -110,6 +110,9 @@ type OpenPLCVariable = openplc.Variable
 // NodeSignal aliases nodesignals.Signal.
 type NodeSignal = nodesignals.Signal
 
+// NodeSignals aliases management.NodeSignals.
+type NodeSignals = management.NodeSignals
+
 // SignalDirection aliases nodesignals.Direction.
 type SignalDirection = nodesignals.Direction
 

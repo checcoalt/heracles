@@ -554,8 +554,7 @@ message Summary {
   // failed) and read from the same session. A scenario with no session is
   // "stopped", or "failed" while its last deploy is recorded as failed: that
   // record is kept on disk, so it survives a backend restart, and it goes
-  // when a new build or deploy of the scenario starts. StatusResponse never
-  // reports that remembered failure.
+  // when a new build or deploy of the scenario starts.
   string phase = 12;
   // updated_at is when the scenario's sources last changed: the newest
   // modification time among the files of its source tree. Unset when the
@@ -565,6 +564,10 @@ message Summary {
   // row: the message the session failed with, or the reason recorded for the
   // last failed deploy. Empty in any other phase.
   string failure = 14;
+  // load_error is why the scenario could not be read (a deleted node type, a
+  // malformed file), in one line; empty for one that loads. The fields its
+  // descriptor fills are then empty, and it can only be deleted.
+  string load_error = 15;
 }
 
 // NodeTypeCount is how many nodes of one library node type a scenario
@@ -605,6 +608,10 @@ message StatusResponse {
   // name under the scenario's observed/ tree: a timestamp id generated at
   // Deploy.
   string run_id = 5;
+  // failure is why phase is "failed" or, while phase is empty, why the last
+  // deploy failed, until a new build or deploy starts; one line, as in
+  // Summary. Empty otherwise.
+  string failure = 6;
 }
 
 // NodeStatus describes one node in a scenario: its declared identity plus its

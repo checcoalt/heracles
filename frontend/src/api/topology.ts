@@ -46,7 +46,6 @@ import {
   type Annotation,
   type Interface,
   type LinkConditioning,
-  type Node,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
 
@@ -597,39 +596,23 @@ export function withSignals(
   };
 }
 
-/** Whether a node carries a configured code or legacy source that can declare field-bus signals. */
-function hasSignalSource(n: Node): boolean {
-  if (n.plant) {
-    const src = n.plant.source;
-    return (
-      ((src.case === 'script' || src.case === 'fmu') && src.value.length > 0) ||
-      n.plant.sensors.length > 0 ||
-      n.plant.actuators.length > 0
-    );
-  }
-  if (n.controller) return n.controller.script.length > 0;
-  if (n.openplc) return n.openplc.program.length > 0 || Object.keys(n.openplc.io).length > 0;
-  return false;
-}
-
 /** Each node's declared signals, read from its code; a node whose code cannot say has none. */
-async function declaredSignals(scenario: string, t: Topology): Promise<Map<string, DeclaredSignal[]>> {
-  const withCode = t.nodes.filter(hasSignalSource);
-  const lists = await Promise.all(
-    withCode.map(async (n) => {
-      try {
-        const { signals } = await managementClient.listNodeSignals({ scenarioId: scenario, node: n.name });
-        return signals.flatMap((x) =>
+async function declaredSignals(scenario: string): Promise<Map<string, DeclaredSignal[]>> {
+  try {
+    const { nodes } = await managementClient.listNodeSignals({ scenarioId: scenario });
+    return new Map(
+      nodes.map((n) => [
+        n.node,
+        n.signals.flatMap((x) =>
           x.direction === SignalDirection.UNSPECIFIED
             ? []
             : [{ name: x.name, output: x.direction === SignalDirection.OUTPUT }],
-        );
-      } catch {
-        return [];
-      }
-    }),
-  );
-  return new Map(withCode.map((n, i) => [n.name, lists[i] ?? []]));
+        ),
+      ]),
+    );
+  } catch {
+    return new Map();
+  }
 }
 
 /** A scenario open in the editor: what it shows, and how its canvas is kept in sync. */
@@ -795,7 +778,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       protocols,
       model: withSignals(
         await withImages(scenario, modelFromWire(topology, library, icon)),
-        await declaredSignals(scenario, topology),
+        await declaredSignals(scenario),
       ),
       save,
       latest,

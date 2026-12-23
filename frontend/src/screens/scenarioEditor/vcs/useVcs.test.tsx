@@ -48,6 +48,19 @@ describe('useVcs', () => {
     expect(result.current.branch).toEqual({ name: 'tune-valve', changes: 4 });
   });
 
+  it('keeps the pull request calls through a new read, so an open dialog keeps its text', async () => {
+    const all = calls();
+    const { result } = renderHook(() => useVcs(all));
+    const { pullRequests } = result.current.panel;
+    act(() => {
+      result.current.refresh();
+    });
+    await waitFor(() => {
+      expect(result.current.panel.status).toBeDefined();
+    });
+    expect(result.current.panel.pullRequests).toBe(pullRequests);
+  });
+
   it('finds the change of a Files panel path, which is relative to src/files', async () => {
     const { result } = renderHook(() => useVcs(calls()));
     await waitFor(() => {

@@ -131,6 +131,8 @@ type Management interface {
 	DownloadScenarioFile(ctx context.Context, scenarioID, filesPath string) (io.ReadCloser, string, error)
 	ListOpenPLCVariables(ctx context.Context, scenarioID, filesPath string) ([]openplc.Variable, error)
 	ListNodeSignals(ctx context.Context, scenarioID, node string) ([]nodesignals.Signal, error)
+	// ListAllSignals returns the signals of every node that declares some.
+	ListAllSignals(ctx context.Context, scenarioID string) ([]NodeSignals, error)
 	ListScenarioFiles(ctx context.Context, scenarioID string) ([]storage.FileEntry, string, error)
 	UploadScenarioFile(ctx context.Context, scenarioID, expectedRevision, filesPath string, src io.Reader) (string, error)
 	DeleteScenarioFile(ctx context.Context, scenarioID, expectedRevision, filesPath string) (string, error)

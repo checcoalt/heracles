@@ -59,6 +59,14 @@ describe('useScenarioFiles listing', () => {
     expect(hasImages).toBe(true);
   });
 
+  it('keeps one empty list while there is no listing, so what follows it does not start again', async () => {
+    const api = standIn({ list: vi.fn(() => Promise.reject(new ApiError('Down.', 'unreachable'))) });
+    const { result, rerender } = await ready(api);
+    const { files } = result.current.panel;
+    rerender();
+    expect(result.current.panel.files).toBe(files);
+  });
+
   it('shows the reason when the listing fails, and Retry reads it again', async () => {
     const api = standIn({
       list: vi.fn(() => Promise.reject(new ApiError('The backend is down.', 'unreachable'))),

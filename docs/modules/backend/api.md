@@ -154,9 +154,9 @@ reaches the client as the stream's error.
 `List` answers each `Summary` with the session `phase` (`stopped` for a scenario with no session,
 where `Status` answers an empty phase), `failure` and `updated_at`, left unset when the time is
 unknown. A scenario with no session whose last deploy failed is listed as `failed`, from the record
-`orchestration` keeps in its `var/`, until a new build or deploy of it starts; `Status` is not
-affected. `failure` is the one-line reason of the `failed` phase, copied as it is and empty in any
-other phase.
+`orchestration` keeps in its `var/`, until a new build or deploy of it starts; `Status` keeps the
+empty phase and carries the same reason in its own `failure`. A scenario that cannot be read stays
+in the list, with the one-line reason in `load_error` and the fields of its descriptor empty.
 `ListDockerResources` carries, next to each resource's flags, the `scenario_id` (and for a container
 the `node`) its Heracles labels name, empty without them, and for a container, a volume and a
 network the `home_id` of its `heracles.home` label with `this_home`, true when that home is the
@@ -227,7 +227,8 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
   NotFound. `ListSnapshots` keeps the service's order (newest first), sends each date as a
   `Timestamp`, and maps errors as `Snapshot`: a scenario not running or an unknown node
   NotFound, a node that is not a vm FailedPrecondition.
-- `ListNodeSignals` sends a node's signals in the service's order, each direction on its
+- `ListNodeSignals` sends a node's signals, or without a node those of every node that declares some
+  with each one's error, in the service's order, each direction on its
   `SIGNAL_DIRECTION_*` value; a node the scenario lacks is NotFound, code that does not declare
   its signals (or declares them in a form the backend cannot read) FailedPrecondition.
 - `ConditionLink` on a link whose cable is out because one of its nodes is down is

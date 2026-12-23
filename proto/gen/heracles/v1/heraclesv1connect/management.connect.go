@@ -300,7 +300,8 @@ type ManagementServiceClient interface {
 	// OpenPLC program's supported located variables (or a legacy io map). A
 	// node the scenario lacks is NOT_FOUND; code that does not say (no
 	// constants, a malformed literal, an unreadable FMU or program, a legacy
-	// list that disagrees with the code) is FAILED_PRECONDITION.
+	// list that disagrees with the code) is FAILED_PRECONDITION. Without a
+	// node it reads every node at once, and such code is that node's error.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
 	// DownloadScenarioFile streams one file's raw bytes from a scenario's
 	// src/files/ (path relative to it), in fixed chunks like Export.
@@ -914,7 +915,8 @@ type ManagementServiceHandler interface {
 	// OpenPLC program's supported located variables (or a legacy io map). A
 	// node the scenario lacks is NOT_FOUND; code that does not say (no
 	// constants, a malformed literal, an unreadable FMU or program, a legacy
-	// list that disagrees with the code) is FAILED_PRECONDITION.
+	// list that disagrees with the code) is FAILED_PRECONDITION. Without a
+	// node it reads every node at once, and such code is that node's error.
 	ListNodeSignals(context.Context, *connect.Request[v1.ListNodeSignalsRequest]) (*connect.Response[v1.ListNodeSignalsResponse], error)
 	// DownloadScenarioFile streams one file's raw bytes from a scenario's
 	// src/files/ (path relative to it), in fixed chunks like Export.

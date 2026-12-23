@@ -129,18 +129,14 @@ func (h *ControlHandler) Resume(ctx context.Context, req *connect.Request[heracl
 	return connect.NewResponse(&heraclesv1.ResumeResponse{}), nil
 }
 
-// Status reports a scenario's current snapshot. A scenario that is not
-// running is an answer here, an empty-phase snapshot, not an error: a
-// polling client cannot know in advance whether it is deployed.
+// Status reports a scenario's current snapshot; its phase is empty while it
+// is not running.
 func (h *ControlHandler) Status(ctx context.Context, req *connect.Request[heraclesv1.StatusRequest]) (*connect.Response[heraclesv1.StatusResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
 	st, err := h.control.Status(ctx, id)
-	if errors.Is(err, orchestration.ErrNotRunning) {
-		return connect.NewResponse(toProtoStatus(orchestration.Status{ScenarioID: id})), nil
-	}
 	if err != nil {
 		return nil, mapControlError(err)
 	}
@@ -530,6 +526,7 @@ func toProtoSummary(s orchestration.Summary) *heraclesv1.Summary {
 		NodeTypes:        types,
 		Phase:            s.Phase,
 		Failure:          s.Failure,
+		LoadError:        s.LoadError,
 		UpdatedAt:        updatedAt,
 	}
 }
@@ -593,6 +590,7 @@ func toProtoStatus(s orchestration.Status) *heraclesv1.StatusResponse {
 		ScenarioId: s.ScenarioID,
 		Phase:      s.Phase,
 		RunId:      s.RunID,
+		Failure:    s.Failure,
 		Nodes:      nodes,
 		Links:      links,
 	}

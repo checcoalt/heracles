@@ -378,7 +378,7 @@ class ListResponse(_message.Message):
     def __init__(self, summaries: _Optional[_Iterable[_Union[Summary, _Mapping]]] = ...) -> None: ...
 
 class Summary(_message.Message):
-    __slots__ = ("id", "node_count", "link_count", "signal_count", "name", "description", "icon", "runtime_counts", "revision", "github_repository", "node_types", "phase", "updated_at", "failure")
+    __slots__ = ("id", "node_count", "link_count", "signal_count", "name", "description", "icon", "runtime_counts", "revision", "github_repository", "node_types", "phase", "updated_at", "failure", "load_error")
     ID_FIELD_NUMBER: _ClassVar[int]
     NODE_COUNT_FIELD_NUMBER: _ClassVar[int]
     LINK_COUNT_FIELD_NUMBER: _ClassVar[int]
@@ -393,6 +393,7 @@ class Summary(_message.Message):
     PHASE_FIELD_NUMBER: _ClassVar[int]
     UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
+    LOAD_ERROR_FIELD_NUMBER: _ClassVar[int]
     id: str
     node_count: int
     link_count: int
@@ -407,7 +408,8 @@ class Summary(_message.Message):
     phase: str
     updated_at: _timestamp_pb2.Timestamp
     failure: str
-    def __init__(self, id: _Optional[str] = ..., node_count: _Optional[int] = ..., link_count: _Optional[int] = ..., signal_count: _Optional[int] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., runtime_counts: _Optional[_Iterable[_Union[RuntimeCount, _Mapping]]] = ..., revision: _Optional[str] = ..., github_repository: _Optional[_Union[_vcs_pb2.RemoteRepository, _Mapping]] = ..., node_types: _Optional[_Iterable[_Union[NodeTypeCount, _Mapping]]] = ..., phase: _Optional[str] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ...) -> None: ...
+    load_error: str
+    def __init__(self, id: _Optional[str] = ..., node_count: _Optional[int] = ..., link_count: _Optional[int] = ..., signal_count: _Optional[int] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., runtime_counts: _Optional[_Iterable[_Union[RuntimeCount, _Mapping]]] = ..., revision: _Optional[str] = ..., github_repository: _Optional[_Union[_vcs_pb2.RemoteRepository, _Mapping]] = ..., node_types: _Optional[_Iterable[_Union[NodeTypeCount, _Mapping]]] = ..., phase: _Optional[str] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
 
 class NodeTypeCount(_message.Message):
     __slots__ = ("type", "category", "count")
@@ -428,18 +430,20 @@ class RuntimeCount(_message.Message):
     def __init__(self, runtime: _Optional[str] = ..., count: _Optional[int] = ...) -> None: ...
 
 class StatusResponse(_message.Message):
-    __slots__ = ("scenario_id", "phase", "nodes", "links", "run_id")
+    __slots__ = ("scenario_id", "phase", "nodes", "links", "run_id", "failure")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     PHASE_FIELD_NUMBER: _ClassVar[int]
     NODES_FIELD_NUMBER: _ClassVar[int]
     LINKS_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     phase: str
     nodes: _containers.RepeatedCompositeFieldContainer[NodeStatus]
     links: _containers.RepeatedCompositeFieldContainer[LinkStatus]
     run_id: str
-    def __init__(self, scenario_id: _Optional[str] = ..., phase: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[LinkStatus, _Mapping]]] = ..., run_id: _Optional[str] = ...) -> None: ...
+    failure: str
+    def __init__(self, scenario_id: _Optional[str] = ..., phase: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[LinkStatus, _Mapping]]] = ..., run_id: _Optional[str] = ..., failure: _Optional[str] = ...) -> None: ...
 
 class NodeStatus(_message.Message):
     __slots__ = ("name", "image", "state", "exit_code", "ip", "health")

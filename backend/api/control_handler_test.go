@@ -754,28 +754,20 @@ func TestStatusOverWire(t *testing.T) {
 	}
 }
 
-// TestStatusOfNotRunningScenarioIsNotAnError checks Status reports a
-// not-running scenario (including one that was simply never deployed) as a
-// normal empty-phase snapshot rather than an error -- a client polling
-// Status has no way to know in advance whether the scenario it names is
-// deployed, so treating that as an error would make every poll of an idle
-// scenario fail (surfacing as a wire-level error status on every request,
-// forever, for as long as the scenario stays undeployed).
-func TestStatusOfNotRunningScenarioIsNotAnError(t *testing.T) {
+// TestStatusOfNotRunningScenario checks a scenario that is not running
+// reaches the client with an empty phase and why its last deploy failed.
+func TestStatusOfNotRunningScenario(t *testing.T) {
 	ctrl := &fakeControl{statusFn: func(_ context.Context, id string) (orchestration.Status, error) {
-		return orchestration.Status{}, fmt.Errorf("scenario %q: %w", id, orchestration.ErrNotRunning)
+		return orchestration.Status{ScenarioID: id, Failure: "image not found"}, nil
 	}}
 	client := newTestClient(t, ctrl)
 
 	resp, err := client.Status(context.Background(), connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: "demo"}))
 	if err != nil {
-		t.Fatalf("Status() of a not-running scenario = %v, want no error", err)
+		t.Fatalf("Status() = %v", err)
 	}
-	if resp.Msg.GetScenarioId() != "demo" || resp.Msg.GetPhase() != "" {
-		t.Errorf("status = %+v, want scenario_id=demo, phase=\"\"", resp.Msg)
-	}
-	if len(resp.Msg.GetNodes()) != 0 || len(resp.Msg.GetLinks()) != 0 {
-		t.Errorf("status = %+v, want no nodes/links", resp.Msg)
+	if resp.Msg.GetScenarioId() != "demo" || resp.Msg.GetPhase() != "" || resp.Msg.GetFailure() != "image not found" {
+		t.Errorf("status = %+v, want demo, no phase, the failure", resp.Msg)
 	}
 }
 
@@ -1259,9 +1251,6 @@ func TestErrorCodesOverWire(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeAlreadyExists {
 		t.Errorf("Deploy already-running: code = %v, want AlreadyExists", connect.CodeOf(err))
 	}
-
-	// Status is the one operation where ErrNotRunning is the answer, not an
-	// error: see TestStatusOfNotRunningScenarioIsNotAnError below.
 
 	_, err = client.Status(ctx, connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: "  "}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {

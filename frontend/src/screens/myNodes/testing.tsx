@@ -8,7 +8,7 @@ import { createNodeTypeStore, NodeTypeStoreContext, type NodeTypeBackend } from 
 import type { CustomNodeType } from '../../features/nodeTypes/types';
 import { sampleLibrary, sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
 import { VmImageChoices } from '../../features/nodeTypes/vmImageChoices';
-import { SAMPLE_VM_CHOICES } from '../../features/nodeTypes/sampleNodeTypes';
+import { sampleVmChoices } from '../../features/nodeTypes/sampleNodeTypes';
 
 /** Both My nodes routes on a fresh store, starting at `at`. */
 export function renderMyNodes(
@@ -34,7 +34,7 @@ export function renderMyNodes(
   );
   render(
     <NodeTypeStoreContext value={store}>
-      <VmImageChoices value={SAMPLE_VM_CHOICES}>
+      <VmImageChoices value={sampleVmChoices}>
         <ToastProvider>
           <RouterProvider router={router} />
         </ToastProvider>

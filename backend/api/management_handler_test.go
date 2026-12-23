@@ -139,6 +139,7 @@ type fakeManagement struct {
 	openplcErr  error
 	// signals and signalsErr answer ListNodeSignals; gotNode records its node.
 	signals    []orchestration.NodeSignal
+	allSignals []orchestration.NodeSignals
 	signalsErr error
 	gotNode    string
 
@@ -354,6 +355,11 @@ func (f *fakeManagement) ListOpenPLCVariables(_ context.Context, id, path string
 func (f *fakeManagement) ListNodeSignals(_ context.Context, id, node string) ([]orchestration.NodeSignal, error) {
 	f.gotID, f.gotNode = id, node
 	return f.signals, f.signalsErr
+}
+
+func (f *fakeManagement) ListAllSignals(_ context.Context, id string) ([]orchestration.NodeSignals, error) {
+	f.gotID = id
+	return f.allSignals, f.signalsErr
 }
 
 func (f *fakeManagement) ListVMImages(_ context.Context) (orchestration.VMImageListing, error) {
@@ -1285,6 +1291,27 @@ func TestListOpenPlcVariablesOverWire(t *testing.T) {
 	_, err = client.ListOpenPlcVariables(context.Background(), connect.NewRequest(&heraclesv1.ListOpenPlcVariablesRequest{ScenarioId: "demo", Path: "project.zip"}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("does not compile: code = %v, want InvalidArgument", connect.CodeOf(err))
+	}
+}
+
+// TestListEveryNodesSignalsOverWire checks a request without a node answers
+// with every node's signals, and with why a node's code does not say.
+func TestListEveryNodesSignalsOverWire(t *testing.T) {
+	mgmt := &fakeManagement{allSignals: []orchestration.NodeSignals{
+		{Node: "tank", Signals: []orchestration.NodeSignal{{Name: "level", Direction: orchestration.SignalDirectionOutput}}},
+		{Node: "ctl", Err: errors.New("files/ctl.py: no INPUTS")},
+	}}
+	client := newMgmtClient(t, mgmt)
+	resp, err := client.ListNodeSignals(context.Background(), connect.NewRequest(&heraclesv1.ListNodeSignalsRequest{ScenarioId: "demo"}))
+	if err != nil {
+		t.Fatalf("ListNodeSignals: %v", err)
+	}
+	nodes := resp.Msg.GetNodes()
+	if len(nodes) != 2 || nodes[0].GetNode() != "tank" || nodes[0].GetSignals()[0].GetName() != "level" || nodes[0].GetError() != "" {
+		t.Fatalf("nodes = %+v", nodes)
+	}
+	if nodes[1].GetNode() != "ctl" || nodes[1].GetError() != "files/ctl.py: no INPUTS" {
+		t.Fatalf("ctl = %+v", nodes[1])
 	}
 }
 

@@ -125,6 +125,9 @@ export const vmImagesApi = {
       const [library, running] = await Promise.all([managementClient.listVMImages({}), runningScenarios()]);
       return libraryFromWire(library, running);
     }),
+  /** The files alone, for the pickers of a virtual machine. */
+  choices: (): Promise<readonly VMImage[]> =>
+    call(async () => libraryFromWire(await managementClient.listVMImages({}), new Set()).images),
   /**
    * Asks the backend what a file is before it is uploaded, from its first bytes: the same rules
    * as the listing, so the preview and the list never disagree.

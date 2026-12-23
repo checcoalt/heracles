@@ -9,7 +9,7 @@ import { createNodeTypeStore, NodeTypeStoreContext, type NodeTypeBackend } from 
 import type { CustomNodeType } from '../../features/nodeTypes/types';
 import { sampleLibrary, sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
 import { VmImageChoices } from '../../features/nodeTypes/vmImageChoices';
-import { SAMPLE_VM_CHOICES } from '../../features/nodeTypes/sampleNodeTypes';
+import { sampleVmChoices } from '../../features/nodeTypes/sampleNodeTypes';
 
 interface PageArgs {
   /** Where the story starts: the list, a type, or a new type. */
@@ -36,7 +36,7 @@ function MyNodes({ at, types, load, changed = false }: PageArgs) {
   );
   return (
     <NodeTypeStoreContext value={store}>
-      <VmImageChoices value={SAMPLE_VM_CHOICES}>
+      <VmImageChoices value={sampleVmChoices}>
         <RouterProvider router={router} />
       </VmImageChoices>
     </NodeTypeStoreContext>

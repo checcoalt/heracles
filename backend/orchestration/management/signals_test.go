@@ -53,6 +53,13 @@ func TestListNodeSignals(t *testing.T) {
 	if _, err := o.ListNodeSignals(ctx, "demo", "ghost"); !errors.Is(err, ErrNodeNotInScenario) {
 		t.Errorf("ghost: err = %v, want ErrNodeNotInScenario", err)
 	}
+	all, err := o.ListAllSignals(ctx, "demo")
+	if err != nil || len(all) != 3 || all[0].Node != "tank" || len(all[0].Signals) != 1 || all[1].Node != "plc" || len(all[1].Signals) != 1 {
+		t.Fatalf("all = %+v, %v; want tank and plc with a signal each", all, err)
+	}
+	if all[2].Node != "ctl" || all[2].Err == nil || !strings.Contains(all[2].Err.Error(), "files/ctl.py") {
+		t.Errorf("ctl among all = %+v, want an error naming files/ctl.py", all[2])
+	}
 	if _, err := o.ListNodeSignals(ctx, "absent", "tank"); err == nil {
 		t.Error("a missing scenario listed signals")
 	}

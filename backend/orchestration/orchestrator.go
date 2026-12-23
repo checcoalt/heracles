@@ -221,42 +221,50 @@ var _ Control = (*Orchestrator)(nil)
 // revision a client deleting or re-describing that scenario must present,
 // the base repository of its GitHub remote, if it has one, the phase of its
 // session ("stopped" without one, or "failed" with the reason while its last
-// deploy is recorded as failed) and when its sources last changed.
+// deploy is recorded as failed) and when its sources last changed. A
+// scenario that cannot be read is listed with the reason in LoadError.
 func (o *Orchestrator) List(ctx context.Context) ([]Summary, error) {
-	repo := o.sources.Repo()
-	ids, err := repo.IDs(ctx)
+	ids, err := o.sources.Repo().IDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	summaries := make([]Summary, 0, len(ids))
-	for _, id := range ids {
-		var sc *schema.Scenario
-		var remote storage.Remote
-		var updated time.Time
-		rev, err := o.sources.ReadState(ctx, id, func(st storage.SourceState) error {
-			var err error
-			if sc, err = repo.Load(ctx, id); err != nil {
-				return err
-			}
-			remote = o.linkedRemote(ctx, id)
-			updated = st.ModTime()
-			return nil
-		})
-		if err != nil {
-			return nil, fmt.Errorf("scenario %q: %w", id, err)
-		}
-		summary := session.Summarize(id, sc)
-		summary.Revision = rev
-		summary.GitHubRepository = remote.Base
-		dir, err := repo.Dir(id)
-		if err != nil {
-			return nil, fmt.Errorf("scenario %q: %w", id, err)
-		}
-		summary.Phase, summary.Failure = o.listedPhase(ctx, id, dir)
-		summary.UpdatedAt = updated
-		summaries = append(summaries, summary)
+	summaries := make([]Summary, len(ids))
+	for i, id := range ids {
+		summaries[i] = o.summarize(ctx, id)
 	}
-	return summaries, nil
+	// A listing cut short would report every scenario left as unreadable
+	return summaries, ctx.Err()
+}
+
+// summarize builds scenario id's entry of the listing.
+func (o *Orchestrator) summarize(ctx context.Context, id string) Summary {
+	repo := o.sources.Repo()
+	unread := func(err error) Summary {
+		return Summary{ID: id, Phase: session.PhaseStopped.String(), LoadError: failureReason(err.Error())}
+	}
+	dir, err := repo.Dir(id)
+	if err != nil {
+		return unread(err)
+	}
+	var summary Summary
+	rev, err := o.sources.ReadState(ctx, id, func(st storage.SourceState) error {
+		// Kept out of the read's own error: the revision still lets the
+		// client delete a scenario whose sources do not load
+		if sc, err := repo.Load(ctx, id); err != nil {
+			summary = unread(err)
+		} else {
+			summary = session.Summarize(id, sc)
+		}
+		summary.GitHubRepository = o.linkedRemote(ctx, id).Base
+		summary.UpdatedAt = st.ModTime()
+		return nil
+	})
+	if err != nil {
+		summary = unread(err)
+	}
+	summary.Revision = rev
+	summary.Phase, summary.Failure = o.listedPhase(ctx, id, dir)
+	return summary
 }
 
 // linkedRemote returns scenario id's GitHub remote, zero when it has none
@@ -813,14 +821,23 @@ func (o *Orchestrator) Resume(ctx context.Context, id string) error {
 	return session.DockerError(rs.Session.Resume(ctx))
 }
 
-// Status reports a running scenario's phase, nodes and links, with the id
-// of the observer run it writes, if any.
+// Status reports scenario id's phase, nodes and links, with the id of the
+// observer run it writes, if any. A scenario that is not running has an
+// empty phase, which is no error: a polling client cannot know in advance
+// whether it is deployed. Failure is why it failed, or why its last deploy
+// did.
 func (o *Orchestrator) Status(ctx context.Context, id string) (Status, error) {
-	rs, err := o.live(id)
+	dir, err := o.sources.Repo().Dir(id)
 	if err != nil {
-		return Status{}, err
+		return Status{}, fmt.Errorf("scenario %q: %w", id, err)
+	}
+	_, failure := o.listedPhase(ctx, id, dir)
+	rs := o.registry.Get(id)
+	if rs == nil {
+		return Status{ScenarioID: id, Failure: failure}, nil
 	}
 	st := rs.Session.Status(ctx)
+	st.Failure = failure
 	if run, ok := o.runs.Get(id); ok {
 		st.RunID = run.ID
 	}

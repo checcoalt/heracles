@@ -27,7 +27,6 @@ func TestOperationsOnAScenarioNotRunning(t *testing.T) {
 		{"Destroy", func() error { _, err := o.Destroy(ctx, "ghost"); return err }},
 		{"Pause", func() error { return o.Pause(ctx, "ghost") }},
 		{"Resume", func() error { return o.Resume(ctx, "ghost") }},
-		{"Status", func() error { _, err := o.Status(ctx, "ghost"); return err }},
 		{"Events", func() error { _, err := o.Events(ctx, "ghost"); return err }},
 		{"Logs", func() error { _, err := o.Logs(ctx, "ghost", "n", false, 0); return err }},
 		{"Metrics", func() error { _, err := o.Metrics(ctx, "ghost", "n"); return err }},

@@ -474,7 +474,8 @@ class ManagementServiceServicer:
         OpenPLC program's supported located variables (or a legacy io map). A
         node the scenario lacks is NOT_FOUND; code that does not say (no
         constants, a malformed literal, an unreadable FMU or program, a legacy
-        list that disagrees with the code) is FAILED_PRECONDITION.
+        list that disagrees with the code) is FAILED_PRECONDITION. Without a
+        node it reads every node at once, and such code is that node's error.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

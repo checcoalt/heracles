@@ -133,7 +133,7 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.getByRole('link', { name: 'Guest: disk' })).toBeTruthy();
     await userEvent.click(screen.getByRole('tab', { name: /Guest/ }));
     await userEvent.click(screen.getByRole('combobox', { name: 'Disk' }));
-    await userEvent.click(screen.getByRole('option', { name: /win10-hmi\.qcow2/, hidden: true }));
+    await userEvent.click(await screen.findByRole('option', { name: /win10-hmi\.qcow2/, hidden: true }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Created Siemens HMI panel.');
     expect(router.state.location.pathname).toBe('/my-nodes/siemens_hmi_panel');

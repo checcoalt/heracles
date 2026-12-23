@@ -2524,8 +2524,7 @@ type Summary struct {
 	// failed) and read from the same session. A scenario with no session is
 	// "stopped", or "failed" while its last deploy is recorded as failed: that
 	// record is kept on disk, so it survives a backend restart, and it goes
-	// when a new build or deploy of the scenario starts. StatusResponse never
-	// reports that remembered failure.
+	// when a new build or deploy of the scenario starts.
 	Phase string `protobuf:"bytes,12,opt,name=phase,proto3" json:"phase,omitempty"`
 	// updated_at is when the scenario's sources last changed: the newest
 	// modification time among the files of its source tree. Unset when the
@@ -2534,7 +2533,11 @@ type Summary struct {
 	// failure is why phase is "failed", in one line short enough for a list
 	// row: the message the session failed with, or the reason recorded for the
 	// last failed deploy. Empty in any other phase.
-	Failure       string `protobuf:"bytes,14,opt,name=failure,proto3" json:"failure,omitempty"`
+	Failure string `protobuf:"bytes,14,opt,name=failure,proto3" json:"failure,omitempty"`
+	// load_error is why the scenario could not be read (a deleted node type, a
+	// malformed file), in one line; empty for one that loads. The fields its
+	// descriptor fills are then empty, and it can only be deleted.
+	LoadError     string `protobuf:"bytes,15,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2663,6 +2666,13 @@ func (x *Summary) GetUpdatedAt() *timestamppb.Timestamp {
 func (x *Summary) GetFailure() string {
 	if x != nil {
 		return x.Failure
+	}
+	return ""
+}
+
+func (x *Summary) GetLoadError() string {
+	if x != nil {
+		return x.LoadError
 	}
 	return ""
 }
@@ -2806,7 +2816,11 @@ type StatusResponse struct {
 	// run_id is the observer run this execution writes into, the directory
 	// name under the scenario's observed/ tree: a timestamp id generated at
 	// Deploy.
-	RunId         string `protobuf:"bytes,5,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	RunId string `protobuf:"bytes,5,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// failure is why phase is "failed" or, while phase is empty, why the last
+	// deploy failed, until a new build or deploy starts; one line, as in
+	// Summary. Empty otherwise.
+	Failure       string `protobuf:"bytes,6,opt,name=failure,proto3" json:"failure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2872,6 +2886,13 @@ func (x *StatusResponse) GetLinks() []*LinkStatus {
 func (x *StatusResponse) GetRunId() string {
 	if x != nil {
 		return x.RunId
+	}
+	return ""
+}
+
+func (x *StatusResponse) GetFailure() string {
+	if x != nil {
+		return x.Failure
 	}
 	return ""
 }
@@ -8836,7 +8857,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\"B\n" +
 	"\fListResponse\x122\n" +
-	"\tsummaries\x18\x01 \x03(\v2\x14.heracles.v1.SummaryR\tsummaries\"\x94\x04\n" +
+	"\tsummaries\x18\x01 \x03(\v2\x14.heracles.v1.SummaryR\tsummaries\"\xb3\x04\n" +
 	"\aSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -8856,21 +8877,24 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x05phase\x18\f \x01(\tR\x05phase\x129\n" +
 	"\n" +
 	"updated_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x18\n" +
-	"\afailure\x18\x0e \x01(\tR\afailure\"U\n" +
+	"\afailure\x18\x0e \x01(\tR\afailure\x12\x1d\n" +
+	"\n" +
+	"load_error\x18\x0f \x01(\tR\tloadError\"U\n" +
 	"\rNodeTypeCount\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1a\n" +
 	"\bcategory\x18\x02 \x01(\tR\bcategory\x12\x14\n" +
 	"\x05count\x18\x03 \x01(\x05R\x05count\">\n" +
 	"\fRuntimeCount\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\x05R\x05count\"\xbc\x01\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\"\xd6\x01\n" +
 	"\x0eStatusResponse\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x14\n" +
 	"\x05phase\x18\x02 \x01(\tR\x05phase\x12-\n" +
 	"\x05nodes\x18\x03 \x03(\v2\x17.heracles.v1.NodeStatusR\x05nodes\x12-\n" +
 	"\x05links\x18\x04 \x03(\v2\x17.heracles.v1.LinkStatusR\x05links\x12\x15\n" +
-	"\x06run_id\x18\x05 \x01(\tR\x05runId\"\x91\x01\n" +
+	"\x06run_id\x18\x05 \x01(\tR\x05runId\x12\x18\n" +
+	"\afailure\x18\x06 \x01(\tR\afailure\"\x91\x01\n" +
 	"\n" +
 	"NodeStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +

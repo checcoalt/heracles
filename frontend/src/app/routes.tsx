@@ -5,6 +5,7 @@ import { settingsApi } from '../api/settings';
 import { tutorialsApi } from '../api/tutorials';
 import { vmImagesApi } from '../api/vmImages';
 import { DiagnosticsPage } from '../screens/diagnostics/DiagnosticsPage';
+import { VmImageChoices } from '../features/nodeTypes/vmImageChoices';
 import { MyNodesPage } from '../screens/myNodes/MyNodesPage';
 import { NodeTypeEditorPage } from '../screens/myNodes/NodeTypeEditorPage';
 import { ErrorPage } from '../screens/ErrorPage';
@@ -14,14 +15,7 @@ import { SettingsPage } from '../screens/settings/SettingsPage';
 import { TutorialsPage } from '../screens/tutorials/TutorialsPage';
 import { VMImagesPage } from '../screens/vmImages/VMImagesPage';
 import { AppShell } from './AppShell/AppShell';
-import {
-  DockerRoute,
-  ObservedRunsRoute,
-  RunRoute,
-  TutorialChapterRoute,
-  NodeTypesRoute,
-  VmLibrary,
-} from './wired';
+import { DockerRoute, ObservedRunsRoute, RunRoute, TutorialChapterRoute, NodeTypesRoute } from './wired';
 
 /**
  * The pages of the app. The editor and the guide load on first visit, so the other pages do not pay
@@ -45,7 +39,7 @@ export const pages: RouteObject[] = [
       return {
         Component: function ScenarioEditorRoute() {
           return (
-            <VmLibrary>
+            <VmImageChoices value={vmImagesApi.choices}>
               <ScenarioEditorPage
                 load={editorApi.load}
                 runCalls={runApi}
@@ -53,7 +47,7 @@ export const pages: RouteObject[] = [
                 editing={editingApi}
                 manage={scenariosApi}
               />
-            </VmLibrary>
+            </VmImageChoices>
           );
         },
       };
