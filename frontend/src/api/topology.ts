@@ -23,7 +23,6 @@ import type { IconComponent } from '../icons';
 import { DEFAULT_ICON, loadIconCatalog } from '../icons/namedIcon';
 import type { ScenarioSummary } from '../features/scenarios/types';
 import { managementClient } from './client';
-import { collect } from './download';
 import { call } from './errors';
 import { ScenarioSourcePart, SignalDirection, type NodeType } from './generated/heracles/v1/management_pb';
 import { scenariosApi } from './scenarios';
@@ -243,8 +242,6 @@ function drawingFromWire(
         width: s.value.w,
         height: s.value.h,
         path: s.value.path,
-        // The picture is read from the scenario's files after the topology.
-        src: '',
         alt: s.value.alt,
         ...(s.value.locked && { locked: true }),
       };
@@ -650,7 +647,7 @@ export interface OpenScenario {
 
 /**
  * The merged topology as the canvas draws it, keeping what the canvas read apart from the
- * topology: the pictures of image drawings and the signals of the nodes it already had.
+ * topology: the signals of the nodes it already had.
  */
 function adopted(
   t: Topology,
@@ -660,9 +657,6 @@ function adopted(
 ): CanvasModel {
   const fresh = modelFromWire(t, library, icon);
   const nodes = new Map(current.nodes.map((p) => [p.node.id ?? p.node.name, p.node]));
-  const pictures = new Map(
-    current.drawings.flatMap((d) => (d.kind === 'image' ? [[d.id, d.src] as const] : [])),
-  );
   return {
     ...fresh,
     nodes: fresh.nodes.map((p) => {
@@ -678,31 +672,7 @@ function adopted(
           }
         : p;
     }),
-    drawings: fresh.drawings.map((d) =>
-      d.kind === 'image' ? { ...d, src: pictures.get(d.id) ?? d.src } : d,
-    ),
   };
-}
-
-/** Reads a scenario file as a URL an image element can show; undefined when it cannot be read. */
-async function fileUrl(scenario: string, path: string): Promise<string | undefined> {
-  try {
-    return URL.createObjectURL(
-      await collect(managementClient.downloadScenarioFile({ scenarioId: scenario, path })),
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-/** The canvas with each image drawing's picture read from the scenario's files. */
-async function withImages(scenario: string, model: CanvasModel): Promise<CanvasModel> {
-  const drawings = await Promise.all(
-    model.drawings.map(async (d) =>
-      d.kind === 'image' ? { ...d, src: (await fileUrl(scenario, d.path)) ?? '' } : d,
-    ),
-  );
-  return { ...model, drawings };
 }
 
 /**
@@ -776,10 +746,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       revision: () => revisions.settled(revision),
       library,
       protocols,
-      model: withSignals(
-        await withImages(scenario, modelFromWire(topology, library, icon)),
-        await declaredSignals(scenario),
-      ),
+      model: withSignals(modelFromWire(topology, library, icon), await declaredSignals(scenario)),
       save,
       latest,
       rebase,

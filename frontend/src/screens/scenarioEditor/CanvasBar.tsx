@@ -34,6 +34,8 @@ export interface CanvasBarProps {
   /** What Undo and Redo would do: "Undo move of plc-1"; absent when there is nothing to undo or redo. */
   undoLabel?: string | undefined;
   redoLabel?: string | undefined;
+  /** Why nothing can change now: Undo and Redo say it. */
+  locked?: string | undefined;
   view: ViewOptions;
   onViewChange: (view: ViewOptions) => void;
   /** The Draw menu's entries: the annotation shapes. */
@@ -60,6 +62,7 @@ export function CanvasBar({
   onRedo,
   undoLabel,
   redoLabel,
+  locked,
   view,
   onViewChange,
   draw,
@@ -86,7 +89,7 @@ export function CanvasBar({
       />
       <span className="sc-ed-canvasbar__sep" aria-hidden />
       <Button
-        label={undoLabel ?? 'Nothing to undo'}
+        label={locked ? `Undo is off. ${locked}` : (undoLabel ?? 'Nothing to undo')}
         icon={UndoIcon}
         iconOnly
         variant="ghost"
@@ -95,7 +98,7 @@ export function CanvasBar({
         onClick={onUndo}
       />
       <Button
-        label={redoLabel ?? 'Nothing to redo'}
+        label={locked ? `Redo is off. ${locked}` : (redoLabel ?? 'Nothing to redo')}
         icon={RedoIcon}
         iconOnly
         variant="ghost"

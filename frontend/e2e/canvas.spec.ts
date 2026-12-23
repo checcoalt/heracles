@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { standInBackend, streamBody } from './backend';
 import { EDITOR, open } from './pages';
 
 /** The visible controls of the canvas that another element covers at their center. */
@@ -76,4 +77,43 @@ test('nothing is cut inside the canvas after the view moves in each direction', 
     });
     expect(cut, `after moving the view by ${String(dx)}, ${String(dy)}`).toEqual([]);
   }
+});
+
+test('the View menu shows the host and locks the canvas, and an image of the files is drawn', async ({
+  page,
+}) => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>';
+  await standInBackend(page, {
+    'ManagementService/ListScenarioFiles': {
+      entries: [{ path: 'docs/panel.svg', size: String(svg.length) }],
+      revision: 'r1',
+    },
+  });
+  await page.route('**/heracles.v1.ManagementService/DownloadScenarioFile', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/connect+json',
+      body: streamBody([{ chunk: Buffer.from(svg).toString('base64') }]),
+    }),
+  );
+  await page.goto('/scenarios/modbus-lab');
+  await page.getByRole('button', { name: 'Draw' }).click();
+  await page.getByRole('menuitem', { name: /^Image/ }).click();
+  await page.locator('.sc-draw-create').click({ position: { x: 700, y: 420 } });
+  const picture = page.locator('.sc-draw-image__img');
+  await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(40);
+
+  await page.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Host resources' }).click();
+  const host = page.getByRole('region', { name: 'Host resources' });
+  await expect(host.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuetext', /of /);
+
+  await page.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Lock canvas' }).click();
+  await expect(page.locator('.sc-ed__lock')).toBeVisible();
+  expect(await covered(page, '.sc-view__title')).toEqual([]);
+  await page.locator('[data-node="plc-1"] .sc-topo-node__body').click();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('[data-node="plc-1"]')).toBeVisible();
 });

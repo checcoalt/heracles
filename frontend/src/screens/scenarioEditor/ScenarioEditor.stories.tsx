@@ -1,46 +1,24 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { userEvent, within } from 'storybook/test';
-import {
-  DEPLOYING_TABS,
-  FAILED_TABS,
-  NO_ACTIONS,
-  RUNNING_TABS,
-  SAMPLE_LIBRARY,
-  SAMPLE_OVERLAYS,
-  SAMPLE_USAGE,
-} from './sampleEditor';
+import { DEPLOYING_TABS, FAILED_TABS, RUNNING_TABS } from './sampleEditor';
 import { SAMPLE_NODES, fakeShell, useSampleTerminal } from './terminal/sampleTerminal';
 import { useMockRun } from './useMockRun';
 import { SampleFilesPanel } from './files/SampleFilesPanel';
 import { SampleVcsPanel } from './vcs/SampleVcsPanel';
-import { ScenarioEditor, type ScenarioEditorProps } from './ScenarioEditor';
-import { SAMPLE_MODEL } from './canvas/sampleModel';
+import { SampleEditor, type SampleEditorProps } from './SampleEditor';
 import { SAMPLE_CHECK } from './problems/sampleProblems';
-import { useCanvas } from './canvas/useCanvas';
-
-/** Stands in for the topology until the node card and link pieces exist. */
-const CANVAS = <p className="sc-ed__placeholder">The topology goes here; the With engine story draws it.</p>;
+import type { CanvasModel } from './canvas/useCanvas';
 
 const PANELS = {
   files: <SampleFilesPanel />,
   vcs: <SampleVcsPanel github="octo-lab/swat-s1" scenario="swat-s1" />,
 };
 
-const BASE: ScenarioEditorProps = {
-  scenario: { id: 'swat-s1', name: 'Water treatment, stage 1' },
-  save: 'saved',
-  branch: { name: 'main', changes: 2 },
-  run: { phase: 'stopped', record: false },
-  actions: NO_ACTIONS,
-  library: SAMPLE_LIBRARY,
-  usage: SAMPLE_USAGE,
-  terminalTabs: [],
-  canvas: CANVAS,
-  panels: PANELS,
-  onOpenTutorial: () => undefined,
-};
+const BASE: SampleEditorProps = { panels: PANELS, onOpenTutorial: () => undefined };
+
+/** A scenario with nothing on its canvas. */
+const NOTHING: CanvasModel = { nodes: [], links: [], buses: [], drawings: [] };
 
 /** Fixes the editor's width, so a story shows one width class whatever the window. */
 function Width({ px, children }: { px: number; children: React.ReactNode }) {
@@ -49,7 +27,7 @@ function Width({ px, children }: { px: number; children: React.ReactNode }) {
 
 const meta = {
   title: 'Screens/Scenario editor/ScenarioEditor',
-  component: ScenarioEditor,
+  component: SampleEditor,
   parameters: { layout: 'fullscreen' },
   decorators: [
     (S) => (
@@ -59,7 +37,7 @@ const meta = {
     ),
   ],
   args: BASE,
-} satisfies Meta<typeof ScenarioEditor>;
+} satisfies Meta<typeof SampleEditor>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -78,10 +56,10 @@ export const Starting: Story = {
 };
 
 /** The editor with node tabs opened and closed in the browser, and fake node shells. */
-function WithTerminal(props: ScenarioEditorProps) {
-  const { tabs, onOpenTab, onCloseTab } = useSampleTerminal(props.terminalTabs);
+function WithTerminal(props: SampleEditorProps) {
+  const { tabs, onOpenTab, onCloseTab } = useSampleTerminal(props.terminalTabs ?? []);
   return (
-    <ScenarioEditor
+    <SampleEditor
       {...props}
       terminalTabs={tabs}
       onOpenTerminalTab={onOpenTab}
@@ -145,15 +123,14 @@ export const GridOff: Story = { args: { initial: { view: { grid: false } } } };
 export const ViewOverlays: Story = {
   args: {
     initial: { libraryOpen: false, view: { resources: true, minimap: true, legend: true } },
-    overlays: SAMPLE_OVERLAYS,
   },
 };
 
 /** No nodes yet: how to start. */
-export const Empty: Story = { args: { empty: true } };
+export const Empty: Story = { args: { model: NOTHING } };
 
-/** Loading the scenario. */
-export const Loading: Story = { args: { loading: true } };
+/** The canvas locked from the View menu: it says how to unlock it. */
+export const Locked: Story = { args: { initial: { view: { locked: true } } } };
 
 /** The backend is not reachable: edits wait in this tab, Deploy and Build need it. */
 export const Offline: Story = { args: { online: false, initial: { libraryOpen: false } } };
@@ -196,14 +173,13 @@ export const LibraryCardDeployed: Story = {
   },
 };
 
-/** The run, simulated in the browser, and the nodes Add to canvas places and Undo removes. */
+/** The run, simulated in the browser. */
 function Playground() {
   const { run, tabs: runTabs, actions } = useMockRun();
   const { tabs, onOpenTab, onCloseTab } = useSampleTerminal(runTabs);
-  const [usage, setUsage] = useState(SAMPLE_USAGE);
   const running = run.phase === 'running' || run.phase === 'paused';
   return (
-    <ScenarioEditor
+    <SampleEditor
       {...BASE}
       run={run}
       terminalTabs={tabs}
@@ -212,27 +188,9 @@ function Playground() {
       onCloseTerminalTab={onCloseTab}
       connectShell={fakeShell}
       actions={actions}
-      usage={usage}
-      onPlace={(type, { name }) => {
-        setUsage((u) => ({ ...u, [type.id]: [...(u[type.id] ?? []), name] }));
-      }}
-      onUndoPlace={(name) => {
-        setUsage((u) =>
-          Object.fromEntries(Object.entries(u).map(([k, v]) => [k, v.filter((n) => n !== name)])),
-        );
-      }}
     />
   );
 }
-
-/** The frame with the canvas engine: zoom, undo, Draw, drops and Add to canvas act on the topology. */
-function EngineFrame() {
-  const engine = useCanvas(SAMPLE_MODEL, 'swat-s1');
-  return <ScenarioEditor {...BASE} engine={engine} />;
-}
-
-/** The frame driving the canvas engine. */
-export const WithEngine: Story = { render: () => <EngineFrame /> };
 
 /** Problems block the deploy: the header counts them; Deploy opens the list. */
 export const WithProblems: Story = { args: { problems: SAMPLE_CHECK, initial: { panel: 'problems' } } };

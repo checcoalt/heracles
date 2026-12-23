@@ -14,24 +14,6 @@ export type Edge = 'top' | 'right' | 'bottom' | 'left';
 /** How the node is drawn: the symbol far away, the wide card up close. */
 export type NodeZoom = 'symbol' | 'card';
 
-/** The run state a deployed interface reports. */
-export type LinkState = 'up' | 'starting' | 'down' | 'not-associated';
-
-/** What the runtime reports about a deployed interface; every field may still be missing. */
-export interface InterfaceLive {
-  state: LinkState;
-  /** "rx 1.2 Mbit/s, tx 340 kbit/s". */
-  traffic?: string;
-  /** "0 dropped, 0 corrupted". */
-  errors?: string;
-  /** CAN: "412 per s". */
-  frames?: string;
-  /** Wi-Fi stations associated to an access point, by node name. */
-  stations?: readonly string[];
-  /** Not associated: "42 s". */
-  since?: string;
-}
-
 /** An interface a node declares, as the canvas shows it. */
 export interface NodeInterface {
   name: string;
@@ -40,17 +22,12 @@ export interface NodeInterface {
   role?: WifiRole;
   edge: Edge;
   address?: string;
-  gateway?: string;
   mac?: string;
-  /** Link conditioning, "delay 20 ms, loss 1 percent". */
-  conditioning?: string;
   ssid?: string;
-  /** "6, 2437 MHz". */
-  channel?: string;
   /** "WPA2 personal"; an authored secret is never shown, only that it is set. */
   security?: string;
   bridge?: string;
-  /** CAN: the bus it taps, and its members. */
+  /** CAN: the bus it taps. */
   bus?: string;
   /** Wi-Fi: the channel's frequency, in MHz. */
   frequencyMhz?: number;
@@ -77,9 +54,6 @@ export interface NodeInterface {
     clientKey?: string;
     caCert?: string;
   };
-  members?: readonly string[];
-  /** Present only while the scenario is deployed. */
-  live?: InterfaceLive;
 }
 
 /** One signal of a group, linked to a peer node or not. */
@@ -87,8 +61,6 @@ export interface NodeSignal {
   name: string;
   /** The node at the other end, "plant-1"; absent when not linked. */
   peer?: string;
-  /** The live value while running, already formatted. */
-  value?: string;
 }
 
 /** The inputs or outputs of a node, drawn as one diamond on its side. */

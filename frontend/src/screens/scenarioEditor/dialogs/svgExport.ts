@@ -2,7 +2,8 @@ import { CATEGORIES, categoryToken } from '../../../components';
 import type { Box } from '../drawings/types';
 import { flowRoute } from '../drawings/drawGeometry';
 import { assignLanes, canTapPoints, linkPath, NODE_SIZE, roundedPath } from '../topology/geometry';
-import { pinEnd } from '../topology/TopologyScene';
+import { pinEnd, signalWire } from '../topology/TopologyScene';
+import { signalWires } from '../canvas/editorData';
 import { bitrateText, busTaps } from '../topology/wiring';
 import { contentBounds, nodeBox, type CanvasModel } from '../canvas/useCanvas';
 
@@ -13,6 +14,8 @@ export interface SvgOptions {
   /** The part to draw; the whole topology when absent. */
   area?: Box;
   drawings: boolean;
+  /** What the image drawings show, by path. */
+  pictures?: Readonly<Record<string, string>>;
 }
 
 /** Space around the whole topology. */
@@ -46,7 +49,7 @@ function wrap(t: string, chars: number): string[] {
 
 /**
  * The topology as a standalone SVG document: drawings under and over the nodes, links routed as on
- * the canvas, buses, and every node as its card. Colors come from `color`, so the same picture can
+ * the canvas, buses, signal wires, and every node as its card. Colors come from `color`, so the same picture can
  * be light for documents or follow the screen.
  */
 export function canvasSvg(model: CanvasModel, opts: SvgOptions, color: ColorOf): string {
@@ -81,8 +84,10 @@ export function canvasSvg(model: CanvasModel, opts: SvgOptions, color: ColorOf):
       );
       out.push(text(d.x1 + 6, d.y1 - 6, d.label, fg, 12, font));
     } else if (d.kind === 'image') {
+      const picture = opts.pictures?.[d.path];
+      if (!picture) continue;
       out.push(
-        `<image href="${esc(d.src)}" x="${String(d.x)}" y="${String(d.y)}" width="${String(d.width)}" height="${String(d.height)}"/>`,
+        `<image href="${esc(picture)}" x="${String(d.x)}" y="${String(d.y)}" width="${String(d.width)}" height="${String(d.height)}"/>`,
       );
     }
   }
@@ -127,6 +132,14 @@ export function canvasSvg(model: CanvasModel, opts: SvgOptions, color: ColorOf):
           `<path d="${roundedPath(canTapPoints(end, bus, bus.y))}" fill="none" stroke="${can}" stroke-width="2"/>`,
         );
     }
+  }
+
+  for (const w of signalWires(model)) {
+    const wire = signalWire(byName.get(w.from), byName.get(w.to), 'card');
+    if (wire)
+      out.push(
+        `<path d="${wire.d}" fill="none" stroke="${color('text-secondary')}" stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round"/>`,
+      );
   }
 
   // Flows over the links.

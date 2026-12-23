@@ -1,14 +1,15 @@
 import { type Status } from '../../../components';
-import type { ImageFile } from '../drawings/types';
 import { type CanvasApi } from './useCanvas';
 
 export interface TopologyCanvasProps {
   canvas: CanvasApi;
   /** Names the canvas region: "Topology of swat-s1". */
   label: string;
-  images?: readonly ImageFile[];
-  /** Deployed: selection and navigation only, no edits. */
-  readOnly?: boolean;
+  /** The images of src/files, by path, and what those the drawings use show. */
+  images?: readonly string[];
+  pictures?: Readonly<Record<string, string>>;
+  /** Why nothing can change now: selection and navigation only. Absent while it can be edited. */
+  locked?: string | undefined;
   /** Double click, Enter or Configure on a node. */
   onOpenNode?: (name: string) => void;
   /** Says what a paste or a refused action did. */
@@ -31,8 +32,8 @@ export interface TopologyCanvasProps {
   onOpenBus?: (name: string) => void;
   /** Delete on a CAN bus. */
   onDeleteBus?: (name: string) => void;
-  /** While deployed: each node's run state, and why its logs or shell cannot open. */
-  nodeStates?: Readonly<Record<string, { status: Status; logs?: string; shell?: string }>>;
+  /** While deployed: each node's run state. */
+  nodeStates?: Readonly<Record<string, Status>>;
   /** While deployed: stop a running node, or start a stopped one. */
   onStopNode?: (name: string) => void;
   onStartNode?: (name: string) => void;

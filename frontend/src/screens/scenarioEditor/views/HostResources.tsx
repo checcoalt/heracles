@@ -1,80 +1,52 @@
 import { Meter, formatBytes } from '../../../components';
-import { CpuIcon, DiskIcon, MemoryIcon } from '../../../icons';
+import { clock } from '../../../format/clock';
+import { useHostUsage, type HostUsage } from '../../../hooks/useHostUsage';
+import { CpuIcon, MemoryIcon } from '../../../icons';
 import { ViewCard } from './ViewCard';
 
-/** One reading of the host, taken every 2 s. */
-export interface HostSample {
-  /** CPU use, 0 to 100. */
-  cpu: number;
-  memoryUsed: number;
-  memoryTotal: number;
-  /** Free space on the disk holding the scenarios, in bytes. */
-  diskFree: number;
-  diskTotal: number;
-  /** Below this free space deploys start failing: `[deployment] min_free_disk`. */
-  diskMin: number;
-  at: Date;
-}
-
 export interface HostResourcesProps {
-  /** The last reading; undefined before the first one. */
-  sample?: HostSample;
-  /** The last reading failed: the values shown are the previous ones. */
-  stale?: boolean;
+  /** Takes one host usage sample; it blocks for the sample window. */
+  sampleHost: () => Promise<HostUsage>;
   onClose: () => void;
 }
 
 /** Past this share of CPU or memory a meter warns. */
 const WARN_SHARE = 0.9;
 
-/** "36%". */
-function percent(part: number, whole: number): string {
-  return `${String(whole > 0 ? Math.round((part / whole) * 100) : 0)}%`;
-}
-
 /**
- * The host's CPU, memory and disk while editing or running, sampled every 2 s, in the canvas's
- * top-right corner. A meter warns past 90 percent, or when free disk falls under the deploy
- * minimum; a failed reading keeps the last values and says since when.
+ * The host's CPU and memory while editing or running, sampled as long as the card is open, in the
+ * canvas's top-right corner. A meter warns past 90 percent; a failed reading keeps the last values
+ * and says since when.
  */
-export function HostResources({ sample, stale = false, onClose }: HostResourcesProps) {
-  const loading = sample === undefined;
-  const since = sample && `Not updated since ${sample.at.toLocaleTimeString('en-GB')}`;
-  const common = { variant: 'compact' as const, stale, loading, note: stale ? since : undefined };
+export function HostResources({ sampleHost, onClose }: HostResourcesProps) {
+  const { usage, staleSince } = useHostUsage(sampleHost);
+  const common = {
+    variant: 'compact' as const,
+    stale: staleSince !== undefined,
+    loading: usage === null,
+    note: staleSince && `Not updated since ${clock(staleSince, true)}`,
+  };
+  const share = usage ? Math.round((usage.memUsedBytes / usage.memTotalBytes) * 100) : 0;
   return (
     <ViewCard title="Host resources" corner="top-end" onClose={onClose}>
       <div className="sc-view__meters">
         <Meter
           label="CPU"
           icon={CpuIcon}
-          value={sample?.cpu ?? null}
+          value={usage?.cpuPercent ?? null}
           max={100}
-          valueText={sample ? `${String(Math.round(sample.cpu))}%` : ''}
+          valueText={usage ? `${String(Math.round(usage.cpuPercent))}%` : ''}
           warnAt={100 * WARN_SHARE}
           {...common}
         />
         <Meter
           label="Memory"
           icon={MemoryIcon}
-          value={sample?.memoryUsed ?? null}
-          max={sample?.memoryTotal ?? 0}
-          valueText={sample ? formatBytes(sample.memoryUsed) : ''}
-          detail={
-            sample &&
-            `of ${formatBytes(sample.memoryTotal)} (${percent(sample.memoryUsed, sample.memoryTotal)})`
-          }
-          warnAt={sample && sample.memoryTotal * WARN_SHARE}
-          {...common}
-        />
-        <Meter
-          label="Disk"
-          icon={DiskIcon}
-          value={sample ? sample.diskTotal - sample.diskFree : null}
-          max={sample?.diskTotal ?? 0}
-          valueText={sample ? `${formatBytes(sample.diskFree)} free` : ''}
-          detail={sample && `deploys need ${formatBytes(sample.diskMin)}`}
-          warning={sample ? sample.diskFree < sample.diskMin : undefined}
-          warningLabel="Low"
+          value={usage?.memUsedBytes ?? null}
+          max={usage?.memTotalBytes ?? 0}
+          valueText={usage ? formatBytes(usage.memUsedBytes) : ''}
+          detail={usage ? `of ${formatBytes(usage.memTotalBytes)} (${String(share)}%)` : undefined}
+          warnAt={usage ? usage.memTotalBytes * WARN_SHARE : undefined}
           {...common}
         />
       </div>

@@ -8,7 +8,7 @@ import './ScenarioEditor.css';
 
 interface StageProps {
   typeId: string;
-  locked?: boolean;
+  locked?: string;
 }
 
 /** The sample type of that id. */
@@ -19,7 +19,7 @@ function sample(id: string): LibraryType {
 }
 
 /** One library row in a narrow pane, with its card open beside it. */
-function Stage({ typeId, locked = false }: StageProps) {
+function Stage({ typeId, locked }: StageProps) {
   const row = useRef<HTMLButtonElement>(null);
   const type = sample(typeId);
   return (
@@ -54,14 +54,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A built-in container type with signal groups, already used twice in the scenario. */
+/** A built-in container type, already used twice in the scenario. */
 export const OpenPLC: Story = { args: { typeId: 'openplc' } };
 
 /** A type with a Wi-Fi radio and its role, not on the canvas yet, made from a build. */
 export const AccessPointUnused: Story = { args: { typeId: 'access-point' } };
 
-/** A virtual machine: its disk image and what the host needs. */
+/** A virtual machine and its disk image. */
 export const VirtualMachine: Story = { args: { typeId: 'eng-ws' } };
 
 /** A My nodes type without a description, while the scenario is deployed: the reason, no button. */
-export const MyNodesDeployed: Story = { args: { typeId: 'caldera', locked: true } };
+export const MyNodesDeployed: Story = {
+  args: { typeId: 'caldera', locked: 'Stop the scenario to change the topology.' },
+};

@@ -195,13 +195,10 @@ describe('TerminalDock tabs', () => {
 });
 
 describe('TerminalDock open for a node', () => {
-  it('lists running nodes, keeps the VM with its reasons, and opens a tab in the group', async () => {
+  it('lists the running nodes and opens a tab in the group', async () => {
     const onOpenTab = vi.fn();
     render(<Dock onOpenTab={onOpenTab} />);
     await userEvent.click(screen.getByRole('button', { name: 'Open for a node' }));
-    const vm = screen.getByRole('menuitem', { name: /eng-ws logs/, hidden: true });
-    expect(vm.getAttribute('aria-disabled')).toBe('true');
-    expect(vm.textContent).toContain('Its logs are the QEMU console');
     await userEvent.click(screen.getByRole('menuitem', { name: 'hmi-1 logs', hidden: true }));
     expect(onOpenTab).toHaveBeenCalledWith('hmi-1', 'logs');
     expect(screen.getByRole('tab', { name: 'hmi-1 logs', selected: true })).toBeTruthy();

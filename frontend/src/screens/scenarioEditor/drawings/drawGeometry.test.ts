@@ -44,7 +44,6 @@ describe('paintOrder', () => {
         kind: 'image',
         color: 'neutral',
         path: 'p.png',
-        src: '',
         alt: '',
         x: 0,
         y: 0,

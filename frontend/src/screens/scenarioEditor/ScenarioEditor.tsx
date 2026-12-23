@@ -6,7 +6,6 @@ import {
   Pane,
   ResizeHandle,
   usePanelSize,
-  Skeleton,
   useToast,
   type MenuEntry,
   type Status,
@@ -19,15 +18,14 @@ import {
   LockIcon,
   RepositoryIcon,
   ScenariosIcon,
-  SpinnerIcon,
   TrashIcon,
   TutorialsIcon,
 } from '../../icons';
 import { CanvasBar, type ViewOptions } from './CanvasBar';
-import { TOOLS, type DrawTool } from './drawings/types';
+import { TOOLS } from './drawings/types';
 import { EditorHeader } from './EditorHeader';
 import { isDeployed, libraryShown, terminalSummary } from './editorRun';
-import { nearestFreeSlot, nextNodeName, type Point, type Rect } from './insertion';
+import { nearestFreeSlot, nextNodeName } from './insertion';
 import { NODE_TYPE_DRAG, NodeLibrary } from './NodeLibrary';
 import { TerminalDock } from './terminal/TerminalDock';
 import type { ShellConnector, TerminalNode } from './terminal/types';
@@ -81,23 +79,16 @@ import {
 import { nodeBox, type CanvasApi } from './canvas/useCanvas';
 import { busTaps } from './topology/wiring';
 import { centerOn, panBy, visibleBox } from './canvas/viewport';
-import { ViewOverlays, oneCardAtATime, type ViewOverlaysProps } from './views/ViewOverlays';
+import { ViewOverlays, oneCardAtATime } from './views/ViewOverlays';
 import './ScenarioEditor.css';
 import { typing } from './typing';
 import { STORAGE_KEYS } from '../../storage/keys';
+import { isImagePath } from '../../api/scenarioFiles';
+import type { HostUsage } from '../../hooks/useHostUsage';
 
 /** The rare actions of the More menu. */
 export type MoreAction =
   'build' | 'details' | 'duplicate' | 'export' | 'svg' | 'video' | 'shortcuts' | 'clear';
-
-/** Where Add to canvas puts a new node, and the name it gets. */
-export interface Placement {
-  name: string;
-  /** The node's top-left corner, in canvas px, on the grid. */
-  position: Point;
-}
-
-/** The shapes of the Draw menu. */
 
 export interface ScenarioEditorProps {
   scenario: { id: string; name: string };
@@ -124,19 +115,8 @@ export interface ScenarioEditorProps {
   online?: boolean;
   /** A notice above the canvas, such as a save that failed; shown while given. */
   notice?: ReactNode;
-  /** The scenario is still loading. */
-  loading?: boolean;
-  /** The scenario has no nodes yet. */
-  empty?: boolean;
-  /** The topology, drawn by the canvas pieces; ignored when `engine` draws it. */
-  canvas?: ReactNode;
-  /**
-   * The canvas engine: when given, the editor draws the topology with it and drives zoom, fit,
-   * undo, the Draw menu, Add to canvas, drops from the library, the minimap and the legend.
-   */
-  engine?: CanvasApi;
-  /** Configure on a node of the engine's canvas, optionally at a section such as "Plant". */
-  onOpenNode?: (name: string, section?: string) => void;
+  /** The canvas: the topology, its history and its view. */
+  engine: CanvasApi;
   /**
    * The backend's last check of the scenario. Its problems block the deploy: the header counts
    * them, the Problems panel lists them, and Deploy opens the list instead of starting.
@@ -164,23 +144,10 @@ export interface ScenarioEditorProps {
   /** The content of each right-hand panel. */
   panels?: Partial<Record<SidePanelId, ReactNode>>;
   onMore?: (action: MoreAction) => void;
-  /** A Draw menu tool was chosen; the canvas starts drawing with it. */
-  onDraw?: (tool: DrawTool) => void;
-  /** Whether src/files holds an image the Image tool can place. */
-  hasImages?: boolean;
-  /** The data of the view overlays the View menu turns on. */
-  overlays?: Pick<ViewOverlaysProps, 'resources' | 'minimap' | 'legend'>;
-  /** The names of the nodes on the canvas, per type id: the type card lists them. */
-  usage?: Readonly<Record<string, readonly string[]>>;
-  /** The node boxes on the canvas, in canvas px, so a new node lands in a free place. */
-  occupied?: readonly Rect[];
-  /**
-   * Add to canvas on a type card: the screen adds the node at `placement`, selects it and moves
-   * focus to it. A toast then offers Undo.
-   */
-  onPlace?: (type: LibraryType, placement: Placement) => void;
-  /** Undo on the toast after Add to canvas: removes the node of that name. */
-  onUndoPlace?: (name: string) => void;
+  /** What the image drawings show, by the path of their file. */
+  pictures?: Readonly<Record<string, string>>;
+  /** Takes one host usage sample, for the View menu's Host resources. */
+  sampleHost: () => Promise<HostUsage>;
   onOpenTutorial?: () => void;
   /** How the editor starts: for returning users and for stories. */
   initial?: {
@@ -228,10 +195,16 @@ function nodeStatus(phase: RunState['phase'], running: boolean): Status {
   return running ? 'running' : 'stopped';
 }
 
+/** Why the topology cannot change: the scenario is deployed, or the View menu locks the canvas. */
+function lockReason(deployed: boolean, locked: boolean): string | undefined {
+  if (deployed) return 'Stop the scenario to change the topology.';
+  return locked ? 'Turn off Lock canvas in the View menu to change the topology.' : undefined;
+}
+
 /**
- * The scenario editor's frame: the header, the node library, the canvas with its tool bar, the
- * terminal dock, and the right-hand panels with their activity bar. It owns how these share the
- * room at each width; the topology itself comes in as `canvas`.
+ * The scenario editor: the header, the node library, the canvas with its tool bar, the terminal
+ * dock, and the right-hand panels with their activity bar. It owns how these share the room at each
+ * width, and the dialogs of nodes, links and buses.
  */
 export function ScenarioEditor({
   scenario,
@@ -248,11 +221,7 @@ export function ScenarioEditor({
   connectShell,
   online = true,
   notice,
-  loading = false,
-  empty = false,
-  canvas,
   engine,
-  onOpenNode,
   problems,
   onRetryCheck,
   snapshots,
@@ -264,13 +233,8 @@ export function ScenarioEditor({
   onStartNode,
   panels = {},
   onMore,
-  onDraw,
-  hasImages = true,
-  overlays,
-  usage = {},
-  occupied = [],
-  onPlace,
-  onUndoPlace,
+  pictures,
+  sampleHost,
   onOpenTutorial,
   initial = {},
 }: ScenarioEditorProps) {
@@ -301,7 +265,6 @@ export function ScenarioEditor({
   const [panelWidth, setPanelWidth] = usePanelSize('editor.panel', 448, 320, 720);
   const [dockHeight, setDockHeight] = usePanelSize('editor.terminal', 320, 160, 640);
   const [tab, setTab] = useState<string>();
-  const [zoom, setZoom] = useState(100);
   const [view, setViewState] = useState<ViewOptions>(() => ({
     ...DEFAULT_VIEW,
     ...storedView(),
@@ -328,9 +291,10 @@ export function ScenarioEditor({
     }
   }
 
+  const images = files.filter(isImagePath);
   const deployed = isDeployed(run.phase);
-  const showLibrary =
-    !loading && libraryShown(widthClass, libraryOpen && (!medium || libraryAsked), panel !== undefined);
+  const locked = lockReason(deployed, view.locked);
+  const showLibrary = libraryShown(widthClass, libraryOpen && (!medium || libraryAsked), panel !== undefined);
   const toggleLibrary = () => {
     const next = !showLibrary;
     setLibraryOpen(next);
@@ -352,9 +316,12 @@ export function ScenarioEditor({
     } else actions.onDeploy();
   };
   const guarded: EditorActions = { ...actions, onDeploy: deploy };
-  /** Selects and centers a problem's node or bus on the engine's canvas. */
+  /** Brings a canvas point to the middle of the view. */
+  const centerAt = (x: number, y: number) => {
+    engine.setViewport(centerOn(engine.viewport, x, y, ...engine.viewSize));
+  };
+  /** Selects and centers a problem's node or bus. */
   const showTarget = (p: Problem) => {
-    if (!engine) return;
     const node = engine.model.nodes.find((n) => n.node.name === p.target.name);
     const bus = engine.model.buses.find((b) => b.name === p.target.name);
     const box = node
@@ -364,15 +331,7 @@ export function ScenarioEditor({
         : undefined;
     if (!box) return;
     if (node) engine.select({ nodes: [node.node.name], drawings: [] });
-    engine.setViewport(
-      centerOn(
-        engine.viewport,
-        engine.viewSize[0],
-        engine.viewSize[1],
-        box.x + box.width / 2,
-        box.y + box.height / 2,
-      ),
-    );
+    centerAt(box.x + box.width / 2, box.y + box.height / 2);
   };
   /** A problem row's action. */
   const fixProblem = (a: ProblemAction) => {
@@ -401,24 +360,23 @@ export function ScenarioEditor({
   const capture = useCapture(scenario.id, (text) => {
     toast({ tone: 'danger', text });
   });
-  /** A More menu choice: the editor handles the canvas ones itself when it has the engine. */
+  /** A More menu choice: the editor handles the canvas ones itself. */
   const runMore = (a: MoreAction) => {
-    if (engine && a === 'svg') setDialog({ kind: 'svg' });
-    else if (engine && a === 'clear') setDialog({ kind: 'clear' });
+    if (a === 'svg') setDialog({ kind: 'svg' });
+    else if (a === 'clear') setDialog({ kind: 'clear' });
     else if (a === 'video') void capture.start();
     else if (a === 'shortcuts') setDialog({ kind: 'shortcuts' });
     else onMore?.(a);
   };
   /** Saves the canvas as an SVG file. */
   const saveSvg = (choice: SvgChoice) => {
-    if (!engine) return;
     const area =
       choice.scope === 'visible'
         ? visibleBox(engine.viewport, engine.viewSize[0], engine.viewSize[1])
         : undefined;
     const svg = canvasSvg(
       engine.model,
-      { drawings: choice.drawings, ...(area && { area }) },
+      { drawings: choice.drawings, ...(area && { area }), ...(pictures && { pictures }) },
       themeColors(choice.colors),
     );
     saveBlob(`${scenario.id}.svg`, new Blob([svg], { type: 'image/svg+xml' }));
@@ -427,71 +385,54 @@ export function ScenarioEditor({
 
   // Each node's run state while deployed, from what the terminal knows of it.
   const nodeStates = deployed
-    ? Object.fromEntries(
-        terminalNodes.map((n) => [
-          n.name,
-          {
-            status: nodeStatus(run.phase, n.running),
-            ...(n.logsUnavailable && { logs: n.logsUnavailable }),
-            ...(n.shellUnavailable && { shell: n.shellUnavailable }),
-          },
-        ]),
-      )
+    ? Object.fromEntries(terminalNodes.map((n) => [n.name, nodeStatus(run.phase, n.running)]))
     : undefined;
 
   // The node whose configuration is open, and the tab it opens on.
   const [openNode, setOpenNode] = useState<{ name: string; section?: string; iface?: string }>();
-  /** Configure on a node: the editor's own dialog with the engine, the screen's otherwise. */
+  /** Configure on a node, optionally at a section or an interface. */
   const configure = (name: string, section?: string, iface?: string) => {
-    if (engine) setOpenNode({ name, ...(section ? { section } : {}), ...(iface ? { iface } : {}) });
-    else onOpenNode?.(name, section);
+    setOpenNode({ name, ...(section ? { section } : {}), ...(iface ? { iface } : {}) });
   };
-  const dialogNode =
-    engine && openNode ? engine.model.nodes.find((n) => n.node.name === openNode.name) : undefined;
+  const dialogNode = openNode ? engine.model.nodes.find((n) => n.node.name === openNode.name) : undefined;
 
-  // The link or bus whose dialog is open, on the engine's canvas.
+  // The link or bus whose dialog is open.
   const [openLink, setOpenLink] = useState<string>();
   const [openBus, setOpenBus] = useState<string>();
-  const dialogLink = engine && openLink ? findLink(engine.model, openLink) : undefined;
-  const dialogBus = engine && openBus ? engine.model.buses.find((b) => b.name === openBus) : undefined;
+  const dialogLink = openLink ? findLink(engine.model, openLink) : undefined;
+  const dialogBus = openBus ? engine.model.buses.find((b) => b.name === openBus) : undefined;
   // "Add node here" on the canvas: the next Add to canvas lands at that point.
   const [placeAt, setPlaceAt] = useState<readonly [number, number]>();
-  const typeUsage = engine ? usageByType(engine.model, library) : usage;
-  const boxes = engine ? occupiedRects(engine.model) : occupied;
   /**
    * Adds a node of `type` near `at` (canvas px), or near the middle of the view. A bus type (CAN)
-   * adds a bus bar to the engine's canvas instead, as the backend declares buses apart from nodes.
+   * adds a bus bar instead, as the backend declares buses apart from nodes.
    */
   const place = (type: LibraryType, at = placeAt) => {
     setPlaceAt(undefined);
     const box = canvasRef.current;
-    const bus = engine !== undefined && isBusType(type);
+    const bus = isBusType(type);
     const size = bus ? NEW_BUS_SIZE : NODE_SIZE.card;
-    const [cx, cy] =
-      at ??
-      (engine
-        ? engine.toWorld((box?.clientWidth ?? 0) / 2, (box?.clientHeight ?? 0) / 2)
-        : [(box?.clientWidth ?? 0) / 2, (box?.clientHeight ?? 0) / 2]);
-    const position = nearestFreeSlot({ x: cx - size.width / 2, y: cy - size.height / 2 }, boxes, size);
-    // A bus and a node never share a name, so a member's interface names one thing.
-    const name = nextNodeName(
-      type.id,
-      engine
-        ? [...engine.model.nodes.map((n) => n.node.name), ...engine.model.buses.map((b) => b.name)]
-        : Object.values(usage).flat(),
+    const [cx, cy] = at ?? engine.toWorld((box?.clientWidth ?? 0) / 2, (box?.clientHeight ?? 0) / 2);
+    const { x, y } = nearestFreeSlot(
+      { x: cx - size.width / 2, y: cy - size.height / 2 },
+      occupiedRects(engine.model),
+      size,
     );
-    if (engine && bus) engine.addBus(busFromType(name, [position.x, position.y]));
-    else if (engine) engine.addNode(nodeFromType(type, name, [position.x, position.y]));
-    else onPlace?.(type, { name, position });
+    // A bus and a node never share a name, so a member's interface names one thing.
+    const name = nextNodeName(type.id, [
+      ...engine.model.nodes.map((n) => n.node.name),
+      ...engine.model.buses.map((b) => b.name),
+    ]);
+    if (bus) engine.addBus(busFromType(name, [x, y]));
+    else engine.addNode(nodeFromType(type, name, [x, y]));
     toast({
       tone: 'success',
       text: `Added ${name}`,
       action: {
         label: 'Undo',
         onClick: () => {
-          if (engine && bus) engine.removeBus(name);
-          else if (engine) engine.removeNode(name);
-          else onUndoPlace?.(name);
+          if (bus) engine.removeBus(name);
+          else engine.removeNode(name);
         },
       },
     });
@@ -500,33 +441,12 @@ export function ScenarioEditor({
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     const id = e.dataTransfer.getData(NODE_TYPE_DRAG);
     const type = library.find((t) => t.id === id);
-    if (!engine || !type || deployed) return;
+    if (!type || locked) return;
     e.preventDefault();
     const r = e.currentTarget.getBoundingClientRect();
     place(type, engine.toWorld(e.clientX - r.left, e.clientY - r.top));
   };
-  const minimap = engine && minimapData(engine.model, engine.viewport, engine.viewSize);
-  const engineOverlays: Pick<ViewOverlaysProps, 'minimap' | 'legend'> = engine
-    ? {
-        ...(minimap && {
-          minimap: {
-            ...minimap,
-            onJump: (x: number, y: number) => {
-              engine.setViewport(centerOn(engine.viewport, engine.viewSize[0], engine.viewSize[1], x, y));
-            },
-            onZoom: (step: 1 | -1) => {
-              engine.zoomStep(step);
-            },
-            onPan: (dx: number, dy: number) => {
-              engine.setViewport(
-                panBy(engine.viewport, -dx * engine.viewport.zoom, -dy * engine.viewport.zoom),
-              );
-            },
-          },
-        }),
-        legend: legendData(engine.model),
-      }
-    : {};
+  const minimap = minimapData(engine.model, engine.viewport, engine.viewSize);
   const openLog = () => {
     setTerminalOpen(true);
     setTab(terminalTabs.find((t) => t.kind === 'deploy')?.id);
@@ -589,7 +509,7 @@ export function ScenarioEditor({
       label: 'Clear canvas',
       icon: TrashIcon,
       danger: true,
-      ...(deployed ? { disabledReason: 'Stop the scenario to clear the canvas.' } : {}),
+      ...(locked && { disabledReason: locked }),
       onSelect: () => {
         runMore('clear');
       },
@@ -626,39 +546,31 @@ export function ScenarioEditor({
       className={`sc-ed sc-ed--${widthClass}${maximized && terminalOpen ? ' sc-ed--terminal-max' : ''}`}
       onKeyDown={onKeyDown}
     >
-      {loading ? (
-        <header className="sc-ed-header">
-          <span className="sc-ed-header__skeleton">
-            <Skeleton width={1} />
-          </span>
-        </header>
-      ) : (
-        <EditorHeader
-          name={scenario.name}
-          id={scenario.id}
-          save={online ? save : 'unsaved'}
-          {...(branch ? { branch } : {})}
-          run={run}
-          online={online}
-          widthClass={widthClass}
-          actions={guarded}
-          more={more}
-          {...(problems && {
-            problems,
-            onOpenProblems: () => {
-              openPanel('problems');
-            },
-          })}
-          {...(onRetryCheck && { onRetryCheck })}
-          {...(capture.seconds !== undefined && {
-            capture: { seconds: capture.seconds, onStop: capture.stop },
-          })}
-          onOpenVersionControl={() => {
-            openPanel('vcs');
-          }}
-          onOpenLog={openLog}
-        />
-      )}
+      <EditorHeader
+        name={scenario.name}
+        id={scenario.id}
+        save={online ? save : 'unsaved'}
+        {...(branch ? { branch } : {})}
+        run={run}
+        online={online}
+        widthClass={widthClass}
+        actions={guarded}
+        more={more}
+        {...(problems && {
+          problems,
+          onOpenProblems: () => {
+            openPanel('problems');
+          },
+        })}
+        {...(onRetryCheck && { onRetryCheck })}
+        {...(capture.seconds !== undefined && {
+          capture: { seconds: capture.seconds, onStop: capture.stop },
+        })}
+        onOpenVersionControl={() => {
+          openPanel('vcs');
+        }}
+        onOpenLog={openLog}
+      />
 
       <div className="sc-ed__body">
         {showLibrary && (
@@ -669,8 +581,8 @@ export function ScenarioEditor({
           >
             <NodeLibrary
               types={library}
-              locked={deployed}
-              usage={typeUsage}
+              locked={locked}
+              usage={usageByType(engine.model, library)}
               onClose={() => {
                 setLibraryOpen(false);
               }}
@@ -698,12 +610,10 @@ export function ScenarioEditor({
             className={view.grid ? 'sc-ed__canvas sc-ed__canvas--grid' : 'sc-ed__canvas'}
             role="region"
             aria-label="Topology canvas"
-            {...(engine && {
-              onDragOver: (e: DragEvent<HTMLDivElement>) => {
-                if (!deployed && e.dataTransfer.types.includes(NODE_TYPE_DRAG)) e.preventDefault();
-              },
-              onDrop,
-            })}
+            onDragOver={(e: DragEvent<HTMLDivElement>) => {
+              if (!locked && e.dataTransfer.types.includes(NODE_TYPE_DRAG)) e.preventDefault();
+            }}
+            onDrop={onDrop}
           >
             {/* Notices float over the canvas, so a failed save or a lost backend never pushes the editor down; empty, it takes no clicks */}
             <div className="sc-ed__notices">
@@ -720,13 +630,7 @@ export function ScenarioEditor({
                 </Banner>
               )}
             </div>
-            {loading && (
-              <p className="sc-ed__loading" role="status">
-                <SpinnerIcon className="hs-icon hs-spinner" aria-hidden />
-                Loading scenario
-              </p>
-            )}
-            {!loading && (engine ? canvasEmpty(engine.model) && !engine.tool : empty) && (
+            {canvasEmpty(engine.model) && !engine.tool && (
               <div className="sc-ed__empty">
                 <EmptyState
                   icon={ScenariosIcon}
@@ -742,55 +646,54 @@ export function ScenarioEditor({
                 </EmptyState>
               </div>
             )}
-            {!loading && engine && (
-              <TopologyCanvas
-                canvas={engine}
-                label="Topology"
-                readOnly={deployed}
-                onNotice={(text) => {
-                  toast({ tone: 'info', text });
-                }}
-                onOpenNode={configure}
-                onOpenInterface={(node, iface) => {
-                  configure(node, 'Interfaces', iface);
-                }}
-                {...(onOpenTerminalTab && {
-                  onLogs: (name: string) => {
-                    setTerminalOpen(true);
-                    onOpenTerminalTab(name, 'logs');
-                  },
-                  onShell: (name: string) => {
-                    setTerminalOpen(true);
-                    onOpenTerminalTab(name, 'shell');
-                  },
-                })}
-                onOpenLink={setOpenLink}
-                {...(nodeStates && { nodeStates })}
-                {...(onStopNode && { onStopNode })}
-                {...(onStartNode && { onStartNode })}
-                {...(snapshots && {
-                  onSnapshot: (name: string) => {
-                    openSnapshots('snapshot', name);
-                  },
-                  onRestore: (name: string) => {
-                    openSnapshots('restore', name);
-                  },
-                })}
-                {...(onDownloadLogs && {
-                  onDownloadLogs: (name: string) => {
-                    setDialog({ kind: 'logs', node: name });
-                  },
-                })}
-                onOpenBus={setOpenBus}
-                onDeleteBus={engine.removeBus}
-                onAddNodeAt={(at) => {
-                  setPlaceAt(at);
-                  setLibraryOpen(true);
-                  if (widthClass !== 'large') setPanel(undefined);
-                }}
-              />
-            )}
-            {!loading && !engine && !empty && canvas}
+            <TopologyCanvas
+              canvas={engine}
+              label="Topology"
+              locked={locked}
+              images={images}
+              {...(pictures && { pictures })}
+              onNotice={(text) => {
+                toast({ tone: 'info', text });
+              }}
+              onOpenNode={configure}
+              onOpenInterface={(node, iface) => {
+                configure(node, 'Interfaces', iface);
+              }}
+              {...(onOpenTerminalTab && {
+                onLogs: (name: string) => {
+                  setTerminalOpen(true);
+                  onOpenTerminalTab(name, 'logs');
+                },
+                onShell: (name: string) => {
+                  setTerminalOpen(true);
+                  onOpenTerminalTab(name, 'shell');
+                },
+              })}
+              onOpenLink={setOpenLink}
+              {...(nodeStates && { nodeStates })}
+              {...(onStopNode && { onStopNode })}
+              {...(onStartNode && { onStartNode })}
+              {...(snapshots && {
+                onSnapshot: (name: string) => {
+                  openSnapshots('snapshot', name);
+                },
+                onRestore: (name: string) => {
+                  openSnapshots('restore', name);
+                },
+              })}
+              {...(onDownloadLogs && {
+                onDownloadLogs: (name: string) => {
+                  setDialog({ kind: 'logs', node: name });
+                },
+              })}
+              onOpenBus={setOpenBus}
+              onDeleteBus={engine.removeBus}
+              onAddNodeAt={(at) => {
+                setPlaceAt(at);
+                setLibraryOpen(true);
+                if (widthClass !== 'large') setPanel(undefined);
+              }}
+            />
             {dialog?.kind === 'snapshot' && snapshots && (
               <SnapshotDialog
                 node={dialog.node}
@@ -846,7 +749,7 @@ export function ScenarioEditor({
                 }}
               />
             )}
-            {dialog?.kind === 'clear' && engine && (
+            {dialog?.kind === 'clear' && (
               <ClearCanvasDialog
                 scenario={scenario.id}
                 what={contentWords(engine.model)}
@@ -863,7 +766,7 @@ export function ScenarioEditor({
                 }}
               />
             )}
-            {engine && dialogNode && openNode && (
+            {dialogNode && openNode && (
               <NodeConfigDialog
                 node={dialogNode.node}
                 taken={new Set(engine.model.nodes.map((n) => n.node.name).filter((n) => n !== openNode.name))}
@@ -891,7 +794,7 @@ export function ScenarioEditor({
                 onStop={actions.onStop}
               />
             )}
-            {engine && dialogLink && openLink && (
+            {dialogLink && openLink && (
               <LinkDialog
                 link={dialogLink}
                 readOnly={deployed}
@@ -903,7 +806,7 @@ export function ScenarioEditor({
                 }}
               />
             )}
-            {engine && dialogBus && (
+            {dialogBus && (
               <BusDialog
                 bus={dialogBus}
                 taps={busTaps(engine.model.nodes, dialogBus.name)}
@@ -912,7 +815,7 @@ export function ScenarioEditor({
                 onSave={(next) => {
                   engine.saveBus(dialogBus.name, next);
                 }}
-                {...(!deployed && {
+                {...(!locked && {
                   onDelete: () => {
                     engine.removeBus(dialogBus.name);
                   },
@@ -926,21 +829,31 @@ export function ScenarioEditor({
                 }}
               />
             )}
-            {!loading && (
-              <ViewOverlays
-                view={view}
-                onViewChange={setView}
-                medium={medium}
-                {...engineOverlays}
-                {...overlays}
-              />
-            )}
+            <ViewOverlays
+              view={view}
+              onViewChange={setView}
+              medium={medium}
+              sampleHost={sampleHost}
+              legend={legendData(engine.model)}
+              {...(minimap && {
+                minimap: {
+                  ...minimap,
+                  onJump: centerAt,
+                  onZoom: engine.zoomStep,
+                  onPan: (dx: number, dy: number) => {
+                    engine.setViewport(
+                      panBy(engine.viewport, -dx * engine.viewport.zoom, -dy * engine.viewport.zoom),
+                    );
+                  },
+                },
+              })}
+            />
 
             {/* What the canvas cannot do now, and why */}
-            {!loading && deployed && run.phase !== 'stopping' && !empty && (
+            {locked && run.phase !== 'stopping' && run.phase !== 'failed' && (
               <p className="sc-ed__lock" role="status">
                 <LockIcon className="hs-icon" aria-hidden />
-                Stop the scenario to add or remove nodes and links.
+                {locked}
               </p>
             )}
             {run.phase === 'failed' && run.failure && (
@@ -955,82 +868,78 @@ export function ScenarioEditor({
               </div>
             )}
 
-            {!loading && (
-              <CanvasBar
-                libraryOpen={showLibrary}
-                onToggleLibrary={toggleLibrary}
-                compact={narrowCanvas}
-                zoom={engine ? Math.round(engine.viewport.zoom * 100) : zoom}
-                onZoom={(z) => {
-                  if (engine) engine.zoomTo(z / 100);
-                  else setZoom(z);
-                }}
-                onFit={() => {
-                  if (engine) engine.fit();
-                  else setZoom(100);
-                }}
-                onUndo={() => engine?.undo()}
-                onRedo={() => engine?.redo()}
-                undoLabel={engine?.undoLabel}
-                redoLabel={engine?.redoLabel}
-                view={view}
-                onViewChange={setView}
-                draw={TOOLS.map((t) => ({
-                  kind: 'item' as const,
-                  label: t.label,
-                  icon: t.icon,
-                  description: t.hint,
-                  shortcut: t.key,
-                  onSelect: () => {
-                    engine?.setTool(t.tool);
-                    onDraw?.(t.tool);
-                  },
-                  ...(t.tool === 'image' && !hasImages
+            <CanvasBar
+              libraryOpen={showLibrary}
+              onToggleLibrary={toggleLibrary}
+              compact={narrowCanvas}
+              zoom={Math.round(engine.viewport.zoom * 100)}
+              onZoom={(z) => {
+                engine.zoomTo(z / 100);
+              }}
+              onFit={engine.fit}
+              onUndo={() => {
+                if (!locked) engine.undo();
+              }}
+              onRedo={() => {
+                if (!locked) engine.redo();
+              }}
+              locked={locked}
+              undoLabel={engine.undoLabel}
+              redoLabel={engine.redoLabel}
+              view={view}
+              onViewChange={setView}
+              draw={TOOLS.map((t) => ({
+                kind: 'item' as const,
+                label: t.label,
+                icon: t.icon,
+                description: t.hint,
+                shortcut: t.key,
+                onSelect: () => {
+                  engine.setTool(t.tool);
+                },
+                ...(locked
+                  ? { disabledReason: locked }
+                  : t.tool === 'image' && images.length === 0
                     ? { disabledReason: 'Upload an image to src/files first.' }
                     : {}),
-                }))}
-              />
-            )}
+              }))}
+            />
           </div>
 
-          {!loading && (
-            <>
-              {terminalOpen && !maximized && (
-                <ResizeHandle
-                  label="Resize the terminal"
-                  controls="sc-ed-terminal"
-                  axis="y"
-                  grow={-1}
-                  size={dockHeight}
-                  min={160}
-                  max={640}
-                  initial={320}
-                  onChange={setDockHeight}
-                />
-              )}
-              <TerminalDock
-                id="sc-ed-terminal"
-                height={dockHeight}
-                tabs={terminalTabs}
-                open={terminalOpen}
-                onOpenChange={setTerminalOpen}
-                maximized={maximized}
-                onMaximizedChange={setMaximized}
-                selected={tab}
-                onSelect={setTab}
-                summary={terminalSummary(run, terminalTabs.length)}
-                nodes={terminalNodes}
-                deployNodes={terminalNodes.map((n) => n.name)}
-                {...(onOpenTerminalTab && { onOpenTab: onOpenTerminalTab })}
-                {...(onCloseTerminalTab && { onCloseTab: onCloseTerminalTab })}
-                {...(onShowTerminalTabs && { onShowTabs: onShowTerminalTabs })}
-                {...(connectShell && { connectShell })}
-              />
-            </>
+          {terminalOpen && !maximized && (
+            <ResizeHandle
+              label="Resize the terminal"
+              controls="sc-ed-terminal"
+              axis="y"
+              grow={-1}
+              size={dockHeight}
+              min={160}
+              max={640}
+              initial={320}
+              onChange={setDockHeight}
+            />
           )}
+          <TerminalDock
+            id="sc-ed-terminal"
+            height={dockHeight}
+            tabs={terminalTabs}
+            open={terminalOpen}
+            onOpenChange={setTerminalOpen}
+            maximized={maximized}
+            onMaximizedChange={setMaximized}
+            selected={tab}
+            onSelect={setTab}
+            summary={terminalSummary(run, terminalTabs.length)}
+            nodes={terminalNodes}
+            deployNodes={terminalNodes.map((n) => n.name)}
+            {...(onOpenTerminalTab && { onOpenTab: onOpenTerminalTab })}
+            {...(onCloseTerminalTab && { onCloseTab: onCloseTerminalTab })}
+            {...(onShowTerminalTabs && { onShowTabs: onShowTerminalTabs })}
+            {...(connectShell && { connectShell })}
+          />
         </div>
 
-        {!loading && panelInfo && (
+        {panelInfo && (
           <div
             id="sc-ed-panel"
             className={`sc-ed__side sc-ed__side--end${overlay}`}
@@ -1069,23 +978,21 @@ export function ScenarioEditor({
           </div>
         )}
 
-        {!loading && (
-          <div className="sc-ed__activity" role="group" aria-label="Panels">
-            {PANELS.map((p) => (
-              <Button
-                key={p.id}
-                label={p.label}
-                icon={p.icon}
-                iconOnly
-                variant="ghost"
-                aria-pressed={panel === p.id}
-                onClick={() => {
-                  openPanel(panel === p.id ? undefined : p.id);
-                }}
-              />
-            ))}
-          </div>
-        )}
+        <div className="sc-ed__activity" role="group" aria-label="Panels">
+          {PANELS.map((p) => (
+            <Button
+              key={p.id}
+              label={p.label}
+              icon={p.icon}
+              iconOnly
+              variant="ghost"
+              aria-pressed={panel === p.id}
+              onClick={() => {
+                openPanel(panel === p.id ? undefined : p.id);
+              }}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

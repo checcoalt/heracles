@@ -13,16 +13,11 @@ const MODEL: CanvasModel = {
 };
 
 /** The canvas with its state printed, so tests read positions, selection and history. */
-function Harness({ readOnly = false, onNotice }: { readOnly?: boolean; onNotice?: (t: string) => void }) {
+function Harness({ locked, onNotice }: { locked?: string; onNotice?: (t: string) => void }) {
   const canvas = useCanvas(MODEL, 'swat-s1');
   return (
     <>
-      <TopologyCanvas
-        canvas={canvas}
-        label="Topology"
-        readOnly={readOnly}
-        {...(onNotice ? { onNotice } : {})}
-      />
+      <TopologyCanvas canvas={canvas} label="Topology" locked={locked} {...(onNotice ? { onNotice } : {})} />
       <output data-testid="state">
         {JSON.stringify({
           sel: canvas.selection.nodes,
@@ -203,7 +198,7 @@ describe('TopologyCanvas', () => {
 
   it('keeps a deployed topology still: no moves, deletes or selection bar', async () => {
     const user = userEvent.setup();
-    render(<Harness readOnly />);
+    render(<Harness locked="Stop the scenario to change the topology." />);
     body('ecu-1').focus();
     await user.keyboard('{ArrowRight}{Delete}');
     expect(state().at['ecu-1']).toEqual([300, 480]);
@@ -247,7 +242,7 @@ describe('TopologyCanvas', () => {
   });
 
   it('shows the topology actions as unavailable in a deployed node menu', () => {
-    render(<Harness readOnly />);
+    render(<Harness locked="Stop the scenario to change the topology." />);
     fireEvent.contextMenu(body('ecu-1'), { clientX: 320, clientY: 500 });
     const menu = menuNamed('Actions for ecu-1');
     const del = within(menu).getByRole('menuitem', { name: /Delete/, hidden: true });

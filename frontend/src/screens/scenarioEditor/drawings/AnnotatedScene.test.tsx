@@ -2,22 +2,24 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { NEAR_NODES } from '../topology/sampleTopology';
-import { AnnotatedScene, type AnnotatedSceneProps } from './AnnotatedScene';
-import { SAMPLE_DRAWINGS, SAMPLE_IMAGES } from './sampleDrawings';
+import type { AnnotatedSceneProps } from './AnnotatedScene';
+import { StatefulScene } from './StatefulScene';
+import { SAMPLE_DRAWINGS, SAMPLE_PICTURES } from './sampleDrawings';
 import type { Drawing } from './types';
 
 /** The scene over the sample nodes, with the sample drawings unless told otherwise. */
 function renderScene(props: Partial<AnnotatedSceneProps> = {}) {
   const onChange = vi.fn<(d: Drawing[]) => void>();
   const view = render(
-    <AnnotatedScene
+    <StatefulScene
       label="Topology"
       zoom="card"
       width={880}
       height={620}
       nodes={NEAR_NODES.map((n) => ({ ...n, selected: false }))}
-      defaultDrawings={SAMPLE_DRAWINGS}
-      images={SAMPLE_IMAGES}
+      drawings={SAMPLE_DRAWINGS}
+      images={Object.keys(SAMPLE_PICTURES)}
+      pictures={SAMPLE_PICTURES}
       onChange={onChange}
       {...props}
     />,
@@ -40,7 +42,7 @@ async function settle() {
 describe('AnnotatedScene', () => {
   it('names each drawing by kind, text and color, and says when it is locked', () => {
     renderScene({
-      defaultDrawings: SAMPLE_DRAWINGS.map((d) => (d.id === 'note-scan' ? { ...d, locked: true } : d)),
+      drawings: SAMPLE_DRAWINGS.map((d) => (d.id === 'note-scan' ? { ...d, locked: true } : d)),
     });
     expect(drawing(/^Area Purdue level 1, blue$/)).toBeTruthy();
     expect(drawing(/^Flow Modbus\/TCP writes, red$/)).toBeTruthy();
@@ -50,7 +52,7 @@ describe('AnnotatedScene', () => {
 
   it('paints a nested area over the area around it, and notes over the nodes', () => {
     const { container } = renderScene({
-      defaultDrawings: [
+      drawings: [
         { id: 'inner', kind: 'area', color: 'green', label: 'Cell', x: 40, y: 40, width: 100, height: 100 },
         { id: 'outer', kind: 'area', color: 'blue', label: 'Site', x: 0, y: 0, width: 400, height: 400 },
       ],
@@ -63,7 +65,7 @@ describe('AnnotatedScene', () => {
 
   it('picks a tool by its key, places it with Enter, and edits its label in place', async () => {
     const user = userEvent.setup();
-    const { container, last } = renderScene({ defaultDrawings: [] });
+    const { container, last } = renderScene({ drawings: [] });
     const root = container.querySelector<HTMLElement>('.sc-draw-root');
     root?.focus();
     await user.keyboard('a');
@@ -115,7 +117,7 @@ describe('AnnotatedScene', () => {
   it('carries the drawings and nodes wholly inside an area when the area moves', async () => {
     const user = userEvent.setup();
     const { last, container } = renderScene({
-      defaultDrawings: [
+      drawings: [
         { id: 'site', kind: 'area', color: 'blue', label: 'Site', x: 0, y: 240, width: 300, height: 120 },
         { id: 'tag', kind: 'label', color: 'neutral', text: 'x', x: 180, y: 300, width: 80, height: 40 },
       ],
@@ -134,7 +136,7 @@ describe('AnnotatedScene', () => {
   it('deletes with Delete, but keeps a locked drawing and says why in its bar', async () => {
     const user = userEvent.setup();
     const { last } = renderScene({
-      defaultDrawings: SAMPLE_DRAWINGS.map((d) => (d.id === 'label-lan' ? { ...d, locked: true } : d)),
+      drawings: SAMPLE_DRAWINGS.map((d) => (d.id === 'label-lan' ? { ...d, locked: true } : d)),
     });
     drawing(/^Label 10\.10/).focus();
     await user.keyboard('{Delete}');
@@ -148,7 +150,7 @@ describe('AnnotatedScene', () => {
 
   it('changes the color from the bar, and the next drawing of that kind starts in it', async () => {
     const user = userEvent.setup();
-    const { last, container } = renderScene({ defaultSelected: 'area-l1' });
+    const { last, container } = renderScene({ selected: 'area-l1' });
     const colors = screen.getByRole('radiogroup', { name: 'Color' });
     await user.click(within(colors).getByRole('radio', { name: 'Green' }));
     expect(last().find((d) => d.id === 'area-l1')).toMatchObject({ color: 'green' });
@@ -160,7 +162,7 @@ describe('AnnotatedScene', () => {
 
   it('moves the color choice with the arrow keys, one tab stop for the group', async () => {
     const user = userEvent.setup();
-    const { last } = renderScene({ defaultSelected: 'note-scan' });
+    const { last } = renderScene({ selected: 'note-scan' });
     const checked = screen.getByRole('radio', { name: 'Amber' });
     expect(checked.tabIndex).toBe(0);
     checked.focus();
@@ -172,8 +174,8 @@ describe('AnnotatedScene', () => {
   it('fits an area around the nodes it touches', async () => {
     const user = userEvent.setup();
     const { last } = renderScene({
-      defaultSelected: 'loose',
-      defaultDrawings: [
+      selected: 'loose',
+      drawings: [
         { id: 'loose', kind: 'area', color: 'blue', label: 'L1', x: 0, y: 300, width: 400, height: 40 },
       ],
     });
@@ -188,7 +190,7 @@ describe('AnnotatedScene', () => {
       { id: 'n1', kind: 'note', color: 'neutral', text: 'one', x: 0, y: 0, width: 100, height: 60 },
       { id: 'n2', kind: 'note', color: 'neutral', text: 'two', x: 40, y: 20, width: 100, height: 60 },
     ];
-    const { last } = renderScene({ defaultDrawings: notes, nodes: [] });
+    const { last } = renderScene({ drawings: notes, nodes: [] });
     drawing(/^Note one/).focus();
     await user.keyboard(']');
     expect(last().map((d) => d.id)).toEqual(['n2', 'n1']);
@@ -250,7 +252,7 @@ describe('AnnotatedScene', () => {
   });
 
   it('draws a box by dragging with a tool, and places the default size on a click', () => {
-    const { last, container } = renderScene({ defaultDrawings: [], defaultTool: 'note' });
+    const { last, container } = renderScene({ drawings: [], tool: 'note' });
     const surface = container.querySelector<HTMLElement>('.sc-draw-create');
     if (!surface) throw new Error('no surface');
     fireEvent.pointerDown(surface, { button: 0, clientX: 100, clientY: 100 });

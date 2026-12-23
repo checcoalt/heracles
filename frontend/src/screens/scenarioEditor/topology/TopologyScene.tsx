@@ -15,7 +15,7 @@ import {
   type LinkEnd,
 } from './geometry';
 import type { PinTarget } from './NodePin';
-import { TopologyNode, type TopologyNodeProps } from './TopologyNode';
+import { TopologyNode, type NodeActions } from './TopologyNode';
 import type { Conditioning, Medium, NodeZoom, TopologyNodeData } from './types';
 import { bitrateText, busTaps, farEnds } from './wiring';
 import { useHover } from './useHover';
@@ -90,18 +90,8 @@ export interface TopologySceneProps {
   onNodeOpen?: (name: string) => void;
   /** Double click or Enter on a pin: open that interface's configuration. */
   onInterfaceOpen?: (node: string, iface: string) => void;
-  /** A node card's run actions, by node name. */
-  nodeActions?: {
-    onLogs?: (node: string) => void;
-    onShell?: (node: string) => void;
-    onStop?: (node: string) => void;
-    onStart?: (node: string) => void;
-    onTranscript?: (node: string) => void;
-    onSnapshot?: (node: string) => void;
-    onRestore?: (node: string) => void;
-  };
-  /** Why a node's logs or shell cannot open, by node name. */
-  unavailable?: Readonly<Record<string, { logs?: string; shell?: string }>>;
+  /** A node card's run actions. */
+  nodeActions?: NodeActions;
   /** Clicking a bus's label: open its dialog. When absent the label is plain text. */
   onBusOpen?: (name: string) => void;
 }
@@ -131,26 +121,17 @@ export function pinEnd(
   };
 }
 
-/** A card's run actions bound to its node, leaving out those the canvas does not offer. */
-function actionsFor(
-  name: string,
-  a: NonNullable<TopologySceneProps['nodeActions']>,
-): Pick<
-  TopologyNodeProps,
-  'onLogs' | 'onShell' | 'onStop' | 'onStart' | 'onTranscript' | 'onSnapshot' | 'onRestore'
-> {
-  const bound: Pick<
-    TopologyNodeProps,
-    'onLogs' | 'onShell' | 'onStop' | 'onStart' | 'onTranscript' | 'onSnapshot' | 'onRestore'
-  > = {};
-  if (a.onLogs) bound.onLogs = () => a.onLogs?.(name);
-  if (a.onShell) bound.onShell = () => a.onShell?.(name);
-  if (a.onStop) bound.onStop = () => a.onStop?.(name);
-  if (a.onStart) bound.onStart = () => a.onStart?.(name);
-  if (a.onTranscript) bound.onTranscript = () => a.onTranscript?.(name);
-  if (a.onSnapshot) bound.onSnapshot = () => a.onSnapshot?.(name);
-  if (a.onRestore) bound.onRestore = () => a.onRestore?.(name);
-  return bound;
+/**
+ * The dotted wire from a node's outputs to another's inputs, from the middle of one side to the
+ * middle of the other; undefined when either end is missing.
+ */
+export function signalWire(a: PlacedNode | undefined, b: PlacedNode | undefined, zoom: NodeZoom) {
+  if (!a?.node.outputs || !b?.node.inputs) return undefined;
+  const { width, height } = NODE_SIZE[zoom];
+  const { dx, dy } = formOffset(zoom);
+  const from = { x: a.x + dx + width, y: a.y + dy + height / 2, edge: 'right' } as const;
+  const to = { x: b.x + dx, y: b.y + dy + height / 2, edge: 'left' } as const;
+  return { from, to, d: roundedPath(signalPoints(from, to)) };
 }
 
 /**
@@ -172,8 +153,7 @@ export function TopologyScene({
   onNodeOpen,
   onBusOpen,
   onInterfaceOpen,
-  nodeActions = {},
-  unavailable = {},
+  nodeActions,
 }: TopologySceneProps) {
   const byName = new Map(nodes.map((n) => [n.node.name, n]));
   // The link under the pointer, drawn last and thicker so it can be followed among its neighbors.
@@ -181,7 +161,6 @@ export function TopologyScene({
     owns: (el, key) => el.closest<SVGElement>('[data-link]')?.dataset.link === key,
   });
   const hovered = linkHover.value;
-  const { width: nw, height: nh } = NODE_SIZE[zoom];
   const { dx: ox, dy: oy } = formOffset(zoom);
 
   const ended = links.flatMap((l) => {
@@ -217,15 +196,15 @@ export function TopologyScene({
   const signalWires = wires.flatMap((w) => {
     const a = byName.get(w.from);
     const b = byName.get(w.to);
-    if (!a || !b || !a.node.outputs || !b.node.inputs) return [];
-    const from = { x: a.x + ox + nw, y: a.y + oy + nh / 2, edge: 'right' } as const;
-    const to = { x: b.x + ox, y: b.y + oy + nh / 2, edge: 'left' } as const;
+    const wire = signalWire(a, b, zoom);
+    if (!wire) return [];
+    const { from, to, d } = wire;
     // A diamond that carries only this wire already shows its count beside it.
-    const counted = a.node.outputs.total === w.count || b.node.inputs.total === w.count;
+    const counted = a?.node.outputs?.total === w.count || b?.node.inputs?.total === w.count;
     return [
       {
         key: `${w.from}-${w.to}`,
-        d: roundedPath(signalPoints(from, to)),
+        d,
         chip: counted
           ? undefined
           : { x: Math.round((from.x + to.x) / 2), y: Math.round((from.y + to.y) / 2), count: w.count },
@@ -341,11 +320,7 @@ export function TopologyScene({
             {...(linkTargets?.[p.node.name] ? { targets: linkTargets[p.node.name] } : {})}
             onOpen={() => onNodeOpen?.(p.node.name)}
             onOpenInterface={(iface) => onInterfaceOpen?.(p.node.name, iface)}
-            {...actionsFor(p.node.name, nodeActions)}
-            {...(unavailable[p.node.name]?.logs ? { logsUnavailable: unavailable[p.node.name]?.logs } : {})}
-            {...(unavailable[p.node.name]?.shell
-              ? { shellUnavailable: unavailable[p.node.name]?.shell }
-              : {})}
+            {...(nodeActions && { actions: nodeActions })}
           />
         </div>
       ))}

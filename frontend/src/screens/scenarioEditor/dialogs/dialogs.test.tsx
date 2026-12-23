@@ -6,6 +6,7 @@ import { clock, contentWords } from './canvasCounts';
 import { ClearCanvasDialog, DownloadLogsDialog, ShortcutsDialog, SvgDialog } from './OtherDialogs';
 import { RestoreDialog, SnapshotDialog } from './SnapshotDialogs';
 import { newestFirst, nextSnapshotName, snapshotNameError, type Snapshot } from './snapshots';
+import { PLANT } from '../topology/sampleTopology';
 import { canvasSvg } from './svgExport';
 
 const SNAPS: Snapshot[] = [
@@ -44,6 +45,32 @@ describe('canvasSvg', () => {
     for (const n of SAMPLE_MODEL.nodes) expect(svg).toContain(`>${n.node.name}</text>`);
     expect(svg).toContain('stroke="var(--canvas-ethernet)"');
     expect(svg).toContain('fill="var(--bg-canvas)"');
+  });
+
+  it('draws the signal wires, and the pictures it is given', () => {
+    const image = {
+      id: 'i',
+      kind: 'image',
+      color: 'neutral',
+      alt: '',
+      x: 0,
+      y: 0,
+      width: 80,
+      height: 40,
+    } as const;
+    const model = {
+      ...SAMPLE_MODEL,
+      nodes: [...SAMPLE_MODEL.nodes, { node: PLANT, x: 20, y: 700 }],
+      drawings: [
+        { ...image, path: 'a.png' },
+        { ...image, path: 'lost.png' },
+      ],
+    };
+    const pictures = { 'a.png': 'data:image/png;base64,AA==' };
+    const svg = canvasSvg(model, { drawings: true, pictures }, (t) => `var(--${t})`);
+    // One wire each way between the plant and the PLC.
+    expect(svg.match(/stroke-dasharray="1 4"/g)).toHaveLength(2);
+    expect(svg.match(/<image href="[^"]*"/g)).toEqual(['<image href="data:image/png;base64,AA=="']);
   });
 
   it('leaves the drawings out when asked, and escapes text', () => {

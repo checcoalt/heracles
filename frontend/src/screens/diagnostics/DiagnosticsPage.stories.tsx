@@ -4,7 +4,8 @@ import { userEvent, within } from 'storybook/test';
 import { MemoryRouter } from 'react-router-dom';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { PASSING_REPORT, SAMPLE_REPORT, sampleCalls, sampleUsage } from './sampleDiagnostics';
-import type { CheckResult, HostUsage } from './types';
+import type { CheckResult } from './types';
+import type { HostUsage } from '../../hooks/useHostUsage';
 
 /** A result without the planned disk figures. */
 function withoutDisk(r: CheckResult): CheckResult {

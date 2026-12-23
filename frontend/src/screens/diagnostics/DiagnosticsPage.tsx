@@ -4,7 +4,8 @@ import { Accordion, Banner, Button, CheckList, PageHeader, Skeleton, useToast } 
 import { RerunIcon } from '../../icons';
 import { cpuStreak, HIGH_CPU_SAMPLES, split, toItem, verdictOf } from './diagnosis';
 import { HostSection } from './HostSection';
-import type { CheckLevel, CheckResult, HostUsage } from './types';
+import type { CheckLevel, CheckResult } from './types';
+import { useHostUsage, type HostUsage } from '../../hooks/useHostUsage';
 import './DiagnosticsPage.css';
 import { errorMessage } from '../../format/errorMessage';
 import { clock } from '../../format/clock';
@@ -20,10 +21,6 @@ export interface DiagnosticsPageProps {
   sampleHost: () => Promise<HostUsage>;
 }
 
-/** The shortest gap between two host samples, so a fast answer never spins. */
-const SAMPLE_GAP_MS = 1000;
-/** The wait before sampling again after a failed sample. */
-const RETRY_MS = 3000;
 /** Placeholders show only when the first run takes longer than this. */
 const SKELETON_AFTER_MS = 1000;
 const ANCHOR = 'check-';
@@ -48,9 +45,7 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [announce, setAnnounce] = useState('');
   const [skeleton, setSkeleton] = useState(false);
-  const [usage, setUsage] = useState<HostUsage | null>(null);
   const [cpuHighFor, setCpuHighFor] = useState(0);
-  const [staleSince, setStaleSince] = useState<Date>();
 
   const lastRun = useRef(0);
   const resultsRef = useRef(results);
@@ -133,44 +128,14 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
     document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [results, hash]);
 
-  // Host usage, sample after sample, while the page is open and visible and the backend answers.
+  // Host usage while the page is open and the backend answers, with how long the CPU has been high.
   const down = phase === 'backend';
-  useEffect(() => {
-    if (down) return;
-    const live = { cancelled: false };
-    const stopped = () => live.cancelled;
-    let timer: number | undefined;
-    let lastGood: Date | undefined;
-    const next = (ms: number) => {
-      timer = window.setTimeout(() => void tick(), ms);
-    };
-    const tick = async () => {
-      if (stopped()) return;
-      if (document.hidden) {
-        next(SAMPLE_GAP_MS);
-        return;
-      }
-      const started = Date.now();
-      try {
-        const u = await sampleHost();
-        if (stopped()) return;
-        lastGood = new Date();
-        setUsage(u);
-        setCpuHighFor((n) => cpuStreak(n, u));
-        setStaleSince(undefined);
-        next(Math.max(0, SAMPLE_GAP_MS - (Date.now() - started)));
-      } catch {
-        if (stopped()) return;
-        if (lastGood) setStaleSince(lastGood);
-        next(RETRY_MS);
-      }
-    };
-    void tick();
-    return () => {
-      live.cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [sampleHost, down]);
+  const { usage, staleSince } = useHostUsage(sampleHost, !down);
+  const [counted, setCounted] = useState(usage);
+  if (usage && usage !== counted) {
+    setCounted(usage);
+    setCpuHighFor(cpuStreak(cpuHighFor, usage));
+  }
 
   /** Runs one check again and puts its new outcome in place. */
   const rerun = async (id: string) => {

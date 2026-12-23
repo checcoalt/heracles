@@ -8,8 +8,7 @@ import * as Stories from './ScenarioEditor.stories';
 The frame of the editor at `/scenarios/:id`: the header, the node library, the canvas with its
 tool bar, the terminal dock and the right-hand panels. The brief is the "Screen: Scenario editor"
 section of the redesign brief; the approved mockup is version 3 of the "Scenario editor: layout and
-toolbars" canvas. Node cards, links, the configuration dialog, version control and the canvas overlays are
-later pieces: the frame takes them in as props.
+toolbars" canvas.
 
 ## Structure
 
@@ -47,15 +46,16 @@ later pieces: the frame takes them in as props.
 A scenario with an actor node always records: "Always recorded" with a lock replaces the switch,
 and its reason is the tooltip and the accessible text. The More menu holds Edit details,
 Duplicate, Export archive, Save canvas as SVG, Record canvas video, Keyboard shortcuts and Clear
-canvas; Clear canvas stays listed while deployed, unavailable with "Stop the scenario to clear the
-canvas."
+canvas; Clear canvas stays listed while the canvas is locked, unavailable with the reason.
 
 ## Behavior
 
 - **Locked while deployed:** from starting to stopping the topology cannot change. One short note
-  at the top of the canvas says so, "Stop the scenario to add or remove nodes and links."; the
+  at the top of the canvas says so, "Stop the scenario to change the topology."; the
   library repeats nothing: its types stay readable and open their cards, which say it where the Add
   button would be, but cannot be dragged.
+- **Lock canvas** (View menu) protects the canvas from accidental changes in the same way, with a
+  note that says how to turn it off. The configuration dialogs still open and save.
 - **Terminal:** it opens by itself on the deploy tab when a deploy starts or fails, also when the
   editor opens on such a scenario. Ctrl+J shows and hides it.
 - **Library:** Add node and the N key toggle it. Its groups open and close, and the closed ones are
@@ -81,26 +81,23 @@ The card shows only the fields the type sets:
 - **Header:** the category tile (40 px, as on the topology card), the type name, the category as a
   dot and its word, and Built in or My nodes.
 - **Description**, or "No description yet. Add one in My nodes." in secondary text.
-- **Runs as:** Runtime (Container, Virtual machine, Hardware), the Image, Build or Disk image, and
-  what the host needs, such as "KVM on an x86 host".
+- **Runs as:** Runtime (Container, Virtual machine, Hardware), and the Image, Build or Disk image.
 - **Starts with:** one chip per default interface (its pin mark in the medium color, the name, the
-  Wi-Fi role after a comma) and per signal group ("Inputs, any", "Outputs, 1").
-- **In this scenario:** "Not on the canvas yet." or "2 nodes: plc-1, plc-2", from the editor's
-  `usage` prop.
-- **Footer:** "Or drag it onto the canvas." and Add to canvas; while deployed, the visible text "Stop
-  the scenario to add nodes." instead.
+  Wi-Fi role after a comma).
+- **In this scenario:** "Not on the canvas yet." or "2 nodes: plc-1, plc-2", counted by
+  type id.
+- **Footer:** "Or drag it onto the canvas." and Add to canvas; while the canvas is
+  locked, the reason instead.
 
 **Add to canvas** names the node with the type id and the first free number (`nextNodeName`: the
 first OpenPLC is `openplc-1`) and puts it at the middle of the view, on the nearest free grid place
-that keeps one grid step from every box in `occupied` (`nearestFreeSlot`, both in `insertion.ts`).
-The editor calls `onPlace(type, { name, position })`: the screen adds, selects and focuses the node.
-Focus goes back to the row first, so the screen's move wins. A success toast "Added openplc-3"
-offers Undo, which calls `onUndoPlace(name)`; a toast with an action stays until it is closed, as
+that keeps one grid step from every node and bus (`nearestFreeSlot`, both in `insertion.ts`). A
+success toast "Added openplc-3" offers Undo; a toast with an action stays until it is closed, as
 the Toast guidelines require.
 
-## With the canvas engine
+## The canvas engine
 
-Given `engine` (from `useCanvas`), the frame draws the topology with `TopologyCanvas` and drives
+The editor draws `engine` (from `useCanvas`) with `TopologyCanvas` and drives
 zoom, Fit, undo and redo (labeled with what they undo), the Draw menu, Add to canvas and drops from
 the library, the minimap and the legend. It also owns the editor's dialogs:
 
@@ -114,9 +111,6 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
 - **Short dialogs** (`dialogs/`): VM snapshot and restore, download logs, save canvas as SVG, clear
   canvas; Record canvas video shows its time and Stop in the header. Edit details and Export are the
   Scenarios page's dialogs, opened by the screen.
-
-Secrets typed in a configuration go to `onSecrets` and never into the node: the node records only
-that they are set.
 
 ## Width classes
 

@@ -4,15 +4,9 @@ import { LinkLegend } from './LinkLegend';
 import { Minimap } from './Minimap';
 
 const GiB = 1024 ** 3;
-const SAMPLE = {
-  cpu: 23,
-  memoryUsed: 11.2 * GiB,
-  memoryTotal: 31.3 * GiB,
-  diskFree: 182 * GiB,
-  diskTotal: 476 * GiB,
-  diskMin: 10 * GiB,
-  at: new Date('2026-12-14T10:42:03'),
-};
+/** A host at that CPU and memory use, always the same. */
+const host = (cpuPercent: number, memUsed: number) => () =>
+  Promise.resolve({ cpuPercent, corePercents: [], memUsedBytes: memUsed * GiB, memTotalBytes: 32 * GiB });
 
 const meta = {
   title: 'Screens/Scenario editor/Views',
@@ -31,19 +25,18 @@ type Story = StoryObj<typeof meta>;
 
 const noop = () => undefined;
 
-/** CPU, memory and disk, sampled every 2 s. */
-export const Resources: Story = { render: () => <HostResources sample={SAMPLE} onClose={noop} /> };
+/** CPU and memory, sampled while the card is open. */
+export const Resources: Story = { render: () => <HostResources sampleHost={host(23, 11)} onClose={noop} /> };
 
-/** Past 90 percent of CPU, and under the free disk deploys need: both meters warn in words too. */
+/** Past 90 percent: the meters warn in words too. */
 export const ResourcesWarning: Story = {
-  render: () => <HostResources sample={{ ...SAMPLE, cpu: 96, diskFree: 6 * GiB }} onClose={noop} />,
+  render: () => <HostResources sampleHost={host(96, 30)} onClose={noop} />,
 };
 
-/** The last reading failed: the previous values stay, dimmed, with their time. */
-export const ResourcesStale: Story = { render: () => <HostResources sample={SAMPLE} stale onClose={noop} /> };
-
 /** Before the first reading. */
-export const ResourcesLoading: Story = { render: () => <HostResources onClose={noop} /> };
+export const ResourcesLoading: Story = {
+  render: () => <HostResources sampleHost={() => new Promise(noop)} onClose={noop} />,
+};
 
 /** The whole canvas in small: areas as tints, nodes in their category color, the view as an accent box. */
 export const Map: Story = {

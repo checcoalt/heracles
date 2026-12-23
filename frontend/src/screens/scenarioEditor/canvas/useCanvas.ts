@@ -151,6 +151,13 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     }),
   ];
 
+  /** The selected nodes with their boxes as cards, whose corner is the stored position at any zoom. */
+  const selectedCards = () =>
+    selection.nodes.flatMap((name) => {
+      const n = model.nodes.find((x) => x.node.name === name);
+      return n ? [{ id: name, box: nodeBox(n, 'card') }] : [];
+    });
+
   const change = (fn: (m: CanvasModel) => CanvasModel, label?: string) => {
     setHistory((h) => (label ? commit(h, fn(h.present), label) : live(h, fn(h.present))));
   };
@@ -330,17 +337,11 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     },
 
     align: (how: AlignHow) => {
-      const placed = selection.nodes.flatMap((name) => {
-        const n = model.nodes.find((x) => x.node.name === name);
-        return n ? [{ id: name, box: nodeBox(n, form) }] : [];
-      });
+      const placed = selectedCards();
       change((m) => withPositions(m, align(placed, how)), `align of ${nodesWord(selection.nodes)}`);
     },
     distribute: (axis: Axis) => {
-      const placed = selection.nodes.flatMap((name) => {
-        const n = model.nodes.find((x) => x.node.name === name);
-        return n ? [{ id: name, box: nodeBox(n, form) }] : [];
-      });
+      const placed = selectedCards();
       change(
         (m) => withPositions(m, distribute(placed, axis)),
         `distribute of ${nodesWord(selection.nodes)}`,
@@ -348,11 +349,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     },
     /** Wraps the selected nodes in a new area, which becomes the selection. */
     wrapInArea: () => {
-      const boxes = selection.nodes.flatMap((name) => {
-        const n = model.nodes.find((x) => x.node.name === name);
-        return n ? [nodeBox(n, 'card')] : [];
-      });
-      const box = fitAround(boxes);
+      const box = fitAround(selectedCards().map((p) => p.box));
       if (!box) return;
       const id = `area-wrap-${String(Date.now())}`;
       change(

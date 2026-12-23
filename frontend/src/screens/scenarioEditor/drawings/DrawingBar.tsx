@@ -1,18 +1,12 @@
 import { useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { Button, Menu, type MenuEntry } from '../../../components';
 import { FitIcon, ImageIcon, LockIcon, MoreIcon, StyleIcon, TrashIcon, UnlockIcon } from '../../../icons';
-import {
-  ANNOTATION_COLORS,
-  COLOR_LABEL,
-  KIND_LABEL,
-  type AnnotationColor,
-  type Drawing,
-  type ImageFile,
-} from './types';
+import { ANNOTATION_COLORS, COLOR_LABEL, KIND_LABEL, type AnnotationColor, type Drawing } from './types';
 
 export interface DrawingBarProps {
   drawing: Drawing;
-  images: readonly ImageFile[];
+  /** The images of src/files, by path. */
+  images: readonly string[];
   /** Whether Fit to nodes has nodes to wrap; without any the button is not shown. */
   canFit: boolean;
   canForward: boolean;
@@ -134,12 +128,12 @@ export function DrawingBar({
           icon={ImageIcon}
           variant="ghost"
 
-          entries={images.map((f) => ({
+          entries={images.map((path) => ({
             kind: 'check' as const,
-            label: f.path,
-            checked: f.path === d.path,
+            label: path,
+            checked: path === d.path,
             onChange: () => {
-              onChange({ path: f.path, src: f.src });
+              onChange({ path, alt: path });
             },
           }))}
         />

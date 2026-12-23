@@ -1,6 +1,6 @@
 import { useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { Facts } from '../../../components';
-import { CheckIcon, SpinnerIcon, TickIcon, WarningIcon, type IconComponent } from '../../../icons';
+import { CheckIcon, TickIcon, type IconComponent } from '../../../icons';
 import type { FactTone, PinFacts } from './interfaceFacts';
 import { useFollowLayer } from './useFollowLayer';
 
@@ -18,12 +18,7 @@ export interface PinCardProps {
   pointer: Pick<HTMLAttributes<HTMLElement>, 'onPointerEnter' | 'onPointerMove' | 'onPointerLeave'>;
 }
 
-const TONE: Record<FactTone, { icon: IconComponent | null; spin?: boolean }> = {
-  neutral: { icon: TickIcon },
-  success: { icon: CheckIcon },
-  progress: { icon: SpinnerIcon, spin: true },
-  warning: { icon: WarningIcon },
-};
+const TONE: Record<FactTone, IconComponent> = { neutral: TickIcon, success: CheckIcon };
 
 /** The gap between the pin and the card, and the notch's offset from the card's start edge. */
 const GAP = 10;
@@ -47,8 +42,7 @@ export function PinCard({ id, name, facts, anchor, placement, mark, pointer }: P
     card.style.setProperty('--sc-notch', `${String(Math.round(p.left + p.width / 2 - left))}px`);
   });
 
-  const tone = TONE[facts.status.tone];
-  const Icon = tone.icon;
+  const Icon = TONE[facts.status.tone];
   return (
     <div ref={ref} id={id} className="sc-topo-card" role="tooltip" popover="manual" {...pointer}>
       <div className="sc-topo-card__head">
@@ -56,7 +50,7 @@ export function PinCard({ id, name, facts, anchor, placement, mark, pointer }: P
         <span className="sc-topo-card__name">{name}</span>
         <span className="sc-topo-card__medium">{facts.medium}</span>
         <span className={`sc-topo-card__status sc-topo-card__status--${facts.status.tone}`}>
-          {Icon && <Icon className={tone.spin ? 'hs-icon hs-spinner' : 'hs-icon'} aria-hidden />}
+          <Icon className="hs-icon" aria-hidden />
           {facts.status.word}
         </span>
       </div>

@@ -23,12 +23,3 @@ export interface CheckResult {
   /** Only on disk_space, once the backend sends them. */
   disk?: DiskFigures;
 }
-
-/** One host-wide usage sample. Mirrors heracles.v1.HostUsage. */
-export interface HostUsage {
-  cpuPercent: number;
-  /** Per core, by index. */
-  corePercents: readonly number[];
-  memUsedBytes: number;
-  memTotalBytes: number;
-}

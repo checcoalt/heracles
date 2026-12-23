@@ -94,9 +94,7 @@ export function paste(
     taken.add(name);
     renamed.set(p.node.name, name);
     const interfaces = p.node.interfaces.map((i) => {
-      // A copy is not running: the live state stays with the original.
       const rest = { ...i };
-      delete rest.live;
       if (i.bus && !buses.has(i.bus)) delete rest.bus;
       const cur = addressOf(i.address);
       if (!i.address || !cur || !used.has(cur)) {

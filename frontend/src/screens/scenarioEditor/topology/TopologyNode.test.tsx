@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ACTOR, LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
+import { LINKS, NEAR_BUSES, NEAR_NODES, PLC, SWITCH } from './sampleTopology';
 import { TopologyNode } from './TopologyNode';
 import { TopologyScene } from './TopologyScene';
 import { farEnds } from './wiring';
@@ -82,6 +82,7 @@ describe('TopologyNode', () => {
   });
 
   it('shows the actions and fans the signals out when focused or selected', async () => {
+    const onLogs = vi.fn();
     const { rerender } = render(<TopologyNode node={PLC} zoom="card" onOpen={() => undefined} />);
     expect(screen.queryByRole('group', { name: 'plc-1 actions' })).toBeNull();
     await userEvent.tab();
@@ -93,26 +94,13 @@ describe('TopologyNode', () => {
         selected
         status="running"
         onOpen={() => undefined}
-        onLogs={() => undefined}
+        actions={{ onLogs }}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Logs' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Logs' }));
+    expect(onLogs).toHaveBeenCalledWith('plc-1');
     expect(screen.getByText('LIT101')).toBeTruthy();
     expect(screen.getByText('+9 more')).toBeTruthy();
-  });
-
-  it('offers the transcript of a deployed actor', () => {
-    render(
-      <TopologyNode
-        node={ACTOR}
-        zoom="card"
-        status="running"
-        selected
-        onOpen={() => undefined}
-        onTranscript={() => undefined}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Transcript' })).toBeTruthy();
   });
 
   it('shows the state in place of the type while deployed', () => {

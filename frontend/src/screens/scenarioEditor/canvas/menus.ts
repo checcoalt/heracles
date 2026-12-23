@@ -10,6 +10,7 @@ import {
   SnapshotIcon,
   TerminalIcon,
   TrashIcon,
+  type IconComponent,
 } from '../../../icons';
 import { findLink, linkMedium } from './links';
 import type { Selection } from './selection';
@@ -18,7 +19,7 @@ import { hasClip } from './useCanvas';
 
 /** What the menus read and call: the canvas and the callbacks of the editor around it. */
 type Callbacks =
-  | 'readOnly'
+  | 'locked'
   | 'onNotice'
   | 'onOpenNode'
   | 'onOpenLink'
@@ -33,7 +34,7 @@ type Callbacks =
 export type MenuContext = Pick<TopologyCanvasProps, 'canvas'> & {
   // The canvas passes its optional props on as they came, absent ones included.
   [K in Callbacks]?: TopologyCanvasProps[K] | undefined;
-};
+} & { deployed?: boolean };
 
 /**
  * The context menus of the canvas: of a node, of a link and of the empty canvas. Each offers the
@@ -41,7 +42,8 @@ export type MenuContext = Pick<TopologyCanvasProps, 'canvas'> & {
  */
 export function canvasMenus({
   canvas,
-  readOnly = false,
+  locked,
+  deployed = false,
   onNotice,
   onOpenNode,
   onOpenLink,
@@ -54,11 +56,28 @@ export function canvasMenus({
   onAddNodeAt,
 }: MenuContext) {
   const { model } = canvas;
-  const locked = 'Stop the scenario to change the topology.';
 
   /** A node's menu: the same actions as its keys and buttons, nothing only here. */
   const nodeMenu = (name: string, target: Selection): MenuEntry[] => {
-    const vm = readOnly && model.nodes.find((n) => n.node.name === name)?.node.config.runtime === 'vm';
+    /** An entry that calls `run` with the node; none when the action is not offered. */
+    const item = (
+      run: ((node: string) => void) | false | undefined,
+      label: string,
+      icon?: IconComponent,
+    ): MenuEntry[] =>
+      run
+        ? [
+            {
+              kind: 'item',
+              label,
+              ...(icon && { icon }),
+              onSelect: () => {
+                run(name);
+              },
+            },
+          ]
+        : [];
+    const vm = deployed && model.nodes.find((n) => n.node.name === name)?.node.config.runtime === 'vm';
     return [
       {
         kind: 'item',
@@ -67,66 +86,11 @@ export function canvasMenus({
         shortcut: 'Enter',
         onSelect: () => onOpenNode?.(name),
       },
-      ...(readOnly && onLogs
-        ? [
-            {
-              kind: 'item' as const,
-              label: 'Logs',
-              icon: LogIcon,
-              onSelect: () => {
-                onLogs(name);
-              },
-            },
-          ]
-        : []),
-      ...(readOnly && onDownloadLogs
-        ? [
-            {
-              kind: 'item' as const,
-              label: 'Download logs',
-              icon: DownloadIcon,
-              onSelect: () => {
-                onDownloadLogs(name);
-              },
-            },
-          ]
-        : []),
-      ...(vm && onSnapshot
-        ? [
-            {
-              kind: 'item' as const,
-              label: 'Snapshot',
-              icon: SnapshotIcon,
-              onSelect: () => {
-                onSnapshot(name);
-              },
-            },
-          ]
-        : []),
-      ...(vm && onRestore
-        ? [
-            {
-              kind: 'item' as const,
-              label: 'Restore snapshot',
-              icon: RestoreIcon,
-              onSelect: () => {
-                onRestore(name);
-              },
-            },
-          ]
-        : []),
-      ...(readOnly && onShell
-        ? [
-            {
-              kind: 'item' as const,
-              label: 'Shell',
-              icon: TerminalIcon,
-              onSelect: () => {
-                onShell(name);
-              },
-            },
-          ]
-        : []),
+      ...item(deployed && onLogs, 'Logs', LogIcon),
+      ...item(deployed && onDownloadLogs, 'Download logs', DownloadIcon),
+      ...item(vm && onSnapshot, 'Snapshot', SnapshotIcon),
+      ...item(vm && onRestore, 'Restore snapshot', RestoreIcon),
+      ...item(deployed && onShell, 'Shell', TerminalIcon),
       { kind: 'separator' },
       {
         kind: 'item',
@@ -137,7 +101,7 @@ export function canvasMenus({
           const text = canvas.duplicate(target);
           if (text) onNotice?.(text);
         },
-        ...(readOnly ? { disabledReason: locked } : {}),
+        ...(locked && { disabledReason: locked }),
       },
       {
         kind: 'item',
@@ -147,17 +111,7 @@ export function canvasMenus({
           canvas.copy(target);
         },
       },
-      ...(onSaveToMyNodes
-        ? [
-            {
-              kind: 'item' as const,
-              label: 'Save to My nodes',
-              onSelect: () => {
-                onSaveToMyNodes(name);
-              },
-            },
-          ]
-        : []),
+      ...item(onSaveToMyNodes, 'Save to My nodes'),
       { kind: 'separator' },
       {
         kind: 'item',
@@ -168,7 +122,7 @@ export function canvasMenus({
         onSelect: () => {
           canvas.deleteSelection(target);
         },
-        ...(readOnly ? { disabledReason: locked } : {}),
+        ...(locked && { disabledReason: locked }),
       },
     ];
   };
@@ -183,13 +137,13 @@ export function canvasMenus({
         const text = canvas.paste(at);
         if (text) onNotice?.(text);
       },
-      ...(readOnly
+      ...(locked
         ? { disabledReason: locked }
         : hasClip()
           ? {}
           : { disabledReason: 'Copy nodes or drawings first.' }),
     },
-    ...(onAddNodeAt && !readOnly
+    ...(onAddNodeAt && !locked
       ? [
           {
             kind: 'item' as const,
@@ -234,7 +188,7 @@ export function canvasMenus({
         onSelect: () => {
           canvas.deleteLink(key);
         },
-        ...(readOnly ? { disabledReason: locked } : {}),
+        ...(locked && { disabledReason: locked }),
       },
     ];
   };

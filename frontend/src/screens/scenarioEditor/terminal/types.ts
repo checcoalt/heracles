@@ -15,14 +15,10 @@ export interface DeployStep {
   notStarted?: boolean;
 }
 
-/** A node the + menu lists, with what it can open. */
+/** A node the + menu lists. */
 export interface TerminalNode {
   name: string;
   running: boolean;
-  /** Why its container log cannot open: "Its logs are the QEMU console." */
-  logsUnavailable?: string;
-  /** Why its shell cannot open. */
-  shellUnavailable?: string;
 }
 
 /** What a shell connection calls back with. */

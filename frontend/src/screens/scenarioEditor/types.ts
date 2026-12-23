@@ -29,14 +29,6 @@ export interface LibraryInterface {
   radio?: Partial<NodeInterface>;
 }
 
-/** A signal group a new node of a type starts with. */
-export interface LibrarySignalGroup {
-  /** "Inputs", "Outputs". */
-  name: string;
-  /** How many signals; absent when the node takes any number. */
-  count?: number;
-}
-
 /** A node type the library offers, built in or from My nodes. */
 export interface LibraryType {
   id: string;
@@ -51,14 +43,11 @@ export interface LibraryType {
   runtime?: NodeRuntime;
   /** What the node is made from: its image, its build, or its disk image. */
   source?: { label: 'Image' | 'Build' | 'Disk image'; value: string };
-  /** What the host must offer: "KVM on an x86 host". */
-  needs?: readonly string[];
   interfaces?: readonly LibraryInterface[];
   /** The settings a node added from the type starts with. */
   config: NodeConfig;
   /** The backend's node of the type, which `config` is read from. */
   wire: Node;
-  signals?: readonly LibrarySignalGroup[];
 }
 
 /** A tab of the terminal dock: a build or deploy log, a node's log or shell. */

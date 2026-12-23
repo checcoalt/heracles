@@ -55,6 +55,11 @@ and say when it is already first or last.
 - **Text**: double click or Enter edits in place; Enter commits (Ctrl+Enter in notes and labels),
   Esc cancels and keeps the old text.
 
+## Images
+
+An image drawing holds the path of its file in src/files. The editor reads each picture once, when a
+drawing first uses it (`usePictures`), and passes them to the scene and to the SVG export by path.
+
 ## The floating bar (`DrawingBar`)
 
 Above the selection (below it near the top edge): color swatches (one tab stop, arrows choose),
@@ -67,16 +72,11 @@ of Delete.
 
 Each in its own corner, closable, its choice remembered in this browser:
 
-- **Host resources** (`HostResources`), top right: CPU, memory and free disk as Meters, every 2 s.
-  A meter warns in words past 90 percent, and the disk when free space falls under the deploy
-  minimum; a failed reading keeps the last values, dimmed, with their time.
+- **Host resources** (`HostResources`), top right: CPU and memory as Meters, sampled while the card
+  is open. A meter warns in words past 90 percent; a failed reading keeps the last values, dimmed,
+  with their time.
 - **Minimap** (`Minimap`), bottom right, only when something lies outside the view: areas as tints,
   nodes in their category color, the view as an accent box. Click jumps, dragging the box pans, the
   wheel zooms. A pointer aid, hidden from screen readers.
 - **Legend** (`LinkLegend`), bottom left: the media on the canvas with their color and line, signal
   wires, and the pin states.
-
-## Not here yet
-
-The canvas engine (pan, zoom, the two node zooms, keyboard linking, undo) arrives with its own
-piece; until then `AnnotatedScene` works at zoom 100 and keeps its own state.

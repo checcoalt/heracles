@@ -23,12 +23,12 @@ export const SWITCH: TopologyNodeData = withConfig({
 export const PLC: TopologyNodeData = withConfig({
   name: 'plc-1',
   type: 'OpenPLC',
+  typeId: 'openplc',
   category: 'control',
   icon: CpuIcon,
   interfaces: [
     eth('eth1', 'top', {
       address: '10.10.0.11/24',
-      gateway: '10.10.0.1',
       mac: '02:42:0a:0a:00:0b',
     }),
     eth('eth2', 'top'),
@@ -37,7 +37,6 @@ export const PLC: TopologyNodeData = withConfig({
       medium: 'can',
       edge: 'bottom',
       bus: 'can-a',
-      members: ['plc-1', 'ecu-1'],
     },
   ],
   inputs: {
@@ -81,7 +80,6 @@ export const ACCESS_POINT: TopologyNodeData = withConfig({
       role: 'ap',
       edge: 'bottom',
       ssid: 'plant-wifi',
-      channel: '6, 2437 MHz',
       frequencyMhz: 2437,
       security: 'wpa2-psk',
       passphrase: 'plant-secret',

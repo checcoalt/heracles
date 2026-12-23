@@ -2,46 +2,43 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ViewOptions } from '../CanvasBar';
-import { HostResources, type HostSample } from './HostResources';
+import { SAMPLE_HOST } from '../sampleEditor';
+import { HostResources } from './HostResources';
 import { LinkLegend } from './LinkLegend';
 import { Minimap, fitsInView } from './Minimap';
 import { ViewOverlays, oneCardAtATime } from './ViewOverlays';
 
-const GiB = 1024 ** 3;
-const SAMPLE: HostSample = {
-  cpu: 23,
-  memoryUsed: 11 * GiB,
-  memoryTotal: 32 * GiB,
-  diskFree: 180 * GiB,
-  diskTotal: 480 * GiB,
-  diskMin: 10 * GiB,
-  at: new Date('2026-12-14T10:42:03'),
-};
 const VIEW: ViewOptions = { grid: true, minimap: false, legend: false, resources: false, locked: false };
 
 describe('HostResources', () => {
-  it('shows CPU, memory and free disk as meters', () => {
-    render(<HostResources sample={SAMPLE} onClose={vi.fn()} />);
+  it('shows CPU and memory as meters, without a warning', async () => {
+    render(<HostResources sampleHost={SAMPLE_HOST} onClose={vi.fn()} />);
+    await screen.findByText('23%');
     expect(screen.getByRole('meter', { name: 'CPU' }).getAttribute('aria-valuenow')).toBe('23');
     expect(screen.getByRole('meter', { name: 'Memory' }).getAttribute('aria-valuetext')).toMatch(/of 32/);
-    expect(screen.getByRole('meter', { name: 'Disk' }).getAttribute('aria-valuetext')).toMatch(/free/);
     expect(screen.queryByText('High')).toBeNull();
   });
 
-  it('warns in words past 90 percent of CPU and under the free disk deploys need', () => {
-    render(<HostResources sample={{ ...SAMPLE, cpu: 95, diskFree: 4 * GiB }} onClose={vi.fn()} />);
-    expect(screen.getByText('High')).toBeTruthy();
-    expect(screen.getByText('Low')).toBeTruthy();
+  it('warns in words past 90 percent of CPU', async () => {
+    const busy = async () => ({ ...(await SAMPLE_HOST()), cpuPercent: 95 });
+    render(<HostResources sampleHost={busy} onClose={vi.fn()} />);
+    expect(await screen.findByText('High')).toBeTruthy();
   });
 
-  it('keeps the last values after a failed reading and says since when', () => {
-    render(<HostResources sample={SAMPLE} stale onClose={vi.fn()} />);
-    expect(screen.getAllByText(/^Not updated since 10:42:03$/).length).toBe(3);
+  it('keeps the last values after a failed reading and says since when', async () => {
+    const sampleHost = vi.fn(SAMPLE_HOST).mockImplementationOnce(SAMPLE_HOST);
+    sampleHost.mockRejectedValue(new Error('down'));
+    render(<HostResources sampleHost={sampleHost} onClose={vi.fn()} />);
+    await screen.findByText('23%');
+    expect(
+      await screen.findAllByText(/^Not updated since \d\d:\d\d:\d\d$/, {}, { timeout: 3000 }),
+    ).toHaveLength(2);
+    expect(screen.getByText('23%')).toBeTruthy();
   });
 
   it('closes from its own button', async () => {
     const onClose = vi.fn();
-    render(<HostResources sample={SAMPLE} onClose={onClose} />);
+    render(<HostResources sampleHost={SAMPLE_HOST} onClose={onClose} />);
     await userEvent.click(screen.getByRole('button', { name: 'Close host resources' }));
     expect(onClose).toHaveBeenCalled();
   });
@@ -115,6 +112,7 @@ describe('ViewOverlays', () => {
       <ViewOverlays
         view={{ ...VIEW, resources: true, legend: true }}
         onViewChange={onViewChange}
+        sampleHost={SAMPLE_HOST}
         legend={{ media: ['wifi'] }}
       />,
     );
@@ -128,6 +126,8 @@ describe('ViewOverlays', () => {
     render(
       <ViewOverlays
         view={{ ...VIEW, minimap: true }}
+        sampleHost={SAMPLE_HOST}
+        legend={{ media: [] }}
         onViewChange={vi.fn()}
         minimap={{
           world: { x: 0, y: 0, width: 100, height: 100 },

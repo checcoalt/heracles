@@ -112,10 +112,9 @@ export function busFromType(name: string, at: readonly [number, number]): SceneB
  * type, and every bus is a CAN bus: buses count for every bus type.
  */
 export function usageByType(model: CanvasModel, library: readonly LibraryType[]): Record<string, string[]> {
-  const byName = new Map(library.map((t) => [t.name, t.id]));
   const usage: Record<string, string[]> = {};
   for (const n of model.nodes) {
-    const id = byName.get(n.node.type);
+    const id = n.node.typeId;
     if (id) (usage[id] ??= []).push(n.node.name);
   }
   if (model.buses.length > 0)

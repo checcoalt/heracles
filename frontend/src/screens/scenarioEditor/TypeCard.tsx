@@ -11,8 +11,8 @@ export interface TypeCardProps {
   type: LibraryType;
   /** The names of the nodes of this type already on the canvas. */
   usage: readonly string[];
-  /** The scenario is deployed: the card says why nothing can be added instead of offering it. */
-  locked: boolean;
+  /** Why nothing can be added now, said in place of the button; absent when it can. */
+  locked?: string | undefined;
   /** The library row the card describes; the card opens beside the library, level with it. */
   anchor: RefObject<HTMLElement | null>;
   /** Close button (focus goes back to the row) or a click elsewhere (focus stays where it went). */
@@ -110,9 +110,7 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
   const runs: (readonly [string, ReactNode])[] = [];
   if (type.runtime) runs.push(['Runtime', RUNTIME[type.runtime]]);
   if (type.source) runs.push([type.source.label, <InlineCode key="source">{type.source.value}</InlineCode>]);
-  if (type.needs && type.needs.length > 0) runs.push(['Needs', type.needs.join(', ')]);
   const interfaces = type.interfaces ?? [];
-  const signals = type.signals ?? [];
 
   return (
     <div
@@ -169,7 +167,7 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
           </section>
         )}
 
-        {interfaces.length + signals.length > 0 && (
+        {interfaces.length > 0 && (
           <section className="sc-ed-tcard__section" aria-labelledby={`${id}-starts`}>
             <h4 className="sc-ed-tcard__label" id={`${id}-starts`}>
               Starts with
@@ -184,13 +182,6 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
                     {i.medium === 'wifi' && i.role && `, ${ROLE[i.role]}`}
                     <span className="hs-visually-hidden">, {MEDIUM[i.medium]}</span>
                   </span>
-                </li>
-              ))}
-              {signals.map((g) => (
-                <li key={g.name} className="sc-ed-tcard__chip">
-                  <PinMark medium="signal" linked={false} />
-                  {g.name}, {g.count === undefined ? 'any' : String(g.count)}
-                  <span className="hs-visually-hidden"> signals</span>
                 </li>
               ))}
             </ul>
@@ -215,7 +206,7 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
 
       <div className="sc-ed-tcard__foot">
         {locked ? (
-          <p className="sc-ed-tcard__reason">Stop the scenario to add nodes.</p>
+          <p className="sc-ed-tcard__reason">{locked}</p>
         ) : (
           <>
             <p className="sc-ed-tcard__hint">Or drag it onto the canvas.</p>

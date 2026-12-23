@@ -8,9 +8,9 @@ export interface ViewOverlaysProps {
   onViewChange: (view: ViewOptions) => void;
   /** On a medium editor the cards sit higher, clear of the canvas bar. */
   medium?: boolean;
-  resources?: Omit<HostResourcesProps, 'onClose'>;
+  sampleHost: HostResourcesProps['sampleHost'];
   minimap?: Omit<MinimapProps, 'onClose'>;
-  legend?: Omit<LinkLegendProps, 'onClose'>;
+  legend: Omit<LinkLegendProps, 'onClose'>;
 }
 
 /**
@@ -22,7 +22,7 @@ export function ViewOverlays({
   view,
   onViewChange,
   medium = false,
-  resources,
+  sampleHost,
   minimap,
   legend,
 }: ViewOverlaysProps) {
@@ -33,18 +33,12 @@ export function ViewOverlays({
     <div className={`sc-views${medium ? ' sc-views--medium' : ''}`}>
       {/* The end side stacks its two cards, so a short canvas never lays one over the other. */}
       <div className="sc-views__end">
-        {view.resources && <HostResources {...resources} onClose={close('resources')} />}
+        {view.resources && <HostResources sampleHost={sampleHost} onClose={close('resources')} />}
         {view.minimap && minimap && !fitsInView(minimap.world, minimap.view) && (
           <Minimap {...minimap} onClose={close('minimap')} />
         )}
       </div>
-      {view.legend && (
-        <LinkLegend
-          media={legend?.media ?? []}
-          signals={legend?.signals ?? false}
-          onClose={close('legend')}
-        />
-      )}
+      {view.legend && <LinkLegend {...legend} onClose={close('legend')} />}
     </div>
   );
 }

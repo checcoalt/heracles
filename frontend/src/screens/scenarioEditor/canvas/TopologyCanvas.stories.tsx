@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { useToast } from '../../../components';
 import { CanvasBar } from '../CanvasBar';
 import { TopologyCanvas } from './TopologyCanvas';
-import { SAMPLE_IMAGES } from '../drawings/sampleDrawings';
+import { SAMPLE_PICTURES } from '../drawings/sampleDrawings';
 import { SAMPLE_MODEL } from './sampleModel';
 import { useCanvas } from './useCanvas';
 
@@ -11,7 +11,7 @@ const MODEL = SAMPLE_MODEL;
 const VIEW = { grid: true, minimap: false, legend: false, resources: false, locked: false };
 
 /** The canvas with the editor's canvas bar driving zoom, fit, undo and redo, as in the editor. */
-function Playground({ readOnly = false, start = 1 }: { readOnly?: boolean; start?: number }) {
+function Playground({ locked, start = 1 }: { locked?: string; start?: number }) {
   const canvas = useCanvas(MODEL, 'swat-s1', start);
   const toast = useToast();
   return (
@@ -26,8 +26,9 @@ function Playground({ readOnly = false, start = 1 }: { readOnly?: boolean; start
       <TopologyCanvas
         canvas={canvas}
         label="Topology of swat-s1"
-        images={SAMPLE_IMAGES}
-        readOnly={readOnly}
+        images={Object.keys(SAMPLE_PICTURES)}
+        pictures={SAMPLE_PICTURES}
+        locked={locked}
         onOpenNode={(name) => {
           toast({ tone: 'info', text: `Configure ${name}` });
         }}
@@ -51,6 +52,7 @@ function Playground({ readOnly = false, start = 1 }: { readOnly?: boolean; start
           onRedo={canvas.redo}
           undoLabel={canvas.undoLabel}
           redoLabel={canvas.redoLabel}
+          locked={locked}
           view={VIEW}
           onViewChange={() => undefined}
           draw={[]}
@@ -80,4 +82,6 @@ export const Editing: Story = { render: () => <Playground /> };
 export const FarZoom: Story = { render: () => <Playground start={0.5} /> };
 
 /** Deployed: selection, navigation and zoom only; no moves, links or deletes. */
-export const ReadOnly: Story = { render: () => <Playground readOnly /> };
+export const ReadOnly: Story = {
+  render: () => <Playground locked="Stop the scenario to change the topology." />,
+};

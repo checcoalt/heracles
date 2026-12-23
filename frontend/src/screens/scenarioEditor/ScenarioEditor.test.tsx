@@ -4,41 +4,32 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-d
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import { ToastProvider } from '../../components';
-import { FAILED_TABS, NO_ACTIONS, RUNNING_TABS, SAMPLE_LIBRARY, SAMPLE_USAGE } from './sampleEditor';
-import { ScenarioEditor, type ScenarioEditorProps } from './ScenarioEditor';
+import { FAILED_TABS, NO_ACTIONS, RUNNING_TABS } from './sampleEditor';
+import { SampleEditor, type SampleEditorProps } from './SampleEditor';
 import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditorScreen';
 import { sampleRunCalls } from './sampleRun';
 import { fakeShell } from './terminal/sampleTerminal';
 import { SAMPLE_EDITING, sampleOpened } from './sampleEditor';
 import { sampleScenarioCalls } from '../../features/scenarios/sampleScenarios';
 
-const BASE: ScenarioEditorProps = {
-  scenario: { id: 'swat-s1', name: 'Water treatment, stage 1' },
-  save: 'saved',
-  branch: { name: 'main', changes: 2 },
-  run: { phase: 'stopped', record: false },
-  actions: NO_ACTIONS,
-  library: SAMPLE_LIBRARY,
-  terminalTabs: [],
-  panels: { vcs: <p>vcs content</p>, files: <p>files content</p> },
-};
+const PANELS = { vcs: <p>vcs content</p>, files: <p>files content</p> };
 
-function renderEditor(props: Partial<ScenarioEditorProps> = {}) {
-  const all = { ...BASE, ...props };
+function renderEditor(props: Partial<SampleEditorProps> = {}) {
+  const all = { panels: PANELS, ...props };
   const view = render(
     <MemoryRouter>
       <ToastProvider>
-        <ScenarioEditor {...all} />
+        <SampleEditor {...all} />
       </ToastProvider>
     </MemoryRouter>,
   );
   return {
     ...view,
-    rerenderWith: (next: Partial<ScenarioEditorProps>) => {
+    rerenderWith: (next: Partial<SampleEditorProps>) => {
       view.rerender(
         <MemoryRouter>
           <ToastProvider>
-            <ScenarioEditor {...all} {...next} />
+            <SampleEditor {...all} {...next} />
           </ToastProvider>
         </MemoryRouter>,
       );
@@ -163,7 +154,9 @@ describe('ScenarioEditor library', () => {
     const row = screen.getByRole('button', { name: 'OpenPLC' });
     expect(row.getAttribute('aria-disabled')).toBeNull();
     expect(row.getAttribute('draggable')).toBe('false');
-    expect(screen.getAllByText('Stop the scenario to add or remove nodes and links.')).toHaveLength(1);
+    expect(
+      screen.getAllByText('Stop the scenario to change the topology.', { selector: '.sc-ed__lock' }),
+    ).toHaveLength(1);
   });
 
   it('carries the type id when a row is dragged', () => {
@@ -190,7 +183,7 @@ describe('ScenarioEditor type card', () => {
   };
 
   it('opens on click, beside the row, and shows only the fields the type sets', async () => {
-    renderEditor({ usage: SAMPLE_USAGE });
+    renderEditor();
     const row = screen.getByRole('button', { name: 'OpenPLC' });
     await userEvent.click(row);
     expect(row.getAttribute('aria-expanded')).toBe('true');
@@ -201,9 +194,7 @@ describe('ScenarioEditor type card', () => {
     expect(c.textContent).toContain('Control');
     expect(within(c).getByText('Runtime').nextElementSibling?.textContent).toBe('Container');
     expect(within(c).getByText('openplc-runner:3.0').tagName).toBe('CODE');
-    expect(within(c).queryByText('Needs')).toBeNull();
-    expect(within(c).getByText(/Inputs, any/)).toBeTruthy();
-    expect(c.textContent).toContain('2 nodes: openplc-1, openplc-2');
+    expect(c.textContent).toContain('1 node: plc-1');
     expect(within(c).getByText('Or drag it onto the canvas.')).toBeTruthy();
   });
 
@@ -230,7 +221,6 @@ describe('ScenarioEditor type card', () => {
     expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1);
     const vm = card('Engineering workstation');
     expect(vm.textContent).toContain('Virtual machine');
-    expect(vm.textContent).toContain('KVM on an x86 host');
     expect(within(vm).getByText('Disk image')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Engineering workstation' }));
     expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
@@ -248,50 +238,24 @@ describe('ScenarioEditor type card', () => {
     expect(document.activeElement).toBe(row);
   });
 
-  it('adds the next node in a free place and offers Undo', async () => {
-    const onPlace = vi.fn();
-    const onUndoPlace = vi.fn();
-    renderEditor({
-      usage: SAMPLE_USAGE,
-      occupied: [{ x: -120, y: -40, width: 240, height: 80 }],
-      onPlace,
-      onUndoPlace,
-    });
-    await userEvent.click(screen.getByRole('button', { name: 'OpenPLC' }));
-    await userEvent.click(
-      within(card('OpenPLC')).getByRole('button', { name: 'Add to canvas', hidden: true }),
-    );
-    expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 'openplc' }), {
-      name: 'openplc-3',
-      // jsdom has no layout: the middle is the origin, taken, so the node goes one row away.
-      position: { x: -120, y: -140 },
-    });
-    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
-    // The toast, not the live region that repeats its text for screen readers.
-    const added = screen.getByText('Added openplc-3', { ignore: '[aria-live]' }).closest('li');
-    if (!added) throw new Error('no toast');
-    await userEvent.click(within(added).getByRole('button', { name: 'Undo' }));
-    expect(onUndoPlace).toHaveBeenCalledWith('openplc-3');
-  });
-
   it('says why nothing can be added while deployed, and a type without a description', async () => {
-    const onPlace = vi.fn();
-    renderEditor({ run: { phase: 'running', record: false }, onPlace });
+    renderEditor({ run: { phase: 'running', record: false } });
     await userEvent.click(screen.getByRole('button', { name: 'Caldera' }));
     const c = card('Caldera');
     expect(c.textContent).toContain('My nodes');
     expect(c.textContent).toContain('No description yet. Add one in My nodes.');
-    expect(within(c).getByText('Stop the scenario to add nodes.')).toBeTruthy();
+    expect(within(c).getByText('Stop the scenario to change the topology.')).toBeTruthy();
     expect(within(c).queryByRole('button', { name: 'Add to canvas', hidden: true })).toBeNull();
     expect(within(c).queryByText('Or drag it onto the canvas.')).toBeNull();
-    expect(onPlace).not.toHaveBeenCalled();
   });
 });
 
 describe('ScenarioEditor run', () => {
   it('says why the topology is locked while deployed', () => {
     renderEditor({ run: { phase: 'running', record: false } });
-    expect(screen.getByText('Stop the scenario to add or remove nodes and links.')).toBeTruthy();
+    expect(
+      screen.getByText('Stop the scenario to change the topology.', { selector: '.sc-ed__lock' }),
+    ).toBeTruthy();
   });
 
   it('opens the terminal on the deploy log when a deploy starts', () => {
@@ -336,12 +300,10 @@ describe('ScenarioEditor run', () => {
     expect(onRetryConnection).toHaveBeenCalledOnce();
   });
 
-  it('shows how to start an empty scenario, and a loading state', () => {
-    const { unmount } = renderEditor({ empty: true, onOpenTutorial: () => undefined });
+  it('shows how to start an empty scenario', () => {
+    const model = { nodes: [], links: [], buses: [], drawings: [] };
+    renderEditor({ model, onOpenTutorial: () => undefined });
     expect(screen.getByText('Start the topology')).toBeTruthy();
-    unmount();
-    renderEditor({ loading: true });
-    expect(screen.getByRole('status').textContent).toBe('Loading scenario');
   });
 
   it('shows the keyboard shortcuts from the More menu and on ?', async () => {
@@ -360,14 +322,13 @@ describe('ScenarioEditor run', () => {
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
     const clear = screen.getByRole('menuitem', { name: /Clear canvas/, hidden: true });
     expect(clear.getAttribute('aria-disabled')).toBe('true');
-    expect(clear.textContent).toContain('Stop the scenario to clear the canvas.');
+    expect(clear.textContent).toContain('Stop the scenario to change the topology.');
   });
 });
 
 describe('ScenarioEditor drawing and view', () => {
   it('offers the six drawing tools with their keys, and says why Image is not available', async () => {
-    const onDraw = vi.fn();
-    renderEditor({ onDraw, hasImages: false });
+    renderEditor({ files: ['plc/main.st'] });
     await userEvent.click(screen.getByRole('button', { name: 'Draw' }));
     const menu = screen
       .getByRole('menuitem', { name: /^Area/, hidden: true })
@@ -379,20 +340,25 @@ describe('ScenarioEditor drawing and view', () => {
     expect(image.getAttribute('aria-disabled')).toBe('true');
     expect(image.textContent).toContain('Upload an image to src/files first.');
     await userEvent.click(screen.getByRole('menuitem', { name: /Flow/, hidden: true }));
-    expect(onDraw).toHaveBeenCalledWith('flow');
+    expect(screen.getByText(/^Flow: drag from one end to the other/)).toBeTruthy();
   });
 
   it('shows the overlays the View menu turns on and remembers the choice in the browser', async () => {
-    const first = renderEditor({ overlays: { legend: { media: ['ethernet'] } } });
+    const first = renderEditor();
     await userEvent.click(screen.getByRole('button', { name: 'View' }));
     await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Link legend', hidden: true }));
     expect(screen.getByRole('region', { name: 'Legend' })).toBeTruthy();
     first.unmount();
-    renderEditor({ overlays: { legend: { media: ['ethernet'] } } });
+    renderEditor();
     expect(screen.getByRole('region', { name: 'Legend' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Close legend' }));
     expect(screen.queryByRole('region', { name: 'Legend' })).toBeNull();
     expect(JSON.parse(localStorage.getItem('heracles.editor.view') ?? '{}')).toMatchObject({ legend: false });
+  });
+
+  it('shows the use of the host, read from the backend, when the View menu asks for it', async () => {
+    renderEditor({ initial: { view: { resources: true } } });
+    expect(await screen.findByText('23%')).toBeTruthy();
   });
 
   it('ignores a stored view it cannot read', () => {

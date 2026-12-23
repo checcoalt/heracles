@@ -78,6 +78,20 @@ function SignalFan({
 
 const NO_LINKS: ReadonlyMap<string, string> = new Map();
 
+/** The run actions of a node card, each called with the node's name; an absent one is not offered. */
+export interface NodeActions {
+  onLogs?: (node: string) => void;
+  onShell?: (node: string) => void;
+  /** Stop a running node, or start a stopped one, while the scenario keeps running. */
+  onStop?: (node: string) => void;
+  onStart?: (node: string) => void;
+  /** A running VM: take or restore a snapshot. */
+  onSnapshot?: (node: string) => void;
+  onRestore?: (node: string) => void;
+}
+
+const NO_ACTIONS: NodeActions = {};
+
 export interface TopologyNodeProps {
   node: TopologyNodeData;
   zoom: NodeZoom;
@@ -100,18 +114,7 @@ export interface TopologyNodeProps {
   onOpen?: () => void;
   /** Double click or Enter on a pin: open that interface's configuration. */
   onOpenInterface?: (name: string) => void;
-  onLogs?: () => void;
-  onShell?: () => void;
-  onTranscript?: () => void;
-  /** Stop a running node, or start a stopped one, while the scenario keeps running. */
-  onStop?: () => void;
-  onStart?: () => void;
-  /** A running VM: take or restore a snapshot. */
-  onSnapshot?: () => void;
-  onRestore?: () => void;
-  /** Why the node's logs or shell cannot open, such as "Its logs are the QEMU console." */
-  logsUnavailable?: string | undefined;
-  shellUnavailable?: string | undefined;
+  actions?: NodeActions;
 }
 
 /** "eth1, Ethernet, linked to sw-1 eth1", "eth2, Ethernet, free". */
@@ -143,16 +146,9 @@ export function TopologyNode({
   onSelect,
   onOpen,
   onOpenInterface,
-  onLogs,
-  onShell,
-  onTranscript,
-  onStop,
-  onStart,
-  onSnapshot,
-  onRestore,
-  logsUnavailable,
-  shellUnavailable,
+  actions = NO_ACTIONS,
 }: TopologyNodeProps) {
+  const { onLogs, onShell, onStop, onStart, onSnapshot, onRestore } = actions;
   const nodeRef = useRef<HTMLDivElement>(null);
   // The signal labels are inside the node's element, so the pointer over them is over the node.
   const hover = useHover<true>({ owns: (el) => nodeRef.current?.contains(el) === true });
@@ -329,17 +325,6 @@ export function TopologyNode({
           they are not Tab stops: the keyboard opens the menu on the node itself. */}
       {showActions && (
         <div className="sc-topo-node__actions" role="group" aria-label={`${node.name} actions`}>
-          {deployed && node.config.draft.image.actor && onTranscript && (
-            <Button
-              tabIndex={-1}
-              label="Transcript"
-              icon={AssistantIcon}
-              iconOnly
-              variant="ghost"
-              size="sm"
-              onClick={onTranscript}
-            />
-          )}
           {deployed && onShell && (
             <Button
               tabIndex={-1}
@@ -348,16 +333,15 @@ export function TopologyNode({
               iconOnly
               variant="ghost"
               size="sm"
-              {...(shellUnavailable || !live
-                ? {
-                    disabledReason:
-                      shellUnavailable ??
-                      (status === 'paused'
-                        ? 'Resume the scenario to open a shell.'
-                        : 'Start the node to open a shell.'),
-                  }
-                : {})}
-              onClick={onShell}
+              {...(!live && {
+                disabledReason:
+                  status === 'paused'
+                    ? 'Resume the scenario to open a shell.'
+                    : 'Start the node to open a shell.',
+              })}
+              onClick={() => {
+                onShell(node.name);
+              }}
             />
           )}
           {deployed && onLogs && (
@@ -368,8 +352,9 @@ export function TopologyNode({
               iconOnly
               variant="ghost"
               size="sm"
-              {...(logsUnavailable ? { disabledReason: logsUnavailable } : {})}
-              onClick={onLogs}
+              onClick={() => {
+                onLogs(node.name);
+              }}
             />
           )}
           {live && node.config.url && (
@@ -393,7 +378,9 @@ export function TopologyNode({
               iconOnly
               variant="ghost"
               size="sm"
-              onClick={onSnapshot}
+              onClick={() => {
+                onSnapshot(node.name);
+              }}
             />
           )}
           {live && node.config.runtime === 'vm' && onRestore && (
@@ -404,7 +391,9 @@ export function TopologyNode({
               iconOnly
               variant="ghost"
               size="sm"
-              onClick={onRestore}
+              onClick={() => {
+                onRestore(node.name);
+              }}
             />
           )}
           {live && onStop && (
@@ -415,7 +404,9 @@ export function TopologyNode({
               iconOnly
               variant="ghost"
               size="sm"
-              onClick={onStop}
+              onClick={() => {
+                onStop(node.name);
+              }}
             />
           )}
           {(status === 'stopped' || status === 'failed') && onStart && (
@@ -426,7 +417,9 @@ export function TopologyNode({
               iconOnly
               variant="ghost"
               size="sm"
-              onClick={onStart}
+              onClick={() => {
+                onStart(node.name);
+              }}
             />
           )}
           {onOpen && (

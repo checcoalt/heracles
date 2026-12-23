@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { DiagnosticsPage, type DiagnosticsPageProps } from './DiagnosticsPage';
 import { PASSING_REPORT, SAMPLE_REPORT, sampleRerun, sampleUsage } from './sampleDiagnostics';
-import type { CheckResult, HostUsage } from './types';
+import type { CheckResult } from './types';
+import type { HostUsage } from '../../hooks/useHostUsage';
 
 const never = <T,>() => new Promise<T>(() => undefined);
 

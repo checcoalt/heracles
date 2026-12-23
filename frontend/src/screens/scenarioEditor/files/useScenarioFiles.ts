@@ -4,7 +4,6 @@ import { saveBlob } from '../../../api/download';
 import { ApiError } from '../../../api/errors';
 import {
   StaleRevisionError,
-  isImagePath,
   type FileListing,
   type FileText,
   type ScenarioFilesApi,
@@ -32,8 +31,6 @@ export interface ScenarioFiles {
   panel: ScenarioFilesProps;
   /** Every file's path, for the pickers of node configurations. */
   paths: readonly string[];
-  /** Whether a picture is among the files, for the Image tool. */
-  hasImages: boolean;
   /** The open editor's unsaved work by path, for UpdateEditingSession. */
   buffers: Readonly<Record<string, BufferState>>;
 }
@@ -214,5 +211,5 @@ export function useScenarioFiles(api: ScenarioFilesApi): ScenarioFiles {
 
   const files = listing?.files;
   const paths = useMemo(() => (files ?? []).map((f) => f.path), [files]);
-  return { panel, paths, hasImages: paths.some(isImagePath), buffers };
+  return { panel, paths, buffers };
 }

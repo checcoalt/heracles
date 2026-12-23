@@ -7,15 +7,16 @@ import { ActivityIcon } from '../../icons';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { useCanvas } from './canvas/useCanvas';
 import { NODE_TYPE_DRAG } from './NodeLibrary';
-import { NO_ACTIONS, SAMPLE_LIBRARY } from './sampleEditor';
+import { NO_ACTIONS, SAMPLE_HOST, SAMPLE_LIBRARY } from './sampleEditor';
 import { SAMPLE_CHECK } from './problems/sampleProblems';
 import { ScenarioEditor, type ScenarioEditorProps } from './ScenarioEditor';
 import { withConfig } from './config/sampleConfig';
 import type { LibraryType } from './types';
 
-/** The frame driving a real engine; prints the node names so tests read the topology. */
-function Frame(props: Partial<ScenarioEditorProps>) {
-  const engine = useCanvas(SAMPLE_MODEL, 'swat-s1');
+/** The editor on a canvas whose content and view are printed, so tests read them. */
+function Frame({ zoom = 1, ...props }: Partial<ScenarioEditorProps> & { zoom?: number }) {
+  const engine = useCanvas(SAMPLE_MODEL, 'swat-s1', zoom);
+  const { model, viewport, viewSize } = engine;
   return (
     <>
       <ScenarioEditor
@@ -25,26 +26,43 @@ function Frame(props: Partial<ScenarioEditorProps>) {
         actions={NO_ACTIONS}
         library={SAMPLE_LIBRARY}
         terminalTabs={[]}
+        sampleHost={SAMPLE_HOST}
         engine={engine}
         {...props}
       />
-      <output data-testid="names">{engine.model.nodes.map((n) => n.node.name).join(',')}</output>
-      <output data-testid="buses">{engine.model.buses.map((b) => b.name).join(',')}</output>
+      <output data-testid="names">{model.nodes.map((n) => n.node.name).join(',')}</output>
+      <output data-testid="buses">{model.buses.map((b) => b.name).join(',')}</output>
+      <output data-testid="places">{JSON.stringify(model.nodes.map((n) => [n.x, n.y]))}</output>
+      <output data-testid="drawings">{JSON.stringify(model.drawings)}</output>
+      <output data-testid="middle">
+        {JSON.stringify([
+          viewport.x + viewSize[0] / 2 / viewport.zoom,
+          viewport.y + viewSize[1] / 2 / viewport.zoom,
+        ])}
+      </output>
     </>
   );
 }
 
-function renderFrame(props: Partial<ScenarioEditorProps> = {}) {
-  return render(
+function renderFrame(props: Parameters<typeof Frame>[0] = {}) {
+  const frame = (more: Parameters<typeof Frame>[0]) => (
     <MemoryRouter>
       <ToastProvider>
-        <Frame {...props} />
+        <Frame {...props} {...more} />
       </ToastProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  const view = render(frame({}));
+  return {
+    rerenderWith: (more: Parameters<typeof Frame>[0]) => {
+      view.rerender(frame(more));
+    },
+  };
 }
 
 const names = () => screen.getByTestId('names').textContent.split(',');
+/** A printed value of the canvas. */
+const printed = (id: string): unknown => JSON.parse(screen.getByTestId(id).textContent);
 const buses = () => screen.getByTestId('buses').textContent.split(',');
 
 /** A CAN bus type: placing it adds a bus bar, not a node. */
@@ -142,5 +160,94 @@ describe('ScenarioEditor with the canvas engine', { timeout: 15_000 }, () => {
     renderFrame({ problems: { status: 'done', problems: [] }, actions: { ...NO_ACTIONS, onDeploy } });
     await user.click(screen.getByRole('button', { name: 'Deploy scenario' }));
     expect(onDeploy).toHaveBeenCalledOnce();
+  });
+
+  it('brings the target of a problem to the middle of the view', async () => {
+    const user = userEvent.setup();
+    renderFrame({
+      problems: {
+        status: 'done',
+        problems: [
+          {
+            code: 'x',
+            target: { kind: 'node', name: 'flow-3' },
+            problem: 'It has no address.',
+            remedy: 'Set one.',
+          },
+        ],
+      },
+      initial: { panel: 'problems' },
+    });
+    await user.click(screen.getByText('It has no address.'));
+    // flow-3 is a 240 x 80 card at (580, 480).
+    expect(printed('middle')).toEqual([700, 520]);
+  });
+
+  it('aligns nodes drawn as symbols on the column they share, without shifting it', async () => {
+    const user = userEvent.setup();
+    renderFrame({ zoom: 0.5 });
+    const [plc, hmi] = ['plc-1', 'hmi-1'].map((n) =>
+      document.querySelector(`[data-node="${n}"] .sc-topo-node__body`),
+    );
+    if (!plc || !hmi) throw new Error('no nodes');
+    fireEvent.pointerDown(plc, { button: 0 });
+    fireEvent.pointerUp(window);
+    fireEvent.pointerDown(hmi, { button: 0, shiftKey: true });
+    fireEvent.pointerUp(window);
+    await user.click(screen.getByRole('button', { name: 'Align' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Align left', hidden: true }));
+    // sw-1, plc-1 and hmi-1: hmi-1 joins plc-1, which stays.
+    expect((printed('places') as number[][]).slice(0, 3)).toEqual([
+      [300, 60],
+      [20, 260],
+      [20, 260],
+    ]);
+  });
+
+  it.each([
+    ['deployed', { run: { phase: 'running', record: false } }, 'Stop the scenario to change the topology.'],
+    [
+      'locked from the View menu',
+      { initial: { view: { locked: true } } },
+      'Turn off Lock canvas in the View menu to change the topology.',
+    ],
+  ] as const)('changes nothing while %s, and says why', async (_, props, reason) => {
+    const user = userEvent.setup();
+    const { rerenderWith } = renderFrame('initial' in props ? props : {});
+    if ('run' in props) {
+      // An edit to undo, made before the deploy.
+      const node = document.querySelector<HTMLElement>('[data-node="ecu-1"] .sc-topo-node__body');
+      node?.focus();
+      await user.keyboard('{Delete}');
+      expect(names()).not.toContain('ecu-1');
+      rerenderWith(props);
+    }
+    const before = [names(), printed('places'), printed('drawings')];
+    const body = document.querySelector<HTMLElement>('[data-node="plc-1"] .sc-topo-node__body');
+    body?.focus();
+    await user.keyboard('{ArrowRight}{Delete}{Control>}z{/Control}');
+    document.querySelector<HTMLElement>('[data-draw-id="note-scan"]')?.focus();
+    await user.keyboard('{ArrowRight}{Delete}');
+    await user.click(screen.getByRole('button', { name: `Undo is off. ${reason}` }));
+    expect([names(), printed('places'), printed('drawings')]).toEqual(before);
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Draw' }));
+    expect(screen.getByRole('menuitem', { name: /^Area/, hidden: true }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+  });
+
+  it('places an image of src/files, and shows its picture', async () => {
+    const user = userEvent.setup();
+    const src = 'data:image/png;base64,AA==';
+    renderFrame({ files: ['plc/main.st', 'docs/panel.png'], pictures: { 'docs/panel.png': src } });
+    await user.click(screen.getByRole('button', { name: 'Draw' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Image/, hidden: true }));
+    document.querySelector<HTMLElement>('.sc-draw-root')?.focus();
+    await user.keyboard('{Enter}');
+    expect(printed('drawings')).toContainEqual(
+      expect.objectContaining({ kind: 'image', path: 'docs/panel.png', alt: 'docs/panel.png' }),
+    );
+    expect(document.querySelector('.sc-draw-image__img')?.getAttribute('src')).toBe(src);
   });
 });

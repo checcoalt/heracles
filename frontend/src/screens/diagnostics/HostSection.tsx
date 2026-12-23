@@ -2,7 +2,8 @@ import { Meter } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { CpuIcon, WarningIcon } from '../../icons';
 import { busiestCore, HIGH_PERCENT } from './diagnosis';
-import type { CheckResult, HostUsage } from './types';
+import type { CheckResult } from './types';
+import type { HostUsage } from '../../hooks/useHostUsage';
 import { clock } from '../../format/clock';
 
 export interface HostSectionProps {

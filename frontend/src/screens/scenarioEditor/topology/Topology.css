@@ -473,17 +473,12 @@
   height: var(--space-3);
 }
 
-.sc-topo-card__status--neutral,
-.sc-topo-card__status--progress {
+.sc-topo-card__status--neutral {
   color: var(--text-secondary);
 }
 
 .sc-topo-card__status--success {
   color: var(--success-fg);
-}
-
-.sc-topo-card__status--warning {
-  color: var(--warning-fg);
 }
 
 .sc-topo-card__body {
@@ -497,10 +492,6 @@
 
 .sc-topo-card__value--muted {
   color: var(--text-secondary);
-}
-
-.sc-topo-card__value--warning {
-  color: var(--warning-fg);
 }
 
 .sc-topo-card__foot {

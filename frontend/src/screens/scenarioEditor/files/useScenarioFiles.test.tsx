@@ -50,13 +50,12 @@ async function ready(api: ScenarioFilesApi) {
 describe('useScenarioFiles listing', () => {
   it('gives the panel the files, the folders and the upload limit, and the editor the paths', async () => {
     const { result } = await ready(standIn());
-    const { panel, paths, hasImages } = result.current;
+    const { panel, paths } = result.current;
     expect(panel.files).toEqual(LISTING.files);
     expect(panel.folders).toEqual(LISTING.folders);
     expect(panel.maxUploadBytes).toBe(2048);
     expect(panel.error).toBeUndefined();
     expect(paths).toEqual(['plc/plant.py', 'hmi/logo.png']);
-    expect(hasImages).toBe(true);
   });
 
   it('keeps one empty list while there is no listing, so what follows it does not start again', async () => {

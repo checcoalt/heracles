@@ -11,7 +11,7 @@ import {
   ZapIcon,
 } from '../../icons';
 import type { EditorActions, LibraryType } from './types';
-import type { ScenarioEditorProps } from './ScenarioEditor';
+import type { HostUsage } from '../../hooks/useHostUsage';
 import { pretend } from '../../api/pretend';
 import type { EditingCalls } from '../../api/editing';
 import type { EditorLoad, OpenScenario } from '../../api/topology';
@@ -33,7 +33,6 @@ const TYPES: readonly Omit<LibraryType, 'config' | 'wire'>[] = [
     runtime: 'container',
     source: { label: 'Image', value: 'node-runner:3.14' },
     interfaces: [ETH0],
-    signals: [{ name: 'Outputs', count: 1 }],
   },
   { id: 'pump', name: 'Pump', category: 'field', icon: ZapIcon },
   { id: 'flow-meter', name: 'Flow meter', category: 'field', icon: ActivityIcon },
@@ -47,7 +46,6 @@ const TYPES: readonly Omit<LibraryType, 'config' | 'wire'>[] = [
     runtime: 'container',
     source: { label: 'Image', value: 'openplc-runner:3.0' },
     interfaces: [ETH0],
-    signals: [{ name: 'Inputs' }, { name: 'Outputs' }],
   },
   { id: 'modbus-plc', name: 'Modbus PLC', category: 'control', icon: CpuIcon },
   { id: 'router', name: 'Router', category: 'network', icon: NetworkIcon },
@@ -73,7 +71,6 @@ const TYPES: readonly Omit<LibraryType, 'config' | 'wire'>[] = [
     description: 'A full desktop virtual machine for the engineering tools that need one.',
     runtime: 'vm',
     source: { label: 'Disk image', value: 'eng-workstation.qcow2' },
-    needs: ['KVM on an x86 host'],
     interfaces: [ETH0],
   },
   { id: 'kali', name: 'Kali attacker', category: 'attack', icon: BoxesIcon },
@@ -116,38 +113,14 @@ export const NO_ACTIONS: EditorActions = {
 
 const GiB = 1024 ** 3;
 
-/** The view overlays' data for the samples: a host reading, a canvas larger than the view, the media present. */
-export const SAMPLE_OVERLAYS: NonNullable<ScenarioEditorProps['overlays']> = {
-  resources: {
-    sample: {
-      cpu: 23,
-      memoryUsed: 11.2 * GiB,
-      memoryTotal: 31.3 * GiB,
-      diskFree: 182 * GiB,
-      diskTotal: 476 * GiB,
-      diskMin: 10 * GiB,
-      at: new Date('2026-12-14T10:42:03'),
-    },
-  },
-  minimap: {
-    world: { x: 0, y: 0, width: 1600, height: 1000 },
-    view: { x: 0, y: 0, width: 880, height: 620 },
-    areas: [
-      { x: 0, y: 220, width: 560, height: 140, color: 'blue' },
-      { x: 1000, y: 500, width: 560, height: 440, color: 'red' },
-    ],
-    nodes: [
-      { x: 300, y: 60, width: 240, height: 80, category: 'network' },
-      { x: 20, y: 260, width: 240, height: 80, category: 'control' },
-      { x: 300, y: 260, width: 240, height: 80, category: 'engineering' },
-      { x: 1040, y: 560, width: 240, height: 80, category: 'attack' },
-    ],
-    onJump: () => undefined,
-    onPan: () => undefined,
-    onZoom: () => undefined,
-  },
-  legend: { media: ['ethernet', 'wifi', 'can'], signals: true },
-};
+/** A host that always reads the same, for stories and tests. */
+export const SAMPLE_HOST = (): Promise<HostUsage> =>
+  Promise.resolve({
+    cpuPercent: 23,
+    corePercents: [23],
+    memUsedBytes: 11 * GiB,
+    memTotalBytes: 32 * GiB,
+  });
 
 /**
  * A stand-in for the editor's load, for stories, tests and demos: the sample canvas and library

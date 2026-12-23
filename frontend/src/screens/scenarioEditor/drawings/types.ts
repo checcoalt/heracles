@@ -78,7 +78,6 @@ export interface ImageDrawing extends DrawingBase, Box {
   kind: 'image';
   /** The file's path in the scenario, shown and used as the default description. */
   path: string;
-  src: string;
   alt: string;
 }
 
@@ -88,12 +87,6 @@ export type DrawingKind = Drawing['kind'];
 /** A node as the drawings see it: its name and its box. */
 export interface NodeBox extends Box {
   name: string;
-}
-
-/** An image file of src/files the Image tool can place. */
-export interface ImageFile {
-  path: string;
-  src: string;
 }
 
 /** Each tool's menu label, single-key shortcut, icon and what it is for. */

@@ -1,5 +1,6 @@
 import type { BannerTone, CheckItem, CheckStatus } from '../../components';
-import type { CheckLevel, CheckResult, HostUsage } from './types';
+import type { CheckLevel, CheckResult } from './types';
+import type { HostUsage } from '../../hooks/useHostUsage';
 
 const STATUS: Record<CheckLevel, CheckStatus> = {
   ok: 'passed',

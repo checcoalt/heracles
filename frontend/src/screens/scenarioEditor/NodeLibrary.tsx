@@ -17,8 +17,8 @@ import { NoMatches } from '../../features/lists/NoMatches';
 export const NODE_TYPE_DRAG = 'application/x-heracles-node-type';
 export interface NodeLibraryProps {
   types: readonly LibraryType[];
-  /** The scenario is deployed: types and their cards show, but none can be added. */
-  locked: boolean;
+  /** Why no type can be added now; the types and their cards still show. */
+  locked?: string | undefined;
   /** The names of the nodes already on the canvas, per type id. */
   usage?: Readonly<Record<string, readonly string[]>>;
   onClose: () => void;

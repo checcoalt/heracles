@@ -24,8 +24,7 @@ const meta = {
     farEnds: farEnds(LINKS),
     zoom: 'card',
     onOpen: () => undefined,
-    onLogs: () => undefined,
-    onShell: () => undefined,
+    actions: { onLogs: () => undefined, onShell: () => undefined },
   },
 } satisfies Meta<typeof TopologyNode>;
 
@@ -44,9 +43,9 @@ export const CardStarting: Story = { args: { status: 'starting' } };
 /** Failed: icon and word. */
 export const CardFailed: Story = { args: { status: 'failed' } };
 
-/** An AI actor: the badge on the tile; deployed and selected, Transcript joins the actions. */
+/** An AI actor: the badge on the tile. */
 export const Actor: Story = {
-  args: { node: ACTOR, status: 'running', selected: true, onTranscript: () => undefined },
+  args: { node: ACTOR, status: 'running', selected: true },
 };
 
 /** More interfaces than the edge holds: the last slot folds the rest into +N. */

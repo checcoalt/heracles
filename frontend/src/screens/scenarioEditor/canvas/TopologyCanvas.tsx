@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, useId } from 'react';
-import { Button, Menu, isContextMenuKey, useContextMenu } from '../../../components';
+import { Button, Menu, isContextMenuKey, useContextMenu, type MenuEntry } from '../../../components';
 import { AlignIcon, AreaIcon, DuplicateIcon, SettingsIcon, TrashIcon } from '../../../icons';
 import { AnnotatedScene } from '../drawings/AnnotatedScene';
 import { settle as settleBox, type Guide } from '../drawings/drawGeometry';
@@ -8,6 +8,7 @@ import type { PinTarget } from '../topology/NodePin';
 import { NODE_SIZE, formOffset } from '../topology/geometry';
 import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
+import type { AlignHow, Axis } from './align';
 import { signalWires } from './editorData';
 import { LinkPicker } from './LinkPicker';
 import { linkRefusal, linkTarget, type LinkStart } from './linking';
@@ -79,8 +80,9 @@ const ARROWS: Record<string, [number, number]> = {
 export function TopologyCanvas({
   canvas,
   label,
-  images = [],
-  readOnly = false,
+  images,
+  pictures,
+  locked,
   onOpenNode,
   onNotice,
   onLogs,
@@ -98,6 +100,7 @@ export function TopologyCanvas({
   onRestore,
   onDownloadLogs,
 }: TopologyCanvasProps) {
+  const readOnly = locked !== undefined;
   const ctx = useContextMenu();
   const rootRef = useRef<HTMLDivElement>(null);
   const pointerSelecting = useRef(false);
@@ -330,9 +333,26 @@ export function TopologyCanvas({
     canvas.settle(`move of ${nodesWord(names)}`);
   };
 
+  const alignEntry = (how: AlignHow): MenuEntry => ({
+    kind: 'item',
+    label: `Align ${how}`,
+    onSelect: () => {
+      canvas.align(how);
+    },
+  });
+  const distributeEntry = (axis: Axis, label: string): MenuEntry => ({
+    kind: 'item',
+    label,
+    onSelect: () => {
+      canvas.distribute(axis);
+    },
+    ...(selection.nodes.length < 3 && { disabledReason: 'Needs three nodes or more.' }),
+  });
+
   const { nodeMenu, canvasMenu, linkMenu } = canvasMenus({
     canvas,
-    readOnly,
+    locked,
+    deployed: nodeStates !== undefined,
     onNotice,
     onOpenNode,
     onOpenLink,
@@ -374,7 +394,7 @@ export function TopologyCanvas({
                   onSelect: () => {
                     onDeleteBus(bus);
                   },
-                  ...(readOnly ? { disabledReason: 'Stop the scenario to change the topology.' } : {}),
+                  ...(locked && { disabledReason: locked }),
                 },
               ]
             : []),
@@ -454,6 +474,7 @@ export function TopologyCanvas({
     }
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
+      if (readOnly) return;
       if (e.shiftKey) canvas.redo();
       else canvas.undo();
       return;
@@ -573,23 +594,16 @@ export function TopologyCanvas({
       ? lastFocused
       : firstItem && `${firstItem.kind}:${firstItem.id}`;
   const placed = model.nodes.map((n) => {
-    const state = nodeStates?.[n.node.name];
+    const status = nodeStates?.[n.node.name];
     return {
       ...n,
       selected: selection.nodes.includes(n.node.name),
-      ...(state && { status: state.status }),
+      ...(status && { status }),
       // No room above a node this near the top of the view, where the banner and the bars sit.
       ...((n.y - v.y) * v.zoom < ACTIONS_ROOM && { actionsBelow: true }),
       tabStop: tabStop === `node:${n.node.name}`,
     };
   });
-  // Why a node's logs or shell cannot open, for its card's buttons.
-  const unavailable = Object.fromEntries(
-    Object.entries(nodeStates ?? {}).map(([name, st]) => [
-      name,
-      { ...(st.logs && { logs: st.logs }), ...(st.shell && { shell: st.shell }) },
-    ]),
-  );
   const singleDrawing =
     selection.drawings.length === 1 && selection.nodes.length === 0 ? selection.drawings[0] : undefined;
 
@@ -680,7 +694,9 @@ export function TopologyCanvas({
           width={worldW}
           height={worldH}
           label={label}
-          images={images}
+          readOnly={readOnly}
+          {...(images && { images })}
+          {...(pictures && { pictures })}
           drawings={model.drawings}
           onChange={canvas.setDrawings}
           onNodesMove={(pos) => {
@@ -709,7 +725,6 @@ export function TopologyCanvas({
             ...(onSnapshot && { onSnapshot }),
             ...(onRestore && { onRestore }),
           }}
-          unavailable={unavailable}
         />
         {(guides.length > 0 || gesture?.kind === 'link') && (
           <svg className="sc-canvas__overlay" width={worldW} height={worldH} aria-hidden>
@@ -757,66 +772,16 @@ export function TopologyCanvas({
             variant="ghost"
             size="sm"
             entries={[
-              {
-                kind: 'item',
-                label: 'Align left',
-                onSelect: () => {
-                  canvas.align('left');
-                },
-              },
-              {
-                kind: 'item',
-                label: 'Align center',
-                onSelect: () => {
-                  canvas.align('center');
-                },
-              },
-              {
-                kind: 'item',
-                label: 'Align right',
-                onSelect: () => {
-                  canvas.align('right');
-                },
-              },
+              alignEntry('left'),
+              alignEntry('center'),
+              alignEntry('right'),
               { kind: 'separator' },
-              {
-                kind: 'item',
-                label: 'Align top',
-                onSelect: () => {
-                  canvas.align('top');
-                },
-              },
-              {
-                kind: 'item',
-                label: 'Align middle',
-                onSelect: () => {
-                  canvas.align('middle');
-                },
-              },
-              {
-                kind: 'item',
-                label: 'Align bottom',
-                onSelect: () => {
-                  canvas.align('bottom');
-                },
-              },
+              alignEntry('top'),
+              alignEntry('middle'),
+              alignEntry('bottom'),
               { kind: 'separator' },
-              {
-                kind: 'item',
-                label: 'Distribute horizontally',
-                onSelect: () => {
-                  canvas.distribute('horizontal');
-                },
-                ...(selection.nodes.length < 3 ? { disabledReason: 'Needs three nodes or more.' } : {}),
-              },
-              {
-                kind: 'item',
-                label: 'Distribute vertically',
-                onSelect: () => {
-                  canvas.distribute('vertical');
-                },
-                ...(selection.nodes.length < 3 ? { disabledReason: 'Needs three nodes or more.' } : {}),
-              },
+              distributeEntry('horizontal', 'Distribute horizontally'),
+              distributeEntry('vertical', 'Distribute vertically'),
             ]}
           />
           <Button

@@ -86,18 +86,8 @@ export const NotAllowed: Story = {
   args: pinFor({ name: 'can0', medium: 'can', edge: 'top' }, { target: 'invalid' }),
 };
 
-/** The card of a running Ethernet link, with its traffic. */
-export const CardEthernetRunning: Story = {
-  args: pinFor(
-    {
-      ...ETH,
-      live: { state: 'up', traffic: 'rx 1.2 Mbit/s, tx 340 kbit/s', errors: '0 dropped, 0 corrupted' },
-    },
-    {},
-    'sw-1 eth1',
-  ),
-  play: focusPin,
-};
+/** The card of a linked Ethernet interface. */
+export const CardEthernetLinked: Story = { play: focusPin };
 
 /** The card of a free interface: what it lacks, and how to link it. */
 export const CardFree: Story = {
@@ -105,7 +95,7 @@ export const CardFree: Story = {
   play: focusPin,
 };
 
-/** The card of an access point with its stations. */
+/** The card of an access point. */
 export const CardAccessPoint: Story = {
   args: pinFor({
     name: 'wlan0',
@@ -113,27 +103,8 @@ export const CardAccessPoint: Story = {
     role: 'ap',
     edge: 'bottom',
     ssid: 'plant-wifi',
-    channel: '6, 2437 MHz',
     security: 'WPA2 personal, passphrase set',
-    live: { state: 'up', stations: ['flow-3', 'cam-1'] },
   }),
-  play: focusPin,
-};
-
-/** A station that cannot associate: the warning and what to do. */
-export const CardNotAssociated: Story = {
-  args: pinFor(
-    {
-      name: 'wlan0',
-      medium: 'wifi',
-      role: 'station',
-      edge: 'top',
-      ssid: 'plant-wifi',
-      live: { state: 'not-associated', since: '42 s' },
-    },
-    {},
-    'ap-1 wlan0',
-  ),
   play: focusPin,
 };
 
@@ -144,13 +115,11 @@ export const CardCan: Story = {
     medium: 'can',
     edge: 'bottom',
     bus: 'can-a',
-    members: ['plc-1', 'ecu-1'],
-    live: { state: 'up', frames: '412 per s' },
   }),
   play: focusPin,
 };
 
-/** A signal group's card while running: live values and their peers. */
+/** A signal group's card while running: its signals and their peers. */
 export const CardSignals: Story = {
   args: {
     medium: 'signal',
@@ -162,8 +131,8 @@ export const CardSignals: Story = {
       {
         total: 12,
         signals: [
-          { name: 'LIT101', peer: 'plant-1', value: '742.3' },
-          { name: 'FIT101', peer: 'plant-1', value: '2.41' },
+          { name: 'LIT101', peer: 'plant-1' },
+          { name: 'FIT101', peer: 'plant-1' },
         ],
       },
       true,

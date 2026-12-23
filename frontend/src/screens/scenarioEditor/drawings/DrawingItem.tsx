@@ -20,6 +20,8 @@ export type DrawingPart = 'body' | 'label' | 'edge';
 
 export interface DrawingItemProps {
   drawing: Drawing;
+  /** An image's picture, as a URL; absent until it is read. */
+  picture?: string | undefined;
   nodes: readonly NodeBox[];
   selected: boolean;
   editing: boolean;
@@ -134,6 +136,7 @@ function InlineText({
  */
 export function DrawingItem({
   drawing: d,
+  picture,
   nodes,
   selected,
   editing,
@@ -283,7 +286,7 @@ export function DrawingItem({
 
   const body =
     d.kind === 'image' ? (
-      <img className="sc-draw-image__img" src={d.src} alt="" draggable={false} />
+      <img className="sc-draw-image__img" src={picture} alt="" draggable={false} />
     ) : d.kind === 'label' ? (
       edit || (
         <>

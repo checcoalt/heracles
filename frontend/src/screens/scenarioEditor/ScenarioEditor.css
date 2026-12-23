@@ -183,11 +183,6 @@
   flex: 1;
 }
 
-.sc-ed-header__skeleton {
-  display: block;
-  width: calc(var(--space-16) * 4);
-}
-
 /* Notices over the canvas: they float at its top edge, beside the library, without moving it. */
 .sc-ed__notices {
   position: absolute;
@@ -269,27 +264,6 @@
   display: none;
 }
 
-.sc-ed__loading {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--text-secondary);
-}
-
-.sc-ed__placeholder {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--type-label-size);
-}
-
 .sc-ed__empty {
   position: absolute;
   inset: 0;
@@ -327,6 +301,11 @@
 .sc-ed__lock .hs-icon {
   flex: none;
   color: var(--text-secondary);
+}
+
+/* The cards on the end side start under the note, which spans most of a narrow canvas. */
+.sc-ed__canvas:has(> .sc-ed__lock) .sc-views__end {
+  top: calc(var(--space-16) + var(--space-3));
 }
 
 .sc-ed__failure {

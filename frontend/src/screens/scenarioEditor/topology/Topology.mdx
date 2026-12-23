@@ -19,7 +19,7 @@ interfaces" of the scenario editor canvas.
   color, then the name and, below, the type when stopped or the run state (StatusBadge, plain) while
   deployed. No category stripe. Selected: border, outline and glow in the category color.
 - **Actions**, on hover, keyboard focus inside the node, or selection: Configure; Logs and Shell while
-  deployed; Transcript for a deployed AI actor (bot badge on the tile).
+  deployed. An AI actor has a bot badge on its tile.
 - **Keyboard**: the body is a button; Enter or double click opens the configuration; then each pin.
 
 ## Pins (`NodePin`)
@@ -45,9 +45,9 @@ Read only: no buttons, so it never traps the pointer. It opens 300 ms after the 
 pin, at once on keyboard focus, and closes on leave, blur or Esc; the pin points at it with
 `aria-describedby`. It opens away from the node (above a top pin, below a bottom one, flipping when
 there is no room) in the top layer, with a notch at the pin. Header: the mark, the name, the medium and
-role, the state (Linked, Free, Up, Starting, Down, Not associated, Capture only, Live). Body: only the
-fields the interface sets, values in mono, "No address" when there is none, secrets only as "set";
-deployed, the live state. Foot: what a double click does, or what to do about a problem. The content
+role, the state (Linked, Free, Capture only; Live for the signals of a deployed node). Body: only the
+fields the interface sets, values in mono, "No address" when there is none, secrets only as "set".
+Foot: what a double click does. The content
 comes from `interfaceFacts` and `signalFacts`.
 
 ## Links and buses (`TopologyScene`, `geometry`)
@@ -60,8 +60,3 @@ comes from `interfaceFacts` and `signalFacts`.
   bus; signal wires dotted, one per pair of nodes with its count. A selected link turns accent.
 - A CAN bus is a bar in the CAN color, its name and bitrate under it; members tap it orthogonally
   from whichever edge their CAN pin sits on.
-
-## Not yet here
-
-Dragging nodes and links, alignment guides, lane offsets between parallel links, and the zoom switch
-belong to the canvas piece; this one draws what it is given.

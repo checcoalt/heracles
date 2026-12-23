@@ -214,19 +214,18 @@ describe('layout', () => {
 });
 
 describe('nodeMenuEntries', () => {
-  it('offers logs and shell per running node, with the reasons of those that cannot open', () => {
+  it('offers logs and shell per running node', () => {
     const onOpen = vi.fn();
     const entries = nodeMenuEntries(
       [
         { name: 'plc-1', running: true },
-        { name: 'vm', running: true, logsUnavailable: 'Its logs are the QEMU console.' },
+        { name: 'vm', running: true },
         { name: 'off', running: false },
       ],
       onOpen,
     );
     const items = entries.filter((e) => e.kind === 'item');
     expect(items.map((e) => e.label)).toEqual(['plc-1 logs', 'plc-1 shell', 'vm logs', 'vm shell']);
-    expect(items[2]?.disabledReason).toBe('Its logs are the QEMU console.');
     items[1]?.onSelect?.();
     expect(onOpen).toHaveBeenCalledWith('plc-1', 'shell');
   });

@@ -6,8 +6,8 @@ import type { TerminalNode } from './types';
 export const NO_NODE_RUNNING = 'Deploy the scenario to open node logs and shells.';
 
 /**
- * The entries of the + menu: each running node's logs and shell, a node that cannot open one
- * listed with its reason, and one unavailable entry when no node runs.
+ * The entries of the + menu: each running node's logs and shell, or one unavailable entry when no
+ * node runs.
  */
 export function nodeMenuEntries(
   nodes: readonly TerminalNode[],
@@ -23,7 +23,6 @@ export function nodeMenuEntries(
       kind: 'item',
       label: `${n.name} logs`,
       icon: LogIcon,
-      ...(n.logsUnavailable !== undefined && { disabledReason: n.logsUnavailable }),
       onSelect: () => {
         onOpen(n.name, 'logs');
       },
@@ -32,7 +31,6 @@ export function nodeMenuEntries(
       kind: 'item',
       label: `${n.name} shell`,
       icon: TerminalIcon,
-      ...(n.shellUnavailable !== undefined && { disabledReason: n.shellUnavailable }),
       onSelect: () => {
         onOpen(n.name, 'shell');
       },

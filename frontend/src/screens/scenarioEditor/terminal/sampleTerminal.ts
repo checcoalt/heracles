@@ -23,18 +23,13 @@ export const SAMPLE_DEPLOY_NODES: readonly string[] = [
   'kali-1',
 ];
 
-/** The sample nodes as the + menu lists them; eng-ws is a VM, so it has no container log or shell. */
+/** The sample nodes as the + menu lists them. */
 export const SAMPLE_NODES: readonly TerminalNode[] = [
   { name: 'lit-101', running: true },
   { name: 'hmi-1', running: true },
   { name: 'plc-1', running: true },
   { name: 'historian', running: true },
-  {
-    name: 'eng-ws',
-    running: true,
-    logsUnavailable: 'Its logs are the QEMU console: open it from the node.',
-    shellUnavailable: 'A virtual machine has no container shell: open its console from the node.',
-  },
+  { name: 'eng-ws', running: true },
   { name: 'kali-1', running: true },
 ];
 

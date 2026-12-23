@@ -15,7 +15,9 @@ import { useScenarioSync } from './useScenarioSync';
 import { useCanvas, type CanvasModel } from './canvas/useCanvas';
 import type { OpenScenario } from '../../api/topology';
 import { FilesPanel } from './files/FilesPanel';
+import { usePictures } from './files/usePictures';
 import { useScenarioFiles } from './files/useScenarioFiles';
+import { diagnosticsApi } from '../../api/diagnostics';
 import { buffersToWire, scenarioFilesApi } from '../../api/scenarioFiles';
 import { isClean, type EditingCalls } from '../../api/editing';
 import { LeaveDialog } from '../../features/leave/LeaveDialog';
@@ -82,6 +84,7 @@ export function ScenarioEditorScreen({
     [initial.id, opened.revisions],
   );
   const scenarioFiles = useScenarioFiles(filesApi);
+  const pictures = usePictures(filesApi.download, engine.model.drawings);
   const vcsCalls = useMemo(
     () => scenarioVcsApi(initial.id, opened.revisions),
     [initial.id, opened.revisions],
@@ -186,7 +189,8 @@ export function ScenarioEditorScreen({
         snapshots={ops.snapshots}
         onDownloadLogs={ops.onDownloadLogs}
         files={scenarioFiles.paths}
-        hasImages={scenarioFiles.hasImages}
+        pictures={pictures}
+        sampleHost={diagnosticsApi.sampleHost}
         protocolLibrary={opened.protocols}
         runtimeOf={ops.runtimeOf}
         onMore={(a) => {

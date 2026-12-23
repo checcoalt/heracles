@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { NODE_SIZE, GRID, formOffset } from '../topology/geometry';
-import { TopologyScene, type PlacedNode, type TopologySceneProps } from '../topology/TopologyScene';
+import { TopologyScene, type TopologySceneProps } from '../topology/TopologyScene';
 import { DrawingBar } from './DrawingBar';
 import { DrawingItem, type DrawingPart } from './DrawingItem';
 import {
@@ -38,7 +38,6 @@ import {
   type DrawTool,
   type Drawing,
   type FlowEnd,
-  type ImageFile,
   type NodeBox,
 } from './types';
 import './Drawings.css';
@@ -48,35 +47,31 @@ import { typing } from '../typing';
 import { GuideLines } from './GuideLines';
 
 export interface AnnotatedSceneProps extends Omit<TopologySceneProps, 'layers'> {
-  /** The drawings to start with. */
-  defaultDrawings?: readonly Drawing[];
-  /** The images of src/files the Image tool can place. */
-  images?: readonly ImageFile[];
-  /** The tool to start with, for stories and tests. */
-  defaultTool?: DrawTool;
-  /** The drawing selected at the start, for stories and tests. */
-  defaultSelected?: string;
+  drawings: readonly Drawing[];
   /** Called with the drawings after every change. */
-  onChange?: (drawings: Drawing[]) => void;
-  /** Controlled drawings: the scene keeps none of its own and reports each change through onChange. */
-  drawings?: readonly Drawing[];
-  /** Controlled node positions: an area carried these nodes to these top-left corners. */
-  onNodesMove?: (positions: Record<string, Point>) => void;
+  onChange: (drawings: Drawing[]) => void;
+  /** An area carried these nodes to these top-left corners. */
+  onNodesMove: (positions: Record<string, Point>) => void;
   /** An edit finished (a gesture ended, a key, a bar change): one undo step, labeled like "move of note". */
-  onCommit?: (label: string) => void;
+  onCommit: (label: string) => void;
+  selected: string | undefined;
+  onSelectedChange: (id: string | undefined) => void;
+  /** The tool drawing now (the editor's Draw menu). */
+  tool: DrawTool | undefined;
+  onToolChange: (tool: DrawTool | undefined) => void;
+  /** The images of src/files the Image tool can place, by path. */
+  images?: readonly string[];
+  /** What the image drawings show, by path. */
+  pictures?: Readonly<Record<string, string>>;
+  /** The drawings can be selected and read, not changed, and no tool draws. */
+  readOnly?: boolean;
   /**
    * The one item Tab stops on, as "drawing:id"; the other drawings are then reached with the
    * canvas keys. Without it every drawing is a stop.
    */
   tabStop?: string | undefined;
-  /** Controlled drawing selection, with its change callback. */
-  selected?: string | undefined;
-  onSelectedChange?: (id: string | undefined) => void;
   /** The view's zoom, so pointer positions convert to scene px under a scaled view. */
   scale?: number;
-  /** Controlled drawing tool (the editor's Draw menu), with its change callback. */
-  tool?: DrawTool | undefined;
-  onToolChange?: (tool: DrawTool | undefined) => void;
 }
 
 /** The color each tool starts with, until the user picks another for that kind. */
@@ -96,7 +91,7 @@ type Drag =
       id: string;
       start: Point;
       base: readonly Drawing[];
-      baseNodes: Readonly<Record<string, Point>>;
+      corners: ReadonlyMap<string, Point>;
       carry: { drawings: string[]; nodes: string[] };
       moved: boolean;
     }
@@ -134,61 +129,30 @@ function newId(kind: string): string {
  * to node sides, in-place text, the floating bar, and the keyboard equivalents of each gesture.
  */
 export function AnnotatedScene({
-  defaultDrawings = [],
-  images = [],
-  defaultTool,
-  defaultSelected,
+  drawings: given,
   onChange,
-  drawings: controlledDrawings,
   onNodesMove,
   onCommit,
-  selected: controlledSelected,
+  selected,
   onSelectedChange,
+  tool: chosenTool,
+  onToolChange,
+  images = [],
+  pictures = {},
+  readOnly = false,
   tabStop,
   scale = 1,
-  tool: controlledTool,
-  onToolChange,
-  nodes: placedNodes,
+  nodes,
   zoom,
   width,
   height,
   label,
   ...scene
 }: AnnotatedSceneProps) {
-  const [ownDrawings, setOwnDrawings] = useState<Drawing[]>(() => [...defaultDrawings]);
-  const [ownPositions, setOwnPositions] = useState<Record<string, Point>>(() =>
-    Object.fromEntries(placedNodes.map((p) => [p.node.name, [p.x, p.y] as Point])),
-  );
-  const [ownSelected, setOwnSelected] = useState<string | undefined>(defaultSelected);
-  // Each piece of state is the caller's when it passes it in, the scene's own otherwise.
-  const drawings: readonly Drawing[] = controlledDrawings ?? ownDrawings;
-  const positions: Record<string, Point> = useMemo(
-    () =>
-      onNodesMove
-        ? Object.fromEntries(placedNodes.map((p) => [p.node.name, [p.x, p.y] as Point]))
-        : ownPositions,
-    [onNodesMove, placedNodes, ownPositions],
-  );
-  const selected = onSelectedChange ? controlledSelected : ownSelected;
-  const setSelected = (id: string | undefined) => {
-    if (onSelectedChange) onSelectedChange(id);
-    else setOwnSelected(id);
-  };
-  const setPositions = (
-    next: Record<string, Point> | ((prev: Record<string, Point>) => Record<string, Point>),
-  ) => {
-    const value = typeof next === 'function' ? next(positions) : next;
-    if (onNodesMove) onNodesMove(value);
-    else setOwnPositions(value);
-  };
+  // Read only, every drawing is as if locked in place.
+  const drawings = readOnly ? given.map((d): Drawing => ({ ...d, locked: true })) : given;
+  const tool = readOnly ? undefined : chosenTool;
   const [editing, setEditing] = useState<string | undefined>();
-  const [ownTool, setOwnTool] = useState<DrawTool | undefined>(defaultTool);
-  const tool = onToolChange ? controlledTool : ownTool;
-  const setTool = (next: DrawTool | undefined | ((cur: DrawTool | undefined) => DrawTool | undefined)) => {
-    const value = typeof next === 'function' ? next(tool) : next;
-    if (onToolChange) onToolChange(value);
-    else setOwnTool(value);
-  };
   const [colors, setColors] = useState<Record<DrawTool, AnnotationColor>>(START_COLOR);
   const [drag, setDrag] = useState<Drag | undefined>();
   const [guides, setGuides] = useState<Guide[]>([]);
@@ -197,23 +161,9 @@ export function AnnotatedScene({
   // What to focus after the next render: a drawing by id, or the scene itself.
   const [focusTo, setFocusTo] = useState<{ id?: string } | undefined>();
 
-  const setDrawings = (next: Drawing[] | ((prev: Drawing[]) => Drawing[])) => {
-    const value = typeof next === 'function' ? next([...drawings]) : next;
-    if (!controlledDrawings) setOwnDrawings(value);
-    onChange?.(value);
-  };
-
   const { width: nw, height: nh } = NODE_SIZE[zoom];
   // Forms are centered on the card: the drawings see each node where it is drawn.
   const { dx: ox, dy: oy } = formOffset(zoom);
-  const nodes: PlacedNode[] = useMemo(
-    () =>
-      placedNodes.map((p) => {
-        const at = positions[p.node.name];
-        return at ? { ...p, x: at[0], y: at[1] } : p;
-      }),
-    [placedNodes, positions],
-  );
   const boxes: NodeBox[] = useMemo(
     () => nodes.map((p) => ({ name: p.node.name, x: p.x + ox, y: p.y + oy, width: nw, height: nh })),
     [nodes, nw, nh, ox, oy],
@@ -229,8 +179,25 @@ export function AnnotatedScene({
   }, [focusTo]);
 
   const update = (id: string, fn: (d: Drawing) => Drawing) => {
-    setDrawings((prev) => prev.map((d) => (d.id === id ? fn(d) : d)));
+    onChange(drawings.map((d) => (d.id === id ? fn(d) : d)));
   };
+
+  /** Moves drawings and nodes from where `base` and `corners` have them, as an area carries them. */
+  const moveAll = (
+    base: readonly Drawing[],
+    corners: ReadonlyMap<string, Point>,
+    ids: ReadonlySet<string>,
+    dx: number,
+    dy: number,
+  ) => {
+    onChange(base.map((x) => (ids.has(x.id) ? moveDrawing(x, dx, dy) : x)));
+    if (corners.size > 0)
+      onNodesMove(Object.fromEntries([...corners].map(([n, [x, y]]) => [n, [x + dx, y + dy]])));
+  };
+
+  /** Where the named nodes are now. */
+  const cornersOf = (names: readonly string[]) =>
+    new Map(nodes.filter((p) => names.includes(p.node.name)).map((p) => [p.node.name, [p.x, p.y] as Point]));
 
   const focusItem = (id: string) => {
     setFocusTo({ id });
@@ -240,15 +207,15 @@ export function AnnotatedScene({
   };
 
   const select = (id: string | undefined) => {
-    setSelected(id);
+    onSelectedChange(id);
     setEditing(undefined);
   };
 
   const remove = (id: string) => {
     const d = drawings.find((x) => x.id === id);
-    setDrawings((prev) => prev.filter((x) => x.id !== id));
-    onCommit?.(editLabel('delete', d));
-    setSelected(undefined);
+    onChange(drawings.filter((x) => x.id !== id));
+    onCommit(editLabel('delete', d));
+    onSelectedChange(undefined);
     focusScene();
   };
 
@@ -285,9 +252,9 @@ export function AnnotatedScene({
         d = { id, kind: 'label', color, text: '', x: box.x, y: box.y, width: labelWidth(''), height: 40 };
         break;
       case 'image': {
-        const file = images[0];
-        if (!file) return;
-        d = { id, kind: 'image', color, path: file.path, src: file.src, alt: file.path, ...box };
+        const path = images[0];
+        if (path === undefined) return;
+        d = { id, kind: 'image', color, path, alt: path, ...box };
         break;
       }
       case 'boundary':
@@ -306,10 +273,10 @@ export function AnnotatedScene({
         d = { id, kind: 'flow', color, label: '', from: attach(a), to: attach(end) };
         break;
     }
-    setDrawings((prev) => [...prev, d]);
-    onCommit?.(`new ${KIND_LABEL[d.kind].toLowerCase()}`);
-    setTool(undefined);
-    setSelected(id);
+    onChange([...drawings, d]);
+    onCommit(`new ${KIND_LABEL[d.kind].toLowerCase()}`);
+    onToolChange(undefined);
+    onSelectedChange(id);
     setEditing(t === 'image' ? undefined : id);
     if (t === 'image') focusItem(id);
   };
@@ -338,7 +305,15 @@ export function AnnotatedScene({
     }
     const carry =
       d.kind === 'area' && !e.altKey ? carriedBy(d, drawings, boxes) : { drawings: [], nodes: [] };
-    setDrag({ kind: 'move', id: d.id, start, base: drawings, baseNodes: positions, carry, moved: false });
+    setDrag({
+      kind: 'move',
+      id: d.id,
+      start,
+      base: drawings,
+      corners: cornersOf(carry.nodes),
+      carry,
+      moved: false,
+    });
   };
 
   const startHandle = (e: PointerEvent<HTMLElement>, d: Drawing, handle: Handle) => {
@@ -378,17 +353,7 @@ export function AnnotatedScene({
           const dx = settled.x - b.x;
           const dy = settled.y - b.y;
           setGuides(settled.guides);
-          setDrawings(drag.base.map((x) => (skip.has(x.id) ? moveDrawing(x, dx, dy) : x)));
-          if (drag.carry.nodes.length > 0)
-            setPositions({
-              ...drag.baseNodes,
-              ...Object.fromEntries(
-                drag.carry.nodes.map((n) => {
-                  const at = drag.baseNodes[n] ?? [0, 0];
-                  return [n, [at[0] + dx, at[1] + dy] as Point];
-                }),
-              ),
-            });
+          moveAll(drag.base, drag.corners, skip, dx, dy);
           if (!drag.moved && (dx !== 0 || dy !== 0)) setDrag({ ...drag, moved: true });
           return;
         }
@@ -442,7 +407,7 @@ export function AnnotatedScene({
       if (drag.kind === 'create') create(drag.tool, drag.start, fromRoot(ev));
       else {
         const verb = { move: 'move', resize: 'resize', end: 'reroute', mid: 'reroute' }[drag.kind];
-        onCommit?.(
+        onCommit(
           editLabel(
             verb,
             drawings.find((x) => x.id === drag.id),
@@ -464,16 +429,17 @@ export function AnnotatedScene({
 
   const onSceneKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = savedSingleKeyShortcuts()
-      ? TOOLS.find((x) => x.key.toLowerCase() === e.key.toLowerCase())
-      : undefined;
+    const t =
+      !readOnly && savedSingleKeyShortcuts()
+        ? TOOLS.find((x) => x.key.toLowerCase() === e.key.toLowerCase())
+        : undefined;
     if (t && (t.tool !== 'image' || images.length > 0)) {
       e.preventDefault();
-      setTool((cur) => (cur === t.tool ? undefined : t.tool));
+      onToolChange(tool === t.tool ? undefined : t.tool);
       return;
     }
     if (e.key === 'Escape') {
-      if (tool) setTool(undefined);
+      if (tool) onToolChange(undefined);
       else if (selected) {
         select(undefined);
         focusScene();
@@ -504,26 +470,14 @@ export function AnnotatedScene({
       if (d.locked) return;
       if (e.altKey && 'width' in d && d.kind !== 'label') {
         update(d.id, (x) => ('width' in x ? { ...x, ...stepResize(x, dir[0], dir[1]) } : x));
-        onCommit?.(editLabel('resize', d));
+        onCommit(editLabel('resize', d));
         return;
       }
       const step = GRID * (e.shiftKey ? 5 : 1);
       const carry = d.kind === 'area' ? carriedBy(d, drawings, boxes) : { drawings: [], nodes: [] };
       const ids = new Set([d.id, ...carry.drawings]);
-      setDrawings((prev) =>
-        prev.map((x) => (ids.has(x.id) ? moveDrawing(x, dir[0] * step, dir[1] * step) : x)),
-      );
-      if (carry.nodes.length > 0)
-        setPositions((prev) => ({
-          ...prev,
-          ...Object.fromEntries(
-            carry.nodes.map((n) => {
-              const at = prev[n] ?? [0, 0];
-              return [n, [at[0] + dir[0] * step, at[1] + dir[1] * step] as Point];
-            }),
-          ),
-        }));
-      onCommit?.(editLabel('move', d));
+      moveAll(drawings, cornersOf(carry.nodes), ids, dir[0] * step, dir[1] * step);
+      onCommit(editLabel('move', d));
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -534,10 +488,10 @@ export function AnnotatedScene({
       e.preventDefault();
       select(d.id);
       setEditing(d.id);
-    } else if (e.key === ']' || e.key === '[') {
+    } else if (!readOnly && (e.key === ']' || e.key === '[')) {
       e.preventDefault();
-      setDrawings((prev) => reorder(prev, d.id, e.key === ']' ? 1 : -1));
-      onCommit?.(editLabel('reorder', d));
+      onChange(reorder(drawings, d.id, e.key === ']' ? 1 : -1));
+      onCommit(editLabel('reorder', d));
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -568,7 +522,7 @@ export function AnnotatedScene({
           return { ...x, label: text.trim() };
       }
     });
-    onCommit?.(editLabel('text', d));
+    onCommit(editLabel('text', d));
   };
 
   const ordered = paintOrder(drawings);
@@ -580,6 +534,7 @@ export function AnnotatedScene({
           <div key={d.id} className="sc-draw-slot">
             <DrawingItem
               drawing={d}
+              {...(d.kind === 'image' && { picture: pictures[d.path] })}
               nodes={boxes}
               selected={d.id === selected}
               editing={d.id === editing}
@@ -704,7 +659,7 @@ export function AnnotatedScene({
           {`${String(sel.width)} x ${String(sel.height)}`}
         </span>
       )}
-      {current && sel && !drag && editing !== current.id && (
+      {current && sel && !readOnly && !drag && editing !== current.id && (
         <div
           className="sc-draw-bar-slot"
           style={{
@@ -723,7 +678,7 @@ export function AnnotatedScene({
             canBack={canReorder(drawings, current.id, -1)}
             onChange={(patch) => {
               update(current.id, (x) => ({ ...x, ...patch }) as Drawing);
-              onCommit?.(editLabel('change', current));
+              onCommit(editLabel('change', current));
               if (patch.color) {
                 const kind = current.kind;
                 setColors((c) => ({ ...c, [kind]: patch.color }));
@@ -732,15 +687,15 @@ export function AnnotatedScene({
             onFit={() => {
               const box = fitAround(boxes.filter((b) => overlaps(b, sel)));
               if (box) update(current.id, (x) => ({ ...x, ...box }));
-              onCommit?.(editLabel('fit', current));
+              onCommit(editLabel('fit', current));
             }}
             onForward={() => {
-              setDrawings((prev) => reorder(prev, current.id, 1));
-              onCommit?.(editLabel('reorder', current));
+              onChange(reorder(drawings, current.id, 1));
+              onCommit(editLabel('reorder', current));
             }}
             onBack={() => {
-              setDrawings((prev) => reorder(prev, current.id, -1));
-              onCommit?.(editLabel('reorder', current));
+              onChange(reorder(drawings, current.id, -1));
+              onCommit(editLabel('reorder', current));
             }}
             onEdit={() => {
               setEditing(current.id);
@@ -822,7 +777,7 @@ export function AnnotatedScene({
           }, click for the default size, Enter to place it in the middle, Esc to leave.`}
         </p>
       )}
-      {!toolInfo && current && (
+      {!toolInfo && current && !readOnly && (
         <p className="hs-visually-hidden" role="status">
           {`Selected. Arrows move it${
             'width' in current && current.kind !== 'label' ? ', Alt and arrows resize it' : ''
