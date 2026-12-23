@@ -290,24 +290,6 @@ func TestCloseWriteError(t *testing.T) {
 	}
 }
 
-// TestRuns checks the open-run lookup adds, finds, and forgets runs.
-func TestRuns(t *testing.T) {
-	rs := NewRuns()
-	if _, ok := rs.Get("plant"); ok {
-		t.Fatal("an empty Runs found a run")
-	}
-	r := &Run{ID: "x", Dir: "/obs/x"}
-	rs.Add("plant", r)
-	if got, ok := rs.Get("plant"); !ok || got != r {
-		t.Fatalf("Get = %v, %v", got, ok)
-	}
-	rs.Remove("plant")
-	rs.Remove("plant")
-	if _, ok := rs.Get("plant"); ok {
-		t.Fatal("a removed run is still found")
-	}
-}
-
 // TestRecordNodeExitCountsAgainstTheBudget stops recording run.json entries
 // once the run's budget is spent.
 func TestRecordNodeExitCountsAgainstTheBudget(t *testing.T) {

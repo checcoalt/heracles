@@ -336,38 +336,3 @@ func (r *Run) writeLocked() error {
 	}
 	return nil
 }
-
-// Runs maps every running scenario to its open run, so a collector outside
-// the session (the model proxy) finds where to write. Safe for concurrent use.
-type Runs struct {
-	mu   sync.RWMutex
-	open map[string]*Run
-}
-
-// NewRuns returns an empty Runs.
-func NewRuns() *Runs {
-	return &Runs{open: map[string]*Run{}}
-}
-
-// Add records run as scenario's open run.
-func (rs *Runs) Add(scenario string, run *Run) {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	rs.open[scenario] = run
-}
-
-// Remove forgets scenario's open run; a no-op when it has none.
-func (rs *Runs) Remove(scenario string) {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	delete(rs.open, scenario)
-}
-
-// Get returns scenario's open run, and false when the scenario is not
-// running.
-func (rs *Runs) Get(scenario string) (*Run, bool) {
-	rs.mu.RLock()
-	defer rs.mu.RUnlock()
-	r, ok := rs.open[scenario]
-	return r, ok
-}

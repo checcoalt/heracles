@@ -6,12 +6,15 @@ import (
 	"maps"
 	"slices"
 	"sync"
+
+	"heracles/backend/orchestration/observer"
 )
 
-// RunningScenario is a live scenario: its session, the cancel that stops it
-// with a cause, and a channel its owner closes once the run has returned.
+// RunningScenario is a live scenario: its session, the observer run it is
+// recorded in (nil when it is not), the cancel that stops it with a cause, and a channel its owner closes once the run has returned.
 type RunningScenario[S any] struct {
 	Session S
+	Run     *observer.Run
 	Cancel  context.CancelCauseFunc
 	Done    chan struct{}
 }

@@ -186,9 +186,12 @@ def delete_runs(
     return Pruned.from_proto(conn.call(conn.control.DeleteObservedRuns, request))
 
 
-def list_runs(conn: Connection, scenario_id: str) -> list[Run]:
-    """List the runs of one scenario, or of every scenario for an empty id, newest first."""
-    request = control_pb2.ListObservedRunsRequest(scenario_id=scenario_id)
+def list_runs(conn: Connection, scenario_id: str, run_id: str = "") -> list[Run]:
+    """List the runs of one scenario, or of every scenario for an empty id, newest first.
+
+    A ``run_id`` keeps only that run.
+    """
+    request = control_pb2.ListObservedRunsRequest(scenario_id=scenario_id, run_id=run_id)
     runs = conn.call(conn.control.ListObservedRuns, request).runs
     return [Run(conn, msg.scenario_id, msg.run_id, RunInfo.from_proto(msg)) for msg in runs]
 
@@ -222,10 +225,9 @@ class Run:
         Raises:
             NotFoundError: When the backend lists no such run.
         """
-        for run in list_runs(self._conn, self.scenario_id):
-            if run.run_id == self.run_id:
-                self._info = run.info
-                return run.info
+        for run in list_runs(self._conn, self.scenario_id, self.run_id):
+            self._info = run.info
+            return run.info
         raise NotFoundError(f"run {self.run_id!r} of scenario {self.scenario_id!r} not found")
 
     def files(self, prefix: str = "") -> list[FileInfo]:

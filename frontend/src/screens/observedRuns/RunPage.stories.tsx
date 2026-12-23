@@ -48,7 +48,7 @@ export const Files: Story = at(sample('swat-stage-1', 2), 'files');
 /** The model calls of its actors: a failover after 529, a timeout, a line cut short. */
 export const ModelCalls: Story = at(sample('swat-stage-1', 1), 'model');
 
-/** Still recording: the facts refresh, Delete explains why it cannot run. */
+/** Still recording: the run and its files refresh, Delete explains why it cannot run. */
 export const Recording: Story = at(sample('swat-stage-1', 0));
 
 /** The backend stopped without closing the run. */
@@ -63,8 +63,8 @@ export const NewerFormat: Story = at(sample('modbus-basics', 1));
 /** The route names a run that is not there. */
 export const NotFound: Story = at({ ...sample('dam-testbed'), runId: '20200101T000000Z' });
 
-/** Listing the files fails; the overview still shows. */
-export const FilesFail: Story = {
-  ...at(sample('swat-stage-1', 2), 'files'),
-  args: { listFiles: () => Promise.reject(new Error('The scenario folder could not be read.')) },
+/** The first read fails: the reason, and Retry. */
+export const LoadFails: Story = {
+  ...at(sample('swat-stage-1', 2)),
+  args: { loadRun: () => Promise.reject(new Error('The scenario folder could not be read.')) },
 };

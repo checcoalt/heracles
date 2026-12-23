@@ -7,8 +7,7 @@ import type { ObservedRun } from './types';
 export interface RunOverviewProps {
   run: ObservedRun;
   scenarioName: string;
-  /** The number of files, once listed. */
-  fileCount?: number | undefined;
+  fileCount: number;
   now: Date;
 }
 
@@ -84,12 +83,7 @@ export function RunOverview({ run, scenarioName, fileCount, now }: RunOverviewPr
                 ['Closed', closed],
                 ['Duration', durationText(run, now)],
                 ['Source', <SourceFact key="src" run={run} />],
-                [
-                  'Size',
-                  fileCount === undefined
-                    ? formatBytes(run.sizeBytes)
-                    : `${formatBytes(run.sizeBytes)} in ${counted(fileCount, 'file')}`,
-                ],
+                ['Size', `${formatBytes(run.sizeBytes)} in ${counted(fileCount, 'file')}`],
                 ['Format', `Version ${String(run.formatVersion)}`],
               ]}
             />

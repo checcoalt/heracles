@@ -42,8 +42,8 @@ type ObservedRunRef struct {
 }
 
 // ListObservedRuns lists the runs of scenarioID, or of every scenario when
-// it is empty, newest first.
-func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID string) ([]ObservedRun, error) {
+// it is empty, newest first; with a runID, only the run of that id, if any.
+func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID string) 
 		if err != nil {
 			return nil, err
 		}
-		runs, err := observer.ListRuns(ctx, dir)
+		runs, err := listRuns(ctx, dir, runID)
 		if err != nil {
 			return nil, fmt.Errorf("scenario %q: %w", id, err)
 		}
@@ -72,6 +72,19 @@ func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID string) 
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Started.After(out[j].Started) })
 	return out, nil
+}
+
+// listRuns lists the runs under scenarioDir, or reads only run runID when it
+// is not empty: summing the sizes of every run costs a walk of all their files.
+func listRuns(ctx context.Context, scenarioDir, runID string) ([]observer.RunInfo, error) {
+	if runID == "" {
+		return observer.ListRuns(ctx, scenarioDir)
+	}
+	run, err := observer.ReadRun(ctx, scenarioDir, runID)
+	if errors.Is(err, observer.ErrRunNotFound) {
+		return nil, nil
+	}
+	return []observer.RunInfo{run}, err
 }
 
 // ListObservedFiles lists every file of run runID of scenarioID.
@@ -130,7 +143,7 @@ func (o *Orchestrator) DeleteObservedRuns(ctx context.Context, refs []ObservedRu
 			}
 		}
 	case !olderThan.IsZero():
-		runs, err := o.ListObservedRuns(ctx, "")
+		runs, err := o.ListObservedRuns(ctx, "", "")
 		if err != nil {
 			return nil, 0, err
 		}
@@ -162,6 +175,6 @@ func (o *Orchestrator) DeleteObservedRuns(ctx context.Context, refs []ObservedRu
 
 // inProgress reports whether runID is the run scenario is writing now.
 func (o *Orchestrator) inProgress(scenario, runID string) bool {
-	run, ok := o.runs.Get(scenario)
-	return ok && run.ID == runID
+	run := o.CurrentRun(scenario)
+	return run != nil && run.ID == runID
 }

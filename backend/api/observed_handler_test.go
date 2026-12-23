@@ -25,11 +25,11 @@ var (
 
 // TestListObservedRunsOverWire checks the runs reach the client with every
 // field, a closed run carrying its closing, source and start instant and an
-// open one none of them, and the scenario filter reaching Control trimmed.
+// open one none of them, and the filters reaching Control, the scenario trimmed.
 func TestListObservedRunsOverWire(t *testing.T) {
-	var gotID string
-	ctrl := &fakeControl{listRunsFn: func(_ context.Context, id string) ([]orchestration.ObservedRun, error) {
-		gotID = id
+	var gotID, gotRun string
+	ctrl := &fakeControl{listRunsFn: func(_ context.Context, id, run string) ([]orchestration.ObservedRun, error) {
+		gotID, gotRun = id, run
 		return []orchestration.ObservedRun{
 			{RunInfo: observer.RunInfo{Scenario: "demo", ID: "r2", Revision: "rev-2", Started: closed}, InProgress: true},
 			{RunInfo: observer.RunInfo{Scenario: "demo", ID: "r1", Revision: "rev-1", Source: &observer.Source{Tree: "t1", Commit: "c1", Clean: true}, Started: started, Closed: closed,
@@ -41,12 +41,12 @@ func TestListObservedRunsOverWire(t *testing.T) {
 	}}
 	client := newTestClient(t, ctrl)
 
-	resp, err := client.ListObservedRuns(context.Background(), connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: " demo "}))
+	resp, err := client.ListObservedRuns(context.Background(), connect.NewRequest(&heraclesv1.ListObservedRunsRequest{ScenarioId: " demo ", RunId: "r1"}))
 	if err != nil {
 		t.Fatalf("ListObservedRuns: %v", err)
 	}
-	if gotID != "demo" {
-		t.Fatalf("scenario filter = %q", gotID)
+	if gotID != "demo" || gotRun != "r1" {
+		t.Fatalf("filter = %q, %q", gotID, gotRun)
 	}
 	runs := resp.Msg.GetRuns()
 	if len(runs) != 2 || !runs[0].GetInProgress() || runs[0].GetClosed() != nil || runs[0].GetSource() != nil || runs[0].GetStart() != nil {

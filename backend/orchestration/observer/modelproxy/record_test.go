@@ -24,11 +24,8 @@ var testCaller = Caller{Scenario: "plant", Node: "attacker"}
 // fakeRuns locates one open run per scenario, from a plain map.
 type fakeRuns map[string]*observer.Run
 
-// Get returns scenario's run.
-func (f fakeRuns) Get(scenario string) (*observer.Run, bool) {
-	r, ok := f[scenario]
-	return r, ok
-}
+// of returns scenario's run.
+func (f fakeRuns) of(scenario string) *observer.Run { return f[scenario] }
 
 // newTestRecorder returns a recorder whose testCaller scenario has an open
 // run in a fresh directory, and that run's directory.
@@ -41,7 +38,7 @@ func newTestRecorder(t *testing.T) (*recorder, string) {
 // newRecorderOn returns a recorder on the fixed clock whose testCaller
 // scenario records into run.
 func newRecorderOn(run *observer.Run) *recorder {
-	return &recorder{runs: fakeRuns{testCaller.Scenario: run}, hub: NewHub(testBufferEvents), now: func() time.Time { return fixedNow }}
+	return &recorder{runOf: fakeRuns{testCaller.Scenario: run}.of, hub: NewHub(testBufferEvents), now: func() time.Time { return fixedNow }}
 }
 
 // openTestRun opens a real observer run in a fresh directory with a budget
@@ -258,7 +255,7 @@ func TestRecorderOpenErrors(t *testing.T) {
 		{name: "caller directory is read-only", runs: fakeRuns{testCaller.Scenario: {Dir: readOnly}}, want: "create body file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := &recorder{runs: tc.runs, hub: NewHub(testBufferEvents), now: time.Now}
+			rec := &recorder{runOf: tc.runs.of, hub: NewHub(testBufferEvents), now: time.Now}
 			if _, err := rec.open(t.Context(), testCaller, "p", "POST", "/"); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("open = %v, want %q", err, tc.want)
 			}

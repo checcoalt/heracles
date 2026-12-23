@@ -52,8 +52,9 @@ error.
 - **Narrow container:** columns marked `data-priority="low"` leave below 40em, `medium` below 28em;
   the name, status and actions always stay. Under compact windows, screens swap the table for a list.
 - **Long content:** identifiers wrap or truncate in the middle; numbers never wrap.
-- **Large sets:** over about 100 rows, paginate or virtualize; the header stays and the row count
-  is announced.
+- **Large sets:** a table without selection draws the first 100 rows, sorted over all of them, and a
+  Show more row adds 100 at a time; the count above is of every row. A table with selection draws
+  them all.
 
 ## Rules
 

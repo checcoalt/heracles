@@ -64,7 +64,6 @@ type Orchestrator struct {
 	// runs holds the observer run each running scenario writes into, and
 	// capturer is the port its link captures open through (nil captures
 	// nothing).
-	runs     *observer.Runs
 	capturer capture.Opener
 	// provenance identifies the sources each deploy snapshotted, for its run
 	// to record; nil records none.
@@ -148,7 +147,6 @@ func New(cfg *config.AppConfig, configPath string, a Adapters, coord *sources.Co
 		resolver:  a.Resolver,
 		capturer:  a.Capturer,
 		registry:  registry.New[*session.Session](),
-		runs:      observer.NewRuns(),
 		logger:    logging.WithComponent(logger, "orchestration"),
 	}
 	if cfg.Observer.ModelProxy.Enabled {
@@ -172,11 +170,14 @@ func (o *Orchestrator) UseSourceProvenance(p SourceProvenance) {
 	o.provenance = p
 }
 
-// ObserverRuns returns the open observer run of every running scenario, for
-// the composition root to hand to the collectors that live outside a
-// session (the model proxy).
-func (o *Orchestrator) ObserverRuns() *observer.Runs {
-	return o.runs
+// CurrentRun returns the observer run scenario id is being recorded in, nil
+// when it is not running or not recorded. The model proxy, which lives outside
+// the session, finds there where to write.
+func (o *Orchestrator) CurrentRun(id string) *observer.Run {
+	if rs := o.registry.Get(id); rs != nil {
+		return rs.Run
+	}
+	return nil
 }
 
 // ActorIdentities returns the registry of actor identity tokens, for the
@@ -586,7 +587,7 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	}
 	sess := session.New(o.sessionConfig(ctx, id, dir, pkiDir, sc, snap, run, wifiMgr, hwMgr))
 	runCtx, cancel := context.WithCancelCause(context.Background())
-	rs := &registry.RunningScenario[*session.Session]{Session: sess, Cancel: cancel, Done: make(chan struct{})}
+	rs := &registry.RunningScenario[*session.Session]{Session: sess, Run: run, Cancel: cancel, Done: make(chan struct{})}
 	// Under the source lock nothing else registers id since the check above
 	if !o.registry.Add(id, rs) {
 		panic(fmt.Sprintf("orchestration: scenario %q registered twice under its source lock", id))
@@ -596,12 +597,11 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	// Subscribe before the first event, so the deploy stream misses none
 	deployEvents := eventsUntil(ctx, sess, sess.StartupDone())
 	if run != nil {
-		o.runs.Add(id, run)
 		sess.Emit(EventInfo, "observing run "+run.ID)
 	} else {
 		sess.Emit(EventInfo, "not recording this run")
 	}
-	go o.runUntilTeardown(runCtx, id, dir, rs, run, snap)
+	go o.runUntilTeardown(runCtx, id, dir, rs, snap)
 	return NewProgress(deployEvents, func() error { return startupFailure(sess) }), nil
 }
 
@@ -733,7 +733,7 @@ func (o *Orchestrator) sessionConfig(ctx context.Context, id, dir, pkiDir string
 // runUntilTeardown runs the session until it ends, then records a deploy
 // that failed in dir, closes its run and frees every claim before the
 // registry admits a redeploy of id.
-func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, rs *registry.RunningScenario[*session.Session], run *observer.Run, snap *storage.Snapshot) {
+func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, rs *registry.RunningScenario[*session.Session], snap *storage.Snapshot) {
 	// The session publishes its own failure as an event
 	runErr := rs.Session.Run(runCtx)
 
@@ -744,11 +744,10 @@ func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, 
 	if errors.As(runErr, &startup) && context.Cause(runCtx) == nil {
 		o.recordDeployFailure(ctx, id, dir, rs.Session.Failure())
 	}
-	if run != nil {
+	if run := rs.Run; run != nil {
 		if err := run.Close(ctx, closeReason(runCtx), time.Now()); err != nil {
 			o.logger.Warn("cannot close observer run", "scenario_id", id, "run_id", run.ID, "error", err)
 		}
-		o.runs.Remove(id)
 	}
 	o.releaseClaims(id)
 	if err := snap.Remove(ctx); err != nil {
@@ -841,8 +840,8 @@ func (o *Orchestrator) Status(ctx context.Context, id string) (Status, error) {
 	}
 	st := rs.Session.Status(ctx)
 	st.Failure = failure
-	if run, ok := o.runs.Get(id); ok {
-		st.RunID = run.ID
+	if rs.Run != nil {
+		st.RunID = rs.Run.ID
 	}
 	return st, nil
 }

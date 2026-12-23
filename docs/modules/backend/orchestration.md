@@ -17,7 +17,7 @@ classDiagram
         +Destroy(ctx, id) Progress
         +Status(ctx, id) Status
         +Events(ctx, id) Event stream
-        +ListObservedRuns(ctx, id) ObservedRun[]
+        +ListObservedRuns(ctx, id, run) ObservedRun[]
         +DownloadDeployLog(ctx, id) reader
         +PutConfig(ctx, updates, lists, removals) AppConfig
     }
@@ -25,7 +25,6 @@ classDiagram
         -cfg AppConfig
         -savedCfg AppConfig
         -registry Registry
-        -runs Runs
         -sources Coordinator
         -hostClaims medium Claims
         -devClaims DeviceClaims
@@ -50,6 +49,7 @@ classDiagram
     }
     class RunningScenario {
         +Session
+        +Run
         +Cancel
         +Done
     }
@@ -171,7 +171,7 @@ The reason is the text already published as the session's error event and writte
 
 ### Observer runs and configuration
 
-`ListObservedRuns` lists the runs of one scenario, or of every scenario, newest first, and marks the one a running scenario still writes. `DownloadObservedFile` opens one file of a run and `DownloadObservedRun` the whole run as a gzip-compressed tar (`observer.ArchiveRun`), a snapshot when the run is in progress; both readers close when the request's context ends. `DeleteObservedRuns` refuses the whole request when a named run is in progress; without names, it deletes the runs older than a given time that are not in progress. `PutConfig` applies the edits to a copy of the saved configuration, validates it, and saves it to `config.toml`. The running process keeps its boot configuration until restart.
+`ListObservedRuns` lists the runs of one scenario, or of every scenario, newest first, and marks the one a running scenario still writes. With a run id it reads only that run, without walking the files of the others. `DownloadObservedFile` opens one file of a run and `DownloadObservedRun` the whole run as a gzip-compressed tar (`observer.ArchiveRun`), a snapshot when the run is in progress; both readers close when the request's context ends. `DeleteObservedRuns` refuses the whole request when a named run is in progress; without names, it deletes the runs older than a given time that are not in progress. `PutConfig` applies the edits to a copy of the saved configuration, validates it, and saves it to `config.toml`. The running process keeps its boot configuration until restart.
 
 ## Boundaries
 

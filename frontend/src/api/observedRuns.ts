@@ -7,6 +7,7 @@ import type {
   ObservedFile,
   ObservedRun,
   RunRef,
+  RunWithFiles,
 } from '../screens/observedRuns/types';
 import { controlClient } from './client';
 import { collect, saveBlob } from './download';
@@ -75,14 +76,6 @@ export function actorsOf(files: readonly ObservedFile[]): string[] {
   return files.flatMap((f) => EXCHANGES.exec(f.path)?.[1] ?? []).sort();
 }
 
-/** Lists a run's files. */
-function listFiles(ref: RunRef): Promise<ObservedFile[]> {
-  return call(async () => {
-    const { files } = await controlClient.listObservedFiles(ref);
-    return files.map((f) => ({ path: f.path, sizeBytes: Number(f.sizeBytes) }));
-  });
-}
-
 /** One file of a run, whole. */
 function fileBlob(ref: RunRef, path: string): Promise<Blob> {
   return call(() => collect(controlClient.downloadObservedFile({ ...ref, path })));
@@ -99,15 +92,15 @@ export const observedRunsApi = {
   /** Lists every scenario's runs. */
   load: (): Promise<ObservedRun[]> =>
     call(async () => (await controlClient.listObservedRuns({})).runs.map(runFromWire)),
-  /** One run with its actors, or undefined when its scenario has no such run. */
-  loadRun: (ref: RunRef): Promise<ObservedRun | undefined> =>
+  /** One run with its files and the actors they name, or null when its scenario has no such run. */
+  loadRun: (ref: RunRef): Promise<RunWithFiles | null> =>
     call(async () => {
-      const { runs } = await controlClient.listObservedRuns({ scenarioId: ref.scenarioId });
-      const wire = runs.find((r) => r.runId === ref.runId);
-      if (!wire) return undefined;
-      return { ...runFromWire(wire), actors: actorsOf(await listFiles(ref)) };
+      const [wire] = (await controlClient.listObservedRuns(ref)).runs;
+      if (!wire) return null;
+      const { files: listed } = await controlClient.listObservedFiles(ref);
+      const files = listed.map((f) => ({ path: f.path, sizeBytes: Number(f.sizeBytes) }));
+      return { run: { ...runFromWire(wire), actors: actorsOf(files) }, files };
     }),
-  listFiles,
   /** One file as text, such as an actor's exchanges.jsonl. */
   readText: async (ref: RunRef, path: string): Promise<string> => (await fileBlob(ref, path)).text(),
   /** Saves one file under its own name. */

@@ -142,6 +142,8 @@ class FakeControl(control_pb2_grpc.ControlServiceServicer):
         self, request: pb.ListObservedRunsRequest, context: Ctx
     ) -> pb.ListObservedRunsResponse:
         """List the fixture run, in progress while the scenario runs."""
+        if request.run_id not in ("", self.run_id):
+            return pb.ListObservedRunsResponse()
         run = pb.ObservedRun(
             scenario_id="demo",
             run_id=self.run_id,

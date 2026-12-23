@@ -70,7 +70,7 @@ func TestOperationsRefuseAnEndedContext(t *testing.T) {
 		{"Build", func() error { _, err := o.Build(ctx, "demo", rev); return err }},
 		{"Deploy", func() error { _, err := o.Deploy(ctx, "demo", rev, true); return err }},
 		{"DownloadDeployLog", func() error { _, err := o.DownloadDeployLog(ctx, "demo"); return err }},
-		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, ""); return err }},
+		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, "", ""); return err }},
 		{"ListObservedFiles", func() error { _, err := o.ListObservedFiles(ctx, "demo", "r1"); return err }},
 		{"DownloadObservedFile", func() error { _, err := o.DownloadObservedFile(ctx, "demo", "r1", "run.json"); return err }},
 		{"DownloadObservedRun", func() error { _, err := o.DownloadObservedRun(ctx, "demo", "r1"); return err }},
@@ -104,7 +104,7 @@ func TestOperationsRefuseAnInvalidScenarioID(t *testing.T) {
 		{"Build", func() error { _, err := o.Build(ctx, bad, "rev"); return err }},
 		{"Deploy", func() error { _, err := o.Deploy(ctx, bad, "rev", false); return err }},
 		{"DownloadDeployLog", func() error { _, err := o.DownloadDeployLog(ctx, bad); return err }},
-		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, bad); return err }},
+		{"ListObservedRuns", func() error { _, err := o.ListObservedRuns(ctx, bad, ""); return err }},
 		{"ListObservedFiles", func() error { _, err := o.ListObservedFiles(ctx, bad, "r1"); return err }},
 		{"DownloadObservedFile", func() error { _, err := o.DownloadObservedFile(ctx, bad, "r1", "run.json"); return err }},
 		{"DownloadObservedRun", func() error { _, err := o.DownloadObservedRun(ctx, bad, "r1"); return err }},
@@ -142,7 +142,7 @@ func TestListingsFailOnAnUnreadableScenariosRoot(t *testing.T) {
 	if _, err := o.List(ctx); err == nil {
 		t.Error("List = nil error, want the listing failure")
 	}
-	if _, err := o.ListObservedRuns(ctx, ""); err == nil {
+	if _, err := o.ListObservedRuns(ctx, "", ""); err == nil {
 		t.Error("ListObservedRuns = nil error, want the listing failure")
 	}
 	if _, _, err := o.DeleteObservedRuns(ctx, nil, time.Now()); err == nil {

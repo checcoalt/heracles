@@ -44,8 +44,8 @@ func (o *Orchestrator) WatchModelExchanges(ctx context.Context, scenarioID, node
 	if o.exchanges == nil {
 		return ErrModelProxyDisabled
 	}
-	run, ok := o.runs.Get(scenarioID)
-	if !ok {
+	run := o.CurrentRun(scenarioID)
+	if run == nil {
 		return fmt.Errorf("scenario %q: %w", scenarioID, ErrNotRunning)
 	}
 	// Only a node holding an identity token reaches the proxy

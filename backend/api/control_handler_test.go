@@ -74,7 +74,7 @@ type fakeControl struct {
 	downloadLogFn     func(context.Context, string) (io.ReadCloser, error)
 	// listRunsFn, listFilesFn, downloadFileFn and deleteRunsFn script the
 	// observer-run methods.
-	listRunsFn     func(context.Context, string) ([]orchestration.ObservedRun, error)
+	listRunsFn     func(context.Context, string, string) ([]orchestration.ObservedRun, error)
 	listFilesFn    func(context.Context, string, string) ([]orchestration.ObservedFile, error)
 	downloadFileFn func(context.Context, string, string, string) (io.ReadCloser, error)
 	// downloadRunFn scripts DownloadObservedRun.
@@ -293,9 +293,9 @@ func (f *fakeControl) DownloadDeployLog(ctx context.Context, id string) (io.Read
 }
 
 // ListObservedRuns runs listRunsFn, or lists nothing.
-func (f *fakeControl) ListObservedRuns(ctx context.Context, id string) ([]orchestration.ObservedRun, error) {
+func (f *fakeControl) ListObservedRuns(ctx context.Context, id, run string) ([]orchestration.ObservedRun, error) {
 	if f.listRunsFn != nil {
-		return f.listRunsFn(ctx, id)
+		return f.listRunsFn(ctx, id, run)
 	}
 	return nil, nil
 }

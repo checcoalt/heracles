@@ -954,6 +954,9 @@ message ListObservedRunsRequest {
   // scenario_id is the scenario whose runs to list; empty lists every
   // scenario's.
   string scenario_id = 1;
+  // run_id keeps only the run of that id; empty keeps them all. A run that
+  // does not exist leaves the list empty.
+  string run_id = 2;
 }
 
 // ListObservedRunsResponse carries the runs, newest first.

@@ -732,10 +732,12 @@ class PruneDockerResponse(_message.Message):
     def __init__(self, space_reclaimed_bytes: _Optional[int] = ..., deleted: _Optional[int] = ...) -> None: ...
 
 class ListObservedRunsRequest(_message.Message):
-    __slots__ = ("scenario_id",)
+    __slots__ = ("scenario_id", "run_id")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
-    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
+    run_id: str
+    def __init__(self, scenario_id: _Optional[str] = ..., run_id: _Optional[str] = ...) -> None: ...
 
 class ListObservedRunsResponse(_message.Message):
     __slots__ = ("runs",)

@@ -302,7 +302,12 @@ const ANSWERS: Record<string, Stub> = {
   },
   'ManagementService/ListVMImages': VM_LIBRARY,
   'ManagementService/DeleteVMImage': {},
-  'ControlService/ListObservedRuns': { runs: RUNS },
+  'ControlService/ListObservedRuns': {
+    fromBody: (body) => {
+      const { runId } = body as { runId?: string };
+      return { runs: RUNS.filter((r) => !runId || r.runId === runId) };
+    },
+  },
   'ControlService/ListObservedFiles': {
     files: [
       { path: 'run.json', sizeBytes: '512' },

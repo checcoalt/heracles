@@ -1,7 +1,7 @@
 /** Sample runs, files and model calls, used until the page is wired to the API. */
 import { pretend } from '../../api/pretend';
 import type { DownloadRun } from './downloads';
-import type { DeleteResult, ObservedFile, ObservedRun, RunRef, ScenarioRef } from './types';
+import type { DeleteResult, ObservedFile, ObservedRun, RunRef, RunWithFiles, ScenarioRef } from './types';
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -237,14 +237,10 @@ export function sampleRunCalls(runs: readonly ObservedRun[] = SAMPLE_RUNS) {
     },
     downloadRun: ((ref, onProgress, signal) =>
       pretendDownload(sampleRunOf(ref)?.sizeBytes ?? 1)(ref, onProgress, signal)) satisfies DownloadRun,
-    loadRun: async (ref: RunRef) => {
+    loadRun: async (ref: RunRef): Promise<RunWithFiles | null> => {
       await pretend(300);
-      return sampleRunOf(ref);
-    },
-    listFiles: async (ref: RunRef): Promise<readonly ObservedFile[]> => {
-      await pretend(400);
       const run = sampleRunOf(ref);
-      return run ? sampleFiles(run) : [];
+      return run ? { run, files: sampleFiles(run) } : null;
     },
     readText: async (ref: RunRef, path: string) => {
       await pretend(400);

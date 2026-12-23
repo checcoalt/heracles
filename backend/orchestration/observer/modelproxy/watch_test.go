@@ -27,8 +27,7 @@ const waitTimeout = 5 * time.Second
 
 // watchRun is the open run of a test recorder.
 func watchRun(rec *recorder) *observer.Run {
-	run, _ := rec.runs.Get(testCaller.Scenario)
-	return run
+	return rec.runOf(testCaller.Scenario)
 }
 
 // liveWatch is a Watch running in the background, collecting its events.

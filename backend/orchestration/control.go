@@ -140,8 +140,8 @@ type Control interface {
 	// latest build or deploy, kept until the next one.
 	DownloadDeployLog(ctx context.Context, scenarioID string) (io.ReadCloser, error)
 	// ListObservedRuns lists the observer runs of scenarioID, or of every
-	// scenario when it is empty, newest first.
-	ListObservedRuns(ctx context.Context, scenarioID string) ([]ObservedRun, error)
+	// scenario when it is empty, newest first; with a runID, only that run.
+	ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error)
 	// ListObservedFiles lists every file of one observer run.
 	ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]ObservedFile, error)
 	// DownloadObservedFile opens one file ListObservedFiles listed.

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/registry` records which scenarios are running, keyed by scenario id. It belongs to the orchestration layer and is a leaf: it imports only the Go standard library, does no I/O, starts no goroutine and does not log. Its only caller is the orchestrator (`backend/orchestration/orchestrator.go`), which registers a scenario when its session starts, looks it up to stop or address it, and removes it once the teardown is over. The registry is generic over the session type, so it knows nothing about sessions themselves.
+`backend/orchestration/registry` records which scenarios are running, keyed by scenario id. It belongs to the orchestration layer: beside the Go standard library it imports only [`observer`](observer.md), for the run an entry names. It does no I/O, starts no goroutine and does not log. Its only caller is the orchestrator (`backend/orchestration/orchestrator.go`), which registers a scenario when its session starts, looks it up to stop or address it, and removes it once the teardown is over. The registry is generic over the session type, so it knows nothing about sessions themselves.
 
 ## Data model
 
@@ -19,6 +19,7 @@ classDiagram
     }
     class RunningScenario~S~ {
         +Session S
+        +Run observer.Run
         +Cancel CancelCauseFunc
         +Done channel
     }
@@ -28,7 +29,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Registry[S]` | Mutex-guarded map from scenario id to its running entry; at most one entry per id. |
-| `RunningScenario[S]` | One live scenario: its session, the `context.CancelCauseFunc` that stops it, and a `Done` channel its owner closes once the run has returned. |
+| `RunningScenario[S]` | One live scenario: its session, the observer run it is recorded in (nil when it is not), the `context.CancelCauseFunc` that stops it, and a `Done` channel its owner closes once the run has returned. |
 
 The registry stores the entry pointer as given: it never calls `Cancel` and never closes `Done`. Both belong to the orchestrator.
 

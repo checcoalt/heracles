@@ -132,8 +132,8 @@ func TestDeployOpensRunAndDestroyClosesIt(t *testing.T) {
 	if r := readRun(t, root, id); r.Scenario != "demo" || r.Revision != rev || r.Closed != nil {
 		t.Fatalf("open run = %+v, want demo at %s, not closed", r, rev)
 	}
-	if run, ok := o.ObserverRuns().Get("demo"); !ok || run.ID != id {
-		t.Fatalf("ObserverRuns().Get = %v, %v", run, ok)
+	if run := o.CurrentRun("demo"); run == nil || run.ID != id {
+		t.Fatalf("CurrentRun = %v, want %s", run, id)
 	}
 
 	if err := destroy(context.Background(), o); err != nil {
@@ -142,7 +142,7 @@ func TestDeployOpensRunAndDestroyClosesIt(t *testing.T) {
 	if r := waitClosed(t, root, id); r.Closed.Reason != observer.CloseDestroy {
 		t.Fatalf("reason = %q, want destroy", r.Closed.Reason)
 	}
-	if _, ok := o.ObserverRuns().Get("demo"); ok {
+	if o.CurrentRun("demo") != nil {
 		t.Fatal("the closed run is still open")
 	}
 }
@@ -161,7 +161,7 @@ func TestDeployWithoutRecordOpensNoRun(t *testing.T) {
 	if err != nil || st.RunID != "" {
 		t.Fatalf("Status() = %+v, %v; want no run id", st, err)
 	}
-	if _, ok := o.ObserverRuns().Get("demo"); ok {
+	if o.CurrentRun("demo") != nil {
 		t.Fatal("an unrecorded deploy registered an observer run")
 	}
 	if err := destroy(context.Background(), o); err != nil {
@@ -674,7 +674,7 @@ func TestObservedRunsLifecycle(t *testing.T) {
 	ctx := context.Background()
 	first := deployedRunID(t, o)
 
-	runs, err := o.ListObservedRuns(ctx, "")
+	runs, err := o.ListObservedRuns(ctx, "", "")
 	if err != nil || len(runs) != 1 || runs[0].ID != first || !runs[0].InProgress || runs[0].Scenario != "demo" {
 		t.Fatalf("ListObservedRuns = %+v, %v", runs, err)
 	}
@@ -726,14 +726,14 @@ func TestObservedRunsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitClosed(t, root, first)
-	if runs, _ := o.ListObservedRuns(ctx, "demo"); len(runs) != 1 || runs[0].InProgress || runs[0].CloseReason != observer.CloseDestroy {
+	if runs, _ := o.ListObservedRuns(ctx, "demo", ""); len(runs) != 1 || runs[0].InProgress || runs[0].CloseReason != observer.CloseDestroy {
 		t.Fatalf("closed run = %+v", runs)
 	}
 	deleted, freed, err := o.DeleteObservedRuns(ctx, ref, time.Time{})
 	if err != nil || len(deleted) != 1 || freed <= 0 {
 		t.Fatalf("delete by name = %v, %d, %v", deleted, freed, err)
 	}
-	if runs, _ := o.ListObservedRuns(ctx, "demo"); len(runs) != 0 {
+	if runs, _ := o.ListObservedRuns(ctx, "demo", ""); len(runs) != 0 {
 		t.Fatalf("runs after delete = %+v", runs)
 	}
 }
@@ -760,7 +760,12 @@ func TestDeleteObservedRunsByAge(t *testing.T) {
 	if err != nil || len(deleted) != 1 || deleted[0].RunID != old.ID {
 		t.Fatalf("bulk delete = %v, %v; want only %s", deleted, err, old.ID)
 	}
-	if runs, _ := o.ListObservedRuns(ctx, "demo"); len(runs) != 1 || runs[0].ID != recent.ID {
+	for run, want := range map[string]int{recent.ID: 1, old.ID: 0, "../" + recent.ID: 0} {
+		if runs, err := o.ListObservedRuns(ctx, "demo", run); err != nil || len(runs) != want || want == 1 && runs[0].ID != run {
+			t.Fatalf("run %q alone = %+v, %v; want %d", run, runs, err, want)
+		}
+	}
+	if runs, _ := o.ListObservedRuns(ctx, "demo", ""); len(runs) != 1 || runs[0].ID != recent.ID {
 		t.Fatalf("remaining = %+v", runs)
 	}
 	if _, _, err := o.DeleteObservedRuns(ctx, nil, time.Time{}); !errors.Is(err, ErrNothingToDelete) {
@@ -769,7 +774,7 @@ func TestDeleteObservedRunsByAge(t *testing.T) {
 	if _, _, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: "demo", RunID: "nope"}}, time.Time{}); !errors.Is(err, ErrObservedRunNotFound) {
 		t.Fatalf("deleting a missing run = %v", err)
 	}
-	if _, err := o.ListObservedRuns(ctx, "../bad"); err == nil {
+	if _, err := o.ListObservedRuns(ctx, "../bad", ""); err == nil {
 		t.Fatal("an invalid scenario id was accepted")
 	}
 }

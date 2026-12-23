@@ -163,7 +163,7 @@ func TestWatchModelExchangesFollowsTheProxy(t *testing.T) {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	token := waitForActorToken(t, dep)
-	p, err := modelproxy.New(modelproxy.Config{AllowedPaths: []string{"/chat/completions"}, FailoverErrors: 1, MaxRequestBytes: 1 << 10}, o.ActorIdentities(), o.ModelExchanges(), o.ObserverRuns(), slog.New(slog.DiscardHandler))
+	p, err := modelproxy.New(modelproxy.Config{AllowedPaths: []string{"/chat/completions"}, FailoverErrors: 1, MaxRequestBytes: 1 << 10}, o.ActorIdentities(), o.ModelExchanges(), o.CurrentRun, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,11 +35,6 @@ classDiagram
         -write(rec)
         -close()
     }
-    class Runs {
-        +Add(scenario, run)
-        +Remove(scenario)
-        +Get(scenario) Run
-    }
     class Captures {
         +Start(ctx, targets)
         +StopTargets(targets)
@@ -56,7 +51,6 @@ classDiagram
     class Sampler {
         +Stop()
     }
-    Runs o-- Run
     Captures --> Run
     LogFollowers --> Run
     MediaRecorder --> Run
@@ -72,7 +66,6 @@ classDiagram
 | :--- | :--- |
 | `Run` | One execution: its timestamp id, its directory, the byte budget every collector draws from, and `run.json`, rewritten whole on every change. |
 | `Limits` | The run's chunk size and total byte budget. |
-| `Runs` | The open run of every running scenario, safe for concurrent use. |
 | `chunkWriter` | One append-only stream written as numbered chunk files, each begun with the stream's header; records are written whole. |
 | `Captures` | The packet captures of a run: one pcap stream per link endpoint, fed by one source, or by two for a conditioned endpoint. |
 | `LogFollowers` | One live copy of each node's container log. |
@@ -107,8 +100,8 @@ sequenceDiagram
     participant S as orchestration/session
     participant C as collectors
     O->>R: Open(scenarioDir, scenario, revision, source, now, limits)
-    O->>O: Runs.Add(scenario, run)
     O->>S: session built with the run
+    O->>O: register the scenario with its run
     S->>C: NewCaptures, NewLogFollowers, NewMediaRecorder
     S->>C: Captures.Start, StartSignalSampler, Follow
     C->>R: chunks, each reserved against the budget
@@ -116,7 +109,7 @@ sequenceDiagram
     S->>R: CollectFiles at teardown
     S->>C: stop and close every collector
     O->>R: Close(reason, now)
-    O->>O: Runs.Remove(scenario)
+    O->>O: forget the scenario
 ```
 
 `Open` claims the first free id under `observed/`: the UTC second of the deploy, with `-2`, `-3`, ... for a deploy within the same second, using `os.Mkdir` as the atomic check. Only an orderly teardown writes a closing, with the reason `destroy`, `shutdown` or `failed`, so a run without one was cut short by a crash. Only the first `Close` counts: it writes the closing and closes `Done`, which ends the model proxy's live watchers of the run; a later `Close` changes nothing and returns nil.

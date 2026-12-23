@@ -1,20 +1,15 @@
 import { useState } from 'react';
-import { Accordion, Button, EmptyState, Identifier, Skeleton } from '../../components';
+import { Accordion, Button, EmptyState, Identifier } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { DownloadIcon, FailIcon } from '../../icons';
 import { counted, fileGroups, type FileGroup } from './runs';
 import type { ObservedFile } from './types';
-import { LoadFailedNotice } from '../../features/loading/LoadFailed';
 
 /** How many files a group shows before Show more. */
 const PAGE = 20;
 
 export interface RunFilesProps {
-  /** The run's files; undefined while they load. */
-  files: readonly ObservedFile[] | undefined;
-  /** Why the listing failed, if it did. */
-  error?: string | undefined;
-  onRetry: () => void;
+  files: readonly ObservedFile[];
   onDownload: (path: string) => void;
 }
 
@@ -57,19 +52,7 @@ function GroupFiles({ group, onDownload }: { group: FileGroup; onDownload: (path
 }
 
 /** The run's files by kind of data, each kind a section with its count and size. */
-export function RunFiles({ files, error, onRetry, onDownload }: RunFilesProps) {
-  if (error) {
-    return <LoadFailedNotice what="the files" reason={error} onRetry={onRetry} />;
-  }
-  if (files === undefined) {
-    return (
-      <div className="sc-runs-panel" aria-busy="true" aria-label="Loading the files">
-        <Skeleton width={0.7} />
-        <Skeleton width={0.55} />
-        <Skeleton width={0.62} />
-      </div>
-    );
-  }
+export function RunFiles({ files, onDownload }: RunFilesProps) {
   if (files.length === 0) return <EmptyState icon={FailIcon} compact title="This run has no files" />;
   const groups = fileGroups(files);
   const bytes = files.reduce((s, f) => s + f.sizeBytes, 0);

@@ -70,9 +70,8 @@ describe('RunPage', { timeout: 60_000 }, () => {
 
   it('offers the download instead of listing an exchanges.jsonl too large for the browser', async () => {
     const readText = vi.fn(() => Promise.resolve(''));
-    const listFiles = () =>
-      Promise.resolve([{ path: 'model/attacker/exchanges.jsonl', sizeBytes: 64 * 1024 * 1024 }]);
-    renderRun(swat, { listFiles, readText }, 'model');
+    const files = [{ path: 'model/attacker/exchanges.jsonl', sizeBytes: 64 * 1024 * 1024 }];
+    renderRun(swat, { loadRun: () => Promise.resolve({ run: swat, files }), readText }, 'model');
     expect(await screen.findByText('The calls of attacker are too many to list here.')).toBeTruthy();
     expect(screen.getByText(/Its exchanges.jsonl is 64(\.0)? MiB/)).toBeTruthy();
     expect(readText).not.toHaveBeenCalled();
@@ -88,6 +87,47 @@ describe('RunPage', { timeout: 60_000 }, () => {
     expect(screen.getByText('1 line of exchanges.jsonl could not be read.')).toBeTruthy();
     await userEvent.click(screen.getByRole('radio', { name: 'defender' }));
     expect(await screen.findByRole('table', { name: 'Model calls of defender' })).toBeTruthy();
+  });
+
+  it('follows a recording run: its files, and the calls of an actor whose index grew', async () => {
+    const index = (calls: number) => ({ path: 'model/attacker/exchanges.jsonl', sizeBytes: calls * 300 });
+    const line = (i: number) => JSON.stringify({ id: `c${String(i)}`, started: swat.started, status: 200 });
+    const recording: ObservedRun = { ...swat, inProgress: true, actors: ['attacker'] };
+    let calls = 1;
+    const loadRun = vi.fn(() =>
+      Promise.resolve({
+        run: recording,
+        files: [
+          index(calls),
+          ...Array.from({ length: calls }, (_, i) => ({ path: `f${String(i)}`, sizeBytes: 1 })),
+        ],
+      }),
+    );
+    const readText = vi.fn(() =>
+      Promise.resolve(Array.from({ length: calls }, (_, i) => line(i)).join('\n')),
+    );
+    renderRun(recording, { loadRun, readText, pollMs: 50 }, 'model');
+    expect(await screen.findByText('1 call')).toBeTruthy();
+    await waitFor(() => {
+      expect(loadRun.mock.calls.length).toBeGreaterThan(2);
+    });
+    // Nothing new: the index is not read again.
+    expect(readText).toHaveBeenCalledOnce();
+    calls = 3;
+    expect(await screen.findByText('3 calls')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Files/ }).textContent).toContain('4');
+    expect(readText).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the failure of one actor to itself', async () => {
+    const { readText: sample } = sampleRunCalls();
+    const readText: RunPageProps['readText'] = (ref, path) =>
+      path.includes('attacker') ? Promise.reject(new Error('unreadable disk')) : sample(ref, path);
+    renderRun(swat, { readText }, 'model');
+    expect(await screen.findByText('unreadable disk')).toBeTruthy();
+    await userEvent.click(screen.getByRole('radio', { name: 'defender' }));
+    expect(await screen.findByRole('table', { name: 'Model calls of defender' })).toBeTruthy();
+    expect(screen.queryByText('unreadable disk')).toBeNull();
   });
 
   it('opens a run of a newer format on its files', async () => {

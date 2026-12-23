@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Breadcrumb,
@@ -22,23 +22,22 @@ import { counted, startedText } from './runs';
 import {
   KNOWN_FORMAT,
   type DeleteResult,
-  type ObservedFile,
   type ObservedRun,
   type RunRef,
+  type RunWithFiles,
   type ScenarioRef,
 } from './types';
 import './ObservedRunsPage.css';
 import { errorMessage } from '../../format/errorMessage';
-import { LoadFailed } from '../../features/loading/LoadFailed';
+import { useResource } from '../../hooks/useResource';
+import { LoadFailed, StaleNotice } from '../../features/loading/LoadFailed';
 
 export interface RunPageProps {
   /** The run to show; read from the route when left out. */
   scenarioId?: string;
   runId?: string;
-  /** Reads the run's facts (ListObservedRuns for its scenario); undefined when it does not exist. */
-  loadRun: (ref: RunRef) => Promise<ObservedRun | undefined>;
-  /** Lists the run's files (ListObservedFiles). */
-  listFiles: (ref: RunRef) => Promise<readonly ObservedFile[]>;
+  /** Reads the run and its files (ListObservedRuns, ListObservedFiles); null when it does not exist. */
+  loadRun: (ref: RunRef) => Promise<RunWithFiles | null>;
   /** Reads one file as text (DownloadObservedFile), for exchanges.jsonl. */
   readText: (ref: RunRef, path: string) => Promise<string>;
   /** Saves one file (DownloadObservedFile). */
@@ -47,7 +46,7 @@ export interface RunPageProps {
   downloadRun: DownloadRun;
   deleteRuns: (refs: readonly RunRef[]) => Promise<DeleteResult>;
   scenarios: readonly ScenarioRef[];
-  /** How often the facts refresh while the run is recording. */
+  /** How often the run and its files refresh while the run is recording. */
   pollMs?: number;
 }
 
@@ -61,92 +60,23 @@ export function RunPage(props: RunPageProps) {
   const params = useParams();
   const scenarioId = props.scenarioId ?? params.scenario ?? '';
   const runId = props.runId ?? params.run ?? '';
-  const {
-    loadRun,
-    listFiles,
-    readText,
-    downloadFile,
-    downloadRun,
-    deleteRuns,
-    scenarios,
-    pollMs = 5000,
-  } = props;
+  const { loadRun, readText, downloadFile, downloadRun, deleteRuns, scenarios, pollMs = 5000 } = props;
   const ref = useMemo(() => ({ scenarioId, runId }), [scenarioId, runId]);
   const toast = useToast();
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const [run, setRun] = useState<ObservedRun | null | undefined>(null);
-  const [failure, setFailure] = useState('');
-  const [files, setFiles] = useState<readonly ObservedFile[]>();
-  const [filesError, setFilesError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const { downloads, start, cancel } = useRunDownloads(downloadRun);
   const now = new Date();
   const scenarioName = scenarios.find((s) => s.id === scenarioId)?.name ?? scenarioId;
 
-  const read = useCallback(async () => {
-    try {
-      const next = await loadRun(ref);
-      setRun(next);
-      setFailure('');
-    } catch (e) {
-      setFailure(errorMessage(e));
-    }
-  }, [loadRun, ref]);
-
-  const fetchFiles = useCallback(() => listFiles(ref), [listFiles, ref]);
-
-  const readFiles = useCallback(async () => {
-    try {
-      setFiles(await fetchFiles());
-      setFilesError('');
-    } catch (e) {
-      setFilesError(errorMessage(e));
-    }
-  }, [fetchFiles]);
-
-  /** Lists the files again after a failure, showing the loading state meanwhile. */
-  const retryFiles = () => {
-    setFilesError('');
-    setFiles(undefined);
-    void readFiles();
-  };
-
-  // The first reading of the run and its files, again whenever the route names another run.
-  useEffect(() => {
-    let live = true;
-    loadRun(ref).then(
-      (next) => {
-        if (live) setRun(next);
-      },
-      (e: unknown) => {
-        if (live) setFailure(errorMessage(e));
-      },
-    );
-    fetchFiles().then(
-      (next) => {
-        if (live) setFiles(next);
-      },
-      (e: unknown) => {
-        if (live) setFilesError(errorMessage(e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [loadRun, ref, fetchFiles]);
-
-  // A recording run grows: read its facts again every few seconds while the page is seen.
-  const recording = run?.inProgress ?? false;
-  useEffect(() => {
-    if (!recording) return;
-    const t = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void read();
-    }, pollMs);
-    return () => {
-      window.clearInterval(t);
-    };
-  }, [recording, pollMs, read]);
+  // A recording run grows: it is read again every few seconds while the page is seen.
+  const load = useCallback(() => loadRun(ref), [loadRun, ref]);
+  const { data, status, failure, stale, refreshing, reload } = useResource(
+    load,
+    pollMs,
+    (d) => d?.run.inProgress ?? false,
+  );
 
   const saveFile = (path: string) => {
     const name = path.split('/').pop() ?? path;
@@ -189,19 +119,30 @@ export function RunPage(props: RunPageProps) {
   };
 
   const trail = [{ label: 'Observed runs', href: '/observed-runs' }];
-  const title = run ? `${scenarioName}, ${startedText(run)}` : 'Observed run';
 
-  if (failure && !run) {
+  if (status === 'failed') {
     return (
       <div className="hs-page">
         <Breadcrumb trail={trail} current={runId} />
         <PageHeader title="Observed run" />
-        <LoadFailed what="the run" reason={failure} onRetry={() => void read()} />
+        <LoadFailed what="the run" reason={failure} onRetry={reload} />
       </div>
     );
   }
 
-  if (run === undefined) {
+  if (data === undefined) {
+    return (
+      <div className="hs-page" aria-busy="true">
+        <Breadcrumb trail={trail} current={runId} />
+        <PageHeader title="Observed run" summary="Reading the run." />
+        <Skeleton width={0.5} />
+        <Skeleton width={0.8} />
+        <Skeleton width={0.65} />
+      </div>
+    );
+  }
+
+  if (data === null) {
     return (
       <div className="hs-page">
         <Breadcrumb trail={trail} current={runId} />
@@ -225,18 +166,7 @@ export function RunPage(props: RunPageProps) {
     );
   }
 
-  if (run === null) {
-    return (
-      <div className="hs-page" aria-busy="true">
-        <Breadcrumb trail={trail} current={runId} />
-        <PageHeader title="Observed run" summary="Reading the run." />
-        <Skeleton width={0.5} />
-        <Skeleton width={0.8} />
-        <Skeleton width={0.65} />
-      </div>
-    );
-  }
-
+  const { run, files } = data;
   const newer = run.formatVersion > KNOWN_FORMAT;
   const tabParam = search.get('tab');
   const tab: Tab =
@@ -258,15 +188,13 @@ export function RunPage(props: RunPageProps) {
             disabledReason: `Recorded in format ${String(run.formatVersion)}; this version reads up to ${String(KNOWN_FORMAT)}. The files still download.`,
           }
         : {}),
-      panel: <RunOverview run={run} scenarioName={scenarioName} fileCount={files?.length} now={now} />,
+      panel: <RunOverview run={run} scenarioName={scenarioName} fileCount={files.length} now={now} />,
     },
     {
       id: 'files',
       label: 'Files',
-      ...(files ? { count: files.length } : {}),
-      panel: (
-        <RunFiles files={files} error={filesError || undefined} onRetry={retryFiles} onDownload={saveFile} />
-      ),
+      count: files.length,
+      panel: <RunFiles files={files} onDownload={saveFile} />,
     },
     ...(run.actors.length > 0
       ? [
@@ -277,7 +205,7 @@ export function RunPage(props: RunPageProps) {
               <RunModelCalls
                 run={run}
                 readText={readCalls}
-                sizeOf={(path) => files?.find((f) => f.path === path)?.sizeBytes}
+                sizeOf={(path) => files.find((f) => f.path === path)?.sizeBytes}
                 onDownload={saveFile}
                 onCopy={(id) => {
                   copy(id, 'call id');
@@ -294,7 +222,7 @@ export function RunPage(props: RunPageProps) {
       <div className="sc-runs-head">
         <Breadcrumb trail={trail} current={runId} />
         <PageHeader
-          title={title}
+          title={`${scenarioName}, ${startedText(run)}`}
           summary={
             run.actors.length > 0
               ? `Run ${run.runId}, ${counted(run.actors.length, 'actor')}: ${run.actors.join(', ')}`
@@ -332,10 +260,14 @@ export function RunPage(props: RunPageProps) {
         />
         <OutcomeTags run={run} />
       </div>
-      {failure && (
-        <p className="sc-runs-text sc-runs-sub" role="status">
-          {`Could not refresh the run: ${failure}`}
-        </p>
+      {stale && (
+        <StaleNotice
+          what="the run"
+          asOf={stale.asOf}
+          reason={stale.reason}
+          onRetry={reload}
+          refreshing={refreshing}
+        />
       )}
       <DownloadList downloads={downloads} onCancel={cancel} />
       <Tabs label="Run views" tabs={tabs} selected={tab} onSelect={select} />

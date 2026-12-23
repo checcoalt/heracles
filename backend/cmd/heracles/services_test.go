@@ -151,12 +151,13 @@ func TestBuildModelProxy(t *testing.T) {
 	cfg := &config.AppConfig{}
 	cfg.Observer.ModelProxy = config.ModelProxy{AllowedPaths: []string{"/chat/completions"}, FailoverErrors: 3, MaxRequestBytes: 1024}
 	logger := slog.New(slog.DiscardHandler)
+	runOf := func(string) *observer.Run { return nil }
 
-	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), modelproxy.NewHub(1), observer.NewRuns(), logger); err != nil {
+	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), modelproxy.NewHub(1), runOf, logger); err != nil {
 		t.Fatalf("buildModelProxy: %v", err)
 	}
 	cfg.Observer.ModelProxy.FailoverErrors = 0
-	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), modelproxy.NewHub(1), observer.NewRuns(), logger); err == nil {
+	if _, err := buildModelProxy(cfg, modelproxy.NewRegistry(), modelproxy.NewHub(1), runOf, logger); err == nil {
 		t.Fatal("buildModelProxy accepted a zero failover threshold")
 	}
 }

@@ -4777,7 +4777,10 @@ type ListObservedRunsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// scenario_id is the scenario whose runs to list; empty lists every
 	// scenario's.
-	ScenarioId    string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
+	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
+	// run_id keeps only the run of that id; empty keeps them all. A run that
+	// does not exist leaves the list empty.
+	RunId         string `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4815,6 +4818,13 @@ func (*ListObservedRunsRequest) Descriptor() ([]byte, []int) {
 func (x *ListObservedRunsRequest) GetScenarioId() string {
 	if x != nil {
 		return x.ScenarioId
+	}
+	return ""
+}
+
+func (x *ListObservedRunsRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
 	}
 	return ""
 }
@@ -9045,10 +9055,11 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x1bRemoveDockerNetworkResponse\"\x93\x01\n" +
 	"\x13PruneDockerResponse\x122\n" +
 	"\x15space_reclaimed_bytes\x18\x03 \x01(\x03R\x13spaceReclaimedBytes\x12\x18\n" +
-	"\adeleted\x18\x04 \x01(\x05R\adeletedJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x12containers_deletedR\x0eimages_deleted\":\n" +
+	"\adeleted\x18\x04 \x01(\x05R\adeletedJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x12containers_deletedR\x0eimages_deleted\"Q\n" +
 	"\x17ListObservedRunsRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\"H\n" +
+	"scenarioId\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\"H\n" +
 	"\x18ListObservedRunsResponse\x12,\n" +
 	"\x04runs\x18\x01 \x03(\v2\x18.heracles.v1.ObservedRunR\x04runs\"\xfa\x04\n" +
 	"\vObservedRun\x12\x1f\n" +

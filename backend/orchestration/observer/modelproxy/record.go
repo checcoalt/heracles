@@ -55,16 +55,11 @@ type record struct {
 	Error string `json:"error,omitempty"`
 }
 
-// RunLocator finds the observer run a scenario is writing into;
-// observer.Runs satisfies it.
-type RunLocator interface {
-	Get(scenario string) (*observer.Run, bool)
-}
-
 // recorder creates exchanges in the open run of the caller's scenario and
 // appends their records to each node's index.
 type recorder struct {
-	runs RunLocator
+	// runOf returns the run a scenario is recorded in, nil when it has none.
+	runOf func(scenario string) *observer.Run
 	// hub fans every recorded byte out to the live watchers.
 	hub *Hub
 	now func() time.Time
@@ -94,8 +89,8 @@ type exchange struct {
 // stamps the exchange's id and announces it to the live watchers. It fails
 // when the scenario has no open run or the files cannot be created.
 func (r *recorder) open(ctx context.Context, c Caller, provider, method, uri string) (*exchange, error) {
-	run, ok := r.runs.Get(c.Scenario)
-	if !ok {
+	run := r.runOf(c.Scenario)
+	if run == nil {
 		return nil, fmt.Errorf("modelproxy: scenario %q has no open observer run", c.Scenario)
 	}
 	dir := filepath.Join(run.Dir, modelDir, c.Node)

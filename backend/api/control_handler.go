@@ -753,13 +753,13 @@ func (h *ControlHandler) DownloadDeployLog(ctx context.Context, req *connect.Req
 }
 
 // ListObservedRuns lists the observer runs of one scenario, or of every
-// scenario when none is named, newest first.
+// scenario when none is named, newest first; a run id keeps only that run.
 func (h *ControlHandler) ListObservedRuns(ctx context.Context, req *connect.Request[heraclesv1.ListObservedRunsRequest]) (*connect.Response[heraclesv1.ListObservedRunsResponse], error) {
 	id, err := optionalScenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	runs, err := h.control.ListObservedRuns(ctx, id)
+	runs, err := h.control.ListObservedRuns(ctx, id, req.Msg.GetRunId())
 	if err != nil {
 		return nil, mapControlError(err)
 	}

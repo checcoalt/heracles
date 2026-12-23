@@ -50,6 +50,9 @@ export interface TableProps<T> {
 }
 
 const SKELETON_ROWS = 4;
+/** How many rows a table without selection draws before Show more: a long one is slow to draw. */
+const PAGE = 100;
+
 /** Rows of records with sortable columns, selection, row actions and every data state. */
 export function Table<T>({
   caption,
@@ -71,6 +74,7 @@ export function Table<T>({
 }: TableProps<T>) {
   const captionId = useId();
   const [sort, setSort] = useState(defaultSort);
+  const [limit, setLimit] = useState(PAGE);
   const slow = useSlow(state === 'loading');
   const anchor = useRef<string | null>(null);
   const errorRef = useRef<HTMLTableCellElement>(null);
@@ -153,7 +157,10 @@ export function Table<T>({
       </tr>
     );
   } else {
-    body = sorted.map((row) => {
+    // Every row that can be selected is drawn, so a bulk action never touches one out of sight.
+    const drawn = selectable ? sorted : sorted.slice(0, limit);
+    const more = sorted.length - drawn.length;
+    const drawnRows = drawn.map((row) => {
       const id = rowId(row);
       const isSel = selectable && selected.has(id);
       const busy = rowBusy?.(row);
@@ -203,6 +210,25 @@ export function Table<T>({
         </tr>
       );
     });
+    body = (
+      <>
+        {drawnRows}
+        {more > 0 && (
+          <tr>
+            <td colSpan={span}>
+              <Button
+                label={`Show ${String(Math.min(more, PAGE))} more of ${String(more)}`}
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setLimit(limit + PAGE);
+                }}
+              />
+            </td>
+          </tr>
+        )}
+      </>
+    );
   }
 
   return (

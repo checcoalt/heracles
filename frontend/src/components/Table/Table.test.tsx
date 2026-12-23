@@ -57,6 +57,22 @@ describe('Table', () => {
     expect(names()).toEqual(['charlie', 'bravo', 'alpha']);
   });
 
+  it('draws a hundred rows at a time, sorted over all of them, when none can be selected', async () => {
+    const rows = Array.from({ length: 250 }, (_, i) => ({ id: String(i), name: `n${String(i)}`, nodes: i }));
+    render(
+      <Table caption="Calls" columns={COLUMNS} rows={rows} rowId={(r) => r.id} rowName={(r) => r.name} />,
+    );
+    expect(screen.queryByRole('cell', { name: 'n249' })).toBeNull();
+    const nodes = screen.getByRole('button', { name: 'Nodes' });
+    await userEvent.click(nodes);
+    await userEvent.click(nodes);
+    expect(screen.getByRole('cell', { name: 'n249' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Show 100 more of 150' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 more of 50' }));
+    expect(screen.getAllByRole('row')).toHaveLength(251);
+    expect(screen.queryByRole('button', { name: /^Show/ })).toBeNull();
+  });
+
   it('selects a range with Shift, and all from the header', async () => {
     const user = userEvent.setup();
     render(<Harness />);

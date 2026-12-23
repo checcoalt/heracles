@@ -87,6 +87,12 @@ export interface ScenarioRef {
   name: string;
 }
 
+/** A run read with its files, at one moment. */
+export interface RunWithFiles {
+  run: ObservedRun;
+  files: readonly ObservedFile[];
+}
+
 /** The refs of a delete request. */
 export interface RunRef {
   scenarioId: string;

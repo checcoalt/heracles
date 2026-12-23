@@ -66,7 +66,7 @@ func startProxy(t *testing.T, cfg Config, budget int64, providers []schema.Model
 	}
 	run := openTestRun(t, budget)
 	hub := NewHub(testBufferEvents)
-	p, err := New(cfg, reg, hub, fakeRuns{testCaller.Scenario: run}, slog.New(slog.DiscardHandler))
+	p, err := New(cfg, reg, hub, fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		{FailoverErrors: 0, MaxRequestBytes: 1},
 		{FailoverErrors: 1, MaxRequestBytes: 0},
 	} {
-		if _, err := New(cfg, NewRegistry(), NewHub(testBufferEvents), fakeRuns{}, slog.New(slog.DiscardHandler)); err == nil {
+		if _, err := New(cfg, NewRegistry(), NewHub(testBufferEvents), fakeRuns{}.of, slog.New(slog.DiscardHandler)); err == nil {
 			t.Errorf("New(%+v) succeeded, want an error", cfg)
 		}
 	}
@@ -711,7 +711,7 @@ func TestProxyBoundsConcurrentCalls(t *testing.T) {
 				tokens[i] = token
 			}
 			run := openTestRun(t, 1<<30)
-			p, err := New(testConfig, reg, NewHub(testBufferEvents), fakeRuns{testCaller.Scenario: run}, slog.New(slog.DiscardHandler))
+			p, err := New(testConfig, reg, NewHub(testBufferEvents), fakeRuns{testCaller.Scenario: run}.of, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
 			}
