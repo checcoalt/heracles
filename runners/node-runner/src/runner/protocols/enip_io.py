@@ -23,9 +23,10 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar, NamedTuple
 
 from runner.process_memory import SignalValue
+from runner.protocols.backend import SignalDType
 from runner.protocols.base import saturate, to_float32
 
 _logger = logging.getLogger(__name__)
@@ -46,8 +47,25 @@ _RUN = 0x00000001
 #: Common packet format item types.
 _SEQUENCED_ADDRESS = 0x8002
 _CONNECTED_DATA = 0x00B1
-#: Each CIP atomic type's struct format, little-endian as CIP is.
-_FORMATS = {"BOOL": "<B", "SINT": "<b", "INT": "<h", "DINT": "<i", "REAL": "<f"}
+
+
+class CipType(NamedTuple):
+    """A CIP atomic type: its code (Vol 1, Appendix C), struct format and backend type."""
+
+    code: int
+    fmt: str
+    dtype: SignalDType
+
+
+#: The atomic types this stack serves, little-endian as CIP is. The names are
+#: also the type suffixes a scenario's tag map may use.
+CIP_TYPES = {
+    "BOOL": CipType(0xC1, "<B", "bool"),
+    "SINT": CipType(0xC2, "<b", "int"),
+    "INT": CipType(0xC3, "<h", "int"),
+    "DINT": CipType(0xC4, "<i", "int"),
+    "REAL": CipType(0xCA, "<f", "real"),
+}
 
 #: Connection Manager extended statuses of a refused Forward Open (CIP Vol 1, Table 3-5.29).
 EXT_INVALID_CONNECTION_SIZE = 0x0109
@@ -64,7 +82,7 @@ def fit_value(value: SignalValue, cip_type: str) -> tuple[SignalValue, bool]:
         return bool(value), False
     if cip_type == "REAL":
         return to_float32(value)
-    bits = struct.calcsize(_FORMATS[cip_type]) * 8
+    bits = struct.calcsize(CIP_TYPES[cip_type].fmt) * 8
     return saturate(value, -(2 ** (bits - 1)), 2 ** (bits - 1) - 1)
 
 
@@ -82,11 +100,13 @@ class AssemblyLayout:
     @property
     def size(self) -> int:
         """The assembly's data size in bytes."""
-        return sum(struct.calcsize(_FORMATS[t]) for _, t in self.members)
+        return sum(struct.calcsize(CIP_TYPES[t].fmt) for _, t in self.members)
 
     def encode(self, values: Mapping[str, SignalValue]) -> bytes:
         """Encode each member's value (a missing one as zero), already fitted by `fit_value`."""
-        return b"".join(struct.pack(_FORMATS[t], values.get(tag, 0)) for tag, t in self.members)
+        return b"".join(
+            struct.pack(CIP_TYPES[t].fmt, values.get(tag, 0)) for tag, t in self.members
+        )
 
     def decode(self, data: bytes) -> dict[str, SignalValue]:
         """Decode an assembly's bytes into each member's value.
@@ -99,7 +119,7 @@ class AssemblyLayout:
         values: dict[str, SignalValue] = {}
         offset = 0
         for tag, cip_type in self.members:
-            fmt = _FORMATS[cip_type]
+            fmt = CIP_TYPES[cip_type].fmt
             (raw,) = struct.unpack_from(fmt, data, offset)
             offset += struct.calcsize(fmt)
             values[tag] = bool(raw) if cip_type == "BOOL" else raw
@@ -162,204 +182,190 @@ def timeout_multiplier(code: int) -> int:
 
 
 @dataclass
-class _Link:
-    """One live class 1 connection: who it talks to, its ids, period and liveness."""
+class IoLink:
+    """One class 1 connection: who it talks to, its ids, timing and data.
 
-    key: tuple[int, int, int]
+    ``produce`` returns the assembly to send; ``consume`` takes each fresh one
+    received and its run bit. An ``originator`` (scanner) sends a run/idle
+    header and receives none; a target (adapter) is the opposite.
+    """
+
+    key: tuple[object, ...]
     peer: tuple[str, int]
     rx_id: int
     tx_id: int
     rpi: float
     timeout: float
+    originator: bool
+    produce: Callable[[], bytes]
+    consume: Callable[[bytes, bool | None], None]
     last_rx: float = field(default_factory=time.monotonic)
     next_tx: float = field(default_factory=time.monotonic)
     sequence: int = 0
     count: int = 0
     last_count: int | None = None
+    failing: bool = False
+
+    def datagram(self) -> bytes | None:
+        """Return the next datagram to send, or None when produce raises.
+
+        A failed cycle sends nothing, so a peer whose data stops longer than
+        its timeout drops the connection, as with a stalled device. Only the
+        first failure of a run of them is a WARN line.
+        """
+        self.sequence += 1
+        self.count = (self.count + 1) & 0xFFFF
+        try:
+            data = self.produce()
+        except Exception as error:
+            level = logging.DEBUG if self.failing else logging.WARNING
+            _logger.log(level, "enip io produce failed", extra={"error": repr(error)})
+            self.failing = True
+            return None
+        self.failing = False
+        run_idle = True if self.originator else None
+        return encode_packet(self.tx_id, self.sequence, self.count, data, run_idle=run_idle)
 
 
 class IoExchange:
-    """The UDP side of class 1 I/O, shared by adapter and scanner.
+    """One class 1 UDP port and every connection the node's stacks exchange on it.
 
-    Each link sends ``produce()`` every RPI and hands each fresh datagram it
-    receives to ``consume``; a link silent past its timeout is dropped and
-    reported to ``on_timeout``. ``rx_run_idle`` says whether received
-    datagrams carry a run/idle header (an adapter's O->T), ``tx_run_idle``
-    whether sent ones do (a scanner's O->T).
+    Every class 1 datagram goes to one well-known port, so a node's stacks
+    share one socket: with a socket each, the kernel would hand all of them to
+    the last one bound. A stack takes the exchange with `acquire` and gives it
+    back with `release`; a link's key starts with the stack that owns it. A
+    link silent past its timeout is dropped.
     """
 
-    def __init__(
-        self,
-        host: str,
-        port: int,
-        *,
-        produce: Callable[[], bytes],
-        consume: Callable[[bytes, bool | None], None],
-        rx_run_idle: bool,
-        tx_run_idle: bool,
-        on_timeout: Callable[[tuple[int, int, int]], None] | None = None,
-    ) -> None:
-        """Bind the exchange's callbacks; nothing is opened until `start`."""
-        self._address = (host, port)
-        self._produce = produce
-        self._consume = consume
-        self._rx_run_idle = rx_run_idle
-        self._tx_run_idle = tx_run_idle
-        self._on_timeout = on_timeout
-        self._links: dict[tuple[int, int, int], _Link] = {}
-        self._lock = threading.Lock()
-        self._sock: socket.socket | None = None
-        self._stop = threading.Event()
-        self._threads: list[threading.Thread] = []
+    _shared: ClassVar[dict[tuple[str, int], IoExchange]] = {}
+    _shared_lock = threading.Lock()
 
-    def start(self) -> None:
+    def __init__(self, address: tuple[str, int]) -> None:
         """Bind the I/O port and start the receive and produce threads.
 
         Raises:
             OSError: if the port cannot be bound.
         """
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(self._address)
-        sock.settimeout(0.05)
-        self._sock = sock
-        self._stop.clear()
+        self._address = address
+        self._owners: set[object] = set()
+        self._links: dict[tuple[object, ...], IoLink] = {}
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            self._sock.bind(address)
+        except OSError:
+            self._sock.close()
+            raise
+        self._sock.settimeout(0.05)
         self._threads = [
-            threading.Thread(target=self._receive, args=(sock,), daemon=True),
-            threading.Thread(target=self._transmit, args=(sock,), daemon=True),
+            threading.Thread(target=self._receive, daemon=True),
+            threading.Thread(target=self._transmit, daemon=True),
         ]
         for thread in self._threads:
             thread.start()
 
-    def add(
-        self,
-        key: tuple[int, int, int],
-        peer: tuple[str, int],
-        rx_id: int,
-        tx_id: int,
-        rpi: float,
-        timeout: float,
-    ) -> None:
-        """Start a link to peer, receiving on rx_id and sending on tx_id every rpi seconds."""
-        with self._lock:
-            self._links[key] = _Link(key, peer, rx_id, tx_id, rpi, timeout)
+    @classmethod
+    def acquire(cls, host: str, port: int, owner: object) -> IoExchange:
+        """Return the exchange on host:port for owner, opening it for the first one.
 
-    def remove(self, key: tuple[int, int, int]) -> bool:
+        Raises:
+            OSError: if the port cannot be bound.
+        """
+        with cls._shared_lock:
+            exchange = cls._shared.get((host, port))
+            if exchange is None:
+                exchange = cls._shared[(host, port)] = cls((host, port))
+            exchange._owners.add(owner)
+            return exchange
+
+    def release(self, owner: object) -> None:
+        """Drop owner's links, and close the port once no owner is left."""
+        with self._shared_lock:
+            self._owners.discard(owner)
+            with self._lock:
+                self._links = {k: link for k, link in self._links.items() if k[0] is not owner}
+            if self._owners or self._stop.is_set():
+                return
+            del self._shared[self._address]
+            self._stop.set()
+            for thread in self._threads:
+                thread.join(timeout=2)
+            self._sock.close()
+
+    def add(self, link: IoLink) -> None:
+        """Start exchanging on a link."""
+        with self._lock:
+            self._links[link.key] = link
+
+    def remove(self, key: tuple[object, ...]) -> bool:
         """Drop a link; return whether it existed."""
         with self._lock:
             return self._links.pop(key, None) is not None
 
-    @property
-    def links(self) -> int:
-        """The number of live links."""
+    def links(self, owner: object) -> int:
+        """The number of owner's live links."""
         with self._lock:
-            return len(self._links)
+            return sum(key[0] is owner for key in self._links)
 
-    def _receive(self, sock: socket.socket) -> None:
-        """Hand each datagram received on sock for a live link to consume; drop others."""
+    def _receive(self) -> None:
+        """Hand each datagram received for a live link to its consume; drop others."""
         while not self._stop.is_set():
             try:
-                datagram, _peer = sock.recvfrom(1500)
+                datagram, peer = self._sock.recvfrom(1500)
             except TimeoutError:
                 continue
             except OSError:
                 return
             try:
-                packet = decode_packet(datagram, run_idle=self._rx_run_idle)
+                self._take(datagram, peer[0])
             except ValueError as error:
                 _logger.debug("enip io datagram dropped", extra={"error": str(error)})
-                continue
-            with self._lock:
-                link = next(
-                    (k for k in self._links.values() if k.rx_id == packet.connection_id), None
-                )
-                if link is None:
-                    continue
-                link.last_rx = time.monotonic()
-                # A repeated sequence count carries no new data
-                fresh = packet.count != link.last_count
-                link.last_count = packet.count
-            if fresh:
-                try:
-                    self._consume(packet.data, packet.run)
-                except ValueError as error:
-                    _logger.warning("enip io data refused", extra={"error": str(error)})
 
-    def _transmit(self, sock: socket.socket) -> None:
-        """Send each link's data on sock when due, and drop links silent past their timeout."""
-        failing = False
-        while not self._stop.is_set():
-            now = time.monotonic()
-            expired: list[tuple[int, int, int]] = []
-            due: list[_Link] = []
-            with self._lock:
-                for link in self._links.values():
-                    if now - link.last_rx > link.timeout:
-                        expired.append(link.key)
-                    elif now >= link.next_tx:
-                        link.next_tx = now + link.rpi
-                        link.sequence += 1
-                        link.count = (link.count + 1) & 0xFFFF
-                        due.append(link)
-                for key in expired:
-                    del self._links[key]
-            for key in expired:
-                _logger.warning("enip io connection timed out", extra={"connection": key})
-                self._report_timeout(key)
-            data = self._produce_once(failing) if due else None
-            if due:
-                failing = data is None
-            if data is not None:
-                for link in due:
-                    datagram = encode_packet(
-                        link.tx_id,
-                        link.sequence,
-                        link.count,
-                        data,
-                        run_idle=True if self._tx_run_idle else None,
-                    )
-                    try:
-                        sock.sendto(datagram, link.peer)
-                    except OSError as error:
-                        _logger.debug("enip io send failed", extra={"error": str(error)})
-            self._stop.wait(0.002)
+    def _take(self, datagram: bytes, host: str) -> None:
+        """Give a datagram from host to the link it belongs to, by its sender and connection id.
 
-    def _produce_once(self, failing: bool) -> bytes | None:
-        """Return produce's data, or None when it raises.
-
-        A failed cycle sends nothing, so a scanner whose data stops longer than
-        its timeout drops the connection, as with a stalled device. Only the
-        first failure of a run of them is a WARN line.
+        Raises:
+            ValueError: if it is no class 1 packet, or not its link's size.
         """
-        try:
-            return self._produce()
-        except Exception as error:
-            level = logging.DEBUG if failing else logging.WARNING
-            _logger.log(level, "enip io produce failed", extra={"error": repr(error)})
-            return None
-
-    def _report_timeout(self, key: tuple[int, int, int]) -> None:
-        """Hand an expired link to on_timeout, logging instead of raising when it fails."""
-        if self._on_timeout is None:
-            return
-        try:
-            self._on_timeout(key)
-        except Exception as error:
-            _logger.warning(
-                "enip io timeout callback failed", extra={"connection": key, "error": repr(error)}
-            )
-
-    def stop(self) -> None:
-        """Stop the threads and close the port; safe when not started."""
-        self._stop.set()
-        for thread in self._threads:
-            thread.join(timeout=2)
-        self._threads = []
-        if self._sock is not None:
-            self._sock.close()
-            self._sock = None
+        connection_id = int.from_bytes(datagram[6:10], "little")
         with self._lock:
-            self._links.clear()
+            link = next(
+                (k for k in self._links.values() if k.rx_id == connection_id and k.peer[0] == host),
+                None,
+            )
+        if link is None:
+            return
+        packet = decode_packet(datagram, run_idle=not link.originator)
+        link.last_rx = time.monotonic()
+        # A repeated sequence count carries no new data
+        if packet.count != link.last_count:
+            link.last_count = packet.count
+            link.consume(packet.data, packet.run)
+
+    def _transmit(self) -> None:
+        """Send each link's data when due, and drop links silent past their timeout."""
+        while not self._stop.wait(0.002):
+            now = time.monotonic()
+            with self._lock:
+                expired = [k for k in self._links.values() if now - k.last_rx > k.timeout]
+                for link in expired:
+                    del self._links[link.key]
+                due = [k for k in self._links.values() if now >= k.next_tx]
+            for link in expired:
+                _logger.warning("enip io connection timed out", extra={"peer": link.peer[0]})
+            for link in due:
+                # Keep the RPI's grid; after a stall restart it from now, with no burst
+                link.next_tx += link.rpi
+                if link.next_tx <= now:
+                    link.next_tx = now + link.rpi
+                datagram = link.datagram()
+                if datagram is None:
+                    continue
+                try:
+                    self._sock.sendto(datagram, link.peer)
+                except OSError as error:
+                    _logger.debug("enip io send failed", extra={"error": str(error)})
 
 
 @dataclass(frozen=True)

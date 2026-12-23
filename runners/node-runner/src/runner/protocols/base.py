@@ -15,6 +15,7 @@ import ctypes
 import logging
 import math
 import threading
+import time
 from collections.abc import Callable, Collection, Coroutine
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
@@ -34,6 +35,9 @@ DEFAULT_INTERVAL = 1.0
 #: How soon, in seconds, a client that could not reach its peer polls again,
 #: when sooner than its interval: the peer may start a moment after it.
 RETRY_INTERVAL = medium.CONNECT_INTERVAL_S
+
+#: The least pause, in seconds, between two cycles longer than their interval.
+_MIN_PAUSE = 0.01
 
 
 def parse_qualifiers(
@@ -178,7 +182,9 @@ class ChangeShadow:
 class PeriodicThread:
     """Runs a callback at once and then every interval seconds on a daemon thread.
 
-    A callback returning False (its peer unreachable) runs again after
+    The interval runs from cycle start to cycle start. A cycle that overruns
+    it is followed by the next one after a short pause, with no burst to catch
+    up. A callback returning False (its peer unreachable) runs again after
     `RETRY_INTERVAL` when that is sooner. A callback that raises is logged at
     WARN and the cycle skipped. No callback runs after `stop` returns.
     """
@@ -203,6 +209,7 @@ class PeriodicThread:
 
     def _run(self) -> None:
         """Run the callback every interval until stopped, logging a failed cycle."""
+        due = time.monotonic()
         while not self._stop.is_set():
             reached: bool | None = None
             try:
@@ -212,7 +219,13 @@ class PeriodicThread:
                     "periodic callback failed; skipping this cycle",
                     extra={"callback": self._callback.__qualname__, "error": repr(error)},
                 )
-            self._stop.wait(self._retry if reached is False else self._interval)
+            now = time.monotonic()
+            due += self._interval
+            if reached is False:
+                due = now + self._retry
+            elif due < now:
+                due = now + min(self._interval, _MIN_PAUSE)
+            self._stop.wait(due - now)
 
     def stop(self) -> None:
         """Signal the worker and join it; safe to call when not running."""

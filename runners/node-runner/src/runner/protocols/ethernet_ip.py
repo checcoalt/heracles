@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+import secrets
 import socket
 import struct
 import threading
@@ -39,7 +40,7 @@ from cpppo.server.enip import main as enip_main
 from cpppo.server.enip import parser as enip_parser
 
 from runner.process_memory import SignalValue
-from runner.protocols.backend import IoBackend, PointRef, SignalDType
+from runner.protocols.backend import IoBackend, PointRef
 from runner.protocols.base import (
     DEFAULT_INTERVAL,
     ChangeShadow,
@@ -51,6 +52,7 @@ from runner.protocols.base import (
 )
 from runner.protocols.enip_io import (
     ASSEMBLY_CLASS,
+    CIP_TYPES,
     DEFAULT_CONFIG_ASSEMBLY,
     DEFAULT_INPUT_ASSEMBLY,
     DEFAULT_OUTPUT_ASSEMBLY,
@@ -58,6 +60,7 @@ from runner.protocols.enip_io import (
     AdapterAssemblies,
     AssemblyLayout,
     IoExchange,
+    IoLink,
     check_forward_open,
     fit_value,
     timeout_multiplier,
@@ -121,16 +124,6 @@ _WRITE_SERVICES: dict[str, int] = {
 #: A CIP reply sets this bit on the request's service code.
 _REPLY_BIT = 0x80
 
-#: CIP elementary atomic type codes (CIP Vol 1, Appendix C) this stack serves.
-#: Also the address-suffix vocabulary a scenario's tag map may use.
-_ATOMIC_TYPE_CODES: dict[str, int] = {
-    "BOOL": 0xC1,
-    "SINT": 0xC2,
-    "INT": 0xC3,
-    "DINT": 0xC4,
-    "REAL": 0xCA,
-}
-
 #: Logix tag-name syntax: identifier members (letter or underscore first) joined
 #: by dots, each with an optional ``[i]``/``[i,j]`` index, behind an optional
 #: ``Program:<name>.`` scope prefix -- the only colon a tag name may contain.
@@ -139,16 +132,6 @@ _TAG_NAME = re.compile(
     r"[A-Za-z_][A-Za-z0-9_]*(?:\[\d+(?:,\d+)*\])?"
     r"(?:\.[A-Za-z_][A-Za-z0-9_]*(?:\[\d+(?:,\d+)*\])?)*"
 )
-
-#: Backend signal type each CIP atomic type reads/writes as. The wire value's
-#: Python type (bool/int/float) is what `IoBackend` coerces to and from.
-_CIP_TYPE_DTYPE: dict[str, SignalDType] = {
-    "BOOL": "bool",
-    "SINT": "int",
-    "INT": "int",
-    "DINT": "int",
-    "REAL": "real",
-}
 
 
 def _parse_tag(address: str) -> tuple[str, str, str]:
@@ -162,21 +145,16 @@ def _parse_tag(address: str) -> tuple[str, str, str]:
         ValueError: if the tag name is not a valid Logix tag name, or a
             qualifier is given twice.
     """
-    tag, cip_type, direction = parse_qualifiers(address, _ATOMIC_TYPE_CODES, _DEFAULT_CIP_TYPE)
+    tag, cip_type, direction = parse_qualifiers(address, CIP_TYPES, _DEFAULT_CIP_TYPE)
     # parse_qualifiers keeps an unrecognized trailing segment in the head, so a
     # typo'd qualifier ("Mode:DINTX") surfaces here as an invalid tag name.
     if not _TAG_NAME.fullmatch(tag):
         raise ValueError(
             f"invalid tag name {tag!r} in address {address!r}: want a Logix tag name "
             f"(e.g. Level, Tank.Level[2], Program:Main.Level) followed by an optional "
-            f"CIP type ({sorted(_ATOMIC_TYPE_CODES)}) and direction (input, output)"
+            f"CIP type ({sorted(CIP_TYPES)}) and direction (input, output)"
         )
     return tag, cip_type, direction
-
-
-def _atomic_type_code(cip_type: str) -> int:
-    """Return the CIP atomic type code for a CIP type name (already uppercase)."""
-    return _ATOMIC_TYPE_CODES[cip_type]
 
 
 def _wire_literal(value: SignalValue, cip_type: str) -> str:
@@ -264,7 +242,7 @@ def _encode_symbol_instance_list(tags: list[tuple[int, str, str, int]]) -> bytes
         name_bytes = name.encode("iso-8859-1")
         out += struct.pack("<I", instance_id)
         out += struct.pack("<H", len(name_bytes)) + name_bytes
-        out += struct.pack("<H", _atomic_type_code(cip_type))
+        out += struct.pack("<H", CIP_TYPES[cip_type].code)
         out += struct.pack("<I", 0)  # symbol address
         out += struct.pack("<I", 0)  # symbol object address
         out += struct.pack("<I", _BASE_TAG_BIT)  # software control (base tag)
@@ -852,9 +830,8 @@ class ImplicitIo:
     """A binding's class 1 I/O settings: assemblies, and a scanner's RPI and timeout.
 
     ``rpi_ms`` and ``timeout_multiplier`` (the Forward Open code, 0-7 for x4
-    to x512) apply to a scanner, which listens for its adapter's datagrams on
-    ``io_host`` (every interface by default); ``io_port`` is the UDP port both
-    ends use.
+    to x512) apply to a scanner. Both ends listen for datagrams on ``io_host``
+    (every interface by default), and ``io_port`` is the UDP port they use.
     """
 
     input_assembly: int = DEFAULT_INPUT_ASSEMBLY
@@ -875,9 +852,13 @@ class _ImplicitAdapter:
     """
 
     def __init__(
-        self, server: _EnipServer, host: str, io: ImplicitIo, tags: tuple[tuple[str, str, str], ...]
+        self, server: _EnipServer, io: ImplicitIo, tags: tuple[tuple[str, str, str], ...]
     ) -> None:
-        """Lay the assemblies out from the served tags and prepare the I/O exchange."""
+        """Lay the assemblies out from the served tags; open the I/O port and advertise it.
+
+        Raises:
+            OSError: if the port cannot be bound.
+        """
         self._server = server
         self._io = io
         self.assemblies = AdapterAssemblies(
@@ -887,36 +868,26 @@ class _ImplicitAdapter:
             AssemblyLayout.of((t, c) for t, c, d in tags if d == "input"),
             AssemblyLayout.of((t, c) for t, c, d in tags if d == "output"),
         )
-        self._exchange = IoExchange(
-            host,
-            io.io_port,
-            produce=self._produce,
-            consume=self._consume,
-            rx_run_idle=True,
-            tx_run_idle=False,
-        )
-
-    def start(self) -> None:
-        """Bind the I/O port and advertise class 0/1 UDP in ListServices, as an adapter does.
-
-        Raises:
-            OSError: if the port cannot be bound.
-        """
-        self._exchange.start()
+        self._exchange = IoExchange.acquire(io.io_host, io.io_port, self)
+        # An adapter advertises class 0/1 UDP in ListServices
         ucmm.UCMM.LISTSVCS_CIP_ENCAP = _LISTSVCS_ENCAP | ucmm.UCMM.LISTSVCS_CIP_UDP
 
     def open(self, fo: Any, addr: Any) -> None:  # noqa: ANN401 -- cpppo's reply dotdict and peer
         """Start exchanging with the scanner whose Forward Open cpppo just accepted."""
-        key = (int(fo.O_vendor), int(fo.O_serial), int(fo.connection_serial))
         rpi = int(fo.T_O.RPI) / 1e6
         timeout = int(fo.O_T.RPI) / 1e6 * timeout_multiplier(int(fo.connection_timeout_multiplier))
         self._exchange.add(
-            key,
-            (addr[0], self._io.io_port),
-            rx_id=int(fo.O_T.connection_ID),
-            tx_id=int(fo.T_O.connection_ID),
-            rpi=rpi,
-            timeout=timeout,
+            IoLink(
+                (self, int(fo.O_vendor), int(fo.O_serial), int(fo.connection_serial)),
+                (addr[0], self._io.io_port),
+                rx_id=int(fo.O_T.connection_ID),
+                tx_id=int(fo.T_O.connection_ID),
+                rpi=rpi,
+                timeout=timeout,
+                originator=False,
+                produce=self._produce,
+                consume=self._consume,
+            )
         )
         _logger.info(
             "ethernet_ip implicit connection opened", extra={"peer": addr[0], "rpi_s": rpi}
@@ -924,7 +895,7 @@ class _ImplicitAdapter:
 
     def close(self, key: tuple[int, int, int]) -> None:
         """End a connection a Forward Close names."""
-        if self._exchange.remove(key):
+        if self._exchange.remove((self, *key)):
             _logger.info("ethernet_ip implicit connection closed", extra={"connection": key})
 
     def _produce(self) -> bytes:
@@ -943,11 +914,11 @@ class _ImplicitAdapter:
     @property
     def connections(self) -> int:
         """The number of live implicit connections."""
-        return self._exchange.links
+        return self._exchange.links(self)
 
     def stop(self) -> None:
-        """Close every connection and the I/O port, and stop advertising class 0/1."""
-        self._exchange.stop()
+        """Close every connection, give the I/O port back and stop advertising class 0/1."""
+        self._exchange.release(self)
         ucmm.UCMM.LISTSVCS_CIP_ENCAP = _LISTSVCS_ENCAP
 
 
@@ -1287,9 +1258,8 @@ class EthernetIpStack(ProtocolStack):
             OSError: if the I/O port cannot be bound.
         """
         global _IMPLICIT_ADAPTER
-        adapter = _ImplicitAdapter(server, self._medium.host, io, tuple(self._points.values()))
         try:
-            adapter.start()
+            adapter = _ImplicitAdapter(server, io, tuple(self._points.values()))
         except OSError:
             server.stop()
             self._server = None
@@ -1308,7 +1278,7 @@ class EthernetIpStack(ProtocolStack):
             else:
                 current = server.read(tag)
                 if self._output_shadow.changed(tag, current):
-                    self._backend.write_point(PointRef(name, _CIP_TYPE_DTYPE[cip_type]), current)
+                    self._backend.write_point(PointRef(name, CIP_TYPES[cip_type].dtype), current)
 
     def _start_client(self) -> None:
         self._worker = PeriodicThread(self._interval, self._poll)
@@ -1349,7 +1319,7 @@ class EthernetIpStack(ProtocolStack):
         Returns False when the adapter could not be reached or refused the
         connection, so the worker retries soon.
         """
-        if self._exchange is not None and self._exchange.links:
+        if self._exchange is not None and self._exchange.links(self):
             return True
         self._close_scan()
         outputs = AssemblyLayout.of((t, c) for t, c, d in self._points.values() if d == "output")
@@ -1368,7 +1338,13 @@ class EthernetIpStack(ProtocolStack):
                 connection_path=path,
                 # cpppo fills the connection parameters in place: dotdicts, not dicts
                 O_T=dotdict(size=6 + outputs.size, RPI=rpi_us, type=p2p),
-                T_O=dotdict(size=2 + inputs.size, RPI=rpi_us, type=p2p),
+                T_O=dotdict(
+                    # The originator picks this id: cpppo gives every connection the same one
+                    size=2 + inputs.size,
+                    RPI=rpi_us,
+                    type=p2p,
+                    connection_ID=secrets.randbits(32),
+                ),
                 transport_class_triggers=_CLASS1_CYCLIC,
                 connection_timeout_multiplier=io.timeout_multiplier,
                 **self._route,
@@ -1380,28 +1356,26 @@ class EthernetIpStack(ProtocolStack):
             )
             return False
         fo = scanner.established.forward_open
-        exchange = IoExchange(
-            io.io_host,
-            io.io_port,
-            produce=lambda: outputs.encode(
-                {t: self._fitted(n) for n, (t, _, d) in self._points.items() if d == "output"}
-            ),
-            consume=lambda data, _run: self._take_inputs(inputs, data),
-            rx_run_idle=False,
-            tx_run_idle=True,
-        )
         try:
-            exchange.start()
+            exchange = IoExchange.acquire(io.io_host, io.io_port, self)
         except OSError:
             scanner.close()
             raise
         exchange.add(
-            (int(fo.O_vendor), int(fo.O_serial), int(fo.connection_serial)),
-            (self._medium.host, io.io_port),
-            rx_id=int(fo.T_O.connection_ID),
-            tx_id=int(fo.O_T.connection_ID),
-            rpi=rpi_us / 1e6,
-            timeout=rpi_us / 1e6 * timeout_multiplier(io.timeout_multiplier),
+            IoLink(
+                (self,),
+                # The address datagrams come from, when the medium names a host
+                (scanner.conn.getpeername()[0], io.io_port),
+                rx_id=int(fo.T_O.connection_ID),
+                tx_id=int(fo.O_T.connection_ID),
+                rpi=rpi_us / 1e6,
+                timeout=rpi_us / 1e6 * timeout_multiplier(io.timeout_multiplier),
+                originator=True,
+                produce=lambda: outputs.encode(
+                    {t: self._fitted(n) for n, (t, _, d) in self._points.items() if d == "output"}
+                ),
+                consume=lambda data, _run: self._take_inputs(inputs, data),
+            )
         )
         self._scanner, self._exchange = scanner, exchange
         _logger.info(
@@ -1414,12 +1388,12 @@ class EthernetIpStack(ProtocolStack):
         values = inputs.decode(data)
         for name, (tag, cip_type, direction) in self._points.items():
             if direction == "input" and tag in values:
-                self._backend.write_point(PointRef(name, _CIP_TYPE_DTYPE[cip_type]), values[tag])
+                self._backend.write_point(PointRef(name, CIP_TYPES[cip_type].dtype), values[tag])
 
     def _close_scan(self) -> None:
         """Stop the I/O exchange and Forward Close the connection, if any."""
         if self._exchange is not None:
-            self._exchange.stop()
+            self._exchange.release(self)
             self._exchange = None
         if self._scanner is not None:
             with contextlib.suppress(Exception):
@@ -1447,7 +1421,7 @@ class EthernetIpStack(ProtocolStack):
         for (name, _tag, cip_type), result in zip(points, results, strict=False):
             _, _, _, _, status, value = result
             if status == 0 and value:
-                self._backend.write_point(PointRef(name, _CIP_TYPE_DTYPE[cip_type]), value[0])
+                self._backend.write_point(PointRef(name, CIP_TYPES[cip_type].dtype), value[0])
 
     def _poll_outputs(self, conn: Any) -> None:  # noqa: ANN401 - cpppo's connector is untyped
         """Write the backend's ``output`` tags to the remote, one request per tag.
@@ -1466,7 +1440,7 @@ class EthernetIpStack(ProtocolStack):
     def _fitted(self, name: str) -> SignalValue:
         """Read a point from the backend, fitted to its CIP type; log one that does not fit."""
         _, cip_type, _ = self._points[name]
-        value = self._backend.read_point(PointRef(name, _CIP_TYPE_DTYPE[cip_type]))
+        value = self._backend.read_point(PointRef(name, CIP_TYPES[cip_type].dtype))
         fitted, saturated = fit_value(value, cip_type)
         self._faults.report(name, "value saturated to its CIP type" if saturated else None)
         return fitted

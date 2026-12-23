@@ -179,13 +179,16 @@ raises, at load or mid-run, ends the node with an error that names the script li
 | `dnp3` | `outstation`, `master` over TCP | dnp3py |
 
 A server exposes the node's signals at the binding's addresses; a client polls a peer every
-`interval` (1 s by default) and writes what it reads into the node's data table. Each stack owns its
+`interval` (1 s by default), counted from the start of a cycle, and writes what it reads into the
+node's data table. A cycle longer than the interval is followed by the next one after 10 ms. Each stack owns its
 threads and reads its I/O through `IoBackend`, never through the step loop. Inputs from the network
 are bounded in code: Modbus frames by pymodbus's PDU limits, EtherNet/IP encapsulation at
 65511 bytes per message and 4096 bytes per datagram, at most 32 class 1 connections, HIL frames at
 512 bytes. A malformed frame ends that request or session, never the node. The class 1 transmit
 thread survives a failing read of the data table: that cycle sends nothing, with one WARN per run of
-failures, so the scanner times the connection out as it would a stalled device. The MQTT broker's
+failures, so the scanner times the connection out as it would a stalled device. Every class 1
+connection of the node shares one socket on UDP port 2222, and a datagram belongs to the connection
+with its sender and connection id. The MQTT broker's
 output is read from a pipe, logged at DEBUG, and only its last 64 lines are kept for its errors.
 
 A value its wire type cannot hold never stops a stack. An integer stops at its type's limit and a

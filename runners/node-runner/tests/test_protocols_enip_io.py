@@ -2,8 +2,10 @@
 
 import socket
 import struct
+import subprocess
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
 from cpppo.dotdict import dotdict
@@ -20,6 +22,7 @@ from runner.protocols.enip_io import (
     AdapterAssemblies,
     AssemblyLayout,
     IoExchange,
+    IoLink,
     check_forward_open,
     decode_packet,
     encode_packet,
@@ -141,7 +144,7 @@ def test_scanner_and_adapter_exchange_assemblies() -> None:
         ProcessMemoryBackend(plant),
         {"level": "Level:REAL", "running": "Running:BOOL", "speed": "Speed:INT:output"},
         interval=0.05,
-        implicit=ImplicitIo(io_port=io_port),
+        implicit=ImplicitIo(io_port=io_port, io_host="127.0.0.2"),
     )
     scada = ProcessMemory()
     scada.write("speed", 1200)
@@ -179,7 +182,7 @@ def test_adapter_refuses_a_scanner_whose_assemblies_do_not_match() -> None:
         ProcessMemoryBackend(ProcessMemory()),
         {"level": "Level:REAL"},
         interval=0.05,
-        implicit=ImplicitIo(io_port=io_port),
+        implicit=ImplicitIo(io_port=io_port, io_host="127.0.0.2"),
     )
     scanner = EthernetIpStack(
         IpMedium("client", "127.0.0.2", tcp_port),
@@ -219,28 +222,146 @@ def test_adapter_advertises_class1_udp_while_it_runs() -> None:
     assert plain == ucmm.UCMM.LISTSVCS_CIP_ENCAP
 
 
-def _exchange_pair(
-    produce: Callable[[], bytes],
-    on_timeout: Callable[[tuple[int, int, int]], None] | None = None,
-) -> tuple[IoExchange, socket.socket]:
-    """Start an exchange with produce and on_timeout, and a UDP peer socket it sends to."""
-    peer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    peer.bind(("127.0.0.1", 0))
-    peer.settimeout(2)
-    exchange = IoExchange(
-        "127.0.0.1",
-        _free_port(kind=socket.SOCK_DGRAM),
+def test_two_scanners_of_a_node_keep_their_adapters_apart() -> None:
+    """Two connections on one I/O port each carry their own adapter's data, with no timeout."""
+    io_port = _free_port(kind=socket.SOCK_DGRAM)
+    peers = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2)]
+    owners = [object(), object()]
+    received: list[list[bytes]] = [[], []]
+
+    def keep(i: int) -> Callable[[bytes, bool | None], None]:
+        return lambda data, _run: received[i].append(data)
+
+    exchanges = [IoExchange.acquire("0.0.0.0", io_port, owner) for owner in owners]
+    assert exchanges[0] is exchanges[1]
+    try:
+        for i, peer in enumerate(peers):
+            peer.bind((f"127.0.0.{i + 2}", 0))
+            # The same connection id: only the sender tells the two apart
+            exchanges[i].add(_link(owners[i], peer, consume=keep(i)))
+        for count in range(5):
+            for i, peer in enumerate(peers):
+                packet = encode_packet(10, count, count, bytes([i]), run_idle=None)
+                peer.sendto(packet, ("127.0.0.1", io_port))
+        assert _wait_until(lambda: [len(r) for r in received] == [5, 5])
+        assert set(received[0]) == {b"\x00"} and set(received[1]) == {b"\x01"}
+        exchanges[0].release(owners[0])
+        assert exchanges[1].links(owners[0]) == 0 and exchanges[1].links(owners[1]) == 1
+    finally:
+        for exchange, owner in zip(exchanges, owners, strict=True):
+            exchange.release(owner)
+        for peer in peers:
+            peer.close()
+    # The last owner closed the port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("0.0.0.0", io_port))
+
+
+def test_a_node_scans_two_adapters() -> None:
+    """Two implicit clients in one process read each their own adapter, steadily."""
+    io_port = _free_port(kind=socket.SOCK_DGRAM)
+    servers = [_AdapterProcess(f"127.0.0.{i + 2}", io_port, float(i + 2)) for i in range(2)]
+    memory = ProcessMemory()
+    scanners = [
+        EthernetIpStack(
+            IpMedium("client", server.host, server.port),
+            ProcessMemoryBackend(memory),
+            {f"level{i}": "Level:REAL"},
+            interval=0.1,
+            route_path="",
+            implicit=ImplicitIo(rpi_ms=20, io_port=io_port, io_host="127.0.0.1"),
+        )
+        for i, server in enumerate(servers)
+    ]
+    for scanner in scanners:
+        scanner.start()
+    try:
+        assert _wait_until(lambda: memory.get("level0") == 2.0 and memory.get("level1") == 3.0)
+        links = [scanner._exchange for scanner in scanners]
+        for _ in range(50):
+            assert (memory.get("level0"), memory.get("level1")) == (2.0, 3.0)
+            time.sleep(0.02)
+        assert [scanner._exchange for scanner in scanners] == links
+    finally:
+        for scanner in scanners:
+            scanner.stop()
+        for server in servers:
+            server.stop()
+
+
+class _AdapterProcess:
+    """An adapter serving one fixed Level in its own process: cpppo's server is process-wide."""
+
+    def __init__(self, host: str, io_port: int, level: float) -> None:
+        """Start the adapter on host."""
+        self.host = host
+        self.port = _free_port(host)
+        script = (
+            "import sys, time\n"
+            "from runner.process_memory import ProcessMemory\n"
+            "from runner.protocols.backend import ProcessMemoryBackend\n"
+            "from runner.protocols.base import IpMedium\n"
+            "from runner.protocols.ethernet_ip import EthernetIpStack, ImplicitIo\n"
+            "memory = ProcessMemory()\n"
+            f"memory.write('level', {level})\n"
+            f"stack = EthernetIpStack(IpMedium('server', '{host}', {self.port}),\n"
+            "    ProcessMemoryBackend(memory), {'level': 'Level:REAL'}, interval=0.05,\n"
+            f"    implicit=ImplicitIo(io_port={io_port}, io_host='{host}'))\n"
+            "stack.start()\n"
+            "time.sleep(60)\n"
+        )
+        self._process = subprocess.Popen([sys.executable, "-c", script])
+
+    def stop(self) -> None:
+        """End the process."""
+        self._process.kill()
+        self._process.wait(timeout=5)
+
+
+def _link(
+    owner: object,
+    peer: socket.socket,
+    *,
+    produce: Callable[[], bytes] = lambda: b"\x07",
+    consume: Callable[[bytes, bool | None], None] = lambda _data, _run: None,
+    rpi: float = 0.005,
+    timeout: float = 60,
+) -> IoLink:
+    """Return a scanner's link to peer, receiving on id 10 and sending on 20."""
+    return IoLink(
+        (owner,),
+        peer.getsockname(),
+        rx_id=10,
+        tx_id=20,
+        rpi=rpi,
+        timeout=timeout,
+        originator=True,
         produce=produce,
-        consume=lambda _data, _run: None,
-        rx_run_idle=False,
-        tx_run_idle=False,
-        on_timeout=on_timeout,
+        consume=consume,
     )
-    exchange.start()
-    return exchange, peer
 
 
-def test_transmit_survives_a_failing_produce(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.fixture
+def exchange() -> Iterator[IoExchange]:
+    """An exchange on a free loopback port, owned by the test."""
+    owner = object()
+    opened = IoExchange.acquire("127.0.0.1", _free_port(kind=socket.SOCK_DGRAM), owner)
+    yield opened
+    opened.release(owner)
+
+
+@pytest.fixture
+def peer() -> Iterator[socket.socket]:
+    """A UDP peer socket on loopback."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.settimeout(2)
+        yield sock
+
+
+def test_transmit_survives_a_failing_produce(
+    exchange: IoExchange, peer: socket.socket, caplog: pytest.LogCaptureFixture
+) -> None:
     """A produce that raises skips that send with one WARN; later sends still go out."""
     calls = {"n": 0}
 
@@ -250,33 +371,30 @@ def test_transmit_survives_a_failing_produce(caplog: pytest.LogCaptureFixture) -
             raise RuntimeError("image table unreadable")
         return b"\x01\x02"
 
-    exchange, peer = _exchange_pair(produce)
-    try:
-        exchange.add((1, 2, 3), peer.getsockname(), rx_id=10, tx_id=20, rpi=0.005, timeout=60)
-        datagram, _ = peer.recvfrom(1500)
-        assert decode_packet(datagram, run_idle=False).data == b"\x01\x02"
-    finally:
-        exchange.stop()
-        peer.close()
+    exchange.add(_link("a", peer, produce=produce))
+    datagram, _ = peer.recvfrom(1500)
+    assert decode_packet(datagram, run_idle=True).data == b"\x01\x02"
     warnings = [r for r in caplog.records if r.getMessage() == "enip io produce failed"]
     assert len(warnings) == 1
     assert warnings[0].levelname == "WARNING"
 
 
-def test_transmit_survives_a_failing_timeout_callback(caplog: pytest.LogCaptureFixture) -> None:
-    """An on_timeout that raises is logged; the thread goes on serving the other links."""
+def test_a_silent_link_is_dropped_and_the_others_go_on(
+    exchange: IoExchange, peer: socket.socket
+) -> None:
+    """A link whose peer sends nothing ends at its timeout; another keeps its data."""
+    exchange.add(_link("silent", peer, timeout=0.02))
+    exchange.add(_link("live", peer))
+    assert _wait_until(lambda: exchange.links("silent") == 0)
+    assert exchange.links("live") == 1
+    assert decode_packet(peer.recvfrom(1500)[0], run_idle=True).data == b"\x07"
 
-    def on_timeout(_key: tuple[int, int, int]) -> None:
-        raise RuntimeError("callback broke")
 
-    exchange, peer = _exchange_pair(lambda: b"\x07", on_timeout)
-    try:
-        exchange.add((9, 9, 9), ("127.0.0.1", 9), rx_id=1, tx_id=2, rpi=0.005, timeout=0.01)
-        assert _wait_until(lambda: exchange.links == 0)
-        exchange.add((1, 2, 3), peer.getsockname(), rx_id=10, tx_id=20, rpi=0.005, timeout=60)
-        datagram, _ = peer.recvfrom(1500)
-        assert decode_packet(datagram, run_idle=False).data == b"\x07"
-    finally:
-        exchange.stop()
-        peer.close()
-    assert any(r.getMessage() == "enip io timeout callback failed" for r in caplog.records)
+def test_transmit_keeps_the_rpi(exchange: IoExchange, peer: socket.socket) -> None:
+    """The mean period is the RPI: the wait between two polls does not add up."""
+    exchange.add(_link("a", peer, rpi=0.005))
+    peer.recvfrom(1500)
+    begun = time.monotonic()
+    for _ in range(100):
+        peer.recvfrom(1500)
+    assert time.monotonic() - begun == pytest.approx(0.5, abs=0.05)

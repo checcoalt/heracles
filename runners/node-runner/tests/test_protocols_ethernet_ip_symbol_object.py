@@ -17,7 +17,6 @@ import pytest
 
 from runner.protocols.ethernet_ip import (
     _CIP_WRITE_TAG_SERVICE,
-    _atomic_type_code,
     _encode_symbol_instance_list,
     _external_access_for,
     _one_cip_write_request_len,
@@ -44,15 +43,6 @@ def _write_tag_request(
         + struct.pack("<H", elements)
         + value
     )
-
-
-def test_atomic_type_code_maps_known_cip_types() -> None:
-    """Each supported CIP atomic type name maps to its wire code."""
-    assert _atomic_type_code("REAL") == 0xCA
-    assert _atomic_type_code("DINT") == 0xC4
-    assert _atomic_type_code("INT") == 0xC3
-    assert _atomic_type_code("SINT") == 0xC2
-    assert _atomic_type_code("BOOL") == 0xC1
 
 
 def test_encode_single_real_tag_matches_golden_record() -> None:

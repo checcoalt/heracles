@@ -338,3 +338,20 @@ def test_to_float32_overflows_to_infinity() -> None:
     assert to_float32(1.5) == (1.5, False)
     assert to_float32(-1e39) == (float("-inf"), True)
     assert to_float32(float("inf")) == (float("inf"), False)
+
+
+def test_periodic_thread_counts_the_interval_from_cycle_start() -> None:
+    """A cycle's own duration does not lengthen the period, and an overrun starts no burst."""
+    starts: list[float] = []
+
+    def cycle() -> None:
+        starts.append(time.monotonic())
+        time.sleep(0.25 if len(starts) == 5 else 0.03)
+
+    worker = PeriodicThread(0.05, cycle)
+    worker.start()
+    time.sleep(0.8)
+    worker.stop()
+    assert starts[4] - starts[0] == pytest.approx(0.2, abs=0.06)
+    assert starts[5] - starts[4] >= 0.25
+    assert starts[7] - starts[5] == pytest.approx(0.1, abs=0.06)
