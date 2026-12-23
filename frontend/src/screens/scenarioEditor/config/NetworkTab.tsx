@@ -216,12 +216,11 @@ export function NetworkTab(p: SectionProps) {
         <SecretField
           label="OSPF MD5 key"
           generate={GENERATE.ospfKey}
-          isSet={n.ospfKeySet}
           clearable
-          value={p.secrets['ospf.key']}
+          value={n.ospfKey}
           hint="Key ID 1, shared by every OSPF interface."
           onChange={(v) => {
-            p.setSecret('ospf.key', v);
+            set({ ospfKey: v });
           }}
         />
       )}
@@ -382,10 +381,9 @@ export function NetworkTab(p: SectionProps) {
           <SecretField
             label="Private key"
             generate={GENERATE.wireguardKey}
-            isSet={n.wgKeySet}
-            value={p.secrets['wg.key']}
+            value={n.wgKey}
             onChange={(v) => {
-              p.setSecret('wg.key', v);
+              set({ wgKey: v });
             }}
           />
           <RuleTable

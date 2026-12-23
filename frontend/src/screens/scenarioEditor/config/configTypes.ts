@@ -21,7 +21,8 @@ export interface NetworkConfig {
   /** Interfaces per protocol that runs on interfaces: "eth1 area 0 cost 10". */
   interfaces: Readonly<Partial<Record<RoutingProtocol, readonly string[]>>>;
   redistribute: readonly string[];
-  ospfKeySet: boolean;
+  /** A secret, like every key here: the placeholder of a stored one, a new value, or "" for none. */
+  ospfKey: string;
   bgpAsn: number | null;
   /** "10.10.0.2 remote-as 65002". */
   bgpNeighbors: readonly string[];
@@ -42,7 +43,7 @@ export interface NetworkConfig {
   wireguard: boolean;
   wgPort: number | null;
   wgAddress: string;
-  wgKeySet: boolean;
+  wgKey: string;
   /** "<public key> 10.99.0.2/32 203.0.113.5:51820". */
   wgPeers: readonly string[];
 }
@@ -74,7 +75,7 @@ export interface ModelProviderConfig {
   name: string;
   model: string;
   baseUrl: string;
-  keySet: boolean;
+  key: string;
   exportKey: boolean;
   allowHttp: boolean;
 }

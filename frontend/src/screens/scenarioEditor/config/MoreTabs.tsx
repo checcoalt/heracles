@@ -183,7 +183,7 @@ const EMPTY_PROVIDER: ModelProviderConfig = {
   name: '',
   model: '',
   baseUrl: '',
-  keySet: false,
+  key: '',
   exportKey: false,
   allowHttp: false,
 };
@@ -245,11 +245,10 @@ export function ActorTab(p: SectionProps) {
                 />
                 <SecretField
                   label="API key"
-                  isSet={x.keySet}
                   clearable
-                  value={p.secrets[`provider.${String(n)}.key`]}
+                  value={x.key}
                   onChange={(v) => {
-                    p.setSecret(`provider.${String(n)}.key`, v);
+                    update(n, { key: v });
                   }}
                 />
                 <Checkbox

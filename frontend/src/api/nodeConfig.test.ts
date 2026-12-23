@@ -161,9 +161,12 @@ describe('configFromWire and applyConfig', () => {
     );
     expect(plc.protocols[0]?.config).toEqual({ port: '1502', interval: '0.5', timeout: '2' });
     const kali = clone(NodeSchema, NODES.container ?? create(NodeSchema));
-    applyConfig(kali, configFromWire(kali, SAMPLE_PROTOCOLS), SAMPLE_PROTOCOLS, {
-      'provider.0.key': 'sk-new',
-    });
+    const actor = configFromWire(kali, SAMPLE_PROTOCOLS);
+    applyConfig(
+      kali,
+      { ...actor, providers: actor.providers.map((p) => ({ ...p, key: 'sk-new' })) },
+      SAMPLE_PROTOCOLS,
+    );
     expect(kali.modelProviders[0]?.apiKey).toBe('sk-new');
   });
 });

@@ -168,11 +168,6 @@ export function ScenarioEditorScreen({
         files={scenarioFiles.paths}
         hasImages={scenarioFiles.hasImages}
         protocolLibrary={opened.protocols}
-        onSecrets={(name, typed) => {
-          // Kept by the node's id, so a rename before the save does not lose them.
-          const node = engine.model.nodes.find((n) => n.node.name === name)?.node;
-          opened.setSecrets(node?.id ?? name, typed);
-        }}
         runtimeOf={ops.runtimeOf}
         onMore={(a) => {
           if (a === 'details' || a === 'duplicate' || a === 'export') setOpen(a);

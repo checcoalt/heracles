@@ -63,7 +63,7 @@ describe('nodeConfig', () => {
     const http = {
       ...cfg,
       providers: [
-        { name: 'local', model: 'm', baseUrl: 'http://x', keySet: false, exportKey: false, allowHttp: false },
+        { name: 'local', model: 'm', baseUrl: 'http://x', key: '', exportKey: false, allowHttp: false },
       ],
     };
     expect(checkNode('plc-1', [], http, new Set())['provider.0.baseUrl']).toMatch(/https/);

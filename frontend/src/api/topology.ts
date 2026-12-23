@@ -26,7 +26,7 @@ import { collect } from './download';
 import { call } from './errors';
 import { ScenarioSourcePart, SignalDirection, type NodeType } from './generated/heracles/v1/management_pb';
 import { scenariosApi } from './scenarios';
-import { applyConfig, configFromWire, protocolsFromWire, type NodeSecrets } from './nodeConfig';
+import { applyConfig, configFromWire, protocolsFromWire } from './nodeConfig';
 import { radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
 import { mergeTopology, nodeId, same } from './topologyMerge';
@@ -487,12 +487,6 @@ export function knownNodes(t: Topology, scenario: string): Map<string, Node> {
   return new Map(t.nodes.map((n) => [originKey({ scenario, id: nodeId(n) }), n]));
 }
 
-/** What a save needs besides the canvas: the protocol library, and secrets typed per node id. */
-export interface SaveExtras {
-  protocols?: readonly ProtocolInfo[];
-  secrets?: ReadonlyMap<string, NodeSecrets>;
-}
-
 /** The backend body a node starts from: the last one saved for it, else its library type, else bare. */
 function baseNode(
   n: TopologyNodeData,
@@ -521,13 +515,12 @@ export function modelToWire(
   base: Topology,
   known: ReadonlyMap<string, Node>,
   bodies: ReadonlyMap<string, Node>,
-  extra: SaveExtras = {},
+  protocols: readonly ProtocolInfo[] = [],
 ): Topology {
   const nodes = model.nodes.map((p) => {
     const node = baseNode(p.node, known, bodies);
-    const secrets = extra.secrets?.get(p.node.id ?? p.node.name) ?? {};
     // The dialog's settings first: the interfaces below are the canvas's own.
-    if (p.node.config) applyConfig(node, p.node.config, extra.protocols ?? [], secrets);
+    if (p.node.config) applyConfig(node, p.node.config, protocols);
     node.name = p.node.name;
     // A copy has an id of its own; an unset one reads as the name on the backend.
     node.id = p.node.id ?? '';
@@ -539,7 +532,7 @@ export function modelToWire(
         const out = kept ? clone(InterfaceSchema, kept) : create(InterfaceSchema, { name: i.name });
         out.address = i.address ?? '';
         out.mac = i.mac ?? '';
-        if (i.medium === 'wifi') out.radio = radioToWire(i, out.radio, secrets);
+        if (i.medium === 'wifi') out.radio = radioToWire(i, out.radio);
         return out;
       });
     return node;
@@ -711,8 +704,6 @@ export interface OpenScenario {
   /** The protocols a node can speak, for the configuration dialog. */
   protocols: ProtocolInfo[];
   model: CanvasModel;
-  /** Keeps secrets typed for a node (by id) until the next save sends them. */
-  setSecrets: (node: string, secrets: Readonly<Record<string, string>>) => void;
   /** Saves the canvas at the revision it last read or wrote; a newer copy rejects as a conflict. */
   save: (model: CanvasModel) => Promise<void>;
   /** The topology saved elsewhere since the canvas last read or wrote it; undefined when none. */
@@ -807,9 +798,6 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       managementClient.listProtocolTypes({}).catch(() => ({ types: [] })),
     ]);
     const protocols = protocolsFromWire(protocolTypes.types);
-    // Secrets typed in the configuration dialog, by node id, until a save sends them.
-    const secrets = new Map<string, Record<string, string>>();
-    const extras = { protocols, secrets };
     const icon: IconFinder = (name) => catalog.findIcon(name) ?? DEFAULT_ICON;
     const bodies = new Map(types.flatMap((t) => (t.node ? [[t.id, t.node] as const] : [])));
     const library = libraryFromWire(types, icon);
@@ -823,9 +811,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
     };
     const save = (model: CanvasModel) =>
       call(async () => {
-        const sent = modelToWire(model, base, known, bodies, extras);
-        // What was sent with this save is no longer pending.
-        const sentSecrets = new Map(secrets);
+        const sent = modelToWire(model, base, known, bodies, protocols);
         // A file saved from this tab moved the revision on: the canvas writes after it.
         revision = await revisions.write(
           revision,
@@ -835,7 +821,6 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
         );
         base = sent;
         learn(sent);
-        for (const [id, typed] of sentSecrets) if (secrets.get(id) === typed) secrets.delete(id);
       });
     const latest = () =>
       call(async () => {
@@ -846,7 +831,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       const was = base;
       /** A state of this tab with their changes since `was` merged in. */
       const onto = (state: CanvasModel) =>
-        mergeTopology(was, modelToWire(state, was, known, bodies, extras), theirs);
+        mergeTopology(was, modelToWire(state, was, known, bodies, protocols), theirs);
       const merged = onto(model);
       base = theirs;
       revision = theirs.revision;
@@ -881,9 +866,6 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       revision: () => revisions.settled(revision),
       library,
       protocols,
-      setSecrets: (node: string, typed: Readonly<Record<string, string>>) => {
-        secrets.set(node, { ...secrets.get(node), ...typed });
-      },
       model: withSignals(
         await withImages(scenario, modelFromWire(topology, scenario, library, icon, protocols)),
         await declaredSignals(scenario, topology),

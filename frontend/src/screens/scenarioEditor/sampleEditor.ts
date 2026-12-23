@@ -167,7 +167,6 @@ export function sampleOpened(session = 'sample'): OpenScenario {
     library: [...SAMPLE_LIBRARY],
     protocols: [...SAMPLE_PROTOCOLS],
     model: SAMPLE_MODEL,
-    setSecrets: () => undefined,
     save: () => pretend(300),
     latest: () => Promise.resolve(undefined),
     rebase: (model) => ({ model, pending: false, carry: (state) => state }),

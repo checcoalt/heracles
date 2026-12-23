@@ -160,8 +160,6 @@ export interface ScenarioEditorProps {
   /** While deployed: stop one running node, or start one stopped, the scenario going on. */
   onStopNode?: (node: string) => void;
   onStartNode?: (node: string) => void;
-  /** Secrets typed in a node's configuration, by key; they go to the backend and never come back. */
-  onSecrets?: (node: string, secrets: Readonly<Record<string, string>>) => void;
   /** The content of each right-hand panel. */
   panels?: Partial<Record<SidePanelId, ReactNode>>;
   onMore?: (action: MoreAction) => void;
@@ -266,7 +264,6 @@ export function ScenarioEditor({
   files = [],
   protocolLibrary = [],
   runtimeOf,
-  onSecrets,
   onStopNode,
   onStartNode,
   panels = {},
@@ -891,11 +888,10 @@ export function ScenarioEditor({
                     (l.a.node === openNode.name || l.b.node === openNode.name) &&
                     linkMedium(engine.model, l) === 'ethernet',
                 )}
-                onSave={(next, secrets, links) => {
+                onSave={(next, links) => {
                   // The links first: their keys name the node as it was, before a rename.
                   for (const l of links) engine.setLinkConditioning(l.key, l.aToB, l.bToA);
                   engine.saveNode(openNode.name, next);
-                  if (Object.keys(secrets).length > 0) onSecrets?.(next.name, secrets);
                 }}
                 onClose={() => {
                   setOpenNode(undefined);

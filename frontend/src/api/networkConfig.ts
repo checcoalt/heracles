@@ -136,7 +136,7 @@ export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefa
       ...(r?.isis && { isis: r.isis.interfaces.map((i) => (i.passive ? `${i.iface} passive` : i.iface)) }),
     },
     redistribute,
-    ospfKeySet: (r?.ospf?.auth?.key ?? '') !== '',
+    ospfKey: r?.ospf?.auth?.key ?? '',
     bgpAsn: r?.bgp ? r.bgp.asn : null,
     bgpNeighbors: (r?.bgp?.neighbors ?? []).map((n) => `${n.address} remote-as ${String(n.remoteAsn)}`),
     isisNet: r?.isis?.net ?? '',
@@ -156,26 +156,16 @@ export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefa
     wireguard: vpn !== undefined,
     wgPort: vpn && vpn.listenPort > 0 ? vpn.listenPort : null,
     wgAddress: vpn?.address ?? '',
-    wgKeySet: (vpn?.privateKey ?? '') !== '',
+    wgKey: vpn?.privateKey ?? '',
     wgPeers: (vpn?.peers ?? []).map((p) => [p.publicKey, p.allowedIps, p.endpoint].filter(Boolean).join(' ')),
   };
 }
 
-/** The secrets the Network tab collects, by the keys it uses. */
-export interface NetworkSecrets {
-  'ospf.key'?: string;
-  'wg.key'?: string;
-}
-
 /**
  * The Network tab's rules as a network device, starting from the device the node had (`base`): a
- * rule keeps the fields its line does not show, and a key typed in replaces the one stored.
+ * rule keeps the fields its line does not show.
  */
-export function networkToWire(
-  n: NetworkConfig,
-  base: NetworkDeviceConfig | undefined,
-  secrets: NetworkSecrets = {},
-): NetworkDeviceConfig {
+export function networkToWire(n: NetworkConfig, base: NetworkDeviceConfig | undefined): NetworkDeviceConfig {
   const b = base ? clone(NetworkDeviceConfigSchema, base) : create(NetworkDeviceConfigSchema);
   const on = (p: RoutingProtocol) => n.protocols.includes(p);
   const lines = (p: RoutingProtocol) => n.interfaces[p] ?? [];
@@ -266,7 +256,7 @@ export function networkToWire(
     const vpn = b.vpn ?? create(VpnConfigSchema);
     vpn.listenPort = n.wgPort ?? 0;
     vpn.address = n.wgAddress;
-    if (secrets['wg.key'] !== undefined) vpn.privateKey = secrets['wg.key'];
+    vpn.privateKey = n.wgKey;
     vpn.peers = rebuild(
       n.wgPeers,
       vpn.peers,
@@ -312,10 +302,8 @@ export function networkToWire(
     const o = routing.ospf ?? create(OspfConfigSchema);
     o.interfaces = ospfInterfaces('ospf', o.interfaces);
     o.redistribute = redistribute;
-    const key = secrets['ospf.key'];
-    // An empty key clears the authentication; none typed keeps it.
-    if (key === '') o.auth = undefined;
-    else if (key !== undefined) o.auth = create(OspfAuthSchema, { keyId: o.auth?.keyId ?? 1, key });
+    // An empty key clears the authentication.
+    o.auth = n.ospfKey ? create(OspfAuthSchema, { keyId: o.auth?.keyId ?? 1, key: n.ospfKey }) : undefined;
     routing.ospf = o;
   } else routing.ospf = undefined;
 

@@ -4,11 +4,9 @@ import { GenerateIcon, LockIcon } from '../../../icons';
 
 export interface SecretFieldProps {
   label: string;
-  /** A value is set on this host; it is never read back. */
-  isSet: boolean;
-  /** A new value typed, undefined to keep what is set, or "" to clear it. */
-  value: string | undefined;
-  onChange: (value: string | undefined) => void;
+  /** What the node holds: the backend's placeholder for a stored secret, a value typed, or "" for none. */
+  value: string;
+  onChange: (value: string) => void;
   hint?: string;
   /** Makes a new random value in the form the field takes; offers Generate when given. */
   generate?: () => string;
@@ -16,14 +14,27 @@ export interface SecretFieldProps {
   clearable?: boolean;
 }
 
+/** An edit under way: the value before it, the text shown, and the value it left in the node. */
+interface Edit {
+  before: string;
+  text: string;
+  value: string;
+  generated?: boolean;
+}
+
 /**
  * A write-only secret: "Set" with Replace (and Clear, when it may be empty) when a value exists,
  * a password field otherwise. The value typed goes to the backend; what is stored never comes back.
  */
-export function SecretField({ label, isSet, value, onChange, hint, generate, clearable }: SecretFieldProps) {
-  const [replacing, setReplacing] = useState(false);
-  // A generated value is shown, so it can be copied to whatever must share it, until it is edited.
-  const [generated, setGenerated] = useState<string>();
+export function SecretField({ label, value, onChange, hint, generate, clearable }: SecretFieldProps) {
+  const [last, setLast] = useState<Edit>();
+  // A value this field did not leave, such as another row's after a removal, is not its edit.
+  const edit = last?.value === value ? last : undefined;
+  const before = edit?.before ?? value;
+  const write = (next: Omit<Edit, 'before'>) => {
+    setLast({ before, ...next });
+    onChange(next.value);
+  };
   const make = generate && (
     <Button
       label="Generate"
@@ -33,14 +44,11 @@ export function SecretField({ label, isSet, value, onChange, hint, generate, cle
       aria-label={`Generate ${label}`}
       onClick={() => {
         const v = generate();
-        setGenerated(v);
-        setReplacing(true);
-        onChange(v);
+        write({ text: v, value: v, generated: true });
       }}
     />
   );
-  const shown = generated !== undefined && value === generated;
-  if (isSet && value === '')
+  if (before !== '' && value === '')
     return (
       <div className="sc-cfg-secret">
         <span className="sc-cfg-secret__label">{label}</span>
@@ -52,13 +60,14 @@ export function SecretField({ label, isSet, value, onChange, hint, generate, cle
             size="sm"
             aria-label={`Undo clearing ${label}`}
             onClick={() => {
-              onChange(undefined);
+              setLast(undefined);
+              onChange(before);
             }}
           />
         </span>
       </div>
     );
-  if (isSet && !replacing && value === undefined)
+  if (!edit && value !== '')
     return (
       <div className="sc-cfg-secret">
         <span className="sc-cfg-secret__label">{label}</span>
@@ -71,7 +80,7 @@ export function SecretField({ label, isSet, value, onChange, hint, generate, cle
             size="sm"
             aria-label={`Replace ${label}`}
             onClick={() => {
-              setReplacing(true);
+              setLast({ before, text: '', value });
             }}
           />
           {clearable && (
@@ -81,7 +90,7 @@ export function SecretField({ label, isSet, value, onChange, hint, generate, cle
               size="sm"
               aria-label={`Clear ${label}`}
               onClick={() => {
-                onChange('');
+                write({ text: '', value: '' });
               }}
             />
           )}
@@ -90,22 +99,25 @@ export function SecretField({ label, isSet, value, onChange, hint, generate, cle
         {hint && <span className="sc-cfg-hint">{hint}</span>}
       </div>
     );
+  // A generated value is shown, so it can be copied to whatever must share it, until it is edited.
+  const shown = edit?.generated === true;
   const field = (
     <TextField
       label={label}
       type={shown ? 'text' : 'password'}
       mono={shown}
       autoComplete="new-password"
-      value={value ?? ''}
+      value={edit?.text ?? ''}
       onChange={(e) => {
-        onChange(e.target.value === '' ? undefined : e.target.value);
+        // An emptied field keeps the value there was.
+        write({ text: e.target.value, value: e.target.value || before });
       }}
       hint={
         shown
           ? 'Copy it now: it is not shown again once saved.'
           : (hint ?? 'Write-only: it is never shown again.')
       }
-      optional={!isSet}
+      optional={before === ''}
     />
   );
   if (!make) return field;

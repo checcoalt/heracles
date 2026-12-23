@@ -12,8 +12,7 @@ import {
 
 /*
  * A Wi-Fi interface's radio, as the interfaces tab edits it, from and to the backend. Secrets are
- * write-only: the canvas knows only that a passphrase is set, and a save sends one only when it was
- * typed; otherwise the stored one (the backend's placeholder) goes back as it came.
+ * write-only: a stored one is the backend's placeholder, which a save sends back to keep it.
  */
 
 const ROLES: Readonly<Record<WifiRole, RadioRole>> = {
@@ -56,8 +55,8 @@ export function radioFields(r: Radio): Partial<NodeInterface> {
     ...(r.macDenylist.length > 0 && { macFilter: 'deny' as const, macList: r.macDenylist }),
     ...(sec && sec.mode !== SecurityMode.UNSPECIFIED && { security: keyOf(MODES, sec.mode, 'open') }),
     ...(sec?.pmf && { pmf: true }),
-    ...(sec?.passphrase && { passphraseSet: true }),
-    ...(ent?.radiusSharedSecret && { radiusSecretSet: true }),
+    ...(sec?.passphrase && { passphrase: sec.passphrase }),
+    ...(ent?.radiusSharedSecret && { radiusSecret: ent.radiusSharedSecret }),
     ...(ent && {
       enterprise: {
         radius: ent.radiusServerAddr,
@@ -70,14 +69,9 @@ export function radioFields(r: Radio): Partial<NodeInterface> {
 
 /**
  * The radio of a Wi-Fi interface to save, starting from the one it had: what the tab edits is
- * replaced, the rest (certificates, an enterprise password) kept. `secrets` holds what was typed,
- * by the tab's keys: "<iface>.passphrase" and "<iface>.radius".
+ * replaced, the rest (certificates, an enterprise password) kept.
  */
-export function radioToWire(
-  i: NodeInterface,
-  had: Radio | undefined,
-  secrets: Readonly<Record<string, string>>,
-): Radio {
+export function radioToWire(i: NodeInterface, had: Radio | undefined): Radio {
   const r = had ? clone(RadioSchema, had) : create(RadioSchema);
   r.role = ROLES[i.role ?? 'station'];
   r.ssid = i.ssid ?? '';
@@ -87,14 +81,11 @@ export function radioToWire(
   r.port = i.hostRadio ?? '';
   r.macAllowlist = i.macFilter === 'allow' ? [...(i.macList ?? [])] : [];
   r.macDenylist = i.macFilter === 'deny' ? [...(i.macList ?? [])] : [];
-  const passphrase = secrets[`${i.name}.passphrase`];
-  const radius = secrets[`${i.name}.radius`];
-  if (i.security === undefined && !had?.security && passphrase === undefined) return r;
+  if (i.security === undefined && !had?.security && !i.passphrase) return r;
   const sec = r.security ? clone(RadioSecuritySchema, r.security) : create(RadioSecuritySchema);
   sec.mode = MODES[i.security ?? 'open'] ?? SecurityMode.OPEN;
   sec.pmf = i.pmf ?? false;
-  if (passphrase !== undefined) sec.passphrase = passphrase;
-  else if (!i.passphraseSet) sec.passphrase = '';
+  sec.passphrase = i.passphrase ?? '';
   if (i.enterprise) {
     const ent = sec.enterprise
       ? clone(EnterpriseSecuritySchema, sec.enterprise)
@@ -102,7 +93,7 @@ export function radioToWire(
     ent.radiusServerAddr = i.enterprise.radius;
     ent.eapMethod = EAP[i.enterprise.eap] ?? EAPMethod.EAP_METHOD_TLS;
     ent.identity = i.enterprise.identity;
-    if (radius !== undefined) ent.radiusSharedSecret = radius;
+    ent.radiusSharedSecret = i.radiusSecret ?? '';
     sec.enterprise = ent;
   } else sec.enterprise = undefined;
   r.security = sec;

@@ -29,28 +29,28 @@ function iface(r = AP): NodeInterface {
 }
 
 describe('radio', () => {
-  it('shows the role, the network and the security, never a secret', () => {
+  it('shows the role, the network and the security, a stored secret as its placeholder', () => {
     expect(iface()).toMatchObject({
       role: 'ap',
       ssid: 'plant',
       macFilter: 'allow',
       security: 'wpa2-enterprise',
       pmf: true,
-      passphraseSet: true,
-      radiusSecretSet: true,
+      passphrase: '[REDACTED]',
+      radiusSecret: '[REDACTED]',
       enterprise: { radius: '10.0.0.5', eap: 'peap-mschapv2', identity: 'ap' },
     });
   });
 
   it('gives back the radio unchanged, with what the tab does not show', () => {
-    expect(radioToWire(iface(), AP, {})).toEqual(AP);
+    expect(radioToWire(iface(), AP)).toEqual(AP);
   });
 
   it('stores what was typed, and drops a passphrase cleared to open', () => {
-    const typed = radioToWire(iface(), AP, { 'wlan0.passphrase': 'new-pass', 'wlan0.radius': 's3' });
+    const typed = radioToWire({ ...iface(), passphrase: 'new-pass', radiusSecret: 's3' }, AP);
     expect(typed.security?.passphrase).toBe('new-pass');
     expect(typed.security?.enterprise?.radiusSharedSecret).toBe('s3');
-    const open = radioToWire({ ...iface(), security: 'open', passphraseSet: false }, AP, {});
+    const open = radioToWire({ ...iface(), security: 'open', passphrase: '' }, AP);
     expect(open.security?.mode).toBe(SecurityMode.OPEN);
     expect(open.security?.passphrase).toBe('');
   });
@@ -60,6 +60,6 @@ describe('radio', () => {
       role: RadioRole.AP,
       security: { mode: SecurityMode.WPA2_ENTERPRISE, enterprise: { radiusServerAddr: '10.0.0.5' } },
     });
-    expect(iface(bare).radiusSecretSet).toBeUndefined();
+    expect(iface(bare).radiusSecret).toBeUndefined();
   });
 });

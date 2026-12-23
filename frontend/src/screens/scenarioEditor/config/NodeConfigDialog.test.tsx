@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { NodeConfigDialog } from './NodeConfigDialog';
+import { defaultConfig } from './nodeConfig';
 import { SecretField } from './SecretField';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
@@ -37,10 +38,9 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(tab('OpenPLC'));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Program', hidden: true }), 'plc/plc1.st');
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
-    const [next, secrets] = onSave.mock.calls[0] as [typeof plc, Record<string, string>];
+    const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next.name).toBe('plc-7');
     expect(next.config?.openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
-    expect(secrets).toEqual({});
   });
 
   it('adds a CAN interface on the first bus', async () => {
@@ -131,7 +131,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(tab('Signals').textContent).toContain('1');
   });
 
-  it('records a typed secret as set, never as a value in the node', async () => {
+  it('saves a typed secret in its own field, through a rename of the node', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const ap = SAMPLE_MODEL.nodes.find((n) =>
@@ -141,6 +141,9 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     render(
       <NodeConfigDialog node={ap} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
     );
+    const name = screen.getByRole('textbox', { name: 'Name', hidden: true });
+    await user.clear(name);
+    await user.type(name, 'plant-ap');
     await user.click(tab('Interfaces'));
     const wlan = ap.interfaces.find((i) => i.medium === 'wifi');
     // Interface cards are native details: open the radio's by its title.
@@ -151,10 +154,38 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     if (replace) await user.click(replace);
     await user.type(screen.getByLabelText(/Passphrase/, { selector: 'input' }), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
-    const [next, secrets] = onSave.mock.calls[0] as [typeof ap, Record<string, string>];
-    expect(secrets).toEqual({ [`${wlan?.name ?? 'wlan0'}.passphrase`]: 'hunter22' });
-    expect(JSON.stringify(next)).not.toContain('hunter22');
-    expect(next.interfaces.find((i) => i.name === wlan?.name)?.passphraseSet).toBe(true);
+    const [next] = onSave.mock.calls[0] as [typeof ap];
+    expect(next.name).toBe('plant-ap');
+    expect(next.interfaces.find((i) => i.name === wlan?.name)?.passphrase).toBe('hunter22');
+  });
+
+  it('drops the key typed for a removed provider, and leaves the next one its own', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const provider = { model: 'm', baseUrl: 'https://x', exportKey: false, allowHttp: false };
+    const config = {
+      ...defaultConfig(plc),
+      providers: [
+        { ...provider, name: 'first', key: '' },
+        { ...provider, name: 'second', key: '[REDACTED]' },
+      ],
+    };
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, config }}
+        taken={new Set()}
+        ctx={CTX}
+        tabs={['actor']}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.type(screen.getByLabelText(/API key/, { selector: 'input' }), 'sk-first');
+    await user.click(screen.getByRole('button', { name: 'Remove first', hidden: true }));
+    expect(screen.getByRole('button', { name: 'Replace API key', hidden: true })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.config?.providers).toEqual([{ ...provider, name: 'second', key: '[REDACTED]' }]);
   });
 
   it('is read only while deployed, its Overview opening with the running node', () => {
@@ -244,11 +275,10 @@ describe('SecretField Generate', () => {
   it('fills a new random value, shows it once to be copied, and sends it with the save', async () => {
     const onChange = vi.fn();
     function Harness() {
-      const [v, setV] = useState<string>();
+      const [v, setV] = useState('');
       return (
         <SecretField
           label="Passphrase"
-          isSet={false}
           value={v}
           generate={() => 'Gen3rated'}
           onChange={(x) => {
@@ -271,18 +301,11 @@ describe('SecretField Generate', () => {
 
 describe('SecretField set', () => {
   /** A field whose stored value is set, with what it last sent. */
-  function Harness({
-    clearable,
-    onChange,
-  }: {
-    clearable?: boolean;
-    onChange: (v: string | undefined) => void;
-  }) {
-    const [v, setV] = useState<string>();
+  function Harness({ clearable, onChange }: { clearable?: boolean; onChange: (v: string) => void }) {
+    const [v, setV] = useState('[REDACTED]');
     return (
       <SecretField
         label="API key"
-        isSet
         value={v}
         {...(clearable && { clearable })}
         onChange={(x) => {
@@ -305,7 +328,7 @@ describe('SecretField set', () => {
     await userEvent.type(field, 'k');
     await userEvent.clear(field);
     // An emptied field keeps the stored value rather than clearing it.
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(onChange).toHaveBeenLastCalledWith('[REDACTED]');
   });
 
   it('clears an optional secret only on Clear, and Undo keeps it', async () => {
@@ -315,7 +338,7 @@ describe('SecretField set', () => {
     expect(onChange).toHaveBeenLastCalledWith('');
     expect(screen.getByText('Cleared when you save')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Undo clearing API key' }));
-    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(onChange).toHaveBeenLastCalledWith('[REDACTED]');
     expect(screen.getByText('Set')).toBeTruthy();
   });
 });

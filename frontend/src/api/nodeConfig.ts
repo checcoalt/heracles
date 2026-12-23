@@ -1,6 +1,7 @@
 import { clone, create, equals } from '@bufbuild/protobuf';
 import { durationFromMs, durationMs, type Duration } from '@bufbuild/protobuf/wkt';
 import { fromDraft, toDraft } from '../features/nodeTypes/nodeTypeForm';
+import { REDACTED_SECRET } from '../format/secrets';
 import type { NodeConfig, ProtocolInfo, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
 import { NodeTypeSchema, type ProtocolType } from './generated/heracles/v1/management_pb';
 import {
@@ -19,7 +20,7 @@ import {
   SeedFileSchema,
   type Node,
 } from './generated/heracles/v1/topology_pb';
-import { networkFromWire, networkToWire, type NetworkSecrets } from './networkConfig';
+import { networkFromWire, networkToWire } from './networkConfig';
 import { nodeToWire, typeFromWire } from './nodeTypes';
 
 /*
@@ -124,7 +125,7 @@ export function configFromWire(n: Node, protocols: readonly ProtocolInfo[]): Nod
       name: p.name,
       model: p.model,
       baseUrl: p.baseUrl,
-      keySet: p.apiKey !== '',
+      key: p.apiKey,
       exportKey: p.exportKey,
       allowHttp: p.allowInsecureHttp,
     })),
@@ -151,19 +152,11 @@ function pick(n: Node, k: DraftField): Node {
   return create(NodeSchema, { [k]: n[k] });
 }
 
-/** The secrets the dialog collects for a node, by the keys its tabs use. */
-export type NodeSecrets = Readonly<Record<string, string>> & NetworkSecrets;
-
 /**
- * Writes a configuration onto `node`, the node as it was: what the dialog shows is replaced, what
- * it does not show is kept, and a secret typed in replaces the stored one.
+ * Writes a configuration onto `node`, the node as it was: what the dialog shows is replaced and what
+ * it does not show is kept.
  */
-export function applyConfig(
-  node: Node,
-  cfg: NodeConfig,
-  protocols: readonly ProtocolInfo[],
-  secrets: NodeSecrets = {},
-): void {
+export function applyConfig(node: Node, cfg: NodeConfig, protocols: readonly ProtocolInfo[]): void {
   // Each part is written only when it differs from how the node reads: the dialog shows some
   // settings in a simpler form, and writing an unchanged part back would spell out its defaults.
   const original = clone(NodeSchema, node);
@@ -231,10 +224,8 @@ export function applyConfig(
     node.dns = create(DnsConfigSchema, {
       records: Object.fromEntries(cfg.dns.filter((r) => r.name).map((r) => [r.name, r.target])),
     });
-  // A key typed in is a change even when the rules are not.
-  const networkKey = secrets['ospf.key'] !== undefined || secrets['wg.key'] !== undefined;
-  if ((cfg.runner === 'network' || node.networkDevice) && (edited('network') || networkKey))
-    node.networkDevice = networkToWire(cfg.network, node.networkDevice, secrets);
+  if ((cfg.runner === 'network' || node.networkDevice) && edited('network'))
+    node.networkDevice = networkToWire(cfg.network, node.networkDevice);
   if (cfg.runtime === 'hardware' && edited('hardware')) {
     const h = node.hardware ? clone(HardwareSpecSchema, node.hardware) : create(HardwareSpecSchema);
     h.port = cfg.hardware.port;
@@ -263,21 +254,16 @@ export function applyConfig(
   });
 
   const providers = new Map(node.modelProviders.map((p) => [p.name, p]));
-  node.modelProviders = cfg.providers.map((p, i) => {
+  node.modelProviders = cfg.providers.map((p) => {
     const kept = providers.get(p.name);
-    const typed = secrets[`provider.${String(i)}.key`];
-    if (
-      kept &&
-      typed === undefined &&
-      JSON.stringify(read.providers.find((r) => r.name === p.name)) === JSON.stringify(p)
-    )
+    if (kept && JSON.stringify(read.providers.find((r) => r.name === p.name)) === JSON.stringify(p))
       return kept;
     return create(ModelProviderSchema, {
       name: p.name,
       model: p.model,
       baseUrl: p.baseUrl,
-      // The stored key stays unless one was typed; an unset key is not invented.
-      apiKey: typed ?? (p.keySet ? (kept?.apiKey ?? '') : ''),
+      // The backend keeps a stored key by the provider's name: a new name has none.
+      apiKey: kept || p.key !== REDACTED_SECRET ? p.key : '',
       exportKey: p.exportKey,
       allowInsecureHttp: p.allowHttp,
     });

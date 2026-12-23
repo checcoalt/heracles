@@ -25,7 +25,7 @@ export const EMPTY_NETWORK: NetworkConfig = {
   routes: [],
   interfaces: {},
   redistribute: [],
-  ospfKeySet: false,
+  ospfKey: '',
   bgpAsn: null,
   bgpNeighbors: [],
   isisNet: '',
@@ -40,7 +40,7 @@ export const EMPTY_NETWORK: NetworkConfig = {
   wireguard: false,
   wgPort: null,
   wgAddress: '',
-  wgKeySet: false,
+  wgKey: '',
   wgPeers: [],
 };
 

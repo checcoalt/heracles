@@ -1,3 +1,4 @@
+import { REDACTED_SECRET } from '../../../format/secrets';
 import { CpuIcon } from '../../../icons';
 import { DEFAULT_TRAITS } from '../../../features/nodeTypes/vmTraits';
 import type { TopologyNodeData } from '../topology/types';
@@ -51,7 +52,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       ssid: 'plant-wifi',
       frequencyMhz: 2412,
       security: 'wpa2-psk',
-      passphraseSet: true,
+      passphrase: REDACTED_SECRET,
       pmf: true,
       bridge: 'eth1',
       macFilter: 'allow',
@@ -124,7 +125,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       routes: ['10.30.0.0/24 via 10.10.0.2'],
       interfaces: { ospf: ['eth1 area 0 cost 10', 'eth2 area 0 cost 10 passive'] },
       redistribute: ['connected'],
-      ospfKeySet: true,
+      ospfKey: REDACTED_SECRET,
       bgpAsn: 65001,
       bgpNeighbors: ['10.10.0.2 remote-as 65002'],
       vrrp: ['eth1 vrid 10 10.10.0.254 priority 100'],
@@ -138,7 +139,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
       wireguard: true,
       wgPort: 51820,
       wgAddress: '10.99.0.1/24',
-      wgKeySet: true,
+      wgKey: REDACTED_SECRET,
       wgPeers: ['Zm9vYmFyYmF6cXV4 10.99.0.2/32 203.0.113.5:51820'],
     },
     hardware: { port: 'enp3s0', mode: 'macvlan' },
@@ -177,7 +178,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         name: 'openai',
         model: 'gpt-5-mini',
         baseUrl: 'https://api.openai.com/v1',
-        keySet: true,
+        key: REDACTED_SECRET,
         exportKey: false,
         allowHttp: false,
       },
@@ -185,7 +186,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         name: 'local',
         model: 'llama3.1',
         baseUrl: 'http://127.0.0.1:11434/v1',
-        keySet: false,
+        key: '',
         exportKey: false,
         allowHttp: true,
       },

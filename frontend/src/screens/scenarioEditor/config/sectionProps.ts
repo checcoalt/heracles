@@ -32,9 +32,6 @@ export interface SectionProps {
   setInterfaces: (next: readonly NodeInterface[]) => void;
   cfg: NodeConfig;
   set: (change: Partial<NodeConfig>) => void;
-  /** New secret values typed in this draft, by key. */
-  secrets: Readonly<Record<string, string>>;
-  setSecret: (key: string, value: string | undefined) => void;
   errorOf: (key: string) => string | undefined;
   blur: (key: string) => void;
   ctx: ConfigContext;

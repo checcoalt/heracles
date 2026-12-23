@@ -58,15 +58,8 @@ export interface NodeConfigDialogProps {
   tabs?: readonly TabId[];
   /** The node's wired links, whose conditioning its interface cards edit. */
   links?: readonly SceneLink[];
-  /**
-   * Saves the node, with the secrets typed in this draft by key (they are never read back) and
-   * the links whose conditioning changed.
-   */
-  onSave: (
-    next: TopologyNodeData,
-    secrets: Readonly<Record<string, string>>,
-    links: readonly LinkChange[],
-  ) => void;
+  /** Saves the node, with the links whose conditioning changed. */
+  onSave: (next: TopologyNodeData, links: readonly LinkChange[]) => void;
   onClose: () => void;
   onStop?: () => void;
 }
@@ -79,43 +72,6 @@ export interface LinkChange {
 }
 
 /**
- * The configuration with "set" recorded for every secret typed, and "not set" for every one
- * cleared, since values never come back.
- */
-function withSecretsSet(
-  cfg: NodeConfig,
-  interfaces: readonly NodeInterface[],
-  secrets: Readonly<Record<string, string>>,
-) {
-  const has = (k: string) => k in secrets;
-  const typed = (k: string) => has(k) && secrets[k] !== '';
-  return {
-    // An interface with no secret typed stays the same object.
-    interfaces: interfaces.map((i) =>
-      has(`${i.name}.passphrase`) || has(`${i.name}.radius`)
-        ? {
-            ...i,
-            ...(has(`${i.name}.passphrase`) && { passphraseSet: true }),
-            ...(has(`${i.name}.radius`) && { radiusSecretSet: true }),
-          }
-        : i,
-    ),
-    cfg: {
-      ...cfg,
-      network: {
-        ...cfg.network,
-        ospfKeySet: has('ospf.key') ? typed('ospf.key') : cfg.network.ospfKeySet,
-        wgKeySet: cfg.network.wgKeySet || has('wg.key'),
-      },
-      providers: cfg.providers.map((p, n) => {
-        const key = `provider.${String(n)}.key`;
-        return has(key) ? { ...p, keySet: typed(key) } : p;
-      }),
-    },
-  };
-}
-
-/**
  * The draft behind the node dialog: its fields, checks, marks and the content of each tab. The
  * dialog frames it; a showcase can lay every tab out at once.
  */
@@ -125,7 +81,6 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   const [name, setName] = useState(node.name);
   const [interfaces, setInterfaces] = useState<readonly NodeInterface[]>(node.interfaces);
   const [cfg, setCfg] = useState<NodeConfig>(initialCfg);
-  const [secrets, setSecrets] = useState<Readonly<Record<string, string>>>({});
   // Conditioning edited in the interface cards, by link key, until Save.
   const [linkDrafts, setLinkDrafts] = useState<Readonly<Record<string, Omit<LinkChange, 'key'>>>>({});
   const links = props.links ?? [];
@@ -168,7 +123,6 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     name !== node.name ||
     JSON.stringify(interfaces) !== JSON.stringify(node.interfaces) ||
     JSON.stringify(cfg) !== JSON.stringify(initialCfg) ||
-    Object.keys(secrets).length > 0 ||
     changedLinks.length > 0;
 
   // Marks per tab: errors after Save, and the scenario check's problems by section.
@@ -199,12 +153,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
       focusFirstError();
       return;
     }
-    const next = withSecretsSet(cfg, interfaces, secrets);
-    onSave(
-      { ...node, name, interfaces: next.interfaces, runtime: cfg.runtime, config: next.cfg },
-      secrets,
-      changedLinks,
-    );
+    onSave({ ...node, name, interfaces, runtime: cfg.runtime, config: cfg }, changedLinks);
     onClose();
   };
 
@@ -217,13 +166,6 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     cfg,
     set: (change) => {
       setCfg((c) => ({ ...c, ...change }));
-    },
-    secrets,
-    setSecret: (key, value) => {
-      setSecrets((s) => {
-        const rest = Object.fromEntries(Object.entries(s).filter(([k]) => k !== key));
-        return value === undefined ? rest : { ...rest, [key]: value };
-      });
     },
     errorOf,
     blur,

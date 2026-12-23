@@ -59,7 +59,12 @@ describe('networkFromWire', () => {
     expect(n.bgpNeighbors).toEqual(['10.10.0.2 remote-as 65002']);
     expect(n.vrrp).toEqual(['eth1 vrid 10 10.10.0.254 priority 100']);
     expect(n.wgPeers).toEqual(['PUB 10.99.0.2/32']);
-    expect(n).toMatchObject({ ospfKeySet: true, wgKeySet: true, wgPort: 51820, redistribute: ['connected'] });
+    expect(n).toMatchObject({
+      ospfKey: '[REDACTED]',
+      wgKey: '[REDACTED]',
+      wgPort: 51820,
+      redistribute: ['connected'],
+    });
   });
 
   it('gives a node without a device its runtime default', () => {
@@ -94,9 +99,9 @@ describe('networkToWire', () => {
 
   it('stores a key typed in, and keeps the stored one otherwise', () => {
     const n = networkFromWire(DEVICE, true);
-    expect(networkToWire(n, DEVICE, { 'ospf.key': 'k2' }).routing?.ospf?.auth?.key).toBe('k2');
+    expect(networkToWire({ ...n, ospfKey: 'k2' }, DEVICE).routing?.ospf?.auth?.key).toBe('k2');
     // An empty key clears the authentication.
-    expect(networkToWire(n, DEVICE, { 'ospf.key': '' }).routing?.ospf?.auth).toBeUndefined();
+    expect(networkToWire({ ...n, ospfKey: '' }, DEVICE).routing?.ospf?.auth).toBeUndefined();
     expect(networkToWire(n, DEVICE).routing?.ospf?.auth?.key).toBe('[REDACTED]');
   });
 });

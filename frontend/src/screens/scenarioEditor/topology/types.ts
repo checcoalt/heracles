@@ -60,10 +60,10 @@ export interface NodeInterface {
   hidden?: boolean;
   /** Wi-Fi: protected management frames. */
   pmf?: boolean;
-  /** Wi-Fi: a passphrase is set on this host (write-only, never read back). */
-  passphraseSet?: boolean;
-  /** Wi-Fi enterprise access point: a RADIUS shared secret is set (write-only, never read back). */
-  radiusSecretSet?: boolean;
+  /** Wi-Fi: the passphrase, or the backend's placeholder for the stored one; never shown. */
+  passphrase?: string;
+  /** Wi-Fi enterprise access point: the RADIUS shared secret, kept as the passphrase is. */
+  radiusSecret?: string;
   /** Wi-Fi: a real host radio instead of a simulated one. */
   hostRadio?: string;
   /** Wi-Fi access point: which stations may join. */

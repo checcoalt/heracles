@@ -122,7 +122,6 @@ export function InterfacesTab(p: SectionProps) {
     const linked = Boolean(i.linkedTo) || Boolean(i.bus);
     const role = i.role ?? 'ap';
     const enterprise = i.security?.endsWith('enterprise') === true;
-    const secretKey = `${i.name}.passphrase`;
     // A wired link of this interface: its conditioning opens under the card's last line.
     const link =
       i.medium === 'ethernet'
@@ -230,11 +229,10 @@ export function InterfacesTab(p: SectionProps) {
                   {i.security !== 'open' && (
                     <SecretField
                       label="Passphrase"
-                      isSet={i.passphraseSet === true}
-                      value={p.secrets[secretKey]}
+                      value={i.passphrase ?? ''}
                       hint="The network's passphrase; write-only."
                       onChange={(v) => {
-                        p.setSecret(secretKey, v);
+                        update(n, { passphrase: v });
                       }}
                     />
                   )}
@@ -294,10 +292,9 @@ export function InterfacesTab(p: SectionProps) {
                           <SecretField
                             label="Passphrase"
                             generate={i.security === 'wep' ? GENERATE.wepKey : GENERATE.passphrase}
-                            isSet={i.passphraseSet === true}
-                            value={p.secrets[secretKey]}
+                            value={i.passphrase ?? ''}
                             onChange={(v) => {
-                              p.setSecret(secretKey, v);
+                              update(n, { passphrase: v });
                             }}
                           />
                         )}
@@ -319,11 +316,10 @@ export function InterfacesTab(p: SectionProps) {
                             />
                             <SecretField
                               label="RADIUS shared secret"
-                              isSet={i.radiusSecretSet === true}
                               generate={GENERATE.radiusSecret}
-                              value={p.secrets[`${i.name}.radius`]}
+                              value={i.radiusSecret ?? ''}
                               onChange={(v) => {
-                                p.setSecret(`${i.name}.radius`, v);
+                                update(n, { radiusSecret: v });
                               }}
                             />
                             <Select
