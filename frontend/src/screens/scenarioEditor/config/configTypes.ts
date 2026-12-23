@@ -1,3 +1,4 @@
+import type { EntryTableRow } from '../../../components';
 import type { Draft } from '../../../features/nodeTypes/nodeTypeForm';
 
 /** The framework runner a container node runs, which gives it its own tab. */
@@ -9,43 +10,36 @@ export type RoutingProtocol = (typeof ROUTING)[number];
 
 export interface NetworkConfig {
   router: boolean;
-  /** "eth3 trunk 10,20" per rule. */
-  vlans: readonly string[];
+  /** The rules are table rows: a cell per column of networkRows.ts, and the index of the rule each was read from. */
+  vlans: readonly EntryTableRow[];
   stp: boolean;
-  /** "eth1 eth4 both". */
-  mirrors: readonly string[];
+  mirrors: readonly EntryTableRow[];
   routerId: string;
   protocols: readonly RoutingProtocol[];
-  /** "10.20.0.0/24 via 10.10.0.2". */
-  routes: readonly string[];
-  /** Interfaces per protocol that runs on interfaces: "eth1 area 0 cost 10". */
-  interfaces: Readonly<Partial<Record<RoutingProtocol, readonly string[]>>>;
-  redistribute: readonly string[];
+  routes: readonly EntryTableRow[];
+  /** Per protocol that runs on interfaces. */
+  interfaces: Readonly<Partial<Record<RoutingProtocol, readonly EntryTableRow[]>>>;
+  /** The routes each protocol takes from elsewhere: "connected", "static", another protocol. */
+  redistribute: Readonly<Partial<Record<RoutingProtocol, readonly string[]>>>;
   /** A secret, like every key here: never shown; empty for none. */
   ospfKey: string;
   bgpAsn: number | null;
-  /** "10.10.0.2 remote-as 65002". */
-  bgpNeighbors: readonly string[];
+  bgpNeighbors: readonly EntryTableRow[];
   isisNet: string;
-  /** "eth1 vrid 10 10.10.0.254 priority 100". */
-  vrrp: readonly string[];
+  vrrp: readonly EntryTableRow[];
   customLines: readonly string[];
   firewall: boolean;
-  /** "eth1 eth2 tcp 10.10.0.0/24 any 502". */
-  forwardAllow: readonly string[];
+  forwardAllow: readonly EntryTableRow[];
   /** The interface traffic is masqueraded out of; empty for none. */
   nat: string;
-  /** "8080 10.10.0.21 80". */
-  dnat: readonly string[];
-  /** "eth1 10mbit". */
-  rateLimits: readonly string[];
+  dnat: readonly EntryTableRow[];
+  rateLimits: readonly EntryTableRow[];
   logDrops: boolean;
   wireguard: boolean;
   wgPort: number | null;
   wgAddress: string;
   wgKey: string;
-  /** "<public key> 10.99.0.2/32 203.0.113.5:51820". */
-  wgPeers: readonly string[];
+  wgPeers: readonly EntryTableRow[];
 }
 
 /** A signal a protocol carries, at its address in the protocol's own format. */

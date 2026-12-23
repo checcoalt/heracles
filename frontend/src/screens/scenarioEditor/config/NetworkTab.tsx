@@ -7,6 +7,7 @@ import {
   NumberField,
   Select,
   TextField,
+  type EntryTableRow,
 } from '../../../components';
 import { ROUTING, type NetworkConfig, type RoutingProtocol } from './nodeConfig';
 import { SecretField } from './SecretField';
@@ -26,7 +27,7 @@ import {
   VLANS,
   VRRP,
   withInterfaces,
-  type LineTable,
+  type RuleColumn,
 } from './networkRows';
 import { GENERATE } from '../../../format/secrets';
 
@@ -72,7 +73,7 @@ function filteringSummary(n: NetworkConfig): string {
 }
 
 /** The table of a routing protocol's interfaces: OSPF ones carry an area and a cost. */
-function interfaceTable(proto: RoutingProtocol): LineTable {
+function interfaceTable(proto: RoutingProtocol): readonly RuleColumn[] {
   if (proto === 'ospf' || proto === 'ospf6') return OSPF_INTERFACES;
   if (proto === 'ripng') return PLAIN_INTERFACES;
   return PASSIVE_INTERFACES;
@@ -81,27 +82,18 @@ function interfaceTable(proto: RoutingProtocol): LineTable {
 interface RuleTableProps {
   label: string;
   noun: string;
-  table: LineTable;
+  table: readonly RuleColumn[];
   /** The node's interfaces, offered in the table's interface columns. */
   ifaces: readonly string[];
-  lines: readonly string[];
-  onChange: (lines: string[]) => void;
+  rows: readonly EntryTableRow[];
+  onChange: (rows: EntryTableRow[]) => void;
   hint?: string;
   optional?: boolean;
 }
 
-/** A list of rules shown as a table: each line of the configuration is a row of its parts. */
-function RuleTable({ table, ifaces, lines, onChange, ...rest }: RuleTableProps) {
-  return (
-    <EntryTable
-      {...rest}
-      columns={withInterfaces(table, ifaces)}
-      rows={lines.map(table.toRow)}
-      onChange={(rows) => {
-        onChange(rows.map(table.toLine));
-      }}
-    />
-  );
+/** A list of rules as a table, its interface columns offering the node's interfaces. */
+function RuleTable({ table, ifaces, ...rest }: RuleTableProps) {
+  return <EntryTable {...rest} columns={withInterfaces(table, ifaces)} />;
 }
 
 /** A network device: switching, routing, filtering and tunnels, each a group with its summary. */
@@ -123,7 +115,7 @@ export function NetworkTab(p: SectionProps) {
         optional
         table={VLANS}
         ifaces={ifaceNames}
-        lines={n.vlans}
+        rows={n.vlans}
         onChange={(vlans) => {
           set({ vlans });
         }}
@@ -141,7 +133,7 @@ export function NetworkTab(p: SectionProps) {
         optional
         table={MIRRORS}
         ifaces={ifaceNames}
-        lines={n.mirrors}
+        rows={n.mirrors}
         onChange={(mirrors) => {
           set({ mirrors });
         }}
@@ -152,7 +144,7 @@ export function NetworkTab(p: SectionProps) {
         optional
         table={RATE_LIMITS}
         ifaces={ifaceNames}
-        lines={n.rateLimits}
+        rows={n.rateLimits}
         onChange={(rateLimits) => {
           set({ rateLimits });
         }}
@@ -193,7 +185,7 @@ export function NetworkTab(p: SectionProps) {
           noun="route"
           table={ROUTES}
           ifaces={ifaceNames}
-          lines={n.routes}
+          rows={n.routes}
           onChange={(routes) => {
             set({ routes });
           }}
@@ -206,7 +198,7 @@ export function NetworkTab(p: SectionProps) {
           noun="interface"
           table={interfaceTable(proto)}
           ifaces={ifaceNames}
-          lines={n.interfaces[proto] ?? []}
+          rows={n.interfaces[proto] ?? []}
           onChange={(v) => {
             set({ interfaces: { ...n.interfaces, [proto]: v } });
           }}
@@ -253,7 +245,7 @@ export function NetworkTab(p: SectionProps) {
             noun="neighbor"
             table={BGP_NEIGHBORS}
             ifaces={ifaceNames}
-            lines={n.bgpNeighbors}
+            rows={n.bgpNeighbors}
             onChange={(bgpNeighbors) => {
               set({ bgpNeighbors });
             }}
@@ -266,26 +258,29 @@ export function NetworkTab(p: SectionProps) {
           noun="instance"
           table={VRRP}
           ifaces={ifaceNames}
-          lines={n.vrrp}
+          rows={n.vrrp}
           onChange={(vrrp) => {
             set({ vrrp });
           }}
         />
       )}
-      {n.protocols.some((x) => x !== 'static' && x !== 'vrrp') && (
-        <EntryList
-          label="Redistribute"
-          noun="route source"
-          mono
-          optional
-          placeholder="connected"
-          hint="connected, static, or another protocol."
-          values={n.redistribute}
-          onChange={(redistribute) => {
-            set({ redistribute });
-          }}
-        />
-      )}
+      {n.protocols
+        .filter((x) => x !== 'static' && x !== 'vrrp')
+        .map((proto) => (
+          <EntryList
+            key={proto}
+            label={`Redistribute into ${PROTOCOL_LABEL[proto]}`}
+            noun="route source"
+            mono
+            optional
+            placeholder="connected"
+            hint="connected, static, or another protocol this node runs."
+            values={n.redistribute[proto] ?? []}
+            onChange={(v) => {
+              set({ redistribute: { ...n.redistribute, [proto]: v } });
+            }}
+          />
+        ))}
       <Select
         label="NAT out of"
         optional
@@ -302,7 +297,7 @@ export function NetworkTab(p: SectionProps) {
         optional
         table={PORT_FORWARDS}
         ifaces={ifaceNames}
-        lines={n.dnat}
+        rows={n.dnat}
         onChange={(dnat) => {
           set({ dnat });
         }}
@@ -330,7 +325,7 @@ export function NetworkTab(p: SectionProps) {
         hint="An empty cell matches anything."
         table={ALLOW_RULES}
         ifaces={ifaceNames}
-        lines={n.forwardAllow}
+        rows={n.forwardAllow}
         onChange={(forwardAllow) => {
           set({ forwardAllow });
         }}
@@ -391,7 +386,7 @@ export function NetworkTab(p: SectionProps) {
             noun="peer"
             table={PEERS}
             ifaces={ifaceNames}
-            lines={n.wgPeers}
+            rows={n.wgPeers}
             onChange={(wgPeers) => {
               set({ wgPeers });
             }}

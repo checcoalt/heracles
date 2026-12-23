@@ -23,7 +23,7 @@ export const EMPTY_NETWORK: NetworkConfig = {
   protocols: [],
   routes: [],
   interfaces: {},
-  redistribute: [],
+  redistribute: {},
   ospfKey: '',
   bgpAsn: null,
   bgpNeighbors: [],
