@@ -75,7 +75,7 @@ func TestRawProtocolTypeValidate(t *testing.T) {
 // TestValidateFieldSpecsEmptyKey checks validateFieldSpecs rejects a field
 // with no key directly, rather than only through the full descriptor.
 func TestValidateFieldSpecsEmptyKey(t *testing.T) {
-	_, err := validateFieldSpecs("p", "config", []rawFieldSpec{{Kind: "string"}}, nil)
+	err := validateFieldSpecs("p", "config", []rawFieldSpec{{Kind: "string"}}, nil)
 	if err == nil {
 		t.Fatal("expected an error for a field with no key")
 	}

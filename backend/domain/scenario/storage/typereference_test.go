@@ -219,38 +219,23 @@ func TestSaveTopologyClearsATypesCmdWhenTheInstanceUsesScript(t *testing.T) {
 	}
 }
 
-// TestSaveTopologyEmptyURLInheritsTheTypes checks a node saved with an empty
-// url (a string without presence on the wire means unset) writes no url key
-// and keeps the type's, while a hand-written `url: ""` still clears it.
-func TestSaveTopologyEmptyURLInheritsTheTypes(t *testing.T) {
-	r, root := typeScenario(t,
+// TestSaveTopologyKeepsAClearedURL checks a hand-written `url: ""` still
+// clears the type's after a save.
+func TestSaveTopologyKeepsAClearedURL(t *testing.T) {
+	r, _ := typeScenario(t,
 		"runtime: image\nimage: grafana/grafana:11.0.0\nurl: http://localhost:3000\n",
 		"id: demo\nnodes:\n  - name: grafana1\n    type: my_box\n    url: \"\"\n")
-
-	sc, err := r.Load(t.Context(), "demo")
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if sc.Nodes[0].URL != "" {
-		t.Fatalf("url = %q, want the hand-written clear", sc.Nodes[0].URL)
-	}
-	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Signals: sc.Signals, Nodes: sc.Nodes, Links: sc.Links, Layout: sc.Layout}); err != nil {
-		t.Fatalf("SaveTopology: %v", err)
-	}
-
-	written, err := os.ReadFile(filepath.Join(root, "demo", "src", "scenario.yaml"))
-	if err != nil {
-		t.Fatalf("read back: %v", err)
-	}
-	if strings.Contains(string(written), "url:") {
-		t.Fatalf("the saved descriptor writes a url for an empty one:\n%s", written)
-	}
-	reloaded, err := r.Load(t.Context(), "demo")
-	if err != nil {
-		t.Fatalf("Load after save: %v", err)
-	}
-	if got := reloaded.Nodes[0].URL; got != "http://localhost:3000" {
-		t.Fatalf("url = %q, want the type's", got)
+	for range 2 {
+		sc, err := r.Load(t.Context(), "demo")
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if sc.Nodes[0].URL != "" {
+			t.Fatalf("url = %q, want the hand-written clear", sc.Nodes[0].URL)
+		}
+		if err := r.SaveTopology(t.Context(), "demo", sc.Topology()); err != nil {
+			t.Fatalf("SaveTopology: %v", err)
+		}
 	}
 }
 

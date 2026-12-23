@@ -77,6 +77,9 @@ var errArchiveTooLarge = errors.New("archive too large")
 // a scenario's source is non-secret and readable by the container tooling.
 const filePerm = 0o644
 
+// execPerm is filePerm for an executable source file.
+const execPerm = 0o755
+
 // dirPerm is the permission of a directory created while importing: readable by
 // the backend's group so the container tooling can reach the source.
 const dirPerm = 0o750

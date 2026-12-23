@@ -21,6 +21,7 @@ classDiagram
         +RenderType(ctx, id, body) bytes
         +ScanSource(ctx, id) SourceEntry list
         +CreateSnapshot(ctx, id, state) Snapshot
+        +ExportSnapshot(ctx, snapshot, includeSecrets) ReadCloser
         +MaterializeTypes(ctx, id) ids
         +BeginSourceReplacement(ctx, id, binding, refs, stores)
         +Delete(ctx, id) name
@@ -47,7 +48,6 @@ classDiagram
         +SrcDir() string
         +WorkingFiles(ctx) WorkingFile list
         +Changed(ctx) paths
-        +Export(ctx) ReadCloser
         +Remove(ctx)
     }
     class Binding {

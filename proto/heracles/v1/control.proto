@@ -254,8 +254,8 @@ enum ProblemTargetKind {
   // PROBLEM_TARGET_KIND_IMAGE is a framework image, fixed by building the
   // images.
   PROBLEM_TARGET_KIND_IMAGE = 3;
-  // PROBLEM_TARGET_KIND_SCENARIO is the scenario as a whole.
-  PROBLEM_TARGET_KIND_SCENARIO = 4;
+  // PROBLEM_TARGET_KIND_SCENARIO is no longer sent.
+  PROBLEM_TARGET_KIND_SCENARIO = 4 [deprecated = true];
 }
 
 // DestroyRequest names the scenario to stop.

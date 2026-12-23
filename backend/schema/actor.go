@@ -11,22 +11,22 @@ import (
 // forwards the actor's calls to.
 type ModelProvider struct {
 	// Name identifies the provider within its node's chain.
-	Name string
+	Name string `yaml:"name,omitempty"`
 	// BaseURL is the provider's OpenAI-compatible base URL, e.g.
 	// https://api.openai.com/v1 or http://localhost:11434/v1.
-	BaseURL string
+	BaseURL string `yaml:"base_url,omitempty"`
 	// Model replaces the model of every call forwarded to this provider.
-	Model string
+	Model string `yaml:"model,omitempty"`
 	// APIKey is sent upstream as a bearer token; empty sends none.
-	APIKey string `secret:"value"`
+	APIKey string `yaml:"api_key,omitempty" secret:"value"`
 	// ExportKey keeps APIKey in the scenario's source, so export and version
 	// control carry it; when false the key lives only in the scenario's local
 	// metadata.
-	ExportKey bool
+	ExportKey bool `yaml:"export_key,omitempty"`
 	// AllowInsecureHTTP lets BaseURL use plain http to a host other than
 	// loopback, such as a model server on the LAN; the API key and the calls
 	// then travel in clear.
-	AllowInsecureHTTP bool
+	AllowInsecureHTTP bool `yaml:"allow_insecure_http,omitempty"`
 }
 
 // CheckBaseURL reports why p's BaseURL cannot carry its calls: it is not an

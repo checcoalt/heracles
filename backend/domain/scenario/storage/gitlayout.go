@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -533,7 +534,7 @@ func stageBlob(target string, e vcs.TreeEntry, open func(hash string) (io.ReadCl
 	}
 	perm := fs.FileMode(filePerm)
 	if e.Mode == vcs.ModeExecutable {
-		perm = 0o755
+		perm = execPerm
 	}
 	// #nosec G302 G304 -- target is a path under a staging directory built
 	// from a portability-checked listing; a scenario's source is non-secret.
@@ -541,8 +542,10 @@ func stageBlob(target string, e vcs.TreeEntry, open func(hash string) (io.ReadCl
 	if err != nil {
 		return fmt.Errorf("%s: %w", e.Path, err)
 	}
-	head := make([]byte, 0, vcs.LFSProbeBytes)
-	n, err := io.Copy(f, io.TeeReader(io.LimitReader(rc, size), &headCapture{buf: &head}))
+	br := bufio.NewReaderSize(io.LimitReader(rc, size), vcs.LFSProbeBytes)
+	head, _ := br.Peek(vcs.LFSProbeBytes)
+	pointer := vcs.IsLFSPointer(head)
+	n, err := io.Copy(f, br)
 	if err == nil && n != size {
 		err = fmt.Errorf("blob is %d bytes, listing says %d", n, size)
 	}
@@ -552,26 +555,10 @@ func stageBlob(target string, e vcs.TreeEntry, open func(hash string) (io.ReadCl
 	if err != nil {
 		return fmt.Errorf("%s: %w", e.Path, err)
 	}
-	if vcs.IsLFSPointer(head) {
+	if pointer {
 		return fmt.Errorf("%q is a Git LFS pointer: %w", e.Path, vcs.ErrUnsupportedContent)
 	}
 	return nil
-}
-
-// headCapture keeps the first LFSProbeBytes of what flows through it.
-type headCapture struct {
-	buf *[]byte
-}
-
-// Write records the leading bytes and accepts the rest.
-func (h *headCapture) Write(p []byte) (int, error) {
-	if room := vcs.LFSProbeBytes - len(*h.buf); room > 0 {
-		if len(p) < room {
-			room = len(p)
-		}
-		*h.buf = append(*h.buf, p[:room]...)
-	}
-	return len(p), nil
 }
 
 // BlobCache remembers the blob id of working files by fingerprint so an

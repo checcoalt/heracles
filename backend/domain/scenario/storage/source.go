@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -426,11 +425,10 @@ func readInstance(path string) (string, bool) {
 // yet (fs.ErrExist otherwise); with replace true an existing file is
 // atomically replaced.
 func writeInstance(scenarioDir string, replace bool) (string, error) {
-	raw := make([]byte, instanceIDBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("generate instance id: %w", err)
+	id, err := randomHex(instanceIDBytes)
+	if err != nil {
+		return "", err
 	}
-	id := hex.EncodeToString(raw)
 	data, err := json.Marshal(instanceFile{Format: instanceFormat, InstanceID: id})
 	if err != nil {
 		return "", fmt.Errorf("encode instance id: %w", err)

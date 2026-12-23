@@ -37,7 +37,6 @@ func TestCheckScenarioOverWire(t *testing.T) {
 		return []orchestration.ScenarioProblem{
 			{Code: "secret_unset", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetNode, Name: "plc", Field: "Env[TOKEN#0]"}, Section: "secrets", Message: "m1", Remedy: "r1"},
 			{Code: "bus_too_few_members", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetBus, Name: "can0"}, Section: "bus", Message: "m2", Remedy: "r2"},
-			{Code: "secret_unset", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetScenario}, Message: "m3", Remedy: "r3"},
 			{Code: "image_missing", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetImage, Name: "heracles/node-runner:latest"}, Message: "m4", Remedy: "r4"},
 			{Code: "odd", Target: orchestration.ProblemTarget{Kind: orchestration.ProblemTargetUnspecified}},
 		}, nil
@@ -50,7 +49,6 @@ func TestCheckScenarioOverWire(t *testing.T) {
 	want := &heraclesv1.CheckScenarioResponse{Problems: []*heraclesv1.ScenarioProblem{
 		{Code: "secret_unset", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_NODE, Name: "plc", Field: "Env[TOKEN#0]"}, Section: "secrets", Message: "m1", Remedy: "r1"},
 		{Code: "bus_too_few_members", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_BUS, Name: "can0"}, Section: "bus", Message: "m2", Remedy: "r2"},
-		{Code: "secret_unset", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_SCENARIO}, Message: "m3", Remedy: "r3"},
 		{Code: "image_missing", Target: &heraclesv1.ProblemTarget{Kind: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_IMAGE, Name: "heracles/node-runner:latest"}, Message: "m4", Remedy: "r4"},
 		{Code: "odd", Target: &heraclesv1.ProblemTarget{}},
 	}}

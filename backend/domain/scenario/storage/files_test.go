@@ -613,3 +613,33 @@ func TestSafeFilesPathAcceptsNested(t *testing.T) {
 		t.Fatalf("result %q escaped files/", got)
 	}
 }
+
+// TestOverwritingAScriptKeepsItExecutable checks a write and an upload over an
+// executable file leave it executable, and a new file is not.
+func TestOverwritingAScriptKeepsItExecutable(t *testing.T) {
+	root := t.TempDir()
+	writeScenarioDir(t, root, "demo")
+	r := NewRepository(root, t.TempDir(), t.TempDir())
+	const rel = "files/run.sh"
+	path := filepath.Join(root, "demo", "src", rel)
+	mode := func() os.FileMode {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Mode().Perm()
+	}
+	if err := r.WriteFile(t.Context(), "demo", rel, "1", 10); err != nil || mode() != 0o644 {
+		t.Fatalf("new file: %v, mode %v", err, mode())
+	}
+	if err := os.Chmod(path, 0o744); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.WriteFile(t.Context(), "demo", rel, "2", 10); err != nil || mode() != 0o755 {
+		t.Fatalf("written over: %v, mode %v", err, mode())
+	}
+	if err := r.UploadFile(t.Context(), "demo", "run.sh", strings.NewReader("3"), 10); err != nil || mode() != 0o755 {
+		t.Fatalf("uploaded over: %v, mode %v", err, mode())
+	}
+}

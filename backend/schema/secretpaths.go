@@ -174,21 +174,26 @@ func (w secretWalker) walkConfig(config reflect.Value, protocol, path string) {
 	}
 }
 
-// entryKey names list[i] in a secret's path: by its identity field, by the
-// occurrence of its protocol and role, or by its index.
+// entryKey names list[i] in a secret's path: by its Name or Address, a
+// protocol binding by its protocol, role and occurrence among its equals,
+// any other entry by its index.
 func entryKey(list reflect.Value, i int) string {
 	elem := list.Index(i)
-	if elem.Kind() != reflect.Struct {
-		return fmt.Sprintf("[%d]", i)
-	}
-	for _, name := range identityFields {
-		if id := elem.FieldByName(name); id.IsValid() && id.Kind() == reflect.String {
-			return fmt.Sprintf("[%s=%s]", name, id.String())
+	if b, ok := elem.Interface().(ProtocolBinding); ok {
+		n := 0
+		for _, other := range list.Interface().([]ProtocolBinding)[:i] {
+			if other.Protocol == b.Protocol && other.Role == b.Role {
+				n++
+			}
 		}
+		return fmt.Sprintf("[%s/%s#%d]", b.Protocol, b.Role, n)
 	}
-	if hasStringFields(elem, bindingFields) {
-		same := func(e reflect.Value) bool { return equalFields(e, elem, bindingFields) }
-		return fmt.Sprintf("[%s/%s#%d]", elem.FieldByName("Protocol").String(), elem.FieldByName("Role").String(), countMatches(list, i, same))
+	if elem.Kind() == reflect.Struct {
+		for _, name := range []string{"Name", "Address"} {
+			if id := elem.FieldByName(name); id.IsValid() {
+				return fmt.Sprintf("[%s=%s]", name, id.String())
+			}
+		}
 	}
 	return fmt.Sprintf("[%d]", i)
 }

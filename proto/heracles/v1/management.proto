@@ -391,7 +391,8 @@ message GetTopologyRequest {
 message PutTopologyRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
-  // topology is the complete set of nodes and links to write.
+  // topology is the complete set of nodes and links to write, each node
+  // whole: a list or url it leaves empty is empty, whatever its type sets.
   Topology topology = 2;
   // expected_revision is the source revision the client last saw; required.
   string expected_revision = 3;

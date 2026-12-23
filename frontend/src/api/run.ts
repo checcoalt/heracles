@@ -75,7 +75,6 @@ const TARGETS: Partial<Record<ProblemTargetKind, Problem['target']['kind']>> = {
   [ProblemTargetKind.NODE]: 'node',
   [ProblemTargetKind.BUS]: 'bus',
   [ProblemTargetKind.IMAGE]: 'image',
-  [ProblemTargetKind.SCENARIO]: 'scenario',
 };
 
 /**

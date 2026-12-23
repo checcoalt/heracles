@@ -1474,7 +1474,8 @@ type PutTopologyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// scenario_id is the scenario's identifier.
 	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	// topology is the complete set of nodes and links to write.
+	// topology is the complete set of nodes and links to write, each node
+	// whole: a list or url it leaves empty is empty, whatever its type sets.
 	Topology *Topology `protobuf:"bytes,2,opt,name=topology,proto3" json:"topology,omitempty"`
 	// expected_revision is the source revision the client last saw; required.
 	ExpectedRevision string `protobuf:"bytes,3,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`

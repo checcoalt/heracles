@@ -135,34 +135,34 @@ func (m VlanMode) Valid() bool {
 
 // VlanRule is one VLAN assignment on a bridge port.
 type VlanRule struct {
-	Iface   string
-	Mode    VlanMode
-	VlanIDs []int
+	Iface   string   `yaml:"iface,omitempty"`
+	Mode    VlanMode `yaml:"mode,omitempty"`
+	VlanIDs []int    `yaml:"vlan_ids,omitempty"`
 	// Addresses gives VLANs of a trunk on a router their own routed 802.1Q
 	// sub-interface (router-on-a-stick); every VlanID must be in VlanIDs.
-	Addresses []VlanAddress
+	Addresses []VlanAddress `yaml:"addresses,omitempty"`
 }
 
 // VlanAddress is one VLAN ID's routed sub-interface address within a
 // VlanRule's Addresses.
 type VlanAddress struct {
-	VlanID  int
-	Address string
+	VlanID  int    `yaml:"vlan_id,omitempty"`
+	Address string `yaml:"address,omitempty"`
 }
 
 // RouteRule is a static route.
 type RouteRule struct {
-	Destination string
-	Via         string
+	Destination string `yaml:"destination,omitempty"`
+	Via         string `yaml:"via,omitempty"`
 }
 
 // DnatRule forwards TCP traffic addressed to the node on Port to
 // DestIP:DestPort, masquerading it so hairpinned replies come back through
 // the node.
 type DnatRule struct {
-	Port     int
-	DestIP   string
-	DestPort int
+	Port     int    `yaml:"port,omitempty"`
+	DestIP   string `yaml:"dest_ip,omitempty"`
+	DestPort int    `yaml:"dest_port,omitempty"`
 }
 
 // ForwardProtocol is the IP protocol a ForwardAllowRule matches.
@@ -193,23 +193,23 @@ func (p ForwardProtocol) HasPorts() bool {
 // ForwardAllowRule is an explicit FORWARD-chain allow between two interfaces;
 // every narrowing field is optional and matches everything when unset.
 type ForwardAllowRule struct {
-	InIface  string
-	OutIface string
+	InIface  string `yaml:"in_iface,omitempty"`
+	OutIface string `yaml:"out_iface,omitempty"`
 	// Protocol is empty to match every protocol.
-	Protocol ForwardProtocol
+	Protocol ForwardProtocol `yaml:"protocol,omitempty"`
 	// SrcIP and DstIP each accept a single address or a CIDR block.
-	SrcIP string
-	DstIP string
+	SrcIP string `yaml:"src_ip,omitempty"`
+	DstIP string `yaml:"dst_ip,omitempty"`
 	// DstPort requires a Protocol with ports.
-	DstPort int
-	SrcMAC  string
+	DstPort int    `yaml:"dst_port,omitempty"`
+	SrcMAC  string `yaml:"src_mac,omitempty"`
 }
 
 // RateLimitRule caps Iface's ingress bandwidth at Rate, tc's rate syntax
 // (e.g. "1mbit"); every packet over the cap is dropped.
 type RateLimitRule struct {
-	Iface string
-	Rate  string
+	Iface string `yaml:"iface,omitempty"`
+	Rate  string `yaml:"rate,omitempty"`
 }
 
 // MirrorDirection is which of a mirrored port's traffic is copied.
@@ -236,17 +236,17 @@ func (d MirrorDirection) Valid() bool {
 // MirrorRule copies the traffic of From selected by Direction out To. An
 // empty Direction means MirrorBoth.
 type MirrorRule struct {
-	From      string
-	To        string
-	Direction MirrorDirection
+	From      string          `yaml:"from,omitempty"`
+	To        string          `yaml:"to,omitempty"`
+	Direction MirrorDirection `yaml:"direction,omitempty"`
 }
 
 // WireguardPeer is one WireGuard peer.
 type WireguardPeer struct {
-	PublicKey           string
-	AllowedIPs          string
-	Endpoint            string
-	PersistentKeepalive int
+	PublicKey           string `yaml:"public_key,omitempty"`
+	AllowedIPs          string `yaml:"allowed_ips,omitempty"`
+	Endpoint            string `yaml:"endpoint,omitempty"`
+	PersistentKeepalive int    `yaml:"persistent_keepalive,omitempty"`
 }
 
 // VpnConfig is a WireGuard tunnel terminating on wg0.

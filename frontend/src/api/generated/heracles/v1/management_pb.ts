@@ -514,7 +514,8 @@ export type PutTopologyRequest = Message<"heracles.v1.PutTopologyRequest"> & {
   scenarioId: string;
 
   /**
-   * topology is the complete set of nodes and links to write.
+   * topology is the complete set of nodes and links to write, each node
+   * whole: a list or url it leaves empty is empty, whatever its type sets.
    *
    * @generated from field: heracles.v1.Topology topology = 2;
    */

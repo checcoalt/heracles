@@ -102,8 +102,8 @@ func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expec
 }
 
 // buildPreparation materializes the shared node types, writes the working
-// files as blobs, the descriptor and node types as published (sealed, or
-// with their secrets when includeSecrets), builds the commit tree and its
+// files as blobs, the descriptor as published (sealed, or with its
+// secrets when includeSecrets), builds the commit tree and its
 // diff into prep, and returns the working files the preparation stands for.
 // The caller holds the scenario lock.
 func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding string, pending []string, includeSecrets bool, prep *Preparation) ([]domainvcs.FileSpec, error) {

@@ -19,13 +19,10 @@ import (
 const wireLinuxType = "runtime: image\nimage: debian:12.15-slim\ncmd: [sleep, infinity]\nenv: [A=1]\n" +
 	"binds: [\"data:/data:ro\"]\npublished_ports: [\"8080:80\"]\nurl: http://localhost:3000\n"
 
-// TestPutTopologyNodeWithoutListsOrURLInheritsTheType checks, over the wire and
-// the real storage, that a typed node sent without cmd, env, binds or
-// published ports or url (a field without presence: empty means unset)
-// is saved without those keys and reads back with the type's values. An
-// explicit `cmd: []` would override the type's and the container would run
-// the image's default shell, which exits at once.
-func TestPutTopologyNodeWithoutListsOrURLInheritsTheType(t *testing.T) {
+// TestPutTopologyKeepsWhatTheNodeEmptied checks, over the wire and the real
+// storage, a node placed from a type and saved with its published ports
+// removed: the ports stay removed, and everything else is still inherited.
+func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	cfg := servicesConfig(t)
 	if err := os.WriteFile(filepath.Join(cfg.Paths.NodeTypesDir, "linux.yaml"), []byte(wireLinuxType), 0o600); err != nil {
 		t.Fatal(err)
@@ -45,10 +42,20 @@ func TestPutTopologyNodeWithoutListsOrURLInheritsTheType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTopology: %v", err)
 	}
-	box := &heraclesv1.Node{
-		Name: "box", Type: "linux", Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
-		Interfaces: []*heraclesv1.Interface{{Name: "eth0"}},
+	types, err := client.ListNodeTypes(t.Context(), connect.NewRequest(&heraclesv1.ListNodeTypesRequest{}))
+	if err != nil {
+		t.Fatalf("ListNodeTypes: %v", err)
 	}
+	var box *heraclesv1.Node
+	for _, nt := range types.Msg.GetTypes() {
+		if nt.GetId() == "linux" {
+			box = nt.GetNode()
+		}
+	}
+	if len(box.GetPublishedPorts()) != 1 {
+		t.Fatalf("the linux type = %+v, want its published port", box)
+	}
+	box.Name, box.Type, box.PublishedPorts = "box", "linux", nil
 	put := &heraclesv1.PutTopologyRequest{
 		ScenarioId:       "demo",
 		Topology:         &heraclesv1.Topology{Nodes: []*heraclesv1.Node{box}},
@@ -62,10 +69,8 @@ func TestPutTopologyNodeWithoutListsOrURLInheritsTheType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"cmd:", "env:", "binds:", "published_ports:", "url:"} {
-		if strings.Contains(string(written), key) {
-			t.Fatalf("scenario.yaml writes %q for a field the node left unset:\n%s", key, written)
-		}
+	if want := "type: linux\n      published_ports: []\n"; !strings.HasSuffix(string(written), want) {
+		t.Fatalf("scenario.yaml =\n%s\nwant it to end with\n%s", written, want)
 	}
 	got, err = client.GetTopology(t.Context(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
 	if err != nil {
@@ -73,8 +78,8 @@ func TestPutTopologyNodeWithoutListsOrURLInheritsTheType(t *testing.T) {
 	}
 	n := got.Msg.GetNodes()[0]
 	if !slices.Equal(n.GetCmd(), []string{"sleep", "infinity"}) || !slices.Equal(n.GetEnv(), []string{"A=1"}) ||
-		len(n.GetBinds()) != 1 || len(n.GetPublishedPorts()) != 1 || n.GetUrl() != "http://localhost:3000" {
-		t.Fatalf("node = cmd %v env %v binds %v ports %v url %q, want the type's values",
+		len(n.GetBinds()) != 1 || len(n.GetPublishedPorts()) != 0 || n.GetUrl() != "http://localhost:3000" {
+		t.Fatalf("node = cmd %v env %v binds %v ports %v url %q, want the type's values without its port",
 			n.GetCmd(), n.GetEnv(), n.GetBinds(), n.GetPublishedPorts(), n.GetUrl())
 	}
 }

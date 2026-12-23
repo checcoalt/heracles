@@ -441,7 +441,7 @@ func (r *Repository) pendingTypes(localDir string, typeIDs []string) ([]pendingT
 		if d.Path == "" {
 			return nil, fmt.Errorf("node type %q not found in the shared library", d.TypeID)
 		}
-		content, _, err := r.readSharedType(d.Path, d.TypeID)
+		content, err := r.readSharedType(d.Path, d.TypeID)
 		if err != nil {
 			return nil, err
 		}
@@ -452,15 +452,22 @@ func (r *Repository) pendingTypes(localDir string, typeIDs []string) ([]pendingT
 
 // typeLoader returns a loader that finds a node type by id in the scenario's
 // own src/nodes/, then in the shared library; a missing type is not found,
-// not an error.
+// not an error. It reads each type once, so it serves one operation.
 func (r *Repository) typeLoader(scenarioDir string) scenario.TypeLoader {
 	localDir := filepath.Join(scenarioDir, localNodesRel)
+	read := map[string][]byte{}
 	return func(id string) ([]byte, bool, error) {
-		data, found, err := readTypeFile(localDir, id, false)
-		if err != nil || found {
-			return data, found, err
+		if data, ok := read[id]; ok {
+			return data, true, nil
 		}
-		return r.readSharedTypeFile(id)
+		data, found, err := readLocalType(localDir, id)
+		if err == nil && !found {
+			data, found, err = r.readSharedTypeFile(id)
+		}
+		if err == nil && found {
+			read[id] = data
+		}
+		return data, found, err
 	}
 }
 
@@ -472,19 +479,20 @@ func (r *Repository) readSharedTypeFile(id string) ([]byte, bool, error) {
 	if err != nil || !found {
 		return nil, false, err
 	}
-	return r.readSharedType(path, id)
+	data, err := r.readSharedType(path, id)
+	return data, err == nil, err
 }
 
 // readSharedType reads the shared type file at path, which findSharedTypeFile
 // resolved for id, carrying the category its library folder gives it
 // (scenario.WithCategory): what resolves a node and what a materialization
 // copies into a scenario's src/nodes/ are the same bytes.
-func (r *Repository) readSharedType(path, id string) ([]byte, bool, error) {
-	data, found, err := readFoundTypeFile(path, id)
+func (r *Repository) readSharedType(path, id string) ([]byte, error) {
+	data, err := readTypeFile(path, id)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	return scenario.WithCategory(data, r.sharedCategory(path)), found, nil
+	return scenario.WithCategory(data, r.sharedCategory(path)), nil
 }
 
 // sharedCategory is the category of the shared type file at path, as
@@ -512,25 +520,25 @@ func (r *Repository) findSharedTypeFile(id string) (string, bool, error) {
 	return findTypeFile(r.customNodeTypesDir, id, false)
 }
 
-// readTypeFile reads id's type file directly under dir, and, when recursive,
-// falls back to searching one level of subfolders (findTypeFile). A missing
-// file is reported as not found, not an error.
-func readTypeFile(dir, id string, recursive bool) ([]byte, bool, error) {
-	path, found, err := findTypeFile(dir, id, recursive)
+// readLocalType reads id's type file directly under dir; a missing file is
+// reported as not found, not an error.
+func readLocalType(dir, id string) ([]byte, bool, error) {
+	path, found, err := findTypeFile(dir, id, false)
 	if err != nil || !found {
 		return nil, false, err
 	}
-	return readFoundTypeFile(path, id)
+	data, err := readTypeFile(path, id)
+	return data, err == nil, err
 }
 
-// readFoundTypeFile reads a type file findTypeFile located.
-func readFoundTypeFile(path, id string) ([]byte, bool, error) {
+// readTypeFile reads the type file at path, which findTypeFile located for id.
+func readTypeFile(path, id string) ([]byte, error) {
 	// #nosec G304 -- path was resolved by findTypeFile under backend config with a validated id.
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, false, fmt.Errorf("read node type %q: %w", id, err)
+		return nil, fmt.Errorf("read node type %q: %w", id, err)
 	}
-	return data, true, nil
+	return data, nil
 }
 
 // findTypeFile locates id's regular type file directly under dir and, when
@@ -782,7 +790,7 @@ func (r *Repository) currentCustomType(id, expectedRevision string) (string, []b
 	if err != nil {
 		return "", nil, err
 	}
-	current, _, err := readFoundTypeFile(path, id)
+	current, err := readTypeFile(path, id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -827,21 +835,13 @@ func decodeTypeFile(dir, name, category string) (schema.NodeType, bool, error) {
 // decodeTypeFileLocalFirst decodes name's type from localDir when set and
 // present there, else from dir, mirroring typeLoader's precedence.
 func (r *Repository) decodeTypeFileLocalFirst(localDir, dir, name, category string) (schema.NodeType, bool, error) {
-	if filepath.Ext(name) != ".yaml" {
-		return schema.NodeType{}, false, nil
-	}
-	id := strings.TrimSuffix(name, ".yaml")
-	if localDir != "" {
-		if !scenario.ValidID(id) {
-			return schema.NodeType{}, false, fmt.Errorf("invalid node type id %q", id)
-		}
-		data, found, err := readTypeFile(localDir, id, false)
+	if id := strings.TrimSuffix(name, ".yaml"); localDir != "" && scenario.ValidID(id) {
+		_, found, err := findTypeFile(localDir, id, false)
 		if err != nil {
 			return schema.NodeType{}, false, err
 		}
 		if found {
-			nt, err := decodeTypeBytes(data, id, category)
-			return nt, true, err
+			dir = localDir
 		}
 	}
 	return decodeTypeFile(dir, name, category)

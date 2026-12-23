@@ -199,8 +199,8 @@ type RIPConfig struct {
 // RIPInterface enables RIP on one interface; a passive one is advertised but
 // sends no updates.
 type RIPInterface struct {
-	Iface   string
-	Passive bool
+	Iface   string `yaml:"iface,omitempty"`
+	Passive bool   `yaml:"passive,omitempty"`
 }
 
 // RIPngConfig is RIPng (IPv6) on a node; RIPng has no authentication.
@@ -211,7 +211,7 @@ type RIPngConfig struct {
 
 // RIPngInterface enables RIPng on one interface.
 type RIPngInterface struct {
-	Iface string
+	Iface string `yaml:"iface,omitempty"`
 }
 
 // ISISLevel is the IS-IS routing level a node takes part in.

@@ -49,17 +49,17 @@ type Signal struct {
 // InterfaceLayout is where the canvas draws one declared interface; the
 // interface itself (address, MAC) is the node's (Node.Interfaces).
 type InterfaceLayout struct {
-	Name      string
-	Placement string
+	Name      string `yaml:"name,omitempty"`
+	Placement string `yaml:"placement,omitempty"`
 	// Bus names the bus a CAN interface taps; empty for any other,
 	// or for one paired with its bus by order.
-	Bus string
+	Bus string `yaml:"bus,omitempty"`
 }
 
 // BusLayout is a bus trunk's canvas-only screen position.
 type BusLayout struct {
-	X float64
-	Y float64
+	X float64 `yaml:"x,omitempty"`
+	Y float64 `yaml:"y,omitempty"`
 }
 
 // NodeLayout is a node's canvas-only screen position.
@@ -136,15 +136,15 @@ type ProtocolType struct {
 
 // ProtocolRuntime documents where a protocol's implementation lives.
 type ProtocolRuntime struct {
-	Module string
-	Class  string
+	Module string `yaml:"module"`
+	Class  string `yaml:"class"`
 }
 
 // ProtocolRole is one role a protocol offers.
 type ProtocolRole struct {
-	ID          string
-	Label       string
-	Description string
+	ID          string `yaml:"id"`
+	Label       string `yaml:"label"`
+	Description string `yaml:"description"`
 }
 
 // FieldKind is the value type of a FieldSpec, which picks its editor widget.
@@ -179,36 +179,36 @@ func (k FieldKind) Valid() bool {
 // FieldSpec describes one config field or one signal-table column. A Secret
 // config field holds a credential: ExtractSecrets keeps its value out of the source.
 type FieldSpec struct {
-	Key      string
-	Label    string
-	Kind     FieldKind
-	Unit     string
-	Default  string
-	Required bool
-	Roles    []string
-	Min      *float64
-	Max      *float64
-	Step     *float64
-	Options  []FieldOption
-	Pattern  string
-	Secret   bool
+	Key      string        `yaml:"key"`
+	Label    string        `yaml:"label"`
+	Kind     FieldKind     `yaml:"kind"`
+	Unit     string        `yaml:"unit"`
+	Default  string        `yaml:"default"`
+	Required bool          `yaml:"required"`
+	Roles    []string      `yaml:"roles"`
+	Min      *float64      `yaml:"min"`
+	Max      *float64      `yaml:"max"`
+	Step     *float64      `yaml:"step"`
+	Options  []FieldOption `yaml:"options"`
+	Pattern  string        `yaml:"pattern"`
+	Secret   bool          `yaml:"secret"`
 }
 
 // FieldOption is one choice of a FieldSpec of FieldKindEnum.
 type FieldOption struct {
-	Value string
-	Label string
+	Value string `yaml:"value"`
+	Label string `yaml:"label"`
 }
 
 // SignalSchema describes the per-signal table a protocol's config UI renders.
 type SignalSchema struct {
-	Label   string
-	Address AddressSchema
-	Fields  []FieldSpec
+	Label   string        `yaml:"label"`
+	Address AddressSchema `yaml:"address"`
+	Fields  []FieldSpec   `yaml:"fields"`
 }
 
 // AddressSchema documents how a signal's structured field values compose into an address string.
 type AddressSchema struct {
-	Template string
-	Pattern  string
+	Template string `yaml:"template"`
+	Pattern  string `yaml:"pattern"`
 }

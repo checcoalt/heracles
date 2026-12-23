@@ -54,23 +54,10 @@ func nodeToRaw(n schema.Node) rawNode {
 		Egress:         egressToRaw(n.Egress),
 		Resolver:       n.Resolver,
 		Actor:          n.Actor,
-		ModelProviders: listOf(modelProvidersToRaw(n.ModelProviders)),
+		ModelProviders: listOf(n.ModelProviders),
 		Proxy:          proxyToRaw(n.Proxy),
 		DNS:            dnsToRaw(n.DNS),
 	}
-}
-
-// modelProvidersToRaw renders an actor's provider chain back to its on-disk
-// shape; nil stays nil.
-func modelProvidersToRaw(providers []schema.ModelProvider) []rawModelProvider {
-	if providers == nil {
-		return nil
-	}
-	out := make([]rawModelProvider, len(providers))
-	for i, p := range providers {
-		out[i] = rawModelProvider(p)
-	}
-	return out
 }
 
 // dnsToRaw renders a dns block back to its on-disk shape.
@@ -161,62 +148,27 @@ func networkDeviceToRaw(c *schema.NetworkDeviceConfig) *rawNetworkDevice {
 	if c == nil {
 		return nil
 	}
-	vlans := make([]rawVlanRule, len(c.Vlans))
-	for i, v := range c.Vlans {
-		addresses := make([]rawVlanAddress, len(v.Addresses))
-		for j, a := range v.Addresses {
-			addresses[j] = rawVlanAddress(a)
-		}
-		vlans[i] = rawVlanRule{Iface: v.Iface, Mode: string(v.Mode), VlanIDs: v.VlanIDs, Addresses: nilIfEmpty(addresses)}
-	}
-	mirrors := make([]rawMirrorRule, len(c.Mirrors))
-	for i, m := range c.Mirrors {
-		mirrors[i] = rawMirrorRule{From: m.From, To: m.To, Direction: string(m.Direction)}
-	}
-	routes := make([]rawRouteRule, len(c.Routes))
-	for i, r := range c.Routes {
-		routes[i] = rawRouteRule(r)
-	}
-	dnat := make([]rawDnatRule, len(c.Dnat))
-	for i, d := range c.Dnat {
-		dnat[i] = rawDnatRule(d)
-	}
-	forwardAllow := make([]rawForwardAllowRule, len(c.ForwardAllow))
-	for i, f := range c.ForwardAllow {
-		forwardAllow[i] = rawForwardAllowRule{
-			InIface: f.InIface, OutIface: f.OutIface, Protocol: string(f.Protocol),
-			SrcIP: f.SrcIP, DstIP: f.DstIP, DstPort: f.DstPort, SrcMAC: f.SrcMAC,
-		}
-	}
-	rateLimit := make([]rawRateLimitRule, len(c.RateLimit))
-	for i, r := range c.RateLimit {
-		rateLimit[i] = rawRateLimitRule(r)
-	}
 	var vpn *rawVpnConfig
 	if c.VPN != nil {
-		peers := make([]rawWireguardPeer, len(c.VPN.Peers))
-		for i, p := range c.VPN.Peers {
-			peers[i] = rawWireguardPeer(p)
-		}
 		vpn = &rawVpnConfig{
 			ListenPort: c.VPN.ListenPort,
 			Address:    c.VPN.Address,
 			PrivateKey: c.VPN.PrivateKey,
-			Peers:      nilIfEmpty(peers),
+			Peers:      nilIfEmpty(c.VPN.Peers),
 		}
 	}
 	return &rawNetworkDevice{
 		// Empty lists are written as nil so an untouched type field still compares
 		// equal to the type's and is not frozen as an override.
-		Vlans:        nilIfEmpty(vlans),
+		Vlans:        nilIfEmpty(c.Vlans),
 		STP:          c.STP,
-		Mirrors:      nilIfEmpty(mirrors),
+		Mirrors:      nilIfEmpty(c.Mirrors),
 		Router:       c.Router,
-		Routes:       nilIfEmpty(routes),
+		Routes:       nilIfEmpty(c.Routes),
 		NAT:          c.NAT,
-		Dnat:         nilIfEmpty(dnat),
-		ForwardAllow: nilIfEmpty(forwardAllow),
-		RateLimit:    nilIfEmpty(rateLimit),
+		Dnat:         nilIfEmpty(c.Dnat),
+		ForwardAllow: nilIfEmpty(c.ForwardAllow),
+		RateLimit:    nilIfEmpty(c.RateLimit),
 		Firewall:     c.Firewall,
 		LogDrops:     c.LogDrops,
 		VPN:          vpn,
@@ -245,18 +197,10 @@ func routingToRaw(r *schema.RoutingConfig) *rawRouting {
 		}
 	}
 	if r.RIP != nil {
-		interfaces := make([]rawRIPInterface, len(r.RIP.Interfaces))
-		for i, ifc := range r.RIP.Interfaces {
-			interfaces[i] = rawRIPInterface(ifc)
-		}
-		raw.RIP = &rawRIP{Interfaces: nilIfEmpty(interfaces), Auth: passwordAuthToRaw(r.RIP.Auth), Redistribute: sourcesToRaw(r.RIP.Redistribute)}
+		raw.RIP = &rawRIP{Interfaces: nilIfEmpty(r.RIP.Interfaces), Auth: passwordAuthToRaw(r.RIP.Auth), Redistribute: sourcesToRaw(r.RIP.Redistribute)}
 	}
 	if r.RIPng != nil {
-		interfaces := make([]rawRIPngInterface, len(r.RIPng.Interfaces))
-		for i, ifc := range r.RIPng.Interfaces {
-			interfaces[i] = rawRIPngInterface(ifc)
-		}
-		raw.RIPng = &rawRIPng{Interfaces: nilIfEmpty(interfaces), Redistribute: sourcesToRaw(r.RIPng.Redistribute)}
+		raw.RIPng = &rawRIPng{Interfaces: nilIfEmpty(r.RIPng.Interfaces), Redistribute: sourcesToRaw(r.RIPng.Redistribute)}
 	}
 	if r.ISIS != nil {
 		interfaces := make([]rawISISInterface, len(r.ISIS.Interfaces))
@@ -341,11 +285,7 @@ func toRawLayout(layout map[string]schema.NodeLayout, nodes []schema.Node) map[s
 		if !names[name] {
 			continue
 		}
-		ifaces := make([]rawInterfaceLayout, len(l.Interfaces))
-		for i, il := range l.Interfaces {
-			ifaces[i] = rawInterfaceLayout(il)
-		}
-		out[name] = rawNodeLayout{X: l.X, Y: l.Y, Interfaces: ifaces}
+		out[name] = rawNodeLayout{X: l.X, Y: l.Y, Interfaces: l.Interfaces}
 	}
 	if len(out) == 0 {
 		return nil
@@ -364,7 +304,7 @@ func toRawBusLayout(layout map[string]schema.BusLayout, buses []schema.Bus) map[
 	out := make(map[string]rawBusLayout, len(layout))
 	for name, l := range layout {
 		if names[name] {
-			out[name] = rawBusLayout(l)
+			out[name] = l
 		}
 	}
 	if len(out) == 0 {

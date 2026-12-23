@@ -44,7 +44,9 @@ const (
 	// PROBLEM_TARGET_KIND_IMAGE is a framework image, fixed by building the
 	// images.
 	ProblemTargetKind_PROBLEM_TARGET_KIND_IMAGE ProblemTargetKind = 3
-	// PROBLEM_TARGET_KIND_SCENARIO is the scenario as a whole.
+	// PROBLEM_TARGET_KIND_SCENARIO is no longer sent.
+	//
+	// Deprecated: Marked as deprecated in heracles/v1/control.proto.
 	ProblemTargetKind_PROBLEM_TARGET_KIND_SCENARIO ProblemTargetKind = 4
 )
 
@@ -9400,13 +9402,13 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x13watch_buffer_events\x18\b \x01(\x05R\x11watchBufferEvents\x12\x16\n" +
 	"\x06listen\x18\t \x01(\tR\x06listen\x12#\n" +
 	"\rallowed_paths\x18\n" +
-	" \x03(\tR\fallowedPathsJ\x04\b\x02\x10\x03R\bprovider*\xb4\x01\n" +
+	" \x03(\tR\fallowedPathsJ\x04\b\x02\x10\x03R\bprovider*\xb8\x01\n" +
 	"\x11ProblemTargetKind\x12#\n" +
 	"\x1fPROBLEM_TARGET_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18PROBLEM_TARGET_KIND_NODE\x10\x01\x12\x1b\n" +
 	"\x17PROBLEM_TARGET_KIND_BUS\x10\x02\x12\x1d\n" +
-	"\x19PROBLEM_TARGET_KIND_IMAGE\x10\x03\x12 \n" +
-	"\x1cPROBLEM_TARGET_KIND_SCENARIO\x10\x04*j\n" +
+	"\x19PROBLEM_TARGET_KIND_IMAGE\x10\x03\x12$\n" +
+	"\x1cPROBLEM_TARGET_KIND_SCENARIO\x10\x04\x1a\x02\b\x01*j\n" +
 	"\tEventKind\x12\x1a\n" +
 	"\x16EVENT_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fEVENT_KIND_INFO\x10\x01\x12\x16\n" +

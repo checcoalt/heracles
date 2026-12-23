@@ -210,7 +210,7 @@ func (rr *rawRIP) validate(running []schema.RouteSource) (*schema.RIPConfig, err
 	interfaces := make([]schema.RIPInterface, len(rr.Interfaces))
 	for i, ri := range rr.Interfaces {
 		names[i] = ri.Iface
-		interfaces[i] = schema.RIPInterface(ri)
+		interfaces[i] = ri
 	}
 	if err := validateRoutingIfaces(names); err != nil {
 		return nil, err
@@ -235,7 +235,7 @@ func (rr *rawRIPng) validate(running []schema.RouteSource) (*schema.RIPngConfig,
 	interfaces := make([]schema.RIPngInterface, len(rr.Interfaces))
 	for i, ri := range rr.Interfaces {
 		names[i] = ri.Iface
-		interfaces[i] = schema.RIPngInterface(ri)
+		interfaces[i] = ri
 	}
 	if err := validateRoutingIfaces(names); err != nil {
 		return nil, err

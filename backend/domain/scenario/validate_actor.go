@@ -27,14 +27,13 @@ func validateModelProviders(actor bool, raw []rawModelProvider) ([]schema.ModelP
 			return nil, fmt.Errorf("model provider %q is listed twice", rp.Name)
 		}
 		seen[rp.Name] = true
-		p := schema.ModelProvider(rp)
-		if err := p.CheckBaseURL(); err != nil {
+		if err := rp.CheckBaseURL(); err != nil {
 			return nil, err
 		}
 		if rp.Model == "" {
 			return nil, fmt.Errorf("model provider %q: model is required", rp.Name)
 		}
-		out[i] = p
+		out[i] = rp
 	}
 	return out, nil
 }

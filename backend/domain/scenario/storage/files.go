@@ -405,8 +405,14 @@ func (r *Repository) RenameFile(ctx context.Context, id, oldRel, newRel string) 
 
 // publishStaged renames the staged file tmpName onto rel under root,
 // creating missing parents first and removing them again if the rename
-// fails.
+// fails. A file that replaces an executable one is executable.
 func publishStaged(root *os.Root, tmpName, rel string) error {
+	if old, err := root.Lstat(rel); err == nil && old.Mode().IsRegular() && old.Mode()&0o111 != 0 {
+		// #nosec G302 -- a scenario's source is non-secret; its scripts run in containers.
+		if err := os.Chmod(tmpName, execPerm); err != nil {
+			return err
+		}
+	}
 	undo, err := mkdirParents(root, rel)
 	if err != nil {
 		return err

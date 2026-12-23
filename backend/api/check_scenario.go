@@ -29,10 +29,9 @@ func (h *ControlHandler) CheckScenario(ctx context.Context, req *connect.Request
 // problemTargetKinds maps each target kind onto its wire value; an unknown
 // one is UNSPECIFIED.
 var problemTargetKinds = map[orchestration.ProblemTargetKind]heraclesv1.ProblemTargetKind{
-	orchestration.ProblemTargetNode:     heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_NODE,
-	orchestration.ProblemTargetBus:      heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_BUS,
-	orchestration.ProblemTargetImage:    heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_IMAGE,
-	orchestration.ProblemTargetScenario: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_SCENARIO,
+	orchestration.ProblemTargetNode:  heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_NODE,
+	orchestration.ProblemTargetBus:   heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_BUS,
+	orchestration.ProblemTargetImage: heraclesv1.ProblemTargetKind_PROBLEM_TARGET_KIND_IMAGE,
 }
 
 // toProtoScenarioProblem maps one deploy problem onto its proto message.

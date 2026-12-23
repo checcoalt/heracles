@@ -77,24 +77,28 @@ type rawAnnotationAnchor struct {
 	Side string `yaml:"side"`
 }
 
-// rawBusLayout is a bus trunk's on-disk canvas screen position.
-type rawBusLayout struct {
-	X float64 `yaml:"x,omitempty"`
-	Y float64 `yaml:"y,omitempty"`
-}
+// These are written on disk exactly as the schema holds them.
+type (
+	rawBusLayout        = schema.BusLayout
+	rawInterfaceLayout  = schema.InterfaceLayout
+	rawRouteRule        = schema.RouteRule
+	rawDnatRule         = schema.DnatRule
+	rawRateLimitRule    = schema.RateLimitRule
+	rawWireguardPeer    = schema.WireguardPeer
+	rawRIPInterface     = schema.RIPInterface
+	rawRIPngInterface   = schema.RIPngInterface
+	rawVlanAddress      = schema.VlanAddress
+	rawVlanRule         = schema.VlanRule
+	rawMirrorRule       = schema.MirrorRule
+	rawForwardAllowRule = schema.ForwardAllowRule
+	rawModelProvider    = schema.ModelProvider
+)
 
 // rawNodeLayout is a node's on-disk canvas screen position.
 type rawNodeLayout struct {
 	X          float64              `yaml:"x,omitempty"`
 	Y          float64              `yaml:"y,omitempty"`
 	Interfaces []rawInterfaceLayout `yaml:"interfaces,omitempty"`
-}
-
-// rawInterfaceLayout is where the canvas draws one declared interface.
-type rawInterfaceLayout struct {
-	Name      string `yaml:"name,omitempty"`
-	Placement string `yaml:"placement,omitempty"`
-	Bus       string `yaml:"bus,omitempty"`
 }
 
 // rawNode mirrors one node as scenario.yaml writes it. Overridable lists and
@@ -199,17 +203,6 @@ type rawProxy struct {
 	Ports    []int  `yaml:"ports,omitempty"`
 }
 
-// rawModelProvider is the raw mirror of ModelProvider.
-type rawModelProvider struct {
-	Name      string `yaml:"name,omitempty"`
-	BaseURL   string `yaml:"base_url,omitempty"`
-	Model     string `yaml:"model,omitempty"`
-	APIKey    string `yaml:"api_key,omitempty"`
-	ExportKey bool   `yaml:"export_key,omitempty"`
-	// AllowInsecureHTTP is ModelProvider.AllowInsecureHTTP.
-	AllowInsecureHTTP bool `yaml:"allow_insecure_http,omitempty"`
-}
-
 // rawDNS is the raw mirror of DNSConfig.
 type rawDNS struct {
 	Records map[string]string `yaml:"records,omitempty"`
@@ -306,21 +299,10 @@ type rawRIP struct {
 	Redistribute []string          `yaml:"redistribute,omitempty"`
 }
 
-// rawRIPInterface mirrors one RIP interface.
-type rawRIPInterface struct {
-	Iface   string `yaml:"iface,omitempty"`
-	Passive bool   `yaml:"passive,omitempty"`
-}
-
 // rawRIPng mirrors routing.ripng.
 type rawRIPng struct {
 	Interfaces   []rawRIPngInterface `yaml:"interfaces,omitempty"`
 	Redistribute []string            `yaml:"redistribute,omitempty"`
-}
-
-// rawRIPngInterface mirrors one RIPng interface.
-type rawRIPngInterface struct {
-	Iface string `yaml:"iface,omitempty"`
 }
 
 // rawISIS mirrors routing.isis.
@@ -356,65 +338,6 @@ type rawBGPNeighbor struct {
 	PrefixesIn  []string `yaml:"prefixes_in,omitempty"`
 	PrefixesOut []string `yaml:"prefixes_out,omitempty"`
 	MaxPrefix   int64    `yaml:"max_prefix,omitempty"`
-}
-
-// rawVlanRule mirrors one network_device.vlans entry.
-type rawVlanRule struct {
-	Iface     string           `yaml:"iface,omitempty"`
-	Mode      string           `yaml:"mode,omitempty"`
-	VlanIDs   []int            `yaml:"vlan_ids,omitempty"`
-	Addresses []rawVlanAddress `yaml:"addresses,omitempty"`
-}
-
-// rawVlanAddress mirrors one per-VLAN interface address.
-type rawVlanAddress struct {
-	VlanID  int    `yaml:"vlan_id,omitempty"`
-	Address string `yaml:"address,omitempty"`
-}
-
-// rawRouteRule mirrors one static route.
-type rawRouteRule struct {
-	Destination string `yaml:"destination,omitempty"`
-	Via         string `yaml:"via,omitempty"`
-}
-
-// rawDnatRule mirrors one destination NAT rule.
-type rawDnatRule struct {
-	Port     int    `yaml:"port,omitempty"`
-	DestIP   string `yaml:"dest_ip,omitempty"`
-	DestPort int    `yaml:"dest_port,omitempty"`
-}
-
-// rawForwardAllowRule mirrors one forward_allow firewall rule.
-type rawForwardAllowRule struct {
-	InIface  string `yaml:"in_iface,omitempty"`
-	OutIface string `yaml:"out_iface,omitempty"`
-	Protocol string `yaml:"protocol,omitempty"`
-	SrcIP    string `yaml:"src_ip,omitempty"`
-	DstIP    string `yaml:"dst_ip,omitempty"`
-	DstPort  int    `yaml:"dst_port,omitempty"`
-	SrcMAC   string `yaml:"src_mac,omitempty"`
-}
-
-// rawRateLimitRule mirrors one interface rate limit.
-type rawRateLimitRule struct {
-	Iface string `yaml:"iface,omitempty"`
-	Rate  string `yaml:"rate,omitempty"`
-}
-
-// rawMirrorRule mirrors one port mirror.
-type rawMirrorRule struct {
-	From      string `yaml:"from,omitempty"`
-	To        string `yaml:"to,omitempty"`
-	Direction string `yaml:"direction,omitempty"`
-}
-
-// rawWireguardPeer mirrors one WireGuard peer.
-type rawWireguardPeer struct {
-	PublicKey           string `yaml:"public_key,omitempty"`
-	AllowedIPs          string `yaml:"allowed_ips,omitempty"`
-	Endpoint            string `yaml:"endpoint,omitempty"`
-	PersistentKeepalive int    `yaml:"persistent_keepalive,omitempty"`
 }
 
 // rawVpnConfig mirrors network_device.vpn, a WireGuard interface.

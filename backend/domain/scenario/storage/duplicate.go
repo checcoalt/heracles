@@ -12,8 +12,8 @@ import (
 
 // Duplicate makes the new scenario id, named name, from snapshot s of
 // another scenario's source, atomically through a staging directory. The
-// copy holds what an export without secrets publishes (the descriptor and
-// node types sealed, no stored value), except the shared node types the
+// copy holds what an export without secrets publishes (the descriptor
+// sealed, no stored value), except the shared node types the
 // snapshot inlined, which it goes on referencing. It gets a fresh instance
 // identity and nothing of the source's local metadata: no secrets, no
 // repository link, no history. It returns ErrExists when id is taken; the
@@ -59,9 +59,6 @@ func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string
 		return fmt.Errorf("write scenario %q: %w", id, err)
 	}
 	if _, err := writeInstance(tmp, false); err != nil {
-		return fmt.Errorf("scenario %q: %w", id, err)
-	}
-	if err := r.sealDir(ctx, tmp, id); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
 	return st.publish(ctx, r, id)

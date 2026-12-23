@@ -313,7 +313,7 @@ func (r *Repository) LoadSnapshot(ctx context.Context, s *Snapshot) (*schema.Sce
 }
 
 // ExportSnapshot streams snapshot s's src/ as a gzip'd tar archive written
-// by a goroutine into a pipe. The descriptor and node types are archived
+// by a goroutine into a pipe. The descriptor is archived
 // sealed, so no clear secret leaves, or, when includeSecrets, carrying every
 // value the scenario stores. A file that changed fails the stream with
 // ErrSourceUnstable. Closing the reader removes the snapshot, and so does a
@@ -339,7 +339,7 @@ func (r *Repository) ExportSnapshot(ctx context.Context, s *Snapshot, includeSec
 	return &snapshotExport{pr: pr, done: done, snap: s}, nil
 }
 
-// snapshotExport is the reader Snapshot.Export returns.
+// snapshotExport is the reader ExportSnapshot returns.
 type snapshotExport struct {
 	pr   *io.PipeReader
 	done chan struct{}

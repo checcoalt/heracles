@@ -98,14 +98,12 @@ func checkBridgeRules(cfg *schema.NetworkDeviceConfig) error {
 // validateVlans checks each VLAN rule: an interface, a mode with its id
 // count, ids in range, and trunk addresses on ids of the rule.
 func validateVlans(raw []rawVlanRule) ([]schema.VlanRule, error) {
-	vlans := make([]schema.VlanRule, len(raw))
-	for i, v := range raw {
+	for _, v := range raw {
 		if err := netlink.ValidateIfaceName(v.Iface); err != nil {
 			return nil, fmt.Errorf("network_device vlan: %w", err)
 		}
 		// The mode fixes how many ids the port carries
-		mode := schema.VlanMode(v.Mode)
-		switch mode {
+		switch v.Mode {
 		case schema.VlanModeAccess:
 			if len(v.VlanIDs) != 1 {
 				return nil, fmt.Errorf("network_device vlan %q: access mode must carry exactly one vlan id, got %d", v.Iface, len(v.VlanIDs))
@@ -126,9 +124,8 @@ func validateVlans(raw []rawVlanRule) ([]schema.VlanRule, error) {
 			}
 		}
 		// Each address names one of the rule's ids, once, with a CIDR
-		addresses := make([]schema.VlanAddress, len(v.Addresses))
 		seen := make(map[int]bool, len(v.Addresses))
-		for j, a := range v.Addresses {
+		for _, a := range v.Addresses {
 			if !slices.Contains(v.VlanIDs, a.VlanID) {
 				return nil, fmt.Errorf("network_device vlan %q: address vlan id %d is not in vlan_ids", v.Iface, a.VlanID)
 			}
@@ -139,11 +136,9 @@ func validateVlans(raw []rawVlanRule) ([]schema.VlanRule, error) {
 			if _, _, err := net.ParseCIDR(a.Address); err != nil {
 				return nil, fmt.Errorf("network_device vlan %q: address %q for vlan %d: %w", v.Iface, a.Address, a.VlanID, err)
 			}
-			addresses[j] = schema.VlanAddress{VlanID: a.VlanID, Address: a.Address}
 		}
-		vlans[i] = schema.VlanRule{Iface: v.Iface, Mode: mode, VlanIDs: v.VlanIDs, Addresses: nilIfEmpty(addresses)}
 	}
-	return nilIfEmpty(vlans), nil
+	return nilIfEmpty(raw), nil
 }
 
 // validateMirrors checks each mirror rule: two distinct interfaces, no
@@ -153,8 +148,7 @@ func validateMirrors(raw []rawMirrorRule) ([]schema.MirrorRule, error) {
 	for _, m := range raw {
 		sources[m.From] = true
 	}
-	mirrors := make([]schema.MirrorRule, len(raw))
-	for i, m := range raw {
+	for _, m := range raw {
 		if m.From == "" || m.To == "" {
 			return nil, errors.New("network_device mirror: from and to must both be set")
 		}
@@ -170,20 +164,17 @@ func validateMirrors(raw []rawMirrorRule) ([]schema.MirrorRule, error) {
 		if sources[m.To] {
 			return nil, fmt.Errorf("network_device mirror %q -> %q: a mirror destination cannot also be a mirror source", m.From, m.To)
 		}
-		direction := schema.MirrorDirection(m.Direction)
-		if direction != "" && !direction.Valid() {
+		if m.Direction != "" && !m.Direction.Valid() {
 			return nil, fmt.Errorf("network_device mirror %q: direction %q must be ingress, egress or both", m.From, m.Direction)
 		}
-		mirrors[i] = schema.MirrorRule{From: m.From, To: m.To, Direction: direction}
 	}
-	return nilIfEmpty(mirrors), nil
+	return nilIfEmpty(raw), nil
 }
 
 // validateRoutes checks each static route: a network-address destination
 // and a bare gateway of the same family.
 func validateRoutes(raw []rawRouteRule) ([]schema.RouteRule, error) {
-	routes := make([]schema.RouteRule, len(raw))
-	for i, r := range raw {
+	for _, r := range raw {
 		if r.Destination == "" || r.Via == "" {
 			return nil, errors.New("network_device route: destination and via must both be set")
 		}
@@ -206,16 +197,14 @@ func validateRoutes(raw []rawRouteRule) ([]schema.RouteRule, error) {
 		if (gw.To4() == nil) != (ip.To4() == nil) {
 			return nil, fmt.Errorf("network_device route: via %q and destination %q are of different IP families", r.Via, r.Destination)
 		}
-		routes[i] = schema.RouteRule(r)
 	}
-	return nilIfEmpty(routes), nil
+	return nilIfEmpty(raw), nil
 }
 
 // validateDnat checks each port forward: two valid ports and a bare IPv4
 // destination address.
 func validateDnat(raw []rawDnatRule) ([]schema.DnatRule, error) {
-	dnat := make([]schema.DnatRule, len(raw))
-	for i, d := range raw {
+	for _, d := range raw {
 		if !validPort(d.Port) || !validPort(d.DestPort) {
 			return nil, fmt.Errorf("network_device dnat: port %d/%d must be in [1, 65535]", d.Port, d.DestPort)
 		}
@@ -223,16 +212,14 @@ func validateDnat(raw []rawDnatRule) ([]schema.DnatRule, error) {
 		if net.ParseIP(d.DestIP) == nil || strings.Contains(d.DestIP, ":") {
 			return nil, fmt.Errorf("network_device dnat: dest_ip %q must be a bare IPv4 address", d.DestIP)
 		}
-		dnat[i] = schema.DnatRule(d)
 	}
-	return nilIfEmpty(dnat), nil
+	return nilIfEmpty(raw), nil
 }
 
 // validateForwardAllow checks each FORWARD allow rule: two interfaces and
 // well-formed optional narrowing fields, its addresses of one family.
 func validateForwardAllow(raw []rawForwardAllowRule) ([]schema.ForwardAllowRule, error) {
-	rules := make([]schema.ForwardAllowRule, len(raw))
-	for i, f := range raw {
+	for _, f := range raw {
 		if f.InIface == "" || f.OutIface == "" {
 			return nil, errors.New("network_device forward_allow: in_iface and out_iface must both be set")
 		}
@@ -242,12 +229,11 @@ func validateForwardAllow(raw []rawForwardAllowRule) ([]schema.ForwardAllowRule,
 			}
 		}
 		// A port needs a protocol that has ports
-		protocol := schema.ForwardProtocol(f.Protocol)
-		if protocol != "" && !protocol.Valid() {
+		if f.Protocol != "" && !f.Protocol.Valid() {
 			return nil, fmt.Errorf("network_device forward_allow: protocol must be \"tcp\", \"udp\", or \"icmp\", got %q", f.Protocol)
 		}
 		if f.DstPort != 0 {
-			if !protocol.HasPorts() {
+			if !f.Protocol.HasPorts() {
 				return nil, errors.New("network_device forward_allow: dst_port requires protocol \"tcp\" or \"udp\"")
 			}
 			if !validPort(f.DstPort) {
@@ -268,18 +254,13 @@ func validateForwardAllow(raw []rawForwardAllowRule) ([]schema.ForwardAllowRule,
 		if f.SrcMAC != "" && !mac48Pattern.MatchString(f.SrcMAC) {
 			return nil, fmt.Errorf("network_device forward_allow: src_mac %q must be a MAC address (e.g. \"aa:bb:cc:dd:ee:ff\")", f.SrcMAC)
 		}
-		rules[i] = schema.ForwardAllowRule{
-			InIface: f.InIface, OutIface: f.OutIface, Protocol: protocol,
-			SrcIP: f.SrcIP, DstIP: f.DstIP, DstPort: f.DstPort, SrcMAC: f.SrcMAC,
-		}
 	}
-	return nilIfEmpty(rules), nil
+	return nilIfEmpty(raw), nil
 }
 
 // validateRateLimit checks each rate limit: an interface and a tc rate.
 func validateRateLimit(raw []rawRateLimitRule) ([]schema.RateLimitRule, error) {
-	limits := make([]schema.RateLimitRule, len(raw))
-	for i, r := range raw {
+	for _, r := range raw {
 		if r.Iface == "" || r.Rate == "" {
 			return nil, errors.New("network_device rate_limit: iface and rate must both be set")
 		}
@@ -289,9 +270,8 @@ func validateRateLimit(raw []rawRateLimitRule) ([]schema.RateLimitRule, error) {
 		if !rateLimitRatePattern.MatchString(r.Rate) {
 			return nil, fmt.Errorf("network_device rate_limit: rate %q must be a tc bandwidth value (e.g. \"1mbit\", \"500kbit\")", r.Rate)
 		}
-		limits[i] = schema.RateLimitRule(r)
 	}
-	return nilIfEmpty(limits), nil
+	return nilIfEmpty(raw), nil
 }
 
 // validate checks a WireGuard tunnel: a listen port, an address and key,
@@ -309,17 +289,15 @@ func (rv *rawVpnConfig) validate() (*schema.VpnConfig, error) {
 	if err := validateWireguardLines("network_device vpn", rv.Address, rv.PrivateKey); err != nil {
 		return nil, err
 	}
-	peers := make([]schema.WireguardPeer, len(rv.Peers))
-	for i, p := range rv.Peers {
+	for _, p := range rv.Peers {
 		if p.PublicKey == "" || p.AllowedIPs == "" {
 			return nil, errors.New("network_device vpn peer: public_key and allowed_ips must both be set")
 		}
 		if err := validateWireguardLines("network_device vpn peer", p.PublicKey, p.AllowedIPs, p.Endpoint); err != nil {
 			return nil, err
 		}
-		peers[i] = schema.WireguardPeer(p)
 	}
-	return &schema.VpnConfig{ListenPort: rv.ListenPort, Address: rv.Address, PrivateKey: rv.PrivateKey, Peers: nilIfEmpty(peers)}, nil
+	return &schema.VpnConfig{ListenPort: rv.ListenPort, Address: rv.Address, PrivateKey: rv.PrivateKey, Peers: nilIfEmpty(rv.Peers)}, nil
 }
 
 // validPort reports whether p is a TCP/UDP port number.

@@ -82,7 +82,11 @@ func (d *Descriptor) Rename(id, name string) {
 // reference kept, so Resolve reports it. A node's ui, its type's, is never
 // written.
 func (d *Descriptor) SetTopology(t schema.Topology, load TypeLoader) {
-	types := rawTypeLoader(load)
+	raw := rawTypeLoader(load)
+	types := cachedLoader(func(id string) (rawNode, bool, error) {
+		base, found, err := raw(id)
+		return normalizedType(base), found, err
+	})
 	nodes := make([]rawNode, len(t.Nodes))
 	for i, n := range t.Nodes {
 		full := nodeToRaw(n)

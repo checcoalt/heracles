@@ -38,7 +38,7 @@ func (rs rawScenario) validate() (*schema.Scenario, error) {
 		return nil, err
 	}
 	sc.Layout = layoutFromRaw(rs.Layout)
-	sc.BusLayout = busLayoutFromRaw(rs.BusLayout)
+	sc.BusLayout = rs.BusLayout
 	if sc.Annotations, err = validateAnnotations(rs.Annotations, byName); err != nil {
 		return nil, err
 	}
@@ -147,19 +147,6 @@ func validateCrossRefs(sc *schema.Scenario) error {
 	return validateNameTargets(sc.Nodes)
 }
 
-// busLayoutFromRaw converts the buses' canvas positions; nil when none is
-// authored.
-func busLayoutFromRaw(raw map[string]rawBusLayout) map[string]schema.BusLayout {
-	if len(raw) == 0 {
-		return nil
-	}
-	out := make(map[string]schema.BusLayout, len(raw))
-	for name, rl := range raw {
-		out[name] = schema.BusLayout(rl)
-	}
-	return out
-}
-
 // layoutFromRaw converts the canvas layout; nil when none is authored.
 func layoutFromRaw(raw map[string]rawNodeLayout) map[string]schema.NodeLayout {
 	if len(raw) == 0 {
@@ -167,11 +154,7 @@ func layoutFromRaw(raw map[string]rawNodeLayout) map[string]schema.NodeLayout {
 	}
 	out := make(map[string]schema.NodeLayout, len(raw))
 	for name, rl := range raw {
-		ifaces := make([]schema.InterfaceLayout, len(rl.Interfaces))
-		for i, il := range rl.Interfaces {
-			ifaces[i] = schema.InterfaceLayout(il)
-		}
-		out[name] = schema.NodeLayout{X: rl.X, Y: rl.Y, Interfaces: ifaces}
+		out[name] = schema.NodeLayout{X: rl.X, Y: rl.Y, Interfaces: rl.Interfaces}
 	}
 	return out
 }

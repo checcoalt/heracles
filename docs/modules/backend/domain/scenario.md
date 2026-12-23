@@ -50,7 +50,7 @@ classDiagram
 | :--- | :--- |
 | `Descriptor` | A decoded `scenario.yaml`: what storage reads, edits and writes back without touching the grammar. |
 | `TypeLoader` | Supplied by the caller: the bytes of a node-type file by id, and whether it exists. Storage decides where types live. |
-| `raw*` types | The on-disk mirror of each `schema` type, field by field with its `yaml:` tag. Overridable lists and `url` are pointers, so an explicit empty value (clear) stays distinct from an absent key (inherit the type's). |
+| `raw*` types | The on-disk mirror of each `schema` type whose two shapes differ; a type written exactly as the schema holds it is an alias, and its `yaml:` tags are on the schema type. Overridable lists and `url` are pointers, so an explicit empty value (clear) stays distinct from an absent key (inherit the type's). |
 | `protocolMeta` | One entry of `knownProtocols` per protocol a binding may name (`modbus_tcp`, `ethernet_ip`, `opcua`, `canopen`, `goose`, `goose_icd`, `mms`, `dnp3`, `mqtt`): its roles, its address syntax, which points it writes into the node's data table, and its whole-binding rules. It mirrors the runner's protocol stacks. |
 
 Decoding refuses unknown keys everywhere, custom unmarshalers included (`image` and package entries also accept a bare string). Every `raw*` type has a `validate` method that returns its `schema` counterpart or an error naming the offending field; `encode.go` holds the reverse conversions.
@@ -87,7 +87,7 @@ flowchart TD
     Y --> M["Marshal"]
 ```
 
-Every node is written with its id, its name when it had none, so a node read from a descriptor written before ids existed keeps that id once saved, even when it is renamed later. A typed node stays a live reference to its type: only the fields that differ from the type are written, env per key. An unset (nil) list and an empty `url` are left out, so the node inherits the type's value: neither has presence on the wire, so a list or url the API leaves empty means inherit. A non-nil empty list, such as one read from a hand-written `cmd: []`, is written as an explicit `[]` so it does not re-inherit the type's. A hand-written `url: ""` still clears the type's url when the descriptor is resolved, but a save writes no url for it, so the node inherits the type's url again; a node that picks `script` or `network_device` under a type with a `cmd` writes `cmd: []`, because the three exclude each other. A node's `ui` is never written. A node with no type, or whose type is gone or unreadable, is written in full with whatever reference it has, so the `Resolve` that follows refuses it by name. Storage resolves the result again before it commits the file, so a save never stores a scenario that does not load.
+Every node is written with its id, its name when it had none, so a node read from a descriptor written before ids existed keeps that id once saved, even when it is renamed later. A typed node stays a live reference to its type: only the fields that differ from the type are written, env per key. The type is first read back as a node placed from it, so another spelling of the same value (`1000ms` for `1s`) is no difference. A topology carries whole nodes: a list or `url` the node leaves empty and the type sets is written as an explicit `[]` or `""`, which clears it. A block the node lacks (`resources`, `security`, ...) and an environment variable it dropped inherit the type's. A node's `ui` is never written. A node with no type, or whose type is gone or unreadable, is written in full with whatever reference it has, so the `Resolve` that follows refuses it by name. Storage resolves the result again before it commits the file, so a save never stores a scenario that does not load.
 
 ### Canvas annotations
 
@@ -122,7 +122,7 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 
 | Code | Target | Section | Field |
 | :--- | :--- | :--- | :--- |
-| `secret_unset` | the node (the scenario for a secret outside nodes) | `secrets` (none on the scenario) | the secret's path within the node, as `schema.UnsetSecrets` names it, such as `Env[TOKEN#0]` |
+| `secret_unset` | the node | `secrets` | the secret's path within the node, as `schema.UnsetSecrets` names it, such as `Env[TOKEN#0]` |
 | `plant_without_io` | the node | `plant` | |
 | `signal_undeclared` | the node | `signals` | the signal id |
 | `input_also_protocol_fed` | the node | `signals` | the signal id |

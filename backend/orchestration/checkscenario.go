@@ -32,7 +32,6 @@ const (
 	ProblemTargetNode        = scenario.TargetNode
 	ProblemTargetBus         = scenario.TargetBus
 	ProblemTargetImage       = scenario.TargetImage
-	ProblemTargetScenario    = scenario.TargetScenario
 )
 
 // CheckScenario returns every problem that keeps scenario id from

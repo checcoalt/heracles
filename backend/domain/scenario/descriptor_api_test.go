@@ -342,12 +342,13 @@ func TestSetTopologyDropsLayoutOfAbsentNodes(t *testing.T) {
 	}
 }
 
-// TestSetTopologyClearsAnEmptyList checks a typed node whose list is a
-// non-nil empty one writes an explicit clear, which resolves back to the
-// cleared list instead of the type's, while its empty url inherits the type's.
-func TestSetTopologyClearsAnEmptyList(t *testing.T) {
+// TestSetTopologyClearsWhatTheNodeEmptied checks a list or url the type sets
+// and the node leaves empty, nil included as the API sends it, is written as
+// an explicit clear, and a list both leave empty is not written.
+func TestSetTopologyClearsWhatTheNodeEmptied(t *testing.T) {
 	load := func(string) ([]byte, bool, error) {
-		return []byte("image: img\nbinds: [\"data:/data:ro\"]\nurl: http://x\n"), true, nil
+		return []byte("image: img\ncmd: [sleep, infinity]\nbinds: [\"data:/data:ro\"]\npublished_ports: [\"8080:80\"]\n" +
+			"interfaces:\n  - {name: eth0}\nseed_files: []\nurl: http://x\n"), true, nil
 	}
 	node := schema.Node{Name: "a", Type: "box", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Binds: []string{}}
 	d := NewDescriptor("s", "", "", "")
@@ -356,15 +357,49 @@ func TestSetTopologyClearsAnEmptyList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "binds: []") || strings.Contains(string(out), "url:") {
-		t.Fatalf("scenario.yaml must clear binds and leave url out:\n%s", out)
+	for _, want := range []string{"cmd: []", "binds: []", "published_ports: []", "interfaces: []", `url: ""`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("scenario.yaml lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(string(out), "seed_files") {
+		t.Errorf("scenario.yaml clears a list the type leaves empty:\n%s", out)
 	}
 	sc, err := d.Resolve(load)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if got := sc.Nodes[0]; len(got.Binds) != 0 || got.URL != "http://x" {
-		t.Fatalf("resolved node binds %v url %q, want binds cleared and the type's url", got.Binds, got.URL)
+	if got := sc.Nodes[0]; len(got.Cmd)+len(got.Binds)+len(got.PublishedPorts)+len(got.Interfaces) != 0 || got.URL != "" {
+		t.Fatalf("resolved node = %+v, want what it emptied to stay empty", got)
+	}
+}
+
+// TestSetTopologyKeepsAnUntouchedNodeOnItsType checks a node nobody changed
+// is written as its reference alone, however the type's file spells its
+// values.
+func TestSetTopologyKeepsAnUntouchedNodeOnItsType(t *testing.T) {
+	for name, body := range map[string]string{
+		"duration": "runtime: controller\ncontroller: {script: files/a.py, step: 1000ms}\n",
+		"empty":    "runtime: dns\nimage: img\ndns: {records: {}}\n",
+		"default":  "runtime: vm\nvm: {disk: a.qcow2, cpu: 1, memory_mib: 512, firmware: bios, nic: e1000, boot: disk}\n",
+	} {
+		load := func(string) ([]byte, bool, error) { return []byte(body), true, nil }
+		d, err := DecodeDescriptor([]byte("id: s\nnodes:\n  - {id: a, name: a, type: box}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := d.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sc, err := d.Resolve(load)
+		if err != nil {
+			t.Fatalf("%s: Resolve: %v", name, err)
+		}
+		d.SetTopology(sc.Topology(), load)
+		if after, err := d.Marshal(); err != nil || string(after) != string(before) {
+			t.Errorf("%s: scenario.yaml = %v\n%s\nwant\n%s", name, err, after, before)
+		}
 	}
 }
 
@@ -382,39 +417,6 @@ func TestResolveHandWrittenEmptyURLClears(t *testing.T) {
 	}
 	if got := sc.Nodes[0].URL; got != "" {
 		t.Fatalf("url = %q, want the type's cleared", got)
-	}
-}
-
-// TestSetTopologyNilListsInheritTheType checks a typed node whose lists are
-// nil (unset, as a repeated field without presence arrives from the API)
-// writes no key for them and resolves to the type's lists: an explicit empty
-// cmd would override the type's and the container would run the image's
-// default command instead.
-func TestSetTopologyNilListsInheritTheType(t *testing.T) {
-	const typeYAML = "runtime: image\nimage: img\ncmd: [sleep, infinity]\nenv: [A=1]\nbinds: [\"data:/data:ro\"]\n" +
-		"published_ports: [\"8080:80\"]\nseed_files:\n  - {src: files/a, dst: /a}\n"
-	load := func(string) ([]byte, bool, error) { return []byte(typeYAML), true, nil }
-	node := schema.Node{Name: "box", Type: "linux", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}
-	d := NewDescriptor("s", "", "", "")
-	d.SetTopology(schema.Topology{Nodes: []schema.Node{node}}, load)
-	out, err := d.Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"cmd:", "env:", "binds:", "published_ports:", "seed_files:", "interfaces:", "protocols:"} {
-		if strings.Contains(string(out), key) {
-			t.Fatalf("scenario.yaml writes %q for an unset list:\n%s", key, out)
-		}
-	}
-	sc, err := d.Resolve(load)
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	got := sc.Nodes[0]
-	if !reflect.DeepEqual(got.Cmd, []string{"sleep", "infinity"}) || !reflect.DeepEqual(got.Env, []string{"A=1"}) ||
-		len(got.Binds) != 1 || len(got.PublishedPorts) != 1 || len(got.SeedFiles) != 1 {
-		t.Fatalf("resolved node = cmd %v env %v binds %v ports %v seeds %v, want the type's lists",
-			got.Cmd, got.Env, got.Binds, got.PublishedPorts, got.SeedFiles)
 	}
 }
 

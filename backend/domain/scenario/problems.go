@@ -21,8 +21,6 @@ const (
 	TargetBus
 	// TargetImage is a framework image, fixed by building the images.
 	TargetImage
-	// TargetScenario is the scenario as a whole, fixed in its signals.
-	TargetScenario
 )
 
 // Configuration sections a problem is fixed in, by the id clients know.
@@ -225,17 +223,6 @@ func secretProblems(sc *schema.Scenario) []Problem {
 				Remedy:  "Enter the secret again in the node's secrets.",
 			})
 		}
-	}
-	// Every secret lives on a node today; one elsewhere still blocks a deploy
-	rest := sc.Topology()
-	rest.Nodes = nil
-	for _, path := range schema.UnsetSecrets(rest) {
-		out = append(out, Problem{
-			Code:    CodeSecretUnset,
-			Target:  ProblemTarget{Kind: TargetScenario, Field: path},
-			Message: fmt.Sprintf("Secret %s is not set on this host.", path),
-			Remedy:  "Enter the secret again in the editor.",
-		})
 	}
 	return out
 }
