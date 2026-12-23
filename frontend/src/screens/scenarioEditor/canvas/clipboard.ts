@@ -2,14 +2,7 @@ import { moveDrawing } from '../drawings/drawGeometry';
 import type { Drawing, FlowEnd } from '../drawings/types';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import { addressOf, nextFreeAddress } from './ipv4';
-import type { CanvasModel } from './model';
-
-/** What the canvas holds that copy and paste move around. */
-export interface CanvasContent {
-  nodes: readonly PlacedNode[];
-  links: readonly SceneLink[];
-  drawings: readonly Drawing[];
-}
+import type { CanvasContent, CanvasModel } from './model';
 
 /** A copied piece of a topology: the nodes, the links among them and the drawings, as they were. */
 export interface Clip {

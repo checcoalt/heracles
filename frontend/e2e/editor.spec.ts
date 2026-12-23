@@ -99,7 +99,9 @@ test('A save made by another client appears in the open canvas', async ({ page }
   await expect(page.locator('[data-node="plc-1"]')).toBeVisible();
 });
 
-test('Undo after a save made by another client takes back my step and keeps theirs', async ({ page }) => {
+test('A save made by another client drops the undo steps, so Undo never takes back their work', async ({
+  page,
+}) => {
   const saves: { topology?: { nodes?: { name: string }[] } }[] = [];
   let remote = false;
   // The other client saved over this tab's save: plc-1 gone, hist-2 added.
@@ -132,13 +134,10 @@ test('Undo after a save made by another client takes back my step and keeps thei
   await expect.poll(() => saves.length).toBe(1);
   release();
   await expect(page.locator('[data-node="hist-2"]')).toBeVisible();
-  // Undo brings plc-1 back; hist-2, the other client's, stays.
+  await expect(page.getByRole('button', { name: 'Nothing to undo' })).toBeVisible();
   await page.keyboard.press('Control+z');
-  await expect(page.locator('[data-node="plc-1"]')).toBeVisible();
   await expect(page.locator('[data-node="hist-2"]')).toBeVisible();
-  await expect.poll(() => saves.length).toBe(2);
-  const names = (saves[1]?.topology?.nodes ?? []).map((n) => n.name);
-  expect(names).toEqual(expect.arrayContaining(['plc-1', 'hist-2']));
+  await expect(page.locator('[data-node="plc-1"]')).toHaveCount(0);
 });
 
 test('A node setting saved in its dialog reaches the backend with the canvas', async ({ page }) => {

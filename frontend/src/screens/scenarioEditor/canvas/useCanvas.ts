@@ -16,8 +16,8 @@ import { formOffset, NODE_SIZE } from '../topology/geometry';
 import type { PlacedNode, SceneBus, SceneLink } from '../topology/TopologyScene';
 import type { NodeInterface, NodeZoom, TopologyNodeData } from '../topology/types';
 import { align, distribute, type AlignHow, type Axis } from './align';
-import { copy, paste, pasteMessage, type CanvasContent, type Clip } from './clipboard';
-import type { CanvasModel } from './model';
+import { copy, paste, pasteMessage, type Clip } from './clipboard';
+import type { CanvasContent, CanvasModel } from './model';
 import { saveNodeData } from './rename';
 import {
   commit,
