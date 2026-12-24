@@ -61,7 +61,6 @@ nodes:
       vpn: {listen_port: 51820, address: 10.9.0.1/24, private_key: k, peers: [{public_key: p, allowed_ips: 10.9.0.2/32}]}
 links:
   - endpoints: [{node: tank, iface: eth1}, {node: ctl, iface: eth1}]
-    route_offset: 0.5
     conditioning: {a_to_b: {delay: 5ms, jitter: 1ms, loss: 1, corrupt: 0.5, rate: 64000}}
 buses:
   - {name: can0, kind: can, members: [tank, ctl], can: {bitrate: 500000}}

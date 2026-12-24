@@ -660,27 +660,27 @@ func parseGooseIcdAddress(addr string) error {
 	return nil
 }
 
-// validate checks a binding's protocol, signal addresses and the rules its
-// descriptor cannot state (CheckBindings checks the rest) and returns it as a schema.ProtocolBinding, or an error naming the first problem.
-func (rb rawProtocolBinding) validate() (schema.ProtocolBinding, error) {
+// validateBinding checks a binding's protocol, signal addresses and the rules
+// its descriptor cannot state (CheckBindings checks the rest).
+func validateBinding(rb schema.ProtocolBinding) error {
 	meta, ok := knownProtocols[rb.Protocol]
 	if !ok {
-		return schema.ProtocolBinding{}, fmt.Errorf("unknown protocol %q", rb.Protocol)
+		return fmt.Errorf("unknown protocol %q", rb.Protocol)
 	}
 	for _, name := range slices.Sorted(maps.Keys(rb.Signals)) {
 		if name == "" {
-			return schema.ProtocolBinding{}, errors.New("signal name must not be empty")
+			return errors.New("signal name must not be empty")
 		}
 		if err := meta.parseAddress(rb.Signals[name]); err != nil {
-			return schema.ProtocolBinding{}, fmt.Errorf("signal %q: %w", name, err)
+			return fmt.Errorf("signal %q: %w", name, err)
 		}
 	}
 	if meta.checkBinding != nil {
 		if err := meta.checkBinding(rb.Role, rb.Config, rb.Signals); err != nil {
-			return schema.ProtocolBinding{}, err
+			return err
 		}
 	}
-	return schema.ProtocolBinding(rb), nil
+	return nil
 }
 
 // MQTT: the protocol id, its roles, and the config keys domain/deployment

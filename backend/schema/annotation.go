@@ -76,48 +76,56 @@ func (s AnchorSide) Valid() bool {
 // moves the end with the node.
 type AnnotationAnchor struct {
 	// Node is the name of a node of the same scenario.
-	Node string
-	Side AnchorSide
+	Node string     `yaml:"node"`
+	Side AnchorSide `yaml:"side"`
 }
 
 // Annotation is a canvas-only drawing-layer shape; it drives nothing about
 // deployment. Its kinds share one struct, each using the fields named for it.
 type Annotation struct {
-	ID   string
-	Kind AnnotationKind
+	ID   string         `yaml:"id,omitempty"`
+	Kind AnnotationKind `yaml:"kind,omitempty"`
 	// Box-shaped kinds (zone, subnetLabel, text, image, shape): position and size.
-	X, Y, W, H float64
+	X float64 `yaml:"x,omitempty"`
+	Y float64 `yaml:"y,omitempty"`
+	W float64 `yaml:"w,omitempty"`
+	H float64 `yaml:"h,omitempty"`
 	// Line-shaped kinds (arrow, boundary): start and end points.
-	X1, Y1, X2, Y2 float64
-	Color          string
+	X1    float64 `yaml:"x1,omitempty"`
+	Y1    float64 `yaml:"y1,omitempty"`
+	X2    float64 `yaml:"x2,omitempty"`
+	Y2    float64 `yaml:"y2,omitempty"`
+	Color string  `yaml:"color,omitempty"`
 	// Label is a zone's, boundary's or shape's caption; Sublabel is a subnetLabel's
 	// optional second line.
-	Label, Sublabel string
+	Label    string `yaml:"label,omitempty"`
+	Sublabel string `yaml:"sublabel,omitempty"`
 	// Text is a free-text note's own content.
-	Text string
+	Text string `yaml:"text,omitempty"`
 	// Path is an image annotation's photo path, relative to the scenario's
 	// src/files/.
-	Path string
-	// AspectRatio is an image annotation's photo width/height, captured at upload.
-	AspectRatio float64
+	Path string `yaml:"path,omitempty"`
 	// Alt is an image annotation's text alternative.
-	Alt string
+	Alt string `yaml:"alt,omitempty"`
 	// Dashed styles an arrow's shaft or a zone's or shape's outline;
 	// DoubleHeaded an arrow.
-	Dashed, DoubleHeaded bool
+	Dashed       bool `yaml:"dashed,omitempty"`
+	DoubleHeaded bool `yaml:"double_headed,omitempty"`
 	// Geometry is a shape's outline; Filled tints its interior.
-	Geometry ShapeGeometry
-	Filled   bool
+	Geometry ShapeGeometry `yaml:"geometry,omitempty"`
+	Filled   bool          `yaml:"filled,omitempty"`
 	// Protocol is an arrow's protocol label.
-	Protocol string
+	Protocol string `yaml:"protocol,omitempty"`
 	// BendX, BendY are a line-shaped annotation's drag-to-bend offset from
 	// its straight midpoint; nil means straight.
-	BendX, BendY *float64
+	BendX *float64 `yaml:"bend_x,omitempty"`
+	BendY *float64 `yaml:"bend_y,omitempty"`
 	// StartAnchor and EndAnchor attach an arrow's start (X1, Y1) and end
 	// (X2, Y2) to a node side; nil means a free point. The coordinates keep
 	// the last drawn position.
-	StartAnchor, EndAnchor *AnnotationAnchor
+	StartAnchor *AnnotationAnchor `yaml:"start_anchor,omitempty"`
+	EndAnchor   *AnnotationAnchor `yaml:"end_anchor,omitempty"`
 	// Locked marks a drawing the editor must not move or edit; the backend
 	// only stores it.
-	Locked bool
+	Locked bool `yaml:"locked,omitempty"`
 }

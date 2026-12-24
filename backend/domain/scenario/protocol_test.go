@@ -220,7 +220,7 @@ func TestRawProtocolBindingValidate(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := c.binding.validate()
+			err := validateBinding(c.binding)
 			if (err != nil) != c.wantErr {
 				t.Fatalf("validate() error = %v, wantErr %v", err, c.wantErr)
 			}

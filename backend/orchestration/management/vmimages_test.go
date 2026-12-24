@@ -521,6 +521,7 @@ func TestListVMImagesUsedBy(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(shared, "it", "win_vm.yaml"), vmType("stick.img", "Windows"))
 	writeFile(t, filepath.Join(custom, "my_vm.yaml"), vmType("", "Mine"))
+	writeFile(t, filepath.Join(custom, "broken_vm.yaml"), "runtime: vmx\n")
 	for _, image := range []string{"win.qcow2", "stick.img", "other.qcow2", "unused.qcow2"} {
 		writeFile(t, filepath.Join(vmDir, image), "x")
 	}

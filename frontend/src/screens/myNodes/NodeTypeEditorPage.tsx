@@ -118,6 +118,17 @@ export function NodeTypeEditorPage() {
       </div>
     );
   if (!stored) return <Missing id={id} isBuiltIn={library.builtIn.has(id)} taken={types} store={store} />;
+  if (stored.loadError !== undefined)
+    return (
+      <div className="hs-page sc-mn-page">
+        <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={id} />
+        <LoadFailed
+          what={`the node type ${id}`}
+          reason={stored.loadError}
+          onRetry={() => void store.refresh()}
+        />
+      </div>
+    );
   if (stored.image?.source === 'packages') return <ReadOnly type={stored} render={store.render} />;
   return <Editor key={id} base={stored} runtime={stored.runtime} taken={types} store={store} />;
 }

@@ -48,40 +48,6 @@ func with(set func(*schema.VMSource)) schema.VMSource {
 	return vm
 }
 
-// TestParseVMLegacyKinds checks every legacy kind maps to the launch traits
-// it drove in qemu-runner.
-func TestParseVMLegacyKinds(t *testing.T) {
-	cases := []struct {
-		kind string
-		want schema.VMSource
-	}{
-		{"windows", with(func(v *schema.VMSource) {
-			v.DiskBus, v.Display = schema.VMDiskBusSATA, schema.VMDisplayGraphical
-		})},
-		{"linux", defaultTraits},
-		{"vyos", defaultTraits},
-		{"pfsense", with(func(v *schema.VMSource) { v.DiskBus = schema.VMDiskBusSATA })},
-		{"opnsense", defaultTraits},
-		{"mikrotik", defaultTraits},
-		{"zephyr", with(func(v *schema.VMSource) {
-			v.Boot, v.Arch, v.Accel = schema.VMBootKernel, schema.VMArchI386, schema.VMAccelEmulated
-		})},
-		{"rtems", with(func(v *schema.VMSource) {
-			v.Boot, v.Arch, v.KernelArgs = schema.VMBootKernel, schema.VMArchI386, "--console=/dev/com1"
-		})},
-	}
-	if len(cases) != len(legacyVMKinds) {
-		t.Fatalf("%d cases for %d legacy kinds", len(cases), len(legacyVMKinds))
-	}
-	for _, tc := range cases {
-		t.Run(tc.kind, func(t *testing.T) {
-			if got := traitsOf(parseVM(t, "kind: "+tc.kind)); got != tc.want {
-				t.Errorf("kind %s = %+v, want %+v", tc.kind, got, tc.want)
-			}
-		})
-	}
-}
-
 // TestParseVMTraits checks explicit traits are kept and omitted ones take
 // their defaults.
 func TestParseVMTraits(t *testing.T) {
@@ -115,9 +81,6 @@ func TestParseVMTraits(t *testing.T) {
 // what is wrong.
 func TestParseVMTraitRefusals(t *testing.T) {
 	cases := []struct{ name, extra, want string }{
-		{"kind next to a trait", "kind: windows, display: graphical", "kind is replaced by"},
-		{"kind next to kernel args", "kind: linux, kernel_args: x", "kind is replaced by"},
-		{"unknown kind", "kind: freebsd", `unknown kind "freebsd"`},
 		{"unknown boot", "boot: pxe", `unknown boot "pxe"`},
 		{"unknown disk bus", "disk_bus: ide", `unknown disk_bus "ide"`},
 		{"unknown display", "display: spice", `unknown display "spice"`},
@@ -125,7 +88,6 @@ func TestParseVMTraitRefusals(t *testing.T) {
 		{"unknown arch", "arch: aarch64", `unknown arch "aarch64"`},
 		{"kernel args on a disk boot", "kernel_args: quiet", "kernel_args needs boot: kernel"},
 		{"initrd on a disk boot", "initrd: initramfs.cpio.gz", "initrd needs boot: kernel"},
-		{"initrd on a legacy disk kind", "kind: linux, initrd: initramfs.cpio.gz", "initrd needs boot: kernel"},
 		{"absolute initrd", "boot: kernel, initrd: /boot/initrd.img", `initrd "/boot/initrd.img" must be a relative path`},
 		{"initrd leaving its root", "boot: kernel, initrd: ../initrd.img", `initrd "../initrd.img" must not contain ".."`},
 		{"disk bus on a kernel boot", "boot: kernel, disk_bus: sata", "disk_bus does not apply"},
@@ -152,11 +114,10 @@ func TestParseVMTraitRefusals(t *testing.T) {
 	}
 }
 
-// TestLegacyKindIsNeverWrittenBack checks a My nodes type with a legacy
-// kind loads as traits and re-encodes with the traits alone, which decode to
-// the same source.
-func TestLegacyKindIsNeverWrittenBack(t *testing.T) {
-	const body = "runtime: vm\nvm:\n  disk: rtems.exe\n  kind: rtems\n  cpu: 1\n  memory_mib: 128\n  firmware: bios\n"
+// TestVMTraitsRoundTrip checks a vm type's traits are written back and decode
+// to the same source.
+func TestVMTraitsRoundTrip(t *testing.T) {
+	const body = "runtime: vm\nvm:\n  disk: rtems.exe\n  boot: kernel\n  arch: i386\n  kernel_args: --console=/dev/com1\n  cpu: 1\n  memory_mib: 128\n  firmware: bios\n"
 	typ, err := DecodeType([]byte(body), "rtems", "control")
 	if err != nil {
 		t.Fatalf("DecodeType: %v", err)
@@ -166,9 +127,6 @@ func TestLegacyKindIsNeverWrittenBack(t *testing.T) {
 		t.Fatalf("EncodeType: %v", err)
 	}
 	text := string(out)
-	if strings.Contains(text, "kind:") {
-		t.Errorf("encoded type still writes kind:\n%s", text)
-	}
 	for _, want := range []string{"boot: kernel", "arch: i386", "kernel_args: --console=/dev/com1"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("encoded type lacks %q:\n%s", want, text)
@@ -188,23 +146,20 @@ func TestLegacyKindIsNeverWrittenBack(t *testing.T) {
 func TestEncodeVMLeavesDefaultTraitsOut(t *testing.T) {
 	for name, vm := range map[string]schema.VMSource{"explicit": defaultTraits, "empty": {}} {
 		t.Run(name, func(t *testing.T) {
-			raw := vmSourceToRaw(&vm)
-			if raw.hasTraits() || raw.Kind != "" {
-				t.Errorf("raw = %+v, want no trait and no kind", raw)
+			if raw := vmSourceToRaw(&vm); *raw != (rawVM{}) {
+				t.Errorf("raw = %+v, want nothing written", raw)
 			}
 		})
 	}
 }
 
 // TestParseVMInitrd checks a kernel boot takes an initrd from the VM images
-// or from the scenario's files, a legacy kind that boots a kernel too, and
-// that a save writes it back.
+// or from the scenario's files, and that a save writes it back.
 func TestParseVMInitrd(t *testing.T) {
 	cases := []struct{ name, extra, want string }{
 		{"none", "boot: kernel", ""},
 		{"library file", "boot: kernel, initrd: initramfs.cpio.gz", "initramfs.cpio.gz"},
 		{"scenario file", "boot: kernel, initrd: files/boot/initrd.img", "files/boot/initrd.img"},
-		{"legacy kernel kind", "kind: rtems, initrd: modules.img", "modules.img"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

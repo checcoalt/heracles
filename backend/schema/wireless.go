@@ -43,22 +43,22 @@ func (r RadioRole) Valid() bool {
 
 // RadioSecurity is a wifi network's authored authentication and encryption.
 type RadioSecurity struct {
-	Mode       SecurityMode
-	Passphrase string `secret:"value"`
-	Pmf        bool
-	Enterprise *EnterpriseSecurity
+	Mode       SecurityMode        `yaml:"mode,omitempty"`
+	Passphrase string              `yaml:"passphrase,omitempty" secret:"value"`
+	Pmf        bool                `yaml:"pmf,omitempty"`
+	Enterprise *EnterpriseSecurity `yaml:"enterprise,omitempty"`
 }
 
 // EnterpriseSecurity is a wifi network's 802.1X/RADIUS configuration.
 type EnterpriseSecurity struct {
-	RadiusServerAddr   string
-	RadiusSharedSecret string `secret:"value"`
-	EAPMethod          EAPMethod
-	Identity           string
-	Password           string `secret:"value"`
-	ClientCert         string
-	ClientKey          string `secret:"value"`
-	CACert             string
+	RadiusServerAddr   string    `yaml:"radius_server_addr,omitempty"`
+	RadiusSharedSecret string    `yaml:"radius_shared_secret,omitempty" secret:"value"`
+	EAPMethod          EAPMethod `yaml:"eap_method,omitempty"`
+	Identity           string    `yaml:"identity,omitempty"`
+	Password           string    `yaml:"password,omitempty" secret:"value"`
+	ClientCert         string    `yaml:"client_cert,omitempty"`
+	ClientKey          string    `yaml:"client_key,omitempty" secret:"value"`
+	CACert             string    `yaml:"ca_cert,omitempty"`
 }
 
 // EAPMethod is the EAP method a station uses to authenticate through 802.1X/RADIUS.

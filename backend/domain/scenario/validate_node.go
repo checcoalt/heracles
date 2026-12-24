@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/netip"
 	"path"
 	"path/filepath"
@@ -29,20 +30,19 @@ var nodeNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 // "name", "name:group").
 var userPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+(:[a-zA-Z0-9_.-]+)?$`)
 
-// Node validation: each raw type's validate method returns its domain
-// counterpart or an error naming the offending field.
+// Node validation: every check names the offending field in its error.
 
-// validate checks resource limits are non-negative and cpuset well-formed;
-// all-zero limits (or a nil receiver) yield nil.
-func (rr *rawResources) validate() (*schema.Resources, error) {
+// validateResources checks resource limits are non-negative and cpuset well-formed;
+// all-zero limits, or none, yield nil.
+func validateResources(rr *schema.Resources) (*schema.Resources, error) {
 	if rr == nil {
 		return nil, nil
 	}
 	if rr.CPU < 0 {
 		return nil, fmt.Errorf("resources cpu must be non-negative, got %g", rr.CPU)
 	}
-	if rr.MemoryMiB < 0 {
-		return nil, fmt.Errorf("resources memory_mib must be non-negative, got %d", rr.MemoryMiB)
+	if rr.MemoryMiB < 0 || rr.MemoryMiB > math.MaxInt32 {
+		return nil, fmt.Errorf("resources memory_mib must be between 0 and %d, got %d", math.MaxInt32, rr.MemoryMiB)
 	}
 	if rr.CPUSet != "" && !cpusetPattern.MatchString(rr.CPUSet) {
 		return nil, fmt.Errorf("resources cpuset %q must be a Linux cpuset list (e.g. \"0-2\", \"0,2,4\")", rr.CPUSet)
@@ -50,13 +50,14 @@ func (rr *rawResources) validate() (*schema.Resources, error) {
 	if rr.CPU == 0 && rr.MemoryMiB == 0 && rr.CPUSet == "" {
 		return nil, nil
 	}
-	return &schema.Resources{CPU: rr.CPU, MemoryMiB: rr.MemoryMiB, CPUSet: rr.CPUSet}, nil
+	out := *rr
+	return &out, nil
 }
 
-// validate checks a node's container security overrides (user syntax,
+// validateSecurity checks a node's container security overrides (user syntax,
 // non-negative pids_limit, non-empty security_opt without no-new-privileges,
 // which allow_new_privileges owns, known cap_add).
-func (rr *rawContainerSecurity) validate() (*schema.ContainerSecurity, error) {
+func validateSecurity(rr *schema.ContainerSecurity) (*schema.ContainerSecurity, error) {
 	if rr == nil {
 		return nil, nil
 	}
@@ -80,24 +81,17 @@ func (rr *rawContainerSecurity) validate() (*schema.ContainerSecurity, error) {
 			return nil, fmt.Errorf("security cap_add: %q is not a known Linux capability", c)
 		}
 	}
-	return &schema.ContainerSecurity{
-		User:               rr.User,
-		ReadonlyRootfs:     rr.ReadonlyRootfs,
-		SecurityOpt:        rr.SecurityOpt,
-		PidsLimit:          rr.PidsLimit,
-		CapAdd:             rr.CapAdd,
-		UsernsMode:         rr.UsernsMode,
-		AllowNewPrivileges: rr.AllowNewPrivileges,
-	}, nil
+	out := *rr
+	return &out, nil
 }
 
-// validate checks a node's egress policy: mode none (default), internet or
+// validateEgress checks a node's egress policy: mode none (default), internet or
 // allowlist, with a non-empty list of "host:port" entries only for allowlist.
-func (rr *rawEgress) validate() (*schema.Egress, error) {
+func validateEgress(rr *schema.Egress) (*schema.Egress, error) {
 	if rr == nil {
 		return nil, nil
 	}
-	mode := schema.EgressMode(rr.Mode)
+	mode := rr.Mode
 	if rr.Mode == "" {
 		mode = schema.EgressNone
 	}
@@ -157,24 +151,22 @@ func validAllowHost(host string) bool {
 	return len(host) <= maxHostnameLen && hostnamePattern.MatchString(host)
 }
 
-// validate turns a raw hardware block into a validated spec: the closed kind,
+// validateHardware checks a hardware attachment: the closed kind,
 // a logical port name, and a claim mode defaulting to macvlan.
-func (rh rawHardwareSpec) validate() (schema.HardwareSpec, error) {
-	kind := schema.HardwareKind(rh.Kind)
-	if !kind.Valid() {
+func validateHardware(rh schema.HardwareSpec) (schema.HardwareSpec, error) {
+	if !rh.Kind.Valid() {
 		return schema.HardwareSpec{}, fmt.Errorf("unknown kind %q; want ethernet (a real radio is an interface's radio.port)", rh.Kind)
 	}
 	if rh.Port == "" {
 		return schema.HardwareSpec{}, errors.New("port is required: the logical name a host's [hardware.ports] resolves")
 	}
-	mode := schema.HardwareMode(rh.Mode)
 	if rh.Mode == "" {
-		mode = schema.HardwareModeMacvlan
+		rh.Mode = schema.HardwareModeMacvlan
 	}
-	if !mode.Valid() {
+	if !rh.Mode.Valid() {
 		return schema.HardwareSpec{}, fmt.Errorf("unknown mode %q; want macvlan or passthrough", rh.Mode)
 	}
-	return schema.HardwareSpec{Kind: kind, Port: rh.Port, Mode: mode}, nil
+	return rh, nil
 }
 
 // validate turns a decoded node into a Node: its identity, then host
@@ -185,7 +177,7 @@ func (rn rawNode) validate() (schema.Node, error) {
 	if err != nil {
 		return schema.Node{}, err
 	}
-	node := schema.Node{ID: rn.ID, Name: rn.Name, Type: rn.Type, Runtime: runtime, Env: rn.Env, Category: rn.Category, UI: uiFromRaw(rn.UI), URL: rn.URL}
+	node := schema.Node{ID: rn.ID, Name: rn.Name, Type: rn.Type, Runtime: runtime, Env: rn.Env, Category: rn.Category, UI: rn.UI, URL: rn.URL}
 	for _, step := range []func(*schema.Node) error{
 		rn.validateHostAccess,
 		rn.validateCommand,
@@ -355,11 +347,11 @@ func (rn rawNode) validateRuntimeBlocks(node *schema.Node) error {
 	case rn.OpenPLC != nil:
 		node.OpenPLC, err = validated("openplc", rn.OpenPLC.validate)
 	case rn.Hardware != nil:
-		node.Hardware, err = validated("hardware", rn.Hardware.validate)
+		node.Hardware, err = validated("hardware", func() (schema.HardwareSpec, error) { return validateHardware(*rn.Hardware) })
 	case rn.Proxy != nil:
-		node.Proxy, err = validated("proxy", rn.Proxy.validate)
+		node.Proxy, err = validated("proxy", func() (schema.ProxyConfig, error) { return validateProxy(*rn.Proxy) })
 	case rn.DNS != nil:
-		node.DNS, err = validated("dns", rn.DNS.validate)
+		node.DNS, err = validated("dns", func() (schema.DNSConfig, error) { return validateDNS(*rn.DNS) })
 	}
 	return err
 }
@@ -382,19 +374,18 @@ func (rn rawNode) validateProtocols(node *schema.Node) error {
 		return fmt.Errorf("runtime %q must not set protocols", node.Runtime)
 	}
 	for i, rb := range rn.Protocols {
-		b, err := rb.validate()
-		if err != nil {
+		if err := validateBinding(rb); err != nil {
 			return fmt.Errorf("protocol binding %d: %w", i, err)
 		}
 		if node.Runtime == schema.RuntimeOpenPLC {
-			if err := validateOpenPLCBinding(b, node.OpenPLC); err != nil {
+			if err := validateOpenPLCBinding(rb, node.OpenPLC); err != nil {
 				return fmt.Errorf("protocol binding %d: %w", i, err)
 			}
 		}
-		if err := validateRegisterMap(b, node.Runtime); err != nil {
+		if err := validateRegisterMap(rb, node.Runtime); err != nil {
 			return fmt.Errorf("protocol binding %d: %w", i, err)
 		}
-		node.Protocols = append(node.Protocols, b)
+		node.Protocols = append(node.Protocols, rb)
 	}
 	return validateModbusIdentity(node.Protocols)
 }
@@ -427,23 +418,15 @@ func validateModbusIdentity(bindings []schema.ProtocolBinding) error {
 	return nil
 }
 
-// uiFromRaw copies a node type's display hints; nil stays nil.
-func uiFromRaw(ui *rawUI) *schema.NodeUI {
-	if ui == nil {
-		return nil
-	}
-	return &schema.NodeUI{Icon: ui.Icon, Label: ui.Label, Description: ui.Description}
-}
-
 // validatePosture checks the node's resources, security, egress, actor flag
 // with its model providers, and resolver. A proxy's and an actor's egress
 // are derived at deploy, so neither may author one.
 func (rn rawNode) validatePosture(node *schema.Node) error {
 	var err error
-	if node.Resources, err = rn.Resources.validate(); err != nil {
+	if node.Resources, err = validateResources(rn.Resources); err != nil {
 		return fmt.Errorf("resources: %w", err)
 	}
-	if node.Security, err = rn.Security.validate(); err != nil {
+	if node.Security, err = validateSecurity(rn.Security); err != nil {
 		return fmt.Errorf("security: %w", err)
 	}
 	if node.Security != nil && node.Security.ReadonlyRootfs && len(node.SeedFiles) > 0 {
@@ -462,7 +445,7 @@ func (rn rawNode) validatePosture(node *schema.Node) error {
 	if node.ModelProviders, err = validateModelProviders(rn.Actor, rn.ModelProviders); err != nil {
 		return err
 	}
-	if node.Egress, err = rn.Egress.validate(); err != nil {
+	if node.Egress, err = validateEgress(rn.Egress); err != nil {
 		return fmt.Errorf("egress: %w", err)
 	}
 	if err := validateResolver(node.Runtime, rn.Resolver); err != nil {
@@ -661,10 +644,8 @@ func validateSeedFiles(runtime schema.Runtime, raw []rawSeedFile) ([]schema.Seed
 	if !runtime.RunsInContainer() {
 		return nil, fmt.Errorf("runtime %q must not set seed_files; its container does not run the node's software", runtime)
 	}
-	seeds := make([]schema.SeedFile, len(raw))
 	seen := make(map[string]bool, len(raw))
-	for i, rs := range raw {
-		seed := schema.SeedFile(rs)
+	for _, seed := range raw {
 		container, err := validateSeedFile(seed)
 		if err != nil {
 			return nil, err
@@ -673,9 +654,8 @@ func validateSeedFiles(runtime schema.Runtime, raw []rawSeedFile) ([]schema.Seed
 			return nil, fmt.Errorf("seed file %q: container path %q is already seeded", seed.Src, container)
 		}
 		seen[container] = true
-		seeds[i] = seed
 	}
-	return seeds, nil
+	return raw, nil
 }
 
 // validateSeedFile checks one seed and returns its cleaned container path:

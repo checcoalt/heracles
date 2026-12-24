@@ -62,10 +62,8 @@ func toProtoNetworkDevice(c *schema.NetworkDeviceConfig) *heraclesv1.NetworkDevi
 				PublicKey:  p.PublicKey,
 				AllowedIps: p.AllowedIPs,
 				Endpoint:   p.Endpoint,
-				// PersistentKeepalive has no range check anywhere in the
-				// domain layer (unlike VlanIDs/Dnat.Port/Vpn.ListenPort in
-				// this same file), so it is clamped rather than cast.
-				PersistentKeepalive: clampInt32(p.PersistentKeepalive),
+				// #nosec G115 -- validated in [0, 65535]
+				PersistentKeepalive: int32(p.PersistentKeepalive),
 			}
 		})
 		vpn = &heraclesv1.VpnConfig{
@@ -172,22 +170,20 @@ func fromProtoNetworkDevice(c *heraclesv1.NetworkDeviceConfig) *schema.NetworkDe
 // toProtoLink converts a domain link to its wire form.
 func toProtoLink(l schema.Link) *heraclesv1.Link {
 	return &heraclesv1.Link{
-		A:           toProtoEndpoint(l.A),
-		B:           toProtoEndpoint(l.B),
-		RouteOffset: l.RouteOffset,
-		AToB:        toProtoConditioning(l.AToB),
-		BToA:        toProtoConditioning(l.BToA),
+		A:    toProtoEndpoint(l.A),
+		B:    toProtoEndpoint(l.B),
+		AToB: toProtoConditioning(l.AToB),
+		BToA: toProtoConditioning(l.BToA),
 	}
 }
 
 // fromProtoLink is the inverse of toProtoLink.
 func fromProtoLink(l *heraclesv1.Link) schema.Link {
 	return schema.Link{
-		A:           fromProtoEndpoint(l.GetA()),
-		B:           fromProtoEndpoint(l.GetB()),
-		RouteOffset: l.GetRouteOffset(),
-		AToB:        fromProtoConditioning(l.GetAToB()),
-		BToA:        fromProtoConditioning(l.GetBToA()),
+		A:    fromProtoEndpoint(l.GetA()),
+		B:    fromProtoEndpoint(l.GetB()),
+		AToB: fromProtoConditioning(l.GetAToB()),
+		BToA: fromProtoConditioning(l.GetBToA()),
 	}
 }
 

@@ -66,7 +66,7 @@ func (rd *rawNetworkDevice) validate() (*schema.NetworkDeviceConfig, error) {
 	if cfg.RateLimit, err = validateRateLimit(rd.RateLimit); err != nil {
 		return nil, err
 	}
-	if cfg.VPN, err = rd.VPN.validate(); err != nil {
+	if cfg.VPN, err = validateVPN(rd.VPN); err != nil {
 		return nil, err
 	}
 	if cfg.Routing, err = rd.Routing.validate(); err != nil {
@@ -274,9 +274,9 @@ func validateRateLimit(raw []rawRateLimitRule) ([]schema.RateLimitRule, error) {
 	return nilIfEmpty(raw), nil
 }
 
-// validate checks a WireGuard tunnel: a listen port, an address and key,
+// validateVPN checks a WireGuard tunnel: a listen port, an address and key,
 // and peers, every value fitting one line of wg0.conf. A nil rv is no VPN.
-func (rv *rawVpnConfig) validate() (*schema.VpnConfig, error) {
+func validateVPN(rv *schema.VpnConfig) (*schema.VpnConfig, error) {
 	if rv == nil {
 		return nil, nil
 	}
@@ -293,11 +293,16 @@ func (rv *rawVpnConfig) validate() (*schema.VpnConfig, error) {
 		if p.PublicKey == "" || p.AllowedIPs == "" {
 			return nil, errors.New("network_device vpn peer: public_key and allowed_ips must both be set")
 		}
+		if p.PersistentKeepalive < 0 || p.PersistentKeepalive > 65535 {
+			return nil, fmt.Errorf("network_device vpn peer: persistent_keepalive %d must be in [0, 65535]", p.PersistentKeepalive)
+		}
 		if err := validateWireguardLines("network_device vpn peer", p.PublicKey, p.AllowedIPs, p.Endpoint); err != nil {
 			return nil, err
 		}
 	}
-	return &schema.VpnConfig{ListenPort: rv.ListenPort, Address: rv.Address, PrivateKey: rv.PrivateKey, Peers: nilIfEmpty(rv.Peers)}, nil
+	out := *rv
+	out.Peers = nilIfEmpty(rv.Peers)
+	return &out, nil
 }
 
 // validPort reports whether p is a TCP/UDP port number.
@@ -323,11 +328,11 @@ func (rl rawLink) validate(byName map[string]schema.Node) (schema.Link, error) {
 	if len(rl.Endpoints) != 2 {
 		return schema.Link{}, fmt.Errorf("a link needs exactly 2 endpoints, got %d", len(rl.Endpoints))
 	}
-	a, ifaceA, err := rl.Endpoints[0].validate(byName)
+	a, ifaceA, err := validateEndpoint(rl.Endpoints[0], byName)
 	if err != nil {
 		return schema.Link{}, fmt.Errorf("endpoint a: %w", err)
 	}
-	b, ifaceB, err := rl.Endpoints[1].validate(byName)
+	b, ifaceB, err := validateEndpoint(rl.Endpoints[1], byName)
 	if err != nil {
 		return schema.Link{}, fmt.Errorf("endpoint b: %w", err)
 	}
@@ -349,7 +354,7 @@ func (rl rawLink) validate(byName map[string]schema.Node) (schema.Link, error) {
 	if err != nil {
 		return schema.Link{}, err
 	}
-	link := schema.Link{A: a, B: b, RouteOffset: rl.RouteOffset, AToB: aToB, BToA: bToA, Wireless: wireless}
+	link := schema.Link{A: a, B: b, AToB: aToB, BToA: bToA, Wireless: wireless}
 	if wireless && link.Conditioned() {
 		return schema.Link{}, errors.New("conditioning applies to wired links only")
 	}
@@ -484,29 +489,30 @@ func (rb rawBus) validate(byName map[string]schema.Node) (schema.Bus, error) {
 			return schema.Bus{}, fmt.Errorf("bus member %q has runtime %q, which cannot use the vcan interface a CAN bus attaches to its container", member, node.Runtime)
 		}
 	}
-	can, err := rb.CAN.validate()
+	can, err := validateCAN(rb.CAN)
 	if err != nil {
 		return schema.Bus{}, err
 	}
 	return schema.Bus{Name: rb.Name, Kind: kind, Members: rb.Members, CAN: can}, nil
 }
 
-// validate checks a CAN bus's line settings; the block is optional (the
+// validateCAN checks a CAN bus's line settings; the block is optional (the
 // host default bitrate applies).
-func (rc *rawCANBus) validate() (*schema.CANBus, error) {
+func validateCAN(rc *schema.CANBus) (*schema.CANBus, error) {
 	if rc == nil {
 		return nil, nil
 	}
 	if rc.Bitrate <= 0 || rc.Bitrate > schema.MaxCANBitrate {
 		return nil, fmt.Errorf("can bitrate must be between 1 and %d bit/s, got %d", schema.MaxCANBitrate, rc.Bitrate)
 	}
-	return &schema.CANBus{Bitrate: rc.Bitrate}, nil
+	out := *rc
+	return &out, nil
 }
 
-// validate checks an endpoint names a node and an interface that node
+// validateEndpoint checks an endpoint names a node and an interface that node
 // declares, and returns it with that interface. A monitor radio associates
 // with nothing, so it terminates no link.
-func (re rawEndpoint) validate(byName map[string]schema.Node) (schema.Endpoint, schema.Interface, error) {
+func validateEndpoint(re schema.Endpoint, byName map[string]schema.Node) (schema.Endpoint, schema.Interface, error) {
 	if re.Node == "" {
 		return schema.Endpoint{}, schema.Interface{}, errors.New("node is required")
 	}
@@ -524,7 +530,7 @@ func (re rawEndpoint) validate(byName map[string]schema.Node) (schema.Endpoint, 
 	if iface.Wireless() && iface.Radio.Role == schema.RadioRoleMonitor {
 		return schema.Endpoint{}, schema.Interface{}, fmt.Errorf("node %q radio %q has role monitor and cannot terminate a link", re.Node, re.Iface)
 	}
-	return schema.Endpoint(re), iface, nil
+	return re, iface, nil
 }
 
 // validateWireguardLines checks each value fits on one line of wg0.conf: the

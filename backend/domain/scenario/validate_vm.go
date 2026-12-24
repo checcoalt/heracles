@@ -3,24 +3,11 @@ package scenario
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 
 	"heracles/backend/schema"
 )
-
-// legacyVMKinds maps each legacy vm `kind:` to the launch traits it drove in
-// qemu-runner; the kinds left out of a trait take its default.
-var legacyVMKinds = map[string]rawVM{
-	"windows":  {DiskBus: string(schema.VMDiskBusSATA), Display: string(schema.VMDisplayGraphical)},
-	"linux":    {},
-	"vyos":     {},
-	"pfsense":  {DiskBus: string(schema.VMDiskBusSATA)},
-	"opnsense": {},
-	"mikrotik": {},
-	"zephyr":   {Boot: string(schema.VMBootKernel), Arch: string(schema.VMArchI386), Accel: string(schema.VMAccelEmulated)},
-	// RTEMS prints nothing unless told its console is the first serial port
-	"rtems": {Boot: string(schema.VMBootKernel), Arch: string(schema.VMArchI386), KernelArgs: "--console=/dev/com1"},
-}
 
 // cpuModelRE is a QEMU -cpu value: a model name, then comma-separated
 // +flag, -flag or key=value properties, with no character QEMU or a shell
@@ -36,7 +23,7 @@ const (
 
 // validate checks a vm block: a disk under its resolution root, positive
 // cpu and memory, firmware, a card defaulting to DefaultVMNIC, the launch
-// traits (or a legacy kind standing for them), a readiness probe, an
+// traits, a readiness probe, an
 // optional USB image and, for a kernel boot only, an optional initrd.
 func (rv *rawVM) validate() (schema.VMSource, error) {
 	if rv.Disk == "" {
@@ -45,11 +32,11 @@ func (rv *rawVM) validate() (schema.VMSource, error) {
 	if err := validateDiskName("disk", rv.Disk); err != nil {
 		return schema.VMSource{}, err
 	}
-	if rv.CPU <= 0 {
-		return schema.VMSource{}, fmt.Errorf("cpu must be positive, got %d", rv.CPU)
+	if rv.CPU <= 0 || rv.CPU > math.MaxInt32 {
+		return schema.VMSource{}, fmt.Errorf("cpu must be between 1 and %d, got %d", math.MaxInt32, rv.CPU)
 	}
-	if rv.MemoryMiB <= 0 {
-		return schema.VMSource{}, fmt.Errorf("memory_mib must be positive, got %d", rv.MemoryMiB)
+	if rv.MemoryMiB <= 0 || rv.MemoryMiB > math.MaxInt32 {
+		return schema.VMSource{}, fmt.Errorf("memory_mib must be between 1 and %d, got %d", math.MaxInt32, rv.MemoryMiB)
 	}
 	firmware := schema.Firmware(rv.Firmware)
 	if !firmware.Valid() {
@@ -76,7 +63,6 @@ func (rv *rawVM) validate() (schema.VMSource, error) {
 		return schema.VMSource{}, err
 	}
 	if rv.Initrd != "" {
-		// Judged on the resolved boot, so a legacy kind that boots a kernel takes one
 		if traits.Boot != schema.VMBootKernel {
 			return schema.VMSource{}, errors.New("initrd needs boot: kernel")
 		}
@@ -95,40 +81,21 @@ func (rv *rawVM) validate() (schema.VMSource, error) {
 	return traits, nil
 }
 
-// launchTraits returns the block's launch traits with their defaults, from
-// the trait fields or from a legacy kind. A kind next to any trait is
-// refused: which of the two was meant cannot be told.
+// launchTraits returns the block's launch traits with their defaults.
 func (rv *rawVM) launchTraits() (schema.VMSource, error) {
-	traits := *rv
-	if rv.Kind != "" {
-		if rv.hasTraits() {
-			return schema.VMSource{}, errors.New("kind is replaced by boot, disk_bus, display, accel, arch, cpu_model and kernel_args: drop kind or the traits")
-		}
-		legacy, ok := legacyVMKinds[rv.Kind]
-		if !ok {
-			return schema.VMSource{}, fmt.Errorf("unknown kind %q", rv.Kind)
-		}
-		traits = legacy
-	}
 	vm := schema.VMSource{
-		Boot:       schema.VMBoot(traits.Boot),
-		DiskBus:    schema.VMDiskBus(traits.DiskBus),
-		Display:    schema.VMDisplay(traits.Display),
-		Accel:      schema.VMAccel(traits.Accel),
-		Arch:       schema.VMArch(traits.Arch),
-		KernelArgs: traits.KernelArgs,
-		CPUModel:   traits.CPUModel,
+		Boot:       schema.VMBoot(rv.Boot),
+		DiskBus:    schema.VMDiskBus(rv.DiskBus),
+		Display:    schema.VMDisplay(rv.Display),
+		Accel:      schema.VMAccel(rv.Accel),
+		Arch:       schema.VMArch(rv.Arch),
+		KernelArgs: rv.KernelArgs,
+		CPUModel:   rv.CPUModel,
 	}.WithDefaults()
-	if err := validateLaunchTraits(vm, traits.DiskBus != ""); err != nil {
+	if err := validateLaunchTraits(vm, rv.DiskBus != ""); err != nil {
 		return schema.VMSource{}, err
 	}
 	return vm, nil
-}
-
-// hasTraits reports whether the block sets any launch trait.
-func (rv *rawVM) hasTraits() bool {
-	return rv.Boot != "" || rv.DiskBus != "" || rv.Display != "" || rv.Accel != "" ||
-		rv.Arch != "" || rv.KernelArgs != "" || rv.CPUModel != ""
 }
 
 // validateLaunchTraits checks defaulted launch traits: known values, kernel

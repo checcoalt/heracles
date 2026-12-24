@@ -177,8 +177,8 @@ shapes its own arguments, and they combine freely:
 The spec validation refuses an unknown value, a missing trait, `kernel_args` or `initrd` without a
 kernel boot, `sata` with one, an `initrd` that is not an absolute path, a `cpu_model` that is not a model name followed by `+flag`, `-flag` or
 `key=value` properties (or is `help`), and a kernel command line that is not printable ASCII of
-at most 2048 characters. The old guest `kind` maps to traits in the backend, and the argv of each
-old kind is unchanged but for the UEFI store's overlay: `tests/legacy_kind_argv.json` holds each argv and `test_qemu_argv_of_each_legacy_kind_is_unchanged` checks it.
+at most 2048 characters. `tests/guest_argv.json` holds the
+argv of common guests, which `test_qemu_argv_of_each_guest` checks.
 
 Every guest also gets `-nodefaults` (no device the launcher did not add), QEMU's seccomp sandbox
 (no spawning, no privilege changes, no obsolete or resource-control syscalls), one NIC per

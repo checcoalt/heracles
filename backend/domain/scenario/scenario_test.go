@@ -959,14 +959,6 @@ links:
         - node: b
           iface: eth1
 `, "interface 0: interface \"eth1\": invalid address \"10.0.0.1\": invalid CIDR address: 10.0.0.1"},
-		{"bus unknown kind", `
-id: s
-nodes:
-  - {name: a, image: img}
-  - {name: b, image: img}
-buses:
-  - {name: can0, kind: bogus, members: [a, b]}
-`, "unknown bus kind \"bogus\""},
 		{"bus member unknown node", `
 id: s
 nodes:
@@ -1321,27 +1313,20 @@ nodes:
     runtime: vm
     vm: {disk: /etc/shadow, cpu: 1, memory_mib: 512, firmware: bios}
 `, "vm: disk \"/etc/shadow\" must be a relative path"},
-		{"vm unknown kind", `
-id: s
-nodes:
-  - name: a
-    runtime: vm
-    vm: {disk: d.qcow2, kind: bogus, cpu: 1, memory_mib: 512, firmware: bios}
-`, "vm: unknown kind \"bogus\""},
 		{"vm non-positive cpu", `
 id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: d.qcow2, cpu: 0, memory_mib: 512, firmware: bios}
-`, "vm: cpu must be positive, got 0"},
+`, "vm: cpu must be between 1 and 2147483647, got 0"},
 		{"vm non-positive memory", `
 id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 0, firmware: bios}
-`, "vm: memory_mib must be positive, got 0"},
+`, "vm: memory_mib must be between 1 and 2147483647, got 0"},
 		{"vm unknown firmware", `
 id: s
 nodes:

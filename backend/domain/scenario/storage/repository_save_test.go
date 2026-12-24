@@ -52,7 +52,6 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 			A: schema.Endpoint{Node: "plc1", Iface: "eth0"},
 			B: schema.Endpoint{Node: "tank", Iface: "eth0"},
 			// Canvas-only route offset: saved and reloaded like Layout.
-			RouteOffset: -36.5,
 			// One conditioned direction, the other left clean.
 			AToB: schema.Conditioning{Delay: 20 * time.Millisecond, Jitter: time.Millisecond, LossPercent: 2, RateBitsPerSec: 512_000},
 		},
@@ -106,7 +105,7 @@ func TestSaveTopologyRoundTripsAnnotations(t *testing.T) {
 		{ID: "a3", Kind: schema.AnnotationKindZone, X: 10, Y: 20, W: 100, H: 50, Color: "green", Label: "DMZ"},
 		{ID: "a4", Kind: schema.AnnotationKindSubnetLabel, X: 30, Y: 40, W: 80, H: 30, Color: "yellow", Label: "10.0.0.0/24", Sublabel: "plant floor"},
 		{ID: "a5", Kind: schema.AnnotationKindText, X: 50, Y: 60, W: 200, H: 80, Color: "white", Text: "remember to check the firewall rules"},
-		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png", AspectRatio: 1.333},
+		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png"},
 		{ID: "a7", Kind: schema.AnnotationKindShape, X: 90, Y: 100, W: 60, H: 40, Color: "orange", Geometry: schema.ShapeGeometryTriangle, Filled: true, Dashed: true, Label: "PLC cell"},
 	}
 	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Annotations: annotations}); err != nil {

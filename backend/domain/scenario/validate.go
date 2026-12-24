@@ -41,7 +41,7 @@ func (rs rawScenario) validate(types Types) (*schema.Scenario, error) {
 	if err := validateCrossRefs(sc); err != nil {
 		return nil, err
 	}
-	sc.Layout = layoutFromRaw(rs.Layout)
+	sc.Layout = rs.Layout
 	sc.BusLayout = rs.BusLayout
 	if sc.Annotations, err = validateAnnotations(rs.Annotations, byName); err != nil {
 		return nil, err
@@ -51,20 +51,17 @@ func (rs rawScenario) validate(types Types) (*schema.Scenario, error) {
 
 // validateSignals checks each signal and refuses a duplicate id.
 func validateSignals(raw []rawSignal) ([]schema.Signal, error) {
-	var out []schema.Signal
 	seen := make(map[string]bool, len(raw))
-	for i, rawSig := range raw {
-		sig, err := rawSig.validate()
-		if err != nil {
-			return nil, fmt.Errorf("signal %d (%q): %w", i, rawSig.ID, err)
+	for i, sig := range raw {
+		if sig.ID == "" {
+			return nil, fmt.Errorf("signal %d: id is required", i)
 		}
 		if seen[sig.ID] {
 			return nil, fmt.Errorf("duplicate signal id %q", sig.ID)
 		}
 		seen[sig.ID] = true
-		out = append(out, sig)
 	}
-	return out, nil
+	return nilIfEmpty(raw), nil
 }
 
 // validateNodes checks each node, completed by its type, and refuses a
@@ -158,30 +155,15 @@ func validateCrossRefs(sc *schema.Scenario) error {
 	return validateNameTargets(sc.Nodes)
 }
 
-// layoutFromRaw converts the canvas layout; nil when none is authored.
-func layoutFromRaw(raw map[string]rawNodeLayout) map[string]schema.NodeLayout {
-	if len(raw) == 0 {
-		return nil
-	}
-	out := make(map[string]schema.NodeLayout, len(raw))
-	for name, rl := range raw {
-		out[name] = schema.NodeLayout{X: rl.X, Y: rl.Y, Interfaces: rl.Interfaces}
-	}
-	return out
-}
-
 // validateAnnotations checks each canvas annotation; an arrow anchor must
 // name a node of byName.
 func validateAnnotations(raw []rawAnnotation, byName map[string]schema.Node) ([]schema.Annotation, error) {
-	var out []schema.Annotation
-	for i, ra := range raw {
-		a, err := ra.validate(byName)
-		if err != nil {
+	for i, a := range raw {
+		if err := validateAnnotation(a, byName); err != nil {
 			return nil, fmt.Errorf("annotation %d: %w", i, err)
 		}
-		out = append(out, a)
 	}
-	return out, nil
+	return nilIfEmpty(raw), nil
 }
 
 // uniqueNonEmpty checks that every item is non-empty and no two are equal,
@@ -214,15 +196,6 @@ func parsePositiveDuration(field, s string) (time.Duration, error) {
 		return 0, fmt.Errorf("%s must be at least 1ms, got %s", field, d)
 	}
 	return d, nil
-}
-
-// validate checks a signal's id and returns it as a schema.Signal.
-func (rs rawSignal) validate() (schema.Signal, error) {
-	if rs.ID == "" {
-		return schema.Signal{}, errors.New("id is required")
-	}
-
-	return schema.Signal{ID: rs.ID}, nil
 }
 
 // fieldBusUse is one list of field-bus signal names a node exchanges,

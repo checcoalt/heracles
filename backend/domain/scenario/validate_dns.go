@@ -9,10 +9,10 @@ import (
 	"heracles/backend/schema"
 )
 
-// validate turns a raw dns block into a validated zone: hostnames, no
+// validateDNS checks a dns block: hostnames, no
 // duplicate (case-insensitive) name, well-formed targets; an empty zone is
 // valid. Records are checked in name order, so the error is deterministic.
-func (rd rawDNS) validate() (schema.DNSConfig, error) {
+func validateDNS(rd schema.DNSConfig) (schema.DNSConfig, error) {
 	seen := make(map[string]string, len(rd.Records))
 	for _, name := range slices.Sorted(maps.Keys(rd.Records)) {
 		target := rd.Records[name]
@@ -30,5 +30,5 @@ func (rd rawDNS) validate() (schema.DNSConfig, error) {
 	if len(rd.Records) == 0 {
 		return schema.DNSConfig{}, nil
 	}
-	return schema.DNSConfig{Records: rd.Records}, nil
+	return rd, nil
 }

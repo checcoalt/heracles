@@ -75,7 +75,7 @@ func (d *Descriptor) SetTopology(t schema.Topology) {
 		nodes[i].ID = nodeID(n)
 	}
 	d.setTypes(t)
-	d.raw.Signals = toRawSignals(t.Signals)
+	d.raw.Signals = t.Signals
 	d.raw.Nodes = nodes
 	d.raw.Links = toRawLinks(t.Links)
 	d.raw.Buses = toRawBuses(t.Buses)

@@ -2755,9 +2755,6 @@ type ImageAnnotation struct {
 	H     float64                `protobuf:"fixed64,5,opt,name=h,proto3" json:"h,omitempty"`
 	// path is relative to the scenario's src/files/.
 	Path string `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`
-	// aspect_ratio is the photo's width/height, captured at upload; every
-	// resize keeps it.
-	AspectRatio float64 `protobuf:"fixed64,7,opt,name=aspect_ratio,json=aspectRatio,proto3" json:"aspect_ratio,omitempty"`
 	// alt is the photo's text alternative.
 	Alt string `protobuf:"bytes,8,opt,name=alt,proto3" json:"alt,omitempty"`
 	// locked marks a drawing the editor must not move or edit; the backend only
@@ -2837,13 +2834,6 @@ func (x *ImageAnnotation) GetPath() string {
 		return x.Path
 	}
 	return ""
-}
-
-func (x *ImageAnnotation) GetAspectRatio() float64 {
-	if x != nil {
-		return x.AspectRatio
-	}
-	return 0
 }
 
 func (x *ImageAnnotation) GetAlt() string {
@@ -3811,9 +3801,9 @@ type ContainerSecurity struct {
 	// A repeated field has no presence, so an empty list cannot opt out of the
 	// default: allow_new_privileges does.
 	SecurityOpt []string `protobuf:"bytes,3,rep,name=security_opt,json=securityOpt,proto3" json:"security_opt,omitempty"`
-	// pids_limit caps the container's process count; 0 applies the deployer's
-	// configured secure default.
-	PidsLimit int64 `protobuf:"varint,4,opt,name=pids_limit,json=pidsLimit,proto3" json:"pids_limit,omitempty"`
+	// pids_limit caps the container's process count; 0 lifts the cap, and unset
+	// applies the deployer's configured secure default.
+	PidsLimit *int64 `protobuf:"varint,4,opt,name=pids_limit,json=pidsLimit,proto3,oneof" json:"pids_limit,omitempty"`
 	// userns_mode remaps the container's root to an unprivileged host uid;
 	// empty leaves the daemon's own default (no secure default is forced: it
 	// requires daemon-level --userns-remap configuration).
@@ -3882,8 +3872,8 @@ func (x *ContainerSecurity) GetSecurityOpt() []string {
 }
 
 func (x *ContainerSecurity) GetPidsLimit() int64 {
-	if x != nil {
-		return x.PidsLimit
+	if x != nil && x.PidsLimit != nil {
+		return *x.PidsLimit
 	}
 	return 0
 }
@@ -4454,8 +4444,8 @@ type VrrpInstance struct {
 	// priority wins the master election, in [1, 254]; 0 means FRR's 100.
 	Priority uint32 `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
 	// preempt lets the router take the master role back from a lower-priority
-	// one (on by default in the scenario language).
-	Preempt bool `protobuf:"varint,5,opt,name=preempt,proto3" json:"preempt,omitempty"`
+	// one; unset is on.
+	Preempt *bool `protobuf:"varint,5,opt,name=preempt,proto3,oneof" json:"preempt,omitempty"`
 	// version is 2 (IPv4 only) or 3; 0 means 3.
 	Version       uint32 `protobuf:"varint,6,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -4521,8 +4511,8 @@ func (x *VrrpInstance) GetPriority() uint32 {
 }
 
 func (x *VrrpInstance) GetPreempt() bool {
-	if x != nil {
-		return x.Preempt
+	if x != nil && x.Preempt != nil {
+		return *x.Preempt
 	}
 	return false
 }
@@ -6506,10 +6496,6 @@ type Link struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	A     *Endpoint              `protobuf:"bytes,1,opt,name=a,proto3" json:"a,omitempty"`
 	B     *Endpoint              `protobuf:"bytes,2,opt,name=b,proto3" json:"b,omitempty"`
-	// route_offset shifts a wired link's middle segment off its automatic
-	// position on the canvas, in canvas px; 0 is the automatic route. Canvas
-	// only, like NodeLayout: it drives nothing about deployment.
-	RouteOffset float64 `protobuf:"fixed64,8,opt,name=route_offset,json=routeOffset,proto3" json:"route_offset,omitempty"`
 	// a_to_b conditions the frames a sends to b, b_to_a those b sends to a;
 	// unset leaves a direction clean. Only a wired link may carry them.
 	AToB          *LinkConditioning `protobuf:"bytes,9,opt,name=a_to_b,json=aToB,proto3" json:"a_to_b,omitempty"`
@@ -6560,13 +6546,6 @@ func (x *Link) GetB() *Endpoint {
 		return x.B
 	}
 	return nil
-}
-
-func (x *Link) GetRouteOffset() float64 {
-	if x != nil {
-		return x.RouteOffset
-	}
-	return 0
 }
 
 func (x *Link) GetAToB() *LinkConditioning {
@@ -6851,7 +6830,10 @@ type NodeType struct {
 	// revision is an opaque digest of the type file's content, the expected
 	// revision an UpdateNodeType of this type must carry. Empty on a type of
 	// a Topology.
-	Revision      string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	// load_error says why the type's file cannot be read, on a type listed from
+	// the library; the type then has no node.
+	LoadError     string `protobuf:"bytes,6,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6910,6 +6892,13 @@ func (x *NodeType) GetNode() *Node {
 func (x *NodeType) GetRevision() string {
 	if x != nil {
 		return x.Revision
+	}
+	return ""
+}
+
+func (x *NodeType) GetLoadError() string {
+	if x != nil {
+		return x.LoadError
 	}
 	return ""
 }
@@ -7190,15 +7179,14 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x01h\x18\x05 \x01(\x01R\x01h\x12\x14\n" +
 	"\x05color\x18\x06 \x01(\tR\x05color\x12\x12\n" +
 	"\x04text\x18\a \x01(\tR\x04text\x12\x16\n" +
-	"\x06locked\x18\b \x01(\bR\x06locked\"\xba\x01\n" +
+	"\x06locked\x18\b \x01(\bR\x06locked\"\x97\x01\n" +
 	"\x0fImageAnnotation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x01R\x01x\x12\f\n" +
 	"\x01y\x18\x03 \x01(\x01R\x01y\x12\f\n" +
 	"\x01w\x18\x04 \x01(\x01R\x01w\x12\f\n" +
 	"\x01h\x18\x05 \x01(\x01R\x01h\x12\x12\n" +
-	"\x04path\x18\x06 \x01(\tR\x04path\x12!\n" +
-	"\faspect_ratio\x18\a \x01(\x01R\vaspectRatio\x12\x10\n" +
+	"\x04path\x18\x06 \x01(\tR\x04path\x12\x10\n" +
 	"\x03alt\x18\b \x01(\tR\x03alt\x12\x16\n" +
 	"\x06locked\x18\t \x01(\bR\x06locked\"\x85\x02\n" +
 	"\x0fShapeAnnotation\x12\x0e\n" +
@@ -7281,17 +7269,18 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x03cpu\x18\x01 \x01(\x01R\x03cpu\x12\x1d\n" +
 	"\n" +
 	"memory_mib\x18\x02 \x01(\x05R\tmemoryMib\x12\x16\n" +
-	"\x06cpuset\x18\x03 \x01(\tR\x06cpuset\"\xb5\x02\n" +
+	"\x06cpuset\x18\x03 \x01(\tR\x06cpuset\"\xc9\x02\n" +
 	"\x11ContainerSecurity\x12\x12\n" +
 	"\x04user\x18\x01 \x01(\tR\x04user\x12'\n" +
 	"\x0freadonly_rootfs\x18\x02 \x01(\bR\x0ereadonlyRootfs\x12!\n" +
-	"\fsecurity_opt\x18\x03 \x03(\tR\vsecurityOpt\x12\x1d\n" +
+	"\fsecurity_opt\x18\x03 \x03(\tR\vsecurityOpt\x12\"\n" +
 	"\n" +
-	"pids_limit\x18\x04 \x01(\x03R\tpidsLimit\x12\x1f\n" +
+	"pids_limit\x18\x04 \x01(\x03H\x00R\tpidsLimit\x88\x01\x01\x12\x1f\n" +
 	"\vuserns_mode\x18\x06 \x01(\tR\n" +
 	"usernsMode\x120\n" +
 	"\acap_add\x18\a \x03(\x0e2\x17.heracles.v1.CapabilityR\x06capAdd\x125\n" +
-	"\x14allow_new_privileges\x18\b \x01(\bH\x00R\x12allowNewPrivileges\x88\x01\x01B\x17\n" +
+	"\x14allow_new_privileges\x18\b \x01(\bH\x01R\x12allowNewPrivileges\x88\x01\x01B\r\n" +
+	"\v_pids_limitB\x17\n" +
 	"\x15_allow_new_privileges\"K\n" +
 	"\x06Egress\x12+\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x17.heracles.v1.EgressModeR\x04mode\x12\x14\n" +
@@ -7337,15 +7326,17 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x03rip\x18\x05 \x01(\v2\x16.heracles.v1.RipConfigR\x03rip\x12.\n" +
 	"\x05ripng\x18\x06 \x01(\v2\x18.heracles.v1.RipngConfigR\x05ripng\x12+\n" +
 	"\x04isis\x18\a \x01(\v2\x17.heracles.v1.IsisConfigR\x04isis\x12-\n" +
-	"\x04vrrp\x18\b \x03(\v2\x19.heracles.v1.VrrpInstanceR\x04vrrp\"\xa9\x01\n" +
+	"\x04vrrp\x18\b \x03(\v2\x19.heracles.v1.VrrpInstanceR\x04vrrp\"\xba\x01\n" +
 	"\fVrrpInstance\x12\x14\n" +
 	"\x05iface\x18\x01 \x01(\tR\x05iface\x12\x12\n" +
 	"\x04vrid\x18\x02 \x01(\rR\x04vrid\x12\x1f\n" +
 	"\vvirtual_ips\x18\x03 \x03(\tR\n" +
 	"virtualIps\x12\x1a\n" +
-	"\bpriority\x18\x04 \x01(\rR\bpriority\x12\x18\n" +
-	"\apreempt\x18\x05 \x01(\bR\apreempt\x12\x18\n" +
-	"\aversion\x18\x06 \x01(\rR\aversion\"\x97\x01\n" +
+	"\bpriority\x18\x04 \x01(\rR\bpriority\x12\x1d\n" +
+	"\apreempt\x18\x05 \x01(\bH\x00R\apreempt\x88\x01\x01\x12\x18\n" +
+	"\aversion\x18\x06 \x01(\rR\aversionB\n" +
+	"\n" +
+	"\b_preempt\"\x97\x01\n" +
 	"\n" +
 	"OspfConfig\x12:\n" +
 	"\n" +
@@ -7505,11 +7496,10 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"clientCert\x12\x1d\n" +
 	"\n" +
 	"client_key\x18\a \x01(\tR\tclientKey\x12\x17\n" +
-	"\aca_cert\x18\b \x01(\tR\x06caCert\"\xdd\x01\n" +
+	"\aca_cert\x18\b \x01(\tR\x06caCert\"\xba\x01\n" +
 	"\x04Link\x12#\n" +
 	"\x01a\x18\x01 \x01(\v2\x15.heracles.v1.EndpointR\x01a\x12#\n" +
-	"\x01b\x18\x02 \x01(\v2\x15.heracles.v1.EndpointR\x01b\x12!\n" +
-	"\froute_offset\x18\b \x01(\x01R\vrouteOffset\x123\n" +
+	"\x01b\x18\x02 \x01(\v2\x15.heracles.v1.EndpointR\x01b\x123\n" +
 	"\x06a_to_b\x18\t \x01(\v2\x1d.heracles.v1.LinkConditioningR\x04aToB\x123\n" +
 	"\x06b_to_a\x18\n" +
 	" \x01(\v2\x1d.heracles.v1.LinkConditioningR\x04bToA\"\xed\x01\n" +
@@ -7527,12 +7517,14 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x14.heracles.v1.BusKindR\x04kind\x12\x18\n" +
 	"\amembers\x18\x03 \x03(\tR\amembers\x12%\n" +
-	"\x03can\x18\x05 \x01(\v2\x13.heracles.v1.CanBusR\x03can\"y\n" +
+	"\x03can\x18\x05 \x01(\v2\x13.heracles.v1.CanBusR\x03can\"\x98\x01\n" +
 	"\bNodeType\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bcategory\x18\x02 \x01(\tR\bcategory\x12%\n" +
 	"\x04node\x18\x03 \x01(\v2\x11.heracles.v1.NodeR\x04node\x12\x1a\n" +
-	"\brevision\x18\x05 \x01(\tR\brevision\"\xe1\x04\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\x12\x1d\n" +
+	"\n" +
+	"load_error\x18\x06 \x01(\tR\tloadError\"\xe1\x04\n" +
 	"\bTopology\x12+\n" +
 	"\x05types\x18\t \x03(\v2\x15.heracles.v1.NodeTypeR\x05types\x12'\n" +
 	"\x05nodes\x18\x01 \x03(\v2\x11.heracles.v1.NodeR\x05nodes\x12'\n" +
@@ -7929,6 +7921,7 @@ func file_heracles_v1_topology_proto_init() {
 		(*Annotation_BasicShape)(nil),
 	}
 	file_heracles_v1_topology_proto_msgTypes[26].OneofWrappers = []any{}
+	file_heracles_v1_topology_proto_msgTypes[33].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

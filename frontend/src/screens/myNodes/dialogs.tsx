@@ -9,14 +9,11 @@ import {
   TextField,
   focusFirstError,
 } from '../../components';
-import { idFromName } from '../../features/nodeTypes/nodeTypeForm';
+import { TYPE_ID, idFromName } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType } from '../../features/nodeTypes/types';
 import { LoadFailedNotice } from '../../features/loading/LoadFailed';
 import { useSubmit } from '../../hooks/useSubmit';
 import { useResource } from '../../hooks/useResource';
-
-// The backend's rule for the id of an authored type.
-const ID_RE = /^[a-z][a-z0-9_-]{0,62}$/;
 
 interface TypeDialogProps {
   type: CustomNodeType;
@@ -68,7 +65,7 @@ export function DeleteNodeTypeDialog({
 /** Why `id` cannot name a new type, or undefined when it can. */
 function idError(id: string, taken: ReadonlySet<string>): string | undefined {
   if (!id) return 'Enter an id.';
-  if (!ID_RE.test(id)) return 'Start with a lowercase letter; then use lowercase letters, digits, _ and -.';
+  if (!TYPE_ID.test(id)) return 'Start with a lowercase letter; then use lowercase letters, digits, _ and -.';
   if (taken.has(id)) return `A type with this id already exists. Pick another, such as ${id}_copy.`;
   return undefined;
 }

@@ -329,8 +329,8 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 			Redistribute: []string{"ospf"},
 		},
 		Vrrp: []*heraclesv1.VrrpInstance{
-			{Iface: "eth5", Vrid: 10, VirtualIps: []string{"10.0.5.254/24", "fd00:5::fe/64"}, Priority: 200, Preempt: true, Version: 3},
-			{Iface: "eth6", Vrid: 20, VirtualIps: []string{"10.0.6.254/24"}},
+			{Iface: "eth5", Vrid: 10, VirtualIps: []string{"10.0.5.254/24", "fd00:5::fe/64"}, Priority: 200, Preempt: new(true), Version: 3},
+			{Iface: "eth6", Vrid: 20, VirtualIps: []string{"10.0.6.254/24"}, Preempt: new(false)},
 		},
 	}
 	router := func(r *heraclesv1.RoutingConfig) *heraclesv1.Topology {

@@ -137,7 +137,7 @@ export function idFromName(name: string): string {
 }
 
 // The backend's rule for the id of an authored type.
-const ID_RE = /^[a-z][a-z0-9_-]{0,62}$/;
+export const TYPE_ID = /^[a-z][a-z0-9_-]{0,62}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // hostPath (absolute or relative), absolute containerPath, optional ":ro".
 const MOUNT_RE = /^([^\0:]+):(\/[^\0:]*)(?::ro)?$/;
@@ -196,7 +196,7 @@ export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> 
   if (!d.name.trim()) e.name = 'Enter a name.';
   if (ctx.isNew) {
     if (!d.id) e.id = 'Enter an id.';
-    else if (!ID_RE.test(d.id))
+    else if (!TYPE_ID.test(d.id))
       e.id = 'Start with a lowercase letter; then use lowercase letters, digits, _ and -.';
     else if (ctx.taken.has(d.id)) e.id = 'A type with this id already exists.';
   }

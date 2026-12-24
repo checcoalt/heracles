@@ -19,14 +19,14 @@ func (ri *rawImage) validate() (*schema.ImageSource, error) {
 	}
 	src := &schema.ImageSource{Ref: ri.Ref}
 	if ri.Build != nil {
-		build, err := ri.Build.validate()
+		build, err := validateImageBuild(ri.Build)
 		if err != nil {
 			return nil, err
 		}
 		src.Build = build
 	}
 	if ri.Packages != nil {
-		packages, err := ri.Packages.validate()
+		packages, err := validateImagePackages(ri.Packages)
 		if err != nil {
 			return nil, err
 		}
@@ -35,17 +35,18 @@ func (ri *rawImage) validate() (*schema.ImageSource, error) {
 	return src, nil
 }
 
-// validate checks a build source names a Dockerfile.
-func (rb *rawImageBuild) validate() (*schema.ImageBuild, error) {
+// validateImageBuild checks a build source names a Dockerfile.
+func validateImageBuild(rb *schema.ImageBuild) (*schema.ImageBuild, error) {
 	if rb.Dockerfile == "" {
 		return nil, errors.New("build: dockerfile is required")
 	}
-	return &schema.ImageBuild{Dockerfile: rb.Dockerfile}, nil
+	out := *rb
+	return &out, nil
 }
 
-// validate checks a packages source lists at least one package and that no
+// validateImagePackages checks a packages source lists at least one package and that no
 // name or base can inject a Dockerfile line.
-func (rp *rawImagePackages) validate() (*schema.ImagePackages, error) {
+func validateImagePackages(rp *schema.ImagePackages) (*schema.ImagePackages, error) {
 	if len(rp.Apt) == 0 && len(rp.Pip) == 0 {
 		return nil, errors.New("packages: set at least one apt or pip package")
 	}
@@ -63,7 +64,8 @@ func (rp *rawImagePackages) validate() (*schema.ImagePackages, error) {
 			}
 		}
 	}
-	return &schema.ImagePackages{Base: rp.Base, Apt: rp.Apt, Pip: rp.Pip}, nil
+	out := *rp
+	return &out, nil
 }
 
 // validateImageForRuntime enforces which image sources each runtime allows:

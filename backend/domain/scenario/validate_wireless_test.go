@@ -79,18 +79,18 @@ func TestRawEnterpriseSecurityValidateRejects(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := tc.re.validate(tc.mode, tc.role); err == nil || !strings.Contains(err.Error(), tc.reason) {
+			if _, err := validateEnterprise(tc.re, tc.mode, tc.role); err == nil || !strings.Contains(err.Error(), tc.reason) {
 				t.Fatalf("err = %v, want one containing %q", err, tc.reason)
 			}
 		})
 	}
-	if got, err := (&ap).validate(schema.SecurityWPA2Enterprise, schema.RadioRoleAP); err != nil || got.RadiusServerAddr != ap.RadiusServerAddr || got.EAPMethod != "" {
+	if got, err := validateEnterprise(&ap, schema.SecurityWPA2Enterprise, schema.RadioRoleAP); err != nil || got.RadiusServerAddr != ap.RadiusServerAddr || got.EAPMethod != "" {
 		t.Fatalf("valid ap block = %+v, %v", got, err)
 	}
-	if got, err := (&tls).validate(schema.SecurityWPA2Enterprise, schema.RadioRoleStation); err != nil || got.EAPMethod != schema.EAPMethodTLS {
+	if got, err := validateEnterprise(&tls, schema.SecurityWPA2Enterprise, schema.RadioRoleStation); err != nil || got.EAPMethod != schema.EAPMethodTLS {
 		t.Fatalf("valid tls block = %+v, %v", got, err)
 	}
-	if got, err := (*rawEnterpriseSecurity)(nil).validate(schema.SecurityWPA2PSK, schema.RadioRoleStation); err != nil || got != nil {
+	if got, err := validateEnterprise((*rawEnterpriseSecurity)(nil), schema.SecurityWPA2PSK, schema.RadioRoleStation); err != nil || got != nil {
 		t.Fatalf("no block on psk = %+v, %v", got, err)
 	}
 }
@@ -98,9 +98,9 @@ func TestRawEnterpriseSecurityValidateRejects(t *testing.T) {
 // TestPasswordEAPAllowsServerCA checks a password EAP method keeps the
 // station's CA certificate, which pins the server it trusts.
 func TestPasswordEAPAllowsServerCA(t *testing.T) {
-	for _, method := range []string{"peap-mschapv2", "ttls-mschapv2"} {
+	for _, method := range []schema.EAPMethod{"peap-mschapv2", "ttls-mschapv2"} {
 		raw := &rawEnterpriseSecurity{Identity: "operator", Password: "pw", EAPMethod: method, CACert: "dedicated-ca"}
-		security, err := raw.validate(schema.SecurityWPA2Enterprise, schema.RadioRoleStation)
+		security, err := validateEnterprise(raw, schema.SecurityWPA2Enterprise, schema.RadioRoleStation)
 		if err != nil || security.CACert != raw.CACert {
 			t.Fatalf("%s server trust was lost: %+v, %v", method, security, err)
 		}

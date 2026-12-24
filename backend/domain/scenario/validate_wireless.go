@@ -82,16 +82,16 @@ func (rr rawRadio) validate() (schema.Radio, error) {
 		return schema.Radio{}, err
 	}
 	// 802.11s mesh peering has no WEP.
-	if role == schema.RadioRoleMesh && rr.Security != nil && schema.SecurityMode(rr.Security.Mode) == schema.SecurityWEP {
+	if role == schema.RadioRoleMesh && rr.Security != nil && rr.Security.Mode == schema.SecurityWEP {
 		return schema.Radio{}, errors.New("wep is not valid for role mesh")
 	}
 	// 802.11s mesh peering authenticates by SAE, never 802.1X.
 	if role == schema.RadioRoleMesh && rr.Security != nil {
-		if m := schema.SecurityMode(rr.Security.Mode); m == schema.SecurityWPA2Enterprise || m == schema.SecurityWPA3Enterprise {
+		if m := rr.Security.Mode; m == schema.SecurityWPA2Enterprise || m == schema.SecurityWPA3Enterprise {
 			return schema.Radio{}, fmt.Errorf("%s is not valid for role mesh", m)
 		}
 	}
-	security, err := rr.Security.validate(role)
+	security, err := validateRadioSecurity(rr.Security, role)
 	if err != nil {
 		return schema.Radio{}, fmt.Errorf("security: %w", err)
 	}
@@ -140,15 +140,15 @@ const (
 	wpaPassphraseMax = 63
 )
 
-// validate checks an optional radio security block and its 802.11 key-length
-// rules for a radio in role; a nil receiver yields an open network.
-func (rs *rawRadioSecurity) validate(role schema.RadioRole) (schema.RadioSecurity, error) {
+// validateRadioSecurity checks an optional radio security block and its 802.11 key-length
+// rules for a radio in role; none yields an open network.
+func validateRadioSecurity(rs *schema.RadioSecurity, role schema.RadioRole) (schema.RadioSecurity, error) {
 	if rs == nil {
 		return schema.RadioSecurity{Mode: schema.SecurityOpen}, nil
 	}
 
 	// Default an omitted mode to open.
-	mode := schema.SecurityMode(rs.Mode)
+	mode := rs.Mode
 	if rs.Mode == "" {
 		mode = schema.SecurityOpen
 	}
@@ -182,7 +182,7 @@ func (rs *rawRadioSecurity) validate(role schema.RadioRole) (schema.RadioSecurit
 		return schema.RadioSecurity{}, fmt.Errorf("pmf is only valid for wpa2-psk, got mode %q", mode)
 	}
 
-	enterprise, err := rs.Enterprise.validate(mode, role)
+	enterprise, err := validateEnterprise(rs.Enterprise, mode, role)
 	if err != nil {
 		return schema.RadioSecurity{}, fmt.Errorf("enterprise: %w", err)
 	}
@@ -190,11 +190,11 @@ func (rs *rawRadioSecurity) validate(role schema.RadioRole) (schema.RadioSecurit
 	return schema.RadioSecurity{Mode: mode, Passphrase: rs.Passphrase, Pmf: rs.Pmf, Enterprise: enterprise}, nil
 }
 
-// validate checks an optional 802.1X/RADIUS block for mode on a radio in
+// validateEnterprise checks an optional 802.1X/RADIUS block for mode on a radio in
 // role: it is required for the enterprise modes and rejected otherwise. An
 // access point holds only what it uses to relay EAP to its RADIUS server; a
 // station holds only its own credentials.
-func (re *rawEnterpriseSecurity) validate(mode schema.SecurityMode, role schema.RadioRole) (*schema.EnterpriseSecurity, error) {
+func validateEnterprise(re *schema.EnterpriseSecurity, mode schema.SecurityMode, role schema.RadioRole) (*schema.EnterpriseSecurity, error) {
 	isEnterprise := mode == schema.SecurityWPA2Enterprise || mode == schema.SecurityWPA3Enterprise
 	if re == nil {
 		if isEnterprise {
@@ -207,28 +207,20 @@ func (re *rawEnterpriseSecurity) validate(mode schema.SecurityMode, role schema.
 	}
 	var err error
 	if role == schema.RadioRoleAP {
-		err = re.validateAuthenticator()
+		err = validateAuthenticator(re)
 	} else {
-		err = re.validateSupplicant()
+		err = validateSupplicant(re)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &schema.EnterpriseSecurity{
-		RadiusServerAddr:   re.RadiusServerAddr,
-		RadiusSharedSecret: re.RadiusSharedSecret,
-		EAPMethod:          schema.EAPMethod(re.EAPMethod),
-		Identity:           re.Identity,
-		Password:           re.Password,
-		ClientCert:         re.ClientCert,
-		ClientKey:          re.ClientKey,
-		CACert:             re.CACert,
-	}, nil
+	out := *re
+	return &out, nil
 }
 
 // validateAuthenticator checks an access point's block: the RADIUS server
 // and shared secret, and no station credential.
-func (re *rawEnterpriseSecurity) validateAuthenticator() error {
+func validateAuthenticator(re *schema.EnterpriseSecurity) error {
 	if re.RadiusServerAddr == "" {
 		return errors.New("radius_server_addr is required")
 	}
@@ -247,14 +239,14 @@ func (re *rawEnterpriseSecurity) validateAuthenticator() error {
 // validateSupplicant checks a station's block: its EAP method and the
 // credentials that method needs, and no RADIUS setting, which only the
 // access point uses.
-func (re *rawEnterpriseSecurity) validateSupplicant() error {
+func validateSupplicant(re *schema.EnterpriseSecurity) error {
 	if re.RadiusServerAddr != "" || re.RadiusSharedSecret != "" {
 		return errors.New("radius_server_addr and radius_shared_secret belong to the access point: a station never reaches the RADIUS server itself")
 	}
 	if re.Identity == "" {
 		return errors.New("identity is required")
 	}
-	switch eapMethod := schema.EAPMethod(re.EAPMethod); eapMethod {
+	switch re.EAPMethod {
 	case schema.EAPMethodTLS:
 		if re.Password != "" {
 			return errors.New("password is not valid for eap_method \"tls\": authentication is by certificate, not a password")
@@ -270,10 +262,10 @@ func (re *rawEnterpriseSecurity) validateSupplicant() error {
 		}
 	case schema.EAPMethodPEAPMSCHAPv2, schema.EAPMethodTTLSMSCHAPv2:
 		if re.Password == "" {
-			return fmt.Errorf("password is required for eap_method %q", eapMethod)
+			return fmt.Errorf("password is required for eap_method %q", re.EAPMethod)
 		}
 		if re.ClientCert != "" || re.ClientKey != "" {
-			return fmt.Errorf("client_cert/client_key are not valid for eap_method %q: client authentication is by password", eapMethod)
+			return fmt.Errorf("client_cert/client_key are not valid for eap_method %q: client authentication is by password", re.EAPMethod)
 		}
 	case "":
 		return errors.New("eap_method is required; want tls, peap-mschapv2, or ttls-mschapv2")
@@ -282,7 +274,7 @@ func (re *rawEnterpriseSecurity) validateSupplicant() error {
 	case "leap":
 		return errors.New("eap_method \"leap\" is not supported: hostapd never implemented a LEAP authenticator")
 	case "sim", "eap-sim", "aka", "eap-aka", "fast", "eap-fast":
-		return fmt.Errorf("eap_method %q has no OT relevance for this project and is not supported", eapMethod)
+		return fmt.Errorf("eap_method %q has no OT relevance for this project and is not supported", re.EAPMethod)
 	default:
 		return fmt.Errorf("unknown eap_method %q; want tls, peap-mschapv2, or ttls-mschapv2", re.EAPMethod)
 	}

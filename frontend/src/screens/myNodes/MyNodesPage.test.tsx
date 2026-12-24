@@ -4,12 +4,18 @@ import { describe, expect, it } from 'vitest';
 import { SAMPLE_NODE_TYPES, sampleNodeTypeBackend } from '../../features/nodeTypes/sampleNodeTypes';
 import { renderMyNodes } from './testing';
 
-/** Opens a row's menu and picks `item`. */
-async function rowAction(name: string, item: string) {
+/** Opens a row's menu. */
+async function openMenu(name: string) {
   const trigger = screen.getByRole('button', { name: `Actions for ${name}` });
   await userEvent.click(trigger);
   const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
   if (!menu) throw new Error('no menu');
+  return menu;
+}
+
+/** Opens a row's menu and picks `item`. */
+async function rowAction(name: string, item: string) {
+  const menu = await openMenu(name);
   await userEvent.click(within(menu).getByRole('menuitem', { name: item, hidden: true }));
 }
 
@@ -37,6 +43,27 @@ describe('MyNodesPage', { timeout: 20_000 }, () => {
     expect(screen.getByText('No node types match these filters')).toBeTruthy();
     await userEvent.click(screen.getAllByRole('button', { name: 'Clear filters' }).at(-1) ?? document.body);
     expect(within(screen.getByRole('list', { name: 'Node types' })).getAllByRole('link')).toHaveLength(10);
+  });
+
+  it('says why a type cannot be read, offering only to delete it', async () => {
+    const [first] = SAMPLE_NODE_TYPES;
+    if (!first) throw new Error('no sample');
+    const broken = { ...first, id: 'old', name: 'old', loadError: 'unknown runtime "vmx"' };
+    const misnamed = { ...broken, id: 'Old VM', name: 'Old VM', loadError: 'invalid node type id' };
+    const { router } = renderMyNodes('/my-nodes', { types: [...SAMPLE_NODE_TYPES, broken, misnamed] });
+    expect(screen.getByText(/3 container images, 7 virtual machines/)).toBeTruthy();
+    // Its file has a name the backend cannot delete either.
+    expect(screen.queryByRole('button', { name: 'Actions for Old VM' })).toBeNull();
+    expect(screen.getByText('Cannot be read: unknown runtime "vmx"')).toBeTruthy();
+    const menu = await openMenu('old');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem', { hidden: true })
+        .map((i) => i.textContent),
+    ).toEqual(['Delete']);
+    await router.navigate('/my-nodes/old');
+    expect(await screen.findByText(/unknown runtime "vmx"/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
   });
 
   it('asks for the runtime first when creating', async () => {

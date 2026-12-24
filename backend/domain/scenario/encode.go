@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"slices"
 	"time"
 
 	"heracles/backend/schema"
@@ -8,20 +9,6 @@ import (
 
 // Domain-to-raw conversions, the reverse of validation: every value converted
 // here decodes back unchanged, so a descriptor can be rewritten.
-
-// toRawSignals converts validated signals back to their on-disk shape.
-func toRawSignals(signals []schema.Signal) []rawSignal {
-	out := make([]rawSignal, len(signals))
-	for i, s := range signals {
-		out[i] = signalToRaw(s)
-	}
-	return out
-}
-
-// signalToRaw converts one validated signal back to its on-disk shape.
-func signalToRaw(s schema.Signal) rawSignal {
-	return rawSignal{ID: s.ID}
-}
 
 // nodeToRaw converts a validated node back to its on-disk shape.
 func nodeToRaw(n schema.Node) rawNode {
@@ -36,52 +23,28 @@ func nodeToRaw(n schema.Node) rawNode {
 		NetworkDevice:  networkDeviceToRaw(n.NetworkDevice),
 		Env:            n.Env,
 		Binds:          n.Binds,
-		SeedFiles:      seedFilesToRaw(n.SeedFiles),
+		SeedFiles:      n.SeedFiles,
 		PublishedPorts: n.PublishedPorts,
 		Plant:          plantToRaw(n.Plant),
 		Controller:     controllerToRaw(n.Controller),
 		VM:             vmSourceToRaw(n.VM),
 		OpenPLC:        openPLCToRaw(n.OpenPLC),
-		Hardware:       hardwareSpecToRaw(n.Hardware),
-		Protocols:      toRawProtocolBindings(n.Protocols),
-		UI:             nodeUIToRaw(n.UI),
+		Hardware:       n.Hardware,
+		Protocols:      n.Protocols,
+		UI:             n.UI,
 		URL:            n.URL,
 		Interfaces:     toRawInterfaces(n.Interfaces),
 		Gateway:        n.Gateway,
 		Category:       n.Category,
-		Resources:      resourcesToRaw(n.Resources),
-		Security:       containerSecurityToRaw(n.Security),
-		Egress:         egressToRaw(n.Egress),
+		Resources:      n.Resources,
+		Security:       n.Security,
+		Egress:         n.Egress,
 		Resolver:       n.Resolver,
 		Actor:          n.Actor,
 		ModelProviders: n.ModelProviders,
-		Proxy:          proxyToRaw(n.Proxy),
-		DNS:            dnsToRaw(n.DNS),
+		Proxy:          n.Proxy,
+		DNS:            n.DNS,
 	}
-}
-
-// dnsToRaw renders a dns block back to its on-disk shape.
-func dnsToRaw(d *schema.DNSConfig) *rawDNS {
-	if d == nil {
-		return nil
-	}
-	return &rawDNS{Records: d.Records}
-}
-
-// proxyToRaw renders a proxy block back to its on-disk shape.
-func proxyToRaw(p *schema.ProxyConfig) *rawProxy {
-	if p == nil {
-		return nil
-	}
-	return &rawProxy{Upstream: p.Upstream, Ports: p.Ports}
-}
-
-// hardwareSpecToRaw renders a hardware attachment back to its on-disk shape.
-func hardwareSpecToRaw(h *schema.HardwareSpec) *rawHardwareSpec {
-	if h == nil {
-		return nil
-	}
-	return &rawHardwareSpec{Kind: string(h.Kind), Port: h.Port, Mode: string(h.Mode)}
 }
 
 // openPLCToRaw converts an OpenPLC source back to its on-disk shape; nil
@@ -101,61 +64,11 @@ func openPLCToRaw(o *schema.OpenPLCSource) *rawOpenPLC {
 	}
 }
 
-// nodeUIToRaw converts a node's UI hints back to their on-disk shape; nil stays nil.
-func nodeUIToRaw(u *schema.NodeUI) *rawUI {
-	if u == nil {
-		return nil
-	}
-	return &rawUI{Icon: u.Icon, Label: u.Label, Description: u.Description}
-}
-
-// resourcesToRaw converts resource limits back to their on-disk shape; nil stays nil.
-func resourcesToRaw(r *schema.Resources) *rawResources {
-	if r == nil {
-		return nil
-	}
-	return &rawResources{CPU: r.CPU, MemoryMiB: r.MemoryMiB, CPUSet: r.CPUSet}
-}
-
-// containerSecurityToRaw converts container security options back to their
-// on-disk shape; nil stays nil.
-func containerSecurityToRaw(s *schema.ContainerSecurity) *rawContainerSecurity {
-	if s == nil {
-		return nil
-	}
-	return &rawContainerSecurity{
-		User:               s.User,
-		ReadonlyRootfs:     s.ReadonlyRootfs,
-		SecurityOpt:        s.SecurityOpt,
-		PidsLimit:          s.PidsLimit,
-		CapAdd:             s.CapAdd,
-		UsernsMode:         s.UsernsMode,
-		AllowNewPrivileges: s.AllowNewPrivileges,
-	}
-}
-
-// egressToRaw converts an egress policy back to its on-disk shape; nil stays nil.
-func egressToRaw(e *schema.Egress) *rawEgress {
-	if e == nil {
-		return nil
-	}
-	return &rawEgress{Mode: string(e.Mode), Allow: e.Allow}
-}
-
 // networkDeviceToRaw converts a network device config back to its on-disk
 // shape, writing empty lists as nil; nil stays nil.
 func networkDeviceToRaw(c *schema.NetworkDeviceConfig) *rawNetworkDevice {
 	if c == nil {
 		return nil
-	}
-	var vpn *rawVpnConfig
-	if c.VPN != nil {
-		vpn = &rawVpnConfig{
-			ListenPort: c.VPN.ListenPort,
-			Address:    c.VPN.Address,
-			PrivateKey: c.VPN.PrivateKey,
-			Peers:      nilIfEmpty(c.VPN.Peers),
-		}
 	}
 	return &rawNetworkDevice{
 		Vlans:        nilIfEmpty(c.Vlans),
@@ -169,7 +82,7 @@ func networkDeviceToRaw(c *schema.NetworkDeviceConfig) *rawNetworkDevice {
 		RateLimit:    nilIfEmpty(c.RateLimit),
 		Firewall:     c.Firewall,
 		LogDrops:     c.LogDrops,
-		VPN:          vpn,
+		VPN:          c.VPN,
 		Routing:      routingToRaw(c.Routing),
 		CustomLines:  c.CustomLines,
 	}
@@ -283,7 +196,7 @@ func toRawLayout(layout map[string]schema.NodeLayout, nodes []schema.Node) map[s
 		if !names[name] {
 			continue
 		}
-		out[name] = rawNodeLayout{X: l.X, Y: l.Y, Interfaces: l.Interfaces}
+		out[name] = l
 	}
 	if len(out) == 0 {
 		return nil
@@ -322,48 +235,15 @@ func toRawAnnotations(annotations []schema.Annotation, nodes []schema.Node) []ra
 	for _, n := range nodes {
 		names[n.Name] = true
 	}
-	out := make([]rawAnnotation, len(annotations))
-	for i, a := range annotations {
-		out[i] = rawAnnotation{
-			ID:           a.ID,
-			Kind:         string(a.Kind),
-			X:            a.X,
-			Y:            a.Y,
-			W:            a.W,
-			H:            a.H,
-			X1:           a.X1,
-			Y1:           a.Y1,
-			X2:           a.X2,
-			Y2:           a.Y2,
-			Color:        a.Color,
-			Label:        a.Label,
-			Sublabel:     a.Sublabel,
-			Text:         a.Text,
-			Path:         a.Path,
-			AspectRatio:  a.AspectRatio,
-			Dashed:       a.Dashed,
-			DoubleHeaded: a.DoubleHeaded,
-			Protocol:     a.Protocol,
-			BendX:        a.BendX,
-			BendY:        a.BendY,
-			Geometry:     string(a.Geometry),
-			Filled:       a.Filled,
-			StartAnchor:  anchorToRaw(a.StartAnchor, names),
-			EndAnchor:    anchorToRaw(a.EndAnchor, names),
-			Locked:       a.Locked,
-			Alt:          a.Alt,
+	out := slices.Clone(annotations)
+	for i := range out {
+		for _, anchor := range []**schema.AnnotationAnchor{&out[i].StartAnchor, &out[i].EndAnchor} {
+			if *anchor != nil && !names[(*anchor).Node] {
+				*anchor = nil
+			}
 		}
 	}
 	return out
-}
-
-// anchorToRaw converts an arrow end's anchor back to its on-disk shape; nil
-// when the end is free or its node is not among names.
-func anchorToRaw(a *schema.AnnotationAnchor, names map[string]bool) *rawAnnotationAnchor {
-	if a == nil || !names[a.Node] {
-		return nil
-	}
-	return &rawAnnotationAnchor{Node: a.Node, Side: string(a.Side)}
 }
 
 // imageSourceToRaw converts an image source back to its on-disk shape; nil stays nil.
@@ -373,26 +253,9 @@ func imageSourceToRaw(s *schema.ImageSource) *rawImage {
 	}
 	return &rawImage{
 		Ref:      s.Ref,
-		Build:    imageBuildToRaw(s.Build),
-		Packages: imagePackagesToRaw(s.Packages),
+		Build:    s.Build,
+		Packages: s.Packages,
 	}
-}
-
-// imageBuildToRaw converts an image build back to its on-disk shape; nil stays nil.
-func imageBuildToRaw(b *schema.ImageBuild) *rawImageBuild {
-	if b == nil {
-		return nil
-	}
-	return &rawImageBuild{Dockerfile: b.Dockerfile}
-}
-
-// imagePackagesToRaw converts an image's package list back to its on-disk
-// shape; nil stays nil.
-func imagePackagesToRaw(p *schema.ImagePackages) *rawImagePackages {
-	if p == nil {
-		return nil
-	}
-	return &rawImagePackages{Base: p.Base, Apt: p.Apt, Pip: p.Pip}
 }
 
 // plantToRaw converts a plant spec back to its on-disk shape; nil stays nil.
@@ -459,18 +322,6 @@ func nonDefault[T comparable](v, def T) T {
 	return v
 }
 
-// toRawProtocolBindings converts protocol bindings back to their on-disk shape.
-func toRawProtocolBindings(bindings []schema.ProtocolBinding) []rawProtocolBinding {
-	if bindings == nil {
-		return nil
-	}
-	out := make([]rawProtocolBinding, len(bindings))
-	for i, b := range bindings {
-		out[i] = rawProtocolBinding(b)
-	}
-	return out
-}
-
 // toRawLinks converts validated links back to their on-disk shape.
 func toRawLinks(links []schema.Link) []rawLink {
 	out := make([]rawLink, len(links))
@@ -483,8 +334,7 @@ func toRawLinks(links []schema.Link) []rawLink {
 // linkToRaw converts one validated link back to its on-disk shape.
 func linkToRaw(l schema.Link) rawLink {
 	raw := rawLink{
-		Endpoints:   []rawEndpoint{rawEndpoint(l.A), rawEndpoint(l.B)},
-		RouteOffset: l.RouteOffset,
+		Endpoints: []rawEndpoint{l.A, l.B},
 	}
 	// A clean link writes no conditioning block.
 	if l.Conditioned() {
@@ -554,24 +404,7 @@ func radioSecurityToRaw(s schema.RadioSecurity) *rawRadioSecurity {
 	if s.Passphrase == "" && s.Enterprise == nil && (s.Mode == schema.SecurityOpen || s.Mode == "") {
 		return nil
 	}
-	return &rawRadioSecurity{Mode: string(s.Mode), Passphrase: s.Passphrase, Pmf: s.Pmf, Enterprise: enterpriseSecurityToRaw(s.Enterprise)}
-}
-
-// enterpriseSecurityToRaw writes an 802.1X/RADIUS block back to its on-disk shape.
-func enterpriseSecurityToRaw(e *schema.EnterpriseSecurity) *rawEnterpriseSecurity {
-	if e == nil {
-		return nil
-	}
-	return &rawEnterpriseSecurity{
-		RadiusServerAddr:   e.RadiusServerAddr,
-		RadiusSharedSecret: e.RadiusSharedSecret,
-		EAPMethod:          string(e.EAPMethod),
-		Identity:           e.Identity,
-		Password:           e.Password,
-		ClientCert:         e.ClientCert,
-		ClientKey:          e.ClientKey,
-		CACert:             e.CACert,
-	}
+	return &s
 }
 
 // toRawBuses converts validated buses back to their on-disk shape.
@@ -589,26 +422,6 @@ func busToRaw(b schema.Bus) rawBus {
 		Name:    b.Name,
 		Kind:    string(b.Kind),
 		Members: b.Members,
-		CAN:     canBusToRaw(b.CAN),
+		CAN:     b.CAN,
 	}
-}
-
-// canBusToRaw converts a bus's CAN line settings back to their on-disk shape.
-func canBusToRaw(c *schema.CANBus) *rawCANBus {
-	if c == nil {
-		return nil
-	}
-	return &rawCANBus{Bitrate: c.Bitrate}
-}
-
-// seedFilesToRaw converts seeds to their on-disk form; nil stays nil.
-func seedFilesToRaw(seeds []schema.SeedFile) []rawSeedFile {
-	if seeds == nil {
-		return nil
-	}
-	raw := make([]rawSeedFile, len(seeds))
-	for i, s := range seeds {
-		raw[i] = rawSeedFile(s)
-	}
-	return raw
 }

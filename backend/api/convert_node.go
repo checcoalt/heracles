@@ -125,15 +125,21 @@ func toProtoCapabilities(caps []schema.Capability) []heraclesv1.Capability {
 	return out
 }
 
-// fromProtoCapabilities is the inverse of toProtoCapabilities.
-func fromProtoCapabilities(caps []heraclesv1.Capability) []schema.Capability {
+// fromProtoCapabilities is the inverse of toProtoCapabilities, failing on an
+// unknown capability.
+func fromProtoCapabilities(caps []heraclesv1.Capability) ([]schema.Capability, error) {
 	if caps == nil {
-		return nil
+		return nil, nil
 	}
-	out := mapSlice(caps, func(c heraclesv1.Capability) schema.Capability {
-		return protoToCapability[c]
-	})
-	return out
+	out := make([]schema.Capability, len(caps))
+	for i, c := range caps {
+		known, ok := protoToCapability[c]
+		if !ok {
+			return nil, fmt.Errorf("unknown capability %v", c)
+		}
+		out[i] = known
+	}
+	return out, nil
 }
 
 // toProtoNode converts a domain node to its wire form.
@@ -192,6 +198,14 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 	if err != nil {
 		return schema.Node{}, fmt.Errorf("node %q: %w", n.GetName(), err)
 	}
+	security, err := fromProtoContainerSecurity(n.GetSecurity())
+	if err != nil {
+		return schema.Node{}, fmt.Errorf("node %q: %w", n.GetName(), err)
+	}
+	egress, err := fromProtoEgress(n.GetEgress())
+	if err != nil {
+		return schema.Node{}, fmt.Errorf("node %q: %w", n.GetName(), err)
+	}
 	return schema.Node{
 		ID:             n.GetId(),
 		Name:           n.GetName(),
@@ -218,8 +232,8 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 		Category:       n.GetCategory(),
 		Resources:      fromProtoResources(n.GetResources()),
 		URL:            n.GetUrl(),
-		Security:       fromProtoContainerSecurity(n.GetSecurity()),
-		Egress:         fromProtoEgress(n.GetEgress()),
+		Security:       security,
+		Egress:         egress,
 		Resolver:       n.GetResolver(),
 		Actor:          n.GetActor(),
 		ModelProviders: fromProtoModelProviders(n.GetModelProviders()),
@@ -238,8 +252,7 @@ func mapSlice[T, U any](in []T, convert func(T) U) []U {
 }
 
 // unsetIfEmpty maps an empty repeated field to nil: a repeated field has no
-// presence on the wire, so empty means "unset, inherit the node type's list",
-// never an explicit clear.
+// presence on the wire. Whether the node sets it itself is in Configured.
 func unsetIfEmpty[T any](values []T) []T {
 	if len(values) == 0 {
 		return nil
@@ -247,13 +260,13 @@ func unsetIfEmpty[T any](values []T) []T {
 	return values
 }
 
-// toProtoResources converts a node's resource limits to their wire form,
-// saturating the memory limit at int32; nil stays nil.
+// toProtoResources converts a node's resource limits to their wire form; nil
+// stays nil.
 func toProtoResources(r *schema.Resources) *heraclesv1.Resources {
 	if r == nil {
 		return nil
 	}
-	return &heraclesv1.Resources{Cpu: r.CPU, MemoryMib: clampInt32(r.MemoryMiB), Cpuset: r.CPUSet}
+	return &heraclesv1.Resources{Cpu: r.CPU, MemoryMib: int32(r.MemoryMiB), Cpuset: r.CPUSet} // #nosec G115 -- validated to int32
 }
 
 // fromProtoResources is the inverse of toProtoResources.
@@ -269,40 +282,36 @@ func toProtoContainerSecurity(s *schema.ContainerSecurity) *heraclesv1.Container
 	if s == nil {
 		return nil
 	}
-	var pidsLimit int64
-	if s.PidsLimit != nil {
-		pidsLimit = *s.PidsLimit
-	}
 	return &heraclesv1.ContainerSecurity{
 		User:               s.User,
 		ReadonlyRootfs:     s.ReadonlyRootfs,
 		SecurityOpt:        s.SecurityOpt,
-		PidsLimit:          pidsLimit,
+		PidsLimit:          s.PidsLimit,
 		CapAdd:             toProtoCapabilities(s.CapAdd),
 		UsernsMode:         s.UsernsMode,
 		AllowNewPrivileges: s.AllowNewPrivileges,
 	}
 }
 
-// fromProtoContainerSecurity is the inverse of toProtoContainerSecurity. A
-// PidsLimit of 0 means omitted (the deployer's default): proto3 has no
-// presence bit, so an explicit 0 cannot cross the API.
-func fromProtoContainerSecurity(s *heraclesv1.ContainerSecurity) *schema.ContainerSecurity {
+// fromProtoContainerSecurity is the inverse of toProtoContainerSecurity,
+// failing on an unknown capability.
+func fromProtoContainerSecurity(s *heraclesv1.ContainerSecurity) (*schema.ContainerSecurity, error) {
 	if s == nil {
-		return nil
+		return nil, nil
 	}
-	out := &schema.ContainerSecurity{
+	capAdd, err := fromProtoCapabilities(s.GetCapAdd())
+	if err != nil {
+		return nil, err
+	}
+	return &schema.ContainerSecurity{
 		User:               s.GetUser(),
 		ReadonlyRootfs:     s.GetReadonlyRootfs(),
 		SecurityOpt:        s.GetSecurityOpt(),
-		CapAdd:             fromProtoCapabilities(s.GetCapAdd()),
+		PidsLimit:          s.PidsLimit,
+		CapAdd:             capAdd,
 		UsernsMode:         s.GetUsernsMode(),
 		AllowNewPrivileges: s.AllowNewPrivileges,
-	}
-	if pl := s.GetPidsLimit(); pl != 0 {
-		out.PidsLimit = &pl
-	}
-	return out
+	}, nil
 }
 
 // protoEgressMode and domainEgressMode map the two closed egress-mode enums,
@@ -392,18 +401,17 @@ func toProtoEgress(e *schema.Egress) *heraclesv1.Egress {
 	return &heraclesv1.Egress{Mode: protoEgressMode[e.Mode], Allow: e.Allow}
 }
 
-// fromProtoEgress is the inverse of toProtoEgress. An unknown wire mode,
-// UNSPECIFIED included, falls back to EgressNone, the secure default, never
-// to a more permissive mode.
-func fromProtoEgress(e *heraclesv1.Egress) *schema.Egress {
+// fromProtoEgress is the inverse of toProtoEgress, failing on an unknown mode.
+// An UNSPECIFIED one stays empty, which validation reads as none.
+func fromProtoEgress(e *heraclesv1.Egress) (*schema.Egress, error) {
 	if e == nil {
-		return nil
+		return nil, nil
 	}
-	mode, ok := domainEgressMode[e.GetMode()]
-	if !ok {
-		mode = schema.EgressNone
+	mode, err := optionalEnum(domainEgressMode, e.GetMode(), "egress mode")
+	if err != nil {
+		return nil, err
 	}
-	return &schema.Egress{Mode: mode, Allow: e.GetAllow()}
+	return &schema.Egress{Mode: mode, Allow: e.GetAllow()}, nil
 }
 
 // toProtoNodeUI converts a node's display hints to their wire form; nil stays nil.
@@ -611,18 +619,14 @@ func toProtoVMSource(v *schema.VMSource) *heraclesv1.VmSource {
 	if v == nil {
 		return nil
 	}
-	// CPU/Memory are validated positive by rawVM.validate, but with no upper
-	// bound, so they are clamped (not just cast) rather than trusting an
-	// unenforced invariant; ReadyPort is validated to [0, 65535] by
-	// rawVMReady.validate and so cannot overflow.
 	// An empty trait has no map entry, so it goes out as UNSPECIFIED
 	return &heraclesv1.VmSource{
 		Disk:       v.Disk,
-		Cpu:        clampInt32(v.CPU),
-		MemoryMib:  clampInt32(v.MemoryMiB),
+		Cpu:        int32(v.CPU),       // #nosec G115 -- validated to int32
+		MemoryMib:  int32(v.MemoryMiB), // #nosec G115 -- validated to int32
 		Firmware:   firmwareToProto[v.Firmware],
 		Nic:        string(v.NIC),
-		ReadyPort:  int32(v.Ready.Port), // #nosec G115
+		ReadyPort:  int32(v.Ready.Port), // #nosec G115 -- validated in [0, 65535]
 		UsbImage:   v.USBImage,
 		Boot:       vmBootToProto[v.Boot],
 		KernelArgs: v.KernelArgs,
@@ -717,12 +721,9 @@ func fromProtoHardwareSpec(h *heraclesv1.HardwareSpec) (*schema.HardwareSpec, er
 	if !ok {
 		return nil, fmt.Errorf("unknown hardware kind %v", h.GetKind())
 	}
-	mode := schema.HardwareMode("")
-	if h.GetMode() != heraclesv1.HardwareMode_HARDWARE_MODE_UNSPECIFIED {
-		mode, ok = protoToHardwareMode[h.GetMode()]
-		if !ok {
-			return nil, fmt.Errorf("unknown hardware mode %v", h.GetMode())
-		}
+	mode, err := optionalEnum(protoToHardwareMode, h.GetMode(), "hardware mode")
+	if err != nil {
+		return nil, err
 	}
 	return &schema.HardwareSpec{Kind: kind, Port: h.GetPort(), Mode: mode}, nil
 }

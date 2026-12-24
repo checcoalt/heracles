@@ -160,58 +160,18 @@ nodes:
 	}
 }
 
-// TestHardwareGrammarRoundTrips checks every hardware kind validates and
-// survives the save path, defaults written explicitly.
-func TestHardwareGrammarRoundTrips(t *testing.T) {
-	cases := []struct {
-		name string
-		raw  rawHardwareSpec
-		want schema.HardwareSpec
-		// wantRaw is what the save path writes back, with defaults made explicit.
-		wantRaw rawHardwareSpec
-	}{
-		{
-			name:    "wired port defaults to macvlan",
-			raw:     rawHardwareSpec{Kind: "ethernet", Port: "uplink-a"},
-			want:    schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModeMacvlan},
-			wantRaw: rawHardwareSpec{Kind: "ethernet", Port: "uplink-a", Mode: "macvlan"},
-		},
-		{
-			name:    "wired port claimed whole",
-			raw:     rawHardwareSpec{Kind: "ethernet", Port: "uplink-a", Mode: "passthrough"},
-			want:    schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a", Mode: schema.HardwareModePassthrough},
-			wantRaw: rawHardwareSpec{Kind: "ethernet", Port: "uplink-a", Mode: "passthrough"},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.raw.validate()
-			if err != nil {
-				t.Fatalf("rawHardwareSpec.validate: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("validate = %+v, want %+v", got, tc.want)
-			}
-
-			// The save path must round-trip: what it writes has to validate
-			// back to the same spec, so a scenario exported and re-imported
-			// means the same thing.
-			back := hardwareSpecToRaw(&got)
-			if back == nil || !reflect.DeepEqual(*back, tc.wantRaw) {
-				t.Fatalf("toRaw = %+v, want %+v", back, tc.wantRaw)
-			}
-			again, err := back.validate()
-			if err != nil {
-				t.Fatalf("re-validating the saved shape: %v", err)
-			}
-			if again != tc.want {
-				t.Fatalf("round trip = %+v, want %+v", again, tc.want)
-			}
-		})
-	}
-
-	if hardwareSpecToRaw(nil) != nil {
-		t.Fatal("toRaw of a nil spec must stay nil, like the other optional blocks")
+// TestHardwareSpecModes checks a wired port is taken by macvlan unless its mode
+// is written.
+func TestHardwareSpecModes(t *testing.T) {
+	port := schema.HardwareSpec{Kind: schema.HardwareKindEthernet, Port: "uplink-a"}
+	for mode, want := range map[schema.HardwareMode]schema.HardwareMode{
+		"":                             schema.HardwareModeMacvlan,
+		schema.HardwareModePassthrough: schema.HardwareModePassthrough,
+	} {
+		port.Mode = mode
+		if got, err := validateHardware(port); err != nil || got.Mode != want || got.Port != port.Port {
+			t.Errorf("mode %q = %+v, %v, want %q", mode, got, err, want)
+		}
 	}
 }
 
@@ -230,7 +190,7 @@ func TestHardwareSpecInvalid(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := tc.raw.validate(); err == nil {
+			if _, err := validateHardware(tc.raw); err == nil {
 				t.Fatalf("validate accepted %s", tc.name)
 			}
 		})

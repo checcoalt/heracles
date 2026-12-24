@@ -301,7 +301,7 @@ func TestCustomTypePathStatError(t *testing.T) {
 	}
 }
 
-// TestDecodeTypeFileReadError checks decodeTypeFile (via ListTypes) surfaces
+// TestDecodeTypeFileReadError checks decodeTypeFile (via ListTypes) reports
 // a read failure on a present-but-unreadable type file rather than treating
 // it as absent.
 func TestDecodeTypeFileReadError(t *testing.T) {
@@ -310,7 +310,8 @@ func TestDecodeTypeFileReadError(t *testing.T) {
 	defer chmodRestore(t, filepath.Join(typesDir, "kali.yaml"), 0o000)()
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context()); err == nil {
-		t.Fatal("expected an error when a root-level type file cannot be read")
+	types, err := r.ListTypes(t.Context())
+	if err != nil || len(types) != 1 || types[0].LoadError == "" {
+		t.Fatalf("ListTypes() = %+v, %v, want kali with why it cannot be read", types, err)
 	}
 }

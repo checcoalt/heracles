@@ -1,4 +1,4 @@
-import { Identifier, ListRow, Menu, categoryLabel, colorCategory } from '../../components';
+import { Identifier, ListRow, Menu, categoryLabel, colorCategory, type MenuEntry } from '../../components';
 import {
   BoxesIcon,
   DuplicateIcon,
@@ -8,6 +8,7 @@ import {
   TrashIcon,
   useNamedIcon,
 } from '../../icons';
+import { TYPE_ID } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType } from '../../features/nodeTypes/types';
 
 /** What a row can ask the page to do. */
@@ -60,7 +61,37 @@ function RuntimeCell({ type }: { type: CustomNodeType }) {
 
 /** One custom node type in the list: opens the editor; the menu duplicates, shows YAML, deletes. */
 export function NodeTypeRow({ type: t, ...actions }: NodeTypeRowProps) {
+  const broken = t.loadError !== undefined;
+  // A file with a name or a mode the backend cannot work with is put right on disk.
+  const deletable = !broken || (t.revision !== '' && TYPE_ID.test(t.id));
   const icon = useNamedIcon(t.icon || (t.runtime === 'vm' ? 'Monitor' : 'Box'));
+  const edits: MenuEntry[] = [
+    {
+      kind: 'item',
+      label: 'Edit',
+      icon: EditIcon,
+      onSelect: () => {
+        actions.onOpen(t.id);
+      },
+    },
+    {
+      kind: 'item',
+      label: 'Duplicate',
+      icon: DuplicateIcon,
+      onSelect: () => {
+        actions.onDuplicate(t.id);
+      },
+    },
+    {
+      kind: 'item',
+      label: 'View YAML',
+      icon: FileIcon,
+      onSelect: () => {
+        actions.onViewYaml(t.id);
+      },
+    },
+    { kind: 'separator' },
+  ];
   return (
     <ListRow
       title={t.name}
@@ -70,62 +101,40 @@ export function NodeTypeRow({ type: t, ...actions }: NodeTypeRowProps) {
       }}
       icon={icon}
       meta={<Identifier value={t.id} copy={false} />}
-      description={t.description || 'No description'}
+      description={broken ? `Cannot be read: ${t.loadError ?? ''}` : t.description || 'No description'}
       data={
         <span className="sc-mn-row-data">
           <FunctionLabel category={t.category} />
-          <RuntimeCell type={t} />
+          {!broken && <RuntimeCell type={t} />}
         </span>
       }
       dataCompact={
         <span className="sc-mn-row-data sc-mn-row-data--compact">
           <FunctionLabel category={t.category} />
-          <span>{t.runtime === 'vm' ? 'VM' : 'Image'}</span>
+          {!broken && <span>{t.runtime === 'vm' ? 'VM' : 'Image'}</span>}
         </span>
       }
       actions={
-        <Menu
-          label={`Actions for ${t.name}`}
-          iconOnly
-          variant="ghost"
-          size="sm"
-          entries={[
-            {
-              kind: 'item',
-              label: 'Edit',
-              icon: EditIcon,
-              onSelect: () => {
-                actions.onOpen(t.id);
+        deletable && (
+          <Menu
+            label={`Actions for ${t.name}`}
+            iconOnly
+            variant="ghost"
+            size="sm"
+            entries={[
+              ...(broken ? [] : edits),
+              {
+                kind: 'item',
+                label: 'Delete',
+                icon: TrashIcon,
+                danger: true,
+                onSelect: () => {
+                  actions.onDelete(t.id);
+                },
               },
-            },
-            {
-              kind: 'item',
-              label: 'Duplicate',
-              icon: DuplicateIcon,
-              onSelect: () => {
-                actions.onDuplicate(t.id);
-              },
-            },
-            {
-              kind: 'item',
-              label: 'View YAML',
-              icon: FileIcon,
-              onSelect: () => {
-                actions.onViewYaml(t.id);
-              },
-            },
-            { kind: 'separator' },
-            {
-              kind: 'item',
-              label: 'Delete',
-              icon: TrashIcon,
-              danger: true,
-              onSelect: () => {
-                actions.onDelete(t.id);
-              },
-            },
-          ]}
-        />
+            ]}
+          />
+        )
       }
     />
   );

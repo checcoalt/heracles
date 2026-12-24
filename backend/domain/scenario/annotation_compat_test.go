@@ -67,7 +67,6 @@ annotations:
       w: 120
       h: 90
       path: files/photo.png
-      aspect_ratio: 1.333
     - id: a7
       kind: shape
       x: 90

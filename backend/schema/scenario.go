@@ -48,7 +48,7 @@ func (sc *Scenario) Topology() Topology {
 
 // Signal is a validated analog signal definition: its scenario-unique id.
 type Signal struct {
-	ID string
+	ID string `yaml:"id,omitempty"`
 }
 
 // InterfaceLayout is where the canvas draws one declared interface; the
@@ -69,8 +69,9 @@ type BusLayout struct {
 
 // NodeLayout is a node's canvas-only screen position.
 type NodeLayout struct {
-	X, Y       float64
-	Interfaces []InterfaceLayout
+	X          float64           `yaml:"x,omitempty"`
+	Y          float64           `yaml:"y,omitempty"`
+	Interfaces []InterfaceLayout `yaml:"interfaces,omitempty"`
 }
 
 // NodeType is one reusable node body in the shared library.
@@ -81,6 +82,9 @@ type NodeType struct {
 	// Revision is a digest of the type file's content: the expected
 	// revision an update of the type must name.
 	Revision string
+	// LoadError is why the type's file cannot be read, on a type listed from
+	// the library; Node is then empty.
+	LoadError string
 }
 
 // ProtocolType is one entry in the shared protocol library.

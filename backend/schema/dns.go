@@ -5,5 +5,5 @@ package schema
 // that the deployer resolves to the record's address. Every other name is
 // NXDOMAIN, never forwarded.
 type DNSConfig struct {
-	Records map[string]string
+	Records map[string]string `yaml:"records,omitempty"`
 }

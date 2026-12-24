@@ -396,9 +396,6 @@ func TestCompileVMSpecLaunchTraits(t *testing.T) {
 			if err := json.Unmarshal(data, &got); err != nil {
 				t.Fatalf("unmarshal: %v", err)
 			}
-			if _, ok := got["kind"]; ok {
-				t.Error("spec still carries the legacy kind")
-			}
 			if _, ok := tc.want["kernel_args"]; !ok {
 				if _, present := got["kernel_args"]; present {
 					t.Errorf("kernel_args = %v, want it absent", got["kernel_args"])

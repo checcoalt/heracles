@@ -11,9 +11,6 @@ import (
 type Link struct {
 	A Endpoint
 	B Endpoint
-	// RouteOffset shifts the link's drawn path off its automatic position, in
-	// canvas px; canvas only.
-	RouteOffset float64
 	// AToB conditions the frames A sends to B, BToA those B sends to A; the
 	// zero value leaves a direction clean. Only a wired link carries them.
 	AToB Conditioning
@@ -75,8 +72,8 @@ const (
 // Endpoint is one side of a link: an interface the node declares, named by
 // node and interface. Address, MAC and radio belong to the Interface.
 type Endpoint struct {
-	Node  string
-	Iface string
+	Node  string `yaml:"node,omitempty"`
+	Iface string `yaml:"iface,omitempty"`
 }
 
 // BusKind identifies the shared medium a Bus carries.
@@ -103,7 +100,7 @@ const MaxCANBitrate = 1_000_000
 type CANBus struct {
 	// Bitrate is the bus's bit rate in bits per second, at most
 	// MaxCANBitrate.
-	Bitrate int
+	Bitrate int `yaml:"bitrate,omitempty"`
 }
 
 // CANIface names the interface of the CAN bus at index in its members. It is
@@ -258,10 +255,10 @@ type WireguardPeer struct {
 
 // VpnConfig is a WireGuard tunnel terminating on wg0.
 type VpnConfig struct {
-	ListenPort int
-	Address    string
-	PrivateKey string `secret:"value"`
-	Peers      []WireguardPeer
+	ListenPort int             `yaml:"listen_port,omitempty"`
+	Address    string          `yaml:"address,omitempty"`
+	PrivateKey string          `yaml:"private_key,omitempty" secret:"value"`
+	Peers      []WireguardPeer `yaml:"peers,omitempty"`
 }
 
 // NetworkDeviceConfig is the structured description of a RuntimeNetwork

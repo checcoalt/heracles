@@ -83,7 +83,9 @@ function colorOf(c: string): AnnotationColor {
 
 /** The library as the editor offers it: every type, built in or from My nodes. */
 export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): LibraryType[] {
-  return types.map((t) => {
+  // A type whose file cannot be read places nothing: My nodes says why.
+  const readable = types.filter((t) => t.loadError === '');
+  return readable.map((t) => {
     const n = t.node ?? create(NodeSchema);
     const src = n.image?.source;
     return {
@@ -327,7 +329,6 @@ function drawingToWire(d: Drawing, at: (end: FlowEnd) => readonly [number, numbe
             ...box(d),
             path: d.path,
             alt: d.alt,
-            aspectRatio: d.height > 0 ? d.width / d.height : 0,
             locked,
           },
         },
@@ -479,20 +480,12 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     ]),
   );
 
-  const oldLinks = new Map(
-    base.links.map((l) => [
-      `${l.a?.node ?? ''}.${l.a?.iface ?? ''}-${l.b?.node ?? ''}.${l.b?.iface ?? ''}`,
-      l,
-    ]),
-  );
   const links = model.links.map((l) => {
-    const kept = oldLinks.get(`${l.a.node}.${l.a.iface}-${l.b.node}.${l.b.iface}`);
     const aToB = conditioningToWire(l.aToB);
     const bToA = conditioningToWire(l.bToA);
     return create(LinkSchema, {
       a: { node: l.a.node, iface: l.a.iface },
       b: { node: l.b.node, iface: l.b.iface },
-      routeOffset: kept?.routeOffset ?? 0,
       ...(aToB && { aToB }),
       ...(bToA && { bToA }),
     });

@@ -79,9 +79,14 @@ func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 	return topo, nil
 }
 
-// toProtoNodeType converts a node type to its wire shape.
+// toProtoNodeType converts a node type to its wire shape; one that cannot be
+// read has no node.
 func toProtoNodeType(t schema.NodeType) *heraclesv1.NodeType {
-	return &heraclesv1.NodeType{Id: t.ID, Category: t.Category, Node: toProtoNode(t.Node), Revision: t.Revision}
+	out := &heraclesv1.NodeType{Id: t.ID, Category: t.Category, Revision: t.Revision, LoadError: t.LoadError}
+	if t.LoadError == "" {
+		out.Node = toProtoNode(t.Node)
+	}
+	return out
 }
 
 // toProtoBusLayoutMap converts the buses' canvas positions to their wire
@@ -249,7 +254,7 @@ func toProtoAnnotation(a schema.Annotation) *heraclesv1.Annotation {
 		}}}
 	case schema.AnnotationKindImage:
 		return &heraclesv1.Annotation{Shape: &heraclesv1.Annotation_Image{Image: &heraclesv1.ImageAnnotation{
-			Id: a.ID, X: a.X, Y: a.Y, W: a.W, H: a.H, Path: a.Path, AspectRatio: a.AspectRatio,
+			Id: a.ID, X: a.X, Y: a.Y, W: a.W, H: a.H, Path: a.Path,
 			Alt: a.Alt, Locked: a.Locked,
 		}}}
 	case schema.AnnotationKindShape:
@@ -320,8 +325,8 @@ func fromProtoAnnotation(a *heraclesv1.Annotation) (schema.Annotation, error) {
 		return schema.Annotation{
 			ID: shape.Image.GetId(), Kind: schema.AnnotationKindImage,
 			X: shape.Image.GetX(), Y: shape.Image.GetY(), W: shape.Image.GetW(), H: shape.Image.GetH(),
-			Path: shape.Image.GetPath(), AspectRatio: shape.Image.GetAspectRatio(),
-			Alt: shape.Image.GetAlt(), Locked: shape.Image.GetLocked(),
+			Path: shape.Image.GetPath(),
+			Alt:  shape.Image.GetAlt(), Locked: shape.Image.GetLocked(),
 		}, nil
 	case *heraclesv1.Annotation_BasicShape:
 		s := shape.BasicShape

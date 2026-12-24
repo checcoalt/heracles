@@ -163,9 +163,9 @@ func (o *Library) ListVMImages(ctx context.Context) (VMImageListing, error) {
 
 // vmImageUsers returns, by image name, the shared node types and then the
 // scenarios whose vm nodes name it, each sorted by id. Every scenario is
-// loaded once, under its source lock as ControlService.List loads it; one
-// that does not load is left out with a warning, so a broken scenario never
-// hides the library.
+// loaded once, under its source lock as ControlService.List loads it. A type
+// or a scenario that does not load is left out with a warning, so a broken one
+// never hides the library.
 func (o *Library) vmImageUsers(ctx context.Context) (map[string][]VMImageUser, error) {
 	users := map[string][]VMImageUser{}
 	types, err := o.repo().ListTypes(ctx)
@@ -174,6 +174,10 @@ func (o *Library) vmImageUsers(ctx context.Context) (map[string][]VMImageUser, e
 	}
 	slices.SortFunc(types, func(a, b schema.NodeType) int { return strings.Compare(a.ID, b.ID) })
 	for _, t := range types {
+		if t.LoadError != "" {
+			logging.FromContext(ctx, o.logger).Warn("vm image users: skipping a node type that cannot be read", "type_id", t.ID, "error", t.LoadError)
+			continue
+		}
 		var label string
 		if t.Node.UI != nil {
 			label = t.Node.UI.Label

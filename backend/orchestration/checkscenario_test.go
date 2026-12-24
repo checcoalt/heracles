@@ -63,7 +63,7 @@ nodes:
     controller: {script: c.py, step: 10ms}
   - name: guest
     runtime: vm
-    vm: {disk: vyos.qcow2, kind: vyos, cpu: 1, memory_mib: 1024, firmware: bios}
+    vm: {disk: vyos.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}
 buses:
   - {name: canbus-01, kind: can, members: [plc]}
 `

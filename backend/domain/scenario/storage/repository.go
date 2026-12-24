@@ -424,7 +424,7 @@ func (r *Repository) typeExists(id string) (bool, error) {
 
 // ListTypes returns every node type of the built-in catalog (category = its
 // subfolder) and the custom directory (category "custom"), sorted by
-// category then id.
+// category then id. One whose file cannot be read has a LoadError.
 func (r *Repository) ListTypes(ctx context.Context) ([]schema.NodeType, error) {
 	logging.Trace(ctx, nil, "list node types")
 	types, err := listTypesIn(r.nodeTypesDir, "")
@@ -463,7 +463,8 @@ func (r *Repository) ListTypes(ctx context.Context) ([]schema.NodeType, error) {
 }
 
 // listTypesIn returns every node type directly under dir, tagged with
-// category; a missing directory holds none.
+// category; a missing directory holds none, and a file that cannot be read
+// gives its type a LoadError, so it does not hide the others.
 func listTypesIn(dir, category string) ([]schema.NodeType, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -479,7 +480,7 @@ func listTypesIn(dir, category string) ([]schema.NodeType, error) {
 		}
 		nt, ok, err := decodeTypeFile(dir, e.Name(), category)
 		if err != nil {
-			return nil, err
+			nt, ok = schema.NodeType{ID: strings.TrimSuffix(e.Name(), ".yaml"), Category: category, Revision: nt.Revision, LoadError: err.Error()}, true
 		}
 		if ok {
 			types = append(types, nt)

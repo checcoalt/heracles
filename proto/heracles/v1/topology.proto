@@ -385,9 +385,6 @@ message ImageAnnotation {
   double h = 5;
   // path is relative to the scenario's src/files/.
   string path = 6;
-  // aspect_ratio is the photo's width/height, captured at upload; every
-  // resize keeps it.
-  double aspect_ratio = 7;
   // alt is the photo's text alternative.
   string alt = 8;
   // locked marks a drawing the editor must not move or edit; the backend only
@@ -699,9 +696,9 @@ message ContainerSecurity {
   // A repeated field has no presence, so an empty list cannot opt out of the
   // default: allow_new_privileges does.
   repeated string security_opt = 3;
-  // pids_limit caps the container's process count; 0 applies the deployer's
-  // configured secure default.
-  int64 pids_limit = 4;
+  // pids_limit caps the container's process count; 0 lifts the cap, and unset
+  // applies the deployer's configured secure default.
+  optional int64 pids_limit = 4;
   // userns_mode remaps the container's root to an unprivileged host uid;
   // empty leaves the daemon's own default (no secure default is forced: it
   // requires daemon-level --userns-remap configuration).
@@ -843,8 +840,8 @@ message VrrpInstance {
   // priority wins the master election, in [1, 254]; 0 means FRR's 100.
   uint32 priority = 4;
   // preempt lets the router take the master role back from a lower-priority
-  // one (on by default in the scenario language).
-  bool preempt = 5;
+  // one; unset is on.
+  optional bool preempt = 5;
   // version is 2 (IPv4 only) or 3; 0 means 3.
   uint32 version = 6;
 }
@@ -1211,10 +1208,6 @@ message EnterpriseSecurity {
 message Link {
   Endpoint a = 1;
   Endpoint b = 2;
-  // route_offset shifts a wired link's middle segment off its automatic
-  // position on the canvas, in canvas px; 0 is the automatic route. Canvas
-  // only, like NodeLayout: it drives nothing about deployment.
-  double route_offset = 8;
   // a_to_b conditions the frames a sends to b, b_to_a those b sends to a;
   // unset leaves a direction clean. Only a wired link may carry them.
   LinkConditioning a_to_b = 9;
@@ -1286,6 +1279,9 @@ message NodeType {
   // revision an UpdateNodeType of this type must carry. Empty on a type of
   // a Topology.
   string revision = 5;
+  // load_error says why the type's file cannot be read, on a type listed from
+  // the library; the type then has no node.
+  string load_error = 6;
 }
 
 // Topology is a scenario's signals, nodes, links and buses, as the canvas

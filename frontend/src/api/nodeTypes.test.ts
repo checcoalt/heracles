@@ -4,7 +4,9 @@ import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType } from '../features/nodeTypes/types';
 import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
 import { Capability, EgressMode, Runtime, VmBoot } from './generated/heracles/v1/topology_pb';
+import { DEFAULT_ICON } from '../icons/namedIcon';
 import { nodeToWire, typeFromWire } from './nodeTypes';
+import { libraryFromWire } from './topology';
 
 const DVWA: CustomNodeType = {
   id: 'dvwa',
@@ -93,5 +95,35 @@ describe('nodeToWire and typeFromWire', () => {
     // A proxy with an egress is refused.
     expect(saved.egress).toBeUndefined();
     expect(saved.security).toBeUndefined();
+  });
+
+  it('writes no process cap, and leaves one lifted in the file as it is', () => {
+    const node = nodeToWire(DVWA);
+    if (DVWA.image)
+      expect(
+        nodeToWire({ ...DVWA, image: { ...DVWA.image, pidsLimit: null } }, node).security?.pidsLimit,
+      ).toBeUndefined();
+    const lifted = create(NodeTypeSchema, {
+      id: 'x',
+      node: { runtime: Runtime.IMAGE, security: { pidsLimit: 0n } },
+    });
+    const shown = typeFromWire(lifted);
+    if (!shown.image) throw new Error('no image');
+    const saved = nodeToWire({ ...shown, image: { ...shown.image, readonlyRootfs: true } }, lifted.node);
+    expect(saved.security).toMatchObject({ pidsLimit: 0n, readonlyRootfs: true });
+  });
+
+  it('carries why a type cannot be read, which the editor then does not offer', () => {
+    const broken = create(NodeTypeSchema, {
+      id: 'old_vm',
+      category: 'custom',
+      loadError: 'field kind not found',
+    });
+    expect(typeFromWire(broken)).toMatchObject({
+      id: 'old_vm',
+      name: 'old_vm',
+      loadError: 'field kind not found',
+    });
+    expect(libraryFromWire([broken], () => DEFAULT_ICON)).toEqual([]);
   });
 });

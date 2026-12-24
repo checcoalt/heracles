@@ -139,11 +139,12 @@ export function MyNodesPage() {
         ]
       : []),
   ];
-  const images = types.filter((t) => t.runtime === 'image').length;
+  const readable = types.filter((t) => !t.loadError);
+  const images = readable.filter((t) => t.runtime === 'image').length;
   const summary =
     types.length === 0
       ? undefined
-      : `${count(types.length, 'custom node type', 'custom node types')}: ${count(images, 'container image', 'container images')}, ${count(types.length - images, 'virtual machine', 'virtual machines')}`;
+      : `${count(types.length, 'custom node type', 'custom node types')}: ${count(images, 'container image', 'container images')}, ${count(readable.length - images, 'virtual machine', 'virtual machines')}`;
 
   const body = () => {
     if (library.status === 'loading')

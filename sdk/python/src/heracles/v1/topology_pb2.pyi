@@ -571,14 +571,13 @@ class TextAnnotation(_message.Message):
     def __init__(self, id: _Optional[str] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., w: _Optional[float] = ..., h: _Optional[float] = ..., color: _Optional[str] = ..., text: _Optional[str] = ..., locked: _Optional[bool] = ...) -> None: ...
 
 class ImageAnnotation(_message.Message):
-    __slots__ = ("id", "x", "y", "w", "h", "path", "aspect_ratio", "alt", "locked")
+    __slots__ = ("id", "x", "y", "w", "h", "path", "alt", "locked")
     ID_FIELD_NUMBER: _ClassVar[int]
     X_FIELD_NUMBER: _ClassVar[int]
     Y_FIELD_NUMBER: _ClassVar[int]
     W_FIELD_NUMBER: _ClassVar[int]
     H_FIELD_NUMBER: _ClassVar[int]
     PATH_FIELD_NUMBER: _ClassVar[int]
-    ASPECT_RATIO_FIELD_NUMBER: _ClassVar[int]
     ALT_FIELD_NUMBER: _ClassVar[int]
     LOCKED_FIELD_NUMBER: _ClassVar[int]
     id: str
@@ -587,10 +586,9 @@ class ImageAnnotation(_message.Message):
     w: float
     h: float
     path: str
-    aspect_ratio: float
     alt: str
     locked: bool
-    def __init__(self, id: _Optional[str] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., w: _Optional[float] = ..., h: _Optional[float] = ..., path: _Optional[str] = ..., aspect_ratio: _Optional[float] = ..., alt: _Optional[str] = ..., locked: _Optional[bool] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., w: _Optional[float] = ..., h: _Optional[float] = ..., path: _Optional[str] = ..., alt: _Optional[str] = ..., locked: _Optional[bool] = ...) -> None: ...
 
 class ShapeAnnotation(_message.Message):
     __slots__ = ("id", "x", "y", "w", "h", "color", "geometry", "filled", "dashed", "label", "locked")
@@ -1191,18 +1189,16 @@ class EnterpriseSecurity(_message.Message):
     def __init__(self, radius_server_addr: _Optional[str] = ..., radius_shared_secret: _Optional[str] = ..., eap_method: _Optional[_Union[EAPMethod, str]] = ..., identity: _Optional[str] = ..., password: _Optional[str] = ..., client_cert: _Optional[str] = ..., client_key: _Optional[str] = ..., ca_cert: _Optional[str] = ...) -> None: ...
 
 class Link(_message.Message):
-    __slots__ = ("a", "b", "route_offset", "a_to_b", "b_to_a")
+    __slots__ = ("a", "b", "a_to_b", "b_to_a")
     A_FIELD_NUMBER: _ClassVar[int]
     B_FIELD_NUMBER: _ClassVar[int]
-    ROUTE_OFFSET_FIELD_NUMBER: _ClassVar[int]
     A_TO_B_FIELD_NUMBER: _ClassVar[int]
     B_TO_A_FIELD_NUMBER: _ClassVar[int]
     a: Endpoint
     b: Endpoint
-    route_offset: float
     a_to_b: LinkConditioning
     b_to_a: LinkConditioning
-    def __init__(self, a: _Optional[_Union[Endpoint, _Mapping]] = ..., b: _Optional[_Union[Endpoint, _Mapping]] = ..., route_offset: _Optional[float] = ..., a_to_b: _Optional[_Union[LinkConditioning, _Mapping]] = ..., b_to_a: _Optional[_Union[LinkConditioning, _Mapping]] = ...) -> None: ...
+    def __init__(self, a: _Optional[_Union[Endpoint, _Mapping]] = ..., b: _Optional[_Union[Endpoint, _Mapping]] = ..., a_to_b: _Optional[_Union[LinkConditioning, _Mapping]] = ..., b_to_a: _Optional[_Union[LinkConditioning, _Mapping]] = ...) -> None: ...
 
 class LinkConditioning(_message.Message):
     __slots__ = ("delay", "jitter", "loss_percent", "corrupt_percent", "rate_bits_per_sec")
@@ -1243,16 +1239,18 @@ class Bus(_message.Message):
     def __init__(self, name: _Optional[str] = ..., kind: _Optional[_Union[BusKind, str]] = ..., members: _Optional[_Iterable[str]] = ..., can: _Optional[_Union[CanBus, _Mapping]] = ...) -> None: ...
 
 class NodeType(_message.Message):
-    __slots__ = ("id", "category", "node", "revision")
+    __slots__ = ("id", "category", "node", "revision", "load_error")
     ID_FIELD_NUMBER: _ClassVar[int]
     CATEGORY_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
+    LOAD_ERROR_FIELD_NUMBER: _ClassVar[int]
     id: str
     category: str
     node: Node
     revision: str
-    def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[Node, _Mapping]] = ..., revision: _Optional[str] = ...) -> None: ...
+    load_error: str
+    def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[Node, _Mapping]] = ..., revision: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
 
 class Topology(_message.Message):
     __slots__ = ("types", "nodes", "links", "signals", "layout", "buses", "bus_layout", "annotations", "revision")

@@ -35,68 +35,39 @@ type rawScenario struct {
 	Annotations []rawAnnotation `yaml:"annotations,omitempty"`
 }
 
-// rawAnnotation mirrors one canvas drawing-layer shape on disk; see
-// scenario.Annotation for why every kind's fields sit on one flat struct.
-type rawAnnotation struct {
-	ID           string   `yaml:"id,omitempty"`
-	Kind         string   `yaml:"kind,omitempty"`
-	X            float64  `yaml:"x,omitempty"`
-	Y            float64  `yaml:"y,omitempty"`
-	W            float64  `yaml:"w,omitempty"`
-	H            float64  `yaml:"h,omitempty"`
-	X1           float64  `yaml:"x1,omitempty"`
-	Y1           float64  `yaml:"y1,omitempty"`
-	X2           float64  `yaml:"x2,omitempty"`
-	Y2           float64  `yaml:"y2,omitempty"`
-	Color        string   `yaml:"color,omitempty"`
-	Label        string   `yaml:"label,omitempty"`
-	Sublabel     string   `yaml:"sublabel,omitempty"`
-	Text         string   `yaml:"text,omitempty"`
-	Path         string   `yaml:"path,omitempty"`
-	AspectRatio  float64  `yaml:"aspect_ratio,omitempty"`
-	Dashed       bool     `yaml:"dashed,omitempty"`
-	DoubleHeaded bool     `yaml:"double_headed,omitempty"`
-	Protocol     string   `yaml:"protocol,omitempty"`
-	BendX        *float64 `yaml:"bend_x,omitempty"`
-	BendY        *float64 `yaml:"bend_y,omitempty"`
-	Geometry     string   `yaml:"geometry,omitempty"`
-	Filled       bool     `yaml:"filled,omitempty"`
-	// The fields below came after the first format: each is omitted when
-	// unset, so a descriptor that uses none is written as before.
-	StartAnchor *rawAnnotationAnchor `yaml:"start_anchor,omitempty"`
-	EndAnchor   *rawAnnotationAnchor `yaml:"end_anchor,omitempty"`
-	Locked      bool                 `yaml:"locked,omitempty"`
-	Alt         string               `yaml:"alt,omitempty"`
-}
-
-// rawAnnotationAnchor is an arrow end's on-disk attachment to a node side.
-type rawAnnotationAnchor struct {
-	Node string `yaml:"node"`
-	Side string `yaml:"side"`
-}
-
 // These are written on disk exactly as the schema holds them.
 type (
-	rawBusLayout        = schema.BusLayout
-	rawInterfaceLayout  = schema.InterfaceLayout
-	rawRouteRule        = schema.RouteRule
-	rawDnatRule         = schema.DnatRule
-	rawRateLimitRule    = schema.RateLimitRule
-	rawWireguardPeer    = schema.WireguardPeer
-	rawRIPInterface     = schema.RIPInterface
-	rawRIPngInterface   = schema.RIPngInterface
-	rawVlanRule         = schema.VlanRule
-	rawMirrorRule       = schema.MirrorRule
-	rawForwardAllowRule = schema.ForwardAllowRule
-	rawModelProvider    = schema.ModelProvider
+	rawBusLayout          = schema.BusLayout
+	rawRouteRule          = schema.RouteRule
+	rawDnatRule           = schema.DnatRule
+	rawRateLimitRule      = schema.RateLimitRule
+	rawWireguardPeer      = schema.WireguardPeer
+	rawRIPInterface       = schema.RIPInterface
+	rawRIPngInterface     = schema.RIPngInterface
+	rawVlanRule           = schema.VlanRule
+	rawMirrorRule         = schema.MirrorRule
+	rawForwardAllowRule   = schema.ForwardAllowRule
+	rawModelProvider      = schema.ModelProvider
+	rawAnnotation         = schema.Annotation
+	rawNodeLayout         = schema.NodeLayout
+	rawResources          = schema.Resources
+	rawContainerSecurity  = schema.ContainerSecurity
+	rawEgress             = schema.Egress
+	rawProxy              = schema.ProxyConfig
+	rawDNS                = schema.DNSConfig
+	rawVpnConfig          = schema.VpnConfig
+	rawHardwareSpec       = schema.HardwareSpec
+	rawUI                 = schema.NodeUI
+	rawImageBuild         = schema.ImageBuild
+	rawImagePackages      = schema.ImagePackages
+	rawSeedFile           = schema.SeedFile
+	rawProtocolBinding    = schema.ProtocolBinding
+	rawCANBus             = schema.CANBus
+	rawRadioSecurity      = schema.RadioSecurity
+	rawEnterpriseSecurity = schema.EnterpriseSecurity
+	rawEndpoint           = schema.Endpoint
+	rawSignal             = schema.Signal
 )
-
-// rawNodeLayout is a node's on-disk canvas screen position.
-type rawNodeLayout struct {
-	X          float64              `yaml:"x,omitempty"`
-	Y          float64              `yaml:"y,omitempty"`
-	Interfaces []rawInterfaceLayout `yaml:"interfaces,omitempty"`
-}
 
 // rawNode mirrors one node as scenario.yaml writes it, and a node type file,
 // which is a node without the parts each placed node has of its own.
@@ -132,44 +103,6 @@ type rawNode struct {
 	ModelProviders []rawModelProvider    `yaml:"model_providers,omitempty"`
 	Proxy          *rawProxy             `yaml:"proxy,omitempty"`
 	DNS            *rawDNS               `yaml:"dns,omitempty"`
-}
-
-// rawResources is the raw mirror of Resources.
-type rawResources struct {
-	CPU       float64 `yaml:"cpu,omitempty"`
-	MemoryMiB int     `yaml:"memory_mib,omitempty"`
-	CPUSet    string  `yaml:"cpuset,omitempty"`
-}
-
-// rawContainerSecurity is the raw mirror of ContainerSecurity; its pointer
-// and slice fields are nil when absent, so an authored value overrides the
-// secure default.
-type rawContainerSecurity struct {
-	User           string              `yaml:"user,omitempty"`
-	ReadonlyRootfs bool                `yaml:"readonly_rootfs,omitempty"`
-	SecurityOpt    []string            `yaml:"security_opt,omitempty"`
-	PidsLimit      *int64              `yaml:"pids_limit,omitempty"`
-	CapAdd         []schema.Capability `yaml:"cap_add,omitempty"`
-	UsernsMode     string              `yaml:"userns_mode,omitempty"`
-	// AllowNewPrivileges is a pointer so an authored false stays distinct from absent.
-	AllowNewPrivileges *bool `yaml:"allow_new_privileges,omitempty"`
-}
-
-// rawEgress is the raw mirror of Egress.
-type rawEgress struct {
-	Mode  string   `yaml:"mode,omitempty"`
-	Allow []string `yaml:"allow,omitempty"`
-}
-
-// rawProxy is the raw mirror of ProxyConfig.
-type rawProxy struct {
-	Upstream string `yaml:"upstream,omitempty"`
-	Ports    []int  `yaml:"ports,omitempty"`
-}
-
-// rawDNS is the raw mirror of DNSConfig.
-type rawDNS struct {
-	Records map[string]string `yaml:"records,omitempty"`
 }
 
 // rawNetworkDevice is the raw mirror of NetworkDeviceConfig.
@@ -304,30 +237,6 @@ type rawBGPNeighbor struct {
 	MaxPrefix   int64    `yaml:"max_prefix,omitempty"`
 }
 
-// rawVpnConfig mirrors network_device.vpn, a WireGuard interface.
-type rawVpnConfig struct {
-	ListenPort int                `yaml:"listen_port,omitempty"`
-	Address    string             `yaml:"address,omitempty"`
-	PrivateKey string             `yaml:"private_key,omitempty"`
-	Peers      []rawWireguardPeer `yaml:"peers,omitempty"`
-}
-
-// rawHardwareSpec is a node's on-disk hardware attachment; Port is a logical
-// name the host's config.toml maps to real hardware.
-type rawHardwareSpec struct {
-	Kind string `yaml:"kind,omitempty"`
-	Port string `yaml:"port,omitempty"`
-	Mode string `yaml:"mode,omitempty"`
-}
-
-// rawUI is presentational metadata a node or node type may carry (icon,
-// label, description); it never affects deployment.
-type rawUI struct {
-	Icon        string `yaml:"icon,omitempty"`
-	Label       string `yaml:"label,omitempty"`
-	Description string `yaml:"description,omitempty"`
-}
-
 // rawImage is the on-disk image source. It accepts a bare string (a shorthand for
 // a prebuilt ref) or a mapping with one of ref / build / packages.
 type rawImage struct {
@@ -367,18 +276,6 @@ func decodeStrict(value *yaml.Node, out any) error {
 	return nil
 }
 
-// rawImageBuild is the on-disk Dockerfile build source.
-type rawImageBuild struct {
-	Dockerfile string `yaml:"dockerfile,omitempty"`
-}
-
-// rawImagePackages is the on-disk base-plus-packages image source.
-type rawImagePackages struct {
-	Base string   `yaml:"base,omitempty"`
-	Apt  []string `yaml:"apt,omitempty"`
-	Pip  []string `yaml:"pip,omitempty"`
-}
-
 // rawPlant is the on-disk plant spec.
 type rawPlant struct {
 	Script    string   `yaml:"script,omitempty"`
@@ -395,13 +292,6 @@ type rawController struct {
 	Inputs  []string `yaml:"inputs,omitempty"`
 	Outputs []string `yaml:"outputs,omitempty"`
 	Step    string   `yaml:"step,omitempty"`
-}
-
-// rawSeedFile is one seed file as authored: src under the scenario's src/,
-// dst an absolute path in the container.
-type rawSeedFile struct {
-	Src string `yaml:"src"`
-	Dst string `yaml:"dst"`
 }
 
 // rawVM is the on-disk vm source.
@@ -421,9 +311,6 @@ type rawVM struct {
 	Accel      string     `yaml:"accel,omitempty"`
 	CPUModel   string     `yaml:"cpu_model,omitempty"`
 	Arch       string     `yaml:"arch,omitempty"`
-	// Kind is the legacy guest OS, read only: validate maps it to the
-	// launch traits and a save never writes it back.
-	Kind string `yaml:"kind,omitempty"`
 }
 
 // rawVMReady is the vm readiness probe.
@@ -440,18 +327,9 @@ type rawOpenPLC struct {
 	Step    string            `yaml:"step,omitempty"`
 }
 
-// rawProtocolBinding is one on-disk protocol binding.
-type rawProtocolBinding struct {
-	Protocol string            `yaml:"protocol,omitempty"`
-	Role     string            `yaml:"role,omitempty"`
-	Config   map[string]string `yaml:"config,omitempty"`
-	Signals  map[string]string `yaml:"signals,omitempty"`
-}
-
 // rawLink is one on-disk link with its two endpoints and conditioning.
 type rawLink struct {
 	Endpoints    []rawEndpoint        `yaml:"endpoints,omitempty"`
-	RouteOffset  float64              `yaml:"route_offset,omitempty"`
 	Conditioning *rawLinkConditioning `yaml:"conditioning,omitempty"`
 }
 
@@ -480,11 +358,6 @@ type rawBus struct {
 	CAN     *rawCANBus `yaml:"can,omitempty"`
 }
 
-// rawCANBus is a CAN bus's on-disk line settings.
-type rawCANBus struct {
-	Bitrate int `yaml:"bitrate,omitempty"`
-}
-
 // rawInterface is one on-disk network interface of a node; a radio block makes
 // it wireless.
 type rawInterface struct {
@@ -505,39 +378,6 @@ type rawRadio struct {
 	HiddenSSID   bool              `yaml:"hidden_ssid,omitempty"`
 	MACAllowlist []string          `yaml:"mac_allowlist,omitempty"`
 	MACDenylist  []string          `yaml:"mac_denylist,omitempty"`
-}
-
-// rawRadioSecurity is a wireless link's on-disk authentication/encryption
-// block. An omitted block is an open network.
-type rawRadioSecurity struct {
-	Mode       string                 `yaml:"mode,omitempty"`
-	Passphrase string                 `yaml:"passphrase,omitempty"`
-	Pmf        bool                   `yaml:"pmf,omitempty"`
-	Enterprise *rawEnterpriseSecurity `yaml:"enterprise,omitempty"`
-}
-
-// rawEnterpriseSecurity is a wireless network's on-disk 802.1X/RADIUS block,
-// valid only under wpa2-enterprise/wpa3-enterprise.
-type rawEnterpriseSecurity struct {
-	RadiusServerAddr   string `yaml:"radius_server_addr,omitempty"`
-	RadiusSharedSecret string `yaml:"radius_shared_secret,omitempty"`
-	EAPMethod          string `yaml:"eap_method,omitempty"`
-	Identity           string `yaml:"identity,omitempty"`
-	Password           string `yaml:"password,omitempty"`
-	ClientCert         string `yaml:"client_cert,omitempty"`
-	ClientKey          string `yaml:"client_key,omitempty"`
-	CACert             string `yaml:"ca_cert,omitempty"`
-}
-
-// rawEndpoint is one on-disk link endpoint: an interface its node declares.
-type rawEndpoint struct {
-	Node  string `yaml:"node,omitempty"`
-	Iface string `yaml:"iface,omitempty"`
-}
-
-// rawSignal is one on-disk signal.
-type rawSignal struct {
-	ID string `yaml:"id,omitempty"`
 }
 
 // Parse decodes and validates a descriptor whose nodes name no type; unknown

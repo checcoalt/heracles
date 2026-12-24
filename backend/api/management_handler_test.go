@@ -1785,7 +1785,7 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 		{ID: "a3", Kind: schema.AnnotationKindZone, X: 10, Y: 20, W: 100, H: 50, Color: "green", Label: "DMZ"},
 		{ID: "a4", Kind: schema.AnnotationKindSubnetLabel, X: 30, Y: 40, W: 80, H: 30, Color: "yellow", Label: "10.0.0.0/24", Sublabel: "plant floor"},
 		{ID: "a5", Kind: schema.AnnotationKindText, X: 50, Y: 60, W: 200, H: 80, Color: "white", Text: "note"},
-		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png", AspectRatio: 1.333},
+		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png"},
 		{ID: "a7", Kind: schema.AnnotationKindShape, X: 90, Y: 100, W: 60, H: 40, Color: "orange", Geometry: schema.ShapeGeometryEllipse, Filled: true, Dashed: true, Label: "cell"},
 	}
 	mgmt := &fakeManagement{topologyAnnotations: annotations}
@@ -1846,33 +1846,6 @@ func TestPutTopologyUnspecifiedShapeGeometryIsInvalid(t *testing.T) {
 	_, err := client.PutTopology(context.Background(), connect.NewRequest(req))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
-	}
-}
-
-// TestPutTopologyCarriesLinkRouteOffset checks a link's canvas route offset
-// survives the wire in both directions.
-func TestPutTopologyCarriesLinkRouteOffset(t *testing.T) {
-	link := schema.Link{
-		A:           schema.Endpoint{Node: "plc1", Iface: "eth0"},
-		B:           schema.Endpoint{Node: "plc2", Iface: "eth0"},
-		RouteOffset: 42,
-	}
-	mgmt := &fakeManagement{topologyLinks: []schema.Link{link}}
-	client := newMgmtClient(t, mgmt)
-
-	resp, err := client.GetTopology(context.Background(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
-	if err != nil {
-		t.Fatalf("GetTopology: %v", err)
-	}
-	if got := resp.Msg.GetLinks()[0].GetRouteOffset(); got != 42 {
-		t.Fatalf("route_offset = %v, want 42", got)
-	}
-	put := &heraclesv1.PutTopologyRequest{ScenarioId: "demo", Topology: resp.Msg}
-	if _, err := client.PutTopology(context.Background(), connect.NewRequest(put)); err != nil {
-		t.Fatalf("PutTopology: %v", err)
-	}
-	if len(mgmt.gotPutLinks) != 1 || mgmt.gotPutLinks[0] != link {
-		t.Fatalf("gotPutLinks = %+v, want %+v", mgmt.gotPutLinks, link)
 	}
 }
 

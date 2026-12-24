@@ -65,7 +65,7 @@ export function imageFromWire(n: Node): ImageSpec {
     readonlyRootfs: sec?.readonlyRootfs ?? false,
     capAdd: (sec?.capAdd ?? []).map((c) => Capability[c]),
     user: sec?.user ?? '',
-    pidsLimit: sec && sec.pidsLimit > 0n ? Number(sec.pidsLimit) : null,
+    pidsLimit: sec?.pidsLimit ? Number(sec.pidsLimit) : null,
     cmd: n.cmd,
     env: n.env,
   };
@@ -104,12 +104,13 @@ export function typeFromWire(t: NodeType): CustomNodeType {
     name: n.ui?.label || t.id,
     description: n.ui?.description ?? '',
     icon: n.ui?.icon ?? '',
-    category: n.category,
+    category: t.node ? n.category : t.category,
     runtime: vm ? 'vm' : 'image',
     url: n.url,
     resolver: n.resolver,
     ...(vm ? { vm: vmFromWire(n) } : { image: imageFromWire(n) }),
     revision: t.revision,
+    ...(t.loadError && { loadError: t.loadError }),
   };
 }
 
@@ -148,7 +149,11 @@ export function writeImage(n: Node, part: ImageSpec): void {
     n.security ??= create(ContainerSecuritySchema);
     n.security.user = i.user;
     n.security.readonlyRootfs = i.readonlyRootfs;
-    n.security.pidsLimit = BigInt(i.pidsLimit ?? 0);
+    // Left alone, a cap lifted in the file (0), which the form shows as none, stays.
+    if (edited('pidsLimit')) {
+      if (i.pidsLimit === null) delete n.security.pidsLimit;
+      else n.security.pidsLimit = BigInt(i.pidsLimit);
+    }
     n.security.capAdd = i.capAdd.flatMap((c) =>
       c in Capability ? [Capability[c as keyof typeof Capability]] : [],
     );

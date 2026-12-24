@@ -47,9 +47,8 @@ _GUESTS: dict[str, Callable[[], spec.VMSpec]] = {
     ),
 }
 
-#: The launch traits each legacy kind maps to in the backend (domain/scenario,
-#: ``legacyVMKinds``), with the CPU model the backend resolves.
-_LEGACY_KIND_TRAITS: dict[str, dict[str, str]] = {
+#: The launch traits of common guests, with the CPU model the backend resolves.
+_GUEST_TRAITS: dict[str, dict[str, str]] = {
     "windows": {"disk_bus": "sata", "display": "graphical"},
     "linux": {},
     "vyos": {},
@@ -65,9 +64,9 @@ _LEGACY_KIND_TRAITS: dict[str, dict[str, str]] = {
     "rtems": {"boot": "kernel", "arch": "i386", "kernel_args": "--console=/dev/com1"},
 }
 
-#: The QEMU argv each legacy kind rendered before the launch traits, per firmware and USB image.
-_LEGACY_ARGV: dict[str, list[str]] = json.loads(
-    (Path(__file__).parent / "legacy_kind_argv.json").read_text(encoding="utf-8")
+#: The QEMU argv of each guest, per firmware and USB image.
+_GUEST_ARGV: dict[str, list[str]] = json.loads(
+    (Path(__file__).parent / "guest_argv.json").read_text(encoding="utf-8")
 )
 
 
@@ -384,29 +383,29 @@ def test_qemu_vga_only_for_a_graphical_display(guest: str) -> None:
     assert ("VGA" in launch.plan(vm).qemu) == (vm.display == "graphical")
 
 
-def test_legacy_kind_table_covers_every_golden_argv() -> None:
-    """The golden file holds every legacy kind, both firmwares, with and without a USB image."""
-    assert sorted(_LEGACY_ARGV) == sorted(
+def test_guest_table_covers_every_golden_argv() -> None:
+    """The golden file holds every guest, both firmwares, with and without a USB image."""
+    assert sorted(_GUEST_ARGV) == sorted(
         f"{kind}-{firmware}-{usb}"
-        for kind in _LEGACY_KIND_TRAITS
+        for kind in _GUEST_TRAITS
         for firmware in ("bios", "uefi")
         for usb in ("usb", "nousb")
     )
 
 
-@pytest.mark.parametrize("case", sorted(_LEGACY_ARGV))
-def test_qemu_argv_of_each_legacy_kind_is_unchanged(case: str) -> None:
-    """A legacy kind's traits render byte for byte the argv the kind rendered before them."""
+@pytest.mark.parametrize("case", sorted(_GUEST_ARGV))
+def test_qemu_argv_of_each_guest(case: str) -> None:
+    """A guest's traits render its argv byte for byte."""
     kind, firmware, usb = case.split("-")
     overrides: dict[str, object] = {
         "firmware": firmware,
         "cpu": 1 if kind in ("zephyr", "rtems") else 2,
         "interfaces": [iface_json(1), iface_json(2)],
-        **_LEGACY_KIND_TRAITS[kind],
+        **_GUEST_TRAITS[kind],
     }
     if usb == "usb":
         overrides["usb_image"] = "/vm/usb/stick.img"
-    assert list(launch.plan(make_vm(**overrides)).qemu) == _LEGACY_ARGV[case]
+    assert list(launch.plan(make_vm(**overrides)).qemu) == _GUEST_ARGV[case]
 
 
 @pytest.mark.parametrize(("nic", "device"), [("virtio", "virtio-net-pci"), ("e1000", "e1000")])

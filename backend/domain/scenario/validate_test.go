@@ -11,20 +11,20 @@ import (
 // TestRawResourcesValidate checks a nil receiver, negative fields, an invalid
 // cpuset, and all-zero limits mapping to no block.
 func TestRawResourcesValidate(t *testing.T) {
-	if got, err := (*rawResources)(nil).validate(); err != nil || got != nil {
+	if got, err := validateResources((*rawResources)(nil)); err != nil || got != nil {
 		t.Fatalf("validate() of a nil receiver = %+v, %v, want nil, nil", got, err)
 	}
-	if _, err := (&rawResources{CPU: -1}).validate(); err == nil {
+	if _, err := validateResources(&rawResources{CPU: -1}); err == nil {
 		t.Fatal("expected an error for a negative cpu")
 	}
-	if _, err := (&rawResources{MemoryMiB: -1}).validate(); err == nil {
+	if _, err := validateResources(&rawResources{MemoryMiB: -1}); err == nil {
 		t.Fatal("expected an error for a negative memory_mib")
 	}
-	if got, err := (&rawResources{}).validate(); err != nil || got != nil {
+	if got, err := validateResources(&rawResources{}); err != nil || got != nil {
 		t.Fatalf("validate() of an all-zero block = %+v, %v, want nil, nil", got, err)
 	}
 	want := &schema.Resources{CPU: 2, MemoryMiB: 512}
-	got, err := (&rawResources{CPU: 2, MemoryMiB: 512}).validate()
+	got, err := validateResources(&rawResources{CPU: 2, MemoryMiB: 512})
 	if err != nil || *got != *want {
 		t.Fatalf("validate() = %+v, %v, want %+v, nil", got, err, want)
 	}
@@ -34,7 +34,7 @@ func TestRawResourcesValidate(t *testing.T) {
 // kept, invalid ones rejected, and a cpuset-only block is non-nil.
 func TestRawResourcesValidateCPUSet(t *testing.T) {
 	for _, valid := range []string{"0", "0-2", "0,2,4", "0-1,4"} {
-		got, err := (&rawResources{CPUSet: valid}).validate()
+		got, err := validateResources(&rawResources{CPUSet: valid})
 		if err != nil {
 			t.Fatalf("validate() of cpuset %q returned error: %v", valid, err)
 		}
@@ -43,7 +43,7 @@ func TestRawResourcesValidateCPUSet(t *testing.T) {
 		}
 	}
 	for _, invalid := range []string{"a-2", "0-", "0,,2", "-1", "0 -2"} {
-		if _, err := (&rawResources{CPUSet: invalid}).validate(); err == nil {
+		if _, err := validateResources(&rawResources{CPUSet: invalid}); err == nil {
 			t.Fatalf("expected an error for invalid cpuset %q", invalid)
 		}
 	}
@@ -53,7 +53,7 @@ func TestRawResourcesValidateCPUSet(t *testing.T) {
 // validates to a nil domain value with no error -- the deployer reads this
 // as the secure default, mode "none".
 func TestRawEgressValidateNil(t *testing.T) {
-	if got, err := (*rawEgress)(nil).validate(); err != nil || got != nil {
+	if got, err := validateEgress((*rawEgress)(nil)); err != nil || got != nil {
 		t.Fatalf("validate() of a nil receiver = %+v, %v, want nil, nil", got, err)
 	}
 }
@@ -62,7 +62,7 @@ func TestRawEgressValidateNil(t *testing.T) {
 // mode set defaults to "none" rather than being rejected -- an empty
 // egress: {} block should not be an error just because it is authored.
 func TestRawEgressValidateEmptyDefaultsToNone(t *testing.T) {
-	got, err := (&rawEgress{}).validate()
+	got, err := validateEgress(&rawEgress{})
 	if err != nil {
 		t.Fatalf("validate(): %v", err)
 	}
@@ -74,16 +74,16 @@ func TestRawEgressValidateEmptyDefaultsToNone(t *testing.T) {
 // TestRawEgressValidateModes checks every accepted mode round-trips, and an
 // unknown mode is rejected.
 func TestRawEgressValidateModes(t *testing.T) {
-	for _, mode := range []string{"none", "internet"} {
-		got, err := (&rawEgress{Mode: mode}).validate()
+	for _, mode := range []schema.EgressMode{"none", "internet"} {
+		got, err := validateEgress(&rawEgress{Mode: mode})
 		if err != nil {
 			t.Fatalf("validate() of mode %q: %v", mode, err)
 		}
-		if got == nil || string(got.Mode) != mode {
+		if got == nil || got.Mode != mode {
 			t.Fatalf("validate() of mode %q = %+v", mode, got)
 		}
 	}
-	if _, err := (&rawEgress{Mode: "everything"}).validate(); err == nil {
+	if _, err := validateEgress(&rawEgress{Mode: "everything"}); err == nil {
 		t.Fatal("expected an error for an unknown egress mode")
 	}
 }
@@ -92,11 +92,11 @@ func TestRawEgressValidateModes(t *testing.T) {
 // one Allow entry, accepts a well-formed "host:port" entry, and rejects a
 // malformed one.
 func TestRawEgressValidateAllowlist(t *testing.T) {
-	if _, err := (&rawEgress{Mode: "allowlist"}).validate(); err == nil {
+	if _, err := validateEgress(&rawEgress{Mode: "allowlist"}); err == nil {
 		t.Fatal("expected an error for mode \"allowlist\" with no allow entries")
 	}
 	valid := []string{"api.example.com:443", "10.0.5.0/24:8883", "10.0.5.7/24:22", "93.184.216.34:80"}
-	got, err := (&rawEgress{Mode: "allowlist", Allow: valid}).validate()
+	got, err := validateEgress(&rawEgress{Mode: "allowlist", Allow: valid})
 	if err != nil {
 		t.Fatalf("validate(): %v", err)
 	}
@@ -107,7 +107,7 @@ func TestRawEgressValidateAllowlist(t *testing.T) {
 		"no-port", "host:", "host:notaport", "host:99999",
 		"fd00::/8:443", "10.0.0.0/33:443", "-bad.example:443", "a b:443",
 	} {
-		if _, err := (&rawEgress{Mode: "allowlist", Allow: []string{invalid}}).validate(); err == nil {
+		if _, err := validateEgress(&rawEgress{Mode: "allowlist", Allow: []string{invalid}}); err == nil {
 			t.Fatalf("expected an error for allow entry %q", invalid)
 		}
 	}
@@ -116,7 +116,7 @@ func TestRawEgressValidateAllowlist(t *testing.T) {
 // TestRawEgressValidateAllowOutsideAllowlistMode checks allow entries are
 // rejected under a mode other than allowlist.
 func TestRawEgressValidateAllowOutsideAllowlistMode(t *testing.T) {
-	if _, err := (&rawEgress{Mode: "internet", Allow: []string{"api.example.com:443"}}).validate(); err == nil {
+	if _, err := validateEgress(&rawEgress{Mode: "internet", Allow: []string{"api.example.com:443"}}); err == nil {
 		t.Fatal("expected an error for allow entries with mode \"internet\"")
 	}
 }
@@ -444,7 +444,7 @@ func TestRawProxyValidate(t *testing.T) {
 		{Upstream: "huggingface.co", Ports: []int{443, 22}},
 		{Upstream: "140.82.121.4", Ports: []int{1, 65535}},
 	} {
-		got, err := ok.validate()
+		got, err := validateProxy(ok)
 		if err != nil {
 			t.Errorf("validate(%+v) = %v", ok, err)
 			continue
@@ -465,7 +465,7 @@ func TestRawProxyValidate(t *testing.T) {
 		"port too large":  {Upstream: "github.com", Ports: []int{65536}},
 		"duplicate ports": {Upstream: "github.com", Ports: []int{443, 443}},
 	} {
-		if _, err := bad.validate(); err == nil {
+		if _, err := validateProxy(bad); err == nil {
 			t.Errorf("%s: validate(%+v): expected an error", name, bad)
 		}
 	}
@@ -475,11 +475,11 @@ func TestRawProxyValidate(t *testing.T) {
 // (case-insensitively) and its targets well-formed, and that an empty zone
 // is valid.
 func TestRawDNSValidate(t *testing.T) {
-	got, err := rawDNS{Records: map[string]string{"github.com": "proxy-github", "scada.plant.local": "10.0.3.2"}}.validate()
+	got, err := validateDNS(rawDNS{Records: map[string]string{"github.com": "proxy-github", "scada.plant.local": "10.0.3.2"}})
 	if err != nil || len(got.Records) != 2 {
 		t.Fatalf("validate() = %+v, %v, want both records", got, err)
 	}
-	if got, err := (rawDNS{}).validate(); err != nil || got.Records != nil {
+	if got, err := validateDNS(rawDNS{}); err != nil || got.Records != nil {
 		t.Fatalf("empty zone = %+v, %v, want a valid, empty zone", got, err)
 	}
 	for name, bad := range map[string]rawDNS{
@@ -489,7 +489,7 @@ func TestRawDNSValidate(t *testing.T) {
 		"empty target":   {Records: map[string]string{"github.com": ""}},
 		"comma target":   {Records: map[string]string{"github.com": "a,b"}},
 	} {
-		if _, err := bad.validate(); err == nil {
+		if _, err := validateDNS(bad); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
 	}
@@ -525,7 +525,7 @@ func TestNetworkDeviceToRawKeepsMirrorDirection(t *testing.T) {
 func TestRawEndpointValidate(t *testing.T) {
 	monitor := &schema.Radio{Role: schema.RadioRoleMonitor}
 	byName := map[string]schema.Node{"a": {Name: "a", Runtime: schema.RuntimeImage, Interfaces: []schema.Interface{{Name: "eth1"}, {Name: "mon0", Radio: monitor}}}}
-	ep, iface, err := (rawEndpoint{Node: "a", Iface: "eth1"}).validate(byName)
+	ep, iface, err := validateEndpoint(rawEndpoint{Node: "a", Iface: "eth1"}, byName)
 	if err != nil || ep != (schema.Endpoint{Node: "a", Iface: "eth1"}) || iface.Name != "eth1" {
 		t.Fatalf("eth1 = %+v, %+v, %v", ep, iface, err)
 	}
@@ -539,7 +539,7 @@ func TestRawEndpointValidate(t *testing.T) {
 		{rawEndpoint{Node: "a", Iface: "eth9"}, "declares no interface"},
 		{rawEndpoint{Node: "a", Iface: "mon0"}, "role monitor"},
 	} {
-		if _, _, err := tc.ep.validate(byName); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, _, err := validateEndpoint(tc.ep, byName); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: err = %v, want %q", tc.ep, err, tc.want)
 		}
 	}
@@ -566,11 +566,11 @@ func TestValidateBusesRefusesDuplicateName(t *testing.T) {
 func TestRawContainerSecurityValidate(t *testing.T) {
 	limit, negative, allow := int64(0), int64(-1), true
 	ok := &rawContainerSecurity{User: "1000:1000", PidsLimit: &limit, SecurityOpt: []string{"apparmor=unconfined"}, CapAdd: []schema.Capability{schema.CapabilityNetRaw}, AllowNewPrivileges: &allow}
-	got, err := ok.validate()
+	got, err := validateSecurity(ok)
 	if err != nil || got.User != "1000:1000" || *got.PidsLimit != 0 || !*got.AllowNewPrivileges {
 		t.Fatalf("valid block = %+v, %v", got, err)
 	}
-	if got, err := (*rawContainerSecurity)(nil).validate(); got != nil || err != nil {
+	if got, err := validateSecurity((*rawContainerSecurity)(nil)); got != nil || err != nil {
 		t.Fatalf("nil block = %+v, %v", got, err)
 	}
 	for name, rc := range map[string]*rawContainerSecurity{
@@ -580,7 +580,7 @@ func TestRawContainerSecurityValidate(t *testing.T) {
 		"nnp option":    {SecurityOpt: []string{"no-new-privileges:false"}},
 		"unknown cap":   {CapAdd: []schema.Capability{"NOT_A_CAP"}},
 	} {
-		if _, err := rc.validate(); err == nil {
+		if _, err := validateSecurity(rc); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

@@ -63,7 +63,6 @@ const WIRE = create(TopologySchema, {
     {
       a: { node: 'plc-1', iface: 'eth0' },
       b: { node: 'ap-1', iface: 'eth0' },
-      routeOffset: 12,
       aToB: { delay: durationOf(0.4), lossPercent: 1 },
     },
   ],

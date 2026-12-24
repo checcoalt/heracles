@@ -131,7 +131,7 @@ nodes:
 // TestValidateSeedFiles checks every rejection path of validateSeedFiles and
 // that a well-formed list passes unchanged.
 func TestValidateSeedFiles(t *testing.T) {
-	ok := []rawSeedFile{{"files/a.md", "/home/agent/a.md"}, {"b.yaml", "/etc/b.yaml"}}
+	ok := []rawSeedFile{{Src: "files/a.md", Dst: "/home/agent/a.md"}, {Src: "b.yaml", Dst: "/etc/b.yaml"}}
 	want := []schema.SeedFile{{Src: "files/a.md", Dst: "/home/agent/a.md"}, {Src: "b.yaml", Dst: "/etc/b.yaml"}}
 	if got, err := validateSeedFiles(schema.RuntimeImage, ok); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("validateSeedFiles(ok) = %v, %v", got, err)
@@ -144,15 +144,15 @@ func TestValidateSeedFiles(t *testing.T) {
 		runtime schema.Runtime
 		seeds   []rawSeedFile
 	}{
-		"empty source":          {schema.RuntimeImage, []rawSeedFile{{"", "/a.md"}}},
-		"empty destination":     {schema.RuntimeImage, []rawSeedFile{{"a.md", ""}}},
-		"absolute source":       {schema.RuntimeImage, []rawSeedFile{{"/etc/passwd", "/a"}}},
-		"source leaves src":     {schema.RuntimeImage, []rawSeedFile{{"../a.md", "/a.md"}}},
-		"relative destination":  {schema.RuntimeImage, []rawSeedFile{{"a.md", "home/a.md"}}},
-		"destination dot-dot":   {schema.RuntimeImage, []rawSeedFile{{"a.md", "/home/../a.md"}}},
-		"destination root":      {schema.RuntimeImage, []rawSeedFile{{"a.md", "/"}}},
-		"destination directory": {schema.RuntimeImage, []rawSeedFile{{"a.md", "/home/"}}},
-		"duplicate destination": {schema.RuntimeImage, []rawSeedFile{{"a.md", "/x/a.md"}, {"b.md", "/x//a.md"}}},
+		"empty source":          {schema.RuntimeImage, []rawSeedFile{{Src: "", Dst: "/a.md"}}},
+		"empty destination":     {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: ""}}},
+		"absolute source":       {schema.RuntimeImage, []rawSeedFile{{Src: "/etc/passwd", Dst: "/a"}}},
+		"source leaves src":     {schema.RuntimeImage, []rawSeedFile{{Src: "../a.md", Dst: "/a.md"}}},
+		"relative destination":  {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "home/a.md"}}},
+		"destination dot-dot":   {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/home/../a.md"}}},
+		"destination root":      {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/"}}},
+		"destination directory": {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/home/"}}},
+		"duplicate destination": {schema.RuntimeImage, []rawSeedFile{{Src: "a.md", Dst: "/x/a.md"}, {Src: "b.md", Dst: "/x//a.md"}}},
 		"vm runtime":            {schema.RuntimeVM, ok},
 		"hardware runtime":      {schema.RuntimeHardware, ok},
 		"bus runtime":           {schema.RuntimeBus, ok},

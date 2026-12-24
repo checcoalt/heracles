@@ -243,45 +243,6 @@ func TestListTypesIgnoresNestedSubfolder(t *testing.T) {
 	}
 }
 
-// TestListTypesMalformedInSubfolder is TestListTypesMalformed's counterpart
-// one level down, exercising listTypesIn's own decodeTypeFile error branch
-// rather than ListTypes' root-level one.
-func TestListTypesMalformedInSubfolder(t *testing.T) {
-	typesDir := t.TempDir()
-	writeNodeType(t, filepath.Join(typesDir, "attack"), "broken.yaml", "runtime: not-a-real-runtime\n")
-
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context()); err == nil {
-		t.Error("ListTypes() with a malformed type file in a subfolder should error")
-	}
-}
-
-// TestListTypesRejectsInvalidIDFromFilename checks decodeTypeFile rejects a
-// .yaml file whose name, minus the extension, is not a valid id (here: a file
-// literally named "..yaml", whose id would be ".").
-func TestListTypesRejectsInvalidIDFromFilename(t *testing.T) {
-	typesDir := t.TempDir()
-	writeNodeType(t, typesDir, "..yaml", "runtime: image\nimage: debian:12-slim\n")
-
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context()); err == nil {
-		t.Error("ListTypes() with a \"..yaml\" file should error")
-	}
-}
-
-// TestListTypesRejectsMalformedYAML checks decodeTypeFile surfaces a
-// DecodeType parse failure (malformed YAML) distinctly from
-// TestListTypesMalformed's semantically-invalid-but-well-formed case.
-func TestListTypesRejectsMalformedYAML(t *testing.T) {
-	typesDir := t.TempDir()
-	writeNodeType(t, typesDir, "broken.yaml", "not: [valid")
-
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context()); err == nil {
-		t.Error("ListTypes() with malformed YAML should error")
-	}
-}
-
 // TestListTypesMissingDir checks a non-existent node-types directory reports
 // an empty list, not an error (a fresh install may have no shared library yet).
 func TestListTypesMissingDir(t *testing.T) {
@@ -295,15 +256,31 @@ func TestListTypesMissingDir(t *testing.T) {
 	}
 }
 
-// TestListTypesMalformed checks a malformed type file surfaces an error rather
-// than being silently skipped, matching typeLoader's existing behavior.
-func TestListTypesMalformed(t *testing.T) {
-	typesDir := t.TempDir()
-	writeNodeType(t, typesDir, "broken.yaml", "runtime: not-a-real-runtime\n")
+// TestListTypesKeepsTheReadableOnes checks a type file that cannot be read, at
+// any level and for any reason, is listed with why and hides no other type.
+func TestListTypesKeepsTheReadableOnes(t *testing.T) {
+	typesDir, customDir := t.TempDir(), t.TempDir()
+	writeNodeType(t, typesDir, "good.yaml", "runtime: image\nimage: debian:12-slim\n")
+	writeNodeType(t, typesDir, "..yaml", "runtime: image\nimage: debian:12-slim\n")
+	writeNodeType(t, filepath.Join(typesDir, "attack"), "runtime.yaml", "runtime: not-a-real-runtime\n")
+	writeNodeType(t, customDir, "syntax.yaml", "not: [valid")
 
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context()); err == nil {
-		t.Error("ListTypes() with a malformed type file should error")
+	types, err := NewRepository(t.TempDir(), typesDir, customDir).ListTypes(t.Context())
+	if err != nil {
+		t.Fatalf("ListTypes() = %v", err)
+	}
+	why := map[string]string{}
+	for _, nt := range types {
+		why[nt.Category+"/"+nt.ID] = nt.LoadError
+		if nt.ID == "syntax" && nt.Revision == "" {
+			t.Error("an unreadable type has no revision, so it could not be deleted")
+		}
+	}
+	for id, want := range map[string]string{"/good": "", "/.": "invalid node type id", "attack/runtime": "unknown runtime", "custom/syntax": "parse node type"} {
+		got, listed := why[id]
+		if !listed || !strings.Contains(got, want) || (want == "") != (got == "") {
+			t.Errorf("type %s: listed %v with error %q, want %q", id, listed, got, want)
+		}
 	}
 }
 

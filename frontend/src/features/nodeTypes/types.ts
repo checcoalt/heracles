@@ -81,6 +81,8 @@ export interface CustomNodeType {
   vm?: VmSpec;
   /** Changes on every save; a save against an older one is refused. */
   revision: string;
+  /** Why its file cannot be read: the type can only be deleted, or its file corrected. */
+  loadError?: string;
 }
 
 /** The node types as the backend lists them: the user's own, and the ids of the built-in ones. */

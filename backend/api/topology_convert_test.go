@@ -78,15 +78,15 @@ func TestCapabilityMapsAreInverses(t *testing.T) {
 // slice.
 func TestCapabilitiesRoundTrip(t *testing.T) {
 	caps := []schema.Capability{schema.CapabilityNetRaw, schema.CapabilitySysAdmin}
-	got := fromProtoCapabilities(toProtoCapabilities(caps))
-	if !reflect.DeepEqual(got, caps) {
+	got, err := fromProtoCapabilities(toProtoCapabilities(caps))
+	if err != nil || !reflect.DeepEqual(got, caps) {
 		t.Errorf("round trip = %v, want %v", got, caps)
 	}
 	if toProtoCapabilities(nil) != nil {
 		t.Errorf("toProtoCapabilities(nil) = %v, want nil", toProtoCapabilities(nil))
 	}
-	if fromProtoCapabilities(nil) != nil {
-		t.Errorf("fromProtoCapabilities(nil) = %v, want nil", fromProtoCapabilities(nil))
+	if got, err := fromProtoCapabilities(nil); got != nil || err != nil {
+		t.Errorf("fromProtoCapabilities(nil) = %v, %v, want nil", got, err)
 	}
 }
 
@@ -123,19 +123,60 @@ func TestEgressModeMapsAreInverses(t *testing.T) {
 	}
 }
 
-// TestFromProtoEgressUnknownModeFallsBackToNone checks an unrecognized wire
-// mode (including EGRESS_MODE_UNSPECIFIED) decodes to EgressNone -- the
-// secure default -- rather than an error or a more permissive mode. Unlike
-// hardware mode/runtime, an unknown egress mode must never surface as a
-// deploy-time failure: it is exactly the case a compromised or stale client
-// could trigger, and the safe outcome is silently denying egress, not
-// blocking the whole deploy or (worse) defaulting to permissive.
-func TestFromProtoEgressUnknownModeFallsBackToNone(t *testing.T) {
-	for _, mode := range []heraclesv1.EgressMode{heraclesv1.EgressMode_EGRESS_MODE_UNSPECIFIED, heraclesv1.EgressMode(99)} {
-		got := fromProtoEgress(&heraclesv1.Egress{Mode: mode})
-		if got == nil || got.Mode != schema.EgressNone {
-			t.Errorf("fromProtoEgress(mode=%v) = %+v, want Mode %q", mode, got, schema.EgressNone)
+// TestUnknownWireValuesAreRefused checks a value this build does not know is
+// an error naming it, never another value in its place.
+func TestUnknownWireValuesAreRefused(t *testing.T) {
+	for want, convert := range map[string]func() error{
+		"unknown egress mode 99": func() error {
+			_, err := fromProtoEgress(&heraclesv1.Egress{Mode: 99})
+			return err
+		},
+		"unknown capability 9999": func() error {
+			_, err := fromProtoContainerSecurity(&heraclesv1.ContainerSecurity{CapAdd: []heraclesv1.Capability{9999}})
+			return err
+		},
+		"unknown radio role 99": func() error {
+			_, err := fromProtoRadio(&heraclesv1.Radio{Role: 99})
+			return err
+		},
+		"unknown radio role RADIO_ROLE_UNSPECIFIED": func() error {
+			_, err := fromProtoRadio(&heraclesv1.Radio{})
+			return err
+		},
+		"unknown EAP method 99": func() error {
+			_, err := fromProtoEnterpriseSecurity(&heraclesv1.EnterpriseSecurity{EapMethod: 99})
+			return err
+		},
+		"unknown hardware mode 99": func() error {
+			_, err := fromProtoHardwareSpec(&heraclesv1.HardwareSpec{Kind: heraclesv1.HardwareKind_HARDWARE_KIND_ETHERNET, Mode: 99})
+			return err
+		},
+	} {
+		if err := convert(); err == nil || err.Error() != want {
+			t.Errorf("error = %v, want %q", err, want)
 		}
+	}
+	if got, err := fromProtoEgress(&heraclesv1.Egress{}); err != nil || got.Mode != "" {
+		t.Errorf("an unspecified egress mode = %+v, %v, want it left empty", got, err)
+	}
+}
+
+// TestUnsetAndZeroDiffer checks a process cap and a VRRP preemption left out
+// keep their defaults, and an explicit 0 or false crosses the API.
+func TestUnsetAndZeroDiffer(t *testing.T) {
+	zero := int64(0)
+	for _, limit := range []*int64{nil, &zero} {
+		got, err := fromProtoContainerSecurity(toProtoContainerSecurity(&schema.ContainerSecurity{PidsLimit: limit}))
+		if err != nil || !reflect.DeepEqual(got.PidsLimit, limit) {
+			t.Errorf("pids limit = %v, %v, want %v", got.PidsLimit, err, limit)
+		}
+	}
+	routing := func(v *heraclesv1.VrrpInstance) bool {
+		return fromProtoRouting(&heraclesv1.RoutingConfig{Vrrp: []*heraclesv1.VrrpInstance{v}}).VRRP[0].Preempt
+	}
+	off := false
+	if !routing(&heraclesv1.VrrpInstance{}) || routing(&heraclesv1.VrrpInstance{Preempt: &off}) {
+		t.Error("preempt: want on when left out and off when set to false")
 	}
 }
 
@@ -609,11 +650,10 @@ func fullOrchestrationNetworkDevice() *schema.NetworkDeviceConfig {
 // derived by validation, never on the wire, so it stays false.
 func fullLink() schema.Link {
 	return schema.Link{
-		A:           schema.Endpoint{Node: "a", Iface: "eth0"},
-		B:           schema.Endpoint{Node: "b", Iface: "eth1"},
-		RouteOffset: -24,
-		AToB:        schema.Conditioning{Delay: 20 * time.Millisecond, Jitter: time.Millisecond, LossPercent: 1.5, CorruptPercent: 0.1, RateBitsPerSec: 1_000_000},
-		BToA:        schema.Conditioning{Delay: 300 * time.Millisecond, Jitter: 5 * time.Millisecond, LossPercent: 50, CorruptPercent: 2, RateBitsPerSec: 64_000},
+		A:    schema.Endpoint{Node: "a", Iface: "eth0"},
+		B:    schema.Endpoint{Node: "b", Iface: "eth1"},
+		AToB: schema.Conditioning{Delay: 20 * time.Millisecond, Jitter: time.Millisecond, LossPercent: 1.5, CorruptPercent: 0.1, RateBitsPerSec: 1_000_000},
+		BToA: schema.Conditioning{Delay: 300 * time.Millisecond, Jitter: 5 * time.Millisecond, LossPercent: 50, CorruptPercent: 2, RateBitsPerSec: 64_000},
 	}
 }
 
@@ -721,8 +761,8 @@ func TestShapeGeometryMapsAreInverses(t *testing.T) {
 // gaining a default.
 func TestEnterpriseSecurityUnspecifiedMethodReadsAsNone(t *testing.T) {
 	ap := &schema.EnterpriseSecurity{RadiusServerAddr: "10.0.0.9:1812", RadiusSharedSecret: "s3cr3t"}
-	if got := fromProtoEnterpriseSecurity(toProtoEnterpriseSecurity(ap)); !reflect.DeepEqual(got, ap) {
-		t.Fatalf("round trip = %+v, want %+v", got, ap)
+	if got, err := fromProtoEnterpriseSecurity(toProtoEnterpriseSecurity(ap)); err != nil || !reflect.DeepEqual(got, ap) {
+		t.Fatalf("round trip = %+v, %v, want %+v", got, err, ap)
 	}
 }
 
@@ -824,8 +864,7 @@ func TestAnnotationAnchorUnspecifiedSideIsInvalid(t *testing.T) {
 }
 
 // TestFromProtoNodeEmptyListsAreUnset checks every empty repeated field of a
-// node arrives as a nil list: without presence on the wire, empty means
-// "inherit the node type's list", which the domain writes as an absent key.
+// node arrives as a nil list.
 func TestFromProtoNodeEmptyListsAreUnset(t *testing.T) {
 	n, err := fromProtoNode(&heraclesv1.Node{
 		Name: "box", Type: "linux", Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,

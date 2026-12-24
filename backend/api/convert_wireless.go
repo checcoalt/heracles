@@ -56,11 +56,12 @@ func toProtoRadio(r schema.Radio) *heraclesv1.Radio {
 	}
 }
 
-// fromProtoRadio is the inverse of toProtoRadio.
+// fromProtoRadio is the inverse of toProtoRadio, failing on an unknown role or
+// security.
 func fromProtoRadio(r *heraclesv1.Radio) (schema.Radio, error) {
 	role, ok := domainRadioRole[r.GetRole()]
 	if !ok {
-		role = schema.RadioRoleStation
+		return schema.Radio{}, fmt.Errorf("unknown radio role %v", r.GetRole())
 	}
 	security, err := fromProtoRadioSecurity(r.GetSecurity())
 	if err != nil {
@@ -80,9 +81,7 @@ func fromProtoRadio(r *heraclesv1.Radio) (schema.Radio, error) {
 }
 
 // protoRadioRole and domainRadioRole are the two directions of the radio-role
-// mapping, the same unknown-value convention as protoSecurityMode/
-// domainSecurityMode: an unrecognized wire value falls back to station, never
-// silently promoting an unknown role to access point.
+// mapping.
 var protoRadioRole = map[schema.RadioRole]heraclesv1.RadioRole{
 	schema.RadioRoleAP:      heraclesv1.RadioRole_RADIO_ROLE_AP,
 	schema.RadioRoleStation: heraclesv1.RadioRole_RADIO_ROLE_STATION,
@@ -118,7 +117,11 @@ func fromProtoRadioSecurity(s *heraclesv1.RadioSecurity) (schema.RadioSecurity, 
 	if !ok {
 		return schema.RadioSecurity{}, fmt.Errorf("unknown security mode %v", s.GetMode())
 	}
-	return schema.RadioSecurity{Mode: mode, Passphrase: s.GetPassphrase(), Pmf: s.GetPmf(), Enterprise: fromProtoEnterpriseSecurity(s.GetEnterprise())}, nil
+	enterprise, err := fromProtoEnterpriseSecurity(s.GetEnterprise())
+	if err != nil {
+		return schema.RadioSecurity{}, err
+	}
+	return schema.RadioSecurity{Mode: mode, Passphrase: s.GetPassphrase(), Pmf: s.GetPmf(), Enterprise: enterprise}, nil
 }
 
 // toProtoEnterpriseSecurity and fromProtoEnterpriseSecurity translate a wifi
@@ -140,21 +143,26 @@ func toProtoEnterpriseSecurity(e *schema.EnterpriseSecurity) *heraclesv1.Enterpr
 	}
 }
 
-// fromProtoEnterpriseSecurity is the inverse of toProtoEnterpriseSecurity.
-func fromProtoEnterpriseSecurity(e *heraclesv1.EnterpriseSecurity) *schema.EnterpriseSecurity {
+// fromProtoEnterpriseSecurity is the inverse of toProtoEnterpriseSecurity,
+// failing on an unknown EAP method.
+func fromProtoEnterpriseSecurity(e *heraclesv1.EnterpriseSecurity) (*schema.EnterpriseSecurity, error) {
 	if e == nil {
-		return nil
+		return nil, nil
+	}
+	method, err := optionalEnum(domainEAPMethod, e.GetEapMethod(), "EAP method")
+	if err != nil {
+		return nil, err
 	}
 	return &schema.EnterpriseSecurity{
 		RadiusServerAddr:   e.GetRadiusServerAddr(),
 		RadiusSharedSecret: e.GetRadiusSharedSecret(),
-		EAPMethod:          domainEAPMethod[e.GetEapMethod()],
+		EAPMethod:          method,
 		Identity:           e.GetIdentity(),
 		Password:           e.GetPassword(),
 		ClientCert:         e.GetClientCert(),
 		ClientKey:          e.GetClientKey(),
 		CACert:             e.GetCaCert(),
-	}
+	}, nil
 }
 
 // protoSecurityMode and domainSecurityMode are the two directions of the
@@ -173,9 +181,7 @@ var protoSecurityMode = map[schema.SecurityMode]heraclesv1.SecurityMode{
 var domainSecurityMode = invert(protoSecurityMode)
 
 // protoEAPMethod and domainEAPMethod are the two directions of the EAP-method
-// mapping. An access point has no method, so UNSPECIFIED (or a value this
-// build does not know) reads back as none, which validation refuses on a
-// station rather than guessing one.
+// mapping. An access point has no method: UNSPECIFIED reads back as none.
 var protoEAPMethod = map[schema.EAPMethod]heraclesv1.EAPMethod{
 	schema.EAPMethodTLS:          heraclesv1.EAPMethod_EAP_METHOD_TLS,
 	schema.EAPMethodPEAPMSCHAPv2: heraclesv1.EAPMethod_EAP_METHOD_PEAP_MSCHAPV2,

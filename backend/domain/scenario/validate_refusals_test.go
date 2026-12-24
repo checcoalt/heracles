@@ -117,7 +117,7 @@ buses:
 func TestSecretsStayOutOfErrors(t *testing.T) {
 	const secret = "s3cr3t"
 	vpn := rawVpnConfig{ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: secret + "\n"}
-	if _, err := vpn.validate(); err == nil || strings.Contains(err.Error(), secret) {
+	if _, err := validateVPN(&vpn); err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatalf("vpn validate = %v, want an error without the key", err)
 	}
 	for _, protocol := range []string{OpcuaProtocol, MqttProtocol} {
@@ -125,7 +125,7 @@ func TestSecretsStayOutOfErrors(t *testing.T) {
 		if protocol == MqttProtocol {
 			b.Role = MqttRoleBroker
 		}
-		_, err := b.validate()
+		err := validateBinding(b)
 		if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "entry 1") {
 			t.Fatalf("%s validate = %v, want an error naming entry 1 without its text", protocol, err)
 		}

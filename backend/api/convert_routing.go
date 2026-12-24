@@ -84,7 +84,7 @@ func toProtoRouting(r *schema.RoutingConfig) *heraclesv1.RoutingConfig {
 			Vrid:       uint32(v.VRID), // #nosec G115 -- vrid is validated in [1, 255]
 			VirtualIps: v.VirtualIPs,
 			Priority:   uint32(v.Priority), // #nosec G115 -- priority is validated in [0, 254]
-			Preempt:    v.Preempt,
+			Preempt:    &v.Preempt,
 			Version:    uint32(v.Version), // #nosec G115 -- version is validated as 0, 2 or 3
 		})
 	}
@@ -164,7 +164,7 @@ func fromProtoRouting(r *heraclesv1.RoutingConfig) *schema.RoutingConfig {
 			VRID:       int(v.GetVrid()),
 			VirtualIPs: unsetIfEmpty(v.GetVirtualIps()),
 			Priority:   int(v.GetPriority()),
-			Preempt:    v.GetPreempt(),
+			Preempt:    v.Preempt == nil || v.GetPreempt(),
 			Version:    int(v.GetVersion()),
 		})
 	}

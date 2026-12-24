@@ -70,16 +70,17 @@ classDiagram
 Each handler depends on an interface (`orchestration.Control`, `orchestration.Management`,
 `ShellOpener`, ...) and is tested against a fake of it. The `convert_*.go` and
 `topology_convert.go` files map `schema` types to `heraclesv1` messages and back: each enum has one
-hand-written map, its inverse derived by `invert`. An arrow annotation's anchor is refused when
+hand-written map, its inverse derived by `invert`, and a value outside it is refused, never replaced. An arrow annotation's anchor is refused when
 its `AnchorSide` is UNSPECIFIED; its node name is not checked here, since a save drops an anchor on
 an absent node (see [domain/scenario](domain/scenario.md)). A `CheckResult` carries `disk`
 (`DiskFigures`) only when the diagnostics result has figures, each saturated at the wire's int64.
 The vm launch traits (`VmBoot`, `VmDiskBus`,
-`VmDisplay`, `VmAccel`, `VmArch`) read UNSPECIFIED as the empty value, which validation defaults,
-and refuse any other value outside their map; an empty trait goes out as UNSPECIFIED.
+`VmDisplay`, `VmAccel`, `VmArch`), the egress and hardware modes and the EAP method read UNSPECIFIED
+as the empty value, which validation defaults or refuses; an empty one goes out as UNSPECIFIED.
+A node type whose file cannot be read is listed with a `load_error` and no node.
 A node's empty repeated field (cmd, env, binds, published ports, seed files, protocols, interfaces,
-model providers) arrives as an unset list, and an empty `url` as an unset url, since neither has
-presence on the wire: the node has none.
+model providers) arrives as an unset list and an empty `url` as an unset url: the node has none. Whether that is its
+own choice or its type's default is in `configured`.
 
 ## Data flows
 

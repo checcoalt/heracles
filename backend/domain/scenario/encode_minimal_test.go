@@ -60,17 +60,10 @@ func toRawNodes(nodes []schema.Node) []placedNode {
 // TestEncodersKeepNil checks every optional block encodes nil as nil and a
 // set block field for field.
 func TestEncodersKeepNil(t *testing.T) {
-	if egressToRaw(nil) != nil || networkDeviceToRaw(nil) != nil || passwordAuthToRaw(nil) != nil || enterpriseSecurityToRaw(nil) != nil {
+	if networkDeviceToRaw(nil) != nil || passwordAuthToRaw(nil) != nil {
 		t.Fatal("a nil block encoded as non-nil")
 	}
 	if got := passwordAuthToRaw(&schema.PasswordAuth{Mode: schema.PasswordMD5, Key: "k"}); got.Mode != "md5" || got.Key != "k" {
 		t.Fatalf("passwordAuthToRaw = %+v", got)
-	}
-	if got := egressToRaw(&schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"a:1"}}); got.Mode != "allowlist" || got.Allow[0] != "a:1" {
-		t.Fatalf("egressToRaw = %+v", got)
-	}
-	e := &schema.EnterpriseSecurity{RadiusServerAddr: "r:1", RadiusSharedSecret: "s", EAPMethod: schema.EAPMethodTLS, Identity: "i", ClientCert: "c", ClientKey: "k", CACert: "ca"}
-	if got := enterpriseSecurityToRaw(e); got.EAPMethod != "tls" || got.CACert != "ca" || got.ClientKey != "k" {
-		t.Fatalf("enterpriseSecurityToRaw = %+v", got)
 	}
 }

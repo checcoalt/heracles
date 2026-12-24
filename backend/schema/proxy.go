@@ -7,9 +7,9 @@ import "fmt"
 // ports it serves on.
 type ProxyConfig struct {
 	// Upstream is the real service's hostname or IPv4 address.
-	Upstream string
+	Upstream string `yaml:"upstream,omitempty"`
 	// Ports are the TCP ports forwarded, each listened on and dialed alike.
-	Ports []int
+	Ports []int `yaml:"ports,omitempty"`
 }
 
 // Egress returns the egress a proxy node is implicitly granted: Upstream on

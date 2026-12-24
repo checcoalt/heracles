@@ -103,9 +103,9 @@ func (m HardwareMode) Valid() bool {
 // HardwareSpec is a hardware-attachment spec for RuntimeHardware: a host
 // port, claimed by Mode.
 type HardwareSpec struct {
-	Kind HardwareKind
-	Port string
-	Mode HardwareMode
+	Kind HardwareKind `yaml:"kind,omitempty"`
+	Port string       `yaml:"port,omitempty"`
+	Mode HardwareMode `yaml:"mode,omitempty"`
 }
 
 // SeedFile is a file of the scenario's src/ copied into a node's writable
@@ -113,9 +113,9 @@ type HardwareSpec struct {
 // change and a redeploy restores the author's file.
 type SeedFile struct {
 	// Src is the file's path relative to the scenario's src/.
-	Src string
+	Src string `yaml:"src"`
 	// Dst is the absolute path of the copy inside the container.
-	Dst string
+	Dst string `yaml:"dst"`
 }
 
 // Node is a validated node definition.
@@ -248,27 +248,27 @@ func (c Capability) Valid() bool { return slices.Contains(allCapabilities, c) }
 // ContainerSecurity tunes one node's container isolation posture. Every node
 // already drops every capability, so CapAdd is the only capability field.
 type ContainerSecurity struct {
-	User           string
-	ReadonlyRootfs bool
+	User           string `yaml:"user,omitempty"`
+	ReadonlyRootfs bool   `yaml:"readonly_rootfs,omitempty"`
 	// SecurityOpt lists Docker security options added to the deployer's
 	// defaults; it never carries no-new-privileges, which AllowNewPrivileges
 	// alone decides.
-	SecurityOpt []string
+	SecurityOpt []string `yaml:"security_opt,omitempty"`
 	// PidsLimit caps the container's processes; nil applies the deployer's
 	// default and 0 means no limit.
-	PidsLimit *int64
+	PidsLimit *int64 `yaml:"pids_limit,omitempty"`
 	// CapAdd grants capabilities on top of those the node's runtime grants.
-	CapAdd     []Capability
-	UsernsMode string
+	CapAdd     []Capability `yaml:"cap_add,omitempty"`
+	UsernsMode string       `yaml:"userns_mode,omitempty"`
 	// AllowNewPrivileges, when true, drops the default "no-new-privileges"
 	// security option; it is that option's only switch.
-	AllowNewPrivileges *bool
+	AllowNewPrivileges *bool `yaml:"allow_new_privileges,omitempty"`
 }
 
 // Egress authorizes a node to originate new connections outside the simulation.
 type Egress struct {
-	Mode  EgressMode
-	Allow []string
+	Mode  EgressMode `yaml:"mode,omitempty"`
+	Allow []string   `yaml:"allow,omitempty"`
 }
 
 // EgressMode selects a node's egress posture.
@@ -293,16 +293,16 @@ func (m EgressMode) Valid() bool {
 
 // Resources defines a node's hardware resource constraints.
 type Resources struct {
-	CPU       float64
-	MemoryMiB int
-	CPUSet    string
+	CPU       float64 `yaml:"cpu,omitempty"`
+	MemoryMiB int     `yaml:"memory_mib,omitempty"`
+	CPUSet    string  `yaml:"cpuset,omitempty"`
 }
 
 // NodeUI is presentational metadata for a graphical editor.
 type NodeUI struct {
-	Icon        string
-	Label       string
-	Description string
+	Icon        string `yaml:"icon,omitempty"`
+	Label       string `yaml:"label,omitempty"`
+	Description string `yaml:"description,omitempty"`
 }
 
 // VMSource is a validated virtual-machine spec for RuntimeVM.
@@ -589,23 +589,23 @@ func (s *ImageSource) Display() string {
 // ImageBuild builds a node's image from a Dockerfile the author writes, with
 // no build context: run-time files are mounted through Binds.
 type ImageBuild struct {
-	Dockerfile string
+	Dockerfile string `yaml:"dockerfile,omitempty"`
 }
 
 // ImagePackages layers extra packages on a base image.
 type ImagePackages struct {
-	Base string
-	Apt  []string
-	Pip  []string
+	Base string   `yaml:"base,omitempty"`
+	Apt  []string `yaml:"apt,omitempty"`
+	Pip  []string `yaml:"pip,omitempty"`
 }
 
 // ProtocolBinding ties a node to a protocol instance. The Config keys its
 // protocol marks Secret hold credentials.
 type ProtocolBinding struct {
-	Protocol string
-	Role     string
-	Config   map[string]string `secret:"config"`
-	Signals  map[string]string
+	Protocol string            `yaml:"protocol,omitempty"`
+	Role     string            `yaml:"role,omitempty"`
+	Config   map[string]string `yaml:"config,omitempty" secret:"config"`
+	Signals  map[string]string `yaml:"signals,omitempty"`
 }
 
 // FindNode returns the node of nodes named name.
