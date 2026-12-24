@@ -79,12 +79,10 @@ const clean = (list: readonly string[]) => list.map((s) => s.trim()).filter((s) 
 
 /** The container part as it is saved: entries trimmed, empty rows left out. */
 export function trimImage(i: ImageSpec): ImageSpec {
-  // A Dockerfile owns CMD, ENV and USER: nothing else may set them.
-  const owns = i.source === 'dockerfile';
   return {
     ...i,
     ref: i.source === 'ref' ? i.ref.trim() : '',
-    dockerfile: owns ? i.dockerfile : '',
+    dockerfile: i.source === 'dockerfile' ? i.dockerfile : '',
     ports: clean(i.ports),
     mounts: clean(i.mounts),
     allow: i.egress === 'allowlist' && !i.actor ? clean(i.allow) : [],
@@ -92,9 +90,9 @@ export function trimImage(i: ImageSpec): ImageSpec {
     capAdd: clean(i.capAdd).map((c) => c.toUpperCase()),
     cpu: i.cpu.trim(),
     cpuset: i.cpuset.trim(),
-    user: owns ? '' : i.user.trim(),
-    cmd: owns ? [] : clean(i.cmd),
-    env: owns ? [] : clean(i.env),
+    user: i.user.trim(),
+    cmd: clean(i.cmd),
+    env: clean(i.env),
   };
 }
 
@@ -230,10 +228,8 @@ export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> 
   if (i.cpu.trim() && !(Number(i.cpu) > 0)) e['image.cpu'] = 'Use a number above 0, such as 0.5.';
   if (i.cpuset.trim() && !CPUSET_RE.test(i.cpuset.trim()))
     e['image.cpuset'] = 'List cores and ranges, as in 0,2-3.';
-  if (i.source !== 'dockerfile') {
-    each('image.env', i.env, (v) => (ENV_RE.test(v.trim()) ? undefined : 'Write KEY=value.'));
-    each('image.cmd', i.cmd, () => undefined);
-  }
+  each('image.env', i.env, (v) => (ENV_RE.test(v.trim()) ? undefined : 'Write KEY=value.'));
+  each('image.cmd', i.cmd, () => undefined);
   return e;
 }
 

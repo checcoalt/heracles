@@ -6,8 +6,8 @@
 # A rules file seeded at /opt/suricata/etc/rules/local.rules loads with ET Open.
 # Suricata runs as root without dropping to its user, so the tree is root's.
 #
-# A build source owns its env: the capture interface is eth1, so name the sensor's
-# span link eth1. Alerts go to /opt/suricata/log/eve.json and fast.log.
+# It listens on CAPTURE_IFACE, eth1 unless the node sets another. Alerts go to
+# /opt/suricata/log/eve.json and fast.log.
 runtime: image
 image:
   build:
@@ -25,9 +25,16 @@ image:
           && suricata-update -D /opt/suricata/lib -c /opt/suricata/etc/suricata.yaml --no-test \
           && test -s /opt/suricata/lib/rules/suricata.rules \
           && chown -R root:root /opt/suricata
-      ENV CAPTURE_IFACE=eth1
       ENTRYPOINT []
-      CMD ["sh", "-c", "until [ -e \"/sys/class/net/$CAPTURE_IFACE\" ]; do sleep 1; done; exec suricata -c /opt/suricata/etc/suricata.yaml -i \"$CAPTURE_IFACE\" -k none --set unix-command.enabled=no"]
+env:
+  - CAPTURE_IFACE=eth1
+cmd:
+  - sh
+  - -c
+  - |
+    iface=${CAPTURE_IFACE:-eth1}
+    until [ -e "/sys/class/net/$iface" ]; do sleep 1; done
+    exec suricata -c /opt/suricata/etc/suricata.yaml -i "$iface" -k none --set unix-command.enabled=no
 # Packet capture in promiscuous mode; SYS_NICE for its worker threads.
 security:
   cap_add:
@@ -37,4 +44,4 @@ security:
 ui:
   icon: ShieldAlert
   label: "Suricata"
-  description: "Suricata 8.0 IDS with the ET Open rules fetched at build, listening on eth1 (name the span link eth1). Extra rules seeded at /opt/suricata/etc/rules/local.rules; alerts in /opt/suricata/log/eve.json."
+  description: "Suricata 8.0 IDS with the ET Open rules fetched at build, listening on CAPTURE_IFACE (default eth1). Extra rules seeded at /opt/suricata/etc/rules/local.rules; alerts in /opt/suricata/log/eve.json."

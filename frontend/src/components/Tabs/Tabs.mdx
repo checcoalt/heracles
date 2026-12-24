@@ -5,7 +5,7 @@ import * as Stories from './Tabs.stories';
 
 # Tabs
 
-In code: `Tabs` with `label`, `tabs` (`id`, `label`, `count`, `countTone`, `disabledReason`, `panel`), `selected` and `onSelect`. Tabs that do not fit move into a More menu.
+In code: `Tabs` with `label`, `tabs` (`id`, `label`, `count`, `countTone`, `panel`), `selected` and `onSelect`. Tabs that do not fit move into a More menu.
 
 Switch between views of one object at the same level: a scenario's overview, nodes, links,
 problems. Not for steps in a sequence (use a stepper) and not for navigation between pages (use
@@ -25,7 +25,6 @@ problems. `hs-tabs__more` holds the More menu for tabs that do not fit.
 | Selected | primary text and a 2 px `accent-fg` line on the bottom edge; never color alone, the line is the cue. |
 | Hover    | `bg-hover` behind the tab.                                                                           |
 | Focus    | the focus ring inside the tab.                                                                       |
-| Disabled | `aria-disabled="true"`: still focusable, with the reason in its tooltip.                             |
 
 ## Behavior
 
@@ -45,7 +44,7 @@ problems. `hs-tabs__more` holds the More menu for tabs that do not fit.
 
 - Two to about seven tabs; labels are one or two nouns.
 - The first tab is the most used view.
-- A disabled tab must say why; if it can never be used in this context, leave it out.
+- Leave out a tab that cannot be used in this context.
 
 ## The consumer provides
 

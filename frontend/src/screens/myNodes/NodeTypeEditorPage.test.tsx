@@ -33,9 +33,14 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Id' }).readOnly).toBe(true);
   });
 
-  it('turns Execution off for a Dockerfile, which owns the command', () => {
-    renderMyNodes('/my-nodes/weak-ssh-host');
-    expect(screen.getByRole('tab', { name: /Execution/ }).getAttribute('aria-disabled')).toBe('true');
+  it('sets the environment of a type built from a Dockerfile, as of any other', async () => {
+    const { store } = renderMyNodes('/my-nodes/weak-ssh-host?tab=execution');
+    await userEvent.click(screen.getByRole('button', { name: /Add variable/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name, row 1' }), 'MODE');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Value, row 1' }), 'test');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findAllByText(/Saved Weak-Credential SSH Host/);
+    expect(store.snapshot().types.find((t) => t.id === 'weak-ssh-host')?.image?.env).toEqual(['MODE=test']);
   });
 
   it('picks capabilities from a searchable list and saves them as cap_add', async () => {

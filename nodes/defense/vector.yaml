@@ -2,37 +2,56 @@
 # at LOKI_URL (for example http://10.0.9.10:3100), or prints it as JSON lines
 # when LOKI_URL is empty.
 #
-# The build adds the config, the syslog sources plus one sink file per case, and
-# clears the image's entrypoint: that is vector itself, which cannot choose.
-# LOKI_URL is set there too, as an image built here owns its variables.
+# The config is written at start, because the sink depends on LOKI_URL. The build
+# only clears the image's entrypoint: that is vector itself, which would take the
+# script as its arguments.
 runtime: image
 image:
   build:
     dockerfile: |
       FROM timberio/vector:0.63.0-debian
-      RUN printf '%s\n' \
-            'sources:' \
-            '  syslog_udp: {type: syslog, mode: udp, address: "0.0.0.0:514"}' \
-            '  syslog_tcp: {type: syslog, mode: tcp, address: "0.0.0.0:514"}' \
-            > /etc/vector/syslog.yaml
-      # One stream per sending host.
-      RUN printf '%s\n' \
-            'sinks:' \
-            '  out:' \
-            '    type: loki' \
-            '    inputs: [syslog_udp, syslog_tcp]' \
-            '    endpoint: "${LOKI_URL}"' \
-            '    encoding: {codec: json}' \
-            '    labels: {job: syslog, host: "{{ host }}"}' \
-            > /etc/vector/loki.yaml
-      RUN printf '%s\n' \
-            'sinks:' \
-            '  out: {type: console, inputs: [syslog_udp, syslog_tcp], encoding: {codec: json}}' \
-            > /etc/vector/console.yaml
-      ENV LOKI_URL=
       ENTRYPOINT []
-      CMD ["sh", "-c", "exec vector --dangerously-allow-env-var-interpolation --config /etc/vector/syslog.yaml --config /etc/vector/$([ -n \"$LOKI_URL\" ] && echo loki || echo console).yaml"]
+env:
+  - LOKI_URL=
+cmd:
+  - sh
+  - -c
+  - |
+    mkdir -p /run/vector
+    if [ -n "$LOKI_URL" ]; then
+      # Loki sink, one stream per sending host.
+      sink="  out:
+        type: loki
+        inputs: [syslog_udp, syslog_tcp]
+        endpoint: \"$LOKI_URL\"
+        encoding:
+          codec: json
+        labels:
+          job: syslog
+          host: \"{{ host }}\""
+    else
+      # No store: JSON lines on stdout.
+      sink="  out:
+        type: console
+        inputs: [syslog_udp, syslog_tcp]
+        encoding:
+          codec: json"
+    fi
+    cat > /run/vector/vector.yaml <<CONF
+    sources:
+      syslog_udp:
+        type: syslog
+        mode: udp
+        address: 0.0.0.0:514
+      syslog_tcp:
+        type: syslog
+        mode: tcp
+        address: 0.0.0.0:514
+    sinks:
+    $sink
+    CONF
+    exec vector --config /run/vector/vector.yaml
 ui:
   icon: Workflow
   label: "Vector"
-  description: "Vector log collector: syslog on 514 UDP/TCP, printed as JSON lines, or forwarded to Loki once LOKI_URL is set in its Dockerfile."
+  description: "Vector log collector: syslog on 514 UDP/TCP, forwarded to Loki at LOKI_URL, or printed as JSON lines when LOKI_URL is empty."

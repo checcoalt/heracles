@@ -384,6 +384,9 @@ nodes:
         dockerfile: |
           FROM alpine:3.20
           RUN apk add --no-cache socat
+    cmd: [socat, -V]
+    env: [MODE=test]
+    security: {user: nobody}
   - name: kali
     runtime: image
     image:
@@ -407,6 +410,10 @@ nodes:
 	if proxy == nil || proxy.Build == nil ||
 		proxy.Build.Dockerfile != "FROM alpine:3.20\nRUN apk add --no-cache socat\n" {
 		t.Fatalf("build source mapped wrong: %+v", proxy)
+	}
+	// A built image takes the node's command, environment and user as any other.
+	if n := sc.Nodes[0]; len(n.Cmd) != 2 || len(n.Env) != 1 || n.Security == nil || n.Security.User != "nobody" {
+		t.Fatalf("settings beside image.build = %v, %v, %+v, want them kept", n.Cmd, n.Env, n.Security)
 	}
 	kali := sc.Nodes[1].Image
 	if kali == nil || kali.Packages == nil || kali.Packages.Base != "kalilinux/kali-rolling:latest" ||

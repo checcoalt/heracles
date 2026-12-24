@@ -170,8 +170,7 @@ func validateHardware(rh schema.HardwareSpec) (schema.HardwareSpec, error) {
 }
 
 // validate turns a decoded node into a Node: its identity, then host
-// access, command, runtime blocks, protocols, radios and posture, then the
-// Dockerfile ownership rule that needs all of them.
+// access, command, runtime blocks, protocols, radios and posture.
 func (rn rawNode) validate() (schema.Node, error) {
 	runtime, err := rn.validateIdentity()
 	if err != nil {
@@ -189,9 +188,6 @@ func (rn rawNode) validate() (schema.Node, error) {
 		if err := step(&node); err != nil {
 			return schema.Node{}, err
 		}
-	}
-	if err := validateDockerfileOwnership(node.Image, node.Cmd, node.Env, node.Security); err != nil {
-		return schema.Node{}, err
 	}
 	return node, nil
 }

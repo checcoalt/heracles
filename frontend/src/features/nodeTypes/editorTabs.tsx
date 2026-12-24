@@ -239,7 +239,6 @@ function ImageTab(p: PanelProps) {
             mono
             rows={14}
             value={i.dockerfile}
-            hint="It owns CMD, ENV and USER, so the Execution tab is off for this source."
             error={p.errorOf('image.dockerfile')}
             onChange={(e) => {
               setImage(p, { dockerfile: e.target.value });
@@ -495,7 +494,6 @@ function Capabilities({ value, onChange }: { value: readonly string[]; onChange:
 /** Capabilities, read-only root, user and process cap. */
 function Security(p: PanelProps) {
   const i = p.draft.image;
-  const owns = i.source === 'dockerfile';
   return (
     <>
       <Checkbox
@@ -513,28 +511,17 @@ function Security(p: PanelProps) {
         }}
       />
       <FieldGroup columns={2}>
-        {owns ? (
-          <TextField
-            label="User"
-            mono
-            readOnly
-            value=""
-            placeholder="Set by the Dockerfile"
-            hint="The Dockerfile's USER applies."
-          />
-        ) : (
-          <TextField
-            label="User"
-            optional
-            mono
-            value={i.user}
-            placeholder="The image's user"
-            hint="A name or uid:gid."
-            onChange={(e) => {
-              setImage(p, { user: e.target.value });
-            }}
-          />
-        )}
+        <TextField
+          label="User"
+          optional
+          mono
+          value={i.user}
+          placeholder="The image's user"
+          hint="A name or uid:gid."
+          onChange={(e) => {
+            setImage(p, { user: e.target.value });
+          }}
+        />
         <NumberField
           label="Process limit"
           optional
@@ -552,7 +539,7 @@ function Security(p: PanelProps) {
   );
 }
 
-/** Command and environment, for a registry image. */
+/** Command and environment. */
 function Execution(p: PanelProps) {
   const i = p.draft.image;
   return (

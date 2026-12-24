@@ -8,8 +8,6 @@ export interface TabItem {
   /** A number after the label, such as open problems. */
   count?: number;
   countTone?: 'neutral' | 'danger';
-  /** Shown and focusable, but not selectable; the reason is its tooltip. */
-  disabledReason?: string;
   panel: ReactNode;
 }
 
@@ -98,8 +96,7 @@ export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
     else if (e.key === 'End') next = visible.at(-1);
     if (!next) return;
     e.preventDefault();
-    // Disabled tabs stay focusable so keyboard and AT users can read why they are unavailable.
-    if (next.disabledReason === undefined) onSelect(next.id);
+    onSelect(next.id);
     document.getElementById(`${base}-tab-${next.id}`)?.focus();
   };
 
@@ -110,8 +107,6 @@ export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
         <div className="hs-tabs__list" role="tablist" aria-label={label} ref={listRef} onKeyDown={onKey}>
           {tabs.map((t) => {
             const isSel = t.id === selected;
-            const unavailable = t.disabledReason !== undefined;
-            const reasonId = `${base}-tab-${t.id}-reason`;
             return (
               <button
                 key={t.id}
@@ -121,13 +116,10 @@ export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
                 className="hs-tab"
                 aria-selected={isSel}
                 aria-controls={`${base}-panel`}
-                aria-disabled={unavailable ? true : undefined}
-                aria-describedby={unavailable ? reasonId : undefined}
                 tabIndex={isSel ? 0 : -1}
                 hidden={overflow.includes(t.id)}
-                data-tip={t.disabledReason}
                 onClick={() => {
-                  if (!unavailable) onSelect(t.id);
+                  onSelect(t.id);
                 }}
               >
                 {t.label}
@@ -144,14 +136,6 @@ export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
             );
           })}
         </div>
-        {tabs.map(
-          (t) =>
-            t.disabledReason !== undefined && (
-              <span key={`${t.id}-reason`} id={`${base}-tab-${t.id}-reason`} className="hs-visually-hidden">
-                {t.disabledReason}
-              </span>
-            ),
-        )}
         <div className="hs-tabs__more" ref={moreRef} hidden={overflow.length === 0}>
           <Menu
             label={`More tabs (${String(overflow.length)})`}
@@ -163,7 +147,6 @@ export function Tabs({ label, tabs, selected, onSelect }: TabsProps) {
               .map((t) => ({
                 kind: 'item' as const,
                 label: t.count === undefined ? t.label : `${t.label} (${String(t.count)})`,
-                ...(t.disabledReason !== undefined && { disabledReason: t.disabledReason }),
                 onSelect: () => {
                   onSelect(t.id);
                 },

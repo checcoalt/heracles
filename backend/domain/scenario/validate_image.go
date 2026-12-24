@@ -126,22 +126,3 @@ func validateFRRImage(src *schema.ImageSource, nd *schema.NetworkDeviceConfig) e
 	}
 	return nil
 }
-
-// validateDockerfileOwnership rejects cmd, env and security.user on a node
-// with a build source, whose Dockerfile must carry them; ref and packages
-// sources keep them in the descriptor.
-func validateDockerfileOwnership(src *schema.ImageSource, cmd, env []string, security *schema.ContainerSecurity) error {
-	if src == nil || src.Build == nil {
-		return nil
-	}
-	if len(cmd) > 0 {
-		return errors.New("image.build owns the Dockerfile: set the command with CMD there, not cmd here")
-	}
-	if len(env) > 0 {
-		return errors.New("image.build owns the Dockerfile: set variables with ENV there, not env here")
-	}
-	if security != nil && security.User != "" {
-		return errors.New("image.build owns the Dockerfile: set the user with USER there, not security.user here")
-	}
-	return nil
-}

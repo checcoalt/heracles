@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import { AlertIcon, CloseIcon, PlusIcon } from '../../icons';
 import { Button } from '../Button';
+import '../Textarea/Textarea.css';
 import './EntryList.css';
 
 export interface EntryListProps {
@@ -26,9 +27,9 @@ export interface EntryListProps {
 }
 
 /**
- * A list of one-line entries the user adds, edits and removes: ports, paths, variables, command
- * arguments. Each entry shows its own error under it. Add focuses the new entry; Remove moves
- * focus to the next entry, or to Add when none is left.
+ * A list of entries the user adds, edits and removes: ports, paths, variables, command arguments.
+ * An entry of several lines, such as a script, is a text area. Each entry shows its own error under
+ * it. Add focuses the new entry; Remove moves focus to the next entry, or to Add when none is left.
  */
 export function EntryList({
   label,
@@ -49,7 +50,7 @@ export function EntryList({
   // Focus lands after React has drawn the change.
   const focusEntry = (index: number) => {
     requestAnimationFrame(() => {
-      const inputs = listRef.current?.querySelectorAll('input');
+      const inputs = listRef.current?.querySelectorAll<HTMLElement>('input, textarea');
       const target = inputs?.[index];
       if (target) target.focus();
       else addRef.current?.querySelector('button')?.focus();
@@ -57,6 +58,8 @@ export function EntryList({
   };
   const set = (index: number, value: string) => {
     onChange(values.map((v, i) => (i === index ? value : v)));
+    // Its last line break gone, a text area gives way to a new input.
+    if (values[index]?.includes('\n') && !value.includes('\n')) focusEntry(index);
   };
   const add = () => {
     onChange([...values, '']);
@@ -79,16 +82,24 @@ export function EntryList({
             const message = errors[i];
             const name = `${noun} ${String(i + 1)}`;
             const msgId = `${id}-${String(i)}-error`;
+            // An input would join the lines of a script.
+            const multiline = v.includes('\n');
+            const Control = multiline ? 'textarea' : 'input';
             return (
               // Entries have no stable id; the index is their identity while the list is edited.
               <li key={i} className="hs-entries__item">
                 <div className="hs-entries__row">
                   <div
-                    className={['hs-control', mono && 'hs-control--mono', message && 'is-invalid']
+                    className={[
+                      'hs-control',
+                      multiline && 'hs-control--multiline',
+                      mono && 'hs-control--mono',
+                      message && 'is-invalid',
+                    ]
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    <input
+                    <Control
                       value={v}
                       aria-label={name}
                       placeholder={placeholder}

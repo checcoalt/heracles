@@ -94,7 +94,7 @@ export const ListLoadFailed: Story = {
   },
 };
 
-/** A Dockerfile image: Execution is off, since the Dockerfile owns the command. */
+/** A Dockerfile image. */
 export const EditImage: Story = { args: { at: '/my-nodes/weak-ssh-host' } };
 export const EditRegistryImage: Story = { args: { at: '/my-nodes/dvwa' } };
 export const EditLongName: Story = {

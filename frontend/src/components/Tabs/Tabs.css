@@ -76,12 +76,6 @@
   background: var(--accent-fg);
 }
 
-.hs-tab[aria-disabled='true'] {
-  color: var(--text-disabled);
-  background: transparent;
-  cursor: not-allowed;
-}
-
 /* A count after the label, such as the number of nodes or open problems. */
 .hs-tab__count {
   min-width: var(--size-icon-md);

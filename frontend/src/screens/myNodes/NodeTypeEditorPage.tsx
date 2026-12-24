@@ -376,12 +376,10 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
 
   const tabs = tabsOf(runtime).map((t) => {
     const n = shownKeys.filter((k) => tabOf(k, runtime) === t).length;
-    const execOff = t === 'execution' && draft.image.source !== 'ref';
     return {
       id: t,
       label: tabLabel(t),
       ...(n > 0 && { count: n, countTone: 'danger' as const }),
-      ...(execOff && { disabledReason: 'The Dockerfile sets the command and the environment.' }),
       panel: (
         <div className="sc-mn-panel">
           {panelOf(t, {

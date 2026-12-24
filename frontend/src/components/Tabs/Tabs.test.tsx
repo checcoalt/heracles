@@ -7,7 +7,7 @@ import { Tabs, type TabItem } from './Tabs';
 const TABS: TabItem[] = [
   { id: 'a', label: 'Nodes', panel: 'nodes panel' },
   { id: 'b', label: 'Links', panel: 'links panel' },
-  { id: 'c', label: 'Runtime', disabledReason: 'Deploy first.', panel: 'runtime panel' },
+  { id: 'c', label: 'Runtime', panel: 'runtime panel' },
 ];
 
 function Harness() {
@@ -23,19 +23,14 @@ describe('Tabs', () => {
     expect(screen.getByRole('tabpanel').textContent).toBe('nodes panel');
   });
 
-  it('moves with the arrows, focusing unavailable tabs without selecting them', async () => {
+  it('moves and selects with the arrows, wrapping at the end', async () => {
     render(<Harness />);
     screen.getByRole('tab', { name: 'Nodes' }).focus();
     await userEvent.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Links' }).getAttribute('aria-selected')).toBe('true');
     await userEvent.keyboard('{ArrowRight}');
-    const runtime = screen.getByRole('tab', { name: /Runtime/ });
-    expect(document.activeElement).toBe(runtime);
-    expect(runtime.getAttribute('aria-selected')).toBe('false');
-    expect(runtime.getAttribute('aria-disabled')).toBe('true');
-    const reason = screen.getByText('Deploy first.');
-    expect(runtime.getAttribute('aria-describedby')).toBe(reason.id);
-    expect(screen.getByRole('tabpanel').textContent).toBe('links panel');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Runtime' }));
+    expect(screen.getByRole('tabpanel').textContent).toBe('runtime panel');
     await userEvent.keyboard('{ArrowRight}');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Nodes' }));
     expect(screen.getByRole('tabpanel').textContent).toBe('nodes panel');

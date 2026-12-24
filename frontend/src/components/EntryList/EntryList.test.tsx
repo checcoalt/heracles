@@ -41,6 +41,24 @@ describe('EntryList', () => {
     expect((box as HTMLInputElement).value).toBe('80:80/tcp');
   });
 
+  it('edits an entry of several lines without joining them', async () => {
+    render(<Harness initial={['until x; do sleep 1; done\nexec suricata']} />);
+    const box = screen.getByRole('textbox', { name: 'port 1' });
+    await userEvent.type(box, ' -v');
+    expect((box as HTMLTextAreaElement).value).toBe('until x; do sleep 1; done\nexec suricata -v');
+  });
+
+  it('keeps the focus when an entry of several lines becomes one line', async () => {
+    render(<Harness initial={['one\ntwo']} />);
+    const area = screen.getByRole('textbox', { name: 'port 1' });
+    await userEvent.type(area, 'x', { initialSelectionStart: 0, initialSelectionEnd: 7 });
+    await frame();
+    const box = screen.getByRole('textbox', { name: 'port 1' });
+    expect(document.activeElement).toBe(box);
+    await userEvent.keyboard('yz');
+    expect((box as HTMLInputElement).value).toBe('xyz');
+  });
+
   it('removes an entry and moves focus to the next one, then to Add', async () => {
     render(<Harness initial={['1:1', '2:2']} />);
     await userEvent.click(screen.getByRole('button', { name: 'Remove port 1' }));

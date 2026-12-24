@@ -15,9 +15,10 @@ cmd:
   - sh
   - -c
   - |
-    until [ -e "/sys/class/net/$CAPTURE_IFACE" ]; do sleep 1; done
+    iface=${CAPTURE_IFACE:-eth1}
+    until [ -e "/sys/class/net/$iface" ]; do sleep 1; done
     mkdir -p /var/log/zeek && cd /var/log/zeek
-    exec zeek -C -i "$CAPTURE_IFACE" local LogAscii::use_json=T
+    exec zeek -C -i "$iface" local LogAscii::use_json=T
 # Packet capture in promiscuous mode on a span port.
 security:
   cap_add:

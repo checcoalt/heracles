@@ -94,10 +94,12 @@ describe('checkDraft', () => {
     );
     expect(e).toEqual({});
   });
-  it('a Dockerfile owns env: its entries are not checked', () => {
+  it('checks the environment of an image built from a Dockerfile too', () => {
     const d = newDraft('image');
-    const image = { ...d.image, source: 'dockerfile' as const, dockerfile: 'FROM x', env: ['bad'] };
-    expect(checkDraft({ ...d, name: 'x', id: 'x', image }, ctx)).toEqual({});
+    const image = { ...d.image, source: 'dockerfile' as const, dockerfile: 'FROM x', env: ['A=1', 'bad'] };
+    expect(checkDraft({ ...d, name: 'x', id: 'x', image }, ctx)).toEqual({
+      'image.env.1': 'Write KEY=value.',
+    });
   });
   it('a vm needs a disk', () => {
     expect(checkDraft({ ...newDraft('vm'), name: 'x', id: 'x' }, ctx)['vm.disk']).toMatch(/disk/);
@@ -122,7 +124,7 @@ describe('draft round trip', () => {
     expect(t.vm).toBeDefined();
     expect(t.image).toBeUndefined();
   });
-  it('a Dockerfile drops command, environment and user; lists lose empty entries', () => {
+  it('a Dockerfile keeps command, environment and user beside it; lists lose empty entries', () => {
     const d = newDraft('image');
     const image = {
       ...d.image,
@@ -138,9 +140,9 @@ describe('draft round trip', () => {
     const t = fromDraft({ ...d, name: 'X', id: 'x', image }, base);
     expect(t.image).toMatchObject({
       ref: '',
-      cmd: [],
-      env: [],
-      user: '',
+      cmd: ['a'],
+      env: ['A=1'],
+      user: 'root',
       ports: ['1:1'],
       capAdd: ['NET_RAW'],
     });

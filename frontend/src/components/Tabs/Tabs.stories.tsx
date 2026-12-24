@@ -14,7 +14,7 @@ const TABS: readonly TabItem[] = [
   },
   { id: 'captures', label: 'Captures', panel: <p>No captures yet.</p> },
   { id: 'history', label: 'History', panel: <p>14 saved versions.</p> },
-  { id: 'runtime', label: 'Runtime', disabledReason: 'Deploy the scenario to see its runtime.', panel: null },
+  { id: 'runtime', label: 'Runtime', panel: <p>Not deployed.</p> },
 ];
 
 const meta = {
