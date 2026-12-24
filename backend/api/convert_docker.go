@@ -21,9 +21,9 @@ func toProtoDockerInventory(inv orchestration.DockerInventory) *heraclesv1.ListD
 	}
 	for i, c := range inv.Containers {
 		out.Containers[i] = &heraclesv1.DockerContainerInfo{
-			Id: c.ID, Name: c.Name, Image: c.Image, State: c.State, Status: c.Status,
+			Id: c.ID, Name: c.Name, Image: c.Image, State: string(c.State), Status: c.Status,
 			CreatedAt: c.CreatedAt, SizeBytes: c.SizeBytes, IsHeracles: c.IsHeracles,
-			ScenarioId: c.Scenario, Node: c.Node, HomeId: c.Home, ThisHome: c.ThisHome,
+			ScenarioId: c.Scenario, Node: c.Node, HomeId: c.Home,
 		}
 	}
 	for i, img := range inv.Images {
@@ -35,13 +35,13 @@ func toProtoDockerInventory(inv orchestration.DockerInventory) *heraclesv1.ListD
 	for i, v := range inv.Volumes {
 		out.Volumes[i] = &heraclesv1.DockerVolumeInfo{
 			Name: v.Name, Driver: v.Driver, SizeBytes: v.SizeBytes, InUse: v.InUse, IsHeracles: v.IsHeracles,
-			ScenarioId: v.Scenario, HomeId: v.Home, ThisHome: v.ThisHome,
+			ScenarioId: v.Scenario, HomeId: v.Home,
 		}
 	}
 	for i, n := range inv.Networks {
 		out.Networks[i] = &heraclesv1.DockerNetworkInfo{
 			Id: n.ID, Name: n.Name, Driver: n.Driver, Builtin: n.Builtin, IsHeracles: n.IsHeracles,
-			ScenarioId: n.Scenario, InUse: n.InUse, HomeId: n.Home, ThisHome: n.ThisHome,
+			ScenarioId: n.Scenario, InUse: n.InUse, HomeId: n.Home,
 		}
 	}
 	return out

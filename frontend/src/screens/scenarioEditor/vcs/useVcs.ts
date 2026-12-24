@@ -25,14 +25,11 @@ export interface Vcs {
 const FILES = 'files/';
 
 /**
- * The Git letter of each changed file under src/files, keyed as the Files panel names it. A
- * rename marks its new path as added; its old path is gone from the tree.
- */
+ * The Git letter of each changed file under src/files, keyed as the Files panel names it. */
 export function gitMarksOf(status: VcsStatus | undefined): ReadonlyMap<string, GitMark> {
   const marks = new Map<string, GitMark>();
   for (const c of status?.changes ?? [])
-    if (c.path.startsWith(FILES))
-      marks.set(c.path.slice(FILES.length), c.kind === 'renamed' ? 'added' : c.kind);
+    if (c.path.startsWith(FILES)) marks.set(c.path.slice(FILES.length), c.kind);
   return marks;
 }
 

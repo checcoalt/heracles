@@ -27,7 +27,7 @@ export interface ImageBuildArgs {
 }
 
 /**
- * What GetConfig returns, flattened: every key in dotted form. Map entries and table entries are
+ * What GetConfig returns: every key in dotted form. Map entries and table entries are
  * keys too: hardware.ports.uplink-a, deployment.build_args.frr.FRR_VERSION (an override).
  */
 export interface ConfigSnapshot {

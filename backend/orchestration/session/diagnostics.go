@@ -51,8 +51,6 @@ func (s *Session) Metrics(ctx context.Context, node string) (NodeMetrics, error)
 		CPUPercent:    m.CPUPercent,
 		MemBytes:      m.MemBytes,
 		MemLimitBytes: m.MemLimitBytes,
-		NetRxBytes:    m.NetRxBytes,
-		NetTxBytes:    m.NetTxBytes,
 		UptimeSeconds: m.UptimeSeconds,
 	}, nil
 }
@@ -72,15 +70,13 @@ func (s *Session) SignalDiagnostics(signalID string) (SignalDiagnostics, error) 
 // which owns the sources and the live sessions.
 func Summarize(id string, sc *schema.Scenario) Summary {
 	return Summary{
-		ID:            id,
-		NodeCount:     len(sc.Nodes),
-		LinkCount:     len(sc.Links),
-		SignalCount:   len(sc.Signals),
-		Name:          sc.Name,
-		Description:   sc.Description,
-		Icon:          sc.Icon,
-		RuntimeCounts: countRuntimes(sc.Nodes),
-		NodeTypes:     countNodeTypes(sc.Nodes),
+		ID:          id,
+		NodeCount:   len(sc.Nodes),
+		LinkCount:   len(sc.Links),
+		Name:        sc.Name,
+		Description: sc.Description,
+		Icon:        sc.Icon,
+		NodeTypes:   countNodeTypes(sc.Nodes),
 	}
 }
 
@@ -100,23 +96,6 @@ func countNodeTypes(nodes []schema.Node) []NodeTypeCount {
 	}
 	slices.SortFunc(counts, func(a, b NodeTypeCount) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Type, b.Type))
-	})
-	return counts
-}
-
-// countRuntimes tallies nodes by runtime kind, most numerous first, ties in
-// name order.
-func countRuntimes(nodes []schema.Node) []RuntimeCount {
-	tally := make(map[string]int)
-	for _, n := range nodes {
-		tally[string(n.Runtime)]++
-	}
-	counts := make([]RuntimeCount, 0, len(tally))
-	for runtime, count := range tally {
-		counts = append(counts, RuntimeCount{Runtime: runtime, Count: count})
-	}
-	slices.SortFunc(counts, func(a, b RuntimeCount) int {
-		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Runtime, b.Runtime))
 	})
 	return counts
 }

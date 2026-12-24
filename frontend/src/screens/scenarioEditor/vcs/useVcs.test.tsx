@@ -128,14 +128,14 @@ describe('useVcs', () => {
 });
 
 describe('gitMarksOf', () => {
-  it('marks the changed files under src/files by their Files panel path, a rename as added', () => {
+  it('marks the changed files under src/files by their Files panel path', () => {
     expect(
       Object.fromEntries(
         gitMarksOf({
           ...AHEAD_WITH_CHANGES,
           changes: [
             { path: 'files/plc/plant.py', kind: 'modified', summary: '' },
-            { path: 'files/notes/README.md', kind: 'renamed', fromPath: 'files/README.md', summary: '' },
+            { path: 'files/notes/README.md', kind: 'added', summary: '' },
             { path: 'files/old.txt', kind: 'deleted', summary: '' },
             { path: 'scenario.yaml', kind: 'modified', summary: '' },
           ],

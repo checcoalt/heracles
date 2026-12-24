@@ -293,23 +293,3 @@ func TestLocalImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 		t.Fatalf("LinkScenario(root, different sources) = %v, want ErrLinkAmbiguous", err)
 	}
 }
-
-// TestPullRequestPreviewOfARootScenario: a pull request of a root scenario
-// counts no change as outside the scenario, since its directory is the
-// whole repository, and names the root canonically.
-func TestPullRequestPreviewOfARootScenario(t *testing.T) {
-	r := newRemoteFixture(t)
-	r.seedRoot()
-	r.importRoot("genesis")
-	r.publishTo("genesis", "owner", "repo")
-	r.workBranch("genesis", "work")
-	local := r.commitEdit("genesis", "print('proposed')\n")
-	r.push("genesis", local)
-	p, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "genesis")
-	if err != nil {
-		t.Fatalf("PreviewPullRequest: %v", err)
-	}
-	if p.Blocked != nil || p.ScenarioPath != domainvcs.RootScenarioPath || p.OutsideChanges != 0 || len(p.Changes) != 1 || p.Changes[0].Path != "src/files/run.py" || p.Head.Branch != "work" || p.Base.Branch != "trunk" {
-		t.Fatalf("preview of a root scenario = %+v", p)
-	}
-}

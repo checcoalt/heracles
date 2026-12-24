@@ -120,32 +120,6 @@ func TestSrcPrefix(t *testing.T) {
 	}
 }
 
-// TestInScenario checks the root holds everything and a nested scenario
-// only what lies under its own directory.
-func TestInScenario(t *testing.T) {
-	cases := []struct {
-		name     string
-		scenario string
-		path     string
-		want     bool
-	}{
-		{"root holds a top-level file", RootScenarioPath, "README.md", true},
-		{"root holds another scenario", RootScenarioPath, "scenarios/other/src/scenario.yaml", true},
-		{"own sources", "scenarios/plant", "scenarios/plant/src/scenario.yaml", true},
-		{"own directory file", "scenarios/plant", "scenarios/plant/README.md", true},
-		{"the directory itself", "scenarios/plant", "scenarios/plant", false},
-		{"sibling sharing the prefix", "scenarios/plant", "scenarios/plant2/src/x", false},
-		{"outside file", "scenarios/plant", "README.md", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := InScenario(tc.scenario, tc.path); got != tc.want {
-				t.Fatalf("InScenario(%q, %q) = %v, want %v", tc.scenario, tc.path, got, tc.want)
-			}
-		})
-	}
-}
-
 // limits is a small bound for the portability tests.
 var limits = SubtreeLimits{MaxFiles: 10, MaxFileBytes: 100, MaxTotalBytes: 500, MaxPathBytes: 64}
 

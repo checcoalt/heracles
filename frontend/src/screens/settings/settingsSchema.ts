@@ -728,15 +728,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'github.pull_request_max_files',
     label: 'Pull request max files',
-    description: 'Changed files a preview lists.',
+    description: 'Changed files a pull request opened from Heracles may hold.',
     kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_diff_max_bytes',
-    label: 'Pull request diff max size',
-    description: "Text of a preview's diffs.",
-    kind: 'bytes',
     advanced: true,
   },
   {
@@ -751,20 +744,6 @@ export const SETTINGS: readonly SettingDef[] = [
     label: 'Pull request body max size',
     description: 'Length of a pull request description.',
     kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_rename_similarity',
-    label: 'Pull request rename similarity',
-    description: 'Similarity percentage from which a deletion and an addition pair as a rename. At most 100.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_rename_limit',
-    label: 'Pull request rename limit',
-    description: 'Files compared to find renames.',
-    kind: 'number',
     advanced: true,
   },
   {

@@ -311,15 +311,9 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 		t.Fatalf("ListRemoteScenarios = %+v, %v", list, err)
 	}
 	// A push preview crosses the wire whole: the branch (the base itself
-	// here), every changed path and the ones outside the scenario, each with
-	// its cap, and the blocking reason.
-	inside := vcs.Change{Path: "src/files/run.py", Kind: vcs.ChangeModified, FromMode: vcs.ModeRegular, ToMode: vcs.ModeRegular, FromSize: 1, ToSize: 2, Textual: true}
-	outside := vcs.Change{Path: "README.md", Kind: vcs.ChangeAdded, ToMode: vcs.ModeRegular, ToSize: 3}
+	// here), the two heads and the blocking reason.
 	fake.preview = vcs.PushPreview{
 		Destination: vcs.RemoteRepository{ID: 200, Owner: "me", Name: "repo"}, Branch: "main", RemoteHead: "def", LocalHead: "abc",
-		Commits: []vcs.CommitInfo{commit}, CommitsCapped: true,
-		Changes: []vcs.Change{inside, outside}, ChangesCapped: true,
-		OutsideChanges: []vcs.Change{outside}, OutsideCapped: true,
 		Blocked: vcs.ErrRemoteAhead,
 	}
 	p, err := b.vcs.PreviewPush(ctx, connect.NewRequest(&heraclesv1.PreviewPushRequest{ScenarioId: "plant"}))
@@ -328,9 +322,6 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	}
 	m := p.Msg
 	if m.GetDestination().GetId() != 200 || m.GetBranch() != "main" || m.GetRemoteHead() != "def" || m.GetLocalHead() != "abc" ||
-		len(m.GetCommits()) != 1 || !m.GetCommitsCapped() ||
-		len(m.GetChanges()) != 2 || m.GetChanges()[0].GetPath() != "src/files/run.py" || m.GetChanges()[1].GetPath() != "README.md" || !m.GetChangesCapped() ||
-		len(m.GetOutsideChanges()) != 1 || m.GetOutsideChanges()[0].GetPath() != "README.md" || m.GetOutsideChanges()[0].GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_ADDED || !m.GetOutsideCapped() ||
 		m.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_AHEAD || m.GetBlockedMessage() == "" {
 		t.Fatalf("push preview on the wire = %+v", m)
 	}

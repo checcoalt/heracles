@@ -81,6 +81,18 @@ type Deployer interface {
 	Prune(ctx context.Context, kind string) (docker.PruneResult, error)
 }
 
+// The host's Docker resources and what a prune reclaimed, as the daemon
+// reports them.
+type (
+	HostInventory = docker.HostInventory
+	HostContainer = docker.HostContainerInfo
+	HostImage     = docker.HostImageInfo
+	HostVolume    = docker.HostVolumeInfo
+	HostNetwork   = docker.HostNetworkInfo
+	BuildCache    = docker.BuildCacheInfo
+	PruneResult   = docker.PruneResult
+)
+
 // DaemonUnreachable reports whether err, returned by a Deployer, means the
 // Docker daemon could not be reached at all (docker.DaemonUnreachable),
 // rather than a request it answered with an error.

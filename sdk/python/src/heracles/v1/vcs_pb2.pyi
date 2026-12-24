@@ -33,7 +33,6 @@ class ChangeKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CHANGE_KIND_ADDED: _ClassVar[ChangeKind]
     CHANGE_KIND_DELETED: _ClassVar[ChangeKind]
     CHANGE_KIND_MODIFIED: _ClassVar[ChangeKind]
-    CHANGE_KIND_RENAMED: _ClassVar[ChangeKind]
 
 class FileMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -145,7 +144,6 @@ CHANGE_KIND_UNSPECIFIED: ChangeKind
 CHANGE_KIND_ADDED: ChangeKind
 CHANGE_KIND_DELETED: ChangeKind
 CHANGE_KIND_MODIFIED: ChangeKind
-CHANGE_KIND_RENAMED: ChangeKind
 FILE_MODE_UNSPECIFIED: FileMode
 FILE_MODE_REGULAR: FileMode
 FILE_MODE_EXECUTABLE: FileMode
@@ -442,7 +440,7 @@ class Commit(_message.Message):
     def __init__(self, hash: _Optional[str] = ..., parents: _Optional[_Iterable[str]] = ..., author_name: _Optional[str] = ..., author_email: _Optional[str] = ..., authored_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ...) -> None: ...
 
 class Change(_message.Message):
-    __slots__ = ("path", "kind", "from_mode", "to_mode", "from_size", "to_size", "textual", "from_path", "patch")
+    __slots__ = ("path", "kind", "from_mode", "to_mode", "from_size", "to_size", "textual", "patch")
     PATH_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
     FROM_MODE_FIELD_NUMBER: _ClassVar[int]
@@ -450,7 +448,6 @@ class Change(_message.Message):
     FROM_SIZE_FIELD_NUMBER: _ClassVar[int]
     TO_SIZE_FIELD_NUMBER: _ClassVar[int]
     TEXTUAL_FIELD_NUMBER: _ClassVar[int]
-    FROM_PATH_FIELD_NUMBER: _ClassVar[int]
     PATCH_FIELD_NUMBER: _ClassVar[int]
     path: str
     kind: ChangeKind
@@ -459,9 +456,8 @@ class Change(_message.Message):
     from_size: int
     to_size: int
     textual: bool
-    from_path: str
     patch: str
-    def __init__(self, path: _Optional[str] = ..., kind: _Optional[_Union[ChangeKind, str]] = ..., from_mode: _Optional[_Union[FileMode, str]] = ..., to_mode: _Optional[_Union[FileMode, str]] = ..., from_size: _Optional[int] = ..., to_size: _Optional[int] = ..., textual: _Optional[bool] = ..., from_path: _Optional[str] = ..., patch: _Optional[str] = ...) -> None: ...
+    def __init__(self, path: _Optional[str] = ..., kind: _Optional[_Union[ChangeKind, str]] = ..., from_mode: _Optional[_Union[FileMode, str]] = ..., to_mode: _Optional[_Union[FileMode, str]] = ..., from_size: _Optional[int] = ..., to_size: _Optional[int] = ..., textual: _Optional[bool] = ..., patch: _Optional[str] = ...) -> None: ...
 
 class ListBranchesRequest(_message.Message):
     __slots__ = ("scenario_id",)
@@ -726,32 +722,20 @@ class PreviewPushRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
 class PushPreview(_message.Message):
-    __slots__ = ("destination", "branch", "remote_head", "local_head", "commits", "commits_capped", "outside_changes", "outside_capped", "blocked", "blocked_message", "changes", "changes_capped")
+    __slots__ = ("destination", "branch", "remote_head", "local_head", "blocked", "blocked_message")
     DESTINATION_FIELD_NUMBER: _ClassVar[int]
     BRANCH_FIELD_NUMBER: _ClassVar[int]
     REMOTE_HEAD_FIELD_NUMBER: _ClassVar[int]
     LOCAL_HEAD_FIELD_NUMBER: _ClassVar[int]
-    COMMITS_FIELD_NUMBER: _ClassVar[int]
-    COMMITS_CAPPED_FIELD_NUMBER: _ClassVar[int]
-    OUTSIDE_CHANGES_FIELD_NUMBER: _ClassVar[int]
-    OUTSIDE_CAPPED_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_MESSAGE_FIELD_NUMBER: _ClassVar[int]
-    CHANGES_FIELD_NUMBER: _ClassVar[int]
-    CHANGES_CAPPED_FIELD_NUMBER: _ClassVar[int]
     destination: RemoteRepository
     branch: str
     remote_head: str
     local_head: str
-    commits: _containers.RepeatedCompositeFieldContainer[Commit]
-    commits_capped: bool
-    outside_changes: _containers.RepeatedCompositeFieldContainer[Change]
-    outside_capped: bool
     blocked: VersionControlReason
     blocked_message: str
-    changes: _containers.RepeatedCompositeFieldContainer[Change]
-    changes_capped: bool
-    def __init__(self, destination: _Optional[_Union[RemoteRepository, _Mapping]] = ..., branch: _Optional[str] = ..., remote_head: _Optional[str] = ..., local_head: _Optional[str] = ..., commits: _Optional[_Iterable[_Union[Commit, _Mapping]]] = ..., commits_capped: _Optional[bool] = ..., outside_changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., outside_capped: _Optional[bool] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ..., changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., changes_capped: _Optional[bool] = ...) -> None: ...
+    def __init__(self, destination: _Optional[_Union[RemoteRepository, _Mapping]] = ..., branch: _Optional[str] = ..., remote_head: _Optional[str] = ..., local_head: _Optional[str] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ...) -> None: ...
 
 class PushRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_binding", "expected_local_head", "expected_remote_head")
@@ -874,23 +858,12 @@ class GitHubPullRequest(_message.Message):
     def __init__(self, number: _Optional[int] = ..., state: _Optional[_Union[GitHubPullRequestState, str]] = ..., draft: _Optional[bool] = ..., title: _Optional[str] = ..., url: _Optional[str] = ..., author: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_sha: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class GitHubPullRequestPreview(_message.Message):
-    __slots__ = ("account", "head", "base", "local_head", "unpublished", "unpublished_capped", "merge_base", "multiple_merge_bases", "commits", "commits_capped", "changes", "changes_complete", "patch_truncated", "scenario_path", "outside_changes", "uncommitted", "open", "blocked", "blocked_message", "suggested_title", "suggested_body", "binding_state")
+    __slots__ = ("account", "head", "base", "commits", "files", "open", "blocked", "blocked_message", "suggested_title", "suggested_body", "binding_state")
     ACCOUNT_FIELD_NUMBER: _ClassVar[int]
     HEAD_FIELD_NUMBER: _ClassVar[int]
     BASE_FIELD_NUMBER: _ClassVar[int]
-    LOCAL_HEAD_FIELD_NUMBER: _ClassVar[int]
-    UNPUBLISHED_FIELD_NUMBER: _ClassVar[int]
-    UNPUBLISHED_CAPPED_FIELD_NUMBER: _ClassVar[int]
-    MERGE_BASE_FIELD_NUMBER: _ClassVar[int]
-    MULTIPLE_MERGE_BASES_FIELD_NUMBER: _ClassVar[int]
     COMMITS_FIELD_NUMBER: _ClassVar[int]
-    COMMITS_CAPPED_FIELD_NUMBER: _ClassVar[int]
-    CHANGES_FIELD_NUMBER: _ClassVar[int]
-    CHANGES_COMPLETE_FIELD_NUMBER: _ClassVar[int]
-    PATCH_TRUNCATED_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_PATH_FIELD_NUMBER: _ClassVar[int]
-    OUTSIDE_CHANGES_FIELD_NUMBER: _ClassVar[int]
-    UNCOMMITTED_FIELD_NUMBER: _ClassVar[int]
+    FILES_FIELD_NUMBER: _ClassVar[int]
     OPEN_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_FIELD_NUMBER: _ClassVar[int]
     BLOCKED_MESSAGE_FIELD_NUMBER: _ClassVar[int]
@@ -900,26 +873,15 @@ class GitHubPullRequestPreview(_message.Message):
     account: str
     head: GitHubPullRequestSide
     base: GitHubPullRequestSide
-    local_head: str
-    unpublished: int
-    unpublished_capped: bool
-    merge_base: str
-    multiple_merge_bases: bool
-    commits: _containers.RepeatedCompositeFieldContainer[Commit]
-    commits_capped: bool
-    changes: _containers.RepeatedCompositeFieldContainer[Change]
-    changes_complete: bool
-    patch_truncated: bool
-    scenario_path: str
-    outside_changes: int
-    uncommitted: int
+    commits: int
+    files: int
     open: GitHubPullRequest
     blocked: VersionControlReason
     blocked_message: str
     suggested_title: str
     suggested_body: str
     binding_state: str
-    def __init__(self, account: _Optional[str] = ..., head: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., base: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., local_head: _Optional[str] = ..., unpublished: _Optional[int] = ..., unpublished_capped: _Optional[bool] = ..., merge_base: _Optional[str] = ..., multiple_merge_bases: _Optional[bool] = ..., commits: _Optional[_Iterable[_Union[Commit, _Mapping]]] = ..., commits_capped: _Optional[bool] = ..., changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., changes_complete: _Optional[bool] = ..., patch_truncated: _Optional[bool] = ..., scenario_path: _Optional[str] = ..., outside_changes: _Optional[int] = ..., uncommitted: _Optional[int] = ..., open: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ..., suggested_title: _Optional[str] = ..., suggested_body: _Optional[str] = ..., binding_state: _Optional[str] = ...) -> None: ...
+    def __init__(self, account: _Optional[str] = ..., head: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., base: _Optional[_Union[GitHubPullRequestSide, _Mapping]] = ..., commits: _Optional[int] = ..., files: _Optional[int] = ..., open: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., blocked: _Optional[_Union[VersionControlReason, str]] = ..., blocked_message: _Optional[str] = ..., suggested_title: _Optional[str] = ..., suggested_body: _Optional[str] = ..., binding_state: _Optional[str] = ...) -> None: ...
 
 class CreateGitHubPullRequestRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_binding", "head_sha", "base_sha", "title", "body")

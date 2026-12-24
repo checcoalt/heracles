@@ -109,7 +109,7 @@ flowchart TD
 
 ### Editing by dotted path
 
-`SetPath(cfg, "logging.level", "debug")` walks `cfg` by `toml` tag and parses the value to the leaf's type: string, bool, integer, duration or IP address. A map entry takes the rest of the path as its key (`hardware.ports.uplink-a`), added when missing. `SetListPath` sets a list; `RemovePath` deletes a map entry. Each edit replaces the touched map or slice with a fresh copy, so `PutConfig` can edit a shallow copy of the saved configuration without aliasing it.
+`SetPath(cfg, "logging.level", "debug")` walks `cfg` by `toml` tag and parses the value to the leaf's type: string, bool, integer, duration or IP address. A map entry takes the rest of the path as its key (`hardware.ports.uplink-a`), added when missing. `SetListPath` sets a list; `RemovePath` deletes a map entry. Each edit replaces the touched map or slice with a fresh copy, so `PutConfig` can edit a shallow copy of the saved configuration without aliasing it. `Flatten` is the way back: every key of a configuration under its dotted path, which is what `GetConfig` sends.
 
 ## Boundaries
 

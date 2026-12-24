@@ -469,10 +469,6 @@ func dependencyError(err error) *connect.Error {
 
 // toProtoSummary maps a Control summary onto its proto message.
 func toProtoSummary(s orchestration.Summary) *heraclesv1.Summary {
-	counts := make([]*heraclesv1.RuntimeCount, 0, len(s.RuntimeCounts))
-	for _, rc := range s.RuntimeCounts {
-		counts = append(counts, &heraclesv1.RuntimeCount{Runtime: rc.Runtime, Count: clampInt32(rc.Count)})
-	}
 	types := make([]*heraclesv1.NodeTypeCount, 0, len(s.NodeTypes))
 	for _, tc := range s.NodeTypes {
 		types = append(types, &heraclesv1.NodeTypeCount{Type: tc.Type, Category: tc.Category, Count: clampInt32(tc.Count)})
@@ -486,11 +482,9 @@ func toProtoSummary(s orchestration.Summary) *heraclesv1.Summary {
 		Id:               s.ID,
 		NodeCount:        clampInt32(s.NodeCount),
 		LinkCount:        clampInt32(s.LinkCount),
-		SignalCount:      clampInt32(s.SignalCount),
 		Name:             s.Name,
 		Description:      s.Description,
 		Icon:             s.Icon,
-		RuntimeCounts:    counts,
 		Revision:         s.Revision,
 		GithubRepository: toProtoRemoteRepository(s.GitHubRepository),
 		NodeTypes:        types,
@@ -508,8 +502,6 @@ func toProtoMetrics(m orchestration.NodeMetrics) *heraclesv1.NodeMetrics {
 		CpuPercent:    m.CPUPercent,
 		MemBytes:      m.MemBytes,
 		MemLimitBytes: m.MemLimitBytes,
-		NetRxBytes:    m.NetRxBytes,
-		NetTxBytes:    m.NetTxBytes,
 		UptimeSeconds: m.UptimeSeconds,
 	}
 }
@@ -873,8 +865,9 @@ func (h *ControlHandler) GetConfig(ctx context.Context, _ *connect.Request[herac
 		return nil, mapControlError(err)
 	}
 	return connect.NewResponse(&heraclesv1.GetConfigResponse{
-		Config:  toProtoResolvedConfig(view.Saved),
-		Running: toProtoResolvedConfig(view.Running),
+		Config:    toProtoConfig(view.Saved),
+		Running:   toProtoConfig(view.Running),
+		BuildArgs: toProtoBuildArgs(view.BuildArgs),
 	}), nil
 }
 
@@ -886,7 +879,7 @@ func (h *ControlHandler) PutConfig(ctx context.Context, req *connect.Request[her
 	for path, l := range req.Msg.GetListUpdates() {
 		lists[path] = l.GetItems()
 	}
-	cfg, err := h.control.PutConfig(ctx, req.Msg.GetUpdates(), lists, req.Msg.GetRemovals())
+	err := h.control.PutConfig(ctx, req.Msg.GetUpdates(), lists, req.Msg.GetRemovals())
 	if errors.Is(err, orchestration.ErrConfigSaveFailed) {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -894,7 +887,5 @@ func (h *ControlHandler) PutConfig(ctx context.Context, req *connect.Request[her
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	logging.FromContext(ctx, h.logger).Info("config updated", "keys", slices.Sorted(maps.Keys(req.Msg.GetUpdates())), "list_keys", slices.Sorted(maps.Keys(lists)), "removals", req.Msg.GetRemovals())
-	return connect.NewResponse(&heraclesv1.PutConfigResponse{
-		Config: toProtoResolvedConfig(cfg),
-	}), nil
+	return connect.NewResponse(&heraclesv1.PutConfigResponse{}), nil
 }

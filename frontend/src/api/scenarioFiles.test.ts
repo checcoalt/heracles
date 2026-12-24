@@ -119,7 +119,7 @@ function clients(overrides: Partial<FileClients['management']> = {}) {
     ...overrides,
   };
   const control = {
-    getConfig: vi.fn(() => Promise.resolve({ running: { management: { maxFileBytes: 1024n } } })),
+    getConfig: vi.fn(() => Promise.resolve({ running: { values: { 'management.max_file_bytes': '1024' } } })),
   };
   return { calls, set: { management, control } as unknown as FileClients, control };
 }

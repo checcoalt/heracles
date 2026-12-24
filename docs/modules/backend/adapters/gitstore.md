@@ -81,7 +81,7 @@ classDiagram
 | `TreeEntry`, `FileSpec`, `Mode` | A listed tree entry, a blob to place in a tree being built, and the four non-directory modes (file, executable, symlink, submodule). |
 | `CommitInfo`, `Signature`, `Ref` | A commit's metadata, its author or committer, and a branch with its commit. |
 | `RefMove`, `Relation` | One compare-and-set branch move (the record the scenario journal serializes), and how two histories differ. |
-| `Diff`, `Change`, `DiffOptions` | A tree comparison: every changed path, a bounded unified patch, and the bounds and rename settings. |
+| `Diff`, `Change`, `DiffOptions` | A tree comparison: every changed path, a bounded unified patch, and its bounds. |
 | `FilePatch` | One change's unified diff from the two contents alone, in the same format and within the same size limit as `DiffTrees`; it reads no store, so a working file is compared with its committed blob without writing it as an object. |
 | `IgnoreFile`, `IgnoreMatcher` | A `.gitignore` and its bytes, and the matcher built from a set of them. |
 | `Remote`, `TransferLimits`, `FetchReport`, `RefUpdate` | One GitHub repository reached with one token; the limits of one remote operation; what a fetch received; the single branch update a push sends. |

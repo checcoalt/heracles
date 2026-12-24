@@ -71,19 +71,12 @@ type GitHub struct {
 	RemoteMessageMaxBytes int64 `toml:"remote_message_max_bytes"`
 	// PullRequestResponseMaxBytes caps one pull request response read.
 	PullRequestResponseMaxBytes int64 `toml:"pull_request_response_max_bytes"`
-	// PullRequestMaxFiles caps the changed files a pull request preview lists.
+	// PullRequestMaxFiles caps the files a pull request opened here may change.
 	PullRequestMaxFiles int `toml:"pull_request_max_files"`
-	// PullRequestDiffMaxBytes caps the patch text of a preview as a whole.
-	PullRequestDiffMaxBytes int64 `toml:"pull_request_diff_max_bytes"`
 	// PullRequestTitleMaxBytes and PullRequestBodyMaxBytes cap a new pull
 	// request's title and description.
 	PullRequestTitleMaxBytes int `toml:"pull_request_title_max_bytes"`
 	PullRequestBodyMaxBytes  int `toml:"pull_request_body_max_bytes"`
-	// PullRequestRenameSimilarity is the similarity percentage from which a
-	// preview pairs a deletion with an addition as a rename, and
-	// PullRequestRenameLimit the files compared to find renames.
-	PullRequestRenameSimilarity int `toml:"pull_request_rename_similarity"`
-	PullRequestRenameLimit      int `toml:"pull_request_rename_limit"`
 }
 
 // maxClientIDLength bounds a GitHub client ID.
@@ -127,16 +120,10 @@ func (g GitHub) validate() error {
 		positive("github.remote_message_max_bytes", g.RemoteMessageMaxBytes),
 		positive("github.pull_request_response_max_bytes", g.PullRequestResponseMaxBytes),
 		positive("github.pull_request_max_files", g.PullRequestMaxFiles),
-		positive("github.pull_request_diff_max_bytes", g.PullRequestDiffMaxBytes),
 		positive("github.pull_request_title_max_bytes", g.PullRequestTitleMaxBytes),
 		positive("github.pull_request_body_max_bytes", g.PullRequestBodyMaxBytes),
-		positive("github.pull_request_rename_similarity", g.PullRequestRenameSimilarity),
-		positive("github.pull_request_rename_limit", g.PullRequestRenameLimit),
 	); err != nil {
 		return err
-	}
-	if g.PullRequestRenameSimilarity > 100 {
-		return errors.New("config: github.pull_request_rename_similarity is a percentage, at most 100")
 	}
 	if g.SessionIdleTimeout > g.SessionMaxLifetime {
 		return errors.New("config: github.session_idle_timeout must not exceed github.session_max_lifetime")

@@ -134,17 +134,12 @@ export function CommitReviewDialog({
             <>
               <p className="sc-vcs-review__caption">
                 <span className="sc-vcs__path">{change.path}</span>
-                {change.fromPath && <span>, renamed from {change.fromPath}</span>}
                 <span className="sc-vcs__summary">{change.summary}</span>
               </p>
               <DiffView
                 diff={change.patch ?? ''}
                 label={`Changes to ${change.path}`}
-                emptyText={
-                  change.kind === 'renamed'
-                    ? 'Renamed, with the same content.'
-                    : 'No text to compare: the file is binary.'
-                }
+                emptyText="No text to compare: the file is binary."
               />
             </>
           )}

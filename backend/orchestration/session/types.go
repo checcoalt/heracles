@@ -122,8 +122,6 @@ type NodeMetrics struct {
 	CPUPercent    float64
 	MemBytes      uint64
 	MemLimitBytes uint64
-	NetRxBytes    uint64
-	NetTxBytes    uint64
 	UptimeSeconds int64
 }
 
@@ -136,14 +134,12 @@ type SignalDiagnostics struct {
 
 // Summary is a light listing entry for one scenario.
 type Summary struct {
-	ID            string
-	NodeCount     int
-	LinkCount     int
-	SignalCount   int
-	Name          string
-	Description   string
-	Icon          string
-	RuntimeCounts []RuntimeCount
+	ID          string
+	NodeCount   int
+	LinkCount   int
+	Name        string
+	Description string
+	Icon        string
 	// NodeTypes breaks NodeCount down by library node type.
 	NodeTypes []NodeTypeCount
 	// Revision is the source revision the summary was read at: what a
@@ -165,12 +161,6 @@ type Summary struct {
 	// UpdatedAt is when the scenario's sources last changed, zero when
 	// unknown.
 	UpdatedAt time.Time
-}
-
-// RuntimeCount is how many nodes of one runtime kind a scenario declares.
-type RuntimeCount struct {
-	Runtime string
-	Count   int
 }
 
 // NodeTypeCount is how many nodes of one library node type a scenario

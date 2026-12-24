@@ -68,7 +68,7 @@ classDiagram
 | `mediumEntry` | One medium in attach and teardown order, with the name used in events and errors. Its roles (`medium.Runner`, `Attacher`, `Teardowner`) are found by type assertion. |
 | `runners` | The media that run for the scenario's whole life (the signal bus); the first one to stop ends the scenario. |
 | `Status`, `NodeMetrics`, `SignalDiagnostics`, `Summary` | Snapshots returned to the API. `Summarize` fills a `Summary` from the descriptor; its `Revision`, `GitHubRepository`, `Phase` (the `Phase` string of the scenario's session; without one `stopped`, or `failed` while the orchestrator's record of a failed deploy exists), `Failure` (why the phase is `failed`, in one line) and `UpdatedAt` (when the sources last changed, zero when unknown) are set by the orchestrator, which owns the sources and the live sessions. |
-| `RuntimeCount`, `NodeTypeCount` | A `Summary`'s breakdown of its nodes by runtime and by library node type (with the category the type's first node resolves), most numerous first, ties by name. `Summarize` computes both from the resolved scenario at each listing; neither is stored. |
+| `NodeTypeCount` | A `Summary`'s breakdown of its nodes by library node type (with the category the type's first node resolves), most numerous first, ties by name. `Summarize` computes it from the resolved scenario at each listing; it is never stored. |
 
 Two locks protect the state. `mu` guards the phase and the deployment state (`mgr`, `ethernetMgr`, the exit generations) for short reads. `ops` serialises the long operations (node operations, pause, resume, link conditioning and teardown), because each of them rewires shared media state over several calls.
 

@@ -65,7 +65,6 @@ const (
 	ChangeAdded    = domainvcs.ChangeAdded
 	ChangeDeleted  = domainvcs.ChangeDeleted
 	ChangeModified = domainvcs.ChangeModified
-	ChangeRenamed  = domainvcs.ChangeRenamed
 	ModeRegular    = domainvcs.ModeRegular
 	ModeExecutable = domainvcs.ModeExecutable
 	ModeSymlink    = domainvcs.ModeSymlink

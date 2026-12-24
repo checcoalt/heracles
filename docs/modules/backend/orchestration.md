@@ -19,7 +19,7 @@ classDiagram
         +Events(ctx, id) Event stream
         +ListObservedRuns(ctx, id, run) ObservedRun[]
         +DownloadDeployLog(ctx, id) reader
-        +PutConfig(ctx, updates, lists, removals) AppConfig
+        +PutConfig(ctx, updates, lists, removals) error
     }
     class Orchestrator {
         -cfg AppConfig
@@ -70,7 +70,7 @@ classDiagram
 | `SourceProvenance` | Identifies the sources a deploy snapshotted (tree, commit, clean). The version-control service installs it with `UseSourceProvenance`; without it, runs record no provenance. |
 | `ConfigView`, `ResolvedConfig` | The saved configuration (what `PutConfig` wrote) next to the running one (fixed at boot), each with its framework images' build arguments resolved against their Dockerfiles (`FrameworkBuildArgs`). `PutConfig` refuses a new override naming no `ARG` of a readable Dockerfile. |
 | `ObservedRun`, `ObservedRunRef` | An observer run as listed, with whether a running scenario still writes it; and the scenario and run id that name one. |
-| `DockerInventory`, `PruneResult`, `Check` | Presentation types for the host's Docker resources, a prune's outcome, and one readiness check of `Health`. |
+| `DockerInventory`, `PruneResult`, `Check` | The host's Docker resources and a prune's outcome, as the deployment domain reports them, and one readiness check of `Health`. |
 
 `Summary`, `Status`, `Event` and the other aliases name the subpackages' types, so `api` never imports `session`, `events` or `observer` directly.
 
@@ -166,7 +166,7 @@ The reason is the text already published as the session's error event and writte
 
 ### Scenario listing and host inventory
 
-`List` reads each scenario under its source lock (`sources.ReadState`). One that does not load (a deleted node type, a malformed file, a folder whose name is no id) is listed with the reason in `LoadError` and, when its sources can be read, the revision a deletion needs. To the others it adds to the descriptor's `Summary` what only the orchestrator knows: the revision, the GitHub remote, the phase of the scenario's session (the one `Status` reports), its `Failure` and `UpdatedAt`, the newest modification time among the files of `src/`, taken from the state the revision was computed from. A live session always reports its own phase, and in the `failed` phase `Failure` is the first line of the message it failed with (`Session.Failure`). When the registry holds no session the phase is `stopped`, or `failed` with the recorded reason while [the failed deploy record](#failed-deploy-record) exists. `ListDockerResources` mirrors the adapter's inventory field by field, including the home, scenario and node each resource's labels name and whether a volume or a network is in use, and adds `ThisHome`: whether a container's, volume's or network's home is this orchestrator's (`deployment.HomeID` of the scenarios directory frozen at boot, also the `ManagerConfig.Home` of every deploy). `PruneDocker` prunes the whole host, other instances' unused resources included: Docker never prunes a running container, nor a network or volume a container uses, so another instance's running scenario survives it.
+`List` reads each scenario under its source lock (`sources.ReadState`). One that does not load (a deleted node type, a malformed file, a folder whose name is no id) is listed with the reason in `LoadError` and, when its sources can be read, the revision a deletion needs. To the others it adds to the descriptor's `Summary` what only the orchestrator knows: the revision, the GitHub remote, the phase of the scenario's session (the one `Status` reports), its `Failure` and `UpdatedAt`, the newest modification time among the files of `src/`, taken from the state the revision was computed from. A live session always reports its own phase, and in the `failed` phase `Failure` is the first line of the message it failed with (`Session.Failure`). When the registry holds no session the phase is `stopped`, or `failed` with the recorded reason while [the failed deploy record](#failed-deploy-record) exists. `ListDockerResources` passes on the adapter's inventory, including the home, scenario and node each resource's labels name and whether a volume or a network is in use. `PruneDocker` prunes the whole host, other instances' unused resources included: Docker never prunes a running container, nor a network or volume a container uses, so another instance's running scenario survives it.
 
 ### Observer runs and configuration
 

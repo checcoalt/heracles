@@ -5,15 +5,13 @@ import type {
 } from '../../../features/scenarios/dialogs/repositories';
 
 /** How a file changed since the last commit; mirrors `heracles.v1.ChangeKind`. */
-export type ChangeKind = 'added' | 'deleted' | 'modified' | 'renamed';
+export type ChangeKind = 'added' | 'deleted' | 'modified';
 
 /** One change the next commit records; mirrors `heracles.v1.Change` with a short summary. */
 export interface VcsChange {
   /** Relative to the scenario's src/ folder: "files/plc/plant.py", "scenario.yaml". */
   path: string;
   kind: ChangeKind;
-  /** The old path of a rename. */
-  fromPath?: string;
   /** "+4 -2", "new", "topology". */
   summary: string;
   /** The unified diff of a text change; absent for a binary file. */

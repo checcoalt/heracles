@@ -95,13 +95,8 @@ func TestPullRequestWithinTheBaseRepository(t *testing.T) {
 		p.Base != (PullRequestSide{Repository: baseRepository, Branch: "trunk", SHA: r.seed}) {
 		t.Fatalf("preview = %+v", p)
 	}
-	if p.LocalHead != r.local || p.MergeBase != r.seed || p.MultipleMergeBases || len(p.Commits) != 1 || p.Commits[0].Hash != r.local ||
-		p.Unpublished != 0 || p.Uncommitted != 0 || p.Open != nil || p.BindingState != r.status("alpha").Binding.State {
+	if p.Commits != 1 || p.Files != 1 || p.Open != nil || p.BindingState != r.status("alpha").Binding.State {
 		t.Fatalf("proposal = %+v", p)
-	}
-	if !p.ChangesComplete || p.PatchTruncated || len(p.Changes) != 1 || p.Changes[0].Path != "scenarios/plant/src/files/run.py" ||
-		p.Changes[0].Kind != ChangeModified || !strings.Contains(p.Changes[0].Patch, "+print('mine')") || p.OutsideChanges != 0 || p.ScenarioPath != "scenarios/plant" {
-		t.Fatalf("changes = %+v", p.Changes)
 	}
 	if p.SuggestedTitle != "edit" || p.SuggestedBody != "- edit\n" {
 		t.Fatalf("suggestion = %q, %q", p.SuggestedTitle, p.SuggestedBody)
@@ -203,7 +198,7 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 		r.workBranch("alpha", "work")
 		local := r.commitEdit("alpha", "print('mine')\n")
 		p := r.preview()
-		if !errors.Is(p.Blocked, ErrHeadNotPublished) || p.Head.SHA != "" || p.Unpublished != 1 || p.UnpublishedCapped {
+		if !errors.Is(p.Blocked, ErrHeadNotPublished) || p.Head.SHA != "" {
 			t.Fatalf("preview of an unpushed branch = %+v", p)
 		}
 		st := r.status("alpha")
@@ -218,7 +213,7 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 		r := newPRFixture(t, "owner", "repo")
 		next := r.commitEdit("alpha", "print('again')\n")
 		p := r.preview()
-		if !errors.Is(p.Blocked, ErrHeadNotPublished) || p.Head.SHA != r.local || p.LocalHead != next || p.Unpublished != 1 {
+		if !errors.Is(p.Blocked, ErrHeadNotPublished) || p.Head.SHA != r.local {
 			t.Fatalf("preview with an unpushed commit = %+v", p)
 		}
 		// Neither the published head nor the local one can be proposed: one
@@ -239,7 +234,7 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 		r := newPRFixture(t, "owner", "repo")
 		writeFile(t, r.src("alpha", "files/draft.py"), "print('draft')\n")
 		p := r.preview()
-		if p.Blocked != nil || p.Uncommitted != 1 || len(p.Changes) != 1 {
+		if p.Blocked != nil || p.Files != 1 {
 			t.Fatalf("preview with uncommitted work = %+v", p)
 		}
 		res, err := r.create(request(p))
@@ -258,7 +253,7 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 		r.workBranch("alpha", "work")
 		r.push("alpha", seed)
 		p := r.preview()
-		if !errors.Is(p.Blocked, ErrNothingToPropose) || len(p.Changes) != 0 {
+		if !errors.Is(p.Blocked, ErrNothingToPropose) || p.Files != 0 {
 			t.Fatalf("preview of an empty proposal = %+v", p)
 		}
 		req := request(p)
@@ -520,7 +515,7 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 	})
 }
 
-func TestPullRequestPreviewShowsTheWholeProposal(t *testing.T) {
+func TestPullRequestPreviewCountsTheWholeProposal(t *testing.T) {
 	r := newRemoteFixture(t)
 	seed := r.seed()
 	r.importPlant("alpha")
@@ -538,36 +533,14 @@ func TestPullRequestPreviewShowsTheWholeProposal(t *testing.T) {
 		t.Fatalf("Pull: %v", err)
 	}
 	p := r.preview()
-	if p.Blocked != nil || len(p.Commits) != 3 || !p.ChangesComplete || p.PatchTruncated || len(p.Changes) != 4 || p.OutsideChanges != 2 {
+	// A rename counts as the file removed and the one added.
+	if p.Blocked != nil || p.Commits != 3 || p.Files != 5 {
 		t.Fatalf("preview = %+v", p)
 	}
-	byPath := map[string]Change{}
-	for _, c := range p.Changes {
-		byPath[c.Path] = c
-	}
-	if c := byPath["scenarios/plant/src/files/main.py"]; c.Kind != ChangeRenamed || c.FromPath != "scenarios/plant/src/files/run.py" {
-		t.Fatalf("rename = %+v", c)
-	}
-	if c := byPath["scenarios/plant/src/files/image.bin"]; c.Kind != ChangeAdded || c.Textual || c.Patch != "" {
-		t.Fatalf("binary file = %+v", c)
-	}
-	if c := byPath["docs/guide.md"]; c.Kind != ChangeAdded || !strings.Contains(c.Patch, "+outside") {
-		t.Fatalf("outside file = %+v", c)
-	}
-	if c := byPath["scenarios/other/src/scenario.yaml"]; c.Kind != ChangeDeleted {
-		t.Fatalf("removed scenario = %+v", c)
-	}
-	// Patches beyond the budget: every change still listed, nothing blocked.
-	r.cfg.GitHub.PullRequestDiffMaxBytes = 8
-	if p := r.preview(); !p.PatchTruncated || len(p.Changes) != 4 || p.Blocked != nil {
-		t.Fatalf("preview with truncated patches = %+v", p)
-	}
-	r.cfg.GitHub.PullRequestDiffMaxBytes = 1 << 20
-	// More files than the limit: shown as incomplete, never created from
-	// here, whoever asks.
+	// More files than the limit: never created from here, whoever asks.
 	r.cfg.GitHub.PullRequestMaxFiles = 2
 	p = r.preview()
-	if p.ChangesComplete || len(p.Changes) != 2 || p.OutsideChanges != 2 || !errors.Is(p.Blocked, ErrPreviewIncomplete) {
+	if p.Files != 5 || !errors.Is(p.Blocked, ErrPreviewIncomplete) {
 		t.Fatalf("preview over the file limit = %+v", p)
 	}
 	if _, err := r.create(request(p)); !errors.Is(err, ErrPreviewIncomplete) || r.gh.creates != 0 {

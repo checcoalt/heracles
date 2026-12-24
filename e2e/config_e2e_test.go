@@ -42,8 +42,9 @@ func TestStartupLeavesAnOlderHomeAlone(t *testing.T) {
 		t.Fatalf("GetConfig: %v", err)
 	}
 	cfg := got.Msg.GetConfig()
-	if roots := cfg.GetVcs().GetLocalRepositoryRoots(); len(roots) != 1 || roots[0] != filepath.Join(home, "repositories") || cfg.GetEditing().GetUnreachableAfter() == "" {
-		t.Fatalf("defaults = roots %v, unreachable_after %q", roots, cfg.GetEditing().GetUnreachableAfter())
+	roots, after := cfg.GetLists()["vcs.local_repository_roots"].GetItems(), cfg.GetValues()["editing.unreachable_after"]
+	if len(roots) != 1 || roots[0] != filepath.Join(home, "repositories") || after == "" {
+		t.Fatalf("defaults = roots %v, unreachable_after %q", roots, after)
 	}
 	repoDir, _ := localRepository(t, srv)
 	if _, err := srv.VersionControl.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "e2e-older-home"})); err != nil {

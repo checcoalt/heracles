@@ -6,7 +6,6 @@ export const CHANGE_KIND: Record<ChangeKind, { letter: string; word: string }> =
   modified: { letter: 'M', word: 'Modified' },
   added: { letter: 'A', word: 'Added' },
   deleted: { letter: 'D', word: 'Deleted' },
-  renamed: { letter: 'R', word: 'Renamed' },
 };
 
 /** Where a branch lives, as the branch menu says it. */

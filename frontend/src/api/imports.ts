@@ -16,7 +16,8 @@ export const importsApi: ImportCalls = {
   archiveLimit: () =>
     call(
       async () =>
-        Number((await controlClient.getConfig({})).running?.management?.importMaxBytes) || undefined,
+        Number((await controlClient.getConfig({})).running?.values['management.import_max_bytes']) ||
+        undefined,
     ),
   importArchive: (file, id, progress, signal) =>
     uploadFile({ case: 'scenarioImport', value: { scenarioId: id } }, file, progress, signal),

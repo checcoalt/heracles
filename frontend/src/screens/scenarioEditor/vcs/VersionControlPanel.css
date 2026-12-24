@@ -155,11 +155,6 @@
   min-width: 0;
 }
 
-.sc-vcs__from-path {
-  color: var(--text-secondary);
-  font-size: var(--type-caption-size);
-}
-
 .sc-vcs__summary {
   flex: none;
   margin-left: auto;
@@ -187,10 +182,6 @@
 
 .sc-vcs__kind--deleted {
   color: var(--danger-fg);
-}
-
-.sc-vcs__kind--renamed {
-  color: var(--accent-fg);
 }
 
 .sc-vcs__commit {

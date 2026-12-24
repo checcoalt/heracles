@@ -155,7 +155,7 @@ type Control interface {
 	// map and table entries named by removals, validates the result and saves
 	// it to config.toml. The running process keeps its boot configuration;
 	// the returned one applies at the next restart.
-	PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) (ResolvedConfig, error)
+	PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) error
 }
 
 // Progress is the event stream of a build, a deploy or a destroy, and how
@@ -190,9 +190,6 @@ func (p Progress) Err() error {
 
 // Summary aliases session.Summary.
 type Summary = session.Summary
-
-// RuntimeCount aliases session.RuntimeCount.
-type RuntimeCount = session.RuntimeCount
 
 // SnapshotInfo aliases session.SnapshotInfo.
 type SnapshotInfo = session.SnapshotInfo

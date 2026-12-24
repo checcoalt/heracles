@@ -49,7 +49,7 @@ import { NoMatches } from '../../features/lists/NoMatches';
 import { LoadFailed } from '../../features/loading/LoadFailed';
 
 export interface SettingsPageProps {
-  /** GetConfig, flattened. */
+  /** GetConfig. */
   load: () => Promise<ConfigSnapshot>;
   /** PutConfig; resolves with the new snapshot, rejects with ConfigRejectedError when refused. */
   save: (update: ConfigUpdate) => Promise<ConfigSnapshot>;

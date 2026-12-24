@@ -479,8 +479,6 @@ enum ChangeKind {
   CHANGE_KIND_ADDED = 1;
   CHANGE_KIND_DELETED = 2;
   CHANGE_KIND_MODIFIED = 3;
-  // A path moved, possibly with edits; Change.from_path is the old path.
-  CHANGE_KIND_RENAMED = 4;
 }
 
 // FileMode is a tree entry's Git mode.
@@ -506,11 +504,8 @@ message Change {
   // path; false for binary content, a file over vcs.diff_max_file_bytes,
   // or once the patch budget ran out.
   bool textual = 7;
-  // from_path is a rename's old path.
-  string from_path = 8;
-  // patch is this path's unified diff; set only by a pull request preview
-  // and by DiffFile.
-  string patch = 9;
+  // patch is this path's unified diff; set only by DiffFile.
+  string patch = 8;
 }
 
 // ListBranchesRequest names the scenario.
@@ -746,23 +741,10 @@ message PushPreview {
   // exist there yet; local_head the commit that would be published.
   string remote_head = 3;
   string local_head = 4;
-  // commits are the local commits the remote lacks, newest first.
-  repeated Commit commits = 5;
-  bool commits_capped = 6;
-  // outside_changes are the paths, relative to the repository root, that
-  // those commits change outside the scenario's directory; none for a
-  // scenario at the repository root.
-  repeated Change outside_changes = 7;
-  bool outside_capped = 8;
   // blocked is why the push cannot go ahead (UNSPECIFIED when it can):
   // NOTHING_TO_PUSH, REMOTE_AHEAD, REMOTE_CHANGED, DIVERGED.
-  VersionControlReason blocked = 9;
-  string blocked_message = 10;
-  // changes are every path, relative to the repository root, that those
-  // commits change (outside_changes among them), capped by
-  // vcs.history_page_size.
-  repeated Change changes = 11;
-  bool changes_capped = 12;
+  VersionControlReason blocked = 5;
+  string blocked_message = 6;
 }
 
 // PushRequest confirms a push with what the preview showed.
@@ -1030,37 +1012,20 @@ message GitHubPullRequestPreview {
   string account = 1;
   GitHubPullRequestSide head = 2;
   GitHubPullRequestSide base = 3;
-  string local_head = 4;
-  // unpublished counts the local commits the publication lacks (capped).
-  int32 unpublished = 5;
-  bool unpublished_capped = 6;
-  string merge_base = 7;
-  bool multiple_merge_bases = 8;
-  repeated Commit commits = 9;
-  bool commits_capped = 10;
-  // changes are the whole proposal's changed paths across the repository,
-  // each with its patch when textual; changes_complete is false when
-  // github.pull_request_max_files cut the list.
-  repeated Change changes = 11;
-  bool changes_complete = 12;
-  bool patch_truncated = 13;
-  // scenario_path is the scenario's directory in the repository, for an
-  // optional filter; outside_changes counts the changes outside it.
-  string scenario_path = 14;
-  int32 outside_changes = 15;
-  // uncommitted counts the saved changes not committed: never proposed.
-  int32 uncommitted = 16;
-  // open is the pair's open pull request, unset when none. others and
-  // list_truncated are not set: only the open one is listed.
-  GitHubPullRequest open = 17;
+  // commits and files count what the pull request would propose; commits
+  // stops at vcs.history_page_size.
+  int32 commits = 4;
+  int32 files = 5;
+  // open is the pair's open pull request, unset when none.
+  GitHubPullRequest open = 6;
   // blocked is why a new pull request cannot be created from here,
   // UNSPECIFIED when it can.
-  VersionControlReason blocked = 20;
-  string blocked_message = 21;
-  string suggested_title = 22;
-  string suggested_body = 23;
+  VersionControlReason blocked = 7;
+  string blocked_message = 8;
+  string suggested_title = 9;
+  string suggested_body = 10;
   // binding_state is the binding the preview read, to confirm with.
-  string binding_state = 24;
+  string binding_state = 11;
 }
 
 // CreateGitHubPullRequestRequest confirms a creation with what the

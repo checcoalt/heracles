@@ -18,10 +18,6 @@ func sampleStats() *container.StatsResponse {
 	s.PreCPUStats.SystemUsage = 6000
 	s.MemoryStats.Usage = 256
 	s.MemoryStats.Limit = 512
-	s.Networks = map[string]container.NetworkStats{
-		"eth0": {RxBytes: 100, TxBytes: 40},
-		"eth1": {RxBytes: 5, TxBytes: 2},
-	}
 	return s
 }
 
@@ -63,14 +59,6 @@ func TestCPUPercentFallsBackToOneCPU(t *testing.T) {
 	}
 }
 
-// TestNetTotals checks byte counters are summed across interfaces.
-func TestNetTotals(t *testing.T) {
-	rx, tx := netTotals(sampleStats())
-	if rx != 105 || tx != 42 {
-		t.Errorf("netTotals = %d/%d, want 105/42", rx, tx)
-	}
-}
-
 // TestUptimeSeconds checks unset, malformed and future start times give 0.
 func TestUptimeSeconds(t *testing.T) {
 	now := time.Date(2026, 6, 27, 12, 0, 30, 0, time.UTC)
@@ -105,7 +93,7 @@ func TestMetricsFrom(t *testing.T) {
 	if m.CPUPercent != 50 || m.MemBytes != 256 || m.MemLimitBytes != 512 {
 		t.Errorf("metrics cpu/mem wrong: %+v", m)
 	}
-	if m.NetRxBytes != 105 || m.NetTxBytes != 42 || m.UptimeSeconds != 10 {
+	if m.UptimeSeconds != 10 {
 		t.Errorf("metrics net/uptime wrong: %+v", m)
 	}
 }

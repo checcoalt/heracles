@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/config"
 	domainvcs "heracles/backend/domain/vcs"
 )
 
@@ -93,23 +92,5 @@ func TestBranchOriginValid(t *testing.T) {
 		if origin.Valid() != want {
 			t.Errorf("BranchOrigin(%d).Valid() = %v, want %v", origin, !want, want)
 		}
-	}
-}
-
-// TestProposalDiffOptions checks the configured bounds and that rename
-// detection needs both rename settings.
-func TestProposalDiffOptions(t *testing.T) {
-	cfg := &config.AppConfig{
-		VCS:    config.VCS{DiffMaxFileBytes: 1 << 20},
-		GitHub: config.GitHub{PullRequestDiffMaxBytes: 1 << 16, PullRequestRenameSimilarity: 60, PullRequestRenameLimit: 500},
-	}
-	s := &Service{cfg: cfg}
-	opts := s.proposalDiffOptions()
-	if !opts.DetectRenames || opts.RenameScore != 60 || opts.RenameLimit != 500 || opts.MaxPatchBytes != cfg.GitHub.PullRequestDiffMaxBytes || opts.MaxFileBytes != cfg.VCS.DiffMaxFileBytes {
-		t.Fatalf("options = %+v", opts)
-	}
-	cfg.GitHub.PullRequestRenameLimit = 0
-	if opts := s.proposalDiffOptions(); opts.DetectRenames || opts.RenameLimit != 0 {
-		t.Fatalf("options without a rename limit = %+v", opts)
 	}
 }

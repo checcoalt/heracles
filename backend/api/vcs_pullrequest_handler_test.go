@@ -85,15 +85,9 @@ func TestPullRequestPreviewAndResultsOverTheWire(t *testing.T) {
 	open := &vcs.PullRequestInfo{Number: 3, Draft: true, Title: "Open", URL: "https://github.com/owner/repo/pull/3", Author: "me", HeadSHA: "h", BaseSHA: "b", CreatedAt: when}
 	fake := &fakeVersionControl{prPreview: vcs.PullRequestPreview{
 		Account: "me", BindingState: "tok",
-		Head:      vcs.PullRequestSide{Repository: fork, Branch: "work", SHA: "h"},
-		Base:      vcs.PullRequestSide{Repository: repo, Branch: "trunk", SHA: "b"},
-		LocalHead: "l", Unpublished: 2, UnpublishedCapped: true, MergeBase: "m", MultipleMergeBases: true,
-		Commits: []vcs.CommitInfo{commit}, CommitsCapped: true,
-		Changes: []vcs.Change{
-			{Path: "scenarios/plant/src/b.py", FromPath: "scenarios/plant/src/a.py", Kind: vcs.ChangeRenamed, Textual: true, Patch: "@@ -1 +1 @@\n"},
-			{Path: "docs/x.bin", Kind: vcs.ChangeAdded},
-		},
-		ChangesComplete: false, PatchTruncated: true, ScenarioPath: "scenarios/plant", OutsideChanges: 1, Uncommitted: 5,
+		Head:    vcs.PullRequestSide{Repository: fork, Branch: "work", SHA: "h"},
+		Base:    vcs.PullRequestSide{Repository: repo, Branch: "trunk", SHA: "b"},
+		Commits: 2, Files: 3,
 		Open:           open,
 		Blocked:        fmt.Errorf("%w: too many files", vcs.ErrPreviewIncomplete),
 		SuggestedTitle: "Title", SuggestedBody: "- m\n",
@@ -105,15 +99,9 @@ func TestPullRequestPreviewAndResultsOverTheWire(t *testing.T) {
 	}
 	p := got.Msg
 	if p.GetAccount() != "me" || p.GetBindingState() != "tok" || p.GetHead().GetRepository().GetId() != 200 || p.GetHead().GetBranch() != "work" || p.GetHead().GetSha() != "h" ||
-		p.GetBase().GetRepository().GetOwner() != "owner" || p.GetBase().GetBranch() != "trunk" || p.GetLocalHead() != "l" || p.GetUnpublished() != 2 || !p.GetUnpublishedCapped() ||
-		p.GetMergeBase() != "m" || !p.GetMultipleMergeBases() || len(p.GetCommits()) != 1 || !p.GetCommitsCapped() || p.GetChangesComplete() || !p.GetPatchTruncated() ||
-		p.GetScenarioPath() != "scenarios/plant" || p.GetOutsideChanges() != 1 || p.GetUncommitted() != 5 ||
+		p.GetBase().GetRepository().GetOwner() != "owner" || p.GetBase().GetBranch() != "trunk" || p.GetCommits() != 2 || p.GetFiles() != 3 ||
 		p.GetSuggestedTitle() != "Title" || p.GetSuggestedBody() != "- m\n" {
 		t.Fatalf("preview = %+v", p)
-	}
-	if c := p.GetChanges(); len(c) != 2 || c[0].GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_RENAMED || c[0].GetFromPath() != "scenarios/plant/src/a.py" ||
-		c[0].GetPatch() != "@@ -1 +1 @@\n" || c[1].GetTextual() || c[1].GetPatch() != "" {
-		t.Fatalf("changes = %+v", c)
 	}
 	if o := p.GetOpen(); o.GetNumber() != 3 || o.GetState() != heraclesv1.GitHubPullRequestState_GIT_HUB_PULL_REQUEST_STATE_OPEN || !o.GetDraft() ||
 		o.GetUrl() != "https://github.com/owner/repo/pull/3" || o.GetAuthor() != "me" || o.GetHeadSha() != "h" || o.GetBaseSha() != "b" || !o.GetCreatedAt().AsTime().Equal(when) {
@@ -121,12 +109,6 @@ func TestPullRequestPreviewAndResultsOverTheWire(t *testing.T) {
 	}
 	if p.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE || !strings.Contains(p.GetBlockedMessage(), "too many files") {
 		t.Fatalf("blocked = %v %q", p.GetBlocked(), p.GetBlockedMessage())
-	}
-	// Patches travel with a pull request preview only.
-	fake.status = vcs.Status{Revision: "r1", Linked: true, Binding: binding, Base: commit, Current: commit, Changes: fake.prPreview.Changes}
-	st, err := client.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: "plant"}))
-	if err != nil || st.Msg.GetChanges()[0].GetPatch() != "" || st.Msg.GetChanges()[0].GetFromPath() != "scenarios/plant/src/a.py" {
-		t.Fatalf("status changes = %+v, %v", st.Msg.GetChanges(), err)
 	}
 	// An unblocked preview without an open pull request.
 	fake.prPreview = vcs.PullRequestPreview{Head: vcs.PullRequestSide{Repository: repo}, Base: vcs.PullRequestSide{Repository: repo}}

@@ -52,10 +52,10 @@ func TestStatus(t *testing.T) {
 // TestMetrics checks a node's container stats come back under its name, and
 // that a stats failure and an unknown node are errors.
 func TestMetrics(t *testing.T) {
-	dep := &recordingDeployer{stats: docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, NetRxBytes: 7, NetTxBytes: 9, UptimeSeconds: 42}}
+	dep := &recordingDeployer{stats: docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, UptimeSeconds: 42}}
 	s, _ := deployedSession(t, dep, &recordingLinker{})
 	got, err := s.Metrics(t.Context(), "plc1")
-	want := NodeMetrics{Node: "plc1", CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, NetRxBytes: 7, NetTxBytes: 9, UptimeSeconds: 42}
+	want := NodeMetrics{Node: "plc1", CPUPercent: 12.5, MemBytes: 1 << 20, MemLimitBytes: 1 << 30, UptimeSeconds: 42}
 	if err != nil || got != want {
 		t.Fatalf("Metrics = %+v, %v; want %+v", got, err, want)
 	}
@@ -81,8 +81,7 @@ func TestSignalDiagnostics(t *testing.T) {
 }
 
 // TestSummarize checks the listing entry counts every kind of element, ranks
-// the runtimes and the node types most numerous first with ties by name,
-// gives each type its first node's category, and carries the display
+// the node types most numerous first with ties by name, gives each type its first node's category, and carries the display
 // metadata through.
 func TestSummarize(t *testing.T) {
 	sc := &schema.Scenario{
@@ -101,9 +100,8 @@ func TestSummarize(t *testing.T) {
 		Icon:        "Gauge",
 	}
 	want := Summary{
-		ID: "demo", NodeCount: 5, LinkCount: 1, SignalCount: 2,
+		ID: "demo", NodeCount: 5, LinkCount: 1,
 		Name: "Demo", Description: "A demo scenario.", Icon: "Gauge",
-		RuntimeCounts: []RuntimeCount{{Runtime: "image", Count: 2}, {Runtime: "plant", Count: 2}, {Runtime: "controller", Count: 1}},
 		NodeTypes: []NodeTypeCount{
 			{Type: "plant", Category: "field", Count: 2},
 			{Type: "kali", Category: "attack", Count: 1},
@@ -114,7 +112,7 @@ func TestSummarize(t *testing.T) {
 	if got := Summarize("demo", sc); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Summarize = %+v, want %+v", got, want)
 	}
-	if got := Summarize("bare", &schema.Scenario{}); got.NodeCount != 0 || len(got.RuntimeCounts) != 0 || len(got.NodeTypes) != 0 {
+	if got := Summarize("bare", &schema.Scenario{}); got.NodeCount != 0 || len(got.NodeTypes) != 0 {
 		t.Fatalf("Summarize of an empty scenario = %+v", got)
 	}
 }

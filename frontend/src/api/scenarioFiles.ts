@@ -148,7 +148,7 @@ export function scenarioFilesApi(
     limit: () =>
       (limit ??= control
         .getConfig({})
-        .then((r) => Number(r.running?.management?.maxFileBytes ?? 0) || undefined)
+        .then((r) => Number(r.running?.values['management.max_file_bytes']) || undefined)
         .catch(() => undefined)),
     read: (path) =>
       call(async () => {

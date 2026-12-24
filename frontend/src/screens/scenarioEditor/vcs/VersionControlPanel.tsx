@@ -325,7 +325,6 @@ export function VersionControlPanel({
                     <span className="hs-visually-hidden">{CHANGE_KIND[c.kind].word}: </span>
                     <span className="sc-vcs__change-path">
                       <span className="sc-vcs__path">{c.path}</span>
-                      {c.fromPath && <span className="sc-vcs__from-path">from {c.fromPath}</span>}
                     </span>
                     <span className="sc-vcs__summary">{c.summary}</span>
                   </li>

@@ -406,7 +406,6 @@ var changeKindToProto = map[vcs.ChangeKind]heraclesv1.ChangeKind{
 	vcs.ChangeAdded:    heraclesv1.ChangeKind_CHANGE_KIND_ADDED,
 	vcs.ChangeDeleted:  heraclesv1.ChangeKind_CHANGE_KIND_DELETED,
 	vcs.ChangeModified: heraclesv1.ChangeKind_CHANGE_KIND_MODIFIED,
-	vcs.ChangeRenamed:  heraclesv1.ChangeKind_CHANGE_KIND_RENAMED,
 }
 
 // fileModeToProto maps tree entry modes; the zero mode (an absent side)
@@ -425,7 +424,6 @@ func toProtoChanges(changes []vcs.Change) []*heraclesv1.Change {
 	for i, c := range changes {
 		out[i] = &heraclesv1.Change{
 			Path:     c.Path,
-			FromPath: c.FromPath,
 			Kind:     changeKindToProto[c.Kind],
 			FromMode: fileModeToProto[c.FromMode],
 			ToMode:   fileModeToProto[c.ToMode],

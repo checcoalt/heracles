@@ -68,9 +68,6 @@ describe('changeFromWire', () => {
     });
     expect(changeFromWire(c).summary).toBe('+4 B');
     expect(changeFromWire(create(ChangeSchema, { path: 'n', kind: ChangeKind.ADDED })).summary).toBe('new');
-    expect(
-      changeFromWire(create(ChangeSchema, { path: 'b', kind: ChangeKind.RENAMED, fromPath: 'a' })),
-    ).toEqual({ path: 'b', kind: 'renamed', fromPath: 'a', summary: 'renamed' });
   });
 
   it('shows a kind it does not know as modified', () => {
@@ -220,8 +217,8 @@ describe('pullRequestFromWire', () => {
         account: 'octo',
         head: { repository: { owner: 'me', name: 'labs' }, branch: 'tune', sha: 'hs' },
         base: { repository: { owner: 'octo', name: 'labs' }, branch: 'main', sha: 'bs' },
-        commits: [{ hash: 'a' }, { hash: 'b' }],
-        changes: [{ path: 'x' }],
+        commits: 2,
+        files: 1,
         open: { number: 4, url: 'https://github.com/octo/labs/pull/4', title: 'Earlier' },
         suggestedTitle: 'Tune',
         suggestedBody: 'Body',

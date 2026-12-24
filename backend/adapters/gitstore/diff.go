@@ -25,9 +25,6 @@ const (
 	ChangeDeleted
 	// ChangeModified is a path whose content or mode differs.
 	ChangeModified
-	// ChangeRenamed is a path moved, possibly with edits, as rename
-	// detection paired a deletion with an addition.
-	ChangeRenamed
 )
 
 // String names the kind the way a change summary shows it.
@@ -39,8 +36,6 @@ func (k ChangeKind) String() string {
 		return "deleted"
 	case ChangeModified:
 		return "modified"
-	case ChangeRenamed:
-		return "renamed"
 	default:
 		return "unknown"
 	}
@@ -48,11 +43,8 @@ func (k ChangeKind) String() string {
 
 // Change is one path's difference between two trees.
 type Change struct {
-	// Path is slash-separated, relative to the compared prefix; for a
-	// rename, the new path.
+	// Path is slash-separated, relative to the compared prefix.
 	Path string
-	// FromPath is a rename's old path; empty otherwise.
-	FromPath string
 	// Kind classifies the change.
 	Kind ChangeKind
 	// FromMode and ToMode are zero on the side the path is absent from.
@@ -80,12 +72,6 @@ type DiffOptions struct {
 	MaxPatchBytes int64
 	// MaxFileBytes is the largest blob that gets a textual diff.
 	MaxFileBytes int64
-	// DetectRenames pairs deletions with similar additions, as git does.
-	DetectRenames bool
-	// RenameScore is the minimum similarity, in percent, of a rename.
-	RenameScore uint
-	// RenameLimit bounds the files compared; zero disables rename detection.
-	RenameLimit uint
 }
 
 // Diff is the outcome of DiffTrees.
@@ -100,8 +86,7 @@ type Diff struct {
 }
 
 // DiffTrees compares the subtrees at prefix of two root trees ("" for an
-// empty tree) and renders a bounded unified diff; renames are detected only
-// when opts asks for it. ctx cancels rename detection.
+// empty tree) and renders a bounded unified diff.
 func (s *Store) DiffTrees(ctx context.Context, fromTree, toTree, prefix string, opts DiffOptions) (Diff, error) {
 	from, err := s.rootSubtree(fromTree, prefix)
 	if err != nil {
@@ -111,7 +96,7 @@ func (s *Store) DiffTrees(ctx context.Context, fromTree, toTree, prefix string, 
 	if err != nil {
 		return Diff{}, err
 	}
-	changes, err := object.DiffTreeWithOptions(ctx, from, to, treeDiffOptions(opts))
+	changes, err := object.DiffTreeContext(ctx, from, to)
 	// go-git reports cancellation with its own error; callers match ctx's
 	if cerr := ctx.Err(); cerr != nil {
 		return Diff{}, fmt.Errorf("diff trees: %w", cerr)
@@ -161,14 +146,6 @@ func (s *Store) summarize(changes object.Changes, opts DiffOptions) (Diff, error
 	return out, nil
 }
 
-// treeDiffOptions maps opts onto go-git's, renames only when asked and bounded.
-func treeDiffOptions(opts DiffOptions) *object.DiffTreeOptions {
-	if opts.DetectRenames && opts.RenameLimit > 0 {
-		return &object.DiffTreeOptions{DetectRenames: true, RenameScore: opts.RenameScore, RenameLimit: opts.RenameLimit}
-	}
-	return &object.DiffTreeOptions{}
-}
-
 // rootSubtree returns the tree at prefix of root tree hash, nil for an
 // empty root or an absent prefix.
 func (s *Store) rootSubtree(hash, prefix string) (*object.Tree, error) {
@@ -182,8 +159,7 @@ func (s *Store) rootSubtree(hash, prefix string) (*object.Tree, error) {
 	return subtreeOf(root, prefix)
 }
 
-// changeName is the path a change is sorted and reported under: the new
-// path when there is one, so a rename sorts where it now lives.
+// changeName is the path a change is sorted and reported under.
 func changeName(ch *object.Change) string {
 	if ch.To.Name != "" {
 		return ch.To.Name
@@ -203,8 +179,6 @@ func (s *Store) describeChange(ch *object.Change) (Change, error) {
 		c.Kind = ChangeAdded
 	case action == merkletrie.Delete:
 		c.Kind = ChangeDeleted
-	case ch.From.Name != ch.To.Name:
-		c.Kind, c.FromPath = ChangeRenamed, ch.From.Name
 	default:
 		c.Kind = ChangeModified
 	}

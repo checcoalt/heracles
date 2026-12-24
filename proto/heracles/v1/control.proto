@@ -403,11 +403,8 @@ message NodeMetrics {
   // mem_bytes is current memory usage; mem_limit_bytes is its limit.
   uint64 mem_bytes = 3;
   uint64 mem_limit_bytes = 4;
-  // net_rx_bytes and net_tx_bytes are cumulative received/transmitted bytes.
-  uint64 net_rx_bytes = 5;
-  uint64 net_tx_bytes = 6;
   // uptime_seconds is how long the container has been running.
-  int64 uptime_seconds = 7;
+  int64 uptime_seconds = 5;
 }
 
 // SignalDiagnosticsRequest names the signal to sample in a running scenario.
@@ -477,54 +474,48 @@ message Summary {
   int32 node_count = 2;
   // link_count is how many network cables it declares.
   int32 link_count = 3;
-  // signal_count is how many analog signals it declares.
-  int32 signal_count = 4;
   // name is the scenario's human-readable display name; empty means the
   // author omitted it and a client should fall back to id.
-  string name = 5;
+  string name = 4;
   // description is the scenario's human-readable summary; empty means the
   // author omitted it.
-  string description = 6;
+  string description = 5;
   // icon is the icon id the client renders for the scenario (a Lucide name, or
   // "si:" and a brand slug); empty means the client should fall back to its
   // default icon.
-  string icon = 7;
-  // runtime_counts breaks node_count down by the nodes' runtime kind, one
-  // entry per kind present in the scenario, ordered most-numerous first
-  // (ties alphabetical by runtime).
-  repeated RuntimeCount runtime_counts = 8;
+  string icon = 6;
   // revision is the source revision the summary was read at: the revision a
   // client passes to ManagementService.Delete or UpdateMetadata for it.
-  string revision = 9;
+  string revision = 7;
   // github_repository is the GitHub repository the scenario was imported from
   // or linked to (its base repository); unset for a scenario with no GitHub
   // remote, or whose binding cannot be read (its version-control status says
   // why).
-  RemoteRepository github_repository = 10;
+  RemoteRepository github_repository = 8;
   // node_types breaks node_count down by the library node type each node
   // comes from, one entry per type present in the scenario, ordered
   // most-numerous first (ties alphabetical by type id). Computed at each
   // listing, never stored.
-  repeated NodeTypeCount node_types = 11;
+  repeated NodeTypeCount node_types = 9;
   // phase is the scenario's lifecycle stage, in StatusResponse.phase's
   // vocabulary (starting, running, pausing, paused, stopping, stopped,
   // failed) and read from the same session. A scenario with no session is
   // "stopped", or "failed" while its last deploy is recorded as failed: that
   // record is kept on disk, so it survives a backend restart, and it goes
   // when a new build or deploy of the scenario starts.
-  string phase = 12;
+  string phase = 10;
   // updated_at is when the scenario's sources last changed: the newest
   // modification time among the files of its source tree. Unset when the
   // scenario has no source file to date it by.
-  google.protobuf.Timestamp updated_at = 13;
+  google.protobuf.Timestamp updated_at = 11;
   // failure is why phase is "failed", in one line short enough for a list
   // row: the message the session failed with, or the reason recorded for the
   // last failed deploy. Empty in any other phase.
-  string failure = 14;
+  string failure = 12;
   // load_error is why the scenario could not be read (a deleted node type, a
   // malformed file), in one line; empty for one that loads. The fields its
   // descriptor fills are then empty, and it can only be deleted.
-  string load_error = 15;
+  string load_error = 13;
 }
 
 // NodeTypeCount is how many nodes of one library node type a scenario
@@ -538,15 +529,6 @@ message NodeTypeCount {
   string category = 2;
   // count is how many of the scenario's nodes come from that type.
   int32 count = 3;
-}
-
-// RuntimeCount is how many nodes of one runtime kind a scenario declares.
-message RuntimeCount {
-  // runtime is the runtime's scenario.yaml name ("image", "plant",
-  // "controller", "network", "vm", "openplc", "hardware", "proxy", "dns").
-  string runtime = 1;
-  // count is how many of the scenario's nodes declare that runtime.
-  int32 count = 2;
 }
 
 // StatusResponse wraps a scenario's snapshot. Mirrors orchestration.Status.
@@ -715,8 +697,6 @@ message DockerVolumeInfo {
   // home_id is the home id of the Heracles instance that created the
   // volume (its heracles.home label); empty for a volume without that label.
   string home_id = 7;
-  // this_home reports whether home_id is the answering instance's own.
-  bool this_home = 8;
 }
 
 // DockerNetworkInfo describes one network on the host Docker daemon.
@@ -738,8 +718,6 @@ message DockerNetworkInfo {
   // network (its heracles.home label); empty for a network without that
   // label.
   string home_id = 8;
-  // this_home reports whether home_id is the answering instance's own.
-  bool this_home = 9;
 }
 
 // DockerBuildCacheInfo sums up the host's build cache.
@@ -771,8 +749,6 @@ message DockerContainerInfo {
   // container (its heracles.home label); empty for a container without that
   // label. Instances of other homes share the daemon: their containers are theirs to sweep.
   string home_id = 11;
-  // this_home reports whether home_id is the answering instance's own.
-  bool this_home = 12;
 }
 
 // DockerImageInfo describes one Docker image on the host.
@@ -1027,13 +1003,26 @@ message GetConfigResponse {
   AppConfig config = 1;
   // running is the configuration the running process uses, fixed at boot.
   AppConfig running = 2;
+  // build_args are the build arguments the Dockerfile of each framework image
+  // declares, for the images the saved configuration builds. PutConfig sets an
+  // override with an update at "deployment.build_args.<image>.<ARG>" and
+  // clears it with a removal of the same path.
+  repeated FrameworkImageBuildArgs build_args = 3;
+}
+
+// AppConfig is every key of config.toml under its dotted path, spelled as
+// PutConfigRequest takes it back, the keys left at their default included.
+message AppConfig {
+  // values holds the scalars as text, and each entry of a map under its key.
+  map<string, string> values = 1;
+  map<string, ConfigList> lists = 2;
 }
 
 // PutConfigRequest edits the backend's configuration. updates maps a dotted
 // config path of a scalar leaf -- the same spelling as config.toml itself,
 // e.g. "logging.level" or "deployment.stop_timeout" -- to its new value as a
 // string (a TOML duration like "5s" for a duration field, "true"/"false" for
-// a bool). list_updates maps the path of a list field (strings or durations)
+// a bool). list_updates maps the path of a list field
 // to its new entries, each one whole. A path may appear in only one of the
 // two maps. A map entry is addressed by its key ("hardware.ports.uplink-a");
 // setting a missing entry adds it. removals lists map entries to delete
@@ -1045,353 +1034,27 @@ message PutConfigRequest {
   repeated string removals = 3;
 }
 
-// ConfigList is the new value of one list field of a PutConfigRequest.
+// ConfigList is the value of one list field.
 message ConfigList {
   repeated string items = 1;
 }
 
-// PutConfigResponse is what a PutConfig call actually produced.
-message PutConfigResponse {
-  // config is the backend's saved configuration after applying the edit --
-  // the same value GetConfig would now return. It is not necessarily what
-  // the running backend is doing: every value is baked in at boot, so this
-  // reflects config.toml's new content, which takes effect on the next
-  // restart.
-  AppConfig config = 1;
-}
-
-// AppConfig mirrors backend/config.AppConfig: config.toml, one message per
-// section.
-message AppConfig {
-  PathsConfig paths = 1;
-  OrchestrationConfig orchestration = 2;
-  ApiConfig api = 3;
-  DeploymentConfig deployment = 4;
-  WirelessConfig wireless = 5;
-  ManagementConfig management = 6;
-  ShellConfig shell = 7;
-  DiagnosticsConfig diagnostics = 8;
-  HardwareConfig hardware = 9;
-  LoggingConfig logging = 10;
-  DisplayConfig display = 13;
-  HostUsageConfig host_usage = 14;
-  SignalConfig signal = 16;
-  CanConfig can = 17;
-  EthernetConfig ethernet = 18;
-  VcsConfig vcs = 19;
-  EditingConfig editing = 20;
-  GithubConfig github = 21;
-  ObserverConfig observer = 22;
-}
-
-// PathsConfig is config.toml's [paths] section: the directories the backend
-// reads and writes.
-message PathsConfig {
-  string scenarios_dir = 1;
-  string node_types_dir = 2;
-  string protocol_types_dir = 3;
-  string vm_dir = 4;
-  string frontend_dist_dir = 5;
-  string custom_node_types_dir = 6;
-  string tutorials_dir = 7;
-}
-
-// OrchestrationConfig is config.toml's [orchestration] section: event
-// buffering and lifecycle timeouts.
-message OrchestrationConfig {
-  int32 event_buffer_size = 1;
-  string teardown_timeout = 2;
-  string evidence_timeout = 3;
-  string source_lock_warn_after = 4;
-}
-
-// ApiConfig is config.toml's [api] section: the control plane's listener,
-// the browser origins it trusts and its timeouts.
-message ApiConfig {
-  // address is the host:port the control plane listens on.
-  string address = 1;
-  string read_header_timeout = 2;
-  string shutdown_timeout = 3;
-  // cors_origin is the single browser origin allowed to call the API
-  // cross-origin; empty disables CORS.
-  string cors_origin = 4;
-  // allowed_origins are the exact browser origins the provenance policy
-  // accepts while the GitHub integration is active.
-  repeated string allowed_origins = 5;
-  string idle_timeout = 6;
-}
-
-// DeploymentConfig is config.toml's [deployment] section: runtime images,
-// container timeouts and node defaults.
-message DeploymentConfig {
-  string runner_image = 1;
-  string runner_context = 2;
-  string qemu_image = 3;
-  string qemu_context = 4;
-  string openplc_image = 5;
-  string stop_timeout = 6;
-  string readiness_timeout = 7;
-  string readiness_interval = 8;
-  int32 failure_log_lines = 9;
-  // frr_image is the base image of every routing network node: FRR compiled
-  // without POSIX capabilities.
-  string frr_image = 10;
-  string frr_context = 11;
-  // openplc_context is the build context of openplc_image, the OpenPLC
-  // runtime image with the Heracles bridge; openplc_dockerfile is its
-  // Dockerfile inside that context, empty for the context's own.
-  string openplc_context = 12;
-  string openplc_dockerfile = 13;
-  // openplc_step is how often an openplc node's bridge syncs the field bus,
-  // unless the node sets its own step.
-  string openplc_step = 14;
-  // openplc_compile_timeout bounds one compile of an OpenPLC Editor project.
-  string openplc_compile_timeout = 15;
-  int64 openplc_project_max_bytes = 16;
-  string cleanup_timeout = 17;
-  string network_attach_timeout = 18;
-  string network_attach_interval = 19;
-  bool pull_always = 20;
-  // opcua_key_bits is the RSA modulus, in bits, of the scenario PKI behind
-  // secured OPC UA bindings (its CA and every node's certificate).
-  int32 opcua_key_bits = 21;
-  // opcua_certificate_validity is how long a certificate the scenario PKI
-  // issues stays valid.
-  string opcua_certificate_validity = 22;
-  // bind_mount_allowlist are the host path prefixes an authored bind mount
-  // may target; empty denies every authored bind mount.
-  repeated string bind_mount_allowlist = 23;
-  // default_pids_limit is the process ceiling of a node that sets none.
-  int64 default_pids_limit = 24;
-  // dns_blackhole is the address a node without internet egress gets as
-  // its DNS upstream; empty when unset.
-  string dns_blackhole = 25;
-  // published_port_address is the host address a node's published ports
-  // bind; empty when unset.
-  string published_port_address = 26;
-  // build_args are the build arguments of each framework image Heracles
-  // builds ([deployment.build_args.<image>]), resolved against the image's
-  // Dockerfile. PutConfig sets an override with an update at
-  // "deployment.build_args.<image>.<ARG>" and clears it with a removal of
-  // the same path.
-  repeated FrameworkImageBuildArgs build_args = 27;
-}
+// PutConfigResponse confirms that the edit was saved.
+message PutConfigResponse {}
 
 // FrameworkImageBuildArgs is one framework image's build arguments.
 message FrameworkImageBuildArgs {
   // image is the image's table: "frr", "openplc", "runner" or "qemu".
   string image = 1;
-  // args are the ARGs the image's Dockerfile declares, in its order, then
-  // any override naming none of them.
+  // args are the ARGs the image's Dockerfile declares, in its order.
   repeated BuildArg args = 2;
   // error says why the Dockerfile could not be read; args is then empty.
   string error = 3;
 }
 
-// BuildArg is one build argument of a framework image.
+// BuildArg is one build argument a framework image's Dockerfile declares.
 message BuildArg {
   string name = 1;
-  // value is what the image is built with: the override when set, else the
-  // Dockerfile's default.
-  string value = 2;
-  // default_value is the Dockerfile's default; has_default is false when
-  // the ARG sets none.
-  string default_value = 3;
-  bool has_default = 4;
-  // overridden reports an entry in config.toml's table.
-  bool overridden = 5;
-  // declared is false for an override the Dockerfile declares no ARG for;
-  // a deploy that builds the image refuses it.
-  bool declared = 6;
-}
-
-// WirelessConfig is config.toml's [wireless] section: the wireless daemons.
-message WirelessConfig {
-  string work_dir = 1;
-  string daemon_stop_timeout = 2;
-  string daemon_start_grace = 4;
-  int32 daemon_log_tail_bytes = 5;
-  string radio_rename_timeout = 6;
-  string radio_rename_poll_interval = 7;
-}
-
-// ManagementConfig is config.toml's [management] section: upload, import
-// and file limits.
-message ManagementConfig {
-  int64 import_max_bytes = 1;
-  int32 export_chunk_bytes = 2;
-  int64 max_file_bytes = 3;
-  int64 vm_image_max_bytes = 4;
-  string upload_dir = 5;
-  int32 upload_chunk_bytes = 6;
-  string upload_ttl = 7;
-  int32 max_upload_sessions = 8;
-}
-
-// ShellConfig is config.toml's [shell] section: the node shell WebSocket.
-message ShellConfig {
-  int32 read_buffer_bytes = 1;
-  int32 max_terminal_dimension = 2;
-}
-
-// DisplayConfig is config.toml's [display] section: the VM display socket.
-message DisplayConfig {
-  int32 read_buffer_bytes = 1;
-}
-
-// DiagnosticsConfig is config.toml's [diagnostics] section: what the host
-// readiness checks look for.
-message DiagnosticsConfig {
-  repeated string wireless_binaries = 2;
-  string hwsim_module = 3;
-  int64 min_free_bytes = 4;
-  repeated string network_modules = 5;
-  repeated string can_modules = 6;
-  repeated string kvm_modules = 7;
-}
-
-// HostUsageConfig is config.toml's [host_usage] section.
-message HostUsageConfig {
-  string sample_window = 1;
-}
-
-// HardwareConfig is config.toml's [hardware] section: the host's real ports
-// and devices, by logical name.
-message HardwareConfig {
-  string image = 1;
-  repeated string idle_cmd = 2;
-  string handshake_timeout = 3;
-  map<string, string> ports = 4;
-  map<string, string> devices = 5;
-}
-
-// LoggingConfig is config.toml's [logging] section.
-message LoggingConfig {
-  string level = 1;
-  string format = 2;
-  bool color = 3;
-  string io_snapshot_interval = 4;
-}
-
-// SignalConfig is config.toml's [signal] section: the analog signal bus.
-message SignalConfig {
-  int32 max_connections = 1;
-  string exchange_timeout = 2;
-  // start_margin is how long after the last simulated node is ready their
-  // common first step falls.
-  string start_margin = 3;
-  // start_timeout bounds the wait for the simulated nodes to be ready; past
-  // it the start goes without the late ones.
-  string start_timeout = 4;
-}
-
-// CanConfig is config.toml's [can] section: the CAN bus medium's defaults.
-message CanConfig {
-  int32 default_bitrate = 1;
-  int32 tx_queue_frames = 2;
-  // restart is how long a bus-off controller waits before it restarts, as
-  // a Go duration string.
-  string restart = 4;
-}
-
-// EthernetConfig is config.toml's [ethernet] section: the wired link medium.
-message EthernetConfig {
-  int64 netem_limit = 1;
-}
-
-// VcsConfig is config.toml's [vcs] section: a scenario's local Git limits,
-// commit author defaults and the host directories version control uses.
-message VcsConfig {
-  string author_name = 1;
-  string author_email = 2;
-  int64 import_max_bytes = 3;
-  int64 import_max_objects = 4;
-  int32 subtree_max_files = 5;
-  int64 subtree_max_file_bytes = 6;
-  int64 subtree_max_bytes = 7;
-  int32 subtree_max_path_bytes = 8;
-  int32 branch_name_max_bytes = 9;
-  int64 diff_max_bytes = 10;
-  int64 diff_max_file_bytes = 11;
-  string operation_timeout = 12;
-  string preparation_ttl = 13;
-  int32 preparation_max = 14;
-  int32 commit_message_max_bytes = 15;
-  int32 history_page_size = 16;
-  // local_repository_roots are the backend-side directories a local source
-  // repository may be imported or linked from; empty disables both.
-  repeated string local_repository_roots = 17;
-}
-
-// EditingConfig is config.toml's [editing] section: browser editing
-// sessions.
-message EditingConfig {
-  string unreachable_after = 1;
-}
-
-// GithubConfig is config.toml's [github] section: the optional GitHub
-// integration's identity, proxy, limits and timeouts.
-message GithubConfig {
-  bool enabled = 1;
-  string request_timeout = 2;
-  int64 max_response_bytes = 3;
-  int32 retry_limit = 4;
-  string retry_backoff = 5;
-  string refresh_margin = 6;
-  int32 refresh_retry_limit = 7;
-  string session_idle_timeout = 8;
-  string session_max_lifetime = 9;
-  int32 max_sessions = 10;
-  string session_poll_interval = 11;
-  string attempt_poll_interval = 12;
-  int64 fetch_max_bytes = 13;
-  int64 fetch_max_objects = 14;
-  int64 object_max_bytes = 15;
-  int64 push_max_bytes = 16;
-  int64 listing_max_bytes = 17;
-  string remote_operation_timeout = 18;
-  string remote_stale_after = 19;
-  int64 remote_message_max_bytes = 20;
-  int64 pull_request_response_max_bytes = 23;
-  int32 pull_request_max_files = 24;
-  int64 pull_request_diff_max_bytes = 25;
-  int32 pull_request_title_max_bytes = 26;
-  int32 pull_request_body_max_bytes = 27;
-  int32 pull_request_rename_similarity = 28;
-  int32 pull_request_rename_limit = 29;
-  // client_id and app_slug identify the GitHub App the integration
-  // authorizes with.
-  string client_id = 30;
-  string app_slug = 31;
-  // use_environment_proxy routes GitHub requests through the process's
-  // HTTP(S)_PROXY environment.
-  bool use_environment_proxy = 32;
-}
-
-// ObserverConfig is config.toml's [observer] section: the experiment
-// observer's recording budget and sampling.
-message ObserverConfig {
-  int64 chunk_bytes = 1;
-  int64 max_run_bytes = 2;
-  string signal_sample_interval = 3;
-  string actor_workspace = 4;
-  int32 media_queue_records = 5;
-  ModelProxyConfig model_proxy = 6;
-}
-
-// ModelProxyConfig is config.toml's [observer.model_proxy] section; each
-// actor's provider chain lives in its scenario (Node.model_providers).
-message ModelProxyConfig {
-  bool enabled = 1;
-  string read_header_timeout = 3;
-  string read_timeout = 4;
-  string idle_timeout = 5;
-  int32 failover_errors = 6;
-  int64 max_request_bytes = 7;
-  // listen is the proxy's "host:port" listen address, reached by every
-  // scenario through its own network gateway.
-  string listen = 9;
-  // allowed_paths are the request paths, relative to a provider's base URL,
-  // an actor may call.
-  repeated string allowed_paths = 10;
+  // default_value is the Dockerfile's default, unset when the ARG has none.
+  optional string default_value = 2;
 }

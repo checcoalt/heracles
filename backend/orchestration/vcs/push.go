@@ -17,18 +17,6 @@ type PushPreview struct {
 	// exist there yet; LocalHead the commit that would be published.
 	RemoteHead string
 	LocalHead  string
-	// Commits are the local commits the remote branch lacks, newest first;
-	// CommitsCapped reports that more exist.
-	Commits       []CommitInfo
-	CommitsCapped bool
-	// Changes are the repository paths those commits change, relative to
-	// the repository root and capped with ChangesCapped; OutsideChanges are
-	// the ones among them outside the scenario's own directory (none for a
-	// scenario at the repository root), capped with OutsideCapped.
-	Changes        []Change
-	ChangesCapped  bool
-	OutsideChanges []Change
-	OutsideCapped  bool
 	// Blocked is why the push cannot go ahead (nil when it can): nothing to
 	// push, a remote that moved beyond what was fetched, a divergence.
 	Blocked error
@@ -48,16 +36,14 @@ type PushResult struct {
 	Status Status
 }
 
-// pushTarget is what a push or its preview reads under the lock.
+// pushTarget is what a push preview reads under the lock.
 type pushTarget struct {
 	binding   Binding
 	localHead string
-	baseTrack string
 }
 
-// readPushTarget reads, under the lock, the binding, the selected branch's
-// head and the base's remote-tracking head. It requires a remote and a
-// publication repository.
+// readPushTarget reads, under the lock, the binding and the selected branch's
+// head. It requires a remote and a publication repository.
 func (s *Service) readPushTarget(ctx context.Context, id string) (pushTarget, error) {
 	var t pushTarget
 	_, err := s.sources.Read(ctx, id, func() error {
@@ -72,9 +58,6 @@ func (s *Service) readPushTarget(ctx context.Context, id string) (pushTarget, er
 		if t.localHead, err = store.Branch(binding.SelectedBranch()); err != nil {
 			return repositoryError(err)
 		}
-		if t.baseTrack, err = trackingHead(store, domainvcs.BaseRemote, binding.BaseBranch); err != nil {
-			return repositoryError(err)
-		}
 		t.binding = binding
 		return nil
 	})
@@ -83,8 +66,8 @@ func (s *Service) readPushTarget(ctx context.Context, id string) (pushTarget, er
 
 // PreviewPush reads what pushing the selected branch would do: the remote
 // head from the receive-pack advertisement (which also checks write access),
-// the local commits it lacks and the paths they change, those outside the
-// scenario directory apart. It sends nothing; a refusal is in Blocked.
+// and whether the local branch can move it. It sends nothing; a refusal is in
+// Blocked.
 func (s *Service) PreviewPush(ctx context.Context, auth RemoteAuthorization, id string) (PushPreview, error) {
 	if err := s.requireRemotes(); err != nil {
 		return PushPreview{}, err
@@ -123,77 +106,38 @@ func (s *Service) PreviewPush(ctx context.Context, auth RemoteAuthorization, id 
 		if binding != t.binding {
 			return ErrBindingChanged
 		}
-		return s.describePush(ctx, store, binding, &preview, t.baseTrack)
+		return s.checkPush(store, binding, &preview)
 	})
 	return preview, err
 }
 
-// describePush fills a preview's commits, changes, outside changes, and
-// blocking reason from the store. The caller holds the scenario lock.
-func (s *Service) describePush(ctx context.Context, store domainvcs.Store, binding Binding, p *PushPreview, baseTrack string) error {
-	limit := s.cfg.VCS.HistoryPageSize
-	reference := p.RemoteHead
-	if reference != "" {
-		known, err := store.HasObject(reference)
-		if err != nil {
-			return err
-		}
-		if !known {
-			p.Blocked = fmt.Errorf("%w: the remote branch has commits that were not fetched; fetch, then update", ErrRemoteChanged)
-			return nil
-		}
-		rel, err := store.Relation(p.LocalHead, reference, limit)
-		if err != nil {
-			return err
-		}
-		switch domainvcs.Classify(rel) {
-		case domainvcs.RelationSame:
-			// What an uncertain push left is known now: it arrived.
-			p.Blocked = ErrNothingToPush
-			return trackPublished(store, binding, reference)
-		case domainvcs.RelationBehind:
-			p.Blocked = ErrRemoteAhead
-			return nil
-		case domainvcs.RelationDiverged:
-			p.Blocked = &DivergedError{Local: p.LocalHead, Remote: reference, MergeBase: rel.MergeBase, LocalOnly: rel.AOnly, RemoteOnly: rel.BOnly}
-			return nil
-		}
-	} else {
-		reference = baseTrack
+// checkPush fills a preview's blocking reason from the store. The caller holds
+// the scenario lock.
+func (s *Service) checkPush(store domainvcs.Store, binding Binding, p *PushPreview) error {
+	if p.RemoteHead == "" {
+		return nil
 	}
-	commits, capped, err := store.Unique(p.LocalHead, reference, limit)
+	known, err := store.HasObject(p.RemoteHead)
 	if err != nil {
 		return err
 	}
-	p.Commits, p.CommitsCapped = commits, capped
-	fromTree := ""
-	if reference != "" {
-		if fromTree, err = store.TreeOf(reference); err != nil {
-			return err
-		}
+	if !known {
+		p.Blocked = fmt.Errorf("%w: the remote branch has commits that were not fetched; fetch, then update", ErrRemoteChanged)
+		return nil
 	}
-	toTree, err := store.TreeOf(p.LocalHead)
+	rel, err := store.Relation(p.LocalHead, p.RemoteHead, s.cfg.VCS.HistoryPageSize)
 	if err != nil {
 		return err
 	}
-	diff, err := store.DiffTrees(ctx, fromTree, toTree, "", domainvcs.DiffOptions{})
-	if err != nil {
-		return err
-	}
-	for _, c := range diff.Changes {
-		if len(p.Changes) < limit {
-			p.Changes = append(p.Changes, c)
-		} else {
-			p.ChangesCapped = true
-		}
-		if domainvcs.InScenario(binding.Path, c.Path) {
-			continue
-		}
-		if len(p.OutsideChanges) < limit {
-			p.OutsideChanges = append(p.OutsideChanges, c)
-		} else {
-			p.OutsideCapped = true
-		}
+	switch domainvcs.Classify(rel) {
+	case domainvcs.RelationSame:
+		// What an uncertain push left is known now: it arrived.
+		p.Blocked = ErrNothingToPush
+		return trackPublished(store, binding, p.RemoteHead)
+	case domainvcs.RelationBehind:
+		p.Blocked = ErrRemoteAhead
+	case domainvcs.RelationDiverged:
+		p.Blocked = &DivergedError{Local: p.LocalHead, Remote: p.RemoteHead, MergeBase: rel.MergeBase, LocalOnly: rel.AOnly, RemoteOnly: rel.BOnly}
 	}
 	return nil
 }

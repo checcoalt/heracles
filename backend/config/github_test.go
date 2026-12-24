@@ -37,11 +37,8 @@ remote_stale_after = "15m"
 remote_message_max_bytes = 512
 pull_request_response_max_bytes = 4194304
 pull_request_max_files = 3000
-pull_request_diff_max_bytes = 1048576
 pull_request_title_max_bytes = 256
 pull_request_body_max_bytes = 65536
-pull_request_rename_similarity = 50
-pull_request_rename_limit = 1000
 `
 
 // TestParseOriginCanonicalizes checks every accepted spelling of an origin
@@ -170,8 +167,7 @@ func TestParseGitHub(t *testing.T) {
 		FetchMaxBytes: 268435456, FetchMaxObjects: 200000, ObjectMaxBytes: 67108864, PushMaxBytes: 268435456,
 		ListingMaxBytes: 8388608, RemoteOperationTimeout: 300 * time.Second, RemoteStaleAfter: 15 * time.Minute,
 		RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 4194304,
-		PullRequestMaxFiles: 3000, PullRequestDiffMaxBytes: 1048576, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 65536,
-		PullRequestRenameSimilarity: 50, PullRequestRenameLimit: 1000,
+		PullRequestMaxFiles: 3000, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 65536,
 	}
 	if !reflect.DeepEqual(cfg.GitHub, want) {
 		t.Fatalf("GitHub = %+v, want %+v", cfg.GitHub, want)
@@ -223,12 +219,8 @@ func TestParseInvalidGitHub(t *testing.T) {
 		"message bytes":        {`remote_message_max_bytes = 512`, `remote_message_max_bytes = 0`, "github.remote_message_max_bytes"},
 		"pr response":          {`pull_request_response_max_bytes = 4194304`, `pull_request_response_max_bytes = -1`, "github.pull_request_response_max_bytes"},
 		"pr files":             {`pull_request_max_files = 3000`, ``, "github.pull_request_max_files"},
-		"pr diff":              {`pull_request_diff_max_bytes = 1048576`, `pull_request_diff_max_bytes = 0`, "github.pull_request_diff_max_bytes"},
 		"pr title":             {`pull_request_title_max_bytes = 256`, ``, "github.pull_request_title_max_bytes"},
 		"pr body":              {`pull_request_body_max_bytes = 65536`, `pull_request_body_max_bytes = 0`, "github.pull_request_body_max_bytes"},
-		"pr similarity":        {`pull_request_rename_similarity = 50`, `pull_request_rename_similarity = 0`, "github.pull_request_rename_similarity"},
-		"pr similarity >100":   {`pull_request_rename_similarity = 50`, `pull_request_rename_similarity = 101`, "github.pull_request_rename_similarity"},
-		"pr rename limit":      {`pull_request_rename_limit = 1000`, ``, "github.pull_request_rename_limit"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

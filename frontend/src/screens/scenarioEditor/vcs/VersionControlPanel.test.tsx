@@ -95,9 +95,7 @@ describe('VersionControlPanel steps', () => {
       'Not started: Propose to main',
     ]);
     const changes = screen.getByRole('list', { name: '4 changes not committed' });
-    expect(within(changes).getAllByRole('listitem')[3]?.textContent).toBe(
-      'RRenamed: files/notes/README.mdfrom files/README.mdrenamed',
-    );
+    expect(within(changes).getAllByRole('listitem')[3]?.textContent).toBe('AAdded: files/notes/README.mdnew');
     const primaries = document.querySelectorAll('.hs-btn--primary');
     expect(primaries).toHaveLength(1);
     expect(primaries[0]?.textContent).toBe('Review and commit');

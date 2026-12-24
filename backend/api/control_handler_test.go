@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ type fakeControl struct {
 	metricsFn       func(context.Context, string, string) (orchestration.NodeMetrics, error)
 	signalDiagFn    func(context.Context, string, string) (orchestration.SignalDiagnostics, error)
 	getConfigFn     func(context.Context) (orchestration.ConfigView, error)
-	putConfigFn     func(context.Context, map[string]string, map[string][]string, []string) (orchestration.ResolvedConfig, error)
+	putConfigFn     func(context.Context, map[string]string, map[string][]string, []string) error
 	listDockerFn    func(context.Context) (orchestration.DockerInventory, error)
 	pruneFn         func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error)
 	// removedVolume and removedNetwork are the last volume and network
@@ -320,27 +321,27 @@ func (f *fakeControl) GetConfig(ctx context.Context) (orchestration.ConfigView, 
 	if f.getConfigFn != nil {
 		return f.getConfigFn(ctx)
 	}
-	return orchestration.ConfigView{Saved: orchestration.ResolvedConfig{AppConfig: &config.AppConfig{}}, Running: orchestration.ResolvedConfig{AppConfig: &config.AppConfig{}}}, nil
+	return orchestration.ConfigView{Saved: &config.AppConfig{}, Running: &config.AppConfig{}}, nil
 }
 
-func (f *fakeControl) PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) (orchestration.ResolvedConfig, error) {
+func (f *fakeControl) PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) error {
 	if f.putConfigFn != nil {
 		return f.putConfigFn(ctx, updates, lists, removals)
 	}
-	return orchestration.ResolvedConfig{AppConfig: &config.AppConfig{}}, nil
+	return nil
 }
 
 func TestControlHandlerGetConfig(t *testing.T) {
 	saved := &config.AppConfig{
 		Paths: config.Paths{ScenariosDir: "test_scenarios"},
-		API:   config.API{Address: "0.0.0.0:9090"},
+		API:   config.API{Address: "0.0.0.0:9090", AllowedOrigins: []string{"http://a", "http://b"}},
 	}
 	running := &config.AppConfig{
 		Paths: config.Paths{ScenariosDir: "boot_scenarios"},
 	}
 	ctrl := &fakeControl{
 		getConfigFn: func(context.Context) (orchestration.ConfigView, error) {
-			return orchestration.ConfigView{Saved: orchestration.ResolvedConfig{AppConfig: saved}, Running: orchestration.ResolvedConfig{AppConfig: running}}, nil
+			return orchestration.ConfigView{Saved: saved, Running: running, BuildArgs: []orchestration.FrameworkBuildArgs{{Image: "frr"}}}, nil
 		},
 	}
 	client := newTestClient(t, ctrl)
@@ -349,36 +350,37 @@ func TestControlHandlerGetConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	if res.Msg.Config.Paths.ScenariosDir != "test_scenarios" {
-		t.Fatalf("ScenariosDir = %q, want test_scenarios", res.Msg.Config.Paths.ScenariosDir)
+	savedKeys, runningValues := res.Msg.GetConfig(), res.Msg.GetRunning().GetValues()
+	if savedKeys.GetValues()["paths.scenarios_dir"] != "test_scenarios" || runningValues["paths.scenarios_dir"] != "boot_scenarios" {
+		t.Fatalf("scenarios_dir = %q saved, %q running", savedKeys.GetValues()["paths.scenarios_dir"], runningValues["paths.scenarios_dir"])
 	}
-	if res.Msg.Running.Paths.ScenariosDir != "boot_scenarios" {
-		t.Fatalf("running ScenariosDir = %q, want boot_scenarios", res.Msg.Running.Paths.ScenariosDir)
+	// The listener is reported like every other key, so Settings can edit it,
+	// and a list apart from the scalars.
+	if savedKeys.GetValues()["api.address"] != "0.0.0.0:9090" || !slices.Equal(savedKeys.GetLists()["api.allowed_origins"].GetItems(), []string{"http://a", "http://b"}) {
+		t.Fatalf("saved = %v", savedKeys)
 	}
-	// The listener is reported like every other key, so Settings can edit it.
-	if res.Msg.Config.Api.Address != "0.0.0.0:9090" {
-		t.Fatalf("Api.Address = %q, want 0.0.0.0:9090", res.Msg.Config.Api.Address)
+	if args := res.Msg.GetBuildArgs(); len(args) != 1 || args[0].GetImage() != "frr" {
+		t.Fatalf("build args = %v", args)
 	}
 }
 
 // TestControlHandlerPutConfig checks a successful edit's updates and list
-// updates reach Control unchanged (a list entry with a comma stays whole) and
-// the resulting saved config crosses the wire intact.
+// updates reach Control unchanged (a list entry with a comma stays whole).
 func TestControlHandlerPutConfig(t *testing.T) {
 	var gotUpdates map[string]string
 	var gotLists map[string][]string
 	var gotRemovals []string
 	ctrl := &fakeControl{
-		putConfigFn: func(_ context.Context, updates map[string]string, lists map[string][]string, removals []string) (orchestration.ResolvedConfig, error) {
+		putConfigFn: func(_ context.Context, updates map[string]string, lists map[string][]string, removals []string) error {
 			gotUpdates = updates
 			gotLists = lists
 			gotRemovals = removals
-			return orchestration.ResolvedConfig{AppConfig: &config.AppConfig{Logging: config.Logging{Level: "debug"}}}, nil
+			return nil
 		},
 	}
 	client := newTestClient(t, ctrl)
 
-	res, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{
+	_, err := client.PutConfig(context.Background(), connect.NewRequest(&heraclesv1.PutConfigRequest{
 		Updates: map[string]string{"logging.level": "debug"},
 		ListUpdates: map[string]*heraclesv1.ConfigList{
 			"diagnostics.wireless_binaries": {Items: []string{"iw", "a,b"}},
@@ -397,9 +399,6 @@ func TestControlHandlerPutConfig(t *testing.T) {
 	if len(gotRemovals) != 1 || gotRemovals[0] != "hardware.ports.old" {
 		t.Fatalf("Control.PutConfig received removals = %v, want [hardware.ports.old]", gotRemovals)
 	}
-	if res.Msg.Config.Logging.Level != "debug" {
-		t.Fatalf("PutConfig response Config.Logging.Level = %q, want debug", res.Msg.Config.Logging.Level)
-	}
 }
 
 // TestControlHandlerPutConfigRejected checks a Control-layer rejection (an
@@ -408,8 +407,8 @@ func TestControlHandlerPutConfig(t *testing.T) {
 // server did not fail.
 func TestControlHandlerPutConfigRejected(t *testing.T) {
 	ctrl := &fakeControl{
-		putConfigFn: func(context.Context, map[string]string, map[string][]string, []string) (orchestration.ResolvedConfig, error) {
-			return orchestration.ResolvedConfig{}, errors.New("config: path \"nope.nope\": unknown field")
+		putConfigFn: func(context.Context, map[string]string, map[string][]string, []string) error {
+			return errors.New("config: path \"nope.nope\": unknown field")
 		},
 	}
 	client := newTestClient(t, ctrl)
@@ -428,8 +427,8 @@ func TestControlHandlerPutConfigRejected(t *testing.T) {
 // -- the caller's edit was valid, the server failed to durably apply it.
 func TestControlHandlerPutConfigSaveFailureIsInternal(t *testing.T) {
 	ctrl := &fakeControl{
-		putConfigFn: func(context.Context, map[string]string, map[string][]string, []string) (orchestration.ResolvedConfig, error) {
-			return orchestration.ResolvedConfig{}, fmt.Errorf("%w: %w", orchestration.ErrConfigSaveFailed, errors.New("permission denied"))
+		putConfigFn: func(context.Context, map[string]string, map[string][]string, []string) error {
+			return fmt.Errorf("%w: %w", orchestration.ErrConfigSaveFailed, errors.New("permission denied"))
 		},
 	}
 	client := newTestClient(t, ctrl)
@@ -447,9 +446,9 @@ func TestControlHandlerPutConfigSaveFailureIsInternal(t *testing.T) {
 // through controlError (Internal, the default for an unrecognised error).
 func TestListDockerResourcesOverWire(t *testing.T) {
 	inv := orchestration.DockerInventory{
-		Containers: []orchestration.HostContainer{{ID: "c1", Name: "heracles-h1-demo-plc1", Status: "Up 2 hours", SizeBytes: 64, IsHeracles: true, Home: "h1", ThisHome: true, Scenario: "demo", Node: "plc1"}, {ID: "c2", Name: "other"}},
+		Containers: []orchestration.HostContainer{{ID: "c1", Name: "heracles-h1-demo-plc1", Status: "Up 2 hours", SizeBytes: 64, IsHeracles: true, Home: "h1", Scenario: "demo", Node: "plc1"}, {ID: "c2", Name: "other"}},
 		Images:     []orchestration.HostImage{{ID: "i1", Repository: "heracles/node-runner", Tag: "test", SizeBytes: 2048, InUse: true}},
-		Volumes:    []orchestration.HostVolume{{Name: "v1", Driver: "local", SizeBytes: -1, InUse: true, Home: "h1", ThisHome: true, Scenario: "demo"}},
+		Volumes:    []orchestration.HostVolume{{Name: "v1", Driver: "local", SizeBytes: -1, InUse: true, Home: "h1", Scenario: "demo"}},
 		Networks:   []orchestration.HostNetwork{{ID: "n1", Name: "bridge", Builtin: true}, {ID: "n2", Name: "heracles-h2-demo-net", IsHeracles: true, Home: "h2", Scenario: "demo", InUse: true}},
 		BuildCache: orchestration.BuildCache{Records: 3, SizeBytes: 900, ReclaimableBytes: 600},
 	}
@@ -468,11 +467,11 @@ func TestListDockerResourcesOverWire(t *testing.T) {
 	if c := m.Containers; c[0].GetScenarioId() != "demo" || c[0].GetNode() != "plc1" || c[1].GetScenarioId() != "" || c[1].GetNode() != "" {
 		t.Fatalf("container owners = %+v", c)
 	}
-	// Each resource names its home and whether it is the answering instance's
-	if c := m.Containers; c[0].GetHomeId() != "h1" || !c[0].GetThisHome() || c[1].GetHomeId() != "" || c[1].GetThisHome() {
+	// Each resource names its home
+	if c := m.Containers; c[0].GetHomeId() != "h1" || c[1].GetHomeId() != "" {
 		t.Fatalf("container homes = %+v", c)
 	}
-	if v, n := m.Volumes[0], m.Networks[1]; v.GetHomeId() != "h1" || !v.GetThisHome() || n.GetHomeId() != "h2" || n.GetThisHome() {
+	if v, n := m.Volumes[0], m.Networks[1]; v.GetHomeId() != "h1" || n.GetHomeId() != "h2" {
 		t.Fatalf("volume home = %+v, network home = %+v", v, n)
 	}
 	if len(m.Images) != 1 || m.Images[0].SizeBytes != 2048 || !m.Images[0].InUse {
@@ -647,9 +646,8 @@ func TestListOverWire(t *testing.T) {
 	ctrl := &fakeControl{listFn: func(context.Context) ([]orchestration.Summary, error) {
 		return []orchestration.Summary{
 			{
-				ID: "alpha", NodeCount: 2, LinkCount: 1, SignalCount: 3,
+				ID: "alpha", NodeCount: 2, LinkCount: 1,
 				Name: "Alpha", Description: "The alpha scenario.", Icon: "Gauge",
-				RuntimeCounts:    []orchestration.RuntimeCount{{Runtime: "plant", Count: 2}},
 				NodeTypes:        []orchestration.NodeTypeCount{{Type: "plant", Category: "field", Count: 2}},
 				GitHubRepository: vcs.RemoteRepository{ID: 7, Owner: "org", Name: "plant"},
 				Phase:            "running",
@@ -673,16 +671,12 @@ func TestListOverWire(t *testing.T) {
 	if got[2].GetPhase() != "failed" || got[2].GetFailure() != "deploy node \"plc\": image boom" || got[0].GetFailure() != "" {
 		t.Errorf("charlie phase = %q, failure = %q; alpha failure = %q", got[2].GetPhase(), got[2].GetFailure(), got[0].GetFailure())
 	}
-	if got[0].GetId() != "alpha" || got[0].GetNodeCount() != 2 || got[0].GetSignalCount() != 3 {
+	if got[0].GetId() != "alpha" || got[0].GetNodeCount() != 2 {
 		t.Errorf("alpha summary = %+v", got[0])
 	}
 	if got[0].GetName() != "Alpha" || got[0].GetDescription() != "The alpha scenario." ||
 		got[0].GetIcon() != "Gauge" {
 		t.Errorf("alpha summary metadata = %+v", got[0])
-	}
-	rc := got[0].GetRuntimeCounts()
-	if len(rc) != 1 || rc[0].GetRuntime() != "plant" || rc[0].GetCount() != 2 {
-		t.Errorf("alpha runtime counts = %+v", rc)
 	}
 	if got[0].GetPhase() != "running" || !got[0].GetUpdatedAt().AsTime().Equal(time.Unix(1700000000, 5)) {
 		t.Errorf("alpha phase = %q, updated_at = %v", got[0].GetPhase(), got[0].GetUpdatedAt())
@@ -855,7 +849,7 @@ func TestMetricsOverWire(t *testing.T) {
 		gotID, gotNode = id, node
 		return orchestration.NodeMetrics{
 			Node: node, CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192,
-			NetRxBytes: 10, NetTxBytes: 20, UptimeSeconds: 42,
+			UptimeSeconds: 42,
 		}, nil
 	}}
 	client := newTestClient(t, ctrl)
@@ -869,7 +863,7 @@ func TestMetricsOverWire(t *testing.T) {
 	}
 	m := resp.Msg
 	if m.GetNode() != "plc1" || m.GetCpuPercent() != 12.5 || m.GetMemBytes() != 4096 ||
-		m.GetNetRxBytes() != 10 || m.GetUptimeSeconds() != 42 {
+		m.GetUptimeSeconds() != 42 {
 		t.Errorf("metrics = %+v", m)
 	}
 

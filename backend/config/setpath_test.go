@@ -1,7 +1,9 @@
 package config
 
 import (
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,5 +273,47 @@ func TestSetPathBuildArg(t *testing.T) {
 	}
 	if _, ok := next.Deployment.BuildArgs.FRR["FRR_VERSION"]; ok {
 		t.Fatal("build_args.frr[FRR_VERSION] still set after RemovePath")
+	}
+}
+
+// TestFlattenIsWhatSetPathTakesBack checks every key of the shipped
+// configuration, with entries in its maps, is flattened, and that setting each
+// one on an empty configuration gives the same configuration back.
+func TestFlattenIsWhatSetPathTakesBack(t *testing.T) {
+	cfg, err := Load("../../config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Hardware.Ports = map[string]string{"uplink.a": "enp3s0"}
+	cfg.Hardware.Devices = map[string]string{"mcu-a": "/dev/ttyACM0"}
+	args := map[string]string{"VERSION": "1"}
+	cfg.Deployment.BuildArgs = BuildArgs{FRR: args, OpenPLC: args, Runner: args, QEMU: args}
+
+	values, lists := Flatten(cfg)
+	for path, want := range map[string]string{
+		"deployment.stop_timeout": cfg.Deployment.StopTimeout.String(), "logging.color": strconv.FormatBool(cfg.Logging.Color),
+		"hardware.ports.uplink.a": "enp3s0", "deployment.build_args.frr.VERSION": "1", "observer.model_proxy.listen": cfg.Observer.ModelProxy.Listen,
+	} {
+		if got, ok := values[path]; !ok || got != want {
+			t.Errorf("values[%q] = %q, %v; want %q", path, got, ok, want)
+		}
+	}
+	var back AppConfig
+	for path, value := range values {
+		if err := SetPath(&back, path, value); err != nil {
+			t.Error(err)
+		}
+	}
+	for path, items := range lists {
+		if err := SetListPath(&back, path, items); err != nil {
+			t.Error(err)
+		}
+	}
+	if !reflect.DeepEqual(&back, cfg) {
+		t.Errorf("configuration rebuilt from its keys = %+v, want %+v", back, *cfg)
+	}
+	// An address left unset reads as empty, not as netip's "invalid IP"
+	if values, _ := Flatten(&AppConfig{}); values["deployment.dns_blackhole"] != "" {
+		t.Errorf("unset address = %q, want empty", values["deployment.dns_blackhole"])
 	}
 }

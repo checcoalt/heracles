@@ -266,7 +266,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	}
 	local := committed.Msg.GetCommit().GetHash()
 	preview, err := vc.PreviewPush(ctx, connect.NewRequest(&heraclesv1.PreviewPushRequest{ScenarioId: "plant"}))
-	if err != nil || preview.Msg.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_UNSPECIFIED || len(preview.Msg.GetCommits()) != 1 || preview.Msg.GetLocalHead() != local {
+	if err != nil || preview.Msg.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_UNSPECIFIED || preview.Msg.GetLocalHead() != local {
 		t.Fatalf("PreviewPush = %+v, %v", preview, err)
 	}
 	st = status()

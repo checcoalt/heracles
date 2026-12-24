@@ -368,7 +368,7 @@ func (d *recordingDeployer) Stats(_ context.Context, _ string) (docker.Container
 	if err := d.daemon(); err != nil {
 		return docker.ContainerMetrics{}, err
 	}
-	return docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192, NetRxBytes: 10, NetTxBytes: 20, UptimeSeconds: 42}, nil
+	return docker.ContainerMetrics{CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192, UptimeSeconds: 42}, nil
 }
 
 func (d *recordingDeployer) HostInventory(context.Context) (docker.HostInventory, error) {
@@ -1212,7 +1212,7 @@ func TestGetConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	if got.Running.AppConfig != cfg {
+	if got.Running != cfg {
 		t.Fatalf("GetConfig reported a running config other than the one Orchestrator was built with")
 	}
 	if got.Saved.Paths.ScenariosDir != root {
@@ -1277,8 +1277,7 @@ func fullTestConfig(root string) *config.AppConfig {
 }
 
 // TestPutConfigPersistsAndUpdatesSavedConfig checks an edit is written to
-// config.toml and echoed back by both PutConfig's own return value and a
-// subsequent GetConfig -- the "what did I just save" half of the contract.
+// config.toml and echoed back by a subsequent GetConfig -- the "what did I just save" half of the contract.
 func TestPutConfigPersistsAndUpdatesSavedConfig(t *testing.T) {
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.toml")
@@ -1288,12 +1287,8 @@ func TestPutConfigPersistsAndUpdatesSavedConfig(t *testing.T) {
 	}
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
-	saved, err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil)
-	if err != nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
 		t.Fatalf("PutConfig: %v", err)
-	}
-	if saved.Logging.Level != "debug" {
-		t.Fatalf("PutConfig result Logging.Level = %q, want debug", saved.Logging.Level)
 	}
 
 	got, err := o.GetConfig(context.Background())
@@ -1328,14 +1323,13 @@ func TestPutConfigListUpdates(t *testing.T) {
 	}
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
-	saved, err := o.PutConfig(context.Background(), nil, map[string][]string{"diagnostics.wireless_binaries": {"iw", "a,b"}}, nil)
-	if err != nil {
+	if err := o.PutConfig(context.Background(), nil, map[string][]string{"diagnostics.wireless_binaries": {"iw", "a,b"}}, nil); err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}
-	if got := saved.Diagnostics.WirelessBinaries; len(got) != 2 || got[1] != "a,b" {
+	if got := o.savedCfg.Load().Diagnostics.WirelessBinaries; len(got) != 2 || got[1] != "a,b" {
 		t.Fatalf("saved WirelessBinaries = %q, want [iw a,b]", got)
 	}
-	if _, err := o.PutConfig(context.Background(),
+	if err := o.PutConfig(context.Background(),
 		map[string]string{"diagnostics.wireless_binaries": "iw"},
 		map[string][]string{"diagnostics.wireless_binaries": {"iw"}}, nil); err == nil {
 		t.Fatal("PutConfig with a path in both maps = nil error, want one")
@@ -1355,14 +1349,13 @@ func TestPutConfigRemovals(t *testing.T) {
 	}
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
-	saved, err := o.PutConfig(context.Background(), map[string]string{"hardware.devices.mcu-b": "/dev/ttyACM1"}, nil, []string{"hardware.devices.mcu-a"})
-	if err != nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"hardware.devices.mcu-b": "/dev/ttyACM1"}, nil, []string{"hardware.devices.mcu-a"}); err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}
-	if got := saved.Hardware.Devices; len(got) != 1 || got["mcu-b"] != "/dev/ttyACM1" {
+	if got := o.savedCfg.Load().Hardware.Devices; len(got) != 1 || got["mcu-b"] != "/dev/ttyACM1" {
 		t.Fatalf("saved Devices = %v, want only mcu-b", got)
 	}
-	if _, err := o.PutConfig(context.Background(), nil, nil, []string{"hardware.devices.missing"}); err == nil {
+	if err := o.PutConfig(context.Background(), nil, nil, []string{"hardware.devices.missing"}); err == nil {
 		t.Fatal("PutConfig removing an unknown entry = nil error, want one")
 	}
 }
@@ -1379,7 +1372,7 @@ func TestPutConfigNeverChangesLiveBehaviour(t *testing.T) {
 	}
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
-	if _, err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}
 	if got := o.cfg.Logging.Level; got != "info" {
@@ -1413,7 +1406,7 @@ func TestPutConfigInvalidUpdateIsRejected(t *testing.T) {
 	}
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
-	if _, err := o.PutConfig(context.Background(), map[string]string{"logging.level": "not-a-level"}, nil, nil); err == nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "not-a-level"}, nil, nil); err == nil {
 		t.Fatal("PutConfig with an invalid value = nil error, want one")
 	}
 
@@ -1453,7 +1446,7 @@ func TestPutConfigSaveFailureWrapsErrConfigSaveFailed(t *testing.T) {
 		t.Fatalf("remove config dir: %v", err)
 	}
 
-	_, err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil)
+	err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil)
 	if err == nil {
 		t.Fatal("PutConfig with an unwritable config dir = nil error, want one")
 	}
@@ -1470,7 +1463,7 @@ func TestPutConfigUnknownPathIsRejected(t *testing.T) {
 	cfg := fullTestConfig(root)
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
-	if _, err := o.PutConfig(context.Background(), map[string]string{"logging.nope": "x"}, nil, nil); err == nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"logging.nope": "x"}, nil, nil); err == nil {
 		t.Fatal("PutConfig with an unknown path = nil error, want one")
 	}
 }
@@ -1491,7 +1484,7 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 
 	writeScenario(t, root, "demo", "id: demo\nsignals: []\nnodes: []\n")
 	newRoot := t.TempDir()
-	if _, err := o.PutConfig(context.Background(), map[string]string{"paths.scenarios_dir": newRoot}, nil, nil); err != nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"paths.scenarios_dir": newRoot}, nil, nil); err != nil {
 		t.Fatalf("PutConfig: %v", err)
 	}
 
@@ -1505,45 +1498,17 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 	}
 }
 
-// TestListDockerResources checks every kind of the adapter's inventory is
-// mapped field by field, each container, volume and network telling this
-// instance's home from another home's, and a failure is surfaced rather than presented as an empty host.
+// TestListDockerResources checks the daemon's inventory is passed on as it is,
+// and a failure is surfaced rather than presented as an empty host.
 func TestListDockerResources(t *testing.T) {
-	root := t.TempDir()
-	dep := &recordingDeployer{}
-	o := newTestOrch(t, root, dep, &recordingLinker{})
-	mine := o.home
-	dep.inventory = docker.HostInventory{
-		Containers: []docker.HostContainerInfo{{
-			ID: "c1", Name: demoContainer(o, "plc1"), Image: "heracles/node-runner:test",
-			State: docker.StatusRunning, Status: "Up 2 hours", CreatedAt: 1000, SizeBytes: 64, IsHeracles: true,
-			Home: mine, Scenario: "demo", Node: "plc1",
-		}, {ID: "c2", Name: "heracles-other-demo-plc1", IsHeracles: true, Home: "other", Scenario: "demo", Node: "plc1"}, {ID: "c3", Name: "heracles-demo-plc1", IsHeracles: true, Scenario: "demo", Node: "plc1"}},
-		Images:     []docker.HostImageInfo{{ID: "i1", Repository: "heracles/node-runner", Tag: "test", SizeBytes: 2048, CreatedAt: 2000, InUse: true, IsHeracles: true}},
-		Volumes:    []docker.HostVolumeInfo{{Name: "v1", Driver: "local", SizeBytes: -1, InUse: true, IsHeracles: true, Home: mine, Scenario: "demo"}},
-		Networks:   []docker.HostNetworkInfo{{ID: "n1", Name: "heracles-demo-net", Driver: "bridge", IsHeracles: true, Home: "other", Scenario: "demo", InUse: true}, {ID: "n2", Name: "bridge", Driver: "bridge", Builtin: true}},
-		BuildCache: docker.BuildCacheInfo{Records: 3, SizeBytes: 900, ReclaimableBytes: 600},
+	dep := &recordingDeployer{inventory: docker.HostInventory{
+		Containers: []docker.HostContainerInfo{{ID: "c1", IsHeracles: true, Home: "other", Scenario: "demo", Node: "plc1"}},
+		BuildCache: docker.BuildCacheInfo{Records: 3},
+	}}
+	o := newTestOrch(t, t.TempDir(), dep, &recordingLinker{})
+	if got, err := o.ListDockerResources(context.Background()); err != nil || !reflect.DeepEqual(got, dep.inventory) {
+		t.Fatalf("ListDockerResources = %+v, %v; want %+v", got, err, dep.inventory)
 	}
-
-	got, err := o.ListDockerResources(context.Background())
-	if err != nil {
-		t.Fatalf("ListDockerResources: %v", err)
-	}
-	want := DockerInventory{
-		Containers: []HostContainer{
-			{ID: "c1", Name: demoContainer(o, "plc1"), Image: "heracles/node-runner:test", State: "running", Status: "Up 2 hours", CreatedAt: 1000, SizeBytes: 64, IsHeracles: true, Home: mine, ThisHome: true, Scenario: "demo", Node: "plc1"},
-			{ID: "c2", Name: "heracles-other-demo-plc1", IsHeracles: true, Home: "other", Scenario: "demo", Node: "plc1"},
-			{ID: "c3", Name: "heracles-demo-plc1", IsHeracles: true, Scenario: "demo", Node: "plc1"},
-		},
-		Images:     []HostImage{{ID: "i1", Repository: "heracles/node-runner", Tag: "test", SizeBytes: 2048, CreatedAt: 2000, InUse: true, IsHeracles: true}},
-		Volumes:    []HostVolume{{Name: "v1", Driver: "local", SizeBytes: -1, InUse: true, IsHeracles: true, Home: mine, ThisHome: true, Scenario: "demo"}},
-		Networks:   []HostNetwork{{ID: "n1", Name: "heracles-demo-net", Driver: "bridge", IsHeracles: true, Home: "other", Scenario: "demo", InUse: true}, {ID: "n2", Name: "bridge", Driver: "bridge", Builtin: true}},
-		BuildCache: BuildCache{Records: 3, SizeBytes: 900, ReclaimableBytes: 600},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ListDockerResources = %+v, want %+v", got, want)
-	}
-
 	dep.inventoryErr = errors.New("daemon unreachable")
 	if _, err := o.ListDockerResources(context.Background()); err == nil {
 		t.Fatal("expected an error when the inventory fails")
@@ -1588,7 +1553,7 @@ func TestList(t *testing.T) {
 	if len(summaries) != 2 || summaries[0].ID != "alpha" || summaries[1].ID != "bravo" {
 		t.Fatalf("List() = %+v, want alpha then bravo", summaries)
 	}
-	if summaries[0].NodeCount != 1 || summaries[0].SignalCount != 1 {
+	if summaries[0].NodeCount != 1 {
 		t.Fatalf("alpha summary counts wrong: %+v", summaries[0])
 	}
 	if summaries[0].Name != "Alpha" || summaries[0].Description != "The alpha scenario." || summaries[0].Icon != "Gauge" {
@@ -2474,15 +2439,19 @@ func buildArgsOrchestrator(t *testing.T, dockerfile string) (*Orchestrator, stri
 	return New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler)), configPath
 }
 
-// frrBuildArgs returns the frr entry of r's build arguments.
-func frrBuildArgs(t *testing.T, r ResolvedConfig) FrameworkBuildArgs {
+// frrBuildArgs returns the frr entry of the build arguments GetConfig reports.
+func frrBuildArgs(t *testing.T, o *Orchestrator) FrameworkBuildArgs {
 	t.Helper()
-	for _, img := range r.BuildArgs {
+	view, err := o.GetConfig(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, img := range view.BuildArgs {
 		if img.Image == "frr" {
 			return img
 		}
 	}
-	t.Fatalf("no frr build arguments in %+v", r.BuildArgs)
+	t.Fatalf("no frr build arguments in %+v", view.BuildArgs)
 	return FrameworkBuildArgs{}
 }
 
@@ -2497,34 +2466,32 @@ func TestBuildArgOverrideLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []BuildArg{{Name: "FRR_VERSION", Value: "frr-1", Default: "frr-1", HasDefault: true, Declared: true}}
-	if got := frrBuildArgs(t, view.Saved); got.Err != nil || !reflect.DeepEqual(got.Args, want) {
+	if got := frrBuildArgs(t, o); got.Err != nil || !reflect.DeepEqual(got.Args, want) {
 		t.Fatalf("saved frr build args = %+v, want %+v", got, want)
 	}
 	images := map[string]bool{}
-	for _, img := range view.Running.BuildArgs {
+	for _, img := range view.BuildArgs {
 		images[img.Image] = img.Image == "frr" || img.Err != nil
 	}
 	if len(images) != 4 || !images["frr"] || !images["qemu"] || !images["runner"] || !images["openplc"] {
-		t.Fatalf("running build args = %+v, want the four built images, the missing Dockerfiles with an error", view.Running.BuildArgs)
+		t.Fatalf("build args = %+v, want the four built images, the missing Dockerfiles with an error", view.BuildArgs)
 	}
 
-	saved, err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.frr.FRR_VERSION": "frr-2"}, nil, nil)
-	if err != nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.frr.FRR_VERSION": "frr-2"}, nil, nil); err != nil {
 		t.Fatalf("PutConfig(declared override): %v", err)
 	}
 	want[0].Value, want[0].Overridden = "frr-2", true
-	if got := frrBuildArgs(t, saved); !reflect.DeepEqual(got.Args, want) {
+	if got := frrBuildArgs(t, o); !reflect.DeepEqual(got.Args, want) {
 		t.Fatalf("frr build args after the override = %+v, want %+v", got.Args, want)
 	}
 	if onDisk, err := config.Load(configPath); err != nil || onDisk.Deployment.BuildArgs.FRR["FRR_VERSION"] != "frr-2" {
 		t.Fatalf("config.toml after the override: %v, %v", onDisk, err)
 	}
 
-	saved, err = o.PutConfig(context.Background(), nil, nil, []string{"deployment.build_args.frr.FRR_VERSION"})
-	if err != nil {
+	if err := o.PutConfig(context.Background(), nil, nil, []string{"deployment.build_args.frr.FRR_VERSION"}); err != nil {
 		t.Fatalf("PutConfig(removal): %v", err)
 	}
-	if got := frrBuildArgs(t, saved); got.Args[0].Overridden || got.Args[0].Value != "frr-1" {
+	if got := frrBuildArgs(t, o); got.Args[0].Overridden || got.Args[0].Value != "frr-1" {
 		t.Fatalf("frr build args after the removal = %+v, want the default back", got.Args)
 	}
 }
@@ -2535,18 +2502,18 @@ func TestBuildArgOverrideLifecycle(t *testing.T) {
 // saved earlier blocks no other edit.
 func TestPutConfigRefusesAnUndeclaredBuildArg(t *testing.T) {
 	o, _ := buildArgsOrchestrator(t, "ARG FRR_VERSION=frr-1\n")
-	_, err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.frr.FRR_VERSON": "frr-2"}, nil, nil)
+	err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.frr.FRR_VERSON": "frr-2"}, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "deployment.build_args.frr") || !strings.Contains(err.Error(), "FRR_VERSON") {
 		t.Fatalf("PutConfig(undeclared) = %v, want a refusal naming the table and the ARG", err)
 	}
-	if _, err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.qemu.ANY": "x"}, nil, nil); err != nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"deployment.build_args.qemu.ANY": "x"}, nil, nil); err != nil {
 		t.Fatalf("PutConfig(unreadable Dockerfile) = %v, want it accepted", err)
 	}
 	// An undeclared override already saved does not block unrelated edits
 	stale := *o.savedCfg.Load()
 	stale.Deployment.BuildArgs.FRR = map[string]string{"OLD_ARG": "x"}
 	o.savedCfg.Store(&stale)
-	if _, err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
+	if err := o.PutConfig(context.Background(), map[string]string{"logging.level": "debug"}, nil, nil); err != nil {
 		t.Fatalf("PutConfig(unrelated edit beside a stale override) = %v, want it accepted", err)
 	}
 }

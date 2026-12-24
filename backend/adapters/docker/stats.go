@@ -21,10 +21,6 @@ type ContainerMetrics struct {
 	// MemBytes is the current memory usage; MemLimitBytes is its limit.
 	MemBytes      uint64
 	MemLimitBytes uint64
-	// NetRxBytes and NetTxBytes are cumulative received/transmitted bytes across
-	// every network interface.
-	NetRxBytes uint64
-	NetTxBytes uint64
 	// UptimeSeconds is how long the container has been running.
 	UptimeSeconds int64
 }
@@ -63,13 +59,10 @@ func (c *Client) Stats(ctx context.Context, id string) (ContainerMetrics, error)
 // metricsFrom assembles a ContainerMetrics from a daemon stats sample and the
 // container's RFC3339 start time.
 func metricsFrom(s *container.StatsResponse, startedAt string, now time.Time) ContainerMetrics {
-	rx, tx := netTotals(s)
 	return ContainerMetrics{
 		CPUPercent:    cpuPercent(s),
 		MemBytes:      s.MemoryStats.Usage,
 		MemLimitBytes: s.MemoryStats.Limit,
-		NetRxBytes:    rx,
-		NetTxBytes:    tx,
 		UptimeSeconds: uptimeSeconds(startedAt, now),
 	}
 }
@@ -94,16 +87,6 @@ func cpuPercent(s *container.StatsResponse) float64 {
 	}
 
 	return (cpuDelta / systemDelta) * cpus * 100
-}
-
-// netTotals sums received and transmitted bytes across all of a container's
-// network interfaces.
-func netTotals(s *container.StatsResponse) (rx, tx uint64) {
-	for _, n := range s.Networks {
-		rx += n.RxBytes
-		tx += n.TxBytes
-	}
-	return rx, tx
 }
 
 // uptimeSeconds is how long the container has been running, from its RFC3339

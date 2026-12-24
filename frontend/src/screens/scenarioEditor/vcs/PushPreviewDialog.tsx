@@ -8,7 +8,7 @@ export interface PushPreviewDialogProps {
   /** "owner/name". */
   repository: string;
   branch: string;
-  /** The commits GitHub lacks, newest first (PreviewPush). */
+  /** The commits GitHub lacks, newest first. */
   commits: readonly VcsCommit[];
   onCancel: () => void;
   /** Sends them (Push); the dialog closes when it resolves. */

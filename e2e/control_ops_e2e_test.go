@@ -28,12 +28,10 @@ func TestControlListDockerResourcesIncludesDeployedContainer(t *testing.T) {
 	createAndDeploy(t, srv, id)
 
 	c := boxContainer(t, srv, id)
-	if !c.GetIsHeracles() || c.GetState() != "running" || c.GetHomeId() == "" {
-		t.Errorf("container = %+v, want is_heracles, running and a home id", c)
+	if !c.GetIsHeracles() || c.GetState() != "running" || c.GetHomeId() != srv.HomeID() {
+		t.Errorf("container = %+v, want is_heracles, running and this home's id", c)
 	}
-	if n := scenarioNetwork(t, srv, id); n.GetHomeId() != c.GetHomeId() {
-		t.Errorf("network = %+v, want the container's home id %q", n, c.GetHomeId())
-	}
+	scenarioNetwork(t, srv, id)
 }
 
 // scenarioNetwork returns this instance's network of scenario id, failing t
@@ -42,7 +40,7 @@ func scenarioNetwork(t *testing.T, srv *harness.Server, id string) *heraclesv1.D
 	t.Helper()
 	networks := dockerResources(t, srv).GetNetworks()
 	for _, n := range networks {
-		if n.GetThisHome() && n.GetScenarioId() == id {
+		if n.GetHomeId() == srv.HomeID() && n.GetScenarioId() == id {
 			return n
 		}
 	}
@@ -135,36 +133,31 @@ func TestControlGetConfigReflectsHarnessConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	cfg := resp.Msg.GetConfig()
-	if want := strings.TrimPrefix(srv.BaseURL, "http://"); cfg.GetApi().GetAddress() != want {
-		t.Errorf("api.address = %q, want %q", cfg.GetApi().GetAddress(), want)
+	values := resp.Msg.GetConfig().GetValues()
+	if want := strings.TrimPrefix(srv.BaseURL, "http://"); values["api.address"] != want {
+		t.Errorf("api.address = %q, want %q", values["api.address"], want)
 	}
-	if want := filepath.Join(filepath.Dir(srv.ConfigPath()), "scenarios"); cfg.GetPaths().GetScenariosDir() != want {
-		t.Errorf("paths.scenarios_dir = %q, want %q", cfg.GetPaths().GetScenariosDir(), want)
+	if want := filepath.Join(filepath.Dir(srv.ConfigPath()), "scenarios"); values["paths.scenarios_dir"] != want {
+		t.Errorf("paths.scenarios_dir = %q, want %q", values["paths.scenarios_dir"], want)
 	}
 }
 
 // TestControlPutConfigUpdatesAndPersists checks PutConfig saves a scalar
-// edit, which the response and a later GetConfig report as saved while the
-// running configuration keeps its boot value.
+// edit, which a later GetConfig reports as saved while the running configuration keeps its boot value.
 func TestControlPutConfigUpdatesAndPersists(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
 
-	put, err := srv.Control.PutConfig(ctx, connect.NewRequest(&heraclesv1.PutConfigRequest{Updates: map[string]string{"logging.level": "debug"}}))
-	if err != nil {
+	if _, err := srv.Control.PutConfig(ctx, connect.NewRequest(&heraclesv1.PutConfigRequest{Updates: map[string]string{"logging.level": "debug"}})); err != nil {
 		t.Fatalf("PutConfig: %v", err)
-	}
-	if level := put.Msg.GetConfig().GetLogging().GetLevel(); level != "debug" {
-		t.Errorf("PutConfig response logging.level = %q, want debug", level)
 	}
 	got, err := srv.Control.GetConfig(ctx, connect.NewRequest(&heraclesv1.GetConfigRequest{}))
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	if got.Msg.GetConfig().GetLogging().GetLevel() != "debug" || got.Msg.GetRunning().GetLogging().GetLevel() == "debug" {
-		t.Errorf("GetConfig after PutConfig: saved %q, running %q; want debug saved and the boot value running",
-			got.Msg.GetConfig().GetLogging().GetLevel(), got.Msg.GetRunning().GetLogging().GetLevel())
+	saved, running := got.Msg.GetConfig().GetValues()["logging.level"], got.Msg.GetRunning().GetValues()["logging.level"]
+	if saved != "debug" || running == "debug" {
+		t.Errorf("GetConfig after PutConfig: saved %q, running %q; want debug saved and the boot value running", saved, running)
 	}
 	if data, err := os.ReadFile(srv.ConfigPath()); err != nil || !strings.Contains(string(data), `level = "debug"`) {
 		t.Errorf("config.toml after PutConfig lacks level = \"debug\" (%v)", err)

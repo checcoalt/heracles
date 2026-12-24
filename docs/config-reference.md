@@ -54,7 +54,7 @@ Next to the chosen `config.toml`, the backend reads an optional `.env` file of `
 
 ### Reading and editing at run time
 
-- `GetConfig` returns the saved configuration and the one the process runs with, fixed at startup, each with the framework images' build arguments resolved against their Dockerfiles.
+- `GetConfig` returns the saved configuration and the one the process runs with, fixed at startup, each as dotted keys and their values, and the build arguments the framework images' Dockerfiles declare.
 - `PutConfig` takes scalar edits by dotted path (`logging.level`), list edits and entry removals. A map entry is addressed by the rest of the path (`hardware.ports.uplink-a`, dots included), and added when missing; a removal names a map entry. The result is validated, then saved atomically.
 - Every key is editable this way, including those that decide what the host exposes (`api.address`, `api.cors_origin`, `api.allowed_origins`, `deployment.bind_mount_allowlist`, `deployment.dns_blackhole`, `deployment.published_port_address`, `observer.model_proxy.listen`, `vcs.local_repository_roots`, ...). The API has no authentication: whoever reaches it can widen the host's exposure.
 - An edit changes the file only. Every value is fixed at startup, so it takes effect at the next start.
@@ -144,7 +144,7 @@ Overrides of the build arguments of each framework image Heracles builds, one ta
 | `qemu` | `DEBIAN_IMAGE`, `PYTHON_RELEASE`, `PYTHON_VERSION`, `PYTHON_SHA256_X86_64`, `PYTHON_SHA256_AARCH64` |
 
 - **Names** match `^[A-Z][A-Z0-9_]*$`; **values** are non-empty and on one line. A name the image's Dockerfile does not declare is refused by `PutConfig` and fails the deploy that builds the image, naming the `ARG`s it does declare.
-- **Reading them.** `GetConfig` lists, per image, every `ARG` with its Dockerfile default, its effective value and whether it is overridden.
+- **Reading them.** `GetConfig` lists, per image, every `ARG` its Dockerfile declares with its default; an override is a key like any other.
 - **Bumping a pin.** Set the override, deploy, and run the integration tests of the images it affects. Framework images are rebuilt at every deploy that needs them, and a changed argument invalidates Docker's cache from the first step that uses it, so the new value takes effect at the next deploy. To make it the default for everyone, change the `ARG` in the Dockerfile instead.
 - **Upgrades.** A migration never adds or rewrites entries here: an upgrade's new pins reach a home unless it overrides them.
 
@@ -258,12 +258,9 @@ The integration runs only on a personal local installation: `api.address` must b
 | `remote_stale_after` | `"15m"` | Age after which a verified remote state is shown as possibly stale. |
 | `remote_message_max_bytes` | `512` | Bytes of a server's refusal text kept in an error. |
 | `pull_request_response_max_bytes` | `4194304` | Bytes of one pull request response. |
-| `pull_request_max_files` | `3000` | Changed files a preview lists. |
-| `pull_request_diff_max_bytes` | `1048576` | Text of a preview's diffs. |
+| `pull_request_max_files` | `3000` | Changed files a pull request opened from Heracles may hold. |
 | `pull_request_title_max_bytes` | `256` | Length of a pull request title. |
 | `pull_request_body_max_bytes` | `65536` | Length of a pull request description. |
-| `pull_request_rename_similarity` | `50` | Similarity percentage from which a deletion and an addition pair as a rename. At most 100. |
-| `pull_request_rename_limit` | `1000` | Files compared to find renames. |
 
 When enabled, every numeric and duration key is positive.
 

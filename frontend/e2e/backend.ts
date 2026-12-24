@@ -290,8 +290,12 @@ const ANSWERS: Record<string, Stub> = {
     ],
   },
   'ControlService/GetConfig': {
-    config: { deployment: { stopTimeout: '10s', pullAlways: true }, logging: { level: 'info' } },
-    running: { deployment: { stopTimeout: '5s', pullAlways: true }, logging: { level: 'info' } },
+    config: {
+      values: { 'deployment.stop_timeout': '10s', 'deployment.pull_always': 'true', 'logging.level': 'info' },
+    },
+    running: {
+      values: { 'deployment.stop_timeout': '5s', 'deployment.pull_always': 'true', 'logging.level': 'info' },
+    },
   },
   'ManagementService/InspectVMImage': {
     image: { format: 'VM_IMAGE_FORMAT_QCOW2', formatText: 'qcow2 v3', usableAs: ['VM_IMAGE_ROLE_DISK'] },

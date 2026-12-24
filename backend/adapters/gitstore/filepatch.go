@@ -22,11 +22,11 @@ func FilePatch(c Change, from, to []byte, maxFileBytes int64) (Change, error) {
 	if !textCandidate(c, maxFileBytes) || isBinary(from) || isBinary(to) {
 		return c, nil
 	}
-	fromFile, err := patchFile(c.FromPath, c.Path, c.FromMode, c.FromHash, from != nil)
+	fromFile, err := patchFile(c.Path, c.FromMode, c.FromHash, from != nil)
 	if err != nil {
 		return c, err
 	}
-	toFile, err := patchFile(c.Path, c.Path, c.ToMode, c.ToHash, to != nil)
+	toFile, err := patchFile(c.Path, c.ToMode, c.ToHash, to != nil)
 	if err != nil {
 		return c, err
 	}
@@ -54,12 +54,9 @@ func isBinary(content []byte) bool {
 
 // patchFile is one side of a file patch, or nil (as an interface) when the
 // path is absent from that side. A rename's old side keeps its own path.
-func patchFile(oldPath, path string, m Mode, hash string, present bool) (fdiff.File, error) {
+func patchFile(path string, m Mode, hash string, present bool) (fdiff.File, error) {
 	if !present {
 		return nil, nil //nolint:nilnil // an absent side is a nil File for the encoder
-	}
-	if oldPath == "" {
-		oldPath = path
 	}
 	if m == 0 {
 		m = ModeRegular
@@ -68,7 +65,7 @@ func patchFile(oldPath, path string, m Mode, hash string, present bool) (fdiff.F
 	if err != nil {
 		return nil, err
 	}
-	return memFile{path: oldPath, mode: mode, hash: plumbing.NewHash(hash)}, nil
+	return memFile{path: path, mode: mode, hash: plumbing.NewHash(hash)}, nil
 }
 
 // chunkOp maps a text diff operation to the patch encoder's.

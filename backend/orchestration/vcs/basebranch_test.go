@@ -3,7 +3,6 @@ package vcs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -48,14 +47,10 @@ func TestCommitAndPushOnTheBaseBranch(t *testing.T) {
 		t.Fatalf("remote comparisons after the commit = %+v", st.Remote)
 	}
 
-	// The preview names the base branch, the commit and the files; nothing
-	// lies outside a root scenario.
+	// The preview names the base branch and the two heads.
 	p, err := r.svc.PreviewPush(ctx, r.auth, "genesis")
 	if err != nil || p.Blocked != nil || p.Destination.ID != 100 || p.Branch != "trunk" || p.RemoteHead != head || p.LocalHead != local {
 		t.Fatalf("PreviewPush = %+v, %v", p, err)
-	}
-	if len(p.Commits) != 1 || p.Commits[0].Hash != local || len(p.Changes) != 1 || p.Changes[0].Path != "src/files/run.py" || p.ChangesCapped || len(p.OutsideChanges) != 0 {
-		t.Fatalf("preview content = commits %+v, changes %+v, outside %+v", p.Commits, p.Changes, p.OutsideChanges)
 	}
 	if r.srv.Pushes.Load() != 0 {
 		t.Fatal("the preview sent something")
@@ -240,47 +235,6 @@ func TestPushToAProtectedBaseBranchIsRefused(t *testing.T) {
 	r.srv.RejectWith("")
 	if res, err := r.svc.Push(ctx, r.auth, "genesis", req); err != nil {
 		t.Fatalf("Push after the protection was lifted = %+v, %v", res, err)
-	}
-}
-
-// TestPushPreviewCapsItsChangeLists: the lists of changed and outside paths
-// stop at the history page size and say so.
-func TestPushPreviewCapsItsChangeLists(t *testing.T) {
-	r := newRemoteFixture(t)
-	seed := r.seed()
-	r.gh.add(fork)
-	_ = r.srv.Repo("me", "repo").Close()
-	r.importPlant("alpha")
-	r.publishTo("alpha", "me", "repo")
-	r.workBranch("alpha", "work")
-	ctx := context.Background()
-	st := r.status("alpha")
-	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: seed}); err != nil {
-		t.Fatalf("seed push to the fork: %v", err)
-	}
-	// The base moves on with more files outside the scenario than one page
-	// holds; the work branch acquires them.
-	many := map[string]string{"scenario.yaml": "id: other\nnodes: []\n"}
-	for i := 0; i < r.cfg.VCS.HistoryPageSize+2; i++ {
-		many[fmt.Sprintf("files/f%02d.txt", i)] = "x\n"
-	}
-	next := r.advance("owner", "trunk", "scenarios/other/src", many)
-	st = r.fetch("alpha")
-	if _, err := r.svc.UpdateFromBase(ctx, "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: seed, ExpectedTarget: next}); err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.svc.PreviewPush(ctx, r.auth, "alpha")
-	if err != nil || p.Blocked != nil {
-		t.Fatalf("PreviewPush = %+v, %v", p, err)
-	}
-	limit := r.cfg.VCS.HistoryPageSize
-	if len(p.Changes) != limit || !p.ChangesCapped || len(p.OutsideChanges) != limit || !p.OutsideCapped {
-		t.Fatalf("caps: %d changes (capped %v), %d outside (capped %v); want %d each, capped", len(p.Changes), p.ChangesCapped, len(p.OutsideChanges), p.OutsideCapped, limit)
-	}
-	for _, c := range p.OutsideChanges {
-		if domainvcs.InScenario("scenarios/plant", c.Path) {
-			t.Fatalf("%s listed as outside the scenario", c.Path)
-		}
 	}
 }
 

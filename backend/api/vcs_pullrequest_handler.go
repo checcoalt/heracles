@@ -81,34 +81,18 @@ func toProtoPullRequestSide(s vcs.PullRequestSide) *heraclesv1.GitHubPullRequest
 	return &heraclesv1.GitHubPullRequestSide{Repository: toProtoRemoteRepository(s.Repository), Branch: s.Branch, Sha: s.SHA}
 }
 
-// toProtoPullRequestPreview maps a preview, each change with its patch.
+// toProtoPullRequestPreview maps a preview.
 func toProtoPullRequestPreview(p vcs.PullRequestPreview) *heraclesv1.GitHubPullRequestPreview {
 	out := &heraclesv1.GitHubPullRequestPreview{
-		Account:            p.Account,
-		Head:               toProtoPullRequestSide(p.Head),
-		Base:               toProtoPullRequestSide(p.Base),
-		LocalHead:          p.LocalHead,
-		Unpublished:        clampInt32(p.Unpublished),
-		UnpublishedCapped:  p.UnpublishedCapped,
-		MergeBase:          p.MergeBase,
-		MultipleMergeBases: p.MultipleMergeBases,
-		CommitsCapped:      p.CommitsCapped,
-		Changes:            toProtoChanges(p.Changes),
-		ChangesComplete:    p.ChangesComplete,
-		PatchTruncated:     p.PatchTruncated,
-		ScenarioPath:       p.ScenarioPath,
-		OutsideChanges:     clampInt32(p.OutsideChanges),
-		Uncommitted:        clampInt32(p.Uncommitted),
-		Open:               toProtoPullRequest(p.Open),
-		SuggestedTitle:     p.SuggestedTitle,
-		SuggestedBody:      p.SuggestedBody,
-		BindingState:       p.BindingState,
-	}
-	for i, c := range p.Changes {
-		out.Changes[i].Patch = c.Patch
-	}
-	for _, c := range p.Commits {
-		out.Commits = append(out.Commits, toProtoCommit(c))
+		Account:        p.Account,
+		Head:           toProtoPullRequestSide(p.Head),
+		Base:           toProtoPullRequestSide(p.Base),
+		Commits:        clampInt32(p.Commits),
+		Files:          clampInt32(p.Files),
+		Open:           toProtoPullRequest(p.Open),
+		SuggestedTitle: p.SuggestedTitle,
+		SuggestedBody:  p.SuggestedBody,
+		BindingState:   p.BindingState,
 	}
 	if p.Blocked != nil {
 		out.Blocked, out.BlockedMessage = versionControlReason(p.Blocked), p.Blocked.Error()

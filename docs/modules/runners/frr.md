@@ -73,9 +73,8 @@ Every input the build downloads by name is an `ARG` with a pinned default:
 
 The `Dockerfile` is the source of truth. An entry in `[deployment.build_args.frr]` overrides one
 default when the backend builds the image, so a pin can be tried without editing the
-`Dockerfile`; an entry naming no `ARG` is refused. `GetConfig` reports each `ARG` with its default
-and effective value. The checkout's `config.toml` lists the defaults as comments, and a backend
-test checks them against the `Dockerfile`. Debian's apt
+`Dockerfile`; an entry naming no `ARG` is refused. `GetConfig` reports each `ARG` with
+its default. Debian's apt
 packages are not pinned: apt checks their signatures, and they follow the base image's release.
 A fix released upstream reaches scenarios only when these values change.
 

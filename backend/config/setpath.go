@@ -3,7 +3,9 @@ package config
 import (
 	"encoding"
 	"fmt"
+	"net/netip"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,28 +40,23 @@ func SetPath(cfg *AppConfig, path string, value string) error {
 	return nil
 }
 
-// SetListPath sets the list of strings or durations at dotted path on cfg to
-// items, each parsed whole; empty items clears the list, a blank item is
-// refused.
+// SetListPath sets the list at dotted path on cfg to items, each taken whole;
+// empty items clears the list, a blank item is refused.
 func SetListPath(cfg *AppConfig, path string, items []string) error {
 	t, err := walk(cfg, path)
 	if err != nil {
 		return err
 	}
-	field := t.field
-	if t.entry || field.Kind() != reflect.Slice || (field.Type().Elem().Kind() != reflect.String && field.Type().Elem() != durationType) {
-		return fmt.Errorf("path %q: field of type %s is not an editable list", path, field.Type())
+	list, ok := t.field.Addr().Interface().(*[]string)
+	if t.entry || !ok {
+		return fmt.Errorf("path %q: field of type %s is not a list", path, t.field.Type())
 	}
-	out := reflect.MakeSlice(field.Type(), len(items), len(items))
-	for i, item := range items {
+	for _, item := range items {
 		if strings.TrimSpace(item) == "" {
 			return fmt.Errorf("path %q: empty list entry", path)
 		}
-		if err := setScalar(out.Index(i), item); err != nil {
-			return fmt.Errorf("path %q: %w", path, err)
-		}
 	}
-	field.Set(out)
+	*list = slices.Clone(items)
 	return nil
 }
 
@@ -81,6 +78,40 @@ func RemovePath(cfg *AppConfig, path string) error {
 	clone.SetMapIndex(key, reflect.Value{})
 	t.field.Set(clone)
 	return nil
+}
+
+// Flatten returns every key of cfg under its dotted TOML path, as SetPath and
+// SetListPath take it back: the scalars and the map entries as text, and the
+// lists apart.
+func Flatten(cfg *AppConfig) (values map[string]string, lists map[string][]string) {
+	values, lists = make(map[string]string), make(map[string][]string)
+	flatten(reflect.ValueOf(cfg).Elem(), "", values, lists)
+	return values, lists
+}
+
+// flatten adds the fields of struct v to values and lists, their paths under prefix.
+func flatten(v reflect.Value, prefix string, values map[string]string, lists map[string][]string) {
+	for i := range v.NumField() {
+		path := prefix + v.Type().Field(i).Tag.Get("toml")
+		switch leaf := v.Field(i).Interface().(type) {
+		case []string:
+			lists[path] = leaf
+		case map[string]string:
+			for key, value := range leaf {
+				values[path+"."+key] = value
+			}
+		case netip.Addr:
+			// Unlike String, empty for an unset address
+			text, _ := leaf.MarshalText()
+			values[path] = string(text)
+		default:
+			if v.Field(i).Kind() == reflect.Struct {
+				flatten(v.Field(i), path+".", values, lists)
+			} else {
+				values[path] = fmt.Sprint(leaf)
+			}
+		}
+	}
 }
 
 // target is where a dotted path lands: a settable field, or an entry of a

@@ -17,17 +17,18 @@ import (
 // apart from an invalid edit.
 var ErrConfigSaveFailed = errors.New("config: save failed")
 
-// GetConfig returns the saved configuration and the running one, each with
-// its framework images' build arguments resolved against their Dockerfiles.
+// GetConfig returns the saved configuration, the running one, and the build
+// arguments of the framework images the saved one builds.
 func (o *Orchestrator) GetConfig(_ context.Context) (ConfigView, error) {
-	return ConfigView{Saved: resolveConfig(o.savedCfg.Load()), Running: resolveConfig(o.cfg)}, nil
+	saved := o.savedCfg.Load()
+	return ConfigView{Saved: saved, Running: o.cfg, BuildArgs: buildArgsOf(saved)}, nil
 }
 
 // PutConfig applies dotted-path edits (config.SetPath, config.SetListPath)
 // and then entry removals (config.RemovePath) to the saved configuration,
 // validates and persists it; the running one changes only at the next
 // restart. Calls are serialized.
-func (o *Orchestrator) PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) (ResolvedConfig, error) {
+func (o *Orchestrator) PutConfig(ctx context.Context, updates map[string]string, lists map[string][]string, removals []string) error {
 	o.putConfigMu.Lock()
 	defer o.putConfigMu.Unlock()
 
@@ -36,35 +37,35 @@ func (o *Orchestrator) PutConfig(ctx context.Context, updates map[string]string,
 	for path, value := range updates {
 		// A path in both maps has no single meaning; refuse rather than pick one.
 		if _, dup := lists[path]; dup {
-			return ResolvedConfig{}, fmt.Errorf("config: path %q is given both as a value and as a list", path)
+			return fmt.Errorf("config: path %q is given both as a value and as a list", path)
 		}
 		if err := config.SetPath(&next, path, value); err != nil {
-			return ResolvedConfig{}, fmt.Errorf("config: %w", err)
+			return fmt.Errorf("config: %w", err)
 		}
 	}
 	for path, items := range lists {
 		if err := config.SetListPath(&next, path, items); err != nil {
-			return ResolvedConfig{}, fmt.Errorf("config: %w", err)
+			return fmt.Errorf("config: %w", err)
 		}
 	}
 	for _, path := range removals {
 		if err := config.RemovePath(&next, path); err != nil {
-			return ResolvedConfig{}, fmt.Errorf("config: %w", err)
+			return fmt.Errorf("config: %w", err)
 		}
 	}
 	// Validate first so a rejected edit is told apart from a Save fault.
 	if err := config.Validate(&next); err != nil {
-		return ResolvedConfig{}, fmt.Errorf("config: %w", err)
+		return fmt.Errorf("config: %w", err)
 	}
 	if err := checkNewBuildArgs(saved, &next); err != nil {
-		return ResolvedConfig{}, fmt.Errorf("config: %w", err)
+		return fmt.Errorf("config: %w", err)
 	}
 	logging.Trace(ctx, o.logger, "save config", "path", o.configPath)
 	if err := config.Save(o.configPath, &next); err != nil {
-		return ResolvedConfig{}, fmt.Errorf("%w: %w", ErrConfigSaveFailed, err)
+		return fmt.Errorf("%w: %w", ErrConfigSaveFailed, err)
 	}
 	o.savedCfg.Store(&next)
-	return resolveConfig(&next), nil
+	return nil
 }
 
 // ConfigView is the backend's configuration as saved to config.toml and as
@@ -72,16 +73,10 @@ func (o *Orchestrator) PutConfig(ctx context.Context, updates map[string]string,
 // next restart.
 type ConfigView struct {
 	// Saved is config.toml's current content.
-	Saved ResolvedConfig
+	Saved *config.AppConfig
 	// Running is the configuration fixed at boot.
-	Running ResolvedConfig
-}
-
-// ResolvedConfig is a configuration with the build arguments of the
-// framework images it builds resolved against their Dockerfiles.
-type ResolvedConfig struct {
-	*config.AppConfig
-	// BuildArgs has one entry per built framework image, by table name.
+	Running *config.AppConfig
+	// BuildArgs has one entry per framework image Saved builds, by table name.
 	BuildArgs []FrameworkBuildArgs
 }
 
@@ -99,17 +94,14 @@ type FrameworkBuildArgs struct {
 	Err error
 }
 
-// resolveConfig resolves cfg's build arguments, one image at a time in
-// table order; nil stays nil.
-func resolveConfig(cfg *config.AppConfig) ResolvedConfig {
-	if cfg == nil {
-		return ResolvedConfig{}
-	}
+// buildArgsOf resolves the build arguments of the images cfg builds against
+// their Dockerfiles, in table order.
+func buildArgsOf(cfg *config.AppConfig) []FrameworkBuildArgs {
 	images := builtImages(cfg)
-	out := ResolvedConfig{AppConfig: cfg}
+	out := make([]FrameworkBuildArgs, 0, len(images))
 	for _, key := range slices.Sorted(maps.Keys(images)) {
 		args, err := images[key].ResolveBuildArgs()
-		out.BuildArgs = append(out.BuildArgs, FrameworkBuildArgs{Image: string(key), Args: args, Err: err})
+		out = append(out, FrameworkBuildArgs{Image: string(key), Args: args, Err: err})
 	}
 	return out
 }

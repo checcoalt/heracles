@@ -208,15 +208,6 @@ func SrcPrefix(scenarioPath string) string {
 	return scenarioPath + "/src"
 }
 
-// InScenario reports whether the repository path p lies inside the
-// directory of the scenario at scenarioPath; the root holds everything.
-func InScenario(scenarioPath, p string) bool {
-	if scenarioPath == RootScenarioPath {
-		return true
-	}
-	return strings.HasPrefix(p, scenarioPath+"/")
-}
-
 // ScenarioPaths returns every directory of a flattened whole-tree listing
 // that holds a descriptor at <dir>/src/scenario.yaml, the root first, then
 // the others in listing order. A scenario lying inside another one's src/

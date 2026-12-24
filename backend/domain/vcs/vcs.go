@@ -69,7 +69,6 @@ const (
 	ChangeAdded    = gitstore.ChangeAdded
 	ChangeDeleted  = gitstore.ChangeDeleted
 	ChangeModified = gitstore.ChangeModified
-	ChangeRenamed  = gitstore.ChangeRenamed
 )
 
 // Store errors, re-exported from the adapter so callers match on domain

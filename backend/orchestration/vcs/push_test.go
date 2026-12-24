@@ -24,7 +24,7 @@ func TestPushPreviewPublishAndRemoteRefusals(t *testing.T) {
 	t.Run("publish a new branch", func(t *testing.T) {
 		r, local := setup(t)
 		p, err := r.svc.PreviewPush(ctx, r.auth, "alpha")
-		if err != nil || p.Blocked != nil || p.RemoteHead != "" || p.LocalHead != local || len(p.Commits) != 1 || p.Commits[0].Hash != local || len(p.OutsideChanges) != 0 || p.Destination.ID != 100 {
+		if err != nil || p.Blocked != nil || p.RemoteHead != "" || p.LocalHead != local || p.Destination.ID != 100 {
 			t.Fatalf("PreviewPush = %+v, %v", p, err)
 		}
 		st := r.status("alpha")
@@ -277,7 +277,7 @@ func TestPushToAForkShowsChangesOutsideTheScenario(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := r.svc.PreviewPush(context.Background(), r.auth, "alpha")
-	if err != nil || p.Blocked != nil || p.RemoteHead != seed || len(p.OutsideChanges) != 1 || p.OutsideChanges[0].Path != "scenarios/other/src/scenario.yaml" {
+	if err != nil || p.Blocked != nil || p.RemoteHead != seed {
 		t.Fatalf("preview to the fork = %+v, %v", p, err)
 	}
 }

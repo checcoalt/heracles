@@ -46,31 +46,10 @@ type PullRequestPreview struct {
 	BindingState string
 	Head         PullRequestSide
 	Base         PullRequestSide
-	// LocalHead is the work branch's local head; Unpublished counts local
-	// commits the publication lacks (capped).
-	LocalHead          string
-	Unpublished        int
-	UnpublishedCapped  bool
-	MergeBase          string
-	MultipleMergeBases bool
-	// Commits are the proposal's commits, newest first, capped.
-	Commits       []CommitInfo
-	CommitsCapped bool
-	// Changes are the whole proposal's changed paths across the repository
-	// (merge-base semantics, renames detected); ChangesComplete is false
-	// when github.pull_request_max_files cut the list.
-	Changes         []Change
-	ChangesComplete bool
-	// PatchTruncated reports that github.pull_request_diff_max_bytes cut
-	// the patch text; every change still has its summary.
-	PatchTruncated bool
-	// ScenarioPath is the scenario's directory in the repository
-	// (vcs.RootScenarioPath for the root), for an optional filter;
-	// OutsideChanges counts the changes outside it, none for the root.
-	ScenarioPath   string
-	OutsideChanges int
-	// Uncommitted counts the saved changes not committed: never proposed.
-	Uncommitted int
+	// Commits and Files count what the pull request would propose; Commits
+	// stops at vcs.history_page_size.
+	Commits int
+	Files   int
 	// Open is the open pull request of the pair, nil when none.
 	Open *PullRequestInfo
 	// Blocked is why a new pull request cannot be created from here, nil
@@ -205,8 +184,8 @@ func pullRequestInfo(pr domaingithub.PullRequest) PullRequestInfo {
 
 // PreviewPullRequest reads what a pull request from the work branch to the
 // base branch would propose: both repositories re-verified, their heads,
-// the pair's open pull request and, from the local objects, the commits and
-// changes since the merge base. It creates nothing; a refusal is in
+// the pair's open pull request and, from the local objects, how many commits
+// and files it holds since the merge base. It creates nothing; a refusal is in
 // Blocked.
 func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorization, id string) (PullRequestPreview, error) {
 	if err := s.requireRemotes(); err != nil {
@@ -224,8 +203,6 @@ func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorizati
 		BindingState: b.State,
 		Head:         PullRequestSide{Repository: b.Remote.Publication, Branch: b.WorkBranch},
 		Base:         PullRequestSide{Repository: b.Remote.Base, Branch: b.BaseBranch},
-		LocalHead:    t.localHead,
-		ScenarioPath: b.Path,
 	}
 	for _, repo := range []RemoteRepository{b.Remote.Base, b.Remote.Publication} {
 		if err := s.confirmIdentity(rctx, auth, repo); err != nil {
@@ -256,12 +233,7 @@ func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorizati
 		if current.State != b.State {
 			return ErrBindingChanged
 		}
-		uncommitted, err := s.uncommittedCount(ctx, id, store, current, t.localHead)
-		if err != nil {
-			return err
-		}
-		p.Uncommitted = uncommitted
-		return s.describeProposal(ctx, store, &p)
+		return s.describeProposal(ctx, store, t.localHead, &p)
 	})
 	if err != nil {
 		return PullRequestPreview{}, err
@@ -269,22 +241,10 @@ func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorizati
 	return p, nil
 }
 
-// uncommittedCount counts the saved changes not committed on head.
-func (s *Service) uncommittedCount(ctx context.Context, id string, store domainvcs.Store, b Binding, head string) (int, error) {
-	committed, err := subtreeOrEmpty(store, head, srcPrefix(b))
-	if err != nil {
-		return 0, err
-	}
-	working, err := s.workingFiles(ctx, id, store, b, head, s.cache(id))
-	if err != nil {
-		return 0, err
-	}
-	return len(domainvcs.Compare(working, committed)), nil
-}
-
-// describeProposal fills a preview's publication check, commits, and
-// changes from the store. The caller holds the scenario lock.
-func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, p *PullRequestPreview) error {
+// describeProposal fills a preview's publication check, against the work
+// branch's localHead, and its counts and suggested text from the store. The
+// caller holds the scenario lock.
+func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, localHead string, p *PullRequestPreview) error {
 	limit := s.cfg.VCS.HistoryPageSize
 	block := func(err error) {
 		if p.Blocked == nil {
@@ -292,17 +252,6 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, p
 		}
 	}
 	if p.Head.SHA == "" {
-		var published []string
-		if known, err := store.HasObject(p.Base.SHA); err != nil {
-			return err
-		} else if known {
-			published = append(published, p.Base.SHA)
-		}
-		n, capped, err := store.Unpublished(p.LocalHead, published, limit)
-		if err != nil {
-			return err
-		}
-		p.Unpublished, p.UnpublishedCapped = n, capped
 		block(fmt.Errorf("%w: the work branch is not on the publication repository; push it first", ErrHeadNotPublished))
 		return nil
 	}
@@ -316,13 +265,12 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, p
 			return nil
 		}
 	}
-	if p.Head.SHA != p.LocalHead {
-		rel, err := store.Relation(p.LocalHead, p.Head.SHA, limit)
+	if p.Head.SHA != localHead {
+		rel, err := store.Relation(localHead, p.Head.SHA, limit)
 		if err != nil {
 			return err
 		}
 		if domainvcs.Classify(rel) == domainvcs.RelationAhead {
-			p.Unpublished, p.UnpublishedCapped = rel.AOnly, rel.AOnlyCapped
 			block(fmt.Errorf("%w: %d local commits are not published; push them first", ErrHeadNotPublished, rel.AOnly))
 		} else {
 			block(fmt.Errorf("%w: the published work branch is not the local one; fetch and pull first", ErrRemoteChanged))
@@ -332,7 +280,6 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, p
 	if err != nil {
 		return err
 	}
-	p.MergeBase, p.MultipleMergeBases = rel.MergeBase, rel.MergeBases > 1
 	switch {
 	case rel.MergeBase == "":
 		block(fmt.Errorf("%w: the work branch shares no history with the base", ErrNothingToPropose))
@@ -340,10 +287,11 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, p
 	case rel.AOnly == 0:
 		block(fmt.Errorf("%w: the base already contains every commit of the work branch", ErrNothingToPropose))
 		return nil
-	case p.MultipleMergeBases:
+	case rel.MergeBases > 1:
 		block(fmt.Errorf("%w: the histories have several merge bases; GitHub's view may differ, open the pull request there", ErrPreviewIncomplete))
 	}
-	if p.Commits, p.CommitsCapped, err = store.Unique(p.Head.SHA, p.Base.SHA, limit); err != nil {
+	commits, capped, err := store.Unique(p.Head.SHA, p.Base.SHA, limit)
+	if err != nil {
 		return err
 	}
 	fromTree, err := store.TreeOf(rel.MergeBase)
@@ -354,35 +302,16 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, p
 	if err != nil {
 		return err
 	}
-	g := s.cfg.GitHub
-	diff, err := store.DiffTrees(ctx, fromTree, toTree, "", s.proposalDiffOptions())
+	diff, err := store.DiffTrees(ctx, fromTree, toTree, "", domainvcs.DiffOptions{})
 	if err != nil {
 		return err
 	}
-	p.ChangesComplete, p.PatchTruncated = len(diff.Changes) <= g.PullRequestMaxFiles, diff.Truncated
-	p.Changes = diff.Changes
-	if !p.ChangesComplete {
-		p.Changes = diff.Changes[:g.PullRequestMaxFiles]
-		block(fmt.Errorf("%w: the proposal changes more than %d files; review it on GitHub", ErrPreviewIncomplete, g.PullRequestMaxFiles))
+	p.Commits, p.Files = len(commits), len(diff.Changes)
+	if limit := s.cfg.GitHub.PullRequestMaxFiles; p.Files > limit {
+		block(fmt.Errorf("%w: the proposal changes more than %d files; review it on GitHub", ErrPreviewIncomplete, limit))
 	}
-	for _, c := range diff.Changes {
-		if !domainvcs.InScenario(p.ScenarioPath, c.Path) && (c.FromPath == "" || !domainvcs.InScenario(p.ScenarioPath, c.FromPath)) {
-			p.OutsideChanges++
-		}
-	}
-	p.SuggestedTitle, p.SuggestedBody = suggestPullRequest(p.Commits, p.CommitsCapped, p.Head.Branch)
+	p.SuggestedTitle, p.SuggestedBody = suggestPullRequest(commits, capped, p.Head.Branch)
 	return nil
-}
-
-// proposalDiffOptions are the configured bounds of a proposal's diff, with
-// rename detection on when both rename settings are positive.
-func (s *Service) proposalDiffOptions() domainvcs.DiffOptions {
-	g := s.cfg.GitHub
-	opts := domainvcs.DiffOptions{MaxPatchBytes: g.PullRequestDiffMaxBytes, MaxFileBytes: s.cfg.VCS.DiffMaxFileBytes}
-	if g.PullRequestRenameSimilarity > 0 && g.PullRequestRenameLimit > 0 {
-		opts.DetectRenames, opts.RenameScore, opts.RenameLimit = true, uint(g.PullRequestRenameSimilarity), uint(g.PullRequestRenameLimit)
-	}
-	return opts
 }
 
 // suggestPullRequest proposes a title -- the only commit's summary, else
@@ -467,8 +396,8 @@ func (s *Service) CreatePullRequest(ctx context.Context, auth RemoteAuthorizatio
 		}
 		// The preview's policy, applied here at the confirmed commits: a
 		// proposal the preview would block is refused whoever calls.
-		proposal := PullRequestPreview{Head: PullRequestSide{SHA: req.HeadSHA}, Base: PullRequestSide{SHA: req.BaseSHA}, LocalHead: head, ScenarioPath: b.Path}
-		if err := s.describeProposal(ctx, store, &proposal); err != nil {
+		proposal := PullRequestPreview{Head: PullRequestSide{SHA: req.HeadSHA}, Base: PullRequestSide{SHA: req.BaseSHA}}
+		if err := s.describeProposal(ctx, store, head, &proposal); err != nil {
 			return err
 		}
 		if proposal.Blocked != nil {

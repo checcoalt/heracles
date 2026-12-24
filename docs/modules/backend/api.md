@@ -159,9 +159,7 @@ empty phase and carries the same reason in its own `failure`. A scenario that ca
 in the list, with the one-line reason in `load_error` and the fields of its descriptor empty.
 `ListDockerResources` carries, next to each resource's flags, the `scenario_id` (and for a container
 the `node`) its Heracles labels name, empty without them, and for a container, a volume and a
-network the `home_id` of its `heracles.home` label with `this_home`, true when that home is the
-answering instance's: a Heracles resource with `this_home` false belongs to another instance on the
-same host.
+network the `home_id` of its `heracles.home` label: several instances can share one host.
 Every Control RPC maps `orchestration.ErrDockerUnreachable` to Unavailable with a
 `DependencyUnavailable` detail whose `dependency` is `DEPENDENCY_DOCKER` (`dependencyError`,
 called by `mapControlError`, attached as the `SourceConflict` detail is): the Docker RPCs

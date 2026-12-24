@@ -164,11 +164,8 @@ remote_stale_after = "15m"
 remote_message_max_bytes = 512
 pull_request_response_max_bytes = 4194304
 pull_request_max_files = 3000
-pull_request_diff_max_bytes = 1048576
 pull_request_title_max_bytes = 256
 pull_request_body_max_bytes = 65536
-pull_request_rename_similarity = 50
-pull_request_rename_limit = 1000
 
 [shell]
 read_buffer_bytes = 4096

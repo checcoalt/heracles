@@ -5,7 +5,7 @@ import type { VcsChange, VcsCommit, VcsStatus } from './types';
 const MIN = 60_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * MIN);
 
-/** The changes not committed yet in the sample: a modified script, a new program, the topology, a rename. */
+/** The changes not committed yet in the sample: a modified script, a new program, the topology, a new note. */
 export const SAMPLE_CHANGES: readonly VcsChange[] = [
   {
     path: 'files/plc/plant.py',
@@ -62,7 +62,7 @@ export const SAMPLE_CHANGES: readonly VcsChange[] = [
 +    interfaces:
 +      - { name: eth0, network: control }`,
   },
-  { path: 'files/notes/README.md', kind: 'renamed', fromPath: 'files/README.md', summary: 'renamed' },
+  { path: 'files/notes/README.md', kind: 'added', summary: 'new' },
 ];
 
 /** The sample history: one commit made here, three that GitHub has. */

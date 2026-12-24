@@ -1870,11 +1870,8 @@ type NodeMetrics struct {
 	// mem_bytes is current memory usage; mem_limit_bytes is its limit.
 	MemBytes      uint64 `protobuf:"varint,3,opt,name=mem_bytes,json=memBytes,proto3" json:"mem_bytes,omitempty"`
 	MemLimitBytes uint64 `protobuf:"varint,4,opt,name=mem_limit_bytes,json=memLimitBytes,proto3" json:"mem_limit_bytes,omitempty"`
-	// net_rx_bytes and net_tx_bytes are cumulative received/transmitted bytes.
-	NetRxBytes uint64 `protobuf:"varint,5,opt,name=net_rx_bytes,json=netRxBytes,proto3" json:"net_rx_bytes,omitempty"`
-	NetTxBytes uint64 `protobuf:"varint,6,opt,name=net_tx_bytes,json=netTxBytes,proto3" json:"net_tx_bytes,omitempty"`
 	// uptime_seconds is how long the container has been running.
-	UptimeSeconds int64 `protobuf:"varint,7,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
+	UptimeSeconds int64 `protobuf:"varint,5,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1933,20 +1930,6 @@ func (x *NodeMetrics) GetMemBytes() uint64 {
 func (x *NodeMetrics) GetMemLimitBytes() uint64 {
 	if x != nil {
 		return x.MemLimitBytes
-	}
-	return 0
-}
-
-func (x *NodeMetrics) GetNetRxBytes() uint64 {
-	if x != nil {
-		return x.NetRxBytes
-	}
-	return 0
-}
-
-func (x *NodeMetrics) GetNetTxBytes() uint64 {
-	if x != nil {
-		return x.NetTxBytes
 	}
 	return 0
 }
@@ -2349,54 +2332,48 @@ type Summary struct {
 	NodeCount int32 `protobuf:"varint,2,opt,name=node_count,json=nodeCount,proto3" json:"node_count,omitempty"`
 	// link_count is how many network cables it declares.
 	LinkCount int32 `protobuf:"varint,3,opt,name=link_count,json=linkCount,proto3" json:"link_count,omitempty"`
-	// signal_count is how many analog signals it declares.
-	SignalCount int32 `protobuf:"varint,4,opt,name=signal_count,json=signalCount,proto3" json:"signal_count,omitempty"`
 	// name is the scenario's human-readable display name; empty means the
 	// author omitted it and a client should fall back to id.
-	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// description is the scenario's human-readable summary; empty means the
 	// author omitted it.
-	Description string `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
 	// icon is the icon id the client renders for the scenario (a Lucide name, or
 	// "si:" and a brand slug); empty means the client should fall back to its
 	// default icon.
-	Icon string `protobuf:"bytes,7,opt,name=icon,proto3" json:"icon,omitempty"`
-	// runtime_counts breaks node_count down by the nodes' runtime kind, one
-	// entry per kind present in the scenario, ordered most-numerous first
-	// (ties alphabetical by runtime).
-	RuntimeCounts []*RuntimeCount `protobuf:"bytes,8,rep,name=runtime_counts,json=runtimeCounts,proto3" json:"runtime_counts,omitempty"`
+	Icon string `protobuf:"bytes,6,opt,name=icon,proto3" json:"icon,omitempty"`
 	// revision is the source revision the summary was read at: the revision a
 	// client passes to ManagementService.Delete or UpdateMetadata for it.
-	Revision string `protobuf:"bytes,9,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision string `protobuf:"bytes,7,opt,name=revision,proto3" json:"revision,omitempty"`
 	// github_repository is the GitHub repository the scenario was imported from
 	// or linked to (its base repository); unset for a scenario with no GitHub
 	// remote, or whose binding cannot be read (its version-control status says
 	// why).
-	GithubRepository *RemoteRepository `protobuf:"bytes,10,opt,name=github_repository,json=githubRepository,proto3" json:"github_repository,omitempty"`
+	GithubRepository *RemoteRepository `protobuf:"bytes,8,opt,name=github_repository,json=githubRepository,proto3" json:"github_repository,omitempty"`
 	// node_types breaks node_count down by the library node type each node
 	// comes from, one entry per type present in the scenario, ordered
 	// most-numerous first (ties alphabetical by type id). Computed at each
 	// listing, never stored.
-	NodeTypes []*NodeTypeCount `protobuf:"bytes,11,rep,name=node_types,json=nodeTypes,proto3" json:"node_types,omitempty"`
+	NodeTypes []*NodeTypeCount `protobuf:"bytes,9,rep,name=node_types,json=nodeTypes,proto3" json:"node_types,omitempty"`
 	// phase is the scenario's lifecycle stage, in StatusResponse.phase's
 	// vocabulary (starting, running, pausing, paused, stopping, stopped,
 	// failed) and read from the same session. A scenario with no session is
 	// "stopped", or "failed" while its last deploy is recorded as failed: that
 	// record is kept on disk, so it survives a backend restart, and it goes
 	// when a new build or deploy of the scenario starts.
-	Phase string `protobuf:"bytes,12,opt,name=phase,proto3" json:"phase,omitempty"`
+	Phase string `protobuf:"bytes,10,opt,name=phase,proto3" json:"phase,omitempty"`
 	// updated_at is when the scenario's sources last changed: the newest
 	// modification time among the files of its source tree. Unset when the
 	// scenario has no source file to date it by.
-	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// failure is why phase is "failed", in one line short enough for a list
 	// row: the message the session failed with, or the reason recorded for the
 	// last failed deploy. Empty in any other phase.
-	Failure string `protobuf:"bytes,14,opt,name=failure,proto3" json:"failure,omitempty"`
+	Failure string `protobuf:"bytes,12,opt,name=failure,proto3" json:"failure,omitempty"`
 	// load_error is why the scenario could not be read (a deleted node type, a
 	// malformed file), in one line; empty for one that loads. The fields its
 	// descriptor fills are then empty, and it can only be deleted.
-	LoadError     string `protobuf:"bytes,15,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
+	LoadError     string `protobuf:"bytes,13,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2452,13 +2429,6 @@ func (x *Summary) GetLinkCount() int32 {
 	return 0
 }
 
-func (x *Summary) GetSignalCount() int32 {
-	if x != nil {
-		return x.SignalCount
-	}
-	return 0
-}
-
 func (x *Summary) GetName() string {
 	if x != nil {
 		return x.Name
@@ -2478,13 +2448,6 @@ func (x *Summary) GetIcon() string {
 		return x.Icon
 	}
 	return ""
-}
-
-func (x *Summary) GetRuntimeCounts() []*RuntimeCount {
-	if x != nil {
-		return x.RuntimeCounts
-	}
-	return nil
 }
 
 func (x *Summary) GetRevision() string {
@@ -2603,62 +2566,6 @@ func (x *NodeTypeCount) GetCount() int32 {
 	return 0
 }
 
-// RuntimeCount is how many nodes of one runtime kind a scenario declares.
-type RuntimeCount struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// runtime is the runtime's scenario.yaml name ("image", "plant",
-	// "controller", "network", "vm", "openplc", "hardware", "proxy", "dns").
-	Runtime string `protobuf:"bytes,1,opt,name=runtime,proto3" json:"runtime,omitempty"`
-	// count is how many of the scenario's nodes declare that runtime.
-	Count         int32 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RuntimeCount) Reset() {
-	*x = RuntimeCount{}
-	mi := &file_heracles_v1_control_proto_msgTypes[40]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RuntimeCount) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RuntimeCount) ProtoMessage() {}
-
-func (x *RuntimeCount) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[40]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RuntimeCount.ProtoReflect.Descriptor instead.
-func (*RuntimeCount) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{40}
-}
-
-func (x *RuntimeCount) GetRuntime() string {
-	if x != nil {
-		return x.Runtime
-	}
-	return ""
-}
-
-func (x *RuntimeCount) GetCount() int32 {
-	if x != nil {
-		return x.Count
-	}
-	return 0
-}
-
 // StatusResponse wraps a scenario's snapshot. Mirrors orchestration.Status.
 type StatusResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2686,7 +2593,7 @@ type StatusResponse struct {
 
 func (x *StatusResponse) Reset() {
 	*x = StatusResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[41]
+	mi := &file_heracles_v1_control_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2698,7 +2605,7 @@ func (x *StatusResponse) String() string {
 func (*StatusResponse) ProtoMessage() {}
 
 func (x *StatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[41]
+	mi := &file_heracles_v1_control_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2711,7 +2618,7 @@ func (x *StatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusResponse.ProtoReflect.Descriptor instead.
 func (*StatusResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{41}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *StatusResponse) GetScenarioId() string {
@@ -2780,7 +2687,7 @@ type NodeStatus struct {
 
 func (x *NodeStatus) Reset() {
 	*x = NodeStatus{}
-	mi := &file_heracles_v1_control_proto_msgTypes[42]
+	mi := &file_heracles_v1_control_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2792,7 +2699,7 @@ func (x *NodeStatus) String() string {
 func (*NodeStatus) ProtoMessage() {}
 
 func (x *NodeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[42]
+	mi := &file_heracles_v1_control_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2805,7 +2712,7 @@ func (x *NodeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeStatus.ProtoReflect.Descriptor instead.
 func (*NodeStatus) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{42}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *NodeStatus) GetName() string {
@@ -2863,7 +2770,7 @@ type LinkStatus struct {
 
 func (x *LinkStatus) Reset() {
 	*x = LinkStatus{}
-	mi := &file_heracles_v1_control_proto_msgTypes[43]
+	mi := &file_heracles_v1_control_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2875,7 +2782,7 @@ func (x *LinkStatus) String() string {
 func (*LinkStatus) ProtoMessage() {}
 
 func (x *LinkStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[43]
+	mi := &file_heracles_v1_control_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2888,7 +2795,7 @@ func (x *LinkStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkStatus.ProtoReflect.Descriptor instead.
 func (*LinkStatus) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{43}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *LinkStatus) GetA() string {
@@ -2931,7 +2838,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_heracles_v1_control_proto_msgTypes[44]
+	mi := &file_heracles_v1_control_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2943,7 +2850,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[44]
+	mi := &file_heracles_v1_control_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2956,7 +2863,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{44}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Event) GetKind() EventKind {
@@ -3019,7 +2926,7 @@ type EventAttr struct {
 
 func (x *EventAttr) Reset() {
 	*x = EventAttr{}
-	mi := &file_heracles_v1_control_proto_msgTypes[45]
+	mi := &file_heracles_v1_control_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3031,7 +2938,7 @@ func (x *EventAttr) String() string {
 func (*EventAttr) ProtoMessage() {}
 
 func (x *EventAttr) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[45]
+	mi := &file_heracles_v1_control_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3044,7 +2951,7 @@ func (x *EventAttr) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventAttr.ProtoReflect.Descriptor instead.
 func (*EventAttr) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{45}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *EventAttr) GetKey() string {
@@ -3072,7 +2979,7 @@ type LogLine struct {
 
 func (x *LogLine) Reset() {
 	*x = LogLine{}
-	mi := &file_heracles_v1_control_proto_msgTypes[46]
+	mi := &file_heracles_v1_control_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3084,7 +2991,7 @@ func (x *LogLine) String() string {
 func (*LogLine) ProtoMessage() {}
 
 func (x *LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[46]
+	mi := &file_heracles_v1_control_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3097,7 +3004,7 @@ func (x *LogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
 func (*LogLine) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{46}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *LogLine) GetText() string {
@@ -3123,7 +3030,7 @@ type DependencyUnavailable struct {
 
 func (x *DependencyUnavailable) Reset() {
 	*x = DependencyUnavailable{}
-	mi := &file_heracles_v1_control_proto_msgTypes[47]
+	mi := &file_heracles_v1_control_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3135,7 +3042,7 @@ func (x *DependencyUnavailable) String() string {
 func (*DependencyUnavailable) ProtoMessage() {}
 
 func (x *DependencyUnavailable) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[47]
+	mi := &file_heracles_v1_control_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3148,7 +3055,7 @@ func (x *DependencyUnavailable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DependencyUnavailable.ProtoReflect.Descriptor instead.
 func (*DependencyUnavailable) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{47}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *DependencyUnavailable) GetDependency() Dependency {
@@ -3167,7 +3074,7 @@ type ListDockerResourcesRequest struct {
 
 func (x *ListDockerResourcesRequest) Reset() {
 	*x = ListDockerResourcesRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[48]
+	mi := &file_heracles_v1_control_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3179,7 +3086,7 @@ func (x *ListDockerResourcesRequest) String() string {
 func (*ListDockerResourcesRequest) ProtoMessage() {}
 
 func (x *ListDockerResourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[48]
+	mi := &file_heracles_v1_control_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3192,7 +3099,7 @@ func (x *ListDockerResourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDockerResourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListDockerResourcesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{48}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{47}
 }
 
 // ListDockerResourcesResponse lists every Docker resource on the host.
@@ -3209,7 +3116,7 @@ type ListDockerResourcesResponse struct {
 
 func (x *ListDockerResourcesResponse) Reset() {
 	*x = ListDockerResourcesResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[49]
+	mi := &file_heracles_v1_control_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3221,7 +3128,7 @@ func (x *ListDockerResourcesResponse) String() string {
 func (*ListDockerResourcesResponse) ProtoMessage() {}
 
 func (x *ListDockerResourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[49]
+	mi := &file_heracles_v1_control_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3234,7 +3141,7 @@ func (x *ListDockerResourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDockerResourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListDockerResourcesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{49}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ListDockerResourcesResponse) GetContainers() []*DockerContainerInfo {
@@ -3286,16 +3193,14 @@ type DockerVolumeInfo struct {
 	ScenarioId string `protobuf:"bytes,6,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	// home_id is the home id of the Heracles instance that created the
 	// volume (its heracles.home label); empty for a volume without that label.
-	HomeId string `protobuf:"bytes,7,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
-	// this_home reports whether home_id is the answering instance's own.
-	ThisHome      bool `protobuf:"varint,8,opt,name=this_home,json=thisHome,proto3" json:"this_home,omitempty"`
+	HomeId        string `protobuf:"bytes,7,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DockerVolumeInfo) Reset() {
 	*x = DockerVolumeInfo{}
-	mi := &file_heracles_v1_control_proto_msgTypes[50]
+	mi := &file_heracles_v1_control_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3307,7 +3212,7 @@ func (x *DockerVolumeInfo) String() string {
 func (*DockerVolumeInfo) ProtoMessage() {}
 
 func (x *DockerVolumeInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[50]
+	mi := &file_heracles_v1_control_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3320,7 +3225,7 @@ func (x *DockerVolumeInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerVolumeInfo.ProtoReflect.Descriptor instead.
 func (*DockerVolumeInfo) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{50}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *DockerVolumeInfo) GetName() string {
@@ -3372,13 +3277,6 @@ func (x *DockerVolumeInfo) GetHomeId() string {
 	return ""
 }
 
-func (x *DockerVolumeInfo) GetThisHome() bool {
-	if x != nil {
-		return x.ThisHome
-	}
-	return false
-}
-
 // DockerNetworkInfo describes one network on the host Docker daemon.
 type DockerNetworkInfo struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -3398,16 +3296,14 @@ type DockerNetworkInfo struct {
 	// home_id is the home id of the Heracles instance that created the
 	// network (its heracles.home label); empty for a network without that
 	// label.
-	HomeId string `protobuf:"bytes,8,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
-	// this_home reports whether home_id is the answering instance's own.
-	ThisHome      bool `protobuf:"varint,9,opt,name=this_home,json=thisHome,proto3" json:"this_home,omitempty"`
+	HomeId        string `protobuf:"bytes,8,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DockerNetworkInfo) Reset() {
 	*x = DockerNetworkInfo{}
-	mi := &file_heracles_v1_control_proto_msgTypes[51]
+	mi := &file_heracles_v1_control_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3419,7 +3315,7 @@ func (x *DockerNetworkInfo) String() string {
 func (*DockerNetworkInfo) ProtoMessage() {}
 
 func (x *DockerNetworkInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[51]
+	mi := &file_heracles_v1_control_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3432,7 +3328,7 @@ func (x *DockerNetworkInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerNetworkInfo.ProtoReflect.Descriptor instead.
 func (*DockerNetworkInfo) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{51}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DockerNetworkInfo) GetId() string {
@@ -3491,13 +3387,6 @@ func (x *DockerNetworkInfo) GetHomeId() string {
 	return ""
 }
 
-func (x *DockerNetworkInfo) GetThisHome() bool {
-	if x != nil {
-		return x.ThisHome
-	}
-	return false
-}
-
 // DockerBuildCacheInfo sums up the host's build cache.
 type DockerBuildCacheInfo struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
@@ -3511,7 +3400,7 @@ type DockerBuildCacheInfo struct {
 
 func (x *DockerBuildCacheInfo) Reset() {
 	*x = DockerBuildCacheInfo{}
-	mi := &file_heracles_v1_control_proto_msgTypes[52]
+	mi := &file_heracles_v1_control_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3523,7 +3412,7 @@ func (x *DockerBuildCacheInfo) String() string {
 func (*DockerBuildCacheInfo) ProtoMessage() {}
 
 func (x *DockerBuildCacheInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[52]
+	mi := &file_heracles_v1_control_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3536,7 +3425,7 @@ func (x *DockerBuildCacheInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerBuildCacheInfo.ProtoReflect.Descriptor instead.
 func (*DockerBuildCacheInfo) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{52}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *DockerBuildCacheInfo) GetRecords() int32 {
@@ -3581,16 +3470,14 @@ type DockerContainerInfo struct {
 	// home_id is the home id of the Heracles instance that created the
 	// container (its heracles.home label); empty for a container without that
 	// label. Instances of other homes share the daemon: their containers are theirs to sweep.
-	HomeId string `protobuf:"bytes,11,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
-	// this_home reports whether home_id is the answering instance's own.
-	ThisHome      bool `protobuf:"varint,12,opt,name=this_home,json=thisHome,proto3" json:"this_home,omitempty"`
+	HomeId        string `protobuf:"bytes,11,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DockerContainerInfo) Reset() {
 	*x = DockerContainerInfo{}
-	mi := &file_heracles_v1_control_proto_msgTypes[53]
+	mi := &file_heracles_v1_control_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3602,7 +3489,7 @@ func (x *DockerContainerInfo) String() string {
 func (*DockerContainerInfo) ProtoMessage() {}
 
 func (x *DockerContainerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[53]
+	mi := &file_heracles_v1_control_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3615,7 +3502,7 @@ func (x *DockerContainerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerContainerInfo.ProtoReflect.Descriptor instead.
 func (*DockerContainerInfo) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{53}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *DockerContainerInfo) GetId() string {
@@ -3695,13 +3582,6 @@ func (x *DockerContainerInfo) GetHomeId() string {
 	return ""
 }
 
-func (x *DockerContainerInfo) GetThisHome() bool {
-	if x != nil {
-		return x.ThisHome
-	}
-	return false
-}
-
 // DockerImageInfo describes one Docker image on the host.
 type DockerImageInfo struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -3719,7 +3599,7 @@ type DockerImageInfo struct {
 
 func (x *DockerImageInfo) Reset() {
 	*x = DockerImageInfo{}
-	mi := &file_heracles_v1_control_proto_msgTypes[54]
+	mi := &file_heracles_v1_control_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3731,7 +3611,7 @@ func (x *DockerImageInfo) String() string {
 func (*DockerImageInfo) ProtoMessage() {}
 
 func (x *DockerImageInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[54]
+	mi := &file_heracles_v1_control_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3744,7 +3624,7 @@ func (x *DockerImageInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerImageInfo.ProtoReflect.Descriptor instead.
 func (*DockerImageInfo) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{54}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DockerImageInfo) GetId() string {
@@ -3809,7 +3689,7 @@ type PruneDockerRequest struct {
 
 func (x *PruneDockerRequest) Reset() {
 	*x = PruneDockerRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[55]
+	mi := &file_heracles_v1_control_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3821,7 +3701,7 @@ func (x *PruneDockerRequest) String() string {
 func (*PruneDockerRequest) ProtoMessage() {}
 
 func (x *PruneDockerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[55]
+	mi := &file_heracles_v1_control_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3834,7 +3714,7 @@ func (x *PruneDockerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneDockerRequest.ProtoReflect.Descriptor instead.
 func (*PruneDockerRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{55}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *PruneDockerRequest) GetKind() DockerResourceKind {
@@ -3854,7 +3734,7 @@ type RemoveDockerContainerRequest struct {
 
 func (x *RemoveDockerContainerRequest) Reset() {
 	*x = RemoveDockerContainerRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[56]
+	mi := &file_heracles_v1_control_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3866,7 +3746,7 @@ func (x *RemoveDockerContainerRequest) String() string {
 func (*RemoveDockerContainerRequest) ProtoMessage() {}
 
 func (x *RemoveDockerContainerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[56]
+	mi := &file_heracles_v1_control_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3879,7 +3759,7 @@ func (x *RemoveDockerContainerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerContainerRequest.ProtoReflect.Descriptor instead.
 func (*RemoveDockerContainerRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{56}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *RemoveDockerContainerRequest) GetId() string {
@@ -3898,7 +3778,7 @@ type RemoveDockerContainerResponse struct {
 
 func (x *RemoveDockerContainerResponse) Reset() {
 	*x = RemoveDockerContainerResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[57]
+	mi := &file_heracles_v1_control_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3910,7 +3790,7 @@ func (x *RemoveDockerContainerResponse) String() string {
 func (*RemoveDockerContainerResponse) ProtoMessage() {}
 
 func (x *RemoveDockerContainerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[57]
+	mi := &file_heracles_v1_control_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3923,7 +3803,7 @@ func (x *RemoveDockerContainerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerContainerResponse.ProtoReflect.Descriptor instead.
 func (*RemoveDockerContainerResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{57}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{56}
 }
 
 // RemoveDockerImageRequest identifies the host image to remove.
@@ -3936,7 +3816,7 @@ type RemoveDockerImageRequest struct {
 
 func (x *RemoveDockerImageRequest) Reset() {
 	*x = RemoveDockerImageRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[58]
+	mi := &file_heracles_v1_control_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3948,7 +3828,7 @@ func (x *RemoveDockerImageRequest) String() string {
 func (*RemoveDockerImageRequest) ProtoMessage() {}
 
 func (x *RemoveDockerImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[58]
+	mi := &file_heracles_v1_control_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3961,7 +3841,7 @@ func (x *RemoveDockerImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerImageRequest.ProtoReflect.Descriptor instead.
 func (*RemoveDockerImageRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{58}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *RemoveDockerImageRequest) GetId() string {
@@ -3980,7 +3860,7 @@ type RemoveDockerImageResponse struct {
 
 func (x *RemoveDockerImageResponse) Reset() {
 	*x = RemoveDockerImageResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[59]
+	mi := &file_heracles_v1_control_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3992,7 +3872,7 @@ func (x *RemoveDockerImageResponse) String() string {
 func (*RemoveDockerImageResponse) ProtoMessage() {}
 
 func (x *RemoveDockerImageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[59]
+	mi := &file_heracles_v1_control_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4005,7 +3885,7 @@ func (x *RemoveDockerImageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerImageResponse.ProtoReflect.Descriptor instead.
 func (*RemoveDockerImageResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{59}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{58}
 }
 
 // RemoveDockerVolumeRequest names the host volume to remove.
@@ -4018,7 +3898,7 @@ type RemoveDockerVolumeRequest struct {
 
 func (x *RemoveDockerVolumeRequest) Reset() {
 	*x = RemoveDockerVolumeRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[60]
+	mi := &file_heracles_v1_control_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4030,7 +3910,7 @@ func (x *RemoveDockerVolumeRequest) String() string {
 func (*RemoveDockerVolumeRequest) ProtoMessage() {}
 
 func (x *RemoveDockerVolumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[60]
+	mi := &file_heracles_v1_control_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4043,7 +3923,7 @@ func (x *RemoveDockerVolumeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerVolumeRequest.ProtoReflect.Descriptor instead.
 func (*RemoveDockerVolumeRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{60}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *RemoveDockerVolumeRequest) GetName() string {
@@ -4062,7 +3942,7 @@ type RemoveDockerVolumeResponse struct {
 
 func (x *RemoveDockerVolumeResponse) Reset() {
 	*x = RemoveDockerVolumeResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[61]
+	mi := &file_heracles_v1_control_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4074,7 +3954,7 @@ func (x *RemoveDockerVolumeResponse) String() string {
 func (*RemoveDockerVolumeResponse) ProtoMessage() {}
 
 func (x *RemoveDockerVolumeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[61]
+	mi := &file_heracles_v1_control_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4087,7 +3967,7 @@ func (x *RemoveDockerVolumeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerVolumeResponse.ProtoReflect.Descriptor instead.
 func (*RemoveDockerVolumeResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{61}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{60}
 }
 
 // RemoveDockerNetworkRequest identifies the host network to remove.
@@ -4100,7 +3980,7 @@ type RemoveDockerNetworkRequest struct {
 
 func (x *RemoveDockerNetworkRequest) Reset() {
 	*x = RemoveDockerNetworkRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[62]
+	mi := &file_heracles_v1_control_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4112,7 +3992,7 @@ func (x *RemoveDockerNetworkRequest) String() string {
 func (*RemoveDockerNetworkRequest) ProtoMessage() {}
 
 func (x *RemoveDockerNetworkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[62]
+	mi := &file_heracles_v1_control_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4125,7 +4005,7 @@ func (x *RemoveDockerNetworkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerNetworkRequest.ProtoReflect.Descriptor instead.
 func (*RemoveDockerNetworkRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{62}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *RemoveDockerNetworkRequest) GetId() string {
@@ -4144,7 +4024,7 @@ type RemoveDockerNetworkResponse struct {
 
 func (x *RemoveDockerNetworkResponse) Reset() {
 	*x = RemoveDockerNetworkResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[63]
+	mi := &file_heracles_v1_control_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4156,7 +4036,7 @@ func (x *RemoveDockerNetworkResponse) String() string {
 func (*RemoveDockerNetworkResponse) ProtoMessage() {}
 
 func (x *RemoveDockerNetworkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[63]
+	mi := &file_heracles_v1_control_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4169,7 +4049,7 @@ func (x *RemoveDockerNetworkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDockerNetworkResponse.ProtoReflect.Descriptor instead.
 func (*RemoveDockerNetworkResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{63}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{62}
 }
 
 // PruneDockerResponse reports what a prune reclaimed.
@@ -4184,7 +4064,7 @@ type PruneDockerResponse struct {
 
 func (x *PruneDockerResponse) Reset() {
 	*x = PruneDockerResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[64]
+	mi := &file_heracles_v1_control_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4196,7 +4076,7 @@ func (x *PruneDockerResponse) String() string {
 func (*PruneDockerResponse) ProtoMessage() {}
 
 func (x *PruneDockerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[64]
+	mi := &file_heracles_v1_control_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4209,7 +4089,7 @@ func (x *PruneDockerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneDockerResponse.ProtoReflect.Descriptor instead.
 func (*PruneDockerResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{64}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *PruneDockerResponse) GetSpaceReclaimedBytes() int64 {
@@ -4241,7 +4121,7 @@ type ListObservedRunsRequest struct {
 
 func (x *ListObservedRunsRequest) Reset() {
 	*x = ListObservedRunsRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[65]
+	mi := &file_heracles_v1_control_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4253,7 +4133,7 @@ func (x *ListObservedRunsRequest) String() string {
 func (*ListObservedRunsRequest) ProtoMessage() {}
 
 func (x *ListObservedRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[65]
+	mi := &file_heracles_v1_control_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4266,7 +4146,7 @@ func (x *ListObservedRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListObservedRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListObservedRunsRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{65}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ListObservedRunsRequest) GetScenarioId() string {
@@ -4293,7 +4173,7 @@ type ListObservedRunsResponse struct {
 
 func (x *ListObservedRunsResponse) Reset() {
 	*x = ListObservedRunsResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[66]
+	mi := &file_heracles_v1_control_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4305,7 +4185,7 @@ func (x *ListObservedRunsResponse) String() string {
 func (*ListObservedRunsResponse) ProtoMessage() {}
 
 func (x *ListObservedRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[66]
+	mi := &file_heracles_v1_control_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4318,7 +4198,7 @@ func (x *ListObservedRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListObservedRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListObservedRunsResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{66}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListObservedRunsResponse) GetRuns() []*ObservedRun {
@@ -4377,7 +4257,7 @@ type ObservedRun struct {
 
 func (x *ObservedRun) Reset() {
 	*x = ObservedRun{}
-	mi := &file_heracles_v1_control_proto_msgTypes[67]
+	mi := &file_heracles_v1_control_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4389,7 +4269,7 @@ func (x *ObservedRun) String() string {
 func (*ObservedRun) ProtoMessage() {}
 
 func (x *ObservedRun) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[67]
+	mi := &file_heracles_v1_control_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4402,7 +4282,7 @@ func (x *ObservedRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedRun.ProtoReflect.Descriptor instead.
 func (*ObservedRun) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{67}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ObservedRun) GetScenarioId() string {
@@ -4528,7 +4408,7 @@ type ObservedStart struct {
 
 func (x *ObservedStart) Reset() {
 	*x = ObservedStart{}
-	mi := &file_heracles_v1_control_proto_msgTypes[68]
+	mi := &file_heracles_v1_control_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4540,7 +4420,7 @@ func (x *ObservedStart) String() string {
 func (*ObservedStart) ProtoMessage() {}
 
 func (x *ObservedStart) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[68]
+	mi := &file_heracles_v1_control_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4553,7 +4433,7 @@ func (x *ObservedStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedStart.ProtoReflect.Descriptor instead.
 func (*ObservedStart) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{68}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ObservedStart) GetMonotonicNs() int64 {
@@ -4590,7 +4470,7 @@ type ObservedSource struct {
 
 func (x *ObservedSource) Reset() {
 	*x = ObservedSource{}
-	mi := &file_heracles_v1_control_proto_msgTypes[69]
+	mi := &file_heracles_v1_control_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4602,7 +4482,7 @@ func (x *ObservedSource) String() string {
 func (*ObservedSource) ProtoMessage() {}
 
 func (x *ObservedSource) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[69]
+	mi := &file_heracles_v1_control_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4615,7 +4495,7 @@ func (x *ObservedSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedSource.ProtoReflect.Descriptor instead.
 func (*ObservedSource) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{69}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ObservedSource) GetTree() string {
@@ -4656,7 +4536,7 @@ type ConditioningChange struct {
 
 func (x *ConditioningChange) Reset() {
 	*x = ConditioningChange{}
-	mi := &file_heracles_v1_control_proto_msgTypes[70]
+	mi := &file_heracles_v1_control_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4668,7 +4548,7 @@ func (x *ConditioningChange) String() string {
 func (*ConditioningChange) ProtoMessage() {}
 
 func (x *ConditioningChange) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[70]
+	mi := &file_heracles_v1_control_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4681,7 +4561,7 @@ func (x *ConditioningChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConditioningChange.ProtoReflect.Descriptor instead.
 func (*ConditioningChange) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{70}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ConditioningChange) GetNode() string {
@@ -4732,7 +4612,7 @@ type NodeExit struct {
 
 func (x *NodeExit) Reset() {
 	*x = NodeExit{}
-	mi := &file_heracles_v1_control_proto_msgTypes[71]
+	mi := &file_heracles_v1_control_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4744,7 +4624,7 @@ func (x *NodeExit) String() string {
 func (*NodeExit) ProtoMessage() {}
 
 func (x *NodeExit) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[71]
+	mi := &file_heracles_v1_control_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4757,7 +4637,7 @@ func (x *NodeExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeExit.ProtoReflect.Descriptor instead.
 func (*NodeExit) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{71}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *NodeExit) GetNode() string {
@@ -4792,7 +4672,7 @@ type ListObservedFilesRequest struct {
 
 func (x *ListObservedFilesRequest) Reset() {
 	*x = ListObservedFilesRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[72]
+	mi := &file_heracles_v1_control_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4804,7 +4684,7 @@ func (x *ListObservedFilesRequest) String() string {
 func (*ListObservedFilesRequest) ProtoMessage() {}
 
 func (x *ListObservedFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[72]
+	mi := &file_heracles_v1_control_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4817,7 +4697,7 @@ func (x *ListObservedFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListObservedFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListObservedFilesRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{72}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ListObservedFilesRequest) GetScenarioId() string {
@@ -4844,7 +4724,7 @@ type ListObservedFilesResponse struct {
 
 func (x *ListObservedFilesResponse) Reset() {
 	*x = ListObservedFilesResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[73]
+	mi := &file_heracles_v1_control_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4856,7 +4736,7 @@ func (x *ListObservedFilesResponse) String() string {
 func (*ListObservedFilesResponse) ProtoMessage() {}
 
 func (x *ListObservedFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[73]
+	mi := &file_heracles_v1_control_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4869,7 +4749,7 @@ func (x *ListObservedFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListObservedFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListObservedFilesResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{73}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *ListObservedFilesResponse) GetFiles() []*ObservedFile {
@@ -4892,7 +4772,7 @@ type ObservedFile struct {
 
 func (x *ObservedFile) Reset() {
 	*x = ObservedFile{}
-	mi := &file_heracles_v1_control_proto_msgTypes[74]
+	mi := &file_heracles_v1_control_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4904,7 +4784,7 @@ func (x *ObservedFile) String() string {
 func (*ObservedFile) ProtoMessage() {}
 
 func (x *ObservedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[74]
+	mi := &file_heracles_v1_control_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4917,7 +4797,7 @@ func (x *ObservedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedFile.ProtoReflect.Descriptor instead.
 func (*ObservedFile) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{74}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ObservedFile) GetPath() string {
@@ -4947,7 +4827,7 @@ type DownloadObservedFileRequest struct {
 
 func (x *DownloadObservedFileRequest) Reset() {
 	*x = DownloadObservedFileRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[75]
+	mi := &file_heracles_v1_control_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4959,7 +4839,7 @@ func (x *DownloadObservedFileRequest) String() string {
 func (*DownloadObservedFileRequest) ProtoMessage() {}
 
 func (x *DownloadObservedFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[75]
+	mi := &file_heracles_v1_control_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4972,7 +4852,7 @@ func (x *DownloadObservedFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadObservedFileRequest.ProtoReflect.Descriptor instead.
 func (*DownloadObservedFileRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{75}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *DownloadObservedFileRequest) GetScenarioId() string {
@@ -5006,7 +4886,7 @@ type DownloadObservedFileResponse struct {
 
 func (x *DownloadObservedFileResponse) Reset() {
 	*x = DownloadObservedFileResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[76]
+	mi := &file_heracles_v1_control_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5018,7 +4898,7 @@ func (x *DownloadObservedFileResponse) String() string {
 func (*DownloadObservedFileResponse) ProtoMessage() {}
 
 func (x *DownloadObservedFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[76]
+	mi := &file_heracles_v1_control_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5031,7 +4911,7 @@ func (x *DownloadObservedFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadObservedFileResponse.ProtoReflect.Descriptor instead.
 func (*DownloadObservedFileResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{76}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *DownloadObservedFileResponse) GetChunk() []byte {
@@ -5052,7 +4932,7 @@ type DownloadObservedRunRequest struct {
 
 func (x *DownloadObservedRunRequest) Reset() {
 	*x = DownloadObservedRunRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[77]
+	mi := &file_heracles_v1_control_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5064,7 +4944,7 @@ func (x *DownloadObservedRunRequest) String() string {
 func (*DownloadObservedRunRequest) ProtoMessage() {}
 
 func (x *DownloadObservedRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[77]
+	mi := &file_heracles_v1_control_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5077,7 +4957,7 @@ func (x *DownloadObservedRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadObservedRunRequest.ProtoReflect.Descriptor instead.
 func (*DownloadObservedRunRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{77}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *DownloadObservedRunRequest) GetScenarioId() string {
@@ -5105,7 +4985,7 @@ type DownloadObservedRunResponse struct {
 
 func (x *DownloadObservedRunResponse) Reset() {
 	*x = DownloadObservedRunResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[78]
+	mi := &file_heracles_v1_control_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5117,7 +4997,7 @@ func (x *DownloadObservedRunResponse) String() string {
 func (*DownloadObservedRunResponse) ProtoMessage() {}
 
 func (x *DownloadObservedRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[78]
+	mi := &file_heracles_v1_control_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5130,7 +5010,7 @@ func (x *DownloadObservedRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadObservedRunResponse.ProtoReflect.Descriptor instead.
 func (*DownloadObservedRunResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{78}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *DownloadObservedRunResponse) GetChunk() []byte {
@@ -5151,7 +5031,7 @@ type ObservedRunRef struct {
 
 func (x *ObservedRunRef) Reset() {
 	*x = ObservedRunRef{}
-	mi := &file_heracles_v1_control_proto_msgTypes[79]
+	mi := &file_heracles_v1_control_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5163,7 +5043,7 @@ func (x *ObservedRunRef) String() string {
 func (*ObservedRunRef) ProtoMessage() {}
 
 func (x *ObservedRunRef) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[79]
+	mi := &file_heracles_v1_control_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5176,7 +5056,7 @@ func (x *ObservedRunRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedRunRef.ProtoReflect.Descriptor instead.
 func (*ObservedRunRef) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{79}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ObservedRunRef) GetScenarioId() string {
@@ -5206,7 +5086,7 @@ type DeleteObservedRunsRequest struct {
 
 func (x *DeleteObservedRunsRequest) Reset() {
 	*x = DeleteObservedRunsRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[80]
+	mi := &file_heracles_v1_control_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5218,7 +5098,7 @@ func (x *DeleteObservedRunsRequest) String() string {
 func (*DeleteObservedRunsRequest) ProtoMessage() {}
 
 func (x *DeleteObservedRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[80]
+	mi := &file_heracles_v1_control_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5231,7 +5111,7 @@ func (x *DeleteObservedRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteObservedRunsRequest.ProtoReflect.Descriptor instead.
 func (*DeleteObservedRunsRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{80}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *DeleteObservedRunsRequest) GetRuns() []*ObservedRunRef {
@@ -5259,7 +5139,7 @@ type DeleteObservedRunsResponse struct {
 
 func (x *DeleteObservedRunsResponse) Reset() {
 	*x = DeleteObservedRunsResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[81]
+	mi := &file_heracles_v1_control_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5271,7 +5151,7 @@ func (x *DeleteObservedRunsResponse) String() string {
 func (*DeleteObservedRunsResponse) ProtoMessage() {}
 
 func (x *DeleteObservedRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[81]
+	mi := &file_heracles_v1_control_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5284,7 +5164,7 @@ func (x *DeleteObservedRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteObservedRunsResponse.ProtoReflect.Descriptor instead.
 func (*DeleteObservedRunsResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{81}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *DeleteObservedRunsResponse) GetDeleted() []*ObservedRunRef {
@@ -5312,7 +5192,7 @@ type DownloadDeployLogRequest struct {
 
 func (x *DownloadDeployLogRequest) Reset() {
 	*x = DownloadDeployLogRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[82]
+	mi := &file_heracles_v1_control_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5324,7 +5204,7 @@ func (x *DownloadDeployLogRequest) String() string {
 func (*DownloadDeployLogRequest) ProtoMessage() {}
 
 func (x *DownloadDeployLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[82]
+	mi := &file_heracles_v1_control_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5337,7 +5217,7 @@ func (x *DownloadDeployLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadDeployLogRequest.ProtoReflect.Descriptor instead.
 func (*DownloadDeployLogRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{82}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *DownloadDeployLogRequest) GetScenarioId() string {
@@ -5358,7 +5238,7 @@ type DownloadDeployLogResponse struct {
 
 func (x *DownloadDeployLogResponse) Reset() {
 	*x = DownloadDeployLogResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[83]
+	mi := &file_heracles_v1_control_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5370,7 +5250,7 @@ func (x *DownloadDeployLogResponse) String() string {
 func (*DownloadDeployLogResponse) ProtoMessage() {}
 
 func (x *DownloadDeployLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[83]
+	mi := &file_heracles_v1_control_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5383,7 +5263,7 @@ func (x *DownloadDeployLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadDeployLogResponse.ProtoReflect.Descriptor instead.
 func (*DownloadDeployLogResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{83}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *DownloadDeployLogResponse) GetChunk() []byte {
@@ -5402,7 +5282,7 @@ type GetConfigRequest struct {
 
 func (x *GetConfigRequest) Reset() {
 	*x = GetConfigRequest{}
-	mi := &file_heracles_v1_control_proto_msgTypes[84]
+	mi := &file_heracles_v1_control_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5414,7 +5294,7 @@ func (x *GetConfigRequest) String() string {
 func (*GetConfigRequest) ProtoMessage() {}
 
 func (x *GetConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[84]
+	mi := &file_heracles_v1_control_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5427,7 +5307,7 @@ func (x *GetConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetConfigRequest) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{84}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{83}
 }
 
 // GetConfigResponse returns the backend configuration.
@@ -5437,14 +5317,19 @@ type GetConfigResponse struct {
 	// last written by PutConfig. It takes effect on the next restart.
 	Config *AppConfig `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
 	// running is the configuration the running process uses, fixed at boot.
-	Running       *AppConfig `protobuf:"bytes,2,opt,name=running,proto3" json:"running,omitempty"`
+	Running *AppConfig `protobuf:"bytes,2,opt,name=running,proto3" json:"running,omitempty"`
+	// build_args are the build arguments the Dockerfile of each framework image
+	// declares, for the images the saved configuration builds. PutConfig sets an
+	// override with an update at "deployment.build_args.<image>.<ARG>" and
+	// clears it with a removal of the same path.
+	BuildArgs     []*FrameworkImageBuildArgs `protobuf:"bytes,3,rep,name=build_args,json=buildArgs,proto3" json:"build_args,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetConfigResponse) Reset() {
 	*x = GetConfigResponse{}
-	mi := &file_heracles_v1_control_proto_msgTypes[85]
+	mi := &file_heracles_v1_control_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5456,7 +5341,7 @@ func (x *GetConfigResponse) String() string {
 func (*GetConfigResponse) ProtoMessage() {}
 
 func (x *GetConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[85]
+	mi := &file_heracles_v1_control_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5469,7 +5354,7 @@ func (x *GetConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfigResponse.ProtoReflect.Descriptor instead.
 func (*GetConfigResponse) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{85}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *GetConfigResponse) GetConfig() *AppConfig {
@@ -5486,11 +5371,73 @@ func (x *GetConfigResponse) GetRunning() *AppConfig {
 	return nil
 }
 
+func (x *GetConfigResponse) GetBuildArgs() []*FrameworkImageBuildArgs {
+	if x != nil {
+		return x.BuildArgs
+	}
+	return nil
+}
+
+// AppConfig is every key of config.toml under its dotted path, spelled as
+// PutConfigRequest takes it back, the keys left at their default included.
+type AppConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// values holds the scalars as text, and each entry of a map under its key.
+	Values        map[string]string      `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Lists         map[string]*ConfigList `protobuf:"bytes,2,rep,name=lists,proto3" json:"lists,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppConfig) Reset() {
+	*x = AppConfig{}
+	mi := &file_heracles_v1_control_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppConfig) ProtoMessage() {}
+
+func (x *AppConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_heracles_v1_control_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppConfig.ProtoReflect.Descriptor instead.
+func (*AppConfig) Descriptor() ([]byte, []int) {
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *AppConfig) GetValues() map[string]string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *AppConfig) GetLists() map[string]*ConfigList {
+	if x != nil {
+		return x.Lists
+	}
+	return nil
+}
+
 // PutConfigRequest edits the backend's configuration. updates maps a dotted
 // config path of a scalar leaf -- the same spelling as config.toml itself,
 // e.g. "logging.level" or "deployment.stop_timeout" -- to its new value as a
 // string (a TOML duration like "5s" for a duration field, "true"/"false" for
-// a bool). list_updates maps the path of a list field (strings or durations)
+// a bool). list_updates maps the path of a list field
 // to its new entries, each one whole. A path may appear in only one of the
 // two maps. A map entry is addressed by its key ("hardware.ports.uplink-a");
 // setting a missing entry adds it. removals lists map entries to delete
@@ -5556,7 +5503,7 @@ func (x *PutConfigRequest) GetRemovals() []string {
 	return nil
 }
 
-// ConfigList is the new value of one list field of a PutConfigRequest.
+// ConfigList is the value of one list field.
 type ConfigList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []string               `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
@@ -5601,15 +5548,9 @@ func (x *ConfigList) GetItems() []string {
 	return nil
 }
 
-// PutConfigResponse is what a PutConfig call actually produced.
+// PutConfigResponse confirms that the edit was saved.
 type PutConfigResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// config is the backend's saved configuration after applying the edit --
-	// the same value GetConfig would now return. It is not necessarily what
-	// the running backend is doing: every value is baked in at boot, so this
-	// reflects config.toml's new content, which takes effect on the next
-	// restart.
-	Config        *AppConfig `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5644,743 +5585,12 @@ func (*PutConfigResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_control_proto_rawDescGZIP(), []int{88}
 }
 
-func (x *PutConfigResponse) GetConfig() *AppConfig {
-	if x != nil {
-		return x.Config
-	}
-	return nil
-}
-
-// AppConfig mirrors backend/config.AppConfig: config.toml, one message per
-// section.
-type AppConfig struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Paths         *PathsConfig           `protobuf:"bytes,1,opt,name=paths,proto3" json:"paths,omitempty"`
-	Orchestration *OrchestrationConfig   `protobuf:"bytes,2,opt,name=orchestration,proto3" json:"orchestration,omitempty"`
-	Api           *ApiConfig             `protobuf:"bytes,3,opt,name=api,proto3" json:"api,omitempty"`
-	Deployment    *DeploymentConfig      `protobuf:"bytes,4,opt,name=deployment,proto3" json:"deployment,omitempty"`
-	Wireless      *WirelessConfig        `protobuf:"bytes,5,opt,name=wireless,proto3" json:"wireless,omitempty"`
-	Management    *ManagementConfig      `protobuf:"bytes,6,opt,name=management,proto3" json:"management,omitempty"`
-	Shell         *ShellConfig           `protobuf:"bytes,7,opt,name=shell,proto3" json:"shell,omitempty"`
-	Diagnostics   *DiagnosticsConfig     `protobuf:"bytes,8,opt,name=diagnostics,proto3" json:"diagnostics,omitempty"`
-	Hardware      *HardwareConfig        `protobuf:"bytes,9,opt,name=hardware,proto3" json:"hardware,omitempty"`
-	Logging       *LoggingConfig         `protobuf:"bytes,10,opt,name=logging,proto3" json:"logging,omitempty"`
-	Display       *DisplayConfig         `protobuf:"bytes,13,opt,name=display,proto3" json:"display,omitempty"`
-	HostUsage     *HostUsageConfig       `protobuf:"bytes,14,opt,name=host_usage,json=hostUsage,proto3" json:"host_usage,omitempty"`
-	Signal        *SignalConfig          `protobuf:"bytes,16,opt,name=signal,proto3" json:"signal,omitempty"`
-	Can           *CanConfig             `protobuf:"bytes,17,opt,name=can,proto3" json:"can,omitempty"`
-	Ethernet      *EthernetConfig        `protobuf:"bytes,18,opt,name=ethernet,proto3" json:"ethernet,omitempty"`
-	Vcs           *VcsConfig             `protobuf:"bytes,19,opt,name=vcs,proto3" json:"vcs,omitempty"`
-	Editing       *EditingConfig         `protobuf:"bytes,20,opt,name=editing,proto3" json:"editing,omitempty"`
-	Github        *GithubConfig          `protobuf:"bytes,21,opt,name=github,proto3" json:"github,omitempty"`
-	Observer      *ObserverConfig        `protobuf:"bytes,22,opt,name=observer,proto3" json:"observer,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AppConfig) Reset() {
-	*x = AppConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[89]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AppConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AppConfig) ProtoMessage() {}
-
-func (x *AppConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[89]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AppConfig.ProtoReflect.Descriptor instead.
-func (*AppConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{89}
-}
-
-func (x *AppConfig) GetPaths() *PathsConfig {
-	if x != nil {
-		return x.Paths
-	}
-	return nil
-}
-
-func (x *AppConfig) GetOrchestration() *OrchestrationConfig {
-	if x != nil {
-		return x.Orchestration
-	}
-	return nil
-}
-
-func (x *AppConfig) GetApi() *ApiConfig {
-	if x != nil {
-		return x.Api
-	}
-	return nil
-}
-
-func (x *AppConfig) GetDeployment() *DeploymentConfig {
-	if x != nil {
-		return x.Deployment
-	}
-	return nil
-}
-
-func (x *AppConfig) GetWireless() *WirelessConfig {
-	if x != nil {
-		return x.Wireless
-	}
-	return nil
-}
-
-func (x *AppConfig) GetManagement() *ManagementConfig {
-	if x != nil {
-		return x.Management
-	}
-	return nil
-}
-
-func (x *AppConfig) GetShell() *ShellConfig {
-	if x != nil {
-		return x.Shell
-	}
-	return nil
-}
-
-func (x *AppConfig) GetDiagnostics() *DiagnosticsConfig {
-	if x != nil {
-		return x.Diagnostics
-	}
-	return nil
-}
-
-func (x *AppConfig) GetHardware() *HardwareConfig {
-	if x != nil {
-		return x.Hardware
-	}
-	return nil
-}
-
-func (x *AppConfig) GetLogging() *LoggingConfig {
-	if x != nil {
-		return x.Logging
-	}
-	return nil
-}
-
-func (x *AppConfig) GetDisplay() *DisplayConfig {
-	if x != nil {
-		return x.Display
-	}
-	return nil
-}
-
-func (x *AppConfig) GetHostUsage() *HostUsageConfig {
-	if x != nil {
-		return x.HostUsage
-	}
-	return nil
-}
-
-func (x *AppConfig) GetSignal() *SignalConfig {
-	if x != nil {
-		return x.Signal
-	}
-	return nil
-}
-
-func (x *AppConfig) GetCan() *CanConfig {
-	if x != nil {
-		return x.Can
-	}
-	return nil
-}
-
-func (x *AppConfig) GetEthernet() *EthernetConfig {
-	if x != nil {
-		return x.Ethernet
-	}
-	return nil
-}
-
-func (x *AppConfig) GetVcs() *VcsConfig {
-	if x != nil {
-		return x.Vcs
-	}
-	return nil
-}
-
-func (x *AppConfig) GetEditing() *EditingConfig {
-	if x != nil {
-		return x.Editing
-	}
-	return nil
-}
-
-func (x *AppConfig) GetGithub() *GithubConfig {
-	if x != nil {
-		return x.Github
-	}
-	return nil
-}
-
-func (x *AppConfig) GetObserver() *ObserverConfig {
-	if x != nil {
-		return x.Observer
-	}
-	return nil
-}
-
-// PathsConfig is config.toml's [paths] section: the directories the backend
-// reads and writes.
-type PathsConfig struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	ScenariosDir       string                 `protobuf:"bytes,1,opt,name=scenarios_dir,json=scenariosDir,proto3" json:"scenarios_dir,omitempty"`
-	NodeTypesDir       string                 `protobuf:"bytes,2,opt,name=node_types_dir,json=nodeTypesDir,proto3" json:"node_types_dir,omitempty"`
-	ProtocolTypesDir   string                 `protobuf:"bytes,3,opt,name=protocol_types_dir,json=protocolTypesDir,proto3" json:"protocol_types_dir,omitempty"`
-	VmDir              string                 `protobuf:"bytes,4,opt,name=vm_dir,json=vmDir,proto3" json:"vm_dir,omitempty"`
-	FrontendDistDir    string                 `protobuf:"bytes,5,opt,name=frontend_dist_dir,json=frontendDistDir,proto3" json:"frontend_dist_dir,omitempty"`
-	CustomNodeTypesDir string                 `protobuf:"bytes,6,opt,name=custom_node_types_dir,json=customNodeTypesDir,proto3" json:"custom_node_types_dir,omitempty"`
-	TutorialsDir       string                 `protobuf:"bytes,7,opt,name=tutorials_dir,json=tutorialsDir,proto3" json:"tutorials_dir,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
-}
-
-func (x *PathsConfig) Reset() {
-	*x = PathsConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[90]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PathsConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PathsConfig) ProtoMessage() {}
-
-func (x *PathsConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[90]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PathsConfig.ProtoReflect.Descriptor instead.
-func (*PathsConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{90}
-}
-
-func (x *PathsConfig) GetScenariosDir() string {
-	if x != nil {
-		return x.ScenariosDir
-	}
-	return ""
-}
-
-func (x *PathsConfig) GetNodeTypesDir() string {
-	if x != nil {
-		return x.NodeTypesDir
-	}
-	return ""
-}
-
-func (x *PathsConfig) GetProtocolTypesDir() string {
-	if x != nil {
-		return x.ProtocolTypesDir
-	}
-	return ""
-}
-
-func (x *PathsConfig) GetVmDir() string {
-	if x != nil {
-		return x.VmDir
-	}
-	return ""
-}
-
-func (x *PathsConfig) GetFrontendDistDir() string {
-	if x != nil {
-		return x.FrontendDistDir
-	}
-	return ""
-}
-
-func (x *PathsConfig) GetCustomNodeTypesDir() string {
-	if x != nil {
-		return x.CustomNodeTypesDir
-	}
-	return ""
-}
-
-func (x *PathsConfig) GetTutorialsDir() string {
-	if x != nil {
-		return x.TutorialsDir
-	}
-	return ""
-}
-
-// OrchestrationConfig is config.toml's [orchestration] section: event
-// buffering and lifecycle timeouts.
-type OrchestrationConfig struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	EventBufferSize     int32                  `protobuf:"varint,1,opt,name=event_buffer_size,json=eventBufferSize,proto3" json:"event_buffer_size,omitempty"`
-	TeardownTimeout     string                 `protobuf:"bytes,2,opt,name=teardown_timeout,json=teardownTimeout,proto3" json:"teardown_timeout,omitempty"`
-	EvidenceTimeout     string                 `protobuf:"bytes,3,opt,name=evidence_timeout,json=evidenceTimeout,proto3" json:"evidence_timeout,omitempty"`
-	SourceLockWarnAfter string                 `protobuf:"bytes,4,opt,name=source_lock_warn_after,json=sourceLockWarnAfter,proto3" json:"source_lock_warn_after,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
-}
-
-func (x *OrchestrationConfig) Reset() {
-	*x = OrchestrationConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[91]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *OrchestrationConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*OrchestrationConfig) ProtoMessage() {}
-
-func (x *OrchestrationConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[91]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use OrchestrationConfig.ProtoReflect.Descriptor instead.
-func (*OrchestrationConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{91}
-}
-
-func (x *OrchestrationConfig) GetEventBufferSize() int32 {
-	if x != nil {
-		return x.EventBufferSize
-	}
-	return 0
-}
-
-func (x *OrchestrationConfig) GetTeardownTimeout() string {
-	if x != nil {
-		return x.TeardownTimeout
-	}
-	return ""
-}
-
-func (x *OrchestrationConfig) GetEvidenceTimeout() string {
-	if x != nil {
-		return x.EvidenceTimeout
-	}
-	return ""
-}
-
-func (x *OrchestrationConfig) GetSourceLockWarnAfter() string {
-	if x != nil {
-		return x.SourceLockWarnAfter
-	}
-	return ""
-}
-
-// ApiConfig is config.toml's [api] section: the control plane's listener,
-// the browser origins it trusts and its timeouts.
-type ApiConfig struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// address is the host:port the control plane listens on.
-	Address           string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
-	ReadHeaderTimeout string `protobuf:"bytes,2,opt,name=read_header_timeout,json=readHeaderTimeout,proto3" json:"read_header_timeout,omitempty"`
-	ShutdownTimeout   string `protobuf:"bytes,3,opt,name=shutdown_timeout,json=shutdownTimeout,proto3" json:"shutdown_timeout,omitempty"`
-	// cors_origin is the single browser origin allowed to call the API
-	// cross-origin; empty disables CORS.
-	CorsOrigin string `protobuf:"bytes,4,opt,name=cors_origin,json=corsOrigin,proto3" json:"cors_origin,omitempty"`
-	// allowed_origins are the exact browser origins the provenance policy
-	// accepts while the GitHub integration is active.
-	AllowedOrigins []string `protobuf:"bytes,5,rep,name=allowed_origins,json=allowedOrigins,proto3" json:"allowed_origins,omitempty"`
-	IdleTimeout    string   `protobuf:"bytes,6,opt,name=idle_timeout,json=idleTimeout,proto3" json:"idle_timeout,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *ApiConfig) Reset() {
-	*x = ApiConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[92]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ApiConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ApiConfig) ProtoMessage() {}
-
-func (x *ApiConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[92]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ApiConfig.ProtoReflect.Descriptor instead.
-func (*ApiConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{92}
-}
-
-func (x *ApiConfig) GetAddress() string {
-	if x != nil {
-		return x.Address
-	}
-	return ""
-}
-
-func (x *ApiConfig) GetReadHeaderTimeout() string {
-	if x != nil {
-		return x.ReadHeaderTimeout
-	}
-	return ""
-}
-
-func (x *ApiConfig) GetShutdownTimeout() string {
-	if x != nil {
-		return x.ShutdownTimeout
-	}
-	return ""
-}
-
-func (x *ApiConfig) GetCorsOrigin() string {
-	if x != nil {
-		return x.CorsOrigin
-	}
-	return ""
-}
-
-func (x *ApiConfig) GetAllowedOrigins() []string {
-	if x != nil {
-		return x.AllowedOrigins
-	}
-	return nil
-}
-
-func (x *ApiConfig) GetIdleTimeout() string {
-	if x != nil {
-		return x.IdleTimeout
-	}
-	return ""
-}
-
-// DeploymentConfig is config.toml's [deployment] section: runtime images,
-// container timeouts and node defaults.
-type DeploymentConfig struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	RunnerImage       string                 `protobuf:"bytes,1,opt,name=runner_image,json=runnerImage,proto3" json:"runner_image,omitempty"`
-	RunnerContext     string                 `protobuf:"bytes,2,opt,name=runner_context,json=runnerContext,proto3" json:"runner_context,omitempty"`
-	QemuImage         string                 `protobuf:"bytes,3,opt,name=qemu_image,json=qemuImage,proto3" json:"qemu_image,omitempty"`
-	QemuContext       string                 `protobuf:"bytes,4,opt,name=qemu_context,json=qemuContext,proto3" json:"qemu_context,omitempty"`
-	OpenplcImage      string                 `protobuf:"bytes,5,opt,name=openplc_image,json=openplcImage,proto3" json:"openplc_image,omitempty"`
-	StopTimeout       string                 `protobuf:"bytes,6,opt,name=stop_timeout,json=stopTimeout,proto3" json:"stop_timeout,omitempty"`
-	ReadinessTimeout  string                 `protobuf:"bytes,7,opt,name=readiness_timeout,json=readinessTimeout,proto3" json:"readiness_timeout,omitempty"`
-	ReadinessInterval string                 `protobuf:"bytes,8,opt,name=readiness_interval,json=readinessInterval,proto3" json:"readiness_interval,omitempty"`
-	FailureLogLines   int32                  `protobuf:"varint,9,opt,name=failure_log_lines,json=failureLogLines,proto3" json:"failure_log_lines,omitempty"`
-	// frr_image is the base image of every routing network node: FRR compiled
-	// without POSIX capabilities.
-	FrrImage   string `protobuf:"bytes,10,opt,name=frr_image,json=frrImage,proto3" json:"frr_image,omitempty"`
-	FrrContext string `protobuf:"bytes,11,opt,name=frr_context,json=frrContext,proto3" json:"frr_context,omitempty"`
-	// openplc_context is the build context of openplc_image, the OpenPLC
-	// runtime image with the Heracles bridge; openplc_dockerfile is its
-	// Dockerfile inside that context, empty for the context's own.
-	OpenplcContext    string `protobuf:"bytes,12,opt,name=openplc_context,json=openplcContext,proto3" json:"openplc_context,omitempty"`
-	OpenplcDockerfile string `protobuf:"bytes,13,opt,name=openplc_dockerfile,json=openplcDockerfile,proto3" json:"openplc_dockerfile,omitempty"`
-	// openplc_step is how often an openplc node's bridge syncs the field bus,
-	// unless the node sets its own step.
-	OpenplcStep string `protobuf:"bytes,14,opt,name=openplc_step,json=openplcStep,proto3" json:"openplc_step,omitempty"`
-	// openplc_compile_timeout bounds one compile of an OpenPLC Editor project.
-	OpenplcCompileTimeout  string `protobuf:"bytes,15,opt,name=openplc_compile_timeout,json=openplcCompileTimeout,proto3" json:"openplc_compile_timeout,omitempty"`
-	OpenplcProjectMaxBytes int64  `protobuf:"varint,16,opt,name=openplc_project_max_bytes,json=openplcProjectMaxBytes,proto3" json:"openplc_project_max_bytes,omitempty"`
-	CleanupTimeout         string `protobuf:"bytes,17,opt,name=cleanup_timeout,json=cleanupTimeout,proto3" json:"cleanup_timeout,omitempty"`
-	NetworkAttachTimeout   string `protobuf:"bytes,18,opt,name=network_attach_timeout,json=networkAttachTimeout,proto3" json:"network_attach_timeout,omitempty"`
-	NetworkAttachInterval  string `protobuf:"bytes,19,opt,name=network_attach_interval,json=networkAttachInterval,proto3" json:"network_attach_interval,omitempty"`
-	PullAlways             bool   `protobuf:"varint,20,opt,name=pull_always,json=pullAlways,proto3" json:"pull_always,omitempty"`
-	// opcua_key_bits is the RSA modulus, in bits, of the scenario PKI behind
-	// secured OPC UA bindings (its CA and every node's certificate).
-	OpcuaKeyBits int32 `protobuf:"varint,21,opt,name=opcua_key_bits,json=opcuaKeyBits,proto3" json:"opcua_key_bits,omitempty"`
-	// opcua_certificate_validity is how long a certificate the scenario PKI
-	// issues stays valid.
-	OpcuaCertificateValidity string `protobuf:"bytes,22,opt,name=opcua_certificate_validity,json=opcuaCertificateValidity,proto3" json:"opcua_certificate_validity,omitempty"`
-	// bind_mount_allowlist are the host path prefixes an authored bind mount
-	// may target; empty denies every authored bind mount.
-	BindMountAllowlist []string `protobuf:"bytes,23,rep,name=bind_mount_allowlist,json=bindMountAllowlist,proto3" json:"bind_mount_allowlist,omitempty"`
-	// default_pids_limit is the process ceiling of a node that sets none.
-	DefaultPidsLimit int64 `protobuf:"varint,24,opt,name=default_pids_limit,json=defaultPidsLimit,proto3" json:"default_pids_limit,omitempty"`
-	// dns_blackhole is the address a node without internet egress gets as
-	// its DNS upstream; empty when unset.
-	DnsBlackhole string `protobuf:"bytes,25,opt,name=dns_blackhole,json=dnsBlackhole,proto3" json:"dns_blackhole,omitempty"`
-	// published_port_address is the host address a node's published ports
-	// bind; empty when unset.
-	PublishedPortAddress string `protobuf:"bytes,26,opt,name=published_port_address,json=publishedPortAddress,proto3" json:"published_port_address,omitempty"`
-	// build_args are the build arguments of each framework image Heracles
-	// builds ([deployment.build_args.<image>]), resolved against the image's
-	// Dockerfile. PutConfig sets an override with an update at
-	// "deployment.build_args.<image>.<ARG>" and clears it with a removal of
-	// the same path.
-	BuildArgs     []*FrameworkImageBuildArgs `protobuf:"bytes,27,rep,name=build_args,json=buildArgs,proto3" json:"build_args,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DeploymentConfig) Reset() {
-	*x = DeploymentConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[93]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DeploymentConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DeploymentConfig) ProtoMessage() {}
-
-func (x *DeploymentConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[93]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DeploymentConfig.ProtoReflect.Descriptor instead.
-func (*DeploymentConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{93}
-}
-
-func (x *DeploymentConfig) GetRunnerImage() string {
-	if x != nil {
-		return x.RunnerImage
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetRunnerContext() string {
-	if x != nil {
-		return x.RunnerContext
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetQemuImage() string {
-	if x != nil {
-		return x.QemuImage
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetQemuContext() string {
-	if x != nil {
-		return x.QemuContext
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetOpenplcImage() string {
-	if x != nil {
-		return x.OpenplcImage
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetStopTimeout() string {
-	if x != nil {
-		return x.StopTimeout
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetReadinessTimeout() string {
-	if x != nil {
-		return x.ReadinessTimeout
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetReadinessInterval() string {
-	if x != nil {
-		return x.ReadinessInterval
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetFailureLogLines() int32 {
-	if x != nil {
-		return x.FailureLogLines
-	}
-	return 0
-}
-
-func (x *DeploymentConfig) GetFrrImage() string {
-	if x != nil {
-		return x.FrrImage
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetFrrContext() string {
-	if x != nil {
-		return x.FrrContext
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetOpenplcContext() string {
-	if x != nil {
-		return x.OpenplcContext
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetOpenplcDockerfile() string {
-	if x != nil {
-		return x.OpenplcDockerfile
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetOpenplcStep() string {
-	if x != nil {
-		return x.OpenplcStep
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetOpenplcCompileTimeout() string {
-	if x != nil {
-		return x.OpenplcCompileTimeout
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetOpenplcProjectMaxBytes() int64 {
-	if x != nil {
-		return x.OpenplcProjectMaxBytes
-	}
-	return 0
-}
-
-func (x *DeploymentConfig) GetCleanupTimeout() string {
-	if x != nil {
-		return x.CleanupTimeout
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetNetworkAttachTimeout() string {
-	if x != nil {
-		return x.NetworkAttachTimeout
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetNetworkAttachInterval() string {
-	if x != nil {
-		return x.NetworkAttachInterval
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetPullAlways() bool {
-	if x != nil {
-		return x.PullAlways
-	}
-	return false
-}
-
-func (x *DeploymentConfig) GetOpcuaKeyBits() int32 {
-	if x != nil {
-		return x.OpcuaKeyBits
-	}
-	return 0
-}
-
-func (x *DeploymentConfig) GetOpcuaCertificateValidity() string {
-	if x != nil {
-		return x.OpcuaCertificateValidity
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetBindMountAllowlist() []string {
-	if x != nil {
-		return x.BindMountAllowlist
-	}
-	return nil
-}
-
-func (x *DeploymentConfig) GetDefaultPidsLimit() int64 {
-	if x != nil {
-		return x.DefaultPidsLimit
-	}
-	return 0
-}
-
-func (x *DeploymentConfig) GetDnsBlackhole() string {
-	if x != nil {
-		return x.DnsBlackhole
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetPublishedPortAddress() string {
-	if x != nil {
-		return x.PublishedPortAddress
-	}
-	return ""
-}
-
-func (x *DeploymentConfig) GetBuildArgs() []*FrameworkImageBuildArgs {
-	if x != nil {
-		return x.BuildArgs
-	}
-	return nil
-}
-
 // FrameworkImageBuildArgs is one framework image's build arguments.
 type FrameworkImageBuildArgs struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// image is the image's table: "frr", "openplc", "runner" or "qemu".
 	Image string `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
-	// args are the ARGs the image's Dockerfile declares, in its order, then
-	// any override naming none of them.
+	// args are the ARGs the image's Dockerfile declares, in its order.
 	Args []*BuildArg `protobuf:"bytes,2,rep,name=args,proto3" json:"args,omitempty"`
 	// error says why the Dockerfile could not be read; args is then empty.
 	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
@@ -6390,7 +5600,7 @@ type FrameworkImageBuildArgs struct {
 
 func (x *FrameworkImageBuildArgs) Reset() {
 	*x = FrameworkImageBuildArgs{}
-	mi := &file_heracles_v1_control_proto_msgTypes[94]
+	mi := &file_heracles_v1_control_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6402,7 +5612,7 @@ func (x *FrameworkImageBuildArgs) String() string {
 func (*FrameworkImageBuildArgs) ProtoMessage() {}
 
 func (x *FrameworkImageBuildArgs) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[94]
+	mi := &file_heracles_v1_control_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6415,7 +5625,7 @@ func (x *FrameworkImageBuildArgs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FrameworkImageBuildArgs.ProtoReflect.Descriptor instead.
 func (*FrameworkImageBuildArgs) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{94}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *FrameworkImageBuildArgs) GetImage() string {
@@ -6439,29 +5649,19 @@ func (x *FrameworkImageBuildArgs) GetError() string {
 	return ""
 }
 
-// BuildArg is one build argument of a framework image.
+// BuildArg is one build argument a framework image's Dockerfile declares.
 type BuildArg struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// value is what the image is built with: the override when set, else the
-	// Dockerfile's default.
-	Value string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
-	// default_value is the Dockerfile's default; has_default is false when
-	// the ARG sets none.
-	DefaultValue string `protobuf:"bytes,3,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
-	HasDefault   bool   `protobuf:"varint,4,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
-	// overridden reports an entry in config.toml's table.
-	Overridden bool `protobuf:"varint,5,opt,name=overridden,proto3" json:"overridden,omitempty"`
-	// declared is false for an override the Dockerfile declares no ARG for;
-	// a deploy that builds the image refuses it.
-	Declared      bool `protobuf:"varint,6,opt,name=declared,proto3" json:"declared,omitempty"`
+	// default_value is the Dockerfile's default, unset when the ARG has none.
+	DefaultValue  *string `protobuf:"bytes,2,opt,name=default_value,json=defaultValue,proto3,oneof" json:"default_value,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BuildArg) Reset() {
 	*x = BuildArg{}
-	mi := &file_heracles_v1_control_proto_msgTypes[95]
+	mi := &file_heracles_v1_control_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6473,7 +5673,7 @@ func (x *BuildArg) String() string {
 func (*BuildArg) ProtoMessage() {}
 
 func (x *BuildArg) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[95]
+	mi := &file_heracles_v1_control_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6486,7 +5686,7 @@ func (x *BuildArg) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildArg.ProtoReflect.Descriptor instead.
 func (*BuildArg) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{95}
+	return file_heracles_v1_control_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *BuildArg) GetName() string {
@@ -6496,1479 +5696,11 @@ func (x *BuildArg) GetName() string {
 	return ""
 }
 
-func (x *BuildArg) GetValue() string {
-	if x != nil {
-		return x.Value
-	}
-	return ""
-}
-
 func (x *BuildArg) GetDefaultValue() string {
-	if x != nil {
-		return x.DefaultValue
+	if x != nil && x.DefaultValue != nil {
+		return *x.DefaultValue
 	}
 	return ""
-}
-
-func (x *BuildArg) GetHasDefault() bool {
-	if x != nil {
-		return x.HasDefault
-	}
-	return false
-}
-
-func (x *BuildArg) GetOverridden() bool {
-	if x != nil {
-		return x.Overridden
-	}
-	return false
-}
-
-func (x *BuildArg) GetDeclared() bool {
-	if x != nil {
-		return x.Declared
-	}
-	return false
-}
-
-// WirelessConfig is config.toml's [wireless] section: the wireless daemons.
-type WirelessConfig struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	WorkDir                 string                 `protobuf:"bytes,1,opt,name=work_dir,json=workDir,proto3" json:"work_dir,omitempty"`
-	DaemonStopTimeout       string                 `protobuf:"bytes,2,opt,name=daemon_stop_timeout,json=daemonStopTimeout,proto3" json:"daemon_stop_timeout,omitempty"`
-	DaemonStartGrace        string                 `protobuf:"bytes,4,opt,name=daemon_start_grace,json=daemonStartGrace,proto3" json:"daemon_start_grace,omitempty"`
-	DaemonLogTailBytes      int32                  `protobuf:"varint,5,opt,name=daemon_log_tail_bytes,json=daemonLogTailBytes,proto3" json:"daemon_log_tail_bytes,omitempty"`
-	RadioRenameTimeout      string                 `protobuf:"bytes,6,opt,name=radio_rename_timeout,json=radioRenameTimeout,proto3" json:"radio_rename_timeout,omitempty"`
-	RadioRenamePollInterval string                 `protobuf:"bytes,7,opt,name=radio_rename_poll_interval,json=radioRenamePollInterval,proto3" json:"radio_rename_poll_interval,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
-}
-
-func (x *WirelessConfig) Reset() {
-	*x = WirelessConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[96]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *WirelessConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*WirelessConfig) ProtoMessage() {}
-
-func (x *WirelessConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[96]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use WirelessConfig.ProtoReflect.Descriptor instead.
-func (*WirelessConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{96}
-}
-
-func (x *WirelessConfig) GetWorkDir() string {
-	if x != nil {
-		return x.WorkDir
-	}
-	return ""
-}
-
-func (x *WirelessConfig) GetDaemonStopTimeout() string {
-	if x != nil {
-		return x.DaemonStopTimeout
-	}
-	return ""
-}
-
-func (x *WirelessConfig) GetDaemonStartGrace() string {
-	if x != nil {
-		return x.DaemonStartGrace
-	}
-	return ""
-}
-
-func (x *WirelessConfig) GetDaemonLogTailBytes() int32 {
-	if x != nil {
-		return x.DaemonLogTailBytes
-	}
-	return 0
-}
-
-func (x *WirelessConfig) GetRadioRenameTimeout() string {
-	if x != nil {
-		return x.RadioRenameTimeout
-	}
-	return ""
-}
-
-func (x *WirelessConfig) GetRadioRenamePollInterval() string {
-	if x != nil {
-		return x.RadioRenamePollInterval
-	}
-	return ""
-}
-
-// ManagementConfig is config.toml's [management] section: upload, import
-// and file limits.
-type ManagementConfig struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	ImportMaxBytes    int64                  `protobuf:"varint,1,opt,name=import_max_bytes,json=importMaxBytes,proto3" json:"import_max_bytes,omitempty"`
-	ExportChunkBytes  int32                  `protobuf:"varint,2,opt,name=export_chunk_bytes,json=exportChunkBytes,proto3" json:"export_chunk_bytes,omitempty"`
-	MaxFileBytes      int64                  `protobuf:"varint,3,opt,name=max_file_bytes,json=maxFileBytes,proto3" json:"max_file_bytes,omitempty"`
-	VmImageMaxBytes   int64                  `protobuf:"varint,4,opt,name=vm_image_max_bytes,json=vmImageMaxBytes,proto3" json:"vm_image_max_bytes,omitempty"`
-	UploadDir         string                 `protobuf:"bytes,5,opt,name=upload_dir,json=uploadDir,proto3" json:"upload_dir,omitempty"`
-	UploadChunkBytes  int32                  `protobuf:"varint,6,opt,name=upload_chunk_bytes,json=uploadChunkBytes,proto3" json:"upload_chunk_bytes,omitempty"`
-	UploadTtl         string                 `protobuf:"bytes,7,opt,name=upload_ttl,json=uploadTtl,proto3" json:"upload_ttl,omitempty"`
-	MaxUploadSessions int32                  `protobuf:"varint,8,opt,name=max_upload_sessions,json=maxUploadSessions,proto3" json:"max_upload_sessions,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
-}
-
-func (x *ManagementConfig) Reset() {
-	*x = ManagementConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[97]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ManagementConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ManagementConfig) ProtoMessage() {}
-
-func (x *ManagementConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[97]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ManagementConfig.ProtoReflect.Descriptor instead.
-func (*ManagementConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{97}
-}
-
-func (x *ManagementConfig) GetImportMaxBytes() int64 {
-	if x != nil {
-		return x.ImportMaxBytes
-	}
-	return 0
-}
-
-func (x *ManagementConfig) GetExportChunkBytes() int32 {
-	if x != nil {
-		return x.ExportChunkBytes
-	}
-	return 0
-}
-
-func (x *ManagementConfig) GetMaxFileBytes() int64 {
-	if x != nil {
-		return x.MaxFileBytes
-	}
-	return 0
-}
-
-func (x *ManagementConfig) GetVmImageMaxBytes() int64 {
-	if x != nil {
-		return x.VmImageMaxBytes
-	}
-	return 0
-}
-
-func (x *ManagementConfig) GetUploadDir() string {
-	if x != nil {
-		return x.UploadDir
-	}
-	return ""
-}
-
-func (x *ManagementConfig) GetUploadChunkBytes() int32 {
-	if x != nil {
-		return x.UploadChunkBytes
-	}
-	return 0
-}
-
-func (x *ManagementConfig) GetUploadTtl() string {
-	if x != nil {
-		return x.UploadTtl
-	}
-	return ""
-}
-
-func (x *ManagementConfig) GetMaxUploadSessions() int32 {
-	if x != nil {
-		return x.MaxUploadSessions
-	}
-	return 0
-}
-
-// ShellConfig is config.toml's [shell] section: the node shell WebSocket.
-type ShellConfig struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	ReadBufferBytes      int32                  `protobuf:"varint,1,opt,name=read_buffer_bytes,json=readBufferBytes,proto3" json:"read_buffer_bytes,omitempty"`
-	MaxTerminalDimension int32                  `protobuf:"varint,2,opt,name=max_terminal_dimension,json=maxTerminalDimension,proto3" json:"max_terminal_dimension,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
-}
-
-func (x *ShellConfig) Reset() {
-	*x = ShellConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[98]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ShellConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ShellConfig) ProtoMessage() {}
-
-func (x *ShellConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[98]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ShellConfig.ProtoReflect.Descriptor instead.
-func (*ShellConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{98}
-}
-
-func (x *ShellConfig) GetReadBufferBytes() int32 {
-	if x != nil {
-		return x.ReadBufferBytes
-	}
-	return 0
-}
-
-func (x *ShellConfig) GetMaxTerminalDimension() int32 {
-	if x != nil {
-		return x.MaxTerminalDimension
-	}
-	return 0
-}
-
-// DisplayConfig is config.toml's [display] section: the VM display socket.
-type DisplayConfig struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	ReadBufferBytes int32                  `protobuf:"varint,1,opt,name=read_buffer_bytes,json=readBufferBytes,proto3" json:"read_buffer_bytes,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
-}
-
-func (x *DisplayConfig) Reset() {
-	*x = DisplayConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[99]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DisplayConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DisplayConfig) ProtoMessage() {}
-
-func (x *DisplayConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[99]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DisplayConfig.ProtoReflect.Descriptor instead.
-func (*DisplayConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{99}
-}
-
-func (x *DisplayConfig) GetReadBufferBytes() int32 {
-	if x != nil {
-		return x.ReadBufferBytes
-	}
-	return 0
-}
-
-// DiagnosticsConfig is config.toml's [diagnostics] section: what the host
-// readiness checks look for.
-type DiagnosticsConfig struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	WirelessBinaries []string               `protobuf:"bytes,2,rep,name=wireless_binaries,json=wirelessBinaries,proto3" json:"wireless_binaries,omitempty"`
-	HwsimModule      string                 `protobuf:"bytes,3,opt,name=hwsim_module,json=hwsimModule,proto3" json:"hwsim_module,omitempty"`
-	MinFreeBytes     int64                  `protobuf:"varint,4,opt,name=min_free_bytes,json=minFreeBytes,proto3" json:"min_free_bytes,omitempty"`
-	NetworkModules   []string               `protobuf:"bytes,5,rep,name=network_modules,json=networkModules,proto3" json:"network_modules,omitempty"`
-	CanModules       []string               `protobuf:"bytes,6,rep,name=can_modules,json=canModules,proto3" json:"can_modules,omitempty"`
-	KvmModules       []string               `protobuf:"bytes,7,rep,name=kvm_modules,json=kvmModules,proto3" json:"kvm_modules,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *DiagnosticsConfig) Reset() {
-	*x = DiagnosticsConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[100]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DiagnosticsConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DiagnosticsConfig) ProtoMessage() {}
-
-func (x *DiagnosticsConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[100]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DiagnosticsConfig.ProtoReflect.Descriptor instead.
-func (*DiagnosticsConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{100}
-}
-
-func (x *DiagnosticsConfig) GetWirelessBinaries() []string {
-	if x != nil {
-		return x.WirelessBinaries
-	}
-	return nil
-}
-
-func (x *DiagnosticsConfig) GetHwsimModule() string {
-	if x != nil {
-		return x.HwsimModule
-	}
-	return ""
-}
-
-func (x *DiagnosticsConfig) GetMinFreeBytes() int64 {
-	if x != nil {
-		return x.MinFreeBytes
-	}
-	return 0
-}
-
-func (x *DiagnosticsConfig) GetNetworkModules() []string {
-	if x != nil {
-		return x.NetworkModules
-	}
-	return nil
-}
-
-func (x *DiagnosticsConfig) GetCanModules() []string {
-	if x != nil {
-		return x.CanModules
-	}
-	return nil
-}
-
-func (x *DiagnosticsConfig) GetKvmModules() []string {
-	if x != nil {
-		return x.KvmModules
-	}
-	return nil
-}
-
-// HostUsageConfig is config.toml's [host_usage] section.
-type HostUsageConfig struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SampleWindow  string                 `protobuf:"bytes,1,opt,name=sample_window,json=sampleWindow,proto3" json:"sample_window,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *HostUsageConfig) Reset() {
-	*x = HostUsageConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[101]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HostUsageConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HostUsageConfig) ProtoMessage() {}
-
-func (x *HostUsageConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[101]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HostUsageConfig.ProtoReflect.Descriptor instead.
-func (*HostUsageConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{101}
-}
-
-func (x *HostUsageConfig) GetSampleWindow() string {
-	if x != nil {
-		return x.SampleWindow
-	}
-	return ""
-}
-
-// HardwareConfig is config.toml's [hardware] section: the host's real ports
-// and devices, by logical name.
-type HardwareConfig struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Image            string                 `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
-	IdleCmd          []string               `protobuf:"bytes,2,rep,name=idle_cmd,json=idleCmd,proto3" json:"idle_cmd,omitempty"`
-	HandshakeTimeout string                 `protobuf:"bytes,3,opt,name=handshake_timeout,json=handshakeTimeout,proto3" json:"handshake_timeout,omitempty"`
-	Ports            map[string]string      `protobuf:"bytes,4,rep,name=ports,proto3" json:"ports,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Devices          map[string]string      `protobuf:"bytes,5,rep,name=devices,proto3" json:"devices,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *HardwareConfig) Reset() {
-	*x = HardwareConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[102]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *HardwareConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*HardwareConfig) ProtoMessage() {}
-
-func (x *HardwareConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[102]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use HardwareConfig.ProtoReflect.Descriptor instead.
-func (*HardwareConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{102}
-}
-
-func (x *HardwareConfig) GetImage() string {
-	if x != nil {
-		return x.Image
-	}
-	return ""
-}
-
-func (x *HardwareConfig) GetIdleCmd() []string {
-	if x != nil {
-		return x.IdleCmd
-	}
-	return nil
-}
-
-func (x *HardwareConfig) GetHandshakeTimeout() string {
-	if x != nil {
-		return x.HandshakeTimeout
-	}
-	return ""
-}
-
-func (x *HardwareConfig) GetPorts() map[string]string {
-	if x != nil {
-		return x.Ports
-	}
-	return nil
-}
-
-func (x *HardwareConfig) GetDevices() map[string]string {
-	if x != nil {
-		return x.Devices
-	}
-	return nil
-}
-
-// LoggingConfig is config.toml's [logging] section.
-type LoggingConfig struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Level              string                 `protobuf:"bytes,1,opt,name=level,proto3" json:"level,omitempty"`
-	Format             string                 `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
-	Color              bool                   `protobuf:"varint,3,opt,name=color,proto3" json:"color,omitempty"`
-	IoSnapshotInterval string                 `protobuf:"bytes,4,opt,name=io_snapshot_interval,json=ioSnapshotInterval,proto3" json:"io_snapshot_interval,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
-}
-
-func (x *LoggingConfig) Reset() {
-	*x = LoggingConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[103]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LoggingConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LoggingConfig) ProtoMessage() {}
-
-func (x *LoggingConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[103]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LoggingConfig.ProtoReflect.Descriptor instead.
-func (*LoggingConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{103}
-}
-
-func (x *LoggingConfig) GetLevel() string {
-	if x != nil {
-		return x.Level
-	}
-	return ""
-}
-
-func (x *LoggingConfig) GetFormat() string {
-	if x != nil {
-		return x.Format
-	}
-	return ""
-}
-
-func (x *LoggingConfig) GetColor() bool {
-	if x != nil {
-		return x.Color
-	}
-	return false
-}
-
-func (x *LoggingConfig) GetIoSnapshotInterval() string {
-	if x != nil {
-		return x.IoSnapshotInterval
-	}
-	return ""
-}
-
-// SignalConfig is config.toml's [signal] section: the analog signal bus.
-type SignalConfig struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	MaxConnections  int32                  `protobuf:"varint,1,opt,name=max_connections,json=maxConnections,proto3" json:"max_connections,omitempty"`
-	ExchangeTimeout string                 `protobuf:"bytes,2,opt,name=exchange_timeout,json=exchangeTimeout,proto3" json:"exchange_timeout,omitempty"`
-	// start_margin is how long after the last simulated node is ready their
-	// common first step falls.
-	StartMargin string `protobuf:"bytes,3,opt,name=start_margin,json=startMargin,proto3" json:"start_margin,omitempty"`
-	// start_timeout bounds the wait for the simulated nodes to be ready; past
-	// it the start goes without the late ones.
-	StartTimeout  string `protobuf:"bytes,4,opt,name=start_timeout,json=startTimeout,proto3" json:"start_timeout,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SignalConfig) Reset() {
-	*x = SignalConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[104]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SignalConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SignalConfig) ProtoMessage() {}
-
-func (x *SignalConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[104]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SignalConfig.ProtoReflect.Descriptor instead.
-func (*SignalConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{104}
-}
-
-func (x *SignalConfig) GetMaxConnections() int32 {
-	if x != nil {
-		return x.MaxConnections
-	}
-	return 0
-}
-
-func (x *SignalConfig) GetExchangeTimeout() string {
-	if x != nil {
-		return x.ExchangeTimeout
-	}
-	return ""
-}
-
-func (x *SignalConfig) GetStartMargin() string {
-	if x != nil {
-		return x.StartMargin
-	}
-	return ""
-}
-
-func (x *SignalConfig) GetStartTimeout() string {
-	if x != nil {
-		return x.StartTimeout
-	}
-	return ""
-}
-
-// CanConfig is config.toml's [can] section: the CAN bus medium's defaults.
-type CanConfig struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	DefaultBitrate int32                  `protobuf:"varint,1,opt,name=default_bitrate,json=defaultBitrate,proto3" json:"default_bitrate,omitempty"`
-	TxQueueFrames  int32                  `protobuf:"varint,2,opt,name=tx_queue_frames,json=txQueueFrames,proto3" json:"tx_queue_frames,omitempty"`
-	// restart is how long a bus-off controller waits before it restarts, as
-	// a Go duration string.
-	Restart       string `protobuf:"bytes,4,opt,name=restart,proto3" json:"restart,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CanConfig) Reset() {
-	*x = CanConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[105]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CanConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CanConfig) ProtoMessage() {}
-
-func (x *CanConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[105]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CanConfig.ProtoReflect.Descriptor instead.
-func (*CanConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{105}
-}
-
-func (x *CanConfig) GetDefaultBitrate() int32 {
-	if x != nil {
-		return x.DefaultBitrate
-	}
-	return 0
-}
-
-func (x *CanConfig) GetTxQueueFrames() int32 {
-	if x != nil {
-		return x.TxQueueFrames
-	}
-	return 0
-}
-
-func (x *CanConfig) GetRestart() string {
-	if x != nil {
-		return x.Restart
-	}
-	return ""
-}
-
-// EthernetConfig is config.toml's [ethernet] section: the wired link medium.
-type EthernetConfig struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NetemLimit    int64                  `protobuf:"varint,1,opt,name=netem_limit,json=netemLimit,proto3" json:"netem_limit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EthernetConfig) Reset() {
-	*x = EthernetConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[106]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EthernetConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EthernetConfig) ProtoMessage() {}
-
-func (x *EthernetConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[106]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EthernetConfig.ProtoReflect.Descriptor instead.
-func (*EthernetConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{106}
-}
-
-func (x *EthernetConfig) GetNetemLimit() int64 {
-	if x != nil {
-		return x.NetemLimit
-	}
-	return 0
-}
-
-// VcsConfig is config.toml's [vcs] section: a scenario's local Git limits,
-// commit author defaults and the host directories version control uses.
-type VcsConfig struct {
-	state                 protoimpl.MessageState `protogen:"open.v1"`
-	AuthorName            string                 `protobuf:"bytes,1,opt,name=author_name,json=authorName,proto3" json:"author_name,omitempty"`
-	AuthorEmail           string                 `protobuf:"bytes,2,opt,name=author_email,json=authorEmail,proto3" json:"author_email,omitempty"`
-	ImportMaxBytes        int64                  `protobuf:"varint,3,opt,name=import_max_bytes,json=importMaxBytes,proto3" json:"import_max_bytes,omitempty"`
-	ImportMaxObjects      int64                  `protobuf:"varint,4,opt,name=import_max_objects,json=importMaxObjects,proto3" json:"import_max_objects,omitempty"`
-	SubtreeMaxFiles       int32                  `protobuf:"varint,5,opt,name=subtree_max_files,json=subtreeMaxFiles,proto3" json:"subtree_max_files,omitempty"`
-	SubtreeMaxFileBytes   int64                  `protobuf:"varint,6,opt,name=subtree_max_file_bytes,json=subtreeMaxFileBytes,proto3" json:"subtree_max_file_bytes,omitempty"`
-	SubtreeMaxBytes       int64                  `protobuf:"varint,7,opt,name=subtree_max_bytes,json=subtreeMaxBytes,proto3" json:"subtree_max_bytes,omitempty"`
-	SubtreeMaxPathBytes   int32                  `protobuf:"varint,8,opt,name=subtree_max_path_bytes,json=subtreeMaxPathBytes,proto3" json:"subtree_max_path_bytes,omitempty"`
-	BranchNameMaxBytes    int32                  `protobuf:"varint,9,opt,name=branch_name_max_bytes,json=branchNameMaxBytes,proto3" json:"branch_name_max_bytes,omitempty"`
-	DiffMaxBytes          int64                  `protobuf:"varint,10,opt,name=diff_max_bytes,json=diffMaxBytes,proto3" json:"diff_max_bytes,omitempty"`
-	DiffMaxFileBytes      int64                  `protobuf:"varint,11,opt,name=diff_max_file_bytes,json=diffMaxFileBytes,proto3" json:"diff_max_file_bytes,omitempty"`
-	OperationTimeout      string                 `protobuf:"bytes,12,opt,name=operation_timeout,json=operationTimeout,proto3" json:"operation_timeout,omitempty"`
-	PreparationTtl        string                 `protobuf:"bytes,13,opt,name=preparation_ttl,json=preparationTtl,proto3" json:"preparation_ttl,omitempty"`
-	PreparationMax        int32                  `protobuf:"varint,14,opt,name=preparation_max,json=preparationMax,proto3" json:"preparation_max,omitempty"`
-	CommitMessageMaxBytes int32                  `protobuf:"varint,15,opt,name=commit_message_max_bytes,json=commitMessageMaxBytes,proto3" json:"commit_message_max_bytes,omitempty"`
-	HistoryPageSize       int32                  `protobuf:"varint,16,opt,name=history_page_size,json=historyPageSize,proto3" json:"history_page_size,omitempty"`
-	// local_repository_roots are the backend-side directories a local source
-	// repository may be imported or linked from; empty disables both.
-	LocalRepositoryRoots []string `protobuf:"bytes,17,rep,name=local_repository_roots,json=localRepositoryRoots,proto3" json:"local_repository_roots,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
-}
-
-func (x *VcsConfig) Reset() {
-	*x = VcsConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[107]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *VcsConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*VcsConfig) ProtoMessage() {}
-
-func (x *VcsConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[107]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use VcsConfig.ProtoReflect.Descriptor instead.
-func (*VcsConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{107}
-}
-
-func (x *VcsConfig) GetAuthorName() string {
-	if x != nil {
-		return x.AuthorName
-	}
-	return ""
-}
-
-func (x *VcsConfig) GetAuthorEmail() string {
-	if x != nil {
-		return x.AuthorEmail
-	}
-	return ""
-}
-
-func (x *VcsConfig) GetImportMaxBytes() int64 {
-	if x != nil {
-		return x.ImportMaxBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetImportMaxObjects() int64 {
-	if x != nil {
-		return x.ImportMaxObjects
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetSubtreeMaxFiles() int32 {
-	if x != nil {
-		return x.SubtreeMaxFiles
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetSubtreeMaxFileBytes() int64 {
-	if x != nil {
-		return x.SubtreeMaxFileBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetSubtreeMaxBytes() int64 {
-	if x != nil {
-		return x.SubtreeMaxBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetSubtreeMaxPathBytes() int32 {
-	if x != nil {
-		return x.SubtreeMaxPathBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetBranchNameMaxBytes() int32 {
-	if x != nil {
-		return x.BranchNameMaxBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetDiffMaxBytes() int64 {
-	if x != nil {
-		return x.DiffMaxBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetDiffMaxFileBytes() int64 {
-	if x != nil {
-		return x.DiffMaxFileBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetOperationTimeout() string {
-	if x != nil {
-		return x.OperationTimeout
-	}
-	return ""
-}
-
-func (x *VcsConfig) GetPreparationTtl() string {
-	if x != nil {
-		return x.PreparationTtl
-	}
-	return ""
-}
-
-func (x *VcsConfig) GetPreparationMax() int32 {
-	if x != nil {
-		return x.PreparationMax
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetCommitMessageMaxBytes() int32 {
-	if x != nil {
-		return x.CommitMessageMaxBytes
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetHistoryPageSize() int32 {
-	if x != nil {
-		return x.HistoryPageSize
-	}
-	return 0
-}
-
-func (x *VcsConfig) GetLocalRepositoryRoots() []string {
-	if x != nil {
-		return x.LocalRepositoryRoots
-	}
-	return nil
-}
-
-// EditingConfig is config.toml's [editing] section: browser editing
-// sessions.
-type EditingConfig struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	UnreachableAfter string                 `protobuf:"bytes,1,opt,name=unreachable_after,json=unreachableAfter,proto3" json:"unreachable_after,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *EditingConfig) Reset() {
-	*x = EditingConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[108]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EditingConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EditingConfig) ProtoMessage() {}
-
-func (x *EditingConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[108]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EditingConfig.ProtoReflect.Descriptor instead.
-func (*EditingConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{108}
-}
-
-func (x *EditingConfig) GetUnreachableAfter() string {
-	if x != nil {
-		return x.UnreachableAfter
-	}
-	return ""
-}
-
-// GithubConfig is config.toml's [github] section: the optional GitHub
-// integration's identity, proxy, limits and timeouts.
-type GithubConfig struct {
-	state                       protoimpl.MessageState `protogen:"open.v1"`
-	Enabled                     bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	RequestTimeout              string                 `protobuf:"bytes,2,opt,name=request_timeout,json=requestTimeout,proto3" json:"request_timeout,omitempty"`
-	MaxResponseBytes            int64                  `protobuf:"varint,3,opt,name=max_response_bytes,json=maxResponseBytes,proto3" json:"max_response_bytes,omitempty"`
-	RetryLimit                  int32                  `protobuf:"varint,4,opt,name=retry_limit,json=retryLimit,proto3" json:"retry_limit,omitempty"`
-	RetryBackoff                string                 `protobuf:"bytes,5,opt,name=retry_backoff,json=retryBackoff,proto3" json:"retry_backoff,omitempty"`
-	RefreshMargin               string                 `protobuf:"bytes,6,opt,name=refresh_margin,json=refreshMargin,proto3" json:"refresh_margin,omitempty"`
-	RefreshRetryLimit           int32                  `protobuf:"varint,7,opt,name=refresh_retry_limit,json=refreshRetryLimit,proto3" json:"refresh_retry_limit,omitempty"`
-	SessionIdleTimeout          string                 `protobuf:"bytes,8,opt,name=session_idle_timeout,json=sessionIdleTimeout,proto3" json:"session_idle_timeout,omitempty"`
-	SessionMaxLifetime          string                 `protobuf:"bytes,9,opt,name=session_max_lifetime,json=sessionMaxLifetime,proto3" json:"session_max_lifetime,omitempty"`
-	MaxSessions                 int32                  `protobuf:"varint,10,opt,name=max_sessions,json=maxSessions,proto3" json:"max_sessions,omitempty"`
-	SessionPollInterval         string                 `protobuf:"bytes,11,opt,name=session_poll_interval,json=sessionPollInterval,proto3" json:"session_poll_interval,omitempty"`
-	AttemptPollInterval         string                 `protobuf:"bytes,12,opt,name=attempt_poll_interval,json=attemptPollInterval,proto3" json:"attempt_poll_interval,omitempty"`
-	FetchMaxBytes               int64                  `protobuf:"varint,13,opt,name=fetch_max_bytes,json=fetchMaxBytes,proto3" json:"fetch_max_bytes,omitempty"`
-	FetchMaxObjects             int64                  `protobuf:"varint,14,opt,name=fetch_max_objects,json=fetchMaxObjects,proto3" json:"fetch_max_objects,omitempty"`
-	ObjectMaxBytes              int64                  `protobuf:"varint,15,opt,name=object_max_bytes,json=objectMaxBytes,proto3" json:"object_max_bytes,omitempty"`
-	PushMaxBytes                int64                  `protobuf:"varint,16,opt,name=push_max_bytes,json=pushMaxBytes,proto3" json:"push_max_bytes,omitempty"`
-	ListingMaxBytes             int64                  `protobuf:"varint,17,opt,name=listing_max_bytes,json=listingMaxBytes,proto3" json:"listing_max_bytes,omitempty"`
-	RemoteOperationTimeout      string                 `protobuf:"bytes,18,opt,name=remote_operation_timeout,json=remoteOperationTimeout,proto3" json:"remote_operation_timeout,omitempty"`
-	RemoteStaleAfter            string                 `protobuf:"bytes,19,opt,name=remote_stale_after,json=remoteStaleAfter,proto3" json:"remote_stale_after,omitempty"`
-	RemoteMessageMaxBytes       int64                  `protobuf:"varint,20,opt,name=remote_message_max_bytes,json=remoteMessageMaxBytes,proto3" json:"remote_message_max_bytes,omitempty"`
-	PullRequestResponseMaxBytes int64                  `protobuf:"varint,23,opt,name=pull_request_response_max_bytes,json=pullRequestResponseMaxBytes,proto3" json:"pull_request_response_max_bytes,omitempty"`
-	PullRequestMaxFiles         int32                  `protobuf:"varint,24,opt,name=pull_request_max_files,json=pullRequestMaxFiles,proto3" json:"pull_request_max_files,omitempty"`
-	PullRequestDiffMaxBytes     int64                  `protobuf:"varint,25,opt,name=pull_request_diff_max_bytes,json=pullRequestDiffMaxBytes,proto3" json:"pull_request_diff_max_bytes,omitempty"`
-	PullRequestTitleMaxBytes    int32                  `protobuf:"varint,26,opt,name=pull_request_title_max_bytes,json=pullRequestTitleMaxBytes,proto3" json:"pull_request_title_max_bytes,omitempty"`
-	PullRequestBodyMaxBytes     int32                  `protobuf:"varint,27,opt,name=pull_request_body_max_bytes,json=pullRequestBodyMaxBytes,proto3" json:"pull_request_body_max_bytes,omitempty"`
-	PullRequestRenameSimilarity int32                  `protobuf:"varint,28,opt,name=pull_request_rename_similarity,json=pullRequestRenameSimilarity,proto3" json:"pull_request_rename_similarity,omitempty"`
-	PullRequestRenameLimit      int32                  `protobuf:"varint,29,opt,name=pull_request_rename_limit,json=pullRequestRenameLimit,proto3" json:"pull_request_rename_limit,omitempty"`
-	// client_id and app_slug identify the GitHub App the integration
-	// authorizes with.
-	ClientId string `protobuf:"bytes,30,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	AppSlug  string `protobuf:"bytes,31,opt,name=app_slug,json=appSlug,proto3" json:"app_slug,omitempty"`
-	// use_environment_proxy routes GitHub requests through the process's
-	// HTTP(S)_PROXY environment.
-	UseEnvironmentProxy bool `protobuf:"varint,32,opt,name=use_environment_proxy,json=useEnvironmentProxy,proto3" json:"use_environment_proxy,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
-}
-
-func (x *GithubConfig) Reset() {
-	*x = GithubConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[109]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GithubConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GithubConfig) ProtoMessage() {}
-
-func (x *GithubConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[109]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GithubConfig.ProtoReflect.Descriptor instead.
-func (*GithubConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{109}
-}
-
-func (x *GithubConfig) GetEnabled() bool {
-	if x != nil {
-		return x.Enabled
-	}
-	return false
-}
-
-func (x *GithubConfig) GetRequestTimeout() string {
-	if x != nil {
-		return x.RequestTimeout
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetMaxResponseBytes() int64 {
-	if x != nil {
-		return x.MaxResponseBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetRetryLimit() int32 {
-	if x != nil {
-		return x.RetryLimit
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetRetryBackoff() string {
-	if x != nil {
-		return x.RetryBackoff
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetRefreshMargin() string {
-	if x != nil {
-		return x.RefreshMargin
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetRefreshRetryLimit() int32 {
-	if x != nil {
-		return x.RefreshRetryLimit
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetSessionIdleTimeout() string {
-	if x != nil {
-		return x.SessionIdleTimeout
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetSessionMaxLifetime() string {
-	if x != nil {
-		return x.SessionMaxLifetime
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetMaxSessions() int32 {
-	if x != nil {
-		return x.MaxSessions
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetSessionPollInterval() string {
-	if x != nil {
-		return x.SessionPollInterval
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetAttemptPollInterval() string {
-	if x != nil {
-		return x.AttemptPollInterval
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetFetchMaxBytes() int64 {
-	if x != nil {
-		return x.FetchMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetFetchMaxObjects() int64 {
-	if x != nil {
-		return x.FetchMaxObjects
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetObjectMaxBytes() int64 {
-	if x != nil {
-		return x.ObjectMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPushMaxBytes() int64 {
-	if x != nil {
-		return x.PushMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetListingMaxBytes() int64 {
-	if x != nil {
-		return x.ListingMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetRemoteOperationTimeout() string {
-	if x != nil {
-		return x.RemoteOperationTimeout
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetRemoteStaleAfter() string {
-	if x != nil {
-		return x.RemoteStaleAfter
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetRemoteMessageMaxBytes() int64 {
-	if x != nil {
-		return x.RemoteMessageMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPullRequestResponseMaxBytes() int64 {
-	if x != nil {
-		return x.PullRequestResponseMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPullRequestMaxFiles() int32 {
-	if x != nil {
-		return x.PullRequestMaxFiles
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPullRequestDiffMaxBytes() int64 {
-	if x != nil {
-		return x.PullRequestDiffMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPullRequestTitleMaxBytes() int32 {
-	if x != nil {
-		return x.PullRequestTitleMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPullRequestBodyMaxBytes() int32 {
-	if x != nil {
-		return x.PullRequestBodyMaxBytes
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPullRequestRenameSimilarity() int32 {
-	if x != nil {
-		return x.PullRequestRenameSimilarity
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetPullRequestRenameLimit() int32 {
-	if x != nil {
-		return x.PullRequestRenameLimit
-	}
-	return 0
-}
-
-func (x *GithubConfig) GetClientId() string {
-	if x != nil {
-		return x.ClientId
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetAppSlug() string {
-	if x != nil {
-		return x.AppSlug
-	}
-	return ""
-}
-
-func (x *GithubConfig) GetUseEnvironmentProxy() bool {
-	if x != nil {
-		return x.UseEnvironmentProxy
-	}
-	return false
-}
-
-// ObserverConfig is config.toml's [observer] section: the experiment
-// observer's recording budget and sampling.
-type ObserverConfig struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	ChunkBytes           int64                  `protobuf:"varint,1,opt,name=chunk_bytes,json=chunkBytes,proto3" json:"chunk_bytes,omitempty"`
-	MaxRunBytes          int64                  `protobuf:"varint,2,opt,name=max_run_bytes,json=maxRunBytes,proto3" json:"max_run_bytes,omitempty"`
-	SignalSampleInterval string                 `protobuf:"bytes,3,opt,name=signal_sample_interval,json=signalSampleInterval,proto3" json:"signal_sample_interval,omitempty"`
-	ActorWorkspace       string                 `protobuf:"bytes,4,opt,name=actor_workspace,json=actorWorkspace,proto3" json:"actor_workspace,omitempty"`
-	MediaQueueRecords    int32                  `protobuf:"varint,5,opt,name=media_queue_records,json=mediaQueueRecords,proto3" json:"media_queue_records,omitempty"`
-	ModelProxy           *ModelProxyConfig      `protobuf:"bytes,6,opt,name=model_proxy,json=modelProxy,proto3" json:"model_proxy,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
-}
-
-func (x *ObserverConfig) Reset() {
-	*x = ObserverConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[110]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ObserverConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ObserverConfig) ProtoMessage() {}
-
-func (x *ObserverConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[110]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ObserverConfig.ProtoReflect.Descriptor instead.
-func (*ObserverConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{110}
-}
-
-func (x *ObserverConfig) GetChunkBytes() int64 {
-	if x != nil {
-		return x.ChunkBytes
-	}
-	return 0
-}
-
-func (x *ObserverConfig) GetMaxRunBytes() int64 {
-	if x != nil {
-		return x.MaxRunBytes
-	}
-	return 0
-}
-
-func (x *ObserverConfig) GetSignalSampleInterval() string {
-	if x != nil {
-		return x.SignalSampleInterval
-	}
-	return ""
-}
-
-func (x *ObserverConfig) GetActorWorkspace() string {
-	if x != nil {
-		return x.ActorWorkspace
-	}
-	return ""
-}
-
-func (x *ObserverConfig) GetMediaQueueRecords() int32 {
-	if x != nil {
-		return x.MediaQueueRecords
-	}
-	return 0
-}
-
-func (x *ObserverConfig) GetModelProxy() *ModelProxyConfig {
-	if x != nil {
-		return x.ModelProxy
-	}
-	return nil
-}
-
-// ModelProxyConfig is config.toml's [observer.model_proxy] section; each
-// actor's provider chain lives in its scenario (Node.model_providers).
-type ModelProxyConfig struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Enabled           bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	ReadHeaderTimeout string                 `protobuf:"bytes,3,opt,name=read_header_timeout,json=readHeaderTimeout,proto3" json:"read_header_timeout,omitempty"`
-	ReadTimeout       string                 `protobuf:"bytes,4,opt,name=read_timeout,json=readTimeout,proto3" json:"read_timeout,omitempty"`
-	IdleTimeout       string                 `protobuf:"bytes,5,opt,name=idle_timeout,json=idleTimeout,proto3" json:"idle_timeout,omitempty"`
-	FailoverErrors    int32                  `protobuf:"varint,6,opt,name=failover_errors,json=failoverErrors,proto3" json:"failover_errors,omitempty"`
-	MaxRequestBytes   int64                  `protobuf:"varint,7,opt,name=max_request_bytes,json=maxRequestBytes,proto3" json:"max_request_bytes,omitempty"`
-	// listen is the proxy's "host:port" listen address, reached by every
-	// scenario through its own network gateway.
-	Listen string `protobuf:"bytes,9,opt,name=listen,proto3" json:"listen,omitempty"`
-	// allowed_paths are the request paths, relative to a provider's base URL,
-	// an actor may call.
-	AllowedPaths  []string `protobuf:"bytes,10,rep,name=allowed_paths,json=allowedPaths,proto3" json:"allowed_paths,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ModelProxyConfig) Reset() {
-	*x = ModelProxyConfig{}
-	mi := &file_heracles_v1_control_proto_msgTypes[111]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ModelProxyConfig) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ModelProxyConfig) ProtoMessage() {}
-
-func (x *ModelProxyConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_heracles_v1_control_proto_msgTypes[111]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ModelProxyConfig.ProtoReflect.Descriptor instead.
-func (*ModelProxyConfig) Descriptor() ([]byte, []int) {
-	return file_heracles_v1_control_proto_rawDescGZIP(), []int{111}
-}
-
-func (x *ModelProxyConfig) GetEnabled() bool {
-	if x != nil {
-		return x.Enabled
-	}
-	return false
-}
-
-func (x *ModelProxyConfig) GetReadHeaderTimeout() string {
-	if x != nil {
-		return x.ReadHeaderTimeout
-	}
-	return ""
-}
-
-func (x *ModelProxyConfig) GetReadTimeout() string {
-	if x != nil {
-		return x.ReadTimeout
-	}
-	return ""
-}
-
-func (x *ModelProxyConfig) GetIdleTimeout() string {
-	if x != nil {
-		return x.IdleTimeout
-	}
-	return ""
-}
-
-func (x *ModelProxyConfig) GetFailoverErrors() int32 {
-	if x != nil {
-		return x.FailoverErrors
-	}
-	return 0
-}
-
-func (x *ModelProxyConfig) GetMaxRequestBytes() int64 {
-	if x != nil {
-		return x.MaxRequestBytes
-	}
-	return 0
-}
-
-func (x *ModelProxyConfig) GetListen() string {
-	if x != nil {
-		return x.Listen
-	}
-	return ""
-}
-
-func (x *ModelProxyConfig) GetAllowedPaths() []string {
-	if x != nil {
-		return x.AllowedPaths
-	}
-	return nil
 }
 
 var File_heracles_v1_control_proto protoreflect.FileDescriptor
@@ -8067,18 +5799,14 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x0eMetricsRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x12\n" +
-	"\x04node\x18\x02 \x01(\tR\x04node\"\xf2\x01\n" +
+	"\x04node\x18\x02 \x01(\tR\x04node\"\xae\x01\n" +
 	"\vNodeMetrics\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x1f\n" +
 	"\vcpu_percent\x18\x02 \x01(\x01R\n" +
 	"cpuPercent\x12\x1b\n" +
 	"\tmem_bytes\x18\x03 \x01(\x04R\bmemBytes\x12&\n" +
-	"\x0fmem_limit_bytes\x18\x04 \x01(\x04R\rmemLimitBytes\x12 \n" +
-	"\fnet_rx_bytes\x18\x05 \x01(\x04R\n" +
-	"netRxBytes\x12 \n" +
-	"\fnet_tx_bytes\x18\x06 \x01(\x04R\n" +
-	"netTxBytes\x12%\n" +
-	"\x0euptime_seconds\x18\a \x01(\x03R\ruptimeSeconds\"X\n" +
+	"\x0fmem_limit_bytes\x18\x04 \x01(\x04R\rmemLimitBytes\x12%\n" +
+	"\x0euptime_seconds\x18\x05 \x01(\x03R\ruptimeSeconds\"X\n" +
 	"\x18SignalDiagnosticsRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x1b\n" +
@@ -8100,36 +5828,31 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\"B\n" +
 	"\fListResponse\x122\n" +
-	"\tsummaries\x18\x01 \x03(\v2\x14.heracles.v1.SummaryR\tsummaries\"\xb3\x04\n" +
+	"\tsummaries\x18\x01 \x03(\v2\x14.heracles.v1.SummaryR\tsummaries\"\xce\x03\n" +
 	"\aSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"node_count\x18\x02 \x01(\x05R\tnodeCount\x12\x1d\n" +
 	"\n" +
-	"link_count\x18\x03 \x01(\x05R\tlinkCount\x12!\n" +
-	"\fsignal_count\x18\x04 \x01(\x05R\vsignalCount\x12\x12\n" +
-	"\x04name\x18\x05 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x06 \x01(\tR\vdescription\x12\x12\n" +
-	"\x04icon\x18\a \x01(\tR\x04icon\x12@\n" +
-	"\x0eruntime_counts\x18\b \x03(\v2\x19.heracles.v1.RuntimeCountR\rruntimeCounts\x12\x1a\n" +
-	"\brevision\x18\t \x01(\tR\brevision\x12J\n" +
-	"\x11github_repository\x18\n" +
-	" \x01(\v2\x1d.heracles.v1.RemoteRepositoryR\x10githubRepository\x129\n" +
+	"link_count\x18\x03 \x01(\x05R\tlinkCount\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x12\n" +
+	"\x04icon\x18\x06 \x01(\tR\x04icon\x12\x1a\n" +
+	"\brevision\x18\a \x01(\tR\brevision\x12J\n" +
+	"\x11github_repository\x18\b \x01(\v2\x1d.heracles.v1.RemoteRepositoryR\x10githubRepository\x129\n" +
 	"\n" +
-	"node_types\x18\v \x03(\v2\x1a.heracles.v1.NodeTypeCountR\tnodeTypes\x12\x14\n" +
-	"\x05phase\x18\f \x01(\tR\x05phase\x129\n" +
+	"node_types\x18\t \x03(\v2\x1a.heracles.v1.NodeTypeCountR\tnodeTypes\x12\x14\n" +
+	"\x05phase\x18\n" +
+	" \x01(\tR\x05phase\x129\n" +
 	"\n" +
-	"updated_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x18\n" +
-	"\afailure\x18\x0e \x01(\tR\afailure\x12\x1d\n" +
+	"updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x18\n" +
+	"\afailure\x18\f \x01(\tR\afailure\x12\x1d\n" +
 	"\n" +
-	"load_error\x18\x0f \x01(\tR\tloadError\"U\n" +
+	"load_error\x18\r \x01(\tR\tloadError\"U\n" +
 	"\rNodeTypeCount\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1a\n" +
 	"\bcategory\x18\x02 \x01(\tR\bcategory\x12\x14\n" +
-	"\x05count\x18\x03 \x01(\x05R\x05count\">\n" +
-	"\fRuntimeCount\x12\x18\n" +
-	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\x05R\x05count\"\xd6\x01\n" +
+	"\x05count\x18\x03 \x01(\x05R\x05count\"\xd6\x01\n" +
 	"\x0eStatusResponse\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12\x14\n" +
@@ -8176,7 +5899,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\avolumes\x18\x03 \x03(\v2\x1d.heracles.v1.DockerVolumeInfoR\avolumes\x12:\n" +
 	"\bnetworks\x18\x04 \x03(\v2\x1e.heracles.v1.DockerNetworkInfoR\bnetworks\x12B\n" +
 	"\vbuild_cache\x18\x05 \x01(\v2!.heracles.v1.DockerBuildCacheInfoR\n" +
-	"buildCache\"\xec\x01\n" +
+	"buildCache\"\xcf\x01\n" +
 	"\x10DockerVolumeInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06driver\x18\x02 \x01(\tR\x06driver\x12\x1d\n" +
@@ -8187,8 +5910,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"isHeracles\x12\x1f\n" +
 	"\vscenario_id\x18\x06 \x01(\tR\n" +
 	"scenarioId\x12\x17\n" +
-	"\ahome_id\x18\a \x01(\tR\x06homeId\x12\x1b\n" +
-	"\tthis_home\x18\b \x01(\bR\bthisHome\"\xf8\x01\n" +
+	"\ahome_id\x18\a \x01(\tR\x06homeId\"\xdb\x01\n" +
 	"\x11DockerNetworkInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -8199,13 +5921,12 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\vscenario_id\x18\x06 \x01(\tR\n" +
 	"scenarioId\x12\x15\n" +
 	"\x06in_use\x18\a \x01(\bR\x05inUse\x12\x17\n" +
-	"\ahome_id\x18\b \x01(\tR\x06homeId\x12\x1b\n" +
-	"\tthis_home\x18\t \x01(\bR\bthisHome\"|\n" +
+	"\ahome_id\x18\b \x01(\tR\x06homeId\"|\n" +
 	"\x14DockerBuildCacheInfo\x12\x18\n" +
 	"\arecords\x18\x01 \x01(\x05R\arecords\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12+\n" +
-	"\x11reclaimable_bytes\x18\x03 \x01(\x03R\x10reclaimableBytes\"\xc7\x02\n" +
+	"\x11reclaimable_bytes\x18\x03 \x01(\x03R\x10reclaimableBytes\"\xaa\x02\n" +
 	"\x13DockerContainerInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -8222,8 +5943,7 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"scenarioId\x12\x12\n" +
 	"\x04node\x18\n" +
 	" \x01(\tR\x04node\x12\x17\n" +
-	"\ahome_id\x18\v \x01(\tR\x06homeId\x12\x1b\n" +
-	"\tthis_home\x18\f \x01(\bR\bthisHome\"\xc9\x01\n" +
+	"\ahome_id\x18\v \x01(\tR\x06homeId\"\xc9\x01\n" +
 	"\x0fDockerImageInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -8337,10 +6057,22 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"scenarioId\"1\n" +
 	"\x19DownloadDeployLogResponse\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\fR\x05chunk\"\x12\n" +
-	"\x10GetConfigRequest\"u\n" +
+	"\x10GetConfigRequest\"\xba\x01\n" +
 	"\x11GetConfigResponse\x12.\n" +
 	"\x06config\x18\x01 \x01(\v2\x16.heracles.v1.AppConfigR\x06config\x120\n" +
-	"\arunning\x18\x02 \x01(\v2\x16.heracles.v1.AppConfigR\arunning\"\xdc\x02\n" +
+	"\arunning\x18\x02 \x01(\v2\x16.heracles.v1.AppConfigR\arunning\x12C\n" +
+	"\n" +
+	"build_args\x18\x03 \x03(\v2$.heracles.v1.FrameworkImageBuildArgsR\tbuildArgs\"\x8e\x02\n" +
+	"\tAppConfig\x12:\n" +
+	"\x06values\x18\x01 \x03(\v2\".heracles.v1.AppConfig.ValuesEntryR\x06values\x127\n" +
+	"\x05lists\x18\x02 \x03(\v2!.heracles.v1.AppConfig.ListsEntryR\x05lists\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aQ\n" +
+	"\n" +
+	"ListsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.heracles.v1.ConfigListR\x05value:\x028\x01\"\xdc\x02\n" +
 	"\x10PutConfigRequest\x12D\n" +
 	"\aupdates\x18\x01 \x03(\v2*.heracles.v1.PutConfigRequest.UpdatesEntryR\aupdates\x12Q\n" +
 	"\flist_updates\x18\x02 \x03(\v2..heracles.v1.PutConfigRequest.ListUpdatesEntryR\vlistUpdates\x12\x1a\n" +
@@ -8353,241 +6085,16 @@ const file_heracles_v1_control_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x17.heracles.v1.ConfigListR\x05value:\x028\x01\"\"\n" +
 	"\n" +
 	"ConfigList\x12\x14\n" +
-	"\x05items\x18\x01 \x03(\tR\x05items\"C\n" +
-	"\x11PutConfigResponse\x12.\n" +
-	"\x06config\x18\x01 \x01(\v2\x16.heracles.v1.AppConfigR\x06config\"\x9a\b\n" +
-	"\tAppConfig\x12.\n" +
-	"\x05paths\x18\x01 \x01(\v2\x18.heracles.v1.PathsConfigR\x05paths\x12F\n" +
-	"\rorchestration\x18\x02 \x01(\v2 .heracles.v1.OrchestrationConfigR\rorchestration\x12(\n" +
-	"\x03api\x18\x03 \x01(\v2\x16.heracles.v1.ApiConfigR\x03api\x12=\n" +
-	"\n" +
-	"deployment\x18\x04 \x01(\v2\x1d.heracles.v1.DeploymentConfigR\n" +
-	"deployment\x127\n" +
-	"\bwireless\x18\x05 \x01(\v2\x1b.heracles.v1.WirelessConfigR\bwireless\x12=\n" +
-	"\n" +
-	"management\x18\x06 \x01(\v2\x1d.heracles.v1.ManagementConfigR\n" +
-	"management\x12.\n" +
-	"\x05shell\x18\a \x01(\v2\x18.heracles.v1.ShellConfigR\x05shell\x12@\n" +
-	"\vdiagnostics\x18\b \x01(\v2\x1e.heracles.v1.DiagnosticsConfigR\vdiagnostics\x127\n" +
-	"\bhardware\x18\t \x01(\v2\x1b.heracles.v1.HardwareConfigR\bhardware\x124\n" +
-	"\alogging\x18\n" +
-	" \x01(\v2\x1a.heracles.v1.LoggingConfigR\alogging\x124\n" +
-	"\adisplay\x18\r \x01(\v2\x1a.heracles.v1.DisplayConfigR\adisplay\x12;\n" +
-	"\n" +
-	"host_usage\x18\x0e \x01(\v2\x1c.heracles.v1.HostUsageConfigR\thostUsage\x121\n" +
-	"\x06signal\x18\x10 \x01(\v2\x19.heracles.v1.SignalConfigR\x06signal\x12(\n" +
-	"\x03can\x18\x11 \x01(\v2\x16.heracles.v1.CanConfigR\x03can\x127\n" +
-	"\bethernet\x18\x12 \x01(\v2\x1b.heracles.v1.EthernetConfigR\bethernet\x12(\n" +
-	"\x03vcs\x18\x13 \x01(\v2\x16.heracles.v1.VcsConfigR\x03vcs\x124\n" +
-	"\aediting\x18\x14 \x01(\v2\x1a.heracles.v1.EditingConfigR\aediting\x121\n" +
-	"\x06github\x18\x15 \x01(\v2\x19.heracles.v1.GithubConfigR\x06github\x127\n" +
-	"\bobserver\x18\x16 \x01(\v2\x1b.heracles.v1.ObserverConfigR\bobserver\"\xa1\x02\n" +
-	"\vPathsConfig\x12#\n" +
-	"\rscenarios_dir\x18\x01 \x01(\tR\fscenariosDir\x12$\n" +
-	"\x0enode_types_dir\x18\x02 \x01(\tR\fnodeTypesDir\x12,\n" +
-	"\x12protocol_types_dir\x18\x03 \x01(\tR\x10protocolTypesDir\x12\x15\n" +
-	"\x06vm_dir\x18\x04 \x01(\tR\x05vmDir\x12*\n" +
-	"\x11frontend_dist_dir\x18\x05 \x01(\tR\x0ffrontendDistDir\x121\n" +
-	"\x15custom_node_types_dir\x18\x06 \x01(\tR\x12customNodeTypesDir\x12#\n" +
-	"\rtutorials_dir\x18\a \x01(\tR\ftutorialsDir\"\xcc\x01\n" +
-	"\x13OrchestrationConfig\x12*\n" +
-	"\x11event_buffer_size\x18\x01 \x01(\x05R\x0feventBufferSize\x12)\n" +
-	"\x10teardown_timeout\x18\x02 \x01(\tR\x0fteardownTimeout\x12)\n" +
-	"\x10evidence_timeout\x18\x03 \x01(\tR\x0fevidenceTimeout\x123\n" +
-	"\x16source_lock_warn_after\x18\x04 \x01(\tR\x13sourceLockWarnAfter\"\xed\x01\n" +
-	"\tApiConfig\x12\x18\n" +
-	"\aaddress\x18\x01 \x01(\tR\aaddress\x12.\n" +
-	"\x13read_header_timeout\x18\x02 \x01(\tR\x11readHeaderTimeout\x12)\n" +
-	"\x10shutdown_timeout\x18\x03 \x01(\tR\x0fshutdownTimeout\x12\x1f\n" +
-	"\vcors_origin\x18\x04 \x01(\tR\n" +
-	"corsOrigin\x12'\n" +
-	"\x0fallowed_origins\x18\x05 \x03(\tR\x0eallowedOrigins\x12!\n" +
-	"\fidle_timeout\x18\x06 \x01(\tR\vidleTimeout\"\xb6\t\n" +
-	"\x10DeploymentConfig\x12!\n" +
-	"\frunner_image\x18\x01 \x01(\tR\vrunnerImage\x12%\n" +
-	"\x0erunner_context\x18\x02 \x01(\tR\rrunnerContext\x12\x1d\n" +
-	"\n" +
-	"qemu_image\x18\x03 \x01(\tR\tqemuImage\x12!\n" +
-	"\fqemu_context\x18\x04 \x01(\tR\vqemuContext\x12#\n" +
-	"\ropenplc_image\x18\x05 \x01(\tR\fopenplcImage\x12!\n" +
-	"\fstop_timeout\x18\x06 \x01(\tR\vstopTimeout\x12+\n" +
-	"\x11readiness_timeout\x18\a \x01(\tR\x10readinessTimeout\x12-\n" +
-	"\x12readiness_interval\x18\b \x01(\tR\x11readinessInterval\x12*\n" +
-	"\x11failure_log_lines\x18\t \x01(\x05R\x0ffailureLogLines\x12\x1b\n" +
-	"\tfrr_image\x18\n" +
-	" \x01(\tR\bfrrImage\x12\x1f\n" +
-	"\vfrr_context\x18\v \x01(\tR\n" +
-	"frrContext\x12'\n" +
-	"\x0fopenplc_context\x18\f \x01(\tR\x0eopenplcContext\x12-\n" +
-	"\x12openplc_dockerfile\x18\r \x01(\tR\x11openplcDockerfile\x12!\n" +
-	"\fopenplc_step\x18\x0e \x01(\tR\vopenplcStep\x126\n" +
-	"\x17openplc_compile_timeout\x18\x0f \x01(\tR\x15openplcCompileTimeout\x129\n" +
-	"\x19openplc_project_max_bytes\x18\x10 \x01(\x03R\x16openplcProjectMaxBytes\x12'\n" +
-	"\x0fcleanup_timeout\x18\x11 \x01(\tR\x0ecleanupTimeout\x124\n" +
-	"\x16network_attach_timeout\x18\x12 \x01(\tR\x14networkAttachTimeout\x126\n" +
-	"\x17network_attach_interval\x18\x13 \x01(\tR\x15networkAttachInterval\x12\x1f\n" +
-	"\vpull_always\x18\x14 \x01(\bR\n" +
-	"pullAlways\x12$\n" +
-	"\x0eopcua_key_bits\x18\x15 \x01(\x05R\fopcuaKeyBits\x12<\n" +
-	"\x1aopcua_certificate_validity\x18\x16 \x01(\tR\x18opcuaCertificateValidity\x120\n" +
-	"\x14bind_mount_allowlist\x18\x17 \x03(\tR\x12bindMountAllowlist\x12,\n" +
-	"\x12default_pids_limit\x18\x18 \x01(\x03R\x10defaultPidsLimit\x12#\n" +
-	"\rdns_blackhole\x18\x19 \x01(\tR\fdnsBlackhole\x124\n" +
-	"\x16published_port_address\x18\x1a \x01(\tR\x14publishedPortAddress\x12C\n" +
-	"\n" +
-	"build_args\x18\x1b \x03(\v2$.heracles.v1.FrameworkImageBuildArgsR\tbuildArgs\"p\n" +
+	"\x05items\x18\x01 \x03(\tR\x05items\"\x13\n" +
+	"\x11PutConfigResponse\"p\n" +
 	"\x17FrameworkImageBuildArgs\x12\x14\n" +
 	"\x05image\x18\x01 \x01(\tR\x05image\x12)\n" +
 	"\x04args\x18\x02 \x03(\v2\x15.heracles.v1.BuildArgR\x04args\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xb6\x01\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"Z\n" +
 	"\bBuildArg\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\x12#\n" +
-	"\rdefault_value\x18\x03 \x01(\tR\fdefaultValue\x12\x1f\n" +
-	"\vhas_default\x18\x04 \x01(\bR\n" +
-	"hasDefault\x12\x1e\n" +
-	"\n" +
-	"overridden\x18\x05 \x01(\bR\n" +
-	"overridden\x12\x1a\n" +
-	"\bdeclared\x18\x06 \x01(\bR\bdeclared\"\xab\x02\n" +
-	"\x0eWirelessConfig\x12\x19\n" +
-	"\bwork_dir\x18\x01 \x01(\tR\aworkDir\x12.\n" +
-	"\x13daemon_stop_timeout\x18\x02 \x01(\tR\x11daemonStopTimeout\x12,\n" +
-	"\x12daemon_start_grace\x18\x04 \x01(\tR\x10daemonStartGrace\x121\n" +
-	"\x15daemon_log_tail_bytes\x18\x05 \x01(\x05R\x12daemonLogTailBytes\x120\n" +
-	"\x14radio_rename_timeout\x18\x06 \x01(\tR\x12radioRenameTimeout\x12;\n" +
-	"\x1aradio_rename_poll_interval\x18\a \x01(\tR\x17radioRenamePollInterval\"\xd9\x02\n" +
-	"\x10ManagementConfig\x12(\n" +
-	"\x10import_max_bytes\x18\x01 \x01(\x03R\x0eimportMaxBytes\x12,\n" +
-	"\x12export_chunk_bytes\x18\x02 \x01(\x05R\x10exportChunkBytes\x12$\n" +
-	"\x0emax_file_bytes\x18\x03 \x01(\x03R\fmaxFileBytes\x12+\n" +
-	"\x12vm_image_max_bytes\x18\x04 \x01(\x03R\x0fvmImageMaxBytes\x12\x1d\n" +
-	"\n" +
-	"upload_dir\x18\x05 \x01(\tR\tuploadDir\x12,\n" +
-	"\x12upload_chunk_bytes\x18\x06 \x01(\x05R\x10uploadChunkBytes\x12\x1d\n" +
-	"\n" +
-	"upload_ttl\x18\a \x01(\tR\tuploadTtl\x12.\n" +
-	"\x13max_upload_sessions\x18\b \x01(\x05R\x11maxUploadSessions\"o\n" +
-	"\vShellConfig\x12*\n" +
-	"\x11read_buffer_bytes\x18\x01 \x01(\x05R\x0freadBufferBytes\x124\n" +
-	"\x16max_terminal_dimension\x18\x02 \x01(\x05R\x14maxTerminalDimension\";\n" +
-	"\rDisplayConfig\x12*\n" +
-	"\x11read_buffer_bytes\x18\x01 \x01(\x05R\x0freadBufferBytes\"\xf4\x01\n" +
-	"\x11DiagnosticsConfig\x12+\n" +
-	"\x11wireless_binaries\x18\x02 \x03(\tR\x10wirelessBinaries\x12!\n" +
-	"\fhwsim_module\x18\x03 \x01(\tR\vhwsimModule\x12$\n" +
-	"\x0emin_free_bytes\x18\x04 \x01(\x03R\fminFreeBytes\x12'\n" +
-	"\x0fnetwork_modules\x18\x05 \x03(\tR\x0enetworkModules\x12\x1f\n" +
-	"\vcan_modules\x18\x06 \x03(\tR\n" +
-	"canModules\x12\x1f\n" +
-	"\vkvm_modules\x18\a \x03(\tR\n" +
-	"kvmModules\"6\n" +
-	"\x0fHostUsageConfig\x12#\n" +
-	"\rsample_window\x18\x01 \x01(\tR\fsampleWindow\"\xe6\x02\n" +
-	"\x0eHardwareConfig\x12\x14\n" +
-	"\x05image\x18\x01 \x01(\tR\x05image\x12\x19\n" +
-	"\bidle_cmd\x18\x02 \x03(\tR\aidleCmd\x12+\n" +
-	"\x11handshake_timeout\x18\x03 \x01(\tR\x10handshakeTimeout\x12<\n" +
-	"\x05ports\x18\x04 \x03(\v2&.heracles.v1.HardwareConfig.PortsEntryR\x05ports\x12B\n" +
-	"\adevices\x18\x05 \x03(\v2(.heracles.v1.HardwareConfig.DevicesEntryR\adevices\x1a8\n" +
-	"\n" +
-	"PortsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
-	"\fDevicesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x85\x01\n" +
-	"\rLoggingConfig\x12\x14\n" +
-	"\x05level\x18\x01 \x01(\tR\x05level\x12\x16\n" +
-	"\x06format\x18\x02 \x01(\tR\x06format\x12\x14\n" +
-	"\x05color\x18\x03 \x01(\bR\x05color\x120\n" +
-	"\x14io_snapshot_interval\x18\x04 \x01(\tR\x12ioSnapshotInterval\"\xaa\x01\n" +
-	"\fSignalConfig\x12'\n" +
-	"\x0fmax_connections\x18\x01 \x01(\x05R\x0emaxConnections\x12)\n" +
-	"\x10exchange_timeout\x18\x02 \x01(\tR\x0fexchangeTimeout\x12!\n" +
-	"\fstart_margin\x18\x03 \x01(\tR\vstartMargin\x12#\n" +
-	"\rstart_timeout\x18\x04 \x01(\tR\fstartTimeout\"v\n" +
-	"\tCanConfig\x12'\n" +
-	"\x0fdefault_bitrate\x18\x01 \x01(\x05R\x0edefaultBitrate\x12&\n" +
-	"\x0ftx_queue_frames\x18\x02 \x01(\x05R\rtxQueueFrames\x12\x18\n" +
-	"\arestart\x18\x04 \x01(\tR\arestart\"1\n" +
-	"\x0eEthernetConfig\x12\x1f\n" +
-	"\vnetem_limit\x18\x01 \x01(\x03R\n" +
-	"netemLimit\"\x8b\x06\n" +
-	"\tVcsConfig\x12\x1f\n" +
-	"\vauthor_name\x18\x01 \x01(\tR\n" +
-	"authorName\x12!\n" +
-	"\fauthor_email\x18\x02 \x01(\tR\vauthorEmail\x12(\n" +
-	"\x10import_max_bytes\x18\x03 \x01(\x03R\x0eimportMaxBytes\x12,\n" +
-	"\x12import_max_objects\x18\x04 \x01(\x03R\x10importMaxObjects\x12*\n" +
-	"\x11subtree_max_files\x18\x05 \x01(\x05R\x0fsubtreeMaxFiles\x123\n" +
-	"\x16subtree_max_file_bytes\x18\x06 \x01(\x03R\x13subtreeMaxFileBytes\x12*\n" +
-	"\x11subtree_max_bytes\x18\a \x01(\x03R\x0fsubtreeMaxBytes\x123\n" +
-	"\x16subtree_max_path_bytes\x18\b \x01(\x05R\x13subtreeMaxPathBytes\x121\n" +
-	"\x15branch_name_max_bytes\x18\t \x01(\x05R\x12branchNameMaxBytes\x12$\n" +
-	"\x0ediff_max_bytes\x18\n" +
-	" \x01(\x03R\fdiffMaxBytes\x12-\n" +
-	"\x13diff_max_file_bytes\x18\v \x01(\x03R\x10diffMaxFileBytes\x12+\n" +
-	"\x11operation_timeout\x18\f \x01(\tR\x10operationTimeout\x12'\n" +
-	"\x0fpreparation_ttl\x18\r \x01(\tR\x0epreparationTtl\x12'\n" +
-	"\x0fpreparation_max\x18\x0e \x01(\x05R\x0epreparationMax\x127\n" +
-	"\x18commit_message_max_bytes\x18\x0f \x01(\x05R\x15commitMessageMaxBytes\x12*\n" +
-	"\x11history_page_size\x18\x10 \x01(\x05R\x0fhistoryPageSize\x124\n" +
-	"\x16local_repository_roots\x18\x11 \x03(\tR\x14localRepositoryRoots\"<\n" +
-	"\rEditingConfig\x12+\n" +
-	"\x11unreachable_after\x18\x01 \x01(\tR\x10unreachableAfter\"\x9f\v\n" +
-	"\fGithubConfig\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x12'\n" +
-	"\x0frequest_timeout\x18\x02 \x01(\tR\x0erequestTimeout\x12,\n" +
-	"\x12max_response_bytes\x18\x03 \x01(\x03R\x10maxResponseBytes\x12\x1f\n" +
-	"\vretry_limit\x18\x04 \x01(\x05R\n" +
-	"retryLimit\x12#\n" +
-	"\rretry_backoff\x18\x05 \x01(\tR\fretryBackoff\x12%\n" +
-	"\x0erefresh_margin\x18\x06 \x01(\tR\rrefreshMargin\x12.\n" +
-	"\x13refresh_retry_limit\x18\a \x01(\x05R\x11refreshRetryLimit\x120\n" +
-	"\x14session_idle_timeout\x18\b \x01(\tR\x12sessionIdleTimeout\x120\n" +
-	"\x14session_max_lifetime\x18\t \x01(\tR\x12sessionMaxLifetime\x12!\n" +
-	"\fmax_sessions\x18\n" +
-	" \x01(\x05R\vmaxSessions\x122\n" +
-	"\x15session_poll_interval\x18\v \x01(\tR\x13sessionPollInterval\x122\n" +
-	"\x15attempt_poll_interval\x18\f \x01(\tR\x13attemptPollInterval\x12&\n" +
-	"\x0ffetch_max_bytes\x18\r \x01(\x03R\rfetchMaxBytes\x12*\n" +
-	"\x11fetch_max_objects\x18\x0e \x01(\x03R\x0ffetchMaxObjects\x12(\n" +
-	"\x10object_max_bytes\x18\x0f \x01(\x03R\x0eobjectMaxBytes\x12$\n" +
-	"\x0epush_max_bytes\x18\x10 \x01(\x03R\fpushMaxBytes\x12*\n" +
-	"\x11listing_max_bytes\x18\x11 \x01(\x03R\x0flistingMaxBytes\x128\n" +
-	"\x18remote_operation_timeout\x18\x12 \x01(\tR\x16remoteOperationTimeout\x12,\n" +
-	"\x12remote_stale_after\x18\x13 \x01(\tR\x10remoteStaleAfter\x127\n" +
-	"\x18remote_message_max_bytes\x18\x14 \x01(\x03R\x15remoteMessageMaxBytes\x12D\n" +
-	"\x1fpull_request_response_max_bytes\x18\x17 \x01(\x03R\x1bpullRequestResponseMaxBytes\x123\n" +
-	"\x16pull_request_max_files\x18\x18 \x01(\x05R\x13pullRequestMaxFiles\x12<\n" +
-	"\x1bpull_request_diff_max_bytes\x18\x19 \x01(\x03R\x17pullRequestDiffMaxBytes\x12>\n" +
-	"\x1cpull_request_title_max_bytes\x18\x1a \x01(\x05R\x18pullRequestTitleMaxBytes\x12<\n" +
-	"\x1bpull_request_body_max_bytes\x18\x1b \x01(\x05R\x17pullRequestBodyMaxBytes\x12C\n" +
-	"\x1epull_request_rename_similarity\x18\x1c \x01(\x05R\x1bpullRequestRenameSimilarity\x129\n" +
-	"\x19pull_request_rename_limit\x18\x1d \x01(\x05R\x16pullRequestRenameLimit\x12\x1b\n" +
-	"\tclient_id\x18\x1e \x01(\tR\bclientId\x12\x19\n" +
-	"\bapp_slug\x18\x1f \x01(\tR\aappSlug\x122\n" +
-	"\x15use_environment_proxy\x18  \x01(\bR\x13useEnvironmentProxy\"\xa4\x02\n" +
-	"\x0eObserverConfig\x12\x1f\n" +
-	"\vchunk_bytes\x18\x01 \x01(\x03R\n" +
-	"chunkBytes\x12\"\n" +
-	"\rmax_run_bytes\x18\x02 \x01(\x03R\vmaxRunBytes\x124\n" +
-	"\x16signal_sample_interval\x18\x03 \x01(\tR\x14signalSampleInterval\x12'\n" +
-	"\x0factor_workspace\x18\x04 \x01(\tR\x0eactorWorkspace\x12.\n" +
-	"\x13media_queue_records\x18\x05 \x01(\x05R\x11mediaQueueRecords\x12>\n" +
-	"\vmodel_proxy\x18\x06 \x01(\v2\x1d.heracles.v1.ModelProxyConfigR\n" +
-	"modelProxy\"\xb4\x02\n" +
-	"\x10ModelProxyConfig\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x12.\n" +
-	"\x13read_header_timeout\x18\x03 \x01(\tR\x11readHeaderTimeout\x12!\n" +
-	"\fread_timeout\x18\x04 \x01(\tR\vreadTimeout\x12!\n" +
-	"\fidle_timeout\x18\x05 \x01(\tR\vidleTimeout\x12'\n" +
-	"\x0ffailover_errors\x18\x06 \x01(\x05R\x0efailoverErrors\x12*\n" +
-	"\x11max_request_bytes\x18\a \x01(\x03R\x0fmaxRequestBytes\x12\x16\n" +
-	"\x06listen\x18\t \x01(\tR\x06listen\x12#\n" +
-	"\rallowed_paths\x18\n" +
-	" \x03(\tR\fallowedPaths*\x92\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
+	"\rdefault_value\x18\x02 \x01(\tH\x00R\fdefaultValue\x88\x01\x01B\x10\n" +
+	"\x0e_default_value*\x92\x01\n" +
 	"\x11ProblemTargetKind\x12#\n" +
 	"\x1fPROBLEM_TARGET_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18PROBLEM_TARGET_KIND_NODE\x10\x01\x12\x1b\n" +
@@ -8668,7 +6175,7 @@ func file_heracles_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_heracles_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_heracles_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 116)
+var file_heracles_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 95)
 var file_heracles_v1_control_proto_goTypes = []any{
 	(ProblemTargetKind)(0),                // 0: heracles.v1.ProblemTargetKind
 	(EventKind)(0),                        // 1: heracles.v1.EventKind
@@ -8715,232 +6222,190 @@ var file_heracles_v1_control_proto_goTypes = []any{
 	(*ListResponse)(nil),                  // 42: heracles.v1.ListResponse
 	(*Summary)(nil),                       // 43: heracles.v1.Summary
 	(*NodeTypeCount)(nil),                 // 44: heracles.v1.NodeTypeCount
-	(*RuntimeCount)(nil),                  // 45: heracles.v1.RuntimeCount
-	(*StatusResponse)(nil),                // 46: heracles.v1.StatusResponse
-	(*NodeStatus)(nil),                    // 47: heracles.v1.NodeStatus
-	(*LinkStatus)(nil),                    // 48: heracles.v1.LinkStatus
-	(*Event)(nil),                         // 49: heracles.v1.Event
-	(*EventAttr)(nil),                     // 50: heracles.v1.EventAttr
-	(*LogLine)(nil),                       // 51: heracles.v1.LogLine
-	(*DependencyUnavailable)(nil),         // 52: heracles.v1.DependencyUnavailable
-	(*ListDockerResourcesRequest)(nil),    // 53: heracles.v1.ListDockerResourcesRequest
-	(*ListDockerResourcesResponse)(nil),   // 54: heracles.v1.ListDockerResourcesResponse
-	(*DockerVolumeInfo)(nil),              // 55: heracles.v1.DockerVolumeInfo
-	(*DockerNetworkInfo)(nil),             // 56: heracles.v1.DockerNetworkInfo
-	(*DockerBuildCacheInfo)(nil),          // 57: heracles.v1.DockerBuildCacheInfo
-	(*DockerContainerInfo)(nil),           // 58: heracles.v1.DockerContainerInfo
-	(*DockerImageInfo)(nil),               // 59: heracles.v1.DockerImageInfo
-	(*PruneDockerRequest)(nil),            // 60: heracles.v1.PruneDockerRequest
-	(*RemoveDockerContainerRequest)(nil),  // 61: heracles.v1.RemoveDockerContainerRequest
-	(*RemoveDockerContainerResponse)(nil), // 62: heracles.v1.RemoveDockerContainerResponse
-	(*RemoveDockerImageRequest)(nil),      // 63: heracles.v1.RemoveDockerImageRequest
-	(*RemoveDockerImageResponse)(nil),     // 64: heracles.v1.RemoveDockerImageResponse
-	(*RemoveDockerVolumeRequest)(nil),     // 65: heracles.v1.RemoveDockerVolumeRequest
-	(*RemoveDockerVolumeResponse)(nil),    // 66: heracles.v1.RemoveDockerVolumeResponse
-	(*RemoveDockerNetworkRequest)(nil),    // 67: heracles.v1.RemoveDockerNetworkRequest
-	(*RemoveDockerNetworkResponse)(nil),   // 68: heracles.v1.RemoveDockerNetworkResponse
-	(*PruneDockerResponse)(nil),           // 69: heracles.v1.PruneDockerResponse
-	(*ListObservedRunsRequest)(nil),       // 70: heracles.v1.ListObservedRunsRequest
-	(*ListObservedRunsResponse)(nil),      // 71: heracles.v1.ListObservedRunsResponse
-	(*ObservedRun)(nil),                   // 72: heracles.v1.ObservedRun
-	(*ObservedStart)(nil),                 // 73: heracles.v1.ObservedStart
-	(*ObservedSource)(nil),                // 74: heracles.v1.ObservedSource
-	(*ConditioningChange)(nil),            // 75: heracles.v1.ConditioningChange
-	(*NodeExit)(nil),                      // 76: heracles.v1.NodeExit
-	(*ListObservedFilesRequest)(nil),      // 77: heracles.v1.ListObservedFilesRequest
-	(*ListObservedFilesResponse)(nil),     // 78: heracles.v1.ListObservedFilesResponse
-	(*ObservedFile)(nil),                  // 79: heracles.v1.ObservedFile
-	(*DownloadObservedFileRequest)(nil),   // 80: heracles.v1.DownloadObservedFileRequest
-	(*DownloadObservedFileResponse)(nil),  // 81: heracles.v1.DownloadObservedFileResponse
-	(*DownloadObservedRunRequest)(nil),    // 82: heracles.v1.DownloadObservedRunRequest
-	(*DownloadObservedRunResponse)(nil),   // 83: heracles.v1.DownloadObservedRunResponse
-	(*ObservedRunRef)(nil),                // 84: heracles.v1.ObservedRunRef
-	(*DeleteObservedRunsRequest)(nil),     // 85: heracles.v1.DeleteObservedRunsRequest
-	(*DeleteObservedRunsResponse)(nil),    // 86: heracles.v1.DeleteObservedRunsResponse
-	(*DownloadDeployLogRequest)(nil),      // 87: heracles.v1.DownloadDeployLogRequest
-	(*DownloadDeployLogResponse)(nil),     // 88: heracles.v1.DownloadDeployLogResponse
-	(*GetConfigRequest)(nil),              // 89: heracles.v1.GetConfigRequest
-	(*GetConfigResponse)(nil),             // 90: heracles.v1.GetConfigResponse
+	(*StatusResponse)(nil),                // 45: heracles.v1.StatusResponse
+	(*NodeStatus)(nil),                    // 46: heracles.v1.NodeStatus
+	(*LinkStatus)(nil),                    // 47: heracles.v1.LinkStatus
+	(*Event)(nil),                         // 48: heracles.v1.Event
+	(*EventAttr)(nil),                     // 49: heracles.v1.EventAttr
+	(*LogLine)(nil),                       // 50: heracles.v1.LogLine
+	(*DependencyUnavailable)(nil),         // 51: heracles.v1.DependencyUnavailable
+	(*ListDockerResourcesRequest)(nil),    // 52: heracles.v1.ListDockerResourcesRequest
+	(*ListDockerResourcesResponse)(nil),   // 53: heracles.v1.ListDockerResourcesResponse
+	(*DockerVolumeInfo)(nil),              // 54: heracles.v1.DockerVolumeInfo
+	(*DockerNetworkInfo)(nil),             // 55: heracles.v1.DockerNetworkInfo
+	(*DockerBuildCacheInfo)(nil),          // 56: heracles.v1.DockerBuildCacheInfo
+	(*DockerContainerInfo)(nil),           // 57: heracles.v1.DockerContainerInfo
+	(*DockerImageInfo)(nil),               // 58: heracles.v1.DockerImageInfo
+	(*PruneDockerRequest)(nil),            // 59: heracles.v1.PruneDockerRequest
+	(*RemoveDockerContainerRequest)(nil),  // 60: heracles.v1.RemoveDockerContainerRequest
+	(*RemoveDockerContainerResponse)(nil), // 61: heracles.v1.RemoveDockerContainerResponse
+	(*RemoveDockerImageRequest)(nil),      // 62: heracles.v1.RemoveDockerImageRequest
+	(*RemoveDockerImageResponse)(nil),     // 63: heracles.v1.RemoveDockerImageResponse
+	(*RemoveDockerVolumeRequest)(nil),     // 64: heracles.v1.RemoveDockerVolumeRequest
+	(*RemoveDockerVolumeResponse)(nil),    // 65: heracles.v1.RemoveDockerVolumeResponse
+	(*RemoveDockerNetworkRequest)(nil),    // 66: heracles.v1.RemoveDockerNetworkRequest
+	(*RemoveDockerNetworkResponse)(nil),   // 67: heracles.v1.RemoveDockerNetworkResponse
+	(*PruneDockerResponse)(nil),           // 68: heracles.v1.PruneDockerResponse
+	(*ListObservedRunsRequest)(nil),       // 69: heracles.v1.ListObservedRunsRequest
+	(*ListObservedRunsResponse)(nil),      // 70: heracles.v1.ListObservedRunsResponse
+	(*ObservedRun)(nil),                   // 71: heracles.v1.ObservedRun
+	(*ObservedStart)(nil),                 // 72: heracles.v1.ObservedStart
+	(*ObservedSource)(nil),                // 73: heracles.v1.ObservedSource
+	(*ConditioningChange)(nil),            // 74: heracles.v1.ConditioningChange
+	(*NodeExit)(nil),                      // 75: heracles.v1.NodeExit
+	(*ListObservedFilesRequest)(nil),      // 76: heracles.v1.ListObservedFilesRequest
+	(*ListObservedFilesResponse)(nil),     // 77: heracles.v1.ListObservedFilesResponse
+	(*ObservedFile)(nil),                  // 78: heracles.v1.ObservedFile
+	(*DownloadObservedFileRequest)(nil),   // 79: heracles.v1.DownloadObservedFileRequest
+	(*DownloadObservedFileResponse)(nil),  // 80: heracles.v1.DownloadObservedFileResponse
+	(*DownloadObservedRunRequest)(nil),    // 81: heracles.v1.DownloadObservedRunRequest
+	(*DownloadObservedRunResponse)(nil),   // 82: heracles.v1.DownloadObservedRunResponse
+	(*ObservedRunRef)(nil),                // 83: heracles.v1.ObservedRunRef
+	(*DeleteObservedRunsRequest)(nil),     // 84: heracles.v1.DeleteObservedRunsRequest
+	(*DeleteObservedRunsResponse)(nil),    // 85: heracles.v1.DeleteObservedRunsResponse
+	(*DownloadDeployLogRequest)(nil),      // 86: heracles.v1.DownloadDeployLogRequest
+	(*DownloadDeployLogResponse)(nil),     // 87: heracles.v1.DownloadDeployLogResponse
+	(*GetConfigRequest)(nil),              // 88: heracles.v1.GetConfigRequest
+	(*GetConfigResponse)(nil),             // 89: heracles.v1.GetConfigResponse
+	(*AppConfig)(nil),                     // 90: heracles.v1.AppConfig
 	(*PutConfigRequest)(nil),              // 91: heracles.v1.PutConfigRequest
 	(*ConfigList)(nil),                    // 92: heracles.v1.ConfigList
 	(*PutConfigResponse)(nil),             // 93: heracles.v1.PutConfigResponse
-	(*AppConfig)(nil),                     // 94: heracles.v1.AppConfig
-	(*PathsConfig)(nil),                   // 95: heracles.v1.PathsConfig
-	(*OrchestrationConfig)(nil),           // 96: heracles.v1.OrchestrationConfig
-	(*ApiConfig)(nil),                     // 97: heracles.v1.ApiConfig
-	(*DeploymentConfig)(nil),              // 98: heracles.v1.DeploymentConfig
-	(*FrameworkImageBuildArgs)(nil),       // 99: heracles.v1.FrameworkImageBuildArgs
-	(*BuildArg)(nil),                      // 100: heracles.v1.BuildArg
-	(*WirelessConfig)(nil),                // 101: heracles.v1.WirelessConfig
-	(*ManagementConfig)(nil),              // 102: heracles.v1.ManagementConfig
-	(*ShellConfig)(nil),                   // 103: heracles.v1.ShellConfig
-	(*DisplayConfig)(nil),                 // 104: heracles.v1.DisplayConfig
-	(*DiagnosticsConfig)(nil),             // 105: heracles.v1.DiagnosticsConfig
-	(*HostUsageConfig)(nil),               // 106: heracles.v1.HostUsageConfig
-	(*HardwareConfig)(nil),                // 107: heracles.v1.HardwareConfig
-	(*LoggingConfig)(nil),                 // 108: heracles.v1.LoggingConfig
-	(*SignalConfig)(nil),                  // 109: heracles.v1.SignalConfig
-	(*CanConfig)(nil),                     // 110: heracles.v1.CanConfig
-	(*EthernetConfig)(nil),                // 111: heracles.v1.EthernetConfig
-	(*VcsConfig)(nil),                     // 112: heracles.v1.VcsConfig
-	(*EditingConfig)(nil),                 // 113: heracles.v1.EditingConfig
-	(*GithubConfig)(nil),                  // 114: heracles.v1.GithubConfig
-	(*ObserverConfig)(nil),                // 115: heracles.v1.ObserverConfig
-	(*ModelProxyConfig)(nil),              // 116: heracles.v1.ModelProxyConfig
-	nil,                                   // 117: heracles.v1.PutConfigRequest.UpdatesEntry
-	nil,                                   // 118: heracles.v1.PutConfigRequest.ListUpdatesEntry
-	nil,                                   // 119: heracles.v1.HardwareConfig.PortsEntry
-	nil,                                   // 120: heracles.v1.HardwareConfig.DevicesEntry
-	(*LinkConditioning)(nil),              // 121: heracles.v1.LinkConditioning
-	(*timestamppb.Timestamp)(nil),         // 122: google.protobuf.Timestamp
-	(*RemoteRepository)(nil),              // 123: heracles.v1.RemoteRepository
+	(*FrameworkImageBuildArgs)(nil),       // 94: heracles.v1.FrameworkImageBuildArgs
+	(*BuildArg)(nil),                      // 95: heracles.v1.BuildArg
+	nil,                                   // 96: heracles.v1.AppConfig.ValuesEntry
+	nil,                                   // 97: heracles.v1.AppConfig.ListsEntry
+	nil,                                   // 98: heracles.v1.PutConfigRequest.UpdatesEntry
+	nil,                                   // 99: heracles.v1.PutConfigRequest.ListUpdatesEntry
+	(*LinkConditioning)(nil),              // 100: heracles.v1.LinkConditioning
+	(*timestamppb.Timestamp)(nil),         // 101: google.protobuf.Timestamp
+	(*RemoteRepository)(nil),              // 102: heracles.v1.RemoteRepository
 }
 var file_heracles_v1_control_proto_depIdxs = []int32{
 	10,  // 0: heracles.v1.CheckScenarioResponse.problems:type_name -> heracles.v1.ScenarioProblem
 	11,  // 1: heracles.v1.ScenarioProblem.target:type_name -> heracles.v1.ProblemTarget
 	0,   // 2: heracles.v1.ProblemTarget.kind:type_name -> heracles.v1.ProblemTargetKind
-	121, // 3: heracles.v1.ConditionLinkRequest.outbound:type_name -> heracles.v1.LinkConditioning
-	121, // 4: heracles.v1.ConditionLinkRequest.inbound:type_name -> heracles.v1.LinkConditioning
+	100, // 3: heracles.v1.ConditionLinkRequest.outbound:type_name -> heracles.v1.LinkConditioning
+	100, // 4: heracles.v1.ConditionLinkRequest.inbound:type_name -> heracles.v1.LinkConditioning
 	33,  // 5: heracles.v1.ListSnapshotsResponse.snapshots:type_name -> heracles.v1.SnapshotInfo
-	122, // 6: heracles.v1.SnapshotInfo.taken:type_name -> google.protobuf.Timestamp
+	101, // 6: heracles.v1.SnapshotInfo.taken:type_name -> google.protobuf.Timestamp
 	41,  // 7: heracles.v1.HealthResponse.checks:type_name -> heracles.v1.Check
 	43,  // 8: heracles.v1.ListResponse.summaries:type_name -> heracles.v1.Summary
-	45,  // 9: heracles.v1.Summary.runtime_counts:type_name -> heracles.v1.RuntimeCount
-	123, // 10: heracles.v1.Summary.github_repository:type_name -> heracles.v1.RemoteRepository
-	44,  // 11: heracles.v1.Summary.node_types:type_name -> heracles.v1.NodeTypeCount
-	122, // 12: heracles.v1.Summary.updated_at:type_name -> google.protobuf.Timestamp
-	47,  // 13: heracles.v1.StatusResponse.nodes:type_name -> heracles.v1.NodeStatus
-	48,  // 14: heracles.v1.StatusResponse.links:type_name -> heracles.v1.LinkStatus
-	1,   // 15: heracles.v1.Event.kind:type_name -> heracles.v1.EventKind
-	122, // 16: heracles.v1.Event.time:type_name -> google.protobuf.Timestamp
-	2,   // 17: heracles.v1.Event.level:type_name -> heracles.v1.EventLevel
-	50,  // 18: heracles.v1.Event.attrs:type_name -> heracles.v1.EventAttr
-	3,   // 19: heracles.v1.DependencyUnavailable.dependency:type_name -> heracles.v1.Dependency
-	58,  // 20: heracles.v1.ListDockerResourcesResponse.containers:type_name -> heracles.v1.DockerContainerInfo
-	59,  // 21: heracles.v1.ListDockerResourcesResponse.images:type_name -> heracles.v1.DockerImageInfo
-	55,  // 22: heracles.v1.ListDockerResourcesResponse.volumes:type_name -> heracles.v1.DockerVolumeInfo
-	56,  // 23: heracles.v1.ListDockerResourcesResponse.networks:type_name -> heracles.v1.DockerNetworkInfo
-	57,  // 24: heracles.v1.ListDockerResourcesResponse.build_cache:type_name -> heracles.v1.DockerBuildCacheInfo
-	4,   // 25: heracles.v1.PruneDockerRequest.kind:type_name -> heracles.v1.DockerResourceKind
-	72,  // 26: heracles.v1.ListObservedRunsResponse.runs:type_name -> heracles.v1.ObservedRun
-	122, // 27: heracles.v1.ObservedRun.started:type_name -> google.protobuf.Timestamp
-	122, // 28: heracles.v1.ObservedRun.closed:type_name -> google.protobuf.Timestamp
-	76,  // 29: heracles.v1.ObservedRun.node_exits:type_name -> heracles.v1.NodeExit
-	75,  // 30: heracles.v1.ObservedRun.conditioning_changes:type_name -> heracles.v1.ConditioningChange
-	74,  // 31: heracles.v1.ObservedRun.source:type_name -> heracles.v1.ObservedSource
-	73,  // 32: heracles.v1.ObservedRun.start:type_name -> heracles.v1.ObservedStart
-	122, // 33: heracles.v1.ObservedStart.at:type_name -> google.protobuf.Timestamp
-	121, // 34: heracles.v1.ConditioningChange.outbound:type_name -> heracles.v1.LinkConditioning
-	121, // 35: heracles.v1.ConditioningChange.inbound:type_name -> heracles.v1.LinkConditioning
-	122, // 36: heracles.v1.ConditioningChange.at:type_name -> google.protobuf.Timestamp
-	122, // 37: heracles.v1.NodeExit.at:type_name -> google.protobuf.Timestamp
-	79,  // 38: heracles.v1.ListObservedFilesResponse.files:type_name -> heracles.v1.ObservedFile
-	84,  // 39: heracles.v1.DeleteObservedRunsRequest.runs:type_name -> heracles.v1.ObservedRunRef
-	122, // 40: heracles.v1.DeleteObservedRunsRequest.older_than:type_name -> google.protobuf.Timestamp
-	84,  // 41: heracles.v1.DeleteObservedRunsResponse.deleted:type_name -> heracles.v1.ObservedRunRef
-	94,  // 42: heracles.v1.GetConfigResponse.config:type_name -> heracles.v1.AppConfig
-	94,  // 43: heracles.v1.GetConfigResponse.running:type_name -> heracles.v1.AppConfig
-	117, // 44: heracles.v1.PutConfigRequest.updates:type_name -> heracles.v1.PutConfigRequest.UpdatesEntry
-	118, // 45: heracles.v1.PutConfigRequest.list_updates:type_name -> heracles.v1.PutConfigRequest.ListUpdatesEntry
-	94,  // 46: heracles.v1.PutConfigResponse.config:type_name -> heracles.v1.AppConfig
-	95,  // 47: heracles.v1.AppConfig.paths:type_name -> heracles.v1.PathsConfig
-	96,  // 48: heracles.v1.AppConfig.orchestration:type_name -> heracles.v1.OrchestrationConfig
-	97,  // 49: heracles.v1.AppConfig.api:type_name -> heracles.v1.ApiConfig
-	98,  // 50: heracles.v1.AppConfig.deployment:type_name -> heracles.v1.DeploymentConfig
-	101, // 51: heracles.v1.AppConfig.wireless:type_name -> heracles.v1.WirelessConfig
-	102, // 52: heracles.v1.AppConfig.management:type_name -> heracles.v1.ManagementConfig
-	103, // 53: heracles.v1.AppConfig.shell:type_name -> heracles.v1.ShellConfig
-	105, // 54: heracles.v1.AppConfig.diagnostics:type_name -> heracles.v1.DiagnosticsConfig
-	107, // 55: heracles.v1.AppConfig.hardware:type_name -> heracles.v1.HardwareConfig
-	108, // 56: heracles.v1.AppConfig.logging:type_name -> heracles.v1.LoggingConfig
-	104, // 57: heracles.v1.AppConfig.display:type_name -> heracles.v1.DisplayConfig
-	106, // 58: heracles.v1.AppConfig.host_usage:type_name -> heracles.v1.HostUsageConfig
-	109, // 59: heracles.v1.AppConfig.signal:type_name -> heracles.v1.SignalConfig
-	110, // 60: heracles.v1.AppConfig.can:type_name -> heracles.v1.CanConfig
-	111, // 61: heracles.v1.AppConfig.ethernet:type_name -> heracles.v1.EthernetConfig
-	112, // 62: heracles.v1.AppConfig.vcs:type_name -> heracles.v1.VcsConfig
-	113, // 63: heracles.v1.AppConfig.editing:type_name -> heracles.v1.EditingConfig
-	114, // 64: heracles.v1.AppConfig.github:type_name -> heracles.v1.GithubConfig
-	115, // 65: heracles.v1.AppConfig.observer:type_name -> heracles.v1.ObserverConfig
-	99,  // 66: heracles.v1.DeploymentConfig.build_args:type_name -> heracles.v1.FrameworkImageBuildArgs
-	100, // 67: heracles.v1.FrameworkImageBuildArgs.args:type_name -> heracles.v1.BuildArg
-	119, // 68: heracles.v1.HardwareConfig.ports:type_name -> heracles.v1.HardwareConfig.PortsEntry
-	120, // 69: heracles.v1.HardwareConfig.devices:type_name -> heracles.v1.HardwareConfig.DevicesEntry
-	116, // 70: heracles.v1.ObserverConfig.model_proxy:type_name -> heracles.v1.ModelProxyConfig
-	92,  // 71: heracles.v1.PutConfigRequest.ListUpdatesEntry.value:type_name -> heracles.v1.ConfigList
-	5,   // 72: heracles.v1.ControlService.List:input_type -> heracles.v1.ListRequest
-	6,   // 73: heracles.v1.ControlService.Build:input_type -> heracles.v1.BuildRequest
-	7,   // 74: heracles.v1.ControlService.Deploy:input_type -> heracles.v1.DeployRequest
-	8,   // 75: heracles.v1.ControlService.CheckScenario:input_type -> heracles.v1.CheckScenarioRequest
-	12,  // 76: heracles.v1.ControlService.Destroy:input_type -> heracles.v1.DestroyRequest
-	13,  // 77: heracles.v1.ControlService.Pause:input_type -> heracles.v1.PauseRequest
-	15,  // 78: heracles.v1.ControlService.Resume:input_type -> heracles.v1.ResumeRequest
-	17,  // 79: heracles.v1.ControlService.Status:input_type -> heracles.v1.StatusRequest
-	18,  // 80: heracles.v1.ControlService.Events:input_type -> heracles.v1.EventsRequest
-	38,  // 81: heracles.v1.ControlService.Logs:input_type -> heracles.v1.LogsRequest
-	19,  // 82: heracles.v1.ControlService.RestartNode:input_type -> heracles.v1.RestartNodeRequest
-	21,  // 83: heracles.v1.ControlService.StopNode:input_type -> heracles.v1.StopNodeRequest
-	25,  // 84: heracles.v1.ControlService.RemoveNode:input_type -> heracles.v1.RemoveNodeRequest
-	27,  // 85: heracles.v1.ControlService.Snapshot:input_type -> heracles.v1.SnapshotRequest
-	29,  // 86: heracles.v1.ControlService.RestoreSnapshot:input_type -> heracles.v1.RestoreSnapshotRequest
-	31,  // 87: heracles.v1.ControlService.ListSnapshots:input_type -> heracles.v1.ListSnapshotsRequest
-	39,  // 88: heracles.v1.ControlService.Health:input_type -> heracles.v1.HealthRequest
-	34,  // 89: heracles.v1.ControlService.Metrics:input_type -> heracles.v1.MetricsRequest
-	23,  // 90: heracles.v1.ControlService.ConditionLink:input_type -> heracles.v1.ConditionLinkRequest
-	36,  // 91: heracles.v1.ControlService.SignalDiagnostics:input_type -> heracles.v1.SignalDiagnosticsRequest
-	53,  // 92: heracles.v1.ControlService.ListDockerResources:input_type -> heracles.v1.ListDockerResourcesRequest
-	60,  // 93: heracles.v1.ControlService.PruneDocker:input_type -> heracles.v1.PruneDockerRequest
-	61,  // 94: heracles.v1.ControlService.RemoveDockerContainer:input_type -> heracles.v1.RemoveDockerContainerRequest
-	63,  // 95: heracles.v1.ControlService.RemoveDockerImage:input_type -> heracles.v1.RemoveDockerImageRequest
-	65,  // 96: heracles.v1.ControlService.RemoveDockerVolume:input_type -> heracles.v1.RemoveDockerVolumeRequest
-	67,  // 97: heracles.v1.ControlService.RemoveDockerNetwork:input_type -> heracles.v1.RemoveDockerNetworkRequest
-	87,  // 98: heracles.v1.ControlService.DownloadDeployLog:input_type -> heracles.v1.DownloadDeployLogRequest
-	70,  // 99: heracles.v1.ControlService.ListObservedRuns:input_type -> heracles.v1.ListObservedRunsRequest
-	77,  // 100: heracles.v1.ControlService.ListObservedFiles:input_type -> heracles.v1.ListObservedFilesRequest
-	80,  // 101: heracles.v1.ControlService.DownloadObservedFile:input_type -> heracles.v1.DownloadObservedFileRequest
-	82,  // 102: heracles.v1.ControlService.DownloadObservedRun:input_type -> heracles.v1.DownloadObservedRunRequest
-	85,  // 103: heracles.v1.ControlService.DeleteObservedRuns:input_type -> heracles.v1.DeleteObservedRunsRequest
-	89,  // 104: heracles.v1.ControlService.GetConfig:input_type -> heracles.v1.GetConfigRequest
-	91,  // 105: heracles.v1.ControlService.PutConfig:input_type -> heracles.v1.PutConfigRequest
-	42,  // 106: heracles.v1.ControlService.List:output_type -> heracles.v1.ListResponse
-	49,  // 107: heracles.v1.ControlService.Build:output_type -> heracles.v1.Event
-	49,  // 108: heracles.v1.ControlService.Deploy:output_type -> heracles.v1.Event
-	9,   // 109: heracles.v1.ControlService.CheckScenario:output_type -> heracles.v1.CheckScenarioResponse
-	49,  // 110: heracles.v1.ControlService.Destroy:output_type -> heracles.v1.Event
-	14,  // 111: heracles.v1.ControlService.Pause:output_type -> heracles.v1.PauseResponse
-	16,  // 112: heracles.v1.ControlService.Resume:output_type -> heracles.v1.ResumeResponse
-	46,  // 113: heracles.v1.ControlService.Status:output_type -> heracles.v1.StatusResponse
-	49,  // 114: heracles.v1.ControlService.Events:output_type -> heracles.v1.Event
-	51,  // 115: heracles.v1.ControlService.Logs:output_type -> heracles.v1.LogLine
-	20,  // 116: heracles.v1.ControlService.RestartNode:output_type -> heracles.v1.RestartNodeResponse
-	22,  // 117: heracles.v1.ControlService.StopNode:output_type -> heracles.v1.StopNodeResponse
-	26,  // 118: heracles.v1.ControlService.RemoveNode:output_type -> heracles.v1.RemoveNodeResponse
-	28,  // 119: heracles.v1.ControlService.Snapshot:output_type -> heracles.v1.SnapshotResponse
-	30,  // 120: heracles.v1.ControlService.RestoreSnapshot:output_type -> heracles.v1.RestoreSnapshotResponse
-	32,  // 121: heracles.v1.ControlService.ListSnapshots:output_type -> heracles.v1.ListSnapshotsResponse
-	40,  // 122: heracles.v1.ControlService.Health:output_type -> heracles.v1.HealthResponse
-	35,  // 123: heracles.v1.ControlService.Metrics:output_type -> heracles.v1.NodeMetrics
-	24,  // 124: heracles.v1.ControlService.ConditionLink:output_type -> heracles.v1.ConditionLinkResponse
-	37,  // 125: heracles.v1.ControlService.SignalDiagnostics:output_type -> heracles.v1.SignalDiagnosticsResponse
-	54,  // 126: heracles.v1.ControlService.ListDockerResources:output_type -> heracles.v1.ListDockerResourcesResponse
-	69,  // 127: heracles.v1.ControlService.PruneDocker:output_type -> heracles.v1.PruneDockerResponse
-	62,  // 128: heracles.v1.ControlService.RemoveDockerContainer:output_type -> heracles.v1.RemoveDockerContainerResponse
-	64,  // 129: heracles.v1.ControlService.RemoveDockerImage:output_type -> heracles.v1.RemoveDockerImageResponse
-	66,  // 130: heracles.v1.ControlService.RemoveDockerVolume:output_type -> heracles.v1.RemoveDockerVolumeResponse
-	68,  // 131: heracles.v1.ControlService.RemoveDockerNetwork:output_type -> heracles.v1.RemoveDockerNetworkResponse
-	88,  // 132: heracles.v1.ControlService.DownloadDeployLog:output_type -> heracles.v1.DownloadDeployLogResponse
-	71,  // 133: heracles.v1.ControlService.ListObservedRuns:output_type -> heracles.v1.ListObservedRunsResponse
-	78,  // 134: heracles.v1.ControlService.ListObservedFiles:output_type -> heracles.v1.ListObservedFilesResponse
-	81,  // 135: heracles.v1.ControlService.DownloadObservedFile:output_type -> heracles.v1.DownloadObservedFileResponse
-	83,  // 136: heracles.v1.ControlService.DownloadObservedRun:output_type -> heracles.v1.DownloadObservedRunResponse
-	86,  // 137: heracles.v1.ControlService.DeleteObservedRuns:output_type -> heracles.v1.DeleteObservedRunsResponse
-	90,  // 138: heracles.v1.ControlService.GetConfig:output_type -> heracles.v1.GetConfigResponse
-	93,  // 139: heracles.v1.ControlService.PutConfig:output_type -> heracles.v1.PutConfigResponse
-	106, // [106:140] is the sub-list for method output_type
-	72,  // [72:106] is the sub-list for method input_type
-	72,  // [72:72] is the sub-list for extension type_name
-	72,  // [72:72] is the sub-list for extension extendee
-	0,   // [0:72] is the sub-list for field type_name
+	102, // 9: heracles.v1.Summary.github_repository:type_name -> heracles.v1.RemoteRepository
+	44,  // 10: heracles.v1.Summary.node_types:type_name -> heracles.v1.NodeTypeCount
+	101, // 11: heracles.v1.Summary.updated_at:type_name -> google.protobuf.Timestamp
+	46,  // 12: heracles.v1.StatusResponse.nodes:type_name -> heracles.v1.NodeStatus
+	47,  // 13: heracles.v1.StatusResponse.links:type_name -> heracles.v1.LinkStatus
+	1,   // 14: heracles.v1.Event.kind:type_name -> heracles.v1.EventKind
+	101, // 15: heracles.v1.Event.time:type_name -> google.protobuf.Timestamp
+	2,   // 16: heracles.v1.Event.level:type_name -> heracles.v1.EventLevel
+	49,  // 17: heracles.v1.Event.attrs:type_name -> heracles.v1.EventAttr
+	3,   // 18: heracles.v1.DependencyUnavailable.dependency:type_name -> heracles.v1.Dependency
+	57,  // 19: heracles.v1.ListDockerResourcesResponse.containers:type_name -> heracles.v1.DockerContainerInfo
+	58,  // 20: heracles.v1.ListDockerResourcesResponse.images:type_name -> heracles.v1.DockerImageInfo
+	54,  // 21: heracles.v1.ListDockerResourcesResponse.volumes:type_name -> heracles.v1.DockerVolumeInfo
+	55,  // 22: heracles.v1.ListDockerResourcesResponse.networks:type_name -> heracles.v1.DockerNetworkInfo
+	56,  // 23: heracles.v1.ListDockerResourcesResponse.build_cache:type_name -> heracles.v1.DockerBuildCacheInfo
+	4,   // 24: heracles.v1.PruneDockerRequest.kind:type_name -> heracles.v1.DockerResourceKind
+	71,  // 25: heracles.v1.ListObservedRunsResponse.runs:type_name -> heracles.v1.ObservedRun
+	101, // 26: heracles.v1.ObservedRun.started:type_name -> google.protobuf.Timestamp
+	101, // 27: heracles.v1.ObservedRun.closed:type_name -> google.protobuf.Timestamp
+	75,  // 28: heracles.v1.ObservedRun.node_exits:type_name -> heracles.v1.NodeExit
+	74,  // 29: heracles.v1.ObservedRun.conditioning_changes:type_name -> heracles.v1.ConditioningChange
+	73,  // 30: heracles.v1.ObservedRun.source:type_name -> heracles.v1.ObservedSource
+	72,  // 31: heracles.v1.ObservedRun.start:type_name -> heracles.v1.ObservedStart
+	101, // 32: heracles.v1.ObservedStart.at:type_name -> google.protobuf.Timestamp
+	100, // 33: heracles.v1.ConditioningChange.outbound:type_name -> heracles.v1.LinkConditioning
+	100, // 34: heracles.v1.ConditioningChange.inbound:type_name -> heracles.v1.LinkConditioning
+	101, // 35: heracles.v1.ConditioningChange.at:type_name -> google.protobuf.Timestamp
+	101, // 36: heracles.v1.NodeExit.at:type_name -> google.protobuf.Timestamp
+	78,  // 37: heracles.v1.ListObservedFilesResponse.files:type_name -> heracles.v1.ObservedFile
+	83,  // 38: heracles.v1.DeleteObservedRunsRequest.runs:type_name -> heracles.v1.ObservedRunRef
+	101, // 39: heracles.v1.DeleteObservedRunsRequest.older_than:type_name -> google.protobuf.Timestamp
+	83,  // 40: heracles.v1.DeleteObservedRunsResponse.deleted:type_name -> heracles.v1.ObservedRunRef
+	90,  // 41: heracles.v1.GetConfigResponse.config:type_name -> heracles.v1.AppConfig
+	90,  // 42: heracles.v1.GetConfigResponse.running:type_name -> heracles.v1.AppConfig
+	94,  // 43: heracles.v1.GetConfigResponse.build_args:type_name -> heracles.v1.FrameworkImageBuildArgs
+	96,  // 44: heracles.v1.AppConfig.values:type_name -> heracles.v1.AppConfig.ValuesEntry
+	97,  // 45: heracles.v1.AppConfig.lists:type_name -> heracles.v1.AppConfig.ListsEntry
+	98,  // 46: heracles.v1.PutConfigRequest.updates:type_name -> heracles.v1.PutConfigRequest.UpdatesEntry
+	99,  // 47: heracles.v1.PutConfigRequest.list_updates:type_name -> heracles.v1.PutConfigRequest.ListUpdatesEntry
+	95,  // 48: heracles.v1.FrameworkImageBuildArgs.args:type_name -> heracles.v1.BuildArg
+	92,  // 49: heracles.v1.AppConfig.ListsEntry.value:type_name -> heracles.v1.ConfigList
+	92,  // 50: heracles.v1.PutConfigRequest.ListUpdatesEntry.value:type_name -> heracles.v1.ConfigList
+	5,   // 51: heracles.v1.ControlService.List:input_type -> heracles.v1.ListRequest
+	6,   // 52: heracles.v1.ControlService.Build:input_type -> heracles.v1.BuildRequest
+	7,   // 53: heracles.v1.ControlService.Deploy:input_type -> heracles.v1.DeployRequest
+	8,   // 54: heracles.v1.ControlService.CheckScenario:input_type -> heracles.v1.CheckScenarioRequest
+	12,  // 55: heracles.v1.ControlService.Destroy:input_type -> heracles.v1.DestroyRequest
+	13,  // 56: heracles.v1.ControlService.Pause:input_type -> heracles.v1.PauseRequest
+	15,  // 57: heracles.v1.ControlService.Resume:input_type -> heracles.v1.ResumeRequest
+	17,  // 58: heracles.v1.ControlService.Status:input_type -> heracles.v1.StatusRequest
+	18,  // 59: heracles.v1.ControlService.Events:input_type -> heracles.v1.EventsRequest
+	38,  // 60: heracles.v1.ControlService.Logs:input_type -> heracles.v1.LogsRequest
+	19,  // 61: heracles.v1.ControlService.RestartNode:input_type -> heracles.v1.RestartNodeRequest
+	21,  // 62: heracles.v1.ControlService.StopNode:input_type -> heracles.v1.StopNodeRequest
+	25,  // 63: heracles.v1.ControlService.RemoveNode:input_type -> heracles.v1.RemoveNodeRequest
+	27,  // 64: heracles.v1.ControlService.Snapshot:input_type -> heracles.v1.SnapshotRequest
+	29,  // 65: heracles.v1.ControlService.RestoreSnapshot:input_type -> heracles.v1.RestoreSnapshotRequest
+	31,  // 66: heracles.v1.ControlService.ListSnapshots:input_type -> heracles.v1.ListSnapshotsRequest
+	39,  // 67: heracles.v1.ControlService.Health:input_type -> heracles.v1.HealthRequest
+	34,  // 68: heracles.v1.ControlService.Metrics:input_type -> heracles.v1.MetricsRequest
+	23,  // 69: heracles.v1.ControlService.ConditionLink:input_type -> heracles.v1.ConditionLinkRequest
+	36,  // 70: heracles.v1.ControlService.SignalDiagnostics:input_type -> heracles.v1.SignalDiagnosticsRequest
+	52,  // 71: heracles.v1.ControlService.ListDockerResources:input_type -> heracles.v1.ListDockerResourcesRequest
+	59,  // 72: heracles.v1.ControlService.PruneDocker:input_type -> heracles.v1.PruneDockerRequest
+	60,  // 73: heracles.v1.ControlService.RemoveDockerContainer:input_type -> heracles.v1.RemoveDockerContainerRequest
+	62,  // 74: heracles.v1.ControlService.RemoveDockerImage:input_type -> heracles.v1.RemoveDockerImageRequest
+	64,  // 75: heracles.v1.ControlService.RemoveDockerVolume:input_type -> heracles.v1.RemoveDockerVolumeRequest
+	66,  // 76: heracles.v1.ControlService.RemoveDockerNetwork:input_type -> heracles.v1.RemoveDockerNetworkRequest
+	86,  // 77: heracles.v1.ControlService.DownloadDeployLog:input_type -> heracles.v1.DownloadDeployLogRequest
+	69,  // 78: heracles.v1.ControlService.ListObservedRuns:input_type -> heracles.v1.ListObservedRunsRequest
+	76,  // 79: heracles.v1.ControlService.ListObservedFiles:input_type -> heracles.v1.ListObservedFilesRequest
+	79,  // 80: heracles.v1.ControlService.DownloadObservedFile:input_type -> heracles.v1.DownloadObservedFileRequest
+	81,  // 81: heracles.v1.ControlService.DownloadObservedRun:input_type -> heracles.v1.DownloadObservedRunRequest
+	84,  // 82: heracles.v1.ControlService.DeleteObservedRuns:input_type -> heracles.v1.DeleteObservedRunsRequest
+	88,  // 83: heracles.v1.ControlService.GetConfig:input_type -> heracles.v1.GetConfigRequest
+	91,  // 84: heracles.v1.ControlService.PutConfig:input_type -> heracles.v1.PutConfigRequest
+	42,  // 85: heracles.v1.ControlService.List:output_type -> heracles.v1.ListResponse
+	48,  // 86: heracles.v1.ControlService.Build:output_type -> heracles.v1.Event
+	48,  // 87: heracles.v1.ControlService.Deploy:output_type -> heracles.v1.Event
+	9,   // 88: heracles.v1.ControlService.CheckScenario:output_type -> heracles.v1.CheckScenarioResponse
+	48,  // 89: heracles.v1.ControlService.Destroy:output_type -> heracles.v1.Event
+	14,  // 90: heracles.v1.ControlService.Pause:output_type -> heracles.v1.PauseResponse
+	16,  // 91: heracles.v1.ControlService.Resume:output_type -> heracles.v1.ResumeResponse
+	45,  // 92: heracles.v1.ControlService.Status:output_type -> heracles.v1.StatusResponse
+	48,  // 93: heracles.v1.ControlService.Events:output_type -> heracles.v1.Event
+	50,  // 94: heracles.v1.ControlService.Logs:output_type -> heracles.v1.LogLine
+	20,  // 95: heracles.v1.ControlService.RestartNode:output_type -> heracles.v1.RestartNodeResponse
+	22,  // 96: heracles.v1.ControlService.StopNode:output_type -> heracles.v1.StopNodeResponse
+	26,  // 97: heracles.v1.ControlService.RemoveNode:output_type -> heracles.v1.RemoveNodeResponse
+	28,  // 98: heracles.v1.ControlService.Snapshot:output_type -> heracles.v1.SnapshotResponse
+	30,  // 99: heracles.v1.ControlService.RestoreSnapshot:output_type -> heracles.v1.RestoreSnapshotResponse
+	32,  // 100: heracles.v1.ControlService.ListSnapshots:output_type -> heracles.v1.ListSnapshotsResponse
+	40,  // 101: heracles.v1.ControlService.Health:output_type -> heracles.v1.HealthResponse
+	35,  // 102: heracles.v1.ControlService.Metrics:output_type -> heracles.v1.NodeMetrics
+	24,  // 103: heracles.v1.ControlService.ConditionLink:output_type -> heracles.v1.ConditionLinkResponse
+	37,  // 104: heracles.v1.ControlService.SignalDiagnostics:output_type -> heracles.v1.SignalDiagnosticsResponse
+	53,  // 105: heracles.v1.ControlService.ListDockerResources:output_type -> heracles.v1.ListDockerResourcesResponse
+	68,  // 106: heracles.v1.ControlService.PruneDocker:output_type -> heracles.v1.PruneDockerResponse
+	61,  // 107: heracles.v1.ControlService.RemoveDockerContainer:output_type -> heracles.v1.RemoveDockerContainerResponse
+	63,  // 108: heracles.v1.ControlService.RemoveDockerImage:output_type -> heracles.v1.RemoveDockerImageResponse
+	65,  // 109: heracles.v1.ControlService.RemoveDockerVolume:output_type -> heracles.v1.RemoveDockerVolumeResponse
+	67,  // 110: heracles.v1.ControlService.RemoveDockerNetwork:output_type -> heracles.v1.RemoveDockerNetworkResponse
+	87,  // 111: heracles.v1.ControlService.DownloadDeployLog:output_type -> heracles.v1.DownloadDeployLogResponse
+	70,  // 112: heracles.v1.ControlService.ListObservedRuns:output_type -> heracles.v1.ListObservedRunsResponse
+	77,  // 113: heracles.v1.ControlService.ListObservedFiles:output_type -> heracles.v1.ListObservedFilesResponse
+	80,  // 114: heracles.v1.ControlService.DownloadObservedFile:output_type -> heracles.v1.DownloadObservedFileResponse
+	82,  // 115: heracles.v1.ControlService.DownloadObservedRun:output_type -> heracles.v1.DownloadObservedRunResponse
+	85,  // 116: heracles.v1.ControlService.DeleteObservedRuns:output_type -> heracles.v1.DeleteObservedRunsResponse
+	89,  // 117: heracles.v1.ControlService.GetConfig:output_type -> heracles.v1.GetConfigResponse
+	93,  // 118: heracles.v1.ControlService.PutConfig:output_type -> heracles.v1.PutConfigResponse
+	85,  // [85:119] is the sub-list for method output_type
+	51,  // [51:85] is the sub-list for method input_type
+	51,  // [51:51] is the sub-list for extension type_name
+	51,  // [51:51] is the sub-list for extension extendee
+	0,   // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_control_proto_init() }
@@ -8950,13 +6415,14 @@ func file_heracles_v1_control_proto_init() {
 	}
 	file_heracles_v1_topology_proto_init()
 	file_heracles_v1_vcs_proto_init()
+	file_heracles_v1_control_proto_msgTypes[90].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_heracles_v1_control_proto_rawDesc), len(file_heracles_v1_control_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   116,
+			NumMessages:   95,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

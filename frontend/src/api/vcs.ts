@@ -42,7 +42,6 @@ const KIND: Partial<Record<ChangeKind, UiChangeKind>> = {
   [ChangeKind.ADDED]: 'added',
   [ChangeKind.DELETED]: 'deleted',
   [ChangeKind.MODIFIED]: 'modified',
-  [ChangeKind.RENAMED]: 'renamed',
 };
 
 const FRESHNESS: Partial<Record<RemoteFreshness, Freshness>> = {
@@ -92,7 +91,6 @@ export function splitPatch(
 function sizeSummary(c: Change, kind: UiChangeKind): string {
   if (kind === 'added') return 'new';
   if (kind === 'deleted') return 'deleted';
-  if (kind === 'renamed') return 'renamed';
   const delta = Number(c.toSize - c.fromSize);
   return delta === 0 ? 'changed' : `${delta > 0 ? '+' : ''}${String(delta)} B`;
 }
@@ -103,7 +101,6 @@ export function changeFromWire(c: Change, patch?: string): VcsChange {
   return {
     path: c.path,
     kind,
-    ...(c.fromPath && { fromPath: c.fromPath }),
     summary: patch ? lineCounts(patch) : sizeSummary(c, kind),
     ...(patch && { patch }),
   };
@@ -224,8 +221,8 @@ export function pullRequestFromWire(p: GitHubPullRequestPreview): PullRequestPre
     account: p.account,
     head: side(p.head),
     base: side(p.base),
-    commits: p.commits.length,
-    files: p.changes.length,
+    commits: p.commits,
+    files: p.files,
     ...(blocked && { blocked }),
     ...(p.open && { open: { number: p.open.number, url: p.open.url, title: p.open.title } }),
     title: p.suggestedTitle,

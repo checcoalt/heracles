@@ -160,18 +160,10 @@ func (h *VersionControlHandler) PreviewPush(ctx context.Context, req *connect.Re
 		return nil, mapVCSError(err)
 	}
 	out := &heraclesv1.PushPreview{
-		Destination:    toProtoRemoteRepository(p.Destination),
-		Branch:         p.Branch,
-		RemoteHead:     p.RemoteHead,
-		LocalHead:      p.LocalHead,
-		CommitsCapped:  p.CommitsCapped,
-		Changes:        toProtoChanges(p.Changes),
-		ChangesCapped:  p.ChangesCapped,
-		OutsideChanges: toProtoChanges(p.OutsideChanges),
-		OutsideCapped:  p.OutsideCapped,
-	}
-	for _, c := range p.Commits {
-		out.Commits = append(out.Commits, toProtoCommit(c))
+		Destination: toProtoRemoteRepository(p.Destination),
+		Branch:      p.Branch,
+		RemoteHead:  p.RemoteHead,
+		LocalHead:   p.LocalHead,
 	}
 	if p.Blocked != nil {
 		out.Blocked, out.BlockedMessage = versionControlReason(p.Blocked), p.Blocked.Error()

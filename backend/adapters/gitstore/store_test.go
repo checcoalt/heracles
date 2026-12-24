@@ -1065,56 +1065,9 @@ func TestOpenSourceListsCommittedTree(t *testing.T) {
 	}
 }
 
-// TestDiffTreesDetectsRenamesOnlyWhenAsked checks that renames are paired
-// only with detection on and a positive limit.
-func TestDiffTreesDetectsRenamesOnlyWhenAsked(t *testing.T) {
-	s := newStore(t)
-	body := strings.Repeat("line of a scenario script\n", 20)
-	c1 := commitFiles(t, s, "", "", map[string]string{"scenarios/a/src/run.py": body, "README.md": "r"})
-	c2 := commitFiles(t, s, "", "", map[string]string{"scenarios/a/src/main.py": body + "one more line\n", "README.md": "r", "other/new.bin": "\x00\x01\x02"})
-	t1, _ := s.TreeOf(c1)
-	t2, _ := s.TreeOf(c2)
-	plain, err := s.DiffTrees(context.Background(), t1, t2, "", DiffOptions{MaxPatchBytes: 1 << 20, MaxFileBytes: 1 << 20})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(plain.Changes) != 3 {
-		t.Fatalf("without rename detection = %+v", plain.Changes)
-	}
-	renamed, err := s.DiffTrees(context.Background(), t1, t2, "", DiffOptions{MaxPatchBytes: 1 << 20, MaxFileBytes: 1 << 20, DetectRenames: true, RenameScore: 50, RenameLimit: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var kinds []string
-	for _, c := range renamed.Changes {
-		kinds = append(kinds, c.Kind.String()+":"+c.FromPath+">"+c.Path)
-	}
-	want := []string{"added:>other/new.bin", "renamed:scenarios/a/src/run.py>scenarios/a/src/main.py"}
-	if strings.Join(kinds, ",") != strings.Join(want, ",") {
-		t.Fatalf("with rename detection = %v, want %v", kinds, want)
-	}
-	for _, c := range renamed.Changes {
-		switch c.Path {
-		case "other/new.bin":
-			if c.Textual || c.Patch != "" {
-				t.Fatalf("a binary file got a patch: %+v", c)
-			}
-		case "scenarios/a/src/main.py":
-			if !c.Textual || !strings.Contains(c.Patch, "+one more line") || !strings.Contains(renamed.Patch, c.Patch) {
-				t.Fatalf("the rename's own patch = %q", c.Patch)
-			}
-		}
-	}
-	// A zero limit leaves renames undetected, as the caller asked.
-	off, err := s.DiffTrees(context.Background(), t1, t2, "", DiffOptions{MaxPatchBytes: 1 << 20, MaxFileBytes: 1 << 20, DetectRenames: true})
-	if err != nil || len(off.Changes) != 3 {
-		t.Fatalf("rename detection without a limit = %+v, %v", off.Changes, err)
-	}
-}
-
 // TestChangeKindNames names every change kind.
 func TestChangeKindNames(t *testing.T) {
-	for k, want := range map[ChangeKind]string{ChangeAdded: "added", ChangeDeleted: "deleted", ChangeModified: "modified", ChangeRenamed: "renamed", 0: "unknown"} {
+	for k, want := range map[ChangeKind]string{ChangeAdded: "added", ChangeDeleted: "deleted", ChangeModified: "modified", 0: "unknown"} {
 		if got := k.String(); got != want {
 			t.Fatalf("%d.String() = %q, want %q", k, got, want)
 		}
