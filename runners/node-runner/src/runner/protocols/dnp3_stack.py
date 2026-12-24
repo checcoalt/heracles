@@ -51,7 +51,6 @@ from runner.protocols.base import (
     DIRECTIONS,
     LOOP_TIMEOUT,
     EventLoopThread,
-    PeriodicThread,
     ProtocolStack,
     saturate,
 )
@@ -378,7 +377,6 @@ class Dnp3Stack(ProtocolStack):
         self._command_mode = command_mode
         self._timeout = timeout
         self._loop = EventLoopThread()
-        self._worker: PeriodicThread | None = None
         # Outstation state.
         self._database: Database | None = None
         self._outstation_runner: OutstationTcpRunner | None = None
@@ -398,7 +396,7 @@ class Dnp3Stack(ProtocolStack):
         Raises:
             OSError: if an outstation cannot listen on its endpoint.
         """
-        if self._worker is not None:
+        if self.is_running:
             return
         self._loop.start()
         try:
@@ -407,8 +405,7 @@ class Dnp3Stack(ProtocolStack):
         except Exception:
             self._loop.stop()
             raise
-        self._worker = PeriodicThread(self._interval, self._cycle)
-        self._worker.start()
+        self._start_worker(self._interval, self._cycle)
 
     def _cycle(self) -> bool | None:
         """Run one sync (outstation) or poll (master) cycle on the loop thread."""
@@ -588,9 +585,7 @@ class Dnp3Stack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop the worker and release the outstation or association; safe when stopped."""
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         if self._loop.running:
             self._loop.run(self._shutdown())
         self._loop.stop()
@@ -604,8 +599,3 @@ class Dnp3Stack(ProtocolStack):
                 await asyncio.gather(self._serve_task, return_exceptions=True)
             self._outstation_runner, self._serve_task, self._database = None, None, None
         await self._close()
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the stack is serving or polling."""
-        return self._worker is not None

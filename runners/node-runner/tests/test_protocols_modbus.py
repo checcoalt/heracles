@@ -6,7 +6,7 @@ import socket
 import struct
 import time
 from collections.abc import Callable, Iterator
-from typing import ClassVar, Literal
+from typing import Literal
 
 import pytest
 from pymodbus.constants import ExcCodes
@@ -176,45 +176,23 @@ def _wait_until(predicate: Callable[[], bool], timeout: float = 5.0) -> bool:
     return False
 
 
-class _FailingServer:
-    """A `_BackgroundServer` double whose `start()` always raises."""
-
-    instances: ClassVar[list["_FailingServer"]] = []
-
-    def __init__(self, context: object, medium: object, identity: object) -> None:
-        self.stopped = False
-        _FailingServer.instances.append(self)
-
-    def start(self) -> None:
-        raise RuntimeError("boom")
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
-def test_start_server_stops_partial_server_when_start_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A `_BackgroundServer.start()` failure releases the partially-started server.
-
-    Regression test: `self._server` used to be assigned before `start()` was
-    called, so a failure left a dangling reference to a server whose thread
-    could still be alive; a retry then built a second `_BackgroundServer`
-    without ever stopping the first, leaking its thread/socket. Now the
-    partial server's own `stop()` is called before the exception propagates.
-    """
-    _FailingServer.instances = []
-    monkeypatch.setattr("runner.protocols.modbus._BackgroundServer", _FailingServer)
-    stack = ModbusStack(
-        IpMedium("server", "127.0.0.1", 1), ProcessMemoryBackend(ProcessMemory()), {}
-    )
-
-    with pytest.raises(RuntimeError, match="boom"):
-        stack.start()
-
-    assert not stack.is_running
-    assert len(_FailingServer.instances) == 1
-    assert _FailingServer.instances[0].stopped
+def test_a_server_that_cannot_listen_fails_and_leaves_no_thread() -> None:
+    """A taken port fails `start`, which ends its loop thread; the stack can start later."""
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        stack = ModbusStack(
+            IpMedium("server", "127.0.0.1", port), ProcessMemoryBackend(ProcessMemory()), {}
+        )
+        with pytest.raises(RuntimeError, match="modbus server failed to listen"):
+            stack.start()
+        assert not stack.is_running
+        assert not stack._loop.running
+    stack.start()
+    assert stack.is_running
+    stack.stop()
+    assert not stack._loop.running
 
 
 def test_server_publishes_to_client() -> None:
@@ -465,7 +443,7 @@ def test_poll_against_a_silent_peer_costs_one_timeout(monkeypatch: pytest.Monkey
 
     Without retries=0 and the early abandon, two points cost 2 x 4 timeouts.
     """
-    monkeypatch.setattr("runner.protocols.modbus.PeriodicThread", _IdleWorker)
+    monkeypatch.setattr("runner.protocols.base.PeriodicThread", _IdleWorker)
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen()
@@ -766,7 +744,7 @@ def test_server_saturates_an_out_of_range_value_and_logs_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A backend value past an int16 register saturates on the wire, with one warning per streak."""
-    caplog.set_level(logging.INFO, logger="runner.protocols.modbus")
+    caplog.set_level(logging.INFO, logger="runner.protocols.base")
     memory = ProcessMemory()
     memory.write("level", 50000)
     stack = ModbusStack(
@@ -782,13 +760,12 @@ def test_server_saturates_an_out_of_range_value_and_logs_once(
         store = stack._datastore
         assert store is not None
         assert store.read("hr", 0, 1) == [32767]
-        assert [r.message for r in caplog.records].count(
-            "modbus value saturated to its register type"
-        ) == 1
+        assert [r.message for r in caplog.records] == ["modbus point failed"]
+        assert caplog.records[0].__dict__["error"] == "value saturated to int16"
         memory.write("level", 12)
         stack._sync()
         assert store.read("hr", 0, 1) == [12]
-        assert "modbus value back in range" in [r.message for r in caplog.records]
+        assert caplog.records[-1].message == "modbus point recovered"
     finally:
         stack.stop()
 

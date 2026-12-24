@@ -19,9 +19,15 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import PointRef, ProcessMemoryBackend
 from runner.protocols.base import EventLoopThread, IpMedium
-from runner.protocols.opcua import OpcuaIdentity, OpcuaSecurity, OpcuaStack, _parse_node
+from runner.protocols.opcua import OpcuaIdentity, OpcuaSecurity, OpcuaStack, _parse_point
 
 _T = TypeVar("_T")
+
+
+def _parse_node(address: str) -> tuple[str, str, str]:
+    """Parse an address into its NodeId's text, type name and direction."""
+    point = _parse_point(address)
+    return point.node_id.to_string(), point.vtype.name.lower(), point.direction
 
 
 def test_parse_node_defaults_to_float_input() -> None:
@@ -46,7 +52,7 @@ def test_parse_node_keeps_colons_inside_the_node_id() -> None:
     )
     assert _parse_node("ns=2;s=Level:string") == ("ns=2;s=Level:string", "float", "input")
     assert _parse_node("nsu=urn:plant:line1;s=Tank Level") == (
-        "nsu=urn:plant:line1;s=Tank Level",
+        "s=Tank Level;nsu=urn:plant:line1",
         "float",
         "input",
     )
@@ -490,17 +496,17 @@ def test_client_skips_a_bad_node_and_keeps_its_session(
     assert len(connects) == 1
     failed = [r for r in caplog.records if r.getMessage() == "opcua point failed"]
     assert sorted(r.__dict__["point"] for r in failed) == ["gone", "missing"]
-    assert {r.__dict__["status"] for r in failed} == {"BadNodeIdUnknown"}
+    assert {r.__dict__["error"] for r in failed} == {"BadNodeIdUnknown"}
 
 
 def test_client_reports_recovery_once(caplog: pytest.LogCaptureFixture) -> None:
     """A point's fault and its recovery are each logged once."""
     stack = _client_stack(1, ProcessMemory(), {"level": "ns=2;s=Level"})
-    with caplog.at_level(logging.INFO, logger="runner.protocols.opcua"):
-        stack._report("level", "BadWaitingForInitialData")
-        stack._report("level", "BadWaitingForInitialData")
-        stack._report("level", None)
-        stack._report("level", None)
+    with caplog.at_level(logging.INFO, logger="runner.protocols.base"):
+        stack._faults.report("level", "BadWaitingForInitialData")
+        stack._faults.report("level", "BadWaitingForInitialData")
+        stack._faults.report("level", None)
+        stack._faults.report("level", None)
     assert [r.getMessage() for r in caplog.records] == [
         "opcua point failed",
         "opcua point recovered",

@@ -159,7 +159,9 @@ func TestFrontDispatch(t *testing.T) {
 		wantA, wantB float64
 		wantSeqA     uint64
 	}{
-		{name: "GET_ALL returns every value ordered by ID", req: "GET_ALL", want: "VALS a=1.1 b=2.2", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
+		{name: "GET returns the named signals in the order asked", req: "GET b a", want: "VALS b=2.2 a=1.1", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
+		{name: "GET returns no other signal", req: "GET b", want: "VALS b=2.2", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
+		{name: "GET with an unknown signal returns none", req: "GET a ghost", want: "ERR unknown signal: ghost", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
 		{name: "SET_ALL writes every listed signal", req: "SET_ALL a=1.5 b=2.5", want: "OK", wantA: 1.5, wantB: 2.5, wantSeqA: 2},
 		{name: "SET_ALL writes only the listed signals", req: "  SET_ALL   a=3  ", want: "OK", wantA: 3, wantB: 2.2, wantSeqA: 2},
 		{name: "SET_ALL with no token writes nothing", req: "SET_ALL", want: "OK", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
@@ -172,7 +174,6 @@ func TestFrontDispatch(t *testing.T) {
 		{name: "+Inf is refused", req: "SET_ALL a=+Inf", want: "ERR bad value: a=+Inf", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
 		{name: "unknown command is refused", req: "FOO bar", want: "ERR unknown command", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
 		{name: "SET_ALL glued to its payload is unknown", req: "SET_ALLa=1", want: "ERR unknown command", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
-		{name: "GET_ALL with a payload is unknown", req: "GET_ALL a", want: "ERR unknown command", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
 		{name: "WAIT_START without a node is unknown", req: "WAIT_START", want: "ERR unknown command", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
 		{name: "WAIT_START with two nodes is unknown", req: "WAIT_START tank plc", want: "ERR unknown command", wantA: 1.1, wantB: 2.2, wantSeqA: 1},
 	}
@@ -202,8 +203,8 @@ func TestFrontServesOverTheSocket(t *testing.T) {
 	if got := client.do(t, "SET_ALL s=10"); got != "OK" {
 		t.Fatalf("SET_ALL = %q, want OK", got)
 	}
-	if got := client.do(t, "GET_ALL"); got != "VALS s=10" {
-		t.Fatalf("GET_ALL = %q, want VALS s=10", got)
+	if got := client.do(t, "GET s"); got != "VALS s=10" {
+		t.Fatalf("GET = %q, want VALS s=10", got)
 	}
 }
 
@@ -270,8 +271,8 @@ func TestFrontAcceptFailureEndsServe(t *testing.T) {
 	loopErr := make(chan error, 1)
 	go func() { loopErr <- f.acceptLoop(t.Context(), ln) }()
 	client := dialFront(t, f.path)
-	if got := client.do(t, "GET_ALL"); got != "VALS" {
-		t.Fatalf("GET_ALL = %q, want VALS", got)
+	if got := client.do(t, "GET"); got != "VALS" {
+		t.Fatalf("GET = %q, want VALS", got)
 	}
 
 	if err := ln.Close(); err != nil {
@@ -290,14 +291,14 @@ func TestFrontAcceptFailureEndsServe(t *testing.T) {
 	}
 }
 
-// endlessRequests yields one GET_ALL line per Read, forever, and counts the
+// endlessRequests yields one GET line per Read, forever, and counts the
 // reads.
 type endlessRequests struct{ reads int }
 
 // Read returns the next request line.
 func (r *endlessRequests) Read(b []byte) (int, error) {
 	r.reads++
-	return copy(b, "GET_ALL\n"), nil
+	return copy(b, "GET\n"), nil
 }
 
 // writeFailConn is a connection whose writes fail; only Read, Write and Close
@@ -361,7 +362,7 @@ func TestFrontCapsConnections(t *testing.T) {
 	serveFront(t, f, logs)
 
 	first := dialFront(t, f.path)
-	if got := first.do(t, "GET_ALL"); got != "VALS" {
+	if got := first.do(t, "GET"); got != "VALS" {
 		t.Fatalf("first connection: %q", got)
 	}
 	for i := range 2 {
@@ -371,7 +372,7 @@ func TestFrontCapsConnections(t *testing.T) {
 			t.Fatalf("connection %d beyond the cap read = %v, want it closed", i+1, err)
 		}
 	}
-	if got := first.do(t, "GET_ALL"); got != "VALS" {
+	if got := first.do(t, "GET"); got != "VALS" {
 		t.Fatalf("first connection after the refusals: %q", got)
 	}
 	if n := strings.Count(logs.String(), "refused a connection over its limit"); n != 1 {
@@ -385,9 +386,9 @@ func isClosed(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET)
 }
 
-// TestFrontSetAllIsAtomicForGetAll checks GET_ALL never shows a half-applied
+// TestFrontSetAllIsAtomicForGet checks GET never shows a half-applied
 // image: two signals always written together are always read equal.
-func TestFrontSetAllIsAtomicForGetAll(t *testing.T) {
+func TestFrontSetAllIsAtomicForGet(t *testing.T) {
 	f := newFront([]string{"a", "b"}, "", testMaxConns)
 	stop := make(chan struct{})
 	go func() {
@@ -403,11 +404,11 @@ func TestFrontSetAllIsAtomicForGetAll(t *testing.T) {
 	}()
 	defer close(stop)
 	for range 2000 {
-		vals := strings.Fields(strings.TrimPrefix(f.getAll(), "VALS"))
+		vals := strings.Fields(strings.TrimPrefix(f.get("a b"), "VALS"))
 		_, a, _ := strings.Cut(vals[0], "=")
 		_, b, _ := strings.Cut(vals[1], "=")
 		if a != b {
-			t.Fatalf("GET_ALL saw a half-applied image: a=%s b=%s", a, b)
+			t.Fatalf("GET saw a half-applied image: a=%s b=%s", a, b)
 		}
 	}
 }

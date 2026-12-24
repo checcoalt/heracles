@@ -12,8 +12,10 @@ import abc
 import asyncio
 import contextlib
 import ctypes
+import errno
 import logging
 import math
+import os
 import threading
 import time
 from collections.abc import Callable, Collection, Coroutine
@@ -90,6 +92,22 @@ def saturate(value: float, low: int, high: int) -> tuple[int, bool]:
     return clamped, clamped != rounded
 
 
+def wait_for_iface(iface: str) -> None:
+    """Block until iface exists in the node's network namespace.
+
+    The backend wires a node after its container starts, so an interface can
+    appear a moment after the stack that uses it.
+
+    Raises:
+        OSError: ENODEV if iface is still missing at the retry deadline.
+    """
+    deadline = time.monotonic() + medium.CONNECT_DEADLINE_S
+    while not os.path.exists(f"/sys/class/net/{iface}"):
+        if time.monotonic() >= deadline:
+            raise OSError(errno.ENODEV, f"no such network interface: {iface!r}")
+        time.sleep(medium.CONNECT_INTERVAL_S)
+
+
 def to_float32(value: float) -> tuple[float, bool]:
     """Round value to single precision; return it and whether it overflowed to infinity."""
     single = ctypes.c_float(value).value
@@ -115,8 +133,12 @@ class ProtocolStack(abc.ABC):
     touches no network; `prepare` does the rest of the set-up that needs none;
     `start` opens the transport and begins serving or polling on a background
     thread, and `stop` ends it. `prepare` and `start` are idempotent, and
-    `start` prepares a stack not prepared yet.
+    `start` prepares a stack not prepared yet. A stack is running while the
+    worker of its cycle is, unless it says otherwise.
     """
+
+    #: The thread running the stack's cycle, from `_start_worker` to `_stop_worker`.
+    _worker: PeriodicThread | None = None
 
     def prepare(self) -> None:  # noqa: B027 -- a hook only a slow-to-build stack fills in
         """Do the set-up that needs no network ahead of `start`; nothing by default."""
@@ -130,9 +152,20 @@ class ProtocolStack(abc.ABC):
         """Stop and release the transport. Safe to call when not running."""
 
     @property
-    @abc.abstractmethod
     def is_running(self) -> bool:
         """Whether the stack is currently serving or polling."""
+        return self._worker is not None
+
+    def _start_worker(self, interval: float, cycle: Callable[[], bool | None]) -> None:
+        """Run cycle every interval seconds until `_stop_worker` (see `PeriodicThread`)."""
+        self._worker = PeriodicThread(interval, cycle)
+        self._worker.start()
+
+    def _stop_worker(self) -> None:
+        """Stop the cycle and wait for it to end; safe when not running."""
+        if self._worker is not None:
+            self._worker.stop()
+            self._worker = None
 
 
 class Faults:

@@ -47,7 +47,6 @@ from runner.protocols.base import (
     DEFAULT_INTERVAL,
     Faults,
     IpMedium,
-    PeriodicThread,
     ProtocolStack,
     parse_qualifiers,
     saturate,
@@ -79,8 +78,6 @@ _CONNECT_TIMEOUT = 5.0
 
 #: The MQTT versions a client speaks, by name; the first is the default.
 PROTOCOL_VERSIONS = ("3.1.1", "5")
-#: paho's protocol constant of each version.
-_PAHO_PROTOCOL = {"3.1.1": paho.MQTTv311, "5": paho.MQTTv5}
 
 #: The broker program the ``broker`` role runs, looked up on PATH.
 _MOSQUITTO = "mosquitto"
@@ -455,19 +452,17 @@ class MqttClientStack(ProtocolStack):
         self._client: paho.Client | None = None
         self._loop_started = False
         self._connected = threading.Event()
-        self._worker: PeriodicThread | None = None
 
     def start(self) -> None:
         """Start the client's network loop and publish worker; idempotent."""
-        if self._worker is not None:
+        if self.is_running:
             return
         client = _paho_client(self._session)
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
         client.on_message = self._on_message
         self._client = client
-        self._worker = PeriodicThread(self._interval, self._sync)
-        self._worker.start()
+        self._start_worker(self._interval, self._sync)
 
     def _sync(self) -> bool:
         """Wait for the session, then publish the inputs whose value changed.
@@ -574,9 +569,7 @@ class MqttClientStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop the worker and disconnect; safe when not running."""
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         if self._client is not None:
             self._client.disconnect()
             self._client.loop_stop()
@@ -585,11 +578,6 @@ class MqttClientStack(ProtocolStack):
         self._connected.clear()
         self._published.clear()
         self._published_at.clear()
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the client is running."""
-        return self._worker is not None
 
 
 @dataclass(frozen=True)
@@ -792,14 +780,12 @@ class SparkplugStack(ProtocolStack):
         self._seq = 0
         # Held while a birth or data goes out, so no data slips into a rebirth
         self._lock = threading.Lock()
-        self._worker: PeriodicThread | None = None
 
     def start(self) -> None:
         """Start the publish worker; it connects on its first cycle. Idempotent."""
-        if self._worker is not None:
+        if self.is_running:
             return
-        self._worker = PeriodicThread(self._interval, self._sync)
-        self._worker.start()
+        self._start_worker(self._interval, self._sync)
 
     # -- namespace ---------------------------------------------------------
 
@@ -1008,9 +994,7 @@ class SparkplugStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop the worker and leave cleanly (NDEATH, or STATE offline); safe when stopped."""
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         client, self._client = self._client, None
         if client is not None:
             try:
@@ -1025,8 +1009,3 @@ class SparkplugStack(ProtocolStack):
             client.disconnect()
         self._connected.clear()
         self._sent.clear()
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the stack is running."""
-        return self._worker is not None

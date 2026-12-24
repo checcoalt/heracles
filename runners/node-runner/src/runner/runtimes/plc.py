@@ -20,13 +20,13 @@ from typing import cast
 
 from runner.process_memory import ProcessMemory, SignalValue
 from runner.runtimes.script import check_declared, declared_names, failure, load_script
-from runner.runtimes.stepper import Stepper
+from runner.runtimes.stepper import Stepper, StepperError
 
 #: The name the PLC script is compiled under, which locates its lines in a traceback.
 _FILENAME = "<plc-script>"
 
 
-class ProgramError(Exception):
+class ProgramError(StepperError):
     """A PLC script that does not compile or does not define a usable ``scan``."""
 
 

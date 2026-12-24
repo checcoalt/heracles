@@ -26,7 +26,7 @@ from typing import cast
 
 from runner.process_memory import ProcessMemory, SignalValue
 from runner.runtimes.script import check_declared, declared_names, failure, load_script
-from runner.runtimes.stepper import Stepper
+from runner.runtimes.stepper import Stepper, StepperError
 
 #: The model's interface: state given to a fresh model, its derivatives, and
 #: what its sensors measure.
@@ -39,7 +39,7 @@ _Outputs = Callable[[Mapping[str, float], Mapping[str, float]], Mapping[str, flo
 _FILENAME = "<plant-script>"
 
 
-class ModelError(Exception):
+class ModelError(StepperError):
     """A plant script that does not compile or lacks its required functions."""
 
 

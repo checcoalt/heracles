@@ -121,7 +121,7 @@ sequenceDiagram
     RT->>Bus: WAIT_START node
     Bus-->>RT: START start_ns
     loop every grid instant start_ns + k*dt
-        RT->>Bus: GET_ALL (pull inputs)
+        RT->>Bus: GET (pull inputs)
         RT->>Step: step()
         RT->>Bus: SET_ALL (push outputs)
         Note over RT: after the first step only
@@ -243,8 +243,8 @@ flowchart LR
   DEBUG, INFO, WARN and ERROR; libraries log from WARN up. Every `io_snapshot_interval` the node
   logs an `io` line with every signal's value and a `step timing` line (`period_us`, `steps`,
   `missed`, `skips`, and per-step `late_us`, `read_us`, `done_us`). Startup logs `node running`
-  with `gil_enabled`; on a free-threaded interpreter with the GIL on, a `GIL enabled` WARN names
-  the extension module that turned it on (`runner/gil.py`).
+  with `gil_enabled`. A script that imports an extension without free-threading support turns the
+  GIL on, and the interpreter's own warning, naming that module, reaches the log.
 
 ### The image
 
@@ -260,10 +260,12 @@ on a free-threaded build, `-nogil`); another installs the locked dependencies fr
 C compiler for pycryptodome, which has no free-threaded wheel. The runtime stage adds mosquitto for
 the broker role, the `python-goose` copy and the non-root user `runner` (uid 1000).
 
+A node imports a protocol's module, and the FMU and serial ones, only when its spec uses them, so
+its memory and start-up time follow what it runs.
+
 The step loop relies on free threading: protocol libraries parse in pure Python, and with the GIL
 they delay the loop's wake-up. No module a node loads may turn the GIL back on, and the build
-checks it: `python -m runner.gil` imports every module the runner loads and fails the build if the
-GIL is on. wrapt (through python-can) and protobuf (through pysparkplug) run in pure Python
+checks it: it imports every module of the runner and fails if the GIL is on. wrapt (through python-can) and protobuf (through pysparkplug) run in pure Python
 (`WRAPT_DISABLE_EXTENSIONS`, `PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION`), and lxml is never imported.
 The package itself still runs on CPython 3.11 and later: 3.13 for the local tests, 3.11 inside the
 OpenPLC runtime, where the bridge keeps the GIL until the end-to-end measurements show it matters.

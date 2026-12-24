@@ -49,7 +49,7 @@ func (m *Manager) Run(ctx context.Context) error {
 
 // GuestMounts returns the socket directory mount, at /bus, for a node that
 // runs the node-runner (plant, controller, openplc), and nothing for any
-// other: GET_ALL answers with the process ground truth.
+// other: GET answers with the process ground truth.
 func (m *Manager) GuestMounts(node schema.Node) []medium.Mount {
 	switch node.Runtime {
 	case schema.RuntimePlant, schema.RuntimeController, schema.RuntimeOpenPLC:

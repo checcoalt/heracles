@@ -16,7 +16,6 @@ datastore, so a request outside the mapped extents gets exception 02.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import struct
 import threading
@@ -40,8 +39,9 @@ from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
     DIRECTIONS,
+    EventLoopThread,
+    Faults,
     IpMedium,
-    PeriodicThread,
     ProtocolStack,
     saturate,
     to_float32,
@@ -376,66 +376,13 @@ def _build_server(
     return server
 
 
-class _BackgroundServer:
-    """A pymodbus server run on its own asyncio loop in a daemon thread.
-
-    pymodbus builds the server inside a running loop and serves with an async
-    ``serve_forever``, so the lifecycle is owned here: the thread runs a private
-    loop, and ``stop`` schedules the async ``shutdown`` onto it and joins.
-    """
-
-    def __init__(self, datastore: _Datastore, medium: IpMedium, identity: DeviceIdentity) -> None:
-        """Describe the server's datastore, transport endpoint and identity."""
-        self._datastore = datastore
-        self._medium = medium
-        self._identity = identity
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._server: ModbusBaseServer | None = None
-        self._ready = threading.Event()
-        self._error: Exception | None = None
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> None:
-        """Start the server thread and wait until it listens.
-
-        Raises:
-            RuntimeError: if the server cannot be built or cannot listen, or
-                does not listen within 5s.
-        """
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
-        if not self._ready.wait(timeout=5):
-            raise RuntimeError("modbus server did not start within 5s")
-        if self._error is not None:
-            raise RuntimeError(f"modbus server failed to listen: {self._error}") from self._error
-
-    def _run(self) -> None:
-        """Run the server's private loop until the server shuts down."""
-        self._loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(self._loop)
-        self._loop.run_until_complete(self._serve())
-
-    async def _serve(self) -> None:
-        """Listen, signal readiness or the failure, then serve until shutdown."""
-        try:
-            server = _build_server(self._datastore, self._medium, self._identity)
-            await server.serve_forever(background=True)
-        except Exception as error:
-            self._error = error
-            self._ready.set()
-            return
-        self._server = server
-        self._ready.set()
-        await server.serving
-
-    def stop(self) -> None:
-        """Shut the server down and join its thread."""
-        if self._loop is not None and self._server is not None:
-            future = asyncio.run_coroutine_threadsafe(self._server.shutdown(), self._loop)
-            future.result(timeout=5)
-        if self._thread is not None:
-            self._thread.join(timeout=5)
-            self._thread = None
+async def _listen(
+    datastore: _Datastore, medium: IpMedium, identity: DeviceIdentity
+) -> ModbusBaseServer:
+    """Build the server on the running loop and return it once it listens."""
+    server = _build_server(datastore, medium, identity)
+    await server.serve_forever(background=True)
+    return server
 
 
 def _encode(point: _Point, value: SignalValue, byte_order: ByteOrder) -> tuple[_Cells, bool]:
@@ -570,12 +517,11 @@ class ModbusStack(ProtocolStack):
         self._output_shadow: dict[str, tuple[_Cells, SignalValue]] = {}
         # Client: per output point, the cells last written to the remote.
         self._written: dict[str, _Cells] = {}
-        # Points whose backend value is currently saturated on the wire.
-        self._saturated: set[str] = set()
+        self._faults = Faults("modbus")
         self._datastore: _Datastore | None = None
-        self._server: _BackgroundServer | None = None
+        self._loop = EventLoopThread()
+        self._server: ModbusBaseServer | None = None
         self._client: ModbusTcpClient | None = None
-        self._worker: PeriodicThread | None = None
 
     def start(self) -> None:
         """Begin serving (server role) or polling (client role); idempotent."""
@@ -589,15 +535,8 @@ class ModbusStack(ProtocolStack):
     def _encode_point(self, name: str, point: _Point, value: SignalValue) -> _Cells:
         """Encode a backend value for the wire, logging once when it starts or stops saturating."""
         cells, saturated = _encode(point, value, self._byte_order)
-        if saturated and name not in self._saturated:
-            self._saturated.add(name)
-            _logger.warning(
-                "modbus value saturated to its register type",
-                extra={"point": name, "address": point.label(), "dtype": point.dtype},
-            )
-        elif not saturated and name in self._saturated:
-            self._saturated.discard(name)
-            _logger.info("modbus value back in range", extra={"point": name})
+        fault = f"value saturated to {point.dtype}" if saturated else None
+        self._faults.report(name, fault)
         return cells
 
     def _start_server(self) -> None:
@@ -612,19 +551,13 @@ class ModbusStack(ProtocolStack):
             if point.direction == "output":
                 self._output_shadow[name] = (cells, value)
         self._datastore = datastore
-        server = _BackgroundServer(datastore, self._medium, self._identity)
+        self._loop.start()
         try:
-            server.start()
-        except Exception:
-            # server.start() can raise after already spawning its background
-            # thread (e.g. it never reaches "listening" within its own
-            # timeout); stop it here so a caller that retries start() does
-            # not leak that thread/socket behind a fresh _BackgroundServer.
-            server.stop()
-            raise
-        self._server = server
-        self._worker = PeriodicThread(self._interval, self._sync)
-        self._worker.start()
+            self._server = self._loop.run(_listen(datastore, self._medium, self._identity))
+        except Exception as error:
+            self._loop.stop()
+            raise RuntimeError(f"modbus server failed to listen: {error!r}") from error
+        self._start_worker(self._interval, self._sync)
 
     def _sync(self) -> None:
         """Publish ``input`` points backend->wire and reconcile ``output`` points both ways."""
@@ -670,8 +603,7 @@ class ModbusStack(ProtocolStack):
         if self._timeout is not None:
             kwargs["timeout"] = self._timeout
         self._client = ModbusTcpClient(self._medium.host, port=self._medium.port, **kwargs)
-        self._worker = PeriodicThread(self._interval, self._poll)
-        self._worker.start()
+        self._start_worker(self._interval, self._poll)
 
     def _poll(self) -> bool:
         """Read the ``input`` points in contiguous blocks and write the changed ``output`` ones.
@@ -750,18 +682,12 @@ class ModbusStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop the worker and release the server or client; safe when stopped."""
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         if self._server is not None:
-            self._server.stop()
+            self._loop.run(self._server.shutdown())
+            self._loop.stop()
             self._server = None
         if self._client is not None:
             self._client.close()
             self._client = None
         self._written.clear()
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the stack is currently serving or polling."""
-        return self._worker is not None

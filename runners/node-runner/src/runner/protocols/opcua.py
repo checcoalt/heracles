@@ -45,8 +45,8 @@ from runner.protocols.base import (
     DEFAULT_INTERVAL,
     ChangeShadow,
     EventLoopThread,
+    Faults,
     IpMedium,
-    PeriodicThread,
     ProtocolStack,
     parse_qualifiers,
     saturate,
@@ -242,22 +242,13 @@ class _Point(NamedTuple):
         return "int" if self.vtype in _INTEGER_RANGES else "real"
 
 
-def _parse_node(address: str) -> tuple[str, str, str]:
-    """Parse ``"NodeId[:type][:direction]"`` into NodeId, type (default ``float``), direction.
-
-    Raises:
-        ValueError: if the NodeId is empty or a qualifier is given twice.
-    """
-    return parse_qualifiers(address, tuple(_TYPES), _DEFAULT_TYPE)
-
-
 def _parse_point(address: str) -> _Point:
-    """Parse an address into a `_Point`, its NodeId decoded by asyncua.
+    """Parse ``"NodeId[:type][:direction]"`` (default ``float``, ``input``) into a `_Point`.
 
     Raises:
-        ValueError: if the address or its NodeId is malformed.
+        ValueError: if the NodeId is empty or malformed, or a qualifier is given twice.
     """
-    text, type_name, direction = _parse_node(address)
+    text, type_name, direction = parse_qualifiers(address, tuple(_TYPES), _DEFAULT_TYPE)
     try:
         node_id = ua.NodeId.from_string(text)
     except uaerrors.UaError as error:
@@ -417,12 +408,11 @@ class OpcuaStack(ProtocolStack):
         self._variant_types: dict[str, ua.VariantType] = {}
         self._wire_shadow = ChangeShadow()
         self._backend_shadow = ChangeShadow()
-        self._faults: dict[str, str] = {}
+        self._faults = Faults("opcua")
         # Client: the value last written to each output node this session.
         self._written: dict[str, SignalValue] = {}
         # Client: set when asyncua reports the session's connection lost.
         self._lost = False
-        self._worker: PeriodicThread | None = None
         self._prepared = False
 
     def _endpoint_url(self) -> str:
@@ -482,8 +472,7 @@ class OpcuaStack(ProtocolStack):
         for name, point in self._points.items():
             if point.direction == "output":
                 self._wire_shadow.seed(name, zero(point.dtype))
-        self._worker = PeriodicThread(self._interval, self._sync)
-        self._worker.start()
+        self._start_worker(self._interval, self._sync)
 
     async def _init_server(self) -> Server:
         """Build the server and its address space, without listening."""
@@ -593,13 +582,12 @@ class OpcuaStack(ProtocolStack):
     def _served_value(self, name: str, point: _Point, ref: PointRef) -> ua.DataValue:
         """Read a point from the backend as a DataValue of its node's type, with its status."""
         variant, status = _typed_variant(self._backend.read_point(ref), point.vtype)
-        self._report(name, None if status.is_good() else status.name)
+        self._faults.report(name, None if status.is_good() else status.name)
         return ua.DataValue(variant, status, SourceTimestamp=datetime.now(UTC))
 
     def _start_client(self) -> None:
         """Start the client's poll worker; it connects on its first poll."""
-        self._worker = PeriodicThread(self._interval, self._poll)
-        self._worker.start()
+        self._start_worker(self._interval, self._poll)
 
     def _poll(self) -> bool:
         """Follow the remote's inputs and write its changed outputs over one kept session.
@@ -684,24 +672,24 @@ class OpcuaStack(ProtocolStack):
         )
         for name, result in zip(names, cast("list[int | ua.StatusCode]", results), strict=True):
             if isinstance(result, ua.StatusCode):
-                self._report(name, result.name)
+                self._faults.report(name, result.name)
 
     def _store_input(self, name: str, data: ua.DataValue) -> None:
         """Store one input node's DataValue in the backend; a Bad or unusable value is a fault."""
         if data.StatusCode is not None and data.StatusCode.is_bad():
-            self._report(name, data.StatusCode.name)
+            self._faults.report(name, data.StatusCode.name)
             return
         value = data.Value.Value if data.Value is not None else None
         if value is None:
-            self._report(name, "null value")
+            self._faults.report(name, "null value")
             return
         try:
             self._backend.write_point(PointRef(name, self._points[name].dtype), value)
         except (TypeError, ValueError, OverflowError) as error:
             # A value its type cannot hold fails this node only
-            self._report(name, repr(error))
+            self._faults.report(name, repr(error))
             return
-        self._report(name, None)
+        self._faults.report(name, None)
 
     async def _resolve_nodes(self, client: Client) -> dict[str, Node]:
         """Map each point to its remote node, resolving ``nsu=`` URIs once per session.
@@ -719,7 +707,7 @@ class OpcuaStack(ProtocolStack):
                 if namespaces is None:
                     namespaces = await client.get_namespace_array()
                 if uri not in namespaces:
-                    self._report(name, f"namespace {uri} not on the server")
+                    self._faults.report(name, f"namespace {uri} not on the server")
                     continue
                 node_id = _in_namespace(node_id, namespaces.index(uri))
             nodes[name] = client.get_node(node_id)
@@ -760,10 +748,10 @@ class OpcuaStack(ProtocolStack):
             try:
                 variant, fit = _typed_variant(self._backend.read_point(ref), vtype)
             except ValueError as error:
-                self._report(name, str(error))
+                self._faults.report(name, str(error))
                 continue
             if fit.is_bad():
-                self._report(name, fit.name)
+                self._faults.report(name, fit.name)
                 continue
             if name in self._written and self._written[name] == variant.Value:
                 continue
@@ -778,7 +766,7 @@ class OpcuaStack(ProtocolStack):
         )
         for name, (value, fit), status in zip(written, sent, results, strict=True):
             fault = status if status.is_bad() else fit
-            self._report(name, None if fault.is_good() else fault.name)
+            self._faults.report(name, None if fault.is_good() else fault.name)
             if not status.is_bad():
                 self._written[name] = value
 
@@ -791,7 +779,7 @@ class OpcuaStack(ProtocolStack):
         )
         for name, data in zip(names, types, strict=True):
             if data.StatusCode.is_bad():
-                self._report(name, data.StatusCode.name)
+                self._faults.report(name, data.StatusCode.name)
                 continue
             try:
                 self._variant_types[name] = await data_type_to_variant_type(
@@ -799,19 +787,7 @@ class OpcuaStack(ProtocolStack):
                 )
             except uaerrors.UaError as error:
                 # A vendor type off the built-in hierarchy fails this node only
-                self._report(name, repr(error))
-
-    def _report(self, name: str, fault: str | None) -> None:
-        """Log a point's fault, or its recovery, once per change of state."""
-        if self._faults.get(name) == fault:
-            return
-        extra = {"point": name, "node_id": self._points[name].node_id.to_string()}
-        if fault is None:
-            del self._faults[name]
-            _logger.info("opcua point recovered", extra=extra)
-            return
-        self._faults[name] = fault
-        _logger.warning("opcua point failed", extra={**extra, "status": fault})
+                self._faults.report(name, repr(error))
 
     async def _close_session(self) -> None:
         """Disconnect the client session, if any, and drop its per-session caches."""
@@ -825,9 +801,7 @@ class OpcuaStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop the worker and release the server, then the event loop; safe when stopped."""
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         if self._client is not None:
             self._loop.run(self._close_session())
         if self._server is not None:
@@ -836,8 +810,3 @@ class OpcuaStack(ProtocolStack):
             self._nodes = {}
         self._loop.stop()
         self._prepared = False
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the stack is currently serving or polling."""
-        return self._worker is not None

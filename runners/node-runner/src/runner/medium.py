@@ -3,8 +3,8 @@
 The front is a Unix socket mounted under ``/bus``. The protocol is one ASCII
 request line and one reply line:
 
-* ``GET_ALL`` -> ``VALS id=v ...``: every declared signal's latest value (zero
-  before its first publication);
+* ``GET id ...`` -> ``VALS id=v ...``: the latest value of each named signal
+  (zero before its first publication; an unknown id fails the request);
 * ``SET_ALL id=v ...`` -> ``OK``: publish the node's outputs (an unknown id
   rejects the whole set);
 * ``WAIT_START <node>`` -> ``START <ns>``: register as ready and receive the
@@ -25,7 +25,7 @@ from typing import TextIO
 
 from runner.protocols.backend import IoBackend, PointRef
 
-_GET_ALL = "GET_ALL"
+_GET = "GET"
 _SET_ALL = "SET_ALL"
 _WAIT_START = "WAIT_START"
 _START = "START"
@@ -199,17 +199,14 @@ class BusClient:
         """Read the node's input signals from the bus into the node's data table.
 
         Raises:
-            BusError: if the client is not connected, the peer closed, the
-                front replied ``ERR``, or the reply omits a declared input.
+            BusError: if the client is not connected, the peer closed, or the
+                front replied ``ERR``, as it does for an unknown signal.
         """
         if not self._inputs:
             return
-        values = _parse_vals(self._exchange(_GET_ALL))
-        missing = [name for name in self._inputs if name not in values]
-        if missing:
-            raise BusError(f"bus did not report input(s) {missing}")
-        for name in self._inputs:
-            self._backend.write_point(PointRef(name, "real"), values[name])
+        reply = self._exchange(f"{_GET} {' '.join(self._inputs)}")
+        for name, value in _parse_vals(reply).items():
+            self._backend.write_point(PointRef(name, "real"), value)
 
     def push(self) -> None:
         """Publish the node's output signals from the node's data table to the bus."""

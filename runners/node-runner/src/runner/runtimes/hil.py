@@ -1,7 +1,7 @@
 """The hardware-in-the-loop plant driver: a real board as the process.
 
 When a plant's spec names a ``device``, each step writes the actuators to the
-board and reads its sensors back over the line protocol of ``docs/hil-serial.md``.
+board and reads its sensors back over its line protocol.
 `HilLink` is that protocol, `SerialChannel` the serial I/O and `HilPlant` the
 stepper joining them to process memory. Every failure is fatal: a late reply, a
 missing sensor or a board declaring other signals stops the node rather than
@@ -19,7 +19,7 @@ from typing import Protocol
 import serial
 
 from runner.process_memory import ProcessMemory
-from runner.runtimes.stepper import MS_PER_SECOND, Stepper
+from runner.runtimes.stepper import MS_PER_SECOND, Stepper, StepperError
 
 #: The line terminator every frame ends with, per the protocol.
 _EOL = "\n"
@@ -48,7 +48,7 @@ _SENSORS_FIELD = "sensors="
 _ACTUATORS_FIELD = "actuators="
 
 
-class HilError(Exception):
+class HilError(StepperError):
     """The board is absent, mismatched, silent, or answering off-protocol."""
 
 
@@ -264,7 +264,7 @@ def read_frame(read: Callable[[float], bytes], timeout: float) -> str:
     every byte, so a board sending one character per timeout would hold the
     node's loop for an unbounded multiple of the step it is meant to answer
     within. Reading against a wall clock, capped at `MAX_LINE`, is what makes
-    the bound in docs/hil-serial.md real rather than declared.
+    that bound real rather than declared.
 
     It is a free function over a read callable, not a method, so the bound is
     verifiable without a serial port -- which is the whole point of having it.

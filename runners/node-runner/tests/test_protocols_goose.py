@@ -696,7 +696,7 @@ def test_subscriber_skips_a_value_of_another_type_and_logs_it_once(
             "MmsValue_getBoolean": lambda _: True,
         },
     )
-    with caplog.at_level("INFO", logger="runner.protocols.goose"):
+    with caplog.at_level("INFO", logger="runner.protocols.base"):
         for _ in range(3):
             stack._on_frame("subscriber")
         assert "trip" not in memory.snapshot()
@@ -705,7 +705,7 @@ def test_subscriber_skips_a_value_of_another_type_and_logs_it_once(
         stack._on_frame("subscriber")
     assert memory.get("trip") is True
     assert [r.getMessage() for r in caplog.records] == [
-        "goose point skipped",
+        "goose point failed",
         "goose point recovered",
     ]
     assert "does not hold a bool" in caplog.records[0].__dict__["error"]
@@ -722,11 +722,11 @@ def test_subscriber_logs_a_short_dataset_once_per_change(
             "MmsValue_getArraySize": lambda *_: 0,
         },
     )
-    with caplog.at_level("INFO", logger="runner.protocols.goose"):
+    with caplog.at_level("INFO", logger="runner.protocols.base"):
         for _ in range(5):
             stack._on_frame("subscriber")
     assert "trip" not in memory.snapshot()
-    assert [r.getMessage() for r in caplog.records] == ["goose point skipped"]
+    assert [r.getMessage() for r in caplog.records] == ["goose point failed"]
     assert "position 0 is missing" in caplog.records[0].__dict__["error"]
 
 
@@ -1127,7 +1127,7 @@ def test_icd_publisher_answers_identify_with_its_identity(monkeypatch: pytest.Mo
             }
         )
         monkeypatch.setattr("runner.protocols.goose.iec", fake)
-        monkeypatch.setattr("runner.protocols.goose._wait_for_iface", lambda _: None)
+        monkeypatch.setattr("runner.protocols.goose.wait_for_iface", lambda _: None)
         stack = GooseIcdStack(
             IcdMedium("publisher", iface="lo", model_config="model.cfg"),
             ProcessMemoryBackend(ProcessMemory()),

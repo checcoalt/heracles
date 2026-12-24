@@ -34,7 +34,7 @@ _ATTRIBUTE_TYPES: dict[int, str] = {
     25: "dbpos",  # CODEDENUM (Dbpos and its 2-bit kin)
 }
 
-_HEAD = re.compile(r"^\s*([A-Z]+)\((.*?)\)\s*(=.*)?;?\s*(\{)?\s*$")
+_HEAD = re.compile(r"^\s*([A-Z]+)\((.*?)\)\s*(?:=.*)?;?\s*(\{)?\s*$")
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,6 @@ class GooseSubscription:
 
     gocbref: str
     dataset_ref: str
-    go_id: str
     appid: int
     dst_mac: str
     vlan_id: int
@@ -60,7 +59,6 @@ class _Gocb:
     """A parsed GOOSE control block."""
 
     ln: str
-    go_id: str
     dataset: str
     vlan_priority: int = 4
     vlan_id: int = 0
@@ -116,7 +114,6 @@ class IedModel:
         return GooseSubscription(
             gocbref=f"{ld}/{block.ln}$GO${name}",
             dataset_ref=f"{ld}/{ds_ln}${block.dataset}",
-            go_id=block.go_id,
             appid=block.appid,
             dst_mac=block.dst_mac,
             vlan_id=block.vlan_id,
@@ -166,7 +163,7 @@ def parse_model(text: str) -> IedModel:
         match = _HEAD.match(line)
         if match is None:
             raise ValueError(f"line {number}: {line!r} is not a model element")
-        kind, args, _value, opens = match.groups()
+        kind, args, opens = match.groups()
         fields = args.split()
         if kind == "MODEL":
             ied = fields[0] if fields else ""
@@ -184,7 +181,7 @@ def parse_model(text: str) -> IedModel:
             current_ds.append(fields[0])
         elif kind == "GC" and device is not None and len(fields) >= 3:
             ln = next((n for k, n in reversed(stack) if k == "LN"), "LLN0")
-            current_gocb = _Gocb(ln=ln, go_id=fields[1], dataset=fields[2])
+            current_gocb = _Gocb(ln=ln, dataset=fields[2])
             device.gocbs[fields[0]] = current_gocb
         elif kind == "PA" and current_gocb is not None and len(fields) == 4:
             current_gocb.vlan_priority = int(fields[0])

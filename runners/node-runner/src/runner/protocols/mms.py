@@ -31,7 +31,6 @@ from runner.protocols.base import (
     DEFAULT_INTERVAL,
     DIRECTIONS,
     IpMedium,
-    PeriodicThread,
     ProtocolStack,
 )
 
@@ -106,14 +105,12 @@ class MmsClientStack(ProtocolStack):
         self._types: dict[str, goose.GooseType] = {}
         self._written: dict[str, SignalValue] = {}
         self._peer_down = False
-        self._worker: PeriodicThread | None = None
 
     def start(self) -> None:
         """Start polling; the IED is connected on the first cycle it is reachable."""
-        if self._worker is not None:
+        if self.is_running:
             return
-        self._worker = PeriodicThread(self._interval, self._poll)
-        self._worker.start()
+        self._start_worker(self._interval, self._poll)
 
     def _poll(self) -> bool:
         """Read the inputs and write the changed outputs; False while the IED is unreachable."""
@@ -223,16 +220,9 @@ class MmsClientStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop polling and close the connection; safe when stopped."""
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         if self._connection is not None:
             iec.IedConnection_close(self._connection)
             iec.IedConnection_destroy(self._connection)
             self._connection = None
         self._types = {}
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the client is polling."""
-        return self._worker is not None

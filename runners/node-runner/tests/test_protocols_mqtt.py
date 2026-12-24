@@ -171,7 +171,7 @@ def test_client_leaves_pending_or_lost_session_to_network_loop(
     """A pending CONNACK or lost session must not trigger a competing CONNECT."""
     client = MagicMock(spec=paho.Client)
     monkeypatch.setattr(mqtt, "_paho_client", lambda _session: client)
-    monkeypatch.setattr(mqtt, "PeriodicThread", MagicMock())
+    monkeypatch.setattr("runner.protocols.base.PeriodicThread", MagicMock())
     monkeypatch.setattr(mqtt, "_CONNECT_TIMEOUT", 0)
     stack = MqttClientStack(
         IpMedium("client", "127.0.0.1", 1883),
@@ -210,7 +210,7 @@ def test_client_retries_initial_failure_before_network_loop_starts(
     client = MagicMock(spec=paho.Client)
     client.connect.side_effect = [ConnectionRefusedError("offline"), None]
     monkeypatch.setattr(mqtt, "_paho_client", lambda _session: client)
-    monkeypatch.setattr(mqtt, "PeriodicThread", MagicMock())
+    monkeypatch.setattr("runner.protocols.base.PeriodicThread", MagicMock())
     monkeypatch.setattr(mqtt, "_CONNECT_TIMEOUT", 0)
     stack = MqttClientStack(
         IpMedium("client", "127.0.0.1", 1883),

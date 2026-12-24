@@ -4,7 +4,9 @@
 integrator or an idle step), field-bus client and protocol stacks. `run`
 registers with the bus, waits for the scenario's start instant, then pulls,
 steps and pushes on the grid ``start + k * dt`` until stopped; the stacks start
-right after the first step. An openplc node runs the same parts inside the
+right after the first step. Each protocol's module, and the FMU and serial
+ones, are imported by the function that builds that part, so a node loads only
+the libraries it uses. An openplc node runs the same parts inside the
 OpenPLC runtime (`runner.openplc`) over the PLC's image table.
 """
 
@@ -24,40 +26,18 @@ from runner.medium import BusClient, BusError
 from runner.process_memory import ProcessMemory
 from runner.protocols.backend import IoBackend, ProcessMemoryBackend
 from runner.protocols.base import DEFAULT_INTERVAL, IpMedium, ProtocolStack
-from runner.protocols.canopen_stack import CanMedium, CanopenRole, CanopenStack
-from runner.protocols.dnp3_stack import COMMAND_MODES, Dnp3Link, Dnp3Stack
-from runner.protocols.ethernet_ip import EnipIdentity, EthernetIpStack, ImplicitIo
-from runner.protocols.goose import (
-    EthernetMedium,
-    GooseIcdStack,
-    GooseRole,
-    GooseStack,
-    IcdMedium,
-    MmsIdentity,
-)
-from runner.protocols.mms import MmsClientStack
-from runner.protocols.modbus import DeviceIdentity, ModbusStack
-from runner.protocols.mqtt import (
-    FORMATS,
-    PROTOCOL_VERSIONS,
-    SPARKPLUG_ROLES,
-    MqttBrokerStack,
-    MqttClientStack,
-    MqttSession,
-    SparkplugIdentity,
-    SparkplugStack,
-)
-from runner.protocols.opcua import MODES, OpcuaIdentity, OpcuaSecurity, OpcuaStack
-from runner.runtimes.fmu import FmuError, FmuPlant
-from runner.runtimes.hil import HilError, HilLink, HilPlant, LineChannel, SerialChannel
-from runner.runtimes.plant import ModelError, PlantModel, PlantSim
-from runner.runtimes.plc import PlcProgram, PlcScan, ProgramError
-from runner.runtimes.stepper import MS_PER_SECOND, IdleStepper, Stepper
+from runner.runtimes.plant import PlantModel, PlantSim
+from runner.runtimes.plc import PlcProgram, PlcScan
+from runner.runtimes.stepper import MS_PER_SECOND, IdleStepper, Stepper, StepperError
 from runner.spec import NodeSpec, Plant, ProtocolBinding
 from runner.step_timing import StepTiming
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
+
+    from runner.protocols.ethernet_ip import ImplicitIo
+    from runner.protocols.opcua import OpcuaSecurity
+    from runner.runtimes.hil import LineChannel
 
 _MODBUS_TCP = "modbus_tcp"
 _ETHERNET_IP = "ethernet_ip"
@@ -121,8 +101,12 @@ def _build_stepper(spec: NodeSpec, memory: ProcessMemory) -> Stepper:
         if plant is None:
             raise NodeError(_NO_RUNTIME_BLOCK)
         if plant.device:
+            from runner.runtimes.hil import SerialChannel
+
             return _build_hil_plant(plant, memory, SerialChannel(_HIL_DEVICE))
         if plant.fmu:
+            from runner.runtimes.fmu import FmuPlant
+
             return FmuPlant(
                 plant.fmu,
                 memory,
@@ -137,7 +121,7 @@ def _build_stepper(spec: NodeSpec, memory: ProcessMemory) -> Stepper:
             actuators=plant.actuators,
             step_ms=plant.step_ms,
         )
-    except (ProgramError, ModelError, FmuError, HilError) as error:
+    except StepperError as error:
         raise NodeError(str(error)) from error
 
 
@@ -148,6 +132,8 @@ def _build_hil_plant(plant: Plant, memory: ProcessMemory, channel: LineChannel) 
         NodeError: if the board is silent, off-protocol or declares other
             signals; the channel is closed first.
     """
+    from runner.runtimes.hil import HilLink, HilPlant
+
     try:
         return HilPlant(
             HilLink(channel, plant.device),
@@ -158,7 +144,7 @@ def _build_hil_plant(plant: Plant, memory: ProcessMemory, channel: LineChannel) 
             step_ms=plant.step_ms,
             handshake_timeout_ms=plant.handshake_timeout_ms,
         )
-    except HilError as error:
+    except StepperError as error:
         channel.close()
         raise NodeError(str(error)) from error
 
@@ -281,14 +267,6 @@ def _hex_or_decimal(raw: str) -> int:
     return int(raw, 0)
 
 
-def _byte_order(binding: ProtocolBinding) -> str:
-    """Read a modbus binding's float32 word order, or the stack's default ``ABCD``.
-
-    The stack itself rejects an unknown order.
-    """
-    return binding.config.get("byte_order", ModbusStack.DEFAULT_BYTE_ORDER).upper()
-
-
 def _build_stack(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build the protocol stack a binding describes.
 
@@ -317,6 +295,8 @@ def _modbus_tcp(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         ValueError: if the binding still asks for a register map, which only
             the OpenPLC bridge resolves into signals.
     """
+    from runner.protocols.modbus import DeviceIdentity, ModbusStack
+
     if MODBUS_REGISTER_MAP in binding.config:
         raise ValueError(f"{MODBUS_REGISTER_MAP!r} is only served by an openplc node")
     return ModbusStack(
@@ -326,7 +306,7 @@ def _modbus_tcp(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         device_id=_optional(binding, "device_id", int, ModbusStack.DEFAULT_DEVICE_ID),
         interval=_interval(binding),
         timeout=_optional(binding, "timeout", float, None),
-        byte_order=_byte_order(binding),
+        byte_order=binding.config.get("byte_order", ModbusStack.DEFAULT_BYTE_ORDER).upper(),
         identity=_identity(binding, DeviceIdentity()),
     )
 
@@ -336,6 +316,8 @@ def _ethernet_ip(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
 
     ``route_path`` is read raw: absent keeps cpppo's default, empty means unrouted.
     """
+    from runner.protocols.ethernet_ip import EnipIdentity, EthernetIpStack
+
     return EthernetIpStack(
         _ip_medium(binding),
         backend,
@@ -369,6 +351,8 @@ def _implicit_io(binding: ProtocolBinding) -> ImplicitIo | None:
         ValueError: if a switch, an assembly instance, the RPI or the timeout
             multiplier is invalid.
     """
+    from runner.protocols.ethernet_ip import ImplicitIo
+
     if not _switch(binding, "implicit_io"):
         return None
     defaults = ImplicitIo()
@@ -385,6 +369,8 @@ def _implicit_io(binding: ProtocolBinding) -> ImplicitIo | None:
 
 def _opcua(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build an OPC UA stack, with its endpoint path, server namespace URI and client mode."""
+    from runner.protocols.opcua import MODES, OpcuaIdentity, OpcuaStack
+
     return OpcuaStack(
         _ip_medium(binding),
         backend,
@@ -416,6 +402,8 @@ def _opcua_security(binding: ProtocolBinding) -> OpcuaSecurity:
         ValueError: if a switch is not true/false, a user is not name:password,
             or the policy, mode or PKI is invalid.
     """
+    from runner.protocols.opcua import OpcuaSecurity
+
     config = binding.config
     users = _users(binding)
     return OpcuaSecurity(
@@ -441,6 +429,8 @@ def _switch(binding: ProtocolBinding, key: str, *, default: bool = False) -> boo
 
 def _canopen(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build a CANopen SDO stack on the binding's CAN interface."""
+    from runner.protocols.canopen_stack import CanMedium, CanopenRole, CanopenStack
+
     medium = CanMedium(
         cast("CanopenRole", binding.role),
         _required(binding, "iface"),
@@ -451,6 +441,8 @@ def _canopen(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
 
 def _goose(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build a positional GOOSE stack."""
+    from runner.protocols.goose import EthernetMedium, GooseRole, GooseStack
+
     medium = EthernetMedium(
         role=cast("GooseRole", binding.role),
         iface=_required(binding, "iface"),
@@ -475,6 +467,8 @@ def _goose_icd(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     Both read a model: a publisher its own, a subscriber the publisher's,
     whose control block ``gocb`` it receives.
     """
+    from runner.protocols.goose import GooseIcdStack, GooseRole, IcdMedium, MmsIdentity
+
     role = cast("GooseRole", binding.role)
     medium = IcdMedium(
         role=role,
@@ -490,6 +484,8 @@ def _goose_icd(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
 
 def _mms(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
     """Build an MMS client polling an IED's data attributes."""
+    from runner.protocols.mms import MmsClientStack
+
     port = _optional(binding, "port", int, MmsClientStack.DEFAULT_PORT)
     endpoint = IpMedium("client", _required(binding, "host"), port)
     return MmsClientStack(endpoint, backend, binding.signals, interval=_interval(binding))
@@ -504,6 +500,17 @@ def _mqtt(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
             Sparkplug identity or an address is invalid (Sparkplug over MQTT 5
             included).
     """
+    from runner.protocols.mqtt import (
+        FORMATS,
+        PROTOCOL_VERSIONS,
+        SPARKPLUG_ROLES,
+        MqttBrokerStack,
+        MqttClientStack,
+        MqttSession,
+        SparkplugIdentity,
+        SparkplugStack,
+    )
+
     if binding.role == "broker":
         return MqttBrokerStack(_ip_medium(binding, "broker"), users=_users(binding))
     endpoint = _ip_medium(binding)
@@ -551,6 +558,8 @@ def _dnp3(binding: ProtocolBinding, backend: IoBackend) -> ProtocolStack:
         ValueError: if an address, a link address, a number or the command
             mode is invalid.
     """
+    from runner.protocols.dnp3_stack import COMMAND_MODES, Dnp3Link, Dnp3Stack
+
     medium = _ip_medium(binding, "outstation")
     link = Dnp3Link(
         role=binding.role,
@@ -675,7 +684,7 @@ class NodeRuntime:
             # stop() cuts the connection, ending the exchange it interrupted
             if not self._stopped:
                 raise NodeError(str(error)) from error
-        except (HilError, ProgramError, ModelError, FmuError, OSError, RuntimeError) as error:
+        except (StepperError, OSError, RuntimeError) as error:
             raise NodeError(str(error)) from error
         finally:
             self._teardown()

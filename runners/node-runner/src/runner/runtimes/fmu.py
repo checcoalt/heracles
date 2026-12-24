@@ -20,10 +20,10 @@ from fmpy.fmi2 import FMU2Slave
 
 from runner.process_memory import ProcessMemory, SignalValue
 from runner.protocols.base import saturate
-from runner.runtimes.stepper import Stepper
+from runner.runtimes.stepper import Stepper, StepperError
 
 
-class FmuError(Exception):
+class FmuError(StepperError):
     """An FMU that cannot be loaded, or a sensor/actuator it does not declare."""
 
 

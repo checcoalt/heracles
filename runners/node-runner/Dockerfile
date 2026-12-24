@@ -119,7 +119,10 @@ RUN cp /opt/python/bin/python3.14t /app/.venv/bin/python-goose \
     && apt-get purge -y --auto-remove libcap2-bin
 
 # Fail the build if anything a node loads turns the GIL back on
-RUN python -m runner.gil
+RUN python -c "import importlib, pkgutil, sys; \
+import can.interfaces.socketcan, google.protobuf.message, runner; \
+[importlib.import_module(m.name) for m in pkgutil.walk_packages(runner.__path__, 'runner.')]; \
+sys.exit('GIL enabled' if sys._is_gil_enabled() else 0)"
 
 RUN useradd --uid 1000 --user-group --create-home runner
 USER runner

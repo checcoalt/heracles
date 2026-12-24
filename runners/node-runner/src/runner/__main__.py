@@ -10,14 +10,15 @@ import logging
 import signal
 import sys
 
-from runner import gil
+from runner import logging_setup
+from runner.node import NodeError, NodeRuntime
+from runner.spec import SpecError, load_file
 
-# Before the runtime's imports, so a module that turns the GIL on is named
-gil.watch()
 
-from runner import logging_setup  # noqa: E402
-from runner.node import NodeError, NodeRuntime  # noqa: E402
-from runner.spec import SpecError, load_file  # noqa: E402
+def gil_enabled() -> bool:
+    """Whether the interpreter runs with the GIL now; a build without the probe always does."""
+    probe = getattr(sys, "_is_gil_enabled", None)
+    return probe is None or bool(probe())
 
 
 def main(argv: list[str]) -> int:
@@ -45,9 +46,8 @@ def main(argv: list[str]) -> int:
         return 1
     logger.info(
         "node running",
-        extra={"node": spec.name, "runtime": spec.runtime, "gil_enabled": gil.gil_enabled()},
+        extra={"node": spec.name, "runtime": spec.runtime, "gil_enabled": gil_enabled()},
     )
-    gil.report()
     try:
         _run(runtime)
     except NodeError as error:

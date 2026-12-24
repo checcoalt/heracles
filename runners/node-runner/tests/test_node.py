@@ -3,6 +3,8 @@
 import json
 import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -1493,3 +1495,27 @@ def test_a_stop_signal_never_hangs_the_waiting_thread() -> None:
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.mark.parametrize(
+    ("protocol", "loaded"),
+    [(None, set()), ("modbus_tcp", {"pymodbus", "serial"}), ("mqtt", {"paho"})],
+)
+def test_a_node_loads_only_the_libraries_it_uses(protocol: str | None, loaded: set[str]) -> None:
+    """Assembling a node imports its own protocol's library and no other's."""
+    binding = f"""ProtocolBinding({protocol!r}, "client",
+        {{"host": "127.0.0.1", "port": "1", "client_id": "c"}}, {{}})"""
+    program = f"""
+import sys
+from runner.node import _build_stack
+from runner.process_memory import ProcessMemory
+from runner.protocols.backend import ProcessMemoryBackend
+from runner.spec import ProtocolBinding
+if {protocol!r}:
+    _build_stack({binding}, ProcessMemoryBackend(ProcessMemory()))
+heavy = ("pymodbus", "cpppo", "canopen", "asyncua", "paho", "dnp3", "fmpy", "serial", "pyiec61850")
+print(*(name for name in heavy if name in sys.modules))
+"""
+    result = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert set(result.stdout.split()) == loaded

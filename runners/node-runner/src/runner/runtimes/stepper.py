@@ -8,6 +8,10 @@ from abc import ABC, abstractmethod
 MS_PER_SECOND = 1000.0
 
 
+class StepperError(Exception):
+    """What stops a node's runtime: a bad script or FMU, a failed step, a silent board."""
+
+
 class Stepper(ABC):
     """A runtime loop advanced one fixed ``dt``, in seconds, per ``step``.
 

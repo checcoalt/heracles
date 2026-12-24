@@ -25,7 +25,6 @@ classDiagram
     class front {
         -string path
         -int maxConns
-        -List~string~ ids
         -RWMutex valuesMu
         -Map~string,signal~ values
         -Start start
@@ -65,7 +64,7 @@ Each request line gets one response line on the same connection.
 
 | Request | Response |
 | :--- | :--- |
-| `GET_ALL` | `VALS id1=v1 id2=v2 ...`, every signal ordered by ID |
+| `GET id1 id2 ...` | `VALS id1=v1 id2=v2 ...`, the named signals in the order asked |
 | `SET_ALL id1=v1 id2=v2 ...` | `OK` |
 | `WAIT_START <node>` | `START <ns>`, the start instant in CLOCK_MONOTONIC nanoseconds |
 | anything else | `ERR <reason>` |
@@ -80,15 +79,15 @@ sequenceDiagram
     F->>R: validate every token
     F->>R: write the image under the lock
     F-->>P: OK
-    C->>F: GET_ALL
-    F->>R: read every value under the lock
-    F-->>C: VALS flow=0.4 level=1.2
+    C->>F: GET level
+    F->>R: read the named values under the lock
+    F-->>C: VALS level=1.2
 ```
 
 `SET_ALL` validates every token before it writes any: an unknown signal, a token without `=`, or
 a value that is not a finite number rejects the whole image and writes nothing. A whole image is
-written under the same lock `GET_ALL` reads under, so a reader never sees half of one. Command
-words match exactly, so `SET_ALLx=1` and `GET_ALL x` are unknown commands. A line longer than
+written under the same lock `GET` reads under, so a reader never sees half of one. Command
+words match exactly, so `SET_ALLx=1` is an unknown command. A line longer than
 64 KiB is answered `ERR request line too long`, and the connection ends.
 
 ### Start barrier
@@ -168,7 +167,7 @@ flowchart LR
   `start_margin` and `start_timeout` from [`config.toml`](../../../../config-reference.md#signal).
 - **Host resources:** one Unix socket file at the path the session gives (`var/bus/signal/` in
   the scenario directory). Its directory is mounted at `/bus` into `plant`, `controller` and
-  `openplc` nodes only. No other runtime gets the mount: `GET_ALL` returns the process ground
+  `openplc` nodes only. No other runtime gets the mount: `GET` returns the process ground
   truth, which a node such as an attacker workstation must not read around the network.
 - **Logging:** TRACE when the front starts and stops and when the start is set, through the
   context's logger; WARN on the first connection refused over the cap and on an overlong request
@@ -176,7 +175,7 @@ flowchart LR
 
 ## Invariants and errors
 
-- A `SET_ALL` image is applied whole or not at all, and never seen half-applied by `GET_ALL`.
+- A `SET_ALL` image is applied whole or not at all, and never seen half-applied by `GET`.
 - No signal ever holds NaN or an infinity.
 - The start instant is set at most once and never changes.
 - At most `maxConns` connections are served at once; any other is closed on accept.

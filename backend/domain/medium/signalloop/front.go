@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"math"
 	"net"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,14 +26,13 @@ const socketPerm os.FileMode = 0o666
 
 // front is the Unix-socket server through which the nodes read and write the
 // signals and wait for the start instant. Each request line gets one response
-// line: GET_ALL, SET_ALL and WAIT_START, answered VALS, OK, START or ERR.
+// line: GET, SET_ALL and WAIT_START, answered VALS, OK, START or ERR.
 type front struct {
 	path     string
 	maxConns int
 
-	// ids are the signals, sorted; the set never changes. valuesMu guards what
-	// values holds for each, so a SET_ALL image and a GET_ALL read are whole.
-	ids      []string
+	// The set of signals never changes; valuesMu guards what values holds for
+	// each, so a SET_ALL image and a GET read are whole.
 	valuesMu sync.RWMutex
 	values   map[string]*signal
 
@@ -76,7 +73,6 @@ func newFront(ids []string, path string, maxConns int) *front {
 		values[id] = &signal{}
 	}
 	return &front{
-		ids:      slices.Sorted(maps.Keys(values)),
 		values:   values,
 		path:     path,
 		maxConns: maxConns,
@@ -229,8 +225,8 @@ func (f *front) handle(ctx context.Context, conn net.Conn) {
 func (f *front) dispatch(line string) string {
 	cmd, payload, _ := strings.Cut(strings.TrimSpace(line), " ")
 	switch {
-	case cmd == "GET_ALL" && payload == "":
-		return f.getAll()
+	case cmd == "GET":
+		return f.get(payload)
 	case cmd == "SET_ALL":
 		return f.setAll(strings.TrimSpace(payload))
 	case cmd == "WAIT_START" && payload != "" && !strings.ContainsAny(payload, " \t"):
@@ -250,18 +246,22 @@ func (f *front) read(id string) (s signal, ok bool) {
 	return signal{}, false
 }
 
-// getAll returns `VALS id=v ...` with every signal's latest value, ordered by
-// ID.
-func (f *front) getAll() string {
+// get returns `VALS id=v ...` with the latest value of each signal named in
+// ids, or an ERR naming the first unknown one.
+func (f *front) get(ids string) string {
 	f.valuesMu.RLock()
 	defer f.valuesMu.RUnlock()
 	var b strings.Builder
 	b.WriteString("VALS")
-	for _, id := range f.ids {
+	for id := range strings.FieldsSeq(ids) {
+		s := f.values[id]
+		if s == nil {
+			return "ERR unknown signal: " + id
+		}
 		b.WriteByte(' ')
 		b.WriteString(id)
 		b.WriteByte('=')
-		b.WriteString(strconv.FormatFloat(f.values[id].value, 'g', -1, 64))
+		b.WriteString(strconv.FormatFloat(s.value, 'g', -1, 64))
 	}
 	return b.String()
 }

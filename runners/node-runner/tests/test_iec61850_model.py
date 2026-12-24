@@ -47,7 +47,7 @@ def test_subscription_resolves_a_control_block_from_the_model() -> None:
     sub = parse_model(_MODEL).subscription("gcbTrips")
     assert sub.gocbref == "relayPROT/LLN0$GO$gcbTrips"
     assert sub.dataset_ref == "relayPROT/LLN0$Trips"
-    assert (sub.go_id, sub.appid, sub.dst_mac) == ("trips", 12289, "01:0c:cd:01:00:02")
+    assert (sub.appid, sub.dst_mac) == (12289, "01:0c:cd:01:00:02")
     assert (sub.vlan_priority, sub.vlan_id) == (4, 10)
     assert sub.members == (
         ("relayPROT/XCBR1.Pos.stVal", "dbpos"),

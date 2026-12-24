@@ -10,8 +10,7 @@ from pathlib import Path
 import pytest
 
 from conftest import FakeFront
-from runner.__main__ import main
-from runner.gil import gil_enabled
+from runner.__main__ import gil_enabled, main
 
 #: A valid logging block, required by every well-shaped spec fixture below.
 _LOGGING_JSON = {"level": "info", "format": "text", "io_snapshot_interval_ms": 1000}

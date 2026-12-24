@@ -11,10 +11,7 @@ the binding's ``bus``.
 
 from __future__ import annotations
 
-import errno
 import logging
-import os
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
@@ -22,15 +19,14 @@ from typing import Literal
 import canopen
 from canopen.objectdictionary import ObjectDictionary, ODVariable
 
-from runner import medium
 from runner.protocols.backend import IoBackend, PointRef
 from runner.protocols.base import (
     DEFAULT_DIRECTION,
     DEFAULT_INTERVAL,
     DIRECTIONS,
     ChangeShadow,
-    PeriodicThread,
     ProtocolStack,
+    wait_for_iface,
 )
 
 _logger = logging.getLogger(__name__)
@@ -64,37 +60,19 @@ class CanMedium:
     bustype: str = _DEFAULT_BUSTYPE
 
 
-def _connect_retry(network: canopen.Network, can_medium: CanMedium) -> None:
-    """Connect network to can_medium's interface, waiting while it is missing.
+def _connect(network: canopen.Network, can_medium: CanMedium) -> None:
+    """Connect network to can_medium's interface, once that exists.
 
-    python-can's socketcan backend raises ``OSError(errno.ENODEV, ...)`` from
-    the bind(2) call when the interface does not exist yet -- exactly the
-    startup race this stack has with canbus.Manager (see CanopenStack.start's
-    own doc comment). Polls for the interface's existence under sysfs first,
-    rather than retrying network.connect() itself: canopen.Network.connect
-    constructs a whole new socket per attempt, and python-can's own __init__
-    does not close it on a failed bind (see the socketcan backend's
-    Bus.__init__), so churning that in a tight retry loop would leak a file
-    descriptor per attempt instead of relying on this process's own netns
-    view of /sys/class/net, which costs nothing per check. Reuses
-    runner.medium's shared retry timing (the same window BusClient
-    tolerates for its own concurrently-starting host front) rather than
-    inventing a second one.
+    Waiting comes first because python-can leaks a socket on each failed bind,
+    so retrying the connection would leak one per attempt.
 
     Raises:
-        OSError: if the interface is still missing once the retry deadline
-            passes, or on any other connection failure once it exists.
+        OSError: if the interface is still missing at the retry deadline, or
+            the connection fails.
     """
-    # The startup race is specific to a real kernel netdev (socketcan): the
-    # "virtual" bustype tests substitute is an in-process channel name, never
-    # a /sys/class/net entry, so waiting on one would just burn the whole
-    # deadline on every test that uses it.
+    # Only a kernel interface can be late; the tests' "virtual" bus has none
     if can_medium.bustype == _DEFAULT_BUSTYPE:
-        deadline = time.monotonic() + medium.CONNECT_DEADLINE_S
-        while not os.path.exists(f"/sys/class/net/{can_medium.iface}"):
-            if time.monotonic() >= deadline:
-                raise OSError(errno.ENODEV, f"no such device: {can_medium.iface!r}")
-            time.sleep(medium.CONNECT_INTERVAL_S)
+        wait_for_iface(can_medium.iface)
     network.connect(interface=can_medium.bustype, channel=can_medium.iface)
 
 
@@ -188,7 +166,6 @@ class CanopenStack(ProtocolStack):
         self._network: canopen.Network | None = None
         self._nodes: dict[int, canopen.LocalNode | canopen.RemoteNode] = {}
         self._output_shadow = ChangeShadow()
-        self._worker: PeriodicThread | None = None
 
     def _resolve_node_id(self, point_node_id: int | None) -> int:
         """The node id a point targets: its own, or the medium's default."""
@@ -196,15 +173,6 @@ class CanopenStack(ProtocolStack):
 
     def start(self) -> None:
         """Connect to the bus and begin serving (slave) or polling (master); idempotent.
-
-        The node's container and the host's canbus.Manager start concurrently:
-        canbus.Manager only learns each member's namespace (and so only
-        creates its vcan interface) once the deployer reports the container
-        running, which is strictly after this process has already started
-        (see orchestration/session.go's attachAll, called after Deploy).
-        _connect_retry tolerates that startup race the same way
-        runner.medium.dial_retry does for a Unix-socket front, instead of
-        crashing the node on a race it cannot influence.
 
         Raises:
             OSError: if the vcan interface is still missing once the retry
@@ -214,18 +182,17 @@ class CanopenStack(ProtocolStack):
             return
         od = _object_dictionary(sorted({index for _, index, _ in self._points.values()}))
         network = canopen.Network()
-        _connect_retry(network, self._medium)
+        _connect(network, self._medium)
         self._network = network
         if self._medium.role == "slave":
             local = canopen.LocalNode(self._medium.node_id, od)
             network.add_node(local)
             self._nodes = {self._medium.node_id: local}
-            self._worker = PeriodicThread(self._interval, self._sync)
+            self._start_worker(self._interval, self._sync)
         else:
             target_ids = sorted({self._resolve_node_id(nid) for nid, _, _ in self._points.values()})
             self._nodes = {target_id: network.add_node(target_id, od) for target_id in target_ids}
-            self._worker = PeriodicThread(self._interval, self._poll)
-        self._worker.start()
+            self._start_worker(self._interval, self._poll)
 
     def _sync(self) -> None:
         """Slave: push ``input`` points backend->OD, pull changed ``output`` points OD->backend."""
@@ -264,15 +231,8 @@ class CanopenStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop the worker and disconnect from the bus; safe when stopped."""
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         if self._network is not None:
             self._network.disconnect()
             self._network = None
         self._nodes = {}
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the stack is currently serving or polling."""
-        return self._worker is not None

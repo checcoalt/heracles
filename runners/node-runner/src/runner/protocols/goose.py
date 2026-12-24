@@ -20,7 +20,6 @@ into libiec61850 releases the GIL while it joins its own threads.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -36,7 +35,7 @@ except ImportError:  # pragma: no cover - exercised only where pyiec61850 is abs
 from runner import medium
 from runner.process_memory import SignalValue
 from runner.protocols.backend import IoBackend, PointRef, SignalDType
-from runner.protocols.base import PeriodicThread, ProtocolStack
+from runner.protocols.base import Faults, ProtocolStack, wait_for_iface
 from runner.protocols.iec61850_model import parse_model
 
 _logger = logging.getLogger(__name__)
@@ -136,28 +135,12 @@ def _changed(
     return False
 
 
-def _wait_for_iface(iface: str) -> None:
-    """Block until iface exists under sysfs, or raise once the deadline passes.
-
-    A link can be attached a moment after the container starts, and a GOOSE
-    socket opened on a missing interface fails unpredictably.
-
-    Raises:
-        OSError: if iface is still missing once the retry deadline passes.
-    """
-    deadline = time.monotonic() + medium.CONNECT_DEADLINE_S
-    while not os.path.exists(f"/sys/class/net/{iface}"):
-        if time.monotonic() >= deadline:
-            raise OSError(f"no such network interface: {iface!r}")
-        time.sleep(medium.CONNECT_INTERVAL_S)
-
-
 def _create_publisher_retry(comm_params: object, iface: str) -> object:
     """Build a GoosePublisher on iface, retrying a transient ``None`` result.
 
     ``GoosePublisher_createEx`` can return ``None`` for an interface that
     exists but is not ready, and every later call would dereference it in C
-    (a segfault, not an exception); see docs/protocol.md.
+    (a segfault, not an exception).
 
     Raises:
         RuntimeError: if the result is still ``None`` once the deadline passes.
@@ -314,7 +297,7 @@ class GooseStack(ProtocolStack):
         self._handler: _Disownable | None = None
         self._frames_failing = False
         self._publish_failing = False
-        self._point_faults: dict[str, str] = {}
+        self._faults = Faults("goose")
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -329,7 +312,7 @@ class GooseStack(ProtocolStack):
 
     def _start_publisher(self) -> None:
         """Open the publisher on the medium's interface and start the publish loop."""
-        _wait_for_iface(self._medium.iface)
+        wait_for_iface(self._medium.iface)
         comm_params = iec.CommParameters()
         iec.CommParameters_setDstAddress(comm_params, *self._dst_mac)
         comm_params.appId = self._medium.appid
@@ -448,7 +431,7 @@ class GooseStack(ProtocolStack):
 
     def _start_subscriber(self) -> None:
         """Register the subscriber on a receiver for the medium's interface and start it."""
-        _wait_for_iface(self._medium.iface)
+        wait_for_iface(self._medium.iface)
         receiver = iec.GooseReceiver_create()
         subscriber = iec.GooseSubscriber_create(self._medium.gocbref, None)
         try:
@@ -522,33 +505,18 @@ class GooseStack(ProtocolStack):
         size = iec.MmsValue_getArraySize(values)
         for name, position, dtype in self._points:
             if position >= size:
-                self._note_fault(name, f"frame has {size} values, position {position} is missing")
+                self._faults.report(
+                    name, f"frame has {size} values, position {position} is missing"
+                )
                 continue
             element = iec.MmsValue_getElement(values, position)
             if not _mms_matches(element, dtype):
-                self._note_fault(name, f"position {position} does not hold a {dtype}")
+                self._faults.report(name, f"position {position} does not hold a {dtype}")
                 continue
-            self._note_fault(name, None)
+            self._faults.report(name, None)
             self._backend.write_point(
                 PointRef(name, _BACKEND_TYPES[dtype]), _read_mms_value(element, dtype)
             )
-
-    def _note_fault(self, name: str, fault: str | None) -> None:
-        """Record signal name's fault (None when it decoded), logging only a change.
-
-        A misconfigured layout repeats on every frame, so it is logged when it
-        appears, changes, or clears, never per frame.
-        """
-        previous = self._point_faults.get(name)
-        if fault == previous:
-            return
-        fields = {"gocbref": self._medium.gocbref, "signal": name}
-        if fault is None:
-            del self._point_faults[name]
-            _logger.info("goose point recovered", extra=fields)
-            return
-        self._point_faults[name] = fault
-        _logger.warning("goose point skipped", extra={**fields, "error": fault})
 
     def stop(self) -> None:
         """Stop publishing or subscribing and release the transport; safe when stopped."""
@@ -659,9 +627,7 @@ class GooseIcdStack(ProtocolStack):
     publisher's control block from its model and receives its GOOSE with a
     positional subscriber, each signal at its reference's data set position
     and type; a reference the data set does not carry as one attribute is an
-    error at start. The library quirks
-    this works around (the ``toDataAttribute`` downcast, the forced GoEna
-    transition, the explicit periodic tasks) are in docs/protocol.md.
+    error at start.
     """
 
     #: How often a publisher drives its model.
@@ -690,7 +656,6 @@ class GooseIcdStack(ProtocolStack):
         self._server: object | None = None
         self._nodes: dict[str, tuple[object, GooseType]] = {}
         self._subscriber: GooseStack | None = None
-        self._tick: PeriodicThread | None = None
 
     def start(self) -> None:
         """Begin serving a model over GOOSE/MMS, or subscribing to one; idempotent."""
@@ -709,7 +674,7 @@ class GooseIcdStack(ProtocolStack):
             ValueError: if a mapped reference is not in the model or has an
                 unsupported type.
         """
-        _wait_for_iface(self._medium.iface)
+        wait_for_iface(self._medium.iface)
         model = iec.ConfigFileParser_createModelFromConfigFileEx(self._medium.model_config)
         if model is None:
             raise RuntimeError(f"failed to load model config {self._medium.model_config!r}")
@@ -720,7 +685,7 @@ class GooseIcdStack(ProtocolStack):
             server, identity.vendor_name, identity.model_name, identity.revision
         )
         # Force a false-to-true GoEna transition regardless of the .cfg's own
-        # starting value -- see the class docstring's second finding.
+        # starting value: the library publishes only after seeing one.
         iec.IedServer_disableGoosePublishing(server)
         iec.IedServer_enableGoosePublishing(server)
         iec.IedServer_start(server, self._medium.port)
@@ -743,8 +708,7 @@ class GooseIcdStack(ProtocolStack):
         self._model = model
         self._server = server
         self._nodes = nodes
-        self._tick = PeriodicThread(self.TICK_MS / 1000, self._publish_tick)
-        self._tick.start()
+        self._start_worker(self.TICK_MS / 1000, self._publish_tick)
 
     def _resolve_nodes(self, model: object, server: object) -> dict[str, tuple[object, GooseType]]:
         """Find each mapped reference's data attribute in the model, with its type.
@@ -820,9 +784,7 @@ class GooseIcdStack(ProtocolStack):
 
     def stop(self) -> None:
         """Stop serving or subscribing and release the transport; safe when stopped."""
-        if self._tick is not None:
-            self._tick.stop()
-            self._tick = None
+        self._stop_worker()
         if self._server is not None:
             iec.IedServer_stop(self._server)
             iec.IedServer_destroy(self._server)
@@ -838,4 +800,4 @@ class GooseIcdStack(ProtocolStack):
     @property
     def is_running(self) -> bool:
         """Whether the stack is currently serving a model or subscribing to one."""
-        return self._tick is not None or self._subscriber is not None
+        return super().is_running or self._subscriber is not None

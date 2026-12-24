@@ -107,7 +107,7 @@ class FakeFront:
         hold: bool = False,
         force_error: bool = False,
     ) -> None:
-        """Listen on path, serving values to GET_ALL."""
+        """Listen on path, serving values to GET."""
         self.values = dict(values)
         self.received: dict[str, float] = {}
         self.requests: list[str] = []
@@ -149,8 +149,12 @@ class FakeFront:
         self.requests.append(line)
         if self._force_error:
             return "ERR rejected"
-        if line == "GET_ALL":
-            return "VALS " + " ".join(f"{k}={v}" for k, v in self.values.items())
+        if line.startswith("GET "):
+            names = line.split()[1:]
+            unknown = [name for name in names if name not in self.values]
+            if unknown:
+                return f"ERR unknown signal: {unknown[0]}"
+            return "VALS " + " ".join(f"{name}={self.values[name]}" for name in names)
         if line.startswith("SET_ALL"):
             for token in line[len("SET_ALL") :].split():
                 name, _, value = token.partition("=")

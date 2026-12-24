@@ -622,7 +622,7 @@ nodes:
 		t.Fatalf("SET_ALL response = %q, want OK", resp)
 	}
 	deadline := time.After(2 * time.Second)
-	for ask(t, sock, "GET_ALL") != "VALS s=10" {
+	for ask(t, sock, "GET s") != "VALS s=10" {
 		select {
 		case <-deadline:
 			t.Fatal("sampled value never reached 10 through the running front")

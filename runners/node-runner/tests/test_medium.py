@@ -59,12 +59,12 @@ def _connected(client: BusClient) -> Iterator[BusClient]:
         client.close()
 
 
-def test_pull_writes_only_declared_inputs(
+def test_pull_asks_only_for_the_nodes_inputs(
     tmp_path: Path, fake_front: Callable[..., FakeFront]
 ) -> None:
-    """Pulling reads the node's inputs into memory and ignores other signals."""
+    """Pulling asks for the node's inputs alone and reads them into memory."""
     path = str(tmp_path / "bus.sock")
-    fake_front(values={"level": 4.2, "other": 9.0})
+    front = fake_front(values={"level": 4.2, "other": 9.0})
     memory = ProcessMemory()
     client = BusClient(
         path, ProcessMemoryBackend(memory), exchange_timeout_s=_TIMEOUT_S, inputs=("level",)
@@ -75,13 +75,14 @@ def test_pull_writes_only_declared_inputs(
     finally:
         client.close()
     assert memory.snapshot()["level"] == pytest.approx(4.2)
-    assert "other" not in memory.snapshot()  # not a declared input
+    assert "other" not in memory.snapshot()
+    assert front.requests == ["GET level"]
 
 
-def test_pull_raises_on_missing_declared_input(
+def test_pull_of_an_unknown_input_raises_and_writes_nothing(
     tmp_path: Path, fake_front: Callable[..., FakeFront]
 ) -> None:
-    """A declared input absent from the bus's reply raises instead of going stale."""
+    """An input the front does not know fails the pull: even the known ones are not written."""
     path = str(tmp_path / "bus.sock")
     fake_front(values={"level": 4.2})
     memory = ProcessMemory()
@@ -91,25 +92,6 @@ def test_pull_raises_on_missing_declared_input(
     try:
         client.connect()
         with pytest.raises(BusError, match="ghost"):
-            client.pull()
-    finally:
-        client.close()
-    assert "ghost" not in memory.snapshot()
-
-
-def test_pull_does_not_write_partial_values_on_missing_input(
-    tmp_path: Path, fake_front: Callable[..., FakeFront]
-) -> None:
-    """A missing input aborts the whole pull: even present inputs are not written."""
-    path = str(tmp_path / "bus.sock")
-    fake_front(values={"level": 4.2})
-    memory = ProcessMemory()
-    client = BusClient(
-        path, ProcessMemoryBackend(memory), exchange_timeout_s=_TIMEOUT_S, inputs=("level", "ghost")
-    )
-    try:
-        client.connect()
-        with pytest.raises(BusError):
             client.pull()
     finally:
         client.close()
@@ -316,7 +298,7 @@ def test_wait_start_reports_an_error_reply(
 
 
 def test_no_signals_exchanges_nothing(tmp_path: Path, fake_front: Callable[..., FakeFront]) -> None:
-    """A node with no inputs does not GET_ALL, and one with no outputs does not SET_ALL."""
+    """A node with no inputs does not GET, and one with no outputs does not SET_ALL."""
     front = fake_front(values={"level": 1.0})
     with _connected(_client(str(tmp_path / "bus.sock"))) as client:
         client.pull()

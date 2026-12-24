@@ -46,7 +46,6 @@ from runner.protocols.base import (
     ChangeShadow,
     Faults,
     IpMedium,
-    PeriodicThread,
     ProtocolStack,
     parse_qualifiers,
 )
@@ -1190,7 +1189,6 @@ class EthernetIpStack(ProtocolStack):
         self._adapter: _ImplicitAdapter | None = None
         self._scanner: Any = None
         self._exchange: IoExchange | None = None
-        self._worker: PeriodicThread | None = None
 
     def start(self) -> None:
         """Begin serving (server role) or polling (client role); idempotent."""
@@ -1225,8 +1223,7 @@ class EthernetIpStack(ProtocolStack):
             if direction == "output":
                 self._output_shadow.seed(tag, server.read(tag))
         self._sync()
-        self._worker = PeriodicThread(self._interval, self._sync)
-        self._worker.start()
+        self._start_worker(self._interval, self._sync)
 
     def _start_adapter(self, server: _EnipServer, io: ImplicitIo) -> None:
         """Serve the tags as io's assemblies to class 1 scanners.
@@ -1258,8 +1255,7 @@ class EthernetIpStack(ProtocolStack):
                     self._backend.write_point(PointRef(name, CIP_TYPES[cip_type].dtype), current)
 
     def _start_client(self) -> None:
-        self._worker = PeriodicThread(self._interval, self._poll)
-        self._worker.start()
+        self._start_worker(self._interval, self._poll)
 
     def _poll(self) -> bool:
         """Read the remote's inputs and write its outputs over one kept session, or keep the scan.
@@ -1425,9 +1421,7 @@ class EthernetIpStack(ProtocolStack):
     def stop(self) -> None:
         """Stop the worker and release the server or client; safe when stopped."""
         global _IMPLICIT_ADAPTER
-        if self._worker is not None:
-            self._worker.stop()
-            self._worker = None
+        self._stop_worker()
         self._close_session()
         self._close_scan()
         if self._adapter is not None:
@@ -1438,8 +1432,3 @@ class EthernetIpStack(ProtocolStack):
         if self._server is not None:
             self._server.stop()
             self._server = None
-
-    @property
-    def is_running(self) -> bool:
-        """Whether the stack is currently serving or polling."""
-        return self._worker is not None

@@ -17,7 +17,7 @@ from runner.protocols.backend import PointRef, ProcessMemoryBackend
 from runner.protocols.canopen_stack import (
     CanMedium,
     CanopenStack,
-    _connect_retry,
+    _connect,
     _parse_address,
 )
 
@@ -55,9 +55,9 @@ def test_parse_address_rejects_invalid_node_id() -> None:
 
 
 class _FakeNetwork:
-    """Stands in for canopen.Network in _connect_retry's own unit tests.
+    """Stands in for canopen.Network in _connect's own unit tests.
 
-    Recording rather than a real canopen.Network: _connect_retry's job is
+    Recording rather than a real canopen.Network: _connect's job is
     the wait-then-connect sequencing, not the CANopen wire itself (already
     covered by test_slave_publishes_to_master's real loopback), so a fake
     that just records whether/how connect was called is enough and needs no
@@ -73,14 +73,13 @@ class _FakeNetwork:
         self.connected_with = (interface, channel)
 
 
-def test_connect_retry_waits_for_socketcan_interface_then_connects(
+def test_connect_waits_for_socketcan_interface_then_connects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A socketcan medium waits for /sys/class/net/<iface> before connecting.
 
-    Simulates canbus.Manager's own startup race (see _connect_retry's doc
-    comment): the interface does not exist for the first two polls, then
-    appears -- without a real kernel vcan device, root, or the vcan module.
+    The backend creates it after the node starts: here it appears on the third
+    poll, with no kernel vcan device, root or vcan module.
     """
     can_medium = CanMedium("slave", "vcan7", node_id=1, bustype="socketcan")
     calls = 0
@@ -95,13 +94,13 @@ def test_connect_retry_waits_for_socketcan_interface_then_connects(
     monkeypatch.setattr(medium_module, "CONNECT_INTERVAL_S", 0.0)
     network = _FakeNetwork()
 
-    _connect_retry(network, can_medium)
+    _connect(network, can_medium)
 
     assert calls == 3
     assert network.connected_with == ("socketcan", "vcan7")
 
 
-def test_connect_retry_times_out_when_interface_never_appears(
+def test_connect_times_out_when_interface_never_appears(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A socketcan medium whose interface never appears fails loudly, not silently.
@@ -117,13 +116,13 @@ def test_connect_retry_times_out_when_interface_never_appears(
     network = _FakeNetwork()
 
     with pytest.raises(OSError) as excinfo:
-        _connect_retry(network, can_medium)
+        _connect(network, can_medium)
 
     assert excinfo.value.errno == errno.ENODEV
     assert network.connected_with is None
 
 
-def test_connect_retry_skips_interface_wait_for_virtual_bustype(
+def test_connect_skips_interface_wait_for_virtual_bustype(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A virtual-bustype medium (the unit-test loopback) never waits on sysfs.
@@ -140,7 +139,7 @@ def test_connect_retry_skips_interface_wait_for_virtual_bustype(
     monkeypatch.setattr("os.path.exists", exists_must_not_be_called)
     network = _FakeNetwork()
 
-    _connect_retry(network, can_medium)
+    _connect(network, can_medium)
 
     assert network.connected_with == ("virtual", can_medium.iface)
 
