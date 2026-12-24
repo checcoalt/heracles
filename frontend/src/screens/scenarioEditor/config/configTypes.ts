@@ -75,13 +75,13 @@ export interface ModelProviderConfig {
   allowHttp: boolean;
 }
 
-/** Everything the configuration dialog edits besides the name and the interfaces. */
 /** A DNS record: "historian.plant.lan" to "historian.eth1" or "10.10.0.21". */
 export interface DnsRecord {
   name: string;
   target: string;
 }
 
+/** Everything the configuration dialog edits besides the name and the interfaces. */
 export interface NodeConfig {
   runtime: 'container' | 'vm' | 'hardware';
   runner?: RunnerKind;
@@ -102,6 +102,8 @@ export interface NodeConfig {
   /** The DNS server's records: a name and its target, a node interface or an IPv4. */
   dns: readonly DnsRecord[];
   network: NetworkConfig;
+  /** A network node runs a script or a command of its own, which leaves no network rules to set. */
+  ownProgram: boolean;
   hardware: { port: string; mode: 'macvlan' | 'passthrough' };
   inputs: readonly NodeSignal[];
   outputs: readonly NodeSignal[];

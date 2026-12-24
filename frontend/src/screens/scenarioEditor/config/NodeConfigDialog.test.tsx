@@ -1,4 +1,4 @@
-import { create } from '@bufbuild/protobuf';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -7,7 +7,7 @@ import { configFromWire } from '../../../api/nodeConfig';
 import { NodeSchema, NodeTypeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { NodeConfigDialog } from './NodeConfigDialog';
-import { SAMPLE_PROTOCOLS, sampleConfig } from './sampleConfig';
+import { SAMPLE_PROTOCOLS } from './sampleConfig';
 import { SecretField } from './SecretField';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
@@ -43,7 +43,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next.name).toBe('plc-7');
-    expect(next.config.openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
+    expect(configFromWire(next.wire).openplc).toEqual({ program: 'plc/plc1.st', stepMs: null });
   });
 
   it('keeps an interface card open while its name is typed', async () => {
@@ -160,8 +160,8 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await add();
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(next.config.protocols.map((p) => p.protocol)).toEqual(['modbus_tcp', 'modbus_tcp']);
-    expect(new Set(next.config.protocols.map((p) => p.id)).size).toBe(2);
+    expect(configFromWire(next.wire).protocols.map((p) => p.protocol)).toEqual(['modbus_tcp', 'modbus_tcp']);
+    expect(new Set(configFromWire(next.wire).protocols.map((p) => p.id)).size).toBe(2);
   });
 
   it('adds a protocol ready to run, and gives a client the host its server role had not', async () => {
@@ -180,7 +180,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.type(screen.getByRole('textbox', { name: /^Broker host/, hidden: true }), 'broker-1');
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(next.config.protocols[0]).toMatchObject({
+    expect(configFromWire(next.wire).protocols[0]).toMatchObject({
       protocol: 'mqtt',
       role: 'client',
       settings: { host: 'broker-1', port: '1883' },
@@ -194,13 +194,13 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       ...plc,
       name: 'plc-1',
       interfaces: [{ name: 'can0', medium: 'can' as const, edge: 'bottom' as const, bus: 'can-a' }],
-      config: {
-        ...plc.config,
+      wire: create(NodeSchema, {
+        runtime: plc.wire.runtime,
         protocols: [
-          { id: '0', protocol: 'canopen', role: 'master', settings: { bus: 'can-a' }, signals: [] },
-          { id: '1', protocol: 'modbus_tcp', role: 'server', settings: { port: '502' }, signals: [] },
+          { protocol: 'canopen', role: 'master', config: { bus: 'can-a' } },
+          { protocol: 'modbus_tcp', role: 'server', config: { port: '502' } },
         ],
-      },
+      }),
     };
     render(
       <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
@@ -223,7 +223,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     await user.type(port, '1502');
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(next.config.protocols.map((p) => [p.role, p.settings])).toEqual([
+    expect(configFromWire(next.wire).protocols.map((p) => [p.role, p.settings])).toEqual([
       ['master', { bus: 'can-a', target: 'ecu-1' }],
       ['server', { port: '1502' }],
     ]);
@@ -236,7 +236,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const linux = { runtime: Runtime.IMAGE, env: ['LOG=info'], url: 'http://localhost:3000' };
     const descriptor = create(NodeTypeSchema, { id: 'linux', node: linux });
     const wire = create(NodeSchema, { ...linux, type: 'linux', env: ['LOG=debug'], configured: ['env'] });
-    const node = { ...plc, name: 'box', type: 'Linux', wire, descriptor, config: configFromWire(wire) };
+    const node = { ...plc, name: 'box', type: 'Linux', wire, descriptor };
     render(
       <NodeConfigDialog
         node={node}
@@ -261,22 +261,101 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(reset('Environment variables')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof node];
-    expect(next.wire).toMatchObject({ env: ['LOG=info'], configured: [] });
-    expect(next.config.draft.image.env).toEqual(['LOG=info']);
-    expect(next.config.url).toBe('http://localhost:9000');
+    expect(next.wire).toMatchObject({ env: ['LOG=info'], configured: ['url'] });
+    expect(configFromWire(next.wire).draft.image.env).toEqual(['LOG=info']);
+    expect(configFromWire(next.wire).url).toBe('http://localhost:9000');
   });
 
-  it('saves over the node it was opened on when another change is merged in meanwhile', async () => {
+  it('keeps what was saved elsewhere while it was open, writing only its own edits', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const dialog = (node: typeof plc) => (
       <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />
     );
     const { rerender } = render(dialog(plc));
-    rerender(dialog({ ...plc, wire: { ...plc.wire } }));
+    const url = screen.getByRole('textbox', { name: /^Web GUI/, hidden: true });
+    await user.type(url, 'http://localhost:9000');
+    const wire = create(NodeSchema, { ...plc.wire, gateway: '10.10.0.1', configured: ['gateway'] });
+    rerender(dialog({ ...plc, name: 'plc-9', interfaces: [], wire }));
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(next.wire).toBe(plc.wire);
+    expect(next).toMatchObject({ name: 'plc-9', interfaces: [] });
+    expect(next.wire).toMatchObject({
+      url: 'http://localhost:9000',
+      gateway: '10.10.0.1',
+      configured: ['gateway', 'url'],
+    });
+  });
+
+  it('does not save a node whose image was emptied', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const wire = create(NodeSchema, {
+      runtime: Runtime.IMAGE,
+      image: { source: { case: 'ref', value: 'nginx' } },
+    });
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, wire }}
+        taken={new Set()}
+        ctx={CTX}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(tab('Container'));
+    await user.clear(screen.getByDisplayValue('nginx'));
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(onSave).not.toHaveBeenCalled();
+    screen.getByText('Enter an image, such as nginx:1.27.');
+  });
+
+  it('shows the package list of an image, and wants the image that replaces it', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const wire = create(NodeSchema, {
+      runtime: Runtime.IMAGE,
+      image: { source: { case: 'packages', value: { base: 'debian:12', apt: ['nmap'] } } },
+    });
+    render(
+      <NodeConfigDialog
+        node={{ ...plc, wire }}
+        taken={new Set()}
+        ctx={CTX}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(tab('Container'));
+    screen.getByText('debian:12');
+    expect(screen.queryByRole('textbox', { name: 'Dockerfile', hidden: true })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: /^Dockerfile/, hidden: true }));
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(onSave).not.toHaveBeenCalled();
+    screen.getByText('Write the Dockerfile, or load one from a file.');
+  });
+
+  it('offers what the backend takes: AI actor on plain containers, a resolver set by address', async () => {
+    const user = userEvent.setup();
+    const show = (wire: MessageInitShape<typeof NodeSchema>) =>
+      render(
+        <NodeConfigDialog
+          node={{ ...plc, wire: create(NodeSchema, wire) }}
+          taken={new Set()}
+          ctx={CTX}
+          onSave={vi.fn()}
+          onClose={() => undefined}
+        />,
+      );
+    const actor = () => screen.queryByRole('checkbox', { name: /AI actor/, hidden: true });
+    const { unmount } = show({ runtime: Runtime.OPENPLC });
+    expect(actor()).toBeNull();
+    unmount();
+    show({ runtime: Runtime.IMAGE, resolver: '1.1.1.1' });
+    expect(actor()).not.toBeNull();
+    await user.click(tab('Interfaces'));
+    const resolver = screen.getByRole<HTMLSelectElement>('combobox', { name: /^DNS resolver/, hidden: true });
+    expect(resolver.value).toBe('1.1.1.1');
   });
 
   it('moves an interface pin exclusively across all four sides of the node', async () => {
@@ -384,17 +463,18 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
   it('drops the key typed for a removed provider, and leaves the next one its own', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
-    const provider = { model: 'm', baseUrl: 'https://x', exportKey: false, allowHttp: false };
-    const config = {
-      ...sampleConfig(plc),
-      providers: [
-        { ...provider, name: 'first', key: '' },
-        { ...provider, name: 'second', key: '[REDACTED]' },
+    const provider = { model: 'm', baseUrl: 'https://x' };
+    const wire = create(NodeSchema, {
+      runtime: Runtime.IMAGE,
+      actor: true,
+      modelProviders: [
+        { ...provider, name: 'first' },
+        { ...provider, name: 'second', apiKey: '[REDACTED]' },
       ],
-    };
+    });
     render(
       <NodeConfigDialog
-        node={{ ...plc, config }}
+        node={{ ...plc, wire }}
         taken={new Set()}
         ctx={CTX}
         tabs={['actor']}
@@ -407,7 +487,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     expect(screen.getByRole('button', { name: 'Replace API key', hidden: true })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
     const [next] = onSave.mock.calls[0] as [typeof plc];
-    expect(next.config.providers).toEqual([{ ...provider, name: 'second', key: '[REDACTED]' }]);
+    expect(next.wire.modelProviders).toMatchObject([{ ...provider, name: 'second', apiKey: '[REDACTED]' }]);
   });
 
   it('is read only while deployed, its Overview opening with the running node', () => {

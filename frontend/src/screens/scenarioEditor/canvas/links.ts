@@ -1,10 +1,12 @@
 import { MEDIUM } from '../topology/interfaceFacts';
-import { linkKey, type SceneBus, type SceneLink } from '../topology/TopologyScene';
+import { linkKey, type PlacedNode, type SceneBus, type SceneLink } from '../topology/TopologyScene';
 
 export { linkKey };
+import { namesOf, withReferences } from '../../../api/references';
 import type { FlowEnd } from '../drawings/types';
 import type { Conditioning, Medium, SignalGroup, TopologyNodeData } from '../topology/types';
 import type { CanvasModel } from './model';
+import { NAME, NAME_ERROR } from './names';
 
 /** "Ethernet, plc-1 eth1 to sw-1 eth2". */
 export function linkLabel(l: SceneLink, medium: Medium): string {
@@ -50,14 +52,21 @@ export function mapPeers(node: TopologyNodeData, to: (peer: string) => string | 
   };
 }
 
-/** The model without those nodes, their links and the flows drawn from or to them. */
+/** The model without those nodes, their links, the settings that name them and the flows drawn from or to them. */
 export function removeNodes(model: CanvasModel, names: ReadonlySet<string>): CanvasModel {
+  const left = namesOf(model.nodes, new Map([...names].map((n) => [n, undefined])));
   const gone = (e: SceneLink['a'] | FlowEnd) => 'node' in e && names.has(e.node);
   return {
     ...model,
     nodes: model.nodes
       .filter((n) => !names.has(n.node.name))
-      .map((n) => ({ ...n, node: mapPeers(n.node, (p) => (names.has(p) ? undefined : p)) })),
+      .map((n) => ({
+        ...n,
+        node: {
+          ...mapPeers(n.node, (p) => (names.has(p) ? undefined : p)),
+          wire: withReferences(n.node.wire, left),
+        },
+      })),
     links: model.links.filter((l) => !gone(l.a) && !gone(l.b)),
     drawings: model.drawings.filter((d) => d.kind !== 'flow' || (!gone(d.from) && !gone(d.to))),
   };
@@ -109,30 +118,34 @@ export function setBusBitrate(model: CanvasModel, name: string, bitrate: number)
 /** Why a bus cannot take this name; undefined when it can. */
 export function busNameError(model: CanvasModel, current: string, name: string): string | undefined {
   if (name === '') return 'Enter a name.';
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return 'Use lowercase letters, digits and dashes, as in can-a.';
+  if (!NAME.test(name)) return NAME_ERROR;
   if (name !== current && model.buses.some((b) => b.name === name)) return `A bus is already named ${name}.`;
   if (model.nodes.some((n) => n.node.name === name)) return `A node is already named ${name}.`;
   return undefined;
 }
 
-/** The model with that bus renamed, its members' interfaces following. */
+/** The model with that bus renamed, its members' interfaces and settings following. */
 export function renameBus(model: CanvasModel, from: string, to: string): CanvasModel {
   if (from === to) return model;
   return {
     ...model,
     buses: model.buses.map((b) => (b.name === from ? { ...b, name: to } : b)),
-    nodes: model.nodes.map((n) =>
-      n.node.interfaces.some((i) => i.bus === from)
-        ? {
-            ...n,
-            node: {
-              ...n.node,
-              interfaces: n.node.interfaces.map((i) => (i.bus === from ? { ...i, bus: to } : i)),
-            },
-          }
-        : n,
-    ),
+    nodes: model.nodes.map((n) => followBus(n, from, to)),
   };
+}
+
+/** The node with that bus renamed in its interfaces and its settings, or gone when `to` is undefined. */
+function followBus(n: PlacedNode, from: string, to: string | undefined): PlacedNode {
+  if (!n.node.interfaces.some((i) => i.bus === from)) return n;
+  const interfaces = n.node.interfaces.map((i) => {
+    if (i.bus !== from) return i;
+    const next = { ...i };
+    if (to === undefined) delete next.bus;
+    else next.bus = to;
+    return next;
+  });
+  const wire = withReferences(n.node.wire, new Map(), new Map([[from, to]]));
+  return { ...n, node: { ...n.node, interfaces, wire } };
 }
 
 /** The model with a new bus, which must not share a name with a node or another bus. */
@@ -145,21 +158,6 @@ export function removeBus(model: CanvasModel, name: string): CanvasModel {
   return {
     ...model,
     buses: model.buses.filter((b) => b.name !== name),
-    nodes: model.nodes.map((n) =>
-      n.node.interfaces.some((i) => i.bus === name)
-        ? {
-            ...n,
-            node: {
-              ...n.node,
-              interfaces: n.node.interfaces.map((i) => {
-                if (i.bus !== name) return i;
-                const free = { ...i };
-                delete free.bus;
-                return free;
-              }),
-            },
-          }
-        : n,
-    ),
+    nodes: model.nodes.map((n) => followBus(n, name, undefined)),
   };
 }

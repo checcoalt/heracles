@@ -1,3 +1,4 @@
+import { Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { useRef, useState, type RefObject } from 'react';
 import { Button, StatusBadge, colorCategory, type Status } from '../../../components';
 import {
@@ -288,7 +289,7 @@ export function TopologyNode({
       >
         <span className="sc-topo-node__tile">
           <Icon className="sc-topo-node__icon" aria-hidden />
-          {node.config.draft.image.actor && (
+          {node.wire.actor && (
             <span className="sc-topo-node__actor">
               <AssistantIcon className="hs-icon" aria-hidden />
             </span>
@@ -357,7 +358,7 @@ export function TopologyNode({
               }}
             />
           )}
-          {live && node.config.url && (
+          {live && node.wire.url && (
             <Button
               tabIndex={-1}
               label="Open web GUI"
@@ -366,11 +367,11 @@ export function TopologyNode({
               variant="ghost"
               size="sm"
               onClick={() => {
-                window.open(node.config.url, '_blank', 'noopener');
+                window.open(node.wire.url, '_blank', 'noopener');
               }}
             />
           )}
-          {live && node.config.runtime === 'vm' && onSnapshot && (
+          {live && node.wire.runtime === Runtime.VM && onSnapshot && (
             <Button
               tabIndex={-1}
               label="Snapshot"
@@ -383,7 +384,7 @@ export function TopologyNode({
               }}
             />
           )}
-          {live && node.config.runtime === 'vm' && onRestore && (
+          {live && node.wire.runtime === Runtime.VM && onRestore && (
             <Button
               tabIndex={-1}
               label="Restore snapshot"

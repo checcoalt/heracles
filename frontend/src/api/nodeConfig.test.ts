@@ -1,4 +1,4 @@
-import { clone, create } from '@bufbuild/protobuf';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { durationFromMs } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
 import {
@@ -10,13 +10,13 @@ import {
   VmBoot,
   type Node,
 } from './generated/heracles/v1/topology_pb';
-import { applyConfig, configFromWire } from './nodeConfig';
+import type { ImageSpec } from '../features/nodeTypes/types';
+import type { NodeConfig } from '../screens/scenarioEditor/config/configTypes';
+import { configFromWire, configured } from './nodeConfig';
 
 /** Reads a node's configuration and writes it back unchanged. */
 function roundTrip(n: Node): Node {
-  const out = clone(NodeSchema, n);
-  applyConfig(out, configFromWire(n));
-  return out;
+  return configured(n, configFromWire(n));
 }
 
 const NODES: Record<string, Node> = {
@@ -117,7 +117,12 @@ const NODES: Record<string, Node> = {
   }),
 };
 
-describe('configFromWire and applyConfig', () => {
+/** The configuration with these container settings changed. */
+function withImage(cfg: NodeConfig, image: Partial<ImageSpec>): NodeConfig {
+  return { ...cfg, draft: { ...cfg.draft, image: { ...cfg.draft.image, ...image } } };
+}
+
+describe('configFromWire and configured', () => {
   for (const [kind, n] of Object.entries(NODES))
     it(`give back a ${kind} node unchanged`, () => {
       expect(roundTrip(n)).toEqual(n);
@@ -131,8 +136,8 @@ describe('configFromWire and applyConfig', () => {
       egress: { mode: EgressMode.INTERNET },
     });
     const cfg = configFromWire(web);
-    const out = clone(NodeSchema, web);
-    applyConfig(out, { ...cfg, draft: { ...cfg.draft, image: { ...cfg.draft.image, cpu: '1.5' } } });
+    const out = configured(web, withImage(cfg, { cpu: '1.5' }));
+    expect(out.configured).toEqual(['resources']);
     expect(out.resources?.cpu).toBe(1.5);
     expect(out.egress?.mode).toBe(EgressMode.INTERNET);
     expect(out.vm).toBeUndefined();
@@ -157,8 +162,7 @@ describe('configFromWire and applyConfig', () => {
       });
       const cfg = configFromWire(plc);
       const protocols = cfg.protocols.map((p) => ({ ...p, settings: { ...p.settings, port: '1502' } }));
-      applyConfig(plc, { ...cfg, protocols });
-      expect(plc.protocols[0]).toMatchObject({
+      expect(configured(plc, { ...cfg, protocols }).protocols[0]).toMatchObject({
         role,
         config: { port: '1502', host: 'h' },
         signals: { a: 'hr:0' },
@@ -167,9 +171,82 @@ describe('configFromWire and applyConfig', () => {
   );
 
   it('stores a key typed in', () => {
-    const kali = clone(NodeSchema, NODES.container ?? create(NodeSchema));
+    const kali = NODES.container ?? create(NodeSchema);
     const actor = configFromWire(kali);
-    applyConfig(kali, { ...actor, providers: actor.providers.map((p) => ({ ...p, key: 'sk-new' })) });
-    expect(kali.modelProviders[0]?.apiKey).toBe('sk-new');
+    const saved = configured(kali, {
+      ...actor,
+      providers: actor.providers.map((p) => ({ ...p, key: 'sk-new' })),
+    });
+    expect(saved.modelProviders[0]?.apiKey).toBe('sk-new');
+  });
+
+  it('saves the variables, command and limits of a node on a package image, and keeps its user', () => {
+    const kali = create(NodeSchema, {
+      runtime: Runtime.IMAGE,
+      image: { source: { case: 'packages', value: { base: 'debian', apt: ['nmap'] } } },
+      env: ['A=1'],
+      security: { user: 'op' },
+    });
+    const out = configured(
+      kali,
+      withImage(configFromWire(kali), { env: ['A=2'], cmd: ['sleep', '9'], pidsLimit: 64 }),
+    );
+    expect(out).toMatchObject({
+      image: kali.image,
+      env: ['A=2'],
+      cmd: ['sleep', '9'],
+      security: { user: 'op', pidsLimit: 64n },
+      configured: ['cmd', 'env', 'security'],
+    });
+  });
+
+  it('leaves an actor without an egress of its own, whatever it had', () => {
+    for (const mode of [EgressMode.NONE, EgressMode.INTERNET]) {
+      const kali = create(NodeSchema, { runtime: Runtime.IMAGE, egress: { mode } });
+      const out = configured(kali, withImage(configFromWire(kali), { actor: true }));
+      expect(out.egress).toBeUndefined();
+      expect(out.configured).toEqual(['actor', 'egress']);
+    }
+  });
+
+  it('knows the runner of a node with no settings yet, and writes its first', () => {
+    const plc = create(NodeSchema, { runtime: Runtime.OPENPLC });
+    const cfg = configFromWire(plc);
+    expect(cfg.runner).toBe('openplc');
+    const out = configured(plc, { ...cfg, openplc: { program: 'plc.st', stepMs: null } });
+    expect(out.openplc?.program).toBe('plc.st');
+  });
+
+  it('tells a network node with a program of its own from one with rules', () => {
+    const own = (n: MessageInitShape<typeof NodeSchema>) =>
+      configFromWire(create(NodeSchema, { runtime: Runtime.NETWORK, ...n })).ownProgram;
+    expect(own({ script: 'ip link' })).toBe(true);
+    expect(own({ cmd: ['sleep', '9'] })).toBe(true);
+    expect(own({})).toBe(false);
+  });
+
+  it('keeps the located variables that are no signal when the step changes', () => {
+    const plc = create(NodeSchema, {
+      runtime: Runtime.OPENPLC,
+      openplc: { program: 'a.st', io: { L: '%IW0', SP: '%MW0' }, inputs: ['L'] },
+    });
+    const cfg = configFromWire(plc);
+    const out = configured(plc, { ...cfg, openplc: { ...cfg.openplc, stepMs: 50 } });
+    expect(out.openplc).toMatchObject({ io: { L: '%IW0', SP: '%MW0' }, inputs: ['L'] });
+    expect(out.openplc?.step?.nanos).toBe(50_000_000);
+  });
+
+  it('drops the model providers of a node that is no longer an actor', () => {
+    const kali = NODES.container ?? create(NodeSchema);
+    const out = configured(kali, withImage(configFromWire(kali), { actor: false }));
+    expect(out.modelProviders).toEqual([]);
+    expect(out.configured).toEqual(['actor', 'model_providers']);
+  });
+
+  it('drops the initrd of a guest that no longer boots a kernel', () => {
+    const vm = NODES.vm ?? create(NodeSchema);
+    const cfg = configFromWire(vm);
+    const draft = { ...cfg.draft, vm: { ...cfg.draft.vm, boot: 'disk' as const } };
+    expect(configured(vm, { ...cfg, draft }).vm?.initrd).toBe('');
   });
 });

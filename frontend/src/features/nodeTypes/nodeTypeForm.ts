@@ -1,5 +1,6 @@
 import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
 import type { CustomNodeType, ImageSpec, Runtime, VmSpec } from './types';
+import { isIpv4 } from '../../format/ip';
 import { kernelArgsError } from './vmTraits';
 
 /**
@@ -74,9 +75,43 @@ export function toDraft(t: CustomNodeType): Draft {
   };
 }
 
+const clean = (list: readonly string[]) => list.map((s) => s.trim()).filter((s) => s !== '');
+
+/** The container part as it is saved: entries trimmed, empty rows left out. */
+export function trimImage(i: ImageSpec): ImageSpec {
+  // A Dockerfile owns CMD, ENV and USER: nothing else may set them.
+  const owns = i.source === 'dockerfile';
+  return {
+    ...i,
+    ref: i.source === 'ref' ? i.ref.trim() : '',
+    dockerfile: owns ? i.dockerfile : '',
+    ports: clean(i.ports),
+    mounts: clean(i.mounts),
+    allow: i.egress === 'allowlist' && !i.actor ? clean(i.allow) : [],
+    egress: i.actor ? 'none' : i.egress,
+    capAdd: clean(i.capAdd).map((c) => c.toUpperCase()),
+    cpu: i.cpu.trim(),
+    cpuset: i.cpuset.trim(),
+    user: owns ? '' : i.user.trim(),
+    cmd: owns ? [] : clean(i.cmd),
+    env: owns ? [] : clean(i.env),
+  };
+}
+
+/** The virtual machine part as it is saved. */
+export function trimVm(v: VmSpec): VmSpec {
+  const kernel = v.boot === 'kernel';
+  // A kernel boot has no disk bus, and setting one is refused: it keeps the default.
+  return {
+    ...v,
+    kernelArgs: kernel ? v.kernelArgs.trim() : '',
+    diskBus: kernel ? 'virtio' : v.diskBus,
+    cpuModel: v.cpuModel.trim(),
+  };
+}
+
 /** The type a draft saves as: only its runtime's part, entries trimmed, empty rows left out. */
 export function fromDraft(d: Draft, base: Pick<CustomNodeType, 'revision'>): CustomNodeType {
-  const clean = (list: readonly string[]) => list.map((s) => s.trim()).filter((s) => s !== '');
   const common = {
     id: d.id.trim(),
     name: d.name.trim(),
@@ -88,41 +123,7 @@ export function fromDraft(d: Draft, base: Pick<CustomNodeType, 'revision'>): Cus
     resolver: d.resolver.trim(),
     revision: base.revision,
   };
-  if (d.runtime === 'vm') {
-    const v = d.vm;
-    const kernel = v.boot === 'kernel';
-    // A kernel boot has no disk bus, and setting one is refused: it keeps the default.
-    return {
-      ...common,
-      vm: {
-        ...v,
-        kernelArgs: kernel ? v.kernelArgs.trim() : '',
-        diskBus: kernel ? 'virtio' : v.diskBus,
-        cpuModel: v.cpuModel.trim(),
-      },
-    };
-  }
-  const i = d.image;
-  // A Dockerfile owns CMD, ENV and USER: the descriptor must not set them.
-  const owns = i.source !== 'ref';
-  return {
-    ...common,
-    image: {
-      ...i,
-      ref: i.source === 'ref' ? i.ref.trim() : '',
-      dockerfile: i.source === 'dockerfile' ? i.dockerfile : '',
-      ports: clean(i.ports),
-      mounts: clean(i.mounts),
-      allow: i.egress === 'allowlist' && !i.actor ? clean(i.allow) : [],
-      egress: i.actor ? 'none' : i.egress,
-      capAdd: clean(i.capAdd).map((c) => c.toUpperCase()),
-      cpu: i.cpu.trim(),
-      cpuset: i.cpuset.trim(),
-      user: owns ? '' : i.user.trim(),
-      cmd: owns ? [] : clean(i.cmd),
-      env: owns ? [] : clean(i.env),
-    },
-  };
+  return d.runtime === 'vm' ? { ...common, vm: trimVm(d.vm) } : { ...common, image: trimImage(d.image) };
 }
 
 /** The id a name suggests: "Siemens HMI panel" gives "siemens_hmi_panel". */
@@ -138,14 +139,12 @@ export function idFromName(name: string): string {
 // The backend's rule for the id of an authored type.
 const ID_RE = /^[a-z][a-z0-9_-]{0,62}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
-// hostPath (absolute or relative), absolute containerPath, optional mode.
-const MOUNT_RE = /^([^\0:]+):(\/[^\0:]*)(?::(ro|rw))?$/;
-const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
-const NODE_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+// hostPath (absolute or relative), absolute containerPath, optional ":ro".
+const MOUNT_RE = /^([^\0:]+):(\/[^\0:]*)(?::ro)?$/;
 const CPUSET_RE = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
 
 /** Whether `s` is a whole port number in 1-65535. */
-function isPort(s: string | undefined): boolean {
+export function isPort(s: string | undefined): boolean {
   if (s === undefined || !/^\d+$/.test(s)) return false;
   const n = Number(s);
   return n >= 1 && n <= 65535;
@@ -162,19 +161,18 @@ export function portError(spec: string): string | undefined {
   return undefined;
 }
 
-/** Why `mount` is not "hostPath:containerPath[:ro|rw]", or undefined when it is. */
+/** Why `mount` is not "hostPath:containerPath[:ro]", or undefined when it is. */
 export function mountError(mount: string): string | undefined {
-  const m = MOUNT_RE.exec(mount.trim());
-  if (!m) return 'Write the host path, a colon, then an absolute container path, as in data:/srv:ro.';
-  if (!(m[1] ?? '').startsWith('/') && m[3] === 'rw')
-    return 'A path from the scenario is always read-only; remove :rw.';
-  return undefined;
+  return MOUNT_RE.test(mount.trim())
+    ? undefined
+    : 'Write the host path, a colon, then an absolute container path, as in data:/srv:ro.';
 }
 
 /** Why `target` is not a resolver (an IPv4 address or a node name), or undefined when it is. */
 export function resolverError(target: string): string | undefined {
   const t = target.trim();
-  if (t === '' || IPV4_RE.test(t) || NODE_RE.test(t)) return undefined;
+  // A name holds none of these; numbers and dots alone are a mistyped address.
+  if (isIpv4(t) || !/[\s,:]|^[\d.]+$/.test(t)) return undefined;
   return 'Use an IPv4 address, such as 1.1.1.1, or the name of a dns node.';
 }
 
@@ -224,13 +222,15 @@ export function checkDraft(d: Draft, ctx: CheckContext): Record<string, string> 
     if (i.allow.length === 0) e['image.allow'] = 'Add at least one host:port, or choose None.';
     each('image.allow', i.allow, (v) => {
       const at = v.lastIndexOf(':');
-      return at > 0 && isPort(v.slice(at + 1)) ? undefined : 'Write a host, a colon, then a port.';
+      return at > 0 && at === v.indexOf(':') && isPort(v.slice(at + 1))
+        ? undefined
+        : 'Write a host, a colon, then a port.';
     });
   }
   if (i.cpu.trim() && !(Number(i.cpu) > 0)) e['image.cpu'] = 'Use a number above 0, such as 0.5.';
   if (i.cpuset.trim() && !CPUSET_RE.test(i.cpuset.trim()))
     e['image.cpuset'] = 'List cores and ranges, as in 0,2-3.';
-  if (i.source === 'ref') {
+  if (i.source !== 'dockerfile') {
     each('image.env', i.env, (v) => (ENV_RE.test(v.trim()) ? undefined : 'Write KEY=value.'));
     each('image.cmd', i.cmd, () => undefined);
   }

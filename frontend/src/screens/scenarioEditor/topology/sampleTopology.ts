@@ -1,5 +1,7 @@
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { ActivityIcon, CpuIcon, DropletIcon, MonitorIcon, NetworkIcon, WifiIcon } from '../../../icons';
-import { withConfig } from '../config/sampleConfig';
+import { withWire } from '../config/sampleConfig';
 import type { SceneBus, SceneLink, PlacedNode } from './TopologyScene';
 import type { NodeInterface, TopologyNodeData } from './types';
 
@@ -11,7 +13,7 @@ const eth = (name: string, edge: 'top' | 'bottom', more: Partial<NodeInterface> 
 });
 
 /** A switch with four ports below. */
-export const SWITCH: TopologyNodeData = withConfig({
+export const SWITCH: TopologyNodeData = withWire({
   name: 'sw-1',
   type: 'Switch',
   category: 'network',
@@ -20,7 +22,7 @@ export const SWITCH: TopologyNodeData = withConfig({
 });
 
 /** A PLC with two Ethernet ports, a CAN tap and both signal groups. */
-export const PLC: TopologyNodeData = withConfig({
+export const PLC: TopologyNodeData = withWire({
   name: 'plc-1',
   type: 'OpenPLC',
   typeId: 'openplc',
@@ -56,9 +58,7 @@ export const PLC: TopologyNodeData = withConfig({
   },
 });
 
-export const HMI: TopologyNodeData = withConfig<
-  Omit<TopologyNodeData, 'config' | 'wire'> & { runtime: 'vm' }
->({
+export const HMI: TopologyNodeData = withWire<Omit<TopologyNodeData, 'wire'> & { runtime: 'vm' }>({
   name: 'hmi-1',
   type: 'HMI',
   runtime: 'vm',
@@ -67,7 +67,7 @@ export const HMI: TopologyNodeData = withConfig<
   interfaces: [eth('eth1', 'top', { address: '10.10.0.21/24' })],
 });
 
-export const ACCESS_POINT: TopologyNodeData = withConfig({
+export const ACCESS_POINT: TopologyNodeData = withWire({
   name: 'ap-1',
   type: 'Access point',
   category: 'network',
@@ -87,7 +87,7 @@ export const ACCESS_POINT: TopologyNodeData = withConfig({
   ],
 });
 
-export const ECU: TopologyNodeData = withConfig({
+export const ECU: TopologyNodeData = withWire({
   name: 'ecu-1',
   type: 'CAN ECU',
   category: 'control',
@@ -95,7 +95,7 @@ export const ECU: TopologyNodeData = withConfig({
   interfaces: [{ name: 'can0', medium: 'can', edge: 'top', bus: 'can-a' }],
 });
 
-export const STATION: TopologyNodeData = withConfig({
+export const STATION: TopologyNodeData = withWire({
   name: 'flow-3',
   type: 'Wi-Fi sensor',
   category: 'field',
@@ -115,7 +115,7 @@ export const STATION: TopologyNodeData = withConfig({
 });
 
 /** A plant model feeding the PLC's inputs and driven by its outputs. */
-export const PLANT: TopologyNodeData = withConfig({
+export const PLANT: TopologyNodeData = withWire({
   name: 'plant-1',
   type: 'Plant model',
   category: 'field',
@@ -138,7 +138,7 @@ export const PLANT: TopologyNodeData = withConfig({
   },
 });
 
-const agent = withConfig({
+const agent = withWire({
   name: 'kali-agent',
   type: 'Kali attacker',
   category: 'attack',
@@ -148,10 +148,7 @@ const agent = withConfig({
 /** An attacker driven by a model: the actor badge. */
 export const ACTOR: TopologyNodeData = {
   ...agent,
-  config: {
-    ...agent.config,
-    draft: { ...agent.config.draft, image: { ...agent.config.draft.image, actor: true } },
-  },
+  wire: create(NodeSchema, { ...agent.wire, actor: true }),
 };
 
 /** The scene of the mockup, at near zoom (240 by 80 cards). */

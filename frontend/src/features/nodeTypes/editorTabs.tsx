@@ -5,6 +5,7 @@ import {
   Checkbox,
   Combobox,
   EntryList,
+  Facts,
   FieldGroup,
   IconPicker,
   MultiCombobox,
@@ -106,8 +107,7 @@ function entryErrors(p: PanelProps, key: string, n: number): (string | undefined
 const FUNCTIONS = CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) }));
 const NICS = [
   { value: 'e1000', label: 'e1000' },
-  { value: 'virtio-net-pci', label: 'virtio-net-pci' },
-  { value: 'rtl8139', label: 'rtl8139' },
+  { value: 'virtio', label: 'virtio' },
 ];
 
 /** Name, id, icon, function and description. */
@@ -197,12 +197,24 @@ function ImageTab(p: PanelProps) {
         options={[
           { value: 'ref', label: 'Registry image', description: 'Pulled at deploy, such as nginx:1.27' },
           { value: 'dockerfile', label: 'Dockerfile', description: 'Built at deploy' },
+          // A package list is written in the type's file: here it can only be kept or replaced.
+          ...(i.packages
+            ? [{ value: 'packages', label: 'Package list', description: 'Built at deploy, from the type' }]
+            : []),
         ]}
         onChange={(v) => {
           setImage(p, { source: v as ImageSpec['source'] });
         }}
       />
-      {i.source === 'ref' ? (
+      {i.source === 'packages' && i.packages && (
+        <Facts
+          rows={[
+            ['Base image', i.packages.base],
+            ['Packages', i.packages.list.join(', ')],
+          ]}
+        />
+      )}
+      {i.source === 'ref' && (
         <At k="image.ref">
           <TextField
             label="Image"
@@ -219,7 +231,8 @@ function ImageTab(p: PanelProps) {
             }}
           />
         </At>
-      ) : (
+      )}
+      {i.source === 'dockerfile' && (
         <At k="image.dockerfile">
           <Textarea
             label="Dockerfile"
@@ -382,7 +395,7 @@ function Storage(p: PanelProps) {
       list="mounts"
       label="Mounts"
       noun="mount"
-      hint="A relative host path is a file of the scenario, always read-only. Mode is ro or rw; rw when empty."
+      hint="A relative host path is a file of the scenario, always read-only. ro makes a host path read-only too."
       columns={[
         { key: 'host', label: 'Host path', placeholder: 'data', mono: true },
         { key: 'container', label: 'Container path', placeholder: '/srv/data', mono: true },
@@ -482,7 +495,7 @@ function Capabilities({ value, onChange }: { value: readonly string[]; onChange:
 /** Capabilities, read-only root, user and process cap. */
 function Security(p: PanelProps) {
   const i = p.draft.image;
-  const owns = i.source !== 'ref';
+  const owns = i.source === 'dockerfile';
   return (
     <>
       <Checkbox

@@ -34,6 +34,8 @@ import { ProtocolsTab } from './ProtocolsTab';
 import type { ConfigContext, SectionProps } from './sectionProps';
 import { configFromWire, configured } from '../../../api/nodeConfig';
 import { withDefault } from '../../../api/configured';
+import { same } from '../../../api/same';
+import { mergeNode } from '../../../api/topologyMerge';
 import './config.css';
 
 export interface NodeConfigDialogProps {
@@ -75,11 +77,11 @@ export interface LinkChange {
  */
 export function useNodeConfig(props: NodeConfigDialogProps) {
   const { taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
-  // The node as it was opened: a change merged in meanwhile must not mix with this draft.
+  // The node as it was opened: a change saved elsewhere meanwhile joins this draft on Save only.
   const [opened] = useState(props.node);
-  // The same node, with the fields reset to their defaults since: what Save starts from.
+  // The same node, with the fields reset to their defaults since: what the draft is read from.
   const [node, setNode] = useState(opened);
-  const initialCfg = opened.config;
+  const initialCfg = configFromWire(node.wire);
   const [name, setName] = useState(node.name);
   const [interfaces, setInterfaces] = useState<readonly NodeInterface[]>(node.interfaces);
   const [cfg, setCfg] = useState<NodeConfig>(initialCfg);
@@ -105,14 +107,16 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   const [tab, setTab] = useState<TabId>(fromProblem ?? tabs[0] ?? 'overview');
   const current = tabs.includes(tab) ? tab : (tabs[0] ?? 'overview');
 
-  // Only the draft fields this node shows are checked. Its image comes from its library type, so
-  // the node's own image is an optional override and never required.
+  // Only the draft fields this node shows are checked; its image, once it was changed.
+  const imageEdited = (['source', 'ref', 'dockerfile'] as const).some(
+    (k) => cfg.draft.image[k] !== initialCfg.draft.image[k],
+  );
   const shown = (k: string) =>
     cfg.runtime === 'vm'
       ? k.startsWith('vm.')
       : cfg.runtime === 'container' &&
         k.startsWith('image.') &&
-        !/^image\.(ref|dockerfile|source|packages)/.test(k);
+        (imageEdited || !/^image\.(ref|dockerfile)$/.test(k));
   const draftErrors = Object.fromEntries(
     Object.entries(checkDraft(cfg.draft, { isNew: false, taken: new Set() })).filter(([k]) => shown(k)),
   );
@@ -156,7 +160,17 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
       focusFirstError();
       return;
     }
-    onSave({ ...node, name, interfaces, config: cfg }, changedLinks);
+    // Only what this draft changed is written, over the node as it is now.
+    const now = props.node;
+    onSave(
+      {
+        ...now,
+        name: name === opened.name ? now.name : name,
+        interfaces: same(interfaces, opened.interfaces) ? now.interfaces : interfaces,
+        wire: mergeNode(opened.wire, configured(node.wire, cfg), now.wire),
+      },
+      changedLinks,
+    );
     onClose();
   };
 
@@ -164,7 +178,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   const resetField = (field: string) => {
     if (!node.descriptor) return;
     const wire = withDefault(node.wire, node.descriptor, field);
-    setNode({ ...node, wire, config: configFromWire(wire) });
+    setNode({ ...node, wire });
     setCfg(configFromWire(withDefault(configured(node.wire, cfg), node.descriptor, field)));
   };
 
@@ -266,10 +280,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
                 {name} runs the {tabLabel(cfg.runner)} runner image; what follows is added to it.
               </p>
             ) : (
-              <>
-                <p className="sc-cfg-hint">Empty keeps the image of the {node.type} type.</p>
-                {panelOf('image', panel)}
-              </>
+              panelOf('image', panel)
             )}
             {panelOf('execution', panel)}
             <PartsTable
@@ -351,34 +362,37 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
                 setCfg((c) => ({ ...c, securityOpt }));
               }}
             />
-            <FieldGroup legend="Egress">
-              <RadioGroup
-                inline
-                legend="Reaches outside the simulation"
-                options={[
-                  { value: 'none', label: 'None' },
-                  { value: 'internet', label: 'Internet' },
-                  { value: 'allowlist', label: 'Allow list' },
-                ]}
-                value={img.egress}
-                onChange={(v) => {
-                  setImage({ egress: v === 'internet' || v === 'allowlist' ? v : 'none' });
-                }}
-              />
-              {img.egress === 'allowlist' && (
-                <EntryList
-                  label="Allowed destinations"
-                  noun="destination"
-                  mono
-                  placeholder="e.g. pypi.org:443"
-                  hint="A host or a subnet, then its port."
-                  values={img.allow}
-                  onChange={(allow) => {
-                    setImage({ allow });
+            {/* A proxy's and an actor's are set at deploy, from what they reach. */}
+            {cfg.runner !== 'proxy' && !img.actor && (
+              <FieldGroup legend="Egress">
+                <RadioGroup
+                  inline
+                  legend="Reaches outside the simulation"
+                  options={[
+                    { value: 'none', label: 'None' },
+                    { value: 'internet', label: 'Internet' },
+                    { value: 'allowlist', label: 'Allow list' },
+                  ]}
+                  value={img.egress}
+                  onChange={(v) => {
+                    setImage({ egress: v === 'internet' || v === 'allowlist' ? v : 'none' });
                   }}
                 />
-              )}
-            </FieldGroup>
+                {img.egress === 'allowlist' && (
+                  <EntryList
+                    label="Allowed destinations"
+                    noun="destination"
+                    mono
+                    placeholder="e.g. pypi.org:443"
+                    hint="A host or a subnet, then its port."
+                    values={img.allow}
+                    onChange={(allow) => {
+                      setImage({ allow });
+                    }}
+                  />
+                )}
+              </FieldGroup>
+            )}
           </div>
         );
     }

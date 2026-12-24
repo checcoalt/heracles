@@ -15,7 +15,10 @@ export type {
   RoutingProtocol,
   RunnerKind,
 } from './configTypes';
-import { parseCidr } from '../canvas/ipv4';
+import { isCidr, isIp } from '../../../format/ip';
+import { isPort } from '../../../features/nodeTypes/nodeTypeForm';
+import { holds, parseCidr } from '../canvas/ipv4';
+import { NAME, NAME_ERROR } from '../canvas/names';
 import type { NodeInterface } from '../topology/types';
 
 export const EMPTY_NETWORK: NetworkConfig = {
@@ -94,7 +97,7 @@ export function tabsFor(cfg: NodeConfig): TabId[] {
   if (cfg.runtime === 'vm') return [...tabs, 'vm'];
   if (cfg.runtime === 'hardware') return [...tabs, 'hardware'];
   tabs.push('container', 'security');
-  if (cfg.runner) tabs.push(cfg.runner);
+  if (cfg.runner && !(cfg.runner === 'network' && cfg.ownProgram)) tabs.push(cfg.runner);
   if (cfg.runner === 'openplc' || cfg.runner === 'plant' || cfg.runner === 'controller')
     tabs.push('signals', 'protocols');
   if (cfg.draft.image.actor) tabs.push('actor');
@@ -107,13 +110,20 @@ export function tabOfKey(key: string): TabId {
   if (/^image\.(readonlyRootfs|capAdd|user|pidsLimit|egress|allow|actor)/.test(key)) return 'security';
   if (key.startsWith('image.') || key.startsWith('seed')) return 'container';
   if (key.startsWith('iface.') || key === 'gateway' || key === 'resolver') return 'interfaces';
+  if (key.startsWith('proxy.')) return 'proxy';
+  if (key.startsWith('dns.')) return 'dns';
   if (key.startsWith('provider')) return 'actor';
   if (key.startsWith('protocol')) return 'protocols';
   if (key.startsWith('signal')) return 'signals';
   return 'overview';
 }
 
-const NAME = /^[a-z0-9][a-z0-9-]*$/;
+/** An interface name the kernel takes. */
+const IFACE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$/;
+/** The names Heracles gives the interfaces it adds to a node. */
+const RESERVED = /^(htx-|vrrp[46]-|(vmbr|vmtap)\d+$)/;
+/** A unicast MAC: the first byte is even. */
+const MAC = /^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$/i;
 
 /** The problems of a draft, keyed by field; `taken` holds the other nodes' names, `library` the protocols. */
 export function checkNode(
@@ -125,23 +135,39 @@ export function checkNode(
 ): Record<string, string> {
   const e = protocolErrors(cfg.protocols, library);
   if (name === '') e.name = 'Enter a name.';
-  else if (!NAME.test(name)) e.name = 'Use lowercase letters, digits and dashes, as in plc-1.';
+  else if (!NAME.test(name)) e.name = NAME_ERROR;
   else if (taken.has(name)) e.name = `A node is already named ${name}.`;
   if (cfg.url && !/^https?:\/\/\S+$/.test(cfg.url)) e.url = 'Use an http or https address.';
   const names = new Set<string>();
   interfaces.forEach((i, n) => {
-    if (!/^[a-z][a-z0-9]*$/.test(i.name))
-      e[`iface.${String(n)}.name`] = 'Use letters and digits, as in eth1.';
+    if (!IFACE.test(i.name))
+      e[`iface.${String(n)}.name`] = 'Use at most 15 letters, digits, -, _ and dots, as in eth1.';
+    else if (RESERVED.test(i.name)) e[`iface.${String(n)}.name`] = 'Heracles uses this name; choose another.';
     else if (names.has(i.name)) e[`iface.${String(n)}.name`] = `Another interface is named ${i.name}.`;
     names.add(i.name);
-    if (i.address && !parseCidr(i.address))
-      e[`iface.${String(n)}.address`] = 'Use an IPv4 address with its prefix, as in 10.10.0.11/24.';
+    if (i.address && !isCidr(i.address))
+      e[`iface.${String(n)}.address`] = 'Use an IP address with its prefix, as in 10.10.0.11/24.';
+    if (i.mac && !MAC.test(i.mac))
+      e[`iface.${String(n)}.mac`] = 'Use a unicast MAC address, as in 02:42:0a:0a:00:0b.';
     if (i.medium === 'wifi')
       for (const [field, message] of Object.entries(radioErrors(i)))
         e[`iface.${String(n)}.${field}`] = message;
   });
-  if (cfg.gateway && !/^(\d{1,3}\.){3}\d{1,3}$/.test(cfg.gateway))
-    e.gateway = 'Use an IPv4 address, as in 10.10.0.1.';
+  if (cfg.gateway && !isIp(cfg.gateway)) e.gateway = 'Use an IP address, as in 10.10.0.1.';
+  else if (cfg.gateway && cfg.runner === 'proxy') e.gateway = 'A proxy takes no gateway: clear it.';
+  else if (parseCidr(`${cfg.gateway}/32`) && !interfaces.some((i) => holds(i.address ?? '', cfg.gateway)))
+    e.gateway = 'Use an address in the subnet of one of its interfaces.';
+  if (cfg.runner === 'proxy') {
+    if (!cfg.proxy.upstream) e['proxy.upstream'] = 'Enter the host it reaches.';
+    if (cfg.proxy.ports.length === 0) e['proxy.ports'] = 'Add at least one port.';
+    cfg.proxy.ports.forEach((port, n) => {
+      if (!isPort(port)) e[`proxy.ports.${String(n)}`] = 'Enter a port, from 1 to 65535.';
+    });
+  }
+  if (cfg.runner === 'dns')
+    cfg.dns.forEach((r, n) => {
+      if (r.name && !r.target) e[`dns.${String(n)}.target`] = 'Enter what the name resolves to.';
+    });
   cfg.providers.forEach((p, n) => {
     if (p.baseUrl && !p.baseUrl.startsWith('https://') && !(p.allowHttp && p.baseUrl.startsWith('http://')))
       e[`provider.${String(n)}.baseUrl`] = 'Use https, or allow plain http for this provider.';
@@ -186,7 +212,7 @@ export function summaryRows(
     rows.push({ tab: 'proxy', text: `${cfg.proxy.upstream} on ${cfg.proxy.ports.join(', ') || 'no port'}` });
   if (cfg.runner === 'dns' && cfg.dns.length > 0)
     rows.push({ tab: 'dns', text: `${String(cfg.dns.length)} records` });
-  if (cfg.runner === 'network') {
+  if (cfg.runner === 'network' && !cfg.ownProgram) {
     const n = cfg.network;
     const on = [
       n.router ? 'router' : 'switch',

@@ -1,6 +1,5 @@
 import type { IconComponent } from '../../../icons';
 import type { Node, NodeType } from '../../../api/generated/heracles/v1/topology_pb';
-import type { NodeConfig } from '../config/configTypes';
 
 /** The medium an interface carries; its pin and links take the medium's color. */
 export type Medium = 'ethernet' | 'wifi' | 'can';
@@ -81,15 +80,13 @@ export interface TopologyNodeData {
   interfaces: readonly NodeInterface[];
   inputs?: SignalGroup;
   outputs?: SignalGroup;
-  /** What the configuration dialog edits. */
-  config: NodeConfig;
   /** The library type id ("openplc"); `type` is its display name. */
   typeId?: string;
   /** The node's id on the backend: it stays when the node is renamed. */
   id?: string;
   /**
-   * The backend's node this one was read, added or copied from. `config` is read from it, and a
-   * save writes `config` onto it, so what the editor does not show is kept.
+   * The backend's node: every setting but the name, the id and the interfaces, which are the
+   * canvas's and replace its own on a save.
    */
   wire: Node;
   /** The scenario's descriptor of its type, which gives what `wire` does not configure. */
@@ -124,9 +121,7 @@ export interface LibraryType {
   /** What the node is made from: its image, its build, or its disk image. */
   source?: { label: 'Image' | 'Build' | 'Disk image'; value: string };
   interfaces?: readonly LibraryInterface[];
-  /** The settings a node added from the type starts with. */
-  config: NodeConfig;
-  /** The backend's type, whose node `config` is read from. */
+  /** The backend's type, whose node a node added from it starts as. */
   descriptor: NodeType;
 }
 

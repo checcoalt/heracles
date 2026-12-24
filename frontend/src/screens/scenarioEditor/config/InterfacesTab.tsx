@@ -135,11 +135,15 @@ export function InterfacesTab(p: SectionProps) {
                 mono
                 optional
                 placeholder="e.g. 02:42:0a:0a:00:0b"
-                hint="Empty: from the address."
+                hint="Empty: from the node's name."
                 value={i.mac ?? ''}
                 onChange={(e) => {
                   update(n, { mac: e.target.value.trim() });
                 }}
+                onBlur={() => {
+                  p.blur(`${key}.mac`);
+                }}
+                error={p.errorOf(`${key}.mac`)}
               />
             )}
             {i.medium === 'can' && (
@@ -273,8 +277,9 @@ export function InterfacesTab(p: SectionProps) {
             title: i.name || 'New interface',
             tag: MEDIUM_LABEL[i.medium],
             aside: summary(i, farEnd(i)),
-            errors: ['name', 'address', ...RADIO_FIELDS].filter((f) => p.errorOf(`iface.${String(n)}.${f}`))
-              .length,
+            errors: ['name', 'address', 'mac', ...RADIO_FIELDS].filter((f) =>
+              p.errorOf(`iface.${String(n)}.${f}`),
+            ).length,
             children: card(i, n),
           }))}
         />
@@ -343,7 +348,14 @@ export function InterfacesTab(p: SectionProps) {
             optional
             value={p.cfg.resolver}
             hint="A dns node of the scenario, or none."
-            options={[{ value: '', label: 'None' }, ...p.ctx.dnsNodes.map((d) => ({ value: d, label: d }))]}
+            options={[
+              { value: '', label: 'None' },
+              // An address, or a node's interface, set outside this form stays a choice.
+              ...[...new Set([...p.ctx.dnsNodes, ...(p.cfg.resolver ? [p.cfg.resolver] : [])])].map((d) => ({
+                value: d,
+                label: d,
+              })),
+            ]}
             onChange={(e) => {
               p.set({ resolver: e.target.value });
             }}

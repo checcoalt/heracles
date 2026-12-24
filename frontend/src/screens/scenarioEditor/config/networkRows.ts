@@ -5,8 +5,8 @@ import type { EntryTableColumn } from '../../../components';
  * reads and writes.
  */
 
-/** A table column; `iface` makes it a select of the node's interfaces, "any" adding an Any option. */
-export type RuleColumn = EntryTableColumn & { iface?: true | 'any' };
+/** A table column; `iface` makes it a select of the node's interfaces. */
+export type RuleColumn = EntryTableColumn & { iface?: true };
 
 const YES_NO = [
   { value: '', label: 'No' },
@@ -36,8 +36,8 @@ export const MIRRORS: readonly RuleColumn[] = [
     label: 'Traffic',
     options: [
       { value: 'both', label: 'Both ways' },
-      { value: 'in', label: 'In' },
-      { value: 'out', label: 'Out' },
+      { value: 'ingress', label: 'In' },
+      { value: 'egress', label: 'Out' },
     ],
   },
 ];
@@ -94,10 +94,10 @@ export const PORT_FORWARDS: readonly RuleColumn[] = [
   { key: 'destPort', label: 'To port', placeholder: '80', mono: true },
 ];
 
-/** Forwarded traffic the firewall allows; an empty cell matches anything. */
+/** Forwarded traffic the firewall allows; an empty source, destination or port matches anything. */
 export const ALLOW_RULES: readonly RuleColumn[] = [
-  { key: 'in', label: 'In', iface: 'any', mono: true },
-  { key: 'out', label: 'Out', iface: 'any', mono: true },
+  { key: 'in', label: 'In', iface: true, mono: true },
+  { key: 'out', label: 'Out', iface: true, mono: true },
   {
     key: 'protocol',
     label: 'Protocol',
@@ -129,10 +129,7 @@ export function withInterfaces(
     iface
       ? {
           ...c,
-          options: [
-            ...(iface === 'any' ? [{ value: '', label: 'Any' }] : []),
-            ...ifaces.map((n) => ({ value: n, label: n })),
-          ],
+          options: [...ifaces.map((n) => ({ value: n, label: n }))],
         }
       : c,
   );

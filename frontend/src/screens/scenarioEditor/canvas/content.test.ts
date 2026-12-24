@@ -1,8 +1,10 @@
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { describe, expect, it } from 'vitest';
 import { CpuIcon } from '../../../icons';
 import type { Drawing } from '../drawings/types';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
-import { withConfig } from '../config/sampleConfig';
+import { withWire } from '../config/sampleConfig';
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import { busTaps } from '../topology/wiring';
 import { copy, freeName, paste, pasteMessage } from './clipboard';
@@ -13,7 +15,7 @@ import type { CanvasModel } from './model';
 import { saveNodeData } from './rename';
 
 const plc = (name: string, address: string): TopologyNodeData =>
-  withConfig({
+  withWire({
     name,
     type: 'OpenPLC',
     category: 'control',
@@ -139,9 +141,9 @@ describe('linking', () => {
         },
       ],
     });
-  const onRuntime = (n: PlacedNode, runtime: 'vm' | 'hardware'): PlacedNode => ({
+  const onRuntime = (n: PlacedNode, runtime: Runtime): PlacedNode => ({
     ...n,
-    node: { ...n.node, config: { ...n.node.config, runtime } },
+    node: { ...n.node, wire: create(NodeSchema, { runtime }) },
   });
   const wire = (a: string, b: string, iface = 'eth1'): SceneLink => ({
     a: { node: a, iface },
@@ -169,8 +171,8 @@ describe('linking', () => {
       interfaces: [{ name: 'eth1', medium: 'ethernet', edge: 'top' }],
     });
     expect(targetNote(target(plc1, 'eth2', full, cabled))).toBe('new eth2');
-    expect(targetNote(target(plc1, 'eth2', onRuntime(full, 'hardware'), cabled))).toBe('no free port');
-    expect(targetNote(target(radio('ap-1', {}), 'wlan0', onRuntime(hmi, 'vm')))).toBe('no Wi-Fi');
+    expect(targetNote(target(plc1, 'eth2', onRuntime(full, Runtime.HARDWARE), cabled))).toBe('no free port');
+    expect(targetNote(target(radio('ap-1', {}), 'wlan0', onRuntime(hmi, Runtime.VM)))).toBe('no Wi-Fi');
     expect(targetNote(target(hmi, 'eth1', hmi))).toBe('the same node');
   });
 

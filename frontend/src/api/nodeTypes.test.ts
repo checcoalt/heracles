@@ -85,4 +85,13 @@ describe('nodeToWire and typeFromWire', () => {
     expect(node.protocols).toHaveLength(1);
     expect(node.security?.usernsMode).toBe('host');
   });
+
+  it('keep the runtime of a type the form shows as a container, and set only what was edited', () => {
+    const type = create(NodeTypeSchema, { id: 'px', node: { runtime: Runtime.PROXY } });
+    const saved = nodeToWire(typeFromWire(type), type.node);
+    expect(saved.runtime).toBe(Runtime.PROXY);
+    // A proxy with an egress is refused.
+    expect(saved.egress).toBeUndefined();
+    expect(saved.security).toBeUndefined();
+  });
 });

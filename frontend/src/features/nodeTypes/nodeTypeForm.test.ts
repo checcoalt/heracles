@@ -33,15 +33,28 @@ describe('field checks', () => {
     expect(portError('0:80')).toMatch(/host port/);
   });
   it('mounts: absolute container path; a scenario path is read-only', () => {
-    expect(mountError('/srv:/data:rw')).toBeUndefined();
+    expect(mountError('/srv:/data:ro')).toBeUndefined();
     expect(mountError('data:/data')).toBeUndefined();
-    expect(mountError('data:/data:rw')).toMatch(/read-only/);
+    expect(mountError('/srv:/data:rw')).toMatch(/:ro/);
     expect(mountError('data:relative')).toMatch(/absolute/);
+  });
+  it('allowed destinations: a host or an IPv4 subnet, then one port', () => {
+    const allow = (dest: string) => {
+      const d = newDraft('image');
+      const image = { ...d.image, egress: 'allowlist' as const, allow: [dest] };
+      return checkDraft({ ...d, image }, ctx)['image.allow.0'];
+    };
+    expect(allow('pypi.org:443')).toBeUndefined();
+    expect(allow('10.0.0.0/8:502')).toBeUndefined();
+    expect(allow('fd00::1:443')).toMatch(/host/);
+    expect(allow('pypi.org')).toMatch(/host/);
   });
   it('resolver: empty, an IPv4 address or a node name', () => {
     expect(resolverError('')).toBeUndefined();
     expect(resolverError('1.1.1.1')).toBeUndefined();
     expect(resolverError('dns-1')).toBeUndefined();
+    expect(resolverError('DNS_1.eth1')).toBeUndefined();
+    expect(resolverError('fd00::1')).toMatch(/IPv4/);
     expect(resolverError('999.1.1.1')).toMatch(/IPv4/);
     expect(resolverError('a b')).toMatch(/IPv4/);
   });

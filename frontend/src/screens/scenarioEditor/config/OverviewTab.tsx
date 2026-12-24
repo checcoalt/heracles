@@ -120,7 +120,7 @@ export function OverviewTab(p: SectionProps) {
           </fieldset>
         </FieldGroup>
       </FieldGroup>
-      {p.cfg.runtime === 'container' && (
+      {p.cfg.runtime === 'container' && !p.cfg.runner && (
         <fieldset disabled={p.readOnly} className="sc-cfg-tab">
           <Checkbox
             label="This node is an AI actor"

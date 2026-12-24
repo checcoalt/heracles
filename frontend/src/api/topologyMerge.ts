@@ -19,6 +19,7 @@ import {
   type Topology,
 } from './generated/heracles/v1/topology_pb';
 import { mergeConfigured } from './configured';
+import { mapReferences } from './references';
 import { same } from './same';
 
 /*
@@ -28,7 +29,7 @@ import { same } from './same';
  * on one side only is kept; a field changed on both sides takes mine, since this client saves last;
  * an element deleted on one side and changed on the other is kept, so no edit is lost to a delete.
  *
- * Names are what links, buses, the layout and drawing anchors reference, and a node can be renamed
+ * Names are what links, buses, the layout, drawing anchors and some settings of a node reference, and a node can be renamed
  * on either side. So each version is first rewritten with node ids in place of names, merged, and
  * written back with the merged nodes' names.
  */
@@ -61,6 +62,11 @@ function mergeOne(schema: DescMessage, b?: Message, m?: Message, t?: Message): M
   if (same(m, b)) return t;
   if (same(t, b)) return m;
   return mergeFields(schema, b, m, t);
+}
+
+/** One node merged from its version both sides started from, with every change of either. */
+export function mergeNode(base: Node, mine: Node, theirs: Node): Node {
+  return mergeOne(NodeSchema, base, mine, theirs) as Node;
 }
 
 /** Merges one node's layout, combining per-interface pin placements by interface name. */
@@ -140,7 +146,7 @@ function normalize(t: Topology): Normal {
     }),
   );
   return {
-    nodes: new Map(t.nodes.map((n) => [nodeId(n), n])),
+    nodes: new Map(t.nodes.map((n) => [nodeId(n), mapReferences(n, ids)])),
     links: new Map(links.map((l) => [linkKey(l), l])),
     layout: new Map(Object.entries(t.layout).map(([name, l]) => [id(name), l])),
     buses: new Map(t.buses.map((b) => [b.name, create(BusSchema, { ...b, members: b.members.map(id) })])),
@@ -160,6 +166,7 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
   const t = normalize(theirs);
   const nodes = mergeKeyed(NodeSchema, b.nodes, m.nodes, t.nodes);
   const name = (id: string) => nodes.get(id)?.name;
+  const names = new Map([b, m, t].flatMap((v) => [...v.nodes.keys()].map((id) => [id, name(id)] as const)));
   const present = (id: string) => nodes.has(id);
 
   // References to a node that is gone go with it; the rest take the node's merged name.
@@ -200,7 +207,7 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
 
   return create(TopologySchema, {
     types,
-    nodes: [...nodes.values()],
+    nodes: [...nodes.values()].map((n) => mapReferences(n, names)),
     links,
     signals,
     layout,

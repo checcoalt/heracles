@@ -1,5 +1,6 @@
 import type { CanvasModel } from '../canvas/model';
 import { roleOf } from '../topology/radio';
+import { Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import type { ConfigContext } from './sectionProps';
 
@@ -22,9 +23,7 @@ export function configContext(
         .map((n) => n.node.name),
     })),
     files,
-    dnsNodes: model.nodes
-      .filter((n) => n.node.config.runner === 'dns' || n.node.type.toLowerCase() === 'dns')
-      .map((n) => n.node.name),
+    dnsNodes: model.nodes.filter((n) => n.node.wire.runtime === Runtime.DNS).map((n) => n.node.name),
     protocols,
   };
 }

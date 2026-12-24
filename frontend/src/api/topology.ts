@@ -31,7 +31,6 @@ import {
 } from './generated/heracles/v1/management_pb';
 import { type NodeType } from './generated/heracles/v1/topology_pb';
 import { scenariosApi } from './scenarios';
-import { applyConfig, configFromWire } from './nodeConfig';
 import { ROLES, radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
 import { mergeTopology, nodeId } from './topologyMerge';
@@ -111,7 +110,6 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
             }
           : { name: i.name, medium: 'ethernet' as const },
       ),
-      config: configFromWire(n),
       descriptor: t,
     };
   });
@@ -400,7 +398,6 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
       interfaces: [...wired, ...can],
       id: nodeId(n),
       wire: n,
-      config: configFromWire(n),
     };
     // A node saved without a position goes on a grid, in the order the topology lists it.
     return { node, x: layout?.x ?? 80 + (index % 6) * 240, y: layout?.y ?? 80 + Math.floor(index / 6) * 200 };
@@ -449,8 +446,6 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
 export function modelToWire(model: CanvasModel, base: Topology): Topology {
   const nodes = model.nodes.map((p) => {
     const node = clone(NodeSchema, p.node.wire);
-    // The dialog's settings first: the interfaces below are the canvas's own.
-    applyConfig(node, p.node.config);
     node.name = p.node.name;
     // A copy has an id of its own; an unset one reads as the name on the backend.
     node.id = p.node.id ?? '';

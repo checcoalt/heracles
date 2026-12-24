@@ -1,7 +1,7 @@
-import { clone, create, equals } from '@bufbuild/protobuf';
+import { clone, create } from '@bufbuild/protobuf';
 import type { Duration } from '@bufbuild/protobuf/wkt';
 import { durationOf, msOf } from './duration';
-import { fromDraft, toDraft } from '../features/nodeTypes/nodeTypeForm';
+import { newDraft } from '../features/nodeTypes/nodeTypeForm';
 import type { NodeConfig, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
 import {
   ContainerSecuritySchema,
@@ -11,7 +11,6 @@ import {
   HardwareSpecSchema,
   ModelProviderSchema,
   NodeSchema,
-  NodeTypeSchema,
   OpenPlcSourceSchema,
   PlantSchema,
   ProtocolBindingSchema,
@@ -22,13 +21,13 @@ import {
 } from './generated/heracles/v1/topology_pb';
 import { configuredFields } from './configured';
 import { networkFromWire, networkToWire } from './networkConfig';
-import { nodeToWire, typeFromWire } from './nodeTypes';
+import { imageFromWire, vmFromWire, writeImage, writeVm } from './nodeTypes';
+import { same } from './same';
 
 /*
  * A node's configuration, as the configuration dialog edits it, from and to the backend's node.
  * The dialog shows some settings in a simpler form than the backend keeps (a step as
- * milliseconds); writing back starts from the node as it
- * was, so what the dialog does not show is kept.
+ * milliseconds); writing back starts from the node as it was, so what the dialog does not show is kept.
  */
 
 /** Milliseconds of a step, or null when the node takes the default. */
@@ -36,26 +35,25 @@ function stepOf(d: Duration | undefined): number | null {
   return d ? msOf(d) : null;
 }
 
-/** A step to write: unset for the default. */
-function stepTo(ms: number | null): Duration | undefined {
-  return ms === null ? undefined : durationOf(ms);
+/** Sets a runner's step, unset for the default. */
+function setStep(runner: { step?: Duration | undefined }, ms: number | null): void {
+  if (ms === null) delete runner.step;
+  else runner.step = durationOf(ms);
 }
 
-/** The runner a node's settings make it: the one whose part it carries. */
-export function runnerOfNode(n: Node): RunnerKind | undefined {
-  if (n.openplc) return 'openplc';
-  if (n.plant) return 'plant';
-  if (n.controller) return 'controller';
-  if (n.proxy) return 'proxy';
-  if (n.dns) return 'dns';
-  if (n.networkDevice || n.runtime === Runtime.NETWORK) return 'network';
-  return undefined;
-}
+const RUNNERS: Partial<Record<Runtime, RunnerKind>> = {
+  [Runtime.OPENPLC]: 'openplc',
+  [Runtime.PLANT]: 'plant',
+  [Runtime.CONTROLLER]: 'controller',
+  [Runtime.PROXY]: 'proxy',
+  [Runtime.DNS]: 'dns',
+  [Runtime.NETWORK]: 'network',
+};
 
 /** A node's configuration as the dialog edits it. */
 export function configFromWire(n: Node): NodeConfig {
   const runtime = n.runtime === Runtime.VM ? 'vm' : n.runtime === Runtime.HARDWARE ? 'hardware' : 'container';
-  const runner = runtime === 'container' ? runnerOfNode(n) : undefined;
+  const runner = RUNNERS[n.runtime];
   const sec = n.security;
   const plant = n.plant?.source;
   const io = n.openplc?.io ?? {};
@@ -78,7 +76,7 @@ export function configFromWire(n: Node): NodeConfig {
     url: n.url,
     gateway: n.gateway,
     resolver: n.resolver,
-    draft: toDraft(typeFromWire(create(NodeTypeSchema, { id: n.name, node: n }))),
+    draft: { ...newDraft(runtime === 'vm' ? 'vm' : 'image'), image: imageFromWire(n), vm: vmFromWire(n) },
     seedFiles: n.seedFiles.map((f) => `${f.src} ${f.dst}`),
     usernsMode: sec?.usernsMode ?? '',
     allowNewPrivileges: sec?.allowNewPrivileges ?? false,
@@ -92,7 +90,8 @@ export function configFromWire(n: Node): NodeConfig {
     controller: { script: n.controller?.script ?? '', stepMs: stepOf(n.controller?.step) },
     proxy: { upstream: n.proxy?.upstream ?? '', ports: (n.proxy?.ports ?? []).map(String) },
     dns: Object.entries(n.dns?.records ?? {}).map(([name, target]) => ({ name, target })),
-    network: networkFromWire(n.networkDevice, n.runtime === Runtime.NETWORK || runner === 'network'),
+    network: networkFromWire(n.networkDevice, runner === 'network'),
+    ownProgram: n.script !== '' || (n.cmd.length > 0 && !n.networkDevice),
     hardware: {
       port: n.hardware?.port ?? '',
       mode: n.hardware?.mode === HardwareMode.PASSTHROUGH ? 'passthrough' : 'macvlan',
@@ -116,26 +115,6 @@ export function configFromWire(n: Node): NodeConfig {
   };
 }
 
-/** The node fields the container and VM part of the dialog edits. */
-const DRAFT_FIELDS = [
-  'image',
-  'vm',
-  'publishedPorts',
-  'binds',
-  'actor',
-  'cmd',
-  'env',
-  'egress',
-  'resources',
-  'security',
-] as const;
-type DraftField = (typeof DRAFT_FIELDS)[number];
-
-/** A node holding only field `k` of `n`, so two nodes can be compared on that field alone. */
-function pick(n: Node, k: DraftField): Node {
-  return create(NodeSchema, { [k]: n[k] });
-}
-
 /** `node` with a configuration written on it, and the fields that makes its own marked configured. */
 export function configured(node: Node, cfg: NodeConfig): Node {
   const out = clone(NodeSchema, node);
@@ -144,32 +123,23 @@ export function configured(node: Node, cfg: NodeConfig): Node {
   return out;
 }
 
-/**
- * Writes a configuration onto `node`, the node as it was: what the dialog shows is replaced and what
- * it does not show is kept.
- */
-export function applyConfig(node: Node, cfg: NodeConfig): void {
-  // Each part is written only when it differs from how the node reads: the dialog shows some
-  // settings in a simpler form, and writing an unchanged part back would spell out its defaults.
-  const original = clone(NodeSchema, node);
-  const read = configFromWire(original);
-  const edited = (k: keyof NodeConfig) => JSON.stringify(cfg[k]) !== JSON.stringify(read[k]);
+/** Writes onto `node` the parts of a configuration that differ from how it reads: the rest is kept. */
+function applyConfig(node: Node, cfg: NodeConfig): void {
+  const read = configFromWire(node);
+  const edited = (...keys: (keyof NodeConfig)[]) => keys.some((k) => !same(cfg[k], read[k]));
   if (edited('url')) node.url = cfg.url;
   if (edited('gateway')) node.gateway = cfg.gateway;
   if (edited('resolver')) node.resolver = cfg.resolver;
 
-  // The container or VM part, through the same mapping as My nodes.
-  const asRead = nodeToWire(fromDraft(read.draft, { revision: '' }), original);
-  const built = nodeToWire(fromDraft(cfg.draft, { revision: '' }), original);
-  const changed = (k: DraftField) => !equals(NodeSchema, pick(asRead, k), pick(built, k));
-  for (const k of DRAFT_FIELDS) if (changed(k)) Object.assign(node, { [k]: built[k] });
-  const had = node.security;
-  if (edited('usernsMode') || edited('securityOpt') || edited('allowNewPrivileges')) {
-    const security = had ? clone(ContainerSecuritySchema, had) : create(ContainerSecuritySchema);
-    security.usernsMode = cfg.usernsMode;
-    security.securityOpt = [...cfg.securityOpt];
-    security.allowNewPrivileges = cfg.allowNewPrivileges;
-    node.security = security;
+  if (edited('draft')) {
+    if (cfg.runtime === 'vm') writeVm(node, cfg.draft.vm);
+    else writeImage(node, cfg.draft.image);
+  }
+  if (edited('usernsMode', 'securityOpt', 'allowNewPrivileges')) {
+    node.security ??= create(ContainerSecuritySchema);
+    node.security.usernsMode = cfg.usernsMode;
+    node.security.securityOpt = [...cfg.securityOpt];
+    node.security.allowNewPrivileges = cfg.allowNewPrivileges;
   }
 
   if (edited('seedFiles'))
@@ -178,74 +148,68 @@ export function applyConfig(node: Node, cfg: NodeConfig): void {
       return src ? [create(SeedFileSchema, { src, dst })] : [];
     });
 
-  const names = (list: readonly { signal: string }[]) => list.map((x) => x.signal).filter(Boolean);
-  const signalsEdited = edited('inputs') || edited('outputs');
-  if ((cfg.runner === 'openplc' || node.openplc) && (edited('openplc') || signalsEdited)) {
-    const o = node.openplc ?? create(OpenPlcSourceSchema);
-    o.program = cfg.openplc.program;
-    o.step = stepTo(cfg.openplc.stepMs);
-    o.inputs = names(cfg.inputs);
-    o.outputs = names(cfg.outputs);
-    o.io = Object.fromEntries(
-      [...cfg.inputs, ...cfg.outputs].filter((x) => x.signal && x.at).map((x) => [x.signal, x.at]),
-    );
-    node.openplc = o;
-  }
-  if ((cfg.runner === 'plant' || node.plant) && (edited('plant') || signalsEdited)) {
-    const p = node.plant ?? create(PlantSchema);
-    p.source = { case: cfg.plant.model, value: cfg.plant.file };
-    p.step = stepTo(cfg.plant.stepMs);
-    p.actuators = names(cfg.inputs);
-    p.sensors = names(cfg.outputs);
-    node.plant = p;
-  }
-  if ((cfg.runner === 'controller' || node.controller) && (edited('controller') || signalsEdited)) {
-    const c = node.controller ?? create(ControllerSchema);
-    c.script = cfg.controller.script;
-    c.step = stepTo(cfg.controller.stepMs);
-    c.inputs = names(cfg.inputs);
-    c.outputs = names(cfg.outputs);
-    node.controller = c;
-  }
-  if ((cfg.runner === 'proxy' || node.proxy) && edited('proxy'))
-    node.proxy = create(ProxyConfigSchema, {
-      upstream: cfg.proxy.upstream,
-      ports: cfg.proxy.ports.map(Number).filter((p) => Number.isInteger(p) && p > 0),
-    });
-  if ((cfg.runner === 'dns' || node.dns) && edited('dns'))
-    node.dns = create(DnsConfigSchema, {
-      records: Object.fromEntries(cfg.dns.filter((r) => r.name).map((r) => [r.name, r.target])),
-    });
-  if ((cfg.runner === 'network' || node.networkDevice) && edited('network'))
-    node.networkDevice = networkToWire(cfg.network, node.networkDevice);
+  if (cfg.runner && edited(cfg.runner)) writeRunner(node, cfg, cfg.runner);
   if (cfg.runtime === 'hardware' && edited('hardware')) {
-    const h = node.hardware ? clone(HardwareSpecSchema, node.hardware) : create(HardwareSpecSchema);
-    h.port = cfg.hardware.port;
-    h.mode = cfg.hardware.mode === 'passthrough' ? HardwareMode.PASSTHROUGH : HardwareMode.MACVLAN;
-    node.hardware = h;
+    node.hardware ??= create(HardwareSpecSchema);
+    node.hardware.port = cfg.hardware.port;
+    node.hardware.mode =
+      cfg.hardware.mode === 'passthrough' ? HardwareMode.PASSTHROUGH : HardwareMode.MACVLAN;
   }
 
-  node.protocols = cfg.protocols.map((p) =>
-    create(ProtocolBindingSchema, {
-      protocol: p.protocol,
-      role: p.role,
-      config: { ...p.settings },
-      signals: Object.fromEntries(p.signals.filter((s) => s.signal).map((s) => [s.signal, s.address])),
-    }),
-  );
+  if (edited('protocols'))
+    node.protocols = cfg.protocols.map((p) =>
+      create(ProtocolBindingSchema, {
+        protocol: p.protocol,
+        role: p.role,
+        config: { ...p.settings },
+        signals: Object.fromEntries(p.signals.filter((s) => s.signal).map((s) => [s.signal, s.address])),
+      }),
+    );
+  // Only an actor has providers.
+  if (!node.actor) node.modelProviders = [];
+  else if (edited('providers'))
+    node.modelProviders = cfg.providers.map((p) =>
+      create(ModelProviderSchema, {
+        name: p.name,
+        model: p.model,
+        baseUrl: p.baseUrl,
+        apiKey: p.key,
+        exportKey: p.exportKey,
+        allowInsecureHttp: p.allowHttp,
+      }),
+    );
+}
 
-  const providers = new Map(node.modelProviders.map((p) => [p.name, p]));
-  node.modelProviders = cfg.providers.map((p) => {
-    const kept = providers.get(p.name);
-    if (kept && JSON.stringify(read.providers.find((r) => r.name === p.name)) === JSON.stringify(p))
-      return kept;
-    return create(ModelProviderSchema, {
-      name: p.name,
-      model: p.model,
-      baseUrl: p.baseUrl,
-      apiKey: p.key,
-      exportKey: p.exportKey,
-      allowInsecureHttp: p.allowHttp,
-    });
-  });
+/** Writes the settings of a node's runner; its signals are read from its code, so they stay as they are. */
+function writeRunner(node: Node, cfg: NodeConfig, runner: RunnerKind): void {
+  switch (runner) {
+    case 'openplc':
+      node.openplc ??= create(OpenPlcSourceSchema);
+      node.openplc.program = cfg.openplc.program;
+      setStep(node.openplc, cfg.openplc.stepMs);
+      return;
+    case 'plant':
+      node.plant ??= create(PlantSchema);
+      node.plant.source = { case: cfg.plant.model, value: cfg.plant.file };
+      setStep(node.plant, cfg.plant.stepMs);
+      return;
+    case 'controller':
+      node.controller ??= create(ControllerSchema);
+      node.controller.script = cfg.controller.script;
+      setStep(node.controller, cfg.controller.stepMs);
+      return;
+    case 'proxy':
+      node.proxy = create(ProxyConfigSchema, {
+        upstream: cfg.proxy.upstream,
+        ports: cfg.proxy.ports.map(Number).filter((p) => Number.isInteger(p) && p > 0),
+      });
+      return;
+    case 'dns':
+      node.dns = create(DnsConfigSchema, {
+        records: Object.fromEntries(cfg.dns.filter((r) => r.name).map((r) => [r.name, r.target])),
+      });
+      return;
+    case 'network':
+      node.networkDevice = networkToWire(cfg.network, node.networkDevice);
+  }
 }

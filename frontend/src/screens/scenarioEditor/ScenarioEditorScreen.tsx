@@ -154,7 +154,7 @@ export function ScenarioEditorScreen({
       return opened.revision();
     },
     nodeCount: engine.model.nodes.length,
-    actorNode: engine.model.nodes.find((n) => n.node.config.draft.image.actor)?.node.name,
+    actorNode: engine.model.nodes.find((n) => n.node.wire.actor)?.node.name,
     saved: canvasSaved,
     notify: toast,
   });

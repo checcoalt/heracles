@@ -1,3 +1,4 @@
+import { Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import type { MenuEntry } from '../../../components';
 import {
   DownloadIcon,
@@ -79,7 +80,7 @@ export function canvasMenus({
             },
           ]
         : [];
-    const vm = deployed && model.nodes.find((n) => n.node.name === name)?.node.config.runtime === 'vm';
+    const vm = deployed && model.nodes.find((n) => n.node.name === name)?.node.wire.runtime === Runtime.VM;
     return [
       {
         kind: 'item',

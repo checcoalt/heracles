@@ -52,3 +52,10 @@ export function addressOf(cidr: string | undefined): string | undefined {
   const c = cidr === undefined ? undefined : parseCidr(cidr);
   return c && formatIp(c.ip);
 }
+
+/** Whether the subnet of the interface address `cidr` holds the bare address `ip`. */
+export function holds(cidr: string, ip: string): boolean {
+  const c = parseCidr(cidr);
+  const other = parseCidr(`${ip}/32`);
+  return !!c && !!other && ((c.ip ^ other.ip) & mask(c.prefix)) === 0;
+}

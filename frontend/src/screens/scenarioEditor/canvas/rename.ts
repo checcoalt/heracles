@@ -1,11 +1,13 @@
+import { namesOf, withReferences } from '../../../api/references';
 import type { TopologyNodeData } from '../topology/types';
 import { alignRadios } from './linking';
 import { mapPeers } from './links';
 import type { CanvasModel } from './model';
 
-/** The model with a node renamed everywhere it is named: links, signal peers and flows. */
+/** The model with a node renamed everywhere it is named: links, other nodes' settings, signal peers and flows. */
 export function renameNode(model: CanvasModel, from: string, to: string): CanvasModel {
   if (from === to) return model;
+  const names = namesOf(model.nodes, new Map([[from, to]]));
   const end = <T extends { node: string }>(e: T): T => (e.node === from ? { ...e, node: to } : e);
   return {
     ...model,
@@ -14,6 +16,7 @@ export function renameNode(model: CanvasModel, from: string, to: string): Canvas
       node: {
         ...mapPeers(n.node, (p) => (p === from ? to : p)),
         name: n.node.name === from ? to : n.node.name,
+        wire: withReferences(n.node.wire, names),
       },
     })),
     links: model.links.map((l) => ({ ...l, a: end(l.a), b: end(l.b) })),
@@ -26,11 +29,10 @@ export function renameNode(model: CanvasModel, from: string, to: string): Canvas
 }
 
 /**
- * The model with a node's data replaced (renamed first when its name changed); its place stays, and
+ * The model with a node's data replaced (then renamed, when its name changed); its place stays, and
  * the radios linked to it follow its networks.
  */
 export function saveNodeData(model: CanvasModel, name: string, next: TopologyNodeData): CanvasModel {
-  const renamed = renameNode(model, name, next.name);
-  const nodes = renamed.nodes.map((n) => (n.node.name === next.name ? { ...n, node: next } : n));
-  return alignRadios({ ...renamed, nodes }, next.name);
+  const nodes = model.nodes.map((n) => (n.node.name === name ? { ...n, node: { ...next, name } } : n));
+  return alignRadios(renameNode({ ...model, nodes }, name, next.name), next.name);
 }

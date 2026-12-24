@@ -6,10 +6,7 @@ import {
   type Node,
   NodeTypeSchema,
 } from '../../../api/generated/heracles/v1/topology_pb';
-import { newDraft } from '../../../features/nodeTypes/nodeTypeForm';
 import type { LibraryType, NodeRuntime } from '../types';
-import type { NodeConfig, RunnerKind } from './configTypes';
-import { EMPTY_NETWORK } from './nodeConfig';
 
 /** A few protocols of the library, with the kinds of role and setting a descriptor can hold. */
 export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
@@ -104,64 +101,35 @@ interface Sample {
   category?: string;
 }
 
-/** The runner of a sample type, read from its name. */
-function runnerOf(t: string): RunnerKind | undefined {
-  if (t.includes('openplc')) return 'openplc';
-  if (t.includes('plant')) return 'plant';
-  if (t.includes('controller')) return 'controller';
-  if (t.includes('proxy')) return 'proxy';
-  if (t === 'dns' || t.includes('dns server')) return 'dns';
-  if (t.includes('router') || t.includes('switch') || t.includes('firewall') || t.includes('gateway'))
-    return 'network';
-  return undefined;
+/** The runtime of a sample container type, read from its name. */
+function runtimeOf(t: string): Runtime {
+  if (t.includes('openplc')) return Runtime.OPENPLC;
+  if (t.includes('plant')) return Runtime.PLANT;
+  if (t.includes('controller')) return Runtime.CONTROLLER;
+  if (t.includes('proxy')) return Runtime.PROXY;
+  if (t === 'dns' || t.includes('dns server')) return Runtime.DNS;
+  if (/router|switch|firewall|gateway/.test(t)) return Runtime.NETWORK;
+  return Runtime.IMAGE;
 }
 
-/** The configuration of a sample node, from its type's name alone. */
-export function sampleConfig(sample: Sample): NodeConfig {
+/** A sample node over a backend node that has only its kind, read from its type's name. */
+export function withWire<T extends Sample>(sample: T): T & { wire: Node } {
   const type = (sample.type ?? sample.name).toLowerCase();
-  const runtime = sample.runtime === 'vm' || sample.runtime === 'hardware' ? sample.runtime : 'container';
-  const runner = runtime === 'container' ? runnerOf(type) : undefined;
-  return {
-    runtime,
-    ...(runner ? { runner } : {}),
-    url: '',
-    gateway: '',
-    resolver: '',
-    draft: newDraft(runtime === 'vm' ? 'vm' : 'image'),
-    seedFiles: [],
-    usernsMode: '',
-    allowNewPrivileges: false,
-    securityOpt: [],
-    openplc: { program: '', stepMs: null },
-    plant: { model: 'script', file: '', stepMs: null },
-    controller: { script: '', stepMs: null },
-    proxy: { upstream: '', ports: [] },
-    dns: [],
-    network: {
-      ...EMPTY_NETWORK,
-      // The library type fixes what the device is: a switch bridges, a router routes, a firewall
-      // also filters what it forwards.
-      router: !type.includes('switch'),
-      firewall: type.includes('firewall'),
-    },
-    hardware: { port: '', mode: 'macvlan' },
-    inputs: [],
-    outputs: [],
-    protocols: [],
-    providers: [],
-  };
-}
-
-/** A sample node with its configuration, over a backend node that has only its kind. */
-export function withConfig<T extends Sample>(sample: T): T & { config: NodeConfig; wire: Node } {
   const runtime =
-    sample.runtime === 'vm' ? Runtime.VM : sample.runtime === 'hardware' ? Runtime.HARDWARE : Runtime.IMAGE;
-  const wire = create(NodeSchema, { runtime, category: sample.category ?? '' });
-  return { ...sample, config: sampleConfig(sample), wire };
+    sample.runtime === 'vm' ? Runtime.VM : sample.runtime === 'hardware' ? Runtime.HARDWARE : runtimeOf(type);
+  const wire = create(NodeSchema, {
+    runtime,
+    category: sample.category ?? '',
+    // The library type fixes what the device is: a switch bridges, a router routes, a firewall
+    // also filters what it forwards.
+    ...(runtime === Runtime.NETWORK && {
+      networkDevice: { router: !type.includes('switch'), firewall: type.includes('firewall') },
+    }),
+  });
+  return { ...sample, wire };
 }
 
-/** A sample library type with its configuration, over a backend type that has only its kind. */
-export function sampleType(type: Omit<LibraryType, 'config' | 'descriptor'>): LibraryType {
-  const { config, wire } = withConfig(type);
-  return { ...type, config, descriptor: create(NodeTypeSchema, { id: type.id, node: wire }) };
+/** A sample library type, over a backend type that has only its kind. */
+export function sampleType(type: Omit<LibraryType, 'descriptor'>): LibraryType {
+  return { ...type, descriptor: create(NodeTypeSchema, { id: type.id, node: withWire(type).wire }) };
 }

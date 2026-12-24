@@ -1,4 +1,5 @@
 import { overType } from '../../../api/configured';
+import { namesOf, withReferences } from '../../../api/references';
 import { count } from '../../../format/plural';
 import { moveDrawing } from '../drawings/drawGeometry';
 import type { Drawing, FlowEnd } from '../drawings/types';
@@ -13,6 +14,8 @@ export interface Clip {
   nodes: readonly PlacedNode[];
   links: readonly SceneLink[];
   drawings: readonly Drawing[];
+  /** Every node and bus where it was copied, which its settings may name. */
+  names: { nodes: readonly string[]; buses: readonly string[] };
 }
 
 /** What a paste changed so the toast can say it. */
@@ -28,7 +31,7 @@ export interface PasteReport {
  * their attached ends are copied too.
  */
 export function copy(
-  content: CanvasContent,
+  content: CanvasModel,
   source: string,
   nodes: readonly string[],
   drawings: readonly string[],
@@ -37,6 +40,7 @@ export function copy(
   const keepEnd = (e: FlowEnd) => 'x' in e || names.has(e.node);
   return {
     source,
+    names: { nodes: content.nodes.map((n) => n.node.name), buses: content.buses.map((b) => b.name) },
     nodes: content.nodes.filter((n) => names.has(n.node.name)),
     links: content.links.filter((l) => names.has(l.a.node) && names.has(l.b.node)),
     drawings: content.drawings.filter(
@@ -75,7 +79,7 @@ function usedAddresses(nodes: readonly PlacedNode[]): Set<string> {
 
 /**
  * The content with the clip pasted, moved by (dx, dy): every node gets a free name and every
- * address a free one in its subnet, so no two nodes share a name or an IP; links and flows follow
+ * address a free one in its subnet, so no two nodes share a name or an IPv4 address; links and flows follow
  * the new names. Pasting into another scenario works the same way; a CAN interface whose bus is not
  * there taps nothing.
  */
@@ -97,6 +101,8 @@ export function paste(
     renamed.set(p.node.name, name);
     const interfaces = p.node.interfaces.map((i) => {
       const rest = { ...i };
+      // Two interfaces cannot share a hardware address: the copy's comes from its node's name.
+      delete rest.mac;
       if (i.bus && !buses.has(i.bus)) delete rest.bus;
       const cur = addressOf(i.address);
       if (!i.address || !cur || !used.has(cur)) {
@@ -117,16 +123,24 @@ export function paste(
       type: here.type,
       icon: here.icon,
       category: here.category,
-      wire: overType(p.node.wire, here.descriptor),
     };
+    const wire = here?.descriptor ? overType(p.node.wire, here.descriptor) : p.node.wire;
     // A copy is a node of its own: a new id, with all the settings of the original.
     return {
-      node: { ...p.node, ...typed, id: crypto.randomUUID(), name, interfaces },
+      node: { ...p.node, ...typed, wire, id: crypto.randomUUID(), name, interfaces },
       x: p.x + dx,
       y: p.y + dy,
     };
   });
 
+  // A copy names the copies pasted with it, not the originals; what is not here is not named.
+  const gone = (list: readonly string[]) => new Map(list.map((n) => [n, undefined]));
+  const nodeNames = new Map([...gone(clip.names.nodes), ...namesOf(content.nodes, renamed)]);
+  const busNames = new Map([...gone(clip.names.buses), ...[...buses].map((b) => [b, b] as const)]);
+  const pastedNodes = nodes.map((p) => ({
+    ...p,
+    node: { ...p.node, wire: withReferences(p.node.wire, nodeNames, busNames) },
+  }));
   const rename = (n: string) => renamed.get(n) ?? n;
   const links = clip.links.map((l) => ({
     ...l,
@@ -141,7 +155,7 @@ export function paste(
 
   return {
     content: {
-      nodes: [...content.nodes, ...nodes],
+      nodes: [...content.nodes, ...pastedNodes],
       links: [...content.links, ...links],
       drawings: [...content.drawings, ...drawings],
     },

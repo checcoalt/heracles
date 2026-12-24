@@ -2,8 +2,9 @@
   "nodes": [
     {
       "name": "sw-1",
-      "runtime": "RUNTIME_IMAGE",
+      "runtime": "RUNTIME_NETWORK",
       "category": "network",
+      "networkDevice": {},
       "interfaces": [
         {
           "name": "eth1"
@@ -24,7 +25,7 @@
     },
     {
       "name": "plc-1",
-      "runtime": "RUNTIME_IMAGE",
+      "runtime": "RUNTIME_OPENPLC",
       "category": "control",
       "openplc": {
         "program": "swat.st"
@@ -89,7 +90,7 @@
     },
     {
       "name": "flow-3",
-      "runtime": "RUNTIME_IMAGE",
+      "runtime": "RUNTIME_PLANT",
       "plant": {},
       "category": "field",
       "interfaces": [

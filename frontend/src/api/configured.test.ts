@@ -11,6 +11,7 @@ import {
   TopologySchema,
   type Node,
 } from './generated/heracles/v1/topology_pb';
+import { configFromWire, configured } from './nodeConfig';
 import { libraryFromWire, modelFromWire, modelToWire } from './topology';
 import { mergeTopology } from './topologyMerge';
 
@@ -66,8 +67,10 @@ describe('a canvas over the scenario types', () => {
     const asPlaced = modelToWire({ ...modelFromWire(empty, icon), nodes: [placed] }, empty);
     expect(asPlaced.types.map((t) => t.id)).toEqual(['linux']);
     expect(asPlaced.nodes[0]?.configured).toEqual([]);
-    const draft = { ...placed.node.config.draft, image: { ...placed.node.config.draft.image, env: [] } };
-    const edited = { ...placed, node: { ...placed.node, config: { ...placed.node.config, draft } } };
+    const cfg = configFromWire(placed.node.wire);
+    const draft = { ...cfg.draft, image: { ...cfg.draft.image, env: [] } };
+    const wire = configured(placed.node.wire, { ...cfg, draft });
+    const edited = { ...placed, node: { ...placed.node, wire } };
     const saved = modelToWire({ ...modelFromWire(empty, icon), nodes: [edited] }, empty);
     expect(saved.nodes[0]).toMatchObject({ env: [], configured: ['env'] });
   });

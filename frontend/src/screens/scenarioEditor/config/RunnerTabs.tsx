@@ -40,14 +40,16 @@ function FilePick({
   );
 }
 
-/** A step in milliseconds; empty takes the host default. */
+/** A step in milliseconds; `optional`, empty takes the host default. */
 function Step({
   value,
   hint,
+  optional = false,
   onChange,
 }: {
   value: number | null;
   hint?: string;
+  optional?: boolean;
   onChange: (v: number | null) => void;
 }) {
   return (
@@ -57,9 +59,9 @@ function Step({
       unitName="milliseconds"
       min={1}
       max={60000}
-      optional
+      optional={optional}
       value={value}
-      hint={hint ?? 'Empty takes the host default.'}
+      {...(hint && { hint })}
       onChange={onChange}
     />
   );
@@ -82,7 +84,8 @@ export function OpenPlcTab(p: SectionProps) {
         />
         <Step
           value={o.stepMs}
-          hint="The I/O map syncs every step."
+          optional
+          hint="The I/O map syncs every step. Empty takes the host default."
           onChange={(stepMs) => {
             p.set({ openplc: { ...o, stepMs } });
           }}
@@ -188,6 +191,10 @@ export function ProxyTab(p: SectionProps) {
         onChange={(e) => {
           p.set({ proxy: { ...o, upstream: e.target.value.trim() } });
         }}
+        onBlur={() => {
+          p.blur('proxy.upstream');
+        }}
+        error={p.errorOf('proxy.upstream')}
       />
       <EntryList
         label="Ports"
@@ -199,6 +206,11 @@ export function ProxyTab(p: SectionProps) {
         onChange={(ports) => {
           p.set({ proxy: { ...o, ports } });
         }}
+        onBlurEntry={(n) => {
+          p.blur(`proxy.ports.${String(n)}`);
+        }}
+        error={p.errorOf('proxy.ports')}
+        errors={o.ports.map((_, n) => p.errorOf(`proxy.ports.${String(n)}`))}
       />
     </div>
   );
@@ -220,6 +232,10 @@ export function DnsTab(p: SectionProps) {
         onChange={(rows) => {
           p.set({ dns: rows.map((r) => ({ name: r.name ?? '', target: r.target ?? '' })) });
         }}
+        onBlurCell={(row, key) => {
+          p.blur(`dns.${String(row)}.${key}`);
+        }}
+        errors={p.cfg.dns.map((_, n) => ({ target: p.errorOf(`dns.${String(n)}.target`) }))}
       />
     </div>
   );

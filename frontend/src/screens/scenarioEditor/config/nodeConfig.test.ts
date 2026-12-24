@@ -1,9 +1,11 @@
+import { create } from '@bufbuild/protobuf';
+import { NodeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { describe, expect, it } from 'vitest';
 import { signalWires } from '../canvas/editorData';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
 import { checkNode, summaryRows, tabOfKey, tabsFor } from './nodeConfig';
-import { sampleConfig } from './sampleConfig';
+import { configFromWire } from '../../../api/nodeConfig';
 import { PLANT } from '../topology/sampleTopology';
 import { busTaps } from '../topology/wiring';
 
@@ -12,7 +14,7 @@ if (!plc) throw new Error('the sample has no OpenPLC');
 
 describe('nodeConfig', () => {
   it('orders the tabs', () => {
-    const cfg = sampleConfig(plc);
+    const cfg = configFromWire(plc.wire);
     expect(tabsFor(cfg)).toEqual([
       'overview',
       'interfaces',
@@ -28,6 +30,23 @@ describe('nodeConfig', () => {
     ).toContain('actor');
   });
 
+  it('has no rules to set for a network node with a program of its own', () => {
+    const cfg = configFromWire(create(NodeSchema, { runtime: Runtime.NETWORK }));
+    expect(tabsFor(cfg)).toContain('network');
+    expect(tabsFor({ ...cfg, ownProgram: true })).not.toContain('network');
+  });
+
+  it('checks what a proxy and a DNS server need', () => {
+    const cfg = configFromWire(create(NodeSchema, { runtime: Runtime.PROXY }));
+    expect(Object.keys(checkNode('a', [], cfg, new Set(), []))).toEqual(['proxy.upstream', 'proxy.ports']);
+    const set = { ...cfg, proxy: { upstream: 'h', ports: ['443', 'x'] } };
+    expect(Object.keys(checkNode('a', [], set, new Set(), []))).toEqual(['proxy.ports.1']);
+    expect(tabOfKey('proxy.ports.1')).toBe('proxy');
+    const dns = configFromWire(create(NodeSchema, { runtime: Runtime.DNS, dns: { records: { a: '' } } }));
+    expect(Object.keys(checkNode('a', [], dns, new Set(), []))).toEqual(['dns.0.target']);
+    expect(tabOfKey('dns.0.target')).toBe('dns');
+  });
+
   it('puts each field key in its tab', () => {
     expect(tabOfKey('image.cpu')).toBe('container');
     expect(tabOfKey('image.capAdd.0')).toBe('security');
@@ -37,12 +56,14 @@ describe('nodeConfig', () => {
   });
 
   it('checks the name, the addresses and the providers', () => {
-    const cfg = sampleConfig(plc);
+    const cfg = configFromWire(plc.wire);
     expect(checkNode('plc-1', plc.interfaces, cfg, new Set(['sw-1']), [])).toEqual({});
     expect(checkNode('sw-1', plc.interfaces, cfg, new Set(['sw-1']), []).name).toBe(
       'A node is already named sw-1.',
     );
-    expect(checkNode('Plc 1', [], cfg, new Set(), []).name).toMatch(/lowercase/);
+    expect(checkNode('Plc 1', [], cfg, new Set(), []).name).toMatch(/letter or a digit/);
+    for (const name of ['PLC_1', 'my_box-1', 'a.b'])
+      expect(checkNode(name, [], cfg, new Set(), [])).toEqual({});
     const bad = [
       {
         ...plc.interfaces[0],
@@ -53,6 +74,26 @@ describe('nodeConfig', () => {
       },
     ];
     expect(checkNode('plc-1', bad, cfg, new Set(), [])['iface.0.address']).toMatch(/prefix/);
+    const iface = (name: string, address: string) =>
+      checkNode('a', [{ name, medium: 'ethernet', edge: 'top', address }], cfg, new Set(), []);
+    expect(iface('wlan-ap', 'fd00::11/64')).toEqual({});
+    expect(Object.keys(iface('an-interface-too', '10.0.0.300/24'))).toEqual([
+      'iface.0.name',
+      'iface.0.address',
+    ]);
+    expect(iface('htx-1', '')['iface.0.name']).toMatch(/uses this name/);
+    const eth = { name: 'eth1', medium: 'ethernet' as const, edge: 'top' as const, address: '10.0.0.5/24' };
+    const mac = (m: string) => checkNode('a', [{ ...eth, mac: m }], cfg, new Set(), [])['iface.0.mac'];
+    expect(mac('02:42:0a:0a:00:0b')).toBeUndefined();
+    expect(mac('zz')).toMatch(/unicast/);
+    expect(mac('01:42:0a:0a:00:0b')).toMatch(/unicast/);
+    const gateway = (g: string) => checkNode('a', [eth], { ...cfg, gateway: g }, new Set(), []).gateway;
+    expect(gateway('10.0.0.1')).toBeUndefined();
+    expect(gateway('10.0.1.1')).toMatch(/subnet/);
+    expect(checkNode('a', [], { ...cfg, gateway: 'fd00::1' }, new Set(), [])).toEqual({});
+    expect(checkNode('a', [], { ...cfg, gateway: '10.0.0.999' }, new Set(), []).gateway).toMatch(
+      /IP address/,
+    );
     const http = {
       ...cfg,
       providers: [
@@ -72,7 +113,7 @@ describe('nodeConfig', () => {
   });
 
   it('summarizes only what is set', () => {
-    const cfg = { ...sampleConfig(plc), openplc: { program: 'plc/plc1.st', stepMs: 100 } };
+    const cfg = { ...configFromWire(plc.wire), openplc: { program: 'plc/plc1.st', stepMs: 100 } };
     const rows = summaryRows(plc.interfaces, cfg, () => undefined, []);
     expect(rows.find((r) => r.tab === 'openplc')?.text).toBe('plc/plc1.st, step 100 ms');
     expect(rows.some((r) => r.tab === 'container')).toBe(false);

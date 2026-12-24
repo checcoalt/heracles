@@ -1,7 +1,9 @@
 import { keyOf } from './enums';
 import { clone, create } from '@bufbuild/protobuf';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
+import { trimImage, trimVm } from '../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType, ImageSpec, NodeTypeLibrary, VmSpec } from '../features/nodeTypes/types';
+import { same } from './same';
 import { managementClient } from './client';
 import { call } from './errors';
 import type { NodeType } from './generated/heracles/v1/topology_pb';
@@ -11,7 +13,9 @@ import {
   EgressMode,
   EgressSchema,
   Firmware,
+  ImageSourceSchema,
   NodeSchema,
+  NodeUISchema,
   ResourcesSchema,
   Runtime,
   VmAccel,
@@ -19,6 +23,7 @@ import {
   VmBoot,
   VmDiskBus,
   VmDisplay,
+  VmSourceSchema,
   type Node,
 } from './generated/heracles/v1/topology_pb';
 
@@ -38,7 +43,7 @@ const ARCH = { x86_64: VmArch.X86_64, i386: VmArch.I386 } as const;
 const FIRMWARE = { uefi: Firmware.UEFI, bios: Firmware.BIOS } as const;
 
 /** The container part of a wire node. */
-function imageFromWire(n: Node): ImageSpec {
+export function imageFromWire(n: Node): ImageSpec {
   const src = n.image?.source;
   const sec = n.security;
   return {
@@ -67,7 +72,7 @@ function imageFromWire(n: Node): ImageSpec {
 }
 
 /** The virtual machine part of a wire node; an unset trait reads as its default. */
-function vmFromWire(n: Node): VmSpec {
+export function vmFromWire(n: Node): VmSpec {
   const v = n.vm;
   if (!v) return EMPTY_VM;
   return {
@@ -109,72 +114,85 @@ export function typeFromWire(t: NodeType): CustomNodeType {
 }
 
 /**
+ * Writes a container part onto `n`, setting only what differs from how `n` reads: the form shows
+ * some settings in a simpler form, and the rest of the node stays as it came.
+ */
+export function writeImage(n: Node, part: ImageSpec): void {
+  const was = trimImage(imageFromWire(n));
+  const i = trimImage(part);
+  const edited = (...keys: (keyof ImageSpec)[]) => keys.some((k) => !same(was[k], i[k]));
+  // A package list is read-only here: the node keeps the one it came with.
+  if (i.source !== 'packages' && edited('source', 'ref', 'dockerfile'))
+    n.image = create(ImageSourceSchema, {
+      source:
+        i.source === 'dockerfile'
+          ? { case: 'build', value: { dockerfile: i.dockerfile } }
+          : { case: 'ref', value: i.ref },
+    });
+  if (edited('ports')) n.publishedPorts = [...i.ports];
+  if (edited('mounts')) n.binds = [...i.mounts];
+  if (edited('cmd')) n.cmd = [...i.cmd];
+  if (edited('env')) n.env = [...i.env];
+  n.actor = i.actor;
+  // An actor reaches only its model proxy: it has no egress of its own.
+  if (i.actor) delete n.egress;
+  else if (edited('egress', 'allow'))
+    n.egress = create(EgressSchema, { mode: EGRESS[i.egress], allow: [...i.allow] });
+  if (edited('cpu', 'memoryMib', 'cpuset'))
+    n.resources = create(ResourcesSchema, {
+      cpu: Number(i.cpu) || 0,
+      memoryMib: i.memoryMib ?? 0,
+      cpuset: i.cpuset,
+    });
+  if (edited('user', 'readonlyRootfs', 'pidsLimit', 'capAdd')) {
+    n.security ??= create(ContainerSecuritySchema);
+    n.security.user = i.user;
+    n.security.readonlyRootfs = i.readonlyRootfs;
+    n.security.pidsLimit = BigInt(i.pidsLimit ?? 0);
+    n.security.capAdd = i.capAdd.flatMap((c) =>
+      c in Capability ? [Capability[c as keyof typeof Capability]] : [],
+    );
+  }
+}
+
+/** Writes a virtual machine part onto `n`, unless it is how `n` already reads. */
+export function writeVm(n: Node, part: VmSpec): void {
+  const v = trimVm(part);
+  if (n.vm && same(trimVm(vmFromWire(n)), v)) return;
+  n.vm = create(VmSourceSchema, {
+    disk: v.disk,
+    cpu: v.cpu,
+    memoryMib: v.memoryMib,
+    firmware: FIRMWARE[v.firmware],
+    nic: v.nic,
+    readyPort: v.readyPort,
+    usbImage: v.usbImage,
+    boot: BOOT[v.boot],
+    kernelArgs: v.kernelArgs,
+    diskBus: DISK_BUS[v.diskBus],
+    display: DISPLAY[v.display],
+    accel: ACCEL[v.accel],
+    cpuModel: v.cpuModel,
+    arch: ARCH[v.arch],
+    // The form has no field for it: a guest that boots a kernel keeps the initrd it came with.
+    initrd: v.boot === 'kernel' ? (n.vm?.initrd ?? '') : '',
+  });
+}
+
+/**
  * The wire node of an edited type. It starts from the node the backend last sent (`base`), so what
- * the page does not edit (protocols, seed files, a package list) is sent back as it was.
+ * the page does not edit (its runtime, protocols, seed files, a package list) is sent back as it was.
  */
 export function nodeToWire(t: CustomNodeType, base?: Node): Node {
-  const n = base ? clone(NodeSchema, base) : create(NodeSchema);
-  n.ui = { $typeName: 'heracles.v1.NodeUI', icon: t.icon, label: t.name, description: t.description };
+  const n = base
+    ? clone(NodeSchema, base)
+    : create(NodeSchema, { runtime: t.runtime === 'vm' ? Runtime.VM : Runtime.IMAGE });
+  n.ui = create(NodeUISchema, { icon: t.icon, label: t.name, description: t.description });
   n.category = t.category;
   n.url = t.url;
   n.resolver = t.resolver;
-  if (t.runtime === 'vm') {
-    const v = t.vm ?? EMPTY_VM;
-    n.runtime = Runtime.VM;
-    n.vm = {
-      $typeName: 'heracles.v1.VmSource',
-      disk: v.disk,
-      cpu: v.cpu,
-      memoryMib: v.memoryMib,
-      firmware: FIRMWARE[v.firmware],
-      nic: v.nic,
-      readyPort: v.readyPort,
-      usbImage: v.usbImage,
-      boot: BOOT[v.boot],
-      kernelArgs: v.kernelArgs,
-      diskBus: DISK_BUS[v.diskBus],
-      display: DISPLAY[v.display],
-      accel: ACCEL[v.accel],
-      cpuModel: v.cpuModel,
-      arch: ARCH[v.arch],
-      // The page has no field for it yet: a type keeps the initrd it came with.
-      initrd: base?.vm?.initrd ?? '',
-    };
-    return n;
-  }
-  const i = t.image ?? EMPTY_IMAGE;
-  n.runtime = Runtime.IMAGE;
-  // A package list is read-only here: the node keeps the one it came with.
-  if (i.source !== 'packages')
-    n.image = create(NodeSchema, {
-      image:
-        i.source === 'dockerfile'
-          ? { source: { case: 'build', value: { dockerfile: i.dockerfile } } }
-          : { source: { case: 'ref', value: i.ref } },
-    }).image;
-  n.publishedPorts = [...i.ports];
-  n.binds = [...i.mounts];
-  n.actor = i.actor;
-  n.cmd = [...i.cmd];
-  n.env = [...i.env];
-  n.egress = create(EgressSchema, {
-    mode: EGRESS[i.egress],
-    allow: i.egress === 'allowlist' ? [...i.allow] : [],
-  });
-  n.resources = create(ResourcesSchema, {
-    cpu: Number(i.cpu) || 0,
-    memoryMib: i.memoryMib ?? 0,
-    cpuset: i.cpuset,
-  });
-  // The options the page has no control for (security_opt, userns) stay as they came.
-  const security = n.security ?? create(ContainerSecuritySchema);
-  security.user = i.user;
-  security.readonlyRootfs = i.readonlyRootfs;
-  security.pidsLimit = BigInt(i.pidsLimit ?? 0);
-  security.capAdd = i.capAdd.flatMap((c) =>
-    c in Capability ? [Capability[c as keyof typeof Capability]] : [],
-  );
-  n.security = security;
+  if (t.runtime === 'vm') writeVm(n, t.vm ?? EMPTY_VM);
+  else writeImage(n, t.image ?? EMPTY_IMAGE);
   return n;
 }
 

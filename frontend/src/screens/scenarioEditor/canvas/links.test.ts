@@ -70,7 +70,8 @@ describe('links', () => {
     const bus = SAMPLE_MODEL.buses[0]?.name ?? '';
     expect(busNameError(SAMPLE_MODEL, bus, bus)).toBeUndefined();
     expect(busNameError(SAMPLE_MODEL, bus, '')).toBe('Enter a name.');
-    expect(busNameError(SAMPLE_MODEL, bus, 'Can A')).toMatch(/lowercase/);
+    expect(busNameError(SAMPLE_MODEL, bus, 'Can A')).toMatch(/letter or a digit/);
+    expect(busNameError(SAMPLE_MODEL, bus, 'CAN_1')).toBeUndefined();
     expect(busNameError(SAMPLE_MODEL, bus, 'plc-1')).toBe('A node is already named plc-1.');
   });
 

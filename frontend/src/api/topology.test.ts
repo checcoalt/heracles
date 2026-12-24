@@ -1,6 +1,7 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { durationOf } from './duration';
 import { describe, expect, it } from 'vitest';
+import { configFromWire, configured } from './nodeConfig';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
 import {
@@ -337,7 +338,12 @@ describe('modelToWire', () => {
     const [type] = libraryFromWire([web], icon);
     if (!type) throw new Error('no type');
     const placed = nodeFromType(type, 'web-1', [0, 0]);
-    const node = { ...placed.node, name: 'front', config: { ...placed.node.config, gateway: '10.0.0.1' } };
+    const cfg = configFromWire(placed.node.wire);
+    const node = {
+      ...placed.node,
+      name: 'front',
+      wire: configured(placed.node.wire, { ...cfg, gateway: '10.0.0.1' }),
+    };
     const empty = create(TopologySchema, { revision: 'r1' });
     const saved = modelToWire({ ...modelFromWire(empty, icon), nodes: [{ ...placed, node }] }, empty);
     expect(saved.nodes[0]).toMatchObject({
@@ -364,18 +370,22 @@ describe('modelToWire', () => {
               radio: { role: RadioRole.AP, security: { mode: SecurityMode.WPA2_ENTERPRISE, enterprise } },
             },
           ],
+          actor: true,
           modelProviders: [{ name: 'openai', apiKey: 'k3y' }],
         },
       ],
     });
     const model = modelFromWire(wire, icon);
     const placed = model.nodes[0];
-    const config = placed?.node.config;
-    if (!config) throw new Error('no node');
+    if (!placed) throw new Error('no node');
+    const cfg = configFromWire(placed.node.wire);
     const node = {
       ...placed.node,
       interfaces: placed.node.interfaces.map((i) => ({ ...i, name: 'wlan1' })),
-      config: { ...config, providers: config.providers.map((p) => ({ ...p, name: 'main' })) },
+      wire: configured(placed.node.wire, {
+        ...cfg,
+        providers: cfg.providers.map((p) => ({ ...p, name: 'main' })),
+      }),
     };
     const back = modelToWire({ ...model, nodes: [{ ...placed, node }] }, wire);
     expect(back.nodes[0]?.interfaces[0]).toMatchObject({
@@ -423,8 +433,11 @@ describe('modelToWire', () => {
     const model = modelFromWire(wire, icon);
     const placed = model.nodes[0];
     if (!placed) throw new Error('no node');
-    const { config } = placed.node;
-    const node = { ...placed.node, config: { ...config, protocols: config.protocols.slice(1) } };
+    const cfg = configFromWire(placed.node.wire);
+    const node = {
+      ...placed.node,
+      wire: configured(placed.node.wire, { ...cfg, protocols: cfg.protocols.slice(1) }),
+    };
     const edited = { ...model, nodes: [{ ...placed, node }] };
     const first = modelToWire(edited, wire);
     const second = modelToWire(edited, first);
