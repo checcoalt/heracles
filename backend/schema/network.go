@@ -3,6 +3,7 @@ package schema
 import (
 	"math"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -103,6 +104,12 @@ type CANBus struct {
 	// Bitrate is the bus's bit rate in bits per second, at most
 	// MaxCANBitrate.
 	Bitrate int
+}
+
+// CANIface names the interface of the CAN bus at index in its members. It is
+// local to each member's namespace, so it never collides across nodes.
+func CANIface(index int) string {
+	return "vcan" + strconv.Itoa(index)
 }
 
 // Bus is a validated shared medium joining N nodes.

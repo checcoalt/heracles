@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -54,9 +53,8 @@ type Catalog struct {
 	Sections []Section
 	// root is the tutorials directory the catalog was loaded from.
 	root string
-	// warned holds the images ChapterImages already reported as left out,
-	// keyed by chapter slug and image name.
-	warned sync.Map
+	// logger reports what Load leaves out.
+	logger *slog.Logger
 }
 
 // Section is a named group of chapters.
@@ -68,8 +66,8 @@ type Section struct {
 }
 
 // Chapter is one guided example: its metadata, its Markdown, the templates
-// its Markdown embeds, in order of appearance, and the images it cites that
-// ChapterImages may serve, each once, in order of first appearance.
+// its Markdown embeds, in order of appearance, and the images it cites, each once,
+// in order of first appearance.
 type Chapter struct {
 	Slug      string
 	Title     string
@@ -77,7 +75,7 @@ type Chapter struct {
 	Topics    []string
 	Markdown  string
 	Templates []string
-	Images    []string
+	Images    []Image
 }
 
 // rawCatalog mirrors catalog.yaml.
@@ -106,7 +104,7 @@ type scenarioBlock struct {
 	Template string `yaml:"template"`
 }
 
-// Load reads the catalog under dir, with every chapter's Markdown. It
+// Load reads the catalog under dir, with every chapter's Markdown and images. It
 // refuses a catalog whose ids are malformed or repeated, a chapter whose
 // file is missing, a block naming a template that does not exist, and a
 // template no chapter embeds. It logs a summary of what it loaded on logger,
@@ -116,7 +114,7 @@ func Load(dir string, logger *slog.Logger) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	cat := &Catalog{root: dir}
+	cat := &Catalog{root: dir, logger: logger}
 	sectionIDs, slugs := map[string]bool{}, map[string]bool{}
 	for _, rs := range raw.Sections {
 		if err := checkUnique("section id", rs.ID, sectionIDs); err != nil {
@@ -180,10 +178,11 @@ func (c *Catalog) loadSection(rs rawSection, slugs map[string]bool) (Section, er
 }
 
 // loadChapter reads the Markdown of chapter rc in section sectionID and
-// checks that every template it embeds exists.
+// the images it cites, and checks that every template it embeds exists.
 func (c *Catalog) loadChapter(sectionID string, rc rawChapter) (Chapter, error) {
+	dir := filepath.Join(c.root, chaptersDir, sectionID)
 	// #nosec G304 -- built from tutorials_dir and slug-checked ids.
-	md, err := os.ReadFile(filepath.Join(c.root, chaptersDir, sectionID, rc.Slug+".md"))
+	md, err := os.ReadFile(filepath.Join(dir, rc.Slug+".md"))
 	if err != nil {
 		return Chapter{}, err
 	}
@@ -198,7 +197,7 @@ func (c *Catalog) loadChapter(sectionID string, rc rawChapter) (Chapter, error) 
 	}
 	return Chapter{
 		Slug: rc.Slug, Title: rc.Title, Subtitle: rc.Subtitle, Topics: rc.Topics,
-		Markdown: string(md), Templates: templates, Images: imageReferences(string(md)),
+		Markdown: string(md), Templates: templates, Images: loadImages(dir, string(md), c.logger),
 	}, nil
 }
 

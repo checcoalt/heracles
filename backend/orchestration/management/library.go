@@ -110,7 +110,7 @@ type Management interface {
 	DuplicateScenario(ctx context.Context, sourceID, expectedRevision, scenarioID, name string) (string, error)
 	Template(ctx context.Context, templateID string) (*schema.Scenario, error)
 	Tutorials() []tutorial.Section
-	TutorialChapterImages(ctx context.Context, slug string) ([]tutorial.Image, error)
+	TutorialChapterImages(slug string) ([]tutorial.Image, error)
 	GetTopology(ctx context.Context, scenarioID string) (schema.Topology, string, error)
 	PutTopology(ctx context.Context, scenarioID, expectedRevision string, topology schema.Topology) (string, error)
 	Delete(ctx context.Context, scenarioID, expectedRevision, removalToken, editingSession string) error

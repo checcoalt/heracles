@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"heracles/backend/adapters/docker"
+	"heracles/backend/orchestration/session"
 )
 
 // daemonlessDeployer is a recordingDeployer whose Docker Manager calls go
@@ -56,7 +57,7 @@ func dockerManagerCalls(ctx context.Context, o *Orchestrator) map[string]func() 
 }
 
 // TestDockerManagerMarksAnUnreachableDaemon checks every Docker Manager
-// operation reports a daemon that cannot be reached as ErrDockerUnreachable,
+// operation reports a daemon that cannot be reached as session.ErrDockerUnreachable,
 // keeping the SDK's error under it.
 func TestDockerManagerMarksAnUnreachableDaemon(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "absent.sock"))
@@ -71,8 +72,8 @@ func TestDockerManagerMarksAnUnreachableDaemon(t *testing.T) {
 	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	for name, call := range dockerManagerCalls(context.Background(), o) {
 		err := call()
-		if !errors.Is(err, ErrDockerUnreachable) || !docker.DaemonUnreachable(err) {
-			t.Errorf("%s without a daemon = %v, want ErrDockerUnreachable over the SDK's error", name, err)
+		if !errors.Is(err, session.ErrDockerUnreachable) || !docker.DaemonUnreachable(err) {
+			t.Errorf("%s without a daemon = %v, want session.ErrDockerUnreachable over the SDK's error", name, err)
 		}
 	}
 }
@@ -86,7 +87,7 @@ func TestDockerManagerKeepsOtherFailures(t *testing.T) {
 	cfg := testOrchConfig(root)
 	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	for name, call := range dockerManagerCalls(context.Background(), o) {
-		if err := call(); errors.Is(err, ErrDockerUnreachable) {
+		if err := call(); errors.Is(err, session.ErrDockerUnreachable) {
 			t.Errorf("%s = %v, want it not marked as an unreachable daemon", name, err)
 		}
 	}

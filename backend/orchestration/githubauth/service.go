@@ -287,8 +287,6 @@ type Service struct {
 	clock    Clock
 	epoch    string
 	versions atomic.Uint64
-	// changes is signalled at every new state version.
-	changes notifier
 
 	// ctx is the root of every session's context and carries the service's
 	// logger; Shutdown cancels it.
@@ -318,36 +316,8 @@ func New(settings Settings, provider domain.Provider, clock Clock, logger *slog.
 		cancel:   cancel,
 		sessions: map[string]*session{},
 		retired:  map[string]retiredCookie{},
-		changes:  notifier{ch: make(chan struct{})},
 	}
 }
-
-// notifier wakes every waiter at each signal: wait returns a channel that
-// the next signal closes. Its mutex is a leaf: taken under a session's mu,
-// it takes no other lock.
-type notifier struct {
-	mu sync.Mutex
-	ch chan struct{}
-}
-
-// signal wakes the current waiters.
-func (n *notifier) signal() {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	close(n.ch)
-	n.ch = make(chan struct{})
-}
-
-// wait returns the channel the next signal closes.
-func (n *notifier) wait() <-chan struct{} {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.ch
-}
-
-// Changed returns a channel closed at the next state change of any
-// session; a waiter re-reads the state it cares about after each close.
-func (s *Service) Changed() <-chan struct{} { return s.changes.wait() }
 
 // Integration reports whether the integration is usable, and why not.
 func (s *Service) Integration() Integration {
@@ -385,8 +355,7 @@ func (s *Service) detachSessions() (ended []*session, first bool) {
 	}
 	s.closed = true
 	for _, sess := range s.sessions {
-		sess.idleTimer.Stop()
-		sess.lifeTimer.Stop()
+		sess.timer.Stop()
 		ended = append(ended, sess)
 	}
 	s.sessions = map[string]*session{}

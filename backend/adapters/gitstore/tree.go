@@ -267,7 +267,9 @@ func (s *Store) writeDirNode(node *dirNode) (plumbing.Hash, error) {
 		if f.Mode != ModeRegular && f.Mode != ModeExecutable {
 			return fmt.Errorf("unsupported file mode %s in a built tree", f.Mode)
 		}
-		return s.hasObject(plumbing.BlobObject, h)
+		// The object's header is enough: the whole blob is never read
+		_, err := s.blobSize(h)
+		return err
 	}
 	return node.encode(check, func(entries []object.TreeEntry) (plumbing.Hash, error) {
 		h, err := s.writeTree(entries)

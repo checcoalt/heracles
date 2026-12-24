@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/adapters/docker"
 	"heracles/backend/schema"
 )
@@ -106,7 +109,7 @@ func runningOperations() []runningOperation {
 }
 
 // TestRunningOpsUnreachable checks every operation on a
-// running scenario reports a daemon that went away as ErrDockerUnreachable
+// running scenario reports a daemon that went away as session.ErrDockerUnreachable
 // over the SDK's error, and a failure of a daemon that answered as itself.
 func TestRunningOpsUnreachable(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
@@ -126,7 +129,7 @@ func TestRunningOpsUnreachable(t *testing.T) {
 				if !errors.Is(err, down) {
 					t.Fatalf("with the daemon failing with %v = %v, want that failure", down, err)
 				}
-				if got, want := errors.Is(err, ErrDockerUnreachable), docker.DaemonUnreachable(down); got != want {
+				if got, want := errors.Is(err, session.ErrDockerUnreachable), docker.DaemonUnreachable(down); got != want {
 					t.Errorf("with the daemon failing with %v: marked unreachable = %v, want %v (%v)", down, got, want, err)
 				}
 			}
@@ -136,7 +139,7 @@ func TestRunningOpsUnreachable(t *testing.T) {
 
 // lastError returns the message of the last error event of stream, read
 // until it closes, and the text of that event's "error" attribute.
-func lastError(t *testing.T, stream <-chan Event) (message, attr string) {
+func lastError(t *testing.T, stream <-chan events.Event) (message, attr string) {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for {
@@ -145,7 +148,7 @@ func lastError(t *testing.T, stream <-chan Event) (message, attr string) {
 			if !ok {
 				return message, attr
 			}
-			if e.Kind != EventError {
+			if e.Kind != events.EventError {
 				continue
 			}
 			message, attr = e.Message, ""
@@ -161,12 +164,12 @@ func lastError(t *testing.T, stream <-chan Event) (message, attr string) {
 }
 
 // TestDeployEndsWithAnUnreachableDaemon checks a deploy the daemon's absence
-// fails ends its Progress with ErrDockerUnreachable, and that its error
+// fails ends its Progress with session.ErrDockerUnreachable, and that its error
 // event and the reason List keeps name Docker first; a deploy a daemon that
 // answered fails ends with no error beyond its event.
 func TestDeployEndsWithAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
-	plain := ErrDockerUnreachable.Error() + ": "
+	plain := session.ErrDockerUnreachable.Error() + ": "
 	for _, down := range []error{unreachable, errors.New("pull access denied")} {
 		root := t.TempDir()
 		writeScenario(t, root, "demo", linkedDemo)
@@ -180,7 +183,7 @@ func TestDeployEndsWithAnUnreachableDaemon(t *testing.T) {
 		waitNotRunning(t, o)
 		_, failure := listed(t, o)
 		want := docker.DaemonUnreachable(down)
-		if got := errors.Is(progress.Err(), ErrDockerUnreachable); got != want {
+		if got := errors.Is(progress.Err(), session.ErrDockerUnreachable); got != want {
 			t.Errorf("failing with %v: Progress.Err() = %v, want unreachable %v", down, progress.Err(), want)
 		}
 		if !want && progress.Err() != nil {
@@ -216,8 +219,8 @@ func TestDeployErrIgnoresALaterFailure(t *testing.T) {
 		_ = destroy(context.Background(), o)
 	})
 	dep.setDown(unreachable)
-	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, ErrDockerUnreachable) {
-		t.Fatalf("Pause() = %v, want ErrDockerUnreachable", err)
+	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, session.ErrDockerUnreachable) {
+		t.Fatalf("Pause() = %v, want session.ErrDockerUnreachable", err)
 	}
 	if err := progress.Err(); err != nil {
 		t.Fatalf("Progress.Err() after a later failure = %v, want nil", err)
@@ -225,7 +228,7 @@ func TestDeployErrIgnoresALaterFailure(t *testing.T) {
 }
 
 // TestBuildEndsWithAnUnreachableDaemon checks a build the daemon's absence
-// fails ends its Progress with ErrDockerUnreachable and says so in its error
+// fails ends its Progress with session.ErrDockerUnreachable and says so in its error
 // event, and a build a daemon that answered fails does neither.
 func TestBuildEndsWithAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
@@ -251,20 +254,20 @@ nodes:
 			t.Fatalf("failing with %v: last error event = %q, want the build's failure", down, message)
 		}
 		want := docker.DaemonUnreachable(down)
-		if got := errors.Is(progress.Err(), ErrDockerUnreachable); got != want {
+		if got := errors.Is(progress.Err(), session.ErrDockerUnreachable); got != want {
 			t.Errorf("failing with %v: Progress.Err() = %v, want unreachable %v", down, progress.Err(), want)
 		}
 		if !want && progress.Err() != nil {
 			t.Errorf("failing with %v: Progress.Err() = %v, want nil", down, progress.Err())
 		}
-		if got := strings.HasPrefix(attr, ErrDockerUnreachable.Error()+": "); got != want {
+		if got := strings.HasPrefix(attr, session.ErrDockerUnreachable.Error()+": "); got != want {
 			t.Errorf("failing with %v: error attribute %q, names Docker first = %v, want %v", down, attr, got, want)
 		}
 	}
 }
 
 // TestDestroyEndsWithAnUnreachableDaemon checks a teardown that cannot reach
-// the daemon ends its Progress with ErrDockerUnreachable, and a teardown a
+// the daemon ends its Progress with session.ErrDockerUnreachable, and a teardown a
 // daemon that answered fails, or a clean one, with none.
 func TestDestroyEndsWithAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
@@ -278,8 +281,8 @@ func TestDestroyEndsWithAnUnreachableDaemon(t *testing.T) {
 		drainUntilClosed(t, progress.Events)
 		got := progress.Err()
 		if down != nil && docker.DaemonUnreachable(down) {
-			if !errors.Is(got, ErrDockerUnreachable) || !errors.Is(got, down) {
-				t.Errorf("Progress.Err() = %v, want ErrDockerUnreachable over the SDK's error", got)
+			if !errors.Is(got, session.ErrDockerUnreachable) || !errors.Is(got, down) {
+				t.Errorf("Progress.Err() = %v, want session.ErrDockerUnreachable over the SDK's error", got)
 			}
 			continue
 		}
@@ -291,7 +294,7 @@ func TestDestroyEndsWithAnUnreachableDaemon(t *testing.T) {
 
 // TestChecksAndCompilesMarkAnUnreachableDaemon checks CheckScenario's image
 // lookup and an OpenPLC project's compile report a daemon that cannot be
-// reached as ErrDockerUnreachable, and another failure as itself.
+// reached as session.ErrDockerUnreachable, and another failure as itself.
 func TestChecksAndCompilesMarkAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
 	for _, down := range []error{unreachable, errors.New("no such image")} {
@@ -313,7 +316,7 @@ func TestChecksAndCompilesMarkAnUnreachableDaemon(t *testing.T) {
 			if !errors.Is(err, down) {
 				t.Fatalf("%s with the daemon failing with %v = %v, want that failure", name, down, err)
 			}
-			if got, want := errors.Is(err, ErrDockerUnreachable), docker.DaemonUnreachable(down); got != want {
+			if got, want := errors.Is(err, session.ErrDockerUnreachable), docker.DaemonUnreachable(down); got != want {
 				t.Errorf("%s with the daemon failing with %v: marked unreachable = %v, want %v", name, down, got, want)
 			}
 		}
@@ -323,7 +326,7 @@ func TestChecksAndCompilesMarkAnUnreachableDaemon(t *testing.T) {
 // TestProgressErr checks a Progress reports only a dependency failure, and
 // none without an outcome.
 func TestProgressErr(t *testing.T) {
-	marked := errors.Join(ErrDockerUnreachable, errors.New("dial unix: no such file"))
+	marked := errors.Join(session.ErrDockerUnreachable, errors.New("dial unix: no such file"))
 	cases := []struct {
 		name    string
 		outcome func() error

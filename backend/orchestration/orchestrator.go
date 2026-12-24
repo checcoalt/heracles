@@ -186,7 +186,7 @@ func (o *Orchestrator) ActorIdentities() *modelproxy.Registry {
 // sessionLogging builds scenario id's logger, which publishes every record
 // through publish and writes it to dir's var/deploy.log, or to the console
 // alone when that file cannot be opened.
-func (o *Orchestrator) sessionLogging(ctx context.Context, id, dir string, publish func(Event)) session.LoggingConfig {
+func (o *Orchestrator) sessionLogging(ctx context.Context, id, dir string, publish func(events.Event)) session.LoggingConfig {
 	file, err := createDeployLog(ctx, dir)
 	if err != nil {
 		logging.FromContext(ctx, o.logger).Warn("cannot open scenario deploy.log", "scenario_id", id, "error", err)
@@ -199,7 +199,7 @@ func (o *Orchestrator) sessionLogging(ctx context.Context, id, dir string, publi
 // writing to the console and to each of extra, that also publishes every
 // record it accepts through publish. The component is bound over the event
 // logger, so the event carries it in its own field.
-func (o *Orchestrator) scenarioLogger(id string, publish func(Event), extra ...io.Writer) *slog.Logger {
+func (o *Orchestrator) scenarioLogger(id string, publish func(events.Event), extra ...io.Writer) *slog.Logger {
 	cfg := o.cfg.Logging
 	logger := events.NewEventLogger(logging.New(cfg.Level, cfg.Format, cfg.Color, extra...), publish)
 	return logging.WithScenario(logging.WithComponent(logger, "orchestration"), id)
@@ -215,12 +215,12 @@ var _ Control = (*Orchestrator)(nil)
 // session ("stopped" without one, or "failed" with the reason while its last
 // deploy is recorded as failed) and when its sources last changed. A
 // scenario that cannot be read is listed with the reason in LoadError.
-func (o *Orchestrator) List(ctx context.Context) ([]Summary, error) {
+func (o *Orchestrator) List(ctx context.Context) ([]session.Summary, error) {
 	ids, err := o.sources.Repo().IDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	summaries := make([]Summary, len(ids))
+	summaries := make([]session.Summary, len(ids))
 	for i, id := range ids {
 		summaries[i] = o.summarize(ctx, id)
 	}
@@ -229,16 +229,16 @@ func (o *Orchestrator) List(ctx context.Context) ([]Summary, error) {
 }
 
 // summarize builds scenario id's entry of the listing.
-func (o *Orchestrator) summarize(ctx context.Context, id string) Summary {
+func (o *Orchestrator) summarize(ctx context.Context, id string) session.Summary {
 	repo := o.sources.Repo()
-	unread := func(err error) Summary {
-		return Summary{ID: id, Phase: session.PhaseStopped.String(), LoadError: failureReason(err.Error())}
+	unread := func(err error) session.Summary {
+		return session.Summary{ID: id, Phase: session.PhaseStopped.String(), LoadError: failureReason(err.Error())}
 	}
 	dir, err := repo.Dir(id)
 	if err != nil {
 		return unread(err)
 	}
-	var summary Summary
+	var summary session.Summary
 	rev, err := o.sources.ReadState(ctx, id, func(st storage.SourceState) error {
 		// Kept out of the read's own error: the revision still lets the
 		// client delete a scenario whose sources do not load
@@ -328,7 +328,7 @@ func (o *Orchestrator) deploymentConfig() deployment.ManagerConfig {
 // CompileOpenPLCProject compiles an OpenPLC Editor project archive into the
 // program archive the openplc nodes run, in a one-shot container of the
 // openplc-runner image; a Docker daemon that cannot be reached fails it
-// with ErrDockerUnreachable.
+// with session.ErrDockerUnreachable.
 func (o *Orchestrator) CompileOpenPLCProject(ctx context.Context, project []byte) ([]byte, error) {
 	archive, err := o.compiler.Compile(ctx, project)
 	return archive, session.DockerError(err)
@@ -347,7 +347,7 @@ func (o *Orchestrator) actorConfig() *deployment.ActorConfig {
 
 // Build builds every image scenario id's nodes need, if id is still at
 // expectedRevision, and streams the build's progress until it ends; the
-// Progress ends with ErrDockerUnreachable when the daemon could not be
+// Progress ends with session.ErrDockerUnreachable when the daemon could not be
 // reached.
 func (o *Orchestrator) Build(ctx context.Context, id, expectedRevision string) (Progress, error) {
 	if err := ctx.Err(); err != nil {
@@ -368,7 +368,7 @@ func (o *Orchestrator) Build(ctx context.Context, id, expectedRevision string) (
 	}); err != nil {
 		return Progress{}, fmt.Errorf("scenario %q: %w", id, err)
 	}
-	stream := make(chan Event, o.cfg.Orchestration.EventBufferSize)
+	stream := make(chan events.Event, o.cfg.Orchestration.EventBufferSize)
 	var failure outcome
 	go o.runBuild(ctx, id, dir, sc, stream, &failure)
 	return NewProgress(stream, failure.get), nil
@@ -400,9 +400,9 @@ func (o *outcome) get() error {
 // stream; it closes stream when the build ends, after recording a failure,
 // marked by session.DockerError, in failure. A record finding no room once
 // ctx has ended is dropped.
-func (o *Orchestrator) runBuild(ctx context.Context, id, dir string, sc *schema.Scenario, stream chan<- Event, failure *outcome) {
+func (o *Orchestrator) runBuild(ctx context.Context, id, dir string, sc *schema.Scenario, stream chan<- events.Event, failure *outcome) {
 	defer close(stream)
-	send := func(e Event) {
+	send := func(e events.Event) {
 		e.Scenario = id
 		select {
 		case stream <- e:
@@ -484,7 +484,7 @@ func eventsUntil(ctx context.Context, sess *session.Session, done <-chan struct{
 // when record is set or the scenario has an actor node. The sources are
 // snapshotted and the session registered under the source lock, so a
 // concurrent Delete either finishes first or finds the scenario running.
-// A Docker daemon that cannot be reached is ErrDockerUnreachable: returned
+// A Docker daemon that cannot be reached is session.ErrDockerUnreachable: returned
 // when a program's compile (CompileOpenPLCProject) meets it before the
 // session starts, the Progress's Err when the startup does.
 func (o *Orchestrator) Deploy(ctx context.Context, id, expectedRevision string, record bool) (Progress, error) {
@@ -540,14 +540,14 @@ func (o *Orchestrator) ensureOpcuaPKI(id string, sc *schema.Scenario) (string, e
 // observer run when record is set or an actor needs it, registers its
 // session and starts it, under Deploy's source lock. On success the session
 // owns snap and removes it after teardown; on failure the caller removes it.
-func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision string, snap *storage.Snapshot, record bool) (Progress, error) {
+func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision string, snap *storage.Snapshot, record bool) (_ Progress, err error) {
 	o.lifecycle.RLock()
 	defer o.lifecycle.RUnlock()
 	if o.closed {
 		return Progress{}, ErrShuttingDown
 	}
 	if o.registry.IsRunning(id) {
-		return Progress{}, ErrAlreadyRunning
+		return Progress{}, session.ErrAlreadyRunning
 	}
 	sc, err := o.loadDeployable(ctx, id, snap)
 	if err != nil {
@@ -556,21 +556,23 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	if err := o.claimHostPorts(id, sc); err != nil {
 		return Progress{}, err
 	}
+	defer func() {
+		if err != nil {
+			o.releaseClaims(id)
+		}
+	}()
 	pkiDir, err := o.ensureOpcuaPKI(id, sc)
 	if err != nil {
-		o.releaseClaims(id)
 		return Progress{}, err
 	}
 	wifiMgr, hwMgr, err := o.claimMedia(id, sc)
 	if err != nil {
-		o.releaseClaims(id)
 		return Progress{}, err
 	}
 	// An actor's model calls are recorded into the run, so it cannot go without one
 	var run *observer.Run
 	if record || sc.HasActor() {
 		if run, err = o.openRun(ctx, id, dir, revision, snap); err != nil {
-			o.releaseClaims(id)
 			return Progress{}, err
 		}
 	}
@@ -586,9 +588,9 @@ func (o *Orchestrator) startSession(ctx context.Context, id, dir, revision strin
 	// Subscribe before the first event, so the deploy stream misses none
 	deployEvents := eventsUntil(ctx, sess, sess.StartupDone())
 	if run != nil {
-		sess.Emit(EventInfo, "observing run "+run.ID)
+		sess.Emit(events.EventInfo, "observing run "+run.ID)
 	} else {
-		sess.Emit(EventInfo, "not recording this run")
+		sess.Emit(events.EventInfo, "not recording this run")
 	}
 	go o.runUntilTeardown(runCtx, id, dir, rs, snap)
 	return NewProgress(deployEvents, func() error { return startupFailure(sess) }), nil
@@ -682,7 +684,7 @@ func (o *Orchestrator) openRun(ctx context.Context, id, dir, revision string, sn
 func (o *Orchestrator) sessionConfig(ctx context.Context, id, dir, pkiDir string, sc *schema.Scenario, snap *storage.Snapshot, run *observer.Run, wifiMgr *wifi.Manager, hwMgr *hardware.Manager) session.Config {
 	cfg := o.cfg
 	bus := events.NewEventBus(cfg.Orchestration.EventBufferSize)
-	publish := func(e Event) {
+	publish := func(e events.Event) {
 		e.Scenario = id
 		bus.Publish(e)
 	}
@@ -761,7 +763,7 @@ func (o *Orchestrator) identifySources(ctx context.Context, id string, snap *sto
 
 // Destroy stops running scenario id and streams its teardown events until
 // the teardown completes or ctx ends; the Progress ends with
-// ErrDockerUnreachable when the teardown could not reach the daemon.
+// session.ErrDockerUnreachable when the teardown could not reach the daemon.
 func (o *Orchestrator) Destroy(ctx context.Context, id string) (Progress, error) {
 	rs, err := o.live(id)
 	if err != nil {
@@ -796,20 +798,12 @@ func closeReason(runCtx context.Context) observer.CloseReason {
 
 // Pause freezes every node's container in a running scenario.
 func (o *Orchestrator) Pause(ctx context.Context, id string) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.Pause(ctx))
+	return o.onLive(id, func(s *session.Session) error { return s.Pause(ctx) })
 }
 
 // Resume thaws every node's container in a paused scenario.
 func (o *Orchestrator) Resume(ctx context.Context, id string) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.Resume(ctx))
+	return o.onLive(id, func(s *session.Session) error { return s.Resume(ctx) })
 }
 
 // Status reports scenario id's phase, nodes and links, with the id of the
@@ -817,15 +811,15 @@ func (o *Orchestrator) Resume(ctx context.Context, id string) error {
 // empty phase, which is no error: a polling client cannot know in advance
 // whether it is deployed. Failure is why it failed, or why its last deploy
 // did.
-func (o *Orchestrator) Status(ctx context.Context, id string) (Status, error) {
+func (o *Orchestrator) Status(ctx context.Context, id string) (session.Status, error) {
 	dir, err := o.sources.Repo().Dir(id)
 	if err != nil {
-		return Status{}, fmt.Errorf("scenario %q: %w", id, err)
+		return session.Status{}, fmt.Errorf("scenario %q: %w", id, err)
 	}
 	_, failure := o.listedPhase(ctx, id, dir)
 	rs := o.registry.Get(id)
 	if rs == nil {
-		return Status{ScenarioID: id, Failure: failure}, nil
+		return session.Status{ScenarioID: id, Failure: failure}, nil
 	}
 	st := rs.Session.Status(ctx)
 	st.Failure = failure
@@ -836,7 +830,7 @@ func (o *Orchestrator) Status(ctx context.Context, id string) (Status, error) {
 }
 
 // Events streams a running scenario's events until cancelled.
-func (o *Orchestrator) Events(ctx context.Context, id string) (<-chan Event, error) {
+func (o *Orchestrator) Events(ctx context.Context, id string) (<-chan events.Event, error) {
 	rs, err := o.live(id)
 	if err != nil {
 		return nil, err
@@ -851,29 +845,19 @@ func (o *Orchestrator) Events(ctx context.Context, id string) (<-chan Event, err
 
 // Logs streams a node's container logs from a running scenario.
 func (o *Orchestrator) Logs(ctx context.Context, id, node string, follow bool, tail int) (io.ReadCloser, error) {
-	rs, err := o.live(id)
-	if err != nil {
-		return nil, err
-	}
-	rc, err := rs.Session.Logs(ctx, node, follow, tail)
-	return rc, session.DockerError(err)
+	return fromLive(o, id, func(s *session.Session) (io.ReadCloser, error) { return s.Logs(ctx, node, follow, tail) })
 }
 
 // Metrics reports one node's observed resource usage in a running scenario.
-func (o *Orchestrator) Metrics(ctx context.Context, id, node string) (NodeMetrics, error) {
-	rs, err := o.live(id)
-	if err != nil {
-		return NodeMetrics{}, err
-	}
-	m, err := rs.Session.Metrics(ctx, node)
-	return m, session.DockerError(err)
+func (o *Orchestrator) Metrics(ctx context.Context, id, node string) (session.NodeMetrics, error) {
+	return fromLive(o, id, func(s *session.Session) (session.NodeMetrics, error) { return s.Metrics(ctx, node) })
 }
 
 // SignalDiagnostics reports an electrical signal's current values.
-func (o *Orchestrator) SignalDiagnostics(_ context.Context, id, signalID string) (SignalDiagnostics, error) {
+func (o *Orchestrator) SignalDiagnostics(_ context.Context, id, signalID string) (session.SignalDiagnostics, error) {
 	rs, err := o.live(id)
 	if err != nil {
-		return SignalDiagnostics{}, err
+		return session.SignalDiagnostics{}, err
 	}
 	return rs.Session.SignalDiagnostics(signalID)
 }
@@ -885,87 +869,48 @@ func (o *Orchestrator) IsRunning(id string) bool {
 
 // RestartNode restarts one node's container in a running scenario.
 func (o *Orchestrator) RestartNode(ctx context.Context, id, node string) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.RestartNode(ctx, node))
+	return o.onLive(id, func(s *session.Session) error { return s.RestartNode(ctx, node) })
 }
 
 // StopNode stops one node's container in a running scenario.
 func (o *Orchestrator) StopNode(ctx context.Context, id, node string) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.StopNode(ctx, node))
+	return o.onLive(id, func(s *session.Session) error { return s.StopNode(ctx, node) })
 }
 
 // RemoveNode stops, removes, and rebuilds one node's container in a running scenario.
 func (o *Orchestrator) RemoveNode(ctx context.Context, id, node string) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.RemoveNode(ctx, node))
+	return o.onLive(id, func(s *session.Session) error { return s.RemoveNode(ctx, node) })
 }
 
 // ConditionLink changes the conditioning of a running scenario's wired link
 // ending at node's iface, seen from that endpoint.
 func (o *Orchestrator) ConditionLink(ctx context.Context, id, node, iface string, outbound, inbound schema.Conditioning) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.ConditionLink(ctx, node, iface, outbound, inbound))
+	return o.onLive(id, func(s *session.Session) error { return s.ConditionLink(ctx, node, iface, outbound, inbound) })
 }
 
 // Snapshot saves a vm node's full running guest state under name.
 func (o *Orchestrator) Snapshot(ctx context.Context, id, node, name string) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.Snapshot(ctx, node, name))
+	return o.onLive(id, func(s *session.Session) error { return s.Snapshot(ctx, node, name) })
 }
 
 // RestoreSnapshot loads a vm node's snapshot previously written by Snapshot.
 func (o *Orchestrator) RestoreSnapshot(ctx context.Context, id, node, name string) error {
-	rs, err := o.live(id)
-	if err != nil {
-		return err
-	}
-	return session.DockerError(rs.Session.RestoreSnapshot(ctx, node, name))
+	return o.onLive(id, func(s *session.Session) error { return s.RestoreSnapshot(ctx, node, name) })
 }
 
 // ListSnapshots lists a vm node's snapshots, newest first.
-func (o *Orchestrator) ListSnapshots(ctx context.Context, id, node string) ([]SnapshotInfo, error) {
-	rs, err := o.live(id)
-	if err != nil {
-		return nil, err
-	}
-	snaps, err := rs.Session.ListSnapshots(ctx, node)
-	return snaps, session.DockerError(err)
+func (o *Orchestrator) ListSnapshots(ctx context.Context, id, node string) ([]session.SnapshotInfo, error) {
+	return fromLive(o, id, func(s *session.Session) ([]session.SnapshotInfo, error) { return s.ListSnapshots(ctx, node) })
 }
 
 // Shell opens an interactive shell inside a node's container.
-func (o *Orchestrator) Shell(ctx context.Context, id, node string) (ShellSession, error) {
-	rs, err := o.live(id)
-	if err != nil {
-		return nil, err
-	}
-	sh, err := rs.Session.Shell(ctx, node)
-	return sh, session.DockerError(err)
+func (o *Orchestrator) Shell(ctx context.Context, id, node string) (session.ShellSession, error) {
+	return fromLive(o, id, func(s *session.Session) (session.ShellSession, error) { return s.Shell(ctx, node) })
 }
 
 // Display opens an interactive bridge onto a vm node's guest framebuffer.
-func (o *Orchestrator) Display(ctx context.Context, id, node string) (ShellSession, error) {
-	rs, err := o.live(id)
-	if err != nil {
-		return nil, err
-	}
-	sh, err := rs.Session.Display(ctx, node)
-	return sh, session.DockerError(err)
+func (o *Orchestrator) Display(ctx context.Context, id, node string) (session.ShellSession, error) {
+	return fromLive(o, id, func(s *session.Session) (session.ShellSession, error) { return s.Display(ctx, node) })
 }
 
 // Shutdown refuses every later Deploy with ErrShuttingDown, cancels every
@@ -998,11 +943,29 @@ func (o *Orchestrator) close() []*registry.RunningScenario[*session.Session] {
 	return o.registry.Entries()
 }
 
-// live returns running scenario id, or ErrNotRunning.
+// live returns running scenario id, or session.ErrNotRunning.
 func (o *Orchestrator) live(id string) (*registry.RunningScenario[*session.Session], error) {
 	rs := o.registry.Get(id)
 	if rs == nil {
-		return nil, fmt.Errorf("scenario %q: %w", id, ErrNotRunning)
+		return nil, fmt.Errorf("scenario %q: %w", id, session.ErrNotRunning)
 	}
 	return rs, nil
+}
+
+// fromLive returns what call reports about the session of running scenario id,
+// a failure to reach Docker marked as such; session.ErrNotRunning when it does not run.
+func fromLive[T any](o *Orchestrator, id string, call func(*session.Session) (T, error)) (T, error) {
+	rs, err := o.live(id)
+	if err != nil {
+		var none T
+		return none, err
+	}
+	v, err := call(rs.Session)
+	return v, session.DockerError(err)
+}
+
+// onLive is fromLive for a call that reports only its error.
+func (o *Orchestrator) onLive(id string, call func(*session.Session) error) error {
+	_, err := fromLive(o, id, func(s *session.Session) (struct{}, error) { return struct{}{}, call(s) })
+	return err
 }

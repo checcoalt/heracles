@@ -22,8 +22,7 @@ func testManager(t *testing.T, sc *schema.Scenario) *Manager {
 // Read reports a signal's value with its write count, or ok=false.
 func TestManagerRead(t *testing.T) {
 	m := testManager(t, &schema.Scenario{Signals: []schema.Signal{{ID: "a"}, {ID: "b"}}})
-	a, _ := m.signals.lookup("a")
-	a.write(4.5)
+	m.front.setAll("a=4.5")
 
 	tests := []struct {
 		id        string

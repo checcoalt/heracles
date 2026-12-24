@@ -14,39 +14,35 @@ func toProtoNetworkDevice(c *schema.NetworkDeviceConfig) *heraclesv1.NetworkDevi
 	}
 	vlans := make([]*heraclesv1.VlanRule, len(c.Vlans))
 	for i, v := range c.Vlans {
-		ids := make([]int32, len(v.VlanIDs))
-		for j, id := range v.VlanIDs {
-			ids[j] = int32(id) // #nosec G115 -- vlan ids are validated in [1, 4094]
-		}
+		ids := mapSlice(v.VlanIDs, func(id int) int32 {
+			// #nosec G115 -- vlan ids are validated in [1, 4094]
+			return int32(id)
+		})
 		// nil, not make([], 0): an untouched Addresses must stay nil through
 		// the round trip (see TestNodeRoundTripIsLossless), the same way an
 		// untouched VlanIDs already relies on never being empty in practice.
 		var addresses []*heraclesv1.VlanAddress
 		if len(v.Addresses) > 0 {
-			addresses = make([]*heraclesv1.VlanAddress, len(v.Addresses))
-			for j, a := range v.Addresses {
-				addresses[j] = &heraclesv1.VlanAddress{VlanId: int32(a.VlanID), Address: a.Address} // #nosec G115 -- vlan ids are validated in [1, 4094]
-			}
+			addresses = mapSlice(v.Addresses, func(a schema.VlanAddress) *heraclesv1.VlanAddress {
+				// #nosec G115 -- vlan ids are validated in [1, 4094]
+				return &heraclesv1.VlanAddress{VlanId: int32(a.VlanID), Address: a.Address}
+			})
 		}
 		vlans[i] = &heraclesv1.VlanRule{Iface: v.Iface, Mode: string(v.Mode), VlanIds: ids, Addresses: addresses}
 	}
-	mirrors := make([]*heraclesv1.MirrorRule, len(c.Mirrors))
-	for i, m := range c.Mirrors {
-		mirrors[i] = &heraclesv1.MirrorRule{From: m.From, To: m.To, Direction: string(m.Direction)}
-	}
-	routes := make([]*heraclesv1.RouteRule, len(c.Routes))
-	for i, r := range c.Routes {
-		routes[i] = &heraclesv1.RouteRule{Destination: r.Destination, Via: r.Via}
-	}
-	dnat := make([]*heraclesv1.DnatRule, len(c.Dnat))
-	for i, d := range c.Dnat {
+	mirrors := mapSlice(c.Mirrors, func(m schema.MirrorRule) *heraclesv1.MirrorRule {
+		return &heraclesv1.MirrorRule{From: m.From, To: m.To, Direction: string(m.Direction)}
+	})
+	routes := mapSlice(c.Routes, func(r schema.RouteRule) *heraclesv1.RouteRule {
+		return &heraclesv1.RouteRule{Destination: r.Destination, Via: r.Via}
+	})
+	dnat := mapSlice(c.Dnat, func(d schema.DnatRule) *heraclesv1.DnatRule {
 		// #nosec G115 -- ports are validated in [1, 65535]
-		dnat[i] = &heraclesv1.DnatRule{Port: int32(d.Port), DestIp: d.DestIP, DestPort: int32(d.DestPort)}
-	}
-	forwardAllow := make([]*heraclesv1.ForwardAllowRule, len(c.ForwardAllow))
-	for i, f := range c.ForwardAllow {
+		return &heraclesv1.DnatRule{Port: int32(d.Port), DestIp: d.DestIP, DestPort: int32(d.DestPort)}
+	})
+	forwardAllow := mapSlice(c.ForwardAllow, func(f schema.ForwardAllowRule) *heraclesv1.ForwardAllowRule {
 		// #nosec G115 -- dst_port is validated in [1, 65535]
-		forwardAllow[i] = &heraclesv1.ForwardAllowRule{
+		return &heraclesv1.ForwardAllowRule{
 			InIface:  f.InIface,
 			OutIface: f.OutIface,
 			Protocol: string(f.Protocol),
@@ -55,16 +51,14 @@ func toProtoNetworkDevice(c *schema.NetworkDeviceConfig) *heraclesv1.NetworkDevi
 			DstPort:  int32(f.DstPort),
 			SrcMac:   f.SrcMAC,
 		}
-	}
-	rateLimit := make([]*heraclesv1.RateLimitRule, len(c.RateLimit))
-	for i, r := range c.RateLimit {
-		rateLimit[i] = &heraclesv1.RateLimitRule{Iface: r.Iface, Rate: r.Rate}
-	}
+	})
+	rateLimit := mapSlice(c.RateLimit, func(r schema.RateLimitRule) *heraclesv1.RateLimitRule {
+		return &heraclesv1.RateLimitRule{Iface: r.Iface, Rate: r.Rate}
+	})
 	var vpn *heraclesv1.VpnConfig
 	if c.VPN != nil {
-		peers := make([]*heraclesv1.WireguardPeer, len(c.VPN.Peers))
-		for i, p := range c.VPN.Peers {
-			peers[i] = &heraclesv1.WireguardPeer{
+		peers := mapSlice(c.VPN.Peers, func(p schema.WireguardPeer) *heraclesv1.WireguardPeer {
+			return &heraclesv1.WireguardPeer{
 				PublicKey:  p.PublicKey,
 				AllowedIps: p.AllowedIPs,
 				Endpoint:   p.Endpoint,
@@ -73,7 +67,7 @@ func toProtoNetworkDevice(c *schema.NetworkDeviceConfig) *heraclesv1.NetworkDevi
 				// this same file), so it is clamped rather than cast.
 				PersistentKeepalive: clampInt32(p.PersistentKeepalive),
 			}
-		}
+		})
 		vpn = &heraclesv1.VpnConfig{
 			ListenPort: int32(c.VPN.ListenPort), // #nosec G115 -- listen_port is validated in [1, 65535]
 			Address:    c.VPN.Address,
@@ -106,34 +100,28 @@ func fromProtoNetworkDevice(c *heraclesv1.NetworkDeviceConfig) *schema.NetworkDe
 	}
 	vlans := make([]schema.VlanRule, len(c.GetVlans()))
 	for i, v := range c.GetVlans() {
-		ids := make([]int, len(v.GetVlanIds()))
-		for j, id := range v.GetVlanIds() {
-			ids[j] = int(id)
-		}
+		ids := mapSlice(v.GetVlanIds(), func(id int32) int {
+			return int(id)
+		})
 		var addresses []schema.VlanAddress
 		if len(v.GetAddresses()) > 0 {
-			addresses = make([]schema.VlanAddress, len(v.GetAddresses()))
-			for j, a := range v.GetAddresses() {
-				addresses[j] = schema.VlanAddress{VlanID: int(a.GetVlanId()), Address: a.GetAddress()}
-			}
+			addresses = mapSlice(v.GetAddresses(), func(a *heraclesv1.VlanAddress) schema.VlanAddress {
+				return schema.VlanAddress{VlanID: int(a.GetVlanId()), Address: a.GetAddress()}
+			})
 		}
 		vlans[i] = schema.VlanRule{Iface: v.GetIface(), Mode: schema.VlanMode(v.GetMode()), VlanIDs: ids, Addresses: addresses}
 	}
-	mirrors := make([]schema.MirrorRule, len(c.GetMirrors()))
-	for i, m := range c.GetMirrors() {
-		mirrors[i] = schema.MirrorRule{From: m.GetFrom(), To: m.GetTo(), Direction: schema.MirrorDirection(m.GetDirection())}
-	}
-	routes := make([]schema.RouteRule, len(c.GetRoutes()))
-	for i, r := range c.GetRoutes() {
-		routes[i] = schema.RouteRule{Destination: r.GetDestination(), Via: r.GetVia()}
-	}
-	dnat := make([]schema.DnatRule, len(c.GetDnat()))
-	for i, d := range c.GetDnat() {
-		dnat[i] = schema.DnatRule{Port: int(d.GetPort()), DestIP: d.GetDestIp(), DestPort: int(d.GetDestPort())}
-	}
-	forwardAllow := make([]schema.ForwardAllowRule, len(c.GetForwardAllow()))
-	for i, f := range c.GetForwardAllow() {
-		forwardAllow[i] = schema.ForwardAllowRule{
+	mirrors := mapSlice(c.GetMirrors(), func(m *heraclesv1.MirrorRule) schema.MirrorRule {
+		return schema.MirrorRule{From: m.GetFrom(), To: m.GetTo(), Direction: schema.MirrorDirection(m.GetDirection())}
+	})
+	routes := mapSlice(c.GetRoutes(), func(r *heraclesv1.RouteRule) schema.RouteRule {
+		return schema.RouteRule{Destination: r.GetDestination(), Via: r.GetVia()}
+	})
+	dnat := mapSlice(c.GetDnat(), func(d *heraclesv1.DnatRule) schema.DnatRule {
+		return schema.DnatRule{Port: int(d.GetPort()), DestIP: d.GetDestIp(), DestPort: int(d.GetDestPort())}
+	})
+	forwardAllow := mapSlice(c.GetForwardAllow(), func(f *heraclesv1.ForwardAllowRule) schema.ForwardAllowRule {
+		return schema.ForwardAllowRule{
 			InIface:  f.GetInIface(),
 			OutIface: f.GetOutIface(),
 			Protocol: schema.ForwardProtocol(f.GetProtocol()),
@@ -142,22 +130,20 @@ func fromProtoNetworkDevice(c *heraclesv1.NetworkDeviceConfig) *schema.NetworkDe
 			DstPort:  int(f.GetDstPort()),
 			SrcMAC:   f.GetSrcMac(),
 		}
-	}
-	rateLimit := make([]schema.RateLimitRule, len(c.GetRateLimit()))
-	for i, r := range c.GetRateLimit() {
-		rateLimit[i] = schema.RateLimitRule{Iface: r.GetIface(), Rate: r.GetRate()}
-	}
+	})
+	rateLimit := mapSlice(c.GetRateLimit(), func(r *heraclesv1.RateLimitRule) schema.RateLimitRule {
+		return schema.RateLimitRule{Iface: r.GetIface(), Rate: r.GetRate()}
+	})
 	var vpn *schema.VpnConfig
 	if c.GetVpn() != nil {
-		peers := make([]schema.WireguardPeer, len(c.GetVpn().GetPeers()))
-		for i, p := range c.GetVpn().GetPeers() {
-			peers[i] = schema.WireguardPeer{
+		peers := mapSlice(c.GetVpn().GetPeers(), func(p *heraclesv1.WireguardPeer) schema.WireguardPeer {
+			return schema.WireguardPeer{
 				PublicKey:           p.GetPublicKey(),
 				AllowedIPs:          p.GetAllowedIps(),
 				Endpoint:            p.GetEndpoint(),
 				PersistentKeepalive: int(p.GetPersistentKeepalive()),
 			}
-		}
+		})
 		vpn = &schema.VpnConfig{
 			ListenPort: int(c.GetVpn().GetListenPort()),
 			Address:    c.GetVpn().GetAddress(),

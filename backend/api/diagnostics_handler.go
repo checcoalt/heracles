@@ -39,10 +39,7 @@ var _ heraclesv1connect.DiagnosticsServiceHandler = (*DiagnosticsHandler)(nil)
 // RunAll runs every host-readiness check and returns the full report.
 func (h *DiagnosticsHandler) RunAll(ctx context.Context, _ *connect.Request[heraclesv1.RunAllRequest]) (*connect.Response[heraclesv1.DiagnosticsReport], error) {
 	results := h.diag.RunAll(ctx)
-	checks := make([]*heraclesv1.CheckResult, 0, len(results))
-	for _, r := range results {
-		checks = append(checks, toProtoCheckResult(r))
-	}
+	checks := mapSlice(results, toProtoCheckResult)
 	return connect.NewResponse(&heraclesv1.DiagnosticsReport{Checks: checks}), nil
 }
 

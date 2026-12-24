@@ -224,7 +224,7 @@ func (s *Session) rebuildable(node string) (*deployment.Manager, schema.Node, []
 	if ph != PhaseRunning {
 		return nil, schema.Node{}, nil, fmt.Errorf("scenario %q: %w", s.id, ErrNotRunning)
 	}
-	target, ok := findNode(s.sc.Nodes, node)
+	target, ok := schema.FindNode(s.sc.Nodes, node)
 	if !ok {
 		return nil, schema.Node{}, nil, s.nodeErr(node, ErrNodeNotFound)
 	}
@@ -234,7 +234,7 @@ func (s *Session) rebuildable(node string) (*deployment.Manager, schema.Node, []
 	links := nodeLinks(s.sc.Links, node)
 	for _, l := range links {
 		for _, peer := range []string{l.A.Node, l.B.Node} {
-			if p, ok := findNode(s.sc.Nodes, peer); ok && p.Hardware != nil {
+			if p, ok := schema.FindNode(s.sc.Nodes, peer); ok && p.Hardware != nil {
 				return nil, schema.Node{}, nil, fmt.Errorf("scenario %q node %q is linked to hardware node %q: %w", s.id, node, peer, ErrHardwareNode)
 			}
 		}
@@ -429,15 +429,6 @@ func (s *Session) enter(from, to Phase, notIn error) (*deployment.Manager, error
 // after prefix.
 func (s *Session) warnPrefixed(prefix string) func(string) {
 	return func(msg string) { s.Emit(events.EventWarning, prefix+msg) }
-}
-
-// findNode returns the node of nodes named name.
-func findNode(nodes []schema.Node, name string) (schema.Node, bool) {
-	i := slices.IndexFunc(nodes, func(n schema.Node) bool { return n.Name == name })
-	if i < 0 {
-		return schema.Node{}, false
-	}
-	return nodes[i], true
 }
 
 // nodeLinks returns the links of links touching node name.

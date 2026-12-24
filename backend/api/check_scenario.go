@@ -19,10 +19,7 @@ func (h *ControlHandler) CheckScenario(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, mapControlError(err)
 	}
-	out := make([]*heraclesv1.ScenarioProblem, len(problems))
-	for i, p := range problems {
-		out[i] = toProtoScenarioProblem(p)
-	}
+	out := mapSlice(problems, toProtoScenarioProblem)
 	return connect.NewResponse(&heraclesv1.CheckScenarioResponse{Problems: out}), nil
 }
 

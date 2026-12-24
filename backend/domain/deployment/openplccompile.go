@@ -6,12 +6,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -114,12 +114,8 @@ func (c *OpenPLCCompiler) Compile(ctx context.Context, project []byte) ([]byte, 
 
 // run compiles project in a one-shot container of the image.
 func (c *OpenPLCCompiler) run(ctx context.Context, project []byte) ([]byte, error) {
-	name, err := compileContainerName()
-	if err != nil {
-		return nil, err
-	}
 	id, err := c.dep.Deploy(ctx, docker.ContainerSpec{
-		Name:        name,
+		Name:        "heracles-openplc-compile-" + strings.ToLower(rand.Text()),
 		Image:       c.image.Ref,
 		Entrypoint:  []string{openplcCompilePython, "-m", "runner.openplc_compile", openplcCompileProject, openplcCompileProgram, strconv.FormatInt(c.maxProjectBytes, 10)},
 		Files:       []docker.ContainerFile{{Path: openplcCompileProject, Content: project, Mode: openplcCompileFileMode}},
@@ -157,15 +153,6 @@ func (c *OpenPLCCompiler) tail(ctx context.Context, id string) string {
 		return fmt.Sprintf("(no output: %v)", err)
 	}
 	return out
-}
-
-// compileContainerName is a fresh name for one compile's container.
-func compileContainerName() (string, error) {
-	buf := make([]byte, 6)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("compile openplc project: name the container: %w", err)
-	}
-	return "heracles-openplc-compile-" + hex.EncodeToString(buf), nil
 }
 
 // singleTarFile returns the content of the one regular file a copy of a

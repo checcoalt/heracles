@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/sources"
+
 	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/management"
 	"heracles/backend/schema"
@@ -30,7 +32,7 @@ import (
 type fakeManagement struct {
 	// inspection and inspectErr script InspectVMImage; gotInspectName and
 	// gotInspectHeader are its last arguments.
-	inspection       orchestration.VMImageInspection
+	inspection       management.VMImageInspection
 	inspectErr       error
 	gotInspectName   string
 	gotInspectHeader []byte
@@ -40,7 +42,7 @@ type fakeManagement struct {
 	gotID          string
 	gotWithSecrets bool
 
-	gotBeginKind    orchestration.UploadKind
+	gotBeginKind    management.UploadKind
 	gotBeginTarget  string
 	beginErr        error
 	gotAppendID     string
@@ -97,7 +99,7 @@ type fakeManagement struct {
 	gotListTypesScenario string
 
 	// watchScenarioFn scripts WatchScenario; nil ends the stream at once.
-	watchScenarioFn func(ctx context.Context, scenarioID string, emit func(orchestration.SourceChange) error) error
+	watchScenarioFn func(ctx context.Context, scenarioID string, emit func(sources.Change) error) error
 
 	gotTypeID                                   string
 	gotTypeNode                                 schema.Node
@@ -113,7 +115,7 @@ type fakeManagement struct {
 	gotPutFileContent string
 	putFileErr        error
 
-	vmImages        orchestration.VMImageListing
+	vmImages        management.VMImageListing
 	listVMImagesErr error
 	gotDeleteName   string
 	deleteVMImgErr  error
@@ -137,7 +139,7 @@ type fakeManagement struct {
 	downloadErr     error
 	// signals and signalsErr answer ListNodeSignals; gotNode records its node.
 	signals    []orchestration.NodeSignal
-	allSignals []orchestration.NodeSignals
+	allSignals []management.NodeSignals
 	signalsErr error
 	gotNode    string
 
@@ -180,7 +182,7 @@ func (f *fakeManagement) Tutorials() []orchestration.TutorialSection {
 	return f.tutorials
 }
 
-func (f *fakeManagement) TutorialChapterImages(_ context.Context, slug string) ([]orchestration.TutorialImage, error) {
+func (f *fakeManagement) TutorialChapterImages(slug string) ([]orchestration.TutorialImage, error) {
 	f.gotID = slug
 	return f.chapterImages, f.chapterImagesErr
 }
@@ -216,7 +218,7 @@ func (f *fakeManagement) Export(_ context.Context, id string, includeSecrets boo
 	return io.NopCloser(strings.NewReader(f.exportBody)), nil
 }
 
-func (f *fakeManagement) BeginUpload(_ context.Context, kind orchestration.UploadKind, target string) (string, int, error) {
+func (f *fakeManagement) BeginUpload(_ context.Context, kind management.UploadKind, target string) (string, int, error) {
 	f.gotBeginKind = kind
 	f.gotBeginTarget = target
 	if f.beginErr != nil {
@@ -281,7 +283,7 @@ func (f *fakeManagement) ListNodeTypes(_ context.Context, scenarioID string) ([]
 	return f.nodeTypes, nil
 }
 
-func (f *fakeManagement) WatchScenario(ctx context.Context, scenarioID string, emit func(orchestration.SourceChange) error) error {
+func (f *fakeManagement) WatchScenario(ctx context.Context, scenarioID string, emit func(sources.Change) error) error {
 	if f.watchScenarioFn != nil {
 		return f.watchScenarioFn(ctx, scenarioID, emit)
 	}
@@ -352,19 +354,19 @@ func (f *fakeManagement) ListNodeSignals(_ context.Context, id, node string) ([]
 	return f.signals, f.signalsErr
 }
 
-func (f *fakeManagement) ListAllSignals(_ context.Context, id string) ([]orchestration.NodeSignals, error) {
+func (f *fakeManagement) ListAllSignals(_ context.Context, id string) ([]management.NodeSignals, error) {
 	f.gotID = id
 	return f.allSignals, f.signalsErr
 }
 
-func (f *fakeManagement) ListVMImages(_ context.Context) (orchestration.VMImageListing, error) {
+func (f *fakeManagement) ListVMImages(_ context.Context) (management.VMImageListing, error) {
 	if f.listVMImagesErr != nil {
-		return orchestration.VMImageListing{}, f.listVMImagesErr
+		return management.VMImageListing{}, f.listVMImagesErr
 	}
 	return f.vmImages, nil
 }
 
-func (f *fakeManagement) InspectVMImage(_ context.Context, name string, header []byte) (orchestration.VMImageInspection, error) {
+func (f *fakeManagement) InspectVMImage(_ context.Context, name string, header []byte) (management.VMImageInspection, error) {
 	f.gotInspectName, f.gotInspectHeader = name, header
 	return f.inspection, f.inspectErr
 }
@@ -410,7 +412,7 @@ func (f *fakeManagement) RenameScenarioFile(_ context.Context, id, expected, old
 	return f.mutated(expected, f.renameFileErr)
 }
 
-func newMgmtClient(t *testing.T, mgmt orchestration.Management) heraclesv1connect.ManagementServiceClient {
+func newMgmtClient(t *testing.T, mgmt management.Management) heraclesv1connect.ManagementServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
 	path, handler := heraclesv1connect.NewManagementServiceHandler(NewManagementHandler(mgmt, 8, slog.New(slog.DiscardHandler)))
@@ -496,7 +498,7 @@ func TestBeginUploadMapsTargets(t *testing.T) {
 	cases := []struct {
 		name       string
 		req        *heraclesv1.BeginUploadRequest
-		wantKind   orchestration.UploadKind
+		wantKind   management.UploadKind
 		wantTarget string
 	}{
 		{
@@ -504,14 +506,14 @@ func TestBeginUploadMapsTargets(t *testing.T) {
 			&heraclesv1.BeginUploadRequest{Target: &heraclesv1.BeginUploadRequest_ScenarioImport{
 				ScenarioImport: &heraclesv1.ScenarioImportTarget{ScenarioId: " copy "},
 			}},
-			orchestration.UploadKindScenarioImport, "copy",
+			management.UploadKindScenarioImport, "copy",
 		},
 		{
 			"vm image",
 			&heraclesv1.BeginUploadRequest{Target: &heraclesv1.BeginUploadRequest_VmImage{
 				VmImage: &heraclesv1.VMImageTarget{Name: "debian12.qcow2"},
 			}},
-			orchestration.UploadKindVMImage, "debian12.qcow2",
+			management.UploadKindVMImage, "debian12.qcow2",
 		},
 	}
 	for _, c := range cases {
@@ -545,8 +547,8 @@ func TestBeginUploadRefusals(t *testing.T) {
 	}{
 		{"no target", &fakeManagement{}, &heraclesv1.BeginUploadRequest{}, connect.CodeInvalidArgument},
 		{"empty scenario id", &fakeManagement{}, importTarget("  "), connect.CodeInvalidArgument},
-		{"existing scenario", &fakeManagement{beginErr: orchestration.ErrScenarioExists}, importTarget("demo"), connect.CodeAlreadyExists},
-		{"existing vm image", &fakeManagement{beginErr: orchestration.ErrVMImageExists}, &heraclesv1.BeginUploadRequest{
+		{"existing scenario", &fakeManagement{beginErr: management.ErrScenarioExists}, importTarget("demo"), connect.CodeAlreadyExists},
+		{"existing vm image", &fakeManagement{beginErr: management.ErrVMImageExists}, &heraclesv1.BeginUploadRequest{
 			Target: &heraclesv1.BeginUploadRequest_VmImage{VmImage: &heraclesv1.VMImageTarget{Name: "taken.qcow2"}},
 		}, connect.CodeAlreadyExists},
 	}
@@ -582,8 +584,8 @@ func TestUploadErrorCodes(t *testing.T) {
 		err  error
 		want connect.Code
 	}{
-		{"unknown session", orchestration.ErrUploadNotFound, connect.CodeNotFound},
-		{"offset mismatch", orchestration.ErrUploadOffset, connect.CodeFailedPrecondition},
+		{"unknown session", management.ErrUploadNotFound, connect.CodeNotFound},
+		{"offset mismatch", management.ErrUploadOffset, connect.CodeFailedPrecondition},
 		{"other", errors.New("too large"), connect.CodeInvalidArgument},
 	}
 	for _, c := range cases {
@@ -646,7 +648,7 @@ func TestCreateScenario(t *testing.T) {
 }
 
 func TestCreateScenarioExistingIsConflict(t *testing.T) {
-	mgmt := &fakeManagement{createErr: fmt.Errorf("scenario %q: %w", "demo", orchestration.ErrScenarioExists)}
+	mgmt := &fakeManagement{createErr: fmt.Errorf("scenario %q: %w", "demo", management.ErrScenarioExists)}
 	client := newMgmtClient(t, mgmt)
 	req := &heraclesv1.CreateScenarioRequest{ScenarioId: "demo"}
 	_, err := client.CreateScenario(context.Background(), connect.NewRequest(req))
@@ -656,7 +658,7 @@ func TestCreateScenarioExistingIsConflict(t *testing.T) {
 }
 
 func TestCreateScenarioUnknownTemplateIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{createErr: fmt.Errorf("%w: %q", orchestration.ErrTemplateNotFound, "absent")}
+	mgmt := &fakeManagement{createErr: fmt.Errorf("%w: %q", management.ErrTemplateNotFound, "absent")}
 	client := newMgmtClient(t, mgmt)
 	req := &heraclesv1.CreateScenarioRequest{ScenarioId: "demo", Template: "absent"}
 	_, err := client.CreateScenario(context.Background(), connect.NewRequest(req))
@@ -817,7 +819,7 @@ func TestDelete(t *testing.T) {
 }
 
 func TestDeleteRunningIsFailedPrecondition(t *testing.T) {
-	mgmt := &fakeManagement{deleteErr: fmt.Errorf("scenario %q: %w", "demo", orchestration.ErrScenarioRunning)}
+	mgmt := &fakeManagement{deleteErr: fmt.Errorf("scenario %q: %w", "demo", management.ErrScenarioRunning)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.Delete(context.Background(), connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo"}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -923,12 +925,12 @@ func TestListNodeTypesError(t *testing.T) {
 // order, the first with none.
 func TestWatchScenarioStreamsChanges(t *testing.T) {
 	var gotScenario string
-	mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, scenarioID string, emit func(orchestration.SourceChange) error) error {
+	mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, scenarioID string, emit func(sources.Change) error) error {
 		gotScenario = scenarioID
-		for _, c := range []orchestration.SourceChange{
+		for _, c := range []sources.Change{
 			{Revision: "r1"},
-			{Revision: "r2", Parts: orchestration.SourcePartOther | orchestration.SourcePartDescriptor},
-			{Revision: "r3", Parts: orchestration.SourcePartFiles | orchestration.SourcePartNodeTypes},
+			{Revision: "r2", Parts: sources.PartOther | sources.PartDescriptor},
+			{Revision: "r3", Parts: sources.PartFiles | sources.PartNodeTypes},
 		} {
 			if err := emit(c); err != nil {
 				return err
@@ -968,15 +970,15 @@ func TestWatchScenarioErrors(t *testing.T) {
 		want connect.Code
 	}{
 		{"missing id", "", nil, connect.CodeInvalidArgument},
-		{"deleted", "demo", fmt.Errorf("scenario %q: %w", "demo", orchestration.ErrScenarioRemoved), connect.CodeNotFound},
+		{"deleted", "demo", fmt.Errorf("scenario %q: %w", "demo", sources.ErrScenarioRemoved), connect.CodeNotFound},
 		{"unknown scenario", "demo", fmt.Errorf("read: %w", fs.ErrNotExist), connect.CodeNotFound},
-		{"too many watchers", "demo", fmt.Errorf("scenario %q: %w", "demo", orchestration.ErrTooManyWatchers), connect.CodeResourceExhausted},
+		{"too many watchers", "demo", fmt.Errorf("scenario %q: %w", "demo", sources.ErrTooManyWatchers), connect.CodeResourceExhausted},
 		{"unexpected", "demo", errors.New("boom"), connect.CodeInternal},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, _ string, emit func(orchestration.SourceChange) error) error {
-				if err := emit(orchestration.SourceChange{Revision: "r1"}); err != nil {
+			mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, _ string, emit func(sources.Change) error) error {
+				if err := emit(sources.Change{Revision: "r1"}); err != nil {
 					return err
 				}
 				return c.err
@@ -1004,14 +1006,14 @@ func (s failingChangeSender) Send(*heraclesv1.ScenarioChangedEvent) error { retu
 // cancellation end the watch with their own error, not a mapped one.
 func TestWatchScenarioUnmappedEnds(t *testing.T) {
 	sendErr := errors.New("client gone")
-	relay := func(ctx context.Context, emit func(orchestration.SourceChange) error) error {
-		if err := emit(orchestration.SourceChange{Revision: "r1"}); err != nil {
+	relay := func(ctx context.Context, emit func(sources.Change) error) error {
+		if err := emit(sources.Change{Revision: "r1"}); err != nil {
 			return fmt.Errorf("watch: %w", err)
 		}
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	h := NewManagementHandler(&fakeManagement{watchScenarioFn: func(ctx context.Context, _ string, emit func(orchestration.SourceChange) error) error {
+	h := NewManagementHandler(&fakeManagement{watchScenarioFn: func(ctx context.Context, _ string, emit func(sources.Change) error) error {
 		return relay(ctx, emit)
 	}}, 1024, slog.New(slog.DiscardHandler))
 	if err := h.watchScenario(context.Background(), "demo", failingChangeSender{err: sendErr}); !errors.Is(err, sendErr) {
@@ -1150,7 +1152,7 @@ func TestDownloadScenarioFileStreamsChunks(t *testing.T) {
 // TestListEveryNodesSignalsOverWire checks a request without a node answers
 // with every node's signals, and with why a node's code does not say.
 func TestListEveryNodesSignalsOverWire(t *testing.T) {
-	mgmt := &fakeManagement{allSignals: []orchestration.NodeSignals{
+	mgmt := &fakeManagement{allSignals: []management.NodeSignals{
 		{Node: "tank", Signals: []orchestration.NodeSignal{{Name: "level", Direction: orchestration.SignalDirectionOutput}}},
 		{Node: "ctl", Err: errors.New("files/ctl.py: no INPUTS")},
 	}}
@@ -1198,8 +1200,8 @@ func TestListNodeSignalsOverWire(t *testing.T) {
 		err  error
 		code connect.Code
 	}{
-		{fmt.Errorf("x: %w: %w", orchestration.ErrNodeSignals, fs.ErrNotExist), connect.CodeFailedPrecondition},
-		{fmt.Errorf("x: %w", orchestration.ErrNodeNotInScenario), connect.CodeNotFound},
+		{fmt.Errorf("x: %w: %w", management.ErrNodeSignals, fs.ErrNotExist), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", management.ErrNodeNotInScenario), connect.CodeNotFound},
 		{fmt.Errorf("x: %w", fs.ErrNotExist), connect.CodeNotFound},
 		{errors.New("disk on fire"), connect.CodeInternal},
 	}
@@ -1215,7 +1217,7 @@ func TestListNodeSignalsOverWire(t *testing.T) {
 }
 
 func TestDownloadScenarioFileNotFound(t *testing.T) {
-	mgmt := &fakeManagement{downloadErr: fmt.Errorf("scenario file %q: %w", "images/a.png", orchestration.ErrScenarioFileNotFound)}
+	mgmt := &fakeManagement{downloadErr: fmt.Errorf("scenario file %q: %w", "images/a.png", management.ErrScenarioFileNotFound)}
 	client := newMgmtClient(t, mgmt)
 	stream, err := client.DownloadScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DownloadScenarioFileRequest{ScenarioId: "demo", Path: "images/a.png"}))
 	if err == nil {
@@ -1292,7 +1294,7 @@ func TestCreateNodeType(t *testing.T) {
 }
 
 func TestCreateNodeTypeExistingIsConflict(t *testing.T) {
-	mgmt := &fakeManagement{createTypeErr: fmt.Errorf("node type %q: %w", "kali", orchestration.ErrNodeTypeExists)}
+	mgmt := &fakeManagement{createTypeErr: fmt.Errorf("node type %q: %w", "kali", management.ErrNodeTypeExists)}
 	client := newMgmtClient(t, mgmt)
 	req := &heraclesv1.CreateNodeTypeRequest{Id: "kali", Node: refImageNode("x")}
 	_, err := client.CreateNodeType(context.Background(), connect.NewRequest(req))
@@ -1331,7 +1333,7 @@ func TestUpdateNodeType(t *testing.T) {
 // TestUpdateNodeTypeStaleIsAborted checks a stale expected revision surfaces
 // as ABORTED, the code the frontend reads as a conflict.
 func TestUpdateNodeTypeStaleIsAborted(t *testing.T) {
-	mgmt := &fakeManagement{updateTypeErr: fmt.Errorf("node type %q: %w", "my_box", orchestration.ErrNodeTypeStale)}
+	mgmt := &fakeManagement{updateTypeErr: fmt.Errorf("node type %q: %w", "my_box", management.ErrNodeTypeStale)}
 	client := newMgmtClient(t, mgmt)
 	req := &heraclesv1.UpdateNodeTypeRequest{Id: "my_box", Node: refImageNode("x"), ExpectedRevision: "old"}
 	_, err := client.UpdateNodeType(context.Background(), connect.NewRequest(req))
@@ -1341,7 +1343,7 @@ func TestUpdateNodeTypeStaleIsAborted(t *testing.T) {
 }
 
 func TestUpdateNodeTypeMissingIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{updateTypeErr: fmt.Errorf("node type %q: %w", "absent", orchestration.ErrNodeTypeNotFound)}
+	mgmt := &fakeManagement{updateTypeErr: fmt.Errorf("node type %q: %w", "absent", management.ErrNodeTypeNotFound)}
 	client := newMgmtClient(t, mgmt)
 	req := &heraclesv1.UpdateNodeTypeRequest{Id: "absent", Node: refImageNode("x"), ExpectedRevision: "t1"}
 	_, err := client.UpdateNodeType(context.Background(), connect.NewRequest(req))
@@ -1362,7 +1364,7 @@ func TestDeleteNodeType(t *testing.T) {
 }
 
 func TestDeleteNodeTypeMissingIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{deleteTypeErr: fmt.Errorf("node type %q: %w", "kali", orchestration.ErrNodeTypeNotFound)}
+	mgmt := &fakeManagement{deleteTypeErr: fmt.Errorf("node type %q: %w", "kali", management.ErrNodeTypeNotFound)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.DeleteNodeType(context.Background(), connect.NewRequest(&heraclesv1.DeleteNodeTypeRequest{Id: "kali", ExpectedRevision: "t1"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
@@ -1372,10 +1374,10 @@ func TestDeleteNodeTypeMissingIsNotFound(t *testing.T) {
 
 func TestListVMImages(t *testing.T) {
 	modified := time.Unix(1700000000, 0)
-	mgmt := &fakeManagement{vmImages: orchestration.VMImageListing{
-		Images: []orchestration.VMImage{{Name: "debian12.qcow2", SizeBytes: 1024, ModifiedAt: modified, UsedBy: []orchestration.VMImageUser{
-			{Kind: orchestration.VMImageUserNodeType, ID: "debian_vm", Name: "Debian VM"},
-			{Kind: orchestration.VMImageUserScenario, ID: "demo", Name: "Demo"},
+	mgmt := &fakeManagement{vmImages: management.VMImageListing{
+		Images: []management.VMImage{{Name: "debian12.qcow2", SizeBytes: 1024, ModifiedAt: modified, UsedBy: []management.VMImageUser{
+			{Kind: management.VMImageUserNodeType, ID: "debian_vm", Name: "Debian VM"},
+			{Kind: management.VMImageUserScenario, ID: "demo", Name: "Demo"},
 		}}},
 		FreeBytes:      math.MaxUint64,
 		MaxUploadBytes: 4096,
@@ -1408,8 +1410,8 @@ func TestListVMImages(t *testing.T) {
 // and unreadable flag reach the wire, with the library's folder, disk size
 // and KVM answer, and that every format, role and fix has a wire value.
 func TestListVMImagesDetection(t *testing.T) {
-	mgmt := &fakeManagement{vmImages: orchestration.VMImageListing{
-		Images: []orchestration.VMImage{
+	mgmt := &fakeManagement{vmImages: management.VMImageListing{
+		Images: []management.VMImage{
 			{Name: "a.qcow2", Info: orchestration.VMImageInfo{
 				Format: orchestration.VMImageFormatQcow2, FormatText: "qcow2 v3", VirtualBytes: math.MaxUint64,
 				UsableAs: []orchestration.VMImageRole{orchestration.VMImageRoleDisk, orchestration.VMImageRoleKernel, orchestration.VMImageRoleUSB},
@@ -1455,7 +1457,7 @@ func TestListVMImagesDetection(t *testing.T) {
 // the verdict comes back as a listed image's would, without the facts only
 // a stored file has, next to the name's problem.
 func TestInspectVMImage(t *testing.T) {
-	mgmt := &fakeManagement{inspection: orchestration.VMImageInspection{
+	mgmt := &fakeManagement{inspection: management.VMImageInspection{
 		Info: orchestration.VMImageInfo{
 			Format: orchestration.VMImageFormatLinux, FormatText: "Linux kernel (bzImage, boot protocol 2.15)",
 			UsableAs: []orchestration.VMImageRole{orchestration.VMImageRoleKernel}, Problem: "It needs its own initramfs.",
@@ -1491,7 +1493,7 @@ func TestInspectVMImageErrors(t *testing.T) {
 		err  error
 		want connect.Code
 	}{
-		{fmt.Errorf("%w: got 70000 bytes", orchestration.ErrVMImageHeaderTooLong), connect.CodeInvalidArgument},
+		{fmt.Errorf("%w: got 70000 bytes", management.ErrVMImageHeaderTooLong), connect.CodeInvalidArgument},
 		{errors.New("stat failed"), connect.CodeInternal},
 		{context.Canceled, connect.CodeCanceled},
 	}
@@ -1534,10 +1536,10 @@ func TestDuplicateScenarioErrors(t *testing.T) {
 	}{
 		{"blank source", &heraclesv1.DuplicateScenarioRequest{Id: "copy"}, nil, connect.CodeInvalidArgument},
 		{"blank id", &heraclesv1.DuplicateScenarioRequest{ScenarioId: "demo", Id: " "}, nil, connect.CodeInvalidArgument},
-		{"taken id", nil, fmt.Errorf("scenario %q: %w", "copy", orchestration.ErrScenarioExists), connect.CodeAlreadyExists},
+		{"taken id", nil, fmt.Errorf("scenario %q: %w", "copy", management.ErrScenarioExists), connect.CodeAlreadyExists},
 		{"unknown source", nil, fmt.Errorf("scenario %q: %w", "demo", fs.ErrNotExist), connect.CodeNotFound},
-		{"stale revision", nil, fmt.Errorf("scenario %q: %w", "demo", orchestration.ErrStaleRevision), connect.CodeAborted},
-		{"missing revision", nil, orchestration.ErrRevisionRequired, connect.CodeInvalidArgument},
+		{"stale revision", nil, fmt.Errorf("scenario %q: %w", "demo", sources.ErrStaleRevision), connect.CodeAborted},
+		{"missing revision", nil, sources.ErrRevisionRequired, connect.CodeInvalidArgument},
 		{"invalid id", nil, errors.New(`invalid scenario id "a/b"`), connect.CodeInvalidArgument},
 	}
 	for _, c := range cases {
@@ -1608,7 +1610,7 @@ func TestDeleteVMImage(t *testing.T) {
 }
 
 func TestDeleteVMImageMissingIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{deleteVMImgErr: fmt.Errorf("vm image %q: %w", "ghost.qcow2", orchestration.ErrVMImageNotFound)}
+	mgmt := &fakeManagement{deleteVMImgErr: fmt.Errorf("vm image %q: %w", "ghost.qcow2", management.ErrVMImageNotFound)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.DeleteVMImage(context.Background(), connect.NewRequest(&heraclesv1.DeleteVMImageRequest{Name: "ghost.qcow2"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
@@ -1691,7 +1693,7 @@ func TestDeleteScenarioFile(t *testing.T) {
 }
 
 func TestDeleteScenarioFileNotEmptyIsFailedPrecondition(t *testing.T) {
-	mgmt := &fakeManagement{deleteFileErr: fmt.Errorf("scenario directory %q: %w", "files/dir", orchestration.ErrScenarioFileNotEmpty)}
+	mgmt := &fakeManagement{deleteFileErr: fmt.Errorf("scenario directory %q: %w", "files/dir", management.ErrScenarioFileNotEmpty)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.DeleteScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.DeleteScenarioFileRequest{ScenarioId: "demo", Path: "files/dir"}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -1711,7 +1713,7 @@ func TestMakeScenarioDirectory(t *testing.T) {
 }
 
 func TestMakeScenarioDirectoryExistingIsConflict(t *testing.T) {
-	mgmt := &fakeManagement{mkdirErr: fmt.Errorf("scenario path %q: %w", "files/plc", orchestration.ErrScenarioFileExists)}
+	mgmt := &fakeManagement{mkdirErr: fmt.Errorf("scenario path %q: %w", "files/plc", management.ErrScenarioFileExists)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.MakeScenarioDirectory(context.Background(), connect.NewRequest(&heraclesv1.MakeScenarioDirectoryRequest{ScenarioId: "demo", Path: "files/plc"}))
 	if connect.CodeOf(err) != connect.CodeAlreadyExists {
@@ -1731,7 +1733,7 @@ func TestRenameScenarioFile(t *testing.T) {
 }
 
 func TestRenameScenarioFileNotFoundIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{renameFileErr: fmt.Errorf("scenario file %q: %w", "files/absent.bin", orchestration.ErrScenarioFileNotFound)}
+	mgmt := &fakeManagement{renameFileErr: fmt.Errorf("scenario file %q: %w", "files/absent.bin", management.ErrScenarioFileNotFound)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.RenameScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.RenameScenarioFileRequest{ScenarioId: "demo", OldPath: "files/absent.bin", NewPath: "files/b.bin"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
@@ -1740,7 +1742,7 @@ func TestRenameScenarioFileNotFoundIsNotFound(t *testing.T) {
 }
 
 func TestRenameScenarioFileExistingIsConflict(t *testing.T) {
-	mgmt := &fakeManagement{renameFileErr: fmt.Errorf("scenario path %q: %w", "files/b.bin", orchestration.ErrScenarioFileExists)}
+	mgmt := &fakeManagement{renameFileErr: fmt.Errorf("scenario path %q: %w", "files/b.bin", management.ErrScenarioFileExists)}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.RenameScenarioFile(context.Background(), connect.NewRequest(&heraclesv1.RenameScenarioFileRequest{ScenarioId: "demo", OldPath: "files/a.bin", NewPath: "files/b.bin"}))
 	if connect.CodeOf(err) != connect.CodeAlreadyExists {
@@ -1948,7 +1950,7 @@ func TestTrashOverTheWire(t *testing.T) {
 	if resp, err := client.RestoreFromTrash(ctx, restore); err != nil || resp.Msg.GetRevision() != "r1" || mgmt.gotTrashName != "lab.v2-x" || mgmt.gotID != "back" {
 		t.Fatalf("RestoreFromTrash = %+v, %v", resp, err)
 	}
-	mgmt.deleteErr = fmt.Errorf("%q: %w", "gone", orchestration.ErrNotInTrash)
+	mgmt.deleteErr = fmt.Errorf("%q: %w", "gone", management.ErrNotInTrash)
 	if _, err := client.PurgeFromTrash(ctx, connect.NewRequest(&heraclesv1.PurgeFromTrashRequest{Name: "gone"})); connect.CodeOf(err) != connect.CodeNotFound || mgmt.gotTrashName != "gone" {
 		t.Fatalf("PurgeFromTrash of an unknown name = %v", err)
 	}
@@ -1960,7 +1962,7 @@ func TestTrashOverTheWire(t *testing.T) {
 // TestGetScenarioFileNotText checks a file that is not text is a refusal that
 // says what to do, not an internal error.
 func TestGetScenarioFileNotText(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{getFileErr: fmt.Errorf("file %q: %w", "files/a.txt", orchestration.ErrScenarioFileNotText)})
+	client := newMgmtClient(t, &fakeManagement{getFileErr: fmt.Errorf("file %q: %w", "files/a.txt", management.ErrScenarioFileNotText)})
 	_, err := client.GetScenarioFile(t.Context(), connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: "demo", Path: "files/a.txt"}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "download the file instead") {
 		t.Fatalf("GetScenarioFile = %v", err)

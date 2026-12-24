@@ -21,6 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/netlink"
 	"heracles/backend/adapters/socketcan"
@@ -973,7 +976,7 @@ nodes:
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true)
-	events := progress.Events
+	stream := progress.Events
 	if err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
@@ -983,14 +986,14 @@ nodes:
 	var sawRunning bool
 	for {
 		select {
-		case e, ok := <-events:
+		case e, ok := <-stream:
 			if !ok {
 				if !sawRunning {
 					t.Fatal("Deploy event stream closed without a running-phase event")
 				}
 				return
 			}
-			if e.Kind == EventInfo && e.Message == "running" {
+			if e.Kind == events.EventInfo && e.Message == "running" {
 				sawRunning = true
 			}
 		case <-deadline:
@@ -1767,13 +1770,13 @@ nodes:
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
 	progress, err := o.Build(context.Background(), "demo", revisionFor(o, "demo"))
-	events := progress.Events
+	stream := progress.Events
 	if err != nil {
 		t.Fatalf("Build() = %v", err)
 	}
 	var sawError bool
-	for e := range events {
-		if e.Kind == EventError {
+	for e := range stream {
+		if e.Kind == events.EventError {
 			sawError = true
 		}
 	}
@@ -1816,8 +1819,8 @@ links:
 	lnk := &recordingLinker{}
 	o := newTestOrch(t, root, &recordingDeployer{}, lnk)
 	ctx := context.Background()
-	if err := o.ConditionLink(ctx, "demo", "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{}); !errors.Is(err, ErrNotRunning) {
-		t.Fatalf("ConditionLink before deploy = %v, want ErrNotRunning", err)
+	if err := o.ConditionLink(ctx, "demo", "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{}); !errors.Is(err, session.ErrNotRunning) {
+		t.Fatalf("ConditionLink before deploy = %v, want session.ErrNotRunning", err)
 	}
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
@@ -1892,13 +1895,13 @@ nodes:
 		t.Fatalf("Logs body = %q, want %q", out, "log id-"+demoContainer(o, "plc1"))
 	}
 
-	if _, err := o.Logs(context.Background(), "demo", "ghost", false, 0); !errors.Is(err, ErrNodeNotFound) {
-		t.Errorf("Logs of an unknown node = %v, want ErrNodeNotFound", err)
+	if _, err := o.Logs(context.Background(), "demo", "ghost", false, 0); !errors.Is(err, session.ErrNodeNotFound) {
+		t.Errorf("Logs of an unknown node = %v, want session.ErrNodeNotFound", err)
 	}
 }
 
 // TestNodeActions checks RestartNode and StopNode act on the right container,
-// reject an unknown node, and report ErrNotRunning for a scenario that is not up.
+// reject an unknown node, and report session.ErrNotRunning for a scenario that is not up.
 // TestShell checks a running scenario's node opens a real interactive shell
 // through the orchestrator: the resolved shell path reaches OpenShell,
 // writes/resizes reach the session, and output produced by the session
@@ -1915,8 +1918,8 @@ nodes:
 	dep := &recordingDeployer{}
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
-	if _, err := o.Shell(context.Background(), "demo", "plc1"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Shell before deploy = %v, want ErrNotRunning", err)
+	if _, err := o.Shell(context.Background(), "demo", "plc1"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("Shell before deploy = %v, want session.ErrNotRunning", err)
 	}
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -1988,7 +1991,7 @@ nodes:
 	}
 }
 
-// TestDisplayNotAVMNode checks an ordinary node fails Display with ErrNotAVMNode, since it has no guest
+// TestDisplayNotAVMNode checks an ordinary node fails Display with session.ErrNotAVMNode, since it has no guest
 // framebuffer to bridge.
 func TestDisplayNotAVMNode(t *testing.T) {
 	root := t.TempDir()
@@ -2007,12 +2010,12 @@ nodes:
 	defer func() { _ = destroy(context.Background(), o) }()
 	waitOrchPhase(t, o, "running")
 
-	if _, err := o.Display(context.Background(), "demo", "plc1"); !errors.Is(err, ErrNotAVMNode) {
-		t.Fatalf("Display() = %v, want ErrNotAVMNode", err)
+	if _, err := o.Display(context.Background(), "demo", "plc1"); !errors.Is(err, session.ErrNotAVMNode) {
+		t.Fatalf("Display() = %v, want session.ErrNotAVMNode", err)
 	}
 }
 
-// TestSnapshotNotAVMNode checks an ordinary node fails Snapshot/RestoreSnapshot with ErrNotAVMNode.
+// TestSnapshotNotAVMNode checks an ordinary node fails Snapshot/RestoreSnapshot with session.ErrNotAVMNode.
 func TestSnapshotNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
@@ -2030,14 +2033,14 @@ nodes:
 	defer func() { _ = destroy(context.Background(), o) }()
 	waitOrchPhase(t, o, "running")
 
-	if err := o.Snapshot(context.Background(), "demo", "plc1", "episode-1"); !errors.Is(err, ErrNotAVMNode) {
-		t.Fatalf("Snapshot() = %v, want ErrNotAVMNode", err)
+	if err := o.Snapshot(context.Background(), "demo", "plc1", "episode-1"); !errors.Is(err, session.ErrNotAVMNode) {
+		t.Fatalf("Snapshot() = %v, want session.ErrNotAVMNode", err)
 	}
-	if err := o.RestoreSnapshot(context.Background(), "demo", "plc1", "episode-1"); !errors.Is(err, ErrNotAVMNode) {
-		t.Fatalf("RestoreSnapshot() = %v, want ErrNotAVMNode", err)
+	if err := o.RestoreSnapshot(context.Background(), "demo", "plc1", "episode-1"); !errors.Is(err, session.ErrNotAVMNode) {
+		t.Fatalf("RestoreSnapshot() = %v, want session.ErrNotAVMNode", err)
 	}
-	if _, err := o.ListSnapshots(context.Background(), "demo", "plc1"); !errors.Is(err, ErrNotAVMNode) {
-		t.Fatalf("ListSnapshots() = %v, want ErrNotAVMNode", err)
+	if _, err := o.ListSnapshots(context.Background(), "demo", "plc1"); !errors.Is(err, session.ErrNotAVMNode) {
+		t.Fatalf("ListSnapshots() = %v, want session.ErrNotAVMNode", err)
 	}
 }
 
@@ -2053,12 +2056,12 @@ nodes:
 	dep := &recordingDeployer{}
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
-	// Not running yet: both actions report ErrNotRunning.
-	if err := o.RestartNode(context.Background(), "demo", "plc1"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("RestartNode before deploy = %v, want ErrNotRunning", err)
+	// Not running yet: both actions report session.ErrNotRunning.
+	if err := o.RestartNode(context.Background(), "demo", "plc1"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("RestartNode before deploy = %v, want session.ErrNotRunning", err)
 	}
-	if err := o.StopNode(context.Background(), "demo", "plc1"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("StopNode before deploy = %v, want ErrNotRunning", err)
+	if err := o.StopNode(context.Background(), "demo", "plc1"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("StopNode before deploy = %v, want session.ErrNotRunning", err)
 	}
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -2094,12 +2097,12 @@ nodes:
 	}
 
 	// Unknown node is rejected.
-	if err := o.RestartNode(context.Background(), "demo", "ghost"); !errors.Is(err, ErrNodeNotFound) {
-		t.Errorf("RestartNode(ghost) = %v, want ErrNodeNotFound", err)
+	if err := o.RestartNode(context.Background(), "demo", "ghost"); !errors.Is(err, session.ErrNodeNotFound) {
+		t.Errorf("RestartNode(ghost) = %v, want session.ErrNodeNotFound", err)
 	}
 
 	// Metrics report the node's sampled usage; unknown node rejected; not-running
-	// scenario reports ErrNotRunning.
+	// scenario reports session.ErrNotRunning.
 	m, err := o.Metrics(context.Background(), "demo", "plc1")
 	if err != nil {
 		t.Fatalf("Metrics() = %v", err)
@@ -2107,11 +2110,11 @@ nodes:
 	if m.Node != "plc1" || m.CPUPercent != 12.5 || m.MemBytes != 4096 || m.UptimeSeconds != 42 {
 		t.Errorf("metrics = %+v", m)
 	}
-	if _, err := o.Metrics(context.Background(), "demo", "ghost"); !errors.Is(err, ErrNodeNotFound) {
-		t.Errorf("Metrics(ghost) = %v, want ErrNodeNotFound", err)
+	if _, err := o.Metrics(context.Background(), "demo", "ghost"); !errors.Is(err, session.ErrNodeNotFound) {
+		t.Errorf("Metrics(ghost) = %v, want session.ErrNodeNotFound", err)
 	}
-	if _, err := o.Metrics(context.Background(), "absent", "plc1"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Metrics(absent) = %v, want ErrNotRunning", err)
+	if _, err := o.Metrics(context.Background(), "absent", "plc1"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("Metrics(absent) = %v, want session.ErrNotRunning", err)
 	}
 }
 
@@ -2152,11 +2155,11 @@ nodes:
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
 	// Neither action applies before the scenario is deployed.
-	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Pause before deploy = %v, want ErrNotRunning", err)
+	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("Pause before deploy = %v, want session.ErrNotRunning", err)
 	}
-	if err := o.Resume(context.Background(), "demo"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Resume before deploy = %v, want ErrNotRunning", err)
+	if err := o.Resume(context.Background(), "demo"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("Resume before deploy = %v, want session.ErrNotRunning", err)
 	}
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -2166,8 +2169,8 @@ nodes:
 	waitOrchPhase(t, o, "running")
 
 	// Resume rejects a scenario that is running, not paused.
-	if err := o.Resume(context.Background(), "demo"); !errors.Is(err, ErrNotPaused) {
-		t.Errorf("Resume while running = %v, want ErrNotPaused", err)
+	if err := o.Resume(context.Background(), "demo"); !errors.Is(err, session.ErrNotPaused) {
+		t.Errorf("Resume while running = %v, want session.ErrNotPaused", err)
 	}
 
 	if err := o.Pause(context.Background(), "demo"); err != nil {
@@ -2179,8 +2182,8 @@ nodes:
 	}
 
 	// Pause rejects a scenario that is already paused.
-	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("Pause while paused = %v, want ErrNotRunning", err)
+	if err := o.Pause(context.Background(), "demo"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("Pause while paused = %v, want session.ErrNotRunning", err)
 	}
 
 	if err := o.Resume(context.Background(), "demo"); err != nil {
@@ -2280,8 +2283,8 @@ links:
 	dep := &recordingDeployer{}
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
-	if err := o.RemoveNode(context.Background(), "demo", "sim1"); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("RemoveNode before deploy = %v, want ErrNotRunning", err)
+	if err := o.RemoveNode(context.Background(), "demo", "sim1"); !errors.Is(err, session.ErrNotRunning) {
+		t.Errorf("RemoveNode before deploy = %v, want session.ErrNotRunning", err)
 	}
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
@@ -2380,7 +2383,7 @@ func TestAbandonedEventStreamsEnd(t *testing.T) {
 }
 
 // drainUntilClosed fails unless stream closes promptly, discarding events.
-func drainUntilClosed(t *testing.T, stream <-chan Event) {
+func drainUntilClosed(t *testing.T, stream <-chan events.Event) {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for {

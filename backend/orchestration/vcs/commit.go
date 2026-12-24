@@ -149,8 +149,8 @@ func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding stri
 	return files, nil
 }
 
-// writeBlobs streams every working file into the private storage, checking
-// each file is still the one that was listed and hashes to the listed id,
+// writeBlobs streams the working files the private storage lacks into it,
+// checking each is still the one that was listed and hashes to the listed id,
 // and returns the specs of the tree to build. It stops with ctx's error
 // before the next file once ctx is done.
 func (s *Service) writeBlobs(ctx context.Context, repo *storage.Repository, store domainvcs.Store, id string, working []domainvcs.WorkingFile) ([]domainvcs.FileSpec, error) {
@@ -159,6 +159,12 @@ func (s *Service) writeBlobs(ctx context.Context, repo *storage.Repository, stor
 	for _, w := range working {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		specs = append(specs, domainvcs.FileSpec{Path: w.Path, Mode: w.Mode, Hash: w.Hash})
+		if stored, err := store.HasObject(w.Hash); err != nil {
+			return nil, err
+		} else if stored {
+			continue
 		}
 		f, stamp, err := repo.OpenWorkingFile(ctx, id, w.Path)
 		if err != nil {
@@ -175,7 +181,6 @@ func (s *Service) writeBlobs(ctx context.Context, repo *storage.Repository, stor
 		if hash != w.Hash {
 			return nil, fmt.Errorf("%s: %w", w.Path, storage.ErrSourceUnstable)
 		}
-		specs = append(specs, domainvcs.FileSpec{Path: w.Path, Mode: w.Mode, Hash: hash})
 	}
 	return specs, nil
 }

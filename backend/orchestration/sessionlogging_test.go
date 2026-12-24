@@ -18,8 +18,8 @@ func TestSessionLoggingPublishesThroughToCaller(t *testing.T) {
 	dir := filepath.Join(root, "demo")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
-	var got []Event
-	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(e Event) { got = append(got, e) })
+	var got []events.Event
+	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(e events.Event) { got = append(got, e) })
 	sessLog.Logger.Warn("container slow", "container", "plc1")
 	_ = sessLog.DeployLogFile.Close()
 
@@ -28,7 +28,7 @@ func TestSessionLoggingPublishesThroughToCaller(t *testing.T) {
 	}
 	e := got[0]
 	want := []events.Attr{{Key: "container", Value: "plc1"}}
-	if e.Kind != EventWarning || e.Level != "WARN" || e.Component != "orchestration" || e.Message != "container slow" || !reflect.DeepEqual(e.Attrs, want) {
+	if e.Kind != events.EventWarning || e.Level != "WARN" || e.Component != "orchestration" || e.Message != "container slow" || !reflect.DeepEqual(e.Attrs, want) {
 		t.Fatalf("event = %+v, want a WARN from orchestration with container=plc1", e)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, deployLogRel))
@@ -49,7 +49,7 @@ func TestSessionLoggingWritesDeployLog(t *testing.T) {
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	dir := filepath.Join(root, "demo")
 
-	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(Event) {})
+	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(events.Event) {})
 	if sessLog.DeployLogFile == nil {
 		t.Fatal("expected a deploy.log file to have been opened")
 	}
@@ -78,7 +78,7 @@ func TestSessionLoggingStartsAFreshLogAndRefusesASymlink(t *testing.T) {
 	if err := os.WriteFile(logPath, []byte("previous run\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(Event) {})
+	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(events.Event) {})
 	if sessLog.DeployLogFile == nil {
 		t.Fatal("no deploy log opened")
 	}
@@ -97,7 +97,7 @@ func TestSessionLoggingStartsAFreshLogAndRefusesASymlink(t *testing.T) {
 	if err := os.Symlink(outside, logPath); err != nil {
 		t.Fatal(err)
 	}
-	if sessLog := o.sessionLogging(t.Context(), "demo", dir, func(Event) {}); sessLog.DeployLogFile != nil {
+	if sessLog := o.sessionLogging(t.Context(), "demo", dir, func(events.Event) {}); sessLog.DeployLogFile != nil {
 		t.Fatal("deploy.log was opened through a symlink")
 	}
 	if data, _ := os.ReadFile(outside); string(data) != "keep" {
@@ -112,9 +112,9 @@ func TestSessionLoggingOverlappingLogsLeaveNoHole(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "demo")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
-	deploy := o.sessionLogging(t.Context(), "demo", dir, func(Event) {})
+	deploy := o.sessionLogging(t.Context(), "demo", dir, func(events.Event) {})
 	deploy.Logger.Info("deploy line before the build, long enough to leave a hole")
-	build := o.sessionLogging(t.Context(), "demo", dir, func(Event) {})
+	build := o.sessionLogging(t.Context(), "demo", dir, func(events.Event) {})
 	build.Logger.Info("build line")
 	deploy.Logger.Info("deploy line after the build")
 	_ = build.DeployLogFile.Close()

@@ -3,8 +3,8 @@
 ## Purpose
 
 `domain/medium` is the contract shared by the scenario's media, in the domain layer. It defines
-the optional roles a medium's `Manager` can play (`Runner`, `Attacher`, `Teardowner`,
-`GuestMounter`), the `Ledger` on which a `Manager` records the host resources it acquired,
+the optional roles a medium's `Manager` can play (`Runner`, `Attacher`, `Teardowner`),
+the bind `Mount` one declares, the `Ledger` on which a `Manager` records the host resources it acquired,
 the `Claims` that keep an exclusive host resource to one scenario at a time, and one helper the media
 share: the conversion of an authored radio into the
 [`dot11`](../adapters/dot11.md) adapter's configuration. It
@@ -28,10 +28,6 @@ classDiagram
     class Teardowner {
         <<interface>>
         +Teardown(ctx) error
-    }
-    class GuestMounter {
-        <<interface>>
-        +GuestMounts(node) List~Mount~
     }
     class Mount {
         +string HostPath
@@ -57,7 +53,6 @@ classDiagram
     }
     Ledger *-- Resource
     Claims *-- Claim
-    GuestMounter ..> Mount
 ```
 
 | Type | Role |
@@ -65,7 +60,6 @@ classDiagram
 | `Runner` | A `Manager` with a front that lives as long as the scenario: `Run` blocks until its context is cancelled, or returns the front's own failure. |
 | `Attacher` | A `Manager` that wires nodes once they exist, given every node's network namespace path. After a failure the caller calls `Teardown`. |
 | `Teardowner` | A `Manager` holding host resources that outlive a cancelled context; `Teardown` releases them best-effort. |
-| `GuestMounter` | A `Manager` that bind-mounts its guest-side surface (a socket or a directory) into some node containers. |
 | `Mount` | One bind mount: the `Manager`'s host path and the fixed path the guest-side runner expects. |
 | `Resource` | One acquired host resource: the `Release` that undoes it, and an optional `Tag` for selective release. |
 | `Ledger` | The ordered record of a `Manager`'s `Resource`s, safe for concurrent use; the zero value is ready. |
@@ -73,13 +67,13 @@ classDiagram
 
 The roles are satisfied structurally. The media implement them as follows:
 
-| Medium | `Runner` | `Attacher` | `Teardowner` | `GuestMounter` |
-| :--- | :---: | :---: | :---: | :---: |
-| `signalloop` | yes | | | yes |
-| `canbus` | | yes | yes | |
-| `ethernet` | | yes | yes | |
-| `wifi` | | yes | yes | |
-| `hardware` | | yes | yes | |
+| Medium | `Runner` | `Attacher` | `Teardowner` |
+| :--- | :---: | :---: | :---: |
+| `signalloop` | yes | | |
+| `canbus` | | yes | yes |
+| `ethernet` | | yes | yes |
+| `wifi` | | yes | yes |
+| `hardware` | | yes | yes |
 
 `orchestration/session/media.go` pins this table with compile-time assertions, so a changed
 signature breaks the build instead of silently skipping a medium. The `Prepare` steps of `wifi`
@@ -105,7 +99,7 @@ sequenceDiagram
     L->>A: each Release, newest first
 ```
 
-The session asks every `GuestMounter` for its mounts while it builds the node containers. Once
+The session asks `signalloop` for each node's mounts while it builds the node containers. Once
 the nodes exist it calls `Attach` on each `Attacher`, with a context that carries the session
 logger down to the adapters' TRACE lines and a `report` function: each Manager reports there every
 resource it wires (a link, a radio, a claimed host resource, a CAN bus), and the session publishes

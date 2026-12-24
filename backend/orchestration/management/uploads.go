@@ -230,12 +230,7 @@ func (u *uploads) register(ctx context.Context, id string, s *uploadSession) err
 func (u *uploads) get(ctx context.Context, id string) (*uploadSession, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.sweepLocked(ctx)
-	s, ok := u.sessions[id]
-	if !ok {
-		return nil, fmt.Errorf("upload %q: %w", id, ErrUploadNotFound)
-	}
-	return s, nil
+	return u.getLocked(ctx, id)
 }
 
 // take removes open session id from the registry and returns it, so no
@@ -243,13 +238,18 @@ func (u *uploads) get(ctx context.Context, id string) (*uploadSession, error) {
 func (u *uploads) take(ctx context.Context, id string) (*uploadSession, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.sweepLocked(ctx)
-	s, ok := u.sessions[id]
-	if !ok {
-		return nil, fmt.Errorf("upload %q: %w", id, ErrUploadNotFound)
-	}
+	s, err := u.getLocked(ctx, id)
 	delete(u.sessions, id)
-	return s, nil
+	return s, err
+}
+
+// getLocked is get for a caller that holds u.mu.
+func (u *uploads) getLocked(ctx context.Context, id string) (*uploadSession, error) {
+	u.sweepLocked(ctx)
+	if s, ok := u.sessions[id]; ok {
+		return s, nil
+	}
+	return nil, fmt.Errorf("upload %q: %w", id, ErrUploadNotFound)
 }
 
 // sweepLocked drops every session idle for longer than the TTL, then removes

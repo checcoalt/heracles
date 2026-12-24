@@ -155,4 +155,4 @@ At most one refresh runs per session. Concurrent callers wait for the same outco
 
 ## Tests
 
-T2 tests in `service_test.go`, `credentials_test.go` and `grant_test.go` drive a real `Service` over the hand-advanced `githubauthtest.Clock` and the scripted `githubauthtest.Provider`, without sleeping, and run under `-race`. `clock_test.go` covers `SystemClock`. The api and `cmd/heracles` tests reuse `githubauthtest` for the T3 wire tests.
+T2 tests in `service_test.go`, `credentials_test.go` and `grant_test.go` drive a real `Service` over the hand-advanced `githubauthtest.Clock` and the scripted `githubauthtest.Provider`, and run under `-race`. `clock_test.go` covers `SystemClock`. The api and `cmd/heracles` tests reuse `githubauthtest` for the T3 wire tests.

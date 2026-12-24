@@ -115,14 +115,14 @@ func TestTutorials(t *testing.T) {
 // catalog's directory, and an unknown slug is ErrChapterNotFound.
 func TestTutorialChapterImages(t *testing.T) {
 	lib := newTutorialsLibrary(t)
-	images, err := lib.TutorialChapterImages(context.Background(), "first-process")
+	images, err := lib.TutorialChapterImages("first-process")
 	if err != nil {
 		t.Fatalf("TutorialChapterImages: %v", err)
 	}
 	if len(images) != 1 || images[0].Name != "tank.svg" || images[0].MediaType != "image/svg+xml" || string(images[0].Content) != "<svg/>" {
 		t.Errorf("images = %+v", images)
 	}
-	if _, err := lib.TutorialChapterImages(context.Background(), "absent"); !errors.Is(err, ErrChapterNotFound) {
+	if _, err := lib.TutorialChapterImages("absent"); !errors.Is(err, ErrChapterNotFound) {
 		t.Errorf("TutorialChapterImages(absent) error = %v, want ErrChapterNotFound", err)
 	}
 }
@@ -142,7 +142,7 @@ func TestShippedCatalogLoads(t *testing.T) {
 	for _, s := range cat.Sections {
 		for _, ch := range s.Chapters {
 			chapters++
-			if images, err := lib.TutorialChapterImages(context.Background(), ch.Slug); err != nil || len(images) != len(ch.Images) {
+			if images, err := lib.TutorialChapterImages(ch.Slug); err != nil || len(images) != len(ch.Images) {
 				t.Errorf("chapter %q serves %d of the %d images it cites (%v)", ch.Slug, len(images), len(ch.Images), err)
 			}
 			for _, id := range ch.Templates {

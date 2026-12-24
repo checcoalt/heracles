@@ -185,14 +185,11 @@ func TestRunTempFileIsNeverPartOfTheRun(t *testing.T) {
 	}
 }
 
-// TestWalkSkipToleratesAVanishedEntry checks an entry gone between reading
-// its directory and visiting it is passed over, while an error on the run
-// directory itself still fails.
-func TestWalkSkipToleratesAVanishedEntry(t *testing.T) {
-	if skip, err := walkSkip("/run/x/file", "/run/x", nil, os.ErrNotExist); !skip || err != nil {
-		t.Errorf("walkSkip(vanished entry) = %v, %v; want true, nil", skip, err)
-	}
-	if _, err := walkSkip("/run/x", "/run/x", nil, os.ErrNotExist); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("walkSkip(run dir gone) error = %v, want ErrNotExist", err)
+// TestWalkRunFailsWithoutTheRunDirectory checks the directory itself missing is
+// an error, unlike an entry gone while the walk runs.
+func TestWalkRunFailsWithoutTheRunDirectory(t *testing.T) {
+	err := walkRun(filepath.Join(t.TempDir(), "gone"), func(string, int64) error { return nil })
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("walkRun(no directory) = %v, want ErrNotExist", err)
 	}
 }

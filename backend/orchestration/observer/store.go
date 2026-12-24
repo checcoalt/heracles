@@ -150,23 +150,10 @@ func ListFiles(ctx context.Context, scenarioDir, id string) ([]FileInfo, error) 
 		return nil, err
 	}
 	var files []FileInfo
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if skip, err := walkSkip(p, dir, d, err); skip || err != nil {
-			return err
-		}
-		info, err := d.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	err = walkRun(dir, func(p string, size int64) error {
 		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		files = append(files, FileInfo{Path: filepath.ToSlash(rel), SizeBytes: info.Size()})
-		return nil
+		files = append(files, FileInfo{Path: filepath.ToSlash(rel), SizeBytes: size})
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("observer: list run %q: %w", id, err)
@@ -243,18 +230,8 @@ func runDir(scenarioDir, id string) (string, error) {
 // dirSize sums the sizes of the regular files under dir.
 func dirSize(dir string) (int64, error) {
 	var total int64
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if skip, err := walkSkip(p, dir, d, err); skip || err != nil {
-			return err
-		}
-		info, err := d.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		total += info.Size()
+	err := walkRun(dir, func(_ string, size int64) error {
+		total += size
 		return nil
 	})
 	if err != nil {
@@ -263,18 +240,29 @@ func dirSize(dir string) (int64, error) {
 	return total, nil
 }
 
-// walkSkip decides, for one entry of a walk of the run directory dir, whether
-// to pass over it: anything but a regular file, the temporary file a live run
-// rewrites run.json through, or an entry gone since the directory was read.
-// A walk error on dir itself is returned.
-func walkSkip(p, dir string, d fs.DirEntry, err error) (bool, error) {
-	if err != nil {
+// walkRun calls visit with the path and size of every regular file of the run
+// directory dir, in lexical order. It passes over the temporary file a live run
+// rewrites run.json through and any file gone since its directory was read.
+func walkRun(dir string, visit func(path string, size int64) error) error {
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) && p != dir {
-			return true, nil
+			return nil
 		}
-		return true, err
-	}
-	return !d.Type().IsRegular() || isRunTemp(d.Name()), nil
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() || isRunTemp(d.Name()) {
+			return nil
+		}
+		info, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return visit(p, info.Size())
+	})
 }
 
 // isRunTemp reports whether name is a temporary copy of run.json that a

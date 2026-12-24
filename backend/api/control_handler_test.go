@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/observer"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
 	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/events"
@@ -35,16 +38,16 @@ type fakeControl struct {
 	gotExpected string
 	// gotRecord is whether the last Deploy was asked to record its run.
 	gotRecord bool
-	listFn    func(context.Context) ([]orchestration.Summary, error)
+	listFn    func(context.Context) ([]session.Summary, error)
 	// progressErr is what the Progress of Build, Deploy and Destroy ends with.
 	progressErr     error
-	buildFn         func(context.Context, string) (<-chan orchestration.Event, error)
-	deployFn        func(context.Context, string) (<-chan orchestration.Event, error)
-	destroyFn       func(context.Context, string) (<-chan orchestration.Event, error)
+	buildFn         func(context.Context, string) (<-chan events.Event, error)
+	deployFn        func(context.Context, string) (<-chan events.Event, error)
+	destroyFn       func(context.Context, string) (<-chan events.Event, error)
 	pauseFn         func(context.Context, string) error
 	resumeFn        func(context.Context, string) error
-	statusFn        func(context.Context, string) (orchestration.Status, error)
-	eventsFn        func(context.Context, string) (<-chan orchestration.Event, error)
+	statusFn        func(context.Context, string) (session.Status, error)
+	eventsFn        func(context.Context, string) (<-chan events.Event, error)
 	logsFn          func(context.Context, string, string, bool, int) (io.ReadCloser, error)
 	restartFn       func(context.Context, string, string) error
 	stopNodeFn      func(context.Context, string, string) error
@@ -52,13 +55,13 @@ type fakeControl struct {
 	removeNodeFn    func(context.Context, string, string) error
 	snapshotFn      func(context.Context, string, string, string) error
 	restoreFn       func(context.Context, string, string, string) error
-	listSnapsFn     func(context.Context, string, string) ([]orchestration.SnapshotInfo, error)
+	listSnapsFn     func(context.Context, string, string) ([]session.SnapshotInfo, error)
 	checkFn         func(context.Context, string) ([]orchestration.ScenarioProblem, error)
-	shellFn         func(context.Context, string, string) (orchestration.ShellSession, error)
-	displayFn       func(context.Context, string, string) (orchestration.ShellSession, error)
+	shellFn         func(context.Context, string, string) (session.ShellSession, error)
+	displayFn       func(context.Context, string, string) (session.ShellSession, error)
 	healthFn        func(context.Context) ([]orchestration.Check, error)
-	metricsFn       func(context.Context, string, string) (orchestration.NodeMetrics, error)
-	signalDiagFn    func(context.Context, string, string) (orchestration.SignalDiagnostics, error)
+	metricsFn       func(context.Context, string, string) (session.NodeMetrics, error)
+	signalDiagFn    func(context.Context, string, string) (session.SignalDiagnostics, error)
 	getConfigFn     func(context.Context) (orchestration.ConfigView, error)
 	putConfigFn     func(context.Context, map[string]string, map[string][]string, []string) error
 	listDockerFn    func(context.Context) (orchestration.DockerInventory, error)
@@ -74,14 +77,14 @@ type fakeControl struct {
 	// listRunsFn, listFilesFn, downloadFileFn and deleteRunsFn script the
 	// observer-run methods.
 	listRunsFn     func(context.Context, string, string) ([]orchestration.ObservedRun, error)
-	listFilesFn    func(context.Context, string, string) ([]orchestration.ObservedFile, error)
+	listFilesFn    func(context.Context, string, string) ([]observer.FileInfo, error)
 	downloadFileFn func(context.Context, string, string, string) (io.ReadCloser, error)
 	// downloadRunFn scripts DownloadObservedRun.
 	downloadRunFn func(context.Context, string, string) (io.ReadCloser, error)
 	deleteRunsFn  func(context.Context, []orchestration.ObservedRunRef, time.Time) ([]orchestration.ObservedRunRef, int64, error)
 }
 
-func (f *fakeControl) List(ctx context.Context) ([]orchestration.Summary, error) {
+func (f *fakeControl) List(ctx context.Context) ([]session.Summary, error) {
 	if f.listFn != nil {
 		return f.listFn(ctx)
 	}
@@ -113,7 +116,7 @@ func (f *fakeControl) Destroy(ctx context.Context, id string) (orchestration.Pro
 
 // progress is the Progress of a fake build, deploy or destroy: its events,
 // ending with f.progressErr, or err when it never started.
-func (f *fakeControl) progress(events <-chan orchestration.Event, err error) (orchestration.Progress, error) {
+func (f *fakeControl) progress(events <-chan events.Event, err error) (orchestration.Progress, error) {
 	if err != nil {
 		return orchestration.Progress{}, err
 	}
@@ -134,14 +137,14 @@ func (f *fakeControl) Resume(ctx context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeControl) Status(ctx context.Context, id string) (orchestration.Status, error) {
+func (f *fakeControl) Status(ctx context.Context, id string) (session.Status, error) {
 	if f.statusFn != nil {
 		return f.statusFn(ctx, id)
 	}
-	return orchestration.Status{}, nil
+	return session.Status{}, nil
 }
 
-func (f *fakeControl) Events(ctx context.Context, id string) (<-chan orchestration.Event, error) {
+func (f *fakeControl) Events(ctx context.Context, id string) (<-chan events.Event, error) {
 	if f.eventsFn != nil {
 		return f.eventsFn(ctx, id)
 	}
@@ -197,14 +200,14 @@ func (f *fakeControl) RestoreSnapshot(ctx context.Context, id, node, name string
 	return nil
 }
 
-func (f *fakeControl) Shell(ctx context.Context, id, node string) (orchestration.ShellSession, error) {
+func (f *fakeControl) Shell(ctx context.Context, id, node string) (session.ShellSession, error) {
 	if f.shellFn != nil {
 		return f.shellFn(ctx, id, node)
 	}
 	return nil, errors.New("fakeControl.Shell not implemented")
 }
 
-func (f *fakeControl) Display(ctx context.Context, id, node string) (orchestration.ShellSession, error) {
+func (f *fakeControl) Display(ctx context.Context, id, node string) (session.ShellSession, error) {
 	if f.displayFn != nil {
 		return f.displayFn(ctx, id, node)
 	}
@@ -218,18 +221,18 @@ func (f *fakeControl) Health(ctx context.Context) ([]orchestration.Check, error)
 	return nil, nil
 }
 
-func (f *fakeControl) Metrics(ctx context.Context, id, node string) (orchestration.NodeMetrics, error) {
+func (f *fakeControl) Metrics(ctx context.Context, id, node string) (session.NodeMetrics, error) {
 	if f.metricsFn != nil {
 		return f.metricsFn(ctx, id, node)
 	}
-	return orchestration.NodeMetrics{}, nil
+	return session.NodeMetrics{}, nil
 }
 
-func (f *fakeControl) SignalDiagnostics(ctx context.Context, id, signalID string) (orchestration.SignalDiagnostics, error) {
+func (f *fakeControl) SignalDiagnostics(ctx context.Context, id, signalID string) (session.SignalDiagnostics, error) {
 	if f.signalDiagFn != nil {
 		return f.signalDiagFn(ctx, id, signalID)
 	}
-	return orchestration.SignalDiagnostics{}, nil
+	return session.SignalDiagnostics{}, nil
 }
 
 func (f *fakeControl) ListDockerResources(ctx context.Context) (orchestration.DockerInventory, error) {
@@ -286,7 +289,7 @@ func (f *fakeControl) ListObservedRuns(ctx context.Context, id, run string) ([]o
 }
 
 // ListObservedFiles runs listFilesFn, or lists nothing.
-func (f *fakeControl) ListObservedFiles(ctx context.Context, id, run string) ([]orchestration.ObservedFile, error) {
+func (f *fakeControl) ListObservedFiles(ctx context.Context, id, run string) ([]observer.FileInfo, error) {
 	if f.listFilesFn != nil {
 		return f.listFilesFn(ctx, id, run)
 	}
@@ -622,8 +625,8 @@ func TestRemoveDockerImageError(t *testing.T) {
 	}
 }
 
-func closedEventChan() <-chan orchestration.Event {
-	ch := make(chan orchestration.Event)
+func closedEventChan() <-chan events.Event {
+	ch := make(chan events.Event)
 	close(ch)
 	return ch
 }
@@ -643,12 +646,12 @@ func newTestClient(t *testing.T, ctrl orchestration.Control) heraclesv1connect.C
 // T3: Connect boundary.
 
 func TestListOverWire(t *testing.T) {
-	ctrl := &fakeControl{listFn: func(context.Context) ([]orchestration.Summary, error) {
-		return []orchestration.Summary{
+	ctrl := &fakeControl{listFn: func(context.Context) ([]session.Summary, error) {
+		return []session.Summary{
 			{
 				ID: "alpha", NodeCount: 2, LinkCount: 1,
 				Name: "Alpha", Description: "The alpha scenario.", Icon: "Gauge",
-				NodeTypes:        []orchestration.NodeTypeCount{{Type: "plant", Category: "field", Count: 2}},
+				NodeTypes:        []session.NodeTypeCount{{Type: "plant", Category: "field", Count: 2}},
 				GitHubRepository: vcs.RemoteRepository{ID: 7, Owner: "org", Name: "plant"},
 				Phase:            "running",
 				UpdatedAt:        time.Unix(1700000000, 5).UTC(),
@@ -702,12 +705,12 @@ func TestListOverWire(t *testing.T) {
 }
 
 func TestStatusOverWire(t *testing.T) {
-	ctrl := &fakeControl{statusFn: func(_ context.Context, id string) (orchestration.Status, error) {
-		return orchestration.Status{
+	ctrl := &fakeControl{statusFn: func(_ context.Context, id string) (session.Status, error) {
+		return session.Status{
 			ScenarioID: id,
 			Phase:      "running",
-			Nodes:      []orchestration.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "running", Health: "unhealthy", ExitCode: 0, IP: "172.20.0.5"}},
-			Links: []orchestration.LinkStatus{{
+			Nodes:      []session.NodeStatus{{Name: "plc", Image: "openplc:latest", State: "running", Health: "unhealthy", ExitCode: 0, IP: "172.20.0.5"}},
+			Links: []session.LinkStatus{{
 				A: "plc", B: "hmi",
 			}},
 		}, nil
@@ -735,8 +738,8 @@ func TestStatusOverWire(t *testing.T) {
 // TestStatusOfNotRunningScenario checks a scenario that is not running
 // reaches the client with an empty phase and why its last deploy failed.
 func TestStatusOfNotRunningScenario(t *testing.T) {
-	ctrl := &fakeControl{statusFn: func(_ context.Context, id string) (orchestration.Status, error) {
-		return orchestration.Status{ScenarioID: id, Failure: "image not found"}, nil
+	ctrl := &fakeControl{statusFn: func(_ context.Context, id string) (session.Status, error) {
+		return session.Status{ScenarioID: id, Failure: "image not found"}, nil
 	}}
 	client := newTestClient(t, ctrl)
 
@@ -750,11 +753,11 @@ func TestStatusOfNotRunningScenario(t *testing.T) {
 }
 
 func TestDeployStreamsEvents(t *testing.T) {
-	ch := make(chan orchestration.Event, 2)
-	ch <- orchestration.Event{Kind: orchestration.EventInfo, Scenario: "demo", Message: "starting", Time: time.Now()}
-	ch <- orchestration.Event{Kind: orchestration.EventError, Scenario: "demo", Message: "boom", Time: time.Now()}
+	ch := make(chan events.Event, 2)
+	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "starting", Time: time.Now()}
+	ch <- events.Event{Kind: events.EventError, Scenario: "demo", Message: "boom", Time: time.Now()}
 	close(ch)
-	ctrl := &fakeControl{deployFn: func(context.Context, string) (<-chan orchestration.Event, error) {
+	ctrl := &fakeControl{deployFn: func(context.Context, string) (<-chan events.Event, error) {
 		return ch, nil
 	}}
 	client := newTestClient(t, ctrl)
@@ -782,12 +785,12 @@ func TestDeployStreamsEvents(t *testing.T) {
 }
 
 func TestBuildStreamsEvents(t *testing.T) {
-	ch := make(chan orchestration.Event, 2)
-	ch <- orchestration.Event{Kind: orchestration.EventInfo, Scenario: "demo", Message: "building heracles/node-runner:test", Time: time.Now()}
-	ch <- orchestration.Event{Kind: orchestration.EventInfo, Scenario: "demo", Message: "build complete", Time: time.Now()}
+	ch := make(chan events.Event, 2)
+	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "building heracles/node-runner:test", Time: time.Now()}
+	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "build complete", Time: time.Now()}
 	close(ch)
 	var gotID string
-	ctrl := &fakeControl{buildFn: func(_ context.Context, id string) (<-chan orchestration.Event, error) {
+	ctrl := &fakeControl{buildFn: func(_ context.Context, id string) (<-chan events.Event, error) {
 		gotID = id
 		return ch, nil
 	}}
@@ -845,9 +848,9 @@ func TestLogsStreamsLines(t *testing.T) {
 
 func TestMetricsOverWire(t *testing.T) {
 	var gotID, gotNode string
-	ctrl := &fakeControl{metricsFn: func(_ context.Context, id, node string) (orchestration.NodeMetrics, error) {
+	ctrl := &fakeControl{metricsFn: func(_ context.Context, id, node string) (session.NodeMetrics, error) {
 		gotID, gotNode = id, node
-		return orchestration.NodeMetrics{
+		return session.NodeMetrics{
 			Node: node, CPUPercent: 12.5, MemBytes: 4096, MemLimitBytes: 8192,
 			UptimeSeconds: 42,
 		}, nil
@@ -884,9 +887,9 @@ func TestConditionLinkOverWire(t *testing.T) {
 		gotID, gotNode, gotIface, gotOut, gotIn = id, node, iface, out, in
 		switch iface {
 		case "eth9":
-			return orchestration.ErrLinkNotFound
+			return session.ErrLinkNotFound
 		case "eth8":
-			return orchestration.ErrInvalidConditioning
+			return session.ErrInvalidConditioning
 		}
 		return nil
 	}}
@@ -922,9 +925,9 @@ func TestConditionLinkOverWire(t *testing.T) {
 
 func TestSignalDiagnosticsOverWire(t *testing.T) {
 	var gotID, gotSignal string
-	ctrl := &fakeControl{signalDiagFn: func(_ context.Context, id, signalID string) (orchestration.SignalDiagnostics, error) {
+	ctrl := &fakeControl{signalDiagFn: func(_ context.Context, id, signalID string) (session.SignalDiagnostics, error) {
 		gotID, gotSignal = id, signalID
-		return orchestration.SignalDiagnostics{Value: 3.5, Seq: 7}, nil
+		return session.SignalDiagnostics{Value: 3.5, Seq: 7}, nil
 	}}
 	client := newTestClient(t, ctrl)
 
@@ -947,8 +950,8 @@ func TestSignalDiagnosticsOverWire(t *testing.T) {
 	}
 
 	// ErrSignalNotFound maps to NotFound.
-	ctrl.signalDiagFn = func(context.Context, string, string) (orchestration.SignalDiagnostics, error) {
-		return orchestration.SignalDiagnostics{}, orchestration.ErrSignalNotFound
+	ctrl.signalDiagFn = func(context.Context, string, string) (session.SignalDiagnostics, error) {
+		return session.SignalDiagnostics{}, session.ErrSignalNotFound
 	}
 	_, err = client.SignalDiagnostics(context.Background(), connect.NewRequest(&heraclesv1.SignalDiagnosticsRequest{ScenarioId: "demo", SignalId: "missing"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
@@ -1032,7 +1035,7 @@ func TestNodeActionsOverWire(t *testing.T) {
 
 	// A not-running scenario maps to NotFound.
 	downCtrl := &fakeControl{stopNodeFn: func(_ context.Context, id, _ string) error {
-		return fmt.Errorf("scenario %q: %w", id, orchestration.ErrNotRunning)
+		return fmt.Errorf("scenario %q: %w", id, session.ErrNotRunning)
 	}}
 	_, err = newTestClient(t, downCtrl).StopNode(context.Background(), connect.NewRequest(&heraclesv1.StopNodeRequest{ScenarioId: "demo", Node: "plc1"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
@@ -1078,7 +1081,7 @@ func TestSnapshotOverWire(t *testing.T) {
 
 	// A non-vm node maps to FailedPrecondition.
 	notVMCtrl := &fakeControl{snapshotFn: func(_ context.Context, id, _, _ string) error {
-		return fmt.Errorf("scenario %q: %w", id, orchestration.ErrNotAVMNode)
+		return fmt.Errorf("scenario %q: %w", id, session.ErrNotAVMNode)
 	}}
 	_, err = newTestClient(t, notVMCtrl).Snapshot(context.Background(), connect.NewRequest(&heraclesv1.SnapshotRequest{ScenarioId: "demo", Node: "plc1", Name: "episode-1"}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -1087,7 +1090,7 @@ func TestSnapshotOverWire(t *testing.T) {
 
 	// A vm whose monitor is not up yet maps to Unavailable: retry later.
 	bootingCtrl := &fakeControl{restoreFn: func(_ context.Context, id, _, _ string) error {
-		return fmt.Errorf("scenario %q: %w", id, orchestration.ErrVMNotReady)
+		return fmt.Errorf("scenario %q: %w", id, session.ErrVMNotReady)
 	}}
 	_, err = newTestClient(t, bootingCtrl).RestoreSnapshot(context.Background(), connect.NewRequest(&heraclesv1.RestoreSnapshotRequest{ScenarioId: "demo", Node: "vm1", Name: "episode-1"}))
 	if connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "try again when the vm has booted") {
@@ -1174,7 +1177,7 @@ func TestPauseResumeOverWire(t *testing.T) {
 
 	// A scenario that is not paused maps Resume to FailedPrecondition.
 	notPaused := &fakeControl{resumeFn: func(_ context.Context, id string) error {
-		return fmt.Errorf("scenario %q: %w", id, orchestration.ErrNotPaused)
+		return fmt.Errorf("scenario %q: %w", id, session.ErrNotPaused)
 	}}
 	_, err = newTestClient(t, notPaused).Resume(context.Background(), connect.NewRequest(&heraclesv1.ResumeRequest{ScenarioId: "demo"}))
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -1184,8 +1187,8 @@ func TestPauseResumeOverWire(t *testing.T) {
 
 func TestErrorCodesOverWire(t *testing.T) {
 	ctrl := &fakeControl{
-		deployFn: func(_ context.Context, id string) (<-chan orchestration.Event, error) {
-			return nil, fmt.Errorf("scenario %q: %w", id, orchestration.ErrAlreadyRunning)
+		deployFn: func(_ context.Context, id string) (<-chan events.Event, error) {
+			return nil, fmt.Errorf("scenario %q: %w", id, session.ErrAlreadyRunning)
 		},
 	}
 	client := newTestClient(t, ctrl)
@@ -1210,7 +1213,7 @@ func TestErrorCodesOverWire(t *testing.T) {
 
 	// Logs of an unknown node maps to NotFound; the error surfaces on drain.
 	nodeCtrl := &fakeControl{logsFn: func(_ context.Context, _, node string, _ bool, _ int) (io.ReadCloser, error) {
-		return nil, fmt.Errorf("node %q: %w", node, orchestration.ErrNodeNotFound)
+		return nil, fmt.Errorf("node %q: %w", node, session.ErrNodeNotFound)
 	}}
 	logStream, lerr := newTestClient(t, nodeCtrl).Logs(ctx, connect.NewRequest(&heraclesv1.LogsRequest{ScenarioId: "demo", Node: "ghost"}))
 	if lerr == nil {
@@ -1235,10 +1238,10 @@ func TestErrorCodesOverWire(t *testing.T) {
 }
 
 func TestDestroyStreamsEvents(t *testing.T) {
-	ch := make(chan orchestration.Event, 1)
-	ch <- orchestration.Event{Kind: orchestration.EventInfo, Scenario: "demo", Message: "stopping", Time: time.Now()}
+	ch := make(chan events.Event, 1)
+	ch <- events.Event{Kind: events.EventInfo, Scenario: "demo", Message: "stopping", Time: time.Now()}
 	close(ch)
-	ctrl := &fakeControl{destroyFn: func(context.Context, string) (<-chan orchestration.Event, error) {
+	ctrl := &fakeControl{destroyFn: func(context.Context, string) (<-chan events.Event, error) {
 		return ch, nil
 	}}
 	stream, err := newTestClient(t, ctrl).Destroy(context.Background(), connect.NewRequest(&heraclesv1.DestroyRequest{ScenarioId: "demo"}))
@@ -1258,10 +1261,10 @@ func TestDestroyStreamsEvents(t *testing.T) {
 }
 
 func TestEventsStreamsEvents(t *testing.T) {
-	ch := make(chan orchestration.Event, 1)
-	ch <- orchestration.Event{Kind: orchestration.EventWarning, Scenario: "demo", Message: "tick", Time: time.Now()}
+	ch := make(chan events.Event, 1)
+	ch <- events.Event{Kind: events.EventWarning, Scenario: "demo", Message: "tick", Time: time.Now()}
 	close(ch)
-	ctrl := &fakeControl{eventsFn: func(context.Context, string) (<-chan orchestration.Event, error) {
+	ctrl := &fakeControl{eventsFn: func(context.Context, string) (<-chan events.Event, error) {
 		return ch, nil
 	}}
 	stream, err := newTestClient(t, ctrl).Events(context.Background(), connect.NewRequest(&heraclesv1.EventsRequest{ScenarioId: "demo"}))
@@ -1292,11 +1295,11 @@ func TestStreamingErrorCodes(t *testing.T) {
 	}
 
 	notRunning := &fakeControl{
-		destroyFn: func(_ context.Context, id string) (<-chan orchestration.Event, error) {
-			return nil, fmt.Errorf("scenario %q: %w", id, orchestration.ErrNotRunning)
+		destroyFn: func(_ context.Context, id string) (<-chan events.Event, error) {
+			return nil, fmt.Errorf("scenario %q: %w", id, session.ErrNotRunning)
 		},
-		eventsFn: func(_ context.Context, id string) (<-chan orchestration.Event, error) {
-			return nil, fmt.Errorf("scenario %q: %w", id, orchestration.ErrNotRunning)
+		eventsFn: func(_ context.Context, id string) (<-chan events.Event, error) {
+			return nil, fmt.Errorf("scenario %q: %w", id, session.ErrNotRunning)
 		},
 	}
 	client := newTestClient(t, notRunning)
@@ -1337,7 +1340,7 @@ func TestStreamingErrorCodes(t *testing.T) {
 
 // TestListErrorOverWire checks a List failure maps to Internal (no sentinel).
 func TestListErrorOverWire(t *testing.T) {
-	ctrl := &fakeControl{listFn: func(context.Context) ([]orchestration.Summary, error) {
+	ctrl := &fakeControl{listFn: func(context.Context) ([]session.Summary, error) {
 		return nil, errors.New("scenarios root unreadable")
 	}}
 	_, err := newTestClient(t, ctrl).List(context.Background(), connect.NewRequest(&heraclesv1.ListRequest{}))
@@ -1365,9 +1368,9 @@ func (s *countingEventSender) Send(*heraclesv1.Event) error {
 }
 
 func TestForwardEventsSendError(t *testing.T) {
-	ch := make(chan orchestration.Event, 2)
-	ch <- orchestration.Event{Message: "one"}
-	ch <- orchestration.Event{Message: "two"}
+	ch := make(chan events.Event, 2)
+	ch <- events.Event{Message: "one"}
+	ch <- events.Event{Message: "two"}
 	close(ch)
 	boom := errors.New("client gone")
 	snd := &countingEventSender{failAt: 1, failWith: boom}
@@ -1380,7 +1383,7 @@ func TestForwardEventsSendError(t *testing.T) {
 }
 
 func TestForwardEventsContextCancel(t *testing.T) {
-	ch := make(chan orchestration.Event) // never closes, never sends
+	ch := make(chan events.Event) // never closes, never sends
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := relay(ctx, ch, &countingEventSender{}, toProtoEvent); !errors.Is(err, context.Canceled) {
@@ -1514,11 +1517,11 @@ func (r *blockingReader) Read(p []byte) (int, error) {
 // T1: pure translation.
 
 func TestToProtoEventKind(t *testing.T) {
-	cases := map[orchestration.EventKind]heraclesv1.EventKind{
-		orchestration.EventInfo:     heraclesv1.EventKind_EVENT_KIND_INFO,
-		orchestration.EventWarning:  heraclesv1.EventKind_EVENT_KIND_WARNING,
-		orchestration.EventError:    heraclesv1.EventKind_EVENT_KIND_ERROR,
-		orchestration.EventKind(99): heraclesv1.EventKind_EVENT_KIND_UNSPECIFIED,
+	cases := map[events.EventKind]heraclesv1.EventKind{
+		events.EventInfo:     heraclesv1.EventKind_EVENT_KIND_INFO,
+		events.EventWarning:  heraclesv1.EventKind_EVENT_KIND_WARNING,
+		events.EventError:    heraclesv1.EventKind_EVENT_KIND_ERROR,
+		events.EventKind(99): heraclesv1.EventKind_EVENT_KIND_UNSPECIFIED,
 	}
 	for in, want := range cases {
 		if got := toProtoEventKind(in); got != want {
@@ -1533,8 +1536,8 @@ func TestToProtoEventKind(t *testing.T) {
 func TestToProtoEventCarriesTheStructure(t *testing.T) {
 	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 	attrs := []events.Attr{{Key: "node", Value: "plc1"}, {Key: "error", Value: "exit status 1"}}
-	got := toProtoEvent(orchestration.Event{
-		Kind: orchestration.EventError, Scenario: "s1", Message: "build failed", Time: at,
+	got := toProtoEvent(events.Event{
+		Kind: events.EventError, Scenario: "s1", Message: "build failed", Time: at,
 		Level: "ERROR", Component: "deployment", Attrs: attrs,
 	})
 	want := &heraclesv1.Event{
@@ -1567,7 +1570,7 @@ func TestToProtoEventLevel(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(cmp.Or(tc.level, "none"), func(t *testing.T) {
-			if got := toProtoEvent(orchestration.Event{Level: tc.level}).GetLevel(); got != tc.want {
+			if got := toProtoEvent(events.Event{Level: tc.level}).GetLevel(); got != tc.want {
 				t.Errorf("level %q = %v, want %v", tc.level, got, tc.want)
 			}
 		})
@@ -1581,15 +1584,15 @@ func TestControlErrorMapping(t *testing.T) {
 		err  error
 		want connect.Code
 	}{
-		{fmt.Errorf("x: %w", orchestration.ErrNotRunning), connect.CodeNotFound},
-		{fmt.Errorf("x: %w", orchestration.ErrAlreadyRunning), connect.CodeAlreadyExists},
-		{fmt.Errorf("x: %w", orchestration.ErrNotPaused), connect.CodeFailedPrecondition},
-		{fmt.Errorf("x: %w", orchestration.ErrNodeNotFound), connect.CodeNotFound},
-		{fmt.Errorf("x: %w", orchestration.ErrHardwareNode), connect.CodeFailedPrecondition},
-		{fmt.Errorf("x: %w", orchestration.ErrLinkNotWired), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", session.ErrNotRunning), connect.CodeNotFound},
+		{fmt.Errorf("x: %w", session.ErrAlreadyRunning), connect.CodeAlreadyExists},
+		{fmt.Errorf("x: %w", session.ErrNotPaused), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", session.ErrNodeNotFound), connect.CodeNotFound},
+		{fmt.Errorf("x: %w", session.ErrHardwareNode), connect.CodeFailedPrecondition},
+		{fmt.Errorf("x: %w", session.ErrLinkNotWired), connect.CodeFailedPrecondition},
 		{fmt.Errorf("x: %w", orchestration.ErrShuttingDown), connect.CodeUnavailable},
-		{fmt.Errorf("x: %w", orchestration.ErrVMNotReady), connect.CodeUnavailable},
-		{fmt.Errorf("x: %w", orchestration.ErrVMMonitorBusy), connect.CodeUnavailable},
+		{fmt.Errorf("x: %w", session.ErrVMNotReady), connect.CodeUnavailable},
+		{fmt.Errorf("x: %w", session.ErrVMMonitorBusy), connect.CodeUnavailable},
 		{errors.New("disk on fire"), connect.CodeInternal},
 	}
 	for _, c := range cases {

@@ -6,8 +6,8 @@ import (
 	"log/slog"
 
 	"heracles/backend/logging"
-	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/githubauth"
+	"heracles/backend/orchestration/management"
 	"heracles/backend/orchestration/vcs"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
@@ -168,11 +168,7 @@ func (h *VersionControlHandler) GetHistory(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	out := &heraclesv1.GetHistoryResponse{Commits: make([]*heraclesv1.Commit, len(log))}
-	for i, c := range log {
-		out.Commits[i] = toProtoCommit(c)
-	}
-	return connect.NewResponse(out), nil
+	return connect.NewResponse(&heraclesv1.GetHistoryResponse{Commits: mapSlice(log, toProtoCommit)}), nil
 }
 
 // CreateBranch creates and selects a branch.
@@ -265,7 +261,7 @@ func mapVCSError(err error) *connect.Error {
 	if vcsErr := versionControlError(err); vcsErr != nil {
 		return vcsErr
 	}
-	if errors.Is(err, orchestration.ErrScenarioExists) {
+	if errors.Is(err, management.ErrScenarioExists) {
 		return connect.NewError(connect.CodeAlreadyExists, err)
 	}
 	return commonError(err)
@@ -389,10 +385,9 @@ func toProtoCommit(c vcs.CommitInfo) *heraclesv1.Commit {
 
 // toProtoBranches maps branch references.
 func toProtoBranches(refs []vcs.Ref) []*heraclesv1.Branch {
-	out := make([]*heraclesv1.Branch, len(refs))
-	for i, r := range refs {
-		out[i] = &heraclesv1.Branch{Name: r.Name, Commit: r.Hash}
-	}
+	out := mapSlice(refs, func(r vcs.Ref) *heraclesv1.Branch {
+		return &heraclesv1.Branch{Name: r.Name, Commit: r.Hash}
+	})
 	return out
 }
 
@@ -420,9 +415,8 @@ var fileModeToProto = map[vcs.Mode]heraclesv1.FileMode{
 // toProtoChanges maps a change summary; per-path patches stay out (only a
 // pull request preview carries them, see toProtoPullRequestPreview).
 func toProtoChanges(changes []vcs.Change) []*heraclesv1.Change {
-	out := make([]*heraclesv1.Change, len(changes))
-	for i, c := range changes {
-		out[i] = &heraclesv1.Change{
+	out := mapSlice(changes, func(c vcs.Change) *heraclesv1.Change {
+		return &heraclesv1.Change{
 			Path:     c.Path,
 			Kind:     changeKindToProto[c.Kind],
 			FromMode: fileModeToProto[c.FromMode],
@@ -431,6 +425,6 @@ func toProtoChanges(changes []vcs.Change) []*heraclesv1.Change {
 			ToSize:   c.ToSize,
 			Textual:  c.Textual,
 		}
-	}
+	})
 	return out
 }

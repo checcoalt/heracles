@@ -22,6 +22,7 @@ import (
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/orchestration/observer"
+	"heracles/backend/orchestration/session"
 )
 
 // archivedFiles reads a gzip-compressed tar whole into path-to-content.
@@ -319,8 +320,8 @@ func TestRefusedDeployOpensNoRun(t *testing.T) {
 	imageScenario(t, root)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	deployedRunID(t, o)
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); !errors.Is(err, ErrAlreadyRunning) {
-		t.Fatalf("second Deploy() = %v, want ErrAlreadyRunning", err)
+	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); !errors.Is(err, session.ErrAlreadyRunning) {
+		t.Fatalf("second Deploy() = %v, want session.ErrAlreadyRunning", err)
 	}
 	entries, _ := os.ReadDir(filepath.Join(root, "demo", observer.DirName))
 	if len(entries) != 1 {
@@ -700,7 +701,7 @@ func TestObservedRunsLifecycle(t *testing.T) {
 	if !bytes.Contains(data, []byte(first)) {
 		t.Fatalf("run.json = %s", data)
 	}
-	if _, err := o.DownloadObservedFile(ctx, "demo", first, "../../src/scenario.yaml"); !errors.Is(err, ErrObservedFileNotFound) {
+	if _, err := o.DownloadObservedFile(ctx, "demo", first, "../../src/scenario.yaml"); !errors.Is(err, observer.ErrFileNotFound) {
 		t.Fatalf("escaping download = %v", err)
 	}
 	// The run in progress downloads whole, as a snapshot holding its run.json
@@ -718,7 +719,7 @@ func TestObservedRunsLifecycle(t *testing.T) {
 			t.Errorf("archive lacks %q, which the listing has", f.Path)
 		}
 	}
-	if _, err := o.DownloadObservedRun(ctx, "demo", "../../src"); !errors.Is(err, ErrObservedRunNotFound) {
+	if _, err := o.DownloadObservedRun(ctx, "demo", "../../src"); !errors.Is(err, observer.ErrRunNotFound) {
 		t.Fatalf("escaping run download = %v", err)
 	}
 
@@ -771,7 +772,7 @@ func TestDeleteObservedRunsByAge(t *testing.T) {
 	if _, _, err := o.DeleteObservedRuns(ctx, nil, time.Time{}); !errors.Is(err, ErrNothingToDelete) {
 		t.Fatalf("empty delete = %v", err)
 	}
-	if _, _, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: "demo", RunID: "nope"}}, time.Time{}); !errors.Is(err, ErrObservedRunNotFound) {
+	if _, _, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: "demo", RunID: "nope"}}, time.Time{}); !errors.Is(err, observer.ErrRunNotFound) {
 		t.Fatalf("deleting a missing run = %v", err)
 	}
 	if _, err := o.ListObservedRuns(ctx, "../bad", ""); err == nil {

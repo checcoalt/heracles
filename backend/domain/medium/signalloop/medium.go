@@ -15,45 +15,29 @@ import (
 const busGuestMount = "/bus"
 
 // Manager is a scenario's Medium A: it owns the signal values and runs the
-// front that serves them. It is a medium.Runner and a medium.GuestMounter.
+// front that serves them. It is a medium.Runner.
 type Manager struct {
-	signals *registry
-	front   *front
-	busDir  string
-}
-
-// NewManager returns a medium with no signals whose front listens on
-// socketPath with at most maxConns connections. GuestMounts mounts
-// socketPath's directory, so that directory must hold only this socket.
-func NewManager(socketPath string, maxConns int) *Manager {
-	signals := newRegistry()
-	return &Manager{
-		signals: signals,
-		front:   newFront(signals, socketPath, maxConns),
-		busDir:  filepath.Dir(socketPath),
-	}
+	front  *front
+	busDir string
 }
 
 // Build returns the medium of a validated scenario: one zero-valued signal
 // per sc.Signals entry, its front listening on socketPath with at most
-// maxConns connections.
+// maxConns connections. GuestMounts mounts socketPath's directory, so that
+// directory must hold only this socket.
 func Build(sc *schema.Scenario, socketPath string, maxConns int) *Manager {
-	m := NewManager(socketPath, maxConns)
-	for _, s := range sc.Signals {
-		m.signals.add(s.ID)
+	ids := make([]string, len(sc.Signals))
+	for i, s := range sc.Signals {
+		ids[i] = s.ID
 	}
-	return m
+	return &Manager{front: newFront(ids, socketPath, maxConns), busDir: filepath.Dir(socketPath)}
 }
 
 // Read returns signal id's current value and the number of writes that
 // produced it, read together; ok is false for an unknown id.
 func (m *Manager) Read(id string) (value float64, seq uint64, ok bool) {
-	s, ok := m.signals.lookup(id)
-	if !ok {
-		return 0, 0, false
-	}
-	value, seq = s.snapshot()
-	return value, seq, true
+	s, ok := m.front.read(id)
+	return s.value, s.seq, ok
 }
 
 // Run serves the front until ctx ends, and returns once it has stopped: nil

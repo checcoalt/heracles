@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -219,15 +218,6 @@ func (c *openPLCClient) startPLC(ctx context.Context, token string) error {
 	return c.do(ctx, "start openplc program", http.MethodGet, "/api/start-plc", token, "", nil, nil)
 }
 
-// randomPassword returns a fresh random password for the Heracles account.
-func randomPassword() (string, error) {
-	buf := make([]byte, 18)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate openplc password: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(buf), nil
-}
-
 // uploadedOpenPLC is an openplc node whose runtime has its program, driven
 // through the session its client logged in with.
 type uploadedOpenPLC struct {
@@ -252,10 +242,7 @@ func uploadOpenPLCAt(ctx context.Context, baseURL string, programZip []byte, wai
 	if err := client.waitReady(ctx, waitTimeout, pollInterval); err != nil {
 		return uploadedOpenPLC{}, err
 	}
-	password, err := randomPassword()
-	if err != nil {
-		return uploadedOpenPLC{}, err
-	}
+	password := rand.Text()
 	if err := client.createUser(ctx, openplcUsername, password); err != nil {
 		return uploadedOpenPLC{}, err
 	}

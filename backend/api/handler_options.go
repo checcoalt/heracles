@@ -10,7 +10,7 @@ import (
 
 	"heracles/backend/config"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration"
+	"heracles/backend/orchestration/session"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
@@ -104,7 +104,7 @@ func logOutcome(ctx context.Context, err error) {
 		detail = []any{"code", code.String(), "reason", reason.String()}
 	}
 	switch {
-	case ctx.Err() != nil || errors.Is(err, orchestration.ErrNotRunning):
+	case ctx.Err() != nil || errors.Is(err, session.ErrNotRunning):
 		log.Debug("request ended", detail...)
 	case code == connect.CodeInternal || code == connect.CodeUnknown || code == connect.CodeUnavailable || code == connect.CodeDataLoss:
 		log.Error("request failed", detail...)

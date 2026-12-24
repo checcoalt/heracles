@@ -24,8 +24,7 @@ func (o *Library) Tutorials() []tutorial.Section {
 }
 
 // TutorialChapterImages returns the images the Markdown of the chapter with
-// slug cites, read from the catalog's directory now; an unknown slug is
-// ErrChapterNotFound. The catalog is read-only, so no lock is taken.
-func (o *Library) TutorialChapterImages(ctx context.Context, slug string) ([]tutorial.Image, error) {
-	return o.tutorials.ChapterImages(ctx, slug)
+// slug cites; an unknown slug is ErrChapterNotFound.
+func (o *Library) TutorialChapterImages(slug string) ([]tutorial.Image, error) {
+	return o.tutorials.ChapterImages(slug)
 }

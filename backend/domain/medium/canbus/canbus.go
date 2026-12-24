@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -101,7 +100,7 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 // closes the sockets it opened and releases what it put on the ledger, so a
 // bus is never left half-wired; a release failure is joined to the error.
 func (m *Manager) attachOne(ctx context.Context, index int, bus schema.Bus, members []string, netnsByNode map[string]string) error {
-	iface := busIface(index)
+	iface := schema.CANIface(index)
 	conns := make([]socketcan.Conn, 0, len(members))
 	for _, node := range members {
 		conn, err := m.attachMember(ctx, index, iface, node, netnsByNode)
@@ -202,12 +201,6 @@ func (m *Manager) bitrate(bus schema.Bus) int {
 		return bus.CAN.Bitrate
 	}
 	return m.defaultBitrate
-}
-
-// busIface names bus index's interface; it is local to each member's
-// namespace, so the numbering never collides across nodes.
-func busIface(index int) string {
-	return "vcan" + strconv.Itoa(index)
 }
 
 // Teardown stops every relay and removes every interface, in reverse

@@ -7,6 +7,9 @@ import (
 	"io/fs"
 	"log/slog"
 
+	"heracles/backend/orchestration/management"
+	"heracles/backend/orchestration/sources"
+
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
@@ -20,7 +23,7 @@ import (
 // orchestration.Management: downloads leave in chunkBytes frames, uploads
 // arrive already chunked, one AppendUpload call per slice.
 type ManagementHandler struct {
-	mgmt       orchestration.Management
+	mgmt       management.Management
 	chunkBytes int
 	logger     *slog.Logger
 }
@@ -28,7 +31,7 @@ type ManagementHandler struct {
 // NewManagementHandler builds a handler over mgmt whose downloads leave in
 // chunkBytes frames (management.export_chunk_bytes); logger is the fallback
 // of its success lines.
-func NewManagementHandler(mgmt orchestration.Management, chunkBytes int, logger *slog.Logger) *ManagementHandler {
+func NewManagementHandler(mgmt management.Management, chunkBytes int, logger *slog.Logger) *ManagementHandler {
 	return &ManagementHandler{mgmt: mgmt, chunkBytes: chunkBytes, logger: logging.WithComponent(logger, "api")}
 }
 
@@ -57,7 +60,7 @@ func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[her
 // disk image for the vm/ library, whichever target the request sets.
 func (h *ManagementHandler) BeginUpload(ctx context.Context, req *connect.Request[heraclesv1.BeginUploadRequest]) (*connect.Response[heraclesv1.BeginUploadResponse], error) {
 	var (
-		kind   orchestration.UploadKind
+		kind   management.UploadKind
 		target string
 	)
 	switch t := req.Msg.GetTarget().(type) {
@@ -66,9 +69,9 @@ func (h *ManagementHandler) BeginUpload(ctx context.Context, req *connect.Reques
 		if err != nil {
 			return nil, err
 		}
-		kind, target = orchestration.UploadKindScenarioImport, id
+		kind, target = management.UploadKindScenarioImport, id
 	case *heraclesv1.BeginUploadRequest_VmImage:
-		kind, target = orchestration.UploadKindVMImage, t.VmImage.GetName()
+		kind, target = management.UploadKindVMImage, t.VmImage.GetName()
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("upload target is required"))
 	}
@@ -279,7 +282,7 @@ func (h *ManagementHandler) WatchScenario(ctx context.Context, req *connect.Requ
 // failure, a deletion included, is mapped.
 func (h *ManagementHandler) watchScenario(ctx context.Context, id string, stream streamSender[heraclesv1.ScenarioChangedEvent]) error {
 	var sendErr error
-	err := h.mgmt.WatchScenario(ctx, id, func(change orchestration.SourceChange) error {
+	err := h.mgmt.WatchScenario(ctx, id, func(change sources.Change) error {
 		sendErr = stream.Send(toProtoScenarioChange(change))
 		return sendErr
 	})
@@ -296,17 +299,17 @@ func (h *ManagementHandler) watchScenario(ctx context.Context, id string, stream
 
 // sourcePartsToProto lists the source areas in wire enum order.
 var sourcePartsToProto = []struct {
-	part  orchestration.SourcePart
+	part  sources.Part
 	proto heraclesv1.ScenarioSourcePart
 }{
-	{orchestration.SourcePartDescriptor, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_DESCRIPTOR},
-	{orchestration.SourcePartFiles, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_FILES},
-	{orchestration.SourcePartNodeTypes, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_NODE_TYPES},
-	{orchestration.SourcePartOther, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_OTHER},
+	{sources.PartDescriptor, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_DESCRIPTOR},
+	{sources.PartFiles, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_FILES},
+	{sources.PartNodeTypes, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_NODE_TYPES},
+	{sources.PartOther, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_OTHER},
 }
 
 // toProtoScenarioChange maps a source change onto its proto event.
-func toProtoScenarioChange(change orchestration.SourceChange) *heraclesv1.ScenarioChangedEvent {
+func toProtoScenarioChange(change sources.Change) *heraclesv1.ScenarioChangedEvent {
 	ev := &heraclesv1.ScenarioChangedEvent{Revision: change.Revision}
 	for _, p := range sourcePartsToProto {
 		if change.Parts&p.part != 0 {
@@ -391,11 +394,7 @@ func (h *ManagementHandler) ListProtocolTypes(ctx context.Context, _ *connect.Re
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}
-	out := &heraclesv1.ListProtocolTypesResponse{Types: make([]*heraclesv1.ProtocolType, len(types))}
-	for i, t := range types {
-		out.Types[i] = toProtoProtocolType(t)
-	}
-	return connect.NewResponse(out), nil
+	return connect.NewResponse(&heraclesv1.ListProtocolTypesResponse{Types: mapSlice(types, toProtoProtocolType)}), nil
 }
 
 // GetScenarioFile reads one authored script file's content.
@@ -511,9 +510,9 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 	}
 	signals, err := h.mgmt.ListNodeSignals(ctx, id, req.Msg.GetNode())
 	switch {
-	case errors.Is(err, orchestration.ErrNodeSignals):
+	case errors.Is(err, management.ErrNodeSignals):
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, orchestration.ErrNodeNotInScenario):
+	case errors.Is(err, management.ErrNodeNotInScenario):
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	case err != nil:
 		return nil, mapManagementReadError(err)
@@ -524,16 +523,15 @@ func (h *ManagementHandler) ListNodeSignals(ctx context.Context, req *connect.Re
 
 // toProtoNodeSignals maps a node's signals onto their proto messages.
 func toProtoNodeSignals(signals []orchestration.NodeSignal) []*heraclesv1.NodeSignal {
-	out := make([]*heraclesv1.NodeSignal, len(signals))
-	for i, s := range signals {
-		out[i] = &heraclesv1.NodeSignal{
+	out := mapSlice(signals, func(s orchestration.NodeSignal) *heraclesv1.NodeSignal {
+		return &heraclesv1.NodeSignal{
 			Name:      s.Name,
 			Direction: signalDirectionToProto[s.Direction],
 			Address:   s.Address,
 			Type:      s.Type,
 			Source:    s.Source,
 		}
-	}
+	})
 	return out
 }
 
@@ -599,9 +597,9 @@ func (h *ManagementHandler) RenameScenarioFile(ctx context.Context, req *connect
 }
 
 // vmImageUserKindToProto maps what uses a disk image to its wire enum.
-var vmImageUserKindToProto = map[orchestration.VMImageUserKind]heraclesv1.VMImageUserKind{
-	orchestration.VMImageUserNodeType: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_NODE_TYPE,
-	orchestration.VMImageUserScenario: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_SCENARIO,
+var vmImageUserKindToProto = map[management.VMImageUserKind]heraclesv1.VMImageUserKind{
+	management.VMImageUserNodeType: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_NODE_TYPE,
+	management.VMImageUserScenario: heraclesv1.VMImageUserKind_VM_IMAGE_USER_KIND_SCENARIO,
 }
 
 // vmImageFormatToProto maps a vm image's format to its wire enum.
@@ -636,7 +634,7 @@ var vmImageFixToProto = map[orchestration.VMImageFix]heraclesv1.VMImageFix{
 }
 
 // vmImageToProto converts one library image to its wire message.
-func vmImageToProto(img orchestration.VMImage) *heraclesv1.VMImage {
+func vmImageToProto(img management.VMImage) *heraclesv1.VMImage {
 	users := make([]*heraclesv1.VMImageUser, len(img.UsedBy))
 	for i, u := range img.UsedBy {
 		users[i] = &heraclesv1.VMImageUser{Kind: vmImageUserKindToProto[u.Kind], Id: u.ID, Name: u.Name}
@@ -668,7 +666,7 @@ func (h *ManagementHandler) InspectVMImage(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}
-	image := vmImageToProto(orchestration.VMImage{Name: name, Info: verdict.Info})
+	image := vmImageToProto(management.VMImage{Name: name, Info: verdict.Info})
 	// No file is stored yet, so there is no modification time to send
 	image.ModifiedAt = nil
 	return connect.NewResponse(&heraclesv1.InspectVMImageResponse{
@@ -687,15 +685,12 @@ func (h *ManagementHandler) ListVMImages(ctx context.Context, _ *connect.Request
 		return nil, mapManagementReadError(err)
 	}
 	out := &heraclesv1.ListVMImagesResponse{
-		Images:         make([]*heraclesv1.VMImage, len(listing.Images)),
+		Images:         mapSlice(listing.Images, vmImageToProto),
 		FreeBytes:      clampToInt64(listing.FreeBytes),
 		MaxUploadBytes: listing.MaxUploadBytes,
 		TotalBytes:     clampToInt64(listing.TotalBytes),
 		Folder:         listing.Folder,
 		KvmUsable:      listing.KVMUsable,
-	}
-	for i, img := range listing.Images {
-		out.Images[i] = vmImageToProto(img)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -733,31 +728,31 @@ func mapManagementError(err error, def connect.Code) *connect.Error {
 		return cerr
 	}
 	switch {
-	case errors.Is(err, orchestration.ErrScenarioExists),
-		errors.Is(err, orchestration.ErrNodeTypeExists),
-		errors.Is(err, orchestration.ErrVMImageExists),
-		errors.Is(err, orchestration.ErrScenarioFileExists):
+	case errors.Is(err, management.ErrScenarioExists),
+		errors.Is(err, management.ErrNodeTypeExists),
+		errors.Is(err, management.ErrVMImageExists),
+		errors.Is(err, management.ErrScenarioFileExists):
 		return connect.NewError(connect.CodeAlreadyExists, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrNodeTypeStale):
+	case errors.Is(err, management.ErrNodeTypeStale):
 		return connect.NewError(connect.CodeAborted, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrInvalidScenarioID),
-		errors.Is(err, orchestration.ErrScenarioFileUnsafe),
-		errors.Is(err, orchestration.ErrVMImageHeaderTooLong):
+	case errors.Is(err, management.ErrInvalidScenarioID),
+		errors.Is(err, management.ErrScenarioFileUnsafe),
+		errors.Is(err, management.ErrVMImageHeaderTooLong):
 		return connect.NewError(connect.CodeInvalidArgument, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrTooManyWatchers):
+	case errors.Is(err, sources.ErrTooManyWatchers):
 		return connect.NewError(connect.CodeResourceExhausted, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrScenarioRunning),
-		errors.Is(err, orchestration.ErrScenarioFileNotEmpty),
-		errors.Is(err, orchestration.ErrScenarioFileNotText),
-		errors.Is(err, orchestration.ErrUploadOffset):
+	case errors.Is(err, management.ErrScenarioRunning),
+		errors.Is(err, management.ErrScenarioFileNotEmpty),
+		errors.Is(err, management.ErrScenarioFileNotText),
+		errors.Is(err, management.ErrUploadOffset):
 		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrNodeTypeNotFound),
-		errors.Is(err, orchestration.ErrVMImageNotFound),
-		errors.Is(err, orchestration.ErrScenarioFileNotFound),
-		errors.Is(err, orchestration.ErrUploadNotFound),
-		errors.Is(err, orchestration.ErrTemplateNotFound),
-		errors.Is(err, orchestration.ErrChapterNotFound),
-		errors.Is(err, orchestration.ErrNotInTrash),
+	case errors.Is(err, management.ErrNodeTypeNotFound),
+		errors.Is(err, management.ErrVMImageNotFound),
+		errors.Is(err, management.ErrScenarioFileNotFound),
+		errors.Is(err, management.ErrUploadNotFound),
+		errors.Is(err, management.ErrTemplateNotFound),
+		errors.Is(err, management.ErrChapterNotFound),
+		errors.Is(err, management.ErrNotInTrash),
 		errors.Is(err, fs.ErrNotExist):
 		return connect.NewError(connect.CodeNotFound, sanitizeError(err))
 	default:
@@ -774,10 +769,10 @@ func mapManagementReadError(err error) *connect.Error {
 // sourceConflictErrors maps each source-coordination sentinel to its Connect
 // code and wire reason (management.proto, "Source revisions").
 var sourceConflictErrors = refusals[heraclesv1.SourceConflictReason]{
-	{orchestration.ErrRevisionRequired, connect.CodeInvalidArgument, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_REVISION_REQUIRED},
-	{orchestration.ErrStaleRevision, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION},
-	{orchestration.ErrExternalChange, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_EXTERNAL_CHANGE},
-	{orchestration.ErrSourceUnstable, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_SOURCE_UNSTABLE},
+	{sources.ErrRevisionRequired, connect.CodeInvalidArgument, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_REVISION_REQUIRED},
+	{sources.ErrStaleRevision, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION},
+	{sources.ErrExternalChange, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_EXTERNAL_CHANGE},
+	{sources.ErrSourceUnstable, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_SOURCE_UNSTABLE},
 }
 
 // sourceConflictError returns the Connect error for a source-coordination

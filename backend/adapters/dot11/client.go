@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"heracles/backend/adapters/internal/capset"
 	"heracles/backend/adapters/internal/nsthread"
 	"heracles/backend/logging"
 
@@ -341,7 +342,7 @@ func inRadioNetns(ctx context.Context, netnsPath, iface string, fn func(radioOps
 // holds raised into its ambient set, folding a failure and its output into
 // one error.
 func runHost(ctx context.Context, caps []uintptr, name string, args ...string) error {
-	permitted, err := permittedCaps()
+	_, permitted, err := capset.Process()
 	if err != nil {
 		return err
 	}

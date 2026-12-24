@@ -86,7 +86,7 @@ func (s *Session) Display(ctx context.Context, node string) (ShellSession, error
 
 // isVM reports whether node is a vm.
 func (s *Session) isVM(node string) bool {
-	n, _ := findNode(s.sc.Nodes, node)
+	n, _ := schema.FindNode(s.sc.Nodes, node)
 	return n.Runtime == schema.RuntimeVM
 }
 
@@ -199,7 +199,7 @@ func (s *Session) retryQMP(ctx context.Context, id string, bridge deployment.Bri
 	for {
 		err := s.runQMP(ctx, id, bridge, command)
 		if !monitorStarting(err) || ctx.Err() != nil {
-			return err
+			return withContextCause(ctx, err)
 		}
 		if time.Now().Add(pause).After(deadline) {
 			return fmt.Errorf("%w: %w", ErrVMNotReady, err)
@@ -248,9 +248,9 @@ func (s *Session) runQMP(ctx context.Context, id string, bridge deployment.Bridg
 		return fmt.Errorf("%w: no greeting within %v", ErrVMMonitorBusy, s.qmpGreetingTimeout)
 	}
 	if err != nil {
-		return withContextCause(ctx, err)
+		return err
 	}
-	return withContextCause(ctx, command(ctx, client))
+	return command(ctx, client)
 }
 
 // withContextCause names ctx's cause as the cause of err when ctx has ended,

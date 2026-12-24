@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
-	"heracles/backend/orchestration"
 
 	"connectrpc.com/connect"
 	"github.com/coder/websocket"
@@ -20,12 +21,12 @@ var globSpecial = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`
 // ShellOpener opens a node's interactive shell; orchestration.Control
 // satisfies it.
 type ShellOpener interface {
-	Shell(ctx context.Context, scenarioID, node string) (orchestration.ShellSession, error)
+	Shell(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 }
 
 // DisplayOpener opens a vm node's display; orchestration.Control satisfies it.
 type DisplayOpener interface {
-	Display(ctx context.Context, scenarioID, node string) (orchestration.ShellSession, error)
+	Display(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 }
 
 // socketOrigins returns the cross-origin pages allowed to open a node

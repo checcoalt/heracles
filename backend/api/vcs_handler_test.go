@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/githubauth"
+	"heracles/backend/orchestration/management"
+	"heracles/backend/orchestration/sources"
 	"heracles/backend/orchestration/vcs"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
@@ -400,13 +401,13 @@ func TestVersionControlErrorsCarryCodeAndDetail(t *testing.T) {
 		}
 	}
 	// A stale revision keeps the SourceConflict detail.
-	svc := &fakeVersionControl{err: fmt.Errorf("scenario %q: %w", "plant", orchestration.ErrStaleRevision)}
+	svc := &fakeVersionControl{err: fmt.Errorf("scenario %q: %w", "plant", sources.ErrStaleRevision)}
 	_, err := newVCSClient(t, svc).PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: "plant", ExpectedRevision: "r1"}))
 	if connect.CodeOf(err) != connect.CodeAborted || conflictReason(t, err) != heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION {
 		t.Fatalf("stale revision = %v", err)
 	}
 	// A taken id, a cancelled operation, and anything else.
-	svc = &fakeVersionControl{err: fmt.Errorf("scenario %q: %w", "plant", orchestration.ErrScenarioExists)}
+	svc = &fakeVersionControl{err: fmt.Errorf("scenario %q: %w", "plant", management.ErrScenarioExists)}
 	if _, err := newVCSClient(t, svc).ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{ScenarioId: "plant"})); connect.CodeOf(err) != connect.CodeAlreadyExists {
 		t.Fatalf("existing scenario = %v", err)
 	}

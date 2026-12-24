@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
-	"time"
 )
 
 // failingWriter rejects every write.
@@ -15,15 +13,6 @@ type failingWriter struct{}
 
 // Write fails.
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
-
-// failingHandler takes every record and fails it.
-type failingHandler struct{ slog.Handler }
-
-// Enabled takes every level.
-func (failingHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-// Handle fails.
-func (failingHandler) Handle(context.Context, slog.Record) error { return errors.New("broken") }
 
 // TestNewEncodesByFormat checks json selects the JSON encoding and every other
 // format, unknown ones included, the text encoding.
@@ -194,47 +183,5 @@ func TestNewFailingExtraWriterKeepsStdout(t *testing.T) {
 		if !strings.Contains(out, "kept") {
 			t.Fatalf("color=%v: stdout lost the line when the extra writer failed: %q", color, out)
 		}
-	}
-}
-
-// TestFanoutHandlerContinuesPastAFailure checks the second handler still gets
-// the record when the first fails, and the failure is returned.
-func TestFanoutHandlerContinuesPastAFailure(t *testing.T) {
-	var buf bytes.Buffer
-	h := &fanoutHandler{handlers: []slog.Handler{failingHandler{}, slog.NewTextHandler(&buf, nil)}}
-	err := h.Handle(context.Background(), slog.NewRecord(time.Now(), slog.LevelInfo, "kept", 0))
-	if err == nil || !strings.Contains(buf.String(), "kept") {
-		t.Fatalf("err = %v, second handler got %q; want both", err, buf.String())
-	}
-}
-
-// TestFanoutHandlerSkipsHandlersBelowTheirLevel checks Enabled is true when
-// any handler takes the level and Handle skips a handler that does not.
-func TestFanoutHandlerSkipsHandlersBelowTheirLevel(t *testing.T) {
-	var debugBuf, warnBuf bytes.Buffer
-	h := &fanoutHandler{handlers: []slog.Handler{
-		slog.NewTextHandler(&debugBuf, &slog.HandlerOptions{Level: slog.LevelDebug}),
-		slog.NewTextHandler(&warnBuf, &slog.HandlerOptions{Level: slog.LevelWarn}),
-	}}
-	ctx := context.Background()
-	if !h.Enabled(ctx, slog.LevelDebug) || h.Enabled(ctx, LevelTrace) {
-		t.Fatalf("Enabled(debug)=%v Enabled(trace)=%v, want true false", h.Enabled(ctx, slog.LevelDebug), h.Enabled(ctx, LevelTrace))
-	}
-	if err := h.Handle(ctx, slog.NewRecord(time.Now(), slog.LevelInfo, "info line", 0)); err != nil {
-		t.Fatalf("Handle: %v", err)
-	}
-	if !strings.Contains(debugBuf.String(), "info line") || warnBuf.Len() != 0 {
-		t.Fatalf("debug handler got %q, warn handler got %q; want only the debug one", debugBuf.String(), warnBuf.String())
-	}
-}
-
-// TestFanoutHandlerWithGroupQualifiesEveryHandler checks a group opened on the
-// fanout prefixes the keys written by every handler.
-func TestFanoutHandlerWithGroupQualifiesEveryHandler(t *testing.T) {
-	var a, b bytes.Buffer
-	h := &fanoutHandler{handlers: []slog.Handler{slog.NewTextHandler(&a, nil), slog.NewTextHandler(&b, nil)}}
-	slog.New(h).WithGroup("node").Info("m", "name", "plc1")
-	if !strings.Contains(a.String(), "node.name=plc1") || !strings.Contains(b.String(), "node.name=plc1") {
-		t.Fatalf("want node.name=plc1 in both: a=%q b=%q", a.String(), b.String())
 	}
 }

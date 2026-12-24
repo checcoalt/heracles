@@ -11,8 +11,7 @@
 classDiagram
     class Catalog {
         +Sections Section[]
-        -root string
-        +ChapterImages(ctx, slug) Image[], error
+        +ChapterImages(slug) Image[], error
         +TemplateDir(id) string, error
     }
     class Section {
@@ -107,25 +106,11 @@ sequenceDiagram
 
 ### Chapter images
 
-```mermaid
-flowchart TD
-    A["ChapterImages(ctx, slug)"] --> B{"chapter known"}
-    B -->|no| X["ErrChapterNotFound"]
-    B -->|yes| C["open chapters/section as an os.Root inside the tutorials root"]
-    C --> D{"for each reference in Chapter.Images"}
-    D --> E{"regular file, within both size bounds"}
-    E -->|yes| F["append name, image/svg+xml, bytes"]
-    E -->|no| G["leave out, WARN once"]
-    F --> D
-    G --> D
-    D -->|done| H["images in order of first appearance"]
-```
+`Load` reads the images each chapter's Markdown cites into `Chapter.Images`, in order of first appearance, and `ChapterImages(slug)` returns them. The server decides which files leave the directory; a caller names only the chapter. A reference is served when it is the destination of an inline image, `![alt](name.svg)` with an optional quoted title or angle brackets, and the destination is a plain file name ending in `.svg`: letters, digits, `.`, `_` and `-`, starting with a letter or digit. So a path separator, `..`, an absolute path, a URL scheme, a query, a fragment, a percent escape or another extension is never served. A reference cited several times is served once.
 
-The server decides which files leave the directory; a caller names only the chapter. `Load` extracts the references from each chapter's Markdown (`imageReferences`, a pure function) and keeps them in `Chapter.Images`. A reference is served when it is the destination of an inline image, `![alt](name.svg)` with an optional quoted title or angle brackets, and the destination is a plain file name ending in `.svg`: letters, digits, `.`, `_` and `-`, starting with a letter or digit. So a path separator, `..`, an absolute path, a URL scheme, a query, a fragment, a percent escape or another extension is never served. Images inside fenced code blocks (backticks or tildes) and code spans are skipped, and so are reference-style images (`![alt][ref]`). A reference cited several times is served once.
+An image, like the Markdown that cites it, stays as it was at startup until the backend restarts.
 
-The files are read at each call, not at `Load`: startup and memory stay free of the diagrams, and the set of references still matches the Markdown the catalog serves, because both come from the same read of the chapter. When a chapter is edited on disk after startup, its Markdown and its references stay those of startup until the backend restarts, while an image file that changes, disappears or appears under an already cited name is seen at the next call.
-
-The read goes through an `os.Root` opened on the chapter's section directory, itself opened through a root on the tutorials directory, so a symlink that leaves either is refused; a link that stays inside the directory is followed. Two fixed bounds apply, constants rather than configuration keys because the catalog ships with the backend: `maxImageBytes` (512 KiB for one image) and `maxChapterImagesBytes` (2 MiB for one chapter, so the answer stays under the 4 MiB a gRPC client accepts by default). An image that is missing, not a regular file, refused by the root or over a bound is left out and the call still succeeds. Each such image is logged at `WARN` once for the life of the catalog. The content is not parsed, checked or rewritten: a client must show it through an image element and never inline it as markup.
+Each file is opened with `os.OpenInRoot` on the chapter's section directory, so a symlink that leaves it is refused; a link that stays inside is followed. Two fixed bounds apply, constants rather than configuration keys because the catalog ships with the backend: `maxImageBytes` (512 KiB for one image) and `maxChapterImagesBytes` (2 MiB for one chapter, so the answer stays under the 4 MiB a gRPC client accepts by default). An image that is missing, not a regular file, refused by the root or over a bound is left out with a `WARN`, and the catalog still loads. The content is not parsed, checked or rewritten: a client must show it through an image element and never inline it as markup.
 
 ## Boundaries
 
@@ -139,10 +124,10 @@ The read goes through an `os.Root` opened on the chapter's section directory, it
 - Section ids are unique; chapter slugs are unique across the whole catalog, so a slug names one chapter.
 - `Load` returns no catalog on error. Errors carry the `tutorial:` prefix and name the offending section, chapter or template; file-system errors are wrapped, so `errors.Is(err, fs.ErrNotExist)` holds for a missing file.
 - `TemplateDir` fails with `ErrTemplateNotFound`, wrapped with the requested id.
-- `ChapterImages` fails with `ErrChapterNotFound`, wrapped with the requested slug, with the context's error when it is cancelled, and with a wrapped file-system error when the chapter's directory cannot be opened. An image that cannot be served never fails it.
+- `ChapterImages` fails only with `ErrChapterNotFound`, wrapped with the requested slug.
 - `ChapterImages` returns only files directly inside the chapter's section directory whose name the chapter's Markdown cited at `Load`.
-- The catalog's sections are not modified after `Load`, so concurrent readers need no lock; the record of the images already reported is safe for concurrent use.
+- The catalog's sections are not modified after `Load`, so concurrent readers need no lock.
 
 ## Tests
 
-`tutorial_test.go` holds T1 tests over temporary directories: a full load, the template extraction (order, repeats, other fences, indentation), every refusal and `TemplateDir`. `images_test.go` holds the table of image references (titles, two images, fences, code spans, paths, URLs, queries, other extensions, duplicates) and the `ChapterImages` tests: order, an unknown slug, each reason an image is left out with its single `WARN`, both bounds, the files read at call time, and concurrent calls. The catalog's T3 surface (`TutorialService`) is tested in `backend/api`, and the shipped catalog is loaded by the `orchestration/management` tests, which also require every image it cites to be served.
+`tutorial_test.go` holds T1 tests over temporary directories: a full load, the template extraction (order, repeats, other fences, indentation), every refusal and `TemplateDir`. `images_test.go` holds the table of image references (titles, two images, paths, URLs, queries, other extensions, duplicates), an unknown slug, and each reason an image is left out with its `WARN`, both bounds included. The catalog's T3 surface (`TutorialService`) is tested in `backend/api`, and the shipped catalog is loaded by the `orchestration/management` tests, which also require every image it cites to be served.

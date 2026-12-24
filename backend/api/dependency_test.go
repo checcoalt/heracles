@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"testing"
 
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/orchestration"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
@@ -84,7 +87,7 @@ func failingDocker(err error) *fakeControl {
 // RPC answers an unreachable daemon with Unavailable and a detail naming
 // Docker, even when the error is wrapped.
 func TestDockerUnreachableIsUnavailableWithItsDependency(t *testing.T) {
-	unreachable := fmt.Errorf("disk usage: %w: cannot connect to the Docker daemon", orchestration.ErrDockerUnreachable)
+	unreachable := fmt.Errorf("disk usage: %w: cannot connect to the Docker daemon", session.ErrDockerUnreachable)
 	for name, call := range dockerRPCs(newTestClient(t, failingDocker(unreachable))) {
 		err := call()
 		if connect.CodeOf(err) != connect.CodeUnavailable {
@@ -128,7 +131,7 @@ func TestOtherDockerFailuresKeepTheirCode(t *testing.T) {
 // scenario answers a daemon that went away with Unavailable and the Docker
 // detail, and a daemon's refusal with Internal and no detail.
 func TestScenarioRPCsAnswerAnUnreachableDocker(t *testing.T) {
-	unreachable := fmt.Errorf("%w: scenario \"demo\": pause: dial unix: connect: no such file", orchestration.ErrDockerUnreachable)
+	unreachable := fmt.Errorf("%w: scenario \"demo\": pause: dial unix: connect: no such file", session.ErrDockerUnreachable)
 	cases := []struct {
 		err        error
 		code       connect.Code
@@ -201,9 +204,9 @@ func lifecycleStreams(client heraclesv1connect.ControlServiceClient) map[string]
 
 // failedStream returns a closed stream of one error event, as a failed
 // build, deploy or destroy leaves.
-func failedStream(context.Context, string) (<-chan orchestration.Event, error) {
-	ch := make(chan orchestration.Event, 1)
-	ch <- orchestration.Event{Kind: orchestration.EventError, Scenario: "demo", Message: "failed"}
+func failedStream(context.Context, string) (<-chan events.Event, error) {
+	ch := make(chan events.Event, 1)
+	ch <- events.Event{Kind: events.EventError, Scenario: "demo", Message: "failed"}
 	close(ch)
 	return ch, nil
 }
@@ -214,7 +217,7 @@ func failedStream(context.Context, string) (<-chan orchestration.Event, error) {
 func TestLifecycleStreamsEndWithAnUnreachableDocker(t *testing.T) {
 	ctrl := &fakeControl{
 		buildFn: failedStream, deployFn: failedStream, destroyFn: failedStream,
-		progressErr: fmt.Errorf("%w: deploy nodes: dial unix: connect: no such file", orchestration.ErrDockerUnreachable),
+		progressErr: fmt.Errorf("%w: deploy nodes: dial unix: connect: no such file", session.ErrDockerUnreachable),
 	}
 	for name, call := range lifecycleStreams(newTestClient(t, ctrl)) {
 		events, err := call()
@@ -251,11 +254,11 @@ func TestDeployRefusedBeforeStartingKeepsItsCode(t *testing.T) {
 		err        error
 		dependency heraclesv1.Dependency
 	}{
-		{fmt.Errorf("scenario \"demo\": %w: compile openplc project", orchestration.ErrDockerUnreachable), heraclesv1.Dependency_DEPENDENCY_DOCKER},
+		{fmt.Errorf("scenario \"demo\": %w: compile openplc project", session.ErrDockerUnreachable), heraclesv1.Dependency_DEPENDENCY_DOCKER},
 		{orchestration.ErrShuttingDown, heraclesv1.Dependency_DEPENDENCY_UNSPECIFIED},
 	}
 	for _, c := range cases {
-		ctrl := &fakeControl{deployFn: func(context.Context, string) (<-chan orchestration.Event, error) { return nil, c.err }}
+		ctrl := &fakeControl{deployFn: func(context.Context, string) (<-chan events.Event, error) { return nil, c.err }}
 		_, err := lifecycleStreams(newTestClient(t, ctrl))["Deploy"]()
 		if connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Errorf("Deploy refused with %v: code = %v, want Unavailable", c.err, connect.CodeOf(err))
@@ -271,7 +274,7 @@ func TestDeployRefusedBeforeStartingKeepsItsCode(t *testing.T) {
 // compiles an OpenPLC project answers a daemon that cannot be reached with
 // Unavailable and the Docker detail.
 func TestManagementAnswersAnUnreachableDocker(t *testing.T) {
-	mgmt := &fakeManagement{signalsErr: fmt.Errorf("compile openplc project: %w: dial unix: no such file", orchestration.ErrDockerUnreachable)}
+	mgmt := &fakeManagement{signalsErr: fmt.Errorf("compile openplc project: %w: dial unix: no such file", session.ErrDockerUnreachable)}
 	_, err := newMgmtClient(t, mgmt).ListNodeSignals(context.Background(), connect.NewRequest(&heraclesv1.ListNodeSignalsRequest{ScenarioId: "demo", Node: "plc"}))
 	if connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("code = %v, want Unavailable", connect.CodeOf(err))

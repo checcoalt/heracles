@@ -14,42 +14,11 @@ import (
 
 // Control's lifecycle errors, sentinels the api layer maps to status codes.
 var (
-	ErrNotRunning     = session.ErrNotRunning
-	ErrAlreadyRunning = session.ErrAlreadyRunning
-	ErrNotPaused      = session.ErrNotPaused
 	// ErrNotDeployable refuses a deploy of a scenario that is not ready to
 	// run (a draft missing images, scripts or links).
 	ErrNotDeployable = errors.New("scenario is not deployable")
-	// ErrDockerUnreachable reports an operation that failed because the
-	// Docker daemon could not be reached at all, not because it refused a
-	// request: every method that goes through the daemon returns it over
-	// the failure, and a Progress ends with it.
-	ErrDockerUnreachable = session.ErrDockerUnreachable
 	// ErrShuttingDown refuses a deploy once the backend's shutdown started.
-	ErrShuttingDown   = errors.New("backend is shutting down")
-	ErrNodeNotFound   = session.ErrNodeNotFound
-	ErrHostBusy       = session.ErrHostBusy
-	ErrHardwareNode   = session.ErrHardwareNode
-	ErrNotAVMNode     = session.ErrNotAVMNode
-	ErrSignalNotFound = session.ErrSignalNotFound
-	// ErrVMNotReady reports a snapshot call on a vm whose monitor did not
-	// come up in time, most likely still booting; the caller may retry.
-	ErrVMNotReady = session.ErrVMNotReady
-	// ErrVMMonitorBusy reports a snapshot call whose vm monitor is held by
-	// another client; the caller may retry.
-	ErrVMMonitorBusy = session.ErrVMMonitorBusy
-	// ErrLinkNotFound reports an endpoint that terminates no wired link.
-	ErrLinkNotFound = session.ErrLinkNotFound
-	// ErrLinkNotWired reports a wired link whose cable is out because one of
-	// its nodes is down.
-	ErrLinkNotWired = session.ErrLinkNotWired
-	// ErrInvalidConditioning reports conditioning values a link cannot take.
-	ErrInvalidConditioning = session.ErrInvalidConditioning
-
-	// ErrObservedRunNotFound and ErrObservedFileNotFound report a run or a
-	// run file that does not exist.
-	ErrObservedRunNotFound  = observer.ErrRunNotFound
-	ErrObservedFileNotFound = observer.ErrFileNotFound
+	ErrShuttingDown = errors.New("backend is shutting down")
 )
 
 // Control is what clients may drive from outside, through the api layer:
@@ -57,11 +26,11 @@ var (
 // the backend's configuration. It speaks Go types, not wire formats.
 type Control interface {
 	// List summarises every scenario available to run.
-	List(ctx context.Context) ([]Summary, error)
+	List(ctx context.Context) ([]session.Summary, error)
 	// Build builds every image a scenario's nodes need, without deploying it,
 	// returning a stream of progress events (one per image) that closes once
 	// building is done or has failed. Like Deploy's and Destroy's, its
-	// Progress ends with ErrDockerUnreachable when the daemon was not there.
+	// Progress ends with session.ErrDockerUnreachable when the daemon was not there.
 	Build(ctx context.Context, scenarioID, expectedRevision string) (Progress, error)
 	// Deploy starts a scenario, recording it into an observer run when
 	// record is set or the scenario has an actor node, returning a stream of
@@ -82,10 +51,10 @@ type Control interface {
 	// back to running.
 	Resume(ctx context.Context, scenarioID string) error
 	// Status reports a scenario's current runtime status.
-	Status(ctx context.Context, scenarioID string) (Status, error)
+	Status(ctx context.Context, scenarioID string) (session.Status, error)
 	// Events streams runtime events for a running scenario; the channel closes
 	// when the scenario stops.
-	Events(ctx context.Context, scenarioID string) (<-chan Event, error)
+	Events(ctx context.Context, scenarioID string) (<-chan events.Event, error)
 	// Logs streams one node's container logs as plain text.
 	Logs(ctx context.Context, scenarioID, node string, follow bool, tail int) (io.ReadCloser, error)
 	// RestartNode restarts one node's container without touching the rest of the scenario.
@@ -106,17 +75,17 @@ type Control interface {
 	RestoreSnapshot(ctx context.Context, scenarioID, node, name string) error
 	// ListSnapshots lists a vm node's snapshots, newest first. They live in
 	// the node's temporary disk overlay, so a node restart drops them.
-	ListSnapshots(ctx context.Context, scenarioID, node string) ([]SnapshotInfo, error)
+	ListSnapshots(ctx context.Context, scenarioID, node string) ([]session.SnapshotInfo, error)
 	// Shell opens an interactive shell inside a node's container.
-	Shell(ctx context.Context, scenarioID, node string) (ShellSession, error)
+	Shell(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 	// Display opens an interactive bridge onto a vm node's guest framebuffer.
-	Display(ctx context.Context, scenarioID, node string) (ShellSession, error)
+	Display(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 	// Health reports the backend's readiness as a set of named checks.
 	Health(ctx context.Context) ([]Check, error)
 	// Metrics reports one node's observed resource usage.
-	Metrics(ctx context.Context, scenarioID, node string) (NodeMetrics, error)
+	Metrics(ctx context.Context, scenarioID, node string) (session.NodeMetrics, error)
 	// SignalDiagnostics reports an electrical signal's current value.
-	SignalDiagnostics(ctx context.Context, scenarioID, signalID string) (SignalDiagnostics, error)
+	SignalDiagnostics(ctx context.Context, scenarioID, signalID string) (session.SignalDiagnostics, error)
 	// ListDockerResources lists every Docker resource on the host, with sizes.
 	ListDockerResources(ctx context.Context) (DockerInventory, error)
 	// PruneDocker removes the host's unused resources of kind.
@@ -136,7 +105,7 @@ type Control interface {
 	// scenario when it is empty, newest first; with a runID, only that run.
 	ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error)
 	// ListObservedFiles lists every file of one observer run.
-	ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]ObservedFile, error)
+	ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]observer.FileInfo, error)
 	// DownloadObservedFile opens one file ListObservedFiles listed.
 	DownloadObservedFile(ctx context.Context, scenarioID, runID, path string) (io.ReadCloser, error)
 	// DownloadObservedRun opens one run whole, as a gzip-compressed tar of
@@ -163,68 +132,27 @@ type Control interface {
 type Progress struct {
 	// Events carries the operation's progress and closes once it has
 	// ended; a failure is its last error event.
-	Events <-chan Event
+	Events <-chan events.Event
 	// outcome reports the dependency failure the operation ended with.
 	outcome func() error
 }
 
 // NewProgress returns the Progress of an operation whose events are events
 // and whose Err is outcome's answer; a nil outcome never fails.
-func NewProgress(events <-chan Event, outcome func() error) Progress {
+func NewProgress(events <-chan events.Event, outcome func() error) Progress {
 	return Progress{Events: events, outcome: outcome}
 }
 
 // Err reports, once Events has closed, whether the operation failed because
-// something the backend depends on could not be reached: ErrDockerUnreachable
+// something the backend depends on could not be reached: session.ErrDockerUnreachable
 // over the failure. It is nil for an operation that succeeded and for any
 // other failure, which the error event alone reports.
 func (p Progress) Err() error {
 	if p.outcome == nil {
 		return nil
 	}
-	if err := p.outcome(); errors.Is(err, ErrDockerUnreachable) {
+	if err := p.outcome(); errors.Is(err, session.ErrDockerUnreachable) {
 		return err
 	}
 	return nil
 }
-
-// Summary aliases session.Summary.
-type Summary = session.Summary
-
-// SnapshotInfo aliases session.SnapshotInfo.
-type SnapshotInfo = session.SnapshotInfo
-
-// NodeTypeCount aliases session.NodeTypeCount.
-type NodeTypeCount = session.NodeTypeCount
-
-// Status aliases session.Status.
-type Status = session.Status
-
-// NodeStatus aliases session.NodeStatus.
-type NodeStatus = session.NodeStatus
-
-// LinkStatus aliases session.LinkStatus.
-type LinkStatus = session.LinkStatus
-
-// NodeMetrics aliases session.NodeMetrics.
-type NodeMetrics = session.NodeMetrics
-
-// SignalDiagnostics aliases session.SignalDiagnostics.
-type SignalDiagnostics = session.SignalDiagnostics
-
-// ShellSession aliases session.ShellSession.
-type ShellSession = session.ShellSession
-
-// EventKind aliases events.EventKind.
-type EventKind = events.EventKind
-
-// Event aliases events.Event.
-type Event = events.Event
-
-// EventInfo and the other constants in this block are re-exported from the
-// events subpackage.
-const (
-	EventInfo    = events.EventInfo
-	EventWarning = events.EventWarning
-	EventError   = events.EventError
-)

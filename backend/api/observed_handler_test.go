@@ -79,11 +79,11 @@ func TestListObservedRunsOverWire(t *testing.T) {
 // TestListObservedFilesOverWire checks a run's files reach the client, and
 // a missing run is NotFound.
 func TestListObservedFilesOverWire(t *testing.T) {
-	ctrl := &fakeControl{listFilesFn: func(_ context.Context, _, run string) ([]orchestration.ObservedFile, error) {
+	ctrl := &fakeControl{listFilesFn: func(_ context.Context, _, run string) ([]observer.FileInfo, error) {
 		if run == "missing" {
-			return nil, orchestration.ErrObservedRunNotFound
+			return nil, observer.ErrRunNotFound
 		}
-		return []orchestration.ObservedFile{{Path: "run.json", SizeBytes: 3}}, nil
+		return []observer.FileInfo{{Path: "run.json", SizeBytes: 3}}, nil
 	}}
 	client := newTestClient(t, ctrl)
 
@@ -108,7 +108,7 @@ func TestDownloadObservedFileStreams(t *testing.T) {
 	ctrl := &fakeControl{downloadFileFn: func(_ context.Context, id, run, path string) (io.ReadCloser, error) {
 		got = [3]string{id, run, path}
 		if path == "missing" {
-			return nil, orchestration.ErrObservedFileNotFound
+			return nil, observer.ErrFileNotFound
 		}
 		return io.NopCloser(strings.NewReader("capture bytes")), nil
 	}}
@@ -148,7 +148,7 @@ func TestDownloadObservedRunStreams(t *testing.T) {
 		got = [2]string{id, run}
 		switch run {
 		case "missing":
-			return nil, orchestration.ErrObservedRunNotFound
+			return nil, observer.ErrRunNotFound
 		case "broken":
 			return io.NopCloser(iotest.ErrReader(errors.New("disk gone"))), nil
 		}

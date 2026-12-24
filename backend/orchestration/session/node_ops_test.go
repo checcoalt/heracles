@@ -12,6 +12,7 @@ import (
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/canbus"
 	"heracles/backend/domain/medium/ethernet"
+	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/orchestration/events"
 	"heracles/backend/schema"
@@ -71,6 +72,7 @@ func runningSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer, 
 		mgr:           mgr,
 		ethernetMgr:   ethernetMgr,
 		canMgr:        noCanBus(),
+		sigMgr:        signalloop.Build(sc, specDir, 1),
 		deployer:      dep,
 	}
 	s.vmMonitorTimeout = time.Second

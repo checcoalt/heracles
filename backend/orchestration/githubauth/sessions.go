@@ -25,10 +25,10 @@ const (
 // session's own mu when both are needed.
 type session struct {
 	// Guarded by Service.mu.
-	key       string // SHA-256 of the current cookie value
-	lastUsed  time.Time
-	idleTimer Timer
-	lifeTimer Timer
+	key      string // SHA-256 of the current cookie value
+	lastUsed time.Time
+	// timer calls expire no later than the session's next deadline.
+	timer Timer
 
 	// lifetimeEnd is when the session ends at the latest. It is written only
 	// with both mutexes held, so either one guards a read.
@@ -232,7 +232,6 @@ func (s *Service) lookupLocked(cookies []string) (*session, error) {
 				continue
 			}
 			sess.lastUsed = now
-			sess.idleTimer.Reset(s.settings.SessionIdleTimeout)
 			return sess, nil
 		}
 		if r, ok := s.retired[key]; ok && now.Sub(r.at) < s.settings.RotationGrace {
@@ -245,10 +244,19 @@ func (s *Service) lookupLocked(cookies []string) (*session, error) {
 	return nil, ErrSessionRequired
 }
 
-// expiredLocked reports whether sess passed its idle or lifetime deadline.
-// The caller holds s.mu.
+// deadlineLocked is when sess ends unless it is used again: its idle deadline
+// or the end of its lifetime. The caller holds s.mu.
+func (s *Service) deadlineLocked(sess *session) time.Time {
+	if idle := sess.lastUsed.Add(s.settings.SessionIdleTimeout); idle.Before(sess.lifetimeEnd) {
+		return idle
+	}
+	return sess.lifetimeEnd
+}
+
+// expiredLocked reports whether sess passed its deadline. The caller holds
+// s.mu.
 func (s *Service) expiredLocked(sess *session, now time.Time) bool {
-	return !now.Before(sess.lastUsed.Add(s.settings.SessionIdleTimeout)) || !now.Before(sess.lifetimeEnd)
+	return !now.Before(s.deadlineLocked(sess))
 }
 
 // createLocked creates a session, making room first: expired sessions go,
@@ -281,8 +289,7 @@ func (s *Service) createLocked(now time.Time) (*session, string, error) {
 		phase:       &unauthenticatedPhase{},
 	}
 	s.bumpLocked(sess)
-	sess.idleTimer = s.clock.AfterFunc(s.settings.SessionIdleTimeout, func() { s.expire(sess) })
-	sess.lifeTimer = s.clock.AfterFunc(s.settings.SessionMaxLifetime, func() { s.expire(sess) })
+	sess.timer = s.clock.AfterFunc(s.deadlineLocked(sess).Sub(now), func() { s.expire(sess) })
 	s.sessions[key] = sess
 	return sess, cookie, nil
 }
@@ -315,9 +322,9 @@ func (s *Service) evictableLocked() *session {
 	return victim
 }
 
-// expire is a session timer's callback: it ends sess if it really passed a
-// deadline, and re-arms the idle timer otherwise (a request may have used
-// the session since the timer was armed).
+// expire is a session's timer callback: it ends sess if it really passed its
+// deadline, and re-arms the timer otherwise (a request may have used the
+// session, or an authorization renewed it, since the timer was armed).
 func (s *Service) expire(sess *session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -330,7 +337,7 @@ func (s *Service) expire(sess *session) {
 		s.removeLocked(sess)
 		return
 	}
-	sess.idleTimer.Reset(sess.lastUsed.Add(s.settings.SessionIdleTimeout).Sub(now))
+	sess.timer.Reset(s.deadlineLocked(sess).Sub(now))
 }
 
 // removeLocked takes sess out of the tables and ends it. The caller holds
@@ -344,8 +351,7 @@ func (s *Service) removeLocked(sess *session) {
 			delete(s.retired, key)
 		}
 	}
-	sess.idleTimer.Stop()
-	sess.lifeTimer.Stop()
+	sess.timer.Stop()
 	sess.mu.Lock()
 	s.endLocked(sess)
 	sess.mu.Unlock()
@@ -381,15 +387,12 @@ func (s *Service) rotateLocked(sess *session, now time.Time) string {
 	s.sessions[key] = sess
 	sess.csrf = newCSRFToken()
 	sess.lifetimeEnd = now.Add(s.settings.SessionMaxLifetime)
-	sess.lifeTimer.Reset(s.settings.SessionMaxLifetime)
 	return cookie
 }
 
-// bumpLocked gives sess's state a new version and signals the change. The
-// caller holds sess.mu, or sess is not shared yet.
+// bumpLocked gives sess's state a new version. The caller holds sess.mu, or sess is not shared yet.
 func (s *Service) bumpLocked(sess *session) {
 	sess.version = s.versions.Add(1)
-	s.changes.signal()
 }
 
 // snapshotLocked is sess's public state. The caller holds sess.mu.

@@ -111,14 +111,3 @@ func TestAmbientWithin(t *testing.T) {
 		t.Fatalf("nothing permitted = %v", got)
 	}
 }
-
-// TestPermittedCaps reads this process's permitted set.
-func TestPermittedCaps(t *testing.T) {
-	permitted, err := permittedCaps()
-	if err != nil {
-		t.Fatalf("permittedCaps: %v", err)
-	}
-	if os.Geteuid() == 0 && permitted&(1<<unix.CAP_NET_ADMIN) == 0 {
-		t.Fatalf("root without CAP_NET_ADMIN: %x", permitted)
-	}
-}

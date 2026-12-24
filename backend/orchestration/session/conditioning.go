@@ -48,21 +48,10 @@ func (s *Session) ConditionLink(ctx context.Context, node, iface string, outboun
 	s.recapture(ctx, []schema.Link{changed}, netns)
 	s.Emit(events.EventInfo, fmt.Sprintf("link %s:%s: conditioning changed", node, iface))
 	if s.run != nil {
-		change := observer.ConditioningChange{Node: node, Iface: iface, Outbound: observedConditioning(outbound), Inbound: observedConditioning(inbound), At: at}
+		change := observer.ConditioningChange{Node: node, Iface: iface, Outbound: observer.LinkConditioning(outbound), Inbound: observer.LinkConditioning(inbound), At: at}
 		if err := s.run.RecordConditioning(ctx, change); err != nil {
 			s.observerWarning(err.Error())
 		}
 	}
 	return nil
-}
-
-// observedConditioning is c as the run records it.
-func observedConditioning(c schema.Conditioning) observer.LinkConditioning {
-	return observer.LinkConditioning{
-		Delay:          c.Delay,
-		Jitter:         c.Jitter,
-		LossPercent:    c.LossPercent,
-		CorruptPercent: c.CorruptPercent,
-		RateBitsPerSec: c.RateBitsPerSec,
-	}
 }

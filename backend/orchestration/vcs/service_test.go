@@ -602,8 +602,8 @@ func TestCancellationBeforePublication(t *testing.T) {
 	}
 	hooks.onOpenBlob = nil
 
-	// A preparation cancelled as its last blob is written: no preparation
-	// exists afterwards, no manifest, and the slot is free.
+	// A preparation cancelled as its last blob, the only file that changed, is
+	// written: no preparation exists afterwards, and the slot is free.
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
 	f.commitTypes("plant")
@@ -614,12 +614,10 @@ func TestCancellationBeforePublication(t *testing.T) {
 	written := 0
 	hooks.onWriteBlob = func() {
 		written++
-		if written == 5 {
-			cancelPrep()
-		}
+		cancelPrep()
 	}
 	_, err = f.svc.PrepareCommit(prepCtx, "plant", st.Revision, st.Binding.State, false)
-	if !errors.Is(err, context.Canceled) || written != 5 {
+	if !errors.Is(err, context.Canceled) || written != 1 {
 		t.Fatalf("preparation cancelled at the last blob = %v (written %d)", err, written)
 	}
 	hooks.onWriteBlob = nil

@@ -29,56 +29,34 @@ var protoToRuntime = invert(runtimeToProto)
 // toProtoTopology converts a domain topology to the wire message; it never
 // fails.
 func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
-	t := &heraclesv1.Topology{
-		Signals:     make([]*heraclesv1.Signal, len(topo.Signals)),
-		Nodes:       make([]*heraclesv1.Node, len(topo.Nodes)),
-		Links:       make([]*heraclesv1.Link, len(topo.Links)),
-		Buses:       make([]*heraclesv1.Bus, len(topo.Buses)),
+	return &heraclesv1.Topology{
+		Signals:     mapSlice(topo.Signals, toProtoSignal),
+		Nodes:       mapSlice(topo.Nodes, toProtoNode),
+		Links:       mapSlice(topo.Links, toProtoLink),
+		Buses:       mapSlice(topo.Buses, toProtoBus),
 		Layout:      toProtoNodeLayoutMap(topo.Layout),
 		BusLayout:   toProtoBusLayoutMap(topo.BusLayout),
-		Annotations: make([]*heraclesv1.Annotation, len(topo.Annotations)),
+		Annotations: mapSlice(topo.Annotations, toProtoAnnotation),
 	}
-	for i, s := range topo.Signals {
-		t.Signals[i] = toProtoSignal(s)
-	}
-	for i, n := range topo.Nodes {
-		t.Nodes[i] = toProtoNode(n)
-	}
-	for i, l := range topo.Links {
-		t.Links[i] = toProtoLink(l)
-	}
-	for i, b := range topo.Buses {
-		t.Buses[i] = toProtoBus(b)
-	}
-	for i, a := range topo.Annotations {
-		t.Annotations[i] = toProtoAnnotation(a)
-	}
-	return t
 }
 
 // fromProtoTopology converts a wire Topology to the domain; it fails on an
 // unknown enum value or an out-of-range field.
 func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 	topo := schema.Topology{
-		Signals:     make([]schema.Signal, len(t.GetSignals())),
+		Signals:     mapSlice(t.GetSignals(), fromProtoSignal),
 		Nodes:       make([]schema.Node, len(t.GetNodes())),
-		Links:       make([]schema.Link, len(t.GetLinks())),
+		Links:       mapSlice(t.GetLinks(), fromProtoLink),
 		Buses:       make([]schema.Bus, len(t.GetBuses())),
 		Layout:      fromProtoNodeLayoutMap(t.GetLayout()),
 		BusLayout:   fromProtoBusLayoutMap(t.GetBusLayout()),
 		Annotations: make([]schema.Annotation, len(t.GetAnnotations())),
 	}
 	var err error
-	for i, s := range t.GetSignals() {
-		topo.Signals[i] = fromProtoSignal(s)
-	}
 	for i, n := range t.GetNodes() {
 		if topo.Nodes[i], err = fromProtoNode(n); err != nil {
 			return schema.Topology{}, fmt.Errorf("node %d: %w", i, err)
 		}
-	}
-	for i, l := range t.GetLinks() {
-		topo.Links[i] = fromProtoLink(l)
 	}
 	for i, b := range t.GetBuses() {
 		if topo.Buses[i], err = fromProtoBus(b); err != nil {
@@ -127,14 +105,13 @@ func toProtoNodeLayoutMap(layout map[string]schema.NodeLayout) map[string]*herac
 	}
 	out := make(map[string]*heraclesv1.NodeLayout, len(layout))
 	for name, l := range layout {
-		ifaces := make([]*heraclesv1.InterfaceLayout, len(l.Interfaces))
-		for i, il := range l.Interfaces {
-			ifaces[i] = &heraclesv1.InterfaceLayout{
+		ifaces := mapSlice(l.Interfaces, func(il schema.InterfaceLayout) *heraclesv1.InterfaceLayout {
+			return &heraclesv1.InterfaceLayout{
 				Name:      il.Name,
 				Placement: il.Placement,
 				Bus:       il.Bus,
 			}
-		}
+		})
 		out[name] = &heraclesv1.NodeLayout{X: l.X, Y: l.Y, Interfaces: ifaces}
 	}
 	return out
@@ -149,14 +126,13 @@ func fromProtoNodeLayoutMap(layout map[string]*heraclesv1.NodeLayout) map[string
 	}
 	out := make(map[string]schema.NodeLayout, len(layout))
 	for name, l := range layout {
-		ifaces := make([]schema.InterfaceLayout, len(l.GetInterfaces()))
-		for i, il := range l.GetInterfaces() {
-			ifaces[i] = schema.InterfaceLayout{
+		ifaces := mapSlice(l.GetInterfaces(), func(il *heraclesv1.InterfaceLayout) schema.InterfaceLayout {
+			return schema.InterfaceLayout{
 				Name:      il.GetName(),
 				Placement: il.GetPlacement(),
 				Bus:       il.GetBus(),
 			}
-		}
+		})
 		out[name] = schema.NodeLayout{X: l.GetX(), Y: l.GetY(), Interfaces: ifaces}
 	}
 	return out

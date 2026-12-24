@@ -220,13 +220,12 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	}
 	clock.Advance(5 * time.Second)
 	for {
-		changed := githubAuth.Changed()
 		s, err := gh.GetSession(ctx, connect.NewRequest(&heraclesv1.GetSessionRequest{}))
 		if err == nil && s.Msg.GetSession().GetStatus() == heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED {
 			break
 		}
 		select {
-		case <-changed:
+		case <-time.After(time.Millisecond):
 		case <-waitCtx.Done():
 			t.Fatal("never authorized")
 		}

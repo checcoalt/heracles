@@ -4,8 +4,6 @@
 package logging
 
 import (
-	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -39,7 +37,7 @@ func New(level, format string, color bool, extra ...io.Writer) *slog.Logger {
 	opts := handlerOptions(lvl)
 	handler := consoleHandler(format, color, opts)
 	if len(extra) > 0 {
-		handler = &fanoutHandler{handlers: []slog.Handler{plainHandler(format, io.MultiWriter(extra...), opts), handler}}
+		handler = slog.NewMultiHandler(plainHandler(format, io.MultiWriter(extra...), opts), handler)
 	}
 	logger := slog.New(handler)
 	if !known {
@@ -91,50 +89,4 @@ func plainHandler(format string, w io.Writer, opts *slog.HandlerOptions) slog.Ha
 		return slog.NewJSONHandler(w, opts)
 	}
 	return slog.NewTextHandler(w, opts)
-}
-
-// fanoutHandler dispatches every record to each of its handlers, one per
-// destination, so each keeps its own encoding and its own write errors.
-type fanoutHandler struct {
-	handlers []slog.Handler
-}
-
-// Enabled reports whether any handler takes level.
-func (h *fanoutHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	for _, sub := range h.handlers {
-		if sub.Enabled(ctx, level) {
-			return true
-		}
-	}
-	return false
-}
-
-// Handle gives r to every handler that takes its level, even after one fails,
-// and returns their errors joined.
-func (h *fanoutHandler) Handle(ctx context.Context, r slog.Record) error {
-	var errs []error
-	for _, sub := range h.handlers {
-		if sub.Enabled(ctx, r.Level) {
-			errs = append(errs, sub.Handle(ctx, r.Clone()))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// WithAttrs binds attrs on every handler.
-func (h *fanoutHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	next := make([]slog.Handler, len(h.handlers))
-	for i, sub := range h.handlers {
-		next[i] = sub.WithAttrs(attrs)
-	}
-	return &fanoutHandler{handlers: next}
-}
-
-// WithGroup opens group name on every handler.
-func (h *fanoutHandler) WithGroup(name string) slog.Handler {
-	next := make([]slog.Handler, len(h.handlers))
-	for i, sub := range h.handlers {
-		next[i] = sub.WithGroup(name)
-	}
-	return &fanoutHandler{handlers: next}
 }

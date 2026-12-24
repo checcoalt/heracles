@@ -14,6 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/adapters/docker"
 )
 
@@ -240,7 +243,7 @@ func TestListReportsAFailedDeployUntilANewAttempt(t *testing.T) {
 	}
 	var failedEvent string
 	for e := range stream {
-		if e.Kind == EventError {
+		if e.Kind == events.EventError {
 			failedEvent = e.Message
 		}
 	}
@@ -266,8 +269,8 @@ func TestListReportsAFailedDeployUntilANewAttempt(t *testing.T) {
 		t.Fatalf("Status() = %+v, %v; want no phase and the failure", st, err)
 	}
 
-	if _, err := o.Destroy(ctx, "demo"); !errors.Is(err, ErrNotRunning) {
-		t.Fatalf("Destroy() = %v, want ErrNotRunning", err)
+	if _, err := o.Destroy(ctx, "demo"); !errors.Is(err, session.ErrNotRunning) {
+		t.Fatalf("Destroy() = %v, want session.ErrNotRunning", err)
 	}
 	if phase, failure := listed(t, o); phase != "failed" || failure != want {
 		t.Fatalf("after Destroy: phase %q, failure %q; want it unchanged", phase, failure)
@@ -343,7 +346,7 @@ nodes:
 	}
 	var sawError bool
 	for e := range stream {
-		sawError = sawError || e.Kind == EventError
+		sawError = sawError || e.Kind == events.EventError
 	}
 	if !sawError {
 		t.Fatal("the build did not fail")
@@ -398,7 +401,7 @@ func TestUnwritableRecordDoesNotMaskTheDeployError(t *testing.T) {
 	}
 	var failedEvent string
 	for e := range stream {
-		if e.Kind == EventError {
+		if e.Kind == events.EventError {
 			failedEvent = e.Message
 		}
 	}

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,12 +30,14 @@ const socketPerm os.FileMode = 0o666
 // signals and wait for the start instant. Each request line gets one response
 // line: GET_ALL, SET_ALL and WAIT_START, answered VALS, OK, START or ERR.
 type front struct {
-	signals  *registry
 	path     string
 	maxConns int
 
-	// image makes a SET_ALL image and a GET_ALL read whole.
-	image sync.RWMutex
+	// ids are the signals, sorted; the set never changes. valuesMu guards what
+	// values holds for each, so a SET_ALL image and a GET_ALL read are whole.
+	ids      []string
+	valuesMu sync.RWMutex
+	values   map[string]*signal
 
 	// started is closed once start is set; start never changes afterwards.
 	startOnce sync.Once
@@ -58,11 +62,22 @@ type front struct {
 	closed bool
 }
 
-// newFront returns a front serving signals on the Unix socket at path, with
-// at most maxConns connections at once.
-func newFront(signals *registry, path string, maxConns int) *front {
+// signal is one signal's latest value and the number of writes that produced it.
+type signal struct {
+	value float64
+	seq   uint64
+}
+
+// newFront returns a front serving the signals ids, all zero, on the Unix
+// socket at path, with at most maxConns connections at once.
+func newFront(ids []string, path string, maxConns int) *front {
+	values := make(map[string]*signal, len(ids))
+	for _, id := range ids {
+		values[id] = &signal{}
+	}
 	return &front{
-		signals:  signals,
+		ids:      slices.Sorted(maps.Keys(values)),
+		values:   values,
 		path:     path,
 		maxConns: maxConns,
 		started:  make(chan struct{}),
@@ -225,20 +240,28 @@ func (f *front) dispatch(line string) string {
 	}
 }
 
+// read returns signal id's value and write count; ok is false for an unknown id.
+func (f *front) read(id string) (s signal, ok bool) {
+	f.valuesMu.RLock()
+	defer f.valuesMu.RUnlock()
+	if v := f.values[id]; v != nil {
+		return *v, true
+	}
+	return signal{}, false
+}
+
 // getAll returns `VALS id=v ...` with every signal's latest value, ordered by
-// ID. The registry never removes a slot, so every ID resolves.
+// ID.
 func (f *front) getAll() string {
-	f.image.RLock()
-	defer f.image.RUnlock()
+	f.valuesMu.RLock()
+	defer f.valuesMu.RUnlock()
 	var b strings.Builder
 	b.WriteString("VALS")
-	for _, id := range f.signals.ids() {
-		s, _ := f.signals.lookup(id)
-		value, _ := s.snapshot()
+	for _, id := range f.ids {
 		b.WriteByte(' ')
 		b.WriteString(id)
 		b.WriteByte('=')
-		b.WriteString(strconv.FormatFloat(value, 'g', -1, 64))
+		b.WriteString(strconv.FormatFloat(f.values[id].value, 'g', -1, 64))
 	}
 	return b.String()
 }
@@ -248,8 +271,8 @@ func (f *front) getAll() string {
 // in which case nothing is written. The image is applied whole.
 func (f *front) setAll(payload string) string {
 	type update struct {
-		slot  *slot
-		value float64
+		signal *signal
+		value  float64
 	}
 	tokens := strings.Fields(payload)
 	updates := make([]update, 0, len(tokens))
@@ -260,21 +283,22 @@ func (f *front) setAll(payload string) string {
 		if !ok {
 			return "ERR malformed token: " + tok
 		}
-		s, ok := f.signals.lookup(id)
-		if !ok {
+		s := f.values[id]
+		if s == nil {
 			return "ERR unknown signal: " + id
 		}
 		value, err := strconv.ParseFloat(valStr, 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 			return "ERR bad value: " + tok
 		}
-		updates = append(updates, update{slot: s, value: value})
+		updates = append(updates, update{signal: s, value: value})
 	}
 
-	f.image.Lock()
-	defer f.image.Unlock()
+	f.valuesMu.Lock()
+	defer f.valuesMu.Unlock()
 	for _, u := range updates {
-		u.slot.write(u.value)
+		u.signal.value = u.value
+		u.signal.seq++
 	}
 	return "OK"
 }

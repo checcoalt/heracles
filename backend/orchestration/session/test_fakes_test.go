@@ -658,7 +658,7 @@ func (d afterDeployer) Deploy(ctx context.Context, spec docker.ContainerSpec) (s
 // testMedia is the media a hand-built session starts with.
 func testMedia(wifiMgr *wifi.Manager) []mediumEntry {
 	return []mediumEntry{
-		{Name: "signal bus", Manager: signalloop.NewManager("", 64)},
+		{Name: "signal bus", Manager: signalloop.Build(&schema.Scenario{}, "", 64)},
 		{Name: "wifi", LeftBehind: "radios/daemons", Manager: wifiMgr},
 	}
 }

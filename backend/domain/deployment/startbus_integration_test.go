@@ -26,7 +26,7 @@ func startedSignalBus(t *testing.T, nodes []schema.Node) map[string][]medium.Mou
 		t.Fatal(err)
 	}
 	socketPath := filepath.Join(busDir, "signalloop.sock")
-	sigMgr := signalloop.NewManager(socketPath, 64)
+	sigMgr := signalloop.Build(&schema.Scenario{}, socketPath, 64)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() { _ = sigMgr.Run(ctx) }()

@@ -16,9 +16,6 @@ classDiagram
         +WithAttrs(attrs) Handler
         +WithGroup(name) Handler
     }
-    class fanoutHandler {
-        -handlers []Handler
-    }
     class colorHandler {
         -opts HandlerOptions
         -w Writer
@@ -31,9 +28,7 @@ classDiagram
     class ctxKey {
         <<context key>>
     }
-    Handler <|.. fanoutHandler
     Handler <|.. colorHandler
-    fanoutHandler o-- "1..2" Handler : one per destination
     Logger --> Handler
     ctxKey ..> Logger : carries
 ```
@@ -42,7 +37,6 @@ classDiagram
 | :--- | :--- |
 | `LevelTrace` | `slog.Level(-8)`, one tier below `DEBUG`: the level of per-function passage lines, printed as `TRACE`. |
 | `colorHandler` | Console handler: one colorized line per record, with lower-trust text quoted. Bound attributes share the parent's writer and lock. |
-| `fanoutHandler` | Sends each record to one handler per destination (extra writers, stdout), so each keeps its own encoding and its own write errors. |
 | `ctxKey` | Unexported key under which `IntoContext` stores a logger and `FromContext` finds it. |
 | `Color*` constants | The console palette's ANSI codes, shared by `colorHandler` and the `cmd/heracles` preflight, and equal to the palette variables of `scripts/utils.sh`. |
 
@@ -62,7 +56,7 @@ flowchart TD
     F -- no --> H["Text or JSON handler on stdout"]
     G --> I{extra writers?}
     H --> I
-    I -- yes --> J["fanoutHandler: plain Text or JSON on the extra writers + console handler"]
+    I -- yes --> J["slog.MultiHandler: plain Text or JSON on the extra writers + console handler"]
     I -- no --> K[console handler alone]
     J --> L[slog.Logger]
     K --> L
@@ -70,7 +64,7 @@ flowchart TD
     M -- yes --> N[log a warning naming it]
 ```
 
-`New` is called once at startup for the root logger and once per scenario build or deploy for the session logger. That second call passes `var/deploy.log` as the extra writer. Extra writers never receive ANSI codes. `fanoutHandler` dispatches every record to every destination and joins their errors, so a full disk on the log file does not silence the console, and the reverse. `json` selects the JSON encoding; any other format is text.
+`New` is called once at startup for the root logger and once per scenario build or deploy for the session logger. That second call passes `var/deploy.log` as the extra writer. Extra writers never receive ANSI codes. The standard `slog.MultiHandler` sends every record to every destination, so a full disk on the log file does not silence the console, and the reverse. `json` selects the JSON encoding; any other format is text.
 
 ### Scoping and tracing a call
 
@@ -110,7 +104,7 @@ An adapter keeps its own default logger, built at startup, and passes it as the 
 - `New` always returns a usable logger. An unknown level becomes `info`, and the logger's first line is a warning naming the level it rejected.
 - `FromContext` never returns nil.
 - Extra writers never receive ANSI codes. With color on, stdout gets color only when `NO_COLOR` is unset and the format is not `json`.
-- A write error on one destination does not stop the others. `fanoutHandler.Handle` returns the joined errors, which `slog.Logger` discards.
+- A write error on one destination does not stop the others. `slog.Logger` discards the error.
 - `ColorsEnabled` returns true only for an `*os.File` on a character device (a terminal, or a device such as `/dev/null`).
 - A second `WithComponent` on the same chain adds a second `component` attribute rather than replacing the first.
 

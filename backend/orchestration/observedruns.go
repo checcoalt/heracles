@@ -28,13 +28,6 @@ type ObservedRun struct {
 	InProgress bool
 }
 
-// ObservedConditioning aliases observer.LinkConditioning: one direction of
-// a link as a run recorded it.
-type ObservedConditioning = observer.LinkConditioning
-
-// ObservedFile aliases observer.FileInfo: one regular file of a run.
-type ObservedFile = observer.FileInfo
-
 // ObservedRunRef names one run of one scenario.
 type ObservedRunRef struct {
 	Scenario string
@@ -88,7 +81,7 @@ func listRuns(ctx context.Context, scenarioDir, runID string) ([]observer.RunInf
 }
 
 // ListObservedFiles lists every file of run runID of scenarioID.
-func (o *Orchestrator) ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]ObservedFile, error) {
+func (o *Orchestrator) ListObservedFiles(ctx context.Context, scenarioID, runID string) ([]observer.FileInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
-	"heracles/backend/orchestration"
 
 	"github.com/coder/websocket"
 )
@@ -35,10 +36,10 @@ func TestSocketOriginsEscapesEveryOrigin(t *testing.T) {
 // with or without a configured origin.
 func TestNodeSocketsRefuseForeignOrigins(t *testing.T) {
 	ctrl := &fakeControl{
-		shellFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+		shellFn: func(context.Context, string, string) (session.ShellSession, error) {
 			return newFakeShellSession(), nil
 		},
-		displayFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+		displayFn: func(context.Context, string, string) (session.ShellSession, error) {
 			return newFakeShellSession(), nil
 		},
 	}
@@ -103,7 +104,7 @@ func TestNodeSocketsRequireIDs(t *testing.T) {
 // configured dimension, or of zero, never reaches the session.
 func TestShellHandlerRejectsOversizedResize(t *testing.T) {
 	sess := newFakeShellSession()
-	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (session.ShellSession, error) {
 		return sess, nil
 	}}
 	url := newShellTestServer(t, ctrl)
@@ -147,7 +148,7 @@ func TestLogSocketFailureLevels(t *testing.T) {
 		want string
 	}{
 		{"backend fault", errors.New("docker exec failed"), "level=ERROR"},
-		{"stopped scenario", orchestration.ErrNotRunning, "level=WARN"},
+		{"stopped scenario", session.ErrNotRunning, "level=WARN"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

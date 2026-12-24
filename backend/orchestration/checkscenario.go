@@ -43,7 +43,7 @@ const (
 // (hostPortProblems), then each framework image its nodes need that is
 // built from a context and absent here. It reads the current sources and changes nothing. A Docker daemon
 // that cannot be reached, by the image lookup or by an OpenPLC project's
-// compile, fails it with ErrDockerUnreachable.
+// compile, fails it with session.ErrDockerUnreachable.
 func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]ScenarioProblem, error) {
 	var (
 		sc            *schema.Scenario

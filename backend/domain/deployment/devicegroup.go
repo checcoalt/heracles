@@ -3,11 +3,11 @@ package deployment
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"sync"
 
 	"heracles/backend/adapters/docker"
@@ -81,10 +81,8 @@ func (m *Manager) hilDevice(node schema.Node) (string, error) {
 // opening it, with no network, no capability and the scenario label; the
 // control plane's own /dev may differ from the daemon's.
 func (m *Manager) deviceGroup(ctx context.Context, image, hostPath string) (string, error) {
-	name, err := probeContainerName(m.containerName("device-probe"))
-	if err != nil {
-		return "", err
-	}
+	// A fresh name, so concurrent or leftover probes never clash
+	name := m.containerName("device-probe") + "-" + strings.ToLower(rand.Text())
 	id, err := m.dep.Deploy(ctx, docker.ContainerSpec{
 		Name:           name,
 		Labels:         m.ownerLabels(),
@@ -134,14 +132,4 @@ func parseDeviceGID(hostPath, out string) (string, error) {
 		return "", fmt.Errorf("device %s %w", hostPath, errDeviceRootGroup)
 	}
 	return strconv.FormatUint(gid, 10), nil
-}
-
-// probeContainerName is base with a fresh random suffix, so concurrent or
-// orphaned probes never collide.
-func probeContainerName(base string) (string, error) {
-	buf := make([]byte, 6)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("name the device probe container: %w", err)
-	}
-	return base + "-" + hex.EncodeToString(buf), nil
 }

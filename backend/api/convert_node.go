@@ -119,10 +119,9 @@ func toProtoCapabilities(caps []schema.Capability) []heraclesv1.Capability {
 	if caps == nil {
 		return nil
 	}
-	out := make([]heraclesv1.Capability, len(caps))
-	for i, c := range caps {
-		out[i] = capabilityToProto[c]
-	}
+	out := mapSlice(caps, func(c schema.Capability) heraclesv1.Capability {
+		return capabilityToProto[c]
+	})
 	return out
 }
 
@@ -131,10 +130,9 @@ func fromProtoCapabilities(caps []heraclesv1.Capability) []schema.Capability {
 	if caps == nil {
 		return nil
 	}
-	out := make([]schema.Capability, len(caps))
-	for i, c := range caps {
-		out[i] = protoToCapability[c]
-	}
+	out := mapSlice(caps, func(c heraclesv1.Capability) schema.Capability {
+		return protoToCapability[c]
+	})
 	return out
 }
 
@@ -228,6 +226,15 @@ func fromProtoNode(n *heraclesv1.Node) (schema.Node, error) {
 	}, nil
 }
 
+// mapSlice converts every element of in, giving an empty list for none.
+func mapSlice[T, U any](in []T, convert func(T) U) []U {
+	out := make([]U, len(in))
+	for i, v := range in {
+		out[i] = convert(v)
+	}
+	return out
+}
+
 // unsetIfEmpty maps an empty repeated field to nil: a repeated field has no
 // presence on the wire, so empty means "unset, inherit the node type's list",
 // never an explicit clear.
@@ -315,10 +322,10 @@ func toProtoProxy(p *schema.ProxyConfig) *heraclesv1.ProxyConfig {
 	if p == nil {
 		return nil
 	}
-	ports := make([]uint32, len(p.Ports))
-	for i, port := range p.Ports {
-		ports[i] = uint32(port) // #nosec G115 -- validated to 1-65535
-	}
+	ports := mapSlice(p.Ports, func(port int) uint32 {
+		// #nosec G115 -- validated to 1-65535
+		return uint32(port)
+	})
 	return &heraclesv1.ProxyConfig{Upstream: p.Upstream, Ports: ports}
 }
 
@@ -327,10 +334,9 @@ func fromProtoProxy(p *heraclesv1.ProxyConfig) *schema.ProxyConfig {
 	if p == nil {
 		return nil
 	}
-	ports := make([]int, len(p.GetPorts()))
-	for i, port := range p.GetPorts() {
-		ports[i] = int(port)
-	}
+	ports := mapSlice(p.GetPorts(), func(port uint32) int {
+		return int(port)
+	})
 	return &schema.ProxyConfig{Upstream: p.GetUpstream(), Ports: ports}
 }
 
@@ -339,10 +345,9 @@ func toProtoModelProviders(providers []schema.ModelProvider) []*heraclesv1.Model
 	if providers == nil {
 		return nil
 	}
-	out := make([]*heraclesv1.ModelProvider, len(providers))
-	for i, p := range providers {
-		out[i] = &heraclesv1.ModelProvider{Name: p.Name, BaseUrl: p.BaseURL, Model: p.Model, ApiKey: p.APIKey, ExportKey: p.ExportKey, AllowInsecureHttp: p.AllowInsecureHTTP}
-	}
+	out := mapSlice(providers, func(p schema.ModelProvider) *heraclesv1.ModelProvider {
+		return &heraclesv1.ModelProvider{Name: p.Name, BaseUrl: p.BaseURL, Model: p.Model, ApiKey: p.APIKey, ExportKey: p.ExportKey, AllowInsecureHttp: p.AllowInsecureHTTP}
+	})
 	return out
 }
 
@@ -351,10 +356,9 @@ func fromProtoModelProviders(providers []*heraclesv1.ModelProvider) []schema.Mod
 	if len(providers) == 0 {
 		return nil
 	}
-	out := make([]schema.ModelProvider, len(providers))
-	for i, p := range providers {
-		out[i] = schema.ModelProvider{Name: p.GetName(), BaseURL: p.GetBaseUrl(), Model: p.GetModel(), APIKey: p.GetApiKey(), ExportKey: p.GetExportKey(), AllowInsecureHTTP: p.GetAllowInsecureHttp()}
-	}
+	out := mapSlice(providers, func(p *heraclesv1.ModelProvider) schema.ModelProvider {
+		return schema.ModelProvider{Name: p.GetName(), BaseURL: p.GetBaseUrl(), Model: p.GetModel(), APIKey: p.GetApiKey(), ExportKey: p.GetExportKey(), AllowInsecureHTTP: p.GetAllowInsecureHttp()}
+	})
 	return out
 }
 
@@ -418,10 +422,9 @@ func fromProtoNodeUI(u *heraclesv1.NodeUI) *schema.NodeUI {
 
 // toProtoProtocolType converts a protocol descriptor to its wire form.
 func toProtoProtocolType(t schema.ProtocolType) *heraclesv1.ProtocolType {
-	roles := make([]*heraclesv1.ProtocolRole, len(t.Roles))
-	for i, r := range t.Roles {
-		roles[i] = &heraclesv1.ProtocolRole{Id: r.ID, Label: r.Label, Description: r.Description}
-	}
+	roles := mapSlice(t.Roles, func(r schema.ProtocolRole) *heraclesv1.ProtocolRole {
+		return &heraclesv1.ProtocolRole{Id: r.ID, Label: r.Label, Description: r.Description}
+	})
 	return &heraclesv1.ProtocolType{
 		Id:      t.ID,
 		Ui:      &heraclesv1.NodeUI{Icon: t.UI.Icon, Label: t.UI.Label, Description: t.UI.Description},
@@ -436,10 +439,9 @@ func toProtoProtocolType(t schema.ProtocolType) *heraclesv1.ProtocolType {
 func toProtoFieldSpecs(fields []schema.FieldSpec) []*heraclesv1.FieldSpec {
 	out := make([]*heraclesv1.FieldSpec, len(fields))
 	for i, f := range fields {
-		options := make([]*heraclesv1.FieldOption, len(f.Options))
-		for j, o := range f.Options {
-			options[j] = &heraclesv1.FieldOption{Value: o.Value, Label: o.Label}
-		}
+		options := mapSlice(f.Options, func(o schema.FieldOption) *heraclesv1.FieldOption {
+			return &heraclesv1.FieldOption{Value: o.Value, Label: o.Label}
+		})
 		out[i] = &heraclesv1.FieldSpec{
 			Key:      f.Key,
 			Label:    f.Label,
@@ -754,15 +756,14 @@ func toProtoProtocolBindings(bindings []schema.ProtocolBinding) []*heraclesv1.Pr
 	if bindings == nil {
 		return nil
 	}
-	out := make([]*heraclesv1.ProtocolBinding, len(bindings))
-	for i, b := range bindings {
-		out[i] = &heraclesv1.ProtocolBinding{
+	out := mapSlice(bindings, func(b schema.ProtocolBinding) *heraclesv1.ProtocolBinding {
+		return &heraclesv1.ProtocolBinding{
 			Protocol: b.Protocol,
 			Role:     b.Role,
 			Config:   b.Config,
 			Signals:  b.Signals,
 		}
-	}
+	})
 	return out
 }
 
@@ -771,15 +772,14 @@ func fromProtoProtocolBindings(bindings []*heraclesv1.ProtocolBinding) []schema.
 	if len(bindings) == 0 {
 		return nil
 	}
-	out := make([]schema.ProtocolBinding, len(bindings))
-	for i, b := range bindings {
-		out[i] = schema.ProtocolBinding{
+	out := mapSlice(bindings, func(b *heraclesv1.ProtocolBinding) schema.ProtocolBinding {
+		return schema.ProtocolBinding{
 			Protocol: b.GetProtocol(),
 			Role:     b.GetRole(),
 			Config:   b.GetConfig(),
 			Signals:  b.GetSignals(),
 		}
-	}
+	})
 	return out
 }
 
@@ -788,10 +788,9 @@ func seedFilesToProto(seeds []schema.SeedFile) []*heraclesv1.SeedFile {
 	if seeds == nil {
 		return nil
 	}
-	out := make([]*heraclesv1.SeedFile, len(seeds))
-	for i, s := range seeds {
-		out[i] = &heraclesv1.SeedFile{Src: s.Src, Dst: s.Dst}
-	}
+	out := mapSlice(seeds, func(s schema.SeedFile) *heraclesv1.SeedFile {
+		return &heraclesv1.SeedFile{Src: s.Src, Dst: s.Dst}
+	})
 	return out
 }
 
@@ -800,9 +799,8 @@ func seedFilesFromProto(seeds []*heraclesv1.SeedFile) []schema.SeedFile {
 	if len(seeds) == 0 {
 		return nil
 	}
-	out := make([]schema.SeedFile, len(seeds))
-	for i, s := range seeds {
-		out[i] = schema.SeedFile{Src: s.GetSrc(), Dst: s.GetDst()}
-	}
+	out := mapSlice(seeds, func(s *heraclesv1.SeedFile) schema.SeedFile {
+		return schema.SeedFile{Src: s.GetSrc(), Dst: s.GetDst()}
+	})
 	return out
 }

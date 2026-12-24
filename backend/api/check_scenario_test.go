@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/orchestration"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
@@ -20,7 +22,7 @@ func (f *fakeControl) CheckScenario(ctx context.Context, id string) ([]orchestra
 	return nil, nil
 }
 
-func (f *fakeControl) ListSnapshots(ctx context.Context, id, node string) ([]orchestration.SnapshotInfo, error) {
+func (f *fakeControl) ListSnapshots(ctx context.Context, id, node string) ([]session.SnapshotInfo, error) {
 	if f.listSnapsFn != nil {
 		return f.listSnapsFn(ctx, id, node)
 	}
@@ -79,9 +81,9 @@ func TestListSnapshotsOverWire(t *testing.T) {
 	newer := time.Date(2026, 12, 14, 10, 0, 0, 500, time.UTC)
 	older := newer.Add(-time.Hour)
 	var gotID, gotNode string
-	ctrl := &fakeControl{listSnapsFn: func(_ context.Context, id, node string) ([]orchestration.SnapshotInfo, error) {
+	ctrl := &fakeControl{listSnapsFn: func(_ context.Context, id, node string) ([]session.SnapshotInfo, error) {
 		gotID, gotNode = id, node
-		return []orchestration.SnapshotInfo{{Name: "b", Taken: newer, SizeBytes: 42}, {Name: "a", Taken: older}}, nil
+		return []session.SnapshotInfo{{Name: "b", Taken: newer, SizeBytes: 42}, {Name: "a", Taken: older}}, nil
 	}}
 	resp, err := newTestClient(t, ctrl).ListSnapshots(context.Background(), connect.NewRequest(&heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}))
 	if err != nil {
@@ -103,15 +105,15 @@ func TestListSnapshotsOverWire(t *testing.T) {
 		want connect.Code
 	}{
 		{"no node", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo"}, nil, connect.CodeInvalidArgument},
-		{"not running", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, orchestration.ErrNotRunning, connect.CodeNotFound},
-		{"unknown node", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "ghost"}, orchestration.ErrNodeNotFound, connect.CodeNotFound},
-		{"not a vm", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "plc1"}, orchestration.ErrNotAVMNode, connect.CodeFailedPrecondition},
-		{"vm still booting", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, orchestration.ErrVMNotReady, connect.CodeUnavailable},
-		{"vm monitor held", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, orchestration.ErrVMMonitorBusy, connect.CodeUnavailable},
+		{"not running", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, session.ErrNotRunning, connect.CodeNotFound},
+		{"unknown node", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "ghost"}, session.ErrNodeNotFound, connect.CodeNotFound},
+		{"not a vm", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "plc1"}, session.ErrNotAVMNode, connect.CodeFailedPrecondition},
+		{"vm still booting", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, session.ErrVMNotReady, connect.CodeUnavailable},
+		{"vm monitor held", &heraclesv1.ListSnapshotsRequest{ScenarioId: "demo", Node: "vm1"}, session.ErrVMMonitorBusy, connect.CodeUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctrl := &fakeControl{listSnapsFn: func(context.Context, string, string) ([]orchestration.SnapshotInfo, error) {
+			ctrl := &fakeControl{listSnapsFn: func(context.Context, string, string) ([]session.SnapshotInfo, error) {
 				return nil, fmt.Errorf("node: %w", tc.err)
 			}}
 			_, err := newTestClient(t, ctrl).ListSnapshots(context.Background(), connect.NewRequest(tc.req))

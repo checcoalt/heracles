@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
 	"heracles/backend/orchestration"
 
@@ -127,7 +129,7 @@ func writeShellFrame(ctx context.Context, t *testing.T, conn *websocket.Conn, ms
 // frames.
 func TestShellHandlerBridgesIO(t *testing.T) {
 	sess := newFakeShellSession()
-	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (session.ShellSession, error) {
 		return sess, nil
 	}}
 	url := newShellTestServer(t, ctrl)
@@ -186,7 +188,7 @@ func TestShellHandlerBridgesIO(t *testing.T) {
 // scenario, no usable shell, ...) is surfaced as an error frame, not a
 // silently dropped connection.
 func TestShellHandlerControlError(t *testing.T) {
-	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (session.ShellSession, error) {
 		return nil, errors.New("scenario is not running")
 	}}
 	url := newShellTestServer(t, ctrl)
@@ -205,7 +207,7 @@ func TestShellHandlerControlError(t *testing.T) {
 func TestShellHandlerSessionEOF(t *testing.T) {
 	sess := newFakeShellSession()
 	_ = sess.pw.Close() // the "container" produced no more output and exited.
-	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (session.ShellSession, error) {
 		return sess, nil
 	}}
 	url := newShellTestServer(t, ctrl)

@@ -35,12 +35,11 @@ func (s *authServer) authorize(b *apiBrowser) {
 	}
 	s.clock.Advance(5 * time.Second)
 	for {
-		changed := s.svc.Changed()
 		if s.open(b).GetSession().GetStatus() == heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED {
 			return
 		}
 		select {
-		case <-changed:
+		case <-time.After(time.Millisecond):
 		case <-ctx.Done():
 			s.t.Fatal("never authorized")
 		}

@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
@@ -80,7 +83,7 @@ func TestReadMaxBytes(t *testing.T) {
 // limit is refused before any handler runs.
 func TestOversizedRequestIsResourceExhausted(t *testing.T) {
 	called := false
-	ctrl := &fakeControl{listFn: func(context.Context) ([]orchestration.Summary, error) { called = true; return nil, nil }}
+	ctrl := &fakeControl{listFn: func(context.Context) ([]session.Summary, error) { called = true; return nil, nil }}
 	var logs lockedBuffer
 	client := newOptionsControlClient(t, ctrl, &logs)
 	updates := map[string]string{"big": strings.Repeat("x", minReadMaxBytes+envelopeBytes)}
@@ -97,7 +100,7 @@ func TestOversizedRequestIsResourceExhausted(t *testing.T) {
 // TestRequestLoggerReachesTheLayersBelow checks a service called by a
 // handler logs through the request's logger: its procedure and request id.
 func TestRequestLoggerReachesTheLayersBelow(t *testing.T) {
-	ctrl := &fakeControl{listFn: func(ctx context.Context) ([]orchestration.Summary, error) {
+	ctrl := &fakeControl{listFn: func(ctx context.Context) ([]session.Summary, error) {
 		logging.FromContext(ctx, nil).Info("service line")
 		return nil, nil
 	}}
@@ -127,13 +130,13 @@ func TestFailedRequestsAreLoggedOnceByOutcome(t *testing.T) {
 		deny string
 	}{
 		{"backend fault", errors.New("disk on fire"), []string{"level=ERROR", `msg="request failed"`, "code=internal", "disk on fire"}, ""},
-		{"refusal", fmt.Errorf("x: %w", orchestration.ErrNodeNotFound), []string{"level=WARN", `msg="request refused"`, "code=not_found"}, "level=ERROR"},
-		{"polled a stopped scenario", fmt.Errorf("x: %w", orchestration.ErrNotRunning), []string{"level=DEBUG", `msg="request ended"`}, "level=WARN"},
+		{"refusal", fmt.Errorf("x: %w", session.ErrNodeNotFound), []string{"level=WARN", `msg="request refused"`, "code=not_found"}, "level=ERROR"},
+		{"polled a stopped scenario", fmt.Errorf("x: %w", session.ErrNotRunning), []string{"level=DEBUG", `msg="request ended"`}, "level=WARN"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctrl := &fakeControl{metricsFn: func(context.Context, string, string) (orchestration.NodeMetrics, error) {
-				return orchestration.NodeMetrics{}, c.err
+			ctrl := &fakeControl{metricsFn: func(context.Context, string, string) (session.NodeMetrics, error) {
+				return session.NodeMetrics{}, c.err
 			}}
 			var logs lockedBuffer
 			client := newOptionsControlClient(t, ctrl, &logs)
@@ -178,9 +181,9 @@ func TestGitHubRefusalIsLoggedByReason(t *testing.T) {
 // stream is no fault of the backend.
 func TestCancelledStreamIsLoggedAtDebug(t *testing.T) {
 	started := make(chan struct{})
-	ctrl := &fakeControl{eventsFn: func(context.Context, string) (<-chan orchestration.Event, error) {
+	ctrl := &fakeControl{eventsFn: func(context.Context, string) (<-chan events.Event, error) {
 		close(started)
-		return make(chan orchestration.Event), nil
+		return make(chan events.Event), nil
 	}}
 	var logs lockedBuffer
 	client := newOptionsControlClient(t, ctrl, &logs)

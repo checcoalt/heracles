@@ -46,12 +46,16 @@ func ArchiveRun(ctx context.Context, scenarioDir, id string) (io.ReadCloser, err
 }
 
 // writeArchive writes root's regular files to w as a gzip-compressed tar
-// and returns how many it wrote.
+// and returns how many it wrote. It compresses for speed: captures are large,
+// and the default level gains a few percent for more than twice the time.
 func writeArchive(root *os.Root, w io.Writer) (int, error) {
-	gz := gzip.NewWriter(w)
+	gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
+	if err != nil {
+		return 0, err
+	}
 	tw := tar.NewWriter(gz)
 	files := 0
-	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) && name != "." {
 				return nil

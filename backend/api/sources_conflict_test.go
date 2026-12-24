@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/orchestration"
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/session"
+	"heracles/backend/orchestration/sources"
+
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
@@ -43,10 +46,10 @@ func TestSourceConflictsCarryCodeAndDetail(t *testing.T) {
 		code   connect.Code
 		reason heraclesv1.SourceConflictReason
 	}{
-		{orchestration.ErrRevisionRequired, connect.CodeInvalidArgument, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_REVISION_REQUIRED},
-		{orchestration.ErrStaleRevision, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION},
-		{orchestration.ErrSourceUnstable, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_SOURCE_UNSTABLE},
-		{orchestration.ErrExternalChange, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_EXTERNAL_CHANGE},
+		{sources.ErrRevisionRequired, connect.CodeInvalidArgument, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_REVISION_REQUIRED},
+		{sources.ErrStaleRevision, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION},
+		{sources.ErrSourceUnstable, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_SOURCE_UNSTABLE},
+		{sources.ErrExternalChange, connect.CodeAborted, heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_EXTERNAL_CHANGE},
 	}
 	for _, c := range cases {
 		mgmt := &fakeManagement{putTopoErr: fmt.Errorf("scenario %q: %w", "demo", c.err)}
@@ -175,11 +178,11 @@ func TestDownloadRevisionOnFirstFrameOnly(t *testing.T) {
 // to the same conflict detail management uses.
 func TestListSummaryRevisionAndControlConflicts(t *testing.T) {
 	ctrl := &fakeControl{
-		listFn: func(context.Context) ([]orchestration.Summary, error) {
-			return []orchestration.Summary{{ID: "alpha", Revision: "rev-a"}}, nil
+		listFn: func(context.Context) ([]session.Summary, error) {
+			return []session.Summary{{ID: "alpha", Revision: "rev-a"}}, nil
 		},
-		deployFn: func(context.Context, string) (<-chan orchestration.Event, error) {
-			return nil, fmt.Errorf("scenario %q: %w", "alpha", orchestration.ErrSourceUnstable)
+		deployFn: func(context.Context, string) (<-chan events.Event, error) {
+			return nil, fmt.Errorf("scenario %q: %w", "alpha", sources.ErrSourceUnstable)
 		},
 	}
 	client := newTestClient(t, ctrl)

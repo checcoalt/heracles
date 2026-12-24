@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/orchestration"
+	"heracles/backend/orchestration/management"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
@@ -17,7 +17,7 @@ import (
 // leaving src/files/ is the caller's InvalidArgument, whatever the
 // handler's default, on every read RPC of a scenario file.
 func TestUnsafeScenarioPathIsInvalidArgument(t *testing.T) {
-	refused := fmt.Errorf("read script %q: %w", "../x", orchestration.ErrScenarioFileUnsafe)
+	refused := fmt.Errorf("read script %q: %w", "../x", management.ErrScenarioFileUnsafe)
 	if got := mapManagementError(refused, connect.CodeInternal).Code(); got != connect.CodeInvalidArgument {
 		t.Fatalf("mapManagementError = %v, want InvalidArgument", got)
 	}
@@ -75,7 +75,7 @@ func TestMalformedScenarioIDIsInvalidArgument(t *testing.T) {
 	}
 
 	// Defense-in-depth mapping of ErrInvalidScenarioID and host-path stripping.
-	inv := fmt.Errorf("dir: %w", orchestration.ErrInvalidScenarioID)
+	inv := fmt.Errorf("dir: %w", management.ErrInvalidScenarioID)
 	if got := mapControlError(inv).Code(); got != connect.CodeInvalidArgument {
 		t.Errorf("mapControlError(ErrInvalidScenarioID) = %v, want InvalidArgument", got)
 	}

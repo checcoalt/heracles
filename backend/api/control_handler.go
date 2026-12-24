@@ -17,6 +17,11 @@ import (
 	"time"
 	"unicode"
 
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/management"
+	"heracles/backend/orchestration/observer"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
 	"heracles/backend/schema"
@@ -51,10 +56,7 @@ func (h *ControlHandler) List(ctx context.Context, _ *connect.Request[heraclesv1
 	if err != nil {
 		return nil, mapControlError(err)
 	}
-	out := make([]*heraclesv1.Summary, 0, len(summaries))
-	for _, s := range summaries {
-		out = append(out, toProtoSummary(s))
-	}
+	out := mapSlice(summaries, toProtoSummary)
 	return connect.NewResponse(&heraclesv1.ListResponse{Summaries: out}), nil
 }
 
@@ -231,10 +233,7 @@ func (h *ControlHandler) Health(ctx context.Context, _ *connect.Request[heracles
 	if err != nil {
 		return nil, mapControlError(err)
 	}
-	out := make([]*heraclesv1.Check, 0, len(checks))
-	for _, c := range checks {
-		out = append(out, toProtoCheck(c))
-	}
+	out := mapSlice(checks, toProtoCheck)
 	return connect.NewResponse(&heraclesv1.HealthResponse{Checks: out}), nil
 }
 
@@ -336,14 +335,10 @@ func scenarioID(raw string) (string, error) {
 // optionalScenarioID trims an optional scenario id, allowing empty while
 // rejecting a non-empty malformed id as InvalidArgument.
 func optionalScenarioID(raw string) (string, error) {
-	id := strings.TrimSpace(raw)
-	if id == "" {
+	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
-	if !orchestration.ValidScenarioID(id) {
-		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid scenario_id %q", id))
-	}
-	return id, nil
+	return scenarioID(raw)
 }
 
 // requiredField trims a request field named name, InvalidArgument when
@@ -424,31 +419,31 @@ func mapControlError(err error) *connect.Error {
 		return unavailable
 	}
 	switch {
-	case errors.Is(err, orchestration.ErrNotRunning),
-		errors.Is(err, orchestration.ErrNodeNotFound),
-		errors.Is(err, orchestration.ErrSignalNotFound),
-		errors.Is(err, orchestration.ErrLinkNotFound),
-		errors.Is(err, orchestration.ErrObservedRunNotFound),
-		errors.Is(err, orchestration.ErrObservedFileNotFound),
+	case errors.Is(err, session.ErrNotRunning),
+		errors.Is(err, session.ErrNodeNotFound),
+		errors.Is(err, session.ErrSignalNotFound),
+		errors.Is(err, session.ErrLinkNotFound),
+		errors.Is(err, observer.ErrRunNotFound),
+		errors.Is(err, observer.ErrFileNotFound),
 		errors.Is(err, orchestration.ErrDeployLogNotFound),
 		errors.Is(err, orchestration.ErrScenarioNotFound):
 		return connect.NewError(connect.CodeNotFound, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrAlreadyRunning):
+	case errors.Is(err, session.ErrAlreadyRunning):
 		return connect.NewError(connect.CodeAlreadyExists, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrNotPaused),
+	case errors.Is(err, session.ErrNotPaused),
 		errors.Is(err, orchestration.ErrNotDeployable),
-		errors.Is(err, orchestration.ErrHostBusy),
-		errors.Is(err, orchestration.ErrHardwareNode),
-		errors.Is(err, orchestration.ErrLinkNotWired),
-		errors.Is(err, orchestration.ErrNotAVMNode),
+		errors.Is(err, session.ErrHostBusy),
+		errors.Is(err, session.ErrHardwareNode),
+		errors.Is(err, session.ErrLinkNotWired),
+		errors.Is(err, session.ErrNotAVMNode),
 		errors.Is(err, orchestration.ErrRunInProgress):
 		return connect.NewError(connect.CodeFailedPrecondition, sanitizeError(err))
 	case errors.Is(err, orchestration.ErrShuttingDown),
-		errors.Is(err, orchestration.ErrVMNotReady),
-		errors.Is(err, orchestration.ErrVMMonitorBusy):
+		errors.Is(err, session.ErrVMNotReady),
+		errors.Is(err, session.ErrVMMonitorBusy):
 		return connect.NewError(connect.CodeUnavailable, sanitizeError(err))
-	case errors.Is(err, orchestration.ErrInvalidScenarioID),
-		errors.Is(err, orchestration.ErrInvalidConditioning),
+	case errors.Is(err, management.ErrInvalidScenarioID),
+		errors.Is(err, session.ErrInvalidConditioning),
 		errors.Is(err, orchestration.ErrNothingToDelete):
 		return connect.NewError(connect.CodeInvalidArgument, sanitizeError(err))
 	}
@@ -461,18 +456,17 @@ func mapControlError(err error) *connect.Error {
 // anything in front of the backend never carries. It is nil for any other
 // error.
 func dependencyError(err error) *connect.Error {
-	if !errors.Is(err, orchestration.ErrDockerUnreachable) {
+	if !errors.Is(err, session.ErrDockerUnreachable) {
 		return nil
 	}
 	return detailedError(connect.CodeUnavailable, err, &heraclesv1.DependencyUnavailable{Dependency: heraclesv1.Dependency_DEPENDENCY_DOCKER})
 }
 
 // toProtoSummary maps a Control summary onto its proto message.
-func toProtoSummary(s orchestration.Summary) *heraclesv1.Summary {
-	types := make([]*heraclesv1.NodeTypeCount, 0, len(s.NodeTypes))
-	for _, tc := range s.NodeTypes {
-		types = append(types, &heraclesv1.NodeTypeCount{Type: tc.Type, Category: tc.Category, Count: clampInt32(tc.Count)})
-	}
+func toProtoSummary(s session.Summary) *heraclesv1.Summary {
+	types := mapSlice(s.NodeTypes, func(tc session.NodeTypeCount) *heraclesv1.NodeTypeCount {
+		return &heraclesv1.NodeTypeCount{Type: tc.Type, Category: tc.Category, Count: clampInt32(tc.Count)}
+	})
 	// A zero time is an unknown one: leave the timestamp unset
 	var updatedAt *timestamppb.Timestamp
 	if !s.UpdatedAt.IsZero() {
@@ -496,7 +490,7 @@ func toProtoSummary(s orchestration.Summary) *heraclesv1.Summary {
 }
 
 // toProtoMetrics maps a Control node-metrics snapshot onto its proto message.
-func toProtoMetrics(m orchestration.NodeMetrics) *heraclesv1.NodeMetrics {
+func toProtoMetrics(m session.NodeMetrics) *heraclesv1.NodeMetrics {
 	return &heraclesv1.NodeMetrics{
 		Node:          m.Node,
 		CpuPercent:    m.CPUPercent,
@@ -508,7 +502,7 @@ func toProtoMetrics(m orchestration.NodeMetrics) *heraclesv1.NodeMetrics {
 
 // toProtoSignalDiagnostics maps a Control signal-diagnostics sample onto its
 // proto message.
-func toProtoSignalDiagnostics(d orchestration.SignalDiagnostics) *heraclesv1.SignalDiagnosticsResponse {
+func toProtoSignalDiagnostics(d session.SignalDiagnostics) *heraclesv1.SignalDiagnosticsResponse {
 	return &heraclesv1.SignalDiagnosticsResponse{Value: d.Value, Seq: d.Seq}
 }
 
@@ -518,7 +512,7 @@ func toProtoCheck(c orchestration.Check) *heraclesv1.Check {
 }
 
 // toProtoStatus maps a Control status snapshot onto its proto message.
-func toProtoStatus(s orchestration.Status) *heraclesv1.StatusResponse {
+func toProtoStatus(s session.Status) *heraclesv1.StatusResponse {
 	nodes := make([]*heraclesv1.NodeStatus, 0, len(s.Nodes))
 	for _, n := range s.Nodes {
 		nodes = append(nodes, &heraclesv1.NodeStatus{
@@ -549,7 +543,7 @@ func toProtoStatus(s orchestration.Status) *heraclesv1.StatusResponse {
 
 // toProtoEvent maps a Control event onto its proto message: the message
 // bare, the level, component and attributes as fields.
-func toProtoEvent(e orchestration.Event) *heraclesv1.Event {
+func toProtoEvent(e events.Event) *heraclesv1.Event {
 	attrs := make([]*heraclesv1.EventAttr, len(e.Attrs))
 	for i, a := range e.Attrs {
 		attrs[i] = &heraclesv1.EventAttr{Key: a.Key, Value: a.Value}
@@ -583,13 +577,13 @@ func toProtoEventLevel(level string) heraclesv1.EventLevel {
 }
 
 // toProtoEventKind maps a Control event severity onto its proto enum value.
-func toProtoEventKind(k orchestration.EventKind) heraclesv1.EventKind {
+func toProtoEventKind(k events.EventKind) heraclesv1.EventKind {
 	switch k {
-	case orchestration.EventInfo:
+	case events.EventInfo:
 		return heraclesv1.EventKind_EVENT_KIND_INFO
-	case orchestration.EventWarning:
+	case events.EventWarning:
 		return heraclesv1.EventKind_EVENT_KIND_WARNING
-	case orchestration.EventError:
+	case events.EventError:
 		return heraclesv1.EventKind_EVENT_KIND_ERROR
 	default:
 		return heraclesv1.EventKind_EVENT_KIND_UNSPECIFIED
@@ -695,12 +689,9 @@ func (h *ControlHandler) DownloadDeployLog(ctx context.Context, req *connect.Req
 	if err != nil {
 		return mapControlError(err)
 	}
-	if err := sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
 		return stream.Send(&heraclesv1.DownloadDeployLogResponse{Chunk: chunk})
-	}); err != nil {
-		return downloadError(err, mapControlError)
-	}
-	return nil
+	}), mapControlError)
 }
 
 // ListObservedRuns lists the observer runs of one scenario, or of every
@@ -714,11 +705,7 @@ func (h *ControlHandler) ListObservedRuns(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, mapControlError(err)
 	}
-	out := &heraclesv1.ListObservedRunsResponse{Runs: make([]*heraclesv1.ObservedRun, len(runs))}
-	for i, r := range runs {
-		out.Runs[i] = toProtoObservedRun(r)
-	}
-	return connect.NewResponse(out), nil
+	return connect.NewResponse(&heraclesv1.ListObservedRunsResponse{Runs: mapSlice(runs, toProtoObservedRun)}), nil
 }
 
 // toProtoObservedRun maps one observer run onto its proto message; a run
@@ -756,24 +743,12 @@ func toProtoObservedRun(r orchestration.ObservedRun) *heraclesv1.ObservedRun {
 		msg.ConditioningChanges = append(msg.ConditioningChanges, &heraclesv1.ConditioningChange{
 			Node:     c.Node,
 			Iface:    c.Iface,
-			Outbound: toProtoObservedConditioning(c.Outbound),
-			Inbound:  toProtoObservedConditioning(c.Inbound),
+			Outbound: toProtoConditioning(schema.Conditioning(c.Outbound)),
+			Inbound:  toProtoConditioning(schema.Conditioning(c.Inbound)),
 			At:       timestamppb.New(c.At),
 		})
 	}
 	return msg
-}
-
-// toProtoObservedConditioning translates one recorded direction to the
-// wire, unset for a clean one.
-func toProtoObservedConditioning(c orchestration.ObservedConditioning) *heraclesv1.LinkConditioning {
-	return toProtoConditioning(schema.Conditioning{
-		Delay:          c.Delay,
-		Jitter:         c.Jitter,
-		LossPercent:    c.LossPercent,
-		CorruptPercent: c.CorruptPercent,
-		RateBitsPerSec: c.RateBitsPerSec,
-	})
 }
 
 // ListObservedFiles lists every file of one observer run.
@@ -804,12 +779,9 @@ func (h *ControlHandler) DownloadObservedFile(ctx context.Context, req *connect.
 	if err != nil {
 		return mapControlError(err)
 	}
-	if err := sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
 		return stream.Send(&heraclesv1.DownloadObservedFileResponse{Chunk: chunk})
-	}); err != nil {
-		return downloadError(err, mapControlError)
-	}
-	return nil
+	}), mapControlError)
 }
 
 // DownloadObservedRun streams one observer run's directory to the client as
@@ -823,12 +795,9 @@ func (h *ControlHandler) DownloadObservedRun(ctx context.Context, req *connect.R
 	if err != nil {
 		return mapControlError(err)
 	}
-	if err := sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
+	return downloadError(sendChunks(rc, h.chunkBytes, func(chunk []byte, _ bool) error {
 		return stream.Send(&heraclesv1.DownloadObservedRunResponse{Chunk: chunk})
-	}); err != nil {
-		return downloadError(err, mapControlError)
-	}
-	return nil
+	}), mapControlError)
 }
 
 // DeleteObservedRuns deletes the named observer runs, or every run not in

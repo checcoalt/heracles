@@ -15,9 +15,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
+	"heracles/backend/adapters/internal/capset"
 	"heracles/backend/logging"
 
 	"github.com/vishvananda/netlink"
@@ -29,8 +29,6 @@ const dirPerm = 0o750
 
 // paths names the kernel interfaces a Probe reads.
 type paths struct {
-	// procStatus holds the process's capability masks.
-	procStatus string
 	// kernelRelease holds the running kernel's release string.
 	kernelRelease string
 	// modulesRoot holds one module tree per kernel release.
@@ -52,7 +50,6 @@ type paths struct {
 // kernelPaths returns the real kernel interfaces of a Linux host.
 func kernelPaths() paths {
 	return paths{
-		procStatus:    "/proc/self/status",
 		kernelRelease: "/proc/sys/kernel/osrelease",
 		modulesRoot:   "/lib/modules",
 		sysModule:     "/sys/module",
@@ -102,54 +99,14 @@ func validEntryName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsRune(name, '/')
 }
 
-// capMasks is a process's effective and permitted capability masks.
-type capMasks struct {
-	// effective is the CapEff mask.
-	effective uint64
-	// permitted is the CapPrm mask.
-	permitted uint64
-}
-
-// Capabilities returns the process's CapEff and CapPrm masks from
-// /proc/self/status; an unreadable or malformed file is an error.
+// Capabilities returns the process's effective and permitted capability masks.
 func (p *Probe) Capabilities(ctx context.Context) (effective, permitted uint64, err error) {
-	masks, err := parseFile(p.paths.procStatus, parseCapabilities)
-	if err != nil {
+	if effective, permitted, err = capset.Process(); err != nil {
 		return 0, 0, err
 	}
 	logging.Trace(ctx, nil, "read process capabilities",
-		"effective", fmt.Sprintf("%016x", masks.effective), "permitted", fmt.Sprintf("%016x", masks.permitted))
-	return masks.effective, masks.permitted, nil
-}
-
-// parseCapabilities returns the CapEff and CapPrm masks of a status stream; a
-// missing or non-hex mask is an error.
-func parseCapabilities(r io.Reader) (capMasks, error) {
-	var masks capMasks
-	var haveEff, havePrm bool
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
-		key, val, ok := strings.Cut(scanner.Text(), ":")
-		if !ok || (key != "CapEff" && key != "CapPrm") {
-			continue
-		}
-		mask, err := strconv.ParseUint(strings.TrimSpace(val), 16, 64)
-		if err != nil {
-			return capMasks{}, fmt.Errorf("parse %s %q: %w", key, val, err)
-		}
-		if key == "CapEff" {
-			masks.effective, haveEff = mask, true
-		} else {
-			masks.permitted, havePrm = mask, true
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return capMasks{}, fmt.Errorf("read capability status: %w", err)
-	}
-	if !haveEff || !havePrm {
-		return capMasks{}, errors.New("CapEff or CapPrm not found in capability status")
-	}
-	return masks, nil
+		"effective", fmt.Sprintf("%016x", effective), "permitted", fmt.Sprintf("%016x", permitted))
+	return effective, permitted, nil
 }
 
 // EnsureWritable creates path if missing (a side effect) and confirms it is

@@ -18,20 +18,19 @@ import (
 // Media are driven by type assertion, so a signature drift would silently
 // skip a role: pin every Manager's roles at compile time.
 var (
-	_ medium.Runner       = (*signalloop.Manager)(nil)
-	_ medium.GuestMounter = (*signalloop.Manager)(nil)
-	_ medium.Attacher     = (*canbus.Manager)(nil)
-	_ medium.Teardowner   = (*canbus.Manager)(nil)
-	_ medium.Attacher     = (*ethernet.Manager)(nil)
-	_ medium.Teardowner   = (*ethernet.Manager)(nil)
-	_ medium.Attacher     = (*hardware.Manager)(nil)
-	_ medium.Teardowner   = (*hardware.Manager)(nil)
-	_ medium.Attacher     = (*wifi.Manager)(nil)
-	_ medium.Teardowner   = (*wifi.Manager)(nil)
+	_ medium.Runner     = (*signalloop.Manager)(nil)
+	_ medium.Attacher   = (*canbus.Manager)(nil)
+	_ medium.Teardowner = (*canbus.Manager)(nil)
+	_ medium.Attacher   = (*ethernet.Manager)(nil)
+	_ medium.Teardowner = (*ethernet.Manager)(nil)
+	_ medium.Attacher   = (*hardware.Manager)(nil)
+	_ medium.Teardowner = (*hardware.Manager)(nil)
+	_ medium.Attacher   = (*wifi.Manager)(nil)
+	_ medium.Teardowner = (*wifi.Manager)(nil)
 )
 
 // mediumEntry is one medium the session drives through the roles its
-// Manager implements (medium.Runner, Attacher, Teardowner, GuestMounter).
+// Manager implements (medium.Runner, Attacher, Teardowner).
 type mediumEntry struct {
 	// Name names the medium in events and errors.
 	Name string
@@ -158,18 +157,11 @@ func teardownMedia(ctx context.Context, media []mediumEntry, verb string, emit f
 	return errors.Join(errs...)
 }
 
-// nodeMounts gathers, by node name, the bind mounts every
-// medium.GuestMounter of the session's media declares for nodes.
+// nodeMounts gathers, by node name, the bind mounts the signal bus declares.
 func (s *Session) nodeMounts(nodes []schema.Node) map[string][]medium.Mount {
 	mounts := make(map[string][]medium.Mount, len(nodes))
-	for _, m := range s.media {
-		gm, ok := m.Manager.(medium.GuestMounter)
-		if !ok {
-			continue
-		}
-		for _, node := range nodes {
-			mounts[node.Name] = append(mounts[node.Name], gm.GuestMounts(node)...)
-		}
+	for _, node := range nodes {
+		mounts[node.Name] = s.sigMgr.GuestMounts(node)
 	}
 	return mounts
 }

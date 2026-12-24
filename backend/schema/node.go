@@ -602,3 +602,12 @@ type ProtocolBinding struct {
 	Config   map[string]string `secret:"config"`
 	Signals  map[string]string
 }
+
+// FindNode returns the node of nodes named name.
+func FindNode(nodes []Node, name string) (Node, bool) {
+	i := slices.IndexFunc(nodes, func(n Node) bool { return n.Name == name })
+	if i < 0 {
+		return Node{}, false
+	}
+	return nodes[i], true
+}

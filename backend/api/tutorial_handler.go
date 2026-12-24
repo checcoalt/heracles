@@ -3,7 +3,8 @@ package api
 import (
 	"context"
 
-	"heracles/backend/orchestration"
+	"heracles/backend/orchestration/management"
+
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
 
@@ -13,11 +14,11 @@ import (
 // TutorialHandler serves the tutorial catalog and its scenario templates
 // over the management library that loaded them.
 type TutorialHandler struct {
-	mgmt orchestration.Management
+	mgmt management.Management
 }
 
 // NewTutorialHandler builds a handler over mgmt.
-func NewTutorialHandler(mgmt orchestration.Management) *TutorialHandler {
+func NewTutorialHandler(mgmt management.Management) *TutorialHandler {
 	return &TutorialHandler{mgmt: mgmt}
 }
 
@@ -53,8 +54,8 @@ func (h *TutorialHandler) GetTemplate(ctx context.Context, req *connect.Request[
 
 // GetChapterImages returns the images one chapter's Markdown cites, as the
 // library read them; the client names only the chapter.
-func (h *TutorialHandler) GetChapterImages(ctx context.Context, req *connect.Request[heraclesv1.GetChapterImagesRequest]) (*connect.Response[heraclesv1.GetChapterImagesResponse], error) {
-	images, err := h.mgmt.TutorialChapterImages(ctx, req.Msg.GetSlug())
+func (h *TutorialHandler) GetChapterImages(_ context.Context, req *connect.Request[heraclesv1.GetChapterImagesRequest]) (*connect.Response[heraclesv1.GetChapterImagesResponse], error) {
+	images, err := h.mgmt.TutorialChapterImages(req.Msg.GetSlug())
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}

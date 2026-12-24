@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
-	"heracles/backend/orchestration"
 
 	"github.com/coder/websocket"
 )
@@ -161,7 +162,7 @@ func TestNoStore(t *testing.T) {
 // rebinding host, is refused before any shell opens.
 func TestOriginPolicyGuardsWebSockets(t *testing.T) {
 	var opened atomic.Int32
-	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+	ctrl := &fakeControl{shellFn: func(context.Context, string, string) (session.ShellSession, error) {
 		opened.Add(1)
 		return newFakeShellSession(), nil
 	}}

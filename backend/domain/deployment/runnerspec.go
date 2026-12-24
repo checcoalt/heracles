@@ -3,6 +3,7 @@ package deployment
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -175,10 +176,7 @@ func compileBindings(nodeName string, bindings []schema.ProtocolBinding, buses [
 // resolveGooseIcdConfig points a goose_icd binding's model config at its
 // mount (gooseIcdModelMount).
 func resolveGooseIcdConfig(b schema.ProtocolBinding, index int) map[string]string {
-	cfg := make(map[string]string, len(b.Config))
-	for k, v := range b.Config {
-		cfg[k] = v
-	}
+	cfg := maps.Clone(b.Config)
 	if _, ok := cfg[scenario.GooseIcdConfigModel]; ok {
 		cfg[scenario.GooseIcdConfigModel] = gooseIcdModelMount(index)
 	}
@@ -234,7 +232,7 @@ func resolveCanopenConfig(nodeName string, b schema.ProtocolBinding, buses []sch
 		}
 		cfg[k] = v
 	}
-	cfg[canopenIfaceKey] = vcanIface(ifaceIndex)
+	cfg[canopenIfaceKey] = schema.CANIface(ifaceIndex)
 	cfg[canopenNodeIDKey] = strconv.Itoa(nodeID)
 	return cfg, nil
 }
@@ -263,11 +261,6 @@ func canBusIndex(buses []schema.Bus, name string) (int, bool) {
 		index++
 	}
 	return 0, false
-}
-
-// vcanIface names the vcan interface of the CAN bus at index.
-func vcanIface(index int) string {
-	return fmt.Sprintf("vcan%d", index)
 }
 
 // canopenNodeID returns memberName's CANopen node id on bus: its 1-based

@@ -53,7 +53,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Probe` | The adapter. Stateless apart from where it reads: `New` points it at the real kernel files, tests point it at fixtures. |
-| `paths` | The kernel interfaces read: `/proc/self/status`, `/proc/sys/kernel/osrelease`, `/lib/modules`, `/sys/module`, `/proc/cpuinfo`, `/sys/class/net`, `/sys/class/ieee80211`, `/proc/stat`, `/proc/meminfo`. |
+| `paths` | The kernel interfaces read: `/proc/sys/kernel/osrelease`, `/lib/modules`, `/sys/module`, `/proc/cpuinfo`, `/sys/class/net`, `/sys/class/ieee80211`, `/proc/stat`, `/proc/meminfo`. |
 | `Usage`, `CPUCore` | A host-wide CPU and memory snapshot; `domain/hostprobe` aliases both, so the adapter owns the type. |
 | `cpuSample` | One core's cumulative busy and idle ticks from `/proc/stat`. |
 

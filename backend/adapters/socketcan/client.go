@@ -2,12 +2,11 @@ package socketcan
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
-	"os"
 
 	"heracles/backend/adapters/internal/nsthread"
+	"heracles/backend/adapters/netlink"
 	"heracles/backend/logging"
 
 	nl "github.com/vishvananda/netlink"
@@ -49,34 +48,7 @@ func createInterface(netnsPath, iface string) error {
 // RemoveInterface deletes the vcan interface named iface inside the network
 // namespace at netnsPath. A missing namespace or interface is not an error.
 func (c *Client) RemoveInterface(ctx context.Context, netnsPath, iface string) error {
-	err := removeInterface(netnsPath, iface)
-	logging.Trace(ctx, nil, "remove vcan interface", "iface", iface, "netns", netnsPath, "failed", err != nil)
-	return err
-}
-
-// removeInterface looks iface up in netnsPath and deletes it.
-func removeInterface(netnsPath, iface string) error {
-	h, err := netlinkHandleAt(netnsPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	defer h.Close()
-
-	link, err := h.LinkByName(iface)
-	if err != nil {
-		var missing nl.LinkNotFoundError
-		if errors.As(err, &missing) {
-			return nil
-		}
-		return fmt.Errorf("find %q in %q: %w", iface, netnsPath, err)
-	}
-	if err := h.LinkDel(link); err != nil {
-		return fmt.Errorf("delete vcan interface %q: %w", iface, err)
-	}
-	return nil
+	return (&netlink.Client{}).RemoveInNetns(ctx, netlink.IfaceRef{Netns: netnsPath, Iface: iface})
 }
 
 // netlinkHandleAt opens a netlink handle inside the namespace at netnsPath;

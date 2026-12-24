@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"heracles/backend/orchestration/management"
+
 	"heracles/backend/orchestration"
 	"heracles/backend/schema"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
@@ -17,7 +19,7 @@ import (
 )
 
 // newTutorialClient serves a TutorialHandler over mgmt and returns a client.
-func newTutorialClient(t *testing.T, mgmt orchestration.Management) heraclesv1connect.TutorialServiceClient {
+func newTutorialClient(t *testing.T, mgmt management.Management) heraclesv1connect.TutorialServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle(heraclesv1connect.NewTutorialServiceHandler(NewTutorialHandler(mgmt)))
@@ -106,7 +108,7 @@ func TestGetChapterImagesWithoutImagesIsEmpty(t *testing.T) {
 }
 
 func TestGetChapterImagesUnknownChapterIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{chapterImagesErr: fmt.Errorf("%w: %q", orchestration.ErrChapterNotFound, "absent")}
+	mgmt := &fakeManagement{chapterImagesErr: fmt.Errorf("%w: %q", management.ErrChapterNotFound, "absent")}
 	_, err := newTutorialClient(t, mgmt).GetChapterImages(context.Background(), connect.NewRequest(&heraclesv1.GetChapterImagesRequest{Slug: "absent"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))
@@ -122,7 +124,7 @@ func TestGetChapterImagesReadFailureIsInternal(t *testing.T) {
 }
 
 func TestGetTemplateUnknownIsNotFound(t *testing.T) {
-	mgmt := &fakeManagement{templateErr: fmt.Errorf("%w: %q", orchestration.ErrTemplateNotFound, "absent")}
+	mgmt := &fakeManagement{templateErr: fmt.Errorf("%w: %q", management.ErrTemplateNotFound, "absent")}
 	_, err := newTutorialClient(t, mgmt).GetTemplate(context.Background(), connect.NewRequest(&heraclesv1.GetTemplateRequest{TemplateId: "absent"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))

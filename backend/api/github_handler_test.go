@@ -15,8 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
-	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/githubauth"
 	"heracles/backend/orchestration/githubauth/githubauthtest"
 	"heracles/backend/orchestration/vcs"
@@ -126,7 +127,7 @@ func newAuthServerWith(t *testing.T, state githubauth.IntegrationState, svc vcs.
 		InstallationURL: "https://github.com/apps/heracles-example/installations/new",
 	}, s.provider, s.clock, logger)
 	ctrl := &fakeControl{
-		listFn: func(context.Context) ([]orchestration.Summary, error) { return nil, nil },
+		listFn: func(context.Context) ([]session.Summary, error) { return nil, nil },
 	}
 	mux := http.NewServeMux()
 	mux.Handle(NoStore(heraclesv1connect.NewGitHubServiceHandler(NewGitHubHandler(s.svc, logger))))
@@ -371,13 +372,12 @@ func TestGitHubDeviceFlowOverTheWire(t *testing.T) {
 	s.clock.Advance(5 * time.Second)
 	var session *heraclesv1.GitHubSession
 	for session.GetStatus() != heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED {
-		changed := s.svc.Changed()
 		session = s.open(b).GetSession()
 		if session.GetStatus() == heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED {
 			break
 		}
 		select {
-		case <-changed:
+		case <-time.After(time.Millisecond):
 		case <-ctx.Done():
 			t.Fatalf("never authorized: %+v", session)
 		}
@@ -451,13 +451,9 @@ func TestGitHubRateLimitDetail(t *testing.T) {
 		t.Fatal("no worker")
 	}
 	s.clock.Advance(5 * time.Second)
-	for {
-		changed := s.svc.Changed()
-		if s.open(b).GetSession().GetStatus() == heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED {
-			break
-		}
+	for s.open(b).GetSession().GetStatus() != heraclesv1.GitHubAuthStatus_GIT_HUB_AUTH_STATUS_AUTHORIZED {
 		select {
-		case <-changed:
+		case <-time.After(time.Millisecond):
 		case <-ctx.Done():
 			t.Fatal("never authorized")
 		}

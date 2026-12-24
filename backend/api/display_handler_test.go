@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/config"
 	"heracles/backend/orchestration"
 
@@ -47,7 +49,7 @@ func dialDisplay(ctx context.Context, t *testing.T, url string) *websocket.Conn 
 // WebSocket messages -- no JSON/base64 envelope, unlike Shell.
 func TestDisplayHandlerBridgesRawBytes(t *testing.T) {
 	sess := newFakeShellSession()
-	ctrl := &fakeControl{displayFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+	ctrl := &fakeControl{displayFn: func(context.Context, string, string) (session.ShellSession, error) {
 		return sess, nil
 	}}
 	url := newDisplayTestServer(t, ctrl)
@@ -93,7 +95,7 @@ func TestDisplayHandlerControlError(t *testing.T) {
 	long := "node has no guest framebuffer: " + strings.Repeat("x", 200)
 	for name, failure := range map[string]string{"short": "node has no guest framebuffer", "long": long} {
 		t.Run(name, func(t *testing.T) {
-			ctrl := &fakeControl{displayFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+			ctrl := &fakeControl{displayFn: func(context.Context, string, string) (session.ShellSession, error) {
 				return nil, errors.New(failure)
 			}}
 			url := newDisplayTestServer(t, ctrl)
@@ -117,7 +119,7 @@ func TestDisplayHandlerControlError(t *testing.T) {
 func TestDisplayHandlerSessionEOF(t *testing.T) {
 	sess := newFakeShellSession()
 	_ = sess.pw.Close() // the guest produced no more framebuffer updates and exited.
-	ctrl := &fakeControl{displayFn: func(context.Context, string, string) (orchestration.ShellSession, error) {
+	ctrl := &fakeControl{displayFn: func(context.Context, string, string) (session.ShellSession, error) {
 		return sess, nil
 	}}
 	url := newDisplayTestServer(t, ctrl)

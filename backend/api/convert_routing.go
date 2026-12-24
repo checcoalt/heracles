@@ -32,29 +32,26 @@ func toProtoRouting(r *schema.RoutingConfig) *heraclesv1.RoutingConfig {
 		}
 	}
 	if r.RIP != nil {
-		interfaces := make([]*heraclesv1.RipInterface, len(r.RIP.Interfaces))
-		for i, ifc := range r.RIP.Interfaces {
-			interfaces[i] = &heraclesv1.RipInterface{Iface: ifc.Iface, Passive: ifc.Passive}
-		}
+		interfaces := mapSlice(r.RIP.Interfaces, func(ifc schema.RIPInterface) *heraclesv1.RipInterface {
+			return &heraclesv1.RipInterface{Iface: ifc.Iface, Passive: ifc.Passive}
+		})
 		out.Rip = &heraclesv1.RipConfig{Interfaces: interfaces, Auth: passwordAuthToProto(r.RIP.Auth), Redistribute: sourcesToProto(r.RIP.Redistribute)}
 	}
 	if r.RIPng != nil {
-		interfaces := make([]*heraclesv1.RipngInterface, len(r.RIPng.Interfaces))
-		for i, ifc := range r.RIPng.Interfaces {
-			interfaces[i] = &heraclesv1.RipngInterface{Iface: ifc.Iface}
-		}
+		interfaces := mapSlice(r.RIPng.Interfaces, func(ifc schema.RIPngInterface) *heraclesv1.RipngInterface {
+			return &heraclesv1.RipngInterface{Iface: ifc.Iface}
+		})
 		out.Ripng = &heraclesv1.RipngConfig{Interfaces: interfaces, Redistribute: sourcesToProto(r.RIPng.Redistribute)}
 	}
 	if r.ISIS != nil {
-		interfaces := make([]*heraclesv1.IsisInterface, len(r.ISIS.Interfaces))
-		for i, ifc := range r.ISIS.Interfaces {
-			interfaces[i] = &heraclesv1.IsisInterface{
+		interfaces := mapSlice(r.ISIS.Interfaces, func(ifc schema.ISISInterface) *heraclesv1.IsisInterface {
+			return &heraclesv1.IsisInterface{
 				Iface:   ifc.Iface,
 				Metric:  uint32(ifc.Metric), // #nosec G115 -- metric is validated in [0, 16777215]
 				Passive: ifc.Passive,
 				Network: string(ifc.Network),
 			}
-		}
+		})
 		out.Isis = &heraclesv1.IsisConfig{
 			Net:          r.ISIS.NET,
 			Level:        string(r.ISIS.Level),
@@ -64,9 +61,8 @@ func toProtoRouting(r *schema.RoutingConfig) *heraclesv1.RoutingConfig {
 		}
 	}
 	if r.BGP != nil {
-		neighbors := make([]*heraclesv1.BgpNeighbor, len(r.BGP.Neighbors))
-		for i, n := range r.BGP.Neighbors {
-			neighbors[i] = &heraclesv1.BgpNeighbor{
+		neighbors := mapSlice(r.BGP.Neighbors, func(n schema.BGPNeighbor) *heraclesv1.BgpNeighbor {
+			return &heraclesv1.BgpNeighbor{
 				Address:     n.Address,
 				RemoteAsn:   n.RemoteASN,
 				Password:    n.Password,
@@ -74,7 +70,7 @@ func toProtoRouting(r *schema.RoutingConfig) *heraclesv1.RoutingConfig {
 				PrefixesOut: n.PrefixesOut,
 				MaxPrefix:   n.MaxPrefix,
 			}
-		}
+		})
 		out.Bgp = &heraclesv1.BgpConfig{
 			Asn:          r.BGP.ASN,
 			Neighbors:    neighbors,
@@ -116,29 +112,26 @@ func fromProtoRouting(r *heraclesv1.RoutingConfig) *schema.RoutingConfig {
 		}
 	}
 	if rp := r.GetRip(); rp != nil {
-		var interfaces []schema.RIPInterface
-		for _, ifc := range rp.GetInterfaces() {
-			interfaces = append(interfaces, schema.RIPInterface{Iface: ifc.GetIface(), Passive: ifc.GetPassive()})
-		}
+		interfaces := unsetIfEmpty(mapSlice(rp.GetInterfaces(), func(ifc *heraclesv1.RipInterface) schema.RIPInterface {
+			return schema.RIPInterface{Iface: ifc.GetIface(), Passive: ifc.GetPassive()}
+		}))
 		out.RIP = &schema.RIPConfig{Interfaces: interfaces, Auth: passwordAuthFromProto(rp.GetAuth()), Redistribute: sourcesFromProto(rp.GetRedistribute())}
 	}
 	if rp := r.GetRipng(); rp != nil {
-		var interfaces []schema.RIPngInterface
-		for _, ifc := range rp.GetInterfaces() {
-			interfaces = append(interfaces, schema.RIPngInterface{Iface: ifc.GetIface()})
-		}
+		interfaces := unsetIfEmpty(mapSlice(rp.GetInterfaces(), func(ifc *heraclesv1.RipngInterface) schema.RIPngInterface {
+			return schema.RIPngInterface{Iface: ifc.GetIface()}
+		}))
 		out.RIPng = &schema.RIPngConfig{Interfaces: interfaces, Redistribute: sourcesFromProto(rp.GetRedistribute())}
 	}
 	if is := r.GetIsis(); is != nil {
-		var interfaces []schema.ISISInterface
-		for _, ifc := range is.GetInterfaces() {
-			interfaces = append(interfaces, schema.ISISInterface{
+		interfaces := unsetIfEmpty(mapSlice(is.GetInterfaces(), func(ifc *heraclesv1.IsisInterface) schema.ISISInterface {
+			return schema.ISISInterface{
 				Iface:   ifc.GetIface(),
 				Metric:  int(ifc.GetMetric()),
 				Passive: ifc.GetPassive(),
 				Network: schema.InterfaceNetworkType(ifc.GetNetwork()),
-			})
-		}
+			}
+		}))
 		out.ISIS = &schema.ISISConfig{
 			NET:          is.GetNet(),
 			Level:        schema.ISISLevel(is.GetLevel()),
@@ -148,21 +141,20 @@ func fromProtoRouting(r *heraclesv1.RoutingConfig) *schema.RoutingConfig {
 		}
 	}
 	if b := r.GetBgp(); b != nil {
-		var neighbors []schema.BGPNeighbor
-		for _, n := range b.GetNeighbors() {
-			neighbors = append(neighbors, schema.BGPNeighbor{
+		neighbors := unsetIfEmpty(mapSlice(b.GetNeighbors(), func(n *heraclesv1.BgpNeighbor) schema.BGPNeighbor {
+			return schema.BGPNeighbor{
 				Address:     n.GetAddress(),
 				RemoteASN:   n.GetRemoteAsn(),
 				Password:    n.GetPassword(),
-				PrefixesIn:  nonEmpty(n.GetPrefixesIn()),
-				PrefixesOut: nonEmpty(n.GetPrefixesOut()),
+				PrefixesIn:  unsetIfEmpty(n.GetPrefixesIn()),
+				PrefixesOut: unsetIfEmpty(n.GetPrefixesOut()),
 				MaxPrefix:   n.GetMaxPrefix(),
-			})
-		}
+			}
+		}))
 		out.BGP = &schema.BGPConfig{
 			ASN:          b.GetAsn(),
 			Neighbors:    neighbors,
-			Networks:     nonEmpty(b.GetNetworks()),
+			Networks:     unsetIfEmpty(b.GetNetworks()),
 			Redistribute: sourcesFromProto(b.GetRedistribute()),
 		}
 	}
@@ -170,7 +162,7 @@ func fromProtoRouting(r *heraclesv1.RoutingConfig) *schema.RoutingConfig {
 		out.VRRP = append(out.VRRP, schema.VRRPInstance{
 			Iface:      v.GetIface(),
 			VRID:       int(v.GetVrid()),
-			VirtualIPs: nonEmpty(v.GetVirtualIps()),
+			VirtualIPs: unsetIfEmpty(v.GetVirtualIps()),
 			Priority:   int(v.GetPriority()),
 			Preempt:    v.GetPreempt(),
 			Version:    int(v.GetVersion()),
@@ -181,31 +173,29 @@ func fromProtoRouting(r *heraclesv1.RoutingConfig) *schema.RoutingConfig {
 
 // ospfInterfacesToProto converts the interface list OSPFv2 and OSPFv3 share.
 func ospfInterfacesToProto(interfaces []schema.OSPFInterface) []*heraclesv1.OspfInterface {
-	out := make([]*heraclesv1.OspfInterface, len(interfaces))
-	for i, ifc := range interfaces {
-		out[i] = &heraclesv1.OspfInterface{
+	out := mapSlice(interfaces, func(ifc schema.OSPFInterface) *heraclesv1.OspfInterface {
+		return &heraclesv1.OspfInterface{
 			Iface:   ifc.Iface,
 			Area:    ifc.Area,
 			Cost:    uint32(ifc.Cost), // #nosec G115 -- cost is validated in [0, 65535]
 			Passive: ifc.Passive,
 			Network: string(ifc.Network),
 		}
-	}
+	})
 	return out
 }
 
 // ospfInterfacesFromProto converts wire OSPF interfaces back; empty is nil.
 func ospfInterfacesFromProto(interfaces []*heraclesv1.OspfInterface) []schema.OSPFInterface {
-	var out []schema.OSPFInterface
-	for _, ifc := range interfaces {
-		out = append(out, schema.OSPFInterface{
+	out := unsetIfEmpty(mapSlice(interfaces, func(ifc *heraclesv1.OspfInterface) schema.OSPFInterface {
+		return schema.OSPFInterface{
 			Iface:   ifc.GetIface(),
 			Area:    ifc.GetArea(),
 			Cost:    int(ifc.GetCost()),
 			Passive: ifc.GetPassive(),
 			Network: schema.InterfaceNetworkType(ifc.GetNetwork()),
-		})
-	}
+		}
+	}))
 	return out
 }
 
@@ -230,10 +220,9 @@ func sourcesToProto(sources []schema.RouteSource) []string {
 	if len(sources) == 0 {
 		return nil
 	}
-	out := make([]string, len(sources))
-	for i, s := range sources {
-		out[i] = string(s)
-	}
+	out := mapSlice(sources, func(s schema.RouteSource) string {
+		return string(s)
+	})
 	return out
 }
 
@@ -242,17 +231,8 @@ func sourcesFromProto(sources []string) []schema.RouteSource {
 	if len(sources) == 0 {
 		return nil
 	}
-	out := make([]schema.RouteSource, len(sources))
-	for i, s := range sources {
-		out[i] = schema.RouteSource(s)
-	}
+	out := mapSlice(sources, func(s string) schema.RouteSource {
+		return schema.RouteSource(s)
+	})
 	return out
-}
-
-// nonEmpty returns s, or nil when it is empty.
-func nonEmpty(s []string) []string {
-	if len(s) == 0 {
-		return nil
-	}
-	return s
 }

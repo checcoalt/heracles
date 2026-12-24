@@ -6,7 +6,7 @@
 every signal a scenario declares inside the backend and serves them to the nodes over one Unix
 socket, the front, which is the only way a node reads or writes a signal. It also sets the start
 instant from which every simulated node takes its steps. `orchestration/session` builds it, runs
-it as a [`medium`](../medium.md) `Runner` and `GuestMounter`, sets the start, and reads the values
+it as a [`medium`](../medium.md) `Runner`, mounts its socket into the nodes, sets the start, and reads the values
 for diagnostics and the observer. On the guest side, the node-runner of `plant` and `controller`
 nodes and the bridge of `openplc` nodes talk to the front. The package imports
 [`schema`](../../schema.md), [`medium`](../medium.md) and [`logging`](../../logging.md), and
@@ -25,45 +25,36 @@ classDiagram
     class front {
         -string path
         -int maxConns
-        -RWMutex image
+        -List~string~ ids
+        -RWMutex valuesMu
+        -Map~string,signal~ values
         -Start start
         -Set~string~ waiting
         -Set~Conn~ conns
         -serve(ctx) error
         -dispatch(line) string
     }
-    class registry {
-        -Map~string,slot~ slots
-        -add(id) slot
-        -lookup(id) slot
-        -ids() List~string~
-    }
-    class slot {
+    class signal {
         -float64 value
         -uint64 seq
-        -write(v)
-        -snapshot() float64
     }
     class Start {
         +Duration Monotonic
         +Time Wall
     }
-    Manager *-- registry
     Manager *-- front
-    front o-- registry
-    registry *-- slot
+    front *-- signal
     front o-- Start
 ```
 
 | Type | Role |
 | :--- | :--- |
-| `Manager` | The medium of one scenario, built by `Build` from its signals, or empty by `NewManager`. |
-| `front` | The Unix-socket server: the protocol, the connection cap, the start barrier's state. |
-| `registry` | Signal ID to slot; it never shrinks, so every ID it lists resolves. |
-| `slot` | One signal's latest value and the number of writes that produced it. |
+| `Manager` | The medium of one scenario, built by `Build` from its signals. |
+| `front` | The Unix-socket server: every signal's value under one lock, the protocol, the connection cap, the start barrier's state. |
+| `signal` | One signal's latest value and the number of writes that produced it. |
 | `Start` | The start instant on CLOCK_MONOTONIC, with the wall-clock time it falls at. |
 
-Only `Manager`, `Build`, `NewManager`, `Start` and `MonotonicNow` are exported. Every signal starts
+Only `Manager`, `Build`, `Start` and `MonotonicNow` are exported. Every signal starts
 at zero, with no writes.
 
 ## Data flows
@@ -83,14 +74,14 @@ Each request line gets one response line on the same connection.
 sequenceDiagram
     participant P as plant node-runner
     participant F as front
-    participant R as registry and slots
+    participant R as values
     participant C as controller node-runner
     P->>F: SET_ALL level=1.2 flow=0.4
     F->>R: validate every token
-    F->>R: write the image under the image lock
+    F->>R: write the image under the lock
     F-->>P: OK
     C->>F: GET_ALL
-    F->>R: read every slot under the image lock
+    F->>R: read every value under the lock
     F-->>C: VALS flow=0.4 level=1.2
 ```
 
@@ -196,7 +187,6 @@ flowchart LR
 
 ## Tests
 
-T1 and T2, next to the sources. `slot_test.go` and `registry_test.go` cover the value holders;
-`front_test.go` has the table-driven protocol tests and, over a real socket, the bind and accept
+T1 and T2, next to the sources. `front_test.go` has the table-driven protocol tests and, over a real socket, the bind and accept
 failures, the cap, atomic images and `WAIT_START`; `medium_test.go` covers `Read`, `Run`,
 `GuestMounts` per runtime and the start barrier.

@@ -1,6 +1,6 @@
 // Package medium is the contract every domain/medium/* Manager satisfies
-// structurally: the optional Runner, Attacher, Teardowner and GuestMounter
-// roles, the Ledger a Manager records its host resources on, and the radio
+// structurally: the optional Runner, Attacher and Teardowner roles, the bind
+// mounts one declares, the Ledger a Manager records its host resources on, and the radio
 // conversions the wifi and hardware media share.
 package medium
 

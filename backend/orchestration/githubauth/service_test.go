@@ -127,18 +127,17 @@ func (f *fixture) start(b *browser) githubauth.Started {
 	return s
 }
 
-// waitFor waits, without sleeping, until b's session satisfies cond.
+// waitFor polls until b's session satisfies cond.
 func (f *fixture) waitFor(b *browser, what string, cond func(githubauth.Snapshot) bool) githubauth.Snapshot {
 	f.t.Helper()
 	ctx := f.ctx()
 	for {
-		changed := f.svc.Changed()
 		snap, ok := f.svc.Peek(b.cookie)
 		if ok && cond(snap) {
 			return snap
 		}
 		select {
-		case <-changed:
+		case <-time.After(time.Millisecond):
 		case <-ctx.Done():
 			f.t.Fatalf("waiting for %s: last snapshot %+v (live %v)", what, snap, ok)
 		}

@@ -11,11 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"heracles/backend/orchestration/events"
+	"heracles/backend/orchestration/observer"
+	"heracles/backend/orchestration/session"
+
 	"heracles/backend/schema"
 )
 
 // TestOperationsOnAScenarioNotRunning checks every operation that addresses
-// a running scenario refuses one that is not running with ErrNotRunning.
+// a running scenario refuses one that is not running with session.ErrNotRunning.
 func TestOperationsOnAScenarioNotRunning(t *testing.T) {
 	o := newTestOrch(t, t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	ctx := context.Background()
@@ -44,8 +48,8 @@ func TestOperationsOnAScenarioNotRunning(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, ErrNotRunning) {
-				t.Errorf("%s(ghost) = %v, want ErrNotRunning", tt.name, err)
+			if err := tt.call(); !errors.Is(err, session.ErrNotRunning) {
+				t.Errorf("%s(ghost) = %v, want session.ErrNotRunning", tt.name, err)
 			}
 		})
 	}
@@ -165,14 +169,14 @@ func TestObservedRunErrorsNameTheScenario(t *testing.T) {
 	writeScenario(t, root, "demo", "id: demo\nnodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	ctx := context.Background()
-	if _, err := o.DownloadObservedFile(ctx, "demo", "missing-run", "run.json"); !errors.Is(err, ErrObservedRunNotFound) && !errors.Is(err, ErrObservedFileNotFound) {
+	if _, err := o.DownloadObservedFile(ctx, "demo", "missing-run", "run.json"); !errors.Is(err, observer.ErrRunNotFound) && !errors.Is(err, observer.ErrFileNotFound) {
 		t.Errorf("DownloadObservedFile of a missing run = %v, want a not-found sentinel", err)
 	}
-	if _, err := o.DownloadObservedRun(ctx, "demo", "missing-run"); !errors.Is(err, ErrObservedRunNotFound) {
-		t.Errorf("DownloadObservedRun of a missing run = %v, want ErrObservedRunNotFound", err)
+	if _, err := o.DownloadObservedRun(ctx, "demo", "missing-run"); !errors.Is(err, observer.ErrRunNotFound) {
+		t.Errorf("DownloadObservedRun of a missing run = %v, want observer.ErrRunNotFound", err)
 	}
-	if _, err := o.DownloadObservedRun(ctx, "absent", "r1"); !errors.Is(err, ErrObservedRunNotFound) {
-		t.Errorf("DownloadObservedRun of an unknown scenario = %v, want ErrObservedRunNotFound", err)
+	if _, err := o.DownloadObservedRun(ctx, "absent", "r1"); !errors.Is(err, observer.ErrRunNotFound) {
+		t.Errorf("DownloadObservedRun of an unknown scenario = %v, want observer.ErrRunNotFound", err)
 	}
 	deleted, freed, err := o.DeleteObservedRuns(ctx, []ObservedRunRef{{Scenario: "demo", RunID: "missing-run"}}, time.Time{})
 	if err == nil || !strings.Contains(err.Error(), `scenario "demo"`) {
@@ -196,7 +200,7 @@ func TestSessionLoggingWithoutADeployLog(t *testing.T) {
 	}
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	var published []string
-	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(e Event) { published = append(published, e.Message) })
+	sessLog := o.sessionLogging(t.Context(), "demo", dir, func(e events.Event) { published = append(published, e.Message) })
 	if sessLog.DeployLogFile != nil {
 		t.Fatal("a deploy.log was opened under a var/ that is a file")
 	}
@@ -406,7 +410,7 @@ links:
 	if _, err := o.SignalDiagnostics(context.Background(), "demo", "s"); err != nil {
 		t.Fatalf("SignalDiagnostics(s) = %v", err)
 	}
-	if _, err := o.SignalDiagnostics(context.Background(), "demo", "nope"); !errors.Is(err, ErrSignalNotFound) {
-		t.Fatalf("SignalDiagnostics(nope) = %v, want ErrSignalNotFound", err)
+	if _, err := o.SignalDiagnostics(context.Background(), "demo", "nope"); !errors.Is(err, session.ErrSignalNotFound) {
+		t.Fatalf("SignalDiagnostics(nope) = %v, want session.ErrSignalNotFound", err)
 	}
 }

@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // wpaSupplicantArgs is wpa_supplicant's argv on iface with configPath; the
@@ -92,16 +90,6 @@ func daemonAttr(caps []uintptr) *syscall.SysProcAttr {
 		Setpgid:     true,
 		Pdeathsig:   syscall.SIGKILL,
 	}
-}
-
-// permittedCaps returns this process's permitted capability set.
-func permittedCaps() (uint64, error) {
-	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	var data [2]unix.CapUserData
-	if err := unix.Capget(&hdr, &data[0]); err != nil {
-		return 0, fmt.Errorf("read capabilities: %w", err)
-	}
-	return uint64(data[0].Permitted) | uint64(data[1].Permitted)<<32, nil
 }
 
 // ambientWithin keeps the capabilities of want present in permitted; raising

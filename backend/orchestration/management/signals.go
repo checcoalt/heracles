@@ -16,7 +16,7 @@ import (
 func (o *Library) ListNodeSignals(ctx context.Context, id, node string) ([]nodesignals.Signal, error) {
 	var signals []nodesignals.Signal
 	err := o.readNodes(ctx, id, func(nodes []schema.Node, src nodesignals.Sources) error {
-		n, ok := findNode(nodes, node)
+		n, ok := schema.FindNode(nodes, node)
 		if !ok {
 			return fmt.Errorf("scenario %q: %w: %q", id, ErrNodeNotInScenario, node)
 		}
@@ -75,14 +75,4 @@ func (o *Library) readNodes(ctx context.Context, id string, fn func([]schema.Nod
 		return fn(sc.Nodes, nodesignals.DirSources{Dir: srcDir, MaxBytes: o.cfg.Management.MaxFileBytes, Compile: o.compiler.CompileOpenPLCProject})
 	})
 	return err
-}
-
-// findNode returns the node named name.
-func findNode(nodes []schema.Node, name string) (schema.Node, bool) {
-	for _, n := range nodes {
-		if n.Name == name {
-			return n, true
-		}
-	}
-	return schema.Node{}, false
 }

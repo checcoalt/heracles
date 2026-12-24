@@ -170,22 +170,22 @@ func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, ErrScenarioRunning) {
-		t.Fatalf("Delete while starting = %v, want ErrScenarioRunning", err)
+	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, management.ErrScenarioRunning) {
+		t.Fatalf("Delete while starting = %v, want management.ErrScenarioRunning", err)
 	}
 	if _, err := lib.UpdateMetadata(ctx, "demo", revision(t, lib), "edited while starting", ""); err != nil {
 		t.Fatalf("edit while starting: %v", err)
 	}
 	close(dep.release)
 	waitOrchPhase(t, o, "running")
-	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, ErrScenarioRunning) {
-		t.Fatalf("Delete while running = %v, want ErrScenarioRunning", err)
+	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, management.ErrScenarioRunning) {
+		t.Fatalf("Delete while running = %v, want management.ErrScenarioRunning", err)
 	}
 	if err := o.Pause(ctx, "demo"); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, ErrScenarioRunning) {
-		t.Fatalf("Delete while paused = %v, want ErrScenarioRunning", err)
+	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, management.ErrScenarioRunning) {
+		t.Fatalf("Delete while paused = %v, want management.ErrScenarioRunning", err)
 	}
 	if err := destroy(ctx, o); err != nil {
 		t.Fatalf("Destroy: %v", err)
@@ -223,8 +223,8 @@ func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 		case deployErr == nil && deleteErr == nil:
 			t.Fatalf("round %d: both Deploy and Delete succeeded", round)
 		case deployErr == nil:
-			if !errors.Is(deleteErr, ErrScenarioRunning) {
-				t.Fatalf("round %d: Delete after the deploy registered = %v, want ErrScenarioRunning", round, deleteErr)
+			if !errors.Is(deleteErr, management.ErrScenarioRunning) {
+				t.Fatalf("round %d: Delete after the deploy registered = %v, want management.ErrScenarioRunning", round, deleteErr)
 			}
 			if _, err := os.Stat(filepath.Join(root, "demo", "src", "scenario.yaml")); err != nil {
 				t.Fatalf("round %d: deployed scenario's sources vanished: %v", round, err)
@@ -303,9 +303,9 @@ func TestDeployAndBuildRunOnlyTheRevisionSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rev := range []string{"", seen} {
-		want := ErrStaleRevision
+		want := sources.ErrStaleRevision
 		if rev == "" {
-			want = ErrRevisionRequired
+			want = sources.ErrRevisionRequired
 		}
 		if _, err := o.Deploy(ctx, "demo", rev, true); !errors.Is(err, want) {
 			t.Fatalf("Deploy(%q) = %v, want %v", rev, err, want)

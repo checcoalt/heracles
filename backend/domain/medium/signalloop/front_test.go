@@ -41,10 +41,10 @@ func (c *frontClient) do(t *testing.T, req string) string {
 	return strings.TrimRight(line, "\n")
 }
 
-// tempFront returns a front over signals on a socket in a temporary directory.
-func tempFront(t *testing.T, signals *registry, maxConns int) *front {
+// tempFront returns a front over ids on a socket in a temporary directory.
+func tempFront(t *testing.T, ids []string, maxConns int) *front {
 	t.Helper()
-	return newFront(signals, filepath.Join(t.TempDir(), "front.sock"), maxConns)
+	return newFront(ids, filepath.Join(t.TempDir(), "front.sock"), maxConns)
 }
 
 // logBuffer collects log lines from concurrent writers.
@@ -113,10 +113,10 @@ func dialFront(t *testing.T, path string) *frontClient {
 	}
 }
 
-// startFront serves a front over signals and returns a client connected to it.
-func startFront(t *testing.T, signals *registry) *frontClient {
+// startFront serves a front over ids and returns a client connected to it.
+func startFront(t *testing.T, ids ...string) *frontClient {
 	t.Helper()
-	f := tempFront(t, signals, testMaxConns)
+	f := tempFront(t, ids, testMaxConns)
 	serveFront(t, f, nil)
 	return dialFront(t, f.path)
 }
@@ -178,20 +178,17 @@ func TestFrontDispatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reg := newRegistry()
-			b := reg.add("b")
-			a := reg.add("a")
-			a.write(1.1)
-			b.write(2.2)
+			f := tempFront(t, []string{"b", "a"}, testMaxConns)
+			f.setAll("a=1.1 b=2.2")
 
-			if got := tempFront(t, reg, testMaxConns).dispatch(tt.req); got != tt.want {
+			if got := f.dispatch(tt.req); got != tt.want {
 				t.Fatalf("dispatch(%q) = %q, want %q", tt.req, got, tt.want)
 			}
-			gotA, seqA := a.snapshot()
-			gotB, _ := b.snapshot()
-			if gotA != tt.wantA || gotB != tt.wantB || seqA != tt.wantSeqA {
+			a, _ := f.read("a")
+			b, _ := f.read("b")
+			if a.value != tt.wantA || b.value != tt.wantB || a.seq != tt.wantSeqA {
 				t.Fatalf("after %q: a=%v (seq %d), b=%v; want a=%v (seq %d), b=%v",
-					tt.req, gotA, seqA, gotB, tt.wantA, tt.wantSeqA, tt.wantB)
+					tt.req, a.value, a.seq, b.value, tt.wantA, tt.wantSeqA, tt.wantB)
 			}
 		})
 	}
@@ -200,9 +197,7 @@ func TestFrontDispatch(t *testing.T) {
 // TestFrontServesOverTheSocket checks a request crosses the real socket both
 // ways, one response line per request line on the same connection.
 func TestFrontServesOverTheSocket(t *testing.T) {
-	reg := newRegistry()
-	reg.add("s")
-	client := startFront(t, reg)
+	client := startFront(t, "s")
 
 	if got := client.do(t, "SET_ALL s=10"); got != "OK" {
 		t.Fatalf("SET_ALL = %q, want OK", got)
@@ -216,7 +211,7 @@ func TestFrontServesOverTheSocket(t *testing.T) {
 // file an unclean stop left at the path, and leaves the socket world-writable
 // so unprivileged guests can dial it.
 func TestFrontServeReplacesAStaleFileAndOpensTheSocket(t *testing.T) {
-	f := tempFront(t, newRegistry(), testMaxConns)
+	f := tempFront(t, nil, testMaxConns)
 	if err := os.WriteFile(f.path, nil, 0o600); err != nil {
 		t.Fatalf("seed stale file: %v", err)
 	}
@@ -254,7 +249,7 @@ func TestFrontServeFailsBeforeServing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := newFront(newRegistry(), tt.path, testMaxConns)
+			f := newFront(nil, tt.path, testMaxConns)
 			if err := f.serve(t.Context()); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("serve = %v, want an error containing %q", err, tt.want)
 			}
@@ -266,7 +261,7 @@ func TestFrontServeFailsBeforeServing(t *testing.T) {
 // cancellation ends the accept loop with an error and closes the connections
 // it served, instead of waiting on their peers.
 func TestFrontAcceptFailureEndsServe(t *testing.T) {
-	f := tempFront(t, newRegistry(), testMaxConns)
+	f := tempFront(t, nil, testMaxConns)
 	var lc net.ListenConfig
 	ln, err := lc.Listen(t.Context(), "unix", f.path)
 	if err != nil {
@@ -325,7 +320,7 @@ func (c *writeFailConn) Close() error { return nil }
 // response cannot be written instead of reading its next request.
 func TestFrontHandleStopsOnWriteError(t *testing.T) {
 	input := &endlessRequests{}
-	f := newFront(newRegistry(), "", testMaxConns)
+	f := newFront(nil, "", testMaxConns)
 
 	done := make(chan struct{})
 	go func() {
@@ -345,7 +340,7 @@ func TestFrontHandleStopsOnWriteError(t *testing.T) {
 // TestFrontReportsAnOverlongLine checks a request line over the scanner's
 // limit is answered with an error instead of dropped silently, and warned.
 func TestFrontReportsAnOverlongLine(t *testing.T) {
-	f := tempFront(t, newRegistry(), testMaxConns)
+	f := tempFront(t, nil, testMaxConns)
 	logs := &logBuffer{}
 	serveFront(t, f, logs)
 	c := dialFront(t, f.path)
@@ -361,7 +356,7 @@ func TestFrontReportsAnOverlongLine(t *testing.T) {
 // at once while the one inside the cap is still served, and that only the
 // first refusal is warned.
 func TestFrontCapsConnections(t *testing.T) {
-	f := tempFront(t, newRegistry(), 1)
+	f := tempFront(t, nil, 1)
 	logs := &logBuffer{}
 	serveFront(t, f, logs)
 
@@ -393,10 +388,7 @@ func isClosed(err error) bool {
 // TestFrontSetAllIsAtomicForGetAll checks GET_ALL never shows a half-applied
 // image: two signals always written together are always read equal.
 func TestFrontSetAllIsAtomicForGetAll(t *testing.T) {
-	reg := newRegistry()
-	reg.add("a")
-	reg.add("b")
-	f := newFront(reg, "", testMaxConns)
+	f := newFront([]string{"a", "b"}, "", testMaxConns)
 	stop := make(chan struct{})
 	go func() {
 		for i := 0; ; i++ {
@@ -423,7 +415,7 @@ func TestFrontSetAllIsAtomicForGetAll(t *testing.T) {
 // TestFrontWaitStartAnswersOnceSet checks WAIT_START is held until the start
 // instant is set, then answered with its CLOCK_MONOTONIC nanoseconds.
 func TestFrontWaitStartAnswersOnceSet(t *testing.T) {
-	f := tempFront(t, newRegistry(), testMaxConns)
+	f := tempFront(t, nil, testMaxConns)
 	serveFront(t, f, nil)
 	client := dialFront(t, f.path)
 	if _, err := client.conn.Write([]byte("WAIT_START tank\n")); err != nil {
@@ -446,7 +438,7 @@ func TestFrontWaitStartAnswersOnceSet(t *testing.T) {
 // the same instant at once and is not recorded, and a second set changes
 // nothing.
 func TestFrontWaitStartAfterSet(t *testing.T) {
-	f := newFront(newRegistry(), "", testMaxConns)
+	f := newFront(nil, "", testMaxConns)
 	first := Start{Monotonic: 42, Wall: time.Unix(10, 0)}
 	if got := f.setStart(first); got != first {
 		t.Fatalf("setStart = %+v, want %+v", got, first)
@@ -467,7 +459,7 @@ func TestFrontWaitStartAfterSet(t *testing.T) {
 // TestFrontWaitStartEndsWhenTheFrontStops checks a pending WAIT_START does not
 // outlive the front: it is answered with an error or its connection closes.
 func TestFrontWaitStartEndsWhenTheFrontStops(t *testing.T) {
-	f := tempFront(t, newRegistry(), testMaxConns)
+	f := tempFront(t, nil, testMaxConns)
 	stop := serveFront(t, f, nil)
 	client := dialFront(t, f.path)
 	if _, err := client.conn.Write([]byte("WAIT_START tank\n")); err != nil {

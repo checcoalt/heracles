@@ -27,65 +27,6 @@ func NewSourceCoordinator(ctx context.Context, cfg *config.AppConfig, stores dom
 	return sources.New(ctx, repo, stores, logger, cfg.Orchestration.SourceLockWarnAfter)
 }
 
-// Source-coordination errors re-exported from the sources subpackage.
-var (
-	ErrRevisionRequired = sources.ErrRevisionRequired
-	ErrStaleRevision    = sources.ErrStaleRevision
-	ErrSourceUnstable   = sources.ErrSourceUnstable
-	ErrExternalChange   = sources.ErrExternalChange
-	ErrTooManyWatchers  = sources.ErrTooManyWatchers
-	ErrScenarioRemoved  = sources.ErrScenarioRemoved
-)
-
-// SourceChange aliases sources.Change: one step of a watched scenario's
-// sources.
-type SourceChange = sources.Change
-
-// SourcePart aliases sources.Part: the areas a source change touched.
-type SourcePart = sources.Part
-
-// Source areas re-exported from the sources subpackage.
-const (
-	SourcePartDescriptor = sources.PartDescriptor
-	SourcePartFiles      = sources.PartFiles
-	SourcePartNodeTypes  = sources.PartNodeTypes
-	SourcePartOther      = sources.PartOther
-)
-
-// Sentinel errors re-exported from management subpackage.
-var (
-	ErrScenarioExists       = management.ErrScenarioExists
-	ErrInvalidScenarioID    = management.ErrInvalidScenarioID
-	ErrScenarioRunning      = management.ErrScenarioRunning
-	ErrNodeTypeExists       = management.ErrNodeTypeExists
-	ErrNodeTypeNotFound     = management.ErrNodeTypeNotFound
-	ErrNodeTypeStale        = management.ErrNodeTypeStale
-	ErrVMImageExists        = management.ErrVMImageExists
-	ErrVMImageNotFound      = management.ErrVMImageNotFound
-	ErrVMImageHeaderTooLong = management.ErrVMImageHeaderTooLong
-	ErrScenarioFileNotFound = management.ErrScenarioFileNotFound
-	ErrScenarioFileNotEmpty = management.ErrScenarioFileNotEmpty
-	ErrScenarioFileNotText  = management.ErrScenarioFileNotText
-	ErrScenarioFileExists   = management.ErrScenarioFileExists
-	ErrScenarioFileUnsafe   = management.ErrScenarioFileUnsafe
-	ErrTemplateNotFound     = management.ErrTemplateNotFound
-	ErrChapterNotFound      = management.ErrChapterNotFound
-	ErrNotInTrash           = management.ErrNotInTrash
-	ErrUploadNotFound       = management.ErrUploadNotFound
-	ErrUploadOffset         = management.ErrUploadOffset
-	ErrNodeNotInScenario    = management.ErrNodeNotInScenario
-	ErrNodeSignals          = management.ErrNodeSignals
-)
-
-// UploadKind aliases management.UploadKind.
-type UploadKind = management.UploadKind
-
-// Upload kinds re-exported from management subpackage.
-const (
-	UploadKindScenarioImport = management.UploadKindScenarioImport
-	UploadKindVMImage        = management.UploadKindVMImage
-)
-
 // FileEntry aliases storage.FileEntry.
 type FileEntry = storage.FileEntry
 
@@ -106,9 +47,6 @@ type TutorialImage = tutorial.Image
 // NodeSignal aliases nodesignals.Signal.
 type NodeSignal = nodesignals.Signal
 
-// NodeSignals aliases management.NodeSignals.
-type NodeSignals = management.NodeSignals
-
 // SignalDirection aliases nodesignals.Direction.
 type SignalDirection = nodesignals.Direction
 
@@ -117,30 +55,6 @@ const (
 	SignalDirectionInput  = nodesignals.DirectionInput
 	SignalDirectionOutput = nodesignals.DirectionOutput
 	SignalDirectionMemory = nodesignals.DirectionMemory
-)
-
-// Management aliases management.Management.
-type Management = management.Management
-
-// VMImage aliases management.VMImage.
-type VMImage = management.VMImage
-
-// VMImageListing aliases management.VMImageListing.
-type VMImageListing = management.VMImageListing
-
-// VMImageInspection aliases management.VMImageInspection.
-type VMImageInspection = management.VMImageInspection
-
-// VMImageUser aliases management.VMImageUser.
-type VMImageUser = management.VMImageUser
-
-// VMImageUserKind aliases management.VMImageUserKind.
-type VMImageUserKind = management.VMImageUserKind
-
-// VM image user kinds re-exported from management subpackage.
-const (
-	VMImageUserNodeType = management.VMImageUserNodeType
-	VMImageUserScenario = management.VMImageUserScenario
 )
 
 // VMImageInfo aliases vmimage.Info: what a vm image's first bytes say.
