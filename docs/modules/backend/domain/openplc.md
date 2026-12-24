@@ -85,7 +85,7 @@ flowchart TD
 | The memory area has no bytes. | `%MB0` |
 | A bit address carries a bit from 0 to 7, and no other size carries one. | `%IX0`, `%IX0.8`, `%IW0.1` |
 
-The guest side applies the same grammar and the same rules on types, memory bytes and bits in `runners/node-runner/src/runner/openplc.py` (`parse_address`), and the frontend in `frontend/src/domain/openplc.ts`. `domain/scenario` also uses the returned area to refuse a field-bus input mapped to an output, which the program overwrites every scan.
+The guest side applies the same grammar and the same rules on types, memory bytes and bits in `runners/node-runner/src/runner/openplc.py` (`parse_address`). `domain/scenario` also uses the returned area to refuse a field-bus input mapped to an output, which the program overwrites every scan.
 
 ## Boundaries
 

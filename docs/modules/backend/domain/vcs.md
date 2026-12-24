@@ -79,7 +79,7 @@ classDiagram
 | `Freshness`, `RelationKind` | How far a scenario's remote state can be trusted, and how a local head relates to a target (same, ahead, behind, diverged). |
 | `Provenance` | The sources one deploy ran: the tree id of the snapshot's `src/`, the branch head, and whether the two agree. |
 
-`RootScenarioPath` (`.`) names a scenario whose `src/` sits at the repository root; `SrcPrefix` and `InScenario` resolve paths against it. `BaseRemote` and `PublicationRemote` are the two remote-tracking namespaces, and `RemoteRefName` builds a name inside them.
+`RootScenarioPath` (`.`) names a scenario whose `src/` sits at the repository root; `SrcPrefix` resolves its `src/` against it. `BaseRemote` and `PublicationRemote` are the two remote-tracking namespaces, and `RemoteRefName` builds a name inside them.
 
 ## Data flows
 

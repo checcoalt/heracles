@@ -82,7 +82,7 @@ A line that continues the one above it (a list of findings, a remedy) has no tag
 
 ```text
   [WARN] Emoji found at:
-         docs/example.md:12
+         docs/install.md:12
 ```
 
 ## Step marker

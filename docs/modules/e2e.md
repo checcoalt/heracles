@@ -103,7 +103,7 @@ Every other key keeps its shipped value, so the suite runs the real defaults: im
 
 ### A test
 
-Every node of a test comes from a library node type, as the backend requires: plain nodes are `linux` endpoints on `alpine:3.20`, the tank is a `plant`, the router a `router`, and the vm node a custom type the test creates. Most tests follow one shape: `createScenario` (which registers `teardownScenario`), `putTopology`, `deploy`, then stimulate and observe through the wire (Status, Logs, SignalDiagnostics, the shell, a run's captures), and assert on what comes back. Waits poll with a deadline (`waitFor`, `firstSample`, `waitSignal`); the one fixed wait is the capture window of `TestModbusStacksStartAtTheStart`, a span measured from the recorded start instant. `teardownScenario` destroys and deletes the scenario best effort; the server's own stop is the backstop.
+Every node of a test comes from a library node type, as the backend requires: plain nodes are `linux` endpoints on `alpine:3.20`, the tank is a `plant`, the router a `router`, and the vm node a custom type the test creates. Most tests follow one shape: `createScenario` (which registers `teardownScenario`), `putTopology`, `deploy`, then stimulate and observe through the wire (Status, Logs, SignalDiagnostics, the shell, a run's captures), and assert on what comes back. Waits poll with a deadline (`waitFor`, `firstLevel`, `waitSignal`); the one fixed wait is the capture window of `TestModbusStacksStartAtTheStart`, a span measured from the recorded start instant. `teardownScenario` destroys and deletes the scenario best effort; the server's own stop is the backstop.
 
 ## What the suite covers
 

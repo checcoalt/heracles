@@ -1,7 +1,6 @@
 # CANopen over a scenario CAN bus: a slave publishes this node's mapped
 # signals over SDO, a master polls them. See
-# runners/node-runner/src/runner/protocols/canopen_stack.py for the implementation and
-# docs/issues/can-canopen-fieldbus-plan.md for the wider design.
+# runners/node-runner/src/runner/protocols/canopen_stack.py for the implementation.
 #
 # A master may also poll several remote node ids from one binding by
 # prefixing an address with an explicit target (`sdo:<node_id>:<index>`,

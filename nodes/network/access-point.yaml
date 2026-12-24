@@ -3,8 +3,8 @@
 # station node's own radio.
 #
 # runtime: image on a debian:12.15-slim base -- the AP's radio is entirely
-# host-side (backend/adapters/dot11 runs hostapd against the node's netns;
-# see docs/interface.md), so the container itself needs no
+# host-side (backend/adapters/dot11 runs hostapd against the node's netns),
+# so the container itself needs no
 # special tooling, only enough to be a useful place to shell into (traffic
 # capture, routing). To bridge the AP's wireless clients onto a wired
 # segment, set the radio's `bridge` to the name formed by the node's own

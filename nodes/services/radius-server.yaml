@@ -1,5 +1,4 @@
-# FreeRADIUS AAA server: the backend for WPA2/3-Enterprise (802.1X) radios --
-# see docs/issues/radius-enterprise.md.
+# FreeRADIUS AAA server: the backend for WPA2/3-Enterprise (802.1X) radios.
 #
 # runtime: image, plain Debian FreeRADIUS -- no framework runtime support is
 # needed: the framework only deploys and wires the container, exactly like
@@ -8,7 +7,7 @@
 # node) is a separate, existing concept, and this node is only the AAA
 # backend it talks to over the wire -- kept as its own node, not stratified
 # onto router.yaml, so compromising routing and compromising RADIUS remain
-# distinct attacker capabilities (see radius-enterprise.md §3).
+# distinct attacker capabilities.
 #
 # Certificates are bootstrapped at container start via FreeRADIUS's own
 # `certs/bootstrap` script (demo CA + server cert, the same one the upstream

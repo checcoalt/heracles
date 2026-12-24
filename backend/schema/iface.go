@@ -52,7 +52,7 @@ func (n Node) EffectiveMAC(i Interface) string {
 // DerivedMAC is the deterministic, locally administered unicast MAC of
 // (node, iface): 02, the low three bytes of FNV-1a 32 over the UTF-16 code
 // units of "node\x00iface", and the low two of the same hash over that seed
-// followed by 0xff. The editor (frontend/src/domain/mac.ts) derives the same.
+// followed by 0xff.
 func DerivedMAC(node, iface string) string {
 	seed := node + "\x00" + iface
 	var h [8]byte

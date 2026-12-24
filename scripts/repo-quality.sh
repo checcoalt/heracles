@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Repo-wide quality gate: no emoji, secret scanning (gitleaks), the local denylist
-# of lab data that must never be published, shell scripts (shellcheck), and the
-# documentation check (every page in the manifest, every link and anchor resolving).
+# of lab data that must never be published, shell scripts (shellcheck), the paths
+# cited in comments and pages, and the documentation check (every page in the manifest, every link and anchor resolving).
 #
 # Usage:
 #   bash scripts/repo-quality.sh [--fast]
@@ -86,6 +86,12 @@ else
     _run_quiet shellcheck -x "${scripts[@]}" || rc=$?
     _record "Shell scripts (shellcheck)" "$rc" "${#scripts[@]} scripts"
 fi
+
+# Paths cited in comments and pages.
+_log_check "Cited paths"
+rc=0
+_run_quiet python3 scripts/check-cited-paths.py || rc=$?
+_record "Cited paths" "$rc" "every one exists"
 
 # Documentation: the renderer's own check fails on a page missing from docs/docs.json, a
 # broken link or anchor, a missing image and markdown the renderer does not support.

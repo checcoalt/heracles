@@ -10,7 +10,22 @@ fails the gate that needs it.
 | `scripts/python-quality.sh` | formatting, lint and SAST, types, dead code, vulnerabilities, import contracts, tests, coverage |
 | `scripts/typescript-quality.sh` | formatting, lint, types, dead code, import rules, styles, design tokens, duplication, vulnerabilities, tests, coverage |
 | `scripts/proto-quality.sh` | `buf lint`, `buf format`, generated-code drift, breaking changes |
-| `scripts/repo-quality.sh` | no emoji, secrets in history, local denylist, shell scripts, documentation site |
+| `scripts/repo-quality.sh` | no emoji, secrets in history, local denylist, shell scripts, cited paths, documentation site |
+
+## Test tiers
+
+The module pages name the tier of each group of tests:
+
+| Tier | Subject | What it covers |
+| :--- | :--- | :--- |
+| T1 | One function or type | every branch: the happy path, boundaries, errors, inputs that change nothing |
+| T2 | One module with real collaborators | the composition and the behavior at the module's boundary: files, sockets, a fake daemon |
+| T3 | The wire | the API or a protocol from the client's side: round trips, codes, streams |
+| T4 | The host | Docker, network namespaces and a deployed scenario: deploy, stimulate, observe, tear down |
+
+A higher tier does not stand in for a missing lower one. The gate runs T1 to T3. T4 needs a daemon and
+privileges, so it sits behind the `integration` build tag, and behind `e2e` in the [end-to-end suite](modules/e2e.md),
+and always tears down what it made.
 
 ## Go
 
@@ -122,6 +137,8 @@ instead:
   never committed. The gate searches the files and the history for these values, and reports matches by
   location and commit only, never by value. When the file is absent or empty, the check is skipped.
 - **Shell scripts.** `shellcheck` analyzes every script.
+- **Cited paths.** `scripts/check-cited-paths.py` fails on a comment, a page or a script that names a repository
+  file which does not exist, so an instruction never sends its reader nowhere.
 - **Documentation.** `npm run docs:check` in `frontend/`, the documentation renderer's own check, fails
   on a page missing from the manifest `docs/docs.json`, a link to a missing page, heading or repository
   file, a missing image, and markdown the renderer does not support. The same renderer serves the

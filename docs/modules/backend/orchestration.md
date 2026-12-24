@@ -65,10 +65,10 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Control` | The interface `api` drives: lifecycle, node operations, observation, Docker resources, configuration. |
-| `Orchestrator` | Implements `Control`. Owns the registry, the open observer runs, the host-wide claims (wireless stack, hardware ports, hardware-in-the-loop devices) and, when the model proxy is enabled, the actor identity registry and the live model-exchange hub. |
+| `Orchestrator` | Implements `Control`. Owns the registry, the open observer runs, the host-wide claims (wireless stack, hardware ports, hardware-in-the-loop devices) and, when the model proxy is enabled, the actor identity registry. |
 | `Adapters` | The host ports the composition root injects; a nil port disables what needs it. |
 | `SourceProvenance` | Identifies the sources a deploy snapshotted (tree, commit, clean). The version-control service installs it with `UseSourceProvenance`; without it, runs record no provenance. |
-| `ConfigView`, `ResolvedConfig` | The saved configuration (what `PutConfig` wrote) next to the running one (fixed at boot), each with its framework images' build arguments resolved against their Dockerfiles (`FrameworkBuildArgs`). `PutConfig` refuses a new override naming no `ARG` of a readable Dockerfile. |
+| `ConfigView`, `FrameworkBuildArgs` | The saved configuration (what `PutConfig` wrote) next to the running one (fixed at boot), and the build arguments of each framework image, resolved against their Dockerfiles. `PutConfig` refuses a new override naming no `ARG` of a readable Dockerfile. |
 | `ObservedRun`, `ObservedRunRef` | An observer run as listed, with whether a running scenario still writes it; and the scenario and run id that name one. |
 | `DockerInventory`, `PruneResult`, `Check` | The host's Docker resources and a prune's outcome, as the deployment domain reports them, and one readiness check of `Health`. |
 

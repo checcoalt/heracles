@@ -16,8 +16,7 @@ linters:
     - unparam
   settings:
     depguard:
-      # The backend's layers are crossed top-down only (docs/architecture.md).
-      # Add the rule of each layer when the layer is published.
+      # The backend's layers are crossed top-down only (AGENTS.md).
       rules:
         logging-is-a-leaf:
           files:

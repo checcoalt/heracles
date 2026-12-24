@@ -109,7 +109,7 @@ flowchart TD
     F --> G["02 + 3 bytes of FNV-1a over node NUL iface + 2 bytes of FNV-1a over the same seed and 0xff"]
 ```
 
-The hash walks the names as UTF-16 code units, as JavaScript strings do, so the editor (`frontend/src/domain/mac.ts`) shows the MAC the deploy applies. The first byte `02` makes the address locally administered and unicast. Both sides test against the same vectors.
+The hash walks the names as UTF-16 code units. The first byte `02` makes the address locally administered and unicast.
 
 ### Routes through a node's gateway
 

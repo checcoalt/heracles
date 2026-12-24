@@ -6,7 +6,6 @@
 [![License: AGPL v3+](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![arXiv](https://img.shields.io/badge/arXiv-2612.01987-b31b1b.svg)](https://arxiv.org/abs/2612.01987)
 
-<!-- TODO(readme): replace with a capture of the scenario editor. -->
 <p align="center"><img src="docs/images/readme-editor.png" alt="The Heracles scenario editor" width="900"></p>
 
 Heracles builds an OT system on one Linux host, runs it, and records what happens in it. You

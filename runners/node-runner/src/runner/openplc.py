@@ -50,7 +50,7 @@ _ADDRESS = re.compile(r"%([IQM])([XBWDL])(\d+)(?:\.(\d+))?(?::([A-Z]+))?")
 _BITS_PER_BYTE = 8
 
 #: The IEC types each size's slot holds, its default first (mirrors the
-#: backend's domain/scenario/iec.go).
+#: backend's domain/openplc/address.go).
 _TYPES: dict[Size, tuple[str, ...]] = {
     "X": ("BOOL",),
     "B": ("BYTE", "SINT", "USINT"),
