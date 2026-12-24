@@ -19,11 +19,11 @@ import { SAMPLE_SCENARIOS } from '../../features/scenarios/sampleScenarios';
 import type { ScenarioSummary } from '../../features/scenarios/types';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { SourceRevisions } from '../../api/sourceRevisions';
-import { SAMPLE_PROTOCOLS, withConfig } from './config/sampleConfig';
+import { SAMPLE_PROTOCOLS, sampleType } from './config/sampleConfig';
 
 const ETH0 = { name: 'eth0', medium: 'ethernet' } as const;
 
-const TYPES: readonly Omit<LibraryType, 'config' | 'wire'>[] = [
+const TYPES: readonly Omit<LibraryType, 'config' | 'descriptor'>[] = [
   {
     id: 'level-sensor',
     name: 'Level sensor',
@@ -88,7 +88,7 @@ const TYPES: readonly Omit<LibraryType, 'config' | 'wire'>[] = [
 ];
 
 /** A slice of the built-in library plus one type from My nodes, for stories and tests. */
-export const SAMPLE_LIBRARY: readonly LibraryType[] = TYPES.map(withConfig);
+export const SAMPLE_LIBRARY: readonly LibraryType[] = TYPES.map(sampleType);
 
 /** The nodes of the sample scenario per type, as the card's "In this scenario" reads them. */
 export const SAMPLE_USAGE: Readonly<Record<string, readonly string[]>> = {
@@ -139,6 +139,7 @@ export function sampleOpened(session = 'sample'): OpenScenario {
     session,
     revisions: new SourceRevisions(),
     revision: () => Promise.resolve('r1'),
+    saveType: () => Promise.resolve(undefined),
     library: [...SAMPLE_LIBRARY],
     protocols: [...SAMPLE_PROTOCOLS],
     model: SAMPLE_MODEL,

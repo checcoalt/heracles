@@ -18,14 +18,12 @@ signals:
   - id: level
 nodes:
   - name: tank
-    type: fixture_plant
     runtime: plant
     plant:
       script: files/tank.py
       sensors: [level]
       step: 100ms
   - name: probe
-    type: probe
     image: busybox
 `
 

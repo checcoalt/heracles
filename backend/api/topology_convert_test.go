@@ -432,6 +432,7 @@ func baseFullNode(name string) schema.Node {
 		ID:             "id-" + name,
 		Name:           name,
 		Type:           "library_type",
+		Configured:     []string{"env", "cmd"},
 		Runtime:        schema.RuntimeController,
 		Cmd:            []string{"sh", "-c", "true"},
 		Script:         "files/switch.sh",

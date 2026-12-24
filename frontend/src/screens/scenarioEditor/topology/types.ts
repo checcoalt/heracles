@@ -1,5 +1,5 @@
 import type { IconComponent } from '../../../icons';
-import type { Node } from '../../../api/generated/heracles/v1/topology_pb';
+import type { Node, NodeType } from '../../../api/generated/heracles/v1/topology_pb';
 import type { NodeConfig } from '../config/configTypes';
 
 /** The medium an interface carries; its pin and links take the medium's color. */
@@ -92,6 +92,42 @@ export interface TopologyNodeData {
    * save writes `config` onto it, so what the editor does not show is kept.
    */
   wire: Node;
+  /** The scenario's descriptor of its type, which gives what `wire` does not configure. */
+  descriptor?: NodeType;
+}
+
+/** Where a node of a type runs; a bus type places a shared medium (a CAN bus), not a node. */
+export type NodeRuntime = 'container' | 'vm' | 'hardware' | 'bus';
+
+/** An interface a new node of a type starts with. */
+export interface LibraryInterface {
+  name: string;
+  medium: Medium;
+  /** The radio's role, for Wi-Fi. */
+  role?: WifiRole;
+  /** The type's radio settings (SSID, channel, security), which a new node starts with. */
+  radio?: Partial<NodeInterface>;
+}
+
+/** A node type the library offers, built in or from My nodes. */
+export interface LibraryType {
+  id: string;
+  name: string;
+  /** The library category; "custom" for My nodes. */
+  category: string;
+  icon: IconComponent;
+  /** What the type is for, in a sentence or two. */
+  description?: string;
+  /** Shipped with Heracles or made in My nodes; absent reads from the category. */
+  origin?: 'builtin' | 'custom';
+  runtime?: NodeRuntime;
+  /** What the node is made from: its image, its build, or its disk image. */
+  source?: { label: 'Image' | 'Build' | 'Disk image'; value: string };
+  interfaces?: readonly LibraryInterface[];
+  /** The settings a node added from the type starts with. */
+  config: NodeConfig;
+  /** The backend's type, whose node `config` is read from. */
+  descriptor: NodeType;
 }
 
 /**

@@ -3,25 +3,29 @@ package scenario
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"heracles/backend/schema"
 )
 
-// validate turns a decoded descriptor into a Scenario: signals, nodes,
-// links and buses one by one, then the rules spanning several of them, then
+// validate turns a decoded descriptor into a Scenario: node types, signals,
+// nodes over their types, links and buses one by one, then the rules spanning several of them, then
 // the canvas-only layout and annotations.
-func (rs rawScenario) validate() (*schema.Scenario, error) {
+func (rs rawScenario) validate(types Types) (*schema.Scenario, error) {
 	if rs.ID == "" {
 		return nil, errors.New("scenario id is required")
 	}
 	sc := &schema.Scenario{ID: rs.ID, Name: rs.Name, Description: rs.Description, Icon: rs.Icon}
 	var err error
+	if sc.Types, err = types.validate(); err != nil {
+		return nil, err
+	}
 	if sc.Signals, err = validateSignals(rs.Signals); err != nil {
 		return nil, err
 	}
-	if sc.Nodes, err = validateNodes(rs.Nodes); err != nil {
+	if sc.Nodes, err = validateNodes(rs.Nodes, types); err != nil {
 		return nil, err
 	}
 	byName := make(map[string]schema.Node, len(sc.Nodes))
@@ -63,20 +67,24 @@ func validateSignals(raw []rawSignal) ([]schema.Signal, error) {
 	return out, nil
 }
 
-// validateNodes checks each node and refuses its own ui, a duplicate name or
-// id, or a bus runtime, which a node type may carry but a scenario node may not. A
-// node without an id takes its name as id.
-func validateNodes(raw []rawNode) ([]schema.Node, error) {
+// validateNodes checks each node, completed by its type, and refuses a
+// duplicate name or id, or a bus runtime, which a node type may carry but a
+// scenario node may not. A node without an id takes its name as id.
+func validateNodes(raw []placedNode, types Types) ([]schema.Node, error) {
 	var out []schema.Node
 	names := make(map[string]bool, len(raw))
 	ids := make(map[string]bool, len(raw))
 	for i, rn := range raw {
-		if rn.UI != nil {
-			return nil, fmt.Errorf("node %d (%q): ui belongs to its node type, not to the scenario", i, rn.Name)
-		}
-		node, err := rn.validate()
+		whole, err := rn.resolve(types)
 		if err != nil {
 			return nil, fmt.Errorf("node %d (%q): %w", i, rn.Name, err)
+		}
+		node, err := whole.validate()
+		if err != nil {
+			return nil, fmt.Errorf("node %d (%q): %w", i, rn.Name, err)
+		}
+		if node.Type != "" {
+			node.Configured = slices.Sorted(slices.Values(rn.configured))
 		}
 		if node.Runtime == schema.RuntimeBus {
 			return nil, fmt.Errorf("node %d (%q): runtime %q is a shared medium, not a node; declare it under the scenario's `buses:` block instead", i, rn.Name, node.Runtime)

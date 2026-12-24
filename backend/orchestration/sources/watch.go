@@ -214,7 +214,7 @@ func partsOf(changes []string) Part {
 // partOf maps one Changes entry to its area.
 func partOf(change string) Part {
 	switch {
-	case change == descriptorPath:
+	case change == descriptorPath, change == typesPath, strings.HasPrefix(change, typesPath+"/"):
 		return PartDescriptor
 	case change == filesDir || strings.HasPrefix(change, filesDir+"/"):
 		return PartFiles

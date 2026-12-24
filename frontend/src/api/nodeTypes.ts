@@ -4,7 +4,7 @@ import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType, ImageSpec, NodeTypeLibrary, VmSpec } from '../features/nodeTypes/types';
 import { managementClient } from './client';
 import { call } from './errors';
-import type { NodeType } from './generated/heracles/v1/management_pb';
+import type { NodeType } from './generated/heracles/v1/topology_pb';
 import {
   Capability,
   ContainerSecuritySchema,

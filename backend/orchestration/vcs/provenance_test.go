@@ -49,7 +49,7 @@ func treeOf(t *testing.T, files map[string]string) string {
 
 func TestSnapshotProvenanceOfAnUnlinkedScenario(t *testing.T) {
 	f := newFixture(t)
-	yaml := "id: local\nnodes:\n  - {name: a, type: box, image: box:1}\n"
+	yaml := "id: local\nnodes:\n  - {name: a, image: box:1}\n"
 	writeFile(t, f.src("local", "scenario.yaml"), yaml)
 	p, err := f.provenance(context.Background(), "local")
 	if err != nil {

@@ -8,11 +8,13 @@ type Scenario struct {
 	Name        string
 	Description string
 	Icon        string
-	Signals     []Signal
-	Nodes       []Node
-	Links       []Link
-	Buses       []Bus
-	Layout      map[string]NodeLayout
+	// Types are the node types its nodes name, sorted by id.
+	Types   []NodeType
+	Signals []Signal
+	Nodes   []Node
+	Links   []Link
+	Buses   []Bus
+	Layout  map[string]NodeLayout
 	// BusLayout maps a bus's name to its canvas-only screen position.
 	BusLayout   map[string]BusLayout
 	Annotations []Annotation
@@ -21,6 +23,9 @@ type Scenario struct {
 // Topology is the editable part of a scenario: everything but its identity
 // and metadata.
 type Topology struct {
+	// Types are the descriptors of the node types the nodes name. Their
+	// values are public, so no secret is taken out of them.
+	Types   []NodeType `secret:"-"`
 	Signals []Signal
 	Nodes   []Node
 	Links   []Link
@@ -38,7 +43,7 @@ func (sc *Scenario) HasActor() bool {
 
 // Topology returns sc's editable part.
 func (sc *Scenario) Topology() Topology {
-	return Topology{Signals: sc.Signals, Nodes: sc.Nodes, Links: sc.Links, Buses: sc.Buses, Layout: sc.Layout, BusLayout: sc.BusLayout, Annotations: sc.Annotations}
+	return Topology{Types: sc.Types, Signals: sc.Signals, Nodes: sc.Nodes, Links: sc.Links, Buses: sc.Buses, Layout: sc.Layout, BusLayout: sc.BusLayout, Annotations: sc.Annotations}
 }
 
 // Signal is a validated analog signal definition: its scenario-unique id.

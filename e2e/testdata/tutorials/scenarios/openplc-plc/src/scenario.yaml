@@ -6,23 +6,21 @@ signals:
     - id: level
     - id: inflow
 nodes:
-    - name: tank
+    - id: tank
+      name: tank
       type: plant
-      runtime: plant
-      category: field
       plant:
         script: files/tank.py
         step: 100ms
-    - name: plc
+    - id: plc
+      name: plc
       type: openplc
-      runtime: openplc
-      category: control
       openplc:
         program: files/level_control.zip
 layout:
-    tank:
-        x: 400
-        "y": 240
     plc:
         x: 720
+        "y": 240
+    tank:
+        x: 400
         "y": 240

@@ -17,8 +17,9 @@ export interface TopologyCanvasProps {
   /** While deployed: open the node's log or shell tab. */
   onLogs?: (name: string) => void;
   onShell?: (name: string) => void;
-  /** Save the node's configuration as a type of My nodes. */
+  /** Saves the node's type to My nodes, offered on the `foreign` nodes: those whose type the library lacks. */
   onSaveToMyNodes?: (name: string) => void;
+  foreign?: ReadonlySet<string>;
   /** "Add node here": open the library to place a node at this world point. */
   onAddNodeAt?: (at: readonly [number, number]) => void;
   /** While deployed, on a VM node: take or restore a snapshot. */

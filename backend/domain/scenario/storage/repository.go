@@ -212,18 +212,28 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
-	return writeSealed(dir, out, secrets)
+	// The descriptor never names a type the source does not hold.
+	types, err := d.TypeFiles()
+	if err != nil {
+		return err
+	}
+	if err := addTypes(dir, types); err != nil {
+		return err
+	}
+	if err := writeSealed(dir, out, secrets); err != nil {
+		return err
+	}
+	return dropTypes(dir, types)
 }
 
 // readDescriptor decodes the descriptor of the scenario rooted at dir; id
 // names it in errors.
 func readDescriptor(dir, id string) (*scenario.Descriptor, error) {
-	// #nosec G304 -- dir is a validated scenario directory or a staging dir.
-	data, err := os.ReadFile(filepath.Join(dir, descriptorRel))
+	src, err := readSource(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read scenario %q: %w", id, err)
 	}
-	return scenario.DecodeDescriptor(data)
+	return scenario.DecodeDescriptor(src.data, src.types)
 }
 
 // SaveMetadata validates and writes scenario id's description and icon,
@@ -252,7 +262,7 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	if out, err = seal(id, out, store, keys); err != nil {
+	if out, err = seal(id, source{data: out, types: d.Types()}, store, keys); err != nil {
 		return fmt.Errorf("metadata for scenario %q is invalid: %w", id, err)
 	}
 	return writeSealed(dir, out, store)
@@ -358,7 +368,7 @@ func (r *Repository) Load(ctx context.Context, id string) (*schema.Scenario, err
 // loadWithSecrets loads the source under root/src with the secrets the
 // scenario rooted at dir stores.
 func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, error) {
-	data, err := readSource(root)
+	src, err := readSource(root)
 	if err != nil {
 		return nil, fmt.Errorf("read scenario %q: %w", id, err)
 	}
@@ -366,7 +376,7 @@ func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, er
 	if err != nil {
 		return nil, err
 	}
-	return loadRevealed(id, data, store)
+	return loadRevealed(id, src, store)
 }
 
 // LoadScenarioDir loads and validates the scenario rooted at dir outside

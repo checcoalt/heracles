@@ -490,10 +490,10 @@ func TestVMLibraryOverAFile(t *testing.T) {
 	}
 }
 
-// vmType is a vm node type body booting disk, with usb as its USB image
+// vmType is a vm node type body booting win.qcow2, with usb as its USB image
 // when set and label as its ui label.
-func vmType(disk, usb, label string) string {
-	body := "runtime: vm\nvm:\n  disk: " + disk + "\n  cpu: 1\n  memory_mib: 128\n  firmware: bios\n"
+func vmType(usb, label string) string {
+	body := "runtime: vm\nvm:\n  disk: win.qcow2\n  cpu: 1\n  memory_mib: 128\n  firmware: bios\n"
 	if usb != "" {
 		body += "  usb_image: " + usb + "\n"
 	}
@@ -519,16 +519,23 @@ func TestListVMImagesUsedBy(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(shared, "it"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(shared, "it", "win_vm.yaml"), vmType("win.qcow2", "stick.img", "Windows"))
-	writeFile(t, filepath.Join(custom, "my_vm.yaml"), vmType("win.qcow2", "", "Mine"))
+	writeFile(t, filepath.Join(shared, "it", "win_vm.yaml"), vmType("stick.img", "Windows"))
+	writeFile(t, filepath.Join(custom, "my_vm.yaml"), vmType("", "Mine"))
 	for _, image := range []string{"win.qcow2", "stick.img", "other.qcow2", "unused.qcow2"} {
 		writeFile(t, filepath.Join(vmDir, image), "x")
 	}
-	// plant holds two nodes placed from the type; lab's node was changed and
-	// names a file of its own; broken does not load.
-	const win = "type: win_vm, runtime: vm, vm: {disk: win.qcow2, usb_image: stick.img, cpu: 1, memory_mib: 128, firmware: bios}"
+	// plant holds two nodes with the type's disk; lab's node configures its
+	// own; broken does not load.
+	for id, body := range map[string]string{"plant": vmType("stick.img", "Windows"), "lab": vmType("", "Mine")} {
+		dir := filepath.Join(scenarios, id, "src", "nodes")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, "win_vm.yaml"), body)
+	}
+	const win = "type: win_vm"
 	writeVMScenario(t, scenarios, "plant", "Plant", "  - {name: a, "+win+"}\n  - {name: b, "+win+"}\n")
-	writeVMScenario(t, scenarios, "lab", "", "  - {name: a, type: my_vm, runtime: vm, vm: {disk: other.qcow2, usb_image: files/own.img, cpu: 1, memory_mib: 128, firmware: bios}}\n")
+	writeVMScenario(t, scenarios, "lab", "", "  - {name: a, type: win_vm, vm: {disk: other.qcow2, usb_image: files/own.img, cpu: 1, memory_mib: 128, firmware: bios}}\n")
 	writeVMScenario(t, scenarios, "broken", "", "  - {name: a, type: absent}\n")
 
 	cfg := testMgmtConfig(scenarios, shared, custom)

@@ -1,8 +1,13 @@
 import { create } from '@bufbuild/protobuf';
 import { ProtocolTypeSchema, type ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
-import { NodeSchema, Runtime, type Node } from '../../../api/generated/heracles/v1/topology_pb';
+import {
+  NodeSchema,
+  Runtime,
+  type Node,
+  NodeTypeSchema,
+} from '../../../api/generated/heracles/v1/topology_pb';
 import { newDraft } from '../../../features/nodeTypes/nodeTypeForm';
-import type { NodeRuntime } from '../types';
+import type { LibraryType, NodeRuntime } from '../types';
 import type { NodeConfig, RunnerKind } from './configTypes';
 import { EMPTY_NETWORK } from './nodeConfig';
 
@@ -147,10 +152,16 @@ export function sampleConfig(sample: Sample): NodeConfig {
   };
 }
 
-/** A sample node or library type with its configuration, over a backend node that has only its kind. */
+/** A sample node with its configuration, over a backend node that has only its kind. */
 export function withConfig<T extends Sample>(sample: T): T & { config: NodeConfig; wire: Node } {
   const runtime =
     sample.runtime === 'vm' ? Runtime.VM : sample.runtime === 'hardware' ? Runtime.HARDWARE : Runtime.IMAGE;
   const wire = create(NodeSchema, { runtime, category: sample.category ?? '' });
   return { ...sample, config: sampleConfig(sample), wire };
+}
+
+/** A sample library type with its configuration, over a backend type that has only its kind. */
+export function sampleType(type: Omit<LibraryType, 'config' | 'descriptor'>): LibraryType {
+  const { config, wire } = withConfig(type);
+  return { ...type, config, descriptor: create(NodeTypeSchema, { id: type.id, node: wire }) };
 }

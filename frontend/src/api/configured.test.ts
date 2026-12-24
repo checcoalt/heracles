@@ -1,0 +1,113 @@
+import { clone, create } from '@bufbuild/protobuf';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_ICON } from '../icons/namedIcon';
+import { nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
+import { configuredFields, withDefault } from './configured';
+import {
+  NodeSchema,
+  NodeTypeSchema,
+  Runtime,
+  TopologySchema,
+  type Node,
+} from './generated/heracles/v1/topology_pb';
+import { libraryFromWire, modelFromWire, modelToWire } from './topology';
+import { mergeTopology } from './topologyMerge';
+
+const icon = () => DEFAULT_ICON;
+const LINUX = create(NodeTypeSchema, {
+  id: 'linux',
+  category: 'endpoints',
+  node: {
+    runtime: Runtime.IMAGE,
+    category: 'endpoints',
+    ui: { label: 'Linux', icon: 'Terminal' },
+    image: { source: { case: 'ref', value: 'debian:12' } },
+    env: ['LOG=info'],
+    url: 'http://localhost:3000',
+  },
+});
+
+/** A node of LINUX with its defaults but for `own`, which it configures. */
+function node(own: Partial<Node> = {}, configured: string[] = []): Node {
+  return create(NodeSchema, {
+    ...clone(NodeSchema, LINUX.node ?? create(NodeSchema)),
+    id: 'a',
+    name: 'a',
+    type: 'linux',
+    ...own,
+    configured,
+  });
+}
+const topology = (n: Node) => create(TopologySchema, { revision: 'r1', types: [LINUX], nodes: [n] });
+
+describe('configuredFields', () => {
+  it('names what the node set and what changed, an emptied field included', () => {
+    expect(configuredFields(node(), node())).toEqual([]);
+    expect(configuredFields(node(), node({ env: [] }))).toEqual(['env']);
+    // Set back to the default by hand, a field stays the node's own.
+    expect(configuredFields(node({ env: ['X=1'] }, ['env']), node())).toEqual(['env']);
+  });
+});
+
+describe('withDefault', () => {
+  it('gives one field back to the type and leaves the others', () => {
+    const back = withDefault(node({ env: [], url: '' }, ['env', 'url']), LINUX, 'env');
+    expect(back).toMatchObject({ env: ['LOG=info'], url: '', configured: ['url'] });
+  });
+});
+
+describe('a canvas over the scenario types', () => {
+  it('sends a placed node with its type, configuring only what was edited', () => {
+    const [type] = libraryFromWire([LINUX], icon);
+    if (!type) throw new Error('no type');
+    const empty = create(TopologySchema);
+    const placed = nodeFromType(type, 'box', [0, 0]);
+    const asPlaced = modelToWire({ ...modelFromWire(empty, icon), nodes: [placed] }, empty);
+    expect(asPlaced.types.map((t) => t.id)).toEqual(['linux']);
+    expect(asPlaced.nodes[0]?.configured).toEqual([]);
+    const draft = { ...placed.node.config.draft, image: { ...placed.node.config.draft.image, env: [] } };
+    const edited = { ...placed, node: { ...placed.node, config: { ...placed.node.config, draft } } };
+    const saved = modelToWire({ ...modelFromWire(empty, icon), nodes: [edited] }, empty);
+    expect(saved.nodes[0]).toMatchObject({ env: [], configured: ['env'] });
+  });
+
+  it('shows a node of a type the library lacks as its own descriptor does', () => {
+    const shown = modelFromWire(topology(node()), icon).nodes[0]?.node;
+    expect(shown).toMatchObject({ type: 'Linux', category: 'endpoints', typeId: 'linux' });
+    expect(shown?.descriptor?.id).toBe('linux');
+  });
+});
+
+describe('mergeTopology of configured fields', () => {
+  const merged = (base: Node, mine: Node, theirs: Node) =>
+    mergeTopology(topology(base), topology(mine), topology(theirs)).nodes[0];
+
+  it('keeps the fields each side configured', () => {
+    expect(merged(node(), node({ env: ['A=1'] }, ['env']), node({ url: '' }, ['url']))).toMatchObject({
+      env: ['A=1'],
+      url: '',
+      configured: ['env', 'url'],
+    });
+  });
+
+  it('takes a field and its mark from one side when one resets what the other edits', () => {
+    const base = node({ env: ['A=1'] }, ['env']);
+    const edit = node({ env: ['A=2'] }, ['env']);
+    expect(merged(base, edit, node())).toMatchObject({ env: ['A=2'], configured: ['env'] });
+    expect(merged(base, node(), edit)).toMatchObject({ env: ['LOG=info'], configured: [] });
+  });
+
+  it('keeps the types of both sides, theirs of the same id', () => {
+    const own = create(NodeTypeSchema, { id: 'mine' });
+    const theirs = create(NodeTypeSchema, { id: 'linux', category: 'theirs' });
+    const out = mergeTopology(
+      create(TopologySchema),
+      create(TopologySchema, { types: [LINUX, own] }),
+      create(TopologySchema, { types: [theirs] }),
+    );
+    expect(out.types.map((t) => [t.id, t.category])).toEqual([
+      ['linux', 'theirs'],
+      ['mine', ''],
+    ]);
+  });
+});

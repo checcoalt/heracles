@@ -647,10 +647,11 @@ class NodeUI(_message.Message):
     def __init__(self, icon: _Optional[str] = ..., label: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
 
 class Node(_message.Message):
-    __slots__ = ("name", "runtime", "type", "image", "cmd", "env", "plant", "controller", "vm", "protocols", "ui", "category", "script", "binds", "published_ports", "openplc", "resources", "url", "hardware", "network_device", "security", "egress", "resolver", "proxy", "dns", "actor", "seed_files", "model_providers", "interfaces", "gateway", "id")
+    __slots__ = ("name", "runtime", "type", "configured", "image", "cmd", "env", "plant", "controller", "vm", "protocols", "ui", "category", "script", "binds", "published_ports", "openplc", "resources", "url", "hardware", "network_device", "security", "egress", "resolver", "proxy", "dns", "actor", "seed_files", "model_providers", "interfaces", "gateway", "id")
     NAME_FIELD_NUMBER: _ClassVar[int]
     RUNTIME_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
+    CONFIGURED_FIELD_NUMBER: _ClassVar[int]
     IMAGE_FIELD_NUMBER: _ClassVar[int]
     CMD_FIELD_NUMBER: _ClassVar[int]
     ENV_FIELD_NUMBER: _ClassVar[int]
@@ -682,6 +683,7 @@ class Node(_message.Message):
     name: str
     runtime: Runtime
     type: str
+    configured: _containers.RepeatedScalarFieldContainer[str]
     image: ImageSource
     cmd: _containers.RepeatedScalarFieldContainer[str]
     env: _containers.RepeatedScalarFieldContainer[str]
@@ -710,7 +712,7 @@ class Node(_message.Message):
     interfaces: _containers.RepeatedCompositeFieldContainer[Interface]
     gateway: str
     id: str
-    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[_Union[Runtime, str]] = ..., type: _Optional[str] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., script: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., url: _Optional[str] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., seed_files: _Optional[_Iterable[_Union[SeedFile, _Mapping]]] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[_Union[Runtime, str]] = ..., type: _Optional[str] = ..., configured: _Optional[_Iterable[str]] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., script: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., url: _Optional[str] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., seed_files: _Optional[_Iterable[_Union[SeedFile, _Mapping]]] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
 
 class SeedFile(_message.Message):
     __slots__ = ("src", "dst")
@@ -1240,8 +1242,20 @@ class Bus(_message.Message):
     can: CanBus
     def __init__(self, name: _Optional[str] = ..., kind: _Optional[_Union[BusKind, str]] = ..., members: _Optional[_Iterable[str]] = ..., can: _Optional[_Union[CanBus, _Mapping]] = ...) -> None: ...
 
+class NodeType(_message.Message):
+    __slots__ = ("id", "category", "node", "revision")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    CATEGORY_FIELD_NUMBER: _ClassVar[int]
+    NODE_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    category: str
+    node: Node
+    revision: str
+    def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[Node, _Mapping]] = ..., revision: _Optional[str] = ...) -> None: ...
+
 class Topology(_message.Message):
-    __slots__ = ("nodes", "links", "signals", "layout", "buses", "bus_layout", "annotations", "revision")
+    __slots__ = ("types", "nodes", "links", "signals", "layout", "buses", "bus_layout", "annotations", "revision")
     class LayoutEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -1256,6 +1270,7 @@ class Topology(_message.Message):
         key: str
         value: BusLayout
         def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[BusLayout, _Mapping]] = ...) -> None: ...
+    TYPES_FIELD_NUMBER: _ClassVar[int]
     NODES_FIELD_NUMBER: _ClassVar[int]
     LINKS_FIELD_NUMBER: _ClassVar[int]
     SIGNALS_FIELD_NUMBER: _ClassVar[int]
@@ -1264,6 +1279,7 @@ class Topology(_message.Message):
     BUS_LAYOUT_FIELD_NUMBER: _ClassVar[int]
     ANNOTATIONS_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
+    types: _containers.RepeatedCompositeFieldContainer[NodeType]
     nodes: _containers.RepeatedCompositeFieldContainer[Node]
     links: _containers.RepeatedCompositeFieldContainer[Link]
     signals: _containers.RepeatedCompositeFieldContainer[Signal]
@@ -1272,4 +1288,4 @@ class Topology(_message.Message):
     bus_layout: _containers.MessageMap[str, BusLayout]
     annotations: _containers.RepeatedCompositeFieldContainer[Annotation]
     revision: str
-    def __init__(self, nodes: _Optional[_Iterable[_Union[Node, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[Link, _Mapping]]] = ..., signals: _Optional[_Iterable[_Union[Signal, _Mapping]]] = ..., layout: _Optional[_Mapping[str, NodeLayout]] = ..., buses: _Optional[_Iterable[_Union[Bus, _Mapping]]] = ..., bus_layout: _Optional[_Mapping[str, BusLayout]] = ..., annotations: _Optional[_Iterable[_Union[Annotation, _Mapping]]] = ..., revision: _Optional[str] = ...) -> None: ...
+    def __init__(self, types: _Optional[_Iterable[_Union[NodeType, _Mapping]]] = ..., nodes: _Optional[_Iterable[_Union[Node, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[Link, _Mapping]]] = ..., signals: _Optional[_Iterable[_Union[Signal, _Mapping]]] = ..., layout: _Optional[_Mapping[str, NodeLayout]] = ..., buses: _Optional[_Iterable[_Union[Bus, _Mapping]]] = ..., bus_layout: _Optional[_Mapping[str, BusLayout]] = ..., annotations: _Optional[_Iterable[_Union[Annotation, _Mapping]]] = ..., revision: _Optional[str] = ...) -> None: ...

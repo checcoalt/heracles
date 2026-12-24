@@ -125,12 +125,9 @@ func TestDraftNotDeployReadyIsSaved(t *testing.T) {
 // reference with only its overrides, alongside layout and annotations.
 func TestPutTopologyPreservesTypeReferences(t *testing.T) {
 	scenarios := t.TempDir()
-	shared := t.TempDir()
-	if err := os.WriteFile(filepath.Join(shared, "box.yaml"), []byte("runtime: image\nimage: {ref: shared:latest}\ncmd: [sleep, infinity]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeType(t, scenarios, "box", "image: {ref: shared:latest}\ncmd: [sleep, infinity]\n")
 	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: box, image: {ref: override:1}}\nlayout:\n  a: {x: 3, y: 4}\nannotations:\n  - {id: n1, kind: text, x: 1, y: 2, w: 10, h: 5, text: hi}\n")
-	o := newTestMgmt(t, scenarios, shared, t.TempDir())
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	topology, rev, err := o.GetTopology(ctx, "demo")
 	signals, nodes, links, buses, layout, annotations := topology.Signals, topology.Nodes, topology.Links, topology.Buses, topology.Layout, topology.Annotations
@@ -290,6 +287,18 @@ func untar(t *testing.T, rc io.ReadCloser) map[string]string {
 	}
 }
 
+// writeType writes a node type descriptor in the source of scenario demo.
+func writeType(t *testing.T, scenarios, id, body string) {
+	t.Helper()
+	dir := filepath.Join(scenarios, "demo", "src", "nodes")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".yaml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestATypeUpdateLeavesPlacedNodesAlone checks changing, then deleting, a type
 // moves neither the revision nor the nodes of a scenario placed from it.
 func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
@@ -302,7 +311,8 @@ func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 	if err := o.CreateNodeType(ctx, "my_box", box("debian:12-slim")); err != nil {
 		t.Fatal(err)
 	}
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: my_box, image: \"debian:12-slim\"}\n")
+	writeType(t, scenarios, "my_box", "image: \"debian:12-slim\"\n")
+	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: my_box}\n")
 	before, rev, err := o.GetTopology(ctx, "demo")
 	if err != nil {
 		t.Fatal(err)

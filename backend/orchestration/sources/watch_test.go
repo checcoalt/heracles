@@ -70,7 +70,7 @@ func TestWatchReportsEachWrite(t *testing.T) {
 	if got := next(t, w); got != (Change{Revision: rev, Parts: PartFiles}) {
 		t.Fatalf("after a file write = %+v, want %s with PartFiles", got, rev)
 	}
-	rev = f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, type: box, image: box:1}\n")
+	rev = f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, image: box:1}\n")
 	if got := next(t, w); got != (Change{Revision: rev, Parts: PartDescriptor}) {
 		t.Fatalf("after a descriptor write = %+v, want %s with PartDescriptor", got, rev)
 	}
@@ -84,7 +84,7 @@ func TestWatchCoalesces(t *testing.T) {
 	w, _ := f.watch(t)
 	f.mutate(t, "files/run.py", "print('v2')\n")
 	f.mutate(t, "notes.md", "notes\n")
-	rev := f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, type: box, image: box:1}\n")
+	rev := f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, image: box:1}\n")
 	if got := next(t, w); got != (Change{Revision: rev, Parts: PartFiles | PartOther | PartDescriptor}) {
 		t.Fatalf("Next = %+v, want %s with files, other and descriptor", got, rev)
 	}
@@ -120,7 +120,7 @@ func TestWatchReportsAWriteOutsideItsScope(t *testing.T) {
 	w, _ := f.watch(t)
 	_, err := f.coord.Mutate(t.Context(), "demo", f.read(t), Paths("files/run.py"), func() error {
 		write(t, f.path("files/run.py"), "print('v2')\n")
-		write(t, f.path("scenario.yaml"), "id: demo\ndescription: outside\nnodes:\n  - {name: a, type: box, image: box:1}\n")
+		write(t, f.path("scenario.yaml"), "id: demo\ndescription: outside\nnodes:\n  - {name: a, image: box:1}\n")
 		return nil
 	})
 	if !errors.Is(err, ErrExternalChange) {
@@ -252,7 +252,7 @@ func TestPartOf(t *testing.T) {
 		"scenario.yaml":    PartDescriptor,
 		"files":            PartFiles,
 		"files/plc/pid.py": PartFiles,
-		"nodes/box.yaml":   PartOther,
+		"nodes/box.yaml":   PartDescriptor,
 		"":                 PartOther,
 		"README.md":        PartOther,
 		"filesystem.txt":   PartOther,

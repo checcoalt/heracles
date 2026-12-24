@@ -1,8 +1,4 @@
-import type { Node } from '../../api/generated/heracles/v1/topology_pb';
-import type { IconComponent } from '../../icons';
 import type { LogLine } from '../../components';
-import type { NodeConfig } from './config/configTypes';
-import type { Medium, NodeInterface, WifiRole } from './topology/types';
 
 /** The run phases of a scenario, as the backend reports them. */
 export type RunPhase = 'starting' | 'running' | 'pausing' | 'paused' | 'stopping' | 'stopped' | 'failed';
@@ -16,39 +12,7 @@ export type WidthClass = 'compact' | 'medium' | 'expanded' | 'large';
 /** The panels of the right slot; one is open at a time. */
 export type SidePanelId = 'files' | 'vcs' | 'problems';
 
-/** Where a node of a type runs; a bus type places a shared medium (a CAN bus), not a node. */
-export type NodeRuntime = 'container' | 'vm' | 'hardware' | 'bus';
-
-/** An interface a new node of a type starts with. */
-export interface LibraryInterface {
-  name: string;
-  medium: Medium;
-  /** The radio's role, for Wi-Fi. */
-  role?: WifiRole;
-  /** The type's radio settings (SSID, channel, security), which a new node starts with. */
-  radio?: Partial<NodeInterface>;
-}
-
-/** A node type the library offers, built in or from My nodes. */
-export interface LibraryType {
-  id: string;
-  name: string;
-  /** The library category; "custom" for My nodes. */
-  category: string;
-  icon: IconComponent;
-  /** What the type is for, in a sentence or two. */
-  description?: string;
-  /** Shipped with Heracles or made in My nodes; absent reads from the category. */
-  origin?: 'builtin' | 'custom';
-  runtime?: NodeRuntime;
-  /** What the node is made from: its image, its build, or its disk image. */
-  source?: { label: 'Image' | 'Build' | 'Disk image'; value: string };
-  interfaces?: readonly LibraryInterface[];
-  /** The settings a node added from the type starts with. */
-  config: NodeConfig;
-  /** The backend's node of the type, which `config` is read from. */
-  wire: Node;
-}
+export type { LibraryInterface, LibraryType, NodeRuntime } from './topology/types';
 
 /** A tab of the terminal dock: a build or deploy log, a node's log or shell. */
 export interface TerminalTab {

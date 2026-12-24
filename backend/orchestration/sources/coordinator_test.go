@@ -35,7 +35,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{root: t.TempDir()}
 	src := filepath.Join(f.root, "demo", "src")
 	mkdir(t, filepath.Join(src, "files"))
-	write(t, filepath.Join(src, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box, image: box:1}\n")
+	write(t, filepath.Join(src, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, image: box:1}\n")
 	write(t, filepath.Join(src, "files", "run.py"), "print('v1')\n")
 	f.repo = storage.NewRepository(f.root, t.TempDir(), t.TempDir())
 	f.coord, f.logs = newCoordinator(t, f.repo, time.Hour)

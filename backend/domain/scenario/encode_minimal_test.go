@@ -49,10 +49,10 @@ func TestNodeToRawWritesOnlyWhatIsSet(t *testing.T) {
 }
 
 // toRawNodes converts validated nodes back to their on-disk shape.
-func toRawNodes(nodes []schema.Node) []rawNode {
-	out := make([]rawNode, len(nodes))
+func toRawNodes(nodes []schema.Node) []placedNode {
+	out := make([]placedNode, len(nodes))
 	for i, n := range nodes {
-		out[i] = nodeToRaw(n)
+		out[i] = placeNode(n)
 	}
 	return out
 }

@@ -11,6 +11,7 @@
 classDiagram
     class Descriptor {
         -rawScenario raw
+        -Types types
         +Marshal() bytes
         +SetMetadata(description, icon)
         +SetIdentity(id, name, description, icon)
@@ -19,6 +20,10 @@ classDiagram
     }
     class rawScenario {
         +validate() Scenario
+    }
+    class placedNode {
+        -configured keys
+        resolve(types) rawNode
     }
     class rawNode {
         +validate() Node
@@ -32,7 +37,9 @@ classDiagram
         <<schema>>
     }
     Descriptor *-- rawScenario
-    rawScenario *-- "many" rawNode
+    rawScenario *-- "many" placedNode
+    placedNode *-- rawNode
+    Descriptor *-- "many" rawNode : types
     rawScenario ..> Scenario : validates into
     rawNode ..> protocolMeta : checks bindings with
 ```
@@ -40,6 +47,8 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Descriptor` | A decoded `scenario.yaml`: what storage reads, edits and writes back without touching the grammar. |
+| `placedNode` | A node of `scenario.yaml`: the fields it configures, and which they are. |
+| `Types` | The node type descriptors of the scenario, by id: the defaults of the nodes that name them. |
 | `raw*` types | The on-disk mirror of each `schema` type whose two shapes differ; a type written exactly as the schema holds it is an alias, and its `yaml:` tags are on the schema type. |
 | `protocolMeta` | One entry of `knownProtocols` per protocol a binding may name (`modbus_tcp`, `ethernet_ip`, `opcua`, `canopen`, `goose`, `goose_icd`, `mms`, `dnp3`, `mqtt`): what its descriptor cannot say: its address syntax, which points it writes into the node's data table, and the rules that tie settings or signals together (a username needs a password, two points may not overlap). It mirrors the runner's protocol stacks. |
 
@@ -51,18 +60,19 @@ Decoding refuses unknown keys everywhere, custom unmarshalers included (`image` 
 
 ```mermaid
 flowchart TD
-    A["DecodeDescriptor(bytes)"] --> F["Scenario(): rawScenario.validate"]
-    F --> G["signals, nodes, links, buses"]
+    A["DecodeDescriptor(bytes, types)"] --> F["Scenario(): rawScenario.validate"]
+    F --> R["each node over its type"]
+    R --> G["signals, nodes, links, buses"]
     G --> H["cross rules: unique MACs, name targets"]
     H --> I["layout and annotations"]
     I --> J["schema.Scenario"]
 ```
 
-A node in `scenario.yaml` is whole: it holds everything it runs with. It starts as a copy of a library node type and names it in `type:`, from which an editor takes the icon and label; nothing else depends on the type, so changing or deleting it leaves the nodes already placed as they are. A node may not declare a `ui`, which belongs to the type. Each node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, seed files, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, posture (resources, security, egress, actor, resolver), and finally Dockerfile ownership for `image.build`. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: a wired interface ends at most one cable, and none is fine (the interface belongs to the node, and deploys without a cable), and a radio link joins an access point and a station (or two mesh radios) on the same SSID, channel and security scheme.
+A node in `scenario.yaml` names its type in `type:` and holds only the fields it configures. Any other field has the default of the type, whose descriptor the scenario carries in `src/nodes/<type>.yaml`. The rule is one: a key present in the node is the node's, whole and even when it is empty (`env: []` is no variable, `resources: null` no limit); an absent key is the type's. Nothing is merged inside a field. `ui` and `category` belong to the type and a node may not set them. A node without a type has no defaults and sets everything itself; one naming a type the scenario has no descriptor of does not load. `schema.Node` is the whole node, and `Configured` lists the keys it set. The whole node passes its rules in a fixed order: identity (a Docker-safe name, a known runtime), host access (binds, seed files, published ports), command and image, the block its runtime requires, protocol bindings, interfaces and gateway, posture (resources, security, egress, actor, resolver), and finally Dockerfile ownership for `image.build`. A node's `id` is checked after its rules: a node without one takes its name, then the id must match the id rule and be unique among the nodes (`duplicate node id "x"` otherwise). Links are checked against the validated nodes: a wired interface ends at most one cable, and none is fine (the interface belongs to the node, and deploys without a cable), and a radio link joins an access point and a station (or two mesh radios) on the same SSID, channel and security scheme.
 
 ### Save: write a topology back
 
-`SetTopology` writes every node whole, with its id (its name when it had none, so a later rename keeps the id), and drops the layout entries and arrow anchors of absent nodes and buses. An empty list and an absent one are the same, and neither is written. A node's `ui` is never written. Storage validates the result before it commits the file, so a save never stores a scenario that does not load.
+`SetTopology` writes, for every node, its id (its name when it had none, so a later rename keeps the id), its name, its type and the fields listed in `Configured`, empty ones included; what the topology holds in any other field is ignored. The client says what is configured: nothing is worked out by comparing a node with its type. The types become those the nodes name: one the scenario already holds stays as it is, a new one is the topology's, and one no node names is dropped. The layout entries and arrow anchors of absent nodes and buses are dropped too. Storage validates the result before it commits the file, so a save never stores a scenario that does not load.
 
 ### Canvas annotations
 

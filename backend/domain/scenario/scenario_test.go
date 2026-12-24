@@ -1055,11 +1055,11 @@ nodes:
     image: img
     plant: {script: x.py, sensors: [s], step: 1ms}
 `, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
-		{"a type alone", `
+		{"a type without its descriptor", `
 id: s
 nodes:
   - {name: a, type: kali}
-`, "runtime \"image\" requires an image"},
+`, "node type \"kali\" has no descriptor"},
 		{"image with two sources", `
 id: s
 nodes:

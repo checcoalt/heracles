@@ -1,0 +1,8 @@
+runtime: controller
+controller:
+    script: files/controller.py
+    step: 200ms
+ui:
+    label: PLC Controller
+    description: Control-logic skeleton running a Python scan-cycle script (scan(io, dt)) on the framework's scan interval. Requires files/controller.py, which declares its field-bus pins as module constants, INPUTS = (...) and OUTPUTS = (...), tuples or lists of string literals Heracles reads from the script and the editor shows.
+category: control

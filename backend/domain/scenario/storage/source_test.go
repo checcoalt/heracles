@@ -65,7 +65,7 @@ func sourceFixture(t *testing.T) (*Repository, string) {
 	mustMkdir(t, filepath.Join(srcDir, "files"))
 	mustMkdir(t, filepath.Join(srcDir, "models"))
 	writeFile(t, filepath.Join(srcDir, "models", "tank.txt"), "tank")
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box, image: box:1}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, image: box:1}\n")
 	writeFile(t, filepath.Join(srcDir, "files", "run.py"), "print('v1')\n")
 	return NewRepository(root, t.TempDir(), t.TempDir()), srcDir
 }

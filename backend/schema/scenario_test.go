@@ -31,6 +31,7 @@ func TestScenarioHasActor(t *testing.T) {
 func TestScenarioTopologyCopiesEveryField(t *testing.T) {
 	sc := &Scenario{
 		ID:          "s",
+		Types:       []NodeType{{ID: "box"}},
 		Signals:     []Signal{{ID: "x"}},
 		Nodes:       []Node{{Name: "n"}},
 		Links:       []Link{{A: Endpoint{Node: "n", Iface: "eth1"}}},

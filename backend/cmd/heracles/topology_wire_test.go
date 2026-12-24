@@ -46,19 +46,19 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListNodeTypes: %v", err)
 	}
-	var box *heraclesv1.Node
+	var linux *heraclesv1.NodeType
 	for _, nt := range types.Msg.GetTypes() {
 		if nt.GetId() == "linux" {
-			box = nt.GetNode()
+			linux = nt
 		}
 	}
-	if len(box.GetPublishedPorts()) != 1 {
-		t.Fatalf("the linux type = %+v, want its published port", box)
+	if len(linux.GetNode().GetPublishedPorts()) != 1 {
+		t.Fatalf("the linux type = %+v, want its published port", linux)
 	}
-	box.Name, box.Type, box.PublishedPorts = "box", "linux", nil
+	box := &heraclesv1.Node{Name: "box", Type: "linux", Runtime: linux.GetNode().GetRuntime(), Configured: []string{"published_ports"}}
 	put := &heraclesv1.PutTopologyRequest{
 		ScenarioId:       "demo",
-		Topology:         &heraclesv1.Topology{Nodes: []*heraclesv1.Node{box}},
+		Topology:         &heraclesv1.Topology{Types: []*heraclesv1.NodeType{linux}, Nodes: []*heraclesv1.Node{box}},
 		ExpectedRevision: got.Msg.GetRevision(),
 	}
 	if _, err := client.PutTopology(t.Context(), connect.NewRequest(put)); err != nil {
@@ -69,8 +69,8 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(written), "published_ports") || !strings.Contains(string(written), "type: linux") {
-		t.Fatalf("scenario.yaml =\n%s\nwant the type's id and no published port", written)
+	if !strings.Contains(string(written), "published_ports: []") || strings.Contains(string(written), "env:") {
+		t.Fatalf("scenario.yaml =\n%s\nwant the emptied ports and no default", written)
 	}
 	got, err = client.GetTopology(t.Context(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
 	if err != nil {

@@ -187,3 +187,33 @@ test('Configure link opens the link fields in the card, saved with the node', as
   const delays = (saves.at(-1)?.topology?.links ?? []).map((l) => l.aToB?.delay).filter(Boolean);
   expect(delays).toContain('0.020s');
 });
+
+test('A node whose type came with the scenario can add that type to My nodes', async ({ page }) => {
+  const created: { id?: string; node?: { ui?: { label?: string } } }[] = [];
+  const probe = {
+    runtime: 'RUNTIME_IMAGE',
+    category: 'debugging',
+    ui: { label: 'Field probe' },
+    image: { ref: 'probe:1' },
+  };
+  const shared = withNode('probe-1', 'r1') as { nodes: object[]; types?: object[] };
+  shared.types = [{ id: 'field_probe', category: 'debugging', node: probe }];
+  shared.nodes[shared.nodes.length - 1] = { id: 'probe-1', name: 'probe-1', type: 'field_probe', ...probe };
+  await standInBackend(page, { 'ManagementService/GetTopology': shared });
+  await page.route('**/heracles.v1.ManagementService/CreateNodeType', async (route) => {
+    created.push(route.request().postDataJSON() as (typeof created)[number]);
+    await route.fulfill({ json: {} });
+  });
+  await page.goto('/scenarios/modbus-lab');
+  const body = page.locator('[data-node="probe-1"] .sc-topo-node__body');
+  const save = page.getByRole('menuitem', { name: 'Save to My nodes' });
+  await body.click({ button: 'right' });
+  await save.click();
+  await expect(page.getByText('Saved Field probe to My nodes')).toBeVisible();
+  expect(created).toEqual([expect.objectContaining({ id: 'field_probe' })]);
+  expect(created[0]?.node?.ui?.label).toBe('Field probe');
+  // The library has it now, so there is nothing left to save.
+  await body.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: /Configure/ })).toBeVisible();
+  await expect(save).toHaveCount(0);
+});

@@ -10,7 +10,7 @@ import (
 // TestBusRuntimeRejectedAsNodeSaysWhereToDeclareIt checks that a scenario node
 // with runtime bus is rejected with a message pointing at the buses: section.
 func TestBusRuntimeRejectedAsNodeSaysWhereToDeclareIt(t *testing.T) {
-	_, err := rawScenario{ID: "s", Nodes: []rawNode{{Name: "canbus", Runtime: string(schema.RuntimeBus)}}}.validate()
+	_, err := rawScenario{ID: "s", Nodes: []placedNode{{rawNode: rawNode{Name: "canbus", Runtime: string(schema.RuntimeBus)}, configured: []string{"runtime"}}}}.validate(nil)
 	if err == nil {
 		t.Fatal("a node with runtime bus was accepted; it deploys nothing and would carry no frames")
 	}

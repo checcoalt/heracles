@@ -84,7 +84,7 @@ annotations:
 // TestLegacyAnnotationsAreWrittenUnchanged checks a descriptor written before
 // the newer annotation fields loads, and is written back byte for byte.
 func TestLegacyAnnotationsAreWrittenUnchanged(t *testing.T) {
-	authored, err := DecodeDescriptor([]byte(legacyAnnotations))
+	authored, err := DecodeDescriptor([]byte(legacyAnnotations), nil)
 	if err != nil {
 		t.Fatalf("DecodeDescriptor: %v", err)
 	}

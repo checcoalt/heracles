@@ -85,6 +85,8 @@ import './ScenarioEditor.css';
 import { typing } from './typing';
 import { STORAGE_KEYS } from '../../storage/keys';
 import { isImagePath } from '../../api/scenarioFiles';
+import { libraryFromWire } from '../../api/topology';
+import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
 import type { HostUsage } from '../../hooks/useHostUsage';
 
 /** The rare actions of the More menu. */
@@ -98,6 +100,8 @@ export interface ScenarioEditorProps {
   run: RunState;
   actions: EditorActions;
   library: readonly LibraryType[];
+  /** Saves a type the library lacks as one of My nodes. */
+  onSaveType?: (type: NodeType) => void;
   terminalTabs: readonly TerminalTab[];
   /**
    * The scenario's nodes for the terminal: the + menu offers the running ones, and the Deploy
@@ -214,6 +218,7 @@ export function ScenarioEditor({
   run,
   actions,
   library,
+  onSaveType,
   terminalTabs,
   terminalNodes = [],
   onOpenTerminalTab,
@@ -422,8 +427,11 @@ export function ScenarioEditor({
       ...engine.model.nodes.map((n) => n.node.name),
       ...engine.model.buses.map((b) => b.name),
     ]);
+    // The scenario keeps its own copy of a type it uses: the library's may have changed since.
+    const alike = engine.model.nodes.find((n) => n.node.typeId === type.id)?.node;
+    const own = alike?.descriptor && libraryFromWire([alike.descriptor], () => alike.icon)[0];
     if (bus) engine.addBus(busFromType(name, [x, y]));
-    else engine.addNode(nodeFromType(type, name, [x, y]));
+    else engine.addNode(nodeFromType(own ?? type, name, [x, y]));
     toast({
       tone: 'success',
       text: `Added ${name}`,
@@ -435,6 +443,17 @@ export function ScenarioEditor({
         },
       },
     });
+  };
+  /** The nodes whose type came with the scenario and is not in the library. */
+  const inLibrary = new Set(library.map((t) => t.id));
+  const foreign = new Set(
+    engine.model.nodes.flatMap(({ node: n }) =>
+      n.descriptor && !inLibrary.has(n.descriptor.id) ? [n.name] : [],
+    ),
+  );
+  const saveTypeOf = (name: string) => {
+    const type = engine.model.nodes.find((n) => n.node.name === name)?.node.descriptor;
+    if (type) onSaveType?.(type);
   };
   /** A library type dropped on the canvas lands where it was dropped. */
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -668,6 +687,7 @@ export function ScenarioEditor({
                   onOpenTerminalTab(name, 'shell');
                 },
               })}
+              {...(onSaveType && { onSaveToMyNodes: saveTypeOf, foreign })}
               onOpenLink={setOpenLink}
               {...(nodeStates && { nodeStates })}
               {...(onStopNode && { onStopNode })}
@@ -782,6 +802,12 @@ export function ScenarioEditor({
                 links={engine.model.links.filter(
                   (l) => l.a.node === openNode.name || l.b.node === openNode.name,
                 )}
+                {...(onSaveType &&
+                  foreign.has(openNode.name) && {
+                    onSaveType: () => {
+                      saveTypeOf(openNode.name);
+                    },
+                  })}
                 onSave={(next, links) => {
                   // The links first: their keys name the node as it was, before a rename.
                   for (const l of links) engine.setLinkConditioning(l.key, l.aToB, l.bToA);

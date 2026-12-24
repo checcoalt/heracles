@@ -3,6 +3,7 @@ package scenario
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 
@@ -15,6 +16,8 @@ import (
 // writes back without touching the on-disk grammar itself.
 type Descriptor struct {
 	raw rawScenario
+	// types are the descriptors of the node types its nodes name.
+	types Types
 }
 
 // NewDescriptor returns the descriptor of an empty scenario.
@@ -22,13 +25,14 @@ func NewDescriptor(id, name, description, icon string) *Descriptor {
 	return &Descriptor{raw: rawScenario{ID: id, Name: name, Description: description, Icon: icon}}
 }
 
-// DecodeDescriptor decodes a scenario.yaml, refusing unknown fields.
-func DecodeDescriptor(data []byte) (*Descriptor, error) {
+// DecodeDescriptor decodes a scenario.yaml whose nodes take their defaults
+// from types, refusing unknown fields.
+func DecodeDescriptor(data []byte, types Types) (*Descriptor, error) {
 	raw, err := decodeScenario(data)
 	if err != nil {
 		return nil, err
 	}
-	return &Descriptor{raw: raw}, nil
+	return &Descriptor{raw: raw, types: types}, nil
 }
 
 // Marshal renders the descriptor as scenario.yaml.
@@ -58,17 +62,18 @@ func (d *Descriptor) Rename(id, name string) {
 	d.raw.ID, d.raw.Name = id, name
 }
 
-// SetTopology replaces the topology, writing each node whole, with its id
-// (its name when it has none), and dropping layout entries of absent nodes
-// and buses. A node's ui, its type's, is never written.
+// SetTopology replaces the topology, writing each node's configured fields
+// and its id (its name when it has none), and dropping layout entries of
+// absent nodes and buses. The types become the ones the nodes name: one the
+// scenario already holds stays as it is, a new one is t's.
 func (d *Descriptor) SetTopology(t schema.Topology) {
-	nodes := make([]rawNode, len(t.Nodes))
+	nodes := make([]placedNode, len(t.Nodes))
 	for i, n := range t.Nodes {
-		nodes[i] = nodeToRaw(n)
+		nodes[i] = placeNode(n)
 		// Write a defaulted id, so a later rename keeps it.
 		nodes[i].ID = nodeID(n)
-		nodes[i].UI = nil
 	}
+	d.types = typesNamedBy(t, d.types)
 	d.raw.Signals = toRawSignals(t.Signals)
 	d.raw.Nodes = nodes
 	d.raw.Links = toRawLinks(t.Links)
@@ -80,7 +85,42 @@ func (d *Descriptor) SetTopology(t schema.Topology) {
 
 // Scenario validates the descriptor and returns the scenario it holds.
 func (d *Descriptor) Scenario() (*schema.Scenario, error) {
-	return d.raw.validate()
+	return d.raw.validate(d.types)
+}
+
+// typesNamedBy returns the descriptors t's nodes name, from held, else from
+// t. One found in neither is left out, for validation to report.
+func typesNamedBy(t schema.Topology, held Types) Types {
+	sent := make(Types, len(t.Types))
+	for _, nt := range t.Types {
+		sent[nt.ID] = typeToRaw(nt.Node)
+	}
+	maps.Copy(sent, held)
+	named := Types{}
+	for _, n := range t.Nodes {
+		if rn, ok := sent[n.Type]; ok {
+			named[n.Type] = rn
+		}
+	}
+	return named
+}
+
+// Types returns the scenario's node type descriptors.
+func (d *Descriptor) Types() Types {
+	return d.types
+}
+
+// TypeFiles renders the node type descriptors of the scenario, by type id.
+func (d *Descriptor) TypeFiles() (map[string][]byte, error) {
+	files := make(map[string][]byte, len(d.types))
+	for id, rn := range d.types {
+		data, err := yaml.Marshal(rn)
+		if err != nil {
+			return nil, fmt.Errorf("encode node type %q: %w", id, err)
+		}
+		files[id] = data
+	}
+	return files, nil
 }
 
 // maxIDLen bounds a scenario or node-type id well below Linux's 255-byte
@@ -141,8 +181,8 @@ func ValidTypeID(id string) bool {
 }
 
 // DecodeType turns a type file into a validated NodeType named id. Its node,
-// which a placed node starts as a copy of, takes category when the file
-// declares none. A type file must not carry a name or a node id of its own, which the referencing
+// the defaults of the nodes that name it, takes category when the file
+// declares none. A type file must not carry a name or a node id, which each
 // node supplies, nor a provider's API key: a type is a shared template and
 // its values are public.
 func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
@@ -150,6 +190,11 @@ func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
 	if err != nil {
 		return schema.NodeType{}, fmt.Errorf("node type %q: %w", id, err)
 	}
+	return validateType(rn, id, category)
+}
+
+// validateType turns a decoded type file into a NodeType, as DecodeType says.
+func validateType(rn rawNode, id, category string) (schema.NodeType, error) {
 	if rn.Name != "" || rn.ID != "" {
 		return schema.NodeType{}, fmt.Errorf("node type %q: a type must not set name or id; the referencing node supplies them", id)
 	}

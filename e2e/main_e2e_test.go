@@ -30,21 +30,15 @@ func TestMain(m *testing.M) {
 	os.Exit(harness.Run(m))
 }
 
-// hostType is the library node type of the suite's plain nodes: the generic
-// Linux endpoint, whose image the nodes replace with alpineImage.
-const hostType = "linux"
-
 // alpineImage is the image of the suite's plain nodes: small and quick to
 // pull.
 var alpineImage = &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Ref{Ref: "alpine:3.20"}}
 
-// alpineNode is a plain node named name, of hostType on alpineImage, with
-// ifaces. Like every node a client saves it is whole: its type's cmd is its
-// own, since an empty list means none.
+// alpineNode is a plain node named name, on alpineImage, with ifaces. It has
+// no type, so it sets everything itself.
 func alpineNode(name string, ifaces ...*heraclesv1.Interface) *heraclesv1.Node {
 	return &heraclesv1.Node{
 		Name:       name,
-		Type:       hostType,
 		Runtime:    heraclesv1.Runtime_RUNTIME_IMAGE,
 		Image:      alpineImage,
 		Cmd:        []string{"sleep", "infinity"},

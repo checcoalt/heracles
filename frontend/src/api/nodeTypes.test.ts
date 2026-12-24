@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType } from '../features/nodeTypes/types';
-import { NodeTypeSchema } from './generated/heracles/v1/management_pb';
+import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
 import { Capability, EgressMode, Runtime, VmBoot } from './generated/heracles/v1/topology_pb';
 import { nodeToWire, typeFromWire } from './nodeTypes';
 

@@ -32,6 +32,8 @@ import { OverviewTab } from './OverviewTab';
 import { ControllerTab, DnsTab, HardwareTab, OpenPlcTab, PlantTab, ProxyTab } from './RunnerTabs';
 import { ProtocolsTab } from './ProtocolsTab';
 import type { ConfigContext, SectionProps } from './sectionProps';
+import { configFromWire, configured } from '../../../api/nodeConfig';
+import { withDefault } from '../../../api/configured';
 import './config.css';
 
 export interface NodeConfigDialogProps {
@@ -54,6 +56,8 @@ export interface NodeConfigDialogProps {
   links?: readonly SceneLink[];
   /** Saves the node, with the links whose conditioning changed. */
   onSave: (next: TopologyNodeData, links: readonly LinkChange[]) => void;
+  /** Saves the node's type, which the library lacks, to My nodes. */
+  onSaveType?: () => void;
   onClose: () => void;
   onStop?: () => void;
 }
@@ -72,8 +76,10 @@ export interface LinkChange {
 export function useNodeConfig(props: NodeConfigDialogProps) {
   const { taken, ctx, deployed = false, problems = [], onSave, onClose } = props;
   // The node as it was opened: a change merged in meanwhile must not mix with this draft.
-  const [node] = useState(props.node);
-  const initialCfg = node.config;
+  const [opened] = useState(props.node);
+  // The same node, with the fields reset to their defaults since: what Save starts from.
+  const [node, setNode] = useState(opened);
+  const initialCfg = opened.config;
   const [name, setName] = useState(node.name);
   const [interfaces, setInterfaces] = useState<readonly NodeInterface[]>(node.interfaces);
   const [cfg, setCfg] = useState<NodeConfig>(initialCfg);
@@ -116,6 +122,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     setTouched((t) => new Set(t).add(key));
   };
   const dirty =
+    node !== opened ||
     name !== node.name ||
     JSON.stringify(interfaces) !== JSON.stringify(node.interfaces) ||
     JSON.stringify(cfg) !== JSON.stringify(initialCfg) ||
@@ -153,6 +160,14 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     onClose();
   };
 
+  /** Gives one configured field its type's default back, keeping the other edits of the draft. */
+  const resetField = (field: string) => {
+    if (!node.descriptor) return;
+    const wire = withDefault(node.wire, node.descriptor, field);
+    setNode({ ...node, wire, config: configFromWire(wire) });
+    setCfg(configFromWire(withDefault(configured(node.wire, cfg), node.descriptor, field)));
+  };
+
   const section: SectionProps = {
     node,
     name,
@@ -177,6 +192,12 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
     linkErrors: (l) => (tried ? linkErrors[linkKey(l)] : undefined),
     problemsByTab,
     readOnly: deployed,
+    ...(node.descriptor && {
+      reset: (field) => {
+        resetField(field);
+      },
+    }),
+    ...(props.onSaveType && { onSaveType: props.onSaveType }),
   };
   // The container and VM parts reuse the My nodes editor's panels.
   const panel: PanelProps = {

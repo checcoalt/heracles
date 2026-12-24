@@ -12,14 +12,14 @@ const RedactedSecret = "[REDACTED]"
 
 // Secret field tags: a `secret:"value"` string is replaced whole, each
 // `KEY=VALUE` entry of a `secret:"env"` list whose key SecretEnvName accepts
-// keeps its key, and a
-// `secret:"config"` binding config hides the values of the keys its
-// protocol marks secret.
+// keeps its key, a `secret:"config"` binding config hides the values of the
+// keys its protocol marks secret, and a `secret:"-"` field holds none.
 const (
 	secretTag    = "secret"
 	secretValue  = "value"
 	secretEnv    = "env"
 	secretConfig = "config"
+	secretNone   = "-"
 )
 
 // secretEnvParts are the name parts, split on '_', '-' and '.', that mark an

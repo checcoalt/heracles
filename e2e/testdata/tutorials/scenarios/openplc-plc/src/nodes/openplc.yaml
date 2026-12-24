@@ -1,0 +1,6 @@
+runtime: openplc
+ui:
+    icon: CircuitBoard
+    label: OpenPLC Runtime
+    description: Real OpenPLC Runtime v4 running a program compiled by the OpenPLC Editor v4 (attach a program.zip to have it uploaded, compiled and started at deploy, or program it later over its REST API, HTTPS port 8443). The Heracles bridge serves its protocols and syncs the field bus through the program's located variables, each under its name in lower case (%I ones read from the field bus, %Q ones published, when the scenario declares that signal), the same way a Python controller does.
+category: control

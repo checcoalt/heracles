@@ -343,20 +343,8 @@ class ScenarioChangedEvent(_message.Message):
 class ListNodeTypesResponse(_message.Message):
     __slots__ = ("types",)
     TYPES_FIELD_NUMBER: _ClassVar[int]
-    types: _containers.RepeatedCompositeFieldContainer[NodeType]
-    def __init__(self, types: _Optional[_Iterable[_Union[NodeType, _Mapping]]] = ...) -> None: ...
-
-class NodeType(_message.Message):
-    __slots__ = ("id", "category", "node", "revision")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    CATEGORY_FIELD_NUMBER: _ClassVar[int]
-    NODE_FIELD_NUMBER: _ClassVar[int]
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    category: str
-    node: _topology_pb2.Node
-    revision: str
-    def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[_topology_pb2.Node, _Mapping]] = ..., revision: _Optional[str] = ...) -> None: ...
+    types: _containers.RepeatedCompositeFieldContainer[_topology_pb2.NodeType]
+    def __init__(self, types: _Optional[_Iterable[_Union[_topology_pb2.NodeType, _Mapping]]] = ...) -> None: ...
 
 class CreateNodeTypeRequest(_message.Message):
     __slots__ = ("id", "node")

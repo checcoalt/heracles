@@ -9,8 +9,29 @@ import {
   categoryToken,
 } from '../../../components';
 import { AlertIcon, ExternalIcon, NextIcon } from '../../../icons';
+import { configured } from '../../../api/nodeConfig';
 import { summaryRows, tabLabel } from './nodeConfig';
 import type { SectionProps } from './sectionProps';
+
+/** The configured fields that are the node's by nature: resetting them would undo its place in the network. */
+const UNRESET = new Set(['runtime', 'interfaces']);
+
+/** The fields whose name on the wire does not read as a label. */
+const LABELS: Readonly<Record<string, string>> = {
+  binds: 'Mounts',
+  cmd: 'Command',
+  dns: 'DNS',
+  env: 'Environment variables',
+  openplc: 'OpenPLC',
+  url: 'Web GUI',
+  vm: 'Virtual machine',
+};
+
+/** A configured field as the list names it: "Published ports". */
+function fieldLabel(field: string): string {
+  const words = field.replaceAll('_', ' ');
+  return LABELS[field] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 /** What the node is, its name and web GUI, and what differs from the defaults, a row per tab. */
 export function OverviewTab(p: SectionProps) {
@@ -21,6 +42,7 @@ export function OverviewTab(p: SectionProps) {
     (iface) => p.farEnds.get(`${p.node.name} ${iface}`),
     p.ctx.protocols,
   );
+  const own = p.reset ? configured(p.node.wire, p.cfg).configured.filter((f) => !UNRESET.has(f)) : [];
   return (
     <div className="sc-cfg-tab">
       <div
@@ -43,6 +65,12 @@ export function OverviewTab(p: SectionProps) {
           ]}
         />
       </div>
+      {p.onSaveType && (
+        <div className="sc-cfg-own">
+          <span className="sc-cfg-hint">This type came with the scenario and is not in your library.</span>
+          <Button label="Save to My nodes" size="sm" onClick={p.onSaveType} />
+        </div>
+      )}
       {/* One field per row: the name, then the web address with Open beside it */}
       <FieldGroup>
         <fieldset disabled={p.readOnly} className="sc-cfg-tab">
@@ -138,6 +166,27 @@ export function OverviewTab(p: SectionProps) {
           </ul>
         )}
       </div>
+      {own.length > 0 && (
+        <div>
+          <h3 className="sc-cfg-sub">Changed from the type</h3>
+          <p className="sc-cfg-hint">Every other setting has the default of {p.node.type}.</p>
+          <ul className="sc-cfg-summary">
+            {own.map((f) => (
+              <li key={f} className="sc-cfg-own">
+                <span className="sc-cfg-summary__tab">{fieldLabel(f)}</span>
+                {!p.readOnly && (
+                  <Button
+                    label="Reset to default"
+                    size="sm"
+                    aria-label={`Reset ${fieldLabel(f)} to default`}
+                    onClick={() => p.reset?.(f)}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

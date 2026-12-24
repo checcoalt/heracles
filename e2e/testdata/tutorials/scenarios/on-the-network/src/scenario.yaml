@@ -6,17 +6,15 @@ signals:
     - id: level
     - id: inflow
 nodes:
-    - name: tank
+    - id: tank
+      name: tank
       type: plant
-      runtime: plant
-      category: field
       plant:
         script: files/tank.py
         step: 100ms
-    - name: plc
+    - id: plc
+      name: plc
       type: plc
-      runtime: controller
-      category: control
       controller:
         script: files/plc.py
         step: 200ms
@@ -26,30 +24,20 @@ nodes:
           config:
             port: "502"
           signals:
-            level: ir:0:input:float32
             inflow: ir:2:input:float32
+            level: ir:0:input:float32
       interfaces:
         - name: eth1
           address: 10.0.1.10/24
-    - name: switch
+    - id: switch
+      name: switch
       type: switch
-      runtime: network
-      image:
-        packages:
-            base: debian:12.15-slim
-            apt:
-                - iproute2
-                - tcpdump
-                - arping
-      network_device: {}
-      category: network
       interfaces:
         - name: eth1
         - name: eth2
-    - name: hmi
+    - id: hmi
+      name: hmi
       type: plc
-      runtime: controller
-      category: control
       controller:
         script: files/hmi.py
         step: 1s
@@ -58,11 +46,11 @@ nodes:
           role: client
           config:
             host: 10.0.1.10
-            port: "502"
             interval: "1.0"
+            port: "502"
           signals:
-            level: ir:0:input:float32
             inflow: ir:2:input:float32
+            level: ir:0:input:float32
       interfaces:
         - name: eth1
           address: 10.0.1.20/24
@@ -78,15 +66,15 @@ links:
         - node: hmi
           iface: eth1
 layout:
-    tank:
-        x: 400
-        "y": 240
+    hmi:
+        x: 1040
+        "y": 480
     plc:
         x: 720
         "y": 240
     switch:
         x: 720
         "y": 480
-    hmi:
-        x: 1040
-        "y": 480
+    tank:
+        x: 400
+        "y": 240

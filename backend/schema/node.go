@@ -126,12 +126,16 @@ type Node struct {
 	// signal bindings reference Name, not ID. Empty in a node type's body.
 	ID   string
 	Name string
-	// Type is the library node type this node was placed from as a copy: an
-	// editor shows its icon and label, and nothing else depends on it.
-	Type    string
-	Runtime Runtime
-	Image   *ImageSource
-	Cmd     []string
+	// Type names the node type of the scenario the node takes its defaults
+	// from. Empty for a node that configures everything itself.
+	Type string
+	// Configured are the scenario.yaml keys the node sets itself, sorted, an empty
+	// value included; every other field holds its type's default. Unused on a
+	// node type's node, and on a node without a type.
+	Configured []string
+	Runtime    Runtime
+	Image      *ImageSource
+	Cmd        []string
 	// Script is a network node's own start script, instead of NetworkDevice.
 	Script         string
 	NetworkDevice  *NetworkDeviceConfig
@@ -145,7 +149,7 @@ type Node struct {
 	OpenPLC        *OpenPLCSource
 	Hardware       *HardwareSpec
 	Protocols      []ProtocolBinding
-	// UI is set only on a node type's node.
+	// UI is the node type's: how an editor shows its nodes.
 	UI *NodeUI
 	// URL is an editor-only link shown on the node.
 	URL string

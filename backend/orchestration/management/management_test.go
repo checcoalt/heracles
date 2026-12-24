@@ -139,7 +139,7 @@ func revisionOf(t *testing.T, o *Library) string {
 // scenario under another id.
 func TestExportImportRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
+	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: n, image: box:1}\n")
 
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	rc, err := o.Export(context.Background(), "demo", false)

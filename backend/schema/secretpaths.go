@@ -128,6 +128,7 @@ func (w secretWalker) walkField(f reflect.StructField, parent reflect.Value, pat
 		})
 	case secretEnv:
 		w.walkEnv(field, path)
+	case secretNone:
 	case secretConfig:
 		w.walkConfig(field, parent.FieldByName("Protocol").String(), path)
 	default:

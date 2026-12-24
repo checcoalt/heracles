@@ -77,7 +77,7 @@ func TestSetTopologyWritesNodeIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reread, err := DecodeDescriptor(out)
+	reread, err := DecodeDescriptor(out, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

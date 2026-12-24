@@ -506,23 +506,6 @@ message ListNodeTypesResponse {
   repeated NodeType types = 1;
 }
 
-// NodeType is one reusable node body in the shared library, keyed by the id a
-// scenario's `type:` field references.
-message NodeType {
-  // id is the type's identifier, e.g. "kali" for nodes/attack/kali.yaml.
-  string id = 1;
-  // category is the domain subfolder the type lives under ("" if it sits
-  // directly under the library root).
-  string category = 2;
-  // node is the type's node body: runtime, image/plant/controller/vm source,
-  // protocol bindings, and ui metadata. It carries no name (a scenario node
-  // that references this type supplies its own).
-  Node node = 3;
-  // revision is an opaque digest of the type file's content, the expected
-  // revision an UpdateNodeType of this type must carry.
-  string revision = 5;
-}
-
 // CreateNodeTypeRequest names the new type and carries its full definition.
 message CreateNodeTypeRequest {
   // id is the new type's identifier (snake_case, starting with a lowercase

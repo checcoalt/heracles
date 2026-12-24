@@ -14,6 +14,9 @@ import type { Autosave } from './useAutosave';
 import { useScenarioSync } from './useScenarioSync';
 import { useCanvas, type CanvasModel } from './canvas/useCanvas';
 import type { OpenScenario } from '../../api/topology';
+import type { NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import { errorMessage } from '../../format/errorMessage';
+import type { LibraryType } from './types';
 import { FilesPanel } from './files/FilesPanel';
 import { usePictures } from './files/usePictures';
 import { useScenarioFiles } from './files/useScenarioFiles';
@@ -78,6 +81,17 @@ export function ScenarioEditorScreen({
   const startPanel = search.get('panel') === 'problems' ? 'problems' : undefined;
   const toast = useToast();
   const [scenario, setScenario] = useState(initial);
+  const [library, setLibrary] = useState<readonly LibraryType[]>(opened.library);
+  /** Saves a type that came with the scenario to My nodes, and offers it in the library. */
+  const saveType = async (type: NodeType) => {
+    try {
+      const saved = await opened.saveType(type);
+      if (saved) setLibrary((l) => [...l, saved]);
+      toast({ tone: 'success', text: `Saved ${saved?.name ?? type.id} to My nodes` });
+    } catch (e) {
+      toast({ tone: 'danger', text: `Could not save ${type.id} to My nodes.`, detail: errorMessage(e) });
+    }
+  };
   const engine = useCanvas(opened.model, scenario.id);
   const filesApi = useMemo(
     () => scenarioFilesApi(initial.id, opened.revisions),
@@ -173,7 +187,10 @@ export function ScenarioEditorScreen({
         actions={{ ...editorRun.actions, onRetryConnection: autosave.retry }}
         problems={editorRun.problems}
         onRetryCheck={editorRun.onRetryCheck}
-        library={opened.library}
+        library={library}
+        onSaveType={(type) => {
+          void saveType(type);
+        }}
         terminalTabs={terminal.tabs}
         terminalNodes={engine.model.nodes.map((n) => ({
           name: n.node.name,

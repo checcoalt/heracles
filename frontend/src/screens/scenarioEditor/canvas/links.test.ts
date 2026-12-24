@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ActivityIcon } from '../../../icons';
-import { withConfig } from '../config/sampleConfig';
+import { sampleType } from '../config/sampleConfig';
 import type { LibraryType } from '../types';
 import type { Drawing } from '../drawings/types';
 import { PLANT } from '../topology/sampleTopology';
@@ -109,7 +109,7 @@ describe('links', () => {
   });
 
   it('counts buses for bus types and keeps new items off them', () => {
-    const can: LibraryType = withConfig({
+    const can: LibraryType = sampleType({
       id: 'can-bus',
       name: 'CAN Bus',
       category: 'field',

@@ -252,12 +252,7 @@ func (h *ManagementHandler) ListNodeTypes(ctx context.Context, _ *connect.Reques
 	}
 	out := &heraclesv1.ListNodeTypesResponse{Types: make([]*heraclesv1.NodeType, len(types))}
 	for i, t := range types {
-		out.Types[i] = &heraclesv1.NodeType{
-			Id:       t.ID,
-			Category: t.Category,
-			Node:     toProtoNode(t.Node),
-			Revision: t.Revision,
-		}
+		out.Types[i] = toProtoNodeType(t)
 	}
 	return connect.NewResponse(out), nil
 }

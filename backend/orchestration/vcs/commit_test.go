@@ -264,7 +264,7 @@ func TestDraftNotDeployReadyIsCommittable(t *testing.T) {
 	// A plant with no sensors or actuators fails deploy readiness but is a
 	// valid draft.
 	f.src("plant", "nodes")
-	writeFile(t, f.src("plant", "scenario.yaml"), "id: plant\nnodes:\n  - name: tank\n    type: fixture_plant\n    runtime: plant\n    plant: {script: files/run.py, step: 10ms}\n")
+	writeFile(t, f.src("plant", "scenario.yaml"), "id: plant\nnodes:\n  - name: tank\n    runtime: plant\n    plant: {script: files/run.py, step: 10ms}\n")
 	prep, err := f.prepare("plant")
 	if err != nil {
 		t.Fatalf("prepare a draft: %v", err)
@@ -476,7 +476,7 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 func TestCommitRecordsNoClearSecretUnlessAsked(t *testing.T) {
 	f := newFixture(t)
 	files := maps.Clone(repoFiles)
-	files["scenarios/plant/src/scenario.yaml"] = "id: plant\nnodes:\n  - {name: a, type: box, image: box:1, env: [\"TOKEN=t0k\"]}\n"
+	files["scenarios/plant/src/scenario.yaml"] = "id: plant\nnodes:\n  - {name: a, image: box:1, env: [\"TOKEN=t0k\"]}\n"
 	path, _ := f.bareSource("lab.git", files)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")

@@ -38,7 +38,6 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 				Actuators: []string{"valve"},
 				Step:      10 * time.Millisecond,
 			},
-			Category:   "field",
 			Interfaces: []schema.Interface{{Name: "eth0", Address: "10.0.0.2/24", MAC: "02:00:00:00:00:02"}},
 		},
 		{
@@ -76,9 +75,6 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 	}
 	if sc.Nodes[0].Controller == nil || sc.Nodes[0].Controller.Step != 100*time.Millisecond {
 		t.Fatalf("Controller = %+v", sc.Nodes[0].Controller)
-	}
-	if sc.Nodes[1].Category != "field" {
-		t.Fatalf("Category = %q, want %q", sc.Nodes[1].Category, "field")
 	}
 	if sc.Nodes[2].Script != "files/sw1.sh" {
 		t.Fatalf("Script = %q, want files/sw1.sh", sc.Nodes[2].Script)
@@ -472,13 +468,15 @@ func TestSaveMetadataMissingScenario(t *testing.T) {
 	}
 }
 
-// TestSaveMetadataKeepsTheNodes checks SaveMetadata leaves the nodes as they
-// are, whether or not their type is in the library.
+// TestSaveMetadataKeepsTheNodes checks SaveMetadata leaves the nodes and
+// their types as they are.
 func TestSaveMetadataKeepsTheNodes(t *testing.T) {
 	root := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box}\n")
+	mustMkdir(t, filepath.Join(srcDir, "nodes"))
+	writeFile(t, filepath.Join(srcDir, "nodes", "box.yaml"), "image: box:1\n")
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 
 	if err := r.SaveMetadata(t.Context(), "demo", "a two-PLC plant", "flask-conical"); err != nil {

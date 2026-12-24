@@ -67,7 +67,8 @@ export function nodeFromType(type: LibraryType, name: string, at: readonly [numb
     typeId: type.id,
     config: type.config,
     id: crypto.randomUUID(),
-    wire: create(NodeSchema, { ...type.wire, type: type.id }),
+    wire: create(NodeSchema, { ...(type.descriptor.node ?? create(NodeSchema)), type: type.id }),
+    descriptor: type.descriptor,
     category: type.category,
     icon: type.icon,
     interfaces: (type.interfaces ?? []).map((i) => ({

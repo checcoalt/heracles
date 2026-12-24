@@ -17,14 +17,14 @@ import (
 
 // rawScenario mirrors the on-disk YAML shape before validation.
 type rawScenario struct {
-	ID          string      `yaml:"id,omitempty"`
-	Name        string      `yaml:"name,omitempty"`
-	Description string      `yaml:"description,omitempty"`
-	Icon        string      `yaml:"icon,omitempty"`
-	Signals     []rawSignal `yaml:"signals,omitempty"`
-	Nodes       []rawNode   `yaml:"nodes,omitempty"`
-	Links       []rawLink   `yaml:"links,omitempty"`
-	Buses       []rawBus    `yaml:"buses,omitempty"`
+	ID          string       `yaml:"id,omitempty"`
+	Name        string       `yaml:"name,omitempty"`
+	Description string       `yaml:"description,omitempty"`
+	Icon        string       `yaml:"icon,omitempty"`
+	Signals     []rawSignal  `yaml:"signals,omitempty"`
+	Nodes       []placedNode `yaml:"nodes,omitempty"`
+	Links       []rawLink    `yaml:"links,omitempty"`
+	Buses       []rawBus     `yaml:"buses,omitempty"`
 	// Layout maps a node's name to its canvas-only screen position; see
 	// Scenario.Layout.
 	Layout map[string]rawNodeLayout `yaml:"layout,omitempty"`
@@ -540,13 +540,14 @@ type rawSignal struct {
 	ID string `yaml:"id,omitempty"`
 }
 
-// Parse decodes and validates a descriptor; unknown fields are refused.
+// Parse decodes and validates a descriptor whose nodes name no type; unknown
+// fields are refused.
 func Parse(data []byte) (*schema.Scenario, error) {
-	raw, err := decodeScenario(data)
+	d, err := DecodeDescriptor(data, nil)
 	if err != nil {
 		return nil, err
 	}
-	return raw.validate()
+	return d.Scenario()
 }
 
 // decodeScenario decodes a descriptor into its raw shape, rejecting unknown
@@ -559,7 +560,7 @@ func decodeScenario(data []byte) (rawScenario, error) {
 	if err := dec.Decode(&raw); err != nil {
 		return rawScenario{}, fmt.Errorf("parse scenario: %w", err)
 	}
-	return raw, nil
+	return raw, readConfigured(data, raw.Nodes)
 }
 
 // decodeNodeType decodes a node type file (a reusable node definition, without a

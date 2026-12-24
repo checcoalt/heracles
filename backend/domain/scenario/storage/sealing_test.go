@@ -17,7 +17,7 @@ import (
 // secret env entry in clear.
 const legacyDescriptor = `id: demo
 nodes:
-  - {name: n, type: box, image: "alpine:3.20", env: ["TOKEN=t0k", "MODE=fast"]}
+  - {name: n, image: "alpine:3.20", env: ["TOKEN=t0k", "MODE=fast"]}
 `
 
 // writeSourceFileForTest writes body at rel under scenario demo's src/.

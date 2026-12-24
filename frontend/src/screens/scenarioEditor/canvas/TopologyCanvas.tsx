@@ -89,6 +89,7 @@ export function TopologyCanvas({
   onLogs,
   onShell,
   onSaveToMyNodes,
+  foreign,
   onAddNodeAt,
   onOpenLink,
   onOpenBus,
@@ -348,6 +349,7 @@ export function TopologyCanvas({
     onRestore,
     onShell,
     onSaveToMyNodes,
+    foreign,
     onAddNodeAt,
   });
 

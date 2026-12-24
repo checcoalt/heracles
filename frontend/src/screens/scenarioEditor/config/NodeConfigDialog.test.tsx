@@ -1,7 +1,10 @@
+import { create } from '@bufbuild/protobuf';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { configFromWire } from '../../../api/nodeConfig';
+import { NodeSchema, NodeTypeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { NodeConfigDialog } from './NodeConfigDialog';
 import { SAMPLE_PROTOCOLS, sampleConfig } from './sampleConfig';
@@ -224,6 +227,43 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
       ['master', { bus: 'can-a', target: 'ecu-1' }],
       ['server', { port: '1502' }],
     ]);
+  });
+
+  it('resets a configured field to the default of its type, keeping the other edits', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const onSaveType = vi.fn();
+    const linux = { runtime: Runtime.IMAGE, env: ['LOG=info'], url: 'http://localhost:3000' };
+    const descriptor = create(NodeTypeSchema, { id: 'linux', node: linux });
+    const wire = create(NodeSchema, { ...linux, type: 'linux', env: ['LOG=debug'], configured: ['env'] });
+    const node = { ...plc, name: 'box', type: 'Linux', wire, descriptor, config: configFromWire(wire) };
+    render(
+      <NodeConfigDialog
+        node={node}
+        taken={new Set()}
+        ctx={CTX}
+        onSaveType={onSaveType}
+        onSave={onSave}
+        onClose={() => undefined}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Save to My nodes', hidden: true }));
+    expect(onSaveType).toHaveBeenCalledOnce();
+    const url = screen.getByRole('textbox', { name: /^Web GUI/, hidden: true });
+    await user.clear(url);
+    await user.type(url, 'http://localhost:9000');
+    const reset = (field: string) =>
+      screen.queryByRole('button', { name: `Reset ${field} to default`, hidden: true });
+    expect(reset('Web GUI')).not.toBeNull();
+    const env = reset('Environment variables');
+    if (!env) throw new Error('env is not listed as changed');
+    await user.click(env);
+    expect(reset('Environment variables')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof node];
+    expect(next.wire).toMatchObject({ env: ['LOG=info'], configured: [] });
+    expect(next.config.draft.image.env).toEqual(['LOG=info']);
+    expect(next.config.url).toBe('http://localhost:9000');
   });
 
   it('saves over the node it was opened on when another change is merged in meanwhile', async () => {

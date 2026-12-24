@@ -125,13 +125,13 @@ sequenceDiagram
     R-->>C: schema.Scenario
 ```
 
-A save is validated exactly as a load will read it back, then written by staging and rename; a refused one leaves the file on disk as it was. Loading reads the scenario's own directory only: the node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which copies a type into each node it places.
+A save is validated exactly as a load will read it back, then written by staging and rename; a refused one leaves the file on disk as it was. Loading reads the scenario's own directory only: `scenario.yaml` and the descriptors of its node types in `src/nodes/`, one `<type id>.yaml` each; any other file there is refused. A save writes the descriptors the scenario lacks before `scenario.yaml` and removes those no node names after it, and never rewrites one it holds. The node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which sends the type of each node it places: changing the library leaves every scenario as it is.
 
 ### Secrets out of the source
 
 No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the file (`scenario.yaml`) and then by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import` and `Duplicate` seal the descriptor.
 
-A node type is a shared template and its values are public. A node placed from it has its own copy, and a password in the copy is a secret of the node like any other.
+A node type is a shared template and its values are public, in the library as in a scenario's `src/nodes/`: a password that is a type's default is exported in clear. One a node configures is a secret of the node like any other.
 
 A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library comes from `WithProtocols`, set by the composition root, since `storage` does not read it: its descriptors say which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. When that reader fails, the write fails.
 

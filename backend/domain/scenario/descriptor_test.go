@@ -37,26 +37,6 @@ func TestValidID(t *testing.T) {
 	}
 }
 
-// TestNodeUIBelongsToTheType checks a node's ui, which the editor sends back
-// as it last read it, is never written, and refused in a descriptor.
-func TestNodeUIBelongsToTheType(t *testing.T) {
-	d := NewDescriptor("s", "s", "", "")
-	d.SetTopology(schema.Topology{Nodes: []schema.Node{
-		{Name: "a", Type: "kali", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, UI: &schema.NodeUI{Label: "Old Kali"}},
-	}})
-	out, err := d.Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(out), "ui:") {
-		t.Fatalf("scenario.yaml writes a node ui:\n%s", out)
-	}
-	_, err = Parse([]byte("id: s\nnodes: [{name: a, image: img, ui: {label: A}}]\n"))
-	if err == nil || !strings.Contains(err.Error(), `node 0 ("a"): ui belongs to its node type`) {
-		t.Fatalf("Parse = %v, want the ui refused", err)
-	}
-}
-
 // TestSetTopologyKeepsBusPositions checks a bus's canvas position, and the bus
 // each interface taps, survive a save and a reload, a bus sharing a node's name keeps its own, and the
 // entry of a bus no longer in the topology is dropped.
@@ -80,7 +60,7 @@ func TestSetTopologyKeepsBusPositions(t *testing.T) {
 	if strings.Contains(string(out), "gone") {
 		t.Fatalf("scenario.yaml keeps the position of an absent bus:\n%s", out)
 	}
-	reloaded, err := DecodeDescriptor(out)
+	reloaded, err := DecodeDescriptor(out, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

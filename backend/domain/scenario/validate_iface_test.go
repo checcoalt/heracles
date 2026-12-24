@@ -136,7 +136,7 @@ nodes:
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			d, err := DecodeDescriptor([]byte(yaml))
+			d, err := DecodeDescriptor([]byte(yaml), nil)
 			if err != nil {
 				t.Fatalf("DecodeDescriptor: %v", err)
 			}

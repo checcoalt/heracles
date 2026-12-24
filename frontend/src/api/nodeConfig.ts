@@ -3,7 +3,6 @@ import type { Duration } from '@bufbuild/protobuf/wkt';
 import { durationOf, msOf } from './duration';
 import { fromDraft, toDraft } from '../features/nodeTypes/nodeTypeForm';
 import type { NodeConfig, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
-import { NodeTypeSchema } from './generated/heracles/v1/management_pb';
 import {
   ContainerSecuritySchema,
   ControllerSchema,
@@ -12,6 +11,7 @@ import {
   HardwareSpecSchema,
   ModelProviderSchema,
   NodeSchema,
+  NodeTypeSchema,
   OpenPlcSourceSchema,
   PlantSchema,
   ProtocolBindingSchema,
@@ -20,6 +20,7 @@ import {
   SeedFileSchema,
   type Node,
 } from './generated/heracles/v1/topology_pb';
+import { configuredFields } from './configured';
 import { networkFromWire, networkToWire } from './networkConfig';
 import { nodeToWire, typeFromWire } from './nodeTypes';
 
@@ -133,6 +134,14 @@ type DraftField = (typeof DRAFT_FIELDS)[number];
 /** A node holding only field `k` of `n`, so two nodes can be compared on that field alone. */
 function pick(n: Node, k: DraftField): Node {
   return create(NodeSchema, { [k]: n[k] });
+}
+
+/** `node` with a configuration written on it, and the fields that makes its own marked configured. */
+export function configured(node: Node, cfg: NodeConfig): Node {
+  const out = clone(NodeSchema, node);
+  applyConfig(out, cfg);
+  out.configured = configuredFields(node, out);
+  return out;
 }
 
 /**

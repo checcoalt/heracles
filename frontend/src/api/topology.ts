@@ -23,17 +23,19 @@ import { DEFAULT_ICON, loadIconCatalog } from '../icons/namedIcon';
 import type { ScenarioSummary } from '../features/scenarios/types';
 import { managementClient } from './client';
 import { call } from './errors';
+import { configuredFields, typesOf } from './configured';
 import {
   ScenarioSourcePart,
   SignalDirection,
-  type NodeType,
   type ProtocolType,
 } from './generated/heracles/v1/management_pb';
+import { type NodeType } from './generated/heracles/v1/topology_pb';
 import { scenariosApi } from './scenarios';
 import { applyConfig, configFromWire } from './nodeConfig';
 import { ROLES, radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
-import { mergeTopology, nodeId, same } from './topologyMerge';
+import { mergeTopology, nodeId } from './topologyMerge';
+import { same } from './same';
 import {
   AnchorSide,
   AnnotationSchema,
@@ -110,7 +112,7 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
           : { name: i.name, medium: 'ethernet' as const },
       ),
       config: configFromWire(n),
-      wire: n,
+      descriptor: t,
     };
   });
 }
@@ -342,8 +344,8 @@ const MIN_BUS_WIDTH = 240;
  * A wire topology as the canvas draws it. Each node keeps the backend node it was read from, so
  * a save keeps what the canvas does not edit.
  */
-export function modelFromWire(t: Topology, library: readonly LibraryType[], icon: IconFinder): CanvasModel {
-  const types = new Map(library.map((l) => [l.id, l]));
+export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
+  const types = new Map(t.types.map((x) => [x.id, x]));
   // The buses each node is a member of, in the order the topology lists them.
   const busesOf = new Map<string, string[]>();
   for (const b of t.buses) for (const m of b.members) busesOf.set(m, [...(busesOf.get(m) ?? []), b.name]);
@@ -385,15 +387,16 @@ export function modelFromWire(t: Topology, library: readonly LibraryType[], icon
       usedNames.add(name);
       can.push({ name, medium: 'can', edge: 'bottom', bus });
     }
-    const type = types.get(n.type);
+    const descriptor = types.get(n.type);
     const node: TopologyNodeData = {
       name: n.name,
-      type: type?.name ?? (n.type || n.name),
-      ...(n.type && { typeId: n.type }),
-      // An empty category on the node reads as its type's, as an unset one does.
+      // An unset label reads as the id, as an empty one does.
       // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-      category: n.category || type?.category || 'custom',
-      icon: n.ui?.icon ? icon(n.ui.icon) : (type?.icon ?? icon('')),
+      type: n.ui?.label || n.type || n.name,
+      ...(n.type && { typeId: n.type }),
+      ...(descriptor && { descriptor }),
+      category: n.category || 'custom',
+      icon: icon(n.ui?.icon ?? ''),
       interfaces: [...wired, ...can],
       id: nodeId(n),
       wire: n,
@@ -462,6 +465,7 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
         if (i.medium === 'wifi') out.radio = radioToWire(i);
         return out;
       });
+    node.configured = configuredFields(p.node.wire, node);
     return node;
   });
 
@@ -527,6 +531,7 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
   ];
 
   return create(TopologySchema, {
+    types: typesOf(model.nodes.map((p) => p.node)),
     nodes,
     links,
     signals: base.signals,
@@ -613,6 +618,8 @@ export interface OpenScenario {
   /** The revision the canvas was last read or saved at, once the writes in line have settled. */
   revision: () => Promise<string>;
   library: LibraryType[];
+  /** Saves a type of this scenario as one of My nodes; resolves to it as the library offers it. */
+  saveType: (type: NodeType) => Promise<LibraryType | undefined>;
   /** The protocols a node can speak, for the configuration dialog. */
   protocols: ProtocolType[];
   model: CanvasModel;
@@ -641,13 +648,8 @@ export interface OpenScenario {
  * The merged topology as the canvas draws it, keeping what the canvas read apart from the
  * topology: the signals of the nodes it already had.
  */
-function adopted(
-  t: Topology,
-  current: CanvasModel,
-  library: readonly LibraryType[],
-  icon: IconFinder,
-): CanvasModel {
-  const fresh = modelFromWire(t, library, icon);
+function adopted(t: Topology, current: CanvasModel, icon: IconFinder): CanvasModel {
+  const fresh = modelFromWire(t, icon);
   const nodes = new Map(current.nodes.map((p) => [p.node.id ?? p.node.name, p.node]));
   return {
     ...fresh,
@@ -708,7 +710,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       base = theirs;
       revision = theirs.revision;
       return {
-        model: adopted(merged, model, library, icon),
+        model: adopted(merged, model, icon),
         pending: !same(merged, theirs),
         changed,
       };
@@ -736,8 +738,13 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       revisions,
       revision: () => revisions.settled(revision),
       library,
+      saveType: (type) =>
+        call(async () => {
+          await managementClient.createNodeType({ id: type.id, node: type.node });
+          return libraryFromWire([{ ...type, category: 'custom' }], icon)[0];
+        }),
       protocols: protocolTypes.types,
-      model: withSignals(modelFromWire(topology, library, icon), await declaredSignals(scenario)),
+      model: withSignals(modelFromWire(topology, icon), await declaredSignals(scenario)),
       save,
       latest,
       rebase,

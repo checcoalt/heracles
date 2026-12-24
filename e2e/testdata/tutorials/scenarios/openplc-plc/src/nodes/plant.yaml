@@ -1,0 +1,8 @@
+runtime: plant
+plant:
+    script: files/plant.py
+    step: 100ms
+ui:
+    label: Plant Process
+    description: Physical-process skeleton integrating a Python plant script (initial()/derivatives()/outputs()) on the framework's fixed step. Requires files/plant.py, which declares its signals as module constants, SENSORS = (...) for what outputs() returns and ACTUATORS = (...) for what the model reads, tuples or lists of string literals Heracles reads from the script and the editor shows.
+category: field

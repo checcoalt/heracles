@@ -14,7 +14,7 @@ import (
 func duplicateFixture(t *testing.T, root string) *Repository {
 	t.Helper()
 	writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nname: Demo\ndescription: a plant\nicon: factory\nnodes:\n"+
-		"  - {name: n, type: box, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n  - {name: r, type: relay, image: \"alpine:3.20\"}\n")
+		"  - {name: n, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n  - {name: r, image: \"alpine:3.20\"}\n")
 	writeSourceFileForTest(t, root, "files/plc/pid.py", "print('pid')\n")
 	dir := filepath.Join(root, "demo")
 	for _, rel := range []string{"src/files/empty", "dist", "var/observed", ".heracles/git"} {

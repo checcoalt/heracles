@@ -29,7 +29,6 @@ func TestControlBuildBuildsCustomImage(t *testing.T) {
 	createScenario(t, srv, id)
 	putTopology(t, srv, id, &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{
 		Name:    node,
-		Type:    hostType,
 		Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
 		Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Build{Build: &heraclesv1.ImageBuild{
 			Dockerfile: "FROM alpine:3.20\nCMD [\"sleep\", \"infinity\"]\n",
@@ -105,10 +104,11 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 		},
 	})
 	vm := &heraclesv1.Node{
-		Name: node, Type: vmType, Runtime: heraclesv1.Runtime_RUNTIME_VM,
+		Name: node, Type: vmType, Runtime: heraclesv1.Runtime_RUNTIME_VM, Configured: []string{"interfaces"},
 		Interfaces: []*heraclesv1.Interface{{Name: "eth1", Address: "10.55.0.5/24"}},
 	}
 	deployTopology(t, srv, scenarioID, &heraclesv1.Topology{
+		Types: []*heraclesv1.NodeType{nodeType(t, srv, vmType)},
 		Nodes: []*heraclesv1.Node{alpineNode("gw", &heraclesv1.Interface{Name: "eth1", Address: "10.55.0.1/24"}), vm},
 		Links: []*heraclesv1.Link{{
 			A: &heraclesv1.Endpoint{Node: "gw", Iface: "eth1"},

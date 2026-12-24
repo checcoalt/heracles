@@ -79,7 +79,7 @@ func TestExportArchivesTheSource(t *testing.T) {
 	root := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, image: box:1}\n")
 	mustMkdir(t, filepath.Join(srcDir, "files"))
 	writeFile(t, filepath.Join(srcDir, "files", "note.txt"), "hello")
 
@@ -102,7 +102,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, image: box:1}\n")
 
 	repo := NewRepository(root, t.TempDir(), t.TempDir())
 	rc, err := exportForTest(repo, "demo")

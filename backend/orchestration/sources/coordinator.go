@@ -39,8 +39,11 @@ var (
 	ErrExternalChange = errors.New("scenario sources changed outside Heracles during the write")
 )
 
-// descriptorPath is the descriptor's src/-relative path.
-const descriptorPath = "scenario.yaml"
+// The src/-relative paths of the descriptor and of its node types.
+const (
+	descriptorPath = "scenario.yaml"
+	typesPath      = "nodes"
+)
 
 // Coordinator serializes source access per scenario and issues revisions.
 // Build exactly one per process, in the composition root, and share it

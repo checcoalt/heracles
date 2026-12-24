@@ -28,9 +28,9 @@ func Paths(paths ...string) Scope {
 	return Scope{paths: clean}
 }
 
-// Descriptor scopes a mutation to the scenario descriptor.
+// Descriptor scopes a mutation to the scenario descriptor and its node types.
 func Descriptor() Scope {
-	return Paths(descriptorPath)
+	return Paths(descriptorPath, typesPath)
 }
 
 // All scopes a mutation that replaces the whole source tree (a branch

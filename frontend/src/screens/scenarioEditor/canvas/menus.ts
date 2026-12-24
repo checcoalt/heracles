@@ -29,6 +29,7 @@ type Callbacks =
   | 'onRestore'
   | 'onShell'
   | 'onSaveToMyNodes'
+  | 'foreign'
   | 'onAddNodeAt';
 
 export type MenuContext = Pick<TopologyCanvasProps, 'canvas'> & {
@@ -53,6 +54,7 @@ export function canvasMenus({
   onRestore,
   onShell,
   onSaveToMyNodes,
+  foreign,
   onAddNodeAt,
 }: MenuContext) {
   const { model } = canvas;
@@ -111,7 +113,7 @@ export function canvasMenus({
           canvas.copy(target);
         },
       },
-      ...item(onSaveToMyNodes, 'Save to My nodes'),
+      ...item(foreign?.has(name) && onSaveToMyNodes, 'Save to My nodes'),
       { kind: 'separator' },
       {
         kind: 'item',

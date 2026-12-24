@@ -54,4 +54,8 @@ export interface SectionProps {
   problemsByTab: Readonly<Record<string, number>>;
   /** True while the scenario is deployed: editing is locked, while inspection and navigation stay usable. */
   readOnly?: boolean;
+  /** Gives a configured field, by its name on the wire, its type's default back. */
+  reset?: (field: string) => void;
+  /** Saves the node's type, which the library lacks, to My nodes. */
+  onSaveType?: () => void;
 }

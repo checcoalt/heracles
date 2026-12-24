@@ -12,8 +12,8 @@ import (
 )
 
 // TestAPlacedNodeKeepsItsTypesValues checks a node placed from each shipped
-// type, as a client sends it back over the wire, is saved and read back with
-// every value its type gives.
+// type, as a client sends both over the wire, is saved as its name and type
+// alone and read back with every value its type gives.
 func TestAPlacedNodeKeepsItsTypesValues(t *testing.T) {
 	files, err := filepath.Glob("../../nodes/*/*.yaml")
 	if err != nil || len(files) == 0 {
@@ -32,23 +32,34 @@ func TestAPlacedNodeKeepsItsTypesValues(t *testing.T) {
 		if nt.Node.Runtime == schema.RuntimeBus {
 			continue
 		}
-		node, err := fromProtoNode(toProtoNode(nt.Node))
+		sent, err := fromProtoTopology(toProtoTopology(schema.Topology{Types: []schema.NodeType{nt}}))
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
-		node.ID, node.Name, node.Type = "a", "a", id
 		d := scenario.NewDescriptor("s", "", "", "")
-		d.SetTopology(schema.Topology{Nodes: []schema.Node{node}})
+		d.SetTopology(schema.Topology{Types: sent.Types, Nodes: []schema.Node{{Name: "a", Type: id}}})
 		out, err := d.Marshal()
 		if err != nil {
 			t.Fatal(err)
 		}
-		sc, err := scenario.Parse(out)
+		files, err := d.TypeFiles()
+		if err != nil {
+			t.Fatal(err)
+		}
+		types, err := scenario.DecodeTypes(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := scenario.DecodeDescriptor(out, types)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sc, err := back.Scenario()
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", id, err, out)
 		}
 		want := nt.Node
-		want.ID, want.Name, want.Type, want.UI = "a", "a", id, nil
+		want.ID, want.Name, want.Type = "a", "a", id
 		if got := sc.Nodes[0]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s reads back as\n%+v\nwant\n%+v", id, got, want)
 		}

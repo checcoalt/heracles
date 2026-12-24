@@ -1,0 +1,14 @@
+runtime: network
+image:
+    packages:
+        base: debian:12.15-slim
+        apt:
+            - iproute2
+            - tcpdump
+            - arping
+network_device: {}
+ui:
+    icon: ethernet-port
+    label: Linux Switch
+    description: 'Layer-2 switch: bridges every data interface it terminates into one broadcast domain. Attach it to 2+ links to give it that many ports -- no per-port configuration needed, and no address required on its side of a link.'
+category: network

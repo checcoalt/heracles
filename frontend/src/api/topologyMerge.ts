@@ -18,6 +18,8 @@ import {
   type NodeLayout,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
+import { mergeConfigured } from './configured';
+import { same } from './same';
 
 /*
  * Three-way merge of a scenario's topology: the version both sides started from (base), this
@@ -30,25 +32,6 @@ import {
  * on either side. So each version is first rewritten with node ids in place of names, merged, and
  * written back with the merged nodes' names.
  */
-
-/** Deep equality over protobuf values: scalars, bigints, bytes, arrays, maps and messages. */
-export function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a === 'bigint' || typeof b === 'bigint') return a === b;
-  if (a instanceof Uint8Array && b instanceof Uint8Array)
-    return a.length === b.length && a.every((x, i) => x === b[i]);
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
-  if (a && b && typeof a === 'object' && typeof b === 'object') {
-    // An unset field and its zero value mean the same on the wire.
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-    for (const k of keys) {
-      if (k === '$unknown') continue;
-      if (!same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false;
-    }
-    return true;
-  }
-  return false;
-}
 
 /**
  * Merges one message field by field: each field, or oneof as a whole, takes the side that changed
@@ -63,6 +46,8 @@ function mergeFields(schema: DescMessage, base: Message, mine: Message, theirs: 
     const t = (theirs as unknown as Record<string, unknown>)[k];
     out[k] = same(m, b) ? t : m;
   }
+  if (schema === NodeSchema)
+    return mergeConfigured(out as unknown as Node, base as Node, mine as Node, theirs as Node);
   return out as unknown as Message;
 }
 
@@ -210,7 +195,11 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
   ].map((a) => withAnchors(a, (id) => name(id) ?? id));
   const signals = [...mergeKeyed(SignalSchema, b.signals, m.signals, t.signals).values()];
 
+  // Theirs first: the backend keeps the types it holds. One no node names is dropped on save.
+  const types = [...theirs.types, ...mine.types.filter((x) => !theirs.types.some((y) => y.id === x.id))];
+
   return create(TopologySchema, {
+    types,
     nodes: [...nodes.values()],
     links,
     signals,

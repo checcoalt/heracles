@@ -41,7 +41,6 @@ nodes:
     egress: {mode: allowlist, allow: ["example.com:443"]}
     security: {readonly_rootfs: true, pids_limit: 100, cap_add: [NET_ADMIN]}
     url: http://builder.local
-    category: tools
   - name: pkgs
     image: {packages: {base: "debian:12", apt: [curl], pip: [requests]}}
     binds: ["data:/data:ro"]
@@ -82,7 +81,7 @@ annotations:
 // TestDescriptorRoundTripsEveryBlock checks a parsed scenario written back
 // through SetTopology and Marshal decodes and resolves to the same value.
 func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
-	authored, err := DecodeDescriptor([]byte(everyBlockScenario))
+	authored, err := DecodeDescriptor([]byte(everyBlockScenario), nil)
 	if err != nil {
 		t.Fatalf("DecodeDescriptor: %v", err)
 	}
@@ -99,7 +98,7 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	back, err := DecodeDescriptor(out)
+	back, err := DecodeDescriptor(out, nil)
 	if err != nil {
 		t.Fatalf("DecodeDescriptor: %v\n%s", err, out)
 	}
@@ -118,7 +117,7 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 func TestSetTopologyDropsAnchorsOfAbsentNodes(t *testing.T) {
 	d := NewDescriptor("s", "S", "", "")
 	d.SetTopology(schema.Topology{
-		Nodes: []schema.Node{{Name: "kept", Type: "box", Image: &schema.ImageSource{Ref: "img"}}},
+		Nodes: []schema.Node{{Name: "kept", Image: &schema.ImageSource{Ref: "img"}}},
 		Annotations: []schema.Annotation{{
 			ID: "a1", Kind: schema.AnnotationKindArrow, X1: 1, Y1: 2, X2: 3, Y2: 4,
 			StartAnchor: &schema.AnnotationAnchor{Node: "gone", Side: schema.AnchorSideTop},
@@ -169,36 +168,28 @@ func TestDescriptorMetadata(t *testing.T) {
 // TestDecodeDescriptorRefusesUnknownFields checks a typo in scenario.yaml is
 // an error, not a silently dropped key.
 func TestDecodeDescriptorRefusesUnknownFields(t *testing.T) {
-	if _, err := DecodeDescriptor([]byte("id: s\nnodez: []\n")); err == nil || !strings.Contains(err.Error(), "nodez") {
+	if _, err := DecodeDescriptor([]byte("id: s\nnodez: []\n"), nil); err == nil || !strings.Contains(err.Error(), "nodez") {
 		t.Fatalf("DecodeDescriptor = %v, want an error naming the unknown field", err)
 	}
 }
 
-// TestSetTopologyWritesWholeNodes checks a node is written with everything it
-// has and its type's id, and reads back without the type: what the node lacks
-// is absent, whatever the type sets.
-func TestSetTopologyWritesWholeNodes(t *testing.T) {
-	node := schema.Node{ID: "a", Name: "a", Type: "gone", Runtime: schema.RuntimeImage, Category: "attack",
-		Image: &schema.ImageSource{Ref: "img"}, Env: []string{"A=1"}, Binds: []string{}}
+// TestANodeWithoutATypeIsWrittenWhole checks every field such a node sets is
+// written and read back, and what it lacks is absent.
+func TestANodeWithoutATypeIsWrittenWhole(t *testing.T) {
+	node := schema.Node{ID: "a", Name: "a", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Env: []string{"A=1"}}
 	d := NewDescriptor("s", "", "", "")
 	d.SetTopology(schema.Topology{Nodes: []schema.Node{node}})
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"type: gone", "ref: img", "A=1", "category: attack"} {
-		if !strings.Contains(string(out), want) {
-			t.Errorf("scenario.yaml lacks %q:\n%s", want, out)
-		}
-	}
 	if strings.Contains(string(out), "binds") {
-		t.Errorf("scenario.yaml writes an empty list:\n%s", out)
+		t.Errorf("scenario.yaml writes a field the node does not set:\n%s", out)
 	}
 	sc, err := Parse(out)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	node.Binds = nil
 	if got := sc.Nodes[0]; !reflect.DeepEqual(got, node) {
 		t.Fatalf("read back\n%+v\nwant\n%+v", got, node)
 	}

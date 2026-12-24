@@ -330,3 +330,12 @@
     outline: var(--size-border-thin) solid Highlight;
   }
 }
+
+/* A line with an action at its end: a type to save, a field to reset. */
+.sc-cfg-own {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-1);
+}

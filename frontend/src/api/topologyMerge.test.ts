@@ -8,7 +8,8 @@ import {
   TopologySchema,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
-import { mergeTopology, same } from './topologyMerge';
+import { mergeTopology } from './topologyMerge';
+import { same } from './same';
 
 const BASE = create(TopologySchema, {
   revision: 'r1',

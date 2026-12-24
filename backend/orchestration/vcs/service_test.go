@@ -328,7 +328,7 @@ func commitTo(t *testing.T, s *gitstore.Store, parent, prefix string, files map[
 var repoFiles = map[string]string{
 	"README.md":                          "shared scenarios\n",
 	"other/notes.txt":                    "untouched\n",
-	"scenarios/plant/src/scenario.yaml":  "id: plant\nnodes:\n  - {name: a, type: box, image: box:1}\n",
+	"scenarios/plant/src/scenario.yaml":  "id: plant\nnodes:\n  - {name: a, image: box:1}\n",
 	"scenarios/plant/src/files/run.py":   "print('v1')\n",
 	"scenarios/plant/src/files/tool.sh":  "#!/bin/sh\n",
 	"scenarios/plant/src/files/data.bin": "\x00\x01\x02",

@@ -167,7 +167,7 @@ func TestLinkNewPathAndRefusesAmbiguity(t *testing.T) {
 	ctx := context.Background()
 
 	// A local scenario linked at a new path.
-	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes:\n  - {name: n, type: box, image: box:1}\n")
+	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes:\n  - {name: n, image: box:1}\n")
 	writeFile(t, f.src("local", "files/x.py"), "x\n")
 	st := f.status("local")
 	if st.Linked {

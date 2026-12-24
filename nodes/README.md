@@ -1,7 +1,7 @@
 # Heracles Node Library (`nodes/`)
 
-The shared library of **reusable node types** the framework ships. A type is a starting point: placing a node in the
-editor copies the whole type into the scenario, where the node lives on its own.
+The shared library of **reusable node types** the framework ships. A type gives a node its look
+and its defaults: placing a node copies the type file into the scenario, and the node keeps there only what it changes.
 
 This page says how the library works; each type file documents itself. The node and runtime model is described in
 [`domain/scenario`](../docs/modules/backend/domain/scenario.md).
@@ -30,32 +30,28 @@ ui:
   label: "Kali Attacker"
 ```
 
-A node placed from it holds a copy of everything but `ui`, with its own name and settings:
+A node of this type names it and holds only what it configures; here its variables, the rest being the type's:
 
 ```yaml
 nodes:
   - name: attacker
     type: kali
-    runtime: image
-    category: attack
-    image:
-      ref: kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
-    cmd: [sleep, infinity]
+    env: [TARGET=10.0.0.5]
 ```
 
 ## Types and placed nodes
 
-- **A placed node is independent.** Changing or deleting a type leaves the nodes already placed as they are, so a
-  scenario runs the same over time and on another host. To take a change up, place the node again or edit it.
-- **`type:` is a label.** The editor takes the icon and the name to show from the type it names; when the library lacks
-  it, the node has a generic icon. The backend never reads it.
+- **A scenario carries its types.** The first node of a type copies its file to the scenario's `src/nodes/`, so the
+  scenario runs the same over time and on another host. Changing or deleting the library's type does not reach it.
+- **A field has one owner.** What a node configures is the node's, whole and even when empty; any other field is the
+  type's default. In the editor, *Reset to default* gives a field back to the type.
+- **An imported type can be kept.** *Save to My nodes*, on a node whose type the library lacks, adds it to the library.
 
 ## Categories
 
 The library is organized one level deep by the node's function, not by Purdue level:
 the level depends on where a node is placed, not on its type. The subfolder is the
-type's **category**: the frontend groups the palette and colors the node by it, and
-placing a type copies it into the scenario node's `category`.
+type's **category**: the frontend groups the palette and colors the node by it.
 
 | Category | What goes there |
 | :--- | :--- |

@@ -336,7 +336,6 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 	router := func(r *heraclesv1.RoutingConfig) *heraclesv1.Topology {
 		return &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{
 			Name:    "r1",
-			Type:    "router",
 			Runtime: heraclesv1.Runtime_RUNTIME_NETWORK,
 			Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Packages{
 				Packages: &heraclesv1.ImagePackages{Apt: []string{"iproute2"}},

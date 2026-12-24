@@ -114,20 +114,31 @@ func writeSecretStore(dir string, store secretStore) error {
 	return nil
 }
 
-// readSource reads the descriptor of the source tree under root/src.
-func readSource(root string) ([]byte, error) {
+// source is a scenario's source as read: its descriptor file and the node
+// types its nodes take their defaults from.
+type source struct {
+	data  []byte
+	types scenario.Types
+}
+
+// readSource reads the source tree under root/src.
+func readSource(root string) (source, error) {
 	// #nosec G304 -- root is a scenario's or a snapshot's directory.
 	data, err := os.ReadFile(filepath.Join(root, descriptorRel))
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", descriptorFile, err)
+		return source{}, fmt.Errorf("read %s: %w", descriptorFile, err)
 	}
-	return data, nil
+	types, err := readTypes(root)
+	if err != nil {
+		return source{}, err
+	}
+	return source{data: data, types: types}, nil
 }
 
 // seal returns the descriptor data of scenario id with its clear secrets
 // taken out into store; one that holds none is returned as it is.
-func seal(id string, data []byte, store secretStore, keys schema.SecretConfigKeys) ([]byte, error) {
-	return rewriteTopology(id, data, func(t schema.Topology) (schema.Topology, bool, error) {
+func seal(id string, src source, store secretStore, keys schema.SecretConfigKeys) ([]byte, error) {
+	return rewriteTopology(id, src, func(t schema.Topology) (schema.Topology, bool, error) {
 		sealed, secrets, err := schema.ExtractSecrets(t, keys)
 		maps.Copy(store, secrets)
 		return sealed, len(secrets) > 0, err
@@ -136,16 +147,16 @@ func seal(id string, data []byte, store secretStore, keys schema.SecretConfigKey
 
 // reveal returns the descriptor data of scenario id with store's values in
 // place of its placeholders.
-func reveal(id string, data []byte, store secretStore) ([]byte, error) {
-	return rewriteTopology(id, data, func(t schema.Topology) (schema.Topology, bool, error) {
+func reveal(id string, src source, store secretStore) ([]byte, error) {
+	return rewriteTopology(id, src, func(t schema.Topology) (schema.Topology, bool, error) {
 		return t, schema.FillSecrets(&t, store) > 0, nil
 	})
 }
 
 // rewriteTopology returns the descriptor data of scenario id with the
 // topology change makes of its own, or data itself when change reports none.
-func rewriteTopology(id string, data []byte, change func(schema.Topology) (schema.Topology, bool, error)) ([]byte, error) {
-	d, err := scenario.DecodeDescriptor(data)
+func rewriteTopology(id string, src source, change func(schema.Topology) (schema.Topology, bool, error)) ([]byte, error) {
+	d, err := scenario.DecodeDescriptor(src.data, src.types)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +166,7 @@ func rewriteTopology(id string, data []byte, change func(schema.Topology) (schem
 	}
 	t, changed, err := change(sc.Topology())
 	if err != nil || !changed {
-		return data, err
+		return src.data, err
 	}
 	d.SetTopology(t)
 	return d.Marshal()
@@ -164,8 +175,8 @@ func rewriteTopology(id string, data []byte, change func(schema.Topology) (schem
 // loadRevealed validates the scenario of descriptor data, with store's
 // values in place of its placeholders. A topology that took any stored value
 // is validated again, as a save validates it.
-func loadRevealed(id string, data []byte, store secretStore) (*schema.Scenario, error) {
-	d, err := scenario.DecodeDescriptor(data)
+func loadRevealed(id string, src source, store secretStore) (*schema.Scenario, error) {
+	d, err := scenario.DecodeDescriptor(src.data, src.types)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +203,7 @@ func (r *Repository) sealDir(ctx context.Context, dir, id string) error {
 	if err != nil {
 		return err
 	}
-	data, err := readSource(dir)
+	src, err := readSource(dir)
 	if err != nil {
 		return err
 	}
@@ -200,11 +211,11 @@ func (r *Repository) sealDir(ctx context.Context, dir, id string) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal(id, data, store, keys)
+	sealed, err := seal(id, src, store, keys)
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(sealed, data) {
+	if bytes.Equal(sealed, src.data) {
 		return writeSecretStore(dir, store)
 	}
 	return writeSealed(dir, sealed, store)
@@ -227,7 +238,7 @@ func (r *Repository) publishedFiles(ctx context.Context, root, dir, id string, i
 	if err != nil {
 		return nil, err
 	}
-	data, err := readSource(root)
+	src, err := readSource(root)
 	if err != nil {
 		return nil, err
 	}
@@ -237,11 +248,11 @@ func (r *Repository) publishedFiles(ctx context.Context, root, dir, id string, i
 	}
 	// Sealed first, so a source written before its secrets were stored never
 	// leaves in clear.
-	published, err := seal(id, data, store, keys)
+	published, err := seal(id, src, store, keys)
 	if err == nil && includeSecrets {
-		published, err = reveal(id, published, store)
+		published, err = reveal(id, source{data: published, types: src.types}, store)
 	}
-	if err != nil || bytes.Equal(published, data) {
+	if err != nil || bytes.Equal(published, src.data) {
 		return nil, err
 	}
 	return map[string][]byte{descriptorFile: published}, nil

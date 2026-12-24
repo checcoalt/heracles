@@ -30,6 +30,7 @@ var protoToRuntime = invert(runtimeToProto)
 // fails.
 func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
 	return &heraclesv1.Topology{
+		Types:       mapSlice(topo.Types, toProtoNodeType),
 		Signals:     mapSlice(topo.Signals, toProtoSignal),
 		Nodes:       mapSlice(topo.Nodes, toProtoNode),
 		Links:       mapSlice(topo.Links, toProtoLink),
@@ -44,6 +45,7 @@ func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
 // unknown enum value or an out-of-range field.
 func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 	topo := schema.Topology{
+		Types:       make([]schema.NodeType, len(t.GetTypes())),
 		Signals:     mapSlice(t.GetSignals(), fromProtoSignal),
 		Nodes:       make([]schema.Node, len(t.GetNodes())),
 		Links:       mapSlice(t.GetLinks(), fromProtoLink),
@@ -53,6 +55,12 @@ func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 		Annotations: make([]schema.Annotation, len(t.GetAnnotations())),
 	}
 	var err error
+	for i, nt := range t.GetTypes() {
+		topo.Types[i] = schema.NodeType{ID: nt.GetId(), Category: nt.GetCategory()}
+		if topo.Types[i].Node, err = fromProtoNode(nt.GetNode()); err != nil {
+			return schema.Topology{}, fmt.Errorf("node type %q: %w", nt.GetId(), err)
+		}
+	}
 	for i, n := range t.GetNodes() {
 		if topo.Nodes[i], err = fromProtoNode(n); err != nil {
 			return schema.Topology{}, fmt.Errorf("node %d: %w", i, err)
@@ -69,6 +77,11 @@ func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 		}
 	}
 	return topo, nil
+}
+
+// toProtoNodeType converts a node type to its wire shape.
+func toProtoNodeType(t schema.NodeType) *heraclesv1.NodeType {
+	return &heraclesv1.NodeType{Id: t.ID, Category: t.Category, Node: toProtoNode(t.Node), Revision: t.Revision}
 }
 
 // toProtoBusLayoutMap converts the buses' canvas positions to their wire

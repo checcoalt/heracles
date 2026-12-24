@@ -17,6 +17,9 @@
         {
           "name": "eth4"
         }
+      ],
+      "configured": [
+        "interfaces"
       ]
     },
     {
@@ -35,6 +38,9 @@
         {
           "name": "eth2"
         }
+      ],
+      "configured": [
+        "interfaces"
       ]
     },
     {
@@ -46,6 +52,9 @@
           "name": "eth1",
           "address": "10.10.0.21/24"
         }
+      ],
+      "configured": [
+        "interfaces"
       ]
     },
     {
@@ -68,6 +77,9 @@
             }
           }
         }
+      ],
+      "configured": [
+        "interfaces"
       ]
     },
     {
@@ -93,6 +105,9 @@
             }
           }
         }
+      ],
+      "configured": [
+        "interfaces"
       ]
     }
   ],
