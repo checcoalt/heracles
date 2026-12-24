@@ -124,7 +124,7 @@ func TestValidateDeployReadyRefusesProtocolFedBusInput(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = ValidateDeployReady(sc)
+			err = ValidateDeployReady(sc, nil)
 			if tc.refused && (err == nil || !strings.Contains(err.Error(), "also written by the node's modbus_tcp binding")) {
 				t.Fatalf("ValidateDeployReady = %v, want the two-writer refusal", err)
 			}
@@ -154,7 +154,7 @@ func TestValidateDeployReadyRefusesTwoPublishers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = ValidateDeployReady(sc)
+			err = ValidateDeployReady(sc, nil)
 			if tc.refused && (err == nil || !strings.Contains(err.Error(), `Signal "level" is published by both node "tank"`)) {
 				t.Fatalf("ValidateDeployReady = %v, want the two-publisher refusal", err)
 			}

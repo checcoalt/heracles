@@ -679,6 +679,8 @@ message FieldSpec {
   repeated FieldOption options = 11;
   // pattern, if set, is a regex the field's value must match (kind "string").
   string pattern = 12;
+  // secret marks a credential: a UI never shows the value.
+  bool secret = 13;
 }
 
 // FieldOption is one choice of a FieldSpec with kind "enum".

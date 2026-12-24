@@ -29,7 +29,7 @@ func TestHostPortDuplicate(t *testing.T) {
 		t.Errorf("messages = %q, %q", got[0].Message, got[1].Message)
 	}
 	// DeployProblems runs the rule
-	if keys := keysOf(DeployProblems(sc)); !reflect.DeepEqual(keys, want) {
+	if keys := keysOf(DeployProblems(sc, nil)); !reflect.DeepEqual(keys, want) {
 		t.Errorf("DeployProblems = %+v, want %+v", keys, want)
 	}
 }

@@ -37,22 +37,22 @@ const (
 
 // Problem codes: one stable id per deploy rule.
 const (
-	CodeSecretUnset           = "secret_unset"
-	CodePlantWithoutIO        = "plant_without_io"
-	CodeSignalUndeclared      = "signal_undeclared"
-	CodeInputAlsoProtocolFed  = "input_also_protocol_fed"
-	CodeSignalTwoWriters      = "signal_two_writers"
-	CodeBusTooFewMembers      = "bus_too_few_members"
-	CodeCanopenBusUnset       = "canopen_bus_unset"
-	CodeCanopenBusUnknown     = "canopen_bus_unknown"
-	CodeCanopenNodeNotOnBus   = "canopen_node_not_on_bus"
-	CodeCanopenTargetUnset    = "canopen_target_unset"
-	CodeCanopenTargetSelf     = "canopen_target_self"
-	CodeCanopenTargetNotOnBus = "canopen_target_not_on_bus"
-	CodeImageMissing          = "image_missing"
-	CodeHostPortDuplicate     = "host_port_duplicate"
-	CodeInterfaceNameReserved = "interface_name_reserved"
-	CodeGooseWithoutRawSocket = "goose_without_raw_socket"
+	CodeSecretUnset            = "secret_unset"
+	CodePlantWithoutIO         = "plant_without_io"
+	CodeSignalUndeclared       = "signal_undeclared"
+	CodeInputAlsoProtocolFed   = "input_also_protocol_fed"
+	CodeSignalTwoWriters       = "signal_two_writers"
+	CodeBusTooFewMembers       = "bus_too_few_members"
+	CodeCanopenBusUnknown      = "canopen_bus_unknown"
+	CodeCanopenNodeNotOnBus    = "canopen_node_not_on_bus"
+	CodeCanopenTargetSelf      = "canopen_target_self"
+	CodeCanopenTargetNotOnBus  = "canopen_target_not_on_bus"
+	CodeImageMissing           = "image_missing"
+	CodeHostPortDuplicate      = "host_port_duplicate"
+	CodeInterfaceNameReserved  = "interface_name_reserved"
+	CodeGooseWithoutRawSocket  = "goose_without_raw_socket"
+	CodeProtocolSettingInvalid = "protocol_setting_invalid"
+	CodeProtocolSettingMissing = "protocol_setting_missing"
 
 	// The host port rule, run by the orchestration, which knows the running
 	// scenarios and probes the host.
@@ -121,15 +121,17 @@ func (p Problem) Error() string {
 	return p.Message + " " + p.Remedy
 }
 
-// DeployProblems runs every deploy rule on sc and returns all the problems
+// DeployProblems runs every deploy rule on sc, its bindings against the
+// descriptors in protocols, and returns all the problems
 // found, in rule order then scenario order; none means sc may deploy, as
 // far as its descriptor goes (framework images and vm image files are
 // checked by the caller).
-func DeployProblems(sc *schema.Scenario) []Problem {
+func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Problem {
 	var out []Problem
 	out = append(out, secretProblems(sc)...)
 	out = append(out, fieldBusProblems(sc)...)
 	out = append(out, busMemberProblems(sc.Buses)...)
+	out = append(out, bindingProblems(sc.Nodes, protocols)...)
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
 	out = append(out, interfaceNameProblems(sc.Nodes)...)
@@ -139,8 +141,8 @@ func DeployProblems(sc *schema.Scenario) []Problem {
 
 // ValidateDeployReady checks the constraints that matter only at deploy
 // (DeployProblems) and returns every problem joined, or nil.
-func ValidateDeployReady(sc *schema.Scenario) error {
-	problems := DeployProblems(sc)
+func ValidateDeployReady(sc *schema.Scenario, protocols []schema.ProtocolType) error {
+	problems := DeployProblems(sc, protocols)
 	errs := make([]error, len(problems))
 	for i, p := range problems {
 		errs[i] = p
@@ -351,58 +353,44 @@ func canopenProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
 	return out
 }
 
-// canopenBusProblem reports a canopen binding of node that names no bus, a
-// bus that is not a declared CAN bus (known false), or one node is not on.
+// canopenBusProblem reports a canopen binding of node that names a bus that
+// is not a declared CAN bus (known false), or one node is not on. A binding
+// that names none is a missing setting (bindingProblems).
 func canopenBusProblem(node string, p schema.ProtocolBinding, bus schema.Bus, known bool) (Problem, bool) {
 	name := p.Config[CanopenConfigBus]
 	switch {
 	case name == "":
-		return canopenProblem(CodeCanopenBusUnset, node,
-			fmt.Sprintf("Node %q: the canopen binding names no bus.", node),
-			"Choose the CAN bus the binding runs on."), true
+		return Problem{}, false
 	case !known:
-		return canopenProblem(CodeCanopenBusUnknown, node,
+		return bindingProblem(CodeCanopenBusUnknown, node, "",
 			fmt.Sprintf("Node %q: the canopen binding names bus %q, which is not a declared CAN bus.", node, name),
 			"Choose a declared CAN bus for the binding."), true
 	case !slices.Contains(bus.Members, node):
-		return canopenProblem(CodeCanopenNodeNotOnBus, node,
+		return bindingProblem(CodeCanopenNodeNotOnBus, node, "",
 			fmt.Sprintf("Node %q: the canopen binding names bus %q, but the node is not a member of it.", node, name),
 			"Connect the node to the bus, or choose a bus it is on."), true
 	}
 	return Problem{}, false
 }
 
-// canopenTargetProblem reports a canopen master binding of node with no
-// target, targeting itself, or targeting a node off its bus (checked only
+// canopenTargetProblem reports a canopen master binding of node
+// targeting itself, or targeting a node off its bus (checked only
 // when the bus is known).
 func canopenTargetProblem(node string, p schema.ProtocolBinding, bus schema.Bus, known bool) (Problem, bool) {
 	target := p.Config[CanopenConfigTarget]
 	switch {
 	case target == "":
-		return canopenProblem(CodeCanopenTargetUnset, node,
-			fmt.Sprintf("Node %q: the canopen master binding names no target.", node),
-			"Choose the bus member the master talks to."), true
+		return Problem{}, false
 	case target == node:
-		return canopenProblem(CodeCanopenTargetSelf, node,
+		return bindingProblem(CodeCanopenTargetSelf, node, "",
 			fmt.Sprintf("Node %q: the canopen master's target is the node itself.", node),
 			"Choose another member of the bus as the target."), true
 	case known && !slices.Contains(bus.Members, target):
-		return canopenProblem(CodeCanopenTargetNotOnBus, node,
+		return bindingProblem(CodeCanopenTargetNotOnBus, node, "",
 			fmt.Sprintf("Node %q: the canopen master targets %q, which is not a member of bus %q.", node, target, bus.Name),
 			"Choose a target on the same bus, or connect it to the bus."), true
 	}
 	return Problem{}, false
-}
-
-// canopenProblem builds a canopen problem on node, fixed in its protocols.
-func canopenProblem(code, node, message, remedy string) Problem {
-	return Problem{
-		Code:    code,
-		Target:  ProblemTarget{Kind: TargetNode, Name: node},
-		Section: SectionProtocols,
-		Message: message,
-		Remedy:  remedy,
-	}
 }
 
 // hostPortProblems reports each published port that opens a host port and

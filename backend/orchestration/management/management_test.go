@@ -72,7 +72,7 @@ func newLibrary(t *testing.T, cfg *config.AppConfig, running RunningChecker) *Li
 		cfg.Paths.ScenariosDir = t.TempDir()
 	}
 	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir,
-		storage.WithSecretKeys(SecretKeysIn(cfg.Paths.ProtocolTypesDir)))
+		storage.WithProtocols(ProtocolTypesIn(cfg.Paths.ProtocolTypesDir)))
 	coord, err := sources.New(t.Context(), repo, nil, slog.New(slog.DiscardHandler), time.Hour)
 	if err != nil {
 		t.Fatalf("sources.New: %v", err)

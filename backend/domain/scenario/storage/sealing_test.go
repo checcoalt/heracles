@@ -245,8 +245,8 @@ func TestPublishedFilesWithoutSecrets(t *testing.T) {
 func TestSecretKeysErrorFailsTheWrite(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	broken := func(context.Context) (schema.SecretConfigKeys, error) { return nil, errors.New("unreadable") }
-	r := NewRepository(root, t.TempDir(), t.TempDir(), WithSecretKeys(broken))
+	broken := func(context.Context) ([]schema.ProtocolType, error) { return nil, errors.New("unreadable") }
+	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(broken))
 	if err := r.SaveTopology(t.Context(), "demo", actorTopology()); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("SaveTopology = %v, want the key error", err)
 	}
@@ -258,14 +258,14 @@ func TestSecretKeysErrorFailsTheWrite(t *testing.T) {
 // TestPublishedFilesFailures checks every reason the published view cannot
 // be built is an error, so nothing leaves unsealed.
 func TestPublishedFilesFailures(t *testing.T) {
-	broken := func(context.Context) (schema.SecretConfigKeys, error) { return nil, errors.New("unreadable") }
+	broken := func(context.Context) ([]schema.ProtocolType, error) { return nil, errors.New("unreadable") }
 	cases := []struct {
 		name  string
 		setup func(t *testing.T, root string)
 		opts  []Option
 		want  string
 	}{
-		{"secret keys unreadable", legacyScenario, []Option{WithSecretKeys(broken)}, "unreadable"},
+		{"secret keys unreadable", legacyScenario, []Option{WithProtocols(broken)}, "unreadable"},
 		{"corrupt store", func(t *testing.T, root string) {
 			legacyScenario(t, root)
 			writeStoreFile(t, root, "{")
@@ -304,10 +304,10 @@ func TestPublishedFilesFailures(t *testing.T) {
 // TestCreateAndImportRefuseWhatCannotBeSealed checks a template or an
 // archive whose secrets cannot be taken out is not published.
 func TestCreateAndImportRefuseWhatCannotBeSealed(t *testing.T) {
-	broken := func(context.Context) (schema.SecretConfigKeys, error) { return nil, errors.New("unreadable") }
+	broken := func(context.Context) ([]schema.ProtocolType, error) { return nil, errors.New("unreadable") }
 	root, template := t.TempDir(), t.TempDir()
 	legacyScenario(t, template)
-	r := NewRepository(root, t.TempDir(), t.TempDir(), WithSecretKeys(broken))
+	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(broken))
 	if err := r.Create(t.Context(), "demo", "Demo", "", "", filepath.Join(template, "demo")); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("Create = %v, want the key error", err)
 	}

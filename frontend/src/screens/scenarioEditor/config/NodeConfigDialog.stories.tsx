@@ -14,7 +14,7 @@ const CTX = {
   aps: SAMPLE_MODEL.nodes.flatMap(({ node }) =>
     node.interfaces.filter((i) => i.role === 'ap').map((radio) => ({ node: node.name, radio })),
   ),
-  buses: ['can-a'],
+  buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
   files: ['plc/plc1.st', 'plc/plant.py'],
   dnsNodes: [],
   protocols: SAMPLE_PROTOCOLS,

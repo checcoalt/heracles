@@ -60,7 +60,7 @@ import { saveBlob } from '../../api/download';
 import { errorMessage } from '../../format/errorMessage';
 import { busNameError, findLink } from './canvas/links';
 import { configContext } from './config/configContext';
-import type { ProtocolInfo } from './config/configTypes';
+import type { ProtocolType } from '../../api/generated/heracles/v1/management_pb';
 import type { NodeRuntimeInfo } from './config/MoreTabs';
 import { NodeConfigDialog } from './config/NodeConfigDialog';
 import { BusDialog } from './config/BusDialog';
@@ -136,7 +136,7 @@ export interface ScenarioEditorProps {
   /** The files of src/files, offered for scripts, programs and seed files. */
   files?: readonly string[];
   /** The protocol library, offered by Add protocol with each address format. */
-  protocolLibrary?: readonly ProtocolInfo[];
+  protocolLibrary?: readonly ProtocolType[];
   /** What a deployed node reports, for the Runtime tab of its configuration. */
   runtimeOf?: (node: string) => NodeRuntimeInfo | undefined;
   /** While deployed: stop one running node, or start one stopped, the scenario going on. */

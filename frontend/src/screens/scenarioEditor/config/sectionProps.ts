@@ -1,4 +1,4 @@
-import type { ProtocolInfo } from './configTypes';
+import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import type { SceneLink } from '../topology/TopologyScene';
 import type { Conditioning, NodeInterface, TopologyNodeData } from '../topology/types';
 import type { NodeConfig, TabId } from './nodeConfig';
@@ -12,13 +12,14 @@ export interface WifiNetwork {
 /** What the scenario offers the dialog's choices. */
 export interface ConfigContext {
   aps: readonly WifiNetwork[];
-  buses: readonly string[];
+  /** The CAN buses, with the nodes on each. */
+  buses: readonly { name: string; members: readonly string[] }[];
   /** Files of src/files, for scripts, programs and seed files. */
   files: readonly string[];
   /** Nodes that serve DNS, offered as resolvers. */
   dnsNodes: readonly string[];
   /** The protocol library. */
-  protocols: readonly ProtocolInfo[];
+  protocols: readonly ProtocolType[];
 }
 
 /** What every section of the node dialog gets. */

@@ -68,7 +68,7 @@ func TestPutTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 // store, not to the descriptor, and reads back whole.
 func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, runtime: image, image: {ref: alpine:3.20}}\n")
+	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
 	cfg := testMgmtConfig(scenarios, t.TempDir(), t.TempDir())
 	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
 	o := newLibrary(t, cfg, dummyRunningChecker{})
@@ -106,16 +106,20 @@ func TestSecretsFollowTheirEntry(t *testing.T) {
 nodes:
   - id: x
     name: a
-    runtime: image
-    image: {ref: alpine:3.20}
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     env: [TOKEN=t0k]
-    actor: true
-    model_providers: [{name: openai, base_url: "https://api.example.invalid/v1", model: m, api_key: k3y}]
     interfaces:
       - {name: wlan0, radio: {role: ap, ssid: lab, frequency_mhz: 2437, security: {mode: wpa2-psk, passphrase: passphr4se}}}
     protocols:
       - {protocol: mqtt, role: client, config: {username: op, password: first}}
       - {protocol: mqtt, role: client, config: {username: op, password: second}}
+  - id: y
+    name: agent
+    runtime: image
+    image: {ref: alpine:3.20}
+    actor: true
+    model_providers: [{name: openai, base_url: "https://api.example.invalid/v1", model: m, api_key: k3y}]
 `)
 	cfg := testMgmtConfig(scenarios, t.TempDir(), t.TempDir())
 	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
@@ -124,8 +128,9 @@ nodes:
 	if err != nil {
 		t.Fatalf("GetTopology: %v", err)
 	}
-	n := &topo.Nodes[0]
-	n.Name, n.Interfaces[0].Name, n.ModelProviders[0].Name = "b", "wlan1", "main"
+	n, agent := &topo.Nodes[0], &topo.Nodes[1]
+	n.Name, n.Interfaces[0].Name = "b", "wlan1"
+	agent.Name, agent.ModelProviders[0].Name = "red", "main"
 	n.Protocols = n.Protocols[1:]
 	if _, err := o.PutTopology(t.Context(), "demo", rev, scenariotest.Typed(topo)); err != nil {
 		t.Fatalf("PutTopology: %v", err)
@@ -135,8 +140,8 @@ nodes:
 	if err != nil {
 		t.Fatalf("GetTopology after put: %v", err)
 	}
-	got := nodeNamed(t, saved, "b")
-	values := []string{got.Env[0], got.ModelProviders[0].APIKey, got.Interfaces[0].Radio.Security.Passphrase, got.Protocols[0].Config["password"]}
+	got, actor := nodeNamed(t, saved, "b"), nodeNamed(t, saved, "red")
+	values := []string{got.Env[0], actor.ModelProviders[0].APIKey, got.Interfaces[0].Radio.Security.Passphrase, got.Protocols[0].Config["password"]}
 	if want := []string{"TOKEN=t0k", "k3y", "passphr4se", "second"}; !slices.Equal(values, want) {
 		t.Fatalf("secrets after the edit = %v, want %v", values, want)
 	}

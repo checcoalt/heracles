@@ -18,15 +18,19 @@ import type {
   TopologyNodeData,
 } from '../screens/scenarioEditor/topology/types';
 import type { LibraryType, NodeRuntime } from '../screens/scenarioEditor/types';
-import type { ProtocolInfo } from '../screens/scenarioEditor/config/configTypes';
 import type { IconComponent } from '../icons';
 import { DEFAULT_ICON, loadIconCatalog } from '../icons/namedIcon';
 import type { ScenarioSummary } from '../features/scenarios/types';
 import { managementClient } from './client';
 import { call } from './errors';
-import { ScenarioSourcePart, SignalDirection, type NodeType } from './generated/heracles/v1/management_pb';
+import {
+  ScenarioSourcePart,
+  SignalDirection,
+  type NodeType,
+  type ProtocolType,
+} from './generated/heracles/v1/management_pb';
 import { scenariosApi } from './scenarios';
-import { applyConfig, configFromWire, protocolsFromWire } from './nodeConfig';
+import { applyConfig, configFromWire } from './nodeConfig';
 import { ROLES, radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
 import { mergeTopology, nodeId, same } from './topologyMerge';
@@ -610,7 +614,7 @@ export interface OpenScenario {
   revision: () => Promise<string>;
   library: LibraryType[];
   /** The protocols a node can speak, for the configuration dialog. */
-  protocols: ProtocolInfo[];
+  protocols: ProtocolType[];
   model: CanvasModel;
   /** Saves the canvas at the revision it last read or wrote; a newer copy rejects as a conflict. */
   save: (model: CanvasModel) => Promise<void>;
@@ -676,7 +680,6 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       // Without the library the dialog still shows the protocols a node has, by id.
       managementClient.listProtocolTypes({}).catch(() => ({ types: [] })),
     ]);
-    const protocols = protocolsFromWire(protocolTypes.types);
     const icon: IconFinder = (name) => catalog.findIcon(name) ?? DEFAULT_ICON;
     const library = libraryFromWire(types, icon);
     const revisions = new SourceRevisions();
@@ -733,7 +736,7 @@ export async function openScenario(scenario: string): Promise<OpenScenario> {
       revisions,
       revision: () => revisions.settled(revision),
       library,
-      protocols,
+      protocols: protocolTypes.types,
       model: withSignals(modelFromWire(topology, library, icon), await declaredSignals(scenario)),
       save,
       latest,

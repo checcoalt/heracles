@@ -186,8 +186,8 @@ func TestParseGooseIcdAddress(t *testing.T) {
 }
 
 // TestRawProtocolBindingValidate checks the binding-level rules: an unknown
-// protocol, a role the protocol does not offer, an empty signal name, an
-// address the protocol's own parser rejects, and the fully valid case.
+// protocol, an empty signal name, an address the protocol's own parser
+// rejects, and the fully valid case.
 func TestRawProtocolBindingValidate(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -195,13 +195,11 @@ func TestRawProtocolBindingValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{"unknown protocol", rawProtocolBinding{Protocol: "carrier_pigeon", Role: "server"}, true},
-		{"role not offered", rawProtocolBinding{Protocol: "modbus_tcp", Role: "overlord"}, true},
 		{"empty signal name", rawProtocolBinding{Protocol: "modbus_tcp", Role: "server", Signals: map[string]string{"": "hr:0"}}, true},
 		{"bad signal address", rawProtocolBinding{Protocol: "modbus_tcp", Role: "server", Signals: map[string]string{"level": "xx:0"}}, true},
 		{"valid", rawProtocolBinding{Protocol: "modbus_tcp", Role: "server", Signals: map[string]string{"level": "hr:0"}}, false},
 		{"modbus_tcp rejects overlapping signals", rawProtocolBinding{Protocol: "modbus_tcp", Role: "server", Signals: map[string]string{"a": "hr:0:uint32", "b": "hr:1"}}, true},
 		{"goose valid", rawProtocolBinding{Protocol: "goose", Role: "publisher", Signals: map[string]string{"trip": "goose:0:bool"}}, false},
-		{"goose rejects a role it does not offer", rawProtocolBinding{Protocol: "goose", Role: "server"}, true},
 		{"goose rejects a bad address", rawProtocolBinding{Protocol: "goose", Role: "publisher", Signals: map[string]string{"trip": "goose:0:string"}}, true},
 		{"goose rejects a position gap", rawProtocolBinding{Protocol: "goose", Role: "publisher", Signals: map[string]string{"a": "goose:0:bool", "b": "goose:2:bool"}}, true},
 		{"goose subscriber maps any members", rawProtocolBinding{Protocol: "goose", Role: "subscriber", Signals: map[string]string{"a": "goose:0:dbpos", "b": "goose:2:quality"}}, false},
@@ -213,7 +211,6 @@ func TestRawProtocolBindingValidate(t *testing.T) {
 				Signals: map[string]string{"trip": "goose_icd:IED1LD0/XCBR1.Pos.stVal"},
 			}, false,
 		},
-		{"goose_icd rejects a role it does not offer", rawProtocolBinding{Protocol: "goose_icd", Role: "server"}, true},
 		{
 			"goose_icd rejects a bad address", rawProtocolBinding{
 				Protocol: "goose_icd", Role: "publisher",
@@ -231,26 +228,8 @@ func TestRawProtocolBindingValidate(t *testing.T) {
 	}
 }
 
-// TestPeriodsArePositive checks every key holding seconds is refused, on any
-// protocol, unless it is a positive finite number, as the runner needs it.
-func TestPeriodsArePositive(t *testing.T) {
-	for _, key := range []string{"interval", "integrity_interval", "refresh_interval", "timeout"} {
-		for _, v := range []string{"0", "-1", "nan", "inf", "fast"} {
-			b := rawProtocolBinding{Protocol: "canopen", Role: "slave", Config: map[string]string{key: v}}
-			if _, err := b.validate(); err == nil || !strings.Contains(err.Error(), key) {
-				t.Errorf("%s %q = %v, want a refusal naming the key", key, v, err)
-			}
-		}
-		b := rawProtocolBinding{Protocol: "canopen", Role: "slave", Config: map[string]string{key: "0.5"}}
-		if _, err := b.validate(); err != nil {
-			t.Errorf("%s 0.5 = %v, want it accepted", key, err)
-		}
-	}
-}
-
 // TestCheckGooseBinding checks every rule of a goose binding: APPID range and
-// spelling, destination MAC range, VLAN id and priority bounds, and dataset
-// positions contiguous from 0 without duplicates.
+// spelling, and dataset positions contiguous from 0 without duplicates.
 func TestCheckGooseBinding(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -269,16 +248,6 @@ func TestCheckGooseBinding(t *testing.T) {
 		{"appid with a leading zero", map[string]string{"appid": "0100"}, nil, "leading zero"},
 		{"negative appid", map[string]string{"appid": "-1"}, nil, "not a decimal"},
 		{"appid with no hex digits", map[string]string{"appid": "0x"}, nil, "not a decimal"},
-		{"lowest multicast MAC", map[string]string{"dst_mac": "01:0c:cd:01:00:00"}, nil, ""},
-		{"MAC above the GOOSE range", map[string]string{"dst_mac": "01:0c:cd:01:02:00"}, nil, "multicast range"},
-		{"sampled-values MAC", map[string]string{"dst_mac": "01:0c:cd:04:00:01"}, nil, "multicast range"},
-		{"dash-separated MAC", map[string]string{"dst_mac": "01-0c-cd-01-00-01"}, nil, "multicast range"},
-		{"vlan_id reserved 4095", map[string]string{"vlan_id": "4095"}, nil, "vlan_id"},
-		{"vlan_id not a number", map[string]string{"vlan_id": "ten"}, nil, "vlan_id"},
-		{"vlan_priority above 7", map[string]string{"vlan_priority": "8"}, nil, "vlan_priority"},
-		{"conf_rev zero", map[string]string{"conf_rev": "0"}, nil, "conf_rev"},
-		{"conf_rev hex", map[string]string{"conf_rev": "0x2"}, nil, "conf_rev"},
-		{"conf_rev over 32 bits", map[string]string{"conf_rev": "4294967296"}, nil, "conf_rev"},
 		{"position gap", nil, map[string]string{"a": "goose:0:bool", "b": "goose:2:bool"}, "position 1 is missing"},
 		{"not starting at 0", nil, map[string]string{"a": "goose:1:bool"}, "position 0 is missing"},
 		{"duplicate position", nil, map[string]string{"a": "goose:0:bool", "b": "goose:0:real"}, `"a" and "b" share dataset position 0`},
@@ -372,9 +341,8 @@ func TestParseOpcuaAddress(t *testing.T) {
 	}
 }
 
-// TestCheckOpcuaBinding checks the security config: known policies and
-// modes, boolean switches, the user list, the username/password pairing and
-// trusted certificate files.
+// TestCheckOpcuaBinding checks the user list, the username/password pairing
+// and trusted certificate files.
 func TestCheckOpcuaBinding(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -383,10 +351,6 @@ func TestCheckOpcuaBinding(t *testing.T) {
 	}{
 		{"defaults", map[string]string{}, ""},
 		{"every field", map[string]string{"security_policy": "Aes256_Sha256_RsaPss", "security_mode": "Sign", "allow_none": "true", "auto_accept": "false", "users": "op:secret, eng:pw", "username": "op", "password": "secret", "trusted": "devices/kepware.der,devices/s7.pem"}, ""},
-		{"explicit None", map[string]string{"security_policy": "None"}, ""},
-		{"unknown policy", map[string]string{"security_policy": "Basic128Rsa15"}, "security_policy"},
-		{"unknown mode", map[string]string{"security_mode": "Encrypt"}, "security_mode"},
-		{"non-boolean switch", map[string]string{"auto_accept": "yes"}, "auto_accept"},
 		{"user without password", map[string]string{"users": "op"}, "name:password"},
 		{"empty user name", map[string]string{"users": ":pw"}, "name:password"},
 		{"duplicate user", map[string]string{"users": "op:a,op:b"}, "listed twice"},
@@ -444,8 +408,8 @@ func TestParseMqttAddress(t *testing.T) {
 	}
 }
 
-// TestCheckMqttBinding checks a broker maps nothing, and a client's format,
-// QoS, switches, credentials and Sparkplug namespace.
+// TestCheckMqttBinding checks a broker's users and that it maps nothing, and
+// a client's credentials and Sparkplug namespace.
 func TestCheckMqttBinding(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -459,16 +423,10 @@ func TestCheckMqttBinding(t *testing.T) {
 		{"broker bad user", "broker", map[string]string{"users": "op"}, nil, "name:password"},
 		{"broker users held in local metadata", "broker", map[string]string{"users": schema.RedactedSecret}, nil, ""},
 		{"plain client", "client", map[string]string{"qos": "1", "retain": "false", "keepalive": "30"}, nil, ""},
-		{"unknown format", "client", map[string]string{"format": "xml"}, nil, "format"},
-		{"bad qos", "client", map[string]string{"qos": "3"}, nil, "qos"},
-		{"bad retain", "client", map[string]string{"retain": "yes"}, nil, "retain"},
-		{"bad keepalive", "client", map[string]string{"keepalive": "0"}, nil, "keepalive"},
 		{"username alone", "client", map[string]string{"username": "op"}, nil, "go together"},
 		{"sparkplug edge", "client", map[string]string{"format": "sparkplug", "group_id": "plant", "edge_node_id": "edge1"}, nil, ""},
 		{"sparkplug host", "client", map[string]string{"format": "sparkplug", "sparkplug_role": "host", "group_id": "plant", "edge_node_id": "edge1"}, nil, ""},
-		{"sparkplug bad part", "client", map[string]string{"format": "sparkplug", "sparkplug_role": "primary", "group_id": "g", "edge_node_id": "e"}, nil, "sparkplug_role"},
 		{"sparkplug no group", "client", map[string]string{"format": "sparkplug", "edge_node_id": "e"}, nil, "group_id"},
-		{"sparkplug slash", "client", map[string]string{"format": "sparkplug", "group_id": "g", "edge_node_id": "a/b"}, nil, "edge_node_id"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -518,8 +476,7 @@ func TestParseDnp3Address(t *testing.T) {
 	}
 }
 
-// TestCheckDnp3Binding checks unique group:index pairs, link addresses,
-// command mode and integrity interval.
+// TestCheckDnp3Binding checks unique group:index pairs.
 func TestCheckDnp3Binding(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -529,8 +486,6 @@ func TestCheckDnp3Binding(t *testing.T) {
 	}{
 		{"valid", map[string]string{"outstation_address": "1024", "master_address": "1", "command_mode": "sbo", "integrity_interval": "30"}, map[string]string{"a": "bi:0", "b": "bo:0:output"}, ""},
 		{"shared index", nil, map[string]string{"a": "ai:1", "b": "ai:1:0.1"}, `dnp3 signals "a" and "b" share ai:1`},
-		{"reserved link address", map[string]string{"master_address": "65520"}, nil, "master_address"},
-		{"unknown mode", map[string]string{"command_mode": "push"}, nil, "command_mode"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -548,7 +503,7 @@ func TestCheckDnp3Binding(t *testing.T) {
 	}
 }
 
-// TestCheckEnipBinding checks the class 1 I/O settings.
+// TestCheckEnipBinding checks distinct assemblies and the Identity object.
 func TestCheckEnipBinding(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -557,13 +512,8 @@ func TestCheckEnipBinding(t *testing.T) {
 	}{
 		{"defaults", nil, ""},
 		{"all set", map[string]string{"implicit_io": "true", "input_assembly": "101", "output_assembly": "151", "config_assembly": "1", "rpi": "20", "timeout_multiplier": "3"}, ""},
-		{"bad switch", map[string]string{"implicit_io": "on"}, "implicit_io"},
-		{"assembly out of range", map[string]string{"input_assembly": "0"}, "input_assembly"},
 		{"shared assembly", map[string]string{"input_assembly": "150", "output_assembly": "150"}, "both assembly 150"},
 		{"assembly shared with a default", map[string]string{"input_assembly": "150"}, "both assembly 150"},
-		{"rpi not a number", map[string]string{"rpi": "nan"}, "rpi"},
-		{"rpi too fast", map[string]string{"rpi": "5"}, "rpi"},
-		{"multiplier out of range", map[string]string{"timeout_multiplier": "8"}, "timeout_multiplier"},
 		{"identity", map[string]string{"vendor_id": "1", "product_code": "0x00a6", "revision": "20.13", "serial_number": "0xc0ffee", "product_name": "1769-L33ER/A LOGIX5333ER"}, ""},
 		{"vendor not a number", map[string]string{"vendor_id": "acme"}, "vendor_id"},
 		{"serial with a leading zero", map[string]string{"serial_number": "0014"}, "leading zero"},
@@ -613,28 +563,5 @@ func TestParseMmsAddress(t *testing.T) {
 	}
 	if !mmsFeeds("client", "mms:a/b") || mmsFeeds("client", "mms:a/b:SP:output") {
 		t.Fatal("mmsFeeds: an input is fed, an output is not")
-	}
-}
-
-// TestCheckGooseIcdBinding checks both roles name their interface and model,
-// and a subscriber its control block.
-func TestCheckGooseIcdBinding(t *testing.T) {
-	full := map[string]string{"iface": "eth1", "model_config": "files/m.cfg", "gocb": "gcbEvents"}
-	if err := checkGooseIcdBinding("subscriber", full, nil); err != nil {
-		t.Fatalf("full subscriber: %v", err)
-	}
-	if err := checkGooseIcdBinding("publisher", map[string]string{"iface": "eth1", "model_config": "m.cfg"}, nil); err != nil {
-		t.Fatalf("publisher: %v", err)
-	}
-	for _, key := range []string{"iface", "model_config", "gocb"} {
-		config := map[string]string{}
-		for k, v := range full {
-			if k != key {
-				config[k] = v
-			}
-		}
-		if err := checkGooseIcdBinding("subscriber", config, nil); err == nil || !strings.Contains(err.Error(), key) {
-			t.Fatalf("subscriber without %s: %v", key, err)
-		}
 	}
 }

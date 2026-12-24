@@ -58,9 +58,10 @@ export interface ProtocolConfig {
   id: string;
   /** The library protocol's id: "modbus_tcp". */
   protocol: string;
-  role: 'server' | 'client';
-  port: number | null;
-  intervalMs: number | null;
+  /** One of the roles the protocol's descriptor offers: "server", "publisher". */
+  role: string;
+  /** The settings by the descriptor's keys, as text: { port: "502" }. An unset one is absent. */
+  settings: Readonly<Record<string, string>>;
   /** Each mapped signal and its address, in the protocol's format: "hr:0:input:auto:1". */
   signals: readonly ProtocolSignal[];
 }
@@ -106,13 +107,4 @@ export interface NodeConfig {
   outputs: readonly NodeSignal[];
   protocols: readonly ProtocolConfig[];
   providers: readonly ModelProviderConfig[];
-}
-
-/** A protocol of the library: its label and the format of a signal's address. */
-export interface ProtocolInfo {
-  /** The protocol's id in the library, as a node's binding names it: "modbus_tcp". */
-  id: string;
-  label: string;
-  /** "{space}:{offset}:{direction}:{dtype}:{scale}". */
-  address: string;
 }

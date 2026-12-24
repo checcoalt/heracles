@@ -245,9 +245,9 @@ func TestSaveTopologyRoundTripsVMBuildAndProtocols(t *testing.T) {
 			Interfaces: []schema.Interface{{Name: "eth0"}},
 		},
 		{
-			Name:    "plc",
-			Runtime: schema.RuntimeImage,
-			Image:   &schema.ImageSource{Ref: "heracles/modbus-client:latest"},
+			Name:       "plc",
+			Runtime:    schema.RuntimeController,
+			Controller: &schema.Controller{Script: "files/c.py", Step: 10 * time.Millisecond},
 			Protocols: []schema.ProtocolBinding{
 				{Protocol: "modbus_tcp", Role: "client", Config: map[string]string{"port": "502"}, Signals: map[string]string{"level": "hr:0"}},
 				{Protocol: "goose", Role: "publisher", Config: map[string]string{"iface": "eth0"}, Signals: map[string]string{"trip": "goose:0:bool"}},

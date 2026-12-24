@@ -136,7 +136,7 @@ No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.Redac
 
 A node type is a shared template and its values are public: type files are read, copied, exported and committed as they are. A value a node takes unchanged from its type is therefore not a secret, and stays in clear when the node writes the field that holds it. A password in a custom type leaves with every export and commit that carries the type: it belongs on the node.
 
-A provider key marked `export_key: true` is the one secret of a node kept in `src/`. Which protocol binding config keys are secrets comes from `WithSecretKeys`, set by the composition root, since `storage` does not read the protocol library; when that reader fails, the write fails.
+A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library comes from `WithProtocols`, set by the composition root, since `storage` does not read it: its descriptors say which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. When that reader fails, the write fails.
 
 `Load` and `LoadSnapshot` put the stored values back and validate the result again, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.ValidateDeployReady` refuses the deploy until it is entered again.
 

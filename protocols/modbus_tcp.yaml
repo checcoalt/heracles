@@ -51,7 +51,6 @@ config:
     kind: float
     unit: s
     default: "1.0"
-    # The runner rejects a non-positive interval (runner.node._positive).
     min: 0.001
   - key: timeout
     # Per-request client timeout in float seconds; left empty, pymodbus's own

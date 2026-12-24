@@ -28,16 +28,10 @@ func (o *Library) ListProtocolTypes(ctx context.Context) ([]schema.ProtocolType,
 	return listProtocolTypes(ctx, o.cfg.Paths.ProtocolTypesDir)
 }
 
-// SecretKeysIn returns a reader of the binding config keys that the
-// protocol library under dir marks secret, for storage.WithSecretKeys.
-func SecretKeysIn(dir string) func(context.Context) (schema.SecretConfigKeys, error) {
-	return func(ctx context.Context) (schema.SecretConfigKeys, error) {
-		protocols, err := listProtocolTypes(ctx, dir)
-		if err != nil {
-			return nil, err
-		}
-		return schema.SecretConfigKeysOf(protocols), nil
-	}
+// ProtocolTypesIn returns a reader of the protocol library under dir, for
+// storage.WithProtocols.
+func ProtocolTypesIn(dir string) func(context.Context) ([]schema.ProtocolType, error) {
+	return func(ctx context.Context) ([]schema.ProtocolType, error) { return listProtocolTypes(ctx, dir) }
 }
 
 // listProtocolTypes decodes every descriptor file directly under dir, sorted

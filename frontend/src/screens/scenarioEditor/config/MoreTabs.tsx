@@ -5,14 +5,11 @@ import {
   EntryTable,
   Facts,
   FieldGroup,
-  Menu,
   Meter,
-  NumberField,
-  RadioGroup,
   TextField,
 } from '../../../components';
 import { PlusIcon, TrashIcon } from '../../../icons';
-import type { ModelProviderConfig, ProtocolConfig } from './nodeConfig';
+import type { ModelProviderConfig } from './nodeConfig';
 import { SecretField } from './SecretField';
 import type { SectionProps } from './sectionProps';
 
@@ -53,130 +50,6 @@ export function SignalsTab(p: SectionProps) {
         readOnlyReason={reason}
       />
       <p className="sc-cfg-hint">A signal has one writer: another node or a protocol, never both.</p>
-    </div>
-  );
-}
-
-/** The protocols the node serves or polls, one card each. */
-export function ProtocolsTab(p: SectionProps) {
-  const list = p.cfg.protocols;
-  const update = (id: string, change: Partial<ProtocolConfig>) => {
-    p.set({ protocols: list.map((x) => (x.id === id ? { ...x, ...change } : x)) });
-  };
-  const add = (protocol: string) => {
-    const id = crypto.randomUUID();
-    p.set({
-      protocols: [...list, { id, protocol, role: 'server', port: null, intervalMs: null, signals: [] }],
-    });
-  };
-  return (
-    <div className="sc-cfg-tab">
-      {list.length === 0 && (
-        <p className="sc-cfg-hint">No protocol yet: the node speaks only through its signals.</p>
-      )}
-      {list.length > 0 && (
-        <Accordion
-          variant="card"
-          defaultOpen={list.slice(0, 1).map((x) => x.id)}
-          sections={list.map((x) => {
-            const info = p.ctx.protocols.find((i) => i.id === x.protocol);
-            const label = info?.label ?? x.protocol;
-            const format = info?.address ?? '';
-            return {
-              id: x.id,
-              title: label,
-              tag: x.role,
-              aside: x.port ? `port ${String(x.port)}` : 'default port',
-              children: (
-                <div className="sc-cfg-tab">
-                  <RadioGroup
-                    inline
-                    legend="Role"
-                    options={[
-                      { value: 'server', label: 'Server' },
-                      { value: 'client', label: 'Client' },
-                    ]}
-                    value={x.role}
-                    onChange={(v) => {
-                      update(x.id, { role: v === 'client' ? 'client' : 'server' });
-                    }}
-                  />
-                  <FieldGroup columns={2}>
-                    <NumberField
-                      label="Port"
-                      min={1}
-                      max={65535}
-                      optional
-                      steppers={false}
-                      value={x.port}
-                      hint="Empty takes the protocol's port."
-                      onChange={(port) => {
-                        update(x.id, { port });
-                      }}
-                    />
-                    <NumberField
-                      label={x.role === 'client' ? 'Poll interval' : 'Publish interval'}
-                      unit="ms"
-                      unitName="milliseconds"
-                      min={1}
-                      max={3600000}
-                      optional
-                      value={x.intervalMs}
-                      hint="Empty takes the protocol's default."
-                      onChange={(intervalMs) => {
-                        update(x.id, { intervalMs });
-                      }}
-                    />
-                  </FieldGroup>
-                  <EntryTable
-                    label="Mapped signals"
-                    noun="signal"
-                    optional
-                    {...(format ? { hint: `Address format: ${format}` } : {})}
-                    columns={[
-                      {
-                        key: 'signal',
-                        label: 'Signal',
-                        placeholder: 'LIT101.level',
-                        mono: true,
-                        width: '40%',
-                      },
-                      { key: 'address', label: 'Address', placeholder: format || 'address', mono: true },
-                    ]}
-                    rows={x.signals.map((r) => ({ signal: r.signal, address: r.address }))}
-                    onChange={(rows) => {
-                      update(x.id, {
-                        signals: rows.map((r) => ({ signal: r.signal ?? '', address: r.address ?? '' })),
-                      });
-                    }}
-                  />
-                  <Button
-                    label={`Remove ${label}`}
-                    icon={TrashIcon}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      p.set({ protocols: list.filter((y) => y.id !== x.id) });
-                    }}
-                  />
-                </div>
-              ),
-            };
-          })}
-        />
-      )}
-      <Menu
-        label="Add protocol"
-        icon={PlusIcon}
-        size="sm"
-        entries={p.ctx.protocols.map((info) => ({
-          kind: 'item' as const,
-          label: info.label,
-          onSelect: () => {
-            add(info.id);
-          },
-        }))}
-      />
     </div>
   );
 }

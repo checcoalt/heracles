@@ -461,7 +461,7 @@ class ProtocolRole(_message.Message):
     def __init__(self, id: _Optional[str] = ..., label: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
 
 class FieldSpec(_message.Message):
-    __slots__ = ("key", "label", "kind", "unit", "default", "required", "roles", "min", "max", "step", "options", "pattern")
+    __slots__ = ("key", "label", "kind", "unit", "default", "required", "roles", "min", "max", "step", "options", "pattern", "secret")
     KEY_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
@@ -474,6 +474,7 @@ class FieldSpec(_message.Message):
     STEP_FIELD_NUMBER: _ClassVar[int]
     OPTIONS_FIELD_NUMBER: _ClassVar[int]
     PATTERN_FIELD_NUMBER: _ClassVar[int]
+    SECRET_FIELD_NUMBER: _ClassVar[int]
     key: str
     label: str
     kind: str
@@ -486,7 +487,8 @@ class FieldSpec(_message.Message):
     step: float
     options: _containers.RepeatedCompositeFieldContainer[FieldOption]
     pattern: str
-    def __init__(self, key: _Optional[str] = ..., label: _Optional[str] = ..., kind: _Optional[str] = ..., unit: _Optional[str] = ..., default: _Optional[str] = ..., required: _Optional[bool] = ..., roles: _Optional[_Iterable[str]] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., step: _Optional[float] = ..., options: _Optional[_Iterable[_Union[FieldOption, _Mapping]]] = ..., pattern: _Optional[str] = ...) -> None: ...
+    secret: bool
+    def __init__(self, key: _Optional[str] = ..., label: _Optional[str] = ..., kind: _Optional[str] = ..., unit: _Optional[str] = ..., default: _Optional[str] = ..., required: _Optional[bool] = ..., roles: _Optional[_Iterable[str]] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., step: _Optional[float] = ..., options: _Optional[_Iterable[_Union[FieldOption, _Mapping]]] = ..., pattern: _Optional[str] = ..., secret: _Optional[bool] = ...) -> None: ...
 
 class FieldOption(_message.Message):
     __slots__ = ("value", "label")

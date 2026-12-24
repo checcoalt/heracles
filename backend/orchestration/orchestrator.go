@@ -614,7 +614,11 @@ func (o *Orchestrator) loadDeployable(ctx context.Context, id string, snap *stor
 	for i, p := range problems {
 		errs[i] = p
 	}
-	errs = append(errs, scenario.ValidateDeployReady(sc))
+	protocols, err := o.sources.Repo().Protocols(ctx)
+	if err != nil {
+		return nil, err
+	}
+	errs = append(errs, scenario.ValidateDeployReady(sc, protocols))
 	// A vm node's files are judged in the same snapshot the deploy mounts
 	imageProblems, err := o.vmImageProblems(ctx, snap.SrcDir(), sc.Nodes)
 	if err != nil {

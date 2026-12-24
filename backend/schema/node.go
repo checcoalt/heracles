@@ -56,10 +56,10 @@ func (r Runtime) RunsInContainer() bool {
 }
 
 // RunsProtocols reports whether a node of r runs the runner's protocol
-// stacks and field-bus client: image, plant, controller and openplc nodes.
+// stacks and field-bus client: plant, controller and openplc nodes.
 func (r Runtime) RunsProtocols() bool {
 	switch r {
-	case RuntimeImage, RuntimePlant, RuntimeController, RuntimeOpenPLC:
+	case RuntimePlant, RuntimeController, RuntimeOpenPLC:
 		return true
 	}
 	return false

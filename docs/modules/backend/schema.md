@@ -88,7 +88,7 @@ classDiagram
 | `Bus`, `CANBus` | A shared medium joining several nodes; the only kind is CAN. |
 | `NetworkDeviceConfig`, `RoutingConfig` | A `network` node's behavior: bridge or router, VLANs, mirrors, NAT, firewall, rate limits, WireGuard, and the FRR protocols (OSPF, OSPFv3, BGP, RIP, RIPng, IS-IS) and VRRP. |
 | `NodeType` | A reusable node body of the shared library, with its revision. |
-| `ProtocolType`, `FieldSpec`, `SignalSchema` | A protocol library entry: roles, config fields and the per-signal table the editor renders. |
+| `ProtocolType`, `FieldSpec`, `SignalSchema` | A protocol library entry: the roles, the settings with their kind, range and default, which the editor renders and `domain/scenario` checks, and the form of a signal's address. |
 | `Annotation`, `AnnotationAnchor` | A canvas-only drawing (arrow, boundary, zone, subnet label, text, image, shape); it drives nothing at deploy. The kinds share one struct, each using the fields named for it: `Dashed` styles an arrow, a zone or a shape, `Alt` is an image's text alternative, `Locked` marks any drawing the editor must not move or edit, and `StartAnchor` and `EndAnchor` attach an arrow's ends to a side (`AnchorSide`: `top`, `right`, `bottom`, `left`) of a node, nil for a free point. |
 
 Every closed enum is a named `string` type with its constants and a `Valid()` method; the empty string is never valid, so an optional field decides at the caller what empty means. `Runtime` has one catalog-only value, `bus`; `NodeRuntimes` returns the others, the runtimes a node may declare.

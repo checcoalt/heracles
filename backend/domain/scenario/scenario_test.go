@@ -262,7 +262,7 @@ func TestValidateDeployReady(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		err = ValidateDeployReady(sc)
+		err = ValidateDeployReady(sc, nil)
 		if err == nil || !strings.Contains(err.Error(), `Node "n": secret Env[TOKEN#0]`) {
 			t.Fatalf("ValidateDeployReady = %v, want an unset-secret error naming the node and the env entry", err)
 		}
@@ -280,7 +280,7 @@ nodes:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc); err == nil {
+		if err := ValidateDeployReady(sc, nil); err == nil {
 			t.Fatal("expected an error, got nil")
 		}
 	})
@@ -298,7 +298,7 @@ nodes:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc); err != nil {
+		if err := ValidateDeployReady(sc, nil); err != nil {
 			t.Fatalf("ValidateDeployReady: %v", err)
 		}
 	})
@@ -321,7 +321,7 @@ nodes:
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = ValidateDeployReady(sc)
+			err = ValidateDeployReady(sc, nil)
 			if err == nil || !strings.Contains(err.Error(), "not a declared signal") {
 				t.Fatalf("ValidateDeployReady = %v, want an undeclared-signal error", err)
 			}
@@ -340,7 +340,7 @@ nodes:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc); err != nil {
+		if err := ValidateDeployReady(sc, nil); err != nil {
 			t.Fatalf("ValidateDeployReady: %v", err)
 		}
 	})
@@ -357,7 +357,7 @@ buses:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc); err == nil {
+		if err := ValidateDeployReady(sc, nil); err == nil {
 			t.Fatal("expected an error for a one-member bus, got nil")
 		}
 	})
@@ -374,7 +374,7 @@ nodes:
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := ValidateDeployReady(sc); err != nil {
+		if err := ValidateDeployReady(sc, nil); err != nil {
 			t.Fatalf("ValidateDeployReady: %v", err)
 		}
 	})
@@ -690,7 +690,6 @@ nodes:
 		name, runtime, protocol, role, value, signals, wantErr string
 	}{
 		{"openplc server", "openplc", "modbus_tcp", "server", "openplc", "{}", ""},
-		{"unknown map", "openplc", "modbus_tcp", "server", "s7", "{}", `register_map "s7" is unknown`},
 		{"client role", "openplc", "modbus_tcp", "client", "openplc", "{}", "applies only to a modbus server"},
 		{"explicit signals too", "openplc", "modbus_tcp", "server", "openplc", `{speed: "hr:0"}`, "remove the binding's own signals"},
 	}
@@ -1251,23 +1250,17 @@ nodes:
 id: s
 nodes:
   - name: a
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols:
       - {protocol: carrier_pigeon, role: server}
 `, "protocol binding 0: unknown protocol \"carrier_pigeon\""},
-		{"binding unknown role", `
-id: s
-nodes:
-  - name: a
-    image: img
-    protocols:
-      - {protocol: modbus_tcp, role: overlord}
-`, "protocol binding 0: protocol \"modbus_tcp\" has no role \"overlord\""},
 		{"binding bad modbus address", `
 id: s
 nodes:
   - name: a
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols:
       - {protocol: modbus_tcp, role: server, signals: {level: "xx:0"}}
 `, "protocol binding 0: signal \"level\": unknown modbus space \"xx\" (want hr, ir, coil, di)"},
@@ -1275,7 +1268,8 @@ nodes:
 id: s
 nodes:
   - name: a
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols:
       - {protocol: ethernet_ip, role: client, signals: {level: "  "}}
 `, "has an invalid tag name \"  \""},
@@ -1283,7 +1277,8 @@ nodes:
 id: s
 nodes:
   - name: a
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols:
       - {protocol: canopen, role: slave, signals: {level: "pdo:0x2000"}}
 `, "protocol binding 0: signal \"level\": canopen address \"pdo:0x2000\" must be"},
@@ -1291,7 +1286,8 @@ nodes:
 id: s
 nodes:
   - name: a
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols:
       - {protocol: canopen, role: slave, signals: {level: "sdo:0x10000"}}
 `, "protocol binding 0: signal \"level\": canopen address \"sdo:0x10000\" has an invalid index:"},

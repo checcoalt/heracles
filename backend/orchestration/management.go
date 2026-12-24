@@ -23,7 +23,7 @@ import (
 // same per-scenario locks.
 func NewSourceCoordinator(ctx context.Context, cfg *config.AppConfig, stores domainvcs.StoreOpener, logger *slog.Logger) (*sources.Coordinator, error) {
 	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir,
-		storage.WithSecretKeys(management.SecretKeysIn(cfg.Paths.ProtocolTypesDir)))
+		storage.WithProtocols(management.ProtocolTypesIn(cfg.Paths.ProtocolTypesDir)))
 	return sources.New(ctx, repo, stores, logger, cfg.Orchestration.SourceLockWarnAfter)
 }
 

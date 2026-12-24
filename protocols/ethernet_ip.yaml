@@ -117,6 +117,14 @@ config:
         label: "x16"
       - value: "3"
         label: "x32"
+      - value: "4"
+        label: "x64"
+      - value: "5"
+        label: "x128"
+      - value: "6"
+        label: "x256"
+      - value: "7"
+        label: "x512"
   # The Identity object (class 0x01) the server serves and announces in
   # ListIdentity. Unset, it stays a ControlLogix 1756-L61 at revision 20.11,
   # whose tag services the server emulates; the serial derives per node.

@@ -26,22 +26,32 @@ const descriptorFile = "scenario.yaml"
 // Option configures a Repository.
 type Option func(*Repository)
 
-// WithSecretKeys sets how the repository learns which protocol binding
-// config keys are secrets; without it, binding configs hold none.
-func WithSecretKeys(keys func(context.Context) (schema.SecretConfigKeys, error)) Option {
-	return func(r *Repository) { r.keys = keys }
+// WithProtocols sets how the repository reads the protocol library, whose
+// descriptors say what a binding may hold and which settings are secrets;
+// without it, bindings are not checked and hold none.
+func WithProtocols(read func(context.Context) ([]schema.ProtocolType, error)) Option {
+	return func(r *Repository) { r.protocols = read }
+}
+
+// Protocols returns the descriptors of the protocol library.
+func (r *Repository) Protocols(ctx context.Context) ([]schema.ProtocolType, error) {
+	if r.protocols == nil {
+		return nil, nil
+	}
+	protocols, err := r.protocols(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the protocol library: %w", err)
+	}
+	return protocols, nil
 }
 
 // secretKeys returns the protocol binding config keys that are secrets.
 func (r *Repository) secretKeys(ctx context.Context) (schema.SecretConfigKeys, error) {
-	if r.keys == nil {
-		return nil, nil
-	}
-	keys, err := r.keys(ctx)
+	protocols, err := r.Protocols(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read the secret protocol config keys: %w", err)
+		return nil, err
 	}
-	return keys, nil
+	return schema.SecretConfigKeysOf(protocols), nil
 }
 
 // secretStore holds a scenario's secrets by their path within its topology.

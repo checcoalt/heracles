@@ -4,17 +4,17 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { NodeConfigDialog } from './NodeConfigDialog';
-import { sampleConfig } from './sampleConfig';
+import { SAMPLE_PROTOCOLS, sampleConfig } from './sampleConfig';
 import { SecretField } from './SecretField';
 
 const plc = SAMPLE_MODEL.nodes.find((n) => n.node.type === 'OpenPLC')?.node;
 if (!plc) throw new Error('the sample has no OpenPLC');
 const CTX = {
   aps: [],
-  buses: ['can-a'],
+  buses: [{ name: 'can-a', members: ['plc-1', 'ecu-1'] }],
   files: ['plc/plc1.st'],
   dnsNodes: [],
-  protocols: [{ id: 'modbus_tcp', label: 'Modbus TCP', address: '{space}:{offset}' }],
+  protocols: SAMPLE_PROTOCOLS,
 };
 const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`), hidden: true });
 
@@ -159,6 +159,71 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const [next] = onSave.mock.calls[0] as [typeof plc];
     expect(next.config.protocols.map((p) => p.protocol)).toEqual(['modbus_tcp', 'modbus_tcp']);
     expect(new Set(next.config.protocols.map((p) => p.id)).size).toBe(2);
+  });
+
+  it('adds a protocol ready to run, and gives a client the host its server role had not', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <NodeConfigDialog node={plc} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Protocols'));
+    await user.click(screen.getByRole('button', { name: 'Add protocol', hidden: true }));
+    await user.click(screen.getByRole('menuitem', { name: 'MQTT', hidden: true }));
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Broker', hidden: true }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /^Port/, hidden: true }).value).toBe('1883');
+    expect(screen.queryByRole('textbox', { name: /^Broker host/, hidden: true })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Client', hidden: true }));
+    await user.type(screen.getByRole('textbox', { name: /^Broker host/, hidden: true }), 'broker-1');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.config.protocols[0]).toMatchObject({
+      protocol: 'mqtt',
+      role: 'client',
+      settings: { host: 'broker-1', port: '1883' },
+    });
+  });
+
+  it('refuses a setting out of its range, and offers a master the other members of its bus', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const node = {
+      ...plc,
+      name: 'plc-1',
+      interfaces: [{ name: 'can0', medium: 'can' as const, edge: 'bottom' as const, bus: 'can-a' }],
+      config: {
+        ...plc.config,
+        protocols: [
+          { id: '0', protocol: 'canopen', role: 'master', settings: { bus: 'can-a' }, signals: [] },
+          { id: '1', protocol: 'modbus_tcp', role: 'server', settings: { port: '502' }, signals: [] },
+        ],
+      },
+    };
+    render(
+      <NodeConfigDialog node={node} taken={new Set()} ctx={CTX} onSave={onSave} onClose={() => undefined} />,
+    );
+    await user.click(tab('Protocols'));
+    const target = screen.getByRole('combobox', { name: 'Target node', hidden: true });
+    expect(
+      within(target)
+        .getAllByRole('option', { hidden: true })
+        .map((o) => o.textContent),
+    ).toEqual(['None', 'ecu-1']);
+    await user.selectOptions(target, 'ecu-1');
+    const port = screen.getByRole('textbox', { name: /^Port/, hidden: true });
+    await user.clear(port);
+    await user.type(port, '70000');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    expect(onSave).not.toHaveBeenCalled();
+    screen.getByText('Enter a whole number, 1 to 65535.');
+    await user.clear(port);
+    await user.type(port, '1502');
+    await user.click(screen.getByRole('button', { name: 'Save', hidden: true }));
+    const [next] = onSave.mock.calls[0] as [typeof plc];
+    expect(next.config.protocols.map((p) => [p.role, p.settings])).toEqual([
+      ['master', { bus: 'can-a', target: 'ecu-1' }],
+      ['server', { port: '1502' }],
+    ]);
   });
 
   it('saves over the node it was opened on when another change is merged in meanwhile', async () => {

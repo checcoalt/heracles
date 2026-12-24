@@ -72,7 +72,7 @@ export function InterfacesTab(p: SectionProps) {
   const add = (medium: Medium) => {
     const name = nextIfaceName(p.interfaces, medium);
     // A CAN interface taps the first bus, on the bottom edge, nearer the bus bar.
-    const bus = p.ctx.buses[0];
+    const bus = p.ctx.buses[0]?.name;
     p.setInterfaces([
       ...p.interfaces,
       medium === 'can'
@@ -149,7 +149,7 @@ export function InterfacesTab(p: SectionProps) {
                 value={i.bus ?? ''}
                 options={[
                   { value: '', label: 'Not on a bus' },
-                  ...p.ctx.buses.map((b) => ({ value: b, label: b })),
+                  ...p.ctx.buses.map((b) => ({ value: b.name, label: b.name })),
                 ]}
                 hint="The CAN bus this interface taps."
                 onChange={(e) => {

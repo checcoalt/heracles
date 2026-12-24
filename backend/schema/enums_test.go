@@ -183,7 +183,7 @@ func TestRuntimePredicates(t *testing.T) {
 		runtime                    Runtime
 		inContainer, runsProtocols bool
 	}{
-		{RuntimeImage, true, true},
+		{RuntimeImage, true, false},
 		{RuntimePlant, true, true},
 		{RuntimeController, true, true},
 		{RuntimeOpenPLC, true, true},

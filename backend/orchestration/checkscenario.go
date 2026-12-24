@@ -47,6 +47,7 @@ const (
 func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]ScenarioProblem, error) {
 	var (
 		sc            *schema.Scenario
+		protocols     []schema.ProtocolType
 		problems      []ScenarioProblem
 		imageProblems []ScenarioProblem
 		resolveErr    error
@@ -54,6 +55,9 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 	if _, err := o.sources.Read(ctx, id, func() error {
 		var err error
 		if sc, err = o.sources.Repo().Load(ctx, id); err != nil {
+			return err
+		}
+		if protocols, err = o.sources.Repo().Protocols(ctx); err != nil {
 			return err
 		}
 		srcDir, err := o.sources.Repo().SrcDir(id)
@@ -76,7 +80,7 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 	if resolveErr != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, resolveErr)
 	}
-	problems = append(problems, scenario.DeployProblems(sc)...)
+	problems = append(problems, scenario.DeployProblems(sc, protocols)...)
 	problems = append(problems, imageProblems...)
 	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
 	if err != nil {

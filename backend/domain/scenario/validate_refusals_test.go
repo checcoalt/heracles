@@ -94,10 +94,12 @@ func TestValidateDeployReadyAcceptsCanopenPair(t *testing.T) {
 id: s
 nodes:
   - name: plc
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols: [{protocol: canopen, role: slave, config: {bus: can0}, signals: {level: "sdo:0x2000"}}]
   - name: gw
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols: [{protocol: canopen, role: master, config: {bus: can0, target: plc}, signals: {level: "sdo:0x2000"}}]
 buses:
   - {name: can0, kind: can, members: [plc, gw]}
@@ -105,7 +107,7 @@ buses:
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if err := ValidateDeployReady(sc); err != nil {
+	if err := ValidateDeployReady(sc, libraryProtocolTypes(t)); err != nil {
 		t.Fatalf("ValidateDeployReady = %v, want nil", err)
 	}
 }

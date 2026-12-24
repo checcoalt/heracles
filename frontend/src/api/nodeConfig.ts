@@ -2,8 +2,8 @@ import { clone, create, equals } from '@bufbuild/protobuf';
 import type { Duration } from '@bufbuild/protobuf/wkt';
 import { durationOf, msOf } from './duration';
 import { fromDraft, toDraft } from '../features/nodeTypes/nodeTypeForm';
-import type { NodeConfig, ProtocolInfo, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
-import { NodeTypeSchema, type ProtocolType } from './generated/heracles/v1/management_pb';
+import type { NodeConfig, RunnerKind } from '../screens/scenarioEditor/config/configTypes';
+import { NodeTypeSchema } from './generated/heracles/v1/management_pb';
 import {
   ContainerSecuritySchema,
   ControllerSchema,
@@ -25,21 +25,10 @@ import { nodeToWire, typeFromWire } from './nodeTypes';
 
 /*
  * A node's configuration, as the configuration dialog edits it, from and to the backend's node.
- * The dialog shows some settings in a simpler form than the backend keeps (a protocol's port and
- * interval among its settings, a step as milliseconds); writing back starts from the node as it
+ * The dialog shows some settings in a simpler form than the backend keeps (a step as
+ * milliseconds); writing back starts from the node as it
  * was, so what the dialog does not show is kept.
  */
-
-/** The protocols of the library as the dialog offers them. */
-export function protocolsFromWire(types: readonly ProtocolType[]): ProtocolInfo[] {
-  return types.map((t) => ({
-    id: t.id,
-    // An empty label reads as the id, as an unset one does.
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-    label: t.ui?.label || t.id,
-    address: t.signals?.address?.template ?? '',
-  }));
-}
 
 /** Milliseconds of a step, or null when the node takes the default. */
 function stepOf(d: Duration | undefined): number | null {
@@ -108,18 +97,13 @@ export function configFromWire(n: Node): NodeConfig {
       mode: n.hardware?.mode === HardwareMode.PASSTHROUGH ? 'passthrough' : 'macvlan',
     },
     ...sides,
-    protocols: n.protocols.map((b, i) => {
-      const interval = Number(b.config.interval);
-      return {
-        // The binding's place in the node: a save matches each row back to the binding it was.
-        id: String(i),
-        protocol: b.protocol,
-        role: b.role === 'client' ? 'client' : 'server',
-        port: b.config.port ? Number(b.config.port) : null,
-        intervalMs: b.config.interval && interval > 0 ? Math.round(interval * 1000) : null,
-        signals: Object.entries(b.signals).map(([signal, address]) => ({ signal, address })),
-      };
-    }),
+    protocols: n.protocols.map((b, i) => ({
+      id: String(i),
+      protocol: b.protocol,
+      role: b.role,
+      settings: { ...b.config },
+      signals: Object.entries(b.signals).map(([signal, address]) => ({ signal, address })),
+    })),
     providers: n.modelProviders.map((p) => ({
       name: p.name,
       model: p.model,
@@ -232,24 +216,14 @@ export function applyConfig(node: Node, cfg: NodeConfig): void {
     node.hardware = h;
   }
 
-  const before = node.protocols;
-  node.protocols = cfg.protocols.map((p) => {
-    const kept = before[Number(p.id)];
-    // A row as it was read gives back its binding as it was.
-    const was = read.protocols.find((r) => r.id === p.id);
-    if (kept && JSON.stringify(was) === JSON.stringify(p)) return kept;
-    const b = kept ? clone(ProtocolBindingSchema, kept) : create(ProtocolBindingSchema);
-    b.protocol = p.protocol;
-    b.role = p.role;
-    const config = { ...b.config };
-    if (p.port === null) delete config.port;
-    else config.port = String(p.port);
-    if (p.intervalMs === null) delete config.interval;
-    else config.interval = String(p.intervalMs / 1000);
-    b.config = config;
-    b.signals = Object.fromEntries(p.signals.filter((s) => s.signal).map((s) => [s.signal, s.address]));
-    return b;
-  });
+  node.protocols = cfg.protocols.map((p) =>
+    create(ProtocolBindingSchema, {
+      protocol: p.protocol,
+      role: p.role,
+      config: { ...p.settings },
+      signals: Object.fromEntries(p.signals.filter((s) => s.signal).map((s) => [s.signal, s.address])),
+    }),
+  );
 
   const providers = new Map(node.modelProviders.map((p) => [p.name, p]));
   node.modelProviders = cfg.providers.map((p) => {

@@ -15,7 +15,8 @@ func TestParseCanopenBinding(t *testing.T) {
 id: s
 nodes:
   - name: plc
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols:
       - protocol: canopen
         role: slave
@@ -46,7 +47,8 @@ func TestParseCanopenMasterBinding(t *testing.T) {
 id: s
 nodes:
   - name: gateway
-    image: img
+    runtime: controller
+    controller: {script: c.py, step: 10ms}
     protocols:
       - protocol: canopen
         role: master
@@ -80,19 +82,19 @@ func TestCanopenBindingRejectedAtDeploy(t *testing.T) {
 			yaml: `
 id: s
 nodes:
-  - {name: plc, image: img, protocols: [{protocol: canopen, role: slave, config: {}, signals: {level: "sdo:0x2000"}}]}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {}, signals: {level: "sdo:0x2000"}}]}
   - {name: hmi, image: img}
 buses:
   - {name: canbus-01, kind: can, members: [plc, hmi]}
 `,
-			want: `names no bus`,
+			want: `has no bus`,
 		},
 		{
 			name: "bus does not exist",
 			yaml: `
 id: s
 nodes:
-  - {name: plc, image: img, protocols: [{protocol: canopen, role: slave, config: {bus: ghost}, signals: {level: "sdo:0x2000"}}]}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: ghost}, signals: {level: "sdo:0x2000"}}]}
   - {name: hmi, image: img}
 buses:
   - {name: canbus-01, kind: can, members: [plc, hmi]}
@@ -104,7 +106,7 @@ buses:
 			yaml: `
 id: s
 nodes:
-  - {name: plc, image: img, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
   - {name: hmi, image: img}
   - {name: sensor, image: img}
 buses:
@@ -117,19 +119,19 @@ buses:
 			yaml: `
 id: s
 nodes:
-  - {name: gateway, image: img, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
+  - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
   - {name: plc, image: img}
 buses:
   - {name: canbus-01, kind: can, members: [gateway, plc]}
 `,
-			want: `names no target`,
+			want: `has no target`,
 		},
 		{
 			name: "master targeting itself",
 			yaml: `
 id: s
 nodes:
-  - {name: gateway, image: img, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: gateway}, signals: {level: "sdo:0x2000"}}]}
+  - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: gateway}, signals: {level: "sdo:0x2000"}}]}
   - {name: plc, image: img}
 buses:
   - {name: canbus-01, kind: can, members: [gateway, plc]}
@@ -141,7 +143,7 @@ buses:
 			yaml: `
 id: s
 nodes:
-  - {name: gateway, image: img, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: outsider}, signals: {level: "sdo:0x2000"}}]}
+  - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: outsider}, signals: {level: "sdo:0x2000"}}]}
   - {name: plc, image: img}
   - {name: outsider, image: img}
 buses:
@@ -156,7 +158,7 @@ buses:
 			if err != nil {
 				t.Fatalf("Parse refused a half-wired canopen binding: %v", err)
 			}
-			err = ValidateDeployReady(sc)
+			err = ValidateDeployReady(sc, libraryProtocolTypes(t))
 			if err == nil {
 				t.Fatalf("ValidateDeployReady accepted an invalid canopen binding, want an error containing %q", tc.want)
 			}

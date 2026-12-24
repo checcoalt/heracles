@@ -563,8 +563,6 @@ func validateRegisterMap(b schema.ProtocolBinding, runtime schema.Runtime) error
 		return nil
 	}
 	switch {
-	case value != ModbusRegisterMapOpenPLC:
-		return fmt.Errorf("%s %q is unknown (want %q)", ModbusConfigRegisterMap, value, ModbusRegisterMapOpenPLC)
 	case b.Protocol != "modbus_tcp", b.Role != "server":
 		return fmt.Errorf("%s applies only to a modbus server binding", ModbusConfigRegisterMap)
 	case runtime != schema.RuntimeOpenPLC:

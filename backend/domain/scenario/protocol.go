@@ -15,18 +15,17 @@ import (
 	"heracles/backend/schema"
 )
 
-// protocolMeta describes a protocol for binding validation: the roles it
-// offers and how a signal address is written. It is not the wire codec.
+// protocolMeta describes what a protocol's descriptor cannot say: how a
+// signal address is written, which side writes a point and the rules that
+// tie several settings or signals together. It is not the wire codec.
 type protocolMeta struct {
-	// roles is the set of role ids the protocol offers.
-	roles map[string]bool
 	// parseAddress checks a single signal address's syntax for this protocol.
 	parseAddress func(string) error
 	// feeds reports whether a binding in role writes the point at a valid
 	// address into the node's data table.
 	feeds func(role, addr string) bool
-	// checkBinding, when set, checks the binding as a whole (config values,
-	// the signal layout, what its role may map) once every address has parsed.
+	// checkBinding, when set, checks the binding as a whole (settings that
+	// depend on each other, the signal layout) once every address has parsed.
 	checkBinding func(role string, config, signals map[string]string) error
 }
 
@@ -80,15 +79,6 @@ const (
 	OpcuaDefaultPolicy = "Basic256Sha256"
 )
 
-// opcuaPolicies and opcuaModes are the security policies and message
-// security modes a binding may name.
-var (
-	opcuaPolicies = map[string]bool{
-		OpcuaPolicyNone: true, "Basic256Sha256": true, "Aes128_Sha256_RsaOaep": true, "Aes256_Sha256_RsaPss": true,
-	}
-	opcuaModes = map[string]bool{"Sign": true, "SignAndEncrypt": true}
-)
-
 // OpcuaPolicy returns the security policy an OPC UA binding's config names,
 // OpcuaDefaultPolicy when it names none.
 func OpcuaPolicy(config map[string]string) string {
@@ -117,22 +107,10 @@ func OpcuaTrusted(config map[string]string) []string {
 	return out
 }
 
-// checkOpcuaBinding checks an OPC UA binding's security config: a known
-// policy and mode, boolean switches, "name:password" users without
-// duplicates, a username only with a password, and trusted certificates
-// that are .der or .pem files.
+// checkOpcuaBinding checks an OPC UA binding's users without duplicates, a
+// username only with a password, and trusted certificates that are .der or
+// .pem files.
 func checkOpcuaBinding(_ string, config, _ map[string]string) error {
-	if policy := OpcuaPolicy(config); !opcuaPolicies[policy] {
-		return fmt.Errorf("opcua %s %q is unknown (want None, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss)", OpcuaConfigSecurityPolicy, policy)
-	}
-	if mode := config[OpcuaConfigSecurityMode]; mode != "" && !opcuaModes[mode] {
-		return fmt.Errorf("opcua %s %q is unknown (want Sign, SignAndEncrypt)", OpcuaConfigSecurityMode, mode)
-	}
-	for _, key := range []string{OpcuaConfigAllowNone, OpcuaConfigAutoAccept} {
-		if v := config[key]; v != "" && v != "true" && v != "false" {
-			return fmt.Errorf("opcua %s %q must be true or false", key, v)
-		}
-	}
 	if err := checkUserList(config[OpcuaConfigUsers]); err != nil {
 		return fmt.Errorf("opcua %w", err)
 	}
@@ -175,53 +153,43 @@ func checkUserList(users string) error {
 // knownProtocols maps each protocol id a binding may reference to its meta.
 var knownProtocols = map[string]protocolMeta{
 	"modbus_tcp": {
-		roles:        map[string]bool{"client": true, "server": true},
 		parseAddress: parseModbusAddress,
 		feeds:        modbusFeeds,
 		checkBinding: checkModbusBinding,
 	},
 	"ethernet_ip": {
-		roles:        map[string]bool{"client": true, "server": true},
 		parseAddress: parseTagAddress,
 		feeds:        directionFeeds("server"),
 		checkBinding: checkEnipBinding,
 	},
 	CanopenProtocol: {
-		roles:        map[string]bool{CanopenRoleMaster: true, CanopenRoleSlave: true},
 		parseAddress: parseCanopenAddress,
 		feeds:        directionFeeds(CanopenRoleSlave),
 	},
 	OpcuaProtocol: {
-		roles:        map[string]bool{"client": true, "server": true},
 		parseAddress: parseOpcuaAddress,
 		feeds:        directionFeeds("server"),
 		checkBinding: checkOpcuaBinding,
 	},
 	GooseProtocol: {
-		roles:        map[string]bool{"publisher": true, "subscriber": true},
 		parseAddress: parseGooseAddress,
 		feeds:        subscriberFeeds,
 		checkBinding: checkGooseBinding,
 	},
 	GooseIcdProtocol: {
-		roles:        map[string]bool{"publisher": true, "subscriber": true},
 		parseAddress: parseGooseIcdAddress,
 		feeds:        subscriberFeeds,
-		checkBinding: checkGooseIcdBinding,
 	},
 	MmsProtocol: {
-		roles:        map[string]bool{MmsRoleClient: true},
 		parseAddress: parseMmsAddress,
 		feeds:        mmsFeeds,
 	},
 	Dnp3Protocol: {
-		roles:        map[string]bool{Dnp3RoleOutstation: true, Dnp3RoleMaster: true},
 		parseAddress: parseDnp3Address,
 		feeds:        dnp3Feeds,
 		checkBinding: checkDnp3Binding,
 	},
 	MqttProtocol: {
-		roles:        map[string]bool{MqttRoleBroker: true, MqttRoleClient: true},
 		parseAddress: parseMqttAddress,
 		feeds:        mqttFeeds,
 		checkBinding: checkMqttBinding,
@@ -624,43 +592,12 @@ func parseGooseAddress(addr string) error {
 // (IEC 61850-8-1 Annex C).
 const gooseMaxAppID = 0x3FFF
 
-// gooseMaxVlanID and gooseMaxVlanPriority bound an 802.1Q tag: VLAN id 4095
-// is reserved, and the priority is a 3-bit field.
-const (
-	gooseMaxVlanID       = 4094
-	gooseMaxVlanPriority = 7
-)
-
-// gooseMulticastMAC is the GOOSE destination range 01-0C-CD-01-00-00 to
-// 01-0C-CD-01-01-FF, written as the runner parses it (colon-separated).
-var gooseMulticastMAC = regexp.MustCompile(`^01:0[cC]:[cC][dD]:01:0[01]:[0-9a-fA-F]{2}$`)
-
-// checkGooseBinding checks a goose binding's config values (APPID, a GOOSE
-// multicast dst_mac, an 802.1Q VLAN id and priority, confRev from 1) and its
-// dataset positions. An unset config key is left to the runner.
+// checkGooseBinding checks a goose binding's APPID range and its dataset
+// positions.
 func checkGooseBinding(role string, config, signals map[string]string) error {
 	if raw := config["appid"]; raw != "" {
 		if err := checkUint(raw, gooseMaxAppID); err != nil {
 			return fmt.Errorf("goose appid: %w", err)
-		}
-	}
-	if mac := config["dst_mac"]; mac != "" && !gooseMulticastMAC.MatchString(mac) {
-		return fmt.Errorf("goose dst_mac %q is outside the GOOSE multicast range 01:0c:cd:01:00:00..01:0c:cd:01:01:ff", mac)
-	}
-	if raw := config["vlan_id"]; raw != "" {
-		if err := checkUint(raw, gooseMaxVlanID); err != nil {
-			return fmt.Errorf("goose vlan_id: %w", err)
-		}
-	}
-	if raw := config["vlan_priority"]; raw != "" {
-		if err := checkUint(raw, gooseMaxVlanPriority); err != nil {
-			return fmt.Errorf("goose vlan_priority: %w", err)
-		}
-	}
-	// conf_rev is decimal: the runner reads it with int()
-	if raw := config["conf_rev"]; raw != "" {
-		if n, err := strconv.ParseUint(raw, 10, 32); err != nil || n == 0 {
-			return fmt.Errorf("goose conf_rev %q must be a decimal from 1 to %d", raw, uint32(math.MaxUint32))
 		}
 	}
 	return checkGoosePositions(signals, role == "publisher")
@@ -723,19 +660,12 @@ func parseGooseIcdAddress(addr string) error {
 	return nil
 }
 
-// periodKeys are the config keys that hold a number of seconds, whatever the
-// protocol.
-var periodKeys = []string{"integrity_interval", "interval", "refresh_interval", "timeout"}
-
-// validate checks a binding's protocol, role, signal addresses and config and returns
-// it as a schema.ProtocolBinding, or an error naming the first problem.
+// validate checks a binding's protocol, signal addresses and the rules its
+// descriptor cannot state (CheckBindings checks the rest) and returns it as a schema.ProtocolBinding, or an error naming the first problem.
 func (rb rawProtocolBinding) validate() (schema.ProtocolBinding, error) {
 	meta, ok := knownProtocols[rb.Protocol]
 	if !ok {
 		return schema.ProtocolBinding{}, fmt.Errorf("unknown protocol %q", rb.Protocol)
-	}
-	if !meta.roles[rb.Role] {
-		return schema.ProtocolBinding{}, fmt.Errorf("protocol %q has no role %q", rb.Protocol, rb.Role)
 	}
 	for _, name := range slices.Sorted(maps.Keys(rb.Signals)) {
 		if name == "" {
@@ -743,13 +673,6 @@ func (rb rawProtocolBinding) validate() (schema.ProtocolBinding, error) {
 		}
 		if err := meta.parseAddress(rb.Signals[name]); err != nil {
 			return schema.ProtocolBinding{}, fmt.Errorf("signal %q: %w", name, err)
-		}
-	}
-	for _, key := range periodKeys {
-		if v := rb.Config[key]; v != "" {
-			if f, err := strconv.ParseFloat(v, 64); err != nil || !(f > 0) || math.IsInf(f, 0) {
-				return schema.ProtocolBinding{}, fmt.Errorf("protocol %q %s %q must be a positive number of seconds", rb.Protocol, key, v)
-			}
 		}
 	}
 	if meta.checkBinding != nil {
@@ -769,13 +692,8 @@ const (
 	MqttConfigClientID = "client_id"
 )
 
-// mqttFormats are a client's payload formats, and mqttSparkplugRoles a
-// Sparkplug client's parts.
-var (
-	mqttFormats        = map[string]bool{"plain": true, "json": true, "sparkplug": true}
-	mqttSparkplugRoles = map[string]bool{"edge": true, "host": true}
-	mqttTypes          = map[string]bool{"boolean": true, "int32": true, "int64": true, "float": true, "double": true}
-)
+// mqttTypes are the types a client's point may take.
+var mqttTypes = map[string]bool{"boolean": true, "int32": true, "int64": true, "float": true, "double": true}
 
 // parseMqttAddress checks an MQTT address "topic-or-metric[:type][:direction]",
 // for example "plant/tank/level:float" or "Tank/Setpoint:double:output": a
@@ -798,9 +716,9 @@ func mqttFeeds(role, addr string) bool {
 	return role == MqttRoleClient && addressDirection(addr) == "output"
 }
 
-// checkMqttBinding checks an MQTT binding as a whole: both roles' user list,
-// a broker mapping no points, and a client's format, QoS, switches,
-// keepalive, credentials and, for Sparkplug, its part and namespace ids.
+// checkMqttBinding checks an MQTT binding as a whole: a broker's user list
+// and its mapping no points, a client's credentials and, for Sparkplug, its
+// namespace ids.
 func checkMqttBinding(role string, config, signals map[string]string) error {
 	if err := checkUserList(config["users"]); err != nil {
 		return fmt.Errorf("mqtt %w", err)
@@ -811,33 +729,15 @@ func checkMqttBinding(role string, config, signals map[string]string) error {
 		}
 		return nil
 	}
-	format := cmp.Or(config["format"], "plain")
-	if !mqttFormats[format] {
-		return fmt.Errorf("mqtt format %q is unknown (want plain, json, sparkplug)", format)
-	}
-	if q := config["qos"]; q != "" && q != "0" && q != "1" && q != "2" {
-		return fmt.Errorf("mqtt qos %q must be 0, 1 or 2", q)
-	}
-	if v := config["retain"]; v != "" && v != "true" && v != "false" {
-		return fmt.Errorf("mqtt retain %q must be true or false", v)
-	}
-	if k := config["keepalive"]; k != "" {
-		if n, err := strconv.Atoi(k); err != nil || n <= 0 {
-			return fmt.Errorf("mqtt keepalive %q must be a positive number of seconds", k)
-		}
-	}
 	if (config["username"] == "") != (config["password"] == "") {
 		return errors.New("mqtt username and password go together")
 	}
-	if format != "sparkplug" {
+	if config["format"] != "sparkplug" {
 		return nil
 	}
-	if part := cmp.Or(config["sparkplug_role"], "edge"); !mqttSparkplugRoles[part] {
-		return fmt.Errorf("mqtt sparkplug_role %q is unknown (want edge, host)", part)
-	}
 	for _, key := range []string{"group_id", "edge_node_id"} {
-		if v := config[key]; v == "" || strings.ContainsAny(v, "/+#") {
-			return fmt.Errorf("mqtt sparkplug %s %q must be set, with no / + or #", key, v)
+		if config[key] == "" {
+			return fmt.Errorf("an mqtt sparkplug client needs %s", key)
 		}
 	}
 	return nil
@@ -856,12 +756,8 @@ const (
 // output, counter.
 var dnp3Groups = map[string]bool{"bi": false, "bo": true, "ai": false, "ao": true, "counter": false}
 
-// dnp3MaxIndex and dnp3MaxLinkAddress bound a point index (16 bits) and a
-// device's link address (0xFFF0 and above are reserved).
-const (
-	dnp3MaxIndex       = 65535
-	dnp3MaxLinkAddress = 0xFFEF
-)
+// dnp3MaxIndex bounds a point index (16 bits).
+const dnp3MaxIndex = 65535
 
 // dnp3Point is a parsed DNP3 address.
 type dnp3Point struct {
@@ -937,9 +833,9 @@ func dnp3Feeds(role, addr string) bool {
 	return (point.direction == "output") == (role == Dnp3RoleOutstation)
 }
 
-// checkDnp3Binding checks a DNP3 binding as a whole: no two signals at one
-// group and index, link addresses in range and a known command mode.
-func checkDnp3Binding(_ string, config, signals map[string]string) error {
+// checkDnp3Binding checks no two signals of a DNP3 binding are at one group
+// and index.
+func checkDnp3Binding(_ string, _, signals map[string]string) error {
 	names := slices.Sorted(maps.Keys(signals))
 	seen := map[[2]string]string{}
 	for _, name := range names {
@@ -951,27 +847,8 @@ func checkDnp3Binding(_ string, config, signals map[string]string) error {
 		}
 		seen[key] = name
 	}
-	for _, key := range []string{"outstation_address", "master_address"} {
-		if v := config[key]; v != "" {
-			if n, err := strconv.Atoi(v); err != nil || n < 0 || n > dnp3MaxLinkAddress {
-				return fmt.Errorf("dnp3 %s %q must be 0 to %d", key, v, dnp3MaxLinkAddress)
-			}
-		}
-	}
-	if m := config["command_mode"]; m != "" && m != "direct" && m != "sbo" {
-		return fmt.Errorf("dnp3 command_mode %q is unknown (want direct, sbo)", m)
-	}
 	return nil
 }
-
-// EtherNet/IP class 1 I/O bounds, mirroring the runner's enip_io.py: an
-// assembly instance is 16 bits, the runner honours RPIs from 10 ms, and a
-// Forward Open's timeout multiplier code is 0 (x4) to 7 (x512).
-const (
-	enipMaxAssembly          = 0xFFFF
-	enipMinRPIMillis         = 10
-	enipMaxTimeoutMultiplier = 7
-)
 
 // EtherNet/IP Identity object bounds, mirroring the runner's EnipIdentity:
 // UINT attributes, a UDINT serial, an SSTRING product name and a major
@@ -989,34 +866,16 @@ const (
 // none, mirroring the runner's enip_io.py.
 var enipDefaultAssemblies = map[string]string{"input_assembly": "100", "output_assembly": "150", "config_assembly": "151"}
 
-// checkEnipBinding checks an EtherNet/IP binding's class 1 I/O settings: the
-// implicit_io switch, distinct assembly instances in range, an RPI the
-// runner honours and a timeout multiplier code.
+// checkEnipBinding checks an EtherNet/IP binding's assembly instances are
+// distinct, defaults included, and its Identity object.
 func checkEnipBinding(_ string, config, _ map[string]string) error {
-	if v := config["implicit_io"]; v != "" && v != "true" && v != "false" {
-		return fmt.Errorf("ethernet_ip implicit_io %q must be true or false", v)
-	}
-	seen := map[int]string{}
+	seen := map[string]string{}
 	for _, key := range slices.Sorted(maps.Keys(enipDefaultAssemblies)) {
 		v := cmp.Or(config[key], enipDefaultAssemblies[key])
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > enipMaxAssembly {
-			return fmt.Errorf("ethernet_ip %s %q must be 1 to %d", key, v, enipMaxAssembly)
+		if other, dup := seen[v]; dup {
+			return fmt.Errorf("ethernet_ip %s and %s are both assembly %s", other, key, v)
 		}
-		if other, dup := seen[n]; dup {
-			return fmt.Errorf("ethernet_ip %s and %s are both assembly %d", other, key, n)
-		}
-		seen[n] = key
-	}
-	if v := config["rpi"]; v != "" {
-		if f, err := strconv.ParseFloat(v, 64); err != nil || !(f >= enipMinRPIMillis) || math.IsInf(f, 0) {
-			return fmt.Errorf("ethernet_ip rpi %q must be at least %d ms", v, enipMinRPIMillis)
-		}
-	}
-	if v := config["timeout_multiplier"]; v != "" {
-		if n, err := strconv.Atoi(v); err != nil || n < 0 || n > enipMaxTimeoutMultiplier {
-			return fmt.Errorf("ethernet_ip timeout_multiplier %q must be 0 to %d", v, enipMaxTimeoutMultiplier)
-		}
+		seen[v] = key
 	}
 	return checkEnipIdentity(config)
 }
@@ -1047,22 +906,6 @@ func checkEnipIdentity(config map[string]string) error {
 	}
 	if v := config["product_name"]; len(v) > enipMaxSString {
 		return fmt.Errorf("ethernet_ip product_name is %d bytes, at most %d", len(v), enipMaxSString)
-	}
-	return nil
-}
-
-// checkGooseIcdBinding checks a goose_icd binding names its interface and
-// model, and, for a subscriber, the publisher's GOOSE control block it
-// receives (resolved from that model).
-func checkGooseIcdBinding(role string, config, _ map[string]string) error {
-	required := []string{"iface", GooseIcdConfigModel}
-	if role == "subscriber" {
-		required = append(required, GooseIcdConfigGocb)
-	}
-	for _, key := range required {
-		if config[key] == "" {
-			return fmt.Errorf("goose_icd %s needs %s", role, key)
-		}
 	}
 	return nil
 }

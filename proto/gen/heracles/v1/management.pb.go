@@ -3109,7 +3109,9 @@ type FieldSpec struct {
 	// options apply to kind "enum".
 	Options []*FieldOption `protobuf:"bytes,11,rep,name=options,proto3" json:"options,omitempty"`
 	// pattern, if set, is a regex the field's value must match (kind "string").
-	Pattern       string `protobuf:"bytes,12,opt,name=pattern,proto3" json:"pattern,omitempty"`
+	Pattern string `protobuf:"bytes,12,opt,name=pattern,proto3" json:"pattern,omitempty"`
+	// secret marks a credential: a UI never shows the value.
+	Secret        bool `protobuf:"varint,13,opt,name=secret,proto3" json:"secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3226,6 +3228,13 @@ func (x *FieldSpec) GetPattern() string {
 		return x.Pattern
 	}
 	return ""
+}
+
+func (x *FieldSpec) GetSecret() bool {
+	if x != nil {
+		return x.Secret
+	}
+	return false
 }
 
 // FieldOption is one choice of a FieldSpec with kind "enum".
@@ -5373,7 +5382,7 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\fProtocolRole\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xd5\x02\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xed\x02\n" +
 	"\tFieldSpec\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -5387,7 +5396,8 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x04step\x18\n" +
 	" \x01(\x01H\x02R\x04step\x88\x01\x01\x122\n" +
 	"\aoptions\x18\v \x03(\v2\x18.heracles.v1.FieldOptionR\aoptions\x12\x18\n" +
-	"\apattern\x18\f \x01(\tR\apatternB\x06\n" +
+	"\apattern\x18\f \x01(\tR\apattern\x12\x16\n" +
+	"\x06secret\x18\r \x01(\bR\x06secretB\x06\n" +
 	"\x04_minB\x06\n" +
 	"\x04_maxB\a\n" +
 	"\x05_step\"9\n" +

@@ -178,26 +178,16 @@ func TestRealProtocolLibraryDecodes(t *testing.T) {
 	}
 }
 
-// TestKnownProtocolsMatchLibrary checks the protocols a binding may name,
-// and their roles, are exactly those protocols/*.yaml declares.
+// TestKnownProtocolsMatchLibrary checks the protocols a binding may name are
+// exactly those protocols/*.yaml declares.
 func TestKnownProtocolsMatchLibrary(t *testing.T) {
 	types := libraryProtocolTypes(t)
 	if len(types) != len(knownProtocols) {
 		t.Fatalf("library has %d protocols, knownProtocols %d", len(types), len(knownProtocols))
 	}
 	for _, pt := range types {
-		meta, ok := knownProtocols[pt.ID]
-		if !ok {
+		if _, ok := knownProtocols[pt.ID]; !ok {
 			t.Errorf("protocol %q is in the library but not in knownProtocols", pt.ID)
-			continue
-		}
-		if len(pt.Roles) != len(meta.roles) {
-			t.Errorf("protocol %q: library roles %v, knownProtocols %v", pt.ID, pt.Roles, meta.roles)
-		}
-		for _, r := range pt.Roles {
-			if !meta.roles[r.ID] {
-				t.Errorf("protocol %q: role %q missing from knownProtocols", pt.ID, r.ID)
-			}
 		}
 	}
 }

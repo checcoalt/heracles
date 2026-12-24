@@ -267,6 +267,14 @@ const ANSWERS: Record<string, Stub> = {
       {
         id: 'modbus_tcp',
         ui: { label: 'Modbus TCP' },
+        roles: [
+          { id: 'server', label: 'Server' },
+          { id: 'client', label: 'Client' },
+        ],
+        config: [
+          { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
+          { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
+        ],
         signals: { address: { template: '{space}:{offset}:{direction}:{dtype}:{scale}' } },
       },
     ],

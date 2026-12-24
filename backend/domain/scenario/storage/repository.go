@@ -37,8 +37,8 @@ type Repository struct {
 	root               string
 	nodeTypesDir       string
 	customNodeTypesDir string
-	// keys names the protocol binding config keys that are secrets.
-	keys func(context.Context) (schema.SecretConfigKeys, error)
+	// protocols reads the protocol library.
+	protocols func(context.Context) ([]schema.ProtocolType, error)
 }
 
 // NewRepository returns a Repository over the scenarios root, the read-only
@@ -196,7 +196,7 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
-	keys, err := r.secretKeys(ctx)
+	protocols, err := r.Protocols(ctx)
 	if err != nil {
 		return err
 	}
@@ -204,8 +204,11 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
+	if err := scenario.CheckBindings(t.Nodes, protocols); err != nil {
+		return fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
+	}
 	// Validated with the real values, written without them.
-	sealed, secrets, err := sealTopology(t, load, keys)
+	sealed, secrets, err := sealTopology(t, load, schema.SecretConfigKeysOf(protocols))
 	if err != nil {
 		return err
 	}

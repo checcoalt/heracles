@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
@@ -126,9 +127,8 @@ func TestSaveTopologyDropsStaleSecrets(t *testing.T) {
 func TestSaveTopologyKeepsSecretConfigKeysOut(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir(), WithSecretKeys(mqttUsersSecret))
-	topology := actorTopology()
-	topology.Nodes[0].Protocols = []schema.ProtocolBinding{{Protocol: "mqtt", Role: "broker", Config: map[string]string{"users": "op:cfg-pw", "port": "1883"}}}
+	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(mqttLibrary))
+	topology := brokerTopology(map[string]string{"users": "op:cfg-pw", "port": "1883"})
 
 	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(topology)); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
@@ -146,9 +146,49 @@ func TestSaveTopologyKeepsSecretConfigKeysOut(t *testing.T) {
 	}
 }
 
-// mqttUsersSecret marks the mqtt users config key secret.
-func mqttUsersSecret(context.Context) (schema.SecretConfigKeys, error) {
-	return schema.SecretConfigKeys{"mqtt": {"users": true}}, nil
+// brokerTopology is one controller serving MQTT with config.
+func brokerTopology(config map[string]string) schema.Topology {
+	return schema.Topology{Nodes: []schema.Node{{
+		Name:       "broker",
+		Runtime:    schema.RuntimeController,
+		Controller: &schema.Controller{Script: "files/c.py", Step: 10 * time.Millisecond},
+		Protocols:  []schema.ProtocolBinding{{Protocol: "mqtt", Role: "broker", Config: config}},
+	}}}
+}
+
+// mqttLibrary is a protocol library of one broker with a secret user list
+// and a required port.
+func mqttLibrary(context.Context) ([]schema.ProtocolType, error) {
+	return []schema.ProtocolType{{
+		ID:    "mqtt",
+		Roles: []schema.ProtocolRole{{ID: "broker"}},
+		Config: []schema.FieldSpec{
+			{Key: "users", Kind: schema.FieldKindString, Secret: true},
+			{Key: "port", Kind: schema.FieldKindInteger, Required: true},
+		},
+	}}, nil
+}
+
+// TestSaveTopologyChecksBindings checks a save refuses a binding setting its
+// protocol's descriptor does not allow, leaving the source as it was, and
+// takes one still missing a required setting.
+func TestSaveTopologyChecksBindings(t *testing.T) {
+	root := t.TempDir()
+	writeScenarioDir(t, root, "demo")
+	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(mqttLibrary))
+	save := func(config map[string]string) error {
+		return r.SaveTopology(t.Context(), "demo", scenariotest.Typed(brokerTopology(config)))
+	}
+	before := readDescriptorFile(t, root)
+	if err := save(map[string]string{"port": "abc"}); err == nil || !strings.Contains(err.Error(), "port") {
+		t.Fatalf("SaveTopology = %v, want the port refused", err)
+	}
+	if after := readDescriptorFile(t, root); after != before {
+		t.Fatalf("a refused save wrote %s", after)
+	}
+	if err := save(nil); err != nil {
+		t.Fatalf("SaveTopology without the port = %v, want an unfinished binding saved", err)
+	}
 }
 
 // TestLoadLeavesUnheldSecretsAsPlaceholders checks a source whose secrets

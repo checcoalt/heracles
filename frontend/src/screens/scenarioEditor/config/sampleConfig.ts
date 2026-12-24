@@ -1,21 +1,94 @@
 import { create } from '@bufbuild/protobuf';
+import { ProtocolTypeSchema, type ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import { NodeSchema, Runtime, type Node } from '../../../api/generated/heracles/v1/topology_pb';
 import { newDraft } from '../../../features/nodeTypes/nodeTypeForm';
 import type { NodeRuntime } from '../types';
-import type { NodeConfig, ProtocolInfo, RunnerKind } from './configTypes';
+import type { NodeConfig, RunnerKind } from './configTypes';
 import { EMPTY_NETWORK } from './nodeConfig';
 
-/** The protocol library (protocols/*.yaml), until the backend lists it. */
-export const SAMPLE_PROTOCOLS: readonly ProtocolInfo[] = [
-  { id: 'canopen', label: 'CANopen', address: 'sdo:{index}:{direction}' },
-  { id: 'dnp3', label: 'DNP3', address: '{group}:{index}:{direction}:{scale}' },
-  { id: 'ethernet_ip', label: 'EtherNet/IP', address: '{tag}:{cip_type}:{direction}' },
-  { id: 'goose', label: 'GOOSE', address: 'goose:{position}:{type}' },
-  { id: 'goose_icd', label: 'GOOSE (ICD model)', address: 'goose_icd:{reference}' },
-  { id: 'mms', label: 'IEC 61850 MMS', address: 'mms:{reference}:{fc}:{direction}' },
-  { id: 'modbus_tcp', label: 'Modbus TCP', address: '{space}:{offset}:{direction}:{dtype}:{scale}' },
-  { id: 'mqtt', label: 'MQTT', address: '{topic}:{dtype}:{direction}' },
-  { id: 'opcua', label: 'OPC-UA', address: '{node_id}:{dtype}:{direction}' },
+/** A few protocols of the library, with the kinds of role and setting a descriptor can hold. */
+export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
+  create(ProtocolTypeSchema, {
+    id: 'canopen',
+    ui: { label: 'CANopen' },
+    roles: [
+      { id: 'slave', label: 'Slave' },
+      { id: 'master', label: 'Master' },
+    ],
+    config: [
+      { key: 'bus', label: 'CAN bus', kind: 'can_bus', required: true },
+      { key: 'target', label: 'Target node', kind: 'bus_member', required: true, roles: ['master'] },
+    ],
+    signals: { address: { template: 'sdo:{index}:{direction}' } },
+  }),
+  create(ProtocolTypeSchema, {
+    id: 'modbus_tcp',
+    ui: { label: 'Modbus TCP' },
+    roles: [
+      { id: 'server', label: 'Server' },
+      { id: 'client', label: 'Client' },
+    ],
+    config: [
+      { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
+      { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
+      {
+        key: 'interval',
+        label: 'Poll/publish interval',
+        kind: 'float',
+        unit: 's',
+        default: '1.0',
+        min: 0.001,
+      },
+      {
+        key: 'byte_order',
+        label: 'Byte order',
+        kind: 'enum',
+        default: 'ABCD',
+        options: [
+          { value: 'ABCD', label: 'ABCD (big-endian)' },
+          { value: 'CDAB', label: 'CDAB (word swap)' },
+        ],
+      },
+    ],
+    signals: { address: { template: '{space}:{offset}:{direction}:{dtype}:{scale}' } },
+  }),
+  create(ProtocolTypeSchema, {
+    id: 'mqtt',
+    ui: { label: 'MQTT' },
+    roles: [
+      { id: 'broker', label: 'Broker' },
+      { id: 'client', label: 'Client' },
+    ],
+    config: [
+      { key: 'host', label: 'Broker host', kind: 'string', required: true, roles: ['client'] },
+      { key: 'port', label: 'Port', kind: 'integer', required: true, default: '1883', min: 1, max: 65535 },
+      { key: 'password', label: 'Password', kind: 'string', secret: true, roles: ['client'] },
+      { key: 'retain', label: 'Retain', kind: 'boolean', default: 'true', roles: ['client'] },
+    ],
+    signals: { address: { template: '{topic}:{dtype}:{direction}' } },
+  }),
+  create(ProtocolTypeSchema, {
+    id: 'opcua',
+    ui: { label: 'OPC-UA' },
+    roles: [
+      { id: 'server', label: 'Server' },
+      { id: 'client', label: 'Client' },
+    ],
+    config: [
+      { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
+      { key: 'port', label: 'Port', kind: 'integer', required: true, default: '4840', min: 1, max: 65535 },
+      { key: 'path', label: 'Endpoint path', kind: 'string', pattern: '^(/\\S*)?$' },
+      {
+        key: 'interval',
+        label: 'Publish/poll interval',
+        kind: 'float',
+        unit: 's',
+        default: '1.0',
+        min: 0.001,
+      },
+    ],
+    signals: { address: { template: '{node_id}:{dtype}:{direction}' } },
+  }),
 ];
 
 /** What a sample's configuration is read from; a library type's name is its type. */

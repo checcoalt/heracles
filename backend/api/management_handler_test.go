@@ -1039,7 +1039,7 @@ func TestListProtocolTypes(t *testing.T) {
 					{ID: "client", Label: "Client"},
 				},
 				Config: []schema.FieldSpec{
-					{Key: "device_id", Kind: "integer", Default: "1", Roles: []string{"client"}, Min: &minVal, Max: &maxVal},
+					{Key: "device_id", Kind: "integer", Default: "1", Roles: []string{"client"}, Min: &minVal, Max: &maxVal, Secret: true},
 				},
 				Signals: schema.SignalSchema{
 					Label:   "Registers",
@@ -1070,7 +1070,7 @@ func TestListProtocolTypes(t *testing.T) {
 	if len(pt.GetRoles()) != 2 || pt.GetRoles()[0].GetId() != "server" {
 		t.Fatalf("types[0].Roles = %+v", pt.GetRoles())
 	}
-	if len(pt.GetConfig()) != 1 || pt.GetConfig()[0].GetMin() != 1 || pt.GetConfig()[0].GetMax() != 247 {
+	if len(pt.GetConfig()) != 1 || pt.GetConfig()[0].GetMin() != 1 || pt.GetConfig()[0].GetMax() != 247 || !pt.GetConfig()[0].GetSecret() {
 		t.Fatalf("types[0].Config = %+v", pt.GetConfig())
 	}
 	if pt.GetSignals().GetAddress().GetTemplate() != "{space}:{offset}" {

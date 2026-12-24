@@ -156,7 +156,7 @@ nodes:
 					t.Errorf("a = %+v, want eth2 %+v and its gateway kept", got.Nodes[0], want)
 				}
 			}
-			if problems := DeployProblems(sc); len(problems) != 0 {
+			if problems := DeployProblems(sc, nil); len(problems) != 0 {
 				t.Errorf("DeployProblems = %v, want none", problems)
 			}
 		})

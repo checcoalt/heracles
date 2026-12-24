@@ -455,6 +455,7 @@ func toProtoFieldSpecs(fields []schema.FieldSpec) []*heraclesv1.FieldSpec {
 			Step:     f.Step,
 			Options:  options,
 			Pattern:  f.Pattern,
+			Secret:   f.Secret,
 		}
 	}
 	return out

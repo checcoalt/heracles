@@ -1,6 +1,8 @@
 import { count } from '../../../format/plural';
+import type { ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
 import { radioErrors } from '../topology/radio';
-import type { NetworkConfig, NodeConfig, ProtocolInfo, RunnerKind } from './configTypes';
+import { protocolErrors, protocolLabel } from './protocolSettings';
+import type { NetworkConfig, NodeConfig, RunnerKind } from './configTypes';
 
 export { ROUTING } from './configTypes';
 export type {
@@ -93,8 +95,8 @@ export function tabsFor(cfg: NodeConfig): TabId[] {
   if (cfg.runtime === 'hardware') return [...tabs, 'hardware'];
   tabs.push('container', 'security');
   if (cfg.runner) tabs.push(cfg.runner);
-  if (cfg.runner === 'openplc' || cfg.runner === 'plant' || cfg.runner === 'controller') tabs.push('signals');
-  if (cfg.runner !== 'network' && cfg.runner !== 'dns' && cfg.runner !== 'proxy') tabs.push('protocols');
+  if (cfg.runner === 'openplc' || cfg.runner === 'plant' || cfg.runner === 'controller')
+    tabs.push('signals', 'protocols');
   if (cfg.draft.image.actor) tabs.push('actor');
   return tabs;
 }
@@ -113,14 +115,15 @@ export function tabOfKey(key: string): TabId {
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 
-/** The problems of a draft, keyed by field; `taken` holds the other nodes' names. */
+/** The problems of a draft, keyed by field; `taken` holds the other nodes' names, `library` the protocols. */
 export function checkNode(
   name: string,
   interfaces: readonly NodeInterface[],
   cfg: NodeConfig,
   taken: ReadonlySet<string>,
+  library: readonly ProtocolType[],
 ): Record<string, string> {
-  const e: Record<string, string> = {};
+  const e = protocolErrors(cfg.protocols, library);
   if (name === '') e.name = 'Enter a name.';
   else if (!NAME.test(name)) e.name = 'Use lowercase letters, digits and dashes, as in plc-1.';
   else if (taken.has(name)) e.name = `A node is already named ${name}.`;
@@ -163,7 +166,7 @@ export function summaryRows(
   interfaces: readonly NodeInterface[],
   cfg: NodeConfig,
   farEnd: (iface: string) => string | undefined,
-  protocols: readonly ProtocolInfo[],
+  protocols: readonly ProtocolType[],
 ): SummaryRow[] {
   const rows: SummaryRow[] = [];
   const parts = interfaces.map((i) => ifaceText(i, farEnd(i.name)));
@@ -205,7 +208,7 @@ export function summaryRows(
       text: cfg.protocols
         .map(
           (p) =>
-            `${protocols.find((x) => x.id === p.protocol)?.label ?? p.protocol} ${p.role}${p.port ? ` on ${String(p.port)}` : ''}`,
+            `${protocolLabel(p.protocol, protocols)} ${p.role}${p.settings.port ? ` on ${p.settings.port}` : ''}`,
         )
         .join('; '),
     });

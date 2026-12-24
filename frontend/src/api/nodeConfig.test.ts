@@ -142,15 +142,31 @@ describe('configFromWire and applyConfig', () => {
     const cfg = configFromWire(NODES.openplc ?? create(NodeSchema));
     expect(cfg.runner).toBe('openplc');
     expect(cfg.inputs).toEqual([{ signal: 'LIT101', at: '%IW0' }]);
-    expect(cfg.protocols[0]).toMatchObject({ protocol: 'modbus_tcp', port: 502, intervalMs: 500 });
+    expect(cfg.protocols[0]).toMatchObject({
+      protocol: 'modbus_tcp',
+      settings: { port: '502', interval: '0.5' },
+    });
     expect(cfg.openplc.stepMs).toBe(100);
   });
 
-  it('keeps a protocol setting the dialog does not show, and stores a key typed in', () => {
-    const plc = clone(NodeSchema, NODES.openplc ?? create(NodeSchema));
-    const cfg = configFromWire(plc);
-    applyConfig(plc, { ...cfg, protocols: cfg.protocols.map((p) => ({ ...p, port: 1502 })) });
-    expect(plc.protocols[0]?.config).toEqual({ port: '1502', interval: '0.5', timeout: '2' });
+  it.each(['server', 'slave', 'master', 'publisher', 'subscriber', 'outstation', 'broker', 'client'])(
+    'keeps the role %s and every other setting when one changes',
+    (role) => {
+      const plc = create(NodeSchema, {
+        protocols: [{ protocol: 'x', role, config: { port: '502', host: 'h' }, signals: { a: 'hr:0' } }],
+      });
+      const cfg = configFromWire(plc);
+      const protocols = cfg.protocols.map((p) => ({ ...p, settings: { ...p.settings, port: '1502' } }));
+      applyConfig(plc, { ...cfg, protocols });
+      expect(plc.protocols[0]).toMatchObject({
+        role,
+        config: { port: '1502', host: 'h' },
+        signals: { a: 'hr:0' },
+      });
+    },
+  );
+
+  it('stores a key typed in', () => {
     const kali = clone(NodeSchema, NODES.container ?? create(NodeSchema));
     const actor = configFromWire(kali);
     applyConfig(kali, { ...actor, providers: actor.providers.map((p) => ({ ...p, key: 'sk-new' })) });

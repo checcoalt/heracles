@@ -38,11 +38,11 @@ describe('nodeConfig', () => {
 
   it('checks the name, the addresses and the providers', () => {
     const cfg = sampleConfig(plc);
-    expect(checkNode('plc-1', plc.interfaces, cfg, new Set(['sw-1']))).toEqual({});
-    expect(checkNode('sw-1', plc.interfaces, cfg, new Set(['sw-1'])).name).toBe(
+    expect(checkNode('plc-1', plc.interfaces, cfg, new Set(['sw-1']), [])).toEqual({});
+    expect(checkNode('sw-1', plc.interfaces, cfg, new Set(['sw-1']), []).name).toBe(
       'A node is already named sw-1.',
     );
-    expect(checkNode('Plc 1', [], cfg, new Set()).name).toMatch(/lowercase/);
+    expect(checkNode('Plc 1', [], cfg, new Set(), []).name).toMatch(/lowercase/);
     const bad = [
       {
         ...plc.interfaces[0],
@@ -52,20 +52,21 @@ describe('nodeConfig', () => {
         address: '10.0.0.1',
       },
     ];
-    expect(checkNode('plc-1', bad, cfg, new Set())['iface.0.address']).toMatch(/prefix/);
+    expect(checkNode('plc-1', bad, cfg, new Set(), [])['iface.0.address']).toMatch(/prefix/);
     const http = {
       ...cfg,
       providers: [
         { name: 'local', model: 'm', baseUrl: 'http://x', key: '', exportKey: false, allowHttp: false },
       ],
     };
-    expect(checkNode('plc-1', [], http, new Set())['provider.0.baseUrl']).toMatch(/https/);
+    expect(checkNode('plc-1', [], http, new Set(), [])['provider.0.baseUrl']).toMatch(/https/);
     expect(
       checkNode(
         'plc-1',
         [],
         { ...http, providers: [{ ...http.providers[0], allowHttp: true } as (typeof http.providers)[0]] },
         new Set(),
+        [],
       ),
     ).toEqual({});
   });

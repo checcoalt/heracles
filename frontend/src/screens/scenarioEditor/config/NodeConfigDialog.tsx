@@ -20,7 +20,7 @@ import { checkDraft, type Draft } from '../../../features/nodeTypes/nodeTypeForm
 import type { NodeInterface, TopologyNodeData } from '../topology/types';
 import type { Problem } from '../types';
 import { InterfacesTab } from './InterfacesTab';
-import { ActorTab, ProtocolsTab, RunningSummary, SignalsTab, type NodeRuntimeInfo } from './MoreTabs';
+import { ActorTab, RunningSummary, SignalsTab, type NodeRuntimeInfo } from './MoreTabs';
 import { NetworkTab } from './NetworkTab';
 import { checkNode, tabLabel, tabOfKey, tabsFor, type NodeConfig, type TabId } from './nodeConfig';
 import { conditioningErrors } from '../canvas/links';
@@ -30,6 +30,7 @@ import type { Conditioning } from '../topology/types';
 import { sameConditioning } from './LinkFields';
 import { OverviewTab } from './OverviewTab';
 import { ControllerTab, DnsTab, HardwareTab, OpenPlcTab, PlantTab, ProxyTab } from './RunnerTabs';
+import { ProtocolsTab } from './ProtocolsTab';
 import type { ConfigContext, SectionProps } from './sectionProps';
 import './config.css';
 
@@ -109,7 +110,7 @@ export function useNodeConfig(props: NodeConfigDialogProps) {
   const draftErrors = Object.fromEntries(
     Object.entries(checkDraft(cfg.draft, { isNew: false, taken: new Set() })).filter(([k]) => shown(k)),
   );
-  const errors = { ...checkNode(name, interfaces, cfg, taken), ...draftErrors };
+  const errors = { ...checkNode(name, interfaces, cfg, taken, ctx.protocols), ...draftErrors };
   const errorOf = (key: string) => (tried || touched.has(key) ? errors[key] : undefined);
   const blur = (key: string) => {
     setTouched((t) => new Set(t).add(key));
