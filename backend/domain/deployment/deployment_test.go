@@ -440,6 +440,33 @@ func TestSpecForRunsACommandUnderInit(t *testing.T) {
 	}
 }
 
+// TestSpecForRunnerIsPID1 checks a node granted NET_RAW starts the runner
+// itself: an init in between, not root, would lose the capability, and
+// no-new-privileges refuses the interpreter's own grant after that.
+func TestSpecForRunnerIsPID1(t *testing.T) {
+	m := testManager(&fakeDeployer{})
+	node := schema.Node{
+		Name:       "rtu",
+		Runtime:    schema.RuntimeController,
+		Controller: &schema.Controller{Script: "files/rtu.py", Step: 100 * time.Millisecond},
+		Security:   &schema.ContainerSecurity{CapAdd: []schema.Capability{schema.CapabilityNetRaw}},
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "files"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "files", "rtu.py"), []byte("def scan(io, dt):\n    pass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := m.specFor(t.Context(), node, nil, nil, nil, Layout{SpecDir: t.TempDir(), SrcDir: dir})
+	if err != nil {
+		t.Fatalf("specFor: %v", err)
+	}
+	if spec.Init || !slices.Equal(spec.Entrypoint, []string{gooseInterpreter, "-m", "runner"}) {
+		t.Fatalf("Init = %v, entrypoint = %v; want the capable interpreter as PID 1", spec.Init, spec.Entrypoint)
+	}
+}
+
 // TestSpecForImageNode checks an image node maps onto a spec running the author's
 // image with the bus bind mount added and no spec mount.
 func TestSpecForImageNode(t *testing.T) {
