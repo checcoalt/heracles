@@ -19,8 +19,6 @@ class Heracles:
     Args:
         target: The backend's API address as ``host:port`` (its
             ``api.address``), reached over plain-text HTTP/2.
-        channel: An already-open channel to use instead of dialling
-            ``target``; the caller then owns its lifetime.
         call_timeout: Seconds a unary call may take; None for no deadline.
         lifecycle_timeout: Seconds a Deploy, Destroy, VM snapshot or restore may
             take; None for no deadline. File downloads have no deadline.
@@ -29,14 +27,12 @@ class Heracles:
     def __init__(
         self,
         target: str = "127.0.0.1:8080",
-        channel: grpc.Channel | None = None,
         *,
         call_timeout: float | None = CALL_TIMEOUT,
         lifecycle_timeout: float | None = LIFECYCLE_TIMEOUT,
     ) -> None:
-        """Open a channel to ``target``, or adopt ``channel``."""
-        self._owns_channel = channel is None
-        self._channel = channel if channel is not None else grpc.insecure_channel(target)
+        """Open a channel to ``target``."""
+        self._channel: grpc.Channel = grpc.insecure_channel(target)
         #: The generated ControlService stub, for any RPC the handles do not cover.
         self.control: Any = control_pb2_grpc.ControlServiceStub(self._channel)
         #: The generated ManagementService stub, for any RPC the handles do not cover.
@@ -49,9 +45,8 @@ class Heracles:
         return self._channel
 
     def close(self) -> None:
-        """Close the channel this client opened; an adopted one is left open."""
-        if self._owns_channel:
-            self._channel.close()
+        """Close the client's channel."""
+        self._channel.close()
 
     def __enter__(self) -> Heracles:
         """Use the client as a context manager that closes it on exit."""
@@ -75,5 +70,8 @@ class Heracles:
         return list_runs(self._conn, "")
 
     def delete_runs_older_than(self, when: datetime) -> Pruned:
-        """Delete every closed run of every scenario started before ``when``."""
+        """Delete every closed run of every scenario started before ``when``.
+
+        A time without a zone is local time.
+        """
         return delete_runs(self._conn, [], when)

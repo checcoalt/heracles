@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"strings"
 	"testing"
 
 	"heracles/backend/logging"
@@ -19,22 +18,6 @@ func TestPrintBannerPlain(t *testing.T) {
 	want := "\n" + banner + "\n" + tagline + "\n\n"
 	if out.String() != want {
 		t.Fatalf("printBanner() = %q, want %q", out.String(), want)
-	}
-}
-
-// TestBannerMatchesShellHelpers checks scripts/utils.sh prints the same art
-// and tagline, so the Go and Bash entry points open identically.
-func TestBannerMatchesShellHelpers(t *testing.T) {
-	data, err := os.ReadFile("../../../scripts/utils.sh")
-	if err != nil {
-		t.Fatalf("read scripts/utils.sh: %v", err)
-	}
-	shell := string(data)
-	if !strings.Contains(shell, "cat <<'EOF'\n"+banner+"EOF\n") {
-		t.Fatal("scripts/utils.sh _print_ascii_banner art differs from banner")
-	}
-	if !strings.Contains(shell, `"`+tagline+`"`) {
-		t.Fatal("scripts/utils.sh _print_ascii_banner tagline differs from tagline")
 	}
 }
 

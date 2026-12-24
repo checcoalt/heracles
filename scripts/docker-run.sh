@@ -183,7 +183,7 @@ if [[ -t 0 ]]; then
     stty -echo
 fi
 
-_print_ascii_banner
+_log_section "Heracles container" "$CONTAINER"
 _log_check "Docker"
 if ! _is_installed docker || ! docker info &>/dev/null; then
     fail "Docker" "not installed, or no daemon reachable from this user's Docker context"

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,17 +19,12 @@ var (
 	buildErr  error
 )
 
-// BinaryEnv names a prebuilt heracles binary the suite starts instead of
-// building one, for a run whose PATH has no Go toolchain (sudo resets PATH).
-const BinaryEnv = "HERACLES_E2E_BINARY"
-
-// prebuiltSuffix names the prebuilt binary placed next to the test binary,
-// the fallback when the environment is reset too.
+// prebuiltSuffix names the heracles binary the suite starts instead of building
+// one, next to the test binary: a run as root may have no Go toolchain on PATH.
 const prebuiltSuffix = ".backend"
 
-// Build returns the heracles binary the suite starts: the one BinaryEnv
-// names, else the test binary's path plus prebuiltSuffix when that file
-// exists, else backend/cmd/heracles of the checkout at root compiled once
+// Build returns the heracles binary the suite starts: the test
+// binary's path plus prebuiltSuffix when that file exists, else backend/cmd/heracles of the checkout at root compiled once
 // per test binary. It fails t when the build fails.
 func Build(t testing.TB, root string) string {
 	t.Helper()
@@ -57,9 +53,6 @@ func Run(m *testing.M) int {
 
 // prebuiltBinary returns the prebuilt binary to start, or "" when there is none.
 func prebuiltBinary() string {
-	if bin := os.Getenv(BinaryEnv); bin != "" {
-		return bin
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
@@ -83,23 +76,7 @@ func build(root string) (string, error) {
 	cmd.Dir = filepath.Join(root, "backend")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		_ = os.RemoveAll(dir)
-		return "", &buildFailure{output: string(output), err: err}
+		return "", fmt.Errorf("%w\n%s", err, output)
 	}
 	return out, nil
-}
-
-// buildFailure is a failed go build with the compiler's output.
-type buildFailure struct {
-	output string
-	err    error
-}
-
-// Error returns the build error followed by the compiler's output.
-func (e *buildFailure) Error() string {
-	return e.err.Error() + "\n" + e.output
-}
-
-// Unwrap returns the build error.
-func (e *buildFailure) Unwrap() error {
-	return e.err
 }

@@ -84,12 +84,12 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 		},
 		{
 			name: "WithUnreachableAfter sets the silence",
-			opts: options{unreachableAfter: "16s"},
+			opts: options{values: [][2]string{{"unreachable_after", "16s"}}},
 			want: []string{`unreachable_after = "16s"`},
 		},
 		{
 			name: "WithTutorials points the catalog at a directory of the checkout",
-			opts: options{tutorials: "e2e/testdata/tutorials"},
+			opts: options{values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}},
 			want: []string{`tutorials_dir = "e2e/testdata/tutorials"`},
 		},
 		{
@@ -136,8 +136,8 @@ func TestPatchConfigRefusesAMissingKey(t *testing.T) {
 		{"github enabled without client_id", strings.Replace(template, "client_id = \"Iv23liRealAppId\"\n", "", 1), `"client_id" not found`, options{github: true}},
 		{"github enabled without allowed_origins", strings.Replace(template, "allowed_origins = [\"http://localhost:8080\"]\n", "", 1), `"allowed_origins" not found`, options{github: true}},
 		{"github enabled without cors_origin", strings.Replace(template, "cors_origin = \"*\"\n", "", 1), `"cors_origin" not found`, options{github: true}},
-		{"tutorials key absent", strings.Replace(template, "tutorials_dir = \"tutorials\"\n", "", 1), `"tutorials_dir" not found`, options{tutorials: "e2e/testdata/tutorials"}},
-		{"editing key absent", strings.Replace(template, "unreachable_after = \"60s\"\n", "", 1), `"unreachable_after" not found`, options{unreachableAfter: "16s"}},
+		{"tutorials key absent", strings.Replace(template, "tutorials_dir = \"tutorials\"\n", "", 1), `"tutorials_dir" not found`, options{values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}}},
+		{"editing key absent", strings.Replace(template, "unreachable_after = \"60s\"\n", "", 1), `"unreachable_after" not found`, options{values: [][2]string{{"unreachable_after", "16s"}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -190,7 +190,7 @@ func TestLineValueMatchesOnlyALineStart(t *testing.T) {
 // directories exist under home and the address is the one written.
 func TestWriteConfigPatchesTheCheckoutTemplate(t *testing.T) {
 	home := t.TempDir()
-	path, address, err := writeConfig(RepoRoot(t), home, options{github: true, unreachableAfter: "16s"})
+	path, address, err := writeConfig(RepoRoot(t), home, options{github: true, values: [][2]string{{"unreachable_after", "16s"}}})
 	if err != nil {
 		t.Fatalf("writeConfig: %v", err)
 	}

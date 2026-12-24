@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
-from typing import TypeVar, cast
+from typing import cast
 
 import grpc
 
@@ -69,31 +68,9 @@ _BY_CODE: dict[grpc.StatusCode, type[HeraclesError]] = {
 }
 
 
-#: A call's result type.
-T = TypeVar("T")
-
-
 def translate(err: grpc.RpcError) -> HeraclesError:
     """Return the SDK error for a failed gRPC call."""
     # Every RpcError grpc raises is also a Call, which carries the status
     call = cast("grpc.Call", err)
     code = call.code()
     return _BY_CODE.get(code, HeraclesError)(call.details() or str(code))
-
-
-def unary(method: Callable[..., T], request: object, timeout: float | None) -> T:
-    """Call a unary RPC within ``timeout`` seconds (None: no deadline), raising SDK errors."""
-    try:
-        return method(request, timeout=timeout)
-    except grpc.RpcError as err:
-        raise translate(err) from err
-
-
-def stream(
-    method: Callable[..., Iterable[T]], request: object, timeout: float | None
-) -> Iterator[T]:
-    """Iterate a server-streaming RPC within ``timeout`` seconds, raising SDK errors."""
-    try:
-        yield from method(request, timeout=timeout)
-    except grpc.RpcError as err:
-        raise translate(err) from err

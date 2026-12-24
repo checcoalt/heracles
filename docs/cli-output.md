@@ -6,12 +6,12 @@ The reference implementations are:
 
 | Side | File | Elements |
 | :--- | :--- | :--- |
-| Bash | `scripts/utils.sh` | the palette variables, `_print_ascii_banner`, `_log_section`, `_log_line`, `_log_more`, `_log_step`, `_log_check`, `_log_pass`, `_log_failed`, `_log_warn`, `_log_skip`, `_log_info`, `_summary`, `_indent` |
+| Bash | `scripts/utils.sh` | the palette variables, `_log_section`, `_log_line`, `_log_more`, `_log_step`, `_log_check`, `_log_pass`, `_log_failed`, `_log_warn`, `_log_skip`, `_log_info`, `_pass`, `_skip`, `_fail`, `_summary`, `_indent` |
 | Go, preflight | `backend/cmd/heracles/banner.go` | `printBanner`, `printStage`, `printTagged`, `printMore`, `printCheckResult`, `printStageResult`, `stage`, `finish` |
 | Go, palette | `backend/logging/color_handler.go` | the `Color*` constants, `ColorsEnabled` |
 | Go, console log | `backend/logging/` | `New`, `colorHandler` |
 
-Two tests keep the sides in step. `TestPaletteMatchesShellHelpers` ([`backend/logging`](modules/backend/logging.md)) checks that every palette variable in `scripts/utils.sh` holds the same ANSI code as its Go constant. `TestBannerMatchesShellHelpers` ([`backend/cmd/heracles`](modules/backend/cmd/heracles.md)) checks that `_print_ascii_banner` prints the same art and tagline as `printBanner`.
+`TestPaletteMatchesShellHelpers` ([`backend/logging`](modules/backend/logging.md)) keeps the sides in step: it checks that every palette variable in `scripts/utils.sh` holds the same ANSI code as its Go constant.
 
 ## Banner
 
@@ -32,7 +32,7 @@ Cyber-Physical Experimentation Framework
 
 ```
 
-The bytes are the same in Go and Bash: a newline, the header color, the eight lines of art, the reset, a newline, the dim tagline, two newlines. Only entry points print it: the `heracles` binary at startup and `scripts/docker-run.sh`; the quality gates do not. The banner is decoration, not a log record: it never goes through `slog`.
+Its bytes are a newline, the header color, the eight lines of art, the reset, a newline, the dim tagline, two newlines. Only the `heracles` binary prints it, at startup. The banner is decoration, not a log record: it never goes through `slog`.
 
 ## Palette
 
@@ -63,10 +63,10 @@ Color is off when `NO_COLOR` is set to a non-empty value (<https://no-color.org>
 An outcome line carries exactly one of five tags. The tag is padded to six columns and indented by two spaces, so the text after it always starts in column ten:
 
 ```text
-  [OK]   Tests - all passed
+  [OK]   Tests
   [WARN] Emoji found at:
-  [FAIL] Coverage: packages below 90%: backend/logging (88.0%)
-  [SKIP] Vulnerabilities - fast mode
+  [FAIL] Coverage: packages - below 90%: logging (88.0%)
+  [SKIP] Vulnerabilities (govulncheck) - fast mode
   [INFO] No Go modules found.
 ```
 
@@ -91,7 +91,7 @@ A step in progress has no outcome yet, so it carries no tag. It is `>` in cyan, 
 
 ```text
   > Checking Tests
-  [OK]   Tests - all passed
+  [OK]   Tests
 ```
 
 ## Separator
@@ -109,15 +109,15 @@ A section opens with a blank line, then one line in the header color: `==`, the 
 
 ## Summary
 
-A gate closes with `_summary <title> <passed> <skipped> <failed>`: a section header, one line of counts, then every check tagged `[OK]`, `[SKIP]` or `[FAIL]`. It returns 1 when any check failed.
+A gate records each outcome with `_pass`, `_skip` or `_fail`, and closes with `_summary <title>`: a section header, one line of counts, then every check tagged `[OK]`, `[SKIP]` or `[FAIL]`. It returns 1 when any check failed.
 
 ```text
 
 == Go Quality Gate Summary
   6 passed, 1 skipped, 1 failed
   [OK]   backend: Formatting
-  [SKIP] backend: govulncheck (fast mode)
-  [FAIL] backend: tests
+  [SKIP] backend: Vulnerabilities (govulncheck) - fast mode
+  [FAIL] backend: Tests
 ```
 
 The `pre-push` hook closes with one line of its own: `[OK] pre-push - quality gates passed`, or `[FAIL] pre-push - quality gates failed:` and the failed gates.
@@ -136,7 +136,8 @@ The `pre-push` hook closes with one line of its own: `[OK] pre-push - quality ga
 | `_indent <lines>` | `_log_more` for each line of a block. |
 | `_log_step <text>` | `> text`. `_log_check` prefixes `Checking`. |
 | `_log_section <title> [badge]` | The section header. |
-| `_summary <title> <passed> <skipped> <failed>` | The gate summary. |
+| `_pass`, `_skip`, `_fail` | `_log_pass`, `_log_skip` or `_log_failed`, recorded for the summary. |
+| `_summary <title>` | The gate summary. |
 
 `_run_quiet <command...>` keeps a successful command quiet. On a terminal with color, the last 8 lines of its output show dim at column ten, under the step, and are redrawn in place as new lines arrive; each is cut at the width of the terminal. They are erased when the command ends, so only the step and its outcome stay:
 

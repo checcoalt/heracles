@@ -57,9 +57,9 @@ func storageDirs(home string) []string {
 }
 
 // patchConfig returns template with the keys of a test server set: storage
-// under home, the listener on address, GitHub on only when o asks for it,
-// the tutorial catalog and editing.unreachable_after when o names them,
-// then o's own text edit. A key the template lacks is an error, so a renamed key fails the harness.
+// under home, the listener on address, GitHub on only when o asks for it, o's
+// own values, then its text edit. A key the template lacks is an error, so a
+// renamed key fails the harness.
 func patchConfig(template, home, address string, o options) (string, error) {
 	values := [][2]string{
 		{"scenarios_dir", filepath.Join(home, "scenarios")},
@@ -69,15 +69,9 @@ func patchConfig(template, home, address string, o options) (string, error) {
 		{"work_dir", filepath.Join(home, "wireless")},
 		{"address", address},
 	}
-	if o.tutorials != "" {
-		values = append(values, [2]string{"tutorials_dir", o.tutorials})
-	}
-	if o.unreachableAfter != "" {
-		values = append(values, [2]string{"unreachable_after", o.unreachableAfter})
-	}
 	text := template
 	var err error
-	for _, kv := range values {
+	for _, kv := range append(values, o.values...) {
 		if text, err = replaceTOMLValue(text, kv[0], kv[1]); err != nil {
 			return "", err
 		}

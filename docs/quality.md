@@ -1,7 +1,8 @@
 # Quality gate
 
 The quality gate is a set of scripts under `scripts/` that every change must pass. The same scripts run in
-three places: by hand, in the `pre-push` hook (fast mode), and in CI (full, strict mode).
+three places: by hand, in the `pre-push` hook (fast mode), and in CI (full). A tool that is not installed
+fails the gate that needs it.
 
 | Script | Checks |
 | :--- | :--- |
@@ -103,10 +104,11 @@ committed and skipped by the Go gate (`go_module_exclude` in `quality.toml`); th
 instead:
 
 - **Lint and format.** `buf lint` with the rules in `proto/buf.yaml`, and `buf format`.
-- **Drift.** The gate regenerates the Go code with the pinned plugins, and the Python SDK's bindings
-  with `scripts/gen-python-sdk.sh` (grpcio-tools from the SDK's lock), into a temporary directory, and
-  fails if they differ from `proto/gen` or `sdk/python/src/heracles/v1`: a `.proto` change must come
-  with its regenerated code.
+- **Drift.** The gate regenerates the Go code with the pinned plugins, the TypeScript bindings with the
+  plugin of `frontend/node_modules` (run `npm ci` in `frontend/` first), and the Python SDK's bindings
+  with `scripts/gen-python-sdk.sh` (grpcio-tools from the SDK's lock), into a temporary directory. It
+  fails if they differ from `proto/gen`, `frontend/src/api/generated` or `sdk/python/src/heracles/v1`: a
+  `.proto` change must come with its regenerated code.
 - **Breaking changes.** `buf breaking` compares the contract with the latest release, the last `v*` tag
   behind the current commit, under the `FILE` rules, so a change never breaks a client built against a
   release. It is skipped until there is one.
@@ -159,7 +161,7 @@ bash scripts/python-quality.sh --dir runners/qemu-runner   # one project
 bash scripts/typescript-quality.sh   # full TypeScript gate
 bash scripts/typescript-quality.sh --fix   # rewrite formatting with prettier, then check
 bash scripts/proto-quality.sh        # proto gate
-bash scripts/proto-quality.sh --fix  # buf format and regenerate proto/gen, then check
+bash scripts/proto-quality.sh --fix  # buf format and regenerate every binding, then check
 bash scripts/repo-quality.sh         # full repo-wide gate
 ```
 
@@ -168,11 +170,10 @@ bash scripts/repo-quality.sh         # full repo-wide gate
   - tests run without the race detector;
   - `govulncheck`, `pip-audit` and `npm audit` are skipped;
   - history checks cover only the new commits.
-- **Strict mode** (`HERACLES_QUALITY_STRICT=1`) turns a check skipped for a missing tool into a failure.
 - **The hook.** `git config core.hooksPath .githooks` enables the `pre-push` hook. It runs the fast gates
   for the parts of the repository that the pushed commits touch; the TypeScript gate also runs when
-  `docs/` or `tutorials/` change, since the frontend's tests read them. CI runs the full gates in
-  strict mode on every push to `main` and on every pull request.
+  `docs/` or `tutorials/` change, since the frontend's tests read them. CI runs the full gates
+  on every push to `main` and on every pull request.
 - **Output.** Every gate prints in the shared style of the [CLI output conventions](cli-output.md): one
   tag per outcome, a `>` line per step in progress, and a closing summary with the counts and the tagged
   list of checks.

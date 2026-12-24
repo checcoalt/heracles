@@ -93,7 +93,7 @@ flowchart LR
     T --> O3["sdk/python/src/heracles/v1: *_pb2.py, *_pb2.pyi, *_pb2_grpc.py"]
 ```
 
-`proto/buf.gen.yaml` runs three local plugins. Managed mode sets each file's Go import path from the prefix `heracles/proto/gen`, so the `.proto` files carry no `go_package` option. The TypeScript plugin writes into the frontend's own tree, where its `node_modules` resolve, and runs from `frontend/node_modules`, so `npm ci` in `frontend/` comes first. The Python bindings come from `grpcio-tools`, which ships the well-known types itself; the script empties `heracles/v1/` before it writes, so a removed file leaves nothing behind. `make proto` runs both steps. All three outputs are committed, so building and testing never need `buf`.
+`proto/buf.gen.yaml` runs three local plugins. Managed mode sets each file's Go import path from the prefix `heracles/proto/gen`, so the `.proto` files carry no `go_package` option. The TypeScript plugin writes into the frontend's own tree, where its `node_modules` resolve, and runs from `frontend/node_modules`, so `npm ci` in `frontend/` comes first. The Python bindings come from `grpcio-tools`, which ships the well-known types itself; the script empties `heracles/v1/` before it writes, so a removed file leaves nothing behind. `scripts/proto-quality.sh --fix` runs both steps. All three outputs are committed, so building and testing never need `buf`.
 
 ### A call and its error detail
 

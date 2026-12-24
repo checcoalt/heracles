@@ -118,8 +118,3 @@ forbidden_modules = [
     "runner.protocols",
     "runner.spec",
 ]
-
-# Mutation testing (scripts/mutation-quality.sh), a periodic check outside the gate.
-[tool.mutmut]
-paths_to_mutate = ["src/runner/"]
-tests_dir = ["tests/"]

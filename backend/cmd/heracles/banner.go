@@ -10,8 +10,7 @@ import (
 	"heracles/backend/orchestration/diagnostics"
 )
 
-// banner is the startup art, byte for byte the art scripts/utils.sh's
-// _print_ascii_banner prints (TestBannerMatchesShellHelpers).
+// banner is the startup art.
 const banner = `888    888                                   888
 888    888                                   888
 888    888                                   888
@@ -35,7 +34,7 @@ func palette(w io.Writer, code string) string {
 }
 
 // printBanner writes the art in the header color and the tagline dimmed,
-// with the framing blank lines of _print_ascii_banner.
+// framed by blank lines.
 func printBanner(w io.Writer) {
 	reset := palette(w, logging.ColorReset)
 	_, _ = fmt.Fprintf(w, "\n%s%s%s\n%s%s%s\n\n", palette(w, logging.ColorHeader), banner, reset, palette(w, logging.ColorDim), tagline, reset)

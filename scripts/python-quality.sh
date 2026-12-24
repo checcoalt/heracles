@@ -19,11 +19,10 @@ set -euo pipefail
 # shellcheck source=scripts/utils.sh
 source "$(dirname "$0")/utils.sh"
 
-LINE_FLOOR="$(_config_get quality python_line_coverage 80.0)"
-BRANCH_FLOOR="$(_config_get quality python_branch_coverage 70.0)"
-PACKAGE_FLOOR="$(_config_get quality python_package_coverage 80.0)"
-DIFF_FLOOR="$(_config_get quality python_diff_coverage 80.0)"
-COVERAGE_EXCLUDE="$(_config_get quality python_coverage_exclude "")"
+LINE_FLOOR="$(_config_get quality python_line_coverage)"
+BRANCH_FLOOR="$(_config_get quality python_branch_coverage)"
+PACKAGE_FLOOR="$(_config_get quality python_package_coverage)"
+DIFF_FLOOR="$(_config_get quality python_diff_coverage)"
 TOOLS="${REPO_ROOT}/tools/python"
 
 CHECK_DIR=""
@@ -39,10 +38,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if ! _is_installed uv; then
-    _log_failed "uv" "uv is required (https://docs.astral.sh/uv/)"
-    exit 1
-fi
+_require uv python3
 
 # Projects to check: the one requested, or every pyproject.toml outside tools/ and hidden dirs.
 PROJECTS=()
@@ -61,9 +57,6 @@ if [[ ${#PROJECTS[@]} -eq 0 ]]; then
 fi
 
 BASE="$(_diff_base)"
-PASSED=()
-FAILED=()
-SKIPPED=()
 REPORT_DIR="${REPO_ROOT}/target/coverage/python"
 mkdir -p "$REPORT_DIR"
 
@@ -77,21 +70,6 @@ _env() {
     uv run --quiet --frozen "$@"
 }
 
-# _step runs one check in project dir $1 and records its outcome under label $2.
-#   _step <project-dir> <label> <command...>
-_step() {
-    local dir="$1" label="$2"
-    shift 2
-    _log_check "$label"
-    if (cd "$dir" && _run_quiet "$@"); then
-        _log_pass "$label" "clean"
-        PASSED+=("${REL}: ${label}")
-    else
-        _log_failed "$label"
-        FAILED+=("${REL}: ${label}")
-    fi
-}
-
 # _audit exports the project's locked dependencies and audits them.
 _audit() {
     local reqs
@@ -101,44 +79,6 @@ _audit() {
     local rc=$?
     rm -f "$reqs"
     return "$rc"
-}
-
-# _floor records a coverage figure $2 against floor $3 under label $1.
-_floor() {
-    local label="$1" pct="$2" floor="$3"
-    if awk -v p="$pct" -v f="$floor" 'BEGIN { exit !(p >= f) }'; then
-        _log_pass "$label" "${pct}% >= ${floor}%"
-        PASSED+=("${REL}: ${label} ${pct}%")
-    else
-        _log_failed "$label ${pct}% < ${floor}%"
-        FAILED+=("${REL}: ${label} ${pct}%")
-    fi
-}
-
-# _check_coverage enforces the four floors on project dir $1 with JSON report $2.
-_check_coverage() {
-    local dir="$1" json="$2" report low dcov dtot
-    report="$(python3 "${REPO_ROOT}/scripts/python-coverage.py" "$json" "$dir" "$REPO_ROOT" "$COVERAGE_EXCLUDE" "$BASE")"
-    _floor "Coverage: lines" "$(awk '$1 == "TOTAL_LINES" { print $2 }' <<< "$report")" "$LINE_FLOOR"
-    _floor "Coverage: branches" "$(awk '$1 == "TOTAL_BRANCHES" { print $2 }' <<< "$report")" "$BRANCH_FLOOR"
-    low="$(awk -v f="$PACKAGE_FLOOR" '$1 == "PACKAGE" && $3 < f { printf "%s (%s%%) ", $2, $3 }' <<< "$report")"
-    if [[ -z "$low" ]]; then
-        _log_pass "Coverage: packages" "every package >= ${PACKAGE_FLOOR}%"
-        PASSED+=("${REL}: coverage per package")
-    else
-        _log_failed "Coverage: packages below ${PACKAGE_FLOOR}%: ${low}"
-        FAILED+=("${REL}: coverage per package: ${low}")
-    fi
-    read -r _ dcov dtot < <(grep '^DIFF' <<< "$report")
-    if [[ -z "$BASE" ]]; then
-        _log_skip "Coverage: changed lines" "diff base ${QUALITY_BASE:-origin/main} not found"
-        SKIPPED+=("${REL}: coverage changed lines (no diff base)")
-    elif [[ "$dtot" -eq 0 ]]; then
-        _log_pass "Coverage: changed lines" "no changed lines against ${BASE}"
-        PASSED+=("${REL}: coverage changed lines (none)")
-    else
-        _floor "Coverage: changed lines" "$(awk -v c="$dcov" -v t="$dtot" 'BEGIN { printf "%.1f", 100 * c / t }')" "$DIFF_FLOOR"
-    fi
 }
 
 for dir in "${PROJECTS[@]}"; do
@@ -160,33 +100,33 @@ for dir in "${PROJECTS[@]}"; do
     _step "$dir" "Dead code (vulture)" _tool vulture
 
     if [[ "$has_env" -eq 0 ]]; then
-        SKIPPED+=("${REL}: vulnerabilities, imports, tests (no environment)")
+        _skip "Vulnerabilities, imports, tests" "no environment"
         continue
     fi
     if [[ "$FAST" -eq 1 ]]; then
-        _log_skip "Vulnerabilities (pip-audit)" "fast mode"
-        SKIPPED+=("${REL}: pip-audit (fast mode)")
+        _skip "Vulnerabilities (pip-audit)" "fast mode"
     else
         _step "$dir" "Vulnerabilities (pip-audit)" _audit
     fi
     if grep -q '^\[tool\.importlinter\]' "${dir}/pyproject.toml"; then
         _step "$dir" "Import contracts (import-linter)" _env lint-imports
     else
-        _log_skip "Import contracts (import-linter)" "no contracts in pyproject.toml"
-        SKIPPED+=("${REL}: import contracts (none)")
+        _skip "Import contracts (import-linter)" "no contracts in pyproject.toml"
     fi
 
     json="${REPORT_DIR}/$(basename "$dir").json"
     rm -f "$json"
     _log_check "Tests"
     if (cd "$dir" && _run_quiet _env pytest --cov --cov-branch --cov-report="json:${json}" --cov-report=); then
-        _log_pass "Tests" "all passed"
-        PASSED+=("${REL}: tests")
-        _check_coverage "$dir" "$json"
+        _pass "Tests"
+        report="$(python3 "${REPO_ROOT}/scripts/coverage.py" python "$json" "$dir" "$BASE")"
+        _floor "Coverage: lines" "$(_figure "$report" LINES)" "$LINE_FLOOR"
+        _floor "Coverage: branches" "$(_figure "$report" BRANCHES)" "$BRANCH_FLOOR"
+        _check_directories "$report" "$PACKAGE_FLOOR"
+        _check_changed_lines "$report" "$DIFF_FLOOR"
     else
-        _log_failed "Tests"
-        FAILED+=("${REL}: tests")
+        _fail "Tests"
     fi
 done
 
-_summary "Python Quality Gate Summary" PASSED SKIPPED FAILED
+_summary "Python Quality Gate Summary"

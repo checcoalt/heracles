@@ -28,24 +28,6 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # colored. A step in progress is "> text", untagged. A label and its detail
 # are joined by " - ".
 
-# _print_ascii_banner prints the Heracles art and tagline, byte for byte what
-# backend/cmd/heracles/banner.go's printBanner prints. Entry points only
-# (installer, doctor, docker-run); the quality gates do not print it.
-_print_ascii_banner() {
-    printf '\n%b' "$HEADER"
-    cat <<'EOF'
-888    888                                   888
-888    888                                   888
-888    888                                   888
-8888888888  .d88b.  888d888 8888b.   .d8888b 888  .d88b.  .d8888b
-888    888 d8P  Y8b 888P"      "88b d88P"    888 d8P  Y8b 88K
-888    888 88888888 888    .d888888 888      888 88888888 "Y8888b.
-888    888 Y8b.     888    888  888 Y88b.    888 Y8b.          X88
-888    888  "Y8888  888    "Y888888  "Y8888P 888  "Y8888   88888P'
-EOF
-    printf '%b\n%b%s%b\n\n' "$RESET" "$DIM" "Cyber-Physical Experimentation Framework" "$RESET"
-}
-
 # _log_section prints a section header: a blank line, then "== title (badge)".
 #   _log_section <title> [badge]
 _log_section() {
@@ -81,6 +63,14 @@ _is_installed() {
     command -v "$1" &>/dev/null
 }
 
+# _require ends the gate unless every named command is on PATH.
+_require() {
+    local tool
+    for tool in "$@"; do
+        _is_installed "$tool" || { _log_failed "$tool" "not installed, and this gate needs it"; exit 1; }
+    done
+}
+
 # _go_tool runs a Go tool at the version pinned in tools/<name>/go.mod, from the
 # current directory; `go tool -n` builds it once into the Go cache and prints its path.
 #   _go_tool <name> [args...]
@@ -91,46 +81,25 @@ _go_tool() {
     "$bin" "$@"
 }
 
-# _config_get reads a scalar "key = value" from a [section] of quality.toml,
-# stripping quotes and inline comments; it prints the default when absent.
-#   _config_get <section> <key> [default]
+# _config_get prints a scalar "key = value" of a [section] of quality.toml, without
+# quotes and inline comments; a missing key is an error.
+#   _config_get <section> <key>
 _config_get() {
-    local section="$1" key="$2" default="${3:-}"
-    local file="${QUALITY_TOML:-${REPO_ROOT}/quality.toml}"
-    [[ -f "$file" ]] || { printf '%s' "$default"; return; }
-    local value
-    value="$(awk -v section="$section" -v key="$key" '
+    awk -v section="$1" -v key="$2" '
         /^[[:space:]]*\[/ {
             in_section = ($0 ~ "^[[:space:]]*\\[" section "\\][[:space:]]*$")
             next
         }
-        in_section {
-            line = $0
-            sub(/#.*/, "", line)
-            if (line ~ "^[[:space:]]*" key "[[:space:]]*=") {
-                sub(/^[^=]*=[[:space:]]*/, "", line)
-                gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
-                gsub(/^"|"$/, "", line)
-                print line
-                exit
-            }
+        in_section && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+            sub(/#.*/, "")
+            sub(/^[^=]*=[[:space:]]*/, "")
+            gsub(/^"|"?[[:space:]]*$/, "")
+            print
+            found = 1
+            exit
         }
-    ' "$file")"
-    printf '%s' "${value:-$default}"
-}
-
-# _enforce_strict_skips folds tool-missing skips into failures under
-# HERACLES_QUALITY_STRICT=1, so a machine without the toolchain never passes green.
-#   _enforce_strict_skips <missing-array-name> <failed-array-name>
-_enforce_strict_skips() {
-    [[ "${HERACLES_QUALITY_STRICT:-0}" == "1" ]] || return 0
-    local -n _missing_ref="$1" _failed_ref="$2"
-    [[ ${#_missing_ref[@]} -eq 0 ]] && return 0
-    _log_warn "Strict mode: ${#_missing_ref[@]} check(s) skipped for missing tools count as failures."
-    local entry
-    for entry in "${_missing_ref[@]}"; do
-        _failed_ref+=("${entry} (tool not installed)")
-    done
+        END { exit !found }
+    ' "${REPO_ROOT}/quality.toml" || { _log_failed "quality.toml" "no ${2} in [${1}]" >&2; return 1; }
 }
 
 # How many lines of a running command's output a step shows on a terminal.
@@ -182,25 +151,87 @@ _run_quiet() {
     return "$rc"
 }
 
+# The outcomes of the running gate, and what it checks: the prefix of each outcome
+# in the summary, empty for the repo-wide gate.
+PASSED=()
+SKIPPED=()
+FAILED=()
+REL=""
+
+# _pass, _skip and _fail print a check's outcome and record it for the summary.
+#   _pass <label> [detail]
+_pass() { _log_pass "$@"; PASSED+=("${REL:+${REL}: }$1${2:+ - $2}"); }
+_skip() { _log_skip "$@"; SKIPPED+=("${REL:+${REL}: }$1 - $2"); }
+_fail() { _log_failed "$@"; FAILED+=("${REL:+${REL}: }$1${2:+ - $2}"); }
+
+# _step runs one check in directory $1 and records its outcome under label $2.
+#   _step <dir> <label> <command...>
+_step() {
+    local dir="$1" label="$2"
+    shift 2
+    _log_check "$label"
+    if (cd "$dir" && _run_quiet "$@"); then _pass "$label"; else _fail "$label"; fi
+}
+
+# _below reports whether percentage $1 is under floor $2.
+_below() {
+    awk -v p="$1" -v f="$2" 'BEGIN { exit !(p < f) }'
+}
+
+# _floor records a coverage figure $2 against floor $3 under label $1.
+_floor() {
+    if _below "$2" "$3"; then _fail "$1" "${2}% < ${3}%"; else _pass "$1" "${2}% >= ${3}%"; fi
+}
+
+# _figure prints the value of figure $2 in $1, the output of scripts/coverage.py.
+_figure() {
+    awk -v key="$2" '$1 == key { print $2 }' <<< "$1"
+}
+
+# _check_directories holds every directory of coverage report $1 to line floor $2.
+_check_directories() {
+    local low
+    low="$(awk -v f="$2" '$1 == "GROUP" && $3 < f { printf "%s (%s%%) ", $2, $3 }' <<< "$1")"
+    if [[ -z "$low" ]]; then
+        _pass "Coverage: packages" "every package >= ${2}%"
+    else
+        _fail "Coverage: packages" "below ${2}%: ${low% }"
+    fi
+}
+
+# _check_changed_lines holds the changed lines of coverage report $1 to floor $2.
+_check_changed_lines() {
+    local label="Coverage: changed lines" covered total
+    read -r _ covered total < <(grep '^DIFF' <<< "$1")
+    if [[ -z "$BASE" ]]; then
+        _skip "$label" "diff base ${QUALITY_BASE:-origin/main} not found"
+    elif [[ "$total" -eq 0 ]]; then
+        _pass "$label" "none against ${BASE}"
+    else
+        _floor "$label" "$(awk -v c="$covered" -v t="$total" 'BEGIN { printf "%.1f", 100 * c / t }')" "$2"
+    fi
+}
+
 # _summary closes a gate: a header, the counts, then every check tagged
 # [OK], [SKIP] or [FAIL]. It returns 1 when any check failed.
-#   _summary <title> <passed-array-name> <skipped-array-name> <failed-array-name>
+#   _summary <title>
 _summary() {
-    local -n _passed="$2" _skipped="$3" _failed="$4"
     _log_section "$1"
-    printf '  %d passed, %d skipped, %d failed\n' "${#_passed[@]}" "${#_skipped[@]}" "${#_failed[@]}"
+    printf '  %d passed, %d skipped, %d failed\n' "${#PASSED[@]}" "${#SKIPPED[@]}" "${#FAILED[@]}"
     local item
-    for item in "${_passed[@]}"; do _log_line "[OK]" "$GREEN" "$item"; done
-    for item in "${_skipped[@]}"; do _log_line "[SKIP]" "$DIM_YELLOW" "$item"; done
-    for item in "${_failed[@]}"; do _log_line "[FAIL]" "$RED" "$item"; done
-    [[ ${#_failed[@]} -eq 0 ]]
+    for item in "${PASSED[@]}"; do _log_line "[OK]" "$GREEN" "$item"; done
+    for item in "${SKIPPED[@]}"; do _log_line "[SKIP]" "$DIM_YELLOW" "$item"; done
+    for item in "${FAILED[@]}"; do _log_line "[FAIL]" "$RED" "$item"; done
+    [[ ${#FAILED[@]} -eq 0 ]]
 }
 
 # _diff_base prints the ref that fast and diff checks compare against: QUALITY_BASE
 # when set, else origin/main. It prints nothing when that ref does not exist.
 _diff_base() {
     local base="${QUALITY_BASE:-origin/main}"
-    git -C "$REPO_ROOT" rev-parse --verify --quiet "${base}^{commit}" >/dev/null && printf '%s' "$base"
+    if git -C "$REPO_ROOT" rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+        printf '%s' "$base"
+    fi
 }
 
 # _indent prints each line of $1 as a continuation of the warning above it.

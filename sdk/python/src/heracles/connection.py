@@ -6,7 +6,9 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
-from heracles.errors import stream, unary
+import grpc
+
+from heracles.errors import translate
 
 #: Default deadline, in seconds, of a unary call.
 CALL_TIMEOUT = 30.0
@@ -36,16 +38,34 @@ class Connection:
 
     def call(self, method: Callable[..., T], request: object) -> T:
         """Make a unary call under the call deadline."""
-        return unary(method, request, self.call_timeout)
+        return _unary(method, request, self.call_timeout)
 
     def lifecycle_call(self, method: Callable[..., T], request: object) -> T:
         """Make a unary lifecycle call (a VM snapshot or restore) under the lifecycle deadline."""
-        return unary(method, request, self.lifecycle_timeout)
+        return _unary(method, request, self.lifecycle_timeout)
 
     def lifecycle_stream(self, method: Callable[..., Iterable[T]], request: object) -> Iterator[T]:
         """Iterate a lifecycle stream (Deploy, Destroy) under the lifecycle deadline."""
-        return stream(method, request, self.lifecycle_timeout)
+        return _stream(method, request, self.lifecycle_timeout)
 
     def download(self, method: Callable[..., Iterable[T]], request: object) -> Iterator[T]:
         """Iterate a download stream, with no deadline; closing it cancels the call."""
-        return stream(method, request, None)
+        return _stream(method, request, None)
+
+
+def _unary(method: Callable[..., T], request: object, timeout: float | None) -> T:
+    """Call a unary RPC within ``timeout`` seconds (None: no deadline), raising SDK errors."""
+    try:
+        return method(request, timeout=timeout)
+    except grpc.RpcError as err:
+        raise translate(err) from err
+
+
+def _stream(
+    method: Callable[..., Iterable[T]], request: object, timeout: float | None
+) -> Iterator[T]:
+    """Iterate a server-streaming RPC within ``timeout`` seconds, raising SDK errors."""
+    try:
+        yield from method(request, timeout=timeout)
+    except grpc.RpcError as err:
+        raise translate(err) from err

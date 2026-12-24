@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import socket
+import time
 from datetime import UTC, datetime
 
-import grpc
 import pytest
 
 import heracles
@@ -30,14 +30,20 @@ def test_delete_runs_older_than_is_global(backend: Backend) -> None:
     assert request.older_than.ToDatetime(tzinfo=UTC) == cutoff
 
 
-def test_adopted_channel_stays_open(backend: Backend) -> None:
-    """A client built on a caller's channel leaves it open when closed."""
-    channel = grpc.insecure_channel(backend.target)
-    client = heracles.Heracles(channel=channel)
-    assert client.channel is channel
-    client.close()
-    assert heracles.Heracles(channel=channel).scenarios() == ["demo"]
-    channel.close()
+def test_delete_runs_older_than_a_time_without_a_zone_is_local(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cutoff without a time zone is the user's local time, as in the standard library."""
+    monkeypatch.setenv("TZ", "UTC+5")
+    time.tzset()
+    try:
+        with heracles.connect(backend.target) as h:
+            h.delete_runs_older_than(datetime(2026, 10, 8))
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    cutoff = backend.control.deletes[0].older_than.ToDatetime(tzinfo=UTC)
+    assert cutoff == datetime(2026, 10, 8, 5, tzinfo=UTC)
 
 
 def test_revision_and_unknown_scenario(backend: Backend) -> None:

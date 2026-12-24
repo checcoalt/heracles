@@ -6,8 +6,9 @@
 #   bash scripts/proto-quality.sh [--fix]
 #     --fix   rewrite the .proto sources with buf format and regenerate the bindings
 #
-# Drift covers the Go code under proto/gen and the Python SDK's bindings under
-# sdk/python/src/heracles/v1. Breaking compares against the latest release, the last
+# Drift covers the Go code under proto/gen, the TypeScript bindings under
+# frontend/src/api/generated (their plugin runs from frontend/node_modules) and the
+# Python SDK's under sdk/python/src/heracles/v1. Breaking compares against the latest release, the last
 # v* tag behind HEAD that is no pre-release, and is skipped until there is one.
 set -euo pipefail
 
@@ -18,24 +19,20 @@ FIX=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --fix) FIX=1; shift ;;
-        --help | -h) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help | -h) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown argument: $1. Use --help for usage." >&2; exit 1 ;;
     esac
 done
 
 PROTO_DIR="${REPO_ROOT}/proto"
-if [[ ! -f "${PROTO_DIR}/buf.yaml" ]]; then
-    _log_info "No proto/buf.yaml found."
-    exit 0
-fi
-if ! _is_installed go; then
-    _log_failed "go" "the Go toolchain is required"
+GENERATED="${REPO_ROOT}/frontend/src/api/generated"
+REL="proto"
+_require go node uv
+if [[ ! -d "${REPO_ROOT}/frontend/node_modules" ]]; then
+    _log_failed "node_modules" "run 'npm ci' in frontend/ first"
     exit 1
 fi
 
-PASSED=()
-FAILED=()
-SKIPPED=()
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -49,45 +46,11 @@ _plugins() {
     PATH="${WORK}/bin:${PATH}"
 }
 
-# _go_template writes a buf.gen.yaml that runs only the Go plugins of
-# proto/buf.gen.yaml into $1, so drift never needs the frontend's plugin.
-_go_template() {
-    cat > "${WORK}/buf.gen.go.yaml" <<EOF
-version: v2
-managed:
-  enabled: true
-  override:
-    - file_option: go_package_prefix
-      value: heracles/proto/gen
-plugins:
-  - local: protoc-gen-go
-    out: $1
-    opt: paths=source_relative
-  - local: protoc-gen-connect-go
-    out: $1
-    opt: paths=source_relative
-EOF
-}
-
-# _step runs one check in proto/ and records its outcome under label $1.
-#   _step <label> <command...>
-_step() {
-    local label="$1"
-    shift
-    _log_check "$label"
-    if (cd "$PROTO_DIR" && _run_quiet "$@"); then
-        _log_pass "$label" "clean"
-        PASSED+=("proto: ${label}")
-    else
-        _log_failed "$label"
-        FAILED+=("proto: ${label}")
-    fi
-}
-
-# _drift regenerates the Go code into the work dir and compares it with proto/gen.
+# _drift regenerates the Go and TypeScript code into the work dir and compares it.
 _drift() {
-    _go_tool buf generate --template "${WORK}/buf.gen.go.yaml" &&
-        diff -ruN "${PROTO_DIR}/gen" "${WORK}/gen"
+    _go_tool buf generate -o "${WORK}/out" &&
+        diff -ruN "${PROTO_DIR}/gen" "${WORK}/out/gen" &&
+        diff -ruN "$GENERATED" "${WORK}/frontend/src/api/generated"
 }
 
 # _python_drift regenerates the SDK's bindings into the work dir and compares them.
@@ -98,29 +61,23 @@ _python_drift() {
 
 _log_section "Proto Quality Gate" "proto"
 _plugins
-_go_template "${WORK}/gen"
 
 if [[ "$FIX" -eq 1 ]]; then
     (cd "$PROTO_DIR" && _go_tool buf format -w)
-    _go_template "gen"
-    (cd "$PROTO_DIR" && _go_tool buf generate --template "${WORK}/buf.gen.go.yaml")
-    _go_template "${WORK}/gen"
+    (cd "$PROTO_DIR" && _go_tool buf generate)
     bash "${REPO_ROOT}/scripts/gen-python-sdk.sh" >/dev/null
 fi
 
-_step "Lint (buf lint)" _go_tool buf lint
-_step "Formatting (buf format)" _go_tool buf format --diff --exit-code
-_step "Generated code drift" _drift
-if [[ -d "${REPO_ROOT}/sdk/python" ]]; then
-    _step "Python bindings drift" _python_drift
-fi
+_step "$PROTO_DIR" "Lint (buf lint)" _go_tool buf lint
+_step "$PROTO_DIR" "Formatting (buf format)" _go_tool buf format --diff --exit-code
+_step "$PROTO_DIR" "Generated code drift" _drift
+_step "$PROTO_DIR" "Python bindings drift" _python_drift
 
 RELEASE="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 --match 'v*' --exclude '*-*' 2>/dev/null || true)"
 if [[ -z "$RELEASE" ]]; then
-    _log_skip "Breaking changes (buf breaking)" "no release yet"
-    SKIPPED+=("proto: breaking changes (no release yet)")
+    _skip "Breaking changes (buf breaking)" "no release yet"
 else
-    _step "Breaking changes (buf breaking)" _go_tool buf breaking --against "${REPO_ROOT}/.git#tag=${RELEASE},subdir=proto"
+    _step "$PROTO_DIR" "Breaking changes (buf breaking)" _go_tool buf breaking --against "${REPO_ROOT}/.git#tag=${RELEASE},subdir=proto"
 fi
 
-_summary "Proto Quality Gate Summary" PASSED SKIPPED FAILED
+_summary "Proto Quality Gate Summary"

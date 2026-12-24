@@ -20,9 +20,6 @@ python_line_coverage = 80.0
 python_branch_coverage = 70.0
 python_package_coverage = 80.0
 python_diff_coverage = 80.0
-# Files dropped from the Python coverage denominator: code that runs only in the image
-# against a real daemon, device or library (T4). Comma-separated, repository-relative.
-python_coverage_exclude = ""
 # TypeScript (frontend/) coverage floors, in percent: lines and branches of src/, lines
 # and branches of every top-level folder of src/ (name=pct; an unlisted folder takes the
 # whole-app floor), and the lines added or changed against the diff base.

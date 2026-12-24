@@ -182,7 +182,8 @@ def delete_runs(
         runs=[control_pb2.ObservedRunRef(scenario_id=s, run_id=r) for s, r in refs]
     )
     if older_than is not None:
-        request.older_than.FromDatetime(older_than)
+        # protobuf would read a datetime without a zone as UTC
+        request.older_than.FromDatetime(older_than.astimezone(UTC))
     return Pruned.from_proto(conn.call(conn.control.DeleteObservedRuns, request))
 
 
@@ -288,10 +289,9 @@ class Run:
             UnsupportedFormatError: When the run's layout version is not one this SDK reads.
         """
         self._require_format()
-        lines: list[str] = []
-        for f in self.files("signals-"):
-            lines.extend(_whole_lines(self.stream(f.path)))
-        return SignalSeries.parse(lines)
+        return SignalSeries.parse(
+            line for f in self.files("signals-") for line in _whole_lines(self.stream(f.path))
+        )
 
     def seeds(self) -> dict[str, dict[str, bytes]]:
         """Return what each node was seeded with when its container was created.

@@ -111,6 +111,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ghcr.io/${{ github.repository }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          PRERELEASE: ${{ contains(github.ref_name, '-') }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           cat > notes.md <<EOF
@@ -140,4 +141,5 @@ jobs:
           source. Whoever distributes a built node image must offer those sources.
           EOF
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Heracles ${version}" --notes-file notes.md --generate-notes dist/sdk/*
+            --title "Heracles ${version}" --notes-file notes.md --generate-notes \
+            --prerelease="$PRERELEASE" dist/sdk/*

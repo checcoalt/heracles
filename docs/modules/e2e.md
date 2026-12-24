@@ -85,7 +85,7 @@ sequenceDiagram
     H->>H: fail t unless exit 0, log output if t failed, remove home
 ```
 
-`harness.Build` starts a prebuilt binary when one is given (`HERACLES_E2E_BINARY`, or a file named like the test binary plus `.backend`); otherwise it compiles one once per test binary, and `harness.Run`, which the suite's `TestMain` calls, removes it afterwards. Each `Start` gets its own home directly under the OS temp directory (a signal socket under it must fit the 108-byte `sun_path`), its own free port on `127.0.0.1` and its own `config.toml`. A process that exits before answering `Health`, such as on a failed preflight, fails the test at once. The cleanup stops the server the way Ctrl-C does, so the backend itself tears down whatever is still deployed; a non-zero exit fails the test.
+`harness.Build` starts a prebuilt binary when there is one, a file named like the test binary plus `.backend`; otherwise it compiles one once per test binary, and `harness.Run`, which the suite's `TestMain` calls, removes it afterwards. Each `Start` gets its own home directly under the OS temp directory (a signal socket under it must fit the 108-byte `sun_path`), its own free port on `127.0.0.1` and its own `config.toml`. A process that exits before answering `Health`, such as on a failed preflight, fails the test at once. The cleanup stops the server the way Ctrl-C does, so the backend itself tears down whatever is still deployed; a non-zero exit fails the test.
 
 ### The configuration of a test server
 
@@ -137,7 +137,7 @@ Not covered here: the GitHub device flow and remote Git operations (they need re
 ## Boundaries
 
 - **Configuration:** the harness rewrites, in the [configuration](../config-reference.md) template, `[paths]` `scenarios_dir`, `custom_node_types_dir`, `vm_dir`; `[api]` `address`, and with `WithGitHub` `allowed_origins` and `cors_origin`; `[management]` `upload_dir`; `[vcs]` `local_repository_roots`; `[wireless]` `work_dir`; `[github]` `enabled`, `client_id`; with `WithTutorials` `[paths]` `tutorials_dir`; and with `WithUnreachableAfter` `[editing]` `unreachable_after`.
-- **Environment variables:** `HERACLES_E2E_BINARY` names a prebuilt backend; `HERACLES_E2E_HOST_PRUNE=1` enables the prune test; the backend inherits the test's environment.
+- **Environment variables:** `HERACLES_E2E_HOST_PRUNE=1` enables the prune test; the backend inherits the test's environment.
 - **Host resources:** every server labels its containers and networks `heracles.home=<id>` (the first 8 hex digits of the SHA-256 of its absolute scenarios directory), names them `heracles-<home>-<scenario>-<node>` and owns the nftables table `heracles-<home>`; its startup sweep removes only its own home's leftovers. Each test's home is new, so the suite can run beside a live Heracles on the same host, and the tests look up their containers through `this_home`. Tests still run one at a time. Containers, veths, namespaces and captures belong to the server and go with its stop. The prune test, when enabled, removes every stopped container and unused network of the Docker host, whatever its home.
 
 ## Running it
@@ -150,7 +150,7 @@ cd ../backend && go build -o /tmp/heracles-e2e.test.backend ./cmd/heracles
 sudo /tmp/heracles-e2e.test -test.v -test.timeout=0
 ```
 
-`HERACLES_E2E_BINARY=<path>` names another prebuilt backend instead; without either, the harness compiles one itself, which needs `go` on `PATH`. `-test.timeout=0` lifts the default 10-minute limit, which a full run can exceed. The harness finds the checkout from its compiled-in source path, so the binaries run from any directory on the machine that built them. `-test.run` selects tests as usual.
+Without the `.backend` file, the harness compiles one itself, which needs `go` on `PATH`. `-test.timeout=0` lifts the default 10-minute limit, which a full run can exceed. The harness finds the checkout from its compiled-in source path, so the binaries run from any directory on the machine that built them. `-test.run` selects tests as usual.
 
 | Need | Tests | Without it |
 | :--- | :--- | :--- |

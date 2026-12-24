@@ -1,4 +1,4 @@
-# Full quality gates in strict mode: a check skipped for a missing tool fails.
+# Full quality gates.
 name: quality
 
 on:
@@ -14,7 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      HERACLES_QUALITY_STRICT: "1"
       # Changed-line coverage compares against the pull request base, or the previous main.
       QUALITY_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
     steps:

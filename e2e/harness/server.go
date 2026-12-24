@@ -79,16 +79,12 @@ type Option func(*options)
 
 // options collects the Start adjustments.
 type options struct {
-	github  bool
-	browser bool
-	// unreachableAfter is editing.unreachable_after, a TOML duration; empty
-	// keeps the template's.
-	unreachableAfter string
-	home             bool
-	editConfig       func(text string) string
-	// tutorials is the tutorial catalog's directory, relative to the
-	// checkout's root; empty keeps the shipped one.
-	tutorials string
+	github     bool
+	browser    bool
+	home       bool
+	editConfig func(text string) string
+	// values are the config.toml keys to set, each with its value.
+	values [][2]string
 }
 
 // FromHome starts the backend as an operator does: no -config flag, and
@@ -106,14 +102,14 @@ func FromHome(edit func(text string) string) Option {
 // duration, so a test sees a silent editing session become unreachable
 // within its budget.
 func WithUnreachableAfter(d string) Option {
-	return func(o *options) { o.unreachableAfter = d }
+	return func(o *options) { o.values = append(o.values, [2]string{"unreachable_after", d}) }
 }
 
 // WithTutorials points paths.tutorials_dir at dir, a directory of the
 // checkout given relative to its root, so a test creates scenarios from
 // templates of its own rather than from the catalog the checkout ships.
 func WithTutorials(dir string) Option {
-	return func(o *options) { o.tutorials = dir }
+	return func(o *options) { o.values = append(o.values, [2]string{"tutorials_dir", dir}) }
 }
 
 // WithGitHub enables the GitHub integration with the server's own origin as

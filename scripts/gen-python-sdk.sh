@@ -12,22 +12,16 @@ set -euo pipefail
 # shellcheck source=scripts/utils.sh
 source "$(dirname "$0")/utils.sh"
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SDK_DIR="${ROOT_DIR}/sdk/python"
-PROTO_DIR="${ROOT_DIR}/proto"
+SDK_DIR="${REPO_ROOT}/sdk/python"
+PROTO_DIR="${REPO_ROOT}/proto"
 OUT_DIR="$(realpath -m "${1:-${SDK_DIR}/src}")"
 
 # Start from an empty package, so a removed .proto leaves no stale module
 rm -rf "${OUT_DIR:?}/heracles/v1"
 mkdir -p "${OUT_DIR}/heracles/v1"
 
-# grpcio-tools ships the well-known types (google/protobuf/*.proto) itself
+# grpcio-tools finds the well-known types (google/protobuf/*.proto) by itself
 cd "$SDK_DIR"
-wkt_dir="$(uv run --quiet --frozen python -c 'import grpc_tools, os; print(os.path.join(os.path.dirname(grpc_tools.__file__), "_proto"))')"
-if ! uv run --quiet --frozen python -m grpc_tools.protoc \
-        -I "$PROTO_DIR" -I "$wkt_dir" \
-        --python_out="$OUT_DIR" --pyi_out="$OUT_DIR" --grpc_python_out="$OUT_DIR" \
-        "$PROTO_DIR"/heracles/v1/*.proto; then
-    _log_fail "Python SDK generation" "grpc_tools.protoc failed"
-    exit 1
-fi
+uv run --quiet --frozen python -m grpc_tools.protoc -I "$PROTO_DIR" \
+    --python_out="$OUT_DIR" --pyi_out="$OUT_DIR" --grpc_python_out="$OUT_DIR" \
+    "$PROTO_DIR"/heracles/v1/*.proto

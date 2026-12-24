@@ -5,14 +5,13 @@ import (
 	"testing"
 )
 
-// TestPrebuiltBinaryPrefersTheEnvironment checks BinaryEnv wins over the
-// file next to the test binary, and that nothing found means a build.
-func TestPrebuiltBinaryPrefersTheEnvironment(t *testing.T) {
+// TestPrebuiltBinaryIsNextToTheTestBinary checks the file next to the test
+// binary is the one started, and that nothing found means a build.
+func TestPrebuiltBinaryIsNextToTheTestBinary(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(BinaryEnv, "")
 	if got := prebuiltBinary(); got != "" {
 		t.Fatalf("prebuiltBinary() = %q with nothing prebuilt, want empty", got)
 	}
@@ -24,10 +23,5 @@ func TestPrebuiltBinaryPrefersTheEnvironment(t *testing.T) {
 	t.Cleanup(func() { _ = os.Remove(sibling) })
 	if got := prebuiltBinary(); got != sibling {
 		t.Fatalf("prebuiltBinary() = %q, want the file next to the test binary %q", got, sibling)
-	}
-
-	t.Setenv(BinaryEnv, "/opt/heracles")
-	if got := prebuiltBinary(); got != "/opt/heracles" {
-		t.Fatalf("prebuiltBinary() = %q, want the environment's /opt/heracles", got)
 	}
 }

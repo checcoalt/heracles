@@ -1,9 +1,9 @@
 package harness
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -19,8 +19,8 @@ func TestOptionsSetWhatStartReads(t *testing.T) {
 	if !o.github || !o.browser || !o.home || o.editConfig == nil || o.editConfig("a") != "ax" {
 		t.Errorf("options = %+v, want github, browser, home and the edit set", o)
 	}
-	if o.unreachableAfter != "16s" {
-		t.Errorf("unreachableAfter = %q, want 16s", o.unreachableAfter)
+	if !slices.Equal(o.values, [][2]string{{"unreachable_after", "16s"}}) {
+		t.Errorf("values = %q, want unreachable_after 16s", o.values)
 	}
 }
 
@@ -59,15 +59,5 @@ func TestSyncBufferKeepsConcurrentWrites(t *testing.T) {
 	s := &Server{output: &b}
 	if s.Output() != b.String() {
 		t.Error("Output does not return the buffer's content")
-	}
-}
-
-// TestBuildFailureCarriesTheCompilerOutput checks a failed build reports the
-// compiler's output after the error and unwraps to the error.
-func TestBuildFailureCarriesTheCompilerOutput(t *testing.T) {
-	cause := errors.New("exit status 1")
-	err := &buildFailure{output: "main.go:1: syntax error", err: cause}
-	if err.Error() != "exit status 1\nmain.go:1: syntax error" || !errors.Is(err, cause) {
-		t.Errorf("buildFailure = %q, unwraps to cause %v", err.Error(), errors.Is(err, cause))
 	}
 }

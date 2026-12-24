@@ -59,8 +59,3 @@ exclude_also = ['if __name__ == "__main__":']
 pythonpath = ["src"]
 testpaths = ["tests"]
 markers = ["integration: T4, needs dnsmasq, iproute2 and user namespaces; runs only with HERACLES_INTEGRATION_TESTS=1"]
-
-# Mutation testing (scripts/mutation-quality.sh), a periodic check.
-[tool.mutmut]
-paths_to_mutate = ["src/qemu_runner/"]
-tests_dir = ["tests/"]

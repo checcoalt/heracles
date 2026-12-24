@@ -23,24 +23,14 @@ done
 
 cd "$REPO_ROOT"
 BASE="$(_diff_base)"
-PASSED=()
-FAILED=()
-SKIPPED=()
-MISSING=()
 
 # Commit range scanned by history checks: all history, or since the diff base in fast mode.
 HISTORY_RANGE="--all"
 [[ "$FAST" -eq 1 && -n "$BASE" ]] && HISTORY_RANGE="${BASE}..HEAD"
 
-# _record logs and records the outcome of check $1 from exit status $2, with detail $3.
+# _record records the outcome of check $1 from exit status $2, with detail $3 when it passed.
 _record() {
-    if [[ "$2" -eq 0 ]]; then
-        _log_pass "$1" "$3"
-        PASSED+=("$1")
-    else
-        _log_failed "$1"
-        FAILED+=("$1")
-    fi
+    if [[ "$2" -eq 0 ]]; then _pass "$1" "$3"; else _fail "$1"; fi
 }
 
 _log_section "Repo-Wide Quality Gate"
@@ -67,8 +57,7 @@ denylist="$(git rev-parse --path-format=absolute --git-path info/denylist)"
 patterns="$(mktemp)"
 [[ -f "$denylist" ]] && grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$denylist" > "$patterns" || true
 if [[ ! -s "$patterns" ]]; then
-    _log_skip "Local denylist" "no entries in ${denylist}"
-    SKIPPED+=("Local denylist (no entries)")
+    _skip "Local denylist" "no entries in ${denylist}"
 else
     found="$(git grep -n -I -i -F --untracked -f "$patterns" | cut -d: -f1,2 || true)"
     commits=""
@@ -87,13 +76,11 @@ rm -f "$patterns"
 # Shell scripts.
 _log_check "Shell scripts (shellcheck)"
 if ! _is_installed shellcheck; then
-    _log_skip "Shell scripts (shellcheck)" "shellcheck is not installed"
-    SKIPPED+=("Shell scripts (shellcheck)")
-    MISSING+=("Shell scripts (shellcheck)")
+    _fail "Shell scripts (shellcheck)" "shellcheck is not installed"
 else
     want="$(_config_get tools shellcheck)"
     have="$(shellcheck --version | awk '/^version:/ { print $2 }')"
-    [[ -n "$want" && "$have" != "$want" ]] && _log_warn "shellcheck ${have} installed, ${want} pinned in quality.toml"
+    [[ "$have" != "$want" ]] && _log_warn "shellcheck ${have} installed, ${want} pinned in quality.toml"
     mapfile -t scripts < <(git ls-files --cached --others --exclude-standard -- '*.sh' .githooks)
     rc=0
     _run_quiet shellcheck -x "${scripts[@]}" || rc=$?
@@ -104,19 +91,15 @@ fi
 # broken link or anchor, a missing image and markdown the renderer does not support.
 _log_check "Documentation (docs:check)"
 if ! _is_installed npm || [[ ! -d "${REPO_ROOT}/frontend/node_modules" ]]; then
-    _log_skip "Documentation (docs:check)" "needs npm and 'npm ci' in frontend/"
-    SKIPPED+=("Documentation (docs:check)")
-    MISSING+=("Documentation (docs:check)")
+    _fail "Documentation (docs:check)" "needs npm and 'npm ci' in frontend/"
 elif want="$(node -p "require('${REPO_ROOT}/frontend/package.json').devEngines.packageManager.version")" &&
     [[ "$(npm --version)" != "$want" ]]; then
     # npm refuses to run in frontend/ under another version, so say which one is needed.
-    _log_failed "Documentation (docs:check)" "npm $(npm --version) found, frontend/ needs npm ${want}: npm install -g npm@${want}"
-    FAILED+=("Documentation (docs:check)")
+    _fail "Documentation (docs:check)" "npm $(npm --version) found, frontend/ needs npm ${want}: npm install -g npm@${want}"
 else
     rc=0
     _run_quiet npm --prefix "${REPO_ROOT}/frontend" run --silent docs:check || rc=$?
     _record "Documentation (docs:check)" "$rc" "pages and links resolve"
 fi
 
-_enforce_strict_skips MISSING FAILED
-_summary "Repo-Wide Summary" PASSED SKIPPED FAILED
+_summary "Repo-Wide Summary"

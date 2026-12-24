@@ -8,6 +8,7 @@ import grpc
 import pytest
 
 from heracles import errors
+from heracles.connection import Connection
 
 
 class FakeRpcError(grpc.RpcError):
@@ -56,7 +57,7 @@ def test_translate_without_details_names_the_code() -> None:
     assert "NOT_FOUND" in str(errors.translate(FakeRpcError(grpc.StatusCode.NOT_FOUND, "")))
 
 
-def test_unary_and_stream_raise_sdk_errors_and_pass_the_deadline() -> None:
+def test_calls_raise_sdk_errors_and_pass_the_deadline() -> None:
     """Both call shapes hand the deadline to grpc and surface its failure, chained."""
     deadlines: list[float | None] = []
 
@@ -71,12 +72,13 @@ def test_unary_and_stream_raise_sdk_errors_and_pass_the_deadline() -> None:
         yield 1
         raise FakeRpcError(grpc.StatusCode.NOT_FOUND, "gone")
 
+    conn = Connection(None, None, call_timeout=3.0, lifecycle_timeout=None)
     with pytest.raises(errors.SourceConflictError) as unary_err:
-        errors.unary(failing, None, 3.0)
+        conn.call(failing, None)
     assert isinstance(unary_err.value.__cause__, grpc.RpcError)
 
     seen: list[int] = []
     with pytest.raises(errors.NotFoundError):
-        seen.extend(errors.stream(failing_stream, None, None))
+        seen.extend(conn.lifecycle_stream(failing_stream, None))
     assert seen == [1]
     assert deadlines == [3.0, None]
