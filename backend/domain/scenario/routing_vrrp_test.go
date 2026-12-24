@@ -9,8 +9,8 @@ import (
 	"heracles/backend/schema/render"
 )
 
-// vrrpRouting is a routing block with VRRP alone: a dual-stack instance with
-// every field set, and an IPv4 VRRPv2 instance on a VLAN sub-interface with
+// vrrpRouting is a routing block with VRRP alone: an instance with every
+// field set, and a VRRPv2 instance on a VLAN sub-interface with
 // the defaults.
 const vrrpRouting = `
       vlans:
@@ -19,7 +19,7 @@ const vrrpRouting = `
         vrrp:
           - iface: eth7
             vrid: 10
-            virtual_ips: [10.0.7.254/24, "fd00:7::fe/64"]
+            virtual_ips: [10.0.7.254/24]
             priority: 200
             preempt: false
             version: 3
@@ -34,7 +34,7 @@ func TestParseVRRP(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	want := []schema.VRRPInstance{
-		{Iface: "eth7", VRID: 10, VirtualIPs: []string{"10.0.7.254/24", "fd00:7::fe/64"}, Priority: 200, Preempt: false, Version: 3},
+		{Iface: "eth7", VRID: 10, VirtualIPs: []string{"10.0.7.254/24"}, Priority: 200, Preempt: false, Version: 3},
 		{Iface: "eth2.20", VRID: 20, VirtualIPs: []string{"10.0.20.254/24"}, Preempt: true, Version: 2},
 	}
 	if !reflect.DeepEqual(nd.Routing.VRRP, want) {
@@ -77,7 +77,7 @@ func TestValidateVRRPRejects(t *testing.T) {
 		{"bare address", instance("iface: eth1, vrid: 10, virtual_ips: [10.0.1.254]"), "prefix length"},
 		{"network address", instance("iface: eth1, vrid: 10, virtual_ips: [10.0.1.0/24]"), "network address"},
 		{"address twice", instance("iface: eth1, vrid: 10, virtual_ips: [10.0.1.254/24, 10.0.1.254/25]"), "listed twice"},
-		{"ipv6 under v2", instance("iface: eth1, vrid: 10, version: 2, virtual_ips: [\"fd00:1::fe/64\"]"), "version 2"},
+		{"ipv6 address", instance("iface: eth1, vrid: 10, virtual_ips: [\"fd00:1::fe/64\"]"), "not an IPv4 address"},
 		{"empty routing", "      routing: {router_id: 1.1.1.1}\n", "vrrp instance"},
 	}
 	for _, tc := range cases {
@@ -91,7 +91,7 @@ func TestValidateVRRPRejects(t *testing.T) {
 }
 
 // TestRenderParsedVRRP checks VRRP renders vrrpd, each instance on its parent
-// interface, and one macvlan per family with the virtual MAC, created before
+// interface, and its macvlan with the virtual MAC, created before
 // FRR starts.
 func TestRenderParsedVRRP(t *testing.T) {
 	nd, err := parseDevice(t, vrrpRouting)
@@ -101,23 +101,21 @@ func TestRenderParsedVRRP(t *testing.T) {
 	got := render.NetworkScript(nd)
 	for _, want := range []string{
 		"sed -i 's/^vrrpd=no$/vrrpd=yes/' /etc/frr/daemons",
-		"interface eth7\n vrrp 10 version 3\n vrrp 10 priority 200\n no vrrp 10 preempt\n vrrp 10 ip 10.0.7.254\n vrrp 10 ipv6 fd00:7::fe\n!",
+		"interface eth7\n vrrp 10 version 3\n vrrp 10 priority 200\n no vrrp 10 preempt\n vrrp 10 ip 10.0.7.254\n!",
 		"interface eth2.20\n vrrp 20 version 2\n vrrp 20 ip 10.0.20.254\n!",
 		"  if [ ! -e /sys/class/net/'vrrp4-10' ] && [ -e /sys/class/net/'eth7' ]; then\n" +
 			"    ip link add link 'eth7' name 'vrrp4-10' type macvlan mode bridge &&\n" +
-			"    ip link set dev 'vrrp4-10' addrgenmode random &&\n" +
 			"    ip link set dev 'vrrp4-10' address 00:00:5e:00:01:0a &&\n" +
 			"    ip addr add '10.0.7.254/24' dev 'vrrp4-10' &&\n" +
 			"    ip link set dev 'vrrp4-10' up ||\n" +
 			"    ip link del 'vrrp4-10' 2>/dev/null || true\n  fi",
-		"ip link set dev 'vrrp6-10' address 00:00:5e:00:02:0a &&\n    ip addr add 'fd00:7::fe/64' dev 'vrrp6-10'",
 		"ip link add link 'eth2.20' name 'vrrp4-20' type macvlan mode bridge",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("NetworkScript() missing %q\ngot:\n%s", want, got)
 		}
 	}
-	for _, banned := range []string{"vrrp6-20", "vrrp 20 priority", "no vrrp 20 preempt", "ospfd=yes"} {
+	for _, banned := range []string{"vrrp 20 priority", "no vrrp 20 preempt", "ospfd=yes"} {
 		if strings.Contains(got, banned) {
 			t.Errorf("NetworkScript() must not contain %q\ngot:\n%s", banned, got)
 		}
@@ -162,10 +160,8 @@ links:
       - {node: h1, iface: vrrp4-1}
 `
 	}
-	for _, iface := range []string{"vrrp4-10", "vrrp6-1"} {
-		if _, err := Parse([]byte(scenarioWith(iface))); err == nil || !strings.Contains(err.Error(), "reserved for the VRRP") {
-			t.Errorf("Parse with link iface %s: err = %v, want the reserved-name refusal", iface, err)
-		}
+	if _, err := Parse([]byte(scenarioWith("vrrp4-10"))); err == nil || !strings.Contains(err.Error(), "reserved for the VRRP") {
+		t.Errorf("Parse with link iface vrrp4-10: err = %v, want the reserved-name refusal", err)
 	}
 	if _, err := Parse([]byte(scenarioWith("eth1"))); err != nil {
 		t.Errorf("Parse with a vrrp-like name on a non-network node: %v", err)

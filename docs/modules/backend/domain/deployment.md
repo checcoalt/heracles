@@ -341,7 +341,8 @@ and no label.
 
 - Every node gets every capability dropped, `no-new-privileges` unless it sets
   `allow_new_privileges`, and a process limit; network nodes forward, every other node has
-  forwarding pinned off.
+  forwarding pinned off. IPv6 is off in every node: scenario networks are IPv4 only, and the node's
+  firewall would not see it.
 - An authored absolute bind must sit under `bind_mount_allowlist` and outside a fixed denylist
   (`/etc`, `/root`, `/boot`, `/sys`, `/proc`, `/dev`, `/run`, `/var/run`, `/var/lib/docker`, and
   `/`), both as written and after resolving symlinks; a relative bind, a seed file, a script, an

@@ -11,15 +11,12 @@ import {
   IsisInterfaceSchema,
   MirrorRuleSchema,
   NetworkDeviceConfigSchema,
-  Ospf6ConfigSchema,
   OspfAuthSchema,
   OspfConfigSchema,
   OspfInterfaceSchema,
   RateLimitRuleSchema,
   RipConfigSchema,
   RipInterfaceSchema,
-  RipngConfigSchema,
-  RipngInterfaceSchema,
   RouteRuleSchema,
   RoutingConfigSchema,
   VlanRuleSchema,
@@ -98,10 +95,8 @@ export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefa
   const protocols: RoutingProtocol[] = [];
   if (d.routes.length > 0) protocols.push('static');
   if (r?.ospf) protocols.push('ospf');
-  if (r?.ospf6) protocols.push('ospf6');
   if (r?.bgp) protocols.push('bgp');
   if (r?.rip) protocols.push('rip');
-  if (r?.ripng) protocols.push('ripng');
   if (r?.isis) protocols.push('isis');
   if ((r?.vrrp.length ?? 0) > 0) protocols.push('vrrp');
   const vpn = d.vpn;
@@ -115,17 +110,13 @@ export function networkFromWire(d: NetworkDeviceConfig | undefined, routerByDefa
     routes: toRows(d.routes, (x) => ({ destination: x.destination, via: x.via })),
     interfaces: {
       ospf: toRows(r?.ospf?.interfaces, ospfCells),
-      ospf6: toRows(r?.ospf6?.interfaces, ospfCells),
       rip: toRows(r?.rip?.interfaces, (i) => ({ iface: i.iface, passive: passiveCell(i.passive) })),
-      ripng: toRows(r?.ripng?.interfaces, (i) => ({ iface: i.iface })),
       isis: toRows(r?.isis?.interfaces, (i) => ({ iface: i.iface, passive: passiveCell(i.passive) })),
     },
     redistribute: {
       ospf: r?.ospf?.redistribute ?? [],
-      ospf6: r?.ospf6?.redistribute ?? [],
       bgp: r?.bgp?.redistribute ?? [],
       rip: r?.rip?.redistribute ?? [],
-      ripng: r?.ripng?.redistribute ?? [],
       isis: r?.isis?.redistribute ?? [],
     },
     ospfKey: r?.ospf?.auth?.key ?? '',
@@ -220,21 +211,19 @@ export function networkToWire(n: NetworkConfig, base: NetworkDeviceConfig | unde
   const r = b.routing ?? create(RoutingConfigSchema);
   const routing = create(RoutingConfigSchema, { routerId: n.routerId });
   const redistribute = (p: RoutingProtocol) => [...(n.redistribute[p] ?? [])];
-  const ospfInterfaces = (p: 'ospf' | 'ospf6') =>
-    toRules(OspfInterfaceSchema, n.interfaces[p], r[p]?.interfaces, (c) =>
-      c('iface')
-        ? {
-            iface: c('iface'),
-            area: c('area'),
-            cost: int(c('cost')),
-            passive: c('passive') !== '',
-          }
-        : undefined,
-    );
   if (on('ospf'))
     routing.ospf = Object.assign(
       withFields(OspfConfigSchema, r.ospf, {
-        interfaces: ospfInterfaces('ospf'),
+        interfaces: toRules(OspfInterfaceSchema, n.interfaces.ospf, r.ospf?.interfaces, (c) =>
+          c('iface')
+            ? {
+                iface: c('iface'),
+                area: c('area'),
+                cost: int(c('cost')),
+                passive: c('passive') !== '',
+              }
+            : undefined,
+        ),
         redistribute: redistribute('ospf'),
       }),
       // An empty key clears the authentication.
@@ -244,24 +233,12 @@ export function networkToWire(n: NetworkConfig, base: NetworkDeviceConfig | unde
           : undefined,
       },
     );
-  if (on('ospf6'))
-    routing.ospf6 = withFields(Ospf6ConfigSchema, r.ospf6, {
-      interfaces: ospfInterfaces('ospf6'),
-      redistribute: redistribute('ospf6'),
-    });
   if (on('rip'))
     routing.rip = withFields(RipConfigSchema, r.rip, {
       interfaces: toRules(RipInterfaceSchema, n.interfaces.rip, r.rip?.interfaces, (c) =>
         c('iface') ? { iface: c('iface'), passive: c('passive') !== '' } : undefined,
       ),
       redistribute: redistribute('rip'),
-    });
-  if (on('ripng'))
-    routing.ripng = withFields(RipngConfigSchema, r.ripng, {
-      interfaces: toRules(RipngInterfaceSchema, n.interfaces.ripng, r.ripng?.interfaces, (c) =>
-        c('iface') ? { iface: c('iface') } : undefined,
-      ),
-      redistribute: redistribute('ripng'),
     });
   if (on('isis'))
     routing.isis = withFields(IsisConfigSchema, r.isis, {
@@ -291,7 +268,7 @@ export function networkToWire(n: NetworkConfig, base: NetworkDeviceConfig | unde
         : undefined,
     );
 
-  const routed = routing.ospf ?? routing.ospf6 ?? routing.rip ?? routing.ripng ?? routing.isis ?? routing.bgp;
+  const routed = routing.ospf ?? routing.rip ?? routing.isis ?? routing.bgp;
   if (routed || routing.vrrp.length > 0 || routing.routerId !== '') out.routing = routing;
   return out;
 }

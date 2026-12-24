@@ -934,7 +934,7 @@ links:
           iface: eth1
         - node: b
           iface: eth1
-`, "invalid gateway \"10.0.0.1/24\": want a bare IP address"},
+`, "gateway: \"10.0.0.1/24\" is not an IPv4 address"},
 		{"gateway outside the interface subnet", `
 id: s
 nodes:
@@ -958,7 +958,7 @@ links:
           iface: eth1
         - node: b
           iface: eth1
-`, "interface 0: interface \"eth1\": invalid address \"10.0.0.1\": invalid CIDR address: 10.0.0.1"},
+`, "interface 0: interface \"eth1\": address: \"10.0.0.1\" is not an IPv4 address with its prefix length"},
 		{"bus member unknown node", `
 id: s
 nodes:

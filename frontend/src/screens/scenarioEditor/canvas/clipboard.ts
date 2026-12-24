@@ -79,7 +79,7 @@ function usedAddresses(nodes: readonly PlacedNode[]): Set<string> {
 
 /**
  * The content with the clip pasted, moved by (dx, dy): every node gets a free name and every
- * address a free one in its subnet, so no two nodes share a name or an IPv4 address; links and flows follow
+ * address a free one in its subnet, so no two nodes share a name or an address; links and flows follow
  * the new names. Pasting into another scenario works the same way; a CAN interface whose bus is not
  * there taps nothing.
  */

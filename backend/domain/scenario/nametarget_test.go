@@ -43,7 +43,7 @@ func TestTargetAddress(t *testing.T) {
 // fixed address.
 func TestTargetAddressErrors(t *testing.T) {
 	nodes := append(targetNodes(),
-		schema.Node{Name: "bad", Interfaces: []schema.Interface{{Name: "eth1", Address: "fd00::1/64"}}},
+		schema.Node{Name: "bad", Interfaces: []schema.Interface{{Name: "eth1", Address: "junk"}}},
 		schema.Node{Name: "twin", Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.1.2/24"}, {Name: "eth2", Address: "10.0.2.2/24"}}},
 	)
 	for target, want := range map[string]string{

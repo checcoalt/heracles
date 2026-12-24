@@ -54,10 +54,7 @@ export const CellErrors: Story = {
       { name: 'historian.plant', target: '10.0.1.10' },
       { name: 'hmi plant', target: '10.0.1.300' },
     ],
-    errors: [
-      undefined,
-      { name: 'Use letters, digits, dots and hyphens.', target: 'Use an IPv4 or IPv6 address.' },
-    ],
+    errors: [undefined, { name: 'Use letters, digits, dots and hyphens.', target: 'Use an IPv4 address.' }],
   },
 };
 /** Three columns with set widths, as for routes. */

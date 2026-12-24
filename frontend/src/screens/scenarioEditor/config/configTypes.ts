@@ -5,7 +5,7 @@ import type { Draft } from '../../../features/nodeTypes/nodeTypeForm';
 export type RunnerKind = 'openplc' | 'plant' | 'controller' | 'proxy' | 'dns' | 'network';
 
 /** The routing protocols a network node can switch on. */
-export const ROUTING = ['static', 'ospf', 'ospf6', 'bgp', 'rip', 'ripng', 'isis', 'vrrp'] as const;
+export const ROUTING = ['static', 'ospf', 'bgp', 'rip', 'isis', 'vrrp'] as const;
 export type RoutingProtocol = (typeof ROUTING)[number];
 
 export interface NetworkConfig {

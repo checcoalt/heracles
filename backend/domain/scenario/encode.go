@@ -101,17 +101,8 @@ func routingToRaw(r *schema.RoutingConfig) *rawRouting {
 			raw.OSPF.Auth = &rawOSPFAuth{KeyID: int64(r.OSPF.Auth.KeyID), Key: r.OSPF.Auth.Key}
 		}
 	}
-	if r.OSPF6 != nil {
-		raw.OSPF6 = &rawOSPF6{Interfaces: ospfInterfacesToRaw(r.OSPF6.Interfaces), Redistribute: sourcesToRaw(r.OSPF6.Redistribute)}
-		if a := r.OSPF6.Auth; a != nil {
-			raw.OSPF6.Auth = &rawOSPF6Auth{KeyID: int64(a.KeyID), Algorithm: string(a.Algorithm), Key: a.Key}
-		}
-	}
 	if r.RIP != nil {
 		raw.RIP = &rawRIP{Interfaces: nilIfEmpty(r.RIP.Interfaces), Auth: passwordAuthToRaw(r.RIP.Auth), Redistribute: sourcesToRaw(r.RIP.Redistribute)}
-	}
-	if r.RIPng != nil {
-		raw.RIPng = &rawRIPng{Interfaces: nilIfEmpty(r.RIPng.Interfaces), Redistribute: sourcesToRaw(r.RIPng.Redistribute)}
 	}
 	if r.ISIS != nil {
 		interfaces := make([]rawISISInterface, len(r.ISIS.Interfaces))
@@ -156,7 +147,7 @@ func routingToRaw(r *schema.RoutingConfig) *rawRouting {
 	return raw
 }
 
-// ospfInterfacesToRaw converts the interface list OSPFv2 and OSPFv3 share.
+// ospfInterfacesToRaw converts the interfaces OSPF runs on.
 func ospfInterfacesToRaw(interfaces []schema.OSPFInterface) []rawOSPFInterface {
 	raw := make([]rawOSPFInterface, len(interfaces))
 	for i, ifc := range interfaces {

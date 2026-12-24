@@ -88,7 +88,7 @@ type Security struct {
 // EnterpriseSecurity is a network's 802.1X/RADIUS configuration. The AP reads
 // the RADIUS fields; the station reads the EAP fields.
 type EnterpriseSecurity struct {
-	// RadiusServerAddr is the RADIUS server's host:port (AP side).
+	// RadiusServerAddr is the RADIUS server's IPv4 address and port (AP side).
 	RadiusServerAddr string
 	// RadiusSharedSecret authenticates the AP to the RADIUS server (AP side).
 	RadiusSharedSecret string

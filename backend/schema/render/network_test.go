@@ -308,8 +308,8 @@ func TestVlanSubInterfaceBlock(t *testing.T) {
 	}
 }
 
-// TestVRRPInterfaceBlock checks each VRRP family gets a guarded macvlan with
-// its virtual MAC and addresses, and nothing renders without VRRP.
+// TestVRRPInterfaceBlock checks a VRRP instance gets a guarded macvlan with its
+// virtual MAC and addresses, and nothing renders without VRRP.
 func TestVRRPInterfaceBlock(t *testing.T) {
 	for _, c := range []*schema.NetworkDeviceConfig{{}, {Routing: &schema.RoutingConfig{}}} {
 		if got := vrrpInterfaceBlock(c); got != nil {
@@ -322,7 +322,6 @@ func TestVRRPInterfaceBlock(t *testing.T) {
 	want := "(while :; do\n" +
 		"  if [ ! -e /sys/class/net/'vrrp4-16' ] && [ -e /sys/class/net/'eth1' ]; then\n" +
 		"    ip link add link 'eth1' name 'vrrp4-16' type macvlan mode bridge &&\n" +
-		"    ip link set dev 'vrrp4-16' addrgenmode random &&\n" +
 		"    ip link set dev 'vrrp4-16' address 00:00:5e:00:01:10 &&\n" +
 		"    ip addr add '10.0.0.254/24' dev 'vrrp4-16' &&\n" +
 		"    ip link set dev 'vrrp4-16' up ||\n" +
@@ -333,23 +332,14 @@ func TestVRRPInterfaceBlock(t *testing.T) {
 	if got := strings.Join(vrrpInterfaceBlock(c), "\n"); got != want {
 		t.Fatalf("vrrpInterfaceBlock() =\n%s\nwant\n%s", got, want)
 	}
-	dual := strings.Join(vrrpInterfaceBlock(fullRoutingDevice()), "\n")
-	for _, want := range []string{"name 'vrrp4-10'", "ip addr add '10.0.7.254/24' dev 'vrrp4-10'", "name 'vrrp6-10'", "ip addr add 'fd00:7::fe/64' dev 'vrrp6-10'"} {
-		if !strings.Contains(dual, want) {
-			t.Errorf("dual-stack vrrpInterfaceBlock() missing %q\n%s", want, dual)
-		}
-	}
 }
 
-// TestFirewallBlock checks the FORWARD chain of both families: default DROP
-// and return traffic, each allow rule only in its addresses' family, then
-// the drop log.
+// TestFirewallBlock checks the FORWARD chain: default DROP and return traffic,
+// the allow rules, then the drop log.
 func TestFirewallBlock(t *testing.T) {
 	base := []string{
 		"iptables -P FORWARD DROP",
 		"iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
-		"ip6tables -P FORWARD DROP",
-		"ip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
 	}
 	cases := []struct {
 		name string
@@ -358,21 +348,16 @@ func TestFirewallBlock(t *testing.T) {
 	}{
 		{"router without filtering", schema.NetworkDeviceConfig{Router: true}, nil},
 		{"firewall alone", schema.NetworkDeviceConfig{Firewall: true}, base},
-		{"allow rules in their families, then the log", schema.NetworkDeviceConfig{Router: true, LogDrops: true, ForwardAllow: []schema.ForwardAllowRule{
+		{"allow rules, then the log", schema.NetworkDeviceConfig{Router: true, LogDrops: true, ForwardAllow: []schema.ForwardAllowRule{
 			{InIface: "eth1", OutIface: "eth2"},
 			{InIface: "eth1", OutIface: "eth2", SrcIP: "10.0.1.0/24"},
-			{InIface: "eth1", OutIface: "eth2", DstIP: "fd00:2::5"},
 		}}, slices.Concat(base, []string{
 			"iptables -A FORWARD -i 'eth1' -o 'eth2' -j ACCEPT",
-			"ip6tables -A FORWARD -i 'eth1' -o 'eth2' -j ACCEPT",
 			"iptables -A FORWARD -i 'eth1' -o 'eth2' -s '10.0.1.0/24' -j ACCEPT",
-			"ip6tables -A FORWARD -i 'eth1' -o 'eth2' -d 'fd00:2::5' -j ACCEPT",
 			`iptables -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`,
-			`ip6tables -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`,
 		})},
 		{"log drops alone filters", schema.NetworkDeviceConfig{Router: true, LogDrops: true}, slices.Concat(base, []string{
 			`iptables -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`,
-			`ip6tables -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`,
 		})},
 	}
 	for _, tc := range cases {
@@ -385,31 +370,25 @@ func TestFirewallBlock(t *testing.T) {
 }
 
 // TestForwardAllowLine checks the optional fields render in the fixed order
-// the frontend's script import parses, with ICMP named per family.
+// the frontend's script import parses.
 func TestForwardAllowLine(t *testing.T) {
-	v4, v6 := ipFamilies[0], ipFamilies[1]
 	cases := []struct {
 		name string
-		fam  ipFamily
 		f    schema.ForwardAllowRule
 		want string
 	}{
-		{"interfaces only", v4, schema.ForwardAllowRule{InIface: "eth1", OutIface: "eth0"},
+		{"interfaces only", schema.ForwardAllowRule{InIface: "eth1", OutIface: "eth0"},
 			"iptables -A FORWARD -i 'eth1' -o 'eth0' -j ACCEPT"},
-		{"every field", v4, schema.ForwardAllowRule{
+		{"every field", schema.ForwardAllowRule{
 			InIface: "eth1", OutIface: "eth0", Protocol: schema.ForwardProtocolTCP,
 			SrcIP: "10.0.1.0/24", DstIP: "10.0.2.5", DstPort: 502, SrcMAC: "aa:bb:cc:dd:ee:ff",
 		}, "iptables -A FORWARD -i 'eth1' -o 'eth0' -p 'tcp' -s '10.0.1.0/24' -d '10.0.2.5' --dport 502 -m mac --mac-source 'aa:bb:cc:dd:ee:ff' -j ACCEPT"},
-		{"icmp in ipv4", v4, schema.ForwardAllowRule{InIface: "eth1", OutIface: "eth2", Protocol: schema.ForwardProtocolICMP},
+		{"icmp", schema.ForwardAllowRule{InIface: "eth1", OutIface: "eth2", Protocol: schema.ForwardProtocolICMP},
 			"iptables -A FORWARD -i 'eth1' -o 'eth2' -p 'icmp' -j ACCEPT"},
-		{"icmp in ipv6", v6, schema.ForwardAllowRule{InIface: "eth1", OutIface: "eth2", Protocol: schema.ForwardProtocolICMP},
-			"ip6tables -A FORWARD -i 'eth1' -o 'eth2' -p 'icmpv6' -j ACCEPT"},
-		{"udp in ipv6", v6, schema.ForwardAllowRule{InIface: "eth1", OutIface: "eth2", Protocol: schema.ForwardProtocolUDP},
-			"ip6tables -A FORWARD -i 'eth1' -o 'eth2' -p 'udp' -j ACCEPT"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := forwardAllowLine(tc.fam, tc.f); got != tc.want {
+			if got := forwardAllowLine(tc.f); got != tc.want {
 				t.Fatalf("forwardAllowLine() =\n%s\nwant\n%s", got, tc.want)
 			}
 		})

@@ -16,7 +16,7 @@ func validateDNS(rd schema.DNSConfig) (schema.DNSConfig, error) {
 	seen := make(map[string]string, len(rd.Records))
 	for _, name := range slices.Sorted(maps.Keys(rd.Records)) {
 		target := rd.Records[name]
-		if len(name) > maxHostnameLen || !hostnamePattern.MatchString(name) {
+		if !isHostname(name) {
 			return schema.DNSConfig{}, fmt.Errorf("record name %q is not a hostname", name)
 		}
 		if prev, dup := seen[strings.ToLower(name)]; dup {

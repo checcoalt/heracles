@@ -35,25 +35,14 @@ func (rn rawNode) validateInterfaces(node *schema.Node) error {
 	if node.Runtime == schema.RuntimeProxy {
 		return fmt.Errorf("node %q: a proxy reaches its upstream through its management interface, so it takes no gateway", rn.Name)
 	}
-	gw := net.ParseIP(rn.Gateway)
-	if gw == nil {
-		return fmt.Errorf("invalid gateway %q: want a bare IP address", rn.Gateway)
+	if err := checkIPv4(rn.Gateway); err != nil {
+		return fmt.Errorf("gateway: %w", err)
 	}
-	if !slices.ContainsFunc(node.Interfaces, func(i schema.Interface) bool { return subnetContains(i.Address, gw) }) {
+	if !slices.ContainsFunc(node.Interfaces, func(i schema.Interface) bool { return schema.InSubnet(i.Address, rn.Gateway) }) {
 		return fmt.Errorf("gateway %q is outside the subnet of every interface of node %q", rn.Gateway, rn.Name)
 	}
 	node.Gateway = rn.Gateway
 	return nil
-}
-
-// subnetContains reports whether the validated CIDR address holds ip; false
-// for an interface without an address.
-func subnetContains(address string, ip net.IP) bool {
-	if address == "" {
-		return false
-	}
-	_, subnet, err := net.ParseCIDR(address)
-	return err == nil && subnet.Contains(ip)
 }
 
 // vmLauncherLink matches the names the qemu-runner gives its own bridges and
@@ -70,8 +59,8 @@ func (ri rawInterface) validate(runtime schema.Runtime) (schema.Interface, error
 	}
 	// A network node's VRRP macvlans take these names (see
 	// schema.VRRPInstance); an interface named alike would collide.
-	if runtime == schema.RuntimeNetwork && slices.ContainsFunc(vrrpMacvlanPrefixes, func(p string) bool { return strings.HasPrefix(ri.Name, p) }) {
-		return schema.Interface{}, fmt.Errorf("interface %q: names starting with %s are reserved for the VRRP interfaces of a network node", ri.Name, strings.Join(vrrpMacvlanPrefixes, " or "))
+	if runtime == schema.RuntimeNetwork && strings.HasPrefix(ri.Name, vrrpMacvlanPrefix) {
+		return schema.Interface{}, fmt.Errorf("interface %q: names starting with %s are reserved for the VRRP interfaces of a network node", ri.Name, vrrpMacvlanPrefix)
 	}
 	// The qemu-runner names interface i's bridge vmbr<i> and its tap vmtap<i>
 	if runtime == schema.RuntimeVM && vmLauncherLink.MatchString(ri.Name) {
@@ -83,8 +72,8 @@ func (ri rawInterface) validate(runtime schema.Runtime) (schema.Interface, error
 		return schema.Interface{}, fmt.Errorf("interface %q: names starting with %s are reserved for the taps of conditioned links", ri.Name, netlink.TapPrefix)
 	}
 	if ri.Address != "" {
-		if _, _, err := net.ParseCIDR(ri.Address); err != nil {
-			return schema.Interface{}, fmt.Errorf("interface %q: invalid address %q: %w", ri.Name, ri.Address, err)
+		if _, err := parseIPv4Prefix(ri.Address); err != nil {
+			return schema.Interface{}, fmt.Errorf("interface %q: address: %w", ri.Name, err)
 		}
 	}
 	if ri.MAC != "" {

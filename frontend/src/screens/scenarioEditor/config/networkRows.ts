@@ -54,7 +54,7 @@ export const ROUTES: readonly RuleColumn[] = [
   { key: 'via', label: 'Next hop', placeholder: '10.10.0.2', mono: true },
 ];
 
-/** An interface of OSPF and OSPFv3. */
+/** An interface of OSPF. */
 export const OSPF_INTERFACES: readonly RuleColumn[] = [
   { key: 'iface', label: 'Interface', iface: true, mono: true },
   { key: 'area', label: 'Area', placeholder: '0', mono: true },
@@ -66,11 +66,6 @@ export const OSPF_INTERFACES: readonly RuleColumn[] = [
 export const PASSIVE_INTERFACES: readonly RuleColumn[] = [
   { key: 'iface', label: 'Interface', iface: true, mono: true },
   { key: 'passive', label: 'Passive', options: YES_NO },
-];
-
-/** An interface of RIPng. */
-export const PLAIN_INTERFACES: readonly RuleColumn[] = [
-  { key: 'iface', label: 'Interface', iface: true, mono: true },
 ];
 
 /** A BGP neighbor. */

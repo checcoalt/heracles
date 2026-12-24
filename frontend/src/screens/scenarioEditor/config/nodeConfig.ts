@@ -15,9 +15,9 @@ export type {
   RoutingProtocol,
   RunnerKind,
 } from './configTypes';
-import { isCidr, isIp } from '../../../format/ip';
+import { isCidr, isIpv4 } from '../../../format/ip';
 import { isPort } from '../../../features/nodeTypes/nodeTypeForm';
-import { holds, parseCidr } from '../canvas/ipv4';
+import { holds } from '../canvas/ipv4';
 import { NAME, NAME_ERROR } from '../canvas/names';
 import type { NodeInterface } from '../topology/types';
 
@@ -121,7 +121,7 @@ export function tabOfKey(key: string): TabId {
 /** An interface name the kernel takes. */
 const IFACE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$/;
 /** The names Heracles gives the interfaces it adds to a node. */
-const RESERVED = /^(htx-|vrrp[46]-|(vmbr|vmtap)\d+$)/;
+const RESERVED = /^(htx-|vrrp4-|(vmbr|vmtap)\d+$)/;
 /** A unicast MAC: the first byte is even. */
 const MAC = /^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$/i;
 
@@ -146,18 +146,16 @@ export function checkNode(
     else if (names.has(i.name)) e[`iface.${String(n)}.name`] = `Another interface is named ${i.name}.`;
     names.add(i.name);
     if (i.address && !isCidr(i.address))
-      e[`iface.${String(n)}.address`] = 'Use an IP address with its prefix, as in 10.10.0.11/24.';
-    else if (i.address && cfg.runtime === 'vm' && !parseCidr(i.address))
-      e[`iface.${String(n)}.address`] = 'A virtual machine takes an IPv4 address only.';
+      e[`iface.${String(n)}.address`] = 'Use an IPv4 address with its prefix, as in 10.10.0.11/24.';
     if (i.mac && !MAC.test(i.mac))
       e[`iface.${String(n)}.mac`] = 'Use a unicast MAC address, as in 02:42:0a:0a:00:0b.';
     if (i.medium === 'wifi')
       for (const [field, message] of Object.entries(radioErrors(i)))
         e[`iface.${String(n)}.${field}`] = message;
   });
-  if (cfg.gateway && !isIp(cfg.gateway)) e.gateway = 'Use an IP address, as in 10.10.0.1.';
+  if (cfg.gateway && !isIpv4(cfg.gateway)) e.gateway = 'Use an IPv4 address, as in 10.10.0.1.';
   else if (cfg.gateway && cfg.runner === 'proxy') e.gateway = 'A proxy takes no gateway: clear it.';
-  else if (parseCidr(`${cfg.gateway}/32`) && !interfaces.some((i) => holds(i.address ?? '', cfg.gateway)))
+  else if (cfg.gateway && !interfaces.some((i) => holds(i.address ?? '', cfg.gateway)))
     e.gateway = 'Use an address in the subnet of one of its interfaces.';
   if (cfg.runner === 'proxy') {
     if (!cfg.proxy.upstream) e['proxy.upstream'] = 'Enter the host it reaches.';

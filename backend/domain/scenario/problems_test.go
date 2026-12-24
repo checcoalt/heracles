@@ -139,14 +139,12 @@ func TestLinkAddressProblems(t *testing.T) {
 	for _, tc := range []struct{ name, a, b, bRuns, on string }{
 		{"neither addressed", "", "", "image: img", ""},
 		{"one subnet", "10.0.0.1/24", "10.0.0.2/24", "image: img", ""},
-		{"one IPv6 subnet", "fd00::1/64", "fd00::2/64", "image: img", ""},
 		{"opposite a switch", "10.0.0.1/24", "", "runtime: network, image: img, network_device: {stp: true}", ""},
 		{"b unaddressed", "10.0.0.1/24", "", "image: img", "b"},
 		{"a unaddressed", "", "10.0.0.2/24", "image: img", "a"},
 		{"opposite a router", "10.0.0.1/24", "", router, "b"},
 		{"one address", "10.0.0.1/24", "10.0.0.1/24", "image: img", "b"},
 		{"two subnets", "10.0.0.1/24", "10.1.0.2/24", "image: img", "b"},
-		{"two families", "10.0.0.1/24", "fd00::2/64", "image: img", "b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sc := parseScenario(t, fmt.Sprintf(`

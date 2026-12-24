@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strings"
 
 	"heracles/backend/schema"
 )
@@ -15,6 +16,12 @@ var hostnamePattern = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-
 
 // maxHostnameLen is the longest name DNS can carry (RFC 1035).
 const maxHostnameLen = 253
+
+// isHostname reports whether s is a hostname. One of digits and dots alone is a
+// mistyped address.
+func isHostname(s string) bool {
+	return len(s) <= maxHostnameLen && hostnamePattern.MatchString(s) && strings.Trim(s, "0123456789.") != ""
+}
 
 // validateProxy checks a proxy block: an upstream that is
 // a hostname or an IPv4 address (the deployer pins a name to IPv4 once per
@@ -50,7 +57,7 @@ func validateUpstream(upstream string) error {
 		}
 		return nil
 	}
-	if len(upstream) > maxHostnameLen || !hostnamePattern.MatchString(upstream) {
+	if !isHostname(upstream) {
 		return fmt.Errorf("upstream %q must be a hostname or an IPv4 address", upstream)
 	}
 	return nil

@@ -836,24 +836,20 @@ class NetworkDeviceConfig(_message.Message):
     def __init__(self, vlans: _Optional[_Iterable[_Union[VlanRule, _Mapping]]] = ..., stp: _Optional[bool] = ..., mirrors: _Optional[_Iterable[_Union[MirrorRule, _Mapping]]] = ..., router: _Optional[bool] = ..., routes: _Optional[_Iterable[_Union[RouteRule, _Mapping]]] = ..., nat: _Optional[str] = ..., dnat: _Optional[_Iterable[_Union[DnatRule, _Mapping]]] = ..., forward_allow: _Optional[_Iterable[_Union[ForwardAllowRule, _Mapping]]] = ..., rate_limit: _Optional[_Iterable[_Union[RateLimitRule, _Mapping]]] = ..., firewall: _Optional[bool] = ..., log_drops: _Optional[bool] = ..., vpn: _Optional[_Union[VpnConfig, _Mapping]] = ..., custom_lines: _Optional[_Iterable[str]] = ..., routing: _Optional[_Union[RoutingConfig, _Mapping]] = ...) -> None: ...
 
 class RoutingConfig(_message.Message):
-    __slots__ = ("router_id", "ospf", "bgp", "ospf6", "rip", "ripng", "isis", "vrrp")
+    __slots__ = ("router_id", "ospf", "bgp", "rip", "isis", "vrrp")
     ROUTER_ID_FIELD_NUMBER: _ClassVar[int]
     OSPF_FIELD_NUMBER: _ClassVar[int]
     BGP_FIELD_NUMBER: _ClassVar[int]
-    OSPF6_FIELD_NUMBER: _ClassVar[int]
     RIP_FIELD_NUMBER: _ClassVar[int]
-    RIPNG_FIELD_NUMBER: _ClassVar[int]
     ISIS_FIELD_NUMBER: _ClassVar[int]
     VRRP_FIELD_NUMBER: _ClassVar[int]
     router_id: str
     ospf: OspfConfig
     bgp: BgpConfig
-    ospf6: Ospf6Config
     rip: RipConfig
-    ripng: RipngConfig
     isis: IsisConfig
     vrrp: _containers.RepeatedCompositeFieldContainer[VrrpInstance]
-    def __init__(self, router_id: _Optional[str] = ..., ospf: _Optional[_Union[OspfConfig, _Mapping]] = ..., bgp: _Optional[_Union[BgpConfig, _Mapping]] = ..., ospf6: _Optional[_Union[Ospf6Config, _Mapping]] = ..., rip: _Optional[_Union[RipConfig, _Mapping]] = ..., ripng: _Optional[_Union[RipngConfig, _Mapping]] = ..., isis: _Optional[_Union[IsisConfig, _Mapping]] = ..., vrrp: _Optional[_Iterable[_Union[VrrpInstance, _Mapping]]] = ...) -> None: ...
+    def __init__(self, router_id: _Optional[str] = ..., ospf: _Optional[_Union[OspfConfig, _Mapping]] = ..., bgp: _Optional[_Union[BgpConfig, _Mapping]] = ..., rip: _Optional[_Union[RipConfig, _Mapping]] = ..., isis: _Optional[_Union[IsisConfig, _Mapping]] = ..., vrrp: _Optional[_Iterable[_Union[VrrpInstance, _Mapping]]] = ...) -> None: ...
 
 class VrrpInstance(_message.Message):
     __slots__ = ("iface", "vrid", "virtual_ips", "priority", "preempt", "version")
@@ -903,26 +899,6 @@ class OspfAuth(_message.Message):
     key: str
     def __init__(self, key_id: _Optional[int] = ..., key: _Optional[str] = ...) -> None: ...
 
-class Ospf6Config(_message.Message):
-    __slots__ = ("interfaces", "auth", "redistribute")
-    INTERFACES_FIELD_NUMBER: _ClassVar[int]
-    AUTH_FIELD_NUMBER: _ClassVar[int]
-    REDISTRIBUTE_FIELD_NUMBER: _ClassVar[int]
-    interfaces: _containers.RepeatedCompositeFieldContainer[OspfInterface]
-    auth: Ospf6Auth
-    redistribute: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, interfaces: _Optional[_Iterable[_Union[OspfInterface, _Mapping]]] = ..., auth: _Optional[_Union[Ospf6Auth, _Mapping]] = ..., redistribute: _Optional[_Iterable[str]] = ...) -> None: ...
-
-class Ospf6Auth(_message.Message):
-    __slots__ = ("key_id", "algorithm", "key")
-    KEY_ID_FIELD_NUMBER: _ClassVar[int]
-    ALGORITHM_FIELD_NUMBER: _ClassVar[int]
-    KEY_FIELD_NUMBER: _ClassVar[int]
-    key_id: int
-    algorithm: str
-    key: str
-    def __init__(self, key_id: _Optional[int] = ..., algorithm: _Optional[str] = ..., key: _Optional[str] = ...) -> None: ...
-
 class PasswordAuth(_message.Message):
     __slots__ = ("mode", "key")
     MODE_FIELD_NUMBER: _ClassVar[int]
@@ -948,20 +924,6 @@ class RipInterface(_message.Message):
     iface: str
     passive: bool
     def __init__(self, iface: _Optional[str] = ..., passive: _Optional[bool] = ...) -> None: ...
-
-class RipngConfig(_message.Message):
-    __slots__ = ("interfaces", "redistribute")
-    INTERFACES_FIELD_NUMBER: _ClassVar[int]
-    REDISTRIBUTE_FIELD_NUMBER: _ClassVar[int]
-    interfaces: _containers.RepeatedCompositeFieldContainer[RipngInterface]
-    redistribute: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, interfaces: _Optional[_Iterable[_Union[RipngInterface, _Mapping]]] = ..., redistribute: _Optional[_Iterable[str]] = ...) -> None: ...
-
-class RipngInterface(_message.Message):
-    __slots__ = ("iface",)
-    IFACE_FIELD_NUMBER: _ClassVar[int]
-    iface: str
-    def __init__(self, iface: _Optional[str] = ...) -> None: ...
 
 class IsisConfig(_message.Message):
     __slots__ = ("net", "level", "interfaces", "auth", "redistribute")

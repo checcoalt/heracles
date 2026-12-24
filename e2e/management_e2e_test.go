@@ -299,19 +299,10 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 			Auth:         &heraclesv1.OspfAuth{KeyId: 1, Key: routingKey},
 			Redistribute: []string{"connected", "bgp"},
 		},
-		Ospf6: &heraclesv1.Ospf6Config{
-			Interfaces:   []*heraclesv1.OspfInterface{{Iface: "eth2", Area: "0", Passive: true}},
-			Auth:         &heraclesv1.Ospf6Auth{KeyId: 300, Algorithm: "hmac-sha-256", Key: routingKey},
-			Redistribute: []string{"ripng"},
-		},
 		Rip: &heraclesv1.RipConfig{
 			Interfaces:   []*heraclesv1.RipInterface{{Iface: "eth3", Passive: true}},
 			Auth:         &heraclesv1.PasswordAuth{Mode: "md5", Key: routingKey},
 			Redistribute: []string{"ospf"},
-		},
-		Ripng: &heraclesv1.RipngConfig{
-			Interfaces:   []*heraclesv1.RipngInterface{{Iface: "eth3"}},
-			Redistribute: []string{"ospf6"},
 		},
 		Isis: &heraclesv1.IsisConfig{
 			Net: "49.0001.0000.0000.0001.00", Level: "level-2",
@@ -329,7 +320,7 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 			Redistribute: []string{"ospf"},
 		},
 		Vrrp: []*heraclesv1.VrrpInstance{
-			{Iface: "eth5", Vrid: 10, VirtualIps: []string{"10.0.5.254/24", "fd00:5::fe/64"}, Priority: 200, Preempt: new(true), Version: 3},
+			{Iface: "eth5", Vrid: 10, VirtualIps: []string{"10.0.5.254/24"}, Priority: 200, Preempt: new(true), Version: 3},
 			{Iface: "eth6", Vrid: 20, VirtualIps: []string{"10.0.6.254/24"}, Preempt: new(false)},
 		},
 	}

@@ -47,8 +47,8 @@ const fullRouting = `
               prefixes_in: [10.0.9.0/24]
               prefixes_out: [10.0.1.0/24]
               max_prefix: 10
-            - {address: "fd00:12::2", remote_asn: 65002, prefixes_in: ["fd00:9::/64"]}
-          networks: [10.0.1.0/24, "fd00:1::/64"]
+            - {address: 10.0.13.2, remote_asn: 65003, prefixes_in: [10.0.8.0/24]}
+          networks: [10.0.1.0/24, 10.0.2.0/24]
           redistribute: [ospf, connected]
 `
 
@@ -110,7 +110,7 @@ func TestValidateRoutingRejects(t *testing.T) {
 		name, device, want string
 	}{
 		{"empty routing", "      routing: {router_id: 1.1.1.1}\n", "at least one protocol"},
-		{"router id not ipv4", "      routing: {router_id: \"fd00::1\", ospf: {interfaces: [{iface: eth1, area: 0}]}}\n", "dotted-quad"},
+		{"router id not ipv4", "      routing: {router_id: \"fd00::1\", ospf: {interfaces: [{iface: eth1, area: 0}]}}\n", "router_id: \"fd00::1\" is not an IPv4 address"},
 		{"ospf without interfaces", ospf("          redistribute: [connected]\n"), "at least one interface"},
 		{"ospf on eth0", ospf("          interfaces: [{iface: eth0, area: 0}]\n"), "management interface"},
 		{"ospf on wg0", ospf("          interfaces: [{iface: wg0, area: 0}]\n"), "WireGuard"},
@@ -129,16 +129,16 @@ func TestValidateRoutingRejects(t *testing.T) {
 		{"bgp asn zero", "      routing:\n        bgp:\n          asn: 0\n" + oneNeighbor, "asn"},
 		{"bgp asn too large", "      routing:\n        bgp:\n          asn: 4294967296\n" + oneNeighbor, "asn"},
 		{"bgp without neighbors", bgp(""), "at least one neighbor"},
-		{"bgp neighbor not an ip", bgp("          neighbors: [{address: peer, remote_asn: 65002}]\n"), "IP address"},
-		{"bgp neighbor twice", bgp("          neighbors: [{address: \"fd00::2\", remote_asn: 1}, {address: \"fd00:0::2\", remote_asn: 1}]\n"), "twice"},
+		{"bgp neighbor not an ip", bgp("          neighbors: [{address: peer, remote_asn: 65002}]\n"), "not an IPv4 address"},
+		{"bgp neighbor twice", bgp("          neighbors: [{address: 10.0.0.2, remote_asn: 1}, {address: 10.0.0.2, remote_asn: 2}]\n"), "twice"},
 		{"bgp remote asn missing", bgp("          neighbors: [{address: 10.0.0.2}]\n"), "remote_asn"},
 		{"bgp password too long", bgp("          neighbors: [{address: 10.0.0.2, remote_asn: 1, password: " + strings.Repeat("x", 81) + "}]\n"), "at most 80"},
-		{"bgp prefix of the wrong family", bgp("          neighbors: [{address: 10.0.0.2, remote_asn: 1, prefixes_in: [\"fd00::/64\"]}]\n"), "family"},
+		{"bgp ipv6 prefix", bgp("          neighbors: [{address: 10.0.0.2, remote_asn: 1, prefixes_in: [\"fd00::/64\"]}]\n"), "not an IPv4 address"},
 		{"bgp prefix with host bits", bgp("          neighbors: [{address: 10.0.0.2, remote_asn: 1, prefixes_out: [10.0.1.1/24]}]\n"), "host bits"},
-		{"bgp prefix not canonical", bgp("          neighbors: [{address: \"fd00::2\", remote_asn: 1, prefixes_out: [\"fd00:0::/064\"]}]\n"), "canonical form; write fd00::/64"},
-		{"bgp network not canonical", bgp(oneNeighbor + "          networks: [0.0.0.0/00]\n"), "canonical form; write 0.0.0.0/0"},
+		{"bgp ipv6 neighbor", bgp("          neighbors: [{address: \"fd00::2\", remote_asn: 1}]\n"), "not an IPv4 address"},
+		{"bgp network not canonical", bgp(oneNeighbor + "          networks: [0.0.0.0/00]\n"), "not an IPv4 address with its prefix"},
 		{"bgp max prefix negative", bgp("          neighbors: [{address: 10.0.0.2, remote_asn: 1, max_prefix: -1}]\n"), "max_prefix"},
-		{"bgp network not a prefix", bgp(oneNeighbor + "          networks: [10.0.1.1]\n"), "CIDR"},
+		{"bgp network not a prefix", bgp(oneNeighbor + "          networks: [10.0.1.1]\n"), "prefix length"},
 		{"bgp network twice", bgp(oneNeighbor + "          networks: [10.0.1.0/24, 10.0.1.0/24]\n"), "twice"},
 		{"bgp redistributes ospf it does not run", bgp(oneNeighbor + "          redistribute: [ospf]\n"), "redistribute"},
 	}
@@ -154,7 +154,7 @@ func TestValidateRoutingRejects(t *testing.T) {
 
 // TestRenderParsedRoutingRendersFRR checks a full routing block renders into
 // frr.conf: daemons, the eth0-denying route-map, per-neighbor prefix lists,
-// OSPF sections and per-family BGP neighbors.
+// OSPF sections and BGP neighbors.
 func TestRenderParsedRoutingRendersFRR(t *testing.T) {
 	nd, err := parseDevice(t, fullRouting)
 	if err != nil {
@@ -168,19 +168,17 @@ func TestRenderParsedRoutingRendersFRR(t *testing.T) {
 		"route-map HERACLES-CONNECTED deny 10\n match interface eth0\nroute-map HERACLES-CONNECTED permit 20",
 		"ip prefix-list HERACLES-N1-IN seq 5 permit 10.0.9.0/24",
 		"ip prefix-list HERACLES-N1-OUT seq 5 permit 10.0.1.0/24",
-		"ipv6 prefix-list HERACLES-N2-IN seq 5 permit fd00:9::/64",
+		"ip prefix-list HERACLES-N2-IN seq 5 permit 10.0.8.0/24",
 		"interface eth1\n ip ospf area 0.0.0.0\n ip ospf network point-to-point\n ip ospf cost 10\n" +
 			" ip ospf authentication message-digest\n ip ospf message-digest-key 1 md5 s3cret\n!",
 		"interface eth2\n ip ospf area 0\n ip ospf passive\n ip ospf authentication message-digest",
 		"router ospf\n ospf router-id 1.1.1.1\n log-adjacency-changes\n" +
 			" redistribute connected route-map HERACLES-CONNECTED\n redistribute static\n redistribute bgp\n!",
-		"router bgp 65001\n bgp router-id 1.1.1.1\n bgp log-neighbor-changes\n no bgp ebgp-requires-policy\n no bgp default ipv4-unicast",
-		" neighbor 10.0.12.2 remote-as 65002\n neighbor 10.0.12.2 password s3cret\n neighbor fd00:12::2 remote-as 65002",
-		" address-family ipv4 unicast\n  network 10.0.1.0/24\n  neighbor 10.0.12.2 activate\n" +
+		"router bgp 65001\n bgp router-id 1.1.1.1\n bgp log-neighbor-changes\n no bgp ebgp-requires-policy",
+		" neighbor 10.0.12.2 remote-as 65002\n neighbor 10.0.12.2 password s3cret\n neighbor 10.0.13.2 remote-as 65003",
+		" address-family ipv4 unicast\n  network 10.0.1.0/24\n  network 10.0.2.0/24\n" +
 			"  neighbor 10.0.12.2 prefix-list HERACLES-N1-IN in\n  neighbor 10.0.12.2 prefix-list HERACLES-N1-OUT out\n" +
-			"  neighbor 10.0.12.2 maximum-prefix 10\n  redistribute ospf\n  redistribute connected route-map HERACLES-CONNECTED\n exit-address-family",
-		" address-family ipv6 unicast\n  network fd00:1::/64\n  neighbor fd00:12::2 activate\n" +
-			"  neighbor fd00:12::2 prefix-list HERACLES-N2-IN in\n  redistribute connected route-map HERACLES-CONNECTED\n exit-address-family",
+			"  neighbor 10.0.12.2 maximum-prefix 10\n  neighbor 10.0.13.2 prefix-list HERACLES-N2-IN in\n  redistribute ospf\n  redistribute connected route-map HERACLES-CONNECTED\n exit-address-family",
 		"\nEOF\n",
 		"/usr/lib/frr/frrinit.sh start",
 	}
@@ -195,7 +193,7 @@ func TestRenderParsedRoutingRendersFRR(t *testing.T) {
 		}
 		last = at
 	}
-	for _, banned := range []string{"ip forwarding", "ip link add br0", "network 0.0.0.0/0", "redistribute ospf\n  neighbor fd00"} {
+	for _, banned := range []string{"ip forwarding", "ip link add br0", "network 0.0.0.0/0"} {
 		if strings.Contains(got, banned) {
 			t.Errorf("NetworkScript() must not contain %q\ngot:\n%s", banned, got)
 		}
@@ -203,7 +201,7 @@ func TestRenderParsedRoutingRendersFRR(t *testing.T) {
 }
 
 // TestRenderParsedRoutingMinimal checks unauthored optional pieces (route-map,
-// prefix lists, IPv6 family, router id, OSPF) stay out of frr.conf.
+// prefix lists, router id, OSPF) stay out of frr.conf.
 func TestRenderParsedRoutingMinimal(t *testing.T) {
 	nd, err := parseDevice(t, `
       routing:
@@ -218,13 +216,13 @@ func TestRenderParsedRoutingMinimal(t *testing.T) {
 	got := render.NetworkScript(nd)
 	for _, want := range []string{
 		"sed -i 's/^bgpd=no$/bgpd=yes/' /etc/frr/daemons",
-		" address-family ipv4 unicast\n  neighbor 10.0.0.2 activate\n  redistribute static\n exit-address-family",
+		" address-family ipv4 unicast\n  redistribute static\n exit-address-family",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("NetworkScript() missing %q\ngot:\n%s", want, got)
 		}
 	}
-	for _, banned := range []string{"route-map", "prefix-list", "ipv6 unicast", "router-id", "ospf", "password", "maximum-prefix"} {
+	for _, banned := range []string{"route-map", "prefix-list", "ipv6", "router-id", "ospf", "password", "maximum-prefix"} {
 		if strings.Contains(got, banned) {
 			t.Errorf("NetworkScript() must not contain %q\ngot:\n%s", banned, got)
 		}

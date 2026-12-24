@@ -41,7 +41,8 @@ func TestInterfaceValidate(t *testing.T) {
 		{rawInterface{Name: "htx-1"}, schema.RuntimeImage, "reserved for the taps"},
 		{rawInterface{Name: "vmbr0"}, schema.RuntimeVM, "reserved for the vm launcher"},
 		{rawInterface{Name: "vmtap12"}, schema.RuntimeVM, "reserved for the vm launcher"},
-		{rawInterface{Name: "eth1", Address: "10.0.0.1"}, schema.RuntimeImage, "invalid address"},
+		{rawInterface{Name: "eth1", Address: "10.0.0.1"}, schema.RuntimeImage, "not an IPv4 address with its prefix"},
+		{rawInterface{Name: "eth1", Address: "fd00::1/64"}, schema.RuntimeImage, "not an IPv4 address with its prefix"},
 		{rawInterface{Name: "eth1", MAC: "02-00-00-00-00-01"}, schema.RuntimeImage, "colon-hex"},
 		{rawInterface{Name: "eth1", MAC: "01:00:5e:00:00:01"}, schema.RuntimeImage, "multicast"},
 		{rawInterface{Name: "wlan0", Radio: radio}, schema.RuntimeVM, "vm guest"},
@@ -72,7 +73,8 @@ func TestValidateInterfacesAndGateway(t *testing.T) {
 	}{
 		{rawNode{Name: "n", Interfaces: []rawInterface{{Name: "eth1"}, {Name: "eth1"}}}, schema.RuntimeImage, "duplicate interface name"},
 		{rawNode{Name: "n", Interfaces: two, Gateway: "10.9.0.1"}, schema.RuntimeImage, "outside the subnet"},
-		{rawNode{Name: "n", Interfaces: two, Gateway: "not-an-ip"}, schema.RuntimeImage, "bare IP"},
+		{rawNode{Name: "n", Interfaces: two, Gateway: "not-an-ip"}, schema.RuntimeImage, "not an IPv4 address"},
+		{rawNode{Name: "n", Interfaces: two, Gateway: "fd00::1"}, schema.RuntimeImage, "not an IPv4 address"},
 		{rawNode{Name: "n", Interfaces: two, Gateway: "10.0.0.1"}, schema.RuntimeProxy, "takes no gateway"},
 		{rawNode{Name: "n", Gateway: "10.0.0.1"}, schema.RuntimeImage, "outside the subnet"},
 	} {

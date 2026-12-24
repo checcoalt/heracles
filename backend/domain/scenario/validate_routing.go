@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,21 +26,16 @@ var isisNETPattern = regexp.MustCompile(`^[0-9A-Fa-f]{2}(\.[0-9A-Fa-f]{4}){0,6}(
 // Limits of the routing values, fixed by the protocols themselves unless
 // noted.
 const (
-	// ospfMD5KeyMax is OSPFv2's MD5 key length (RFC 2328 appendix D).
+	// ospfMD5KeyMax is OSPF's MD5 key length (RFC 2328 appendix D).
 	ospfMD5KeyMax = 16
-	// ospf6KeyMax bounds an OSPFv3 HMAC key; the bound is ours, FRR imposes none
-	// below 257 characters.
-	ospf6KeyMax = 128
 	// ripKeyMax is RIPv2's password length, clear text or MD5 (RFC 2453, 2082).
 	ripKeyMax = 16
 	// isisKeyMax is the longest IS-IS password one TLV carries.
 	isisKeyMax = 254
 	// bgpPasswordMax is the TCP-MD5 key length Linux accepts (TCP_MD5SIG_MAXKEYLEN).
 	bgpPasswordMax = 80
-	// ospfKeyIDMax is the largest OSPFv2 key id (one octet).
+	// ospfKeyIDMax is the largest OSPF key id (one octet).
 	ospfKeyIDMax = 255
-	// ospf6KeyIDMax is the largest OSPFv3 security association id (16 bits).
-	ospf6KeyIDMax = 65535
 	// ospfCostMax is the largest OSPF interface cost (16 bits).
 	ospfCostMax = 65535
 	// isisMetricMax is the largest wide IS-IS interface metric (24 bits).
@@ -52,9 +47,9 @@ const (
 	vrrpPriorityMax = 254
 )
 
-// vrrpMacvlanPrefixes are the name prefixes of the macvlans VRRP creates on a
-// network node (see schema.VRRPInstance); a link interface may not take them.
-var vrrpMacvlanPrefixes = []string{"vrrp4-", "vrrp6-"}
+// vrrpMacvlanPrefix is the name prefix of the macvlans VRRP creates on a
+// network node (see schema.VRRPInstance); a link interface may not take it.
+const vrrpMacvlanPrefix = "vrrp4-"
 
 // validate turns an authored routing block into a RoutingConfig, or nil when
 // none is authored. At least one protocol must be set: an empty block would
@@ -65,27 +60,23 @@ func (rr *rawRouting) validate() (*schema.RoutingConfig, error) {
 	}
 	running := rr.running()
 	if len(running) == 0 && len(rr.VRRP) == 0 {
-		return nil, errors.New("set at least one protocol (ospf, ospf6, bgp, rip, ripng, isis) or vrrp instance")
+		return nil, errors.New("set at least one protocol (ospf, bgp, rip, isis) or vrrp instance")
 	}
-	if rr.RouterID != "" && !isDottedQuad(rr.RouterID) {
-		return nil, fmt.Errorf("router_id %q must be an IPv4 address in dotted-quad form", rr.RouterID)
+	if rr.RouterID != "" {
+		if err := checkIPv4(rr.RouterID); err != nil {
+			return nil, fmt.Errorf("router_id: %w", err)
+		}
 	}
 	cfg := &schema.RoutingConfig{RouterID: rr.RouterID}
 	var err error
 	if cfg.OSPF, err = rr.OSPF.validate(running); err != nil {
 		return nil, fmt.Errorf("ospf: %w", err)
 	}
-	if cfg.OSPF6, err = rr.OSPF6.validate(running); err != nil {
-		return nil, fmt.Errorf("ospf6: %w", err)
-	}
 	if cfg.BGP, err = rr.BGP.validate(running); err != nil {
 		return nil, fmt.Errorf("bgp: %w", err)
 	}
 	if cfg.RIP, err = rr.RIP.validate(running); err != nil {
 		return nil, fmt.Errorf("rip: %w", err)
-	}
-	if cfg.RIPng, err = rr.RIPng.validate(running); err != nil {
-		return nil, fmt.Errorf("ripng: %w", err)
 	}
 	if cfg.ISIS, err = rr.ISIS.validate(running); err != nil {
 		return nil, fmt.Errorf("isis: %w", err)
@@ -105,10 +96,8 @@ func (rr *rawRouting) running() []schema.RouteSource {
 		source schema.RouteSource
 	}{
 		{rr.OSPF != nil, schema.RouteSourceOSPF},
-		{rr.OSPF6 != nil, schema.RouteSourceOSPF6},
 		{rr.BGP != nil, schema.RouteSourceBGP},
 		{rr.RIP != nil, schema.RouteSourceRIP},
-		{rr.RIPng != nil, schema.RouteSourceRIPng},
 		{rr.ISIS != nil, schema.RouteSourceISIS},
 	} {
 		if p.on {
@@ -118,7 +107,7 @@ func (rr *rawRouting) running() []schema.RouteSource {
 	return running
 }
 
-// validate checks OSPFv2's interfaces, key and redistribution.
+// validate checks OSPF's interfaces, key and redistribution.
 func (ro *rawOSPF) validate(running []schema.RouteSource) (*schema.OSPFConfig, error) {
 	if ro == nil {
 		return nil, nil
@@ -144,38 +133,7 @@ func (ro *rawOSPF) validate(running []schema.RouteSource) (*schema.OSPFConfig, e
 	return &schema.OSPFConfig{Interfaces: interfaces, Auth: auth, Redistribute: redistribute}, nil
 }
 
-// validate checks OSPFv3's interfaces, trailer key and redistribution.
-func (ro *rawOSPF6) validate(running []schema.RouteSource) (*schema.OSPF6Config, error) {
-	if ro == nil {
-		return nil, nil
-	}
-	interfaces, err := validateOSPFInterfaces(ro.Interfaces)
-	if err != nil {
-		return nil, err
-	}
-	var auth *schema.OSPF6Auth
-	if ro.Auth != nil {
-		if ro.Auth.KeyID < 1 || ro.Auth.KeyID > ospf6KeyIDMax {
-			return nil, fmt.Errorf("auth: key_id %d must be in [1, %d]", ro.Auth.KeyID, ospf6KeyIDMax)
-		}
-		algorithm := schema.OSPF6Algorithm(ro.Auth.Algorithm)
-		if !algorithm.Valid() {
-			return nil, fmt.Errorf("auth: algorithm %q must be one of %s, %s, %s, %s", ro.Auth.Algorithm,
-				schema.OSPF6HMACSHA1, schema.OSPF6HMACSHA256, schema.OSPF6HMACSHA384, schema.OSPF6HMACSHA512)
-		}
-		if err := validateRoutingSecret("auth: key", ro.Auth.Key, ospf6KeyMax); err != nil {
-			return nil, err
-		}
-		auth = &schema.OSPF6Auth{KeyID: int(ro.Auth.KeyID), Algorithm: algorithm, Key: ro.Auth.Key}
-	}
-	redistribute, err := validateRedistribute(ro.Redistribute, schema.RouteSourceOSPF6, running)
-	if err != nil {
-		return nil, err
-	}
-	return &schema.OSPF6Config{Interfaces: interfaces, Auth: auth, Redistribute: redistribute}, nil
-}
-
-// validateOSPFInterfaces checks the interface list OSPFv2 and OSPFv3 share.
+// validateOSPFInterfaces checks the interfaces OSPF runs on.
 func validateOSPFInterfaces(raw []rawOSPFInterface) ([]schema.OSPFInterface, error) {
 	names := make([]string, len(raw))
 	for i, ri := range raw {
@@ -224,27 +182,6 @@ func (rr *rawRIP) validate(running []schema.RouteSource) (*schema.RIPConfig, err
 		return nil, err
 	}
 	return &schema.RIPConfig{Interfaces: interfaces, Auth: auth, Redistribute: redistribute}, nil
-}
-
-// validate checks RIPng's interfaces and redistribution.
-func (rr *rawRIPng) validate(running []schema.RouteSource) (*schema.RIPngConfig, error) {
-	if rr == nil {
-		return nil, nil
-	}
-	names := make([]string, len(rr.Interfaces))
-	interfaces := make([]schema.RIPngInterface, len(rr.Interfaces))
-	for i, ri := range rr.Interfaces {
-		names[i] = ri.Iface
-		interfaces[i] = ri
-	}
-	if err := validateRoutingIfaces(names); err != nil {
-		return nil, err
-	}
-	redistribute, err := validateRedistribute(rr.Redistribute, schema.RouteSourceRIPng, running)
-	if err != nil {
-		return nil, err
-	}
-	return &schema.RIPngConfig{Interfaces: interfaces, Redistribute: redistribute}, nil
 }
 
 // validate checks IS-IS's NET, level, interfaces, password and redistribution.
@@ -310,7 +247,7 @@ func validateVRRP(raw []rawVRRP) ([]schema.VRRPInstance, error) {
 		if rv.Version != 0 && rv.Version != 2 && rv.Version != 3 {
 			return nil, fmt.Errorf("vrid %d: version %d must be 2 or 3", rv.VRID, rv.Version)
 		}
-		if err := validateVirtualIPs(rv.VirtualIPs, rv.Version == 2); err != nil {
+		if err := validateVirtualIPs(rv.VirtualIPs); err != nil {
 			return nil, fmt.Errorf("vrid %d: %w", rv.VRID, err)
 		}
 		instances[i] = schema.VRRPInstance{
@@ -326,27 +263,24 @@ func validateVRRP(raw []rawVRRP) ([]schema.VRRPInstance, error) {
 }
 
 // validateVirtualIPs checks a VRRP instance's shared addresses: at least one,
-// each a unique host address with prefix, IPv4 only under VRRPv2.
-func validateVirtualIPs(raw []string, onlyV4 bool) error {
+// each a unique host address with prefix.
+func validateVirtualIPs(raw []string) error {
 	if len(raw) == 0 {
 		return errors.New("set at least one virtual_ips address")
 	}
-	seen := make(map[string]bool, len(raw))
+	seen := make(map[netip.Addr]bool, len(raw))
 	for _, a := range raw {
-		ip, ipNet, err := net.ParseCIDR(a)
+		prefix, err := parseIPv4Prefix(a)
 		if err != nil {
-			return fmt.Errorf("virtual_ips: %q must be an address with its prefix length, e.g. 10.0.7.254/24", a)
+			return fmt.Errorf("virtual_ips: %w", err)
 		}
-		if ip.Equal(ipNet.IP) {
+		if prefix == prefix.Masked() {
 			return fmt.Errorf("virtual_ips: %q is its subnet's network address; want a host address", a)
 		}
-		if onlyV4 && ip.To4() == nil {
-			return fmt.Errorf("virtual_ips: %q is IPv6, which VRRP version 2 does not carry; use version 3", a)
-		}
-		if seen[ip.String()] {
+		if seen[prefix.Addr()] {
 			return fmt.Errorf("virtual_ips: %q is listed twice", a)
 		}
-		seen[ip.String()] = true
+		seen[prefix.Addr()] = true
 	}
 	return nil
 }
@@ -385,16 +319,13 @@ func (rb *rawBGP) validate(running []schema.RouteSource) (*schema.BGPConfig, err
 		if err != nil {
 			return nil, err
 		}
-		// The same neighbor written two ways (an IPv6 address uncompressed
-		// and compressed) is still one session.
-		canonical := net.ParseIP(n.Address).String()
-		if seen[canonical] {
+		if seen[n.Address] {
 			return nil, fmt.Errorf("neighbor %s is listed twice", n.Address)
 		}
-		seen[canonical] = true
+		seen[n.Address] = true
 		neighbors[i] = n
 	}
-	networks, err := validateNetworkPrefixes("networks", rb.Networks, nil)
+	networks, err := validateNetworkPrefixes("networks", rb.Networks)
 	if err != nil {
 		return nil, err
 	}
@@ -405,12 +336,10 @@ func (rb *rawBGP) validate(running []schema.RouteSource) (*schema.BGPConfig, err
 	return &schema.BGPConfig{ASN: asn, Neighbors: neighbors, Networks: networks, Redistribute: redistribute}, nil
 }
 
-// validate checks one BGP neighbor. Its prefix filters must be of its own
-// address family: the neighbor is active only there.
+// validate checks one BGP neighbor and its prefix filters.
 func (rn rawBGPNeighbor) validate() (schema.BGPNeighbor, error) {
-	ip := net.ParseIP(rn.Address)
-	if ip == nil {
-		return schema.BGPNeighbor{}, fmt.Errorf("neighbor address %q must be an IP address", rn.Address)
+	if err := checkIPv4(rn.Address); err != nil {
+		return schema.BGPNeighbor{}, fmt.Errorf("neighbor address: %w", err)
 	}
 	addr := rn.Address
 	remoteASN, ok := asNumber(rn.RemoteASN)
@@ -422,12 +351,11 @@ func (rn rawBGPNeighbor) validate() (schema.BGPNeighbor, error) {
 			return schema.BGPNeighbor{}, err
 		}
 	}
-	v4 := ip.To4() != nil
-	in, err := validateNetworkPrefixes("neighbor "+addr+": prefixes_in", rn.PrefixesIn, &v4)
+	in, err := validateNetworkPrefixes("neighbor "+addr+": prefixes_in", rn.PrefixesIn)
 	if err != nil {
 		return schema.BGPNeighbor{}, err
 	}
-	out, err := validateNetworkPrefixes("neighbor "+addr+": prefixes_out", rn.PrefixesOut, &v4)
+	out, err := validateNetworkPrefixes("neighbor "+addr+": prefixes_out", rn.PrefixesOut)
 	if err != nil {
 		return schema.BGPNeighbor{}, err
 	}
@@ -498,8 +426,8 @@ func validateRoutingSecret(what, secret string, maxLen int) error {
 }
 
 // validateRedistribute checks protocol's redistribution list: connected and
-// static always, another protocol only if the node runs it and it shares an
-// address family; no duplicates, authored order kept.
+// static always, another protocol only if the node runs it; no duplicates,
+// authored order kept.
 func validateRedistribute(raw []string, protocol schema.RouteSource, running []schema.RouteSource) ([]schema.RouteSource, error) {
 	allowed := redistributable(protocol, running)
 	sources := make([]schema.RouteSource, len(raw))
@@ -510,7 +438,7 @@ func validateRedistribute(raw []string, protocol schema.RouteSource, running []s
 			for j, a := range allowed {
 				names[j] = string(a)
 			}
-			return nil, fmt.Errorf("redistribute %q: must be one of %s (another protocol only once the node runs it, and only of a shared address family)", s, strings.Join(names, ", "))
+			return nil, fmt.Errorf("redistribute %q: must be one of %s (another protocol only once the node runs it)", s, strings.Join(names, ", "))
 		}
 		if slices.Contains(sources[:i], src) {
 			return nil, fmt.Errorf("redistribute %q is listed twice", s)
@@ -524,48 +452,28 @@ func validateRedistribute(raw []string, protocol schema.RouteSource, running []s
 // the node runs.
 func redistributable(protocol schema.RouteSource, running []schema.RouteSource) []schema.RouteSource {
 	allowed := []schema.RouteSource{schema.RouteSourceConnected, schema.RouteSourceStatic}
-	own4, own6 := protocol.Families()
 	for _, other := range running {
-		if v4, v6 := other.Families(); other != protocol && ((own4 && v4) || (own6 && v6)) {
+		if other != protocol {
 			allowed = append(allowed, other)
 		}
 	}
 	return allowed
 }
 
-// validateNetworkPrefixes checks a list of prefixes: each a CIDR given by its
-// network address in canonical form, none repeated, and -- when v4 is set --
-// all of that family.
-func validateNetworkPrefixes(what string, raw []string, v4 *bool) ([]string, error) {
+// validateNetworkPrefixes checks a list of prefixes: each an IPv4 network,
+// none repeated.
+func validateNetworkPrefixes(what string, raw []string) ([]string, error) {
 	seen := make(map[string]bool, len(raw))
 	for _, p := range raw {
-		ip, ipNet, err := net.ParseCIDR(p)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %q must be a CIDR prefix", what, p)
+		if err := checkIPv4Network(p); err != nil {
+			return nil, fmt.Errorf("%s: %w", what, err)
 		}
-		if !ip.Equal(ipNet.IP) {
-			return nil, fmt.Errorf("%s: %q has host bits set; want the network address %s", what, p, ipNet)
-		}
-		// The prefix lands verbatim in frr.conf: one spelling only.
-		if ipNet.String() != p {
-			return nil, fmt.Errorf("%s: %q is not in canonical form; write %s", what, p, ipNet)
-		}
-		if v4 != nil && (ip.To4() != nil) != *v4 {
-			return nil, fmt.Errorf("%s: %q is not of the neighbor's address family", what, p)
-		}
-		if seen[ipNet.String()] {
+		if seen[p] {
 			return nil, fmt.Errorf("%s: %q is listed twice", what, p)
 		}
-		seen[ipNet.String()] = true
+		seen[p] = true
 	}
 	return nilIfEmpty(slices.Clone(raw)), nil
-}
-
-// isDottedQuad reports whether s is an IPv4 address written as four decimal
-// octets (a router id or an OSPF area in dotted form).
-func isDottedQuad(s string) bool {
-	ip := net.ParseIP(s)
-	return ip != nil && ip.To4() != nil && !strings.Contains(s, ":")
 }
 
 // isOSPFArea reports whether s is an OSPF area: a 32-bit integer or a dotted quad.
@@ -573,7 +481,7 @@ func isOSPFArea(s string) bool {
 	if _, err := strconv.ParseUint(s, 10, 32); err == nil {
 		return true
 	}
-	return isDottedQuad(s)
+	return checkIPv4(s) == nil
 }
 
 // asNumber returns n as a 4-byte AS number, and whether it is one.

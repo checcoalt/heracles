@@ -64,21 +64,26 @@ var networkCaps = []string{"NET_ADMIN", "NET_RAW"}
 // the ARP and reverse-path knobs a VRRP virtual address needs to resolve to
 // its virtual MAC.
 var networkSysctls = map[string]string{
-	"net.ipv4.ip_forward":              "1",
-	"net.ipv6.conf.all.forwarding":     "1",
-	"net.ipv4.conf.all.arp_ignore":     "1",
-	"net.ipv4.conf.all.arp_filter":     "0",
-	"net.ipv4.conf.default.arp_filter": "0",
-	"net.ipv4.conf.all.rp_filter":      "2",
-	"net.ipv4.conf.default.rp_filter":  "2",
+	"net.ipv4.ip_forward":                "1",
+	"net.ipv4.conf.all.arp_ignore":       "1",
+	"net.ipv4.conf.all.arp_filter":       "0",
+	"net.ipv4.conf.default.arp_filter":   "0",
+	"net.ipv4.conf.all.rp_filter":        "2",
+	"net.ipv4.conf.default.rp_filter":    "2",
+	"net.ipv6.conf.all.disable_ipv6":     "1",
+	"net.ipv6.conf.default.disable_ipv6": "1",
 }
 
 // endpointSysctls pin forwarding off in every other node's namespace, so a
 // node with two links never routes between them.
+//
+// Both sets switch IPv6 off: scenario networks are IPv4 only, and traffic the
+// scenario does not describe would pass its firewalls unseen. The default
+// covers the interfaces moved in after the container starts.
 var endpointSysctls = map[string]string{
-	"net.ipv4.ip_forward":              "0",
-	"net.ipv6.conf.all.forwarding":     "0",
-	"net.ipv6.conf.default.forwarding": "0",
+	"net.ipv4.ip_forward":                "0",
+	"net.ipv6.conf.all.disable_ipv6":     "1",
+	"net.ipv6.conf.default.disable_ipv6": "1",
 }
 
 // vmReadyArgv is qemu-runner's readiness probe, run inside a vm container.

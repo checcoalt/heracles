@@ -72,7 +72,6 @@ func enumValues() map[reflect.Type][]string {
 		reflect.TypeFor[ISISLevel]():            enumStrings(allISISLevels),
 		reflect.TypeFor[InterfaceNetworkType](): enumStrings(allInterfaceNetworkTypes),
 		reflect.TypeFor[MirrorDirection]():      enumStrings(allMirrorDirections),
-		reflect.TypeFor[OSPF6Algorithm]():       enumStrings(allOSPF6Algorithms),
 		reflect.TypeFor[PasswordAuthMode]():     enumStrings(allPasswordAuthModes),
 		reflect.TypeFor[RadioRole]():            enumStrings(allRadioRoles),
 		reflect.TypeFor[RouteSource]():          enumStrings(allRouteSources),
@@ -217,35 +216,6 @@ func TestForwardProtocolHasPorts(t *testing.T) {
 		t.Run(string(p), func(t *testing.T) {
 			if got := p.HasPorts(); got != want {
 				t.Errorf("HasPorts() = %v, want %v", got, want)
-			}
-		})
-	}
-}
-
-// TestRouteSourceFamilies checks each source's address families, and that
-// Carries answers for one family as Families does.
-func TestRouteSourceFamilies(t *testing.T) {
-	cases := []struct {
-		source RouteSource
-		v4, v6 bool
-	}{
-		{RouteSourceOSPF, true, false},
-		{RouteSourceRIP, true, false},
-		{RouteSourceOSPF6, false, true},
-		{RouteSourceRIPng, false, true},
-		{RouteSourceConnected, true, true},
-		{RouteSourceStatic, true, true},
-		{RouteSourceBGP, true, true},
-		{RouteSourceISIS, true, true},
-	}
-	for _, tc := range cases {
-		t.Run(string(tc.source), func(t *testing.T) {
-			if v4, v6 := tc.source.Families(); v4 != tc.v4 || v6 != tc.v6 {
-				t.Errorf("Families() = %v, %v, want %v, %v", v4, v6, tc.v4, tc.v6)
-			}
-			if tc.source.Carries(false) != tc.v4 || tc.source.Carries(true) != tc.v6 {
-				t.Errorf("Carries(false), Carries(true) = %v, %v, want %v, %v",
-					tc.source.Carries(false), tc.source.Carries(true), tc.v4, tc.v6)
 			}
 		})
 	}

@@ -76,10 +76,8 @@ describe('nodeConfig', () => {
     expect(checkNode('plc-1', bad, cfg, new Set(), [])['iface.0.address']).toMatch(/prefix/);
     const iface = (name: string, address: string) =>
       checkNode('a', [{ name, medium: 'ethernet', edge: 'top', address }], cfg, new Set(), []);
-    expect(iface('wlan-ap', 'fd00::11/64')).toEqual({});
-    const guest = { name: 'eth1', medium: 'ethernet' as const, edge: 'top' as const, address: 'fd00::11/64' };
-    const vm = checkNode('a', [guest], { ...cfg, runtime: 'vm' }, new Set(), []);
-    expect(vm['iface.0.address']).toMatch(/IPv4 address only/);
+    expect(iface('wlan-ap', '10.0.0.11/24')).toEqual({});
+    expect(Object.keys(iface('eth1', 'fd00::11/64'))).toEqual(['iface.0.address']);
     expect(Object.keys(iface('an-interface-too', '10.0.0.300/24'))).toEqual([
       'iface.0.name',
       'iface.0.address',
@@ -93,9 +91,9 @@ describe('nodeConfig', () => {
     const gateway = (g: string) => checkNode('a', [eth], { ...cfg, gateway: g }, new Set(), []).gateway;
     expect(gateway('10.0.0.1')).toBeUndefined();
     expect(gateway('10.0.1.1')).toMatch(/subnet/);
-    expect(checkNode('a', [], { ...cfg, gateway: 'fd00::1' }, new Set(), [])).toEqual({});
+    expect(gateway('fd00::1')).toMatch(/IPv4 address/);
     expect(checkNode('a', [], { ...cfg, gateway: '10.0.0.999' }, new Set(), []).gateway).toMatch(
-      /IP address/,
+      /IPv4 address/,
     );
     const http = {
       ...cfg,

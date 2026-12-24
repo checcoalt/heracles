@@ -603,21 +603,10 @@ func fullOrchestrationNetworkDevice() *schema.NetworkDeviceConfig {
 				Auth:         &schema.OSPFAuth{KeyID: 1, Key: "s3cret"},
 				Redistribute: []schema.RouteSource{"connected", "bgp"},
 			},
-			OSPF6: &schema.OSPF6Config{
-				Interfaces: []schema.OSPFInterface{
-					{Iface: "eth2", Area: "0", Cost: 5, Passive: true, Network: "point-to-point"},
-				},
-				Auth:         &schema.OSPF6Auth{KeyID: 7, Algorithm: "hmac-sha-256", Key: "s3cret"},
-				Redistribute: []schema.RouteSource{"ripng"},
-			},
 			RIP: &schema.RIPConfig{
 				Interfaces:   []schema.RIPInterface{{Iface: "eth3", Passive: true}},
 				Auth:         &schema.PasswordAuth{Mode: "md5", Key: "s3cret"},
 				Redistribute: []schema.RouteSource{"ospf"},
-			},
-			RIPng: &schema.RIPngConfig{
-				Interfaces:   []schema.RIPngInterface{{Iface: "eth3"}},
-				Redistribute: []schema.RouteSource{"ospf6"},
 			},
 			ISIS: &schema.ISISConfig{
 				NET:          "49.0001.0000.0000.0001.00",
@@ -636,7 +625,7 @@ func fullOrchestrationNetworkDevice() *schema.NetworkDeviceConfig {
 				Redistribute: []schema.RouteSource{"ospf"},
 			},
 			VRRP: []schema.VRRPInstance{{
-				Iface: "eth5", VRID: 10, VirtualIPs: []string{"10.0.5.254/24", "fd00:5::fe/64"},
+				Iface: "eth5", VRID: 10, VirtualIPs: []string{"10.0.5.254/24"},
 				Priority: 200, Preempt: true, Version: 3,
 			}},
 		},

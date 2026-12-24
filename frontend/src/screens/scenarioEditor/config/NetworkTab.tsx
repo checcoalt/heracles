@@ -20,7 +20,6 @@ import {
   OSPF_INTERFACES,
   PASSIVE_INTERFACES,
   PEERS,
-  PLAIN_INTERFACES,
   PORT_FORWARDS,
   RATE_LIMITS,
   ROUTES,
@@ -34,16 +33,14 @@ import { GENERATE } from '../../../format/secrets';
 const PROTOCOL_LABEL: Record<RoutingProtocol, string> = {
   static: 'Static routes',
   ospf: 'OSPF',
-  ospf6: 'OSPFv3',
   bgp: 'BGP',
   rip: 'RIP',
-  ripng: 'RIPng',
   isis: 'IS-IS',
   vrrp: 'VRRP',
 };
 
 /** The protocols that run on a list of interfaces. */
-const ON_INTERFACES: readonly RoutingProtocol[] = ['ospf', 'ospf6', 'rip', 'ripng', 'isis'];
+const ON_INTERFACES: readonly RoutingProtocol[] = ['ospf', 'rip', 'isis'];
 
 /** "2 VLAN rules; spanning tree off". */
 function switchingSummary(n: NetworkConfig): string {
@@ -74,8 +71,7 @@ function filteringSummary(n: NetworkConfig): string {
 
 /** The table of a routing protocol's interfaces: OSPF ones carry an area and a cost. */
 function interfaceTable(proto: RoutingProtocol): readonly RuleColumn[] {
-  if (proto === 'ospf' || proto === 'ospf6') return OSPF_INTERFACES;
-  if (proto === 'ripng') return PLAIN_INTERFACES;
+  if (proto === 'ospf') return OSPF_INTERFACES;
   return PASSIVE_INTERFACES;
 }
 

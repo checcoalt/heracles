@@ -1,3 +1,5 @@
+import { isPort } from '../../../features/nodeTypes/nodeTypeForm';
+import { isIpv4 } from '../../../format/ip';
 import type { NodeInterface, WifiRole } from './types';
 
 /*
@@ -90,7 +92,9 @@ export function radioErrors(i: NodeInterface): Partial<Record<RadioField, string
   if (!isEnterprise(mode)) return e;
   const ent = i.enterprise;
   if (role === 'ap') {
-    if (!/^\S+:\d+$/.test(ent?.radius ?? '')) e.radius = 'Use an address and port, as in 10.10.0.5:1812.';
+    const [host = '', port, ...rest] = (ent?.radius ?? '').split(':');
+    if (!isIpv4(host) || !isPort(port) || rest.length > 0)
+      e.radius = 'Use an IPv4 address and a port, as in 10.10.0.5:1812.';
     need('radiusSecret', i.radiusSecret, 'Enter the secret shared with the RADIUS server.');
     return e;
   }

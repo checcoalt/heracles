@@ -1,7 +1,6 @@
 package render
 
 import (
-	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -149,69 +148,54 @@ func vlanSubInterfaceBlock(c *schema.NetworkDeviceConfig) []string {
 	return pollLoop(body)
 }
 
-// vrrpInterfaceBlock creates the macvlans vrrpd answers on, one per VRRP
-// instance and family, each with a random IPv6 link-local address.
+// vrrpInterfaceBlock creates the macvlan vrrpd answers on for each VRRP
+// instance: on the instance's interface, with the virtual MAC (RFC 5798
+// section 7.3) and the shared addresses.
 func vrrpInterfaceBlock(c *schema.NetworkDeviceConfig) []string {
 	if c.Routing == nil {
 		return nil
 	}
 	var body []string
 	for _, v := range c.Routing.VRRP {
-		for _, m := range vrrpMacvlans(v) {
-			name := shQuote(m.name)
-			steps := []string{
-				fmt.Sprintf("ip link add link %s name %s type macvlan mode bridge", shQuote(m.parent), name),
-				fmt.Sprintf("ip link set dev %s addrgenmode random", name),
-				fmt.Sprintf("ip link set dev %s address %s", name, m.mac),
-			}
-			for _, a := range m.addrs {
-				steps = append(steps, fmt.Sprintf("ip addr add %s dev %s", shQuote(a), name))
-			}
-			steps = append(steps, fmt.Sprintf("ip link set dev %s up", name))
-			body = append(body, createWhenParentExists(m.name, m.parent, steps)...)
+		name := fmt.Sprintf("vrrp4-%d", v.VRID)
+		steps := []string{
+			fmt.Sprintf("ip link add link %s name %s type macvlan mode bridge", shQuote(v.Iface), shQuote(name)),
+			fmt.Sprintf("ip link set dev %s address 00:00:5e:00:01:%02x", shQuote(name), v.VRID),
 		}
+		for _, a := range v.VirtualIPs {
+			steps = append(steps, fmt.Sprintf("ip addr add %s dev %s", shQuote(a), shQuote(name)))
+		}
+		steps = append(steps, fmt.Sprintf("ip link set dev %s up", shQuote(name)))
+		body = append(body, createWhenParentExists(name, v.Iface, steps)...)
 	}
 	return pollLoop(body)
 }
 
-// firewallBlock renders the FORWARD chain of both families: default DROP,
+// firewallBlock renders the FORWARD chain: default DROP,
 // return traffic of accepted connections, each ForwardAllow rule, then the
 // drop log. Nil unless c sets Firewall, ForwardAllow or LogDrops.
 func firewallBlock(c *schema.NetworkDeviceConfig) []string {
 	if !c.Firewall && len(c.ForwardAllow) == 0 && !c.LogDrops {
 		return nil
 	}
-	var lines []string
-	for _, fam := range ipFamilies {
-		lines = append(lines,
-			fam.iptables+" -P FORWARD DROP",
-			fam.iptables+" -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
-		)
+	lines := []string{
+		"iptables -P FORWARD DROP",
+		"iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
 	}
 	for _, f := range c.ForwardAllow {
-		// A rule naming an address is of that address's family, one naming none of both.
-		addr := cmp.Or(f.SrcIP, f.DstIP)
-		for _, fam := range ipFamilies {
-			if addr == "" || isIPv6(addr) == fam.v6 {
-				lines = append(lines, forwardAllowLine(fam, f))
-			}
-		}
+		lines = append(lines, forwardAllowLine(f))
 	}
 	if c.LogDrops {
-		for _, fam := range ipFamilies {
-			lines = append(lines, fam.iptables+` -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`)
-		}
+		lines = append(lines, `iptables -A FORWARD -j LOG --log-prefix "heracles-fw-drop: "`)
 	}
 	return lines
 }
 
-// forwardAllowLine renders f as one ACCEPT rule of fam. The flag order is
+// forwardAllowLine renders f as one ACCEPT rule. The flag order is
 // fixed so the frontend's script import can parse it back.
-func forwardAllowLine(fam ipFamily, f schema.ForwardAllowRule) string {
-	parts := []string{fam.iptables, "-A", "FORWARD", "-i", shQuote(f.InIface), "-o", shQuote(f.OutIface)}
-	if f.Protocol == schema.ForwardProtocolICMP {
-		parts = append(parts, "-p", shQuote(fam.icmp))
-	} else if f.Protocol != "" {
+func forwardAllowLine(f schema.ForwardAllowRule) string {
+	parts := []string{"iptables", "-A", "FORWARD", "-i", shQuote(f.InIface), "-o", shQuote(f.OutIface)}
+	if f.Protocol != "" {
 		parts = append(parts, "-p", shQuote(string(f.Protocol)))
 	}
 	if f.SrcIP != "" {

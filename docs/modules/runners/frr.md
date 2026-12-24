@@ -36,7 +36,7 @@ flowchart LR
 
 | Path in the image | Role |
 | :--- | :--- |
-| `/usr/lib/frr/` | The daemons (`zebra`, `mgmtd`, `staticd`, `ospfd`, `ospf6d`, `bgpd`, `ripd`, `ripngd`, `isisd`, `vrrpd`, ...) and `frrinit.sh`, which starts them. |
+| `/usr/lib/frr/` | The daemons (`zebra`, `mgmtd`, `staticd`, `ospfd`, `bgpd`, `ripd`, `isisd`, `vrrpd`, ...) and `frrinit.sh`, which starts them. |
 | `/usr/bin/vtysh` | FRR's shell, for whoever works inside the node; the backend never calls it. |
 | `/etc/frr/daemons` | Upstream's default daemon list, every protocol daemon off; the node's script turns on the ones it needs. |
 | `/etc/frr/frr.conf` | Empty; the node's script replaces it. |
@@ -90,7 +90,7 @@ sequenceDiagram
     participant F as FRR daemons
     D->>K: build heracles/frr from frr_context
     D->>K: build the node's packages layer FROM heracles/frr
-    D->>K: create the container, NET_ADMIN and NET_RAW, forwarding sysctls
+    D->>K: create the container, NET_ADMIN and NET_RAW, sysctls
     K->>S: run the rendered network script
     S->>S: check /usr/lib/frr/frrinit.sh exists
     S->>S: enable the needed daemons in /etc/frr/daemons
@@ -153,7 +153,7 @@ image (`image.packages` without a `base`).
 
 T4 tests in `backend/domain/deployment` (build tag `integration`) build the image from its
 `Dockerfile` defaults as `heracles/frr:itest` and deploy real routers: `routing_integration_test.go`
-(OSPFv2, OSPFv3, BGP, RIP, RIPng, IS-IS, authentication keys, BGP filters and maximum-prefix) and
+(OSPF, BGP, RIP, IS-IS, authentication keys, BGP filters and maximum-prefix) and
 `vrrp_integration_test.go` (VRRP failover). T1 tests there check that a `network` packages layer
 builds on the image and that the image is built first, with its overrides, refusing one that
 names no `ARG`; `buildargs_test.go` there checks the defaults the checkout's `config.toml` and

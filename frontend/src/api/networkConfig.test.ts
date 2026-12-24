@@ -52,9 +52,7 @@ const DEVICE = create(NetworkDeviceConfigSchema, {
       auth: { keyId: 1, key: '[REDACTED]' },
       redistribute: ['connected', 'bgp'],
     },
-    ospf6: { interfaces: [{ iface: 'eth1', area: '0', passive: true, network: 'fd00::/64' }] },
     rip: { interfaces: [{ iface: 'eth1', passive: true }], redistribute: ['static'] },
-    ripng: { interfaces: [{ iface: 'eth2' }] },
     isis: { net: '49.0001', interfaces: [{ iface: 'eth1', metric: 7, network: 'broadcast' }] },
     bgp: {
       asn: 65001,
@@ -81,10 +79,9 @@ describe('networkFromWire', () => {
       port: '502',
       from: '1',
     });
-    expect(n.protocols).toEqual(['static', 'ospf', 'ospf6', 'bgp', 'rip', 'ripng', 'isis', 'vrrp']);
-    expect(n.interfaces.ospf6).toEqual([
-      { iface: 'eth1', area: '0', cost: '', passive: 'passive', from: '0' },
-    ]);
+    expect(n.protocols).toEqual(['static', 'ospf', 'bgp', 'rip', 'isis', 'vrrp']);
+    expect(n.interfaces.ospf).toEqual([{ iface: 'eth1', area: '0', cost: '10', passive: '', from: '0' }]);
+    expect(n.interfaces.rip).toEqual([{ iface: 'eth1', passive: 'passive', from: '0' }]);
     expect(n.vrrp).toEqual([{ iface: 'eth1', vrid: '10', ips: '10.10.0.254', priority: '100', from: '0' }]);
     expect(n.wgPeers[0]).toMatchObject({
       allowed: '10.99.0.2/32, 10.98.0.0/24',

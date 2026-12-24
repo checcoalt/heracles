@@ -23,21 +23,12 @@ classDiagram
     class RoutingConfig {
         <<schema>>
         RouterID
-        OSPF, OSPF6, BGP, RIP, RIPng, ISIS
+        OSPF, BGP, RIP, ISIS
         VRRP
     }
     class ProxyConfig {
         <<schema>>
         Upstream, Ports
-    }
-    class ipFamily {
-        v6
-        frr, afi, iproute
-        iptables, icmp
-    }
-    class vrrpMacvlan {
-        parent, name, mac
-        addrs
     }
     class render {
         <<package>>
@@ -48,8 +39,6 @@ classDiagram
     NetworkDeviceConfig o-- RoutingConfig
     render ..> NetworkDeviceConfig : reads
     render ..> ProxyConfig : reads
-    render ..> ipFamily : per address family
-    render ..> vrrpMacvlan : per VRRP family
 ```
 
 | Type | Role |
@@ -57,8 +46,6 @@ classDiagram
 | `schema.NetworkDeviceConfig` | The structured behavior of a network node; `Bridges` decides switch or router, `RunsFRR` whether FRR starts. |
 | `schema.RoutingConfig` | The FRR protocols and VRRP instances, rendered into `frr.conf`. |
 | `schema.ProxyConfig` | A proxy's upstream and ports; the upstream address arrives separately, already resolved by the deployer. |
-| `ipFamily` | One address family's keyword in each tool the renderers drive (FRR, iproute2, iptables); `ipFamilies` lists IPv4 then IPv6. |
-| `vrrpMacvlan` | The macvlan carrying one family of a VRRP instance, with the virtual MAC of RFC 5798 (`00:00:5e:00:01:<vrid>` for IPv4, `00:00:5e:00:02:<vrid>` for IPv6). |
 
 ## Data flows
 
@@ -77,7 +64,7 @@ flowchart TD
     VR --> F{"RunsFRR()?"}
     F -- yes --> FR["enable daemons, write frr.conf, start FRR"]
     F -- no --> FW
-    FR --> FW["FORWARD chain, iptables and ip6tables"]
+    FR --> FW["FORWARD chain, iptables"]
     FW --> RL[rate-limit loop]
     RL --> VPN["wg0.conf and wg-quick up"]
     VPN --> C[custom lines]
@@ -105,7 +92,7 @@ The deployer wires a node's links after its container starts, so the bridge port
 
 ### FRR
 
-`frrBlock` fails the script when the image has no FRR, enables in `/etc/frr/daemons` the daemons the configured protocols need (zebra and staticd always run), writes `frr.conf`, starts FRR and follows its log onto the script's output. `frr.conf` holds the static routes for `staticd`, then the shared filters and one section per protocol. Every `redistribute connected` goes through the route map `HERACLES-CONNECTED`, which keeps Docker's management subnet on `eth0` out of the routing domain. BGP neighbors are activated only in their own address family, with exact-match prefix lists. When a static route is a default route, Docker's default via `eth0` is removed first in that family, because the kernel route would otherwise outrank the one from `staticd`.
+`frrBlock` fails the script when the image has no FRR, enables in `/etc/frr/daemons` the daemons the configured protocols need (zebra and staticd always run), writes `frr.conf`, starts FRR and follows its log onto the script's output. `frr.conf` holds the static routes for `staticd`, then the shared filters and one section per protocol. Every `redistribute connected` goes through the route map `HERACLES-CONNECTED`, which keeps Docker's management subnet on `eth0` out of the routing domain. BGP neighbors are filtered by exact-match prefix lists. A VRRP instance answers on a macvlan with the virtual MAC of RFC 5798 (`00:00:5e:00:01:<vrid>`). When a static route is a default route, Docker's default via `eth0` is removed first, because the kernel route would otherwise outrank the one from `staticd`.
 
 ### Deploy and preview
 
@@ -126,14 +113,14 @@ A proxy script runs one `socat` listener per port, each dialing the upstream add
 
 - **Callers:** `domain/deployment` (`stageNetworkScript`, `stageProxyScript`, `stageDNSScript`).
 - **Configuration:** none. The package reads no `config.toml` key.
-- **Host resources:** none. The scripts it renders act inside the node's container: interfaces and `br0`, `tc` filters, `iptables` and `ip6tables` chains, `/etc/frr`, `/etc/wireguard`. IP forwarding is not set by the script, since `/proc/sys` is read-only in the container: `domain/deployment` sets it through the container's sysctls.
+- **Host resources:** none. The scripts it renders act inside the node's container: interfaces and `br0`, `tc` filters, `iptables` chains, `/etc/frr`, `/etc/wireguard`. IP forwarding is not set by the script, since `/proc/sys` is read-only in the container: `domain/deployment` sets it through the container's sysctls.
 
 ## Invariants and errors
 
 - Every function is total and deterministic: the same input renders the same text, and map inputs are rendered in sorted order.
 - An authored value that reaches a shell command line is single-quoted; values written into `frr.conf` and `wg0.conf` rely on `domain/scenario` validation to be single tokens without line breaks.
 - DNAT rewrites only traffic addressed to the node itself (`-m addrtype --dst-type LOCAL`), and each forward's hairpin masquerade matches only its own destination.
-- The FORWARD chain is default-drop in both families as soon as `Firewall`, `ForwardAllow` or `LogDrops` is set; an allow rule renders only in the family of its addresses, in both when it names none.
+- The FORWARD chain is default-drop as soon as `Firewall`, `ForwardAllow` or `LogDrops` is set.
 - Mirrors take the lowest `tc` priorities and end in `continue`, so a rate limit on the same port still sees the packet. A policer's burst is one second of traffic in bytes, at least one Ethernet frame (1514 bytes).
 - A node with both NAT and a VPN is masqueraded once, by the NAT rule: `wg0.conf` has no `PostUp` or `PostDown`.
 - Nothing returns an error. A script that cannot apply (an image without FRR, a step the kernel refuses) fails or retries inside the container, where its output reaches the node's log.

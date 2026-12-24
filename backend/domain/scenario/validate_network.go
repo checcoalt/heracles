@@ -3,7 +3,6 @@ package scenario
 import (
 	"errors"
 	"fmt"
-	"net"
 	"regexp"
 	"slices"
 	"strings"
@@ -133,8 +132,8 @@ func validateVlans(raw []rawVlanRule) ([]schema.VlanRule, error) {
 				return nil, fmt.Errorf("network_device vlan %q: vlan id %d has more than one address", v.Iface, a.VlanID)
 			}
 			seen[a.VlanID] = true
-			if _, _, err := net.ParseCIDR(a.Address); err != nil {
-				return nil, fmt.Errorf("network_device vlan %q: address %q for vlan %d: %w", v.Iface, a.Address, a.VlanID, err)
+			if _, err := parseIPv4Prefix(a.Address); err != nil {
+				return nil, fmt.Errorf("network_device vlan %q: address for vlan %d: %w", v.Iface, a.VlanID, err)
 			}
 		}
 	}
@@ -171,31 +170,18 @@ func validateMirrors(raw []rawMirrorRule) ([]schema.MirrorRule, error) {
 	return nilIfEmpty(raw), nil
 }
 
-// validateRoutes checks each static route: a network-address destination
-// and a bare gateway of the same family.
+// validateRoutes checks each static route: an IPv4 network and the gateway to
+// it.
 func validateRoutes(raw []rawRouteRule) ([]schema.RouteRule, error) {
 	for _, r := range raw {
 		if r.Destination == "" || r.Via == "" {
 			return nil, errors.New("network_device route: destination and via must both be set")
 		}
-		ip, ipNet, err := net.ParseCIDR(r.Destination)
-		if err != nil {
-			return nil, fmt.Errorf("network_device route: destination %q: %w", r.Destination, err)
+		if err := checkIPv4Network(r.Destination); err != nil {
+			return nil, fmt.Errorf("network_device route: destination: %w", err)
 		}
-		if !ip.Equal(ipNet.IP) {
-			return nil, fmt.Errorf("network_device route: destination %q has host bits set; want the network address %s", r.Destination, ipNet)
-		}
-		// The destination lands verbatim in frr.conf and iptables: one spelling only.
-		if ipNet.String() != r.Destination {
-			return nil, fmt.Errorf("network_device route: destination %q is not in canonical form; write %s", r.Destination, ipNet)
-		}
-		// via lands verbatim in frr.conf: a bare address of the destination's family
-		gw := net.ParseIP(r.Via)
-		if gw == nil {
-			return nil, fmt.Errorf("network_device route: via %q: want a bare IP address", r.Via)
-		}
-		if (gw.To4() == nil) != (ip.To4() == nil) {
-			return nil, fmt.Errorf("network_device route: via %q and destination %q are of different IP families", r.Via, r.Destination)
+		if err := checkIPv4(r.Via); err != nil {
+			return nil, fmt.Errorf("network_device route: via: %w", err)
 		}
 	}
 	return nilIfEmpty(raw), nil
@@ -208,16 +194,15 @@ func validateDnat(raw []rawDnatRule) ([]schema.DnatRule, error) {
 		if !validPort(d.Port) || !validPort(d.DestPort) {
 			return nil, fmt.Errorf("network_device dnat: port %d/%d must be in [1, 65535]", d.Port, d.DestPort)
 		}
-		// DNAT renders under iptables only: NAT66 has no place in an OT scenario
-		if net.ParseIP(d.DestIP) == nil || strings.Contains(d.DestIP, ":") {
-			return nil, fmt.Errorf("network_device dnat: dest_ip %q must be a bare IPv4 address", d.DestIP)
+		if err := checkIPv4(d.DestIP); err != nil {
+			return nil, fmt.Errorf("network_device dnat: dest_ip: %w", err)
 		}
 	}
 	return nilIfEmpty(raw), nil
 }
 
 // validateForwardAllow checks each FORWARD allow rule: two interfaces and
-// well-formed optional narrowing fields, its addresses of one family.
+// well-formed optional narrowing fields.
 func validateForwardAllow(raw []rawForwardAllowRule) ([]schema.ForwardAllowRule, error) {
 	for _, f := range raw {
 		if f.InIface == "" || f.OutIface == "" {
@@ -241,15 +226,11 @@ func validateForwardAllow(raw []rawForwardAllowRule) ([]schema.ForwardAllowRule,
 			}
 		}
 		// Addresses and MAC in the forms iptables accepts
-		if f.SrcIP != "" && !isValidIPOrCIDR(f.SrcIP) {
-			return nil, fmt.Errorf("network_device forward_allow: src_ip %q must be an IP address or CIDR", f.SrcIP)
+		if f.SrcIP != "" && !isIPv4OrPrefix(f.SrcIP) {
+			return nil, fmt.Errorf("network_device forward_allow: src_ip %q must be an IPv4 address or prefix", f.SrcIP)
 		}
-		if f.DstIP != "" && !isValidIPOrCIDR(f.DstIP) {
-			return nil, fmt.Errorf("network_device forward_allow: dst_ip %q must be an IP address or CIDR", f.DstIP)
-		}
-		// The rule renders under iptables or ip6tables, so both addresses share one family
-		if f.SrcIP != "" && f.DstIP != "" && strings.Contains(f.SrcIP, ":") != strings.Contains(f.DstIP, ":") {
-			return nil, fmt.Errorf("network_device forward_allow: src_ip %q and dst_ip %q are of different IP families", f.SrcIP, f.DstIP)
+		if f.DstIP != "" && !isIPv4OrPrefix(f.DstIP) {
+			return nil, fmt.Errorf("network_device forward_allow: dst_ip %q must be an IPv4 address or prefix", f.DstIP)
 		}
 		if f.SrcMAC != "" && !mac48Pattern.MatchString(f.SrcMAC) {
 			return nil, fmt.Errorf("network_device forward_allow: src_mac %q must be a MAC address (e.g. \"aa:bb:cc:dd:ee:ff\")", f.SrcMAC)
@@ -286,8 +267,11 @@ func validateVPN(rv *schema.VpnConfig) (*schema.VpnConfig, error) {
 	if rv.Address == "" || rv.PrivateKey == "" {
 		return nil, errors.New("network_device vpn: address and private_key must both be set")
 	}
-	if err := validateWireguardLines("network_device vpn", rv.Address, rv.PrivateKey); err != nil {
+	if err := validateWireguardLines("network_device vpn", rv.PrivateKey); err != nil {
 		return nil, err
+	}
+	if _, err := parseIPv4Prefix(rv.Address); err != nil {
+		return nil, fmt.Errorf("network_device vpn: address: %w", err)
 	}
 	for _, p := range rv.Peers {
 		if p.PublicKey == "" || p.AllowedIPs == "" {
@@ -296,8 +280,16 @@ func validateVPN(rv *schema.VpnConfig) (*schema.VpnConfig, error) {
 		if p.PersistentKeepalive < 0 || p.PersistentKeepalive > 65535 {
 			return nil, fmt.Errorf("network_device vpn peer: persistent_keepalive %d must be in [0, 65535]", p.PersistentKeepalive)
 		}
-		if err := validateWireguardLines("network_device vpn peer", p.PublicKey, p.AllowedIPs, p.Endpoint); err != nil {
+		if err := validateWireguardLines("network_device vpn peer", p.PublicKey); err != nil {
 			return nil, err
+		}
+		for _, allowed := range strings.Split(p.AllowedIPs, ",") {
+			if !isIPv4OrPrefix(strings.TrimSpace(allowed)) {
+				return nil, fmt.Errorf("network_device vpn peer: allowed_ips %q must be IPv4 addresses or prefixes, separated by commas", p.AllowedIPs)
+			}
+		}
+		if p.Endpoint != "" && !isHostPort(p.Endpoint) {
+			return nil, fmt.Errorf("network_device vpn peer: endpoint %q must be a hostname or an IPv4 address, a colon and a port", p.Endpoint)
 		}
 	}
 	out := *rv
@@ -305,19 +297,23 @@ func validateVPN(rv *schema.VpnConfig) (*schema.VpnConfig, error) {
 	return &out, nil
 }
 
+// isHostPort reports whether s is a hostname or an IPv4 address, a colon and a
+// port.
+func isHostPort(s string) bool {
+	host, port, ok := strings.Cut(s, ":")
+	return ok && validateUpstream(host) == nil && validatePortText("port", s, port) == nil
+}
+
 // validPort reports whether p is a TCP/UDP port number.
 func validPort(p int) bool {
 	return p >= 1 && p <= 65535
 }
 
-// isValidIPOrCIDR reports whether s is a bare IP address or a CIDR block --
-// the two forms iptables' -s/-d flags themselves accept.
-func isValidIPOrCIDR(s string) bool {
-	if net.ParseIP(s) != nil {
-		return true
-	}
-	_, _, err := net.ParseCIDR(s)
-	return err == nil
+// isIPv4OrPrefix reports whether s is an IPv4 address or prefix, the two forms
+// iptables' -s and -d take.
+func isIPv4OrPrefix(s string) bool {
+	_, err := parseIPv4Prefix(s)
+	return err == nil || checkIPv4(s) == nil
 }
 
 // validate checks a link's two endpoints (distinct nodes, both wired or both

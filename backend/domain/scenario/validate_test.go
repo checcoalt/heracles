@@ -169,14 +169,14 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 		"route destination has host bits set": {
 			Routes: []rawRouteRule{{Destination: "10.30.0.1/24", Via: "10.0.1.1"}},
 		},
-		"route default destination not canonical": {
-			Routes: []rawRouteRule{{Destination: "0::/0", Via: "fd00::1"}},
+		"route ipv6": {
+			Routes: []rawRouteRule{{Destination: "fd00::/64", Via: "fd00::1"}},
 		},
 		"route destination with zero-padded length": {
-			Routes: []rawRouteRule{{Destination: "fd00::/064", Via: "fd00::1"}},
+			Routes: []rawRouteRule{{Destination: "10.30.0.0/024", Via: "10.0.1.1"}},
 		},
-		"route destination in upper case": {
-			Routes: []rawRouteRule{{Destination: "FD00::/64", Via: "fd00::1"}},
+		"vlan address ipv6": {
+			Router: true, Vlans: []rawVlanRule{{Iface: "eth1", Mode: "trunk", VlanIDs: []int{10}, Addresses: []schema.VlanAddress{{VlanID: 10, Address: "fd00::1/64"}}}},
 		},
 		"route destination not a valid cidr": {
 			Routes: []rawRouteRule{{Destination: "not-a-cidr", Via: "10.0.1.1"}},
@@ -226,8 +226,8 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 		"forward_allow dst_ip not an ip or cidr": {
 			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstIP: "not-an-ip"}},
 		},
-		"forward_allow src_ip and dst_ip of different families": {
-			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", SrcIP: "10.0.1.0/24", DstIP: "fd00:2::5"}},
+		"forward_allow dst_ip ipv6": {
+			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", DstIP: "fd00:2::5"}},
 		},
 		"forward_allow src_mac malformed": {
 			Router: true, ForwardAllow: []rawForwardAllowRule{{InIface: "eth1", OutIface: "eth0", SrcMAC: "not-a-mac"}},
@@ -251,6 +251,30 @@ func TestRawNetworkDeviceValidateRejects(t *testing.T) {
 			VPN: &rawVpnConfig{
 				ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k",
 				Peers: []rawWireguardPeer{{PublicKey: "p", AllowedIPs: "10.0.0.0/24", Endpoint: "1.2.3.4:51820\nEOF"}},
+			},
+		},
+		"vpn address ipv6": {
+			VPN: &rawVpnConfig{ListenPort: 51820, Address: "fd00::1/64", PrivateKey: "k"},
+		},
+		"vpn peer allowed_ips ipv6": {
+			VPN: &rawVpnConfig{
+				ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k",
+				Peers: []rawWireguardPeer{{PublicKey: "p", AllowedIPs: "10.0.0.0/24, fd00::/64"}},
+			},
+		},
+		"vpn peer endpoint not an address": {
+			VPN: &rawVpnConfig{
+				ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k",
+				Peers: []rawWireguardPeer{{PublicKey: "p", AllowedIPs: "10.0.0.0/24", Endpoint: "10.0.0.300:51820"}},
+			},
+		},
+		"vpn two addresses": {
+			VPN: &rawVpnConfig{ListenPort: 51820, Address: "10.9.0.1/24, 10.8.0.1/24", PrivateKey: "k"},
+		},
+		"vpn peer endpoint ipv6": {
+			VPN: &rawVpnConfig{
+				ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k",
+				Peers: []rawWireguardPeer{{PublicKey: "p", AllowedIPs: "10.0.0.0/24", Endpoint: "[fd00::2]:51820"}},
 			},
 		},
 		"vpn peer missing allowed_ips": {
@@ -329,8 +353,8 @@ func TestRawNetworkDeviceValidateRoutesAccepts(t *testing.T) {
 	}
 }
 
-// TestValidateRouteVia checks a route's via is a bare address of the
-// destination's own family: it is written verbatim into the node's frr.conf,
+// TestValidateRouteVia checks a route's via is a bare IPv4 address: it is
+// written verbatim into the node's frr.conf,
 // so anything else -- a name, a CIDR, a line break -- must stop at validation.
 func TestValidateRouteVia(t *testing.T) {
 	cases := []struct {
@@ -338,12 +362,11 @@ func TestValidateRouteVia(t *testing.T) {
 		ok              bool
 	}{
 		{"ipv4", "10.30.0.0/24", "10.0.1.1", true},
-		{"ipv6", "fd00:2::/64", "fd00:1::1", true},
 		{"hostname", "10.30.0.0/24", "gateway", false},
 		{"cidr", "10.30.0.0/24", "10.0.1.1/24", false},
 		{"line break", "10.30.0.0/24", "10.0.1.1\nEOF", false},
-		{"ipv6 gateway for ipv4 destination", "10.30.0.0/24", "fd00:1::1", false},
-		{"ipv4 gateway for ipv6 destination", "fd00:2::/64", "10.0.1.1", false},
+		{"ipv6 gateway", "10.30.0.0/24", "fd00:1::1", false},
+		{"ipv4 gateway in ipv6 form", "10.30.0.0/24", "::ffff:10.0.1.1", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -384,29 +407,6 @@ func TestRawNetworkDeviceValidateForwardAllowAccepts(t *testing.T) {
 	}
 	if len(got.ForwardAllow) != 1 || got.ForwardAllow[0] != want {
 		t.Fatalf("validate().ForwardAllow = %+v, want [%+v]", got.ForwardAllow, want)
-	}
-}
-
-// TestRawNetworkDeviceValidateForwardAllowIPv6 checks a forward_allow rule
-// with IPv6 addresses, whether one or both are set, is accepted unchanged.
-func TestRawNetworkDeviceValidateForwardAllowIPv6(t *testing.T) {
-	for _, rule := range []rawForwardAllowRule{
-		{InIface: "eth1", OutIface: "eth0", Protocol: "icmp", SrcIP: "fd00:1::/64"},
-		{InIface: "eth1", OutIface: "eth0", Protocol: "tcp", DstIP: "fd00:2::5", DstPort: 502},
-		{InIface: "eth1", OutIface: "eth0", SrcIP: "fd00:1::/64", DstIP: "fd00:2::5"},
-	} {
-		rd := &rawNetworkDevice{Router: true, ForwardAllow: []rawForwardAllowRule{rule}}
-		got, err := rd.validate()
-		if err != nil {
-			t.Fatalf("validate(%+v): %v", rule, err)
-		}
-		want := schema.ForwardAllowRule{
-			InIface: rule.InIface, OutIface: rule.OutIface, Protocol: schema.ForwardProtocol(rule.Protocol),
-			SrcIP: rule.SrcIP, DstIP: rule.DstIP, DstPort: rule.DstPort,
-		}
-		if len(got.ForwardAllow) != 1 || got.ForwardAllow[0] != want {
-			t.Fatalf("validate().ForwardAllow = %+v, want [%+v]", got.ForwardAllow, want)
-		}
 	}
 }
 
@@ -457,6 +457,7 @@ func TestRawProxyValidate(t *testing.T) {
 		"no upstream":     {Ports: []int{443}},
 		"ipv6":            {Upstream: "2606:4700::1111", Ports: []int{443}},
 		"cidr":            {Upstream: "10.0.0.0/8", Ports: []int{443}},
+		"bad address":     {Upstream: "10.0.0.300", Ports: []int{443}},
 		"with port":       {Upstream: "github.com:443", Ports: []int{443}},
 		"bad label":       {Upstream: "-github.com", Ports: []int{443}},
 		"too long":        {Upstream: strings.Repeat("a.", 127) + "com", Ports: []int{443}},
@@ -594,5 +595,20 @@ func TestValidateBindRefusesEscapingHostPath(t *testing.T) {
 	}
 	if err := validateBind("../../etc/shadow:/etc/shadow"); err == nil {
 		t.Fatal("escaping relative bind accepted")
+	}
+}
+
+// TestVPNAccepts checks the forms wg-quick takes that a scenario may author:
+// several allowed networks and bare addresses, a name or an address as
+// endpoint.
+func TestVPNAccepts(t *testing.T) {
+	for _, p := range []rawWireguardPeer{
+		{PublicKey: "p", AllowedIPs: "0.0.0.0/0"},
+		{PublicKey: "p", AllowedIPs: "10.9.0.2, 10.1.0.0/24,10.2.0.0/24", Endpoint: "10.0.0.2:51820"},
+		{PublicKey: "p", AllowedIPs: "10.9.0.2/32", Endpoint: "vpn.example.org:51820"},
+	} {
+		if _, err := validateVPN(&rawVpnConfig{ListenPort: 51820, Address: "10.9.0.1/24", PrivateKey: "k", Peers: []rawWireguardPeer{p}}); err != nil {
+			t.Errorf("%+v: %v", p, err)
+		}
 	}
 }

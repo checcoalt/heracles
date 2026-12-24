@@ -9,10 +9,8 @@ type RoutingConfig struct {
 	// lets FRR pick one.
 	RouterID string
 	OSPF     *OSPFConfig
-	OSPF6    *OSPF6Config
 	BGP      *BGPConfig
 	RIP      *RIPConfig
-	RIPng    *RIPngConfig
 	ISIS     *ISISConfig
 	VRRP     []VRRPInstance
 }
@@ -30,7 +28,7 @@ type VRRPInstance struct {
 	// Preempt lets this router take the master role back from a
 	// lower-priority one.
 	Preempt bool
-	// Version is the VRRP version, 2 (IPv4 only) or 3; zero means
+	// Version is the VRRP version, 2 or 3; zero means
 	// VRRPDefaultVersion.
 	Version int
 }
@@ -47,45 +45,20 @@ const (
 	RouteSourceConnected RouteSource = "connected"
 	RouteSourceStatic    RouteSource = "static"
 	RouteSourceOSPF      RouteSource = "ospf"
-	RouteSourceOSPF6     RouteSource = "ospf6"
 	RouteSourceBGP       RouteSource = "bgp"
 	RouteSourceRIP       RouteSource = "rip"
-	RouteSourceRIPng     RouteSource = "ripng"
 	RouteSourceISIS      RouteSource = "isis"
 )
 
 // allRouteSources lists every RouteSource value.
-var allRouteSources = []RouteSource{RouteSourceConnected, RouteSourceStatic, RouteSourceOSPF, RouteSourceOSPF6, RouteSourceBGP, RouteSourceRIP, RouteSourceRIPng, RouteSourceISIS}
+var allRouteSources = []RouteSource{RouteSourceConnected, RouteSourceStatic, RouteSourceOSPF, RouteSourceBGP, RouteSourceRIP, RouteSourceISIS}
 
 // Valid reports whether s is one of the known route sources.
 func (s RouteSource) Valid() bool {
 	return slices.Contains(allRouteSources, s)
 }
 
-// Families reports which address families s carries: OSPFv2 and RIP are
-// IPv4-only, OSPFv3 and RIPng IPv6-only, everything else both.
-func (s RouteSource) Families() (v4, v6 bool) {
-	switch s {
-	case RouteSourceOSPF, RouteSourceRIP:
-		return true, false
-	case RouteSourceOSPF6, RouteSourceRIPng:
-		return false, true
-	default:
-		return true, true
-	}
-}
-
-// Carries reports whether s carries the IPv6 family when v6 is true, the
-// IPv4 family otherwise.
-func (s RouteSource) Carries(v6 bool) bool {
-	v4, carries6 := s.Families()
-	if v6 {
-		return carries6
-	}
-	return v4
-}
-
-// InterfaceNetworkType is how a link-state protocol (OSPF, OSPFv3, IS-IS)
+// InterfaceNetworkType is how a link-state protocol (OSPF, IS-IS)
 // treats one interface's segment.
 type InterfaceNetworkType string
 
@@ -103,7 +76,7 @@ func (t InterfaceNetworkType) Valid() bool {
 	return slices.Contains(allInterfaceNetworkTypes, t)
 }
 
-// OSPFConfig is OSPFv2 on a node: the interfaces it runs on, an optional MD5
+// OSPFConfig is OSPF on a node: the interfaces it runs on, an optional MD5
 // key shared by all of them, and the routes it redistributes.
 type OSPFConfig struct {
 	Interfaces   []OSPFInterface
@@ -111,7 +84,7 @@ type OSPFConfig struct {
 	Redistribute []RouteSource
 }
 
-// OSPFInterface enables OSPF (v2 or v3) on one interface.
+// OSPFInterface enables OSPF on one interface.
 type OSPFInterface struct {
 	Iface string
 	// Area is the OSPF area, as an integer or in dotted-quad form.
@@ -124,45 +97,11 @@ type OSPFInterface struct {
 	Network InterfaceNetworkType
 }
 
-// OSPFAuth is OSPFv2's MD5 message-digest key, applied to every OSPF interface
+// OSPFAuth is OSPF's MD5 message-digest key, applied to every OSPF interface
 // of the node.
 type OSPFAuth struct {
 	KeyID int
 	Key   string `secret:"value"`
-}
-
-// OSPF6Config is OSPFv3 (IPv6) on a node, with the same model as OSPFConfig.
-type OSPF6Config struct {
-	Interfaces   []OSPFInterface
-	Auth         *OSPF6Auth
-	Redistribute []RouteSource
-}
-
-// OSPF6Algorithm is the HMAC variant of an OSPFv3 authentication trailer.
-type OSPF6Algorithm string
-
-// The OSPFv3 authentication algorithms.
-const (
-	OSPF6HMACSHA1   OSPF6Algorithm = "hmac-sha-1"
-	OSPF6HMACSHA256 OSPF6Algorithm = "hmac-sha-256"
-	OSPF6HMACSHA384 OSPF6Algorithm = "hmac-sha-384"
-	OSPF6HMACSHA512 OSPF6Algorithm = "hmac-sha-512"
-)
-
-// allOSPF6Algorithms lists every OSPF6Algorithm value.
-var allOSPF6Algorithms = []OSPF6Algorithm{OSPF6HMACSHA1, OSPF6HMACSHA256, OSPF6HMACSHA384, OSPF6HMACSHA512}
-
-// Valid reports whether a is one of the known algorithms.
-func (a OSPF6Algorithm) Valid() bool {
-	return slices.Contains(allOSPF6Algorithms, a)
-}
-
-// OSPF6Auth is OSPFv3's authentication trailer (RFC 7166), applied to every
-// OSPFv3 interface of the node.
-type OSPF6Auth struct {
-	KeyID     int
-	Algorithm OSPF6Algorithm
-	Key       string `secret:"value"`
 }
 
 // PasswordAuthMode is how RIP or IS-IS carries its password.
@@ -203,17 +142,6 @@ type RIPInterface struct {
 	Passive bool   `yaml:"passive,omitempty"`
 }
 
-// RIPngConfig is RIPng (IPv6) on a node; RIPng has no authentication.
-type RIPngConfig struct {
-	Interfaces   []RIPngInterface
-	Redistribute []RouteSource
-}
-
-// RIPngInterface enables RIPng on one interface.
-type RIPngInterface struct {
-	Iface string `yaml:"iface,omitempty"`
-}
-
 // ISISLevel is the IS-IS routing level a node takes part in.
 type ISISLevel string
 
@@ -232,7 +160,7 @@ func (l ISISLevel) Valid() bool {
 	return slices.Contains(allISISLevels, l)
 }
 
-// ISISConfig is IS-IS on a node, routing both IPv4 and IPv6 on its interfaces.
+// ISISConfig is IS-IS on a node.
 type ISISConfig struct {
 	// NET is the node's network entity title (area plus system id).
 	NET   string
@@ -264,7 +192,7 @@ type BGPConfig struct {
 	Redistribute []RouteSource
 }
 
-// BGPNeighbor is one BGP session, active only in its own address's family.
+// BGPNeighbor is one BGP session.
 type BGPNeighbor struct {
 	Address   string
 	RemoteASN uint32

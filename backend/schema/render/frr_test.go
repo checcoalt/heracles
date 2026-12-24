@@ -3,7 +3,6 @@ package render
 import (
 	"os"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -17,28 +16,13 @@ func TestFRRDaemons(t *testing.T) {
 		t.Fatalf("frrDaemons(nil) = %v, want nil", got)
 	}
 	r := &schema.RoutingConfig{
-		OSPF: &schema.OSPFConfig{}, OSPF6: &schema.OSPF6Config{}, BGP: &schema.BGPConfig{},
-		RIP: &schema.RIPConfig{}, RIPng: &schema.RIPngConfig{}, ISIS: &schema.ISISConfig{},
+		OSPF: &schema.OSPFConfig{}, BGP: &schema.BGPConfig{},
+		RIP: &schema.RIPConfig{}, ISIS: &schema.ISISConfig{},
 		VRRP: []schema.VRRPInstance{{Iface: "eth1", VRID: 1}},
 	}
-	want := []string{"ospfd", "ospf6d", "bgpd", "ripd", "ripngd", "isisd", "vrrpd"}
+	want := []string{"ospfd", "bgpd", "ripd", "isisd", "vrrpd"}
 	if got := frrDaemons(r); !reflect.DeepEqual(got, want) {
 		t.Fatalf("frrDaemons() = %v, want %v", got, want)
-	}
-}
-
-// TestStaticRouteLine checks each family gets its own FRR command, whatever
-// spelling the prefix length uses.
-func TestStaticRouteLine(t *testing.T) {
-	cases := []struct{ dst, via, want string }{
-		{"10.0.0.0/24", "10.0.1.1", "ip route 10.0.0.0/24 10.0.1.1"},
-		{"fd00::/64", "fd00:1::1", "ipv6 route fd00::/64 fd00:1::1"},
-		{"fd00::/064", "fd00:1::1", "ipv6 route fd00::/064 fd00:1::1"},
-	}
-	for _, tc := range cases {
-		if got := staticRouteLine(schema.RouteRule{Destination: tc.dst, Via: tc.via}); got != tc.want {
-			t.Errorf("staticRouteLine(%s) = %q, want %q", tc.dst, got, tc.want)
-		}
 	}
 }
 
@@ -55,10 +39,8 @@ func TestRedistributesConnected(t *testing.T) {
 		{"no protocol", &schema.RoutingConfig{}, false},
 		{"static only", &schema.RoutingConfig{RIP: &schema.RIPConfig{Redistribute: static}, BGP: &schema.BGPConfig{Redistribute: static}}, false},
 		{"ospf", &schema.RoutingConfig{OSPF: &schema.OSPFConfig{Redistribute: connected}}, true},
-		{"ospf6", &schema.RoutingConfig{OSPF6: &schema.OSPF6Config{Redistribute: connected}}, true},
 		{"bgp", &schema.RoutingConfig{BGP: &schema.BGPConfig{Redistribute: connected}}, true},
 		{"rip", &schema.RoutingConfig{RIP: &schema.RIPConfig{Redistribute: connected}}, true},
-		{"ripng", &schema.RoutingConfig{RIPng: &schema.RIPngConfig{Redistribute: connected}}, true},
 		{"isis", &schema.RoutingConfig{ISIS: &schema.ISISConfig{Redistribute: connected}}, true},
 	}
 	for _, tc := range cases {
@@ -122,53 +104,6 @@ func TestVRRPConfDefaults(t *testing.T) {
 	}
 }
 
-// TestVRRPMacvlans checks one macvlan per family with addresses, IPv4
-// first, with the RFC 5798 virtual MACs.
-func TestVRRPMacvlans(t *testing.T) {
-	v4 := vrrpMacvlan{parent: "eth1", name: "vrrp4-16", mac: "00:00:5e:00:01:10", addrs: []string{"10.0.0.254/24", "10.0.1.254/24"}}
-	v6 := vrrpMacvlan{parent: "eth1", name: "vrrp6-16", mac: "00:00:5e:00:02:10", addrs: []string{"fd00::1/64"}}
-	cases := []struct {
-		name string
-		vips []string
-		want []vrrpMacvlan
-	}{
-		{"no address", nil, nil},
-		{"ipv6 only", []string{"fd00::1/64"}, []vrrpMacvlan{v6}},
-		{"dual stack", []string{"fd00::1/64", "10.0.0.254/24", "10.0.1.254/24"}, []vrrpMacvlan{v4, v6}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := vrrpMacvlans(schema.VRRPInstance{Iface: "eth1", VRID: 16, VirtualIPs: tc.vips})
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("vrrpMacvlans() = %+v, want %+v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestBGPAddressFamily checks a family with no neighbor or network renders
-// nothing, and a redistributed source enters only the families it carries.
-func TestBGPAddressFamily(t *testing.T) {
-	b := &schema.BGPConfig{
-		ASN:          65001,
-		Neighbors:    []schema.BGPNeighbor{{Address: "10.0.0.2", RemoteASN: 65002, MaxPrefix: 10}},
-		Redistribute: []schema.RouteSource{schema.RouteSourceOSPF6, schema.RouteSourceOSPF},
-	}
-	if got := bgpAddressFamily(b, ipFamilies[1]); got != nil {
-		t.Fatalf("ipv6 family = %q, want nil", got)
-	}
-	want := []string{
-		" address-family ipv4 unicast",
-		"  neighbor 10.0.0.2 activate",
-		"  neighbor 10.0.0.2 maximum-prefix 10",
-		"  redistribute ospf",
-		" exit-address-family",
-	}
-	if got := bgpAddressFamily(b, ipFamilies[0]); !reflect.DeepEqual(got, want) {
-		t.Fatalf("ipv4 family = %q, want %q", got, want)
-	}
-}
-
 // TestFRRConfFull checks a router authoring every protocol renders the
 // golden frr.conf in testdata.
 func TestFRRConfFull(t *testing.T) {
@@ -201,40 +136,15 @@ func TestFRRBlock(t *testing.T) {
 	}
 }
 
-// TestManagementDefaultRemoval checks the eth0 default is dropped only in
-// the families an authored default route covers, in any spelling, and before
-// FRR starts.
-func TestManagementDefaultRemoval(t *testing.T) {
-	const (
-		v4 = "ip route del default dev eth0 2>/dev/null || true"
-		v6 = "ip -6 route del default dev eth0 2>/dev/null || true"
-	)
-	cases := []struct {
-		name string
-		dsts []string
-		want []string
-	}{
-		{"no route", nil, nil},
-		{"no default route", []string{"10.1.0.0/16", "fd00::/64"}, nil},
-		{"ipv4 default", []string{"0.0.0.0/0"}, []string{v4}},
-		{"ipv6 default", []string{"::/0"}, []string{v6}},
-		{"both, ipv4 first", []string{"::/0", "0.0.0.0/0"}, []string{v4, v6}},
-		{"ipv6 default spelled out", []string{"0::/0"}, []string{v6}},
-		{"zero-padded lengths", []string{"0.0.0.0/00", "::/00"}, []string{v4, v6}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var routes []schema.RouteRule
-			for _, d := range tc.dsts {
-				routes = append(routes, schema.RouteRule{Destination: d, Via: "10.0.0.1"})
-			}
-			if got := managementDefaultRemoval(routes); !slices.Equal(got, tc.want) {
-				t.Fatalf("managementDefaultRemoval(%v) = %q, want %q", tc.dsts, got, tc.want)
-			}
-		})
-	}
-	block := strings.Join(frrBlock(&schema.NetworkDeviceConfig{Routes: []schema.RouteRule{{Destination: "0.0.0.0/0", Via: "10.0.0.1"}}}), "\n")
-	if del, start := strings.Index(block, v4), strings.Index(block, "frrinit.sh start"); del < 0 || del > start {
-		t.Fatalf("frrBlock() must drop the eth0 default before FRR starts\n%s", block)
+// TestManagementDefaultGivesWay checks Docker's default route via eth0 is
+// dropped, before FRR starts, only when the node authors one of its own.
+func TestManagementDefaultGivesWay(t *testing.T) {
+	const removal = "ip route del default dev eth0 2>/dev/null || true"
+	for dst, want := range map[string]bool{"0.0.0.0/0": true, "10.1.0.0/16": false} {
+		block := strings.Join(frrBlock(&schema.NetworkDeviceConfig{Routes: []schema.RouteRule{{Destination: dst, Via: "10.0.0.1"}}}), "\n")
+		at, start := strings.Index(block, removal), strings.Index(block, "frrinit.sh start")
+		if (at >= 0) != want || at > start {
+			t.Errorf("route to %s: removal at %d, start at %d, want it %v\n%s", dst, at, start, want, block)
+		}
 	}
 }

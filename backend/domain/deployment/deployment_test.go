@@ -616,8 +616,8 @@ func TestSpecForNetworkNode(t *testing.T) {
 	if spec.Sysctls["net.ipv4.ip_forward"] != "1" {
 		t.Fatalf("sysctls = %v, want net.ipv4.ip_forward=1", spec.Sysctls)
 	}
-	if spec.Sysctls["net.ipv6.conf.all.forwarding"] != "1" {
-		t.Fatalf("sysctls = %v, want net.ipv6.conf.all.forwarding=1", spec.Sysctls)
+	if spec.Sysctls["net.ipv6.conf.all.disable_ipv6"] != "1" || spec.Sysctls["net.ipv6.conf.default.disable_ipv6"] != "1" {
+		t.Fatalf("sysctls = %v, want IPv6 off", spec.Sysctls)
 	}
 	// A VRRP virtual address resolves to the virtual MAC only with these,
 	// whatever the host's own defaults are (a namespace inherits them): a

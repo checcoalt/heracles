@@ -180,7 +180,7 @@ func TestNetworkNodeMirrorsEachDirection(t *testing.T) {
 	}
 	got1, got2 := txCopies("d1")-before1, txCopies("d2")-before2
 
-	// The margin absorbs the few IPv6 control frames a fresh link sends.
+	// The margin absorbs the few control frames a fresh link sends.
 	if got1 < 2*n || got1 > 2*n+n/4 {
 		t.Errorf("both-direction mirror copied %d packets, want about %d (%d received + %d sent)", got1, 2*n, n, n)
 	}

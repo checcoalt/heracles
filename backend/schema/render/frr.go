@@ -34,7 +34,11 @@ func frrBlock(c *schema.NetworkDeviceConfig) []string {
 	for _, d := range frrDaemons(c.Routing) {
 		lines = append(lines, fmt.Sprintf("sed -i 's/^%s=no$/%s=yes/' /etc/frr/daemons", d, d))
 	}
-	lines = append(lines, managementDefaultRemoval(c.Routes)...)
+	// staticd installs an authored default route only once Docker's, via eth0,
+	// is gone.
+	if slices.ContainsFunc(c.Routes, func(r schema.RouteRule) bool { return r.Destination == "0.0.0.0/0" }) {
+		lines = append(lines, "ip route del default dev eth0 2>/dev/null || true")
+	}
 	lines = append(lines, "cat > /etc/frr/frr.conf <<'EOF'")
 	lines = append(lines, frrConf(c)...)
 	return append(lines,
@@ -49,7 +53,7 @@ func frrBlock(c *schema.NetworkDeviceConfig) []string {
 func frrConf(c *schema.NetworkDeviceConfig) []string {
 	lines := []string{"frr defaults traditional", "log file " + frrLogFile + " informational", "!"}
 	for _, r := range c.Routes {
-		lines = append(lines, staticRouteLine(r))
+		lines = append(lines, fmt.Sprintf("ip route %s %s", r.Destination, r.Via))
 	}
 	if len(c.Routes) > 0 {
 		lines = append(lines, "!")
@@ -72,10 +76,8 @@ func frrDaemons(r *schema.RoutingConfig) []string {
 		name string
 	}{
 		{r.OSPF != nil, "ospfd"},
-		{r.OSPF6 != nil, "ospf6d"},
 		{r.BGP != nil, "bgpd"},
 		{r.RIP != nil, "ripd"},
-		{r.RIPng != nil, "ripngd"},
 		{r.ISIS != nil, "isisd"},
 		{len(r.VRRP) > 0, "vrrpd"},
 	} {
@@ -84,25 +86,6 @@ func frrDaemons(r *schema.RoutingConfig) []string {
 		}
 	}
 	return daemons
-}
-
-// managementDefaultRemoval drops Docker's default route via eth0 in each
-// family routes author a default route for, so staticd can install it.
-func managementDefaultRemoval(routes []schema.RouteRule) []string {
-	var lines []string
-	for _, fam := range ipFamilies {
-		if slices.ContainsFunc(routes, func(r schema.RouteRule) bool {
-			return isDefaultRoute(r.Destination) && isIPv6(r.Destination) == fam.v6
-		}) {
-			lines = append(lines, fam.iproute+" route del default dev eth0 2>/dev/null || true")
-		}
-	}
-	return lines
-}
-
-// staticRouteLine renders r as FRR's static route command for its family.
-func staticRouteLine(r schema.RouteRule) string {
-	return fmt.Sprintf("%s route %s %s", familyOf(r.Destination).frr, r.Destination, r.Via)
 }
 
 // routingConf renders r's part of frr.conf: the shared route-map and prefix
@@ -123,14 +106,8 @@ func routingConf(r *schema.RoutingConfig) []string {
 	if r.OSPF != nil {
 		lines = append(lines, ospfConf(r.OSPF, r.RouterID)...)
 	}
-	if r.OSPF6 != nil {
-		lines = append(lines, ospf6Conf(r.OSPF6, r.RouterID)...)
-	}
 	if r.RIP != nil {
 		lines = append(lines, ripConf(r.RIP)...)
-	}
-	if r.RIPng != nil {
-		lines = append(lines, ripngConf(r.RIPng)...)
 	}
 	if r.ISIS != nil {
 		lines = append(lines, isisConf(r.ISIS)...)
@@ -151,17 +128,11 @@ func redistributesConnected(r *schema.RoutingConfig) bool {
 	if r.OSPF != nil {
 		lists = append(lists, r.OSPF.Redistribute)
 	}
-	if r.OSPF6 != nil {
-		lists = append(lists, r.OSPF6.Redistribute)
-	}
 	if r.BGP != nil {
 		lists = append(lists, r.BGP.Redistribute)
 	}
 	if r.RIP != nil {
 		lists = append(lists, r.RIP.Redistribute)
-	}
-	if r.RIPng != nil {
-		lists = append(lists, r.RIPng.Redistribute)
 	}
 	if r.ISIS != nil {
 		lists = append(lists, r.ISIS.Redistribute)
@@ -189,7 +160,7 @@ func redistributeLines(sources []schema.RouteSource) []string {
 	return lines
 }
 
-// ospfConf renders OSPFv2's interface sections and its router section.
+// ospfConf renders OSPF's interface sections and its router section.
 func ospfConf(o *schema.OSPFConfig, routerID string) []string {
 	var lines []string
 	for _, ifc := range o.Interfaces {
@@ -214,34 +185,6 @@ func ospfConf(o *schema.OSPFConfig, routerID string) []string {
 	lines = append(lines, "router ospf")
 	if routerID != "" {
 		lines = append(lines, " ospf router-id "+routerID)
-	}
-	lines = append(lines, " log-adjacency-changes")
-	lines = append(lines, redistributeLines(o.Redistribute)...)
-	return append(lines, "!")
-}
-
-// ospf6Conf renders OSPFv3's interface sections and its router section.
-func ospf6Conf(o *schema.OSPF6Config, routerID string) []string {
-	var lines []string
-	for _, ifc := range o.Interfaces {
-		lines = append(lines, "interface "+ifc.Iface, " ipv6 ospf6 area "+ifc.Area)
-		if ifc.Network == schema.NetworkPointToPoint {
-			lines = append(lines, " ipv6 ospf6 network point-to-point")
-		}
-		if ifc.Cost > 0 {
-			lines = append(lines, " ipv6 ospf6 cost "+strconv.Itoa(ifc.Cost))
-		}
-		if ifc.Passive {
-			lines = append(lines, " ipv6 ospf6 passive")
-		}
-		if o.Auth != nil {
-			lines = append(lines, fmt.Sprintf(" ipv6 ospf6 authentication key-id %d hash-algo %s key %s", o.Auth.KeyID, o.Auth.Algorithm, o.Auth.Key))
-		}
-		lines = append(lines, "!")
-	}
-	lines = append(lines, "router ospf6")
-	if routerID != "" {
-		lines = append(lines, " ospf6 router-id "+routerID)
 	}
 	lines = append(lines, " log-adjacency-changes")
 	lines = append(lines, redistributeLines(o.Redistribute)...)
@@ -274,25 +217,14 @@ func ripConf(r *schema.RIPConfig) []string {
 	return append(lines, "!")
 }
 
-// ripngConf renders RIPng's router section.
-func ripngConf(r *schema.RIPngConfig) []string {
-	lines := []string{"router ripng"}
-	for _, ifc := range r.Interfaces {
-		lines = append(lines, " network "+ifc.Iface)
-	}
-	lines = append(lines, redistributeLines(r.Redistribute)...)
-	return append(lines, "!")
-}
-
-// isisConf renders IS-IS's interface sections and its router section. Every
-// interface runs both families, and wide metrics are always on.
+// isisConf renders IS-IS's interface sections and its router section, wide
+// metrics always on.
 func isisConf(i *schema.ISISConfig) []string {
 	var lines []string
 	for _, ifc := range i.Interfaces {
 		lines = append(lines,
 			"interface "+ifc.Iface,
 			" ip router isis "+isisArea,
-			" ipv6 router isis "+isisArea,
 		)
 		if ifc.Network == schema.NetworkPointToPoint {
 			lines = append(lines, " isis network point-to-point")
@@ -322,18 +254,12 @@ func isisConf(i *schema.ISISConfig) []string {
 			fmt.Sprintf(" domain-password %s %s", mode, i.Auth.Key),
 		)
 	}
-	// Each redistributed source enters every family it carries.
 	for _, s := range i.Redistribute {
-		for _, fam := range ipFamilies {
-			if !s.Carries(fam.v6) {
-				continue
-			}
-			line := fmt.Sprintf(" redistribute %s %s %s", fam.afi, s, isisRedistributeLevel(i.Level))
-			if s == schema.RouteSourceConnected {
-				line += " route-map " + connectedRouteMap
-			}
-			lines = append(lines, line)
+		line := fmt.Sprintf(" redistribute ipv4 %s %s", s, isisRedistributeLevel(i.Level))
+		if s == schema.RouteSourceConnected {
+			line += " route-map " + connectedRouteMap
 		}
+		lines = append(lines, line)
 	}
 	return append(lines, "!")
 }
@@ -384,37 +310,9 @@ func vrrpConf(v schema.VRRPInstance) []string {
 	}
 	for _, vip := range v.VirtualIPs {
 		addr, _, _ := strings.Cut(vip, "/")
-		lines = append(lines, fmt.Sprintf("%s %s %s", prefix, familyOf(vip).frr, addr))
+		lines = append(lines, fmt.Sprintf("%s ip %s", prefix, addr))
 	}
 	return append(lines, "!")
-}
-
-// vrrpMacvlan is the macvlan carrying one family of a VRRP instance: on the
-// parent interface, with the virtual MAC (RFC 5798 section 7.3) and that
-// family's virtual addresses.
-type vrrpMacvlan struct {
-	parent, name, mac string
-	addrs             []string
-}
-
-// vrrpMacvlans lists v's macvlans, one per family it has addresses of.
-func vrrpMacvlans(v schema.VRRPInstance) []vrrpMacvlan {
-	v4 := vrrpMacvlan{v.Iface, fmt.Sprintf("vrrp4-%d", v.VRID), fmt.Sprintf("00:00:5e:00:01:%02x", v.VRID), nil}
-	v6 := vrrpMacvlan{v.Iface, fmt.Sprintf("vrrp6-%d", v.VRID), fmt.Sprintf("00:00:5e:00:02:%02x", v.VRID), nil}
-	for _, vip := range v.VirtualIPs {
-		if isIPv6(vip) {
-			v6.addrs = append(v6.addrs, vip)
-		} else {
-			v4.addrs = append(v4.addrs, vip)
-		}
-	}
-	var out []vrrpMacvlan
-	for _, m := range []vrrpMacvlan{v4, v6} {
-		if len(m.addrs) > 0 {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 // prefixListName names neighbor i's inbound ("IN") or outbound ("OUT")
@@ -423,18 +321,16 @@ func prefixListName(i int, direction string) string {
 	return fmt.Sprintf("HERACLES-N%d-%s", i+1, direction)
 }
 
-// bgpPrefixLists renders every neighbor's exact-match prefix lists, in the
-// neighbor's own address family.
+// bgpPrefixLists renders every neighbor's exact-match prefix lists.
 func bgpPrefixLists(b *schema.BGPConfig) []string {
 	var lines []string
 	for i, n := range b.Neighbors {
-		keyword := familyOf(n.Address).frr + " prefix-list"
 		for _, list := range []struct {
 			direction string
 			prefixes  []string
 		}{{"IN", n.PrefixesIn}, {"OUT", n.PrefixesOut}} {
 			for seq, p := range list.prefixes {
-				lines = append(lines, fmt.Sprintf("%s %s seq %d permit %s", keyword, prefixListName(i, list.direction), (seq+1)*5, p))
+				lines = append(lines, fmt.Sprintf("ip prefix-list %s seq %d permit %s", prefixListName(i, list.direction), (seq+1)*5, p))
 			}
 		}
 	}
@@ -444,8 +340,8 @@ func bgpPrefixLists(b *schema.BGPConfig) []string {
 	return lines
 }
 
-// bgpConf renders the BGP router section. Neighbors are activated only in
-// their own family, and eBGP exchanges routes without an explicit policy.
+// bgpConf renders the BGP router section; eBGP exchanges routes without an
+// explicit policy.
 func bgpConf(b *schema.BGPConfig, routerID string) []string {
 	lines := []string{fmt.Sprintf("router bgp %d", b.ASN)}
 	if routerID != "" {
@@ -454,7 +350,6 @@ func bgpConf(b *schema.BGPConfig, routerID string) []string {
 	lines = append(lines,
 		" bgp log-neighbor-changes",
 		" no bgp ebgp-requires-policy",
-		" no bgp default ipv4-unicast",
 	)
 	for _, n := range b.Neighbors {
 		lines = append(lines, fmt.Sprintf(" neighbor %s remote-as %d", n.Address, n.RemoteASN))
@@ -462,44 +357,23 @@ func bgpConf(b *schema.BGPConfig, routerID string) []string {
 			lines = append(lines, fmt.Sprintf(" neighbor %s password %s", n.Address, n.Password))
 		}
 	}
-	for _, fam := range ipFamilies {
-		lines = append(lines, bgpAddressFamily(b, fam)...)
-	}
-	return append(lines, "!")
-}
-
-// bgpAddressFamily renders fam's address-family block, or nothing when no
-// neighbor or originated network belongs to fam.
-func bgpAddressFamily(b *schema.BGPConfig, fam ipFamily) []string {
-	var body []string
+	lines = append(lines, " address-family ipv4 unicast")
 	for _, network := range b.Networks {
-		if isIPv6(network) == fam.v6 {
-			body = append(body, "  network "+network)
-		}
+		lines = append(lines, "  network "+network)
 	}
 	for i, n := range b.Neighbors {
-		if isIPv6(n.Address) != fam.v6 {
-			continue
-		}
-		body = append(body, fmt.Sprintf("  neighbor %s activate", n.Address))
 		if len(n.PrefixesIn) > 0 {
-			body = append(body, fmt.Sprintf("  neighbor %s prefix-list %s in", n.Address, prefixListName(i, "IN")))
+			lines = append(lines, fmt.Sprintf("  neighbor %s prefix-list %s in", n.Address, prefixListName(i, "IN")))
 		}
 		if len(n.PrefixesOut) > 0 {
-			body = append(body, fmt.Sprintf("  neighbor %s prefix-list %s out", n.Address, prefixListName(i, "OUT")))
+			lines = append(lines, fmt.Sprintf("  neighbor %s prefix-list %s out", n.Address, prefixListName(i, "OUT")))
 		}
 		if n.MaxPrefix > 0 {
-			body = append(body, fmt.Sprintf("  neighbor %s maximum-prefix %d", n.Address, n.MaxPrefix))
+			lines = append(lines, fmt.Sprintf("  neighbor %s maximum-prefix %d", n.Address, n.MaxPrefix))
 		}
-	}
-	if len(body) == 0 {
-		return nil
 	}
 	for _, s := range b.Redistribute {
-		if s.Carries(fam.v6) {
-			body = append(body, redistributeLine("  ", s))
-		}
+		lines = append(lines, redistributeLine("  ", s))
 	}
-	lines := append([]string{" address-family " + fam.afi + " unicast"}, body...)
-	return append(lines, " exit-address-family")
+	return append(lines, " exit-address-family", "!")
 }

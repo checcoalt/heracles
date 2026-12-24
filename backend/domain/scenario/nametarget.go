@@ -52,9 +52,9 @@ func interfaceAddress(node string, i schema.Interface) (string, string, error) {
 	if i.Address == "" {
 		return "", "", fmt.Errorf("interface %s.%s has no static address", node, i.Name)
 	}
-	prefix, err := netip.ParsePrefix(i.Address)
-	if err != nil || !prefix.Addr().Is4() {
-		return "", "", fmt.Errorf("interface %s.%s address %q is not an IPv4 address", node, i.Name, i.Address)
+	prefix, err := parseIPv4Prefix(i.Address)
+	if err != nil {
+		return "", "", fmt.Errorf("interface %s.%s: %w", node, i.Name, err)
 	}
 	return prefix.Addr().String(), node, nil
 }

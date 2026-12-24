@@ -811,8 +811,7 @@ message NetworkDeviceConfig {
 
 // RoutingConfig is a network node's dynamic routing protocols. At least one
 // protocol is set. Every redistribute list names route sources: "connected",
-// "static", or another protocol the node runs ("ospf", "ospf6", "bgp", "rip",
-// "ripng", "isis") sharing an address family with the importing protocol.
+// "static", or another protocol the node runs ("ospf", "bgp", "rip", "isis").
 // Mirrors schema.RoutingConfig.
 message RoutingConfig {
   // router_id is the dotted-quad id every protocol announces; empty lets FRR
@@ -820,9 +819,7 @@ message RoutingConfig {
   string router_id = 1;
   OspfConfig ospf = 2;
   BgpConfig bgp = 3;
-  Ospf6Config ospf6 = 4;
   RipConfig rip = 5;
-  RipngConfig ripng = 6;
   IsisConfig isis = 7;
   // vrrp is the node's VRRP virtual routers.
   repeated VrrpInstance vrrp = 8;
@@ -842,11 +839,11 @@ message VrrpInstance {
   // preempt lets the router take the master role back from a lower-priority
   // one; unset is on.
   optional bool preempt = 5;
-  // version is 2 (IPv4 only) or 3; 0 means 3.
+  // version is 2 or 3; 0 means 3.
   uint32 version = 6;
 }
 
-// OspfConfig is OSPFv2 on a node. Mirrors schema.OSPFConfig.
+// OspfConfig is OSPF on a node. Mirrors schema.OSPFConfig.
 message OspfConfig {
   repeated OspfInterface interfaces = 1;
   // auth, when set, is the MD5 key shared by every OSPF interface.
@@ -854,7 +851,7 @@ message OspfConfig {
   repeated string redistribute = 3;
 }
 
-// OspfInterface enables OSPF (v2 or v3) on one interface (never eth0 or wg0).
+// OspfInterface enables OSPF on one interface (never eth0 or wg0).
 // Mirrors schema.OSPFInterface.
 message OspfInterface {
   string iface = 1;
@@ -867,29 +864,10 @@ message OspfInterface {
   string network = 5;
 }
 
-// OspfAuth is OSPFv2's MD5 message-digest key. Mirrors schema.OSPFAuth.
+// OspfAuth is OSPF's MD5 message-digest key. Mirrors schema.OSPFAuth.
 message OspfAuth {
   uint32 key_id = 1;
   string key = 2;
-}
-
-// Ospf6Config is OSPFv3 (IPv6) on a node. Mirrors schema.OSPF6Config.
-message Ospf6Config {
-  repeated OspfInterface interfaces = 1;
-  // auth, when set, is the authentication trailer key shared by every
-  // OSPFv3 interface.
-  Ospf6Auth auth = 2;
-  repeated string redistribute = 3;
-}
-
-// Ospf6Auth is OSPFv3's authentication trailer (RFC 7166). Mirrors
-// schema.OSPF6Auth.
-message Ospf6Auth {
-  uint32 key_id = 1;
-  // algorithm is "hmac-sha-1", "hmac-sha-256", "hmac-sha-384" or
-  // "hmac-sha-512".
-  string algorithm = 2;
-  string key = 3;
 }
 
 // PasswordAuth is the password RIP and IS-IS share. Mirrors
@@ -913,21 +891,7 @@ message RipInterface {
   bool passive = 2;
 }
 
-// RipngConfig is RIPng (IPv6) on a node; RIPng has no authentication of its
-// own. Mirrors schema.RIPngConfig.
-message RipngConfig {
-  repeated RipngInterface interfaces = 1;
-  repeated string redistribute = 2;
-}
-
-// RipngInterface enables RIPng on one interface. Mirrors
-// schema.RIPngInterface.
-message RipngInterface {
-  string iface = 1;
-}
-
-// IsisConfig is IS-IS on a node, for IPv4 and IPv6. Mirrors
-// schema.ISISConfig.
+// IsisConfig is IS-IS on a node. Mirrors schema.ISISConfig.
 message IsisConfig {
   // net is the network entity title, e.g. "49.0001.0000.0000.0001.00".
   string net = 1;
@@ -958,9 +922,8 @@ message BgpConfig {
   repeated string redistribute = 4;
 }
 
-// BgpNeighbor is one BGP session, active only in its address's family. The
-// prefix filters match exactly; empty accepts or announces everything.
-// Mirrors schema.BGPNeighbor.
+// BgpNeighbor is one BGP session. The prefix filters match exactly; empty
+// accepts or announces everything. Mirrors schema.BGPNeighbor.
 message BgpNeighbor {
   string address = 1;
   uint32 remote_asn = 2;
@@ -995,8 +958,8 @@ message VlanAddress {
 }
 
 // RouteRule is a static route to destination (a network CIDR) through the
-// gateway address via, of the same IP family; FRR's staticd installs it on the
-// node. Mirrors schema.RouteRule.
+// gateway address via, which FRR's staticd installs on the node. Mirrors
+// schema.RouteRule.
 message RouteRule {
   string destination = 1;
   string via = 2;
@@ -1056,6 +1019,7 @@ message WireguardPeer {
 // interface. Mirrors schema.VpnConfig.
 message VpnConfig {
   int32 listen_port = 1;
+  // address is wg0's one IPv4 address, with its prefix length.
   string address = 2;
   string private_key = 3;
   repeated WireguardPeer peers = 4;
@@ -1178,8 +1142,8 @@ enum EAPMethod {
 // credentials: eap_method, identity, and password or, under EAP_METHOD_TLS,
 // client_cert/client_key/ca_cert.
 message EnterpriseSecurity {
-  // radius_server_addr is the RADIUS server's host:port, reached over the
-  // wired side of the AP's node; access point only.
+  // radius_server_addr is the RADIUS server's IPv4 address and port, reached
+  // over the wired side of the AP's node; access point only.
   string radius_server_addr = 1;
   // radius_shared_secret authenticates the AP (the NAS) to the RADIUS
   // server; access point only.

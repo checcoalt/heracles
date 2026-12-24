@@ -43,7 +43,6 @@ type (
 	rawRateLimitRule      = schema.RateLimitRule
 	rawWireguardPeer      = schema.WireguardPeer
 	rawRIPInterface       = schema.RIPInterface
-	rawRIPngInterface     = schema.RIPngInterface
 	rawVlanRule           = schema.VlanRule
 	rawMirrorRule         = schema.MirrorRule
 	rawForwardAllowRule   = schema.ForwardAllowRule
@@ -128,10 +127,8 @@ type rawNetworkDevice struct {
 type rawRouting struct {
 	RouterID string    `yaml:"router_id,omitempty"`
 	OSPF     *rawOSPF  `yaml:"ospf,omitempty"`
-	OSPF6    *rawOSPF6 `yaml:"ospf6,omitempty"`
 	BGP      *rawBGP   `yaml:"bgp,omitempty"`
 	RIP      *rawRIP   `yaml:"rip,omitempty"`
-	RIPng    *rawRIPng `yaml:"ripng,omitempty"`
 	ISIS     *rawISIS  `yaml:"isis,omitempty"`
 	VRRP     []rawVRRP `yaml:"vrrp,omitempty"`
 }
@@ -154,7 +151,7 @@ type rawOSPF struct {
 	Redistribute []string           `yaml:"redistribute,omitempty"`
 }
 
-// rawOSPFInterface mirrors one OSPF interface, shared by OSPFv2 and OSPFv3.
+// rawOSPFInterface mirrors one OSPF interface.
 type rawOSPFInterface struct {
 	Iface   string `yaml:"iface,omitempty"`
 	Area    string `yaml:"area,omitempty"`
@@ -163,24 +160,10 @@ type rawOSPFInterface struct {
 	Network string `yaml:"network,omitempty"`
 }
 
-// rawOSPFAuth mirrors the OSPFv2 authentication block.
+// rawOSPFAuth mirrors the OSPF authentication block.
 type rawOSPFAuth struct {
 	KeyID int64  `yaml:"key_id,omitempty"`
 	Key   string `yaml:"key,omitempty"`
-}
-
-// rawOSPF6 mirrors routing.ospf6.
-type rawOSPF6 struct {
-	Interfaces   []rawOSPFInterface `yaml:"interfaces,omitempty"`
-	Auth         *rawOSPF6Auth      `yaml:"auth,omitempty"`
-	Redistribute []string           `yaml:"redistribute,omitempty"`
-}
-
-// rawOSPF6Auth mirrors the OSPFv3 authentication block.
-type rawOSPF6Auth struct {
-	KeyID     int64  `yaml:"key_id,omitempty"`
-	Algorithm string `yaml:"algorithm,omitempty"`
-	Key       string `yaml:"key,omitempty"`
 }
 
 // rawPasswordAuth mirrors the password block RIP and IS-IS share.
@@ -194,12 +177,6 @@ type rawRIP struct {
 	Interfaces   []rawRIPInterface `yaml:"interfaces,omitempty"`
 	Auth         *rawPasswordAuth  `yaml:"auth,omitempty"`
 	Redistribute []string          `yaml:"redistribute,omitempty"`
-}
-
-// rawRIPng mirrors routing.ripng.
-type rawRIPng struct {
-	Interfaces   []rawRIPngInterface `yaml:"interfaces,omitempty"`
-	Redistribute []string            `yaml:"redistribute,omitempty"`
 }
 
 // rawISIS mirrors routing.isis.

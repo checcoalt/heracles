@@ -148,7 +148,7 @@ func validAllowHost(host string) bool {
 	if prefix, err := netip.ParsePrefix(host); err == nil {
 		return prefix.Addr().Is4()
 	}
-	return len(host) <= maxHostnameLen && hostnamePattern.MatchString(host)
+	return isHostname(host)
 }
 
 // validateHardware checks a hardware attachment: the closed kind,
@@ -691,8 +691,8 @@ func validatePublishedPort(rule string) error {
 // validatePortText checks port, the textual port of the what entry rule, is
 // a TCP/UDP port number.
 func validatePortText(what, rule, port string) error {
-	n, err := strconv.Atoi(port)
-	if err != nil || !validPort(n) {
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
 		return fmt.Errorf("%s %q: port %q must be between 1 and 65535", what, rule, port)
 	}
 	return nil

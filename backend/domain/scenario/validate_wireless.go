@@ -3,7 +3,6 @@ package scenario
 import (
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 
 	"heracles/backend/adapters/dot11"
@@ -224,8 +223,13 @@ func validateAuthenticator(re *schema.EnterpriseSecurity) error {
 	if re.RadiusServerAddr == "" {
 		return errors.New("radius_server_addr is required")
 	}
-	if _, _, err := net.SplitHostPort(re.RadiusServerAddr); err != nil {
-		return fmt.Errorf("radius_server_addr %q: want host:port: %w", re.RadiusServerAddr, err)
+	// hostapd takes an address here, not a name.
+	host, port, _ := strings.Cut(re.RadiusServerAddr, ":")
+	if err := checkIPv4(host); err != nil {
+		return fmt.Errorf("radius_server_addr: %w", err)
+	}
+	if err := validatePortText("radius_server_addr", re.RadiusServerAddr, port); err != nil {
+		return err
 	}
 	if re.RadiusSharedSecret == "" {
 		return errors.New("radius_shared_secret is required")

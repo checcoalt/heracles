@@ -158,9 +158,8 @@ func (l *routedLab) pings(from, addr string) bool {
 // neighbors and the marker of an established one. A neighbor still forming
 // (an OSPF router id announced before frr.conf loaded, say) does not count.
 var adjacencyQueries = map[schema.RouteSource]struct{ show, up string }{
-	schema.RouteSourceOSPF:  {"show ip ospf neighbor", "Full/"},
-	schema.RouteSourceOSPF6: {"show ipv6 ospf6 neighbor", "Full/"},
-	schema.RouteSourceISIS:  {"show isis neighbor", " Up "},
+	schema.RouteSourceOSPF: {"show ip ospf neighbor", "Full/"},
+	schema.RouteSourceISIS: {"show isis neighbor", " Up "},
 }
 
 // adjacencies counts the established neighbors node holds in protocol, each
@@ -199,11 +198,10 @@ func peer(name string) schema.Node {
 }
 
 // The triangle every test wires: peer A behind r1, peer B behind r3, and three
-// transit links r1-r2, r2-r3, r1-r3, addressed in IPv4 or IPv6.
+// transit links r1-r2, r2-r3, r1-r3, addressed in 10.98.0.0/16.
 const (
-	peerA  = "10.98.1.2"
-	peerB  = "10.98.3.2"
-	peerB6 = "fd00:98:3::2"
+	peerA = "10.98.1.2"
+	peerB = "10.98.3.2"
 )
 
 // ipv4 addresses host on subnet: 10.98.<subnet>.<host>, a /24 LAN for the
@@ -216,29 +214,24 @@ func ipv4(subnet, host int) string {
 	return fmt.Sprintf("10.98.%d.%d/%d", subnet, host, prefix)
 }
 
-// ipv6 addresses host on subnet: fd00:98:<subnet>::<host>/64.
-func ipv6(subnet, host int) string {
-	return fmt.Sprintf("fd00:98:%d::%d/64", subnet, host)
-}
-
 // triangleLinks wires peer pa to r1, r1-r2, r2-r3, r1-r3, and r3 to peer pb,
-// addressed by addr; the peers route through r1 and r3.
-func triangleLinks(addr func(subnet, host int) string) wiring {
-	gateway := func(subnet, host int) string { return strings.SplitN(addr(subnet, host), "/", 2)[0] }
+// addressed by ipv4; the peers route through r1 and r3.
+func triangleLinks() wiring {
+	gateway := func(subnet, host int) string { return strings.SplitN(ipv4(subnet, host), "/", 2)[0] }
 	var w wiring
-	w.link(end{"pa", "eth1", addr(1, 2), gateway(1, 1)}, end{"r1", "eth1", addr(1, 1), ""})
-	w.link(end{"r1", "eth2", addr(12, 1), ""}, end{"r2", "eth1", addr(12, 2), ""})
-	w.link(end{"r2", "eth2", addr(23, 1), ""}, end{"r3", "eth1", addr(23, 2), ""})
-	w.link(end{"r1", "eth3", addr(13, 1), ""}, end{"r3", "eth2", addr(13, 2), ""})
-	w.link(end{"r3", "eth3", addr(3, 1), ""}, end{"pb", "eth1", addr(3, 2), gateway(3, 1)})
+	w.link(end{"pa", "eth1", ipv4(1, 2), gateway(1, 1)}, end{"r1", "eth1", ipv4(1, 1), ""})
+	w.link(end{"r1", "eth2", ipv4(12, 1), ""}, end{"r2", "eth1", ipv4(12, 2), ""})
+	w.link(end{"r2", "eth2", ipv4(23, 1), ""}, end{"r3", "eth1", ipv4(23, 2), ""})
+	w.link(end{"r1", "eth3", ipv4(13, 1), ""}, end{"r3", "eth2", ipv4(13, 2), ""})
+	w.link(end{"r3", "eth3", ipv4(3, 1), ""}, end{"pb", "eth1", ipv4(3, 2), gateway(3, 1)})
 	return w
 }
 
-// switchedTriangleLinks is the IPv4 triangle with the r1-r3 link running
+// switchedTriangleLinks is the triangle with the r1-r3 link running
 // through a switch node "sw" (a Linux bridge), so a protocol must cross a
 // layer-2 segment on it.
 func switchedTriangleLinks() wiring {
-	w := triangleLinks(ipv4)
+	w := triangleLinks()
 	direct := w.links[3]
 	w.links[3] = schema.Link{A: direct.A, B: schema.Endpoint{Node: "sw", Iface: "p1"}}
 	w.links = append(w.links, schema.Link{A: schema.Endpoint{Node: "sw", Iface: "p2"}, B: direct.B})
@@ -270,21 +263,14 @@ func protocolRouter(protocol schema.RouteSource, name, lan, key string, transit 
 	}
 	routing := &schema.RoutingConfig{}
 	switch protocol {
-	case schema.RouteSourceOSPF, schema.RouteSourceOSPF6:
+	case schema.RouteSourceOSPF:
 		var ospf []schema.OSPFInterface
 		for _, i := range ifaces {
 			ospf = append(ospf, schema.OSPFInterface{Iface: i, Area: "0", Passive: i == lan, Network: network})
 		}
-		if protocol == schema.RouteSourceOSPF {
-			routing.OSPF = &schema.OSPFConfig{Interfaces: ospf}
-			if key != "" {
-				routing.OSPF.Auth = &schema.OSPFAuth{KeyID: 1, Key: key}
-			}
-		} else {
-			routing.OSPF6 = &schema.OSPF6Config{Interfaces: ospf}
-			if key != "" {
-				routing.OSPF6.Auth = &schema.OSPF6Auth{KeyID: 1, Algorithm: "hmac-sha-256", Key: key}
-			}
+		routing.OSPF = &schema.OSPFConfig{Interfaces: ospf}
+		if key != "" {
+			routing.OSPF.Auth = &schema.OSPFAuth{KeyID: 1, Key: key}
 		}
 	case schema.RouteSourceRIP:
 		var rip []schema.RIPInterface
@@ -295,12 +281,6 @@ func protocolRouter(protocol schema.RouteSource, name, lan, key string, transit 
 		if key != "" {
 			routing.RIP.Auth = &schema.PasswordAuth{Mode: schema.PasswordMD5, Key: key}
 		}
-	case schema.RouteSourceRIPng:
-		var ripng []schema.RIPngInterface
-		for _, i := range ifaces {
-			ripng = append(ripng, schema.RIPngInterface{Iface: i})
-		}
-		routing.RIPng = &schema.RIPngConfig{Interfaces: ripng}
 	case schema.RouteSourceISIS:
 		var isis []schema.ISISInterface
 		for _, i := range ifaces {
@@ -347,7 +327,7 @@ func TestOSPFConvergesExcludesEth0AndFailsOver(t *testing.T) {
 		ospfRouter("r3", "eth3", "k3y", map[string]int{"eth1": 10, "eth2": 100}),
 		peer("pa"), peer("pb"),
 	}
-	lab := deployRoutedLab(t, nodes, triangleLinks(ipv4))
+	lab := deployRoutedLab(t, nodes, triangleLinks())
 
 	lab.eventually("peer A to reach peer B over OSPF", "r1", func() bool { return lab.pings("pa", peerB) })
 	lab.eventually("r1 to form both adjacencies", "r1", func() bool { return lab.adjacencies("r1", schema.RouteSourceOSPF) == 2 })
@@ -377,64 +357,51 @@ func TestOSPFConvergesExcludesEth0AndFailsOver(t *testing.T) {
 // sharing r1's key, does. For IS-IS the key is the circuit password: the area
 // and domain passwords alone never stop an adjacency.
 func TestKeyMismatchBlocksAdjacency(t *testing.T) {
-	cases := []struct {
-		protocol schema.RouteSource
-		addr     func(subnet, host int) string
-	}{
-		{schema.RouteSourceOSPF, ipv4},
-		{schema.RouteSourceOSPF6, ipv6},
-		{schema.RouteSourceISIS, ipv4},
-	}
-	for _, tc := range cases {
-		t.Run(string(tc.protocol), func(t *testing.T) {
+	for _, protocol := range []schema.RouteSource{schema.RouteSourceOSPF, schema.RouteSourceISIS} {
+		t.Run(string(protocol), func(t *testing.T) {
 			nodes := []schema.Node{
-				protocolRouter(tc.protocol, "r1", "eth1", "k3y", []string{"eth2", "eth3"}, true),
-				protocolRouter(tc.protocol, "r2", "", "k3y", []string{"eth1", "eth2"}, true),
-				protocolRouter(tc.protocol, "r3", "eth3", "other", []string{"eth1", "eth2"}, true),
+				protocolRouter(protocol, "r1", "eth1", "k3y", []string{"eth2", "eth3"}, true),
+				protocolRouter(protocol, "r2", "", "k3y", []string{"eth1", "eth2"}, true),
+				protocolRouter(protocol, "r3", "eth3", "other", []string{"eth1", "eth2"}, true),
 				peer("pa"), peer("pb"),
 			}
-			lab := deployRoutedLab(t, nodes, triangleLinks(tc.addr))
+			lab := deployRoutedLab(t, nodes, triangleLinks())
 
-			lab.eventually("r1 to peer with r2", "r1", func() bool { return lab.adjacencies("r1", tc.protocol) >= 1 })
+			lab.eventually("r1 to peer with r2", "r1", func() bool { return lab.adjacencies("r1", protocol) >= 1 })
 			// Give the mismatched link the same chance to come up: several
 			// hello intervals past the matched one.
 			time.Sleep(30 * time.Second)
-			if got := lab.adjacencies("r1", tc.protocol); got != 1 {
-				out, _ := lab.exec("r1", `vtysh -c "`+adjacencyQueries[tc.protocol].show+`"`)
-				t.Fatalf("r1 has %d %s adjacencies, want only r2's (r3's key differs):\n%s", got, tc.protocol, out)
+			if got := lab.adjacencies("r1", protocol); got != 1 {
+				out, _ := lab.exec("r1", `vtysh -c "`+adjacencyQueries[protocol].show+`"`)
+				t.Fatalf("r1 has %d %s adjacencies, want only r2's (r3's key differs):\n%s", got, protocol, out)
 			}
 		})
 	}
 }
 
-// TestProtocolsConverge checks OSPFv3, RIP, RIPng and IS-IS each carry peer
-// A's traffic to peer B across the triangle on their own, over the address
-// family they route. IS-IS crosses a switch on the r1-r3 link, since its PDUs
-// are layer-2 frames a Linux bridge must forward.
+// TestProtocolsConverge checks RIP and IS-IS each carry peer A's traffic to
+// peer B across the triangle on their own. IS-IS crosses a switch on the r1-r3
+// link, since its PDUs are layer-2 frames a Linux bridge must forward.
 func TestProtocolsConverge(t *testing.T) {
 	cases := []struct {
 		protocol schema.RouteSource
 		links    wiring
-		target   string
-		p2p      bool
 		extra    []schema.Node
 	}{
-		{schema.RouteSourceOSPF6, triangleLinks(ipv6), peerB6, true, nil},
-		{schema.RouteSourceRIP, triangleLinks(ipv4), peerB, false, nil},
-		{schema.RouteSourceRIPng, triangleLinks(ipv6), peerB6, false, nil},
-		{schema.RouteSourceISIS, switchedTriangleLinks(), peerB, false, []schema.Node{bridge("sw")}},
+		{schema.RouteSourceRIP, triangleLinks(), nil},
+		{schema.RouteSourceISIS, switchedTriangleLinks(), []schema.Node{bridge("sw")}},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.protocol), func(t *testing.T) {
 			nodes := append([]schema.Node{
-				protocolRouter(tc.protocol, "r1", "eth1", "k3y", []string{"eth2", "eth3"}, tc.p2p),
-				protocolRouter(tc.protocol, "r2", "", "k3y", []string{"eth1", "eth2"}, tc.p2p),
-				protocolRouter(tc.protocol, "r3", "eth3", "k3y", []string{"eth1", "eth2"}, tc.p2p),
+				protocolRouter(tc.protocol, "r1", "eth1", "k3y", []string{"eth2", "eth3"}, false),
+				protocolRouter(tc.protocol, "r2", "", "k3y", []string{"eth1", "eth2"}, false),
+				protocolRouter(tc.protocol, "r3", "eth3", "k3y", []string{"eth1", "eth2"}, false),
 				peer("pa"), peer("pb"),
 			}, tc.extra...)
 			lab := deployRoutedLab(t, nodes, tc.links)
 
-			lab.eventually("peer A to reach peer B over "+string(tc.protocol), "r1", func() bool { return lab.pings("pa", tc.target) })
+			lab.eventually("peer A to reach peer B over "+string(tc.protocol), "r1", func() bool { return lab.pings("pa", peerB) })
 			if _, linkState := adjacencyQueries[tc.protocol]; linkState {
 				lab.eventually("r1 to form both adjacencies", "r1", func() bool { return lab.adjacencies("r1", tc.protocol) == 2 })
 			}
@@ -497,7 +464,7 @@ func TestBGPFiltersAndMaxPrefix(t *testing.T) {
 		}}),
 		peer("pa"), peer("pb"),
 	}
-	lab := deployRoutedLab(t, nodes, triangleLinks(ipv4))
+	lab := deployRoutedLab(t, nodes, triangleLinks())
 
 	lab.eventually("peer A to reach peer B over BGP", "r1", func() bool { return lab.pings("pa", peerB) })
 	if out, _ := lab.exec("r1", "ip route show 10.98.3.0/24"); !strings.Contains(out, "proto bgp") || !strings.Contains(out, "10.98.13.2") {

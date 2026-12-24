@@ -21,27 +21,11 @@ func toProtoRouting(r *schema.RoutingConfig) *heraclesv1.RoutingConfig {
 			}
 		}
 	}
-	if r.OSPF6 != nil {
-		out.Ospf6 = &heraclesv1.Ospf6Config{Interfaces: ospfInterfacesToProto(r.OSPF6.Interfaces), Redistribute: sourcesToProto(r.OSPF6.Redistribute)}
-		if a := r.OSPF6.Auth; a != nil {
-			out.Ospf6.Auth = &heraclesv1.Ospf6Auth{
-				KeyId:     uint32(a.KeyID), // #nosec G115 -- key_id is validated in [1, 65535]
-				Algorithm: string(a.Algorithm),
-				Key:       a.Key,
-			}
-		}
-	}
 	if r.RIP != nil {
 		interfaces := mapSlice(r.RIP.Interfaces, func(ifc schema.RIPInterface) *heraclesv1.RipInterface {
 			return &heraclesv1.RipInterface{Iface: ifc.Iface, Passive: ifc.Passive}
 		})
 		out.Rip = &heraclesv1.RipConfig{Interfaces: interfaces, Auth: passwordAuthToProto(r.RIP.Auth), Redistribute: sourcesToProto(r.RIP.Redistribute)}
-	}
-	if r.RIPng != nil {
-		interfaces := mapSlice(r.RIPng.Interfaces, func(ifc schema.RIPngInterface) *heraclesv1.RipngInterface {
-			return &heraclesv1.RipngInterface{Iface: ifc.Iface}
-		})
-		out.Ripng = &heraclesv1.RipngConfig{Interfaces: interfaces, Redistribute: sourcesToProto(r.RIPng.Redistribute)}
 	}
 	if r.ISIS != nil {
 		interfaces := mapSlice(r.ISIS.Interfaces, func(ifc schema.ISISInterface) *heraclesv1.IsisInterface {
@@ -105,23 +89,11 @@ func fromProtoRouting(r *heraclesv1.RoutingConfig) *schema.RoutingConfig {
 			out.OSPF.Auth = &schema.OSPFAuth{KeyID: int(a.GetKeyId()), Key: a.GetKey()}
 		}
 	}
-	if o := r.GetOspf6(); o != nil {
-		out.OSPF6 = &schema.OSPF6Config{Interfaces: ospfInterfacesFromProto(o.GetInterfaces()), Redistribute: sourcesFromProto(o.GetRedistribute())}
-		if a := o.GetAuth(); a != nil {
-			out.OSPF6.Auth = &schema.OSPF6Auth{KeyID: int(a.GetKeyId()), Algorithm: schema.OSPF6Algorithm(a.GetAlgorithm()), Key: a.GetKey()}
-		}
-	}
 	if rp := r.GetRip(); rp != nil {
 		interfaces := unsetIfEmpty(mapSlice(rp.GetInterfaces(), func(ifc *heraclesv1.RipInterface) schema.RIPInterface {
 			return schema.RIPInterface{Iface: ifc.GetIface(), Passive: ifc.GetPassive()}
 		}))
 		out.RIP = &schema.RIPConfig{Interfaces: interfaces, Auth: passwordAuthFromProto(rp.GetAuth()), Redistribute: sourcesFromProto(rp.GetRedistribute())}
-	}
-	if rp := r.GetRipng(); rp != nil {
-		interfaces := unsetIfEmpty(mapSlice(rp.GetInterfaces(), func(ifc *heraclesv1.RipngInterface) schema.RIPngInterface {
-			return schema.RIPngInterface{Iface: ifc.GetIface()}
-		}))
-		out.RIPng = &schema.RIPngConfig{Interfaces: interfaces, Redistribute: sourcesFromProto(rp.GetRedistribute())}
 	}
 	if is := r.GetIsis(); is != nil {
 		interfaces := unsetIfEmpty(mapSlice(is.GetInterfaces(), func(ifc *heraclesv1.IsisInterface) schema.ISISInterface {
@@ -171,7 +143,7 @@ func fromProtoRouting(r *heraclesv1.RoutingConfig) *schema.RoutingConfig {
 	return out
 }
 
-// ospfInterfacesToProto converts the interface list OSPFv2 and OSPFv3 share.
+// ospfInterfacesToProto converts the interfaces OSPF runs on.
 func ospfInterfacesToProto(interfaces []schema.OSPFInterface) []*heraclesv1.OspfInterface {
 	out := mapSlice(interfaces, func(ifc schema.OSPFInterface) *heraclesv1.OspfInterface {
 		return &heraclesv1.OspfInterface{
