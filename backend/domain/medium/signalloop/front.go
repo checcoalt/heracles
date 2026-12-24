@@ -84,9 +84,9 @@ func newFront(ids []string, path string, maxConns int) *front {
 	}
 }
 
-// checkSocketPath returns an error naming path, its length and the remedy
+// CheckSocketPath returns an error naming path, its length and the remedy
 // when path is longer than maxSocketPath, instead of bind's bare EINVAL.
-func checkSocketPath(path string) error {
+func CheckSocketPath(path string) error {
 	if len(path) > maxSocketPath {
 		return fmt.Errorf("socket path %q is %d bytes, over the %d-byte limit of a Unix socket: shorten the scenario's id or the scenarios directory", path, len(path), maxSocketPath)
 	}
@@ -106,12 +106,9 @@ func (f *front) serve(ctx context.Context) error {
 	return err
 }
 
-// listen checks the socket path, removes a file left there by an unclean
+// listen removes a file left there by an unclean
 // stop, binds the socket and opens it to the guests.
 func (f *front) listen(ctx context.Context) (net.Listener, error) {
-	if err := checkSocketPath(f.path); err != nil {
-		return nil, err
-	}
 	// The scenario owns the path, so a file already there is stale
 	if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("clear stale socket %q: %w", f.path, err)

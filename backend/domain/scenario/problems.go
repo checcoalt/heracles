@@ -52,6 +52,7 @@ const (
 	CodeImageMissing          = "image_missing"
 	CodeHostPortDuplicate     = "host_port_duplicate"
 	CodeInterfaceNameReserved = "interface_name_reserved"
+	CodeGooseWithoutRawSocket = "goose_without_raw_socket"
 
 	// The host port rule, run by the orchestration, which knows the running
 	// scenarios and probes the host.
@@ -132,6 +133,7 @@ func DeployProblems(sc *schema.Scenario) []Problem {
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
 	out = append(out, interfaceNameProblems(sc.Nodes)...)
+	out = append(out, gooseProblems(sc.Nodes)...)
 	return out
 }
 
@@ -461,6 +463,28 @@ func interfaceNameProblems(nodes []schema.Node) []Problem {
 				Remedy:  "Rename the interface.",
 			})
 		}
+	}
+	return out
+}
+
+// gooseProblems reports each node that speaks GOOSE without NET_RAW: GOOSE
+// frames need a raw socket, so its runner would stop right after the start.
+func gooseProblems(nodes []schema.Node) []Problem {
+	var out []Problem
+	for _, n := range nodes {
+		speaks := slices.ContainsFunc(n.Protocols, func(b schema.ProtocolBinding) bool {
+			return b.Protocol == GooseProtocol || b.Protocol == GooseIcdProtocol
+		})
+		if !speaks || n.Security != nil && slices.Contains(n.Security.CapAdd, schema.CapabilityNetRaw) {
+			continue
+		}
+		out = append(out, Problem{
+			Code:    CodeGooseWithoutRawSocket,
+			Target:  ProblemTarget{Kind: TargetNode, Name: n.Name, Field: "security.cap_add"},
+			Section: SectionContainer,
+			Message: fmt.Sprintf("Node %q speaks GOOSE without the NET_RAW capability its raw socket needs.", n.Name),
+			Remedy:  "Add NET_RAW to the node's capabilities.",
+		})
 	}
 	return out
 }

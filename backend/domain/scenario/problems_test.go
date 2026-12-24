@@ -51,6 +51,11 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 			want: problemKey{CodeInterfaceNameReserved, ProblemTarget{TargetNode, "n", "eth0"}, SectionInterfaces},
 		},
 		{
+			name: "goose without a raw socket",
+			yaml: "id: s\nnodes:\n  - {name: relay, image: img, security: {cap_add: [NET_ADMIN]}, protocols: [{protocol: goose, role: subscriber, config: {iface: eth1, dst_mac: \"01:0c:cd:01:00:01\", appid: \"0x1000\", gocbref: g, dataset_ref: d}, signals: {trip: \"goose:0:bool\"}}]}\n",
+			want: problemKey{CodeGooseWithoutRawSocket, ProblemTarget{TargetNode, "relay", "security.cap_add"}, SectionContainer},
+		},
+		{
 			name: "secret unset",
 			yaml: "id: s\nnodes:\n  - {name: n, image: img, env: [\"TOKEN=" + schema.RedactedSecret + "\"]}\n",
 			want: problemKey{CodeSecretUnset, ProblemTarget{TargetNode, "n", "Env[TOKEN#0]"}, SectionSecrets},
@@ -170,7 +175,7 @@ id: s
 signals: [{id: level}]
 nodes:
   - {name: tank, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}
-  - {name: plc, runtime: controller, controller: {script: c.py, inputs: [level], step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}]}
+  - {name: plc, runtime: controller, controller: {script: c.py, inputs: [level], step: 10ms}, security: {cap_add: [NET_RAW]}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}
 buses:
   - {name: canbus-01, kind: can, members: [tank, plc]}
 `

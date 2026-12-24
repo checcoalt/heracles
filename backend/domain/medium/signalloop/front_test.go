@@ -135,15 +135,15 @@ func TestCheckSocketPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkSocketPath(strings.Repeat("a", tt.length))
+			err := CheckSocketPath(strings.Repeat("a", tt.length))
 			if !tt.wantErr {
 				if err != nil {
-					t.Fatalf("checkSocketPath() = %v, want nil", err)
+					t.Fatalf("CheckSocketPath() = %v, want nil", err)
 				}
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), strconv.Itoa(tt.length)+" bytes") {
-				t.Fatalf("checkSocketPath() = %v, want an error naming %d bytes", err, tt.length)
+				t.Fatalf("CheckSocketPath() = %v, want an error naming %d bytes", err, tt.length)
 			}
 		})
 	}
@@ -244,7 +244,6 @@ func TestFrontServeFailsBeforeServing(t *testing.T) {
 		path string
 		want string
 	}{
-		{name: "path over the socket limit", path: filepath.Join(dir, strings.Repeat("a", 200)+".sock"), want: "limit of a Unix socket"},
 		{name: "path held by a non-empty directory", path: occupied, want: "clear stale socket"},
 		{name: "parent directory missing", path: filepath.Join(dir, "absent", "front.sock"), want: "listen on"},
 	}

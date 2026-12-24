@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -149,5 +151,19 @@ func TestStartupFailureIsAStartupError(t *testing.T) {
 	}
 	if got := running.Failure(); !strings.Contains(got, "bus boom") {
 		t.Fatalf("Failure() = %q, want the medium's failure", got)
+	}
+}
+
+// TestSocketPathTooLongStartsNothing checks a scenario directory too long for
+// the signal bus's socket fails the startup before any node is deployed.
+func TestSocketPathTooLongStartsNothing(t *testing.T) {
+	dep := &recordingDeployer{}
+	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 100))
+	err := newTestSession(&schema.Scenario{ID: "demo", Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage}}}, dir, dep, &recordingLinker{}).Run(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "limit of a Unix socket") {
+		t.Fatalf("Run = %v, want the socket path refused", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("scenario directory = %v, want nothing created", err)
 	}
 }

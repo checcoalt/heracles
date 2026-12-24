@@ -299,6 +299,9 @@ func (s *Session) Run(ctx context.Context) error {
 // failure it rolls back what it brought up and returns the failure joined
 // with the rollback's.
 func (s *Session) start(ctx context.Context, run *runners) (*deployment.Manager, []mediumEntry, error) {
+	if err := signalloop.CheckSocketPath(s.socketPath); err != nil {
+		return nil, nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(s.socketPath), busDirPerm); err != nil {
 		return nil, nil, fmt.Errorf("prepare bus dir: %w", err)
 	}

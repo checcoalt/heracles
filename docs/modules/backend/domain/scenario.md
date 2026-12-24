@@ -116,7 +116,7 @@ Anchors follow the rule of the layout entries, not the rule of links. On a save,
 
 ### Deploy readiness
 
-Saving accepts an unfinished scenario: a plant with no signals yet, a bus with one member, a CANopen binding whose bus is still unset. `DeployProblems` runs the rules that matter only when the scenario runs and returns every problem found, not just the first, so an editor can list them all: no secret is still `schema.RedactedSecret` (a value this host does not hold); every plant has a sensor or an actuator; every field-bus name is a declared signal with one publishing node, and no field-bus input is also written by the node's own protocol bindings; every bus has at least two members; every CANopen binding names a CAN bus its node is on and, for a master, another member of it; no two published ports open the same host port and protocol (every node binds the one publish address, so Docker could start only the first). `ValidateDeployReady`, which a deploy calls, returns the same problems joined into one error, or nil.
+Saving accepts an unfinished scenario: a plant with no signals yet, a bus with one member, a CANopen binding whose bus is still unset. `DeployProblems` runs the rules that matter only when the scenario runs and returns every problem found, not just the first, so an editor can list them all: no secret is still `schema.RedactedSecret` (a value this host does not hold); every plant has a sensor or an actuator; every field-bus name is a declared signal with one publishing node, and no field-bus input is also written by the node's own protocol bindings; every bus has at least two members; every CANopen binding names a CAN bus its node is on and, for a master, another member of it; no two published ports open the same host port and protocol (every node binds the one publish address, so Docker could start only the first); every node that speaks GOOSE has `NET_RAW`. `ValidateDeployReady`, which a deploy calls, returns the same problems joined into one error, or nil.
 
 Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field), the configuration `Section` it is fixed in, a one-sentence `Message` naming the target and a one-sentence `Remedy`. The texts live next to each rule, so clients never copy one. The codes, one per rule:
 
@@ -142,6 +142,7 @@ Each `Problem` carries a stable `Code`, a `Target` (kind, name, optional field),
 | `host_port_duplicate` | the node of the later rule | `container` | the host port and protocol, such as `8086/tcp` |
 | `host_port_taken` | the node | `container` | the binding, such as `127.0.0.1:8086/tcp` |
 | `interface_name_reserved` | the node | `interfaces` | the interface name, such as `eth0` |
+| `goose_without_raw_socket` | the node | `container` | `security.cap_add` |
 | `image_missing` | the image reference | none | |
 | `script_signals_missing` | the node | `plant` for a plant, `general` for a controller | |
 | `openplc_variable_unsupported` | the node | `signals`, or `protocols` for a binding | |

@@ -53,7 +53,7 @@ classDiagram
 | `signal` | One signal's latest value and the number of writes that produced it. |
 | `Start` | The start instant on CLOCK_MONOTONIC, with the wall-clock time it falls at. |
 
-Only `Manager`, `Build`, `Start` and `MonotonicNow` are exported. Every signal starts
+Only `Manager`, `Build`, `CheckSocketPath`, `Start` and `MonotonicNow` are exported. Every signal starts
 at zero, with no writes.
 
 ## Data flows
@@ -120,9 +120,7 @@ sampler.
 
 ```mermaid
 flowchart TD
-    run["Run(ctx)"] --> check{"socket path over 107 bytes?"}
-    check -- yes --> fail["return an error naming the path and its length"]
-    check -- no --> clear["remove a stale file at the path"]
+    run["Run(ctx)"] --> clear["remove a stale file at the path"]
     clear --> bind["bind the socket and set mode 0666"]
     bind --> accept{"Accept"}
     accept -- connection --> cap{"under maxConns?"}
@@ -135,7 +133,8 @@ flowchart TD
     wait --> ret["return nil when ctx ended, else the accept error"]
 ```
 
-The scenario owns the socket path, so a file already there was left by an unclean stop and is
+`CheckSocketPath` refuses a path over the 107 bytes a Unix socket takes, naming it and its length; the
+session calls it before it starts anything. The scenario owns the socket path, so a file already there was left by an unclean stop and is
 removed. The socket is world-writable because the guests dial it as an unprivileged user. Both
 stop paths close the served connections before waiting for their handlers, so `Run` never waits
 on a guest.
@@ -179,7 +178,7 @@ flowchart LR
 - No signal ever holds NaN or an infinity.
 - The start instant is set at most once and never changes.
 - At most `maxConns` connections are served at once; any other is closed on accept.
-- `Run` returns nil when its context ends, and an error when the path is too long, the stale file
+- `Run` returns nil when its context ends, and an error when the stale file
   cannot be removed, the socket cannot be bound or opened to the guests, or accepting fails.
 - `StartNodes` fails only when its context ends first, without setting the start, or when the
   clock cannot be read.
