@@ -258,3 +258,12 @@ func TestServerPaths(t *testing.T) {
 		}
 	}
 }
+
+// TestHomeID checks the id is the one the backend derives from its scenarios
+// directory, so the tests find the Docker resources of their own server.
+func TestHomeID(t *testing.T) {
+	s := &Server{home: "/srv/heracles"}
+	if got := s.HomeID(); got != "b9df9094" {
+		t.Fatalf("HomeID = %q", got)
+	}
+}

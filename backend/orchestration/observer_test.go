@@ -188,15 +188,16 @@ nodes:
       - {name: local, base_url: "http://localhost:11434/v1", model: qwen3}
 `)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
-	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false); err != nil {
+	progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
+	if err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	st, err := o.Status(context.Background(), "demo")
-	if err != nil || st.RunID == "" {
-		t.Fatalf("Status() = %+v, %v; want the actor's run", st, err)
+	// The deploy fails with the model proxy off: its stream ends, its run stays
+	for range progress.Events {
 	}
-	if err := destroy(context.Background(), o); err != nil {
-		t.Fatalf("Destroy() = %v", err)
+	runs, err := o.ListObservedRuns(context.Background(), "demo", "")
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("ListObservedRuns() = %+v, %v; want the actor's run", runs, err)
 	}
 }
 
