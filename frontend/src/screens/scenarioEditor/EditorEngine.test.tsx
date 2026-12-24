@@ -6,6 +6,7 @@ import { ToastProvider } from '../../components';
 import { ActivityIcon } from '../../icons';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { useCanvas } from './canvas/useCanvas';
+import { useViewport } from './canvas/viewportStore';
 import { NODE_TYPE_DRAG } from './NodeLibrary';
 import { NO_ACTIONS, SAMPLE_HOST, SAMPLE_LIBRARY } from './sampleEditor';
 import { SAMPLE_CHECK } from './problems/sampleProblems';
@@ -16,7 +17,8 @@ import type { LibraryType } from './types';
 /** The editor on a canvas whose content and view are printed, so tests read them. */
 function Frame({ zoom = 1, ...props }: Partial<ScenarioEditorProps> & { zoom?: number }) {
   const engine = useCanvas(SAMPLE_MODEL, 'swat-s1', zoom);
-  const { model, viewport, viewSize } = engine;
+  const { model, viewSize } = engine;
+  const viewport = useViewport(engine.viewport, (v) => v);
   return (
     <>
       <ScenarioEditor

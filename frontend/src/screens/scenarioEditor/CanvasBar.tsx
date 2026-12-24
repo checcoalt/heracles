@@ -1,4 +1,5 @@
 import { stepZoom } from './canvas/viewport';
+import { useViewport, type ViewportStore } from './canvas/viewportStore';
 import { Button, Menu, type MenuEntry } from '../../components';
 import {
   DrawIcon,
@@ -25,8 +26,9 @@ export interface CanvasBarProps {
   onToggleLibrary: () => void;
   /** Hides the labels of Add node, Draw and View, for narrow editors. */
   compact: boolean;
-  /** Percent. */
-  zoom: number;
+  /** The view whose zoom the bar shows. */
+  viewport: ViewportStore;
+  /** Zooms to a percentage. */
   onZoom: (zoom: number) => void;
   onFit: () => void;
   onUndo: () => void;
@@ -55,7 +57,7 @@ export function CanvasBar({
   libraryOpen,
   onToggleLibrary,
   compact,
-  zoom,
+  viewport,
   onZoom,
   onFit,
   onUndo,
@@ -67,6 +69,7 @@ export function CanvasBar({
   onViewChange,
   draw,
 }: CanvasBarProps) {
+  const zoom = useViewport(viewport, (v) => Math.round(v.zoom * 100));
   const check = (key: keyof ViewOptions, label: string): MenuEntry => ({
     kind: 'check',
     label,

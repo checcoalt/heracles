@@ -41,7 +41,7 @@ function Playground({ locked, start = 1 }: { locked?: string; start?: number }) 
           libraryOpen={false}
           onToggleLibrary={() => undefined}
           compact={false}
-          zoom={Math.round(canvas.viewport.zoom * 100)}
+          viewport={canvas.viewport}
           onZoom={(percent) => {
             canvas.zoomTo(percent / 100);
           }}

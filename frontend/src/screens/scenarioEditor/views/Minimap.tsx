@@ -143,13 +143,3 @@ export function Minimap({ world, view, nodes, areas = [], onJump, onPan, onZoom,
     </ViewCard>
   );
 }
-
-/** Whether everything fits in the view, so the minimap has nothing to add. */
-export function fitsInView(world: Box, view: Box): boolean {
-  return (
-    world.x >= view.x &&
-    world.y >= view.y &&
-    world.x + world.width <= view.x + view.width &&
-    world.y + world.height <= view.y + view.height
-  );
-}

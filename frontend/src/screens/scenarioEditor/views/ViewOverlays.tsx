@@ -1,7 +1,25 @@
 import type { ViewOptions } from '../CanvasBar';
 import { HostResources, type HostResourcesProps } from './HostResources';
 import { LinkLegend, type LinkLegendProps } from './LinkLegend';
-import { Minimap, fitsInView, type MinimapProps } from './Minimap';
+import { Minimap, type MinimapProps } from './Minimap';
+import { visibleBox } from '../canvas/viewport';
+import { useViewport, type ViewportStore } from '../canvas/viewportStore';
+import { inside } from '../drawings/drawGeometry';
+
+/** The minimap's picture, with the view it follows and that view's size in px. */
+interface LiveMinimapProps extends Omit<MinimapProps, 'view' | 'onClose'> {
+  viewport: ViewportStore;
+  viewSize: readonly [number, number];
+}
+
+/** The minimap as the view moves, away while everything fits in the view. */
+function LiveMinimap({ viewport, viewSize, ...map }: LiveMinimapProps & Pick<MinimapProps, 'onClose'>) {
+  const shown = visibleBox(
+    useViewport(viewport, (v) => v),
+    ...viewSize,
+  );
+  return inside(map.world, shown) ? null : <Minimap {...map} view={shown} />;
+}
 
 export interface ViewOverlaysProps {
   view: ViewOptions;
@@ -9,7 +27,7 @@ export interface ViewOverlaysProps {
   /** On a medium editor the cards sit higher, clear of the canvas bar. */
   medium?: boolean;
   sampleHost: HostResourcesProps['sampleHost'];
-  minimap?: Omit<MinimapProps, 'onClose'>;
+  minimap?: LiveMinimapProps;
   legend: Omit<LinkLegendProps, 'onClose'>;
 }
 
@@ -34,9 +52,7 @@ export function ViewOverlays({
       {/* The end side stacks its two cards, so a short canvas never lays one over the other. */}
       <div className="sc-views__end">
         {view.resources && <HostResources sampleHost={sampleHost} onClose={close('resources')} />}
-        {view.minimap && minimap && !fitsInView(minimap.world, minimap.view) && (
-          <Minimap {...minimap} onClose={close('minimap')} />
-        )}
+        {view.minimap && minimap && <LiveMinimap {...minimap} onClose={close('minimap')} />}
       </div>
       {view.legend && <LinkLegend {...legend} onClose={close('legend')} />}
     </div>

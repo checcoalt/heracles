@@ -33,7 +33,8 @@ import {
 } from './history';
 import { linkTarget, type LinkStart } from './linking';
 import { EMPTY, combine, type Item, type Selection } from './selection';
-import { SYMBOL_BELOW, clampZoom, fit, stepZoom, toWorld, zoomAt, type Viewport } from './viewport';
+import { SYMBOL_BELOW, clampZoom, fit, stepZoom, toWorld, zoomAt } from './viewport';
+import { createViewport, useViewport } from './viewportStore';
 
 export type { CanvasModel } from './model';
 
@@ -131,13 +132,13 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     setSelectedLink(undefined);
     setSelectionState(next);
   };
-  const [viewport, setViewport] = useState<Viewport>({ zoom: clampZoom(initialZoom), x: 0, y: 0 });
+  const [viewport] = useState(() => createViewport({ zoom: clampZoom(initialZoom), x: 0, y: 0 }));
   // The view's size in px, reported by the canvas; zoom and Fit work on it.
   const [viewSize, setViewSize] = useState<readonly [number, number]>([960, 640]);
   // The drawing tool the Draw menu or a key turned on.
   const [tool, setTool] = useState<DrawTool | undefined>();
   const model = history.present;
-  const form = nodeZoomAt(viewport.zoom);
+  const form = useViewport(viewport, (v) => nodeZoomAt(v.zoom));
 
   /** Every selectable thing with its world box. */
   const items: Item[] = [
@@ -238,7 +239,6 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     },
 
     viewSize,
-    setViewport,
     setViewSize,
     tool,
     setTool,
@@ -263,19 +263,19 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
     },
     /** Zooms to `zoom`, keeping the view point `at` still (the view's center by default). */
     zoomTo: (zoom: number, at?: readonly [number, number]) => {
-      setViewport((v) => {
+      viewport.set((v) => {
         const [px, py] = at ?? [viewSize[0] / 2, viewSize[1] / 2];
         return zoomAt(v, clampZoom(zoom), px, py);
       });
     },
     zoomStep: (dir: 1 | -1) => {
-      setViewport((v) => zoomAt(v, stepZoom(v.zoom, dir), viewSize[0] / 2, viewSize[1] / 2));
+      viewport.set((v) => zoomAt(v, stepZoom(v.zoom, dir), viewSize[0] / 2, viewSize[1] / 2));
     },
     fit: () => {
-      setViewport(fit(contentBounds(model, 'card'), viewSize[0], viewSize[1]));
+      viewport.set(() => fit(contentBounds(model, 'card'), viewSize[0], viewSize[1]));
     },
-    /** The world point under a view point. */
-    toWorld: (px: number, py: number) => toWorld(viewport, px, py),
+    /** The world point under a view point, wherever the view is now. */
+    toWorld: (px: number, py: number) => toWorld(viewport.get(), px, py),
 
     /** Saves a node's configuration (renaming it everywhere when its name changed) as one undo step. */
     saveNode: (name: string, next: TopologyNodeData) => {

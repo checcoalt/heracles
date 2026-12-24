@@ -9,28 +9,21 @@ import type { Medium, TopologyNodeData } from '../topology/types';
 import type { LibraryType } from '../types';
 import { linkMedium } from './links';
 import { contentBounds, nodeBox, type CanvasModel } from './useCanvas';
-import { visibleBox, type Viewport } from './viewport';
 
-/** What the minimap draws: the content's bounds, the view, nodes by category and areas by color. */
+/** What the minimap draws: the content's bounds, nodes by category and areas by color. */
 export interface MinimapData {
   world: Box;
-  view: Box;
   nodes: (Box & { category: Category })[];
   areas: (Box & { color: AnnotationColor })[];
 }
 
 /** The minimap's picture of the canvas, or undefined when it is empty. */
-export function minimapData(
-  model: CanvasModel,
-  viewport: Viewport,
-  view: readonly [number, number],
-): MinimapData | undefined {
+export function minimapData(model: CanvasModel): MinimapData | undefined {
   const world = contentBounds(model, 'card');
   if (!world) return undefined;
   const boxes = model.nodes.map((n) => ({ name: n.node.name, ...nodeBox(n, 'card') }));
   return {
     world,
-    view: visibleBox(viewport, view[0], view[1]),
     nodes: model.nodes.map((n) => ({ ...nodeBox(n, 'card'), category: n.node.category as Category })),
     areas: model.drawings.flatMap((d) => {
       if (d.kind !== 'area') return [];

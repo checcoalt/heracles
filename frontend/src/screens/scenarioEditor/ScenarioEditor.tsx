@@ -78,7 +78,7 @@ import {
 } from './canvas/editorData';
 import { nodeBox, type CanvasApi } from './canvas/useCanvas';
 import { busTaps } from './topology/wiring';
-import { centerOn, panBy, visibleBox } from './canvas/viewport';
+import { centerOn, visibleBox } from './canvas/viewport';
 import { ViewOverlays, oneCardAtATime } from './views/ViewOverlays';
 import './ScenarioEditor.css';
 import { typing } from './typing';
@@ -318,7 +318,7 @@ export function ScenarioEditor({
   const guarded: EditorActions = { ...actions, onDeploy: deploy };
   /** Brings a canvas point to the middle of the view. */
   const centerAt = (x: number, y: number) => {
-    engine.setViewport(centerOn(engine.viewport, x, y, ...engine.viewSize));
+    engine.viewport.set((v) => centerOn(v, x, y, ...engine.viewSize));
   };
   /** Selects and centers a problem's node or bus. */
   const showTarget = (p: Problem) => {
@@ -371,9 +371,7 @@ export function ScenarioEditor({
   /** Saves the canvas as an SVG file. */
   const saveSvg = (choice: SvgChoice) => {
     const area =
-      choice.scope === 'visible'
-        ? visibleBox(engine.viewport, engine.viewSize[0], engine.viewSize[1])
-        : undefined;
+      choice.scope === 'visible' ? visibleBox(engine.viewport.get(), ...engine.viewSize) : undefined;
     const svg = canvasSvg(
       engine.model,
       { drawings: choice.drawings, ...(area && { area }), ...(pictures && { pictures }) },
@@ -446,7 +444,7 @@ export function ScenarioEditor({
     const r = e.currentTarget.getBoundingClientRect();
     place(type, engine.toWorld(e.clientX - r.left, e.clientY - r.top));
   };
-  const minimap = minimapData(engine.model, engine.viewport, engine.viewSize);
+  const minimap = minimapData(engine.model);
   const openLog = () => {
     setTerminalOpen(true);
     setTab(terminalTabs.find((t) => t.kind === 'deploy')?.id);
@@ -838,12 +836,12 @@ export function ScenarioEditor({
               {...(minimap && {
                 minimap: {
                   ...minimap,
+                  viewport: engine.viewport,
+                  viewSize: engine.viewSize,
                   onJump: centerAt,
                   onZoom: engine.zoomStep,
                   onPan: (dx: number, dy: number) => {
-                    engine.setViewport(
-                      panBy(engine.viewport, -dx * engine.viewport.zoom, -dy * engine.viewport.zoom),
-                    );
+                    engine.viewport.set((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
                   },
                 },
               })}
@@ -872,7 +870,7 @@ export function ScenarioEditor({
               libraryOpen={showLibrary}
               onToggleLibrary={toggleLibrary}
               compact={narrowCanvas}
-              zoom={Math.round(engine.viewport.zoom * 100)}
+              viewport={engine.viewport}
               onZoom={(z) => {
                 engine.zoomTo(z / 100);
               }}

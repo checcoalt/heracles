@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LINKS, NEAR_BUSES, NEAR_NODES } from '../topology/sampleTopology';
 import { TopologyCanvas } from './TopologyCanvas';
+import { useViewport } from './viewportStore';
 import { clearClipboard, useCanvas, type CanvasModel } from './useCanvas';
 
 const MODEL: CanvasModel = {
@@ -24,7 +25,7 @@ function Harness({ locked, onNotice }: { locked?: string; onNotice?: (t: string)
           at: Object.fromEntries(canvas.model.nodes.map((n) => [n.node.name, [n.x, n.y]])),
           links: canvas.model.links.length,
           names: canvas.model.nodes.map((n) => n.node.name),
-          zoom: canvas.viewport.zoom,
+          zoom: useViewport(canvas.viewport, (v) => v.zoom),
           undo: canvas.undoLabel ?? '',
           link: canvas.selectedLink ?? '',
         })}

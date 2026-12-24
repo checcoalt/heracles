@@ -5,7 +5,8 @@ import type { ViewOptions } from '../CanvasBar';
 import { SAMPLE_HOST } from '../sampleEditor';
 import { HostResources } from './HostResources';
 import { LinkLegend } from './LinkLegend';
-import { Minimap, fitsInView } from './Minimap';
+import { Minimap } from './Minimap';
+import { createViewport } from '../canvas/viewportStore';
 import { ViewOverlays, oneCardAtATime } from './ViewOverlays';
 
 const VIEW: ViewOptions = { grid: true, minimap: false, legend: false, resources: false, locked: false };
@@ -83,13 +84,6 @@ describe('Minimap', () => {
     fireEvent.wheel(svg, { deltaY: -100 });
     expect(onZoom).toHaveBeenCalledWith(1);
   });
-
-  it('has nothing to add when everything fits in the view', () => {
-    expect(
-      fitsInView({ x: 20, y: 20, width: 100, height: 100 }, { x: 0, y: 0, width: 200, height: 200 }),
-    ).toBe(true);
-    expect(fitsInView(props.world, props.view)).toBe(false);
-  });
 });
 
 describe('LinkLegend', () => {
@@ -131,7 +125,8 @@ describe('ViewOverlays', () => {
         onViewChange={vi.fn()}
         minimap={{
           world: { x: 0, y: 0, width: 100, height: 100 },
-          view: { x: 0, y: 0, width: 800, height: 600 },
+          viewport: createViewport({ zoom: 1, x: 0, y: 0 }),
+          viewSize: [800, 600],
           nodes: [],
           onJump: vi.fn(),
           onPan: vi.fn(),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, useId } from 'react';
-import { Button, Menu, isContextMenuKey, useContextMenu, type MenuEntry } from '../../../components';
-import { AlignIcon, AreaIcon, DuplicateIcon, SettingsIcon, TrashIcon } from '../../../icons';
+import { isContextMenuKey, useContextMenu } from '../../../components';
+import { SettingsIcon, TrashIcon } from '../../../icons';
 import { AnnotatedScene } from '../drawings/AnnotatedScene';
 import { settle as settleBox, type Guide } from '../drawings/drawGeometry';
 import type { Box } from '../drawings/types';
@@ -8,7 +8,6 @@ import type { PinTarget } from '../topology/NodePin';
 import { NODE_SIZE, formOffset } from '../topology/geometry';
 import { pinEnd } from '../topology/TopologyScene';
 import type { Medium } from '../topology/types';
-import type { AlignHow, Axis } from './align';
 import { signalWires } from './editorData';
 import { LinkPicker } from './LinkPicker';
 import { linkRefusal, linkTarget, type LinkStart } from './linking';
@@ -20,11 +19,13 @@ import {
   nearestInDirection,
   readingOrder,
   rectBetween,
-  selectionLabel,
   type Selection,
 } from './selection';
 import { contentBounds, nodeBox, nodesWord } from './useCanvas';
-import { panBy, toView, zoomAt } from './viewport';
+import { CanvasWorld } from './CanvasWorld';
+import { SelectionBar } from './SelectionBar';
+import { panBy, zoomAt } from './viewport';
+import { ViewportContext, useViewport } from './viewportStore';
 import './Canvas.css';
 import { px } from '../px';
 import { typing } from '../typing';
@@ -111,7 +112,7 @@ export function TopologyCanvas({
   // The item that had focus last, as "node:name" or "drawing:id": where Tab comes back to.
   const [lastFocused, setLastFocused] = useState<string>();
   const descriptionId = useId();
-  const { model, selection, viewport: v, form, setViewSize } = canvas;
+  const { model, selection, viewport, form, setViewSize } = canvas;
 
   // The view's size follows the editor's layout.
   useEffect(() => {
@@ -134,16 +135,16 @@ export function TopologyCanvas({
       e.preventDefault();
       const r = el.getBoundingClientRect();
       if (e.ctrlKey || e.metaKey)
-        canvas.setViewport((cur) =>
+        viewport.set((cur) =>
           zoomAt(cur, cur.zoom * Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top),
         );
-      else canvas.setViewport((cur) => panBy(cur, -e.deltaX, -e.deltaY));
+      else viewport.set((cur) => panBy(cur, -e.deltaX, -e.deltaY));
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', wheel);
     };
-  });
+  }, [viewport]);
 
   const boxes = model.nodes.map((n) => ({ name: n.node.name, ...nodeBox(n, form) }));
   // What focus can sit on inside the canvas: the nodes and drawings, and the buses with a dialog.
@@ -256,8 +257,9 @@ export function TopologyCanvas({
     if (!g) return;
     const p = viewPoint(ev);
     if (g.kind === 'pan') {
-      c.setViewport((cur) => panBy(cur, p[0] - g.last[0], p[1] - g.last[1]));
-      track({ ...g, last: p });
+      viewport.set((cur) => panBy(cur, p[0] - g.last[0], p[1] - g.last[1]));
+      // Nothing drawn depends on where a pan is, so it renders nothing here.
+      gestureRef.current = { ...g, last: p };
     } else if (g.kind === 'box') {
       track({ ...g, current: p });
     } else if (g.kind === 'link') {
@@ -332,22 +334,6 @@ export function TopologyCanvas({
     const names = selection.nodes;
     canvas.settle(`move of ${nodesWord(names)}`);
   };
-
-  const alignEntry = (how: AlignHow): MenuEntry => ({
-    kind: 'item',
-    label: `Align ${how}`,
-    onSelect: () => {
-      canvas.align(how);
-    },
-  });
-  const distributeEntry = (axis: Axis, label: string): MenuEntry => ({
-    kind: 'item',
-    label,
-    onSelect: () => {
-      canvas.distribute(axis);
-    },
-    ...(selection.nodes.length < 3 && { disabledReason: 'Needs three nodes or more.' }),
-  });
 
   const { nodeMenu, canvasMenu, linkMenu } = canvasMenus({
     canvas,
@@ -593,246 +579,182 @@ export function TopologyCanvas({
     lastFocused && stops.some((i) => `${i.kind}:${i.id}` === lastFocused)
       ? lastFocused
       : firstItem && `${firstItem.kind}:${firstItem.id}`;
+  // The nodes with no room above them, this near the top of the view, where the banner and the bars sit.
+  const cramped = useViewport(viewport, (v) =>
+    model.nodes
+      .filter((n) => (n.y - v.y) * v.zoom < ACTIONS_ROOM)
+      .map((n) => n.node.name)
+      .join('\n'),
+  ).split('\n');
   const placed = model.nodes.map((n) => {
     const status = nodeStates?.[n.node.name];
     return {
       ...n,
       selected: selection.nodes.includes(n.node.name),
       ...(status && { status }),
-      // No room above a node this near the top of the view, where the banner and the bars sit.
-      ...((n.y - v.y) * v.zoom < ACTIONS_ROOM && { actionsBelow: true }),
+      ...(cramped.includes(n.node.name) && { actionsBelow: true }),
       tabStop: tabStop === `node:${n.node.name}`,
     };
   });
   const singleDrawing =
     selection.drawings.length === 1 && selection.nodes.length === 0 ? selection.drawings[0] : undefined;
 
-  // The selection bar sits over the selected nodes, in view px.
-  const selBoxes = boxes.filter((b) => selection.nodes.includes(b.name));
-  const barAt =
-    selBoxes.length >= 2 && !gesture
-      ? toView(v, Math.min(...selBoxes.map((b) => b.x)), Math.min(...selBoxes.map((b) => b.y)))
-      : undefined;
   const linkFrom =
     gesture?.kind === 'link' ? model.nodes.find((n) => n.node.name === gesture.from.node) : undefined;
 
   return (
-    <div
-      ref={rootRef}
-      className={`sc-canvas${space || gesture?.kind === 'pan' ? ' is-panning' : ''}`}
-      tabIndex={-1}
-      role="region"
-      aria-label={label}
-      aria-describedby={descriptionId}
-      onPointerDown={onPointerDown}
-      onKeyDown={onKeyDown}
-      onDoubleClick={(e) => {
-        const key = (e.target as Element).closest<SVGElement>('[data-link]')?.dataset.link;
-        const link = key ? findLink(model, key) : undefined;
-        if (key && link && onOpenLink && linkMedium(model, link) === 'ethernet') onOpenLink(key);
-      }}
-      onContextMenu={(e) => {
-        const t = e.target as HTMLElement;
-        if (t.closest('.sc-canvas__bar, .sc-canvas__picker, .sc-draw-bar')) return;
-        e.preventDefault();
-        const linkHit = t.closest<SVGElement>('[data-link]');
-        if (linkHit?.dataset.link) {
-          openLinkMenu(linkHit.dataset.link, { x: e.clientX, y: e.clientY }, rootRef.current);
-          return;
-        }
-        const busEl = t.closest<HTMLElement>('[data-bus]');
-        if (busEl?.dataset.bus && onOpenBus) {
-          openBusMenu(busEl.dataset.bus, { x: e.clientX, y: e.clientY }, busEl);
-          return;
-        }
-        const nodeEl = t.closest<HTMLElement>('[data-node]');
-        openMenu(
-          nodeEl?.dataset.node,
-          { x: e.clientX, y: e.clientY },
-          nodeEl?.querySelector<HTMLElement>('.sc-topo-node__body') ?? rootRef.current,
-        );
-      }}
-      onKeyUp={(e) => {
-        if (e.key === ' ') setSpace(false);
-      }}
-      onFocus={(e) => {
-        // Focus selects: Tab onto a node selects it, unless a pointer press is already selecting.
-        const name = (e.target as HTMLElement).closest<HTMLElement>('[data-node]')?.dataset.node;
-        const drawing = (e.target as HTMLElement).closest<HTMLElement>('[data-draw-id]')?.dataset.drawId;
-        const bus = (e.target as HTMLElement).closest<HTMLElement>('[data-bus]')?.dataset.bus;
-        if (name) setLastFocused(`node:${name}`);
-        else if (drawing) setLastFocused(`drawing:${drawing}`);
-        else if (bus) setLastFocused(`bus:${bus}`);
-        if (name && !pointerSelecting.current && !isSelected(selection, { id: name, kind: 'node' }))
-          canvas.select({ nodes: [name], drawings: [] });
-      }}
-      style={{
-        backgroundSize: `${px(20 * v.zoom)} ${px(20 * v.zoom)}`,
-        backgroundPosition: `${px(-v.x * v.zoom)} ${px(-v.y * v.zoom)}`,
-      }}
-    >
-      <p id={descriptionId} className="hs-visually-hidden">
-        Page Down and Page Up go through the nodes and drawings, Home and End to the first and the last. Alt
-        and an arrow goes to the nearest node. The Menu key opens the actions of the item in focus.
-      </p>
+    <ViewportContext value={viewport}>
       <div
-        className="sc-canvas__world"
-        style={{
-          transform: `translate(${px(-v.x * v.zoom)}, ${px(-v.y * v.zoom)}) scale(${String(v.zoom)})`,
+        ref={rootRef}
+        className={`sc-canvas${space || gesture?.kind === 'pan' ? ' is-panning' : ''}`}
+        tabIndex={-1}
+        role="region"
+        aria-label={label}
+        aria-describedby={descriptionId}
+        onPointerDown={onPointerDown}
+        onKeyDown={onKeyDown}
+        onDoubleClick={(e) => {
+          const key = (e.target as Element).closest<SVGElement>('[data-link]')?.dataset.link;
+          const link = key ? findLink(model, key) : undefined;
+          if (key && link && onOpenLink && linkMedium(model, link) === 'ethernet') onOpenLink(key);
+        }}
+        onContextMenu={(e) => {
+          const t = e.target as HTMLElement;
+          if (t.closest('.sc-canvas__bar, .sc-canvas__picker, .sc-draw-bar')) return;
+          e.preventDefault();
+          const linkHit = t.closest<SVGElement>('[data-link]');
+          if (linkHit?.dataset.link) {
+            openLinkMenu(linkHit.dataset.link, { x: e.clientX, y: e.clientY }, rootRef.current);
+            return;
+          }
+          const busEl = t.closest<HTMLElement>('[data-bus]');
+          if (busEl?.dataset.bus && onOpenBus) {
+            openBusMenu(busEl.dataset.bus, { x: e.clientX, y: e.clientY }, busEl);
+            return;
+          }
+          const nodeEl = t.closest<HTMLElement>('[data-node]');
+          openMenu(
+            nodeEl?.dataset.node,
+            { x: e.clientX, y: e.clientY },
+            nodeEl?.querySelector<HTMLElement>('.sc-topo-node__body') ?? rootRef.current,
+          );
+        }}
+        onKeyUp={(e) => {
+          if (e.key === ' ') setSpace(false);
+        }}
+        onFocus={(e) => {
+          // Focus selects: Tab onto a node selects it, unless a pointer press is already selecting.
+          const name = (e.target as HTMLElement).closest<HTMLElement>('[data-node]')?.dataset.node;
+          const drawing = (e.target as HTMLElement).closest<HTMLElement>('[data-draw-id]')?.dataset.drawId;
+          const bus = (e.target as HTMLElement).closest<HTMLElement>('[data-bus]')?.dataset.bus;
+          if (name) setLastFocused(`node:${name}`);
+          else if (drawing) setLastFocused(`drawing:${drawing}`);
+          else if (bus) setLastFocused(`bus:${bus}`);
+          if (name && !pointerSelecting.current && !isSelected(selection, { id: name, kind: 'node' }))
+            canvas.select({ nodes: [name], drawings: [] });
         }}
       >
-        <AnnotatedScene
-          nodes={placed}
-          links={
-            canvas.selectedLink
-              ? model.links.map((l) => (linkKey(l) === canvas.selectedLink ? { ...l, selected: true } : l))
-              : model.links
-          }
-          buses={model.buses.map((b) => ({ ...b, tabStop: tabStop === `bus:${b.name}` }))}
-          wires={signalWires(model)}
-          zoom={form}
-          width={worldW}
-          height={worldH}
-          label={label}
-          readOnly={readOnly}
-          {...(images && { images })}
-          {...(pictures && { pictures })}
-          drawings={model.drawings}
-          onChange={canvas.setDrawings}
-          onNodesMove={(pos) => {
-            canvas.setPositions(new Map(Object.entries(pos).map(([k, p]) => [k, [p[0], p[1]]])));
-          }}
-          onCommit={canvas.settle}
-          selected={singleDrawing}
-          tabStop={tabStop}
-          onSelectedChange={(id) => {
-            // A drawing chosen replaces the selection; a press beside every drawing only drops them.
-            if (id) canvas.select({ nodes: [], drawings: [id] });
-            else canvas.clearDrawings();
-          }}
-          scale={v.zoom}
-          tool={canvas.tool}
-          onToolChange={canvas.setTool}
-          linkTargets={linkTargets}
-          {...(onOpenNode ? { onNodeOpen: onOpenNode } : {})}
-          {...(onOpenBus ? { onBusOpen: onOpenBus } : {})}
-          {...(onOpenInterface ? { onInterfaceOpen: onOpenInterface } : {})}
-          nodeActions={{
-            ...(onLogs && { onLogs }),
-            ...(onShell && { onShell }),
-            ...(onStopNode && { onStop: onStopNode }),
-            ...(onStartNode && { onStart: onStartNode }),
-            ...(onSnapshot && { onSnapshot }),
-            ...(onRestore && { onRestore }),
-          }}
-        />
-        {(guides.length > 0 || gesture?.kind === 'link') && (
-          <svg className="sc-canvas__overlay" width={worldW} height={worldH} aria-hidden>
-            <GuideLines guides={guides} />
-            {gesture?.kind === 'link' &&
-              linkFrom &&
-              (() => {
-                const start = pinEnd(linkFrom, gesture.from.iface, form);
-                return (
-                  <line
-                    className="is-link"
-                    x1={start?.x ?? linkFrom.x + nodeBox(linkFrom, form).width / 2}
-                    y1={start?.y ?? linkFrom.y}
-                    x2={gesture.current[0]}
-                    y2={gesture.current[1]}
-                  />
-                );
-              })()}
-          </svg>
+        <p id={descriptionId} className="hs-visually-hidden">
+          Page Down and Page Up go through the nodes and drawings, Home and End to the first and the last. Alt
+          and an arrow goes to the nearest node. The Menu key opens the actions of the item in focus.
+        </p>
+        <CanvasWorld viewport={viewport}>
+          <AnnotatedScene
+            nodes={placed}
+            links={
+              canvas.selectedLink
+                ? model.links.map((l) => (linkKey(l) === canvas.selectedLink ? { ...l, selected: true } : l))
+                : model.links
+            }
+            buses={model.buses.map((b) => ({ ...b, tabStop: tabStop === `bus:${b.name}` }))}
+            wires={signalWires(model)}
+            zoom={form}
+            width={worldW}
+            height={worldH}
+            label={label}
+            readOnly={readOnly}
+            {...(images && { images })}
+            {...(pictures && { pictures })}
+            drawings={model.drawings}
+            onChange={canvas.setDrawings}
+            onNodesMove={(pos) => {
+              canvas.setPositions(new Map(Object.entries(pos).map(([k, p]) => [k, [p[0], p[1]]])));
+            }}
+            onCommit={canvas.settle}
+            selected={singleDrawing}
+            tabStop={tabStop}
+            onSelectedChange={(id) => {
+              // A drawing chosen replaces the selection; a press beside every drawing only drops them.
+              if (id) canvas.select({ nodes: [], drawings: [id] });
+              else canvas.clearDrawings();
+            }}
+            tool={canvas.tool}
+            onToolChange={canvas.setTool}
+            linkTargets={linkTargets}
+            {...(onOpenNode ? { onNodeOpen: onOpenNode } : {})}
+            {...(onOpenBus ? { onBusOpen: onOpenBus } : {})}
+            {...(onOpenInterface ? { onInterfaceOpen: onOpenInterface } : {})}
+            nodeActions={{
+              ...(onLogs && { onLogs }),
+              ...(onShell && { onShell }),
+              ...(onStopNode && { onStop: onStopNode }),
+              ...(onStartNode && { onStart: onStartNode }),
+              ...(onSnapshot && { onSnapshot }),
+              ...(onRestore && { onRestore }),
+            }}
+          />
+          {(guides.length > 0 || gesture?.kind === 'link') && (
+            <svg className="sc-canvas__overlay" width={worldW} height={worldH} aria-hidden>
+              <GuideLines guides={guides} />
+              {gesture?.kind === 'link' &&
+                linkFrom &&
+                (() => {
+                  const start = pinEnd(linkFrom, gesture.from.iface, form);
+                  return (
+                    <line
+                      className="is-link"
+                      x1={start?.x ?? linkFrom.x + nodeBox(linkFrom, form).width / 2}
+                      y1={start?.y ?? linkFrom.y}
+                      x2={gesture.current[0]}
+                      y2={gesture.current[1]}
+                    />
+                  );
+                })()}
+            </svg>
+          )}
+        </CanvasWorld>
+
+        {gesture?.kind === 'box' && (
+          <span
+            className="sc-canvas__box"
+            style={(() => {
+              const r = rectBetween(gesture.start, gesture.current);
+              return { left: px(r.x), top: px(r.y), width: px(r.width), height: px(r.height) };
+            })()}
+          />
         )}
+
+        {!gesture && !readOnly && <SelectionBar canvas={canvas} onNotice={onNotice} />}
+
+        {picker && (
+          <LinkPicker
+            from={picker}
+            nodes={model.nodes}
+            links={model.links}
+            onChoose={(to) => {
+              const result = canvas.link(picker, to);
+              if (!result.ok) onNotice?.(`Cannot link to ${to}: ${result.text}.`);
+              setPicker(undefined);
+              focusItem('node', picker.node);
+            }}
+            onCancel={() => {
+              setPicker(undefined);
+              focusItem('node', picker.node);
+            }}
+          />
+        )}
+        {ctx.menu}
       </div>
-
-      {gesture?.kind === 'box' && (
-        <span
-          className="sc-canvas__box"
-          style={(() => {
-            const r = rectBetween(gesture.start, gesture.current);
-            return { left: px(r.x), top: px(r.y), width: px(r.width), height: px(r.height) };
-          })()}
-        />
-      )}
-
-      {barAt && !readOnly && (
-        <div
-          className="sc-canvas__bar"
-          role="toolbar"
-          aria-label="Selection"
-          style={{ left: px(Math.max(barAt[0], 8)), top: px(Math.max(barAt[1] - 52, 8)) }}
-        >
-          <span className="sc-canvas__count">{selectionLabel(selection)}</span>
-          <span className="sc-canvas__sep" aria-hidden />
-          <Menu
-            label="Align"
-            icon={AlignIcon}
-            variant="ghost"
-            size="sm"
-            entries={[
-              alignEntry('left'),
-              alignEntry('center'),
-              alignEntry('right'),
-              { kind: 'separator' },
-              alignEntry('top'),
-              alignEntry('middle'),
-              alignEntry('bottom'),
-              { kind: 'separator' },
-              distributeEntry('horizontal', 'Distribute horizontally'),
-              distributeEntry('vertical', 'Distribute vertically'),
-            ]}
-          />
-          <Button
-            label="Wrap in area"
-            icon={AreaIcon}
-            variant="ghost"
-            size="sm"
-            onClick={canvas.wrapInArea}
-          />
-          <Button
-            label="Duplicate"
-            icon={DuplicateIcon}
-            iconOnly
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              const text = canvas.duplicate();
-              if (text) onNotice?.(text);
-            }}
-          />
-          <Button
-            label="Delete"
-            icon={TrashIcon}
-            iconOnly
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              canvas.deleteSelection();
-            }}
-          />
-        </div>
-      )}
-
-      {picker && (
-        <LinkPicker
-          from={picker}
-          nodes={model.nodes}
-          links={model.links}
-          onChoose={(to) => {
-            const result = canvas.link(picker, to);
-            if (!result.ok) onNotice?.(`Cannot link to ${to}: ${result.text}.`);
-            setPicker(undefined);
-            focusItem('node', picker.node);
-          }}
-          onCancel={() => {
-            setPicker(undefined);
-            focusItem('node', picker.node);
-          }}
-        />
-      )}
-      {ctx.menu}
-    </div>
+    </ViewportContext>
   );
 }

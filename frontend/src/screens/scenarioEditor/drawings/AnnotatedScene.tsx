@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  useContext,
+} from 'react';
+import { ViewportContext } from '../canvas/viewportStore';
 import { NODE_SIZE, GRID, formOffset } from '../topology/geometry';
 import { TopologyScene, type TopologySceneProps } from '../topology/TopologyScene';
 import { DrawingBar } from './DrawingBar';
@@ -70,8 +79,6 @@ export interface AnnotatedSceneProps extends Omit<TopologySceneProps, 'layers'> 
    * canvas keys. Without it every drawing is a stop.
    */
   tabStop?: string | undefined;
-  /** The view's zoom, so pointer positions convert to scene px under a scaled view. */
-  scale?: number;
 }
 
 /** The color each tool starts with, until the user picks another for that kind. */
@@ -141,7 +148,6 @@ export function AnnotatedScene({
   pictures = {},
   readOnly = false,
   tabStop,
-  scale = 1,
   nodes,
   zoom,
   width,
@@ -158,6 +164,7 @@ export function AnnotatedScene({
   const [guides, setGuides] = useState<Guide[]>([]);
   const [hoverNode, setHoverNode] = useState<string | undefined>();
   const rootRef = useRef<HTMLDivElement>(null);
+  const viewport = useContext(ViewportContext);
   // What to focus after the next render: a drawing by id, or the scene itself.
   const [focusTo, setFocusTo] = useState<{ id?: string } | undefined>();
 
@@ -297,7 +304,7 @@ export function AnnotatedScene({
     if (editing === d.id) return;
     select(d.id);
     if (d.locked) return;
-    const start = scenePoint(e, scale);
+    const start = scenePoint(e, viewport.get().zoom);
     // An attached flow's body reroutes its middle; a free flow moves whole.
     if (d.kind === 'flow' && part !== 'label' && (!('x' in d.from) || !('x' in d.to))) {
       setDrag({ kind: 'mid', id: d.id, start });
@@ -320,13 +327,13 @@ export function AnnotatedScene({
     e.stopPropagation();
     e.preventDefault();
     const b = boxOf(d, boxes);
-    if (b) setDrag({ kind: 'resize', id: d.id, handle, start: scenePoint(e, scale), base: b });
+    if (b) setDrag({ kind: 'resize', id: d.id, handle, start: scenePoint(e, viewport.get().zoom), base: b });
   };
 
   const startEnd = (e: PointerEvent<HTMLElement>, d: Drawing, which: 'from' | 'to' | 'mid') => {
     e.stopPropagation();
     e.preventDefault();
-    const start = scenePoint(e, scale);
+    const start = scenePoint(e, viewport.get().zoom);
     setDrag(which === 'mid' ? { kind: 'mid', id: d.id, start } : { kind: 'end', id: d.id, which, start });
   };
 
@@ -334,6 +341,7 @@ export function AnnotatedScene({
   useEffect(() => {
     if (!drag) return undefined;
     const rect = rootRef.current?.getBoundingClientRect();
+    const scale = viewport.get().zoom;
     const fromRoot = (ev: { clientX: number; clientY: number }): Point =>
       rect ? [(ev.clientX - rect.left) / scale, (ev.clientY - rect.top) / scale] : [ev.clientX, ev.clientY];
     const move = (ev: globalThis.PointerEvent) => {
@@ -712,7 +720,7 @@ export function AnnotatedScene({
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.preventDefault();
-            const p = scenePoint(e, scale);
+            const p = scenePoint(e, viewport.get().zoom);
             setDrag({ kind: 'create', tool, start: p, current: p });
           }}
           aria-hidden
