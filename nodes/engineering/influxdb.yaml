@@ -2,14 +2,18 @@
 #
 # runtime: image referencing influxdb:2.7.12, pinned rather than :latest -- v3
 # replaces the DOCKER_INFLUXDB_INIT_* setup env vars and the Flux query
-# language Grafana's datasource depends on. A time-series database host deployed into the scenario network to
-# store process signals, telemetry, and metrics.
+# language Grafana's datasource depends on. A time-series database host
+# deployed into the scenario network to store process signals, telemetry, and
+# metrics. It runs as the image's own user: root without capabilities can
+# neither write that user's data directory nor switch to it.
 runtime: image
 image:
   ref: influxdb:2.7.12
 published_ports:
   - 8086:8086/tcp
 url: "http://localhost:8086"
+security:
+  user: influxdb
 ui:
   label: InfluxDB
   icon: database

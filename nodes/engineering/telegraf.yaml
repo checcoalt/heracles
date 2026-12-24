@@ -3,13 +3,29 @@
 # runtime: image referencing telegraf:1.38.4, pinned rather than :latest so a
 # scenario's telegraf.conf keeps meeting the plugin options it was written
 # against. A metrics collector agent deployed into the scenario network to
-# gather process signals and telemetry.
+# gather process signals and telemetry. It runs as the image's own user, since
+# root without capabilities cannot switch to it.
+#
+# A scenario binds its config on /etc/telegraf/telegraf.conf. The image's own
+# config names no output, which Telegraf refuses, so without a bind the node
+# prints that config's host metrics as JSON lines.
 runtime: image
-binds:
-  - files/telegraf.conf:/etc/telegraf/telegraf.conf
 image:
   ref: telegraf:1.38.4
+cmd:
+  - sh
+  - -c
+  - |
+    conf=/etc/telegraf/telegraf.conf
+    set -- --config "$conf" --config-directory /etc/telegraf/telegraf.d
+    if cmp -s "$conf" "$conf.sample"; then
+      printf '[[outputs.file]]\n  files = ["stdout"]\n  data_format = "json"\n' > /tmp/stdout.conf
+      set -- "$@" --config /tmp/stdout.conf
+    fi
+    exec telegraf "$@"
+security:
+  user: telegraf
 ui:
   label: Telegraf
   icon: activity
-  description: "Telegraf metrics collector agent for gathering OT/IT process signals and forwarding to InfluxDB."
+  description: "Telegraf metrics collector agent for gathering OT/IT process signals and forwarding to InfluxDB. Bind its config on /etc/telegraf/telegraf.conf; without one it prints host metrics as JSON lines."
