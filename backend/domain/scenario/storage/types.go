@@ -19,20 +19,24 @@ func typePath(dir, id string) string {
 	return filepath.Join(dir, typesRel, id+".yaml")
 }
 
-// typeIDs lists the types the source under root/src holds a descriptor of; a
-// file whose name is no type id is refused.
+// typeIDs lists the types the source under root/src holds a descriptor of.
+// A file that is no .yaml is not Heracles's and is left alone; one that is but
+// cannot be a descriptor is refused.
 func typeIDs(root string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(root, typesRel))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read %s: %w", typesRel, err)
 	}
-	ids := make([]string, len(entries))
-	for i, e := range entries {
+	var ids []string
+	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".yaml")
-		if !ok || !e.Type().IsRegular() || !scenario.ValidID(id) {
+		if !ok {
+			continue
+		}
+		if !e.Type().IsRegular() || !scenario.ValidID(id) {
 			return nil, fmt.Errorf("%s/%s is not a node type descriptor", typesRel, e.Name())
 		}
-		ids[i] = id
+		ids = append(ids, id)
 	}
 	return ids, nil
 }
@@ -52,36 +56,28 @@ func readTypes(root string) (scenario.Types, error) {
 	return scenario.DecodeTypes(files)
 }
 
-// addTypes writes the descriptors of types the scenario rooted at dir does
-// not hold yet; one it holds stays as its author left it.
-func addTypes(dir string, types map[string][]byte) error {
+// writeTypes writes type descriptors in the scenario rooted at dir.
+func writeTypes(dir string, types map[string][]byte) error {
 	for id, data := range types {
 		if !scenario.ValidID(id) {
 			return fmt.Errorf("invalid node type id %q", id)
 		}
-		path := typePath(dir, id)
-		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-			if err != nil {
-				return fmt.Errorf("stat node type %q: %w", id, err)
-			}
-			continue
-		}
-		if err := writeSourceFile(dir, path, data); err != nil {
+		if err := writeSourceFile(dir, typePath(dir, id), data); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// dropTypes removes, from the scenario rooted at dir, the descriptors of
-// types no node names any more: all but those of types.
-func dropTypes(dir string, types map[string][]byte) error {
+// dropTypes removes, from the scenario rooted at dir, every descriptor but
+// those of named, the types its nodes name.
+func dropTypes(dir string, named scenario.Types) error {
 	ids, err := typeIDs(dir)
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		if _, ok := types[id]; ok {
+		if _, ok := named[id]; ok {
 			continue
 		}
 		if err := os.Remove(typePath(dir, id)); err != nil {

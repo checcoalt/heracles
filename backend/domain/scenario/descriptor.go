@@ -1,9 +1,9 @@
 package scenario
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 
@@ -18,6 +18,8 @@ type Descriptor struct {
 	raw rawScenario
 	// types are the descriptors of the node types its nodes name.
 	types Types
+	// changedTypes are the types SetTopology added or replaced.
+	changedTypes map[string]bool
 }
 
 // NewDescriptor returns the descriptor of an empty scenario.
@@ -64,8 +66,7 @@ func (d *Descriptor) Rename(id, name string) {
 
 // SetTopology replaces the topology, writing each node's configured fields
 // and its id (its name when it has none), and dropping layout entries of
-// absent nodes and buses. The types become the ones the nodes name: one the
-// scenario already holds stays as it is, a new one is t's.
+// absent nodes and buses. The types become the ones the nodes name (setTypes).
 func (d *Descriptor) SetTopology(t schema.Topology) {
 	nodes := make([]placedNode, len(t.Nodes))
 	for i, n := range t.Nodes {
@@ -73,7 +74,7 @@ func (d *Descriptor) SetTopology(t schema.Topology) {
 		// Write a defaulted id, so a later rename keeps it.
 		nodes[i].ID = nodeID(n)
 	}
-	d.types = typesNamedBy(t, d.types)
+	d.setTypes(t)
 	d.raw.Signals = toRawSignals(t.Signals)
 	d.raw.Nodes = nodes
 	d.raw.Links = toRawLinks(t.Links)
@@ -88,21 +89,39 @@ func (d *Descriptor) Scenario() (*schema.Scenario, error) {
 	return d.raw.validate(d.types)
 }
 
-// typesNamedBy returns the descriptors t's nodes name, from held, else from
-// t. One found in neither is left out, for validation to report.
-func typesNamedBy(t schema.Topology, held Types) Types {
-	sent := make(Types, len(t.Types))
+// setTypes keeps the types t's nodes name. One the scenario holds stays as its
+// author wrote it unless t's differs, so what a client shows is what is
+// saved. A type found in neither is left out, for validation to report.
+func (d *Descriptor) setTypes(t schema.Topology) {
+	held := d.types
+	d.types = Types{}
 	for _, nt := range t.Types {
-		sent[nt.ID] = typeToRaw(nt.Node)
+		if !slices.ContainsFunc(t.Nodes, func(n schema.Node) bool { return n.Type == nt.ID }) {
+			continue
+		}
+		if was, err := validateType(held[nt.ID], nt.ID, ""); err == nil && sameType(was.Node, nt.Node) {
+			continue
+		}
+		d.types[nt.ID] = typeToRaw(nt.Node)
+		if d.changedTypes == nil {
+			d.changedTypes = map[string]bool{}
+		}
+		d.changedTypes[nt.ID] = true
 	}
-	maps.Copy(sent, held)
-	named := Types{}
 	for _, n := range t.Nodes {
-		if rn, ok := sent[n.Type]; ok {
-			named[n.Type] = rn
+		if rn, ok := held[n.Type]; ok {
+			if _, sent := d.types[n.Type]; !sent {
+				d.types[n.Type] = rn
+			}
 		}
 	}
-	return named
+}
+
+// sameType reports whether two types write the same file.
+func sameType(a, b schema.Node) bool {
+	left, errLeft := EncodeType(a)
+	right, errRight := EncodeType(b)
+	return errLeft == nil && errRight == nil && bytes.Equal(left, right)
 }
 
 // Types returns the scenario's node type descriptors.
@@ -110,10 +129,14 @@ func (d *Descriptor) Types() Types {
 	return d.types
 }
 
-// TypeFiles renders the node type descriptors of the scenario, by type id.
+// TypeFiles renders, by type id, the descriptors SetTopology added or
+// replaced.
 func (d *Descriptor) TypeFiles() (map[string][]byte, error) {
-	files := make(map[string][]byte, len(d.types))
+	files := map[string][]byte{}
 	for id, rn := range d.types {
+		if !d.changedTypes[id] {
+			continue
+		}
 		data, err := yaml.Marshal(rn)
 		if err != nil {
 			return nil, fmt.Errorf("encode node type %q: %w", id, err)
@@ -163,7 +186,7 @@ func nodeID(n schema.Node) string {
 }
 
 // typeIDPattern is the id rule of a user-authored node type.
-var typeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+var typeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
 // ValidateTypeBody checks id against the authored-type id rule and body
 // with the decode a read applies, so an accepted body always loads.

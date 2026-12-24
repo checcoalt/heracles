@@ -72,7 +72,7 @@ A node in `scenario.yaml` names its type in `type:` and holds only the fields it
 
 ### Save: write a topology back
 
-`SetTopology` writes, for every node, its id (its name when it had none, so a later rename keeps the id), its name, its type and the fields listed in `Configured`, empty ones included; what the topology holds in any other field is ignored. The client says what is configured: nothing is worked out by comparing a node with its type. The types become those the nodes name: one the scenario already holds stays as it is, a new one is the topology's, and one no node names is dropped. The layout entries and arrow anchors of absent nodes and buses are dropped too. Storage validates the result before it commits the file, so a save never stores a scenario that does not load.
+`SetTopology` writes, for every node, its id (its name when it had none, so a later rename keeps the id), its name, its type and the fields listed in `Configured`, empty ones included; what the topology holds in any other field is ignored. The client says what is configured: nothing is worked out by comparing a node with its type. The types become those the nodes name: one the topology carries replaces the scenario's when it differs, one it does not carry stays as it is, and one no node names is dropped. The layout entries and arrow anchors of absent nodes and buses are dropped too. Storage validates the result before it commits the file, so a save never stores a scenario that does not load.
 
 ### Canvas annotations
 

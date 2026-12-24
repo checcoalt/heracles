@@ -2280,8 +2280,8 @@ func (x *ListNodeTypesResponse) GetTypes() []*NodeType {
 // CreateNodeTypeRequest names the new type and carries its full definition.
 type CreateNodeTypeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// id is the new type's identifier (snake_case, starting with a lowercase
-	// letter, at most 63 characters); it becomes the id a scenario's `type:`
+	// id is the new type's identifier (a lowercase letter, then lowercase
+	// letters, digits, '_' and '-', at most 63 characters); it becomes the id a scenario's `type:`
 	// field references and the file name under the library's custom category.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// node is the complete type definition: runtime, image source, runtime

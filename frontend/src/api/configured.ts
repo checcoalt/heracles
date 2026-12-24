@@ -33,6 +33,16 @@ export function configuredFields(before: Node, after: Node): string[] {
     .sort();
 }
 
+/**
+ * The node over another version of its type, keeping every value it has: a field whose value is not
+ * that version's default becomes the node's own.
+ */
+export function overType(node: Node, type: NodeType): Node {
+  const defaults = clone(NodeSchema, type.node ?? create(NodeSchema));
+  defaults.configured = node.configured;
+  return create(NodeSchema, { ...clone(NodeSchema, node), configured: configuredFields(defaults, node) });
+}
+
 /** The node with field `name` back to the default of its type. */
 export function withDefault(node: Node, type: NodeType, name: string): Node {
   const f = CONFIGURABLE.find((x) => x.name === name);

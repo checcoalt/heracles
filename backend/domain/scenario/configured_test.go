@@ -97,9 +97,10 @@ func TestScenarioRefusesAMisplacedField(t *testing.T) {
 	}
 }
 
-// TestSetTopologyKeepsTheHeldType checks a save adds a type the scenario
-// lacks, leaves one it holds as it is, and drops one no node names.
-func TestSetTopologyKeepsTheHeldType(t *testing.T) {
+// TestSetTopologyTakesTheTypesSent checks a save adds a type the scenario
+// lacks, replaces one sent otherwise than it is held, keeps one not sent, and
+// drops one no node names.
+func TestSetTopologyTakesTheTypesSent(t *testing.T) {
 	d := decodeWithLinux(t, "{name: a, type: linux}")
 	other := func(id string) schema.NodeType {
 		return schema.NodeType{ID: id, Node: schema.Node{Name: id, Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "sent:1"}}}
@@ -110,10 +111,14 @@ func TestSetTopologyKeepsTheHeldType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sc.Types) != 2 || sc.Nodes[0].Image.Ref != "debian:12-slim" || sc.Nodes[1].Image.Ref != "sent:1" {
+	if len(sc.Types) != 2 || sc.Nodes[0].Image.Ref != "sent:1" || sc.Nodes[1].Image.Ref != "sent:1" {
 		t.Fatalf("types %+v, nodes %+v", sc.Types, sc.Nodes)
 	}
+	// Sent without its types, the topology keeps the ones it holds.
 	d.SetTopology(schema.Topology{Nodes: []schema.Node{{Name: "b", Type: "kali"}}})
+	if sc, err := d.Scenario(); err != nil || sc.Nodes[0].Image.Ref != "sent:1" {
+		t.Fatalf("Scenario = %+v, %v", sc, err)
+	}
 	if files, err := d.TypeFiles(); err != nil || len(files) != 1 || files["kali"] == nil {
 		t.Fatalf("TypeFiles = %v, %v, want kali alone", files, err)
 	}

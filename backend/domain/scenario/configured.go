@@ -55,6 +55,25 @@ func placeNode(n schema.Node) placedNode {
 	return p
 }
 
+// OwnFields returns the nodes without the values they take from their types:
+// those a scenario.yaml does not hold.
+func OwnFields(nodes []schema.Node) []schema.Node {
+	out := slices.Clone(nodes)
+	fields := reflect.TypeFor[rawNode]()
+	for i := range out {
+		if out[i].Type == "" {
+			continue
+		}
+		v := reflect.ValueOf(&out[i]).Elem()
+		for f, key := range nodeKeys {
+			if !slices.Contains(identityKeys, key) && !slices.Contains(out[i].Configured, key) {
+				v.FieldByName(fields.Field(f).Name).SetZero()
+			}
+		}
+	}
+	return out
+}
+
 // MarshalYAML writes the node's identity and its configured fields, empty
 // ones included.
 func (p placedNode) MarshalYAML() (any, error) {

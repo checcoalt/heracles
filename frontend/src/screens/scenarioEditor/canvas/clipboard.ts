@@ -1,3 +1,4 @@
+import { overType } from '../../../api/configured';
 import { count } from '../../../format/plural';
 import { moveDrawing } from '../drawings/drawGeometry';
 import type { Drawing, FlowEnd } from '../drawings/types';
@@ -109,8 +110,21 @@ export function paste(
       readdressed.push({ node: name, address: bare ?? next });
       return { ...rest, address: next };
     });
+    // A scenario holds one version of a type: the copy takes the one here and keeps its own values.
+    const here = content.nodes.find((n) => n.node.descriptor && n.node.typeId === p.node.typeId)?.node;
+    const typed = here?.descriptor && {
+      descriptor: here.descriptor,
+      type: here.type,
+      icon: here.icon,
+      category: here.category,
+      wire: overType(p.node.wire, here.descriptor),
+    };
     // A copy is a node of its own: a new id, with all the settings of the original.
-    return { node: { ...p.node, id: crypto.randomUUID(), name, interfaces }, x: p.x + dx, y: p.y + dy };
+    return {
+      node: { ...p.node, ...typed, id: crypto.randomUUID(), name, interfaces },
+      x: p.x + dx,
+      y: p.y + dy,
+    };
   });
 
   const rename = (n: string) => renamed.get(n) ?? n;

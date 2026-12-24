@@ -203,6 +203,7 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err := scenario.CheckBindings(t.Nodes, protocols); err != nil {
 		return fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
 	}
+	t.Nodes = scenario.OwnFields(t.Nodes)
 	sealed, secrets, err := schema.ExtractSecrets(t, schema.SecretConfigKeysOf(protocols))
 	if err != nil {
 		return err
@@ -217,13 +218,13 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
-	if err := addTypes(dir, types); err != nil {
+	if err := writeTypes(dir, types); err != nil {
 		return err
 	}
 	if err := writeSealed(dir, out, secrets); err != nil {
 		return err
 	}
-	return dropTypes(dir, types)
+	return dropTypes(dir, d.Types())
 }
 
 // readDescriptor decodes the descriptor of the scenario rooted at dir; id

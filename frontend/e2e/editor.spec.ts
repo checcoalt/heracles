@@ -196,20 +196,22 @@ test('A node whose type came with the scenario can add that type to My nodes', a
     ui: { label: 'Field probe' },
     image: { ref: 'probe:1' },
   };
-  const shared = withNode('probe-1', 'r1') as { nodes: object[]; types?: object[] };
+  const shared = JSON.parse(JSON.stringify(TOPOLOGY)) as { nodes: { name: string }[]; types?: object[] };
   shared.types = [{ id: 'field_probe', category: 'debugging', node: probe }];
-  shared.nodes[shared.nodes.length - 1] = { id: 'probe-1', name: 'probe-1', type: 'field_probe', ...probe };
+  // On a node in view: the browser would scroll to one at the edge, which closes the menu.
+  shared.nodes = shared.nodes.map((n) => (n.name === 'plc-1' ? { ...n, type: 'field_probe', ...probe } : n));
   await standInBackend(page, { 'ManagementService/GetTopology': shared });
   await page.route('**/heracles.v1.ManagementService/CreateNodeType', async (route) => {
     created.push(route.request().postDataJSON() as (typeof created)[number]);
     await route.fulfill({ json: {} });
   });
   await page.goto('/scenarios/modbus-lab');
-  const body = page.locator('[data-node="probe-1"] .sc-topo-node__body');
+  const body = page.locator('[data-node="plc-1"] .sc-topo-node__body');
   const save = page.getByRole('menuitem', { name: 'Save to My nodes' });
   await body.click({ button: 'right' });
   await save.click();
-  await expect(page.getByText('Saved Field probe to My nodes')).toBeVisible();
+  const toasts = page.getByRole('region', { name: 'Notifications' });
+  await expect(toasts.getByRole('paragraph')).toHaveText('Saved Field probe to My nodes');
   expect(created).toEqual([expect.objectContaining({ id: 'field_probe' })]);
   expect(created[0]?.node?.ui?.label).toBe('Field probe');
   // The library has it now, so there is nothing left to save.

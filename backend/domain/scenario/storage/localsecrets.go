@@ -136,9 +136,11 @@ func readSource(root string) (source, error) {
 }
 
 // seal returns the descriptor data of scenario id with its clear secrets
-// taken out into store; one that holds none is returned as it is.
+// taken out into store; one that holds none is returned as it is. A value a
+// node takes from its type is public, so it is no secret of the node.
 func seal(id string, src source, store secretStore, keys schema.SecretConfigKeys) ([]byte, error) {
 	return rewriteTopology(id, src, func(t schema.Topology) (schema.Topology, bool, error) {
+		t.Nodes = scenario.OwnFields(t.Nodes)
 		sealed, secrets, err := schema.ExtractSecrets(t, keys)
 		maps.Copy(store, secrets)
 		return sealed, len(secrets) > 0, err

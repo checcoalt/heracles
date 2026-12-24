@@ -1,6 +1,7 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ICON } from '../icons/namedIcon';
+import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
 import { nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
 import { configuredFields, withDefault } from './configured';
 import {
@@ -75,6 +76,24 @@ describe('a canvas over the scenario types', () => {
     const shown = modelFromWire(topology(node()), icon).nodes[0]?.node;
     expect(shown).toMatchObject({ type: 'Linux', category: 'endpoints', typeId: 'linux' });
     expect(shown?.descriptor?.id).toBe('linux');
+  });
+});
+
+describe('a node pasted where its type has another version', () => {
+  it('takes the version of the scenario and keeps its own values', () => {
+    const newer = clone(NodeTypeSchema, LINUX);
+    if (newer.node) newer.node.env = ['LOG=trace'];
+    const there = create(TopologySchema, { types: [newer], nodes: [{ ...node(), env: ['LOG=trace'] }] });
+    const clip = copy(modelFromWire(topology(node()), icon), 'other', ['a'], []);
+    const model = modelFromWire(there, icon);
+    const { content } = paste(model, clip, 0, 0);
+    const saved = modelToWire({ ...model, nodes: [...content.nodes] }, there);
+    expect(saved.types).toHaveLength(1);
+    expect(saved.types[0]?.node?.env).toEqual(['LOG=trace']);
+    expect(saved.nodes.map((n) => [n.env, n.configured])).toEqual([
+      [['LOG=trace'], []],
+      [['LOG=info'], ['env']],
+    ]);
   });
 });
 

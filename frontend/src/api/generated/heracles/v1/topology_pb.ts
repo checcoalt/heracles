@@ -3329,8 +3329,8 @@ export type Topology = Message<"heracles.v1.Topology"> & {
   /**
    * types are the descriptors of the node types the nodes name, held by the
    * scenario itself: a change to the library's type of the same id does not
-   * reach them. On save, one the scenario already holds is left as it is, a
-   * new one is added, and one no node names is dropped.
+   * reach them. On save, a type sent replaces the scenario's of the same id, one
+   * not sent stays as it is, and one no node names is dropped.
    *
    * @generated from field: repeated heracles.v1.NodeType types = 9;
    */

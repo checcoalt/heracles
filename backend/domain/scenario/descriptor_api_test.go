@@ -219,7 +219,7 @@ func TestValidTypeID(t *testing.T) {
 		"":                            false,
 		"2plc":                        false,
 		"Plc":                         false,
-		"plc-2":                       false,
+		"plc-2":                       true,
 	} {
 		if got := ValidTypeID(id); got != want {
 			t.Errorf("ValidTypeID(%q) = %v, want %v", id, got, want)

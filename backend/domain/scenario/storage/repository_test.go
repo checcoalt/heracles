@@ -382,7 +382,7 @@ func TestCreateTypeInvalid(t *testing.T) {
 	r := NewRepository(t.TempDir(), typesDir, customDir)
 
 	longID := strings.Repeat("a", 64)
-	for _, id := range []string{"", "9box", "My_Box", "a-b", "../evil", "a/b", longID} {
+	for _, id := range []string{"", "9box", "My_Box", "-ab", "../evil", "a/b", longID} {
 		if err := r.CreateType(t.Context(), id, []byte(minimalTypeBody)); err == nil {
 			t.Errorf("CreateType(%q) should reject the id", id)
 		}

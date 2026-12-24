@@ -925,8 +925,8 @@ export const ListNodeTypesResponseSchema: GenMessage<ListNodeTypesResponse> = /*
  */
 export type CreateNodeTypeRequest = Message<"heracles.v1.CreateNodeTypeRequest"> & {
   /**
-   * id is the new type's identifier (snake_case, starting with a lowercase
-   * letter, at most 63 characters); it becomes the id a scenario's `type:`
+   * id is the new type's identifier (a lowercase letter, then lowercase
+   * letters, digits, '_' and '-', at most 63 characters); it becomes the id a scenario's `type:`
    * field references and the file name under the library's custom category.
    *
    * @generated from field: string id = 1;
