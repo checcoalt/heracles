@@ -58,21 +58,17 @@ type RemovalReport struct {
 func (s *Service) InspectRemoval(ctx context.Context, id, requester string) (RemovalReport, error) {
 	var r RemovalReport
 	rev, err := s.sources.Read(ctx, id, func() error {
-		repo := s.repo()
-		instance, err := repo.EnsureInstance(ctx, id)
-		if err != nil {
+		binding, err := s.readBinding(ctx, id)
+		unlinked := errors.Is(err, ErrNotLinked)
+		if err != nil && !unlinked {
 			return err
 		}
-		if r.Sessions, err = s.editing.Sessions(ctx, id, instance, requester); err != nil {
+		if r.Sessions, err = s.editing.Sessions(ctx, id, binding.Instance, requester); err != nil {
 			return err
 		}
-		binding, err := repo.ReadBinding(ctx, id, instance)
-		if errors.Is(err, ErrNotLinked) {
-			r.Token = unlinkedRemovalToken(instance, r.Sessions)
+		if unlinked {
+			r.Token = unlinkedRemovalToken(binding.Instance, r.Sessions)
 			return nil
-		}
-		if err != nil {
-			return err
 		}
 		store, err := s.openStore(ctx, id)
 		if err != nil {
@@ -84,19 +80,13 @@ func (s *Service) InspectRemoval(ctx context.Context, id, requester string) (Rem
 		if err != nil {
 			return err
 		}
-		committed, err := subtreeOrEmpty(store, current.Hash, srcPrefix(binding))
+		working, err := s.repo().ListWorkingFiles(ctx, id, s.cache(id))
 		if err != nil {
 			return err
 		}
-		working, err := repo.ListWorkingFiles(ctx, id, s.cache(id))
-		if err != nil {
+		if r.Uncommitted, err = s.uncommitted(ctx, id, store, binding, current.Hash, s.cache(id)); err != nil {
 			return err
 		}
-		versioned, err := s.workingFiles(ctx, id, store, binding, current.Hash, s.cache(id))
-		if err != nil {
-			return err
-		}
-		r.Uncommitted = domainvcs.Compare(versioned, committed)
 		if r.Branches, err = s.removalBranches(store, binding); err != nil {
 			return err
 		}
@@ -230,27 +220,23 @@ func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding
 // token and no remote operation in flight. The caller holds the scenario
 // lock.
 func (s *Service) GuardRemoval(ctx context.Context, id, token, requester string) error {
-	repo := s.repo()
-	instance, err := repo.EnsureInstance(ctx, id)
-	if err != nil {
+	binding, err := s.readBinding(ctx, id)
+	unlinked := errors.Is(err, ErrNotLinked)
+	if err != nil && !unlinked {
 		return err
 	}
-	sessions, err := s.editing.Sessions(ctx, id, instance, requester)
+	sessions, err := s.editing.Sessions(ctx, id, binding.Instance, requester)
 	if err != nil {
 		return err
 	}
 	if err := editing.RefuseRemoval(sessions); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
-	binding, err := repo.ReadBinding(ctx, id, instance)
-	if errors.Is(err, ErrNotLinked) {
-		if token != "" && token != unlinkedRemovalToken(instance, sessions) {
+	if unlinked {
+		if token != "" && token != unlinkedRemovalToken(binding.Instance, sessions) {
 			return ErrRemovalStale
 		}
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	if token == "" {
 		return fmt.Errorf("scenario %q: %w", id, ErrHistoryLossUnacknowledged)
@@ -259,17 +245,15 @@ func (s *Service) GuardRemoval(ctx context.Context, id, token, requester string)
 	if err != nil {
 		return err
 	}
-	working, err := repo.ListWorkingFiles(ctx, id, s.cache(id))
+	defer func() { _ = store.Close() }()
+	working, err := s.repo().ListWorkingFiles(ctx, id, s.cache(id))
 	if err != nil {
-		_ = store.Close()
 		return err
 	}
 	current, err := s.removalTokenOf(ctx, id, binding, store, working, sessions)
 	if err != nil {
-		_ = store.Close()
 		return err
 	}
-	_ = store.Close()
 	if current != token {
 		return ErrRemovalStale
 	}
@@ -293,11 +277,7 @@ func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, toke
 		if err := s.checkNotRunning(id); err != nil {
 			return err
 		}
-		instance, err := s.repo().EnsureInstance(ctx, id)
-		if err != nil {
-			return err
-		}
-		if _, err := s.repo().ReadBinding(ctx, id, instance); err != nil {
+		if _, err := s.readBinding(ctx, id); err != nil {
 			return err
 		}
 		if err := s.GuardRemoval(ctx, id, token, requester); err != nil {

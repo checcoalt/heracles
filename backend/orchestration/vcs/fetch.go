@@ -95,12 +95,8 @@ func (s *Service) FetchRemote(ctx context.Context, auth RemoteAuthorization, id 
 // planFetch reads, under the lock, what a fetch of scenario id needs.
 func (s *Service) planFetch(ctx context.Context, id string) (fetchPlan, error) {
 	var plan fetchPlan
-	_, err := s.sources.Read(ctx, id, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	_, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
+		var err error
 		if !binding.Remote.IsSet() {
 			return fmt.Errorf("scenario %q: %w", id, ErrNotRemote)
 		}
@@ -187,7 +183,7 @@ func (s *Service) installPulls(ctx context.Context, id string, plan fetchPlan, p
 		return err
 	}
 	defer func() { _ = store.Close() }()
-	if binding.Instance != plan.binding.Instance || binding.Remote != plan.binding.Remote {
+	if !sameRemote(binding, plan.binding) {
 		return ErrBindingChanged
 	}
 	for i := range plan.pulls {
@@ -225,13 +221,8 @@ func (s *Service) recordFetchFailure(ctx context.Context, id string, binding Bin
 	code := failureCode(err)
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.VCS.OperationTimeout)
 	defer cancel()
-	_, rerr := s.sources.Read(recordCtx, id, func() error {
-		current, store, rerr := s.bound(recordCtx, id)
-		if rerr != nil {
-			return rerr
-		}
-		_ = store.Close()
-		if current.Instance != binding.Instance || current.Remote != binding.Remote {
+	_, rerr := s.readStore(recordCtx, id, func(current Binding, _ domainvcs.Store) error {
+		if !sameRemote(current, binding) {
 			return ErrBindingChanged
 		}
 		now := s.now()

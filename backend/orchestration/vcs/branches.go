@@ -52,7 +52,7 @@ func (s *Service) CreateBranch(ctx context.Context, id, expectedRevision, expect
 			return nil
 		}
 		if err := store.CreateBranch(name, current.Hash); err != nil {
-			return branchError(err)
+			return err
 		}
 		binding.WorkBranch = name
 		written, err := s.repo().WriteBinding(ctx, id, binding)
@@ -112,7 +112,7 @@ func (s *Service) replaceSources(ctx context.Context, id, expectedRevision, expe
 		}
 		targetHash, err := store.Branch(target)
 		if err != nil {
-			return branchError(err)
+			return err
 		}
 		var moves []domainvcs.RefMove
 		if create {
@@ -132,7 +132,7 @@ func (s *Service) replaceSources(ctx context.Context, id, expectedRevision, expe
 		}
 		next := binding
 		next.WorkBranch = work
-		if result.Binding, err = s.swapSources(ctx, id, store, next, targetHash, moves); err != nil {
+		if result.Binding, err = s.swapSources(ctx, id, store, binding, current.Hash, next, targetHash, moves); err != nil {
 			return err
 		}
 		result.SourcesReplaced = true
@@ -146,28 +146,17 @@ func (s *Service) replaceSources(ctx context.Context, id, expectedRevision, expe
 	return result, nil
 }
 
-// swapSources replaces id's sources with the scenario subtree of commit
-// target, makes moves and writes next as the binding, as one journaled
-// storage.SourceReplacement. The staged sources must load as a scenario. It
-// returns the binding written. The caller holds the scenario lock.
-func (s *Service) swapSources(ctx context.Context, id string, store domainvcs.Store, next Binding, target string, moves []domainvcs.RefMove) (Binding, error) {
+// swapSources replaces id's sources, of binding at commit head, with the
+// scenario subtree of commit target, makes moves and writes next as the
+// binding, as one journaled storage.SourceReplacement. The staged sources must
+// load as a scenario. It returns the binding written. The caller holds the
+// scenario lock.
+func (s *Service) swapSources(ctx context.Context, id string, store domainvcs.Store, binding Binding, head string, next Binding, target string, moves []domainvcs.RefMove) (Binding, error) {
 	logging.Trace(ctx, s.logger, "swap sources", "scenario_id", id, "target", target)
 	repo := s.repo()
 	// The binding being replaced, rather than the target branch, owns the
 	// tracked paths and ignore rules of the current working sources.
-	instance, err := repo.EnsureInstance(ctx, id)
-	if err != nil {
-		return Binding{}, err
-	}
-	previous, err := repo.ReadBinding(ctx, id, instance)
-	if err != nil {
-		return Binding{}, err
-	}
-	current, err := store.Branch(previous.SelectedBranch())
-	if err != nil {
-		return Binding{}, repositoryError(err)
-	}
-	include, err := s.ignoreFilter(ctx, id, store, previous, current)
+	include, err := s.ignoreFilter(ctx, id, store, binding, head)
 	if err != nil {
 		return Binding{}, err
 	}
@@ -183,7 +172,7 @@ func (s *Service) swapSources(ctx context.Context, id string, store domainvcs.St
 	// complete.
 	defer sr.Abort()
 	if err := storage.StageSubtree(ctx, sr.SrcDir(), tree, store.OpenBlob); err != nil {
-		return Binding{}, contentError(err)
+		return Binding{}, err
 	}
 	if err := repo.PreserveIgnored(ctx, id, sr.SrcDir(), include); err != nil {
 		if errors.Is(err, storage.ErrIgnoredCollision) {
@@ -220,18 +209,4 @@ func requireFreeName(store domainvcs.Reader, name string) error {
 		}
 	}
 	return nil
-}
-
-// branchError maps a store refusal about a branch.
-func branchError(err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, domainvcs.ErrRefExists):
-		return fmt.Errorf("%w: %w", ErrBranchExists, err)
-	case errors.Is(err, domainvcs.ErrRefNotFound):
-		return fmt.Errorf("%w: %w", ErrBranchNotFound, err)
-	default:
-		return err
-	}
 }

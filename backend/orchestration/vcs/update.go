@@ -68,7 +68,7 @@ func (s *Service) fastForward(ctx context.Context, id string, req UpdateRequest,
 			// At most the local base branch moves: no source changes.
 			return store.ApplyRefMoves(plan.moves)
 		}
-		if result.Binding, err = s.swapSources(ctx, id, store, binding, plan.target, plan.moves); err != nil {
+		if result.Binding, err = s.swapSources(ctx, id, store, binding, req.ExpectedHead, binding, plan.target, plan.moves); err != nil {
 			return err
 		}
 		result.SourcesReplaced = true
@@ -165,15 +165,11 @@ func (s *Service) planFastForward(ctx context.Context, id string, store domainvc
 
 // requireClean refuses sources that differ from head's tree.
 func (s *Service) requireClean(ctx context.Context, id string, store domainvcs.Store, binding Binding, head string) error {
-	committed, err := subtreeOrEmpty(store, head, srcPrefix(binding))
+	changes, err := s.uncommitted(ctx, id, store, binding, head, nil)
 	if err != nil {
 		return err
 	}
-	working, err := s.workingFiles(ctx, id, store, binding, head, nil)
-	if err != nil {
-		return err
-	}
-	if changes := domainvcs.Compare(working, committed); len(changes) > 0 {
+	if len(changes) > 0 {
 		return fmt.Errorf("%w: %s", ErrDirtySources, describeChanges(changes))
 	}
 	return nil

@@ -257,7 +257,7 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	store, legacy, err := readSecrets(dir)
+	store, err := readSecretStore(dir)
 	if err != nil {
 		return err
 	}
@@ -270,7 +270,7 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	if out, err = seal(id, out, r.typeLoader(dir), store, legacy, keys); err != nil {
+	if out, err = seal(id, out, r.typeLoader(dir), store, keys); err != nil {
 		return fmt.Errorf("metadata for scenario %q is invalid: %w", id, err)
 	}
 	return writeSealed(dir, out, store)
@@ -381,11 +381,11 @@ func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, er
 	if err != nil {
 		return nil, fmt.Errorf("read scenario %q: %w", id, err)
 	}
-	store, legacy, err := readSecrets(dir)
+	store, err := readSecretStore(dir)
 	if err != nil {
 		return nil, err
 	}
-	return loadRevealed(id, data, r.typeLoader(root), store, legacy)
+	return loadRevealed(id, data, r.typeLoader(root), store)
 }
 
 // loadDir decodes, resolves types for, and validates the scenario rooted at

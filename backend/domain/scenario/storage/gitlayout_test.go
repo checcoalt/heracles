@@ -1,9 +1,7 @@
 package storage
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -121,8 +119,8 @@ func TestBindingAtTheRepositoryRootRoundTrips(t *testing.T) {
 }
 
 // TestLinkStagingPublishAndRecovery checks a link staging is refused when
-// already linked or without a repository, is discarded cleanly, and publishes
-// over leftover scaffolding.
+// already linked or without a repository, is discarded cleanly, and is removed
+// by the recovery when its run was interrupted.
 func TestLinkStagingPublishAndRecovery(t *testing.T) {
 	r, dir, _ := linkedFixture(t)
 	if _, err := r.NewLinkStaging(t.Context(), "demo"); !errors.Is(err, ErrAlreadyLinked) {
@@ -131,68 +129,64 @@ func TestLinkStagingPublishAndRecovery(t *testing.T) {
 
 	other, otherSrc, _ := sourceFixture(t)
 	instance, _ := other.EnsureInstance(t.Context(), "demo")
+	binding := Binding{Instance: instance, Path: "p", BaseBranch: "main"}
 	st, err := other.NewLinkStaging(t.Context(), "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Publishing without a repository in the staging is refused.
-	if _, err := st.Publish(t.Context(), other, "demo", Binding{Instance: instance, Path: "p", BaseBranch: "main"}, RemoteState{}); err == nil {
+	if _, err := st.Publish(t.Context(), other, "demo", binding, RemoteState{}); err == nil {
 		t.Fatal("published a staging without a repository")
 	}
 	st.Discard()
 	if _, err := os.Stat(st.path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("Discard left the staging")
 	}
-
-	// Empty transaction scaffolding left by a materialization of the
-	// unlinked scenario does not block the link; real content does.
-	scaffold, _, _ := sourceFixture(t)
-	scaffoldInstance, _ := scaffold.EnsureInstance(t.Context(), "demo")
-	if _, err := scaffold.MaterializeTypes(t.Context(), "demo"); err != nil {
+	// An interrupted link: the recovery removes its staging, download included,
+	// and the scenario can be linked again.
+	left, err := other.NewLinkStaging(t.Context(), "demo")
+	if err != nil {
 		t.Fatal(err)
 	}
-	st2, err := scaffold.NewLinkStaging(t.Context(), "demo")
-	if err != nil {
-		t.Fatalf("NewLinkStaging over scaffolding: %v", err)
-	}
-	mustMkdir(t, st2.RepositoryDir())
-	if _, err := st2.Publish(t.Context(), scaffold, "demo", Binding{Instance: scaffoldInstance, Path: "p", BaseBranch: "main"}, RemoteState{}); err != nil {
-		t.Fatalf("Publish over scaffolding: %v", err)
-	}
-	if _, err := scaffold.ReadBinding(t.Context(), "demo", scaffoldInstance); err != nil {
-		t.Fatalf("binding after publishing over scaffolding: %v", err)
-	}
-
-	// A marked staging an interrupted run left is removed at recovery; a
-	// directory that merely looks like one is kept.
-	otherDir := filepath.Dir(otherSrc)
-	left := filepath.Join(otherDir, localRel, gitLinkStagingPrefix+"left")
-	writeNested(t, filepath.Join(left, "repository.git", "HEAD"), "ref: refs/heads/main\n")
-	writeFile(t, filepath.Join(left, stagingMarker), filepath.Base(left))
-	kept := filepath.Join(otherDir, localRel, gitLinkStagingPrefix+"kept")
-	writeNested(t, filepath.Join(kept, "note"), "mine")
+	writeNested(t, filepath.Join(left.RepositoryDir(), "HEAD"), "ref: refs/heads/main\n")
+	writeFile(t, left.PackPath(), "PACK")
 	if err := other.RecoverLocal(t.Context(), "demo", testStores); err != nil {
 		t.Fatalf("RecoverLocal: %v", err)
 	}
-	if _, err := os.Stat(left); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("marked link staging survived recovery")
+	if _, err := os.Stat(left.path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("the link staging survived recovery")
 	}
-	if _, err := os.Stat(kept); err != nil {
-		t.Fatal("unmarked directory was removed")
-	}
-	// Leftover staged binding writes and preparations are dropped too.
-	writeFile(t, filepath.Join(dir, gitRel, ".tmp-binding.json-1"), "{}")
-	if err := r.WritePreparation(t.Context(), "demo", "p1", []byte("{}")); err != nil {
+	// Two links at once: the second to publish finds the first's area.
+	first, err := other.NewLinkStaging(t.Context(), "demo")
+	if err != nil {
 		t.Fatal(err)
 	}
+	second, err := other.NewLinkStaging(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustMkdir(t, first.RepositoryDir())
+	mustMkdir(t, second.RepositoryDir())
+	if _, err := first.Publish(t.Context(), other, "demo", binding, RemoteState{}); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if _, err := second.Publish(t.Context(), other, "demo", binding, RemoteState{}); !errors.Is(err, ErrAlreadyLinked) {
+		t.Fatalf("publishing over a linked scenario = %v, want ErrAlreadyLinked", err)
+	}
+	if _, err := other.ReadBinding(t.Context(), "demo", instance); err != nil {
+		t.Fatalf("binding after publishing: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(filepath.Dir(otherSrc), gitRel)); len(entries) != 2 {
+		t.Fatalf("git/ holds %v, want the repository and the binding", entries)
+	}
+
+	// A leftover staged binding write is dropped too.
+	writeFile(t, filepath.Join(dir, gitRel, ".tmp-binding.json-1"), "{}")
 	if err := r.RecoverLocal(t.Context(), "demo", testStores); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, gitRel, ".tmp-binding.json-1")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("staged binding survived recovery")
-	}
-	if _, err := r.ReadPreparation(t.Context(), "demo", "p1"); !errors.Is(err, ErrPreparationNotFound) {
-		t.Fatalf("preparation survived recovery: %v", err)
 	}
 }
 
@@ -213,11 +207,7 @@ func TestImportStaging(t *testing.T) {
 		if withRepo {
 			writeNested(t, filepath.Join(is.RepositoryDir(), "HEAD"), "ref: refs/heads/main\n")
 		}
-		pack, err := is.PackPath()
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeNested(t, pack, "PACK")
+		writeFile(t, is.PackPath(), "PACK")
 		return is
 	}
 	is := stage("fresh", "id: fresh\nnodes: []\n", true)
@@ -278,36 +268,6 @@ func TestImportStaging(t *testing.T) {
 	}
 	if _, err := r.NewImportStaging(t.Context(), "../x", false); err == nil {
 		t.Fatal("invalid id accepted")
-	}
-}
-
-// TestPreparations checks preparations write, read, and remove idempotently.
-func TestPreparations(t *testing.T) {
-	r, _, _ := linkedFixture(t)
-	payload := []byte(`{"files":[]}`)
-	if err := r.WritePreparation(t.Context(), "demo", "abc", payload); err != nil {
-		t.Fatalf("WritePreparation: %v", err)
-	}
-	data, err := r.ReadPreparation(t.Context(), "demo", "abc")
-	if err != nil || !bytes.Equal(data, payload) {
-		t.Fatalf("ReadPreparation = %q, %v", data, err)
-	}
-	if err := r.RemovePreparation(t.Context(), "demo", "abc"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.RemovePreparation(t.Context(), "demo", "abc"); err != nil {
-		t.Fatalf("removing twice = %v", err)
-	}
-	if _, err := r.ReadPreparation(t.Context(), "demo", "abc"); !errors.Is(err, ErrPreparationNotFound) {
-		t.Fatalf("ReadPreparation after remove = %v", err)
-	}
-	if err := r.WritePreparation(t.Context(), "ghost", "abc", payload); err == nil {
-		t.Fatal("missing scenario accepted")
-	}
-	// The journal is plain JSON with the documented fields.
-	var j journal
-	if err := json.Unmarshal([]byte(`{"format":1,"op":"materialize","state":"prepared","files":["nodes/a.yaml"]}`), &j); err != nil || j.Files[0] != "nodes/a.yaml" {
-		t.Fatalf("journal decode = %+v, %v", j, err)
 	}
 }
 

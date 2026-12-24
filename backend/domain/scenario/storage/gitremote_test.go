@@ -74,25 +74,20 @@ func TestRemoteBindingAndState(t *testing.T) {
 	}
 }
 
-// TestIncomingDownloadsAreRemovedAtFirstAccess checks recovery removes marked
-// downloads and keeps unmarked directories.
+// TestIncomingDownloadsAreRemovedAtFirstAccess checks recovery removes an
+// interrupted download, and Discard one that ended.
 func TestIncomingDownloadsAreRemovedAtFirstAccess(t *testing.T) {
-	r, dir, _ := linkedFixture(t)
+	r, _, _ := linkedFixture(t)
 	in, err := r.NewIncoming(t.Context(), "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, in.PackPath(), "PACK")
-	keep := filepath.Join(dir, gitIncomingRel, "not-ours")
-	writeNested(t, filepath.Join(keep, "x"), "y")
 	if err := r.RecoverLocal(t.Context(), "demo", testStores); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(in.PackPath()); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("a marked download survived recovery")
-	}
-	if _, err := os.Stat(keep); err != nil {
-		t.Fatalf("an unmarked directory was removed: %v", err)
+		t.Fatal("the download survived recovery")
 	}
 	other, err := r.NewIncoming(t.Context(), "demo")
 	if err != nil {

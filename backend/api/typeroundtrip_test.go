@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/domain/scenario"
+	"heracles/backend/domain/scenario" //nolint:depguard // checks the wire against the real grammar of node types
 	"heracles/backend/schema"
 )
 

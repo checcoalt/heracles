@@ -26,14 +26,7 @@ const (
 	gitRepositoryRel   = gitRel + "/repository.git"
 	gitBindingRel      = gitRel + "/binding.json"
 	gitTransactionsRel = gitRel + "/transactions"
-	gitPreparationsRel = gitRel + "/preparations"
 	gitRemoteStateRel  = gitRel + "/remote.json"
-	// gitIncomingRel holds packfiles being downloaded from a remote, each in
-	// its own marked directory, before they are installed under the lock.
-	gitIncomingRel = gitRel + "/incoming"
-	// gitLinkStagingPrefix names a marked git/ area being assembled before
-	// it is renamed into place.
-	gitLinkStagingPrefix = "git-link-"
 	// bindingFile is binding.json's base name.
 	bindingFile = "binding.json"
 )
@@ -58,9 +51,6 @@ var (
 	// replayed to a consistent state; the scenario stays inaccessible until
 	// an operator intervenes.
 	ErrRecoveryNeeded = errors.New("scenario needs manual recovery")
-	// ErrPreparationNotFound is returned for a commit preparation that no
-	// longer exists on disk.
-	ErrPreparationNotFound = errors.New("commit preparation not found")
 )
 
 // Binding records how a scenario instance is linked to its private Git
@@ -261,42 +251,53 @@ func randomHex(n int) (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-// LinkStaging is a git/ area being assembled for an existing scenario,
-// renamed into place in one step by Publish.
+// LinkStaging is a git/ area being assembled for an existing scenario in its
+// local temporary area, renamed into place in one step by Publish.
 type LinkStaging struct {
 	path      string
 	published bool
 }
 
-// NewLinkStaging creates a marked staging area for scenario id's git/ and
-// refuses a scenario that is linked already.
+// NewLinkStaging creates a staging area for scenario id's git/ and refuses a
+// scenario that is linked already.
 func (r *Repository) NewLinkStaging(ctx context.Context, id string) (*LinkStaging, error) {
 	logging.Trace(ctx, nil, "create link staging", "scenario_id", id)
-	gitDir, err := r.gitDir(id)
+	dir, err := r.existingScenarioDir(id)
 	if err != nil {
 		return nil, err
 	}
-	if scaffold, err := gitScaffoldOnly(gitDir); err != nil {
-		return nil, fmt.Errorf("scenario %q: %w", id, err)
-	} else if !scaffold {
-		return nil, fmt.Errorf("scenario %q: %w", id, ErrAlreadyLinked)
+	if err := requireUnlinked(id, dir); err != nil {
+		return nil, err
 	}
-	// Create the marked staging directory.
-	local := filepath.Dir(gitDir)
-	if err := os.MkdirAll(local, dirPerm); err != nil {
-		return nil, fmt.Errorf("prepare %s: %w", localRel, err)
-	}
-	path, err := os.MkdirTemp(local, gitLinkStagingPrefix)
+	path, err := newLocalTmpDir(dir, "link-")
 	if err != nil {
-		return nil, fmt.Errorf("prepare link staging: %w", err)
+		return nil, err
 	}
-	st := &LinkStaging{path: path}
-	// #nosec G306 -- the marker holds only the directory's own name.
-	if err := os.WriteFile(filepath.Join(path, stagingMarker), []byte(filepath.Base(path)), 0o600); err != nil {
-		st.Discard()
-		return nil, fmt.Errorf("prepare link staging: %w", err)
+	return &LinkStaging{path: path}, nil
+}
+
+// requireUnlinked refuses scenario id, rooted at dir, when it has a git/ area.
+func requireUnlinked(id, dir string) error {
+	if _, err := os.Lstat(filepath.Join(dir, gitRel)); err == nil {
+		return fmt.Errorf("scenario %q: %w", id, ErrAlreadyLinked)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("scenario %q: %w", id, err)
 	}
-	return st, nil
+	return nil
+}
+
+// newLocalTmpDir creates a directory in the local temporary area of the
+// scenario rooted at scenarioDir, which RecoverLocal empties.
+func newLocalTmpDir(scenarioDir, prefix string) (string, error) {
+	tmp, err := ensureLocalTmp(scenarioDir)
+	if err != nil {
+		return "", err
+	}
+	path, err := os.MkdirTemp(tmp, prefix)
+	if err != nil {
+		return "", fmt.Errorf("prepare %s: %w", localTmpRel, err)
+	}
+	return path, nil
 }
 
 // RepositoryDir is where the replica must be created inside the staging.
@@ -315,7 +316,7 @@ func (ls *LinkStaging) PackPath() string {
 // replica must already be at RepositoryDir.
 func (ls *LinkStaging) Publish(ctx context.Context, r *Repository, id string, binding Binding, remote RemoteState) (Binding, error) {
 	logging.Trace(ctx, nil, "publish link staging", "scenario_id", id, "branch", binding.SelectedBranch())
-	gitDir, err := r.gitDir(id)
+	dir, err := r.existingScenarioDir(id)
 	if err != nil {
 		return Binding{}, err
 	}
@@ -328,7 +329,7 @@ func (ls *LinkStaging) Publish(ctx context.Context, r *Repository, id string, bi
 	if err := os.Remove(ls.PackPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Binding{}, fmt.Errorf("finalize link: %w", err)
 	}
-	// Write the metadata, drop the marker, then swap in the area.
+	// Write the metadata, then swap in the area.
 	written, err := writeBindingTo(ls.path, binding)
 	if err != nil {
 		return Binding{}, err
@@ -341,59 +342,14 @@ func (ls *LinkStaging) Publish(ctx context.Context, r *Repository, id string, bi
 	if err := os.Chmod(ls.path, dirPerm); err != nil {
 		return Binding{}, fmt.Errorf("finalize link: %w", err)
 	}
-	if err := os.Remove(filepath.Join(ls.path, stagingMarker)); err != nil {
-		return Binding{}, fmt.Errorf("finalize link: %w", err)
+	if err := requireUnlinked(id, dir); err != nil {
+		return Binding{}, err
 	}
-	if err := removeGitScaffold(gitDir); err != nil {
-		return Binding{}, fmt.Errorf("scenario %q: %w", id, err)
-	}
-	if err := os.Rename(ls.path, gitDir); err != nil {
+	if err := os.Rename(ls.path, filepath.Join(dir, gitRel)); err != nil {
 		return Binding{}, fmt.Errorf("publish link of scenario %q: %w", id, err)
 	}
 	ls.published = true
 	return written, nil
-}
-
-// gitScaffoldOnly reports whether gitDir is absent or holds only empty
-// transactions/ and preparations/ directories, which a link may replace.
-func gitScaffoldOnly(gitDir string) (bool, error) {
-	entries, err := os.ReadDir(gitDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("read %s: %w", gitRel, err)
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if !e.IsDir() || (name != filepath.Base(gitTransactionsRel) && name != filepath.Base(gitPreparationsRel)) {
-			return false, nil
-		}
-		inner, err := os.ReadDir(filepath.Join(gitDir, name))
-		if err != nil {
-			return false, fmt.Errorf("read %s/%s: %w", gitRel, name, err)
-		}
-		if len(inner) > 0 {
-			return false, nil
-		}
-	}
-	return true, nil
-}
-
-// removeGitScaffold clears the way for a link's publication (see
-// gitScaffoldOnly); anything but scaffolding is ErrAlreadyLinked.
-func removeGitScaffold(gitDir string) error {
-	scaffold, err := gitScaffoldOnly(gitDir)
-	if err != nil {
-		return err
-	}
-	if !scaffold {
-		return ErrAlreadyLinked
-	}
-	if err := os.RemoveAll(gitDir); err != nil {
-		return fmt.Errorf("remove empty %s: %w", gitRel, err)
-	}
-	return nil
 }
 
 // Discard removes the staging unless it was published.
@@ -426,6 +382,10 @@ func (r *Repository) NewImportStaging(ctx context.Context, id string, replace bo
 	if err != nil {
 		return nil, fmt.Errorf("prepare import: %w", err)
 	}
+	if _, err := ensureLocalTmp(st.path); err != nil {
+		st.discard()
+		return nil, err
+	}
 	return &ImportStaging{st: st, replace: replace}, nil
 }
 
@@ -438,14 +398,10 @@ func (is *ImportStaging) Dir() string { return is.st.path }
 // RepositoryDir is where the caller creates the private storage.
 func (is *ImportStaging) RepositoryDir() string { return filepath.Join(is.st.path, gitRepositoryRel) }
 
-// PackPath returns where the caller downloads the import's packfile: inside
-// the staging's local temporary area, which publication clears.
-func (is *ImportStaging) PackPath() (string, error) {
-	dir := filepath.Join(is.st.path, localTmpRel)
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
-		return "", fmt.Errorf("prepare import: %w", err)
-	}
-	return filepath.Join(dir, incomingPackName), nil
+// PackPath is where the caller downloads the import's packfile: inside the
+// staging's local temporary area, which publication clears.
+func (is *ImportStaging) PackPath() string {
+	return filepath.Join(is.st.path, localTmpRel, incomingPackName)
 }
 
 // Publish validates the staged scenario, gives it a fresh instance

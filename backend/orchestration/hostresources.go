@@ -85,16 +85,23 @@ func (o *Orchestrator) RemoveDockerNetwork(ctx context.Context, id string) error
 	return session.DockerError(o.deployer.RemoveNetwork(ctx, id))
 }
 
-// The host's Docker resources and what a prune reclaimed, as the deployment
-// domain reports them.
+// The host's Docker resources and what a prune reclaimed, named through this
+// package.
 type (
+	// DockerInventory is deployment.HostInventory.
 	DockerInventory = deployment.HostInventory
-	HostContainer   = deployment.HostContainer
-	HostImage       = deployment.HostImage
-	HostVolume      = deployment.HostVolume
-	HostNetwork     = deployment.HostNetwork
-	BuildCache      = deployment.BuildCache
-	PruneResult     = deployment.PruneResult
+	// HostContainer is deployment.HostContainer.
+	HostContainer = deployment.HostContainer
+	// HostImage is deployment.HostImage.
+	HostImage = deployment.HostImage
+	// HostVolume is deployment.HostVolume.
+	HostVolume = deployment.HostVolume
+	// HostNetwork is deployment.HostNetwork.
+	HostNetwork = deployment.HostNetwork
+	// BuildCache is deployment.BuildCache.
+	BuildCache = deployment.BuildCache
+	// PruneResult is deployment.PruneResult.
+	PruneResult = deployment.PruneResult
 )
 
 // Check is one named readiness probe in a Health report.

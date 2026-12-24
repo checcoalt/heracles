@@ -22,12 +22,7 @@ type FileDiff struct {
 // types) against the committed blob. It writes nothing, not even an object.
 func (s *Service) DiffFile(ctx context.Context, id, path string) (FileDiff, error) {
 	var out FileDiff
-	rev, err := s.sources.Read(ctx, id, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	rev, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
 		head, err := store.Branch(binding.SelectedBranch())
 		if err != nil {
 			return repositoryError(err)

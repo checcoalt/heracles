@@ -524,25 +524,8 @@ func (s *Service) repositoriesUnder(ctx context.Context, roots []string) []strin
 
 // repositoryError maps an adapter refusal of a source repository.
 func repositoryError(err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, domainvcs.ErrNotRepository), errors.Is(err, domainvcs.ErrUnsupportedRepository), errors.Is(err, domainvcs.ErrIncompleteHistory):
+	if errors.Is(err, domainvcs.ErrNotRepository) || errors.Is(err, domainvcs.ErrUnsupportedRepository) || errors.Is(err, domainvcs.ErrIncompleteHistory) {
 		return fmt.Errorf("%w: %w", ErrRepositoryUnsupported, err)
-	case errors.Is(err, domainvcs.ErrLimitExceeded):
-		return fmt.Errorf("%w: %w", ErrLimitExceeded, err)
-	case errors.Is(err, domainvcs.ErrRefNotFound):
-		return fmt.Errorf("%w: %w", ErrBranchNotFound, err)
-	default:
-		return err
-	}
-}
-
-// contentError maps a subtree refusal caused by a configured limit to
-// ErrLimitExceeded, leaving any other error as it is.
-func contentError(err error) error {
-	if errors.Is(err, domainvcs.ErrLimitExceeded) {
-		return fmt.Errorf("%w: %w", ErrLimitExceeded, err)
 	}
 	return err
 }

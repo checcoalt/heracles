@@ -270,16 +270,6 @@ func TestPublishedFilesFailures(t *testing.T) {
 			legacyScenario(t, root)
 			writeStoreFile(t, root, "{")
 		}, nil, secretsRel},
-		{"corrupt legacy keys", func(t *testing.T, root string) {
-			legacyScenario(t, root)
-			path := filepath.Join(root, "demo", modelKeysRel)
-			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}, nil, modelKeysRel},
 		{"invalid local type", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "scenario.yaml", legacyDescriptor)
 			writeSourceFileForTest(t, root, "nodes/box.yaml", "image: [\n")

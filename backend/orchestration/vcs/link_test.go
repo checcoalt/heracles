@@ -80,7 +80,7 @@ func TestImportFromWorktreeReadsCommittedStateOnly(t *testing.T) {
 	if err := os.MkdirAll(wt, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gitstore.Replicate(context.Background(), bare, filepath.Join(wt, ".git"), []string{"main"}, gitstore.ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}); err != nil {
+	if _, err := gitstore.Replicate(context.Background(), bare, filepath.Join(wt, ".git"), "main", gitstore.ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}); err != nil {
 		t.Fatal(err)
 	}
 	// A .git replicated as bare says so in its config; a real checkout's

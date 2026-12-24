@@ -421,7 +421,6 @@ type recordingLinker struct {
 	created   []netlink.LinkSpec
 	removed   []netlink.LinkSpec
 	createErr error
-	statsErr  error
 	// conditioned records SetConditioning calls; conditionErr fails them.
 	conditioned  []conditionCall
 	conditionErr error

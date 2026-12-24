@@ -1080,18 +1080,24 @@ func TestRecoveryNeededIsRecoveredUnderTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = kept.Remove(t.Context()) })
-	txDir := f.local("git/transactions/materialize-x")
-	_, err := f.coord.Mutate(ctx, "demo", f.read(t), Materialized("box"), func() error {
-		mkdir(t, filepath.Join(txDir, "files", "nodes"))
-		write(t, filepath.Join(txDir, "files", "nodes", "box.yaml"), "runtime: image\nimage: {ref: journaled:latest}\n")
-		write(t, filepath.Join(txDir, "journal.json"), `{"format":1,"op":"materialize","state":"publishing","files":["nodes/box.yaml"]}`)
+	txDir := f.local("git/transactions/replace-sources-x")
+	_, err := f.coord.Mutate(ctx, "demo", f.read(t), All(), func() error {
+		mkdir(t, txDir)
+		write(t, filepath.Join(txDir, "journal.json"), `{"format":1,"op":"replace-sources","state":"publishing","binding":{"format":1}}`)
+		if err := os.Rename(f.path(""), filepath.Join(txDir, "src.old")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.CopyFS(filepath.Join(txDir, "src"), os.DirFS(filepath.Join(txDir, "src.old"))); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(txDir, "src", "files", "run.py"), "print('journaled')\n")
 		return storage.ErrRecoveryNeeded
 	})
 	if !errors.Is(err, storage.ErrRecoveryNeeded) {
 		t.Fatalf("Mutate = %v, want ErrRecoveryNeeded", err)
 	}
-	// Rolled forward at once: the copy is in place and the journal gone.
-	if data, err := os.ReadFile(f.path("nodes/box.yaml")); err != nil || !strings.Contains(string(data), "journaled:latest") {
+	// Rolled forward at once: the new sources are in place and the journal gone.
+	if data, err := os.ReadFile(f.path("files/run.py")); err != nil || !strings.Contains(string(data), "journaled") {
 		t.Fatalf("transaction not completed under the lock: %q, %v", data, err)
 	}
 	if _, err := os.Stat(txDir); !errors.Is(err, fs.ErrNotExist) {

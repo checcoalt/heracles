@@ -43,8 +43,8 @@ func (o gitOpener) OpenSource(ctx context.Context, path string) (domainvcs.Reade
 }
 
 // Replicate copies branches of a local repository into a new bare store.
-func (o gitOpener) Replicate(ctx context.Context, src, dest string, branches []string, limits domainvcs.ReplicationLimits) (domainvcs.ReplicationReport, error) {
-	return gitstore.Replicate(ctx, src, dest, branches, limits)
+func (o gitOpener) Replicate(ctx context.Context, src, dest, branch string, limits domainvcs.ReplicationLimits) (string, error) {
+	return gitstore.Replicate(ctx, src, dest, branch, limits)
 }
 
 // Init creates a new, empty private bare store.

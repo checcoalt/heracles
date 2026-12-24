@@ -35,7 +35,7 @@ func newRemovalFixture(t *testing.T) *removalFixture {
 	r.publishTo("alpha", "owner", "repo")
 	r.workBranch("alpha", "work")
 	pushed := r.commitEdit("alpha", "print('pushed')\n")
-	r.push("alpha", pushed)
+	r.push(pushed)
 	work := r.commitEdit("alpha", "print('work')\n")
 	r.workBranch("alpha", "side")
 	side := r.commitEdit("alpha", "print('side')\n")

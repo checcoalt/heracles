@@ -33,7 +33,7 @@ classDiagram
     class preparation {
         -summary Preparation
         -ready bool
-        -attempted string
+        -files FileSpec[]
         -committed CommitResult
     }
     class Binding {
@@ -68,7 +68,7 @@ classDiagram
 | :--- | :--- |
 | `Service` | The only implementation of `VersionControl`. Holds in memory the commit preparations, a blob cache per scenario, the latest history comparison of each kind per scenario, and which scenarios have a push, a pull request creation or a verification on the wire. |
 | `Binding` | `storage.Binding`: where a linked scenario lives in its repository (`Path`, `"."` for the root), its base branch, its selected work branch (none means the base), its GitHub identity, and a `State` token that changes on every write. |
-| `preparation` | A prepared commit: the `Preparation` shown to the client, the commit id of the latest attempt, and the commit recorded once the branch moved. Its file manifest lives on disk under `.heracles/git/preparations/`. |
+| `preparation` | A prepared commit: the `Preparation` shown to the client, the files it stands for, and the commit recorded once the branch moved. It lives in memory only, so none survives a restart. |
 | `Status`, `RemoteStatus` | The state at one revision: heads, changes of the sources against the selected head, and what was last fetched from GitHub with its freshness. No network is involved. |
 | `FileDiff` | One source file's change against the selected head at one revision, with its unified diff when textual, or none when the file is as committed. It compares the file as a commit would record it (sealed, for the descriptor and node types) and writes nothing, not even an object. |
 | `RemovalReport` | What a delete or unlink would lose, with a token of that exact state. |
@@ -94,7 +94,7 @@ flowchart TD
     G -- refused --> X
 ```
 
-The long work, replication or download, runs before the scenario lock, in a marked staging that recovery removes if the process stops. An import stages `src/` from the head the fill returned, so sources and history come from one commit. A link to a path the branch already holds requires byte-identical sources (`ErrLinkAmbiguous`), then copies the referenced shared node types into `src/nodes/`. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance is archived first (`GuardRemoval`) and the two directories are exchanged atomically.
+The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. A link to a path the branch already holds requires byte-identical sources (`ErrLinkAmbiguous`), then copies the referenced shared node types into `src/nodes/`. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
 
 ### Prepare and commit
 
@@ -117,7 +117,7 @@ sequenceDiagram
     V-->>C: CommitResult
 ```
 
-The commit records exactly the bytes the client confirmed: the sources are re-hashed and compared with the manifest. The descriptor and the scenario's own node types are recorded as `storage.PublishedFiles` gives them: with the placeholder for every authored secret, even one the working copy still holds in clear, or, when the preparation asks for them, with the values the scenario stores. A commit with the values leaves the working copy, which holds placeholders, showing those files as changed. The commit id is noted before the branch moves, so a retry after a lost outcome finds that commit in the branch's history and returns it rather than writing a second one. A precondition that fails drops the preparation; the client prepares again.
+The commit records exactly the bytes the client confirmed: the sources are re-hashed and compared with the files of the preparation. The descriptor and the scenario's own node types are recorded as `storage.PublishedFiles` gives them: with the placeholder for every authored secret, even one the working copy still holds in clear, or, when the preparation asks for them, with the values the scenario stores. A commit with the values leaves the working copy, which holds placeholders, showing those files as changed. The commit is recorded on the preparation the moment the branch moves, so a retry after a lost answer returns it rather than writing a second one. When the store reports an error although it moved the branch, the retry is refused with `ErrHeadChanged`, and the commit is in the history. A precondition that fails drops the preparation; the client prepares again.
 
 ### Branches and fast-forwards
 
@@ -202,8 +202,8 @@ flowchart LR
 ```
 
 - **Config keys:** every key of [`[vcs]`](../../../config-reference.md#vcs) (repository roots, limits, timeouts, preparation TTL and count, history page size) and, for remote operations, the transfer, pull request and timeout keys of [`[github]`](../../../config-reference.md#github).
-- **Host resources:** the scenario's `src/` and `.heracles/git/` (bare repository, `binding.json`, `remote.json`, `preparations/`, `transactions/`, `incoming/`) through storage and the Git adapter; local repositories under `vcs.local_repository_roots`, read only; HTTPS to GitHub through the adapters.
-- **Logging:** the `api` handlers log each request's outcome. The service logs DEBUG for its decisions (a commit found from an earlier attempt, a dropped preparation, a reused pull request, a recorded fetch failure), WARN for a record it could not write, and TRACE for its network and source-replacement steps. Lines go to the context's logger, else to the one passed to `New`, tagged `orchestration/vcs`. The stores it opens trace on the same context's logger (see [`logging`](../logging.md)).
+- **Host resources:** the scenario's `src/` and `.heracles/git/` (bare repository, `binding.json`, `remote.json`, `transactions/`), and `.heracles/tmp/` for links and downloads in progress, through storage and the Git adapter; local repositories under `vcs.local_repository_roots`, read only; HTTPS to GitHub through the adapters.
+- **Logging:** the `api` handlers log each request's outcome. The service logs DEBUG for its decisions (a dropped preparation, a reused pull request, a recorded fetch failure), WARN for a record it could not write, and TRACE for its network and source-replacement steps. Lines go to the context's logger, else to the one passed to `New`, tagged `orchestration/vcs`. The stores it opens trace on the same context's logger (see [`logging`](../logging.md)).
 
 ## Invariants and errors
 

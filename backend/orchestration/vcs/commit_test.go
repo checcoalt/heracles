@@ -323,46 +323,6 @@ func TestCommitOutcomeSurvivesFailuresAfterTheBranchMoved(t *testing.T) {
 	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 3 {
 		t.Fatalf("history has %d commits, want 3", len(log))
 	}
-
-	// The note of a recorded commit is lost (a crash between moving the
-	// branch and noting it would lose it): the retry recognizes the branch
-	// head as this preparation's commit, with and without the sources
-	// having moved on since.
-	writeFile(t, f.src("plant", "files/run.py"), "print('v3')\n")
-	prep, err = f.prepare("plant")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err = f.svc.Commit(ctx, "plant", prep.ID, "v3", author)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forget := func() {
-		f.svc.mu.Lock()
-		f.svc.preparations[prep.ID].committed = nil
-		f.svc.mu.Unlock()
-	}
-	forget()
-	again, err = f.svc.Commit(ctx, "plant", prep.ID, "v3", author)
-	if err != nil || again.Commit.Hash != res.Commit.Hash {
-		t.Fatalf("retry with a lost note = %+v, %v", again, err)
-	}
-	forget()
-	writeFile(t, f.src("plant", "files/new.txt"), "later\n")
-	again, err = f.svc.Commit(ctx, "plant", prep.ID, "v3", author)
-	if err != nil || again.Commit.Hash != res.Commit.Hash {
-		t.Fatalf("retry with a lost note and a stale revision = %+v, %v", again, err)
-	}
-	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 4 {
-		t.Fatalf("history has %d commits, want 4", len(log))
-	}
-	// A retry with other wording after the note was lost still returns that
-	// very commit: the identity is the commit the attempt wrote, not its
-	// message.
-	forget()
-	if again, err := f.svc.Commit(ctx, "plant", prep.ID, "another message", author); err != nil || again.Commit.Hash != res.Commit.Hash {
-		t.Fatalf("retry with other wording = %+v, %v", again, err)
-	}
 }
 
 func TestPreparationSlotsAreReservedAtomically(t *testing.T) {
@@ -471,12 +431,9 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 		t.Fatalf("history = %+v", log)
 	}
 
-	// An attempt whose branch update moved the branch to C1 but reported an
-	// error (an outcome the caller cannot tell). Before the retry, another
-	// tab edits the sources and publishes C2 on top of C1. The retry, at a
-	// stale revision, recognizes C1 behind C2 as the commit it wrote:
-	// returns it, records no second one, leaves the head on C2; a retry
-	// with other wording returns the same.
+	// An attempt whose branch update moved the branch but reported an error.
+	// The retry finds a head it did not prepare for and is a conflict: the
+	// commit is in the history once, for the client to see.
 	writeFile(t, f.src("plant", "files/run.py"), "print('v3')\n")
 	prep, err := f.prepare("plant")
 	if err != nil {
@@ -491,32 +448,14 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v3", alice); !errors.Is(err, unknown) {
 		t.Fatalf("commit with an uncertain outcome = %v", err)
 	}
-	c1 := f.status("plant").Current.Hash
-	if c1 == resA.Commit.Hash {
-		t.Fatal("the uncertain attempt did not move the branch")
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v3", alice); !errors.Is(err, ErrHeadChanged) {
+		t.Fatalf("retry after an uncertain outcome = %v, want ErrHeadChanged", err)
 	}
-	writeFile(t, f.src("plant", "files/run.py"), "print('bob on top')\n")
-	bprep, err := f.prepare("plant")
-	if err != nil {
-		t.Fatal(err)
+	st := f.status("plant")
+	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(st.Changes) != 0 || len(log) != 4 || log[0].Message != "v3\n" {
+		t.Fatalf("after the retry: changes %+v, history %+v", st.Changes, log)
 	}
-	resB, err := f.svc.Commit(ctx, "plant", bprep.ID, "on top of the lost one", bob)
-	if err != nil || resB.Commit.Parents[0] != c1 {
-		t.Fatalf("Bob's commit on top = %+v, %v", resB, err)
-	}
-	res, err := f.svc.Commit(ctx, "plant", prep.ID, "v3", alice)
-	if err != nil || res.Commit.Hash != c1 || res.Commit.Parents[0] != resA.Commit.Hash || res.Commit.Message != "v3\n" {
-		t.Fatalf("retry after an uncertain outcome with the branch moved on = %+v, %v (want %s)", res, err, c1)
-	}
-	if again, err := f.svc.Commit(ctx, "plant", prep.ID, "other wording", alice); err != nil || again.Commit.Hash != c1 {
-		t.Fatalf("second retry = %+v, %v", again, err)
-	}
-	if st := f.status("plant"); st.Current.Hash != resB.Commit.Hash {
-		t.Fatalf("the retry moved the head: %s, want %s", st.Current.Hash, resB.Commit.Hash)
-	}
-	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 5 || log[0].Hash != resB.Commit.Hash || log[1].Hash != c1 {
-		t.Fatalf("history after the retries = %d commits (want 5: initial, types, Alice, C1, C2)", len(log))
-	}
+	c1 := st.Current.Hash
 
 	// An attempt whose branch update failed before moving the branch: its
 	// commit object lingers unreferenced and is not taken for a published
@@ -533,15 +472,15 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v4", alice); !errors.Is(err, unknown) {
 		t.Fatalf("commit failing before the update = %v", err)
 	}
-	if st := f.status("plant"); st.Current.Hash != resB.Commit.Hash {
+	if st := f.status("plant"); st.Current.Hash != c1 {
 		t.Fatal("a failed update moved the branch")
 	}
-	res, err = f.svc.Commit(ctx, "plant", prep.ID, "v4", alice)
-	if err != nil || res.Commit.Parents[0] != resB.Commit.Hash || res.Commit.Message != "v4\n" {
+	res, err := f.svc.Commit(ctx, "plant", prep.ID, "v4", alice)
+	if err != nil || res.Commit.Parents[0] != c1 || res.Commit.Message != "v4\n" {
 		t.Fatalf("retry after a failed update = %+v, %v", res, err)
 	}
-	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 6 || log[0].Hash != res.Commit.Hash {
-		t.Fatalf("history after the republished attempt = %d commits (want 6)", len(log))
+	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 5 || log[0].Hash != res.Commit.Hash {
+		t.Fatalf("history after the republished attempt = %d commits (want 5)", len(log))
 	}
 }
 

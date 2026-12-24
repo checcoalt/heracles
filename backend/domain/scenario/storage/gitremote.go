@@ -92,7 +92,7 @@ func writeRemoteStateTo(gitDir, instance string, remote Remote, st RemoteState) 
 	return nil
 }
 
-// Incoming is a marked directory under .heracles/git/incoming/ where one
+// Incoming is a directory in a scenario's local temporary area where one
 // download from a remote lands before it is installed.
 type Incoming struct {
 	path string
@@ -101,25 +101,16 @@ type Incoming struct {
 // NewIncoming creates a download directory for linked scenario id.
 func (r *Repository) NewIncoming(ctx context.Context, id string) (*Incoming, error) {
 	logging.Trace(ctx, nil, "create incoming download", "scenario_id", id)
-	gitDir, err := r.gitDir(id)
+	dir, err := r.existingScenarioDir(id)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(gitDir); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, gitRel)); err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, ErrNotLinked)
 	}
-	parent := filepath.Join(gitDir, filepath.Base(gitIncomingRel))
-	if err := os.MkdirAll(parent, dirPerm); err != nil {
-		return nil, fmt.Errorf("prepare download: %w", err)
-	}
-	path, err := os.MkdirTemp(parent, "fetch-")
+	path, err := newLocalTmpDir(dir, "fetch-")
 	if err != nil {
-		return nil, fmt.Errorf("prepare download: %w", err)
-	}
-	// #nosec G306 -- the marker holds only the directory's own name.
-	if err := os.WriteFile(filepath.Join(path, stagingMarker), []byte(filepath.Base(path)), 0o600); err != nil {
-		_ = os.RemoveAll(path)
-		return nil, fmt.Errorf("prepare download: %w", err)
+		return nil, err
 	}
 	return &Incoming{path: path}, nil
 }
@@ -129,28 +120,3 @@ func (in *Incoming) PackPath() string { return filepath.Join(in.path, incomingPa
 
 // Discard removes the download directory.
 func (in *Incoming) Discard() { _ = os.RemoveAll(in.path) }
-
-// removeMarkedChildren removes every child of parent that carries a marker
-// naming itself; anything else is left alone. A missing parent is fine.
-func removeMarkedChildren(parent string) error {
-	entries, err := os.ReadDir(parent)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", parent, err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		// #nosec G304 -- a fixed marker name under the scenario's own directory.
-		marker, err := os.ReadFile(filepath.Join(parent, e.Name(), stagingMarker))
-		if err == nil && string(marker) == e.Name() {
-			if err := os.RemoveAll(filepath.Join(parent, e.Name())); err != nil {
-				return fmt.Errorf("remove %s: %w", e.Name(), err)
-			}
-		}
-	}
-	return nil
-}

@@ -830,12 +830,8 @@ func TestReplicateFromWorktreeCopiesCommittedStateOnly(t *testing.T) {
 		t.Fatalf("Inspect = %+v, %v", info, err)
 	}
 	dest := filepath.Join(t.TempDir(), "private.git")
-	report, err := Replicate(context.Background(), src, dest, []string{"main"}, ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20})
-	if err != nil {
-		t.Fatalf("Replicate: %v", err)
-	}
-	if len(report.Branches) != 1 || report.Branches[0].Hash != head || report.Objects == 0 || report.Bytes == 0 {
-		t.Fatalf("report = %+v", report)
+	if got, err := Replicate(context.Background(), src, dest, "main", ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}); err != nil || got != head {
+		t.Fatalf("Replicate = %q, %v; want %q", got, err, head)
 	}
 	if dirDigest(t, src) != before {
 		t.Fatal("the source repository changed")
@@ -869,12 +865,12 @@ func TestReplicateFromWorktreeCopiesCommittedStateOnly(t *testing.T) {
 }
 
 // TestReplicateFromBareAndSharedHistory checks that only the selected
-// branches are replicated and shared objects are copied once.
+// branch is replicated, and an object its commits share is copied once.
 func TestReplicateFromBareAndSharedHistory(t *testing.T) {
 	// A bare source with two branches sharing history.
 	srcStore, src := newStoreAt(t)
-	first := commitFiles(t, srcStore, "", "", map[string]string{"a": "1"})
-	second := commitFiles(t, srcStore, first, "", map[string]string{"a": "2"})
+	first := commitFiles(t, srcStore, "", "", map[string]string{"a": "1", "same": "0"})
+	second := commitFiles(t, srcStore, first, "", map[string]string{"a": "2", "same": "0"})
 	other := commitFiles(t, srcStore, first, "", map[string]string{"b": "3"})
 	if err := srcStore.CreateBranch("main", second); err != nil {
 		t.Fatal(err)
@@ -891,13 +887,13 @@ func TestReplicateFromBareAndSharedHistory(t *testing.T) {
 		t.Fatalf("Inspect(t.Context(), bare) = %+v, %v", info, err)
 	}
 	dest := filepath.Join(t.TempDir(), "r.git")
-	report, err := Replicate(context.Background(), src, dest, []string{"main", "feature"}, ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20})
-	if err != nil {
-		t.Fatalf("Replicate: %v", err)
+	// 2 commits, 2 trees, 3 blobs: the blob both hold counts once, so 7 objects
+	// fit and 6 do not.
+	if _, err := Replicate(context.Background(), src, dest, "main", ReplicationLimits{MaxObjects: 6, MaxBytes: 1 << 20}); !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("Replicate within 6 objects = %v, want ErrLimitExceeded", err)
 	}
-	// 3 commits, 3 trees, 3 blobs: shared objects are copied once.
-	if report.Objects != 9 {
-		t.Fatalf("objects copied = %d, want 9", report.Objects)
+	if head, err := Replicate(context.Background(), src, dest, "main", ReplicationLimits{MaxObjects: 7, MaxBytes: 1 << 20}); err != nil || head != second {
+		t.Fatalf("Replicate = %q, %v; want %q", head, err, second)
 	}
 	s, err := Open(t.Context(), dest)
 	if err != nil {
@@ -905,11 +901,11 @@ func TestReplicateFromBareAndSharedHistory(t *testing.T) {
 	}
 	defer func() { _ = s.Close() }()
 	refs, _ := s.Branches()
-	if len(refs) != 2 || refs[0].Name != "feature" || refs[1].Name != "main" {
-		t.Fatalf("replica branches = %+v (the unselected branch must not be copied)", refs)
+	if len(refs) != 1 || refs[0].Name != "main" {
+		t.Fatalf("replica branches = %+v (the unselected ones must not be copied)", refs)
 	}
-	if log, _ := s.Log(other, 10); len(log) != 2 {
-		t.Fatalf("feature history = %d commits", len(log))
+	if ok, _ := s.HasObject(other); ok {
+		t.Fatal("a commit of an unselected branch was copied")
 	}
 }
 
@@ -920,25 +916,25 @@ func TestReplicateRefusesUnsupportedSources(t *testing.T) {
 	limits := ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}
 	dest := func() string { return filepath.Join(t.TempDir(), "d.git") }
 
-	if _, err := Replicate(ctx, filepath.Join(t.TempDir(), "missing"), dest(), []string{"main"}, limits); !errors.Is(err, ErrNotRepository) {
+	if _, err := Replicate(ctx, filepath.Join(t.TempDir(), "missing"), dest(), "main", limits); !errors.Is(err, ErrNotRepository) {
 		t.Fatalf("missing source = %v", err)
 	}
-	if _, err := Replicate(ctx, t.TempDir(), dest(), []string{"main"}, limits); !errors.Is(err, ErrNotRepository) {
+	if _, err := Replicate(ctx, t.TempDir(), dest(), "main", limits); !errors.Is(err, ErrNotRepository) {
 		t.Fatalf("plain directory = %v", err)
 	}
 	file := filepath.Join(t.TempDir(), "f")
 	_ = os.WriteFile(file, []byte("x"), 0o600)
-	if _, err := Replicate(ctx, file, dest(), []string{"main"}, limits); !errors.Is(err, ErrNotRepository) {
+	if _, err := Replicate(ctx, file, dest(), "main", limits); !errors.Is(err, ErrNotRepository) {
 		t.Fatalf("regular file = %v", err)
 	}
-	if _, err := Replicate(ctx, t.TempDir(), dest(), nil, limits); err == nil {
+	if _, err := Replicate(ctx, t.TempDir(), dest(), "", limits); err == nil {
 		t.Fatal("no branches accepted")
 	}
 
 	// A .git file (linked worktree / submodule checkout).
 	linked := t.TempDir()
 	_ = os.WriteFile(filepath.Join(linked, ".git"), []byte("gitdir: /elsewhere\n"), 0o600)
-	if _, err := Replicate(ctx, linked, dest(), []string{"main"}, limits); !errors.Is(err, ErrUnsupportedRepository) {
+	if _, err := Replicate(ctx, linked, dest(), "main", limits); !errors.Is(err, ErrUnsupportedRepository) {
 		t.Fatalf(".git file = %v", err)
 	}
 
@@ -947,7 +943,7 @@ func TestReplicateRefusesUnsupportedSources(t *testing.T) {
 		p := filepath.Join(src, ".git", filepath.FromSlash(marker))
 		_ = os.MkdirAll(filepath.Dir(p), 0o750)
 		_ = os.WriteFile(p, []byte("x\n"), 0o600)
-		if _, err := Replicate(ctx, src, dest(), []string{"main"}, limits); !errors.Is(err, ErrUnsupportedRepository) {
+		if _, err := Replicate(ctx, src, dest(), "main", limits); !errors.Is(err, ErrUnsupportedRepository) {
 			t.Fatalf("%s = %v, want ErrUnsupportedRepository", marker, err)
 		}
 		if _, err := Inspect(t.Context(), src); !errors.Is(err, ErrUnsupportedRepository) {
@@ -959,11 +955,11 @@ func TestReplicateRefusesUnsupportedSources(t *testing.T) {
 	src, _ := worktreeSource(t)
 	cfgPath := filepath.Join(src, ".git", "config")
 	_ = os.WriteFile(cfgPath, []byte("[core]\n\tbare = false\n\trepositoryformatversion = 1\n[extensions]\n\tobjectformat = sha256\n"), 0o600)
-	if _, err := Replicate(ctx, src, dest(), []string{"main"}, limits); !errors.Is(err, ErrUnsupportedRepository) {
+	if _, err := Replicate(ctx, src, dest(), "main", limits); !errors.Is(err, ErrUnsupportedRepository) {
 		t.Fatalf("sha256 = %v", err)
 	}
 	_ = os.WriteFile(cfgPath, []byte("[core]\n\tbare = false\n\trepositoryformatversion = 2\n"), 0o600)
-	if _, err := Replicate(ctx, src, dest(), []string{"main"}, limits); !errors.Is(err, ErrUnsupportedRepository) {
+	if _, err := Replicate(ctx, src, dest(), "main", limits); !errors.Is(err, ErrUnsupportedRepository) {
 		t.Fatalf("format version 2 = %v", err)
 	}
 
@@ -979,18 +975,18 @@ func TestReplicateRefusesUnsupportedSources(t *testing.T) {
 		if err := os.Symlink(moved, target); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Replicate(ctx, src, dest(), []string{"main"}, limits); !errors.Is(err, ErrUnsupportedRepository) {
+		if _, err := Replicate(ctx, src, dest(), "main", limits); !errors.Is(err, ErrUnsupportedRepository) {
 			t.Fatalf("symlinked %s = %v, want ErrUnsupportedRepository", rel, err)
 		}
 	}
 
 	// A missing branch, and an occupied destination.
 	src, _ = worktreeSource(t)
-	if _, err := Replicate(ctx, src, dest(), []string{"nope"}, limits); !errors.Is(err, ErrRefNotFound) {
+	if _, err := Replicate(ctx, src, dest(), "nope", limits); !errors.Is(err, ErrRefNotFound) {
 		t.Fatalf("missing branch = %v", err)
 	}
 	occupied := t.TempDir()
-	if _, err := Replicate(ctx, src, occupied, []string{"main"}, limits); err == nil {
+	if _, err := Replicate(ctx, src, occupied, "main", limits); err == nil {
 		t.Fatal("an existing destination was accepted")
 	}
 }
@@ -1001,18 +997,18 @@ func TestReplicateRefusesUnsupportedSources(t *testing.T) {
 func TestReplicateLimitsCancellationAndIncompleteHistory(t *testing.T) {
 	src, _ := worktreeSource(t)
 	dest := filepath.Join(t.TempDir(), "d.git")
-	if _, err := Replicate(context.Background(), src, dest, []string{"main"}, ReplicationLimits{MaxObjects: 3, MaxBytes: 1 << 20}); !errors.Is(err, ErrLimitExceeded) {
+	if _, err := Replicate(context.Background(), src, dest, "main", ReplicationLimits{MaxObjects: 3, MaxBytes: 1 << 20}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("object limit = %v", err)
 	}
 	if _, err := os.Stat(dest); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("a failed replication left its destination behind")
 	}
-	if _, err := Replicate(context.Background(), src, dest, []string{"main"}, ReplicationLimits{MaxObjects: 1000, MaxBytes: 10}); !errors.Is(err, ErrLimitExceeded) {
+	if _, err := Replicate(context.Background(), src, dest, "main", ReplicationLimits{MaxObjects: 1000, MaxBytes: 10}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("byte limit = %v", err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Replicate(cancelled, src, dest, []string{"main"}, ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}); !errors.Is(err, context.Canceled) {
+	if _, err := Replicate(cancelled, src, dest, "main", ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled = %v", err)
 	}
 	// Remove a loose blob from the source: its history is incomplete.
@@ -1037,7 +1033,7 @@ func TestReplicateLimitsCancellationAndIncompleteHistory(t *testing.T) {
 	if !removed {
 		t.Fatal("no loose blob found to remove")
 	}
-	if _, err := Replicate(context.Background(), src, dest, []string{"main"}, ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}); !errors.Is(err, ErrIncompleteHistory) {
+	if _, err := Replicate(context.Background(), src, dest, "main", ReplicationLimits{MaxObjects: 1000, MaxBytes: 1 << 20}); !errors.Is(err, ErrIncompleteHistory) {
 		t.Fatalf("incomplete = %v", err)
 	}
 }

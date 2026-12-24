@@ -22,14 +22,9 @@ func (s *Service) SnapshotProvenance(ctx context.Context, id string, snap *stora
 		return domainvcs.Provenance{}, err
 	}
 	p := domainvcs.Provenance{Tree: tree}
-	repo := s.repo()
-	instance, err := repo.EnsureInstance(ctx, id)
-	if err != nil {
-		return domainvcs.Provenance{}, err
-	}
 	// Only a missing binding means unlinked: a binding whose storage cannot
 	// be opened is an error, as for Status
-	binding, err := repo.ReadBinding(ctx, id, instance)
+	binding, err := s.readBinding(ctx, id)
 	if errors.Is(err, ErrNotLinked) {
 		return p, nil
 	}
@@ -45,15 +40,11 @@ func (s *Service) SnapshotProvenance(ctx context.Context, id string, snap *stora
 	if err != nil {
 		return domainvcs.Provenance{}, err
 	}
-	committed, err := subtreeOrEmpty(store, current.Hash, srcPrefix(binding))
-	if err != nil {
-		return domainvcs.Provenance{}, err
-	}
-	working, err := s.workingFiles(ctx, id, store, binding, current.Hash, nil)
+	changes, err := s.uncommitted(ctx, id, store, binding, current.Hash, nil)
 	if err != nil {
 		return domainvcs.Provenance{}, err
 	}
 	p.Commit = current.Hash
-	p.Clean = len(domainvcs.Compare(working, committed)) == 0
+	p.Clean = len(changes) == 0
 	return p, nil
 }

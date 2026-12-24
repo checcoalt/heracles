@@ -24,15 +24,6 @@ type ReplicationLimits struct {
 	MaxBytes int64
 }
 
-// ReplicationReport describes a completed replication.
-type ReplicationReport struct {
-	// Branches are the replicated branches with their commits.
-	Branches []Ref
-	// Objects and Bytes count what was copied.
-	Objects int64
-	Bytes   int64
-}
-
 // SourceInfo describes a local source repository.
 type SourceInfo struct {
 	// Bare reports a bare layout; false for a working tree with a .git
@@ -86,7 +77,7 @@ func openSource(ctx context.Context, path string) (*Store, bool, error) {
 	if err := refuseForeignObjects(path, gitDir); err != nil {
 		return nil, false, err
 	}
-	repo, err := git.PlainOpenWithOptions(gitDir, &git.PlainOpenOptions{})
+	repo, err := git.PlainOpen(gitDir)
 	if errors.Is(err, git.ErrRepositoryNotExists) {
 		return nil, false, fmt.Errorf("%q: %w", path, ErrNotRepository)
 	}
@@ -198,29 +189,27 @@ func isBareLayout(dir string) bool {
 	return true
 }
 
-// Replicate copies branches of the local repository at src, with their
-// complete history, into a new bare repository at dest, which must not exist
-// and is removed again on failure. It stops with ErrLimitExceeded as soon as
-// limits would be exceeded, and with ctx's error when the context ends.
-func Replicate(ctx context.Context, src, dest string, branches []string, limits ReplicationLimits) (ReplicationReport, error) {
-	if len(branches) == 0 {
-		return ReplicationReport{}, errors.New("replicate: at least one branch is required")
-	}
+// Replicate copies branch of the local repository at src, with its complete
+// history, into a new bare repository at dest, and returns the branch's head.
+// dest must not exist and is removed again on failure. It stops with
+// ErrLimitExceeded as soon as limits would be exceeded, and with ctx's error
+// when the context ends.
+func Replicate(ctx context.Context, src, dest, branch string, limits ReplicationLimits) (string, error) {
 	source, _, err := openSource(ctx, src)
 	if err != nil {
-		return ReplicationReport{}, err
+		return "", err
 	}
 	defer func() { _ = source.Close() }()
-	heads, err := resolveBranches(source, branches)
+	head, err := source.Branch(branch)
 	if err != nil {
-		return ReplicationReport{}, err
+		return "", err
 	}
 	if err := requireAbsent(dest); err != nil {
-		return ReplicationReport{}, err
+		return "", err
 	}
 	target, err := Init(ctx, dest)
 	if err != nil {
-		return ReplicationReport{}, err
+		return "", err
 	}
 	ok := false
 	defer func() {
@@ -230,33 +219,21 @@ func Replicate(ctx context.Context, src, dest string, branches []string, limits 
 		}
 	}()
 
-	// Copy objects first, so no branch ever names a partial history
+	// Copy objects first, so the branch never names a partial history
 	c := &copier{ctx: ctx, src: source, dest: target, limits: limits, copied: map[plumbing.Hash]bool{}}
-	seen := map[plumbing.Hash]bool{}
-	for _, head := range heads {
-		if err := c.copyHistory(plumbing.NewHash(head.Hash), seen); err != nil {
-			return ReplicationReport{}, err
-		}
+	tip := plumbing.NewHash(head)
+	if err := c.copyHistory(tip, map[plumbing.Hash]bool{}); err != nil {
+		return "", err
 	}
-	if err := target.pointBranches(heads); err != nil {
-		return ReplicationReport{}, err
+	if err := target.repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName(branch), tip)); err != nil {
+		return "", fmt.Errorf("replicate: set branch %q: %w", branch, err)
+	}
+	if err := target.setHead(branch); err != nil {
+		return "", err
 	}
 	ok = true
-	logging.Trace(ctx, nil, "replicated repository", "src", src, "dest", dest, "branches", len(heads), "objects", c.objects, "bytes", c.bytes)
-	return ReplicationReport{Branches: heads, Objects: c.objects, Bytes: c.bytes}, nil
-}
-
-// resolveBranches reads the commit of every branch in source.
-func resolveBranches(source *Store, branches []string) ([]Ref, error) {
-	heads := make([]Ref, 0, len(branches))
-	for _, b := range branches {
-		h, err := source.Branch(b)
-		if err != nil {
-			return nil, err
-		}
-		heads = append(heads, Ref{Name: b, Hash: h})
-	}
-	return heads, nil
+	logging.Trace(ctx, nil, "replicated repository", "src", src, "dest", dest, "branch", branch, "objects", c.objects, "bytes", c.bytes)
+	return head, nil
 }
 
 // requireAbsent fails unless nothing exists at dest, so a replica never
@@ -270,17 +247,6 @@ func requireAbsent(dest string) error {
 		return fmt.Errorf("replicate: %w", err)
 	}
 	return nil
-}
-
-// pointBranches sets every branch of heads, then HEAD to the first one.
-func (s *Store) pointBranches(heads []Ref) error {
-	for _, head := range heads {
-		ref := plumbing.NewHashReference(plumbing.NewBranchReferenceName(head.Name), plumbing.NewHash(head.Hash))
-		if err := s.repo.Storer.SetReference(ref); err != nil {
-			return fmt.Errorf("replicate: set branch %q: %w", head.Name, err)
-		}
-	}
-	return s.setHead(heads[0].Name)
 }
 
 // copier copies reachable objects from one store to another within limits.

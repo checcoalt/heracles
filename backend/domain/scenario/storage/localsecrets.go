@@ -69,14 +69,13 @@ func readSecretStore(dir string) (secretStore, error) {
 }
 
 // writeSecretStore replaces the secrets stored for the scenario rooted at
-// dir, atomically and readable by the owner alone, then drops the legacy
-// model-key store they supersede; no secrets removes the file.
+// dir, atomically and readable by the owner alone; no secrets removes the file.
 func writeSecretStore(dir string, store secretStore) error {
 	if len(store) == 0 {
-		if err := removeLocal(dir, secretsRel); err != nil {
-			return err
+		if err := os.Remove(filepath.Join(dir, secretsRel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", secretsRel, err)
 		}
-		return removeLocal(dir, modelKeysRel)
+		return nil
 	}
 	data, err := json.Marshal(map[string]secretStore{descriptorFile: store})
 	if err != nil {
@@ -102,15 +101,6 @@ func writeSecretStore(dir string, store secretStore) error {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("write %s: %w", secretsRel, err)
 	}
-	return removeLocal(dir, modelKeysRel)
-}
-
-// removeLocal removes the local metadata file rel of the scenario rooted at
-// dir, if present.
-func removeLocal(dir, rel string) error {
-	if err := os.Remove(filepath.Join(dir, rel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove %s: %w", rel, err)
-	}
 	return nil
 }
 
@@ -125,10 +115,9 @@ func readSource(root string) ([]byte, error) {
 }
 
 // seal returns the descriptor data of scenario id with its clear secrets
-// taken out into store, after legacy keys filled the providers they name;
-// one that holds none is returned as it is. A value a node takes unchanged
+// taken out into store; one that holds none is returned as it is. A value a node takes unchanged
 // from its type is public and stays.
-func seal(id string, data []byte, load scenario.TypeLoader, store secretStore, legacy modelKeys, keys schema.SecretConfigKeys) ([]byte, error) {
+func seal(id string, data []byte, load scenario.TypeLoader, store secretStore, keys schema.SecretConfigKeys) ([]byte, error) {
 	d, err := scenario.DecodeDescriptor(data)
 	if err != nil {
 		return nil, err
@@ -138,7 +127,6 @@ func seal(id string, data []byte, load scenario.TypeLoader, store secretStore, l
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
 	t := sc.Topology()
-	legacy.fill(t.Nodes)
 	sealed, secrets, err := sealTopology(t, load, keys)
 	if err != nil {
 		return nil, err
@@ -218,10 +206,10 @@ func reveal(id string, data []byte, load scenario.TypeLoader, store secretStore)
 }
 
 // loadRevealed resolves and validates the scenario of descriptor data, with
-// store's and the legacy keys' values in place of its placeholders. A
+// store's values in place of its placeholders. A
 // topology that took any stored value is validated again, as a save
 // validates it.
-func loadRevealed(id string, data []byte, load scenario.TypeLoader, store secretStore, legacy modelKeys) (*schema.Scenario, error) {
+func loadRevealed(id string, data []byte, load scenario.TypeLoader, store secretStore) (*schema.Scenario, error) {
 	d, err := scenario.DecodeDescriptor(data)
 	if err != nil {
 		return nil, err
@@ -232,7 +220,7 @@ func loadRevealed(id string, data []byte, load scenario.TypeLoader, store secret
 	}
 	// The topology shares sc's nodes, so filling it fills sc.
 	t := sc.Topology()
-	if legacy.fill(t.Nodes)+schema.FillSecrets(&t, store) == 0 {
+	if schema.FillSecrets(&t, store) == 0 {
 		return sc, nil
 	}
 	d.SetTopology(t, load)
@@ -240,20 +228,6 @@ func loadRevealed(id string, data []byte, load scenario.TypeLoader, store secret
 		return nil, fmt.Errorf("scenario %q with its stored secrets is invalid: %w", id, err)
 	}
 	return sc, nil
-}
-
-// readSecrets reads the secrets stored for the scenario rooted at dir, the
-// legacy keys included.
-func readSecrets(dir string) (secretStore, modelKeys, error) {
-	store, err := readSecretStore(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	legacy, err := readModelKeys(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	return store, legacy, nil
 }
 
 // sealDir takes the clear secrets out of the descriptor of the scenario
@@ -267,11 +241,11 @@ func (r *Repository) sealDir(ctx context.Context, dir, id string) error {
 	if err != nil {
 		return err
 	}
-	store, legacy, err := readSecrets(dir)
+	store, err := readSecretStore(dir)
 	if err != nil {
 		return err
 	}
-	sealed, err := seal(id, data, r.typeLoader(dir), store, legacy, keys)
+	sealed, err := seal(id, data, r.typeLoader(dir), store, keys)
 	if err != nil {
 		return err
 	}
@@ -302,14 +276,14 @@ func (r *Repository) publishedFiles(ctx context.Context, root, dir, id string, i
 	if err != nil {
 		return nil, err
 	}
-	store, legacy, err := readSecrets(dir)
+	store, err := readSecretStore(dir)
 	if err != nil {
 		return nil, err
 	}
 	// Sealed first, so a source written before its secrets were stored never
 	// leaves in clear.
 	load := r.typeLoader(root)
-	published, err := seal(id, data, load, store, legacy, keys)
+	published, err := seal(id, data, load, store, keys)
 	if err == nil && includeSecrets {
 		published, err = reveal(id, published, load, store)
 	}

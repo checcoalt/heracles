@@ -87,7 +87,6 @@ type (
 	rawWireguardPeer    = schema.WireguardPeer
 	rawRIPInterface     = schema.RIPInterface
 	rawRIPngInterface   = schema.RIPngInterface
-	rawVlanAddress      = schema.VlanAddress
 	rawVlanRule         = schema.VlanRule
 	rawMirrorRule       = schema.MirrorRule
 	rawForwardAllowRule = schema.ForwardAllowRule

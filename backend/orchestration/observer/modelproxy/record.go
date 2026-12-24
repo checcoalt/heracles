@@ -189,7 +189,7 @@ func (r *recorder) appendIndex(run *observer.Run, dir string, meta record) error
 	}
 	r.indexMu.Lock()
 	defer r.indexMu.Unlock()
-	// #nosec G304 -- dir is built from the run directory and registry-validated caller names.
+	// #nosec G304 G703 -- dir is built from the run directory and registry-validated caller names.
 	f, err := os.OpenFile(filepath.Join(dir, indexName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, filePerm)
 	if err != nil {
 		return fmt.Errorf("modelproxy: open index: %w", err)

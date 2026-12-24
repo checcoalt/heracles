@@ -41,8 +41,6 @@ type (
 	DiffOptions = gitstore.DiffOptions
 	// ReplicationLimits bounds a replication.
 	ReplicationLimits = gitstore.ReplicationLimits
-	// ReplicationReport describes a completed replication.
-	ReplicationReport = gitstore.ReplicationReport
 	// SourceInfo describes a local source repository.
 	SourceInfo = gitstore.SourceInfo
 	// RefMove is one compare-and-set move of a local branch.
@@ -78,7 +76,6 @@ var (
 	ErrUnsupportedRepository = gitstore.ErrUnsupportedRepository
 	ErrIncompleteHistory     = gitstore.ErrIncompleteHistory
 	ErrRefNotFound           = gitstore.ErrRefNotFound
-	ErrRefExists             = gitstore.ErrRefExists
 	ErrRefChanged            = gitstore.ErrRefChanged
 	ErrPathNotFound          = gitstore.ErrPathNotFound
 	ErrLimitExceeded         = gitstore.ErrLimitExceeded
@@ -126,8 +123,6 @@ type Reader interface {
 	Commit(hash string) (CommitInfo, error)
 	// Log lists up to limit commits reachable from hash, newest first.
 	Log(hash string, limit int) ([]CommitInfo, error)
-	// Contains reports whether commit hash is head or one of its ancestors.
-	Contains(head, hash string) (bool, error)
 	// TreeOf returns the root tree of a commit.
 	TreeOf(hash string) (string, error)
 	// ListTree lists the subtree at prefix of a commit (ErrPathNotFound).
@@ -155,8 +150,7 @@ type Store interface {
 	// UpdateBranch moves a branch from oldHash to newHash only if it still
 	// points at oldHash (ErrRefChanged).
 	UpdateBranch(name, oldHash, newHash string) error
-	// DiffTrees compares the subtrees at prefix of two root trees; ctx
-	// cancels rename detection.
+	// DiffTrees compares the subtrees at prefix of two root trees.
 	DiffTrees(ctx context.Context, fromTree, toTree, prefix string, opts DiffOptions) (Diff, error)
 	// RemoteRef returns what a remote-tracking reference ("base/main")
 	// points to (ErrRefNotFound).
@@ -212,16 +206,16 @@ type StoreOpener interface {
 
 // Opener is the adapter factory the composition root injects: it opens the
 // private storage of a scenario, inspects a local source repository, and
-// replicates a source's branches into a fresh private storage.
+// replicates one of a source's branches into a fresh private storage.
 type Opener interface {
 	StoreOpener
 	// Inspect describes the local repository at path.
 	Inspect(ctx context.Context, path string) (SourceInfo, error)
 	// OpenSource opens the local repository at path read-only.
 	OpenSource(ctx context.Context, path string) (Reader, error)
-	// Replicate copies the given branches of the local repository at src,
-	// with their complete history, into a new bare store at dest.
-	Replicate(ctx context.Context, src, dest string, branches []string, limits ReplicationLimits) (ReplicationReport, error)
+	// Replicate copies branch of the local repository at src, with its
+	// complete history, into a new bare store at dest, and returns its head.
+	Replicate(ctx context.Context, src, dest, branch string, limits ReplicationLimits) (string, error)
 	// Init creates a new, empty private bare store at path.
 	Init(ctx context.Context, path string) (Store, error)
 	// Remote reaches the repository at url with token.

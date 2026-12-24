@@ -30,6 +30,22 @@ func readDescriptorFile(t *testing.T, root string) string {
 	return string(data)
 }
 
+// actorTopology returns a topology with one actor whose chain holds an
+// exported key, a key kept local and a keyless provider.
+func actorTopology() schema.Topology {
+	return schema.Topology{Nodes: []schema.Node{{
+		Name:    "agent",
+		Runtime: schema.RuntimeImage,
+		Image:   &schema.ImageSource{Ref: "agent:latest"},
+		Actor:   true,
+		ModelProviders: []schema.ModelProvider{
+			{Name: "shared", BaseURL: "https://api.example.com/v1", Model: "big", APIKey: "exported-key", ExportKey: true},
+			{Name: "private", BaseURL: "https://api.other.com/v1", Model: "mid", APIKey: "local-key"},
+			{Name: "ollama", BaseURL: "http://localhost:11434/v1", Model: "small"},
+		},
+	}}}
+}
+
 // TestSaveTopologyKeepsSecretsOutOfTheSource checks every secret but an
 // exported provider key leaves src/ as the placeholder, is stored
 // owner-only in the local metadata, and comes back on Load and LoadSnapshot.

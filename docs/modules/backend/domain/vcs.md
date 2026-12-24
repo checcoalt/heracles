@@ -13,7 +13,7 @@ classDiagram
         <<interface>>
         +Inspect(ctx, path) SourceInfo
         +OpenSource(ctx, path) Reader
-        +Replicate(ctx, src, dest, branches, limits) ReplicationReport
+        +Replicate(ctx, src, dest, branch, limits) head
         +Init(ctx, path) Store
         +Remote(url, token) Remote
     }

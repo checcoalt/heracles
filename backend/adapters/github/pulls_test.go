@@ -18,25 +18,25 @@ import (
 // prLimits are generous limits for the tests.
 var prLimits = PullRequestLimits{MaxBytes: 1 << 20, MaxMessageBytes: 200}
 
-// prBody renders one pull request object of base lab/plant, head branch work.
-func prBody(number int, state, headOwner string, headID int64, headSHA string) string {
+// prBody renders one open pull request object of base lab/plant, head branch work.
+func prBody(number int, headOwner string, headID int64, headSHA string) string {
 	headRepo := "null"
 	if headOwner != "" {
 		headRepo = fmt.Sprintf(`{"id": %d, "name": "plant", "owner": {"login": %q}}`, headID, headOwner)
 	}
-	return fmt.Sprintf(`{"number": %d, "state": %q, "draft": false, "title": "Tune the PID — ünïcode",
+	return fmt.Sprintf(`{"number": %d, "state": "open", "draft": false, "title": "Tune the PID — ünïcode",
  "html_url": "https://github.com/lab/plant/pull/%d", "created_at": "2026-10-06T10:00:00Z",
  "user": {"login": "ada"},
  "head": {"ref": %q, "sha": %q, "repo": %s},
  "base": {"ref": "trunk", "sha": "%s", "repo": {"id": 7, "name": "plant", "owner": {"login": "lab"}}}}`,
-		number, state, number, "work", headSHA, headRepo, strings.Repeat("b", 40))
+		number, number, "work", headSHA, headRepo, strings.Repeat("b", 40))
 }
 
 // TestOpenPullRequestsAsksForTheOpenOnesOfThePair checks the one request
 // sent and the pull requests read, one of a deleted fork included.
 func TestOpenPullRequestsAsksForTheOpenOnesOfThePair(t *testing.T) {
 	sha := strings.Repeat("a", 40)
-	cl, ft := newTestClient(t, http.StatusOK, "["+prBody(3, "open", "me", 9, sha)+","+prBody(1, "open", "", 0, sha)+"]")
+	cl, ft := newTestClient(t, http.StatusOK, "["+prBody(3, "me", 9, sha)+","+prBody(1, "", 0, sha)+"]")
 	prs, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{Head: "me:work", Base: "trunk"}, prLimits)
 	if err != nil || len(prs) != 2 {
 		t.Fatalf("OpenPullRequests = %+v, %v", prs, err)
@@ -66,7 +66,7 @@ func TestOpenPullRequestsAsksForTheOpenOnesOfThePair(t *testing.T) {
 // TestPullRequestResponsesAreValidated covers: pull request responses are validated.
 func TestPullRequestResponsesAreValidated(t *testing.T) {
 	sha := strings.Repeat("a", 40)
-	good := prBody(4, "open", "me", 9, sha)
+	good := prBody(4, "me", 9, sha)
 	cases := map[string]string{
 		"page of another number":   strings.Replace(good, "/pull/4", "/pull/5", 1),
 		"page of another repo":     strings.Replace(good, "github.com/lab/plant", "github.com/evil/plant", 1),
@@ -95,7 +95,7 @@ func TestPullRequestResponsesAreValidated(t *testing.T) {
 // TestCreatePullRequestSendsThePairAndReadsTheAnswer covers: create pull request sends the pair and reads the answer.
 func TestCreatePullRequestSendsThePairAndReadsTheAnswer(t *testing.T) {
 	sha := strings.Repeat("a", 40)
-	cl, ft := newTestClient(t, http.StatusCreated, prBody(8, "open", "me", 9, sha))
+	cl, ft := newTestClient(t, http.StatusCreated, prBody(8, "me", 9, sha))
 	pr, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Body: "B", Head: "me:work", HeadRepo: "plant", Base: "trunk"}, prLimits)
 	if err != nil || pr.Number != 8 || pr.Head.SHA != sha {
 		t.Fatalf("CreatePullRequest = %+v, %v", pr, err)
@@ -111,7 +111,7 @@ func TestCreatePullRequestSendsThePairAndReadsTheAnswer(t *testing.T) {
 	if sent["title"] != "T" || sent["body"] != "B" || sent["head"] != "me:work" || sent["head_repo"] != "plant" || sent["base"] != "trunk" {
 		t.Fatalf("payload = %v", sent)
 	}
-	cl, ft = newTestClient(t, http.StatusCreated, prBody(9, "open", "lab", 7, sha))
+	cl, ft = newTestClient(t, http.StatusCreated, prBody(9, "lab", 7, sha))
 	if _, err := cl.CreatePullRequest(context.Background(), testAccessToken, "lab", "plant", NewPullRequest{Title: "T", Head: "work", Base: "trunk"}, prLimits); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestCreatePullRequestRefusals(t *testing.T) {
 // TestPullRequestTitleIsPrintable drops control and bidi characters from a
 // title.
 func TestPullRequestTitleIsPrintable(t *testing.T) {
-	body := strings.Replace(prBody(4, "open", "me", 9, strings.Repeat("a", 40)), "Tune the PID", `Tune\u202e the\u0007 PID`, 1)
+	body := strings.Replace(prBody(4, "me", 9, strings.Repeat("a", 40)), "Tune the PID", `Tune\u202e the\u0007 PID`, 1)
 	cl, _ := newTestClient(t, http.StatusOK, "["+body+"]")
 	list, err := cl.OpenPullRequests(context.Background(), testAccessToken, "lab", "plant", PullRequestQuery{}, prLimits)
 	if err != nil || list[0].Title != "Tune the PID — ünïcode" {

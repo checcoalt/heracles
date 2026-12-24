@@ -174,10 +174,10 @@ func (s *Store) describeChange(ch *object.Change) (Change, error) {
 		return Change{}, fmt.Errorf("diff trees: %w", err)
 	}
 	c := Change{Path: changeName(ch)}
-	switch {
-	case action == merkletrie.Insert:
+	switch action {
+	case merkletrie.Insert:
 		c.Kind = ChangeAdded
-	case action == merkletrie.Delete:
+	case merkletrie.Delete:
 		c.Kind = ChangeDeleted
 	default:
 		c.Kind = ChangeModified

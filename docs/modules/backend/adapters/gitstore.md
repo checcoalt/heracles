@@ -86,7 +86,7 @@ classDiagram
 | `IgnoreFile`, `IgnoreMatcher` | A `.gitignore` and its bytes, and the matcher built from a set of them. |
 | `Remote`, `TransferLimits`, `FetchReport`, `RefUpdate` | One GitHub repository reached with one token; the limits of one remote operation; what a fetch received; the single branch update a push sends. |
 | `PushRejectedError` | A push the remote received and refused, with its printable reason. |
-| `ReplicationLimits`, `ReplicationReport`, `SourceInfo` | The bounds and outcome of a replication, and the description of a local source. |
+| `ReplicationLimits`, `SourceInfo` | The bounds of a replication, and the description of a local source. |
 
 `HashBlob` and `HashTree` compute the ids `WriteBlob` and `ReplaceSubtree` would store, without writing anything.
 
@@ -148,7 +148,7 @@ A push sends one command and never deletes a branch. An HTTP trace records wheth
 
 ### Replicate a local repository
 
-`Replicate` opens the source read-only, resolves every requested branch, initializes a new bare store at a destination that must not exist, and copies each commit after its trees and blobs, every shared object once; only then does it point the branches and `HEAD`. Each object is charged against `ReplicationLimits` from its header before it is inflated. A limit, a cancelled context or a missing object stops the copy and removes the destination. `Inspect` and `OpenSource` apply the same layout checks without copying.
+`Replicate` opens the source read-only, resolves the requested branch, initializes a new bare store at a destination that must not exist, and copies each commit after its trees and blobs, every shared object once; only then does it point the branch and `HEAD`. Each object is charged against `ReplicationLimits` from its header before it is inflated. A limit, a cancelled context or a missing object stops the copy and removes the destination. `Inspect` and `OpenSource` apply the same layout checks without copying.
 
 ## Boundaries
 

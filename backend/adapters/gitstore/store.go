@@ -179,7 +179,7 @@ func Init(ctx context.Context, path string) (*Store, error) {
 // Open opens the bare repository Heracles keeps at path. The store traces on
 // ctx's logger for its whole life.
 func Open(ctx context.Context, path string) (*Store, error) {
-	repo, err := git.PlainOpenWithOptions(path, &git.PlainOpenOptions{})
+	repo, err := git.PlainOpen(path)
 	if errors.Is(err, git.ErrRepositoryNotExists) {
 		return nil, fmt.Errorf("%q: %w", path, ErrNotRepository)
 	}

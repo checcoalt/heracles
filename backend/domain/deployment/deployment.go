@@ -84,13 +84,20 @@ type Deployer interface {
 // The host's Docker resources and what a prune reclaimed, as the daemon
 // reports them.
 type (
+	// HostInventory is docker.HostInventory.
 	HostInventory = docker.HostInventory
+	// HostContainer is docker.HostContainerInfo.
 	HostContainer = docker.HostContainerInfo
-	HostImage     = docker.HostImageInfo
-	HostVolume    = docker.HostVolumeInfo
-	HostNetwork   = docker.HostNetworkInfo
-	BuildCache    = docker.BuildCacheInfo
-	PruneResult   = docker.PruneResult
+	// HostImage is docker.HostImageInfo.
+	HostImage = docker.HostImageInfo
+	// HostVolume is docker.HostVolumeInfo.
+	HostVolume = docker.HostVolumeInfo
+	// HostNetwork is docker.HostNetworkInfo.
+	HostNetwork = docker.HostNetworkInfo
+	// BuildCache is docker.BuildCacheInfo.
+	BuildCache = docker.BuildCacheInfo
+	// PruneResult is docker.PruneResult.
+	PruneResult = docker.PruneResult
 )
 
 // DaemonUnreachable reports whether err, returned by a Deployer, means the

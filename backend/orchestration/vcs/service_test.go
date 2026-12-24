@@ -99,8 +99,8 @@ func (gitOpener) OpenSource(ctx context.Context, path string) (domainvcs.Reader,
 	return s, nil
 }
 
-func (gitOpener) Replicate(ctx context.Context, src, dest string, branches []string, limits domainvcs.ReplicationLimits) (domainvcs.ReplicationReport, error) {
-	return gitstore.Replicate(ctx, src, dest, branches, limits)
+func (gitOpener) Replicate(ctx context.Context, src, dest, branch string, limits domainvcs.ReplicationLimits) (string, error) {
+	return gitstore.Replicate(ctx, src, dest, branch, limits)
 }
 
 // fakeRunning is a settable runtime registry view.
@@ -132,15 +132,15 @@ func (o *hookedOpener) Open(ctx context.Context, path string) (domainvcs.Store, 
 	return &hookedStore{Store: store, hooks: o}, nil
 }
 
-func (o *hookedOpener) Replicate(ctx context.Context, src, dest string, branches []string, limits domainvcs.ReplicationLimits) (domainvcs.ReplicationReport, error) {
+func (o *hookedOpener) Replicate(ctx context.Context, src, dest, branch string, limits domainvcs.ReplicationLimits) (string, error) {
 	if o.beforeReplicate != nil {
 		o.beforeReplicate()
 	}
-	report, err := o.Opener.Replicate(ctx, src, dest, branches, limits)
+	head, err := o.Opener.Replicate(ctx, src, dest, branch, limits)
 	if err == nil && o.afterReplicate != nil {
 		o.afterReplicate()
 	}
-	return report, err
+	return head, err
 }
 
 // hookedStore is the store side of hookedOpener.
@@ -470,16 +470,27 @@ func TestRecoveryRunsBeforeFirstAccess(t *testing.T) {
 	f := newFixture(t)
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
-	// A new process: a fresh coordinator over the same root replays a
-	// publishing materialization journal before the first status read.
+	// A new process: a fresh coordinator over the same root completes a source
+	// replacement interrupted with src/ moved aside, before the first status read.
 	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	svc := New(f.cfg, discardLogger, f.running, coord, gitOpener{}, nil, editing.New(f.cfg, coord, time.Now))
-	txDir := filepath.Join(f.root, "plant", ".heracles", "git", "transactions", "materialize-crash")
-	writeFile(t, filepath.Join(txDir, "files", "nodes", "box.yaml"), "runtime: image\nimage: {ref: recovered:latest}\n")
-	writeFile(t, filepath.Join(txDir, "journal.json"), `{"format":1,"op":"materialize","state":"publishing","files":["nodes/box.yaml"]}`)
+	gitDir := filepath.Join(f.root, "plant", ".heracles", "git")
+	binding, err := os.ReadFile(filepath.Join(gitDir, "binding.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	txDir := filepath.Join(gitDir, "transactions", "replace-sources-crash")
+	writeFile(t, filepath.Join(txDir, "journal.json"), `{"format":1,"op":"replace-sources","state":"publishing","binding":`+string(binding)+`}`)
+	if err := os.Rename(f.src("plant", ""), filepath.Join(txDir, "src.old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(txDir, "src"), os.DirFS(filepath.Join(txDir, "src.old"))); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(txDir, "src", "nodes", "box.yaml"), "runtime: image\nimage: {ref: recovered:latest}\n")
 	st, err := svc.Status(context.Background(), "plant")
 	if err != nil {
 		t.Fatalf("Status after crash: %v", err)
@@ -612,9 +623,6 @@ func TestCancellationBeforePublication(t *testing.T) {
 		t.Fatalf("preparation cancelled at the last blob = %v (written %d)", err, written)
 	}
 	hooks.onWriteBlob = nil
-	if manifests, _ := os.ReadDir(filepath.Join(f.root, "plant", ".heracles", "git", "preparations")); len(manifests) != 0 {
-		t.Fatalf("a cancelled preparation left %d manifests", len(manifests))
-	}
 	live := 0
 	f.svc.mu.Lock()
 	for _, p := range f.svc.preparations {

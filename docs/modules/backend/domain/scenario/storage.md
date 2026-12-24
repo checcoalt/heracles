@@ -85,7 +85,7 @@ classDiagram
 | `SourceState` | Everything a source revision depends on; `Revision` digests it without reading any file, and `ModTime` dates it by the newest regular file of `src/` (the zero time for a tree with no file). |
 | `Snapshot` | A hard-link copy of `src/` with the shared types inlined into `src/nodes/`, read by a deploy or an export. |
 | `Binding`, `Remote`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, GitHub identity, the last fetch and its outcome. |
-| `LinkStaging`, `ImportStaging`, `Incoming` | Marked directories assembled outside the lock and published in one rename. |
+| `LinkStaging`, `ImportStaging`, `Incoming` | Directories assembled outside the lock: the first two are published in one rename, the last holds a download until it is installed. |
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
 | `TrashedScenario` | A deleted scenario still in the trash: the entry's name, the id it had and when it was deleted. |
 | `EditingSession` | One browser tab's recorded editing session, in `.heracles/editing.json`. |
@@ -102,7 +102,7 @@ A scenario directory holds:
     tmp/               staged atomic writes
     snapshots/         snapshots for deploys and exports
     git/               repository.git/, binding.json, remote.json,
-                       transactions/, preparations/, incoming/
+                       transactions/
 ```
 
 ## Data flows
@@ -142,7 +142,7 @@ A provider key marked `export_key: true` is the one secret of a node kept in `sr
 
 What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written before the store, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead.
 
-A scenario from before the store keeps working: its clear values load as they are, and the legacy `.heracles/model-keys.json` is still read. The first save moves the descriptor's secrets to the store and removes the legacy file. Earlier commits keep what they held.
+A scenario from before the store keeps working: its clear values load as they are, and the first save moves them to the store. Earlier commits keep what they held.
 
 ### Revisions and snapshots
 
@@ -173,7 +173,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 
 ### Journaled transactions and recovery
 
-`MaterializeTypes` copies the shared types a scenario references into its `src/nodes/`, and `SourceReplacement` swaps `src/` with a tree staged from a commit. Both write a journal under `.heracles/git/transactions/<op>-<random>/`, in state `prepared` and then `publishing`. On a process's first access to a scenario, `RecoverLocal` empties `tmp/` and `snapshots/`, removes link stagings, stale preparations and incoming downloads, then replays each journal: a `prepared` one is dropped, a `publishing` one is rolled forward. A journal it cannot resolve is `ErrRecoveryNeeded` and stays in place. `RecoverTransactions` replays only the journals, so snapshots in use are left alone.
+`MaterializeTypes` copies the shared types a scenario references into its `src/nodes/`, each staged and put in place in one step, and takes its copies back when one fails. It needs no journal: an interrupted call leaves valid copies, the scenario still finds the other types in the shared library, and the next call copies them. `SourceReplacement` swaps `src/` with a tree staged from a commit, and writes a journal under `.heracles/git/transactions/<op>-<random>/`, in state `prepared` and then `publishing`. On a process's first access to a scenario, `RecoverLocal` empties `tmp/`, where links are assembled and downloads land, and `snapshots/`, then replays each journal: a `prepared` one is dropped, a `publishing` one is rolled forward. A journal it cannot resolve is `ErrRecoveryNeeded` and stays in place. `RecoverTransactions` replays only the journals, so snapshots in use are left alone.
 
 ### Trash
 
@@ -187,7 +187,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 
 ## Invariants and errors
 
-- Every single-file write is atomic: staged in `.heracles/tmp/` (or beside the target) and renamed. Multi-file changes go through a journal.
+- Every single-file write is atomic: staged in `.heracles/tmp/` (or beside the target) and renamed. Replacing the sources goes through a journal.
 - `src/` is the only exported part; `.heracles/` never reaches an export, a commit or a deploy.
 - An export or a commit carries no node's secret in clear unless its caller asks for the stored values.
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.

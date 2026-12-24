@@ -37,15 +37,15 @@ func newPRFixture(t *testing.T, owner, name string, extra ...domaingithub.Reposi
 	r.publishTo("alpha", owner, name)
 	r.workBranch("alpha", "work")
 	local := r.commitEdit("alpha", "print('mine')\n")
-	r.push("alpha", local)
+	r.push(local)
 	return &prFixture{remoteFixture: r, seed: seed, local: local}
 }
 
 // push publishes id's work branch at local.
-func (r *remoteFixture) push(id, local string) {
+func (r *remoteFixture) push(local string) {
 	r.t.Helper()
-	st := r.status(id)
-	if _, err := r.svc.Push(context.Background(), r.auth, id, PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); err != nil {
+	st := r.status("alpha")
+	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); err != nil {
 		r.t.Fatalf("Push: %v", err)
 	}
 }
@@ -251,7 +251,7 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 		r.importPlant("alpha")
 		r.publishTo("alpha", "owner", "repo")
 		r.workBranch("alpha", "work")
-		r.push("alpha", seed)
+		r.push(seed)
 		p := r.preview()
 		if !errors.Is(p.Blocked, ErrNothingToPropose) || p.Files != 0 {
 			t.Fatalf("preview of an empty proposal = %+v", p)
@@ -521,7 +521,7 @@ func TestPullRequestPreviewCountsTheWholeProposal(t *testing.T) {
 	r.importPlant("alpha")
 	r.publishTo("alpha", "owner", "repo")
 	r.workBranch("alpha", "work")
-	r.push("alpha", seed)
+	r.push(seed)
 	// Commits from elsewhere on the published work branch: a rename and a
 	// binary file in the scenario, a file outside it, another scenario
 	// removed.

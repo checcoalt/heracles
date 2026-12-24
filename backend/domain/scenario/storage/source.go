@@ -441,13 +441,7 @@ func writeInstance(scenarioDir string, replace bool) (string, error) {
 	if replace {
 		return id, writeFileAtomic(tmpDir, path, data)
 	}
-	// Hard-link a staged file into place, which fails if one already exists.
-	tmp, err := stageFile(tmpDir, filepath.Base(path), data)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = os.Remove(tmp) }()
-	if err := os.Link(tmp, path); err != nil {
+	if err := writeNewFile(tmpDir, path, data); err != nil {
 		return "", fmt.Errorf("write instance id: %w", err)
 	}
 	return id, nil

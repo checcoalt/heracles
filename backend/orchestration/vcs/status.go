@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 )
 
@@ -15,12 +16,7 @@ import (
 func (s *Service) Status(ctx context.Context, id string) (Status, error) {
 	var st Status
 	rev, err := s.sources.Read(ctx, id, func() error {
-		repo := s.repo()
-		instance, err := repo.EnsureInstance(ctx, id)
-		if err != nil {
-			return err
-		}
-		binding, err := repo.ReadBinding(ctx, id, instance)
+		binding, err := s.readBinding(ctx, id)
 		if errors.Is(err, ErrNotLinked) {
 			return nil
 		}
@@ -36,15 +32,9 @@ func (s *Service) Status(ctx context.Context, id string) (Status, error) {
 		if st.Base, st.Current, err = heads(store, binding); err != nil {
 			return err
 		}
-		committed, err := subtreeOrEmpty(store, st.Current.Hash, srcPrefix(binding))
-		if err != nil {
+		if st.Changes, err = s.uncommitted(ctx, id, store, binding, st.Current.Hash, s.cache(id)); err != nil {
 			return err
 		}
-		working, err := s.workingFiles(ctx, id, store, binding, st.Current.Hash, s.cache(id))
-		if err != nil {
-			return err
-		}
-		st.Changes = domainvcs.Compare(working, committed)
 		if binding.Remote.IsSet() {
 			if st.Remote, err = s.remoteStatus(ctx, id, binding, store, st.Current); err != nil {
 				return err
@@ -98,12 +88,7 @@ func subtreeOrEmpty(store domainvcs.Reader, hash, prefix string) ([]domainvcs.Tr
 // and selected work branch.
 func (s *Service) ListBranches(ctx context.Context, id string) (BranchList, error) {
 	var list BranchList
-	_, err := s.sources.Read(ctx, id, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	_, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
 		refs, err := store.Branches()
 		if err != nil {
 			return err
@@ -123,12 +108,7 @@ func (s *Service) History(ctx context.Context, id, branch string, limit int) ([]
 		limit = pageSize
 	}
 	var log []CommitInfo
-	_, err := s.sources.Read(ctx, id, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	_, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
 		if branch == "" {
 			branch = binding.SelectedBranch()
 		}
@@ -145,21 +125,60 @@ func (s *Service) History(ctx context.Context, id, branch string, limit int) ([]
 	return log, err
 }
 
+// readBinding reads scenario id's binding. Without one the error is
+// ErrNotLinked, and the binding still names the scenario's instance. The
+// caller holds the scenario lock.
+func (s *Service) readBinding(ctx context.Context, id string) (Binding, error) {
+	instance, err := s.repo().EnsureInstance(ctx, id)
+	if err != nil {
+		return Binding{}, err
+	}
+	binding, err := s.repo().ReadBinding(ctx, id, instance)
+	binding.Instance = instance
+	return binding, err
+}
+
 // bound reads scenario id's binding and opens its storage. The caller holds
 // the scenario lock and closes the store.
 func (s *Service) bound(ctx context.Context, id string) (Binding, domainvcs.Store, error) {
-	repo := s.repo()
-	instance, err := repo.EnsureInstance(ctx, id)
-	if err != nil {
-		return Binding{}, nil, err
-	}
-	binding, err := repo.ReadBinding(ctx, id, instance)
+	binding, err := s.readBinding(ctx, id)
 	if err != nil {
 		return Binding{}, nil, err
 	}
 	store, err := s.openStore(ctx, id)
+	return binding, store, err
+}
+
+// readStore runs fn on scenario id's binding and storage, under the scenario
+// lock, and returns the source revision it ran at.
+func (s *Service) readStore(ctx context.Context, id string, fn func(Binding, domainvcs.Store) error) (string, error) {
+	return s.sources.Read(ctx, id, func() error {
+		binding, store, err := s.bound(ctx, id)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = store.Close() }()
+		return fn(binding, store)
+	})
+}
+
+// uncommitted lists how scenario id's sources differ from commit head, reading
+// the files' ids through cache when there is one. The caller holds the
+// scenario lock.
+func (s *Service) uncommitted(ctx context.Context, id string, store domainvcs.Reader, binding Binding, head string, cache *storage.BlobCache) ([]Change, error) {
+	committed, err := subtreeOrEmpty(store, head, srcPrefix(binding))
 	if err != nil {
-		return Binding{}, nil, err
+		return nil, err
 	}
-	return binding, store, nil
+	working, err := s.workingFiles(ctx, id, store, binding, head, cache)
+	if err != nil {
+		return nil, err
+	}
+	return domainvcs.Compare(working, committed), nil
+}
+
+// sameRemote reports whether two reads of a binding name the same scenario
+// instance and the same repositories.
+func sameRemote(a, b Binding) bool {
+	return a.Instance == b.Instance && a.Remote == b.Remote
 }

@@ -102,12 +102,8 @@ type prTarget struct {
 // branch to another.
 func (s *Service) readPullRequestTarget(ctx context.Context, id string) (prTarget, error) {
 	var t prTarget
-	_, err := s.sources.Read(ctx, id, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	_, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
+		var err error
 		if err := requirePublication(id, binding); err != nil {
 			return err
 		}
@@ -224,12 +220,7 @@ func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorizati
 	if err := rctx.Err(); err != nil {
 		return PullRequestPreview{}, remoteFailure(rctx, auth, err)
 	}
-	_, err = s.sources.Read(ctx, id, func() error {
-		current, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	_, err = s.readStore(ctx, id, func(current Binding, store domainvcs.Store) error {
 		if current.State != b.State {
 			return ErrBindingChanged
 		}
@@ -372,12 +363,7 @@ func (s *Service) CreatePullRequest(ctx context.Context, auth RemoteAuthorizatio
 	}
 	defer s.endPublish(id)
 	var binding Binding
-	_, err := s.sources.Read(ctx, id, func() error {
-		b, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+	_, err := s.readStore(ctx, id, func(b Binding, store domainvcs.Store) error {
 		if err := checkBinding(b, req.ExpectedBinding); err != nil {
 			return err
 		}

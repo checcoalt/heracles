@@ -16,19 +16,16 @@ import (
 	"heracles/backend/logging"
 )
 
-// Journaled transactions: multi-file mutations (type materialization, source
-// replacement) staged under .heracles/git/transactions/<random>/ with a
-// journal that recovery replays after a crash.
+// Journaled transactions: source replacements staged under
+// .heracles/git/transactions/<random>/ with a journal that recovery replays
+// after a crash.
 const (
 	journalFile = "journal.json"
-	// txFilesRel holds a materialization's staged files, src/-relative.
-	txFilesRel = "files"
 	// txSrcRel holds a source replacement's staged src/ and, during the
 	// swap, the previous one.
 	txSrcRel    = "src"
 	txSrcOldRel = "src.old"
 
-	opMaterialize    = "materialize"
 	opReplaceSources = "replace-sources"
 
 	// statePrepared: nothing outside the transaction was touched; roll back.
@@ -42,8 +39,6 @@ type journal struct {
 	Format int    `json:"format"`
 	Op     string `json:"op"`
 	State  string `json:"state"`
-	// Files are the src/-relative paths a materialization publishes.
-	Files []string `json:"files,omitempty"`
 	// Binding is the binding a source replacement installs, state token included.
 	Binding *Binding `json:"binding,omitempty"`
 	// Refs are the idempotent compare-and-set branch moves of a source replacement.
@@ -129,8 +124,10 @@ func (tx *transaction) discard() {
 }
 
 // MaterializeTypes copies each shared node type scenario id references into
-// its src/nodes/, all or nothing through a journaled transaction, and returns
-// the copied ids in reference order. Types already local are left untouched.
+// its src/nodes/ and returns the copied ids in reference order; a failure takes
+// back the copies made. Types already local are left untouched. It needs no
+// journal: after a crash the copies made are valid, and the next call makes
+// the others.
 func (r *Repository) MaterializeTypes(ctx context.Context, id string) ([]string, error) {
 	logging.Trace(ctx, nil, "materialize shared types", "scenario_id", id)
 	dir, err := r.Dir(id)
@@ -143,101 +140,38 @@ func (r *Repository) MaterializeTypes(ctx context.Context, id string) ([]string,
 	}
 	localDir := filepath.Join(dir, localNodesRel)
 	pending, err := r.pendingTypes(localDir, d.TypeRefs())
+	if err != nil || len(pending) == 0 {
+		return nil, err
+	}
+	tmpDir, err := ensureLocalTmp(dir)
 	if err != nil {
 		return nil, err
 	}
-	if len(pending) == 0 {
-		return nil, nil
+	if err := os.MkdirAll(localDir, dirPerm); err != nil {
+		return nil, fmt.Errorf("prepare %s: %w", localNodesRel, err)
 	}
-	// Stage every file, then journal the publication and link them into src/.
-	files := make([]string, len(pending))
-	ids := make([]string, len(pending))
-	for i, p := range pending {
-		files[i] = nodesRel + "/" + p.name
-		ids[i] = strings.TrimSuffix(p.name, ".yaml")
-	}
-	tx, err := r.beginTransaction(id, journal{Op: opMaterialize, Files: files})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.discard()
-	for i, p := range pending {
-		staged := filepath.Join(tx.path, txFilesRel, filepath.FromSlash(files[i]))
-		if err := os.MkdirAll(filepath.Dir(staged), dirPerm); err != nil {
-			return nil, fmt.Errorf("stage node type %q: %w", p.name, err)
+	ids := make([]string, 0, len(pending))
+	for _, p := range pending {
+		if err := writeNewFile(tmpDir, filepath.Join(localDir, p.name), p.content); err != nil {
+			for _, placed := range ids {
+				_ = os.Remove(filepath.Join(localDir, placed+".yaml"))
+			}
+			return nil, fmt.Errorf("copy node type %q: %w", p.name, err)
 		}
-		// #nosec G306 -- a node type is non-secret scenario source, kept world-readable.
-		if err := os.WriteFile(staged, p.content, filePerm); err != nil {
-			return nil, fmt.Errorf("stage node type %q: %w", p.name, err)
-		}
-	}
-	if err := tx.markPublishing(); err != nil {
-		return nil, err
-	}
-	if err := publishMaterialized(tx, true); err != nil {
-		return nil, err
-	}
-	if err := tx.finish(); err != nil {
-		return nil, err
+		ids = append(ids, strings.TrimSuffix(p.name, ".yaml"))
 	}
 	return ids, nil
 }
 
-// publishMaterialized links every staged file of a materialization into
-// src/. With rollback, a failure removes the files this call placed and
-// reports it; without (a replay), a file already in place is accepted when
-// its content equals the staged one and ErrRecoveryNeeded otherwise.
-func publishMaterialized(tx *transaction, rollback bool) error {
-	var placed []string
-	undo := func() {
-		for _, p := range placed {
-			_ = os.Remove(p)
-		}
-	}
-	// Link each staged file into src/; on a replay accept an identical existing file.
-	for _, rel := range tx.journal.Files {
-		staged := filepath.Join(tx.path, txFilesRel, filepath.FromSlash(rel))
-		target := filepath.Join(tx.scenarioDir, srcRel, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(target), dirPerm); err != nil {
-			undo()
-			return fmt.Errorf("prepare %s: %w", filepath.Dir(rel), err)
-		}
-		err := os.Link(staged, target)
-		switch {
-		case err == nil:
-			placed = append(placed, target)
-		case errors.Is(err, fs.ErrExist) && !rollback:
-			if !sameContent(staged, target) {
-				return fmt.Errorf("%s differs from the staged copy: %w", rel, ErrRecoveryNeeded)
-			}
-		case errors.Is(err, fs.ErrNotExist) && !rollback:
-			// Already moved into place by the crashed run: the target must exist.
-			if _, serr := os.Lstat(target); serr != nil {
-				return fmt.Errorf("%s is neither staged nor in place: %w", rel, ErrRecoveryNeeded)
-			}
-			continue
-		default:
-			undo()
-			return fmt.Errorf("publish node type %s: %w", rel, err)
-		}
-		_ = os.Remove(staged)
-	}
-	return nil
-}
-
-// sameContent reports whether two files hold the same bytes.
-func sameContent(a, b string) bool {
-	// #nosec G304 -- both paths are under the scenario's own directory.
-	da, err := os.ReadFile(a)
+// writeNewFile writes data to path in one step, staged in tmpDir on the same
+// filesystem; a file already there is fs.ErrExist.
+func writeNewFile(tmpDir, path string, data []byte) error {
+	staged, err := stageFile(tmpDir, filepath.Base(path), data)
 	if err != nil {
-		return false
+		return err
 	}
-	// #nosec G304 -- both paths are under the scenario's own directory.
-	db, err := os.ReadFile(b)
-	if err != nil {
-		return false
-	}
-	return bytes.Equal(da, db)
+	defer func() { _ = os.Remove(staged) }()
+	return os.Link(staged, path)
 }
 
 // SourceReplacement is a journaled swap of a scenario's src/ with a committed
@@ -434,100 +368,15 @@ func installBinding(gitDir string, b Binding) error {
 	return nil
 }
 
-// WritePreparation stores data as scenario id's commit preparation named
-// name, under .heracles/git/preparations/; RecoverLocal removes every
-// preparation at a process's first access, so none survives a restart.
-func (r *Repository) WritePreparation(ctx context.Context, id, name string, data []byte) error {
-	logging.Trace(ctx, nil, "write commit preparation", "scenario_id", id, "preparation", name)
-	dir, err := r.gitDir(id)
-	if err != nil {
-		return err
-	}
-	parent := filepath.Join(dir, filepath.Base(gitPreparationsRel))
-	if err := os.MkdirAll(parent, dirPerm); err != nil {
-		return fmt.Errorf("prepare preparations of scenario %q: %w", id, err)
-	}
-	if err := writeFileAtomic(parent, filepath.Join(parent, name+".json"), data); err != nil {
-		return fmt.Errorf("write preparation %q: %w", name, err)
-	}
-	return nil
-}
-
-// ReadPreparation returns the stored preparation name of scenario id, or
-// ErrPreparationNotFound.
-func (r *Repository) ReadPreparation(ctx context.Context, id, name string) ([]byte, error) {
-	logging.Trace(ctx, nil, "read commit preparation", "scenario_id", id, "preparation", name)
-	dir, err := r.gitDir(id)
-	if err != nil {
-		return nil, err
-	}
-	// #nosec G304 -- name is a backend-generated token under the scenario's git area.
-	data, err := os.ReadFile(filepath.Join(dir, filepath.Base(gitPreparationsRel), name+".json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("preparation %q: %w", name, ErrPreparationNotFound)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read preparation %q: %w", name, err)
-	}
-	return data, nil
-}
-
-// RemovePreparation deletes a stored preparation; a missing one is not an
-// error.
-func (r *Repository) RemovePreparation(ctx context.Context, id, name string) error {
-	logging.Trace(ctx, nil, "remove commit preparation", "scenario_id", id, "preparation", name)
-	dir, err := r.gitDir(id)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(filepath.Join(dir, filepath.Base(gitPreparationsRel), name+".json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove preparation %q: %w", name, err)
-	}
-	return nil
-}
-
-// recoverGit restores scenario dir's version-control area after a crash:
-// it removes link stagings, staged binding writes, preparations and incoming
-// downloads, then replays every transaction journal. A journal that cannot
-// be resolved is ErrRecoveryNeeded and is left in place.
+// recoverGit restores scenario dir's version-control area after a crash: it
+// removes staged writes, then replays every transaction journal. A journal
+// that cannot be resolved is ErrRecoveryNeeded and is left in place.
 func recoverGit(ctx context.Context, dir string, stores vcs.StoreOpener) error {
-	local := filepath.Join(dir, localRel)
-	entries, err := os.ReadDir(local)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", localRel, err)
-	}
-	// Remove marked link stagings.
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), gitLinkStagingPrefix) {
-			continue
-		}
-		// #nosec G304 -- a fixed marker name under the scenario's own directory.
-		marker, err := os.ReadFile(filepath.Join(local, e.Name(), stagingMarker))
-		if err == nil && string(marker) == e.Name() {
-			if err := os.RemoveAll(filepath.Join(local, e.Name())); err != nil {
-				return fmt.Errorf("remove link staging %q: %w", e.Name(), err)
-			}
-		}
-	}
-	gitDir := filepath.Join(dir, gitRel)
-	if _, err := os.Stat(gitDir); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	// Remove leftovers in git/, then replay the journals.
-	leftovers, _ := filepath.Glob(filepath.Join(gitDir, ".tmp-*"))
+	leftovers, _ := filepath.Glob(filepath.Join(dir, gitRel, ".tmp-*"))
 	for _, p := range leftovers {
 		if err := os.Remove(p); err != nil {
-			return fmt.Errorf("remove staged binding %q: %w", filepath.Base(p), err)
+			return fmt.Errorf("remove staged write %q: %w", filepath.Base(p), err)
 		}
-	}
-	if err := os.RemoveAll(filepath.Join(dir, gitPreparationsRel)); err != nil {
-		return fmt.Errorf("remove preparations: %w", err)
-	}
-	if err := removeMarkedChildren(filepath.Join(dir, gitIncomingRel)); err != nil {
-		return err
 	}
 	return replayTransactions(ctx, dir, stores)
 }
@@ -580,11 +429,6 @@ func replay(ctx context.Context, tx *transaction) error {
 		return tx.finish()
 	case tx.journal.State != statePublishing:
 		return fmt.Errorf("unknown journal state %q: %w", tx.journal.State, ErrRecoveryNeeded)
-	case tx.journal.Op == opMaterialize:
-		if err := publishMaterialized(tx, false); err != nil {
-			return err
-		}
-		return tx.finish()
 	case tx.journal.Op == opReplaceSources && tx.journal.Binding != nil:
 		return replayReplacement(ctx, tx)
 	default:

@@ -3,7 +3,6 @@ package vcs
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,34 +15,22 @@ import (
 	"heracles/backend/orchestration/sources"
 )
 
-// preparation is the in-memory record of a prepared commit, whose manifest
-// lives under .heracles/git/preparations/. Service.mu guards summary, ready,
-// attempted and committed; the slot is reserved before the build, so the
-// configured maximum holds under concurrent requests.
+// preparation is a prepared commit, held in memory only. Service.mu guards
+// summary, files, ready and committed; the slot is reserved before the build,
+// so the configured maximum holds under concurrent requests.
 type preparation struct {
 	// mu serializes Commit with its own retries, so a second call for the
 	// same preparation returns the first's outcome instead of a second
 	// commit.
 	mu      sync.Mutex
 	summary Preparation
+	// files are the files the commit stands for, by path, mode and content id.
+	files []domainvcs.FileSpec
 	// ready is set once the preparation is built and can be committed.
 	ready bool
-	// attempted is the commit the latest attempt wrote, noted before the
-	// branch moves, so a retry recognizes exactly its own commit.
-	attempted string
 	// committed is the recorded commit, set the moment the branch moved.
 	committed *CommitResult
 }
-
-// manifest is the on-disk content record of a preparation: exactly the
-// files the commit records, by path, mode, and content id.
-type manifest struct {
-	Format int                  `json:"format"`
-	Files  []domainvcs.FileSpec `json:"files"`
-}
-
-// manifestFormat is the preparation manifest format.
-const manifestFormat = 1
 
 // PrepareCommit stages a commit of scenario id's sources on the selected
 // branch: it materializes the shared node types, writes every file's bytes as
@@ -55,7 +42,7 @@ func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expec
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
 	repo := s.repo()
-	p, err := s.reserveSlot(ctx, id)
+	p, err := s.reserveSlot(id)
 	if err != nil {
 		return Preparation{}, err
 	}
@@ -63,7 +50,7 @@ func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expec
 	built := false
 	defer func() {
 		if !built {
-			s.release(ctx, id, prepID)
+			s.release(prepID)
 		}
 	}()
 	pending, err := repo.PendingTypeIDs(ctx, id)
@@ -87,15 +74,8 @@ func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expec
 	}
 	prep.Revision = rev
 	prep.ExpiresAt = s.now().Add(s.cfg.VCS.PreparationTTL)
-	data, err := json.Marshal(manifest{Format: manifestFormat, Files: files})
-	if err != nil {
-		return Preparation{}, fmt.Errorf("encode preparation: %w", err)
-	}
-	if err := repo.WritePreparation(ctx, id, prep.ID, data); err != nil {
-		return Preparation{}, err
-	}
 	s.mu.Lock()
-	p.summary, p.ready = prep, true
+	p.summary, p.files, p.ready = prep, files, true
 	s.mu.Unlock()
 	built = true
 	return prep, nil
@@ -218,63 +198,41 @@ func publishedSpecs(store domainvcs.Store, files []domainvcs.FileSpec, published
 	return out, nil
 }
 
-// reserveSlot drops scenario id's expired preparations and takes a slot for
-// a new one, refused at the configured maximum of live ones. The slot is
-// counted under the same lock as the others, so concurrent requests cannot
-// exceed the maximum; the caller fills it once built, or releases it.
-func (s *Service) reserveSlot(ctx context.Context, id string) (*preparation, error) {
+// reserveSlot forgets the expired preparations and takes a slot for a new one,
+// refused at the configured maximum of live ones of scenario id. All happens
+// under one lock, so concurrent requests cannot exceed the maximum; the caller
+// fills the slot once built, or releases it.
+func (s *Service) reserveSlot(id string) (*preparation, error) {
 	prepID, err := randomID()
 	if err != nil {
 		return nil, err
 	}
-	p, expired, err := s.takeSlot(id, prepID)
-	// Expired manifests are removed outside the lock.
-	for _, e := range expired {
-		s.removePreparation(ctx, e.scenarioID, e.prepID)
-	}
-	return p, err
-}
-
-// preparationRef names one preparation's manifest.
-type preparationRef struct {
-	scenarioID, prepID string
-}
-
-// takeSlot forgets the expired preparations, returning their names, and
-// records a new one with id prepID unless scenario id is at the configured
-// maximum.
-func (s *Service) takeSlot(id, prepID string) (*preparation, []preparationRef, error) {
 	now := s.now()
 	v := s.cfg.VCS
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var expired []preparationRef
 	live := 0
 	for key, p := range s.preparations {
 		if !now.Before(p.summary.ExpiresAt) {
 			delete(s.preparations, key)
-			expired = append(expired, preparationRef{scenarioID: p.summary.ScenarioID, prepID: key})
-			continue
-		}
-		if p.summary.ScenarioID == id && p.committed == nil {
+		} else if p.summary.ScenarioID == id && p.committed == nil {
 			live++
 		}
 	}
 	if live >= v.PreparationMax {
-		return nil, expired, fmt.Errorf("scenario %q: %w", id, ErrTooManyPreparations)
+		return nil, fmt.Errorf("scenario %q: %w", id, ErrTooManyPreparations)
 	}
 	p := &preparation{summary: Preparation{ID: prepID, ScenarioID: id, ExpiresAt: now.Add(v.PreparationTTL)}}
 	s.preparations[prepID] = p
-	return p, expired, nil
+	return p, nil
 }
 
 // release drops a preparation that was not built, or that no precondition
 // can ever make committable again.
-func (s *Service) release(ctx context.Context, id, prepID string) {
+func (s *Service) release(prepID string) {
 	s.mu.Lock()
 	delete(s.preparations, prepID)
 	s.mu.Unlock()
-	s.removePreparation(ctx, id, prepID)
 }
 
 // lookup returns a live, built preparation of scenario id.
@@ -305,25 +263,11 @@ func (s *Service) record(p *preparation, result CommitResult) {
 	s.mu.Unlock()
 }
 
-// noteAttempt records the commit an attempt is about to publish for p.
-func (s *Service) noteAttempt(p *preparation, hash string) {
-	s.mu.Lock()
-	p.attempted = hash
-	s.mu.Unlock()
-}
-
-// attempted returns the commit p's latest attempt set out to publish.
-func (s *Service) attempted(p *preparation) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return p.attempted
-}
-
 // Commit records preparation prepID as a commit on its branch with message
 // and author (or the configured one) and advances the branch. Revision,
 // binding, branch head and the sources' bytes must still match the
-// preparation. A retry after a lost outcome returns the commit the earlier
-// attempt published instead of writing a second one.
+// preparation. A retry after a commit that went through returns that commit
+// instead of writing a second one.
 func (s *Service) Commit(ctx context.Context, id, prepID, message string, author Author) (CommitResult, error) {
 	message = strings.TrimSpace(message)
 	v := s.cfg.VCS
@@ -349,177 +293,72 @@ func (s *Service) Commit(ctx context.Context, id, prepID, message string, author
 		return done, nil
 	}
 	prep := p.summary
-	var (
-		result   CommitResult
-		recorded bool
-	)
 	sig := domainvcs.Signature{Name: resolved.Name, Email: resolved.Email}
 	_, err = s.sources.ReadAt(ctx, id, prep.Revision, func() error {
-		var err error
-		result, recorded, err = s.commitPrepared(ctx, id, p, sig, message)
-		return err
+		return s.commitPrepared(ctx, id, p, sig, message)
 	})
-	if recorded {
-		// The branch moved: that is the outcome, whatever the coordinated
-		// read reported afterwards.
-		s.removePreparation(ctx, id, prepID)
-		return result, nil
-	}
-	if errors.Is(err, sources.ErrStaleRevision) {
-		// The sources moved since the preparation; an earlier attempt whose
-		// outcome was lost may still have published its commit.
-		if done, ok := s.reconcile(ctx, id, p, prep); ok {
-			logging.FromContext(ctx, s.logger).Debug("commit found from an earlier attempt", "scenario_id", id, "preparation", prepID, "commit", done.Commit.Hash)
-			s.removePreparation(ctx, id, prepID)
-			return done, nil
-		}
+	// Once the branch moved, that is the outcome, whatever the coordinated read
+	// reported afterwards.
+	if done, ok := s.recorded(p); ok {
+		return done, nil
 	}
 	// A precondition that no longer holds never holds again: drop the
 	// preparation so the client prepares anew.
 	if errors.Is(err, sources.ErrStaleRevision) || errors.Is(err, ErrBindingChanged) || errors.Is(err, ErrHeadChanged) || errors.Is(err, ErrPreparationStale) {
 		logging.FromContext(ctx, s.logger).Debug("commit preparation dropped", "scenario_id", id, "preparation", prepID, "reason", err)
-		s.release(ctx, id, prepID)
+		s.release(prepID)
 	}
 	return CommitResult{}, err
 }
 
-// commitPrepared writes p's commit and moves its branch, reporting whether
-// the branch holds p's commit; a commit an earlier attempt published is
-// returned as is. The caller holds the scenario lock and p.mu.
-func (s *Service) commitPrepared(ctx context.Context, id string, p *preparation, sig domainvcs.Signature, message string) (CommitResult, bool, error) {
+// commitPrepared writes p's commit, moves its branch and records it on p. The
+// caller holds the scenario lock and p.mu.
+func (s *Service) commitPrepared(ctx context.Context, id string, p *preparation, sig domainvcs.Signature, message string) error {
 	prep := p.summary
 	binding, store, err := s.bound(ctx, id)
 	if err != nil {
-		return CommitResult{}, false, err
+		return err
 	}
 	defer func() { _ = store.Close() }()
+	if binding.State != prep.Binding.State || binding.SelectedBranch() != prep.Branch {
+		return ErrBindingChanged
+	}
 	head, err := store.Branch(prep.Branch)
 	if err != nil {
-		return CommitResult{}, false, repositoryError(err)
-	}
-	info, own, err := s.published(store, p, head)
-	if err != nil {
-		return CommitResult{}, false, err
-	}
-	if own {
-		result := CommitResult{Commit: info, Binding: binding}
-		s.record(p, result)
-		return result, true, nil
-	}
-	if binding.State != prep.Binding.State || binding.SelectedBranch() != prep.Branch {
-		return CommitResult{}, false, ErrBindingChanged
+		return repositoryError(err)
 	}
 	if head != prep.ParentCommit {
-		return CommitResult{}, false, ErrHeadChanged
-	}
-	m, err := readManifest(ctx, s.repo(), id, prep.ID)
-	if err != nil {
-		return CommitResult{}, false, err
+		return ErrHeadChanged
 	}
 	working, err := s.workingFiles(ctx, id, store, binding, head, nil)
 	if err != nil {
-		return CommitResult{}, false, err
+		return err
 	}
-	if !sameFiles(working, m.Files) {
-		return CommitResult{}, false, ErrPreparationStale
+	if !sameFiles(working, p.files) {
+		return ErrPreparationStale
 	}
 	sig.When = s.now()
 	hash, err := store.WriteCommit(prep.Tree, []string{prep.ParentCommit}, sig, message)
 	if err != nil {
-		return CommitResult{}, false, err
+		return err
 	}
-	if info, err = store.Commit(hash); err != nil {
-		return CommitResult{}, false, err
+	info, err := store.Commit(hash)
+	if err != nil {
+		return err
 	}
 	// The publication point: nothing so far moved the branch, so a
 	// call that ran out of time stops here with nothing recorded.
 	if err := ctx.Err(); err != nil {
-		return CommitResult{}, false, err
+		return err
 	}
-	s.noteAttempt(p, hash)
 	if err := store.UpdateBranch(prep.Branch, prep.ParentCommit, hash); err != nil {
 		if errors.Is(err, domainvcs.ErrRefChanged) {
-			return CommitResult{}, false, ErrHeadChanged
+			return ErrHeadChanged
 		}
-		return CommitResult{}, false, err
+		return err
 	}
-	result := CommitResult{Commit: info, Binding: binding}
-	s.record(p, result)
-	return result, true, nil
-}
-
-// published reports, with its description, the commit p's latest attempt
-// set out to publish when the branch whose head is head holds it: at the
-// head, or further back when others committed on top of it since. An
-// attempt whose commit is not in that history was not published, however
-// its object may linger unreferenced in the store.
-func (s *Service) published(store domainvcs.Reader, p *preparation, head string) (CommitInfo, bool, error) {
-	attempted := s.attempted(p)
-	if attempted == "" {
-		return CommitInfo{}, false, nil
-	}
-	holds, err := store.Contains(head, attempted)
-	if err != nil || !holds {
-		return CommitInfo{}, false, err
-	}
-	info, err := store.Commit(attempted)
-	if err != nil {
-		return CommitInfo{}, false, err
-	}
-	return info, true, nil
-}
-
-// reconcile reads the branch without a revision precondition and reports
-// prep's commit when the branch holds the commit its latest attempt set out
-// to publish.
-func (s *Service) reconcile(ctx context.Context, id string, p *preparation, prep Preparation) (CommitResult, bool) {
-	if s.attempted(p) == "" {
-		return CommitResult{}, false
-	}
-	var (
-		result CommitResult
-		own    bool
-	)
-	_, err := s.sources.Read(ctx, id, func() error {
-		binding, store, err := s.bound(ctx, id)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
-		head, err := store.Branch(prep.Branch)
-		if err != nil {
-			return repositoryError(err)
-		}
-		info, published, err := s.published(store, p, head)
-		if err != nil || !published {
-			return err
-		}
-		result, own = CommitResult{Commit: info, Binding: binding}, true
-		return nil
-	})
-	if err != nil || !own {
-		return CommitResult{}, false
-	}
-	s.record(p, result)
-	return result, true
-}
-
-// readManifest loads preparation prepID's content manifest. It is read
-// only when the commit is about to be recorded: a retry that finds its
-// commit already on the branch needs none.
-func readManifest(ctx context.Context, repo *storage.Repository, id, prepID string) (manifest, error) {
-	data, err := repo.ReadPreparation(ctx, id, prepID)
-	if errors.Is(err, storage.ErrPreparationNotFound) {
-		return manifest{}, fmt.Errorf("preparation %q: %w", prepID, ErrPreparationExpired)
-	}
-	if err != nil {
-		return manifest{}, err
-	}
-	var m manifest
-	if err := json.Unmarshal(data, &m); err != nil || m.Format != manifestFormat {
-		return manifest{}, fmt.Errorf("preparation %q: malformed manifest: %w", prepID, ErrPreparationExpired)
-	}
-	return m, nil
+	s.record(p, CommitResult{Commit: info, Binding: binding})
+	return nil
 }
 
 // sameFiles reports whether the working listing matches the prepared specs
@@ -539,12 +378,4 @@ func sameFiles(working []domainvcs.WorkingFile, files []domainvcs.FileSpec) bool
 		}
 	}
 	return true
-}
-
-// removePreparation deletes a preparation's manifest; a failure only leaves
-// a file the TTL makes inert, so it is logged, not returned.
-func (s *Service) removePreparation(ctx context.Context, id, prepID string) {
-	if err := s.repo().RemovePreparation(ctx, id, prepID); err != nil {
-		logging.FromContext(ctx, s.logger).Warn("could not remove a commit preparation", "scenario_id", id, "preparation", prepID, "error", err)
-	}
 }

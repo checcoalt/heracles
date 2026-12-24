@@ -44,9 +44,8 @@ var (
 	// ErrRepositoryRootDenied is returned for a repository path outside the
 	// configured roots.
 	ErrRepositoryRootDenied = errors.New("the repository path is outside the configured local repository roots")
-	// ErrLimitExceeded wraps every configured limit a subtree or replication
-	// exceeds.
-	ErrLimitExceeded = errors.New("a version control limit was exceeded")
+	// ErrLimitExceeded is domainvcs.ErrLimitExceeded.
+	ErrLimitExceeded = domainvcs.ErrLimitExceeded
 	// ErrRecoveryNeeded is storage.ErrRecoveryNeeded.
 	ErrRecoveryNeeded = storage.ErrRecoveryNeeded
 	// ErrNoWorkBranch is returned for an operation that needs a work branch
@@ -69,8 +68,8 @@ var (
 	// ErrBranchExists is returned when creating a branch whose name another
 	// one has, or holds as a folder.
 	ErrBranchExists = errors.New("the branch name is taken")
-	// ErrBranchNotFound is returned for an unknown branch.
-	ErrBranchNotFound = errors.New("branch not found")
+	// ErrBranchNotFound is domainvcs.ErrRefNotFound.
+	ErrBranchNotFound = domainvcs.ErrRefNotFound
 	// ErrInvalidBranchName is domainvcs.ErrInvalidBranchName.
 	ErrInvalidBranchName = domainvcs.ErrInvalidBranchName
 	// ErrInvalidScenarioPath is domainvcs.ErrInvalidScenarioPath.

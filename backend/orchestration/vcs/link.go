@@ -89,7 +89,7 @@ func (s *Service) scenarioSubtree(store domainvcs.Reader, head, prefix string) (
 // must carry the descriptor and pass the portability check.
 func checkScenarioTree(entries []domainvcs.TreeEntry, limits domainvcs.SubtreeLimits) error {
 	if err := domainvcs.CheckPortability(entries, limits); err != nil {
-		return contentError(err)
+		return err
 	}
 	for _, e := range entries {
 		if e.Path == "scenario.yaml" {
@@ -110,37 +110,63 @@ func (s *Service) ImportScenario(ctx context.Context, req ImportRequest) (LinkRe
 	}
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
-	return s.importScenario(ctx, req.ScenarioID, req.ScenarioPath, req.Branch, req.Replacement, func(ctx context.Context, staging *storage.ImportStaging) (domainvcs.Store, string, Binding, storage.RemoteState, error) {
-		resolved, err := s.resolveRepositoryPath(req.RepositoryPath)
-		if err != nil {
-			return nil, "", Binding{}, storage.RemoteState{}, repositoryError(err)
-		}
-		report, err := s.opener.Replicate(ctx, resolved, staging.RepositoryDir(), []string{req.Branch}, s.replicationLimits())
-		if err != nil {
-			return nil, "", Binding{}, storage.RemoteState{}, repositoryError(err)
-		}
-		store, err := s.opener.Open(ctx, staging.RepositoryDir())
-		if err != nil {
-			return nil, "", Binding{}, storage.RemoteState{}, err
-		}
-		return store, report.Branches[0].Hash, Binding{SourceRepository: resolved}, storage.RemoteState{}, nil
-	}, func(err error) error { return err })
+	return s.importScenario(ctx, req.ScenarioID, req.ScenarioPath, req.Branch, req.Replacement, s.localHistory(req.RepositoryPath, req.Branch))
 }
 
-// importFill fills an import staging's private storage with a branch's
-// history -- replicated from a local repository, or fetched from GitHub --
-// and returns the open store, the branch's head, the binding fields that
-// say where the history came from, and the remote state to record (empty
-// for a local repository).
-type importFill func(ctx context.Context, staging *storage.ImportStaging) (domainvcs.Store, string, Binding, storage.RemoteState, error)
+// historyDir is the part of an import or link staging a history is built in.
+type historyDir interface {
+	// RepositoryDir is where the private storage is created.
+	RepositoryDir() string
+	// PackPath is where a packfile is downloaded.
+	PackPath() string
+}
 
-// importScenario creates or replaces scenario id from branch: fill builds the
+// history is a new private storage holding one branch's history.
+type history struct {
+	store domainvcs.Store
+	// head is the branch's head.
+	head string
+	// origin holds the binding fields that say where the history came from.
+	origin Binding
+}
+
+// historySource builds a history in a staging, outside any lock.
+type historySource func(ctx context.Context, dir historyDir) (history, error)
+
+// localHistory replicates branch of the local repository at path.
+func (s *Service) localHistory(path, branch string) historySource {
+	return func(ctx context.Context, dir historyDir) (history, error) {
+		resolved, err := s.resolveRepositoryPath(path)
+		if err != nil {
+			return history{}, repositoryError(err)
+		}
+		v := s.cfg.VCS
+		head, err := s.opener.Replicate(ctx, resolved, dir.RepositoryDir(), branch, domainvcs.ReplicationLimits{MaxObjects: v.ImportMaxObjects, MaxBytes: v.ImportMaxBytes})
+		if err != nil {
+			return history{}, repositoryError(err)
+		}
+		store, err := s.opener.Open(ctx, dir.RepositoryDir())
+		return history{store: store, head: head, origin: Binding{SourceRepository: resolved}}, err
+	}
+}
+
+// firstRemoteState is the remote state of a scenario just bound: verified now
+// when its history came from GitHub, nothing otherwise.
+func (s *Service) firstRemoteState(b Binding) storage.RemoteState {
+	if !b.Remote.IsSet() {
+		return storage.RemoteState{}
+	}
+	now := s.now()
+	return storage.RemoteState{VerifiedAt: now, AttemptedAt: now}
+}
+
+// importScenario creates or replaces scenario id from branch: source builds the
 // private storage in a staging outside any lock, the subtree at path is
 // checked and staged into src/, and the staging is published under the
 // scenario lock. A replacement rechecks revision, deploy and removal token
-// and archives the previous instance first. failure maps an ended context to
-// the caller's error; nothing is left behind on failure.
-func (s *Service) importScenario(ctx context.Context, id, path, branch string, replacement *ImportReplacement, fill importFill, failure func(error) error) (LinkResult, error) {
+// and moves the previous instance to the trash first. Nothing is left behind
+// on failure.
+func (s *Service) importScenario(ctx context.Context, id, path, branch string, replacement *ImportReplacement, source historySource) (LinkResult, error) {
 	if err := s.validateBranch(branch); err != nil {
 		return LinkResult{}, err
 	}
@@ -158,43 +184,39 @@ func (s *Service) importScenario(ctx context.Context, id, path, branch string, r
 		return LinkResult{}, err
 	}
 	defer staging.Discard()
-	store, head, origin, state, err := fill(ctx, staging)
+	from, err := source(ctx, staging)
 	if err != nil {
 		return LinkResult{}, err
 	}
-	entries, err := s.scenarioSubtree(store, head, domainvcs.SrcPrefix(path))
+	entries, err := s.scenarioSubtree(from.store, from.head, domainvcs.SrcPrefix(path))
 	if err == nil {
-		err = storage.StageSubtree(ctx, staging.SrcDir(), entries, store.OpenBlob)
+		err = storage.StageSubtree(ctx, staging.SrcDir(), entries, from.store.OpenBlob)
 	}
-	_ = store.Close()
+	_ = from.store.Close()
 	if err != nil {
-		return LinkResult{}, contentError(err)
+		return LinkResult{}, err
 	}
 	// The publication point: a call that ran out of time, was cancelled, or
 	// whose authorization ended stops here and the staging is discarded.
 	if err := ctx.Err(); err != nil {
-		return LinkResult{}, failure(err)
+		return LinkResult{}, err
 	}
-	binding := origin
+	binding := from.origin
 	binding.Path, binding.BaseBranch = path, branch
 	var rev string
 	if replacement == nil {
 		rev, err = s.sources.Create(ctx, id, func() error {
-			return staging.Publish(ctx, repo, id, binding, state)
+			return staging.Publish(ctx, repo, id, binding, s.firstRemoteState(binding))
 		})
 	} else {
 		rev, err = s.sources.Mutate(ctx, id, replacement.ExpectedRevision, sources.All(), func() error {
-			return s.publishReplacement(ctx, id, replacement, staging, binding, state, failure)
+			return s.publishReplacement(ctx, id, replacement, staging, binding)
 		})
 	}
 	if err != nil {
-		return LinkResult{}, failure(err)
-	}
-	instance, err := repo.EnsureInstance(ctx, id)
-	if err != nil {
 		return LinkResult{}, err
 	}
-	written, err := repo.ReadBinding(ctx, id, instance)
+	written, err := s.readBinding(ctx, id)
 	if err != nil {
 		return LinkResult{}, err
 	}
@@ -221,7 +243,7 @@ func (s *Service) checkReplacement(ctx context.Context, id string, replacement *
 // publishReplacement replaces scenario id with the loaded staging: the
 // existing instance passes GuardRemoval and moves to the trash. The caller
 // holds the scenario lock.
-func (s *Service) publishReplacement(ctx context.Context, id string, replacement *ImportReplacement, staging *storage.ImportStaging, binding Binding, state storage.RemoteState, failure func(error) error) error {
+func (s *Service) publishReplacement(ctx context.Context, id string, replacement *ImportReplacement, staging *storage.ImportStaging, binding Binding) error {
 	if err := s.checkNotRunning(id); err != nil {
 		return err
 	}
@@ -234,54 +256,25 @@ func (s *Service) publishReplacement(ctx context.Context, id string, replacement
 		return err
 	}
 	if err := ctx.Err(); err != nil {
-		return failure(err)
+		return err
 	}
-	return staging.Publish(ctx, repo, id, binding, state)
-}
-
-// replicationLimits are the configured bounds of a local replication.
-func (s *Service) replicationLimits() domainvcs.ReplicationLimits {
-	v := s.cfg.VCS
-	return domainvcs.ReplicationLimits{MaxObjects: v.ImportMaxObjects, MaxBytes: v.ImportMaxBytes}
+	return staging.Publish(ctx, repo, id, binding, s.firstRemoteState(binding))
 }
 
 // LinkScenario links existing scenario id to Branch of a local repository at
 // ScenarioPath (see link).
 func (s *Service) LinkScenario(ctx context.Context, id, expectedRevision string, req LinkRequest) (LinkResult, error) {
-	if err := ctx.Err(); err != nil {
-		return LinkResult{}, err
-	}
-	resolved, err := s.resolveRepositoryPath(req.RepositoryPath)
-	if err != nil {
-		return LinkResult{}, repositoryError(err)
-	}
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
-	return s.link(ctx, id, expectedRevision, req.ScenarioPath, req.Branch, func(ctx context.Context, staging *storage.LinkStaging) (domainvcs.Store, string, Binding, error) {
-		report, err := s.opener.Replicate(ctx, resolved, staging.RepositoryDir(), []string{req.Branch}, s.replicationLimits())
-		if err != nil {
-			return nil, "", Binding{}, repositoryError(err)
-		}
-		store, err := s.opener.Open(ctx, staging.RepositoryDir())
-		if err != nil {
-			return nil, "", Binding{}, err
-		}
-		return store, report.Branches[0].Hash, Binding{SourceRepository: resolved}, nil
-	})
+	return s.link(ctx, id, expectedRevision, req.ScenarioPath, req.Branch, s.localHistory(req.RepositoryPath, req.Branch))
 }
 
-// linkFill fills a link staging's private storage with a branch's history
-// -- replicated from a local repository, or fetched from GitHub -- and
-// returns the open store, the branch's head, and the binding fields that
-// say where the history came from.
-type linkFill func(ctx context.Context, staging *storage.LinkStaging) (domainvcs.Store, string, Binding, error)
-
-// link binds existing scenario id to path on branch, with fill building the
+// link binds existing scenario id to path on branch, with source building the
 // private storage in a staging outside the lock. A path the branch already
 // holds must equal the local sources (ErrLinkAmbiguous otherwise). Under the
 // lock it materializes the shared node types and publishes the staging. It
 // requires expectedRevision and no deploy.
-func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch string, fill linkFill) (LinkResult, error) {
+func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch string, source historySource) (LinkResult, error) {
 	if err := s.validateBranch(branch); err != nil {
 		return LinkResult{}, err
 	}
@@ -292,17 +285,18 @@ func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch s
 	if err := s.checkNotRunning(id); err != nil {
 		return LinkResult{}, err
 	}
-	// The storage is built outside the scenario lock, into a marked staging
-	// that recovery removes if this run stops here.
+	// The storage is built outside the scenario lock, in a staging that
+	// recovery removes if this run stops here.
 	staging, err := repo.NewLinkStaging(ctx, id)
 	if err != nil {
 		return LinkResult{}, err
 	}
 	defer staging.Discard()
-	store, head, origin, err := fill(ctx, staging)
+	from, err := source(ctx, staging)
 	if err != nil {
 		return LinkResult{}, err
 	}
+	store, head := from.store, from.head
 	defer func() { _ = store.Close() }()
 	committed, err := store.ListTree(head, domainvcs.SrcPrefix(path))
 	pathExists := true
@@ -346,13 +340,9 @@ func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch s
 		if err != nil {
 			return err
 		}
-		binding := Binding{Instance: instance, Path: path, BaseBranch: branch, SourceRepository: origin.SourceRepository, Remote: origin.Remote}
-		var state storage.RemoteState
-		if binding.Remote.IsSet() {
-			now := s.now()
-			state = storage.RemoteState{VerifiedAt: now, AttemptedAt: now}
-		}
-		written, err := staging.Publish(ctx, repo, id, binding, state)
+		binding := from.origin
+		binding.Instance, binding.Path, binding.BaseBranch = instance, path, branch
+		written, err := staging.Publish(ctx, repo, id, binding, s.firstRemoteState(binding))
 		if err != nil {
 			return err
 		}

@@ -65,11 +65,6 @@ func TestStoreErrorMapping(t *testing.T) {
 		{"repository: limit", repositoryError, domainvcs.ErrLimitExceeded, ErrLimitExceeded},
 		{"repository: unknown ref", repositoryError, domainvcs.ErrRefNotFound, ErrBranchNotFound},
 		{"repository: other", repositoryError, other, other},
-		{"branch: exists", branchError, domainvcs.ErrRefExists, ErrBranchExists},
-		{"branch: unknown", branchError, domainvcs.ErrRefNotFound, ErrBranchNotFound},
-		{"branch: other", branchError, other, other},
-		{"content: limit", contentError, domainvcs.ErrLimitExceeded, ErrLimitExceeded},
-		{"content: other", contentError, domainvcs.ErrUnsupportedContent, domainvcs.ErrUnsupportedContent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,10 +74,8 @@ func TestStoreErrorMapping(t *testing.T) {
 			}
 		})
 	}
-	for name, mapper := range map[string]func(error) error{"repository": repositoryError, "branch": branchError} {
-		if err := mapper(nil); err != nil {
-			t.Errorf("%s mapping of nil = %v", name, err)
-		}
+	if err := repositoryError(nil); err != nil {
+		t.Errorf("repository mapping of nil = %v", err)
 	}
 }
 

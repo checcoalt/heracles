@@ -415,8 +415,8 @@ func TestGitOpenerReadsALocalSource(t *testing.T) {
 	}
 	_ = reader.Close()
 	limits := domainvcs.ReplicationLimits{MaxObjects: 100, MaxBytes: 1 << 20}
-	if report, err := opener.Replicate(t.Context(), src, filepath.Join(t.TempDir(), "copy.git"), []string{"main"}, limits); err != nil || report.Objects == 0 {
-		t.Fatalf("Replicate = %+v, %v; want the branch's objects copied", report, err)
+	if got, err := opener.Replicate(t.Context(), src, filepath.Join(t.TempDir(), "copy.git"), "main", limits); err != nil || got != head {
+		t.Fatalf("Replicate = %q, %v; want %q", got, err, head)
 	}
 
 	empty := t.TempDir()
@@ -429,7 +429,7 @@ func TestGitOpenerReadsALocalSource(t *testing.T) {
 	if _, err := opener.Open(t.Context(), empty); err == nil {
 		t.Error("Open accepted a directory that is no repository")
 	}
-	if _, err := opener.Replicate(t.Context(), empty, filepath.Join(t.TempDir(), "x.git"), []string{"main"}, limits); err == nil {
+	if _, err := opener.Replicate(t.Context(), empty, filepath.Join(t.TempDir(), "x.git"), "main", limits); err == nil {
 		t.Error("Replicate accepted a directory that is no repository")
 	}
 }
