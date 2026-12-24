@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 dependencies = [
     "pymodbus>=3.16.2,<3.17",
     "cpppo>=5.2,<5.3",
-    "asyncua>=2.0,<2.1",
+    "asyncua>=2.0,<2.3",
     "canopen>=2.4,<2.5",
     "pyserial>=3.5,<4",
     # MQTT: paho for every client role, held on the 1.6 line by pysparkplug
