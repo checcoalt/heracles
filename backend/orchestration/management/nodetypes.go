@@ -10,43 +10,47 @@ import (
 	"heracles/backend/schema"
 )
 
-// ListNodeTypes returns every node type in the shared library, resolved the
-// way scenarioID's own nodes resolve them when scenarioID is set.
-func (o *Library) ListNodeTypes(ctx context.Context, scenarioID string) ([]schema.NodeType, error) {
+// ListNodeTypes returns every node type in the shared library.
+func (o *Library) ListNodeTypes(ctx context.Context) ([]schema.NodeType, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return o.repo().ListTypes(ctx, scenarioID)
+	return o.repo().ListTypes(ctx)
 }
 
-// CreateNodeType renders node as the YAML of the new custom type id; the
-// write is serialized with every scenario operation, which resolves types.
+// CreateNodeType renders node as the YAML of the new custom type id.
 func (o *Library) CreateNodeType(ctx context.Context, id string, node schema.Node) error {
-	err := o.sources.UpdateCatalog(ctx, func() error {
-		body, err := scenario.EncodeType(node)
-		if err != nil {
-			return err
-		}
-		return o.repo().CreateType(ctx, id, body)
-	})
-	if errors.Is(err, storage.ErrTypeExists) {
-		return fmt.Errorf("node type %q: %w", id, ErrNodeTypeExists)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	return err
+	body, err := scenario.EncodeType(node)
+	if err != nil {
+		return err
+	}
+	o.types.Lock()
+	defer o.types.Unlock()
+	if err := o.repo().CreateType(ctx, id, body); errors.Is(err, storage.ErrTypeExists) {
+		return fmt.Errorf("node type %q: %w", id, ErrNodeTypeExists)
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 // UpdateNodeType replaces custom type id with node at expectedRevision and
-// returns the revision it wrote.
+// returns the revision it wrote. The nodes already placed from it stay as
+// they are.
 func (o *Library) UpdateNodeType(ctx context.Context, id, expectedRevision string, node schema.Node) (string, error) {
-	var rev string
-	err := o.sources.UpdateCatalog(ctx, func() error {
-		body, err := scenario.EncodeType(node)
-		if err != nil {
-			return err
-		}
-		rev, err = o.repo().UpdateType(ctx, id, expectedRevision, body)
-		return err
-	})
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	body, err := scenario.EncodeType(node)
+	if err != nil {
+		return "", err
+	}
+	o.types.Lock()
+	defer o.types.Unlock()
+	rev, err := o.repo().UpdateType(ctx, id, expectedRevision, body)
 	return rev, nodeTypeNotFoundError(id, err)
 }
 
@@ -64,11 +68,15 @@ func (o *Library) RenderNodeType(ctx context.Context, id string, node schema.Nod
 	return string(body), scenario.ValidateTypeBody(id, body)
 }
 
-// DeleteNodeType removes custom type id at expectedRevision. Scenarios that
-// still reference it fail their next load with an unknown-type error.
+// DeleteNodeType removes custom type id at expectedRevision. The nodes placed
+// from it stay as they are.
 func (o *Library) DeleteNodeType(ctx context.Context, id, expectedRevision string) error {
-	err := o.sources.UpdateCatalog(ctx, func() error { return o.repo().DeleteType(ctx, id, expectedRevision) })
-	return nodeTypeNotFoundError(id, err)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	o.types.Lock()
+	defer o.types.Unlock()
+	return nodeTypeNotFoundError(id, o.repo().DeleteType(ctx, id, expectedRevision))
 }
 
 // nodeTypeNotFoundError maps storage.ErrTypeNotFound to ErrNodeTypeNotFound.

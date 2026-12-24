@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"heracles/backend/domain/scenario"
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
 )
@@ -92,30 +91,14 @@ type SourceEntry struct {
 	Target string
 }
 
-// TypeDependency is one node type a scenario's descriptor references that
-// resolves from the shared library rather than its own src/nodes/.
-type TypeDependency struct {
-	// TypeID is the referenced type id.
-	TypeID string
-	// Path is the shared-library file the id resolves to; empty when it
-	// resolves nowhere.
-	Path string
-	// Stamp is that file's fingerprint; zero when Path is empty.
-	Stamp Stamp
-}
-
 // SourceState is everything a scenario's source revision depends on: the
-// instance it belongs to, every entry of its src/ tree, and the shared node
-// types it resolves against.
+// instance it belongs to and every entry of its src/ tree.
 type SourceState struct {
 	// Instance is the scenario's persistent instance identity
 	// (EnsureInstance).
 	Instance string
 	// Entries are src/'s entries, sorted by Path.
 	Entries []SourceEntry
-	// Dependencies are the shared types the descriptor references, sorted by
-	// TypeID.
-	Dependencies []TypeDependency
 }
 
 // Revision returns the opaque revision of s within epoch (the observing
@@ -126,15 +109,11 @@ func (s SourceState) Revision(epoch string) string {
 	for _, e := range s.Entries {
 		_, _ = fmt.Fprintf(h, "e\x00%s\x00%s\n", e.Path, e.fingerprint())
 	}
-	for _, d := range s.Dependencies {
-		_, _ = fmt.Fprintf(h, "t\x00%s\x00%s\n", d.TypeID, d.fingerprint())
-	}
 	return hex.EncodeToString(h.Sum(nil))[:revisionHexLen]
 }
 
 // ModTime returns when s's src/ tree last changed: the newest modification
-// time among its regular files, or the zero time when it has none. Shared
-// type dependencies are not the scenario's own sources and do not count.
+// time among its regular files, or the zero time when it has none.
 func (s SourceState) ModTime() time.Time {
 	var newest int64
 	found := false
@@ -154,21 +133,9 @@ func (e SourceEntry) fingerprint() string {
 	return fmt.Sprintf("%d\x00%d\x00%d\x00%d\x00%o\x00%s", e.Kind, e.Stamp.Inode, e.Stamp.Size, e.Stamp.ModTime, uint32(e.Stamp.Mode), e.Target)
 }
 
-// fingerprint is d's comparable identity apart from its type id.
-func (d TypeDependency) fingerprint() string {
-	return fmt.Sprintf("%s\x00%d\x00%d\x00%d\x00%o", d.Path, d.Stamp.Inode, d.Stamp.Size, d.Stamp.ModTime, uint32(d.Stamp.Mode))
-}
-
-// DependencyChangePrefix marks a Changes entry that names a shared type
-// dependency rather than a src/ path; its leading slash is one no
-// src/-relative path carries.
-const DependencyChangePrefix = "/type:"
-
-// Changes returns, sorted, the src/-relative path of every entry and
-// DependencyChangePrefix+id of every shared dependency that differs between
-// s and next; an instance change is reported as the empty path "".
+// Changes returns, sorted, the src/-relative path of every entry that
+// differs between s and next; an instance change is reported as the empty path "".
 func (s SourceState) Changes(next SourceState) []string {
-	// Diff the instance, then the entries, then the dependencies.
 	changed := map[string]bool{}
 	if s.Instance != next.Instance {
 		changed[""] = true
@@ -185,19 +152,6 @@ func (s SourceState) Changes(next SourceState) []string {
 	}
 	for p := range before {
 		changed[p] = true
-	}
-	deps := make(map[string]string, len(s.Dependencies))
-	for _, d := range s.Dependencies {
-		deps[d.TypeID] = d.fingerprint()
-	}
-	for _, d := range next.Dependencies {
-		if fp, ok := deps[d.TypeID]; !ok || fp != d.fingerprint() {
-			changed[DependencyChangePrefix+d.TypeID] = true
-		}
-		delete(deps, d.TypeID)
-	}
-	for id := range deps {
-		changed[DependencyChangePrefix+id] = true
 	}
 	out := make([]string, 0, len(changed))
 	for p := range changed {
@@ -289,71 +243,6 @@ func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
 	logging.Trace(ctx, nil, "sources scanned", "scenario_id", id, "entries", len(entries))
 	return entries, nil
-}
-
-// DescriptorTypes returns the distinct node-type ids scenario id's
-// descriptor references, in first-seen order.
-func (r *Repository) DescriptorTypes(ctx context.Context, id string) ([]string, error) {
-	logging.Trace(ctx, nil, "read descriptor types", "scenario_id", id)
-	dir, err := r.Dir(id)
-	if err != nil {
-		return nil, err
-	}
-	d, err := readDescriptor(dir, id)
-	if err != nil {
-		return nil, err
-	}
-	return d.TypeRefs(), nil
-}
-
-// TypeDependencies fingerprints the shared-library file each of typeIDs
-// resolves to for scenario id, sorted by type id, skipping ids its own
-// src/nodes/ provides. An id that resolves nowhere has an empty Path.
-func (r *Repository) TypeDependencies(ctx context.Context, id string, typeIDs []string) ([]TypeDependency, error) {
-	dir, err := r.Dir(id)
-	if err != nil {
-		return nil, err
-	}
-	deps, err := r.sharedDependencies(filepath.Join(dir, localNodesRel), typeIDs)
-	if err != nil {
-		return nil, err
-	}
-	sort.Slice(deps, func(i, j int) bool { return deps[i].TypeID < deps[j].TypeID })
-	logging.Trace(ctx, nil, "type dependencies resolved", "scenario_id", id, "types", len(typeIDs), "shared", len(deps))
-	return deps, nil
-}
-
-// sharedDependencies resolves each of typeIDs not present in localDir
-// against the shared library, in the given order; an invalid id resolves
-// nowhere (empty Path).
-func (r *Repository) sharedDependencies(localDir string, typeIDs []string) ([]TypeDependency, error) {
-	var deps []TypeDependency
-	for _, typeID := range typeIDs {
-		// An invalid id names no file: it resolves nowhere.
-		if !scenario.ValidID(typeID) {
-			deps = append(deps, TypeDependency{TypeID: typeID})
-			continue
-		}
-		if _, found, err := findTypeFile(localDir, typeID, false); err != nil {
-			return nil, err
-		} else if found {
-			continue
-		}
-		path, found, err := r.findSharedTypeFile(typeID)
-		if err != nil {
-			return nil, err
-		}
-		dep := TypeDependency{TypeID: typeID}
-		if found {
-			info, err := os.Lstat(path)
-			if err != nil {
-				return nil, fmt.Errorf("stat node type %q: %w", typeID, err)
-			}
-			dep.Path, dep.Stamp = path, stampOf(info)
-		}
-		deps = append(deps, dep)
-	}
-	return deps, nil
 }
 
 // instanceFile is the on-disk shape of .heracles/instance.json.

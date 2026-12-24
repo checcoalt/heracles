@@ -409,7 +409,7 @@ func (is *ImportStaging) PackPath() string {
 // replaced scenario moves to the trash first. The caller holds id's lock.
 func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, binding Binding, remote RemoteState) error {
 	logging.Trace(ctx, nil, "publish import staging", "scenario_id", id, "replace", is.replace)
-	if _, err := r.loadDir(is.st.path, id); err != nil {
+	if _, err := loadDir(is.st.path, id); err != nil {
 		return fmt.Errorf("imported scenario %q is invalid: %w", id, err)
 	}
 	if _, err := os.Stat(is.RepositoryDir()); err != nil {

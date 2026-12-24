@@ -69,7 +69,7 @@ nodes:
 	if !reflect.DeepEqual(sc.Nodes[0].ModelProviders, want) {
 		t.Fatalf("ModelProviders = %+v, want %+v", sc.Nodes[0].ModelProviders, want)
 	}
-	if raw := toRawNodes(sc.Nodes); raw[0].ModelProviders == nil || len(*raw[0].ModelProviders) != 3 || !(*raw[0].ModelProviders)[2].AllowInsecureHTTP {
+	if raw := toRawNodes(sc.Nodes); raw[0].ModelProviders == nil || len(raw[0].ModelProviders) != 3 || !raw[0].ModelProviders[2].AllowInsecureHTTP {
 		t.Fatalf("encoded ModelProviders = %v", raw[0].ModelProviders)
 	}
 
@@ -123,7 +123,7 @@ nodes:
 		t.Fatalf("SeedFiles = %v, want %v", sc.Nodes[0].SeedFiles, want)
 	}
 	wantRaw := []rawSeedFile{{Src: "files/notebook.md", Dst: "/home/agent/notebook.md"}}
-	if raw := toRawNodes(sc.Nodes); raw[0].SeedFiles == nil || !reflect.DeepEqual(*raw[0].SeedFiles, wantRaw) {
+	if raw := toRawNodes(sc.Nodes); raw[0].SeedFiles == nil || !reflect.DeepEqual(raw[0].SeedFiles, wantRaw) {
 		t.Fatalf("encoded SeedFiles = %v, want %v", raw[0].SeedFiles, wantRaw)
 	}
 }

@@ -70,7 +70,7 @@ classDiagram
 | `Binding` | `storage.Binding`: where a linked scenario lives in its repository (`Path`, `"."` for the root), its base branch, its selected work branch (none means the base), its GitHub identity, and a `State` token that changes on every write. |
 | `preparation` | A prepared commit: the `Preparation` shown to the client, the files it stands for, and the commit recorded once the branch moved. It lives in memory only, so none survives a restart. |
 | `Status`, `RemoteStatus` | The state at one revision: heads, changes of the sources against the selected head, and what was last fetched from GitHub with its freshness. No network is involved. |
-| `FileDiff` | One source file's change against the selected head at one revision, with its unified diff when textual, or none when the file is as committed. It compares the file as a commit would record it (sealed, for the descriptor and node types) and writes nothing, not even an object. |
+| `FileDiff` | One source file's change against the selected head at one revision, with its unified diff when textual, or none when the file is as committed. It compares the file as a commit would record it (sealed, for the descriptor) and writes nothing, not even an object. |
 | `RemovalReport` | What a delete or unlink would lose, with a token of that exact state. |
 | `RemoteAuthorization` | One browser session's GitHub authorization (`githubauth.Grant`): its context ends with the authorization, and a 401 gets one forced refresh. |
 | `EditingSessions`, `RunningChecker` | The narrow views of [`orchestration/editing`](editing.md) and of the runtime registry that removals and source replacements need. |
@@ -94,7 +94,7 @@ flowchart TD
     G -- refused --> X
 ```
 
-The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. A link to a path the branch already holds requires byte-identical sources (`ErrLinkAmbiguous`), then copies the referenced shared node types into `src/nodes/`. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
+The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. A link to a path the branch already holds requires byte-identical sources (`ErrLinkAmbiguous`), and changes none. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
 
 ### Prepare and commit
 
@@ -106,9 +106,9 @@ sequenceDiagram
     participant G as Store
     C->>V: PrepareCommit(id, revision, binding, includeSecrets)
     V->>V: reserve a slot, at most vcs.preparation_max
-    V->>L: Mutate
-    L->>V: materialize shared types, list the versioned sources
-    V->>G: write blobs, descriptor and types as published, replace the subtree, diff
+    V->>L: ReadAt the client's revision
+    L->>V: list the versioned sources
+    V->>G: write blobs, descriptor as published, replace the subtree, diff
     V-->>C: Preparation with id, tree and bounded diff
     C->>V: Commit(id, prepID, message, author)
     V->>L: ReadAt the preparation's revision
@@ -117,7 +117,7 @@ sequenceDiagram
     V-->>C: CommitResult
 ```
 
-The commit records exactly the bytes the client confirmed: the sources are re-hashed and compared with the files of the preparation. The descriptor and the scenario's own node types are recorded as `storage.PublishedFiles` gives them: with the placeholder for every authored secret, even one the working copy still holds in clear, or, when the preparation asks for them, with the values the scenario stores. A commit with the values leaves the working copy, which holds placeholders, showing those files as changed. The commit is recorded on the preparation the moment the branch moves, so a retry after a lost answer returns it rather than writing a second one. When the store reports an error although it moved the branch, the retry is refused with `ErrHeadChanged`, and the commit is in the history. A precondition that fails drops the preparation; the client prepares again.
+The commit records exactly the bytes the client confirmed: the sources are re-hashed and compared with the files of the preparation. The descriptor is recorded as `storage.PublishedFiles` gives them: with the placeholder for every authored secret, even one the working copy still holds in clear, or, when the preparation asks for them, with the values the scenario stores. A commit with the values leaves the working copy, which holds placeholders, showing the descriptor as changed. The commit is recorded on the preparation the moment the branch moves, so a retry after a lost answer returns it rather than writing a second one. When the store reports an error although it moved the branch, the retry is refused with `ErrHeadChanged`, and the commit is in the history. A precondition that fails drops the preparation; the client prepares again.
 
 ### Branches and fast-forwards
 

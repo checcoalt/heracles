@@ -23,7 +23,7 @@ interface TypeDialogProps {
   onClose: () => void;
 }
 
-/** Deletes a type, after saying what it does to the scenarios that place it. */
+/** Deletes a type, after saying what it does to the nodes placed from it. */
 export function DeleteNodeTypeDialog({
   type,
   onClose,
@@ -58,9 +58,8 @@ export function DeleteNodeTypeDialog({
         </Banner>
       )}
       <p className="sc-mn-dialog-text">
-        <Identifier value={`${type.id}.yaml`} copy={false} /> is removed from the library; there is no undo. A
-        scenario that places this type will not open until its nodes get another type, or this one is created
-        again.{disk}
+        <Identifier value={`${type.id}.yaml`} copy={false} /> is removed from the library; there is no undo.
+        Nodes already placed keep working, with a generic icon.{disk}
       </p>
     </Dialog>
   );

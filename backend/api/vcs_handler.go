@@ -107,7 +107,7 @@ func (h *VersionControlHandler) LinkScenario(ctx context.Context, req *connect.R
 		return nil, mapVCSError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario linked to repository", "scenario_id", id, "repository", res.Binding.SourceRepository, "branch", res.Binding.BaseBranch)
-	return connect.NewResponse(&heraclesv1.LinkScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding), MaterializedTypes: res.Materialized}), nil
+	return connect.NewResponse(&heraclesv1.LinkScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
 }
 
 // GetStatus reports a scenario's version-control state.
@@ -220,16 +220,15 @@ func (h *VersionControlHandler) PrepareCommit(ctx context.Context, req *connect.
 		return nil, mapVCSError(err)
 	}
 	return connect.NewResponse(&heraclesv1.Preparation{
-		PreparationId:     prep.ID,
-		Revision:          prep.Revision,
-		Binding:           toProtoBinding(prep.Binding),
-		Branch:            prep.Branch,
-		ParentCommit:      prep.ParentCommit,
-		Changes:           toProtoChanges(prep.Changes),
-		Patch:             prep.Patch,
-		PatchTruncated:    prep.Truncated,
-		MaterializedTypes: prep.Materialized,
-		ExpiresAt:         timestamppb.New(prep.ExpiresAt),
+		PreparationId:  prep.ID,
+		Revision:       prep.Revision,
+		Binding:        toProtoBinding(prep.Binding),
+		Branch:         prep.Branch,
+		ParentCommit:   prep.ParentCommit,
+		Changes:        toProtoChanges(prep.Changes),
+		Patch:          prep.Patch,
+		PatchTruncated: prep.Truncated,
+		ExpiresAt:      timestamppb.New(prep.ExpiresAt),
 	}), nil
 }
 

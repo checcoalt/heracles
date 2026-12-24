@@ -49,14 +49,13 @@ func treeOf(t *testing.T, files map[string]string) string {
 
 func TestSnapshotProvenanceOfAnUnlinkedScenario(t *testing.T) {
 	f := newFixture(t)
-	yaml := "id: local\nnodes:\n  - {name: a, type: box}\n"
+	yaml := "id: local\nnodes:\n  - {name: a, type: box, image: box:1}\n"
 	writeFile(t, f.src("local", "scenario.yaml"), yaml)
 	p, err := f.provenance(context.Background(), "local")
 	if err != nil {
 		t.Fatalf("SnapshotProvenance: %v", err)
 	}
-	// The shared type the deploy inlines is part of what it runs
-	want := treeOf(t, map[string]string{"scenario.yaml": yaml, "nodes/box.yaml": "runtime: image\nimage: {ref: shared:latest}\n"})
+	want := treeOf(t, map[string]string{"scenario.yaml": yaml})
 	if p != (domainvcs.Provenance{Tree: want}) {
 		t.Fatalf("provenance = %+v, want tree %s and no commit", p, want)
 	}
@@ -86,9 +85,8 @@ func TestSnapshotProvenanceOfALinkedScenario(t *testing.T) {
 	if p.Commit != st.Current.Hash || !p.Clean {
 		t.Fatalf("provenance = %+v, want clean at %s", p, st.Current.Hash)
 	}
-	// The tree is what the deploy runs: the committed sources plus the
-	// shared type, which lives outside the repository
-	files := map[string]string{"nodes/box.yaml": "runtime: image\nimage: {ref: shared:latest}\n"}
+	// The tree is what the deploy runs: the committed sources
+	files := map[string]string{}
 	for rel, content := range repoFiles {
 		if src, ok := strings.CutPrefix(rel, "scenarios/plant/src/"); ok {
 			files[src] = content

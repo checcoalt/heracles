@@ -51,11 +51,8 @@ const (
 	ScenarioSourcePart_SCENARIO_SOURCE_PART_DESCRIPTOR ScenarioSourcePart = 1
 	// The scenario's files, under src/files/.
 	ScenarioSourcePart_SCENARIO_SOURCE_PART_FILES ScenarioSourcePart = 2
-	// The scenario's own node types under src/nodes/, or a shared node type
-	// its nodes use.
-	ScenarioSourcePart_SCENARIO_SOURCE_PART_NODE_TYPES ScenarioSourcePart = 3
 	// Anything else under src/, or the scenario's identity.
-	ScenarioSourcePart_SCENARIO_SOURCE_PART_OTHER ScenarioSourcePart = 4
+	ScenarioSourcePart_SCENARIO_SOURCE_PART_OTHER ScenarioSourcePart = 3
 )
 
 // Enum value maps for ScenarioSourcePart.
@@ -64,15 +61,13 @@ var (
 		0: "SCENARIO_SOURCE_PART_UNSPECIFIED",
 		1: "SCENARIO_SOURCE_PART_DESCRIPTOR",
 		2: "SCENARIO_SOURCE_PART_FILES",
-		3: "SCENARIO_SOURCE_PART_NODE_TYPES",
-		4: "SCENARIO_SOURCE_PART_OTHER",
+		3: "SCENARIO_SOURCE_PART_OTHER",
 	}
 	ScenarioSourcePart_value = map[string]int32{
 		"SCENARIO_SOURCE_PART_UNSPECIFIED": 0,
 		"SCENARIO_SOURCE_PART_DESCRIPTOR":  1,
 		"SCENARIO_SOURCE_PART_FILES":       2,
-		"SCENARIO_SOURCE_PART_NODE_TYPES":  3,
-		"SCENARIO_SOURCE_PART_OTHER":       4,
+		"SCENARIO_SOURCE_PART_OTHER":       3,
 	}
 )
 
@@ -1425,7 +1420,7 @@ type PutTopologyRequest struct {
 	// scenario_id is the scenario's identifier.
 	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	// topology is the complete set of nodes and links to write, each node
-	// whole: a list or url it leaves empty is empty, whatever its type sets.
+	// whole.
 	Topology *Topology `protobuf:"bytes,2,opt,name=topology,proto3" json:"topology,omitempty"`
 	// expected_revision is the source revision the client last saw; required.
 	ExpectedRevision string `protobuf:"bytes,3,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
@@ -2098,15 +2093,9 @@ func (x *UpdateMetadataResponse) GetRevision() string {
 	return ""
 }
 
-// ListNodeTypesRequest optionally scopes the listing to one scenario:
-// scenario_id, when set, resolves each type the same local-first way that
-// scenario's own topology load/save already does (its own src/nodes/ before
-// the shared library), so the list agrees with what that scenario's placed
-// instances actually inherit from. Empty means no scenario context (e.g.
-// the My Nodes library editor, which manages the shared library directly).
+// ListNodeTypesRequest has no fields: the listing is always the full catalog.
 type ListNodeTypesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	ScenarioId    string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2139,13 +2128,6 @@ func (x *ListNodeTypesRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListNodeTypesRequest.ProtoReflect.Descriptor instead.
 func (*ListNodeTypesRequest) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_management_proto_rawDescGZIP(), []int{30}
-}
-
-func (x *ListNodeTypesRequest) GetScenarioId() string {
-	if x != nil {
-		return x.ScenarioId
-	}
-	return ""
 }
 
 // WatchScenarioRequest names the scenario whose sources to watch.
@@ -5329,10 +5311,8 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x04icon\x18\x03 \x01(\tR\x04icon\x12+\n" +
 	"\x11expected_revision\x18\x04 \x01(\tR\x10expectedRevision\"4\n" +
 	"\x16UpdateMetadataResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\"7\n" +
-	"\x14ListNodeTypesRequest\x12\x1f\n" +
-	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\"7\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\"\x16\n" +
+	"\x14ListNodeTypesRequest\"7\n" +
 	"\x14WatchScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\"i\n" +
@@ -5537,13 +5517,12 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\tdirection\x18\x02 \x01(\x0e2\x1c.heracles.v1.SignalDirectionR\tdirection\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04type\x18\x04 \x01(\tR\x04type\x12\x16\n" +
-	"\x06source\x18\x05 \x01(\tR\x06source*\xc4\x01\n" +
+	"\x06source\x18\x05 \x01(\tR\x06source*\x9f\x01\n" +
 	"\x12ScenarioSourcePart\x12$\n" +
 	" SCENARIO_SOURCE_PART_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fSCENARIO_SOURCE_PART_DESCRIPTOR\x10\x01\x12\x1e\n" +
-	"\x1aSCENARIO_SOURCE_PART_FILES\x10\x02\x12#\n" +
-	"\x1fSCENARIO_SOURCE_PART_NODE_TYPES\x10\x03\x12\x1e\n" +
-	"\x1aSCENARIO_SOURCE_PART_OTHER\x10\x04*\xee\x02\n" +
+	"\x1aSCENARIO_SOURCE_PART_FILES\x10\x02\x12\x1e\n" +
+	"\x1aSCENARIO_SOURCE_PART_OTHER\x10\x03*\xee\x02\n" +
 	"\rVMImageFormat\x12\x1f\n" +
 	"\x1bVM_IMAGE_FORMAT_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17VM_IMAGE_FORMAT_UNKNOWN\x10\x01\x12\x19\n" +

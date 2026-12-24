@@ -20,7 +20,7 @@ import (
 // real store: this package never opens one).
 func linkedFixture(t *testing.T) (*Repository, string, Binding) {
 	t.Helper()
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	instance, err := r.EnsureInstance(t.Context(), "demo")
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestBindingRoundTrip(t *testing.T) {
 	}
 
 	// An unlinked scenario.
-	other, _, _ := sourceFixture(t)
+	other, _ := sourceFixture(t)
 	if _, err := other.ReadBinding(t.Context(), "demo", "x"); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("unlinked ReadBinding = %v", err)
 	}
@@ -127,7 +127,7 @@ func TestLinkStagingPublishAndRecovery(t *testing.T) {
 		t.Fatalf("second link = %v, want ErrAlreadyLinked", err)
 	}
 
-	other, otherSrc, _ := sourceFixture(t)
+	other, otherSrc := sourceFixture(t)
 	instance, _ := other.EnsureInstance(t.Context(), "demo")
 	binding := Binding{Instance: instance, Path: "p", BaseBranch: "main"}
 	st, err := other.NewLinkStaging(t.Context(), "demo")

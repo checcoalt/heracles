@@ -29,7 +29,6 @@ import (
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/config"
 	"heracles/backend/domain/deployment"
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
@@ -558,13 +557,14 @@ func testCoordinator(t *testing.T, cfg *config.AppConfig) *sources.Coordinator {
 	return coord
 }
 
-// writeScenario lays down scenarios/<id>/src/scenario.yaml under root, every
-// untyped node given the fixture type that src/nodes/ holds.
+// writeScenario lays down scenarios/<id>/src/scenario.yaml under root.
 func writeScenario(t *testing.T, root, id, yaml string) {
 	t.Helper()
 	dir := filepath.Join(root, id, "src")
-	scenariotest.WriteTypes(t, filepath.Join(dir, "nodes"))
-	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(scenariotest.TypedYAML(yaml)), 0o600); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(yaml), 0o600); err != nil {
 		t.Fatalf("write scenario: %v", err)
 	}
 }
@@ -1572,7 +1572,7 @@ func TestList(t *testing.T) {
 func TestListKeepsAScenarioThatDoesNotLoad(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "Bad Name", "id: bad\n")
-	writeScenario(t, root, "gone-type", "id: gone-type\nnodes:\n  - {name: n, type: no_such_type}\n")
+	writeScenario(t, root, "no-image", "id: no-image\nnodes:\n  - {name: n}\n")
 	writeScenario(t, root, "ok", "id: ok\nnodes:\n  - {name: n, image: img}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	list, err := o.List(t.Context())
@@ -1582,8 +1582,8 @@ func TestListKeepsAScenarioThatDoesNotLoad(t *testing.T) {
 	if s := list[0]; s.ID != "Bad Name" || s.LoadError == "" || s.Phase != "stopped" {
 		t.Errorf("bad name = %+v", s)
 	}
-	if s := list[1]; s.ID != "gone-type" || !strings.Contains(s.LoadError, "no_such_type") || s.Revision == "" || s.Phase != "stopped" {
-		t.Errorf("deleted type = %+v, want the reason and a revision", s)
+	if s := list[1]; s.ID != "no-image" || !strings.Contains(s.LoadError, "requires an image") || s.Revision == "" || s.Phase != "stopped" {
+		t.Errorf("invalid node = %+v, want the reason and a revision", s)
 	}
 	if s := list[2]; s.LoadError != "" || s.NodeCount != 1 {
 		t.Errorf("ok = %+v", s)

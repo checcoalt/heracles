@@ -1,7 +1,6 @@
 package scenario
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -58,7 +57,7 @@ func TestInterfaceValidate(t *testing.T) {
 // names) and its gateway, which must lie in one interface's subnet and is
 // refused on a proxy.
 func TestValidateInterfacesAndGateway(t *testing.T) {
-	two := &[]rawInterface{{Name: "eth1", Address: "10.0.0.2/24"}, {Name: "eth2"}}
+	two := []rawInterface{{Name: "eth1", Address: "10.0.0.2/24"}, {Name: "eth2"}}
 	node := schema.Node{Name: "n", Runtime: schema.RuntimeImage}
 	if err := (rawNode{Name: "n", Interfaces: two, Gateway: "10.0.0.1"}).validateInterfaces(&node); err != nil {
 		t.Fatalf("valid node: %v", err)
@@ -71,7 +70,7 @@ func TestValidateInterfacesAndGateway(t *testing.T) {
 		runtime schema.Runtime
 		want    string
 	}{
-		{rawNode{Name: "n", Interfaces: &[]rawInterface{{Name: "eth1"}, {Name: "eth1"}}}, schema.RuntimeImage, "duplicate interface name"},
+		{rawNode{Name: "n", Interfaces: []rawInterface{{Name: "eth1"}, {Name: "eth1"}}}, schema.RuntimeImage, "duplicate interface name"},
 		{rawNode{Name: "n", Interfaces: two, Gateway: "10.9.0.1"}, schema.RuntimeImage, "outside the subnet"},
 		{rawNode{Name: "n", Interfaces: two, Gateway: "not-an-ip"}, schema.RuntimeImage, "bare IP"},
 		{rawNode{Name: "n", Interfaces: two, Gateway: "10.0.0.1"}, schema.RuntimeProxy, "takes no gateway"},
@@ -141,7 +140,7 @@ nodes:
 			if err != nil {
 				t.Fatalf("DecodeDescriptor: %v", err)
 			}
-			d.SetTopology(sc.Topology(), func(string) ([]byte, bool, error) { return nil, false, errors.New("no library") })
+			d.SetTopology(sc.Topology())
 			data, err := d.Marshal()
 			if err != nil {
 				t.Fatalf("Marshal: %v", err)

@@ -358,7 +358,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     toast({
       tone: 'success',
       text: isNew ? `Created ${next.name}.` : `Saved ${next.name}.`,
-      ...(!isNew && { detail: 'Scenarios that place it pick the change up at their next deploy.' }),
+      ...(!isNew && { detail: 'Nodes already placed keep their settings.' }),
     });
     if (isNew) leave(`/my-nodes/${next.id}`);
   };
@@ -396,7 +396,7 @@ function Editor({ base, runtime, disk = '', taken, store }: EditorProps) {
     ? runtime === 'vm'
       ? 'A QEMU guest booting a disk from VM images.'
       : 'A container from a registry image or a Dockerfile.'
-    : `${kind}. Changes apply at the next deploy of the scenarios that place it.`;
+    : `${kind}. Changes apply to the nodes you place from now on.`;
 
   return (
     <div className="sc-mn-editor">

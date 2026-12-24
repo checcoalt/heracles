@@ -205,7 +205,6 @@ func (h *hookedStore) UpdateBranch(name, oldHash, newHash string) error {
 type fixture struct {
 	t       *testing.T
 	root    string
-	shared  string
 	repos   string
 	cfg     *config.AppConfig
 	svc     *Service
@@ -222,9 +221,9 @@ var author = Author{Name: "Tester", Email: "tester@example.org"}
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, root: t.TempDir(), shared: t.TempDir(), repos: t.TempDir(), running: &fakeRunning{running: map[string]bool{}}}
+	f := &fixture{t: t, root: t.TempDir(), repos: t.TempDir(), running: &fakeRunning{running: map[string]bool{}}}
 	f.cfg = &config.AppConfig{
-		Paths: config.Paths{ScenariosDir: f.root, NodeTypesDir: f.shared, CustomNodeTypesDir: t.TempDir()},
+		Paths: config.Paths{ScenariosDir: f.root, NodeTypesDir: t.TempDir(), CustomNodeTypesDir: t.TempDir()},
 		VCS: config.VCS{
 			LocalRepositoryRoots:  []string{f.repos},
 			ImportMaxBytes:        1 << 30,
@@ -243,8 +242,7 @@ func newFixture(t *testing.T) *fixture {
 			HistoryPageSize:       10,
 		},
 	}
-	writeFile(t, filepath.Join(f.shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	f.repo = storage.NewRepository(f.root, f.shared, f.cfg.Paths.CustomNodeTypesDir)
+	f.repo = storage.NewRepository(f.root, f.cfg.Paths.NodeTypesDir, f.cfg.Paths.CustomNodeTypesDir)
 	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -325,12 +323,12 @@ func commitTo(t *testing.T, s *gitstore.Store, parent, prefix string, files map[
 	return c
 }
 
-// repoFiles is the content of the shared test repository: one scenario
-// referencing a shared type, plus content outside it.
+// repoFiles is the content of the shared test repository: one scenario,
+// plus content outside it.
 var repoFiles = map[string]string{
 	"README.md":                          "shared scenarios\n",
 	"other/notes.txt":                    "untouched\n",
-	"scenarios/plant/src/scenario.yaml":  "id: plant\nnodes:\n  - {name: a, type: box}\n",
+	"scenarios/plant/src/scenario.yaml":  "id: plant\nnodes:\n  - {name: a, type: box, image: box:1}\n",
 	"scenarios/plant/src/files/run.py":   "print('v1')\n",
 	"scenarios/plant/src/files/tool.sh":  "#!/bin/sh\n",
 	"scenarios/plant/src/files/data.bin": "\x00\x01\x02",
@@ -397,18 +395,18 @@ func (f *fixture) prepare(id string) (Preparation, error) {
 	return f.svc.PrepareCommit(context.Background(), id, st.Revision, st.Binding.State, false)
 }
 
-// commitTypes prepares and commits the materialization of the referenced
-// shared types on the work branch, so later preparations see only the
-// test's own edits, and returns the new head.
-func (f *fixture) commitTypes(id string) string {
+// commitNote commits a new file of scenario id on the work branch and returns
+// the new head.
+func (f *fixture) commitNote(id string) string {
 	f.t.Helper()
+	writeFile(f.t, f.src(id, "files/note.txt"), "note\n")
 	prep, err := f.prepare(id)
 	if err != nil {
-		f.t.Fatalf("prepare types of %s: %v", id, err)
+		f.t.Fatalf("prepare the note of %s: %v", id, err)
 	}
-	res, err := f.svc.Commit(context.Background(), id, prep.ID, "Materialize types", author)
+	res, err := f.svc.Commit(context.Background(), id, prep.ID, "Add a note", author)
 	if err != nil {
-		f.t.Fatalf("commit types of %s: %v", id, err)
+		f.t.Fatalf("commit the note of %s: %v", id, err)
 	}
 	return res.Commit.Hash
 }
@@ -490,15 +488,15 @@ func TestRecoveryRunsBeforeFirstAccess(t *testing.T) {
 	if err := os.CopyFS(filepath.Join(txDir, "src"), os.DirFS(filepath.Join(txDir, "src.old"))); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(txDir, "src", "nodes", "box.yaml"), "runtime: image\nimage: {ref: recovered:latest}\n")
+	writeFile(t, filepath.Join(txDir, "src", "files", "recovered.txt"), "recovered\n")
 	st, err := svc.Status(context.Background(), "plant")
 	if err != nil {
 		t.Fatalf("Status after crash: %v", err)
 	}
-	if data, _ := os.ReadFile(f.src("plant", "nodes/box.yaml")); !strings.Contains(string(data), "recovered:latest") {
+	if data, _ := os.ReadFile(f.src("plant", "files/recovered.txt")); string(data) != "recovered\n" {
 		t.Fatalf("journal not replayed before the read: %q", data)
 	}
-	if len(st.Changes) != 1 || st.Changes[0].Path != "nodes/box.yaml" {
+	if len(st.Changes) != 1 || st.Changes[0].Path != "files/recovered.txt" {
 		t.Fatalf("status after replay = %+v", st.Changes)
 	}
 	if _, err := os.Stat(txDir); !errors.Is(err, fs.ErrNotExist) {
@@ -515,7 +513,7 @@ func TestOperationsStopWhenOutOfTime(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	f.commitTypes("plant")
+	f.commitNote("plant")
 	ctx := context.Background()
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
 	// With no time at all, a preparation is refused before it builds
@@ -606,7 +604,7 @@ func TestCancellationBeforePublication(t *testing.T) {
 	// written: no preparation exists afterwards, and the slot is free.
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	f.commitTypes("plant")
+	f.commitNote("plant")
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
 	st := f.status("plant")
 	prepCtx, cancelPrep := context.WithCancel(context.Background())

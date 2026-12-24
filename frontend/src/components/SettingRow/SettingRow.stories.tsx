@@ -124,8 +124,7 @@ export const BrowserPreference: Story = {
 export const LongContent: Story = {
   args: {
     label: 'Directory holding the read-only catalog of the built-in node types offered to every scenario',
-    description:
-      "A path on the host where the backend runs, read at startup. A scenario's own src/nodes/ takes precedence over an entry of the same id here.",
+    description: 'A path on the host where the backend runs, read at startup.',
     settingKey: 'paths.node_types_dir',
     tags: <Tag label="Not found on the host" tone="warning" icon={WarningIcon} />,
     control: (

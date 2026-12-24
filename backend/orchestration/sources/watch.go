@@ -37,8 +37,6 @@ const (
 	PartDescriptor Part = 1 << iota
 	// PartFiles is src/files/.
 	PartFiles
-	// PartNodeTypes is src/nodes/, or a shared node type the scenario uses.
-	PartNodeTypes
 	// PartOther is anything else under src/, or the scenario's identity.
 	PartOther
 )
@@ -58,11 +56,9 @@ type Watcher struct {
 	id   string
 	wake chan struct{}
 
-	// pending, recheck and removed are guarded by c.mu: the changes published
-	// since the last Next, whether a node-type library write may have changed
-	// the revision, and whether the scenario was deleted.
+	// pending and removed are guarded by c.mu: the changes published since the
+	// last Next, and whether the scenario was deleted.
 	pending Change
-	recheck bool
 	removed bool
 
 	// sent is the last revision Next returned; owned by Next's caller.
@@ -117,29 +113,13 @@ func (w *Watcher) Close() {
 
 // Next waits for the scenario's next change and returns it, merged with
 // every change published since the previous call. It fails with
-// ErrScenarioRemoved once the scenario is deleted, ctx's error once ctx
-// ends, and like Read when a node-type library write makes it re-read the
-// revision.
+// ErrScenarioRemoved once the scenario is deleted, and with ctx's error once
+// ctx ends.
 func (w *Watcher) Next(ctx context.Context) (Change, error) {
 	for {
-		change, recheck, err := w.take()
+		change, err := w.take()
 		if err != nil {
 			return Change{}, err
-		}
-		if recheck {
-			// A library write does not know which scenarios use the type. The
-			// revision covers every write up to this read, so take their parts too
-			rev, err := w.c.Read(ctx, w.id, func() error {
-				later, _, err := w.take()
-				change.Parts |= later.Parts
-				return err
-			})
-			if err != nil {
-				return Change{}, err
-			}
-			if rev != w.sent {
-				change = Change{Revision: rev, Parts: change.Parts | PartNodeTypes}
-			}
 		}
 		if change.Revision != "" && change.Revision != w.sent {
 			w.sent = change.Revision
@@ -154,15 +134,15 @@ func (w *Watcher) Next(ctx context.Context) (Change, error) {
 }
 
 // take returns and clears what was published for w since the last call.
-func (w *Watcher) take() (Change, bool, error) {
+func (w *Watcher) take() (Change, error) {
 	w.c.mu.Lock()
 	defer w.c.mu.Unlock()
 	if w.removed {
-		return Change{}, false, fmt.Errorf("scenario %q: %w", w.id, ErrScenarioRemoved)
+		return Change{}, fmt.Errorf("scenario %q: %w", w.id, ErrScenarioRemoved)
 	}
-	change, recheck := w.pending, w.recheck
-	w.pending, w.recheck = Change{}, false
-	return change, recheck, nil
+	change := w.pending
+	w.pending = Change{}
+	return change, nil
 }
 
 // signal wakes w's Next without blocking; the caller holds c.mu.
@@ -221,19 +201,6 @@ func (c *Coordinator) removeWatchers(id string) {
 	delete(c.watchers, id)
 }
 
-// recheckWatchers makes every watcher re-read its revision, after a
-// node-type library write that may have changed it.
-func (c *Coordinator) recheckWatchers() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, set := range c.watchers {
-		for w := range set {
-			w.recheck = true
-			w.signal()
-		}
-	}
-}
-
 // partsOf maps storage.SourceState.Changes entries to the areas they lie
 // in.
 func partsOf(changes []string) Part {
@@ -251,9 +218,6 @@ func partOf(change string) Part {
 		return PartDescriptor
 	case change == filesDir || strings.HasPrefix(change, filesDir+"/"):
 		return PartFiles
-	case change == nodesDir || strings.HasPrefix(change, nodesDir+"/"),
-		strings.HasPrefix(change, storage.DependencyChangePrefix):
-		return PartNodeTypes
 	default:
 		return PartOther
 	}

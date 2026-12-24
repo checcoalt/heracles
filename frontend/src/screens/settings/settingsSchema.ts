@@ -12,7 +12,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'paths.node_types_dir',
     label: 'Node types dir',
-    description: "Read-only catalog of built-in node types. A scenario's own src/nodes/ takes precedence.",
+    description: 'Read-only catalog of built-in node types.',
     kind: 'text',
     advanced: true,
   },

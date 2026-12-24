@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/domain/tutorial"
 )
 
@@ -37,7 +36,9 @@ func newTutorialsLibrary(t *testing.T) *Library {
 			t.Fatal(err)
 		}
 	}
-	scenariotest.WriteTypes(t, filepath.Join(dir, "scenarios", "tank", "src", "nodes"))
+	if err := os.MkdirAll(filepath.Join(dir, "scenarios", "tank", "src"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	cat, err := tutorial.Load(dir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("tutorial.Load: %v", err)

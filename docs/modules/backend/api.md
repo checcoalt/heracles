@@ -79,7 +79,7 @@ The vm launch traits (`VmBoot`, `VmDiskBus`,
 and refuse any other value outside their map; an empty trait goes out as UNSPECIFIED.
 A node's empty repeated field (cmd, env, binds, published ports, seed files, protocols, interfaces,
 model providers) arrives as an unset list, and an empty `url` as an unset url, since neither has
-presence on the wire: the node then inherits its type's value, and the wire cannot clear one.
+presence on the wire: the node has none.
 
 ## Data flows
 

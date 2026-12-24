@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 
 	"heracles/backend/domain/scenario"
 	"heracles/backend/logging"
@@ -23,16 +22,9 @@ import (
 // descriptorRel is a scenario's descriptor path within its directory.
 const descriptorRel = "src/scenario.yaml"
 
-// nodesRel is the directory under src/ holding a scenario's own node types;
-// localNodesRel is its scenario-relative path, searched before the library.
-const (
-	nodesRel      = "nodes"
-	localNodesRel = srcRel + "/" + nodesRel
-)
-
 // Repository owns the on-disk scenarios root and node-type library: it maps
-// ids to directories, loads and writes descriptors, and resolves `type:`
-// references local-first against the shared library.
+// ids to directories, loads and writes descriptors, and lists and writes node
+// types.
 type Repository struct {
 	root               string
 	nodeTypesDir       string
@@ -131,7 +123,7 @@ func (r *Repository) Create(ctx context.Context, id, name, description, icon, te
 	}
 
 	// Validate as a load will read it back, then publish with an identity.
-	if _, err := d.Resolve(r.typeLoader(tmp)); err != nil {
+	if _, err := d.Scenario(); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
 	out, err := d.Marshal()
@@ -184,12 +176,11 @@ func copySource(src, dst string) error {
 
 // SaveTopology replaces scenario id's topology, keeping its id, name,
 // description and icon, and writes the descriptor atomically once it
-// validates through type resolution. Nodes from a library type are written
-// as their reference plus the fields they override; layout entries of absent
-// nodes are dropped. Every secret but a provider key marked export_key goes
-// to the scenario's local metadata, the descriptor holding
-// schema.RedactedSecret in its place, unless the node takes it unchanged
-// from its type. Deploy readiness is not required.
+// validates and its bindings fit their protocols (scenario.CheckBindings).
+// Layout entries of absent nodes are dropped. Every secret but a provider key
+// marked export_key goes to the scenario's local metadata, the descriptor
+// holding schema.RedactedSecret in its place. Deploy readiness is not
+// required.
 func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topology) error {
 	logging.Trace(ctx, nil, "save topology", "scenario_id", id, "nodes", len(t.Nodes))
 	dir, err := r.Dir(id)
@@ -200,40 +191,28 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
-	d, load, err := r.mergedTopology(dir, id, t)
+	d, err := readDescriptor(dir, id)
 	if err != nil {
 		return err
+	}
+	// Validated with the real values, written without them.
+	d.SetTopology(t)
+	if _, err := d.Scenario(); err != nil {
+		return fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
 	}
 	if err := scenario.CheckBindings(t.Nodes, protocols); err != nil {
 		return fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
 	}
-	// Validated with the real values, written without them.
-	sealed, secrets, err := sealTopology(t, load, schema.SecretConfigKeysOf(protocols))
+	sealed, secrets, err := schema.ExtractSecrets(t, schema.SecretConfigKeysOf(protocols))
 	if err != nil {
 		return err
 	}
-	d.SetTopology(sealed, load)
+	d.SetTopology(sealed)
 	out, err := d.Marshal()
 	if err != nil {
 		return err
 	}
 	return writeSealed(dir, out, secrets)
-}
-
-// mergedTopology overlays t on the descriptor of scenario id, rooted at
-// dir, and validates the result as a load will read it back. It returns the
-// descriptor and the type loader.
-func (r *Repository) mergedTopology(dir, id string, t schema.Topology) (*scenario.Descriptor, scenario.TypeLoader, error) {
-	d, err := readDescriptor(dir, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	load := r.typeLoader(dir)
-	d.SetTopology(t, load)
-	if _, err := d.Resolve(load); err != nil {
-		return nil, nil, fmt.Errorf("topology for scenario %q is invalid: %w", id, err)
-	}
-	return d, load, nil
 }
 
 // readDescriptor decodes the descriptor of the scenario rooted at dir; id
@@ -273,7 +252,7 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	if out, err = seal(id, out, r.typeLoader(dir), store, keys); err != nil {
+	if out, err = seal(id, out, store, keys); err != nil {
 		return fmt.Errorf("metadata for scenario %q is invalid: %w", id, err)
 	}
 	return writeSealed(dir, out, store)
@@ -364,10 +343,9 @@ func stageReader(dir, base string, src io.Reader, maxBytes int64) (string, error
 	return tmpName, nil
 }
 
-// Load reads scenario id's descriptor, resolves each node's `type:` reference
-// (local-first: the scenario's own src/nodes/ before the shared library),
-// validates the result and puts back the secrets kept out of the source. A
-// secret this host does not hold stays schema.RedactedSecret.
+// Load reads and validates scenario id's descriptor and puts back the secrets
+// kept out of the source. A secret this host does not hold stays
+// schema.RedactedSecret.
 func (r *Repository) Load(ctx context.Context, id string) (*schema.Scenario, error) {
 	logging.Trace(ctx, nil, "load scenario", "scenario_id", id)
 	dir, err := r.Dir(id)
@@ -388,40 +366,7 @@ func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, er
 	if err != nil {
 		return nil, err
 	}
-	return loadRevealed(id, data, r.typeLoader(root), store)
-}
-
-// loadDir decodes, resolves types for, and validates the scenario rooted at
-// dir; id attributes errors only.
-func (r *Repository) loadDir(dir, id string) (*schema.Scenario, error) {
-	d, err := readDescriptor(dir, id)
-	if err != nil {
-		return nil, err
-	}
-	return d.Resolve(r.typeLoader(dir))
-}
-
-// PendingTypeIDs returns, in reference order, the ids of the shared node
-// types scenario id references that are not yet in its own src/nodes/.
-func (r *Repository) PendingTypeIDs(ctx context.Context, id string) ([]string, error) {
-	logging.Trace(ctx, nil, "list pending types", "scenario_id", id)
-	dir, err := r.Dir(id)
-	if err != nil {
-		return nil, err
-	}
-	d, err := readDescriptor(dir, id)
-	if err != nil {
-		return nil, err
-	}
-	deps, err := r.sharedDependencies(filepath.Join(dir, localNodesRel), d.TypeRefs())
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, len(deps))
-	for i, d := range deps {
-		ids[i] = d.TypeID
-	}
-	return ids, nil
+	return loadRevealed(id, data, store)
 }
 
 // LoadScenarioDir loads and validates the scenario rooted at dir outside
@@ -429,114 +374,22 @@ func (r *Repository) PendingTypeIDs(ctx context.Context, id string) ([]string, e
 // exactly as Load would; id attributes errors only.
 func (r *Repository) LoadScenarioDir(ctx context.Context, dir, id string) (*schema.Scenario, error) {
 	logging.Trace(ctx, nil, "load scenario directory", "scenario_id", id, "dir", dir)
-	return r.loadDir(dir, id)
+	return loadDir(dir, id)
 }
 
-// pendingTypes returns the shared node types among typeIDs not already in
-// localDir, each with its library content; a type found nowhere is an error.
-func (r *Repository) pendingTypes(localDir string, typeIDs []string) ([]pendingType, error) {
-	deps, err := r.sharedDependencies(localDir, typeIDs)
+// loadDir decodes and validates the scenario rooted at dir; id attributes
+// errors only.
+func loadDir(dir, id string) (*schema.Scenario, error) {
+	d, err := readDescriptor(dir, id)
 	if err != nil {
 		return nil, err
 	}
-	pending := make([]pendingType, 0, len(deps))
-	for _, d := range deps {
-		if d.Path == "" {
-			return nil, fmt.Errorf("node type %q not found in the shared library", d.TypeID)
-		}
-		content, err := r.readSharedType(d.Path, d.TypeID)
-		if err != nil {
-			return nil, err
-		}
-		pending = append(pending, pendingType{name: d.TypeID + ".yaml", content: content})
-	}
-	return pending, nil
+	return d.Scenario()
 }
 
-// typeLoader returns a loader that finds a node type by id in the scenario's
-// own src/nodes/, then in the shared library; a missing type is not found,
-// not an error. It reads each type once, so it serves one operation.
-func (r *Repository) typeLoader(scenarioDir string) scenario.TypeLoader {
-	localDir := filepath.Join(scenarioDir, localNodesRel)
-	read := map[string][]byte{}
-	return func(id string) ([]byte, bool, error) {
-		if data, ok := read[id]; ok {
-			return data, true, nil
-		}
-		data, found, err := readLocalType(localDir, id)
-		if err == nil && !found {
-			data, found, err = r.readSharedTypeFile(id)
-		}
-		if err == nil && found {
-			read[id] = data
-		}
-		return data, found, err
-	}
-}
-
-// readSharedTypeFile reads the shared-library file id resolves to
-// (findSharedTypeFile). A missing type is reported as not found, not an
-// error.
-func (r *Repository) readSharedTypeFile(id string) ([]byte, bool, error) {
-	path, found, err := r.findSharedTypeFile(id)
-	if err != nil || !found {
-		return nil, false, err
-	}
-	data, err := r.readSharedType(path, id)
-	return data, err == nil, err
-}
-
-// readSharedType reads the shared type file at path, which findSharedTypeFile
-// resolved for id, carrying the category its library folder gives it
-// (scenario.WithCategory): what resolves a node and what a materialization
-// copies into a scenario's src/nodes/ are the same bytes.
-func (r *Repository) readSharedType(path, id string) ([]byte, error) {
-	data, err := readTypeFile(path, id)
-	if err != nil {
-		return nil, err
-	}
-	return scenario.WithCategory(data, r.sharedCategory(path)), nil
-}
-
-// sharedCategory is the category of the shared type file at path, as
-// ListTypes names it: "custom" in the custom directory, the subfolder's name
-// one level under the catalog, none directly under the catalog root.
-func (r *Repository) sharedCategory(path string) string {
-	dir := filepath.Dir(path)
-	switch {
-	case dir == filepath.Clean(r.customNodeTypesDir):
-		return customCategory
-	case filepath.Dir(dir) == filepath.Clean(r.nodeTypesDir):
-		return filepath.Base(dir)
-	default:
-		return ""
-	}
-}
-
-// findSharedTypeFile resolves id against the built-in catalog, then the
-// custom directory; a missing type is not found, not an error.
-func (r *Repository) findSharedTypeFile(id string) (string, bool, error) {
-	path, found, err := findTypeFile(r.nodeTypesDir, id, true)
-	if err != nil || found {
-		return path, found, err
-	}
-	return findTypeFile(r.customNodeTypesDir, id, false)
-}
-
-// readLocalType reads id's type file directly under dir; a missing file is
-// reported as not found, not an error.
-func readLocalType(dir, id string) ([]byte, bool, error) {
-	path, found, err := findTypeFile(dir, id, false)
-	if err != nil || !found {
-		return nil, false, err
-	}
-	data, err := readTypeFile(path, id)
-	return data, err == nil, err
-}
-
-// readTypeFile reads the type file at path, which findTypeFile located for id.
+// readTypeFile reads the type file at path, id's.
 func readTypeFile(path, id string) ([]byte, error) {
-	// #nosec G304 -- path was resolved by findTypeFile under backend config with a validated id.
+	// #nosec G304 -- path is under a configured library, with a validated id.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read node type %q: %w", id, err)
@@ -544,93 +397,47 @@ func readTypeFile(path, id string) ([]byte, error) {
 	return data, nil
 }
 
-// findTypeFile locates id's regular type file directly under dir and, when
-// recursive, one level of subfolders deep; a missing file, or a dir that is
-// not a directory, is not an error.
-func findTypeFile(dir, id string, recursive bool) (string, bool, error) {
-	path := filepath.Join(dir, id+".yaml")
-	info, err := os.Stat(path)
-	if err == nil && info.Mode().IsRegular() {
-		return path, true, nil
-	}
-	if err != nil && !missingFile(err) {
-		return "", false, fmt.Errorf("stat node type %q: %w", id, err)
-	}
-	if !recursive {
-		return "", false, nil
-	}
-	// Search each category subfolder.
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("read node types dir %q: %w", dir, err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		path := filepath.Join(dir, e.Name(), id+".yaml")
-		info, err := os.Stat(path)
-		if err == nil && info.Mode().IsRegular() {
-			return path, true, nil
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", false, fmt.Errorf("stat node type %q: %w", id, err)
+// typeExists reports whether id names a type anywhere in the library: the
+// catalog's root and category subfolders, or the custom directory.
+func (r *Repository) typeExists(id string) (bool, error) {
+	for _, at := range []struct{ dir, pattern string }{
+		{r.nodeTypesDir, id + ".yaml"}, {r.nodeTypesDir, "*/" + id + ".yaml"}, {r.customNodeTypesDir, id + ".yaml"},
+	} {
+		found, err := fs.Glob(os.DirFS(at.dir), at.pattern)
+		if err != nil || len(found) > 0 {
+			return len(found) > 0, err
 		}
 	}
-	return "", false, nil
-}
-
-// missingFile reports whether err means a path names no file: it does not
-// exist, or one of its parents is not a directory.
-func missingFile(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+	return false, nil
 }
 
 // ListTypes returns every node type of the built-in catalog (category = its
 // subfolder) and the custom directory (category "custom"), sorted by
-// category then id. A non-empty scenarioID makes each type resolve from that
-// scenario's own src/nodes/ first, as its loads do.
-func (r *Repository) ListTypes(ctx context.Context, scenarioID string) ([]schema.NodeType, error) {
-	logging.Trace(ctx, nil, "list node types", "scenario_id", scenarioID)
-	localDir, err := r.localTypesDir(scenarioID)
+// category then id.
+func (r *Repository) ListTypes(ctx context.Context) ([]schema.NodeType, error) {
+	logging.Trace(ctx, nil, "list node types")
+	types, err := listTypesIn(r.nodeTypesDir, "")
 	if err != nil {
 		return nil, err
 	}
-
+	// The catalog's category subfolders; a "custom" one is skipped, the
+	// custom directory is listed below.
 	entries, err := os.ReadDir(r.nodeTypesDir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read node types dir %q: %w", r.nodeTypesDir, err)
 	}
-
-	// Walk the catalog root and its category subfolders; a "custom"
-	// subfolder is skipped, the custom directory is listed below.
-	var types []schema.NodeType
 	for _, e := range entries {
-		if e.IsDir() {
-			if e.Name() == customCategory {
-				continue
-			}
-			sub, err := r.listTypesIn(filepath.Join(r.nodeTypesDir, e.Name()), e.Name(), localDir)
-			if err != nil {
-				return nil, err
-			}
-			types = append(types, sub...)
+		if !e.IsDir() || e.Name() == customCategory {
 			continue
 		}
-		nt, ok, err := r.decodeTypeFileLocalFirst(localDir, r.nodeTypesDir, e.Name(), "")
+		sub, err := listTypesIn(filepath.Join(r.nodeTypesDir, e.Name()), e.Name())
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			types = append(types, nt)
-		}
+		types = append(types, sub...)
 	}
-
-	custom, err := r.listTypesIn(r.customNodeTypesDir, customCategory, localDir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	custom, err := listTypesIn(r.customNodeTypesDir, customCategory)
+	if err != nil {
 		return nil, err
 	}
 	types = append(types, custom...)
@@ -644,23 +451,13 @@ func (r *Repository) ListTypes(ctx context.Context, scenarioID string) ([]schema
 	return types, nil
 }
 
-// localTypesDir resolves scenarioID to its own src/nodes/ directory (the
-// same path typeLoader checks first), or "" when scenarioID is empty.
-func (r *Repository) localTypesDir(scenarioID string) (string, error) {
-	if scenarioID == "" {
-		return "", nil
-	}
-	dir, err := r.Dir(scenarioID)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, localNodesRel), nil
-}
-
 // listTypesIn returns every node type directly under dir, tagged with
-// category, checking localDir first per id when set.
-func (r *Repository) listTypesIn(dir, category, localDir string) ([]schema.NodeType, error) {
+// category; a missing directory holds none.
+func listTypesIn(dir, category string) ([]schema.NodeType, error) {
 	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read node types dir %q: %w", dir, err)
 	}
@@ -669,7 +466,7 @@ func (r *Repository) listTypesIn(dir, category, localDir string) ([]schema.NodeT
 		if e.IsDir() {
 			continue
 		}
-		nt, ok, err := r.decodeTypeFileLocalFirst(localDir, dir, e.Name(), category)
+		nt, ok, err := decodeTypeFile(dir, e.Name(), category)
 		if err != nil {
 			return nil, err
 		}
@@ -714,7 +511,7 @@ func (r *Repository) CreateType(ctx context.Context, id string, body []byte) err
 	if err := scenario.ValidateTypeBody(id, body); err != nil {
 		return err
 	}
-	if _, found, err := r.readSharedTypeFile(id); err != nil {
+	if found, err := r.typeExists(id); err != nil {
 		return err
 	} else if found {
 		return fmt.Errorf("node type %q: %w", id, ErrTypeExists)
@@ -810,21 +607,6 @@ func decodeTypeFile(dir, name, category string) (schema.NodeType, bool, error) {
 	}
 	nt, err := decodeTypeBytes(data, id, category)
 	return nt, true, err
-}
-
-// decodeTypeFileLocalFirst decodes name's type from localDir when set and
-// present there, else from dir, mirroring typeLoader's precedence.
-func (r *Repository) decodeTypeFileLocalFirst(localDir, dir, name, category string) (schema.NodeType, bool, error) {
-	if id := strings.TrimSuffix(name, ".yaml"); localDir != "" && scenario.ValidID(id) {
-		_, found, err := findTypeFile(localDir, id, false)
-		if err != nil {
-			return schema.NodeType{}, false, err
-		}
-		if found {
-			dir = localDir
-		}
-	}
-	return decodeTypeFile(dir, name, category)
 }
 
 // decodeTypeBytes decodes a type file as DecodeType does and stamps its

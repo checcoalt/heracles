@@ -21,7 +21,6 @@ classDiagram
         +ScanSource(ctx, id) SourceEntry list
         +CreateSnapshot(ctx, id, state) Snapshot
         +ExportSnapshot(ctx, snapshot, includeSecrets) ReadCloser
-        +MaterializeTypes(ctx, id) ids
         +BeginSourceReplacement(ctx, id, binding, refs, stores)
         +Delete(ctx, id) name
         +ListTrash(ctx) TrashedScenario list
@@ -32,7 +31,6 @@ classDiagram
     class SourceState {
         +Instance
         +Entries
-        +Dependencies
         +Revision(epoch) string
         +Changes(next) paths
         +ModTime() time
@@ -69,7 +67,6 @@ classDiagram
     }
     Repository ..> SourceState : scans
     SourceState *-- SourceEntry
-    SourceState *-- TypeDependency
     Repository ..> Snapshot : creates
     Repository ..> SourceReplacement : begins
     Repository ..> ImportStaging : creates
@@ -81,9 +78,9 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `Repository` | The scenarios root and the node-type library: ids, descriptors, files, types, snapshots, archives, the Git area. |
-| `Stamp`, `SourceEntry`, `TypeDependency` | Metadata fingerprints (inode, size, modification time, mode) of each `src/` entry and of each shared type the descriptor references. |
+| `Stamp`, `SourceEntry` | Metadata fingerprints (inode, size, modification time, mode) of each `src/` entry. |
 | `SourceState` | Everything a source revision depends on; `Revision` digests it without reading any file, and `ModTime` dates it by the newest regular file of `src/` (the zero time for a tree with no file). |
-| `Snapshot` | A hard-link copy of `src/` with the shared types inlined into `src/nodes/`, read by a deploy or an export. |
+| `Snapshot` | A hard-link copy of `src/`, read by a deploy or an export. |
 | `Binding`, `Remote`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, GitHub identity, the last fetch and its outcome. |
 | `LinkStaging`, `ImportStaging`, `Incoming` | Directories assembled outside the lock: the first two are published in one rename, the last holds a download until it is installed. |
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
@@ -94,7 +91,7 @@ A scenario directory holds:
 
 ```text
 <id>/
-  src/                 scenario.yaml, nodes/, files/
+  src/                 scenario.yaml, files/
   .heracles/
     instance.json      the instance identity
     secrets.json       secrets kept out of src/, by file and path, mode 0600
@@ -116,25 +113,25 @@ sequenceDiagram
     participant D as scenario.Descriptor
     C->>R: SaveTopology(ctx, id, topology)
     R->>D: read descriptor, SetTopology(real values)
-    R->>D: Resolve(type loader)
+    R->>D: Scenario()
     D-->>R: validated or error
-    R->>R: ExtractSecrets, except what the node takes from its type
+    R->>R: ExtractSecrets
     R->>R: write secrets.json (0600)
     R->>R: stage in .heracles/tmp, rename onto src/scenario.yaml
     C->>R: Load(ctx, id)
-    R->>D: Resolve(type loader)
+    R->>D: Scenario()
     R->>R: schema.FillSecrets from secrets.json
-    R->>D: Resolve again when a value was filled
+    R->>D: Scenario() again when a value was filled
     R-->>C: schema.Scenario
 ```
 
-The type loader resolves a `type:` reference local-first: the scenario's `src/nodes/<id>.yaml`, then the built-in catalog (one level of category folders), then the custom directory. A save is validated exactly as a load will read it back, then written by staging and rename. A node with no type, or whose type no longer loads, fails both: the save is refused and the file on disk is left as it was, so a deleted library type is reported, never silently copied into the scenario.
+A save is validated exactly as a load will read it back, then written by staging and rename; a refused one leaves the file on disk as it was. Loading reads the scenario's own directory only: the node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which copies a type into each node it places.
 
 ### Secrets out of the source
 
 No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the file (`scenario.yaml`) and then by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import` and `Duplicate` seal the descriptor.
 
-A node type is a shared template and its values are public: type files are read, copied, exported and committed as they are. A value a node takes unchanged from its type is therefore not a secret, and stays in clear when the node writes the field that holds it. A password in a custom type leaves with every export and commit that carries the type: it belongs on the node.
+A node type is a shared template and its values are public. A node placed from it has its own copy, and a password in the copy is a secret of the node like any other.
 
 A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library comes from `WithProtocols`, set by the composition root, since `storage` does not read it: its descriptors say which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. When that reader fails, the write fails.
 
@@ -146,9 +143,9 @@ A scenario from before the store keeps working: its clear values load as they ar
 
 ### Revisions and snapshots
 
-`ScanSource`, `DescriptorTypes` and `TypeDependencies` give `orchestration/sources` the `SourceState` it digests into a revision; no authored file is opened. A type id that fails `scenario.ValidID`, or a `src/nodes` that is not a directory, resolves to no local file instead of failing, so a broken scenario keeps a revision and can still be fixed or removed. `SourceState.Changes` names a changed `src/` entry by its path and a changed dependency by `DependencyChangePrefix` (`/type:`) plus its id; no `src/`-relative path starts with `/`, so the two never collide. `CreateSnapshot` reproduces that state under `.heracles/snapshots/`, hard-linking each file (copying where linking fails) and checking every entry still matches its stamp, so a change between the scan and the snapshot fails with `ErrSourceUnstable`. Heracles writes by rename, so later edits do not reach the snapshot; an outside in-place edit does, and `Snapshot.Changed` reports it from metadata. `LoadSnapshot` loads the snapshot as `Load` loads the live tree, and `ExportSnapshot` streams it as a gzip'd tar, sealed as above, failing the stream if a file changes while it is read.
+`ScanSource` gives `orchestration/sources` the `SourceState` it digests into a revision; no authored file is opened, so a broken scenario keeps a revision and can still be fixed or removed. `SourceState.Changes` names a changed `src/` entry by its path. `CreateSnapshot` reproduces that state under `.heracles/snapshots/`, hard-linking each file (copying where linking fails) and checking every entry still matches its stamp, so a change between the scan and the snapshot fails with `ErrSourceUnstable`. Heracles writes by rename, so later edits do not reach the snapshot; an outside in-place edit does, and `Snapshot.Changed` reports it from metadata. `LoadSnapshot` loads the snapshot as `Load` loads the live tree, and `ExportSnapshot` streams it as a gzip'd tar, sealed as above, failing the stream if a file changes while it is read.
 
-`Duplicate` copies a snapshot of another scenario under a new id and name with the bytes an export without secrets publishes (`publishedFiles`, the sealing path of `ExportSnapshot`), so the copy holds the placeholders and no stored value. It copies files instead of linking them, verifies each one against the fingerprint the snapshot recorded (`ErrSourceUnstable`), keeps only symlinks that resolve inside `src/`, and leaves out the shared node types the snapshot inlined, which the copy goes on referencing. Nothing of the source's `.heracles/` is copied: the copy has a fresh `instance.json`, no secrets, no repository link and no history. It is staged and published like `Create` (below).
+`Duplicate` copies a snapshot of another scenario under a new id and name with the bytes an export without secrets publishes (`publishedFiles`, the sealing path of `ExportSnapshot`), so the copy holds the placeholders and no stored value. It copies files instead of linking them, verifies each one against the fingerprint the snapshot recorded (`ErrSourceUnstable`), and keeps only symlinks that resolve inside `src/`. Nothing of the source's `.heracles/` is copied: the copy has a fresh `instance.json`, no secrets, no repository link and no history. It is staged and published like `Create` (below).
 
 ### Create and import
 
@@ -173,7 +170,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging` removes 
 
 ### Journaled transactions and recovery
 
-`MaterializeTypes` copies the shared types a scenario references into its `src/nodes/`, each staged and put in place in one step, and takes its copies back when one fails. It needs no journal: an interrupted call leaves valid copies, the scenario still finds the other types in the shared library, and the next call copies them. `SourceReplacement` swaps `src/` with a tree staged from a commit, and writes a journal under `.heracles/git/transactions/<op>-<random>/`, in state `prepared` and then `publishing`. On a process's first access to a scenario, `RecoverLocal` empties `tmp/`, where links are assembled and downloads land, and `snapshots/`, then replays each journal: a `prepared` one is dropped, a `publishing` one is rolled forward. A journal it cannot resolve is `ErrRecoveryNeeded` and stays in place. `RecoverTransactions` replays only the journals, so snapshots in use are left alone.
+`SourceReplacement` swaps `src/` with a tree staged from a commit, and writes a journal under `.heracles/git/transactions/<op>-<random>/`, in state `prepared` and then `publishing`. On a process's first access to a scenario, `RecoverLocal` empties `tmp/`, where links are assembled and downloads land, and `snapshots/`, then replays each journal: a `prepared` one is dropped, a `publishing` one is rolled forward. A journal it cannot resolve is `ErrRecoveryNeeded` and stays in place. `RecoverTransactions` replays only the journals, so snapshots in use are left alone.
 
 ### Trash
 

@@ -1207,11 +1207,8 @@ export type Node = Message<"heracles.v1.Node"> & {
   runtime: Runtime;
 
   /**
-   * type is the library node type this node was placed from, kept so a
-   * descriptor can be written back as a reference plus this node's own
-   * overrides rather than a flattened copy -- editing the type then reaches
-   * every scenario referencing it on the next load. Empty for a node authored
-   * inline.
+   * type is the library node type this node was placed from as a copy; an
+   * editor takes the icon and label from it. Nothing else depends on it.
    *
    * @generated from field: string type = 29;
    */
@@ -1270,7 +1267,7 @@ export type Node = Message<"heracles.v1.Node"> & {
 
   /**
    * ui is presentational metadata (icon, display label) for a graphical
-   * editor; unset means none was authored.
+   * editor; set only on a node type's node.
    *
    * @generated from field: heracles.v1.NodeUI ui = 12;
    */

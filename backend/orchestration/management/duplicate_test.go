@@ -14,7 +14,7 @@ import (
 )
 
 // secretScenario is scenario demo with one node holding a secret env entry.
-const secretScenario = "id: demo\nname: Demo\ndescription: a plant\nnodes:\n  - {name: n, env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n"
+const secretScenario = "id: demo\nname: Demo\ndescription: a plant\nnodes:\n  - {name: n, image: img, env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n"
 
 // TestDuplicateScenario checks the copy has the new id and name, the
 // revision DuplicateScenario returned, and the source's topology with its

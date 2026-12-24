@@ -126,8 +126,8 @@ type Node struct {
 	// signal bindings reference Name, not ID. Empty in a node type's body.
 	ID   string
 	Name string
-	// Type is the library node type this node was placed from; empty for a
-	// node authored inline.
+	// Type is the library node type this node was placed from as a copy: an
+	// editor shows its icon and label, and nothing else depends on it.
 	Type    string
 	Runtime Runtime
 	Image   *ImageSource
@@ -145,7 +145,8 @@ type Node struct {
 	OpenPLC        *OpenPLCSource
 	Hardware       *HardwareSpec
 	Protocols      []ProtocolBinding
-	UI             *NodeUI
+	// UI is set only on a node type's node.
+	UI *NodeUI
 	// URL is an editor-only link shown on the node.
 	URL string
 	// Interfaces are the node's network interfaces, wired and wireless; each

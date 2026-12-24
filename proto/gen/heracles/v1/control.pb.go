@@ -4455,8 +4455,7 @@ func (x *ObservedStart) GetAt() *timestamppb.Timestamp {
 // the same tree.
 type ObservedSource struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// tree is the git tree id of the deployed snapshot's src/, including the
-	// shared node types the deploy inlined into src/nodes/.
+	// tree is the git tree id of the deployed snapshot's src/.
 	Tree string `protobuf:"bytes,1,opt,name=tree,proto3" json:"tree,omitempty"`
 	// commit is the selected branch's head of a scenario linked to a
 	// repository; empty for an unlinked one.

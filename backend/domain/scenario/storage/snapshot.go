@@ -22,8 +22,7 @@ const snapshotPrefix = "snap-"
 
 // Snapshot is a point-in-time copy of a scenario's src/ that an export or a
 // deploy reads instead of the live tree: a tree of hard links (copies where
-// linking fails) with the shared node types inlined into src/nodes/.
-// Heracles writes by rename, so only an outside in-place edit reaches it.
+// linking fails). Heracles writes by rename, so only an outside in-place edit reaches it.
 type Snapshot struct {
 	id   string
 	root string
@@ -33,10 +32,6 @@ type Snapshot struct {
 	// links is the target of every symlink in the snapshot, keyed the same
 	// way.
 	links map[string]string
-	// inlined marks, keyed the same way, what the snapshot added to the
-	// scenario's own source: the shared types written into src/nodes/, and
-	// that directory itself when the scenario had none.
-	inlined map[string]bool
 
 	removeOnce sync.Once
 	removeErr  error
@@ -64,8 +59,8 @@ func (s *Snapshot) remove() error {
 }
 
 // CreateSnapshot builds a snapshot of scenario id from the state the caller
-// just observed, failing with ErrSourceUnstable when an entry or dependency
-// no longer matches its fingerprint. The caller must Remove the snapshot.
+// just observed, failing with ErrSourceUnstable when an entry no longer
+// matches its fingerprint. The caller must Remove the snapshot.
 func (r *Repository) CreateSnapshot(ctx context.Context, id string, state SourceState) (*Snapshot, error) {
 	dir, err := r.existingScenarioDir(id)
 	if err != nil {
@@ -80,7 +75,7 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 	if err != nil {
 		return nil, fmt.Errorf("prepare snapshot of scenario %q: %w", id, err)
 	}
-	snap := &Snapshot{id: id, root: root, files: map[string]Stamp{}, links: map[string]string{}, inlined: map[string]bool{}}
+	snap := &Snapshot{id: id, root: root, files: map[string]Stamp{}, links: map[string]string{}}
 	ok := false
 	defer func() {
 		if !ok {
@@ -91,20 +86,14 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 	if err := os.Mkdir(snap.SrcDir(), dirPerm); err != nil {
 		return nil, fmt.Errorf("prepare snapshot of scenario %q: %w", id, err)
 	}
-	// Reproduce the entries (sorted, so directories come first), then
-	// inline the shared type dependencies.
+	// Reproduce the entries (sorted, so directories come first).
 	for _, e := range state.Entries {
 		if err := snap.addEntry(srcDir, e); err != nil {
 			return nil, fmt.Errorf("snapshot scenario %q: %w", id, err)
 		}
 	}
-	for _, d := range state.Dependencies {
-		if err := snap.addDependency(d); err != nil {
-			return nil, fmt.Errorf("snapshot scenario %q: %w", id, err)
-		}
-	}
 	ok = true
-	logging.Trace(ctx, nil, "snapshot created", "scenario_id", id, "dir", snap.SrcDir(), "entries", len(state.Entries), "dependencies", len(state.Dependencies))
+	logging.Trace(ctx, nil, "snapshot created", "scenario_id", id, "dir", snap.SrcDir(), "entries", len(state.Entries))
 	return snap, nil
 }
 
@@ -134,49 +123,6 @@ func (s *Snapshot) addEntry(srcDir string, e SourceEntry) error {
 	default:
 		return fmt.Errorf("%s is not a regular file, directory, or symlink", e.Path)
 	}
-}
-
-// addDependency writes one shared type dependency into the snapshot's
-// src/nodes/, verifying the file it read is the one that was observed.
-func (s *Snapshot) addDependency(d TypeDependency) error {
-	if d.Path == "" {
-		return fmt.Errorf("node type %q not found in the shared library", d.TypeID)
-	}
-	// #nosec G304 -- d.Path is a type file resolved under the configured libraries.
-	f, err := os.Open(d.Path)
-	if err != nil {
-		return fmt.Errorf("read node type %q: %w", d.TypeID, err)
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return fmt.Errorf("read node type %q: %w", d.TypeID, err)
-	}
-	if err := unchanged(f, d.Stamp); err != nil {
-		return fmt.Errorf("node type %q: %w", d.TypeID, err)
-	}
-	// Write the verified content into src/nodes/ and record its stamp.
-	nodesDir := filepath.Join(s.SrcDir(), nodesRel)
-	if _, err := os.Lstat(nodesDir); errors.Is(err, os.ErrNotExist) {
-		s.inlined[nodesRel] = true
-	}
-	if err := os.MkdirAll(nodesDir, dirPerm); err != nil {
-		return fmt.Errorf("prepare %s: %w", localNodesRel, err)
-	}
-	rel := nodesRel + "/" + d.TypeID + ".yaml"
-	s.inlined[rel] = true
-	target := filepath.Join(nodesDir, d.TypeID+".yaml")
-	// #nosec G306 G703 -- target is a validID-checked type id under the
-	// snapshot; a node type is non-secret scenario source, kept world-readable.
-	if err := os.WriteFile(target, data, filePerm); err != nil {
-		return fmt.Errorf("write node type %q: %w", d.TypeID, err)
-	}
-	info, err := os.Lstat(target)
-	if err != nil {
-		return fmt.Errorf("stat node type %q: %w", d.TypeID, err)
-	}
-	s.files[rel] = stampOf(info)
-	return nil
 }
 
 // linkOrCopy hard-links source to target, or copies it where linking
@@ -300,7 +246,7 @@ func (s *Snapshot) Changed(ctx context.Context) ([]string, error) {
 	return changed, nil
 }
 
-// LoadSnapshot decodes, resolves, and validates the scenario a snapshot
+// LoadSnapshot decodes and validates the scenario a snapshot
 // holds, exactly as Load does for the live tree, secrets from the
 // scenario's local metadata included.
 func (r *Repository) LoadSnapshot(ctx context.Context, s *Snapshot) (*schema.Scenario, error) {

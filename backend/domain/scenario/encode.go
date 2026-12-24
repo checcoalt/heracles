@@ -31,22 +31,22 @@ func nodeToRaw(n schema.Node) rawNode {
 		Type:           n.Type,
 		Runtime:        string(n.Runtime),
 		Image:          imageSourceToRaw(n.Image),
-		Cmd:            listOf(n.Cmd),
+		Cmd:            n.Cmd,
 		Script:         n.Script,
 		NetworkDevice:  networkDeviceToRaw(n.NetworkDevice),
 		Env:            n.Env,
-		Binds:          listOf(n.Binds),
-		SeedFiles:      listOf(seedFilesToRaw(n.SeedFiles)),
-		PublishedPorts: listOf(n.PublishedPorts),
+		Binds:          n.Binds,
+		SeedFiles:      seedFilesToRaw(n.SeedFiles),
+		PublishedPorts: n.PublishedPorts,
 		Plant:          plantToRaw(n.Plant),
 		Controller:     controllerToRaw(n.Controller),
 		VM:             vmSourceToRaw(n.VM),
 		OpenPLC:        openPLCToRaw(n.OpenPLC),
 		Hardware:       hardwareSpecToRaw(n.Hardware),
-		Protocols:      listOf(toRawProtocolBindings(n.Protocols)),
+		Protocols:      toRawProtocolBindings(n.Protocols),
 		UI:             nodeUIToRaw(n.UI),
-		URL:            stringOf(n.URL),
-		Interfaces:     listOf(toRawInterfaces(n.Interfaces)),
+		URL:            n.URL,
+		Interfaces:     toRawInterfaces(n.Interfaces),
 		Gateway:        n.Gateway,
 		Category:       n.Category,
 		Resources:      resourcesToRaw(n.Resources),
@@ -54,7 +54,7 @@ func nodeToRaw(n schema.Node) rawNode {
 		Egress:         egressToRaw(n.Egress),
 		Resolver:       n.Resolver,
 		Actor:          n.Actor,
-		ModelProviders: listOf(n.ModelProviders),
+		ModelProviders: n.ModelProviders,
 		Proxy:          proxyToRaw(n.Proxy),
 		DNS:            dnsToRaw(n.DNS),
 	}
@@ -158,8 +158,6 @@ func networkDeviceToRaw(c *schema.NetworkDeviceConfig) *rawNetworkDevice {
 		}
 	}
 	return &rawNetworkDevice{
-		// Empty lists are written as nil so an untouched type field still compares
-		// equal to the type's and is not frozen as an override.
 		Vlans:        nilIfEmpty(c.Vlans),
 		STP:          c.STP,
 		Mirrors:      nilIfEmpty(c.Mirrors),

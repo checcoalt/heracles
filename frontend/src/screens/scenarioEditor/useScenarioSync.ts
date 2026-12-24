@@ -4,12 +4,6 @@ import { ScenarioSourcePart } from '../../api/generated/heracles/v1/management_p
 import type { CanvasApi, CanvasModel } from './canvas/useCanvas';
 import { useAutosave, type Autosave } from './useAutosave';
 
-/** The parts of a change that touch the canvas: the topology, or a node type it places. */
-const CANVAS_PARTS: ReadonlySet<ScenarioSourcePart> = new Set([
-  ScenarioSourcePart.DESCRIPTOR,
-  ScenarioSourcePart.NODE_TYPES,
-]);
-
 /**
  * Keeps the canvas saved and in sync with other clients. Edits are saved as they come; a save that
  * meets a newer copy merges it in and saves the merge. Saves made elsewhere arrive through the
@@ -60,7 +54,7 @@ export function useScenarioSync(
     () =>
       opened.watch((_revision, parts) => {
         // A change that does not say what it touched may have touched anything.
-        if (parts.length === 0 || parts.some((p) => CANVAS_PARTS.has(p))) pullSoon();
+        if (parts.length === 0 || parts.includes(ScenarioSourcePart.DESCRIPTOR)) pullSoon();
         if (parts.length === 0 || parts.includes(ScenarioSourcePart.FILES)) files.current?.();
       }),
     [opened, pullSoon],

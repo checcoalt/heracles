@@ -3,7 +3,6 @@ package scenario
 import (
 	"testing"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
 
@@ -89,7 +88,7 @@ func TestLegacyAnnotationsAreWrittenUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeDescriptor: %v", err)
 	}
-	sc, err := authored.Resolve(scenariotest.Loader)
+	sc, err := authored.Scenario()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -97,7 +96,7 @@ func TestLegacyAnnotationsAreWrittenUnchanged(t *testing.T) {
 		t.Fatalf("annotations = %+v, want the seven authored ones", sc.Annotations)
 	}
 	d := NewDescriptor(sc.ID, sc.Name, sc.Description, sc.Icon)
-	d.SetTopology(schema.Topology{Annotations: sc.Annotations}, scenariotest.Loader)
+	d.SetTopology(schema.Topology{Annotations: sc.Annotations})
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)

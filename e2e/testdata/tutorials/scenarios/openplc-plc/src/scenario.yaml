@@ -8,12 +8,14 @@ signals:
 nodes:
     - name: tank
       type: plant
+      runtime: plant
       category: field
       plant:
         script: files/tank.py
         step: 100ms
     - name: plc
       type: openplc
+      runtime: openplc
       category: control
       openplc:
         program: files/level_control.zip

@@ -886,8 +886,7 @@ message ObservedStart {
 // outlive the backend process and the machine: the same content always has
 // the same tree.
 message ObservedSource {
-  // tree is the git tree id of the deployed snapshot's src/, including the
-  // shared node types the deploy inlined into src/nodes/.
+  // tree is the git tree id of the deployed snapshot's src/.
   string tree = 1;
   // commit is the selected branch's head of a scenario linked to a
   // repository; empty for an unlinked one.

@@ -69,8 +69,8 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "type: linux\n      published_ports: []\n"; !strings.HasSuffix(string(written), want) {
-		t.Fatalf("scenario.yaml =\n%s\nwant it to end with\n%s", written, want)
+	if strings.Contains(string(written), "published_ports") || !strings.Contains(string(written), "type: linux") {
+		t.Fatalf("scenario.yaml =\n%s\nwant the type's id and no published port", written)
 	}
 	got, err = client.GetTopology(t.Context(), connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: "demo"}))
 	if err != nil {

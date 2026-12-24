@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
 
@@ -36,7 +35,7 @@ func TestPutTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 	}
 
 	next.Nodes[1].Env = []string{"TOKEN=new"}
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(next)); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, next); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 
@@ -78,7 +77,7 @@ func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 		t.Fatalf("GetTopology: %v", err)
 	}
 	current.Nodes[0].Protocols = []schema.ProtocolBinding{{Protocol: "mqtt", Role: "broker", Config: map[string]string{"users": "op:cfg-pw", "port": "1883"}}}
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(current)); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, current); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
@@ -132,7 +131,7 @@ nodes:
 	n.Name, n.Interfaces[0].Name = "b", "wlan1"
 	agent.Name, agent.ModelProviders[0].Name = "red", "main"
 	n.Protocols = n.Protocols[1:]
-	if _, err := o.PutTopology(t.Context(), "demo", rev, scenariotest.Typed(topo)); err != nil {
+	if _, err := o.PutTopology(t.Context(), "demo", rev, topo); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 

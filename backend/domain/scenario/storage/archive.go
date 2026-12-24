@@ -42,7 +42,7 @@ func (r *Repository) Import(ctx context.Context, id string, src io.Reader, maxBy
 	if err := extractArchive(src, tmp, maxBytes, maxEntries); err != nil {
 		return err
 	}
-	if _, err := r.loadDir(tmp, id); err != nil {
+	if _, err := loadDir(tmp, id); err != nil {
 		return fmt.Errorf("imported scenario %q is invalid: %w", id, err)
 	}
 	if _, err := writeInstance(tmp, false); err != nil {
@@ -387,13 +387,4 @@ func extractFile(root *os.Root, rel string, content io.Reader, budget int64) (in
 		return 0, errArchiveTooLarge
 	}
 	return written, nil
-}
-
-// pendingType is a node type a scenario references that is not yet in its own
-// src/nodes/, together with the shared-library bytes that would make it local.
-type pendingType struct {
-	// name is the type's file name within src/nodes/ ("<id>.yaml").
-	name string
-	// content is the type file's bytes, read from the shared library.
-	content []byte
 }

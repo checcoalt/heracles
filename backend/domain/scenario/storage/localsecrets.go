@@ -125,106 +125,51 @@ func readSource(root string) ([]byte, error) {
 }
 
 // seal returns the descriptor data of scenario id with its clear secrets
-// taken out into store; one that holds none is returned as it is. A value a node takes unchanged
-// from its type is public and stays.
-func seal(id string, data []byte, load scenario.TypeLoader, store secretStore, keys schema.SecretConfigKeys) ([]byte, error) {
-	d, err := scenario.DecodeDescriptor(data)
-	if err != nil {
-		return nil, err
-	}
-	sc, err := d.Resolve(load)
-	if err != nil {
-		return nil, fmt.Errorf("scenario %q: %w", id, err)
-	}
-	t := sc.Topology()
-	sealed, secrets, err := sealTopology(t, load, keys)
-	if err != nil {
-		return nil, err
-	}
-	if len(secrets) == 0 {
-		return data, nil
-	}
-	maps.Copy(store, secrets)
-	d.SetTopology(sealed, load)
-	return d.Marshal()
-}
-
-// sealTopology returns t with its secrets replaced by the placeholder, and
-// the values it replaced by path. A value equal to the one its node takes from
-// its type through load is left in place: a type's values are public.
-func sealTopology(t schema.Topology, load scenario.TypeLoader, keys schema.SecretConfigKeys) (schema.Topology, map[string]string, error) {
-	sealed, secrets, err := schema.ExtractSecrets(t, keys)
-	if err != nil {
-		return t, nil, err
-	}
-	inherited, err := inheritedSecrets(t, load, keys)
-	if err != nil {
-		return t, nil, err
-	}
-	kept := map[string]string{}
-	for p, value := range secrets {
-		if from, ok := inherited[p]; ok && from == value {
-			kept[p] = value
-			delete(secrets, p)
-		}
-	}
-	schema.FillSecrets(&sealed, kept)
-	return sealed, secrets, nil
-}
-
-// inheritedSecrets returns, by topology path, the values the nodes of t take
-// from their types as load resolves them. t has resolved through
-// load, so a type that no longer loads changed in between and is an error.
-func inheritedSecrets(t schema.Topology, load scenario.TypeLoader, keys schema.SecretConfigKeys) (map[string]string, error) {
-	var base schema.Topology
-	for _, n := range t.Nodes {
-		data, found, err := load(n.Type)
-		if err == nil && !found {
-			err = fmt.Errorf("node %q references unknown type %q", n.Name, n.Type)
-		}
-		if err != nil {
-			return nil, err
-		}
-		nt, err := scenario.DecodeType(data, n.Type, "")
-		if err != nil {
-			return nil, err
-		}
-		nt.Node.Name = n.Name
-		base.Nodes = append(base.Nodes, nt.Node)
-	}
-	_, secrets, err := schema.ExtractSecrets(base, keys)
-	return secrets, err
+// taken out into store; one that holds none is returned as it is.
+func seal(id string, data []byte, store secretStore, keys schema.SecretConfigKeys) ([]byte, error) {
+	return rewriteTopology(id, data, func(t schema.Topology) (schema.Topology, bool, error) {
+		sealed, secrets, err := schema.ExtractSecrets(t, keys)
+		maps.Copy(store, secrets)
+		return sealed, len(secrets) > 0, err
+	})
 }
 
 // reveal returns the descriptor data of scenario id with store's values in
 // place of its placeholders.
-func reveal(id string, data []byte, load scenario.TypeLoader, store secretStore) ([]byte, error) {
+func reveal(id string, data []byte, store secretStore) ([]byte, error) {
+	return rewriteTopology(id, data, func(t schema.Topology) (schema.Topology, bool, error) {
+		return t, schema.FillSecrets(&t, store) > 0, nil
+	})
+}
+
+// rewriteTopology returns the descriptor data of scenario id with the
+// topology change makes of its own, or data itself when change reports none.
+func rewriteTopology(id string, data []byte, change func(schema.Topology) (schema.Topology, bool, error)) ([]byte, error) {
 	d, err := scenario.DecodeDescriptor(data)
 	if err != nil {
 		return nil, err
 	}
-	sc, err := d.Resolve(load)
+	sc, err := d.Scenario()
 	if err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
-	t := sc.Topology()
-	if schema.FillSecrets(&t, store) == 0 {
-		return data, nil
+	t, changed, err := change(sc.Topology())
+	if err != nil || !changed {
+		return data, err
 	}
-	d.SetTopology(t, load)
+	d.SetTopology(t)
 	return d.Marshal()
 }
 
-// loadRevealed resolves and validates the scenario of descriptor data, with
-// store's values in place of its placeholders. A
-// topology that took any stored value is validated again, as a save
-// validates it.
-func loadRevealed(id string, data []byte, load scenario.TypeLoader, store secretStore) (*schema.Scenario, error) {
+// loadRevealed validates the scenario of descriptor data, with store's
+// values in place of its placeholders. A topology that took any stored value
+// is validated again, as a save validates it.
+func loadRevealed(id string, data []byte, store secretStore) (*schema.Scenario, error) {
 	d, err := scenario.DecodeDescriptor(data)
 	if err != nil {
 		return nil, err
 	}
-	sc, err := d.Resolve(load)
+	sc, err := d.Scenario()
 	if err != nil {
 		return nil, err
 	}
@@ -233,8 +178,8 @@ func loadRevealed(id string, data []byte, load scenario.TypeLoader, store secret
 	if schema.FillSecrets(&t, store) == 0 {
 		return sc, nil
 	}
-	d.SetTopology(t, load)
-	if _, err := d.Resolve(load); err != nil {
+	d.SetTopology(t)
+	if _, err := d.Scenario(); err != nil {
 		return nil, fmt.Errorf("scenario %q with its stored secrets is invalid: %w", id, err)
 	}
 	return sc, nil
@@ -255,7 +200,7 @@ func (r *Repository) sealDir(ctx context.Context, dir, id string) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal(id, data, r.typeLoader(dir), store, keys)
+	sealed, err := seal(id, data, store, keys)
 	if err != nil {
 		return err
 	}
@@ -292,10 +237,9 @@ func (r *Repository) publishedFiles(ctx context.Context, root, dir, id string, i
 	}
 	// Sealed first, so a source written before its secrets were stored never
 	// leaves in clear.
-	load := r.typeLoader(root)
-	published, err := seal(id, data, load, store, keys)
+	published, err := seal(id, data, store, keys)
 	if err == nil && includeSecrets {
-		published, err = reveal(id, published, load, store)
+		published, err = reveal(id, published, store)
 	}
 	if err != nil || bytes.Equal(published, data) {
 		return nil, err

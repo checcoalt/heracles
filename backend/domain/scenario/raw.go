@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
-	"strings"
 
 	"heracles/backend/schema"
 
@@ -15,7 +13,7 @@ import (
 
 // The raw types mirror scenario.yaml field by field as the YAML decoder sees
 // it; validation turns them into the schema types. This file also holds the
-// decode entry points and node-type resolution.
+// decode entry points.
 
 // rawScenario mirrors the on-disk YAML shape before validation.
 type rawScenario struct {
@@ -100,75 +98,40 @@ type rawNodeLayout struct {
 	Interfaces []rawInterfaceLayout `yaml:"interfaces,omitempty"`
 }
 
-// rawNode mirrors one node as scenario.yaml writes it. Overridable lists and
-// url are pointers so an explicit empty value (clear) stays distinct from an
-// absent key (inherit the type's).
+// rawNode mirrors one node as scenario.yaml writes it, and a node type file,
+// which is a node without the parts each placed node has of its own.
 type rawNode struct {
 	ID             string                `yaml:"id,omitempty"`
 	Name           string                `yaml:"name,omitempty"`
 	Type           string                `yaml:"type,omitempty"`
 	Runtime        string                `yaml:"runtime,omitempty"`
 	Image          *rawImage             `yaml:"image,omitempty"`
-	Cmd            *[]string             `yaml:"cmd,omitempty"`
+	Cmd            []string              `yaml:"cmd,omitempty"`
 	Script         string                `yaml:"script,omitempty"`
 	NetworkDevice  *rawNetworkDevice     `yaml:"network_device,omitempty"`
 	Env            []string              `yaml:"env,omitempty"`
-	Binds          *[]string             `yaml:"binds,omitempty"`
-	SeedFiles      *[]rawSeedFile        `yaml:"seed_files,omitempty"`
-	PublishedPorts *[]string             `yaml:"published_ports,omitempty"`
+	Binds          []string              `yaml:"binds,omitempty"`
+	SeedFiles      []rawSeedFile         `yaml:"seed_files,omitempty"`
+	PublishedPorts []string              `yaml:"published_ports,omitempty"`
 	Plant          *rawPlant             `yaml:"plant,omitempty"`
 	Controller     *rawController        `yaml:"controller,omitempty"`
 	VM             *rawVM                `yaml:"vm,omitempty"`
 	OpenPLC        *rawOpenPLC           `yaml:"openplc,omitempty"`
 	Hardware       *rawHardwareSpec      `yaml:"hardware,omitempty"`
-	Protocols      *[]rawProtocolBinding `yaml:"protocols,omitempty"`
+	Protocols      []rawProtocolBinding  `yaml:"protocols,omitempty"`
 	UI             *rawUI                `yaml:"ui,omitempty"`
-	URL            *string               `yaml:"url,omitempty"`
-	Interfaces     *[]rawInterface       `yaml:"interfaces,omitempty"`
+	URL            string                `yaml:"url,omitempty"`
+	Interfaces     []rawInterface        `yaml:"interfaces,omitempty"`
 	Gateway        string                `yaml:"gateway,omitempty"`
 	Category       string                `yaml:"category,omitempty"`
-	// PackageCatalog is accepted and ignored: node types of older exports
-	// carry one.
-	PackageCatalog any                   `yaml:"package_catalog,omitempty"`
 	Resources      *rawResources         `yaml:"resources,omitempty"`
 	Security       *rawContainerSecurity `yaml:"security,omitempty"`
 	Egress         *rawEgress            `yaml:"egress,omitempty"`
 	Resolver       string                `yaml:"resolver,omitempty"`
 	Actor          bool                  `yaml:"actor,omitempty"`
-	ModelProviders *[]rawModelProvider   `yaml:"model_providers,omitempty"`
+	ModelProviders []rawModelProvider    `yaml:"model_providers,omitempty"`
 	Proxy          *rawProxy             `yaml:"proxy,omitempty"`
 	DNS            *rawDNS               `yaml:"dns,omitempty"`
-
-	// resolved marks a node whose `type:` reference was merged in by
-	// resolveTypes; it is never serialized.
-	resolved bool `yaml:"-"`
-}
-
-// items returns the elements of an overridable list field, treating absent
-// and empty alike.
-func items[T any](list *[]T) []T {
-	if list == nil {
-		return nil
-	}
-	return *list
-}
-
-// listOf returns a pointer to items, or nil when items is nil, so a value
-// converted back to its raw form keeps "absent" distinct from "empty".
-func listOf[T any](values []T) *[]T {
-	if values == nil {
-		return nil
-	}
-	return &values
-}
-
-// stringOf returns a pointer to value, or nil when it is empty, so an unset
-// string is written as an absent key (inherit) rather than an explicit "".
-func stringOf(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
 }
 
 // rawResources is the raw mirror of Resources.
@@ -577,10 +540,7 @@ type rawSignal struct {
 	ID string `yaml:"id,omitempty"`
 }
 
-// Parse decodes and validates a descriptor's grammar without resolving
-// types, so it neither follows nor requires a node's `type:` reference;
-// unknown fields are refused. A store loads a scenario through
-// Descriptor.Resolve, which requires a library type for every node.
+// Parse decodes and validates a descriptor; unknown fields are refused.
 func Parse(data []byte) (*schema.Scenario, error) {
 	raw, err := decodeScenario(data)
 	if err != nil {
@@ -590,7 +550,7 @@ func Parse(data []byte) (*schema.Scenario, error) {
 }
 
 // decodeScenario decodes a descriptor into its raw shape, rejecting unknown
-// fields, so type resolution can run before validation.
+// fields.
 func decodeScenario(data []byte) (rawScenario, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -613,122 +573,4 @@ func decodeNodeType(data []byte) (rawNode, error) {
 		return rawNode{}, fmt.Errorf("parse node type: %w", err)
 	}
 	return rn, nil
-}
-
-// typeLoader loads a node type by id, returning its raw node, whether it was
-// found, and any read or parse error.
-type typeLoader func(id string) (rawNode, bool, error)
-
-// resolveTypes overlays every node on the library type it references, so
-// validation sees self-contained nodes. Every node comes from a type, and
-// never declares its own ui: it inherits its type's.
-func (rs rawScenario) resolveTypes(load typeLoader) (rawScenario, error) {
-	nodes := append([]rawNode{}, rs.Nodes...)
-	for i, rn := range nodes {
-		if rn.UI != nil {
-			return rawScenario{}, fmt.Errorf("node %q: ui belongs to its node type, not to the scenario", rn.Name)
-		}
-		if rn.Type == "" {
-			return rawScenario{}, fmt.Errorf("node %q has no type: every node comes from a library node type, built-in or custom", rn.Name)
-		}
-		base, found, err := load(rn.Type)
-		if err != nil {
-			return rawScenario{}, fmt.Errorf("node %q: %w", rn.Name, err)
-		}
-		if !found {
-			return rawScenario{}, fmt.Errorf("node %q references unknown type %q", rn.Name, rn.Type)
-		}
-		if base.Type != "" {
-			return rawScenario{}, fmt.Errorf("node type %q must not reference another type", rn.Type)
-		}
-		nodes[i] = mergeRawNode(base, rn)
-	}
-	rs.Nodes = nodes
-	return rs, nil
-}
-
-// cachedLoader wraps load so each type id is loaded at most once.
-func cachedLoader(load typeLoader) typeLoader {
-	type result struct {
-		node  rawNode
-		found bool
-		err   error
-	}
-	cache := map[string]result{}
-	return func(id string) (rawNode, bool, error) {
-		r, ok := cache[id]
-		if !ok {
-			r.node, r.found, r.err = load(id)
-			cache[id] = r
-		}
-		return r.node, r.found, r.err
-	}
-}
-
-// mergeRawNode overlays an instance node (over) on its type (base): every
-// non-zero field of over wins, env merges by key, and the result keeps over's
-// id, name and type reference and is marked resolved.
-func mergeRawNode(base, over rawNode) rawNode {
-	out := base
-	outV, overV := reflect.ValueOf(&out).Elem(), reflect.ValueOf(over)
-	for i := range overV.NumField() {
-		field := overV.Type().Field(i)
-		if !field.IsExported() || field.Name == "Env" {
-			continue
-		}
-		if v := overV.Field(i); !v.IsZero() {
-			outV.Field(i).Set(v)
-		}
-	}
-	out.ID, out.Name, out.Type, out.resolved = over.ID, over.Name, over.Type, true
-	out.Env = mergeEnv(base.Env, over.Env)
-	return out
-}
-
-// envOverrides returns, in full's order, the entries of the merged env full
-// that the instance added or changed relative to the type's base, or nil.
-func envOverrides(full, base []string) []string {
-	baseByKey := make(map[string]string, len(base))
-	for _, entry := range base {
-		baseByKey[envKey(entry)] = entry
-	}
-	var out []string
-	for _, entry := range full {
-		if baseEntry, ok := baseByKey[envKey(entry)]; !ok || baseEntry != entry {
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
-// mergeEnv merges two "KEY=value" environment lists: the base entries kept in
-// order, each overridden by an over entry with the same key, and new over keys
-// appended.
-func mergeEnv(base, over []string) []string {
-	if len(over) == 0 {
-		return base
-	}
-	out := append([]string{}, base...)
-	index := make(map[string]int, len(out))
-	for i, entry := range out {
-		index[envKey(entry)] = i
-	}
-	for _, entry := range over {
-		if i, ok := index[envKey(entry)]; ok {
-			out[i] = entry
-		} else {
-			index[envKey(entry)] = len(out)
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
-// envKey returns the KEY of a "KEY=value" entry (the whole entry when it has no
-// '=').
-func envKey(entry string) string {
-	if i := strings.Index(entry, "="); i >= 0 {
-		return entry[:i]
-	}
-	return entry
 }

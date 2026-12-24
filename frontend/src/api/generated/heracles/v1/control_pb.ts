@@ -2228,8 +2228,7 @@ export const ObservedStartSchema: GenMessage<ObservedStart> = /*@__PURE__*/
  */
 export type ObservedSource = Message<"heracles.v1.ObservedSource"> & {
   /**
-   * tree is the git tree id of the deployed snapshot's src/, including the
-   * shared node types the deploy inlined into src/nodes/.
+   * tree is the git tree id of the deployed snapshot's src/.
    *
    * @generated from field: string tree = 1;
    */

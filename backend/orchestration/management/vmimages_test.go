@@ -512,9 +512,8 @@ func writeVMScenario(t *testing.T, root, id, name, nodes string) {
 }
 
 // TestListVMImagesUsedBy checks each image lists the shared node types that
-// name it as disk or usb image, then the scenarios whose resolved vm nodes
-// do, once each, sorted by id; that an override decides, not the type; and
-// that a scenario that does not load is left out.
+// name it as disk or usb image, then the scenarios whose vm nodes do, once
+// each, sorted by id; that the node decides, not its type; and that a scenario that does not load is left out.
 func TestListVMImagesUsedBy(t *testing.T) {
 	scenarios, shared, custom, vmDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(shared, "it"), 0o750); err != nil {
@@ -525,10 +524,11 @@ func TestListVMImagesUsedBy(t *testing.T) {
 	for _, image := range []string{"win.qcow2", "stick.img", "other.qcow2", "unused.qcow2"} {
 		writeFile(t, filepath.Join(vmDir, image), "x")
 	}
-	// plant holds two nodes of the type; lab overrides the type's vm block
-	// and names a file of its own; broken does not load.
-	writeVMScenario(t, scenarios, "plant", "Plant", "  - {name: a, type: win_vm}\n  - {name: b, type: win_vm}\n")
-	writeVMScenario(t, scenarios, "lab", "", "  - {name: a, type: my_vm, vm: {disk: other.qcow2, usb_image: files/own.img, cpu: 1, memory_mib: 128, firmware: bios}}\n")
+	// plant holds two nodes placed from the type; lab's node was changed and
+	// names a file of its own; broken does not load.
+	const win = "type: win_vm, runtime: vm, vm: {disk: win.qcow2, usb_image: stick.img, cpu: 1, memory_mib: 128, firmware: bios}"
+	writeVMScenario(t, scenarios, "plant", "Plant", "  - {name: a, "+win+"}\n  - {name: b, "+win+"}\n")
+	writeVMScenario(t, scenarios, "lab", "", "  - {name: a, type: my_vm, runtime: vm, vm: {disk: other.qcow2, usb_image: files/own.img, cpu: 1, memory_mib: 128, firmware: bios}}\n")
 	writeVMScenario(t, scenarios, "broken", "", "  - {name: a, type: absent}\n")
 
 	cfg := testMgmtConfig(scenarios, shared, custom)

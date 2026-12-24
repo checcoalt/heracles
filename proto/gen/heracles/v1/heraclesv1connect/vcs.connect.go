@@ -179,12 +179,9 @@ type VersionControlServiceClient interface {
 	// the branch's history is replicated into the scenario's private storage
 	// and the scenario is bound to scenario_path on it. A path the branch does
 	// not hold makes the scenario a new one to commit; a path it holds must
-	// carry the same sources byte for byte, compared before anything is
-	// materialized, or the link is refused as ambiguous (LINK_AMBIGUOUS:
-	// import that scenario, or pick another path). Linking then copies the
-	// referenced shared node types into src/nodes/ (materialized_types), a
-	// source change that produces the returned revision. Requires
-	// expected_revision and a scenario that is not deployed.
+	// carry the same sources byte for byte, or the link is refused as
+	// ambiguous (LINK_AMBIGUOUS: import that scenario, or pick another path).
+	// The sources do not change. Requires expected_revision and a scenario that is not deployed.
 	LinkScenario(context.Context, *connect.Request[v1.LinkScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
 	// GetStatus reports the binding, the heads of the base and selected
 	// branches, and how the saved sources differ from the selected branch's
@@ -220,9 +217,7 @@ type VersionControlServiceClient interface {
 	SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.BranchResponse], error)
 	// PrepareCommit stages a commit of the saved sources on the selected
 	// branch -- the work branch, or the base branch itself while none is
-	// chosen: it copies the referenced shared node types into src/nodes/ (a
-	// source change: the returned revision replaces the client's), hashes
-	// every file's bytes into the private storage, builds the repository tree
+	// chosen: it hashes every file's bytes into the private storage, builds the repository tree
 	// with the scenario's src/ subtree replaced and everything else preserved
 	// (the rest of the repository for a scenario at its root included), and
 	// renders a bounded diff against the branch's head. The preparation id
@@ -692,12 +687,9 @@ type VersionControlServiceHandler interface {
 	// the branch's history is replicated into the scenario's private storage
 	// and the scenario is bound to scenario_path on it. A path the branch does
 	// not hold makes the scenario a new one to commit; a path it holds must
-	// carry the same sources byte for byte, compared before anything is
-	// materialized, or the link is refused as ambiguous (LINK_AMBIGUOUS:
-	// import that scenario, or pick another path). Linking then copies the
-	// referenced shared node types into src/nodes/ (materialized_types), a
-	// source change that produces the returned revision. Requires
-	// expected_revision and a scenario that is not deployed.
+	// carry the same sources byte for byte, or the link is refused as
+	// ambiguous (LINK_AMBIGUOUS: import that scenario, or pick another path).
+	// The sources do not change. Requires expected_revision and a scenario that is not deployed.
 	LinkScenario(context.Context, *connect.Request[v1.LinkScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
 	// GetStatus reports the binding, the heads of the base and selected
 	// branches, and how the saved sources differ from the selected branch's
@@ -733,9 +725,7 @@ type VersionControlServiceHandler interface {
 	SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.BranchResponse], error)
 	// PrepareCommit stages a commit of the saved sources on the selected
 	// branch -- the work branch, or the base branch itself while none is
-	// chosen: it copies the referenced shared node types into src/nodes/ (a
-	// source change: the returned revision replaces the client's), hashes
-	// every file's bytes into the private storage, builds the repository tree
+	// chosen: it hashes every file's bytes into the private storage, builds the repository tree
 	// with the scenario's src/ subtree replaced and everything else preserved
 	// (the rest of the repository for a scenario at its root included), and
 	// renders a bounded diff against the branch's head. The preparation id

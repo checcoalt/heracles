@@ -64,7 +64,7 @@ func TestStageSubtree(t *testing.T) {
 // TestListWorkingFilesHashesAndCaches checks ListWorkingFiles reports modes
 // and hashes and serves unchanged files from the cache.
 func TestListWorkingFilesHashesAndCaches(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	if err := os.Chmod(filepath.Join(srcDir, "files", "run.py"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestListWorkingFilesHashesAndCaches(t *testing.T) {
 	for _, f := range files {
 		got = append(got, f.Path+":"+f.Mode.String())
 	}
-	if strings.Join(got, ",") != "files/run.py:executable,nodes/local.yaml:file,scenario.yaml:file" {
+	if strings.Join(got, ",") != "files/run.py:executable,models/tank.txt:file,scenario.yaml:file" {
 		t.Fatalf("listing = %v", got)
 	}
 	want, _ := vcs.HashBlob(strings.NewReader("print('v1')\n"), 12)
@@ -126,7 +126,7 @@ func TestListWorkingFilesHashesAndCaches(t *testing.T) {
 // TestOpenWorkingFile checks OpenWorkingFile returns content and stamp, and
 // UnchangedFile notices a rewrite.
 func TestOpenWorkingFile(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	f, stamp, err := r.OpenWorkingFile(t.Context(), "demo", "files/run.py")
 	if err != nil {
 		t.Fatalf("OpenWorkingFile: %v", err)
@@ -168,7 +168,7 @@ func TestStageSubtreeAndListWorkingFilesHonorCancellation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "scenario.yaml")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("a cancelled staging wrote a file")
 	}
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	if _, err := r.ListWorkingFiles(ctx, "demo", nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ListWorkingFiles(cancelled) = %v", err)
 	}

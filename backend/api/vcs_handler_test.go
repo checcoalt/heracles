@@ -259,12 +259,12 @@ func TestVersionControlRoundTrips(t *testing.T) {
 	svc := &fakeVersionControl{
 		info:     vcs.RepositoryInfo{Roots: []string{"/repos"}, Repositories: []string{"/repos/lab.git"}, Path: "/repos/lab.git", Bare: true, Head: "main", Branches: []vcs.Ref{{Name: "main", Hash: "abc"}}},
 		entries:  []string{"scenarios/plant"},
-		link:     vcs.LinkResult{Revision: "r1", Binding: binding, Materialized: []string{"box"}},
+		link:     vcs.LinkResult{Revision: "r1", Binding: binding},
 		status:   vcs.Status{Revision: "r1", Linked: true, Binding: binding, Base: commit, Current: commit, Changes: []vcs.Change{{Path: "files/a.py", Kind: vcs.ChangeModified, FromMode: vcs.ModeRegular, ToMode: vcs.ModeExecutable, FromSize: 1, ToSize: 2, Textual: true}}},
 		branches: vcs.BranchList{Branches: []vcs.Ref{{Name: "main", Hash: "abc"}}, BaseBranch: "main", WorkBranch: "feature"},
 		history:  []vcs.CommitInfo{commit},
 		branch:   vcs.BranchResult{Revision: "r2", Binding: binding, SourcesReplaced: true},
-		prep:     vcs.Preparation{ID: "p1", Revision: "r3", Binding: binding, Branch: "feature", ParentCommit: "abc", Changes: []vcs.Change{{Path: "x", Kind: vcs.ChangeAdded, ToMode: vcs.ModeSymlink}}, Patch: "diff", Truncated: true, Materialized: []string{"box"}, ExpiresAt: when},
+		prep:     vcs.Preparation{ID: "p1", Revision: "r3", Binding: binding, Branch: "feature", ParentCommit: "abc", Changes: []vcs.Change{{Path: "x", Kind: vcs.ChangeAdded, ToMode: vcs.ModeSymlink}}, Patch: "diff", Truncated: true, ExpiresAt: when},
 		commit:   vcs.CommitResult{Commit: commit, Binding: binding},
 	}
 	client := newVCSClient(t, svc)
@@ -288,7 +288,7 @@ func TestVersionControlRoundTrips(t *testing.T) {
 		t.Fatalf("confirmed ImportScenario = %+v, %v; received %+v", replaced, err, svc.gotImport)
 	}
 	linked, err := client.LinkScenario(ctx, connect.NewRequest(&heraclesv1.LinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r0", RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant"}))
-	if err != nil || svc.gotRevision != "r0" || svc.gotLink.ScenarioPath != "scenarios/plant" || linked.Msg.GetMaterializedTypes()[0] != "box" || linked.Msg.GetBinding().GetSourceRepository() != "/repos/lab.git" {
+	if err != nil || svc.gotRevision != "r0" || svc.gotLink.ScenarioPath != "scenarios/plant" || linked.Msg.GetBinding().GetSourceRepository() != "/repos/lab.git" {
 		t.Fatalf("LinkScenario = %+v, %v", linked, err)
 	}
 	status, err := client.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: "plant"}))
@@ -339,7 +339,7 @@ func TestVersionControlRoundTrips(t *testing.T) {
 		t.Fatalf("SwitchBranch = %+v, %v", switched, err)
 	}
 	prep, err := client.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: "plant", ExpectedRevision: "r1", ExpectedBinding: "tok", IncludeSecrets: true}))
-	if err != nil || !svc.gotWithSecrets || prep.Msg.GetPreparationId() != "p1" || prep.Msg.GetRevision() != "r3" || prep.Msg.GetParentCommit() != "abc" || prep.Msg.GetPatch() != "diff" || !prep.Msg.GetPatchTruncated() || prep.Msg.GetExpiresAt().AsTime() != when || prep.Msg.GetChanges()[0].GetToMode() != heraclesv1.FileMode_FILE_MODE_SYMLINK || prep.Msg.GetMaterializedTypes()[0] != "box" {
+	if err != nil || !svc.gotWithSecrets || prep.Msg.GetPreparationId() != "p1" || prep.Msg.GetRevision() != "r3" || prep.Msg.GetParentCommit() != "abc" || prep.Msg.GetPatch() != "diff" || !prep.Msg.GetPatchTruncated() || prep.Msg.GetExpiresAt().AsTime() != when || prep.Msg.GetChanges()[0].GetToMode() != heraclesv1.FileMode_FILE_MODE_SYMLINK {
 		t.Fatalf("PrepareCommit = %+v, %v", prep, err)
 	}
 	committed, err := client.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: "plant", PreparationId: "p1", Message: "msg", AuthorName: "Me", AuthorEmail: "me@x"}))

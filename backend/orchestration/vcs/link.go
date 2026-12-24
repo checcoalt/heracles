@@ -306,12 +306,8 @@ func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch s
 	if err != nil {
 		return LinkResult{}, repositoryError(err)
 	}
-	pending, err := repo.PendingTypeIDs(ctx, id)
-	if err != nil {
-		return LinkResult{}, err
-	}
 	result := LinkResult{}
-	rev, err := s.sources.Mutate(ctx, id, expectedRevision, sources.Materialized(pending...), func() error {
+	rev, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
 		if err := s.checkNotRunning(id); err != nil {
 			return err
 		}
@@ -328,16 +324,9 @@ func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch s
 				return fmt.Errorf("%w: %s", ErrLinkAmbiguous, describeChanges(changes))
 			}
 		}
-		// The publication point: the materialization and the binding are
-		// what a link changes, so a call that ran out of time stops here.
+		// The publication point: the binding is what a link changes, so a
+		// call that ran out of time stops here.
 		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := s.checkPendingTypes(ctx, id, pending); err != nil {
-			return err
-		}
-		materialized, err := repo.MaterializeTypes(ctx, id)
-		if err != nil {
 			return err
 		}
 		binding := from.origin
@@ -346,7 +335,7 @@ func (s *Service) link(ctx context.Context, id, expectedRevision, path, branch s
 		if err != nil {
 			return err
 		}
-		result.Binding, result.Materialized = written, materialized
+		result.Binding = written
 		return nil
 	})
 	if err != nil {

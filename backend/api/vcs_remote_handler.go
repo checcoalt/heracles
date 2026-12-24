@@ -107,7 +107,7 @@ func (h *VersionControlHandler) LinkRemoteScenario(ctx context.Context, req *con
 		return nil, mapVCSError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario linked to GitHub", "scenario_id", id, "repository", m.GetOwner()+"/"+m.GetName(), "branch", res.Binding.BaseBranch)
-	return connect.NewResponse(&heraclesv1.LinkScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding), MaterializedTypes: res.Materialized}), nil
+	return connect.NewResponse(&heraclesv1.LinkScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
 }
 
 // SetPublication chooses the publication repository.

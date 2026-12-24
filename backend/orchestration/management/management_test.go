@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"heracles/backend/config"
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
 	"heracles/backend/orchestration/sources"
@@ -31,14 +30,15 @@ type staticRunningChecker struct{ running map[string]bool }
 // IsRunning reports whether id is in the running set.
 func (s staticRunningChecker) IsRunning(id string) bool { return s.running[id] }
 
-// writeScenario writes yaml as scenario demo's descriptor under root, every
-// untyped node given the fixture type that its src/nodes/ holds.
+// writeScenario writes yaml as scenario demo's descriptor under root.
 func writeScenario(t *testing.T, root, yaml string) {
 	const id = "demo"
 	t.Helper()
 	dir := filepath.Join(root, id, "src")
-	scenariotest.WriteTypes(t, filepath.Join(dir, "nodes"))
-	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(scenariotest.TypedYAML(yaml)), 0o600); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(yaml), 0o600); err != nil {
 		t.Fatalf("write scenario.yaml: %v", err)
 	}
 }
@@ -139,13 +139,9 @@ func revisionOf(t *testing.T, o *Library) string {
 // scenario under another id.
 func TestExportImportRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
-	shared := t.TempDir()
-	if err := os.WriteFile(filepath.Join(shared, "box.yaml"), []byte("runtime: image\nimage: {ref: shared:latest}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: n, type: box}\n")
+	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
 
-	o := newTestMgmt(t, scenarios, shared, t.TempDir())
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	rc, err := o.Export(context.Background(), "demo", false)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -235,7 +231,7 @@ func TestGetPutTopologyRoundTrip(t *testing.T) {
 	nodes := []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}
 	layout := map[string]schema.NodeLayout{"n1": {X: 5, Y: 6}}
 	annotations := []schema.Annotation{{ID: "note-1", Kind: schema.AnnotationKindText, X: 1, Y: 2, W: 100, H: 50, Text: "hello"}}
-	written, err := o.PutTopology(context.Background(), "demo", revisionOf(t, o), scenariotest.Typed(schema.Topology{Signals: signals, Nodes: nodes, Layout: layout, Annotations: annotations}))
+	written, err := o.PutTopology(context.Background(), "demo", revisionOf(t, o), schema.Topology{Signals: signals, Nodes: nodes, Layout: layout, Annotations: annotations})
 	if err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
@@ -357,7 +353,7 @@ func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	if err := o.CreateNodeType(ctx, "my_box", box); err != nil {
 		t.Fatalf("CreateNodeType: %v", err)
 	}
-	types, err := o.ListNodeTypes(ctx, "")
+	types, err := o.ListNodeTypes(ctx)
 	if err != nil {
 		t.Fatalf("ListNodeTypes: %v", err)
 	}
@@ -375,7 +371,7 @@ func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	if _, err := o.UpdateNodeType(ctx, "my_box", types[0].Revision, box); !errors.Is(err, ErrNodeTypeStale) {
 		t.Fatalf("UpdateNodeType(stale revision) = %v, want ErrNodeTypeStale", err)
 	}
-	if relisted, err := o.ListNodeTypes(ctx, ""); err != nil || relisted[0].Revision != rev {
+	if relisted, err := o.ListNodeTypes(ctx); err != nil || relisted[0].Revision != rev {
 		t.Fatalf("ListNodeTypes after update = %+v (err %v), want revision %q", relisted, err, rev)
 	}
 	// The server renders the stored document, so the assertion is on what it
@@ -389,7 +385,7 @@ func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	if err := o.DeleteNodeType(ctx, "my_box", rev); err != nil {
 		t.Fatalf("DeleteNodeType: %v", err)
 	}
-	types, err = o.ListNodeTypes(ctx, "")
+	types, err = o.ListNodeTypes(ctx)
 	if err != nil {
 		t.Fatalf("ListNodeTypes after delete: %v", err)
 	}

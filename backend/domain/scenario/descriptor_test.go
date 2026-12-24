@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
 
@@ -38,22 +37,13 @@ func TestValidID(t *testing.T) {
 	}
 }
 
-// TestSetTopologyNeverWritesNodeUI checks a node's ui, which the editor sends
-// back as it last read it, is never written: a stale label from before its
-// type changed must not turn into an override that hides the type's.
-func TestSetTopologyNeverWritesNodeUI(t *testing.T) {
-	load := func(id string) ([]byte, bool, error) {
-		if id != "kali" {
-			return scenariotest.Loader(id)
-		}
-		return []byte("runtime: image\nimage: {ref: kali:latest}\nui: {icon: terminal, label: Kali}\n"), true, nil
-	}
+// TestNodeUIBelongsToTheType checks a node's ui, which the editor sends back
+// as it last read it, is never written, and refused in a descriptor.
+func TestNodeUIBelongsToTheType(t *testing.T) {
 	d := NewDescriptor("s", "s", "", "")
-	stale := &schema.NodeUI{Icon: "skull", Label: "Old Kali"}
 	d.SetTopology(schema.Topology{Nodes: []schema.Node{
-		{Name: "a", Type: "kali", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "kali:latest"}, UI: stale},
-		{Name: "b", Type: scenariotest.TypeID, Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, UI: stale},
-	}}, load)
+		{Name: "a", Type: "kali", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, UI: &schema.NodeUI{Label: "Old Kali"}},
+	}})
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)
@@ -61,12 +51,9 @@ func TestSetTopologyNeverWritesNodeUI(t *testing.T) {
 	if strings.Contains(string(out), "ui:") {
 		t.Fatalf("scenario.yaml writes a node ui:\n%s", out)
 	}
-	sc, err := d.Resolve(load)
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if ui := sc.Nodes[0].UI; ui == nil || ui.Label != "Kali" {
-		t.Fatalf("typed node ui = %+v, want the type's", ui)
+	_, err = Parse([]byte("id: s\nnodes: [{name: a, image: img, ui: {label: A}}]\n"))
+	if err == nil || !strings.Contains(err.Error(), `node 0 ("a"): ui belongs to its node type`) {
+		t.Fatalf("Parse = %v, want the ui refused", err)
 	}
 }
 
@@ -74,19 +61,18 @@ func TestSetTopologyNeverWritesNodeUI(t *testing.T) {
 // each interface taps, survive a save and a reload, a bus sharing a node's name keeps its own, and the
 // entry of a bus no longer in the topology is dropped.
 func TestSetTopologyKeepsBusPositions(t *testing.T) {
-	load := scenariotest.Loader
 	d := NewDescriptor("s", "s", "", "")
 	d.SetTopology(schema.Topology{
 		Nodes: []schema.Node{
-			{Name: "can0", Type: scenariotest.TypeID, Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
-			{Name: "b", Type: scenariotest.TypeID, Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
+			{Name: "can0", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
+			{Name: "b", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},
 		},
 		Buses: []schema.Bus{{Name: "can0", Kind: schema.BusKindCAN, Members: []string{"can0", "b"}}},
 		Layout: map[string]schema.NodeLayout{"can0": {X: 1, Y: 2}, "b": {Interfaces: []schema.InterfaceLayout{
 			{Name: "can0", Placement: "bottom"}, {Name: "can1", Placement: "top", Bus: "can0"},
 		}}},
 		BusLayout: map[string]schema.BusLayout{"can0": {X: 300, Y: 120}, "gone": {X: 9, Y: 9}},
-	}, load)
+	})
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +84,7 @@ func TestSetTopologyKeepsBusPositions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, err := reloaded.Resolve(load)
+	sc, err := reloaded.Scenario()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -112,28 +98,5 @@ func TestSetTopologyKeepsBusPositions(t *testing.T) {
 	want := []schema.InterfaceLayout{{Name: "can0", Placement: "bottom"}, {Name: "can1", Placement: "top", Bus: "can0"}}
 	if got := sc.Layout["b"].Interfaces; !slices.Equal(got, want) {
 		t.Fatalf("node b interfaces = %+v, want %+v", got, want)
-	}
-}
-
-// TestWithCategory covers appending a folder category to a type file: only
-// when one is given and the file declares none, keeping the bytes verbatim.
-func TestWithCategory(t *testing.T) {
-	const body = "# keep me\nruntime: image\nimage: {ref: x:latest}\n"
-	cases := []struct {
-		name, data, category, want string
-	}{
-		{"appended", body, "debugging", body + "category: debugging\n"},
-		{"no trailing newline", "runtime: image\nimage: {ref: x:latest}", "network", "runtime: image\nimage: {ref: x:latest}\ncategory: network\n"},
-		{"no category", body, "", body},
-		{"declared wins", body + "category: defense\n", "debugging", body + "category: defense\n"},
-		{"undecodable kept", "runtime: [image", "debugging", "runtime: [image"},
-		{"quoted when needed", body, "a: b", body + "category: 'a: b'\n"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := string(WithCategory([]byte(c.data), c.category)); got != c.want {
-				t.Fatalf("WithCategory = %q, want %q", got, c.want)
-			}
-		})
 	}
 }

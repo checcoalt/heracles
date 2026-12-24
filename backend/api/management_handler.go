@@ -244,14 +244,9 @@ func (h *ManagementHandler) UpdateMetadata(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&heraclesv1.UpdateMetadataResponse{Revision: rev}), nil
 }
 
-// ListNodeTypes returns every node type in the shared library, optionally
-// scoped to one scenario.
-func (h *ManagementHandler) ListNodeTypes(ctx context.Context, req *connect.Request[heraclesv1.ListNodeTypesRequest]) (*connect.Response[heraclesv1.ListNodeTypesResponse], error) {
-	id, err := optionalScenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	types, err := h.mgmt.ListNodeTypes(ctx, id)
+// ListNodeTypes returns every node type in the shared library.
+func (h *ManagementHandler) ListNodeTypes(ctx context.Context, _ *connect.Request[heraclesv1.ListNodeTypesRequest]) (*connect.Response[heraclesv1.ListNodeTypesResponse], error) {
+	types, err := h.mgmt.ListNodeTypes(ctx)
 	if err != nil {
 		return nil, mapManagementReadError(err)
 	}
@@ -304,7 +299,6 @@ var sourcePartsToProto = []struct {
 }{
 	{sources.PartDescriptor, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_DESCRIPTOR},
 	{sources.PartFiles, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_FILES},
-	{sources.PartNodeTypes, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_NODE_TYPES},
 	{sources.PartOther, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_OTHER},
 }
 

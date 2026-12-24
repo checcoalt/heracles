@@ -66,7 +66,7 @@ Filesystem locations. All are required except `frontend_dist_dir`.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `scenarios_dir` | `"scenarios"` | Root of every scenario (`<id>/{src,dist,var}`). Its absolute path also gives the instance its home id (see [Several instances on one host](#several-instances-on-one-host)). |
-| `node_types_dir` | `"nodes"` | Read-only catalog of built-in node types. A scenario's own `src/nodes/` takes precedence. |
+| `node_types_dir` | `"nodes"` | Read-only catalog of built-in node types. |
 | `custom_node_types_dir` | `"nodes/custom"` | Writable tree of user-authored node types (`<id>.yaml`), merged with the built-in catalog. |
 | `protocol_types_dir` | `"protocols"` | Flat library of protocol descriptors a node's protocol binding references by id. |
 | `vm_dir` | `"vm"` | Library of disk images `vm` nodes mount. |

@@ -1,8 +1,7 @@
 # Heracles Node Library (`nodes/`)
 
-The shared library of **reusable node types** the framework ships. A scenario node
-references a type by id (`type: <id>`) instead of restating a full definition, and
-the resolver merges the type with the instance before validation.
+The shared library of **reusable node types** the framework ships. A type is a starting point: placing a node in the
+editor copies the whole type into the scenario, where the node lives on its own.
 
 This page says how the library works; each type file documents itself. The node and runtime model is described in
 [`domain/scenario`](../docs/modules/backend/domain/scenario.md).
@@ -31,34 +30,32 @@ ui:
   label: "Kali Attacker"
 ```
 
-A scenario then instantiates it, supplying the per-instance parts:
+A node placed from it holds a copy of everything but `ui`, with its own name and settings:
 
 ```yaml
 nodes:
   - name: attacker
     type: kali
-# Add a second node before defining a link: every link requires two endpoints.
+    runtime: image
+    category: attack
+    image:
+      ref: kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
+    cmd: [sleep, infinity]
 ```
 
-## Resolution and merge
+## Types and placed nodes
 
-- **Local-first lookup.** A `type: <id>` resolves from `scenarios/<id>/src/nodes/`
-  first, then this shared `nodes/` library (configured by `paths.node_types_dir`).
-  Export inlines the referenced type into the scenario's `src/nodes/`, so the same
-  scenario resolves from the library before export and from the local copy after.
-- **Shallow merge.** The instance overlays the type field-by-field at the top
-  level: any block the instance sets (`runtime`, `image`, `plant`, ...) replaces
-  the type's. `env` is the exception - merged by `K=V` key, instance wins. To
-  change one nested value, the instance restates the whole block.
+- **A placed node is independent.** Changing or deleting a type leaves the nodes already placed as they are, so a
+  scenario runs the same over time and on another host. To take a change up, place the node again or edit it.
+- **`type:` is a label.** The editor takes the icon and the name to show from the type it names; when the library lacks
+  it, the node has a generic icon. The backend never reads it.
 
 ## Categories
 
 The library is organized one level deep by the node's function, not by Purdue level:
 the level depends on where a node is placed, not on its type. The subfolder is the
 type's **category**: the frontend groups the palette and colors the node by it, and
-placing a type copies it into the scenario node's `category`. The resolver ignores
-it: `type: kali` is looked up by id in every subfolder. Moving a type changes its
-category, so the `category` of the scenario nodes using it must follow.
+placing a type copies it into the scenario node's `category`.
 
 | Category | What goes there |
 | :--- | :--- |

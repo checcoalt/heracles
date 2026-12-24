@@ -118,10 +118,7 @@ service ManagementService {
   rpc WatchScenario(WatchScenarioRequest) returns (stream ScenarioChangedEvent);
   // ListNodeTypes returns every node type in the shared library (config's
   // [paths] node_types_dir), grouped by the domain subfolder ("category") it
-  // lives under. With scenario_id set, a type also checks that scenario's
-  // own src/nodes/ first, the same local-first resolution its topology
-  // load/save already uses -- see ListNodeTypesRequest's own doc comment.
-  // A type is a shared template: its values are public.
+  // lives under. A placed node starts as a copy of its type's node. A type is a shared template: its values are public.
   rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
   // CreateNodeType adds a user-authored node type to the shared library's
   // writable custom category, validated whole before anything is written.
@@ -378,7 +375,7 @@ message PutTopologyRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
   // topology is the complete set of nodes and links to write, each node
-  // whole: a list or url it leaves empty is empty, whatever its type sets.
+  // whole.
   Topology topology = 2;
   // expected_revision is the source revision the client last saw; required.
   string expected_revision = 3;
@@ -474,15 +471,8 @@ message UpdateMetadataResponse {
   string revision = 1;
 }
 
-// ListNodeTypesRequest optionally scopes the listing to one scenario:
-// scenario_id, when set, resolves each type the same local-first way that
-// scenario's own topology load/save already does (its own src/nodes/ before
-// the shared library), so the list agrees with what that scenario's placed
-// instances actually inherit from. Empty means no scenario context (e.g.
-// the My Nodes library editor, which manages the shared library directly).
-message ListNodeTypesRequest {
-  string scenario_id = 1;
-}
+// ListNodeTypesRequest has no fields: the listing is always the full catalog.
+message ListNodeTypesRequest {}
 
 // WatchScenarioRequest names the scenario whose sources to watch.
 message WatchScenarioRequest {
@@ -507,11 +497,8 @@ enum ScenarioSourcePart {
   SCENARIO_SOURCE_PART_DESCRIPTOR = 1;
   // The scenario's files, under src/files/.
   SCENARIO_SOURCE_PART_FILES = 2;
-  // The scenario's own node types under src/nodes/, or a shared node type
-  // its nodes use.
-  SCENARIO_SOURCE_PART_NODE_TYPES = 3;
   // Anything else under src/, or the scenario's identity.
-  SCENARIO_SOURCE_PART_OTHER = 4;
+  SCENARIO_SOURCE_PART_OTHER = 3;
 }
 
 // ListNodeTypesResponse carries every node type in the shared library.

@@ -94,9 +94,8 @@ type fakeManagement struct {
 	gotUpdateDesc, gotUpdateIcon string
 	updateMetadataErr            error
 
-	nodeTypes            []schema.NodeType
-	listTypesErr         error
-	gotListTypesScenario string
+	nodeTypes    []schema.NodeType
+	listTypesErr error
 
 	// watchScenarioFn scripts WatchScenario; nil ends the stream at once.
 	watchScenarioFn func(ctx context.Context, scenarioID string, emit func(sources.Change) error) error
@@ -275,8 +274,7 @@ func (f *fakeManagement) UpdateMetadata(_ context.Context, id, expected, descrip
 	return f.mutated(expected, f.updateMetadataErr)
 }
 
-func (f *fakeManagement) ListNodeTypes(_ context.Context, scenarioID string) ([]schema.NodeType, error) {
-	f.gotListTypesScenario = scenarioID
+func (f *fakeManagement) ListNodeTypes(_ context.Context) ([]schema.NodeType, error) {
 	if f.listTypesErr != nil {
 		return nil, f.listTypesErr
 	}
@@ -889,12 +887,9 @@ func TestListNodeTypes(t *testing.T) {
 		},
 	}
 	client := newMgmtClient(t, mgmt)
-	resp, err := client.ListNodeTypes(context.Background(), connect.NewRequest(&heraclesv1.ListNodeTypesRequest{ScenarioId: "demo"}))
+	resp, err := client.ListNodeTypes(context.Background(), connect.NewRequest(&heraclesv1.ListNodeTypesRequest{}))
 	if err != nil {
 		t.Fatalf("ListNodeTypes: %v", err)
-	}
-	if mgmt.gotListTypesScenario != "demo" {
-		t.Fatalf("scenario_id = %q, want it passed through to Management.ListNodeTypes", mgmt.gotListTypesScenario)
 	}
 	types := resp.Msg.GetTypes()
 	if len(types) != 2 {
@@ -930,7 +925,7 @@ func TestWatchScenarioStreamsChanges(t *testing.T) {
 		for _, c := range []sources.Change{
 			{Revision: "r1"},
 			{Revision: "r2", Parts: sources.PartOther | sources.PartDescriptor},
-			{Revision: "r3", Parts: sources.PartFiles | sources.PartNodeTypes},
+			{Revision: "r3", Parts: sources.PartFiles},
 		} {
 			if err := emit(c); err != nil {
 				return err
@@ -952,7 +947,7 @@ func TestWatchScenarioStreamsChanges(t *testing.T) {
 	want := []string{
 		"r1 []",
 		"r2 [SCENARIO_SOURCE_PART_DESCRIPTOR SCENARIO_SOURCE_PART_OTHER]",
-		"r3 [SCENARIO_SOURCE_PART_FILES SCENARIO_SOURCE_PART_NODE_TYPES]",
+		"r3 [SCENARIO_SOURCE_PART_FILES]",
 	}
 	if gotScenario != "demo" || !slices.Equal(got, want) {
 		t.Fatalf("scenario %q, events %q; want demo and %q", gotScenario, got, want)

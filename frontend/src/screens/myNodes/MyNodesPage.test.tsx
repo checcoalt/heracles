@@ -48,11 +48,11 @@ describe('MyNodesPage', { timeout: 20_000 }, () => {
     expect(screen.getByRole('tab', { name: 'Guest' })).toBeTruthy();
   });
 
-  it('deletes a type after saying what it does to the scenarios that place it', async () => {
+  it('deletes a type after saying what it does to the nodes placed from it', async () => {
     const { store } = renderMyNodes('/my-nodes');
     await rowAction('VyOS router', 'Delete');
     const dialog = screen.getByRole('dialog', { name: 'Delete VyOS router?' });
-    expect(within(dialog).getByText(/will not open until its nodes get another type/)).toBeTruthy();
+    expect(within(dialog).getByText(/Nodes already placed keep working/)).toBeTruthy();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete type' }));
     await screen.findAllByText('Deleted VyOS router.');
     expect(store.snapshot().types.some((t) => t.id === 'vyos')).toBe(false);

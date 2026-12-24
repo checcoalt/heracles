@@ -58,9 +58,6 @@ func TestMalformedScenarioIDIsInvalidArgument(t *testing.T) {
 		if _, err := mgmt.GetTopology(ctx, connect.NewRequest(&heraclesv1.GetTopologyRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("GetTopology(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
 		}
-		if _, err := mgmt.ListNodeTypes(ctx, connect.NewRequest(&heraclesv1.ListNodeTypesRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
-			t.Errorf("ListNodeTypes(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
-		}
 		if _, err := ctrl.Status(ctx, connect.NewRequest(&heraclesv1.StatusRequest{ScenarioId: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("Status(%q) = %v, want InvalidArgument", bad, connect.CodeOf(err))
 		}

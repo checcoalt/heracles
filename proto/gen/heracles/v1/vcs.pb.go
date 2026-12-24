@@ -1350,15 +1350,13 @@ func (x *LinkScenarioRequest) GetScenarioPath() string {
 	return ""
 }
 
-// LinkScenarioResponse is the revision the link produced (materialization
-// included), the binding, and the type ids copied into src/nodes/.
+// LinkScenarioResponse is the revision the link was made at and the binding.
 type LinkScenarioResponse struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Revision          string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	Binding           *Binding               `protobuf:"bytes,2,opt,name=binding,proto3" json:"binding,omitempty"`
-	MaterializedTypes []string               `protobuf:"bytes,3,rep,name=materialized_types,json=materializedTypes,proto3" json:"materialized_types,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Binding       *Binding               `protobuf:"bytes,2,opt,name=binding,proto3" json:"binding,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LinkScenarioResponse) Reset() {
@@ -1401,13 +1399,6 @@ func (x *LinkScenarioResponse) GetRevision() string {
 func (x *LinkScenarioResponse) GetBinding() *Binding {
 	if x != nil {
 		return x.Binding
-	}
-	return nil
-}
-
-func (x *LinkScenarioResponse) GetMaterializedTypes() []string {
-	if x != nil {
-		return x.MaterializedTypes
 	}
 	return nil
 }
@@ -2794,8 +2785,8 @@ type Preparation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// preparation_id is the opaque id Commit must present.
 	PreparationId string `protobuf:"bytes,1,opt,name=preparation_id,json=preparationId,proto3" json:"preparation_id,omitempty"`
-	// revision is the source revision after materialization; the commit
-	// requires it to still be current, and the client adopts it.
+	// revision is the source revision the preparation holds; the commit
+	// requires it to still be current.
 	Revision string   `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	Binding  *Binding `protobuf:"bytes,3,opt,name=binding,proto3" json:"binding,omitempty"`
 	// branch is the selected branch the commit goes to; parent_commit its
@@ -2807,13 +2798,10 @@ type Preparation struct {
 	Patch string `protobuf:"bytes,7,opt,name=patch,proto3" json:"patch,omitempty"`
 	// patch_truncated reports that vcs.diff_max_bytes cut the patch short;
 	// changes is always complete.
-	PatchTruncated bool `protobuf:"varint,8,opt,name=patch_truncated,json=patchTruncated,proto3" json:"patch_truncated,omitempty"`
-	// materialized_types are the type ids copied into src/nodes/ by this
-	// preparation.
-	MaterializedTypes []string               `protobuf:"bytes,9,rep,name=materialized_types,json=materializedTypes,proto3" json:"materialized_types,omitempty"`
-	ExpiresAt         *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	PatchTruncated bool                   `protobuf:"varint,8,opt,name=patch_truncated,json=patchTruncated,proto3" json:"patch_truncated,omitempty"`
+	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Preparation) Reset() {
@@ -2900,13 +2888,6 @@ func (x *Preparation) GetPatchTruncated() bool {
 		return x.PatchTruncated
 	}
 	return false
-}
-
-func (x *Preparation) GetMaterializedTypes() []string {
-	if x != nil {
-		return x.MaterializedTypes
-	}
-	return nil
 }
 
 func (x *Preparation) GetExpiresAt() *timestamppb.Timestamp {
@@ -5321,11 +5302,10 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12'\n" +
 	"\x0frepository_path\x18\x03 \x01(\tR\x0erepositoryPath\x12\x16\n" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12#\n" +
-	"\rscenario_path\x18\x05 \x01(\tR\fscenarioPath\"\x91\x01\n" +
+	"\rscenario_path\x18\x05 \x01(\tR\fscenarioPath\"b\n" +
 	"\x14LinkScenarioResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12.\n" +
-	"\abinding\x18\x02 \x01(\v2\x14.heracles.v1.BindingR\abinding\x12-\n" +
-	"\x12materialized_types\x18\x03 \x03(\tR\x11materializedTypes\"\xe7\x01\n" +
+	"\abinding\x18\x02 \x01(\v2\x14.heracles.v1.BindingR\abinding\"\xe7\x01\n" +
 	"\aBinding\x12#\n" +
 	"\rscenario_path\x18\x01 \x01(\tR\fscenarioPath\x12\x1f\n" +
 	"\vbase_branch\x18\x02 \x01(\tR\n" +
@@ -5438,7 +5418,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"scenarioId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12)\n" +
 	"\x10expected_binding\x18\x03 \x01(\tR\x0fexpectedBinding\x12'\n" +
-	"\x0finclude_secrets\x18\x04 \x01(\bR\x0eincludeSecrets\"\x95\x03\n" +
+	"\x0finclude_secrets\x18\x04 \x01(\bR\x0eincludeSecrets\"\xe6\x02\n" +
 	"\vPreparation\x12%\n" +
 	"\x0epreparation_id\x18\x01 \x01(\tR\rpreparationId\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12.\n" +
@@ -5447,11 +5427,9 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\rparent_commit\x18\x05 \x01(\tR\fparentCommit\x12-\n" +
 	"\achanges\x18\x06 \x03(\v2\x13.heracles.v1.ChangeR\achanges\x12\x14\n" +
 	"\x05patch\x18\a \x01(\tR\x05patch\x12'\n" +
-	"\x0fpatch_truncated\x18\b \x01(\bR\x0epatchTruncated\x12-\n" +
-	"\x12materialized_types\x18\t \x03(\tR\x11materializedTypes\x129\n" +
+	"\x0fpatch_truncated\x18\b \x01(\bR\x0epatchTruncated\x129\n" +
 	"\n" +
-	"expires_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xb5\x01\n" +
+	"expires_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xb5\x01\n" +
 	"\rCommitRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12%\n" +

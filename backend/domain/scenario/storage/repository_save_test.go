@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
 
@@ -61,7 +60,7 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 	}
 
 	layout := map[string]schema.NodeLayout{"plc1": {X: 10, Y: 20}, "tank": {X: 30, Y: 40}}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Signals: signals, Nodes: nodes, Links: links, Layout: layout})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Signals: signals, Nodes: nodes, Links: links, Layout: layout}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -114,7 +113,7 @@ func TestSaveTopologyRoundTripsAnnotations(t *testing.T) {
 		{ID: "a6", Kind: schema.AnnotationKindImage, X: 70, Y: 80, W: 120, H: 90, Path: "files/photo.png", AspectRatio: 1.333},
 		{ID: "a7", Kind: schema.AnnotationKindShape, X: 90, Y: 100, W: 60, H: 40, Color: "orange", Geometry: schema.ShapeGeometryTriangle, Filled: true, Dashed: true, Label: "PLC cell"},
 	}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Annotations: annotations})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Annotations: annotations}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -176,7 +175,7 @@ func TestSaveTopologyRoundTripsEveryNodeField(t *testing.T) {
 			},
 		},
 	}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Nodes: nodes})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -260,7 +259,7 @@ func TestSaveTopologyRoundTripsVMBuildAndProtocols(t *testing.T) {
 			B: schema.Endpoint{Node: "proxy", Iface: "eth0"},
 		},
 	}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Nodes: nodes, Links: links})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Links: links}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -311,7 +310,7 @@ func TestSaveTopologyRoundTripsLayoutInterfaces(t *testing.T) {
 			},
 		},
 	}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Nodes: nodes, Layout: layout})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Layout: layout}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -335,7 +334,7 @@ func TestSaveTopologyPrunesOrphanedLayout(t *testing.T) {
 
 	nodes := []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}
 	layout := map[string]schema.NodeLayout{"n1": {X: 1, Y: 2}, "ghost": {X: 3, Y: 4}}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Nodes: nodes, Layout: layout})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Layout: layout}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -348,7 +347,7 @@ func TestSaveTopologyPrunesOrphanedLayout(t *testing.T) {
 	}
 
 	// A layout naming only nodes absent from the topology prunes to nothing.
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Nodes: nodes, Layout: map[string]schema.NodeLayout{"ghost": {X: 9, Y: 9}}})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Layout: map[string]schema.NodeLayout{"ghost": {X: 9, Y: 9}}}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 	sc, err = r.Load(t.Context(), "demo")
@@ -368,7 +367,7 @@ func TestSaveTopologyPreservesID(t *testing.T) {
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 
 	newSignals := []schema.Signal{{ID: "level"}}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Signals: newSignals, Nodes: []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Signals: newSignals, Nodes: []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 
@@ -398,7 +397,7 @@ func TestSaveTopologyRejectsInvalid(t *testing.T) {
 
 	// Two links joining a node to itself is invalid.
 	invalid := []schema.Link{{A: schema.Endpoint{Node: "solo", Iface: "eth0"}, B: schema.Endpoint{Node: "solo", Iface: "eth1"}}}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Links: invalid})); err == nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Links: invalid}); err == nil {
 		t.Fatal("SaveTopology with a self-joining link should be rejected")
 	}
 
@@ -416,7 +415,7 @@ func TestSaveTopologyRejectsInvalid(t *testing.T) {
 // existing descriptor, it does not author a new one.
 func TestSaveTopologyMissingScenario(t *testing.T) {
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
-	if err := r.SaveTopology(t.Context(), "absent", scenariotest.Typed(schema.Topology{})); err == nil {
+	if err := r.SaveTopology(t.Context(), "absent", schema.Topology{}); err == nil {
 		t.Fatal("SaveTopology on a missing scenario should error")
 	}
 }
@@ -473,16 +472,14 @@ func TestSaveMetadataMissingScenario(t *testing.T) {
 	}
 }
 
-// TestSaveMetadataResolvesLibraryTypes checks SaveMetadata resolves library
-// types before validating, so a scenario with a typed node saves.
-func TestSaveMetadataResolvesLibraryTypes(t *testing.T) {
+// TestSaveMetadataKeepsTheNodes checks SaveMetadata leaves the nodes as they
+// are, whether or not their type is in the library.
+func TestSaveMetadataKeepsTheNodes(t *testing.T) {
 	root := t.TempDir()
-	shared := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box}\n")
-	r := NewRepository(root, shared, t.TempDir())
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
+	r := NewRepository(root, t.TempDir(), t.TempDir())
 
 	if err := r.SaveMetadata(t.Context(), "demo", "a two-PLC plant", "flask-conical"); err != nil {
 		t.Fatalf("SaveMetadata: %v", err)
@@ -495,8 +492,8 @@ func TestSaveMetadataResolvesLibraryTypes(t *testing.T) {
 	if sc.Description != "a two-PLC plant" {
 		t.Fatalf("Description = %q, want %q", sc.Description, "a two-PLC plant")
 	}
-	if sc.Nodes[0].Image == nil || sc.Nodes[0].Image.Ref != "shared:latest" {
-		t.Fatalf("node's library type did not survive: %+v", sc.Nodes[0])
+	if sc.Nodes[0].Image == nil || sc.Nodes[0].Image.Ref != "box:1" || sc.Nodes[0].Type != "box" {
+		t.Fatalf("node did not survive: %+v", sc.Nodes[0])
 	}
 }
 
@@ -513,7 +510,7 @@ func TestSaveTopologyWritesBuses(t *testing.T) {
 		{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"a", "b"}, CAN: &schema.CANBus{Bitrate: 250000}},
 		{Name: "canbus-02", Kind: schema.BusKindCAN, Members: []string{"a", "b"}},
 	}
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Nodes: nodes, Buses: buses})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Buses: buses}); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 	sc, err := r.Load(t.Context(), "demo")
@@ -524,7 +521,7 @@ func TestSaveTopologyWritesBuses(t *testing.T) {
 		t.Fatalf("Buses = %+v, want both authored buses back", sc.Buses)
 	}
 
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(schema.Topology{Nodes: nodes, Buses: buses[:1]})); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Nodes: nodes, Buses: buses[:1]}); err != nil {
 		t.Fatalf("SaveTopology without canbus-02: %v", err)
 	}
 	if sc, err = r.Load(t.Context(), "demo"); err != nil {

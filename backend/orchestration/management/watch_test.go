@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
@@ -19,7 +18,7 @@ import (
 // copies it, and a topology repeating an id is refused naming it.
 func TestNodeIDsThroughTheLibrary(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a}\n")
+	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, image: img}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -29,7 +28,7 @@ func TestNodeIDsThroughTheLibrary(t *testing.T) {
 	}
 	topology.Nodes[0].Name = "renamed"
 	topology.Nodes = append(topology.Nodes, schema.Node{ID: "k7", Name: "fresh", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(topology)); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, topology); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
@@ -49,7 +48,7 @@ func TestNodeIDsThroughTheLibrary(t *testing.T) {
 	}
 
 	topology.Nodes[1].ID = "a"
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(topology)); err == nil || !strings.Contains(err.Error(), `duplicate node id "a"`) {
+	if _, err := o.PutTopology(ctx, "demo", rev, topology); err == nil || !strings.Contains(err.Error(), `duplicate node id "a"`) {
 		t.Fatalf("PutTopology with a repeated id = %v, want it refused naming the id", err)
 	}
 }

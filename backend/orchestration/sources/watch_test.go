@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"heracles/backend/domain/scenario/storage"
 )
 
 // watch starts watching demo and closes the watcher when the test ends.
@@ -73,7 +70,7 @@ func TestWatchReportsEachWrite(t *testing.T) {
 	if got := next(t, w); got != (Change{Revision: rev, Parts: PartFiles}) {
 		t.Fatalf("after a file write = %+v, want %s with PartFiles", got, rev)
 	}
-	rev = f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, type: box}\n")
+	rev = f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, type: box, image: box:1}\n")
 	if got := next(t, w); got != (Change{Revision: rev, Parts: PartDescriptor}) {
 		t.Fatalf("after a descriptor write = %+v, want %s with PartDescriptor", got, rev)
 	}
@@ -87,7 +84,7 @@ func TestWatchCoalesces(t *testing.T) {
 	w, _ := f.watch(t)
 	f.mutate(t, "files/run.py", "print('v2')\n")
 	f.mutate(t, "notes.md", "notes\n")
-	rev := f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, type: box}\n")
+	rev := f.mutate(t, "scenario.yaml", "id: demo\ndescription: d\nnodes:\n  - {name: a, type: box, image: box:1}\n")
 	if got := next(t, w); got != (Change{Revision: rev, Parts: PartFiles | PartOther | PartDescriptor}) {
 		t.Fatalf("Next = %+v, want %s with files, other and descriptor", got, rev)
 	}
@@ -123,7 +120,7 @@ func TestWatchReportsAWriteOutsideItsScope(t *testing.T) {
 	w, _ := f.watch(t)
 	_, err := f.coord.Mutate(t.Context(), "demo", f.read(t), Paths("files/run.py"), func() error {
 		write(t, f.path("files/run.py"), "print('v2')\n")
-		write(t, f.path("scenario.yaml"), "id: demo\ndescription: outside\nnodes:\n  - {name: a, type: box}\n")
+		write(t, f.path("scenario.yaml"), "id: demo\ndescription: outside\nnodes:\n  - {name: a, type: box, image: box:1}\n")
 		return nil
 	})
 	if !errors.Is(err, ErrExternalChange) {
@@ -131,59 +128,6 @@ func TestWatchReportsAWriteOutsideItsScope(t *testing.T) {
 	}
 	if got := next(t, w); got != (Change{Revision: f.read(t), Parts: PartFiles | PartDescriptor}) {
 		t.Fatalf("Next = %+v, want the current revision with files and descriptor", got)
-	}
-}
-
-// TestWatchReportsSharedTypeChanges checks a library write that changes a
-// type the scenario uses is reported as PartNodeTypes, and one that changes
-// an unused type is not.
-func TestWatchReportsSharedTypeChanges(t *testing.T) {
-	f := newFixture(t)
-	w, _ := f.watch(t)
-	library := func(name, body string) {
-		t.Helper()
-		if err := f.coord.UpdateCatalog(t.Context(), func() error {
-			return os.WriteFile(filepath.Join(f.shared, name), []byte(body), 0o600)
-		}); err != nil {
-			t.Fatalf("UpdateCatalog: %v", err)
-		}
-	}
-	library("crate.yaml", "runtime: image\nimage: {ref: crate:v2}\n")
-	quiet(t, w)
-	library("box.yaml", "runtime: image\nimage: {ref: shared:v2}\n")
-	if got := next(t, w); got != (Change{Revision: f.read(t), Parts: PartNodeTypes}) {
-		t.Fatalf("Next = %+v, want the new revision with PartNodeTypes", got)
-	}
-}
-
-// TestWatchKeepsAWriteThatRacesALibraryWrite checks a file written while Next
-// waits to re-read the revision, after a library write, is reported as
-// PartFiles and not as a node-type change alone.
-func TestWatchKeepsAWriteThatRacesALibraryWrite(t *testing.T) {
-	f := newFixture(t)
-	w, _ := f.watch(t)
-	if err := f.coord.UpdateCatalog(t.Context(), func() error { return nil }); err != nil {
-		t.Fatalf("UpdateCatalog: %v", err)
-	}
-	got := make(chan Change, 1)
-	rev, err := f.coord.Mutate(t.Context(), "demo", f.read(t), Paths("files/run.py"), func() error {
-		go func() {
-			change, _ := w.Next(t.Context())
-			got <- change
-		}()
-		// Next has taken the library write and now waits for this one's lock
-		for taken := false; !taken; time.Sleep(time.Millisecond) {
-			f.coord.mu.Lock()
-			taken = !w.recheck
-			f.coord.mu.Unlock()
-		}
-		return os.WriteFile(f.path("files/run.py"), []byte("print('v2')\n"), 0o600)
-	})
-	if err != nil {
-		t.Fatalf("Mutate: %v", err)
-	}
-	if change := <-got; change.Revision != rev || change.Parts&PartFiles == 0 {
-		t.Fatalf("Next = %+v, want %s with PartFiles", change, rev)
 	}
 }
 
@@ -305,15 +249,13 @@ func TestWatchNeverBlocksWriters(t *testing.T) {
 // TestPartOf checks each Changes entry maps to its area.
 func TestPartOf(t *testing.T) {
 	cases := map[string]Part{
-		"scenario.yaml":                        PartDescriptor,
-		"files":                                PartFiles,
-		"files/plc/pid.py":                     PartFiles,
-		"nodes":                                PartNodeTypes,
-		"nodes/box.yaml":                       PartNodeTypes,
-		storage.DependencyChangePrefix + "box": PartNodeTypes,
-		"":                                     PartOther,
-		"README.md":                            PartOther,
-		"filesystem.txt":                       PartOther,
+		"scenario.yaml":    PartDescriptor,
+		"files":            PartFiles,
+		"files/plc/pid.py": PartFiles,
+		"nodes/box.yaml":   PartOther,
+		"":                 PartOther,
+		"README.md":        PartOther,
+		"filesystem.txt":   PartOther,
 	}
 	for change, want := range cases {
 		if got := partOf(change); got != want {

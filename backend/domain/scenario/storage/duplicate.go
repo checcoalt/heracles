@@ -13,9 +13,7 @@ import (
 // Duplicate makes the new scenario id, named name, from snapshot s of
 // another scenario's source, atomically through a staging directory. The
 // copy holds what an export without secrets publishes (the descriptor
-// sealed, no stored value), except the shared node types the
-// snapshot inlined, which it goes on referencing. It gets a fresh instance
-// identity and nothing of the source's local metadata: no secrets, no
+// sealed, no stored value). It gets a fresh instance identity and nothing of the source's local metadata: no secrets, no
 // repository link, no history. It returns ErrExists when id is taken; the
 // caller removes the snapshot.
 func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string) error {
@@ -47,7 +45,7 @@ func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string
 		return err
 	}
 	d.Rename(id, name)
-	if _, err := d.Resolve(r.typeLoader(tmp)); err != nil {
+	if _, err := d.Scenario(); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
 	out, err := d.Marshal()
@@ -65,7 +63,7 @@ func (r *Repository) Duplicate(ctx context.Context, s *Snapshot, id, name string
 }
 
 // copyTo reproduces the snapshot's source tree under dst, which must not
-// exist, leaving out what the snapshot inlined. A file in published is
+// exist. A file in published is
 // written with those bytes instead of its own. Every file must still have
 // the fingerprint the snapshot verified (ErrSourceUnstable), and a symlink
 // must resolve inside src/, as an export requires.
@@ -82,10 +80,6 @@ func (s *Snapshot) copyTo(dst string, published map[string][]byte) error {
 		key := filepath.ToSlash(rel)
 		target := filepath.Join(dst, rel)
 		switch {
-		case s.inlined[key] && d.IsDir():
-			return fs.SkipDir
-		case s.inlined[key]:
-			return nil
 		case d.IsDir():
 			return os.Mkdir(target, dirPerm)
 		case d.Type()&fs.ModeSymlink != 0:

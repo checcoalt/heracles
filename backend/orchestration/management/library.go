@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sync"
 
 	"heracles/backend/config"
 	"heracles/backend/domain/nodesignals"
@@ -119,7 +120,7 @@ type Management interface {
 	PurgeFromTrash(ctx context.Context, name string) error
 	UpdateMetadata(ctx context.Context, scenarioID, expectedRevision, description, icon string) (string, error)
 	WatchScenario(ctx context.Context, scenarioID string, emit func(sources.Change) error) error
-	ListNodeTypes(ctx context.Context, scenarioID string) ([]schema.NodeType, error)
+	ListNodeTypes(ctx context.Context) ([]schema.NodeType, error)
 	CreateNodeType(ctx context.Context, id string, node schema.Node) error
 	UpdateNodeType(ctx context.Context, id, expectedRevision string, node schema.Node) (string, error)
 	RenderNodeType(ctx context.Context, id string, node schema.Node) (string, error)
@@ -154,6 +155,8 @@ type Library struct {
 	disk     DiskProbe
 	kvm      KVMProbe
 	uploads  *uploads
+	// types serializes the writes to the custom node types.
+	types sync.Mutex
 	// tutorials locates the templates a scenario can be created from.
 	tutorials *tutorial.Catalog
 }

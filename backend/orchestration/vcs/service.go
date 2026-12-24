@@ -17,7 +17,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -130,8 +129,6 @@ type LinkRequest struct {
 type LinkResult struct {
 	Revision string
 	Binding  Binding
-	// Materialized are the type ids copied into src/nodes/ by the link.
-	Materialized []string
 }
 
 // Status is a scenario's version-control state at one revision.
@@ -190,20 +187,19 @@ type BranchResult struct {
 type Preparation struct {
 	ID         string
 	ScenarioID string
-	// Revision is the source revision after materialization; the commit
-	// requires it to still be current.
+	// Revision is the source revision it holds; the commit requires it to
+	// still be current.
 	Revision string
 	Binding  Binding
 	// Branch is the work branch the commit goes to; ParentCommit its head.
 	Branch       string
 	ParentCommit string
 	// Tree is the root tree the commit records.
-	Tree         string
-	Changes      []Change
-	Patch        string
-	Truncated    bool
-	Materialized []string
-	ExpiresAt    time.Time
+	Tree      string
+	Changes   []Change
+	Patch     string
+	Truncated bool
+	ExpiresAt time.Time
 }
 
 // CommitResult is what Commit produced.
@@ -542,22 +538,6 @@ func randomID() (string, error) {
 // withTimeout bounds ctx by the configured operation timeout.
 func (s *Service) withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, s.cfg.VCS.OperationTimeout)
-}
-
-// checkPendingTypes refuses, before anything is written, a materialization
-// whose types are no longer all among those the mutation's scope names,
-// which were read before the lock.
-func (s *Service) checkPendingTypes(ctx context.Context, id string, scoped []string) error {
-	now, err := s.repo().PendingTypeIDs(ctx, id)
-	if err != nil {
-		return err
-	}
-	for _, typeID := range now {
-		if !slices.Contains(scoped, typeID) {
-			return fmt.Errorf("scenario %q: %w: node type %q became shared while the operation started", id, sources.ErrExternalChange, typeID)
-		}
-	}
-	return nil
 }
 
 // gitignoreLevels groups the .gitignore files of entries by directory

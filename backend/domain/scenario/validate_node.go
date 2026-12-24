@@ -185,13 +185,12 @@ func (rn rawNode) validate() (schema.Node, error) {
 	if err != nil {
 		return schema.Node{}, err
 	}
-	node := schema.Node{ID: rn.ID, Name: rn.Name, Type: rn.Type, Runtime: runtime, Env: rn.Env, Category: rn.Category}
+	node := schema.Node{ID: rn.ID, Name: rn.Name, Type: rn.Type, Runtime: runtime, Env: rn.Env, Category: rn.Category, UI: uiFromRaw(rn.UI), URL: rn.URL}
 	for _, step := range []func(*schema.Node) error{
 		rn.validateHostAccess,
 		rn.validateCommand,
 		rn.validateRuntimeBlocks,
 		rn.validateProtocols,
-		rn.validatePresentation,
 		rn.validateInterfaces,
 		rn.validatePosture,
 	} {
@@ -205,18 +204,14 @@ func (rn rawNode) validate() (schema.Node, error) {
 	return node, nil
 }
 
-// validateIdentity checks the node's name (it names containers and host paths),
-// that any type reference was resolved, and returns its runtime, image by
-// default.
+// validateIdentity checks the node's name (it names containers and host paths)
+// and returns its runtime, image by default.
 func (rn rawNode) validateIdentity() (schema.Runtime, error) {
 	if rn.Name == "" {
 		return "", errors.New("name is required")
 	}
 	if !nodeNamePattern.MatchString(rn.Name) {
 		return "", fmt.Errorf("node name %q must start with a letter or digit and hold only letters, digits, '_', '.' and '-'", rn.Name)
-	}
-	if rn.Type != "" && !rn.resolved {
-		return "", fmt.Errorf("node %q references type %q but was not resolved", rn.Name, rn.Type)
 	}
 	runtime := schema.Runtime(rn.Runtime)
 	if rn.Runtime == "" {
@@ -232,13 +227,13 @@ func (rn rawNode) validateIdentity() (schema.Runtime, error) {
 // files and published ports, none of which a hardware envelope or a bus
 // can use.
 func (rn rawNode) validateHostAccess(node *schema.Node) error {
-	binds, ports := items(rn.Binds), items(rn.PublishedPorts)
+	binds, ports := rn.Binds, rn.PublishedPorts
 	for _, b := range binds {
 		if err := validateBind(b); err != nil {
 			return err
 		}
 	}
-	seeds, err := validateSeedFiles(node.Runtime, items(rn.SeedFiles))
+	seeds, err := validateSeedFiles(node.Runtime, rn.SeedFiles)
 	if err != nil {
 		return err
 	}
@@ -273,7 +268,7 @@ func (rn rawNode) validateCommand(node *schema.Node) error {
 		return err
 	}
 	node.Image = src
-	cmd := items(rn.Cmd)
+	cmd := rn.Cmd
 	switch node.Runtime {
 	case schema.RuntimeImage, schema.RuntimeNetwork:
 		node.Cmd = cmd
@@ -383,11 +378,10 @@ func validated[T any](name string, validate func() (T, error)) (*T, error) {
 // the runner's stacks binds any, and an openplc node only signals of its io
 // map.
 func (rn rawNode) validateProtocols(node *schema.Node) error {
-	bindings := items(rn.Protocols)
-	if !node.Runtime.RunsProtocols() && len(bindings) > 0 {
+	if !node.Runtime.RunsProtocols() && len(rn.Protocols) > 0 {
 		return fmt.Errorf("runtime %q must not set protocols", node.Runtime)
 	}
-	for i, rb := range bindings {
+	for i, rb := range rn.Protocols {
 		b, err := rb.validate()
 		if err != nil {
 			return fmt.Errorf("protocol binding %d: %w", i, err)
@@ -433,15 +427,12 @@ func validateModbusIdentity(bindings []schema.ProtocolBinding) error {
 	return nil
 }
 
-// validatePresentation copies the editor-only metadata: UI and URL.
-func (rn rawNode) validatePresentation(node *schema.Node) error {
-	if rn.UI != nil {
-		node.UI = &schema.NodeUI{Icon: rn.UI.Icon, Label: rn.UI.Label, Description: rn.UI.Description}
+// uiFromRaw copies a node type's display hints; nil stays nil.
+func uiFromRaw(ui *rawUI) *schema.NodeUI {
+	if ui == nil {
+		return nil
 	}
-	if rn.URL != nil {
-		node.URL = *rn.URL
-	}
-	return nil
+	return &schema.NodeUI{Icon: ui.Icon, Label: ui.Label, Description: ui.Description}
 }
 
 // validatePosture checks the node's resources, security, egress, actor flag
@@ -468,7 +459,7 @@ func (rn rawNode) validatePosture(node *schema.Node) error {
 		return errors.New("an actor must not set egress; it is derived from the model proxy")
 	}
 	node.Actor = rn.Actor
-	if node.ModelProviders, err = validateModelProviders(rn.Actor, items(rn.ModelProviders)); err != nil {
+	if node.ModelProviders, err = validateModelProviders(rn.Actor, rn.ModelProviders); err != nil {
 		return err
 	}
 	if node.Egress, err = rn.Egress.validate(); err != nil {

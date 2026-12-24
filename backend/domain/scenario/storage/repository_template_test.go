@@ -6,12 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"heracles/backend/domain/scenario/scenariotest"
 )
 
 // templateDescriptor is a template's scenario.yaml: one plant node with its
-// script in files/ and a node of a type local to the template.
+// script in files/ and an image node.
 const templateDescriptor = `id: tank-template
 name: Tank Template
 description: A draining tank.
@@ -28,18 +26,16 @@ nodes:
       step: 100ms
   - name: probe
     type: probe
+    image: busybox
 `
 
-// writeTemplate writes a template scenario directory, with the fixture node
-// types in its src/nodes/, and returns it.
+// writeTemplate writes a template scenario directory and returns it.
 func writeTemplate(t *testing.T, descriptor string) string {
 	t.Helper()
 	dir := t.TempDir()
-	scenariotest.WriteTypes(t, filepath.Join(dir, "src", "nodes"))
 	for rel, content := range map[string]string{
-		"src/scenario.yaml":    descriptor,
-		"src/files/tank.py":    "def initial():\n    return {'level': 1.0}\n",
-		"src/nodes/probe.yaml": "runtime: image\nimage:\n  ref: busybox\n",
+		"src/scenario.yaml": descriptor,
+		"src/files/tank.py": "def initial():\n    return {'level': 1.0}\n",
 	} {
 		path := filepath.Join(dir, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -91,7 +87,7 @@ func TestCreateFromTemplateRefusals(t *testing.T) {
 	}{
 		{"missing source", t.TempDir(), "from template"},
 		{"symlink", symlinked, "not a regular file or directory"},
-		{"unknown type", writeTemplate(t, strings.Replace(templateDescriptor, "type: probe", "type: absent", 1)), "absent"},
+		{"invalid node", writeTemplate(t, strings.Replace(templateDescriptor, "image: busybox", "runtime: absent", 1)), "absent"},
 		{"malformed descriptor", writeTemplate(t, "nodes: ["), "my-tank"},
 	}
 	for _, tc := range cases {

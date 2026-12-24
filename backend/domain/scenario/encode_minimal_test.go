@@ -48,28 +48,6 @@ func TestNodeToRawWritesOnlyWhatIsSet(t *testing.T) {
 	}
 }
 
-// TestClearedListSurvivesEncoding checks a cleared list is written as an
-// explicit empty list and an unmentioned one is left out.
-func TestClearedListSurvivesEncoding(t *testing.T) {
-	cleared := rawNode{Name: "a", Runtime: "image", PublishedPorts: &[]string{}}
-	out, err := yaml.Marshal(cleared)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if !strings.Contains(string(out), "published_ports: []") {
-		t.Fatalf("a cleared list must be written explicitly:\n%s", out)
-	}
-
-	absent := rawNode{Name: "a", Runtime: "image"}
-	out, err = yaml.Marshal(absent)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if strings.Contains(string(out), "published_ports") {
-		t.Fatalf("a list the node never mentioned must be omitted:\n%s", out)
-	}
-}
-
 // toRawNodes converts validated nodes back to their on-disk shape.
 func toRawNodes(nodes []schema.Node) []rawNode {
 	out := make([]rawNode, len(nodes))

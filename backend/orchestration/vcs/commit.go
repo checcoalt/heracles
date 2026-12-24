@@ -33,15 +33,13 @@ type preparation struct {
 }
 
 // PrepareCommit stages a commit of scenario id's sources on the selected
-// branch: it materializes the shared node types, writes every file's bytes as
-// blobs, builds the tree, and renders the bounded diff against the head. The
+// branch: it writes every file's bytes as blobs, builds the tree, and renders the bounded diff against the head. The
 // returned id is valid for vcs.preparation_ttl. The commit records no clear
 // secret unless includeSecrets asks for the values the scenario stores. It
 // requires expectedRevision and expectedBinding; a running deploy is allowed.
 func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expectedBinding string, includeSecrets bool) (Preparation, error) {
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
-	repo := s.repo()
 	p, err := s.reserveSlot(id)
 	if err != nil {
 		return Preparation{}, err
@@ -53,15 +51,11 @@ func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expec
 			s.release(prepID)
 		}
 	}()
-	pending, err := repo.PendingTypeIDs(ctx, id)
-	if err != nil {
-		return Preparation{}, err
-	}
 	prep := Preparation{ID: prepID, ScenarioID: id}
 	var files []domainvcs.FileSpec
-	rev, err := s.sources.Mutate(ctx, id, expectedRevision, sources.Materialized(pending...), func() error {
+	rev, err := s.sources.ReadAt(ctx, id, expectedRevision, func() error {
 		var err error
-		files, err = s.buildPreparation(ctx, id, expectedBinding, pending, includeSecrets, &prep)
+		files, err = s.buildPreparation(ctx, id, expectedBinding, includeSecrets, &prep)
 		return err
 	})
 	if err != nil {
@@ -81,12 +75,11 @@ func (s *Service) PrepareCommit(ctx context.Context, id, expectedRevision, expec
 	return prep, nil
 }
 
-// buildPreparation materializes the shared node types, writes the working
-// files as blobs, the descriptor as published (sealed, or with its
+// buildPreparation writes the working files as blobs, the descriptor as published (sealed, or with its
 // secrets when includeSecrets), builds the commit tree and its
 // diff into prep, and returns the working files the preparation stands for.
 // The caller holds the scenario lock.
-func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding string, pending []string, includeSecrets bool, prep *Preparation) ([]domainvcs.FileSpec, error) {
+func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding string, includeSecrets bool, prep *Preparation) ([]domainvcs.FileSpec, error) {
 	repo := s.repo()
 	binding, store, err := s.bound(ctx, id)
 	if err != nil {
@@ -94,13 +87,6 @@ func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding stri
 	}
 	defer func() { _ = store.Close() }()
 	if err := checkBinding(binding, expectedBinding); err != nil {
-		return nil, err
-	}
-	if err := s.checkPendingTypes(ctx, id, pending); err != nil {
-		return nil, err
-	}
-	materialized, err := repo.MaterializeTypes(ctx, id)
-	if err != nil {
 		return nil, err
 	}
 	// Read the versioned sources against the selected head.
@@ -145,7 +131,7 @@ func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding stri
 		return nil, err
 	}
 	prep.Binding, prep.Branch, prep.ParentCommit, prep.Tree = binding, branch, parent, tree
-	prep.Changes, prep.Patch, prep.Truncated, prep.Materialized = diff.Changes, diff.Patch, diff.Truncated, materialized
+	prep.Changes, prep.Patch, prep.Truncated = diff.Changes, diff.Patch, diff.Truncated
 	return files, nil
 }
 

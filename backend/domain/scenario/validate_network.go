@@ -18,8 +18,8 @@ import (
 // case-insensitive. schema/render parses the same units for the burst.
 var rateLimitRatePattern = regexp.MustCompile(`(?i)^[0-9]+(\.[0-9]+)?(bit|kbit|mbit|gbit|bps|kbps|mbps|gbps)$`)
 
-// nilIfEmpty collapses a zero-length slice to nil, so an unauthored list
-// stays nil and onlyOverrides never sees it as changed.
+// nilIfEmpty collapses a zero-length slice to nil: an empty list and an
+// absent one are the same.
 func nilIfEmpty[T any](s []T) []T {
 	if len(s) == 0 {
 		return nil

@@ -8,12 +8,14 @@ signals:
 nodes:
     - name: tank
       type: plant
+      runtime: plant
       category: field
       plant:
         script: files/tank.py
         step: 100ms
     - name: plc
       type: plc
+      runtime: controller
       category: control
       controller:
         script: files/plc.py
@@ -31,12 +33,22 @@ nodes:
           address: 10.0.1.10/24
     - name: switch
       type: switch
+      runtime: network
+      image:
+        packages:
+            base: debian:12.15-slim
+            apt:
+                - iproute2
+                - tcpdump
+                - arping
+      network_device: {}
       category: network
       interfaces:
         - name: eth1
         - name: eth2
     - name: hmi
       type: plc
+      runtime: controller
       category: control
       controller:
         script: files/hmi.py

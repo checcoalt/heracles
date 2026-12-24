@@ -3228,11 +3228,8 @@ type Node struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Runtime Runtime                `protobuf:"varint,2,opt,name=runtime,proto3,enum=heracles.v1.Runtime" json:"runtime,omitempty"`
-	// type is the library node type this node was placed from, kept so a
-	// descriptor can be written back as a reference plus this node's own
-	// overrides rather than a flattened copy -- editing the type then reaches
-	// every scenario referencing it on the next load. Empty for a node authored
-	// inline.
+	// type is the library node type this node was placed from as a copy; an
+	// editor takes the icon and label from it. Nothing else depends on it.
 	Type string `protobuf:"bytes,29,opt,name=type,proto3" json:"type,omitempty"`
 	// image is set for RUNTIME_IMAGE (required) and may be set for the
 	// framework runtimes to layer packages on the runner image.
@@ -3251,7 +3248,7 @@ type Node struct {
 	// protocols are the protocol bindings the node exposes or consumes.
 	Protocols []*ProtocolBinding `protobuf:"bytes,9,rep,name=protocols,proto3" json:"protocols,omitempty"`
 	// ui is presentational metadata (icon, display label) for a graphical
-	// editor; unset means none was authored.
+	// editor; set only on a node type's node.
 	Ui *NodeUI `protobuf:"bytes,12,opt,name=ui,proto3" json:"ui,omitempty"`
 	// category is a snapshot of the originating NodeType's library subfolder
 	// (see NodeType.category in management.proto), copied onto the node at

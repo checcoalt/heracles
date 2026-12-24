@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
 
@@ -56,7 +55,7 @@ func TestSaveTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 	topology := secretTopology()
 
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(topology)); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", topology); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 	if !reflect.DeepEqual(topology, secretTopology()) {
@@ -109,12 +108,12 @@ func TestSaveTopologyDropsStaleSecrets(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(secretTopology())); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", secretTopology()); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 	topology := actorTopology()
 	topology.Nodes[0].ModelProviders[1].ExportKey = true
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(topology)); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", topology); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "demo", secretsRel)); !os.IsNotExist(err) {
@@ -130,7 +129,7 @@ func TestSaveTopologyKeepsSecretConfigKeysOut(t *testing.T) {
 	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(mqttLibrary))
 	topology := brokerTopology(map[string]string{"users": "op:cfg-pw", "port": "1883"})
 
-	if err := r.SaveTopology(t.Context(), "demo", scenariotest.Typed(topology)); err != nil {
+	if err := r.SaveTopology(t.Context(), "demo", topology); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
 	descriptor := readDescriptorFile(t, root)
@@ -177,7 +176,7 @@ func TestSaveTopologyChecksBindings(t *testing.T) {
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(mqttLibrary))
 	save := func(config map[string]string) error {
-		return r.SaveTopology(t.Context(), "demo", scenariotest.Typed(brokerTopology(config)))
+		return r.SaveTopology(t.Context(), "demo", brokerTopology(config))
 	}
 	before := readDescriptorFile(t, root)
 	if err := save(map[string]string{"port": "abc"}); err == nil || !strings.Contains(err.Error(), "port") {
@@ -238,13 +237,14 @@ func TestLoadRejectsACorruptSecretStore(t *testing.T) {
 	}
 }
 
-// writeDescriptor writes body as scenario id's src/scenario.yaml under root,
-// every untyped node given the fixture type that src/nodes/ holds.
+// writeDescriptor writes body as scenario id's src/scenario.yaml under root.
 func writeDescriptor(t *testing.T, root, id, body string) {
 	t.Helper()
 	dir := filepath.Join(root, id, "src")
-	scenariotest.WriteTypes(t, filepath.Join(dir, "nodes"))
-	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(scenariotest.TypedYAML(body)), 0o600); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -168,7 +168,7 @@ func (o *Library) ListVMImages(ctx context.Context) (VMImageListing, error) {
 // hides the library.
 func (o *Library) vmImageUsers(ctx context.Context) (map[string][]VMImageUser, error) {
 	users := map[string][]VMImageUser{}
-	types, err := o.repo().ListTypes(ctx, "")
+	types, err := o.repo().ListTypes(ctx)
 	if err != nil {
 		return nil, err
 	}

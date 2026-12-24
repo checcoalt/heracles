@@ -45,22 +45,6 @@ func TestExportMalformedDescriptor(t *testing.T) {
 	}
 }
 
-// TestExportPendingTypesError checks exporting fails when a referenced type
-// is missing from both the scenario and the shared library.
-func TestExportPendingTypesError(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: ghost}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if _, err := exportForTest(r, "demo"); err == nil {
-		t.Fatal("expected an error when a referenced type is missing everywhere")
-	}
-}
-
 // TestImportStatError checks Import surfaces a Stat failure on the
 // destination that is not "not exist" (here: EACCES on the root), distinctly
 // from ErrExists.

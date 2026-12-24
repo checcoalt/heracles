@@ -16,7 +16,6 @@ class ScenarioSourcePart(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SCENARIO_SOURCE_PART_UNSPECIFIED: _ClassVar[ScenarioSourcePart]
     SCENARIO_SOURCE_PART_DESCRIPTOR: _ClassVar[ScenarioSourcePart]
     SCENARIO_SOURCE_PART_FILES: _ClassVar[ScenarioSourcePart]
-    SCENARIO_SOURCE_PART_NODE_TYPES: _ClassVar[ScenarioSourcePart]
     SCENARIO_SOURCE_PART_OTHER: _ClassVar[ScenarioSourcePart]
 
 class VMImageFormat(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
@@ -72,7 +71,6 @@ class SignalDirection(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
 SCENARIO_SOURCE_PART_UNSPECIFIED: ScenarioSourcePart
 SCENARIO_SOURCE_PART_DESCRIPTOR: ScenarioSourcePart
 SCENARIO_SOURCE_PART_FILES: ScenarioSourcePart
-SCENARIO_SOURCE_PART_NODE_TYPES: ScenarioSourcePart
 SCENARIO_SOURCE_PART_OTHER: ScenarioSourcePart
 VM_IMAGE_FORMAT_UNSPECIFIED: VMImageFormat
 VM_IMAGE_FORMAT_UNKNOWN: VMImageFormat
@@ -325,10 +323,8 @@ class UpdateMetadataResponse(_message.Message):
     def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
 class ListNodeTypesRequest(_message.Message):
-    __slots__ = ("scenario_id",)
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class WatchScenarioRequest(_message.Message):
     __slots__ = ("scenario_id",)

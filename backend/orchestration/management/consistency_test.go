@@ -10,10 +10,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
@@ -30,7 +30,7 @@ func TestEveryMutationRequiresRevision(t *testing.T) {
 
 	calls := map[string]func() error{
 		"PutTopology": func() error {
-			_, err := o.PutTopology(ctx, "demo", "", scenariotest.Typed(schema.Topology{}))
+			_, err := o.PutTopology(ctx, "demo", "", schema.Topology{})
 			return err
 		},
 		"UpdateMetadata": func() error {
@@ -111,7 +111,7 @@ func TestDraftNotDeployReadyIsSaved(t *testing.T) {
 		t.Fatalf("GetTopology: %v", err)
 	}
 	nodes[0].Plant.Script = "files/y.py"
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(schema.Topology{Signals: signals, Nodes: nodes, Links: links, Buses: buses, Layout: layout, Annotations: annotations})); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, schema.Topology{Signals: signals, Nodes: nodes, Links: links, Buses: buses, Layout: layout, Annotations: annotations}); err != nil {
 		t.Fatalf("PutTopology of a draft: %v", err)
 	}
 	topology, _, err = o.GetTopology(ctx, "demo")
@@ -137,7 +137,7 @@ func TestPutTopologyPreservesTypeReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTopology: %v", err)
 	}
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(schema.Topology{Signals: signals, Nodes: nodes, Links: links, Buses: buses, Layout: layout, Annotations: annotations})); err != nil {
+	if _, err := o.PutTopology(ctx, "demo", rev, schema.Topology{Signals: signals, Nodes: nodes, Links: links, Buses: buses, Layout: layout, Annotations: annotations}); err != nil {
 		t.Fatalf("PutTopology: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
@@ -290,38 +290,37 @@ func untar(t *testing.T, rc io.ReadCloser) map[string]string {
 	}
 }
 
-// TestTypeUpdateInvalidatesEditorRevision checks a library write to a type a
-// scenario uses goes through the coordinator and makes an editor's older
-// revision stale, so a save computed against the old type is refused rather
-// than turning inherited values into overrides.
-func TestTypeUpdateInvalidatesEditorRevision(t *testing.T) {
+// TestATypeUpdateLeavesPlacedNodesAlone checks changing, then deleting, a type
+// moves neither the revision nor the nodes of a scenario placed from it.
+func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 	scenarios := t.TempDir()
-	custom := t.TempDir()
-	o := newTestMgmt(t, scenarios, t.TempDir(), custom)
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	box := schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "debian:12-slim"}}
-	if err := o.CreateNodeType(ctx, "my_box", box); err != nil {
+	box := func(ref string) schema.Node {
+		return schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: ref}}
+	}
+	if err := o.CreateNodeType(ctx, "my_box", box("debian:12-slim")); err != nil {
 		t.Fatal(err)
 	}
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: my_box}\n")
-	topology, rev, err := o.GetTopology(ctx, "demo")
-	signals, nodes, links, buses, layout, annotations := topology.Signals, topology.Nodes, topology.Links, topology.Buses, topology.Layout, topology.Annotations
+	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: my_box, image: \"debian:12-slim\"}\n")
+	before, rev, err := o.GetTopology(ctx, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	types, err := o.ListNodeTypes(ctx, "")
+	types, err := o.ListNodeTypes(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.UpdateNodeType(ctx, "my_box", types[0].Revision, schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}); err != nil {
+	typeRev, err := o.UpdateNodeType(ctx, "my_box", types[0].Revision, box("alpine:3.20"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.PutTopology(ctx, "demo", rev, scenariotest.Typed(schema.Topology{Signals: signals, Nodes: nodes, Links: links, Buses: buses, Layout: layout, Annotations: annotations})); !errors.Is(err, sources.ErrStaleRevision) {
-		t.Fatalf("save against the old type = %v, want ErrStaleRevision", err)
+	if err := o.DeleteNodeType(ctx, "my_box", typeRev); err != nil {
+		t.Fatal(err)
 	}
-	data, _ := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
-	if strings.Contains(string(data), "debian") {
-		t.Fatalf("an inherited value became an override:\n%s", data)
+	after, now, err := o.GetTopology(ctx, "demo")
+	if err != nil || now != rev || !reflect.DeepEqual(after, before) {
+		t.Fatalf("GetTopology = %+v at %q, %v; want %+v at %q", after, now, err, before, rev)
 	}
 }
 
@@ -344,12 +343,12 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 		"RenderNodeType": func() error { _, err := o.RenderNodeType(ctx, "custom", node); return err },
 		"GetTopology":    func() error { _, _, err := o.GetTopology(ctx, "demo"); return err },
 		"PutTopology": func() error {
-			_, err := o.PutTopology(ctx, "demo", "any", scenariotest.Typed(schema.Topology{}))
+			_, err := o.PutTopology(ctx, "demo", "any", schema.Topology{})
 			return err
 		},
 		"Delete":         func() error { err := o.Delete(ctx, "demo", "any", "", ""); return err },
 		"UpdateMetadata": func() error { _, err := o.UpdateMetadata(ctx, "demo", "any", "d", "i"); return err },
-		"ListNodeTypes":  func() error { _, err := o.ListNodeTypes(ctx, ""); return err },
+		"ListNodeTypes":  func() error { _, err := o.ListNodeTypes(ctx); return err },
 		"CreateNodeType": func() error { return o.CreateNodeType(ctx, "my_box", node) },
 		"UpdateNodeType": func() error { _, err := o.UpdateNodeType(ctx, "my_box", "r1", node); return err },
 		"DeleteNodeType": func() error { return o.DeleteNodeType(ctx, "my_box", "r1") },

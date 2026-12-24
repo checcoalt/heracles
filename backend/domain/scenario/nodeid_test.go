@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
 
@@ -61,20 +60,19 @@ func TestValidNodeID(t *testing.T) {
 }
 
 // TestSetTopologyWritesNodeIDs checks a save writes every node's id, its
-// name when it had none, so a later rename keeps the id; a node from a type
-// keeps its own id, never one from the type.
+// name when it had none, so a later rename keeps the id.
 func TestSetTopologyWritesNodeIDs(t *testing.T) {
 	d := NewDescriptor("s", "S", "", "")
 	d.SetTopology(schema.Topology{Nodes: []schema.Node{
-		{Name: "legacy", Type: scenariotest.TypeID},
-		{ID: "k7", Name: "fresh", Type: scenariotest.TypeID},
-	}}, scenariotest.Loader)
-	sc, err := d.Resolve(scenariotest.Loader)
+		{Name: "legacy", Image: &schema.ImageSource{Ref: "img"}},
+		{ID: "k7", Name: "fresh", Image: &schema.ImageSource{Ref: "img"}},
+	}})
+	sc, err := d.Scenario()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
 	sc.Nodes[0].Name = "renamed"
-	d.SetTopology(sc.Topology(), scenariotest.Loader)
+	d.SetTopology(sc.Topology())
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)
@@ -83,27 +81,11 @@ func TestSetTopologyWritesNodeIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, err = reread.Resolve(scenariotest.Loader)
+	sc, err = reread.Scenario()
 	if err != nil {
 		t.Fatalf("Resolve after rename: %v\n%s", err, out)
 	}
 	if sc.Nodes[0].ID != "legacy" || sc.Nodes[0].Name != "renamed" || sc.Nodes[1].ID != "k7" {
 		t.Fatalf("nodes = %+v, want the rename to keep id legacy and k7 kept", sc.Nodes)
-	}
-}
-
-// TestResolveKeepsTheNodeIDOverItsType checks a type file carrying an id
-// never lends it to the node placed from it.
-func TestResolveKeepsTheNodeIDOverItsType(t *testing.T) {
-	d, err := DecodeDescriptor([]byte("id: s\nnodes: [{name: a, type: box}]\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc, err := d.Resolve(func(string) ([]byte, bool, error) { return []byte("id: leak\nimage: img\n"), true, nil })
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if sc.Nodes[0].ID != "a" {
-		t.Fatalf("id = %q, want a (the name), not the type's", sc.Nodes[0].ID)
 	}
 }

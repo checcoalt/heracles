@@ -9,16 +9,17 @@ import (
 	"testing"
 
 	"heracles/backend/domain/scenario"
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
 
 // writeScenarioDir lays down <root>/<id>/src/scenario.yaml with a minimal valid
-// descriptor, and the fixture node types in its src/nodes/.
+// descriptor.
 func writeScenarioDir(t *testing.T, root, id string) {
 	t.Helper()
 	dir := filepath.Join(root, id, "src")
-	scenariotest.WriteTypes(t, filepath.Join(dir, "nodes"))
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	body := "\nid: " + id + "\nsignals:\n  - id: s\n"
 	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatalf("write descriptor: %v", err)
@@ -156,7 +157,7 @@ func TestListTypes(t *testing.T) {
 		"runtime: vm\nvm: {disk: vyos.qcow2, cpu: 2, memory_mib: 2048, firmware: bios, nic: virtio}\n")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
@@ -182,41 +183,6 @@ func TestListTypes(t *testing.T) {
 	}
 }
 
-// TestListTypesScenarioLocalOverride checks ListTypes with a scenario id
-// reports that scenario's own src/nodes/ copy of a type over the shared one.
-func TestListTypesScenarioLocalOverride(t *testing.T) {
-	typesDir := t.TempDir()
-	writeNodeType(t, typesDir, "linux.yaml", "runtime: image\nimage: debian:12-slim\n")
-
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	localDir := filepath.Join(root, "demo", "src", "nodes")
-	if err := os.MkdirAll(localDir, 0o750); err != nil {
-		t.Fatalf("mkdir local nodes dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(localDir, "linux.yaml"), []byte("runtime: image\nimage: alpine:3.20\n"), 0o600); err != nil {
-		t.Fatalf("write local override: %v", err)
-	}
-
-	r := NewRepository(root, typesDir, t.TempDir())
-
-	shared, err := r.ListTypes(t.Context(), "")
-	if err != nil {
-		t.Fatalf("ListTypes(\"\") = %v", err)
-	}
-	if len(shared) != 1 || shared[0].Node.Image == nil || shared[0].Node.Image.Ref != "debian:12-slim" {
-		t.Fatalf("ListTypes(\"\") = %+v, want the shared library's own debian:12-slim", shared)
-	}
-
-	scoped, err := r.ListTypes(t.Context(), "demo")
-	if err != nil {
-		t.Fatalf("ListTypes(\"demo\") = %v", err)
-	}
-	if len(scoped) != 1 || scoped[0].Node.Image == nil || scoped[0].Node.Image.Ref != "alpine:3.20" {
-		t.Fatalf("ListTypes(\"demo\") = %+v, want demo's own local override (alpine:3.20)", scoped)
-	}
-}
-
 // TestListTypesBusRuntime checks a runtime: bus type (e.g. can-bus.yaml)
 // under a category folder like "field" is decoded and listed with its UI block.
 func TestListTypesBusRuntime(t *testing.T) {
@@ -225,7 +191,7 @@ func TestListTypesBusRuntime(t *testing.T) {
 		"runtime: bus\nui:\n  icon: Activity\n  label: \"CAN Bus (ISO 11898)\"\n  description: \"Shared CAN broadcast medium\"\n")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
@@ -248,7 +214,7 @@ func TestListTypesSortsByIDWithinCategory(t *testing.T) {
 	writeNodeType(t, filepath.Join(typesDir, "attack"), "alpha.yaml", "runtime: image\nimage: debian:12-slim\n")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
@@ -268,7 +234,7 @@ func TestListTypesIgnoresNestedSubfolder(t *testing.T) {
 	}
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
@@ -285,7 +251,7 @@ func TestListTypesMalformedInSubfolder(t *testing.T) {
 	writeNodeType(t, filepath.Join(typesDir, "attack"), "broken.yaml", "runtime: not-a-real-runtime\n")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context(), ""); err == nil {
+	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Error("ListTypes() with a malformed type file in a subfolder should error")
 	}
 }
@@ -298,7 +264,7 @@ func TestListTypesRejectsInvalidIDFromFilename(t *testing.T) {
 	writeNodeType(t, typesDir, "..yaml", "runtime: image\nimage: debian:12-slim\n")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context(), ""); err == nil {
+	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Error("ListTypes() with a \"..yaml\" file should error")
 	}
 }
@@ -311,7 +277,7 @@ func TestListTypesRejectsMalformedYAML(t *testing.T) {
 	writeNodeType(t, typesDir, "broken.yaml", "not: [valid")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context(), ""); err == nil {
+	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Error("ListTypes() with malformed YAML should error")
 	}
 }
@@ -320,7 +286,7 @@ func TestListTypesRejectsMalformedYAML(t *testing.T) {
 // an empty list, not an error (a fresh install may have no shared library yet).
 func TestListTypesMissingDir(t *testing.T) {
 	r := NewRepository(t.TempDir(), filepath.Join(t.TempDir(), "absent"), t.TempDir())
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v, want no error for a missing dir", err)
 	}
@@ -336,7 +302,7 @@ func TestListTypesMalformed(t *testing.T) {
 	writeNodeType(t, typesDir, "broken.yaml", "runtime: not-a-real-runtime\n")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context(), ""); err == nil {
+	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Error("ListTypes() with a malformed type file should error")
 	}
 }
@@ -349,7 +315,7 @@ func TestListTypesIgnoresNonYAML(t *testing.T) {
 	writeNodeType(t, typesDir, "linux.yaml", "runtime: image\nimage: debian:12-slim\n")
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
@@ -380,7 +346,7 @@ func TestCreateType(t *testing.T) {
 		t.Fatalf("stored body = %q, want the input verbatim %q", got, minimalTypeBody)
 	}
 
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
@@ -513,7 +479,7 @@ func TestUpdateTypeRevision(t *testing.T) {
 	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
 		t.Fatalf("CreateType() = %v", err)
 	}
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil || len(types) != 1 || types[0].Revision != typeRevision([]byte(minimalTypeBody)) {
 		t.Fatalf("ListTypes() = %+v (err %v), want my_box with its content revision", types, err)
 	}
@@ -559,7 +525,7 @@ func TestDeleteType(t *testing.T) {
 	if err := r.DeleteType(t.Context(), "my_box", typeRevision([]byte(minimalTypeBody))); err != nil {
 		t.Fatalf("DeleteType() = %v", err)
 	}
-	types, err := r.ListTypes(t.Context(), "")
+	types, err := r.ListTypes(t.Context())
 	if err != nil {
 		t.Fatalf("ListTypes() = %v", err)
 	}
@@ -591,35 +557,6 @@ func TestDeleteTypeNotFound(t *testing.T) {
 	}
 }
 
-// TestCreateTypeResolvesFromScenario checks the authored type is immediately
-// usable: a scenario node referencing it by `type:` resolves against the
-// custom category like any other library type.
-func TestCreateTypeResolvesFromScenario(t *testing.T) {
-	typesDir := t.TempDir()
-	root := t.TempDir()
-	r := NewRepository(root, typesDir, t.TempDir())
-	if err := r.CreateType(t.Context(), "my_box", []byte(minimalTypeBody)); err != nil {
-		t.Fatalf("CreateType() = %v", err)
-	}
-
-	dir := filepath.Join(root, "demo", "src")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	body := "id: demo\nnodes:\n  - name: box1\n    type: my_box\n"
-	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-
-	sc, err := r.Load(t.Context(), "demo")
-	if err != nil {
-		t.Fatalf("Load(demo) = %v", err)
-	}
-	if len(sc.Nodes) != 1 || sc.Nodes[0].Image == nil || sc.Nodes[0].Image.Ref != "debian:12-slim" {
-		t.Fatalf("resolved node = %+v, want image ref debian:12-slim from the type", sc.Nodes[0])
-	}
-}
-
 // TestEncodeTypeRoundTrip checks a node encoded as a type body validates and
 // decodes back to the same node, named after the type id.
 func TestEncodeTypeRoundTrip(t *testing.T) {
@@ -647,7 +584,7 @@ func TestEncodeTypeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decodeTypeBytes: %v", err)
 	}
-	node.Name = "box"
+	node.Name, node.Category = "box", "custom"
 	if !reflect.DeepEqual(nt.Node, node) {
 		t.Fatalf("round trip = %+v, want %+v", nt.Node, node)
 	}
@@ -658,28 +595,6 @@ func TestEncodeTypeRoundTrip(t *testing.T) {
 func TestDecodeTypeBytesRefusesName(t *testing.T) {
 	if _, err := decodeTypeBytes([]byte("name: x\nruntime: image\nimage: debian:12\n"), "box", ""); err == nil {
 		t.Fatal("type with a name accepted")
-	}
-}
-
-// TestPendingTypeIDs checks a shared type a scenario references is pending
-// until materialized into its src/nodes/.
-func TestPendingTypeIDs(t *testing.T) {
-	root, shared := t.TempDir(), t.TempDir()
-	writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	mustMkdir(t, filepath.Join(root, "demo", "src"))
-	writeFile(t, filepath.Join(root, "demo", "src", "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box}\n")
-	r := NewRepository(root, shared, t.TempDir())
-	if got, err := r.PendingTypeIDs(t.Context(), "demo"); err != nil || !reflect.DeepEqual(got, []string{"box"}) {
-		t.Fatalf("PendingTypeIDs = %v, %v, want [box]", got, err)
-	}
-	if _, err := r.MaterializeTypes(t.Context(), "demo"); err != nil {
-		t.Fatalf("MaterializeTypes: %v", err)
-	}
-	if got, err := r.PendingTypeIDs(t.Context(), "demo"); err != nil || len(got) != 0 {
-		t.Fatalf("PendingTypeIDs after materializing = %v, %v, want none", got, err)
-	}
-	if _, err := r.PendingTypeIDs(t.Context(), "ghost"); err == nil {
-		t.Fatal("PendingTypeIDs of a missing scenario succeeded")
 	}
 }
 
@@ -707,5 +622,21 @@ func TestWriteEditingSessionsRefusesBadID(t *testing.T) {
 	r := NewRepository(root, t.TempDir(), t.TempDir())
 	if err := r.WriteEditingSessions(t.Context(), "demo", "inst", []EditingSession{{ID: "bad id!"}}); err == nil {
 		t.Fatal("invalid session id written")
+	}
+}
+
+// mustMkdir creates dir and its parents, failing the test on error.
+func mustMkdir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeFile writes body to path, failing the test on error.
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

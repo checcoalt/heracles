@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"heracles/backend/schema"
@@ -221,237 +220,6 @@ func TestWriteFileAtomicRenameFails(t *testing.T) {
 	}
 }
 
-// TestMaterializeTypesInvalidID checks MaterializeTypes surfaces r.Dir's own
-// rejection for an id that cannot resolve to any directory.
-func TestMaterializeTypesInvalidID(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
-	if _, err := r.MaterializeTypes(t.Context(), "../escape"); err == nil {
-		t.Fatal("expected an error for an invalid scenario id")
-	}
-}
-
-// TestMaterializeTypesMissingDescriptor checks MaterializeTypes surfaces a
-// read failure for a well-formed but absent scenario id, distinct from an
-// invalid one.
-func TestMaterializeTypesMissingDescriptor(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
-	if _, err := r.MaterializeTypes(t.Context(), "ghost"); err == nil {
-		t.Fatal("expected an error for a scenario with no descriptor")
-	}
-}
-
-// TestMaterializeTypesMalformedDescriptor checks MaterializeTypes surfaces a
-// DecodeDescriptor failure for a malformed descriptor already on disk.
-func TestMaterializeTypesMalformedDescriptor(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "demo", "src")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("not: [valid"), 0o600); err != nil {
-		t.Fatalf("write malformed descriptor: %v", err)
-	}
-
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if _, err := r.MaterializeTypes(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error for a malformed descriptor")
-	}
-}
-
-// TestMaterializeTypesWriteFails checks MaterializeTypes fails when a pending
-// type cannot be written into an existing, unwritable src/nodes/.
-func TestMaterializeTypesWriteFails(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	typesDir := t.TempDir()
-	writeNodeType(t, typesDir, "kali.yaml", "runtime: image\nimage: kalilinux/kali-rolling:latest\n")
-
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: kali}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-	localNodes := filepath.Join(root, "demo", "src", "nodes")
-	if err := os.MkdirAll(localNodes, 0o750); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	defer chmodRestore(t, localNodes, 0o500)()
-
-	r := NewRepository(root, typesDir, t.TempDir())
-	if _, err := r.MaterializeTypes(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error when src/nodes/ cannot be written to")
-	}
-}
-
-// TestMaterializeTypesMkdirAllFails checks MaterializeTypes surfaces an
-// os.MkdirAll failure (here: src/nodes/ colliding with a plain file) rather
-// than silently skipping the pending type.
-func TestMaterializeTypesMkdirAllFails(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	typesDir := t.TempDir()
-	writeNodeType(t, typesDir, "kali.yaml", "runtime: image\nimage: kalilinux/kali-rolling:latest\n")
-
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: kali}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-	// Occupy src/nodes's own path with a regular file.
-	if err := os.RemoveAll(filepath.Join(root, "demo", "src", "nodes")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "demo", "src", "nodes"), []byte("x"), 0o644); err != nil {
-		t.Fatalf("seed a colliding file: %v", err)
-	}
-
-	r := NewRepository(root, typesDir, t.TempDir())
-	if _, err := r.MaterializeTypes(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error when src/nodes/ cannot be created")
-	}
-}
-
-// TestPendingTypesInvalidTypeID checks pendingTypes (via MaterializeTypes)
-// rejects a referenced type id that fails validID, rather than reading past
-// it into an escaping path.
-func TestPendingTypesInvalidTypeID(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: \"../escape\"}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if _, err := r.MaterializeTypes(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error for a type id that escapes the node-types directory")
-	}
-}
-
-// TestTypeLoaderInvalidTypeID is the typeLoader path's counterpart to
-// TestPendingTypesInvalidTypeID: Load must reject the same escaping type id
-// when resolving a node's `type:` reference, not only when materializing.
-func TestTypeLoaderInvalidTypeID(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: \"../escape\"}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if _, err := r.Load(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error for a type id that escapes the node-types directory")
-	}
-}
-
-// TestPendingTypesSharedReadDirError checks pendingTypes fails when the
-// shared library's subfolders cannot be listed (search but no read permission).
-func TestPendingTypesSharedReadDirError(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: kali}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-
-	typesDir := t.TempDir()
-	// Execute-only: ReadFile(typesDir/kali.yaml) still correctly resolves to
-	// ENOENT (search permission lets the kernel confirm absence), but
-	// ReadDir(typesDir) cannot list its subfolders without read permission.
-	defer chmodRestore(t, typesDir, 0o100)()
-
-	r := NewRepository(root, typesDir, t.TempDir())
-	if _, err := r.MaterializeTypes(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error when the shared library's subfolders cannot be listed")
-	}
-}
-
-// TestTypeLoaderDecodeError checks typeLoader surfaces a DecodeType
-// failure for a type file that reads fine but does not parse as a valid node
-// type (here: an unknown field, rejected by KnownFields(true)).
-func TestTypeLoaderDecodeError(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: broken}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-	localNodes := filepath.Join(root, "demo", "src", "nodes")
-	writeNodeType(t, localNodes, "broken.yaml", "runtime: image\nimage: alpine:3.20\nnot_a_real_field: true\n")
-
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if _, err := r.Load(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error for a node type file with an unknown field")
-	}
-}
-
-// TestReadTypeFileOtherReadError checks readTypeFile (via typeLoader) surfaces
-// a read failure that is not "not exist" (here: EACCES on the type file)
-// distinctly from a genuinely absent type.
-func TestReadTypeFileOtherReadError(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: kali}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-	localNodes := filepath.Join(root, "demo", "src", "nodes")
-	writeNodeType(t, localNodes, "kali.yaml", "runtime: image\nimage: kalilinux/kali-rolling:latest\n")
-	defer chmodRestore(t, filepath.Join(localNodes, "kali.yaml"), 0o000)()
-
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if _, err := r.Load(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error when the local type file cannot be read")
-	}
-}
-
-// TestReadTypeFileRecursiveReadDirMissing checks a missing shared-library
-// directory makes a type not found rather than an error.
-func TestReadTypeFileRecursiveReadDirMissing(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: ghost}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-
-	r := NewRepository(root, filepath.Join(t.TempDir(), "absent-shared-library"), t.TempDir())
-	_, err := r.Load(t.Context(), "demo")
-	if err == nil || !strings.Contains(err.Error(), "unknown type") {
-		t.Fatalf("Load() error = %v, want an unknown-type error, not a directory error", err)
-	}
-}
-
-// TestReadTypeFileSubfolderReadError checks readTypeFile's one-level-deep
-// shared-library fallback surfaces a read error that is not "not exist" from
-// inside a subfolder, distinctly from the type simply not being there.
-func TestReadTypeFileSubfolderReadError(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	sc := filepath.Join(root, "demo", "src", "scenario.yaml")
-	body := "\nid: demo\nnodes:\n  - {name: a, type: kali}\n"
-	if err := os.WriteFile(sc, []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-
-	typesDir := t.TempDir()
-	sub := filepath.Join(typesDir, "attack")
-	writeNodeType(t, sub, "kali.yaml", "runtime: image\nimage: kalilinux/kali-rolling:latest\n")
-	defer chmodRestore(t, filepath.Join(sub, "kali.yaml"), 0o000)()
-
-	r := NewRepository(root, typesDir, t.TempDir())
-	if _, err := r.Load(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error when the shared-library subfolder's type file cannot be read")
-	}
-}
-
 // TestListTypesReadDirError checks ListTypes surfaces a root-listing failure
 // that is not "not exist" (here: EACCES), distinctly from
 // TestListTypesMissingDir's "the library was never created" case.
@@ -460,7 +228,7 @@ func TestListTypesReadDirError(t *testing.T) {
 	defer chmodRestore(t, typesDir, 0o000)()
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context(), ""); err == nil {
+	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Fatal("expected an error when the node-types root cannot be listed")
 	}
 }
@@ -476,7 +244,7 @@ func TestListTypesSubfolderReadDirError(t *testing.T) {
 	defer chmodRestore(t, sub, 0o000)()
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context(), ""); err == nil {
+	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Fatal("expected an error when a shared-library subfolder cannot be listed")
 	}
 }
@@ -495,19 +263,6 @@ func TestCreateTypeMkdirAllFails(t *testing.T) {
 	body := []byte("runtime: image\nimage: alpine:3.20\n")
 	if err := r.CreateType(t.Context(), "newtype", body); err == nil {
 		t.Fatal("expected an error when the custom node-types dir cannot be created")
-	}
-}
-
-// TestCreateTypeDuplicateCheckReadError checks CreateType fails, rather than
-// returning ErrTypeExists, when the library's subfolders cannot be listed.
-func TestCreateTypeDuplicateCheckReadError(t *testing.T) {
-	typesDir := t.TempDir()
-	defer chmodRestore(t, typesDir, 0o100)()
-
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	body := []byte("runtime: image\nimage: alpine:3.20\n")
-	if err := r.CreateType(t.Context(), "newtype", body); err == nil {
-		t.Fatal("expected an error when the shared library's duplicate check cannot list subfolders")
 	}
 }
 
@@ -555,7 +310,7 @@ func TestDecodeTypeFileReadError(t *testing.T) {
 	defer chmodRestore(t, filepath.Join(typesDir, "kali.yaml"), 0o000)()
 
 	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
-	if _, err := r.ListTypes(t.Context(), ""); err == nil {
+	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Fatal("expected an error when a root-level type file cannot be read")
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"heracles/backend/domain/vcs"
@@ -121,46 +120,6 @@ func (tx *transaction) discard() {
 	if !tx.finished && !tx.published {
 		_ = os.RemoveAll(tx.path)
 	}
-}
-
-// MaterializeTypes copies each shared node type scenario id references into
-// its src/nodes/ and returns the copied ids in reference order; a failure takes
-// back the copies made. Types already local are left untouched. It needs no
-// journal: after a crash the copies made are valid, and the next call makes
-// the others.
-func (r *Repository) MaterializeTypes(ctx context.Context, id string) ([]string, error) {
-	logging.Trace(ctx, nil, "materialize shared types", "scenario_id", id)
-	dir, err := r.Dir(id)
-	if err != nil {
-		return nil, err
-	}
-	d, err := readDescriptor(dir, id)
-	if err != nil {
-		return nil, err
-	}
-	localDir := filepath.Join(dir, localNodesRel)
-	pending, err := r.pendingTypes(localDir, d.TypeRefs())
-	if err != nil || len(pending) == 0 {
-		return nil, err
-	}
-	tmpDir, err := ensureLocalTmp(dir)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(localDir, dirPerm); err != nil {
-		return nil, fmt.Errorf("prepare %s: %w", localNodesRel, err)
-	}
-	ids := make([]string, 0, len(pending))
-	for _, p := range pending {
-		if err := writeNewFile(tmpDir, filepath.Join(localDir, p.name), p.content); err != nil {
-			for _, placed := range ids {
-				_ = os.Remove(filepath.Join(localDir, placed+".yaml"))
-			}
-			return nil, fmt.Errorf("copy node type %q: %w", p.name, err)
-		}
-		ids = append(ids, strings.TrimSuffix(p.name, ".yaml"))
-	}
-	return ids, nil
 }
 
 // writeNewFile writes data to path in one step, staged in tmpDir on the same

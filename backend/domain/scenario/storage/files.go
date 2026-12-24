@@ -64,7 +64,7 @@ type FileEntry struct {
 }
 
 // FilesDir is the src/ subfolder the file API may read and write; the
-// descriptor and src/nodes/ stay off limits.
+// descriptor stays off limits.
 const FilesDir = "files"
 
 // safeFilesPath resolves rel, relative to srcDir (the Plant.Script

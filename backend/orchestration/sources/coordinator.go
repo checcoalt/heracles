@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +20,6 @@ import (
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
-
-	"golang.org/x/sync/semaphore"
 )
 
 var (
@@ -42,13 +39,6 @@ var (
 	ErrExternalChange = errors.New("scenario sources changed outside Heracles during the write")
 )
 
-// catalogWeight is the full weight of the catalog semaphore: a scenario
-// operation takes one unit, a library write all of them.
-const catalogWeight = 1 << 30
-
-// catalogWrite names a node-type library write in slow-wait warnings.
-const catalogWrite = "node-type library write"
-
 // descriptorPath is the descriptor's src/-relative path.
 const descriptorPath = "scenario.yaml"
 
@@ -65,13 +55,6 @@ type Coordinator struct {
 
 	mu     sync.Mutex
 	states map[string]*state
-
-	// catalog guards the shared node-type library: every scenario operation
-	// holds one unit, a library write holds all of them; every wait honors ctx.
-	catalog *semaphore.Weighted
-	// catalogWriter names the library write holding the whole catalog, ""
-	// when none does; guarded by mu.
-	catalogWriter string
 
 	// watchers are each scenario's source watchers and watcherCount their
 	// total; guarded by mu.
@@ -104,11 +87,6 @@ type state struct {
 	// instance is the scenario's instance identity once read; empty until
 	// then and after the scenario is removed or re-created.
 	instance string
-	// descriptor and typeIDs cache the type ids the descriptor references,
-	// valid while the descriptor entry keeps this fingerprint.
-	descriptor storage.SourceEntry
-	typeIDs    []string
-
 	// holder names the operation holding lock and since when; guarded by
 	// the Coordinator's mu, so a waiter can read them.
 	holder string
@@ -132,7 +110,6 @@ func New(ctx context.Context, repo *storage.Repository, stores vcs.StoreOpener, 
 		stores:   stores,
 		states:   map[string]*state{},
 		watchers: map[string]map[*Watcher]struct{}{},
-		catalog:  semaphore.NewWeighted(catalogWeight),
 		logger:   logging.WithComponent(logger, "orchestration/sources"),
 		slowWait: slowWait,
 	}, nil
@@ -303,70 +280,31 @@ func (c *Coordinator) snapshot(ctx context.Context, id, expected string, fn func
 	return before.Revision(c.epoch), nil
 }
 
-// UpdateCatalog runs fn, a write to the shared node-type library, while no
-// coordinated scenario operation is in progress, waiting no longer than ctx
-// allows for them to finish; a write whose ctx ends while it waits never
-// runs fn. The revision of every scenario resolving against the written type
-// changes as a result, so every source watcher re-reads its revision.
-func (c *Coordinator) UpdateCatalog(ctx context.Context, fn func() error) error {
-	slow := c.warnIfSlow(ctx, "every scenario operation to end", "", catalogWrite, func() (string, time.Time) { return "scenario operations", time.Time{} })
-	err := c.catalog.Acquire(ctx, catalogWeight)
-	slow.Stop()
-	if err != nil {
-		return err
-	}
-	c.setCatalogWriter(catalogWrite)
-	defer func() {
-		c.setCatalogWriter("")
-		c.catalog.Release(catalogWeight)
-		c.recheckWatchers()
-	}()
-	return fn()
-}
-
-// setCatalogWriter records the library write holding the catalog, "" for
-// none.
-func (c *Coordinator) setCatalogWriter(name string) {
-	c.mu.Lock()
-	c.catalogWriter = name
-	c.mu.Unlock()
-}
-
-// acquire locks scenario id for op, then takes a shared unit of the catalog,
-// waiting no longer than ctx allows; a caller whose ctx ends releases what it
-// holds and never enters its critical section (the semaphore never grants a
-// done ctx). The caller runs the returned release when done.
+// acquire locks scenario id for op, waiting no longer than ctx allows; a
+// caller whose ctx ends never enters its critical section. The caller runs
+// the returned release when done.
 func (c *Coordinator) acquire(ctx context.Context, id, op string) (*state, func(), error) {
 	st := c.stateOf(id)
-	// Lock order: scenario, then catalog (shared). A library write takes only
-	// the catalog, so the two orders can never cross.
-	slow := c.warnIfSlow(ctx, "scenario sources", id, op, func() (string, time.Time) { return st.holder, st.since })
+	slow := c.warnIfSlow(ctx, id, op, st)
+	defer slow.Stop()
 	select {
 	case st.lock <- struct{}{}:
-		slow.Stop()
 	case <-ctx.Done():
-		slow.Stop()
 		c.unref(id, st)
 		return nil, nil, ctx.Err()
 	}
-	// Take a shared unit of the catalog, giving the scenario lock back on
-	// failure.
-	slow = c.warnIfSlow(ctx, "node-type library", id, op, func() (string, time.Time) { return c.catalogWriter, time.Time{} })
-	err := c.catalog.Acquire(ctx, 1)
-	slow.Stop()
-	if err != nil {
+	release := func() {
+		c.setHolder(st, "", time.Time{})
 		<-st.lock
 		c.unref(id, st)
+	}
+	// A free lock and a done ctx are both ready: the choice is random.
+	if err := ctx.Err(); err != nil {
+		release()
 		return nil, nil, err
 	}
 	c.setHolder(st, op, time.Now())
 	logging.Trace(ctx, c.logger, "sources locked", "scenario_id", id, "op", op)
-	release := func() {
-		c.setHolder(st, "", time.Time{})
-		c.catalog.Release(1)
-		<-st.lock
-		c.unref(id, st)
-	}
 	return st, release, nil
 }
 
@@ -404,18 +342,15 @@ func (c *Coordinator) setHolder(st *state, op string, since time.Time) {
 	c.mu.Unlock()
 }
 
-// warnIfSlow arms a WARN that op (on scenario id, when not empty) is still
-// waiting for what after slowWait, naming the holder that held reports
-// (read under mu). The caller stops the timer once the wait ends.
-func (c *Coordinator) warnIfSlow(ctx context.Context, what, id, op string, held func() (string, time.Time)) *time.Timer {
+// warnIfSlow arms a WARN that op is still waiting for scenario id's lock st
+// after slowWait, naming its holder. The caller stops the timer once the wait
+// ends.
+func (c *Coordinator) warnIfSlow(ctx context.Context, id, op string, st *state) *time.Timer {
 	return time.AfterFunc(c.slowWait, func() {
 		c.mu.Lock()
-		holder, since := held()
+		holder, since := st.holder, st.since
 		c.mu.Unlock()
-		attrs := []any{"for", what, "op", op, "waited", c.slowWait, "held_by", holder}
-		if id != "" {
-			attrs = append(attrs, "scenario_id", id)
-		}
+		attrs := []any{"for", "scenario sources", "op", op, "waited", c.slowWait, "held_by", holder, "scenario_id", id}
 		if !since.IsZero() {
 			attrs = append(attrs, "held_for", time.Since(since).Round(time.Millisecond))
 		}
@@ -450,8 +385,7 @@ func (c *Coordinator) observe(ctx context.Context, id string, st *state) (storag
 	if err := c.recoverOnAccess(ctx, id, st); err != nil {
 		return storage.SourceState{}, err
 	}
-	// Fingerprint src/, the instance and the shared types the descriptor
-	// references.
+	// Fingerprint src/ and the instance.
 	entries, err := c.repo.ScanSource(ctx, id)
 	if err != nil {
 		return storage.SourceState{}, err
@@ -461,11 +395,7 @@ func (c *Coordinator) observe(ctx context.Context, id string, st *state) (storag
 			return storage.SourceState{}, err
 		}
 	}
-	deps, err := c.repo.TypeDependencies(ctx, id, c.referencedTypes(ctx, id, st, entries))
-	if err != nil {
-		return storage.SourceState{}, err
-	}
-	return storage.SourceState{Instance: st.instance, Entries: entries, Dependencies: deps}, nil
+	return storage.SourceState{Instance: st.instance, Entries: entries}, nil
 }
 
 // recoverOnAccess runs the first-access sweep of scenario id's local area
@@ -518,34 +448,9 @@ func (c *Coordinator) unchanged(ctx context.Context, id string, st *state, befor
 	return nil
 }
 
-// referencedTypes returns the type ids the descriptor references,
-// re-reading the descriptor only when its fingerprint changed. A descriptor
-// that does not decode references no types: the descriptor's own
-// fingerprint still covers any change.
-func (c *Coordinator) referencedTypes(ctx context.Context, id string, st *state, entries []storage.SourceEntry) []string {
-	// Reuse the cached ids while the descriptor's fingerprint is unchanged.
-	i := slices.IndexFunc(entries, func(e storage.SourceEntry) bool { return e.Path == descriptorPath })
-	if i >= 0 && st.descriptor == entries[i] {
-		return st.typeIDs
-	}
-	ids, err := c.repo.DescriptorTypes(ctx, id)
-	if err != nil {
-		logging.FromContext(ctx, c.logger).Debug("descriptor not decoded, tracking no shared types", "scenario_id", id, "err", err)
-	}
-	st.descriptor = storage.SourceEntry{}
-	if i >= 0 {
-		st.descriptor = entries[i]
-	}
-	st.typeIDs = ids
-	return ids
-}
-
-// forget drops what st caches about the scenario's identity and descriptor,
-// and marks it unobserved, after the scenario was removed or re-created. The
+// forget drops what st caches about the scenario's identity, and marks it unobserved, after the scenario was removed or re-created. The
 // caller holds the lock.
 func (st *state) forget() {
 	st.observed = false
 	st.instance = ""
-	st.descriptor = storage.SourceEntry{}
-	st.typeIDs = nil
 }

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"heracles/backend/adapters/gitstore"
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
@@ -25,20 +24,7 @@ func TestPrepareAndCommitRecordExactContent(t *testing.T) {
 	ctx := context.Background()
 
 	f.workBranch("plant", "feature")
-	// The first preparation materializes the referenced shared type, which
-	// is itself a change to record.
-	first, err := f.prepare("plant")
-	if err != nil || strings.Join(first.Materialized, ",") != "box" || len(first.Changes) != 1 || first.Changes[0].Path != "nodes/box.yaml" {
-		t.Fatalf("first preparation = %+v, %v", first, err)
-	}
-	if data, _ := os.ReadFile(f.src("plant", "nodes/box.yaml")); !strings.Contains(string(data), "shared:latest") {
-		t.Fatalf("type not materialized: %q", data)
-	}
-	typeCommit, err := f.svc.Commit(ctx, "plant", first.ID, "Materialize box", author)
-	if err != nil {
-		t.Fatalf("commit the materialized type: %v", err)
-	}
-	head := typeCommit.Commit.Hash
+	head := f.commitNote("plant")
 	if _, err := f.prepare("plant"); !errors.Is(err, ErrNothingToCommit) {
 		t.Fatalf("prepare with clean sources = %v", err)
 	}
@@ -62,7 +48,7 @@ func TestPrepareAndCommitRecordExactContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareCommit: %v", err)
 	}
-	if prep.Branch != "feature" || prep.ParentCommit != head || len(prep.Materialized) != 0 || prep.Revision != st.Revision {
+	if prep.Branch != "feature" || prep.ParentCommit != head || prep.Revision != st.Revision {
 		t.Fatalf("preparation = %+v", prep)
 	}
 	kinds := map[string]string{}
@@ -164,7 +150,7 @@ func TestCommitPreconditions(t *testing.T) {
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
 	ctx := context.Background()
-	head := f.commitTypes("plant")
+	head := f.commitNote("plant")
 
 	// Sources edited after the preparation: the revision is stale, and the
 	// preparation is dropped.
@@ -225,7 +211,7 @@ func TestCommitPreconditions(t *testing.T) {
 	// A preparation of another scenario, and an expired one.
 	f.importPlant("plant2", path)
 	f.workBranch("plant2", "feature")
-	f.commitTypes("plant2")
+	f.commitNote("plant2")
 	writeFile(t, f.src("plant2", "files/run.py"), "print('v2')\n")
 	other, err := f.prepare("plant2")
 	if err != nil {
@@ -277,7 +263,7 @@ func TestDraftNotDeployReadyIsCommittable(t *testing.T) {
 	f.workBranch("plant", "feature")
 	// A plant with no sensors or actuators fails deploy readiness but is a
 	// valid draft.
-	scenariotest.WriteTypes(t, f.src("plant", "nodes"))
+	f.src("plant", "nodes")
 	writeFile(t, f.src("plant", "scenario.yaml"), "id: plant\nnodes:\n  - name: tank\n    type: fixture_plant\n    runtime: plant\n    plant: {script: files/run.py, step: 10ms}\n")
 	prep, err := f.prepare("plant")
 	if err != nil {
@@ -293,7 +279,7 @@ func TestCommitOutcomeSurvivesFailuresAfterTheBranchMoved(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	head := f.commitTypes("plant")
+	head := f.commitNote("plant")
 	ctx := context.Background()
 	hooks := f.hook()
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
@@ -330,7 +316,7 @@ func TestPreparationSlotsAreReservedAtomically(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	f.commitTypes("plant")
+	f.commitNote("plant")
 	ctx := context.Background()
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
 	st := f.status("plant")
@@ -378,7 +364,7 @@ func TestPreparationSlotsAreReservedAtomically(t *testing.T) {
 	// request -- holds no slot afterwards.
 	f.importPlant("plant2", path)
 	f.workBranch("plant2", "feature")
-	f.commitTypes("plant2")
+	f.commitNote("plant2")
 	if _, err := f.prepare("plant2"); !errors.Is(err, ErrNothingToCommit) {
 		t.Fatalf("prepare with clean sources = %v", err)
 	}
@@ -404,7 +390,7 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	typesHead := f.commitTypes("plant")
+	typesHead := f.commitNote("plant")
 	ctx := context.Background()
 	alice := Author{Name: "Alice", Email: "alice@example.org"}
 	bob := Author{Name: "Bob", Email: "bob@example.org"}
@@ -490,7 +476,7 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 func TestCommitRecordsNoClearSecretUnlessAsked(t *testing.T) {
 	f := newFixture(t)
 	files := maps.Clone(repoFiles)
-	files["scenarios/plant/src/scenario.yaml"] = "id: plant\nnodes:\n  - {name: a, type: box, env: [\"TOKEN=t0k\"]}\n"
+	files["scenarios/plant/src/scenario.yaml"] = "id: plant\nnodes:\n  - {name: a, type: box, image: box:1, env: [\"TOKEN=t0k\"]}\n"
 	path, _ := f.bareSource("lab.git", files)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")

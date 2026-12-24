@@ -203,7 +203,6 @@ export function preparationFromWire(p: WirePreparation): Preparation & SourcesCh
     branch: p.branch,
     changes: p.changes.map((c, i) => changeFromWire(c, patches[i])),
     revision: p.revision,
-    // Materializing node types into src/nodes/ is a source change, not a replacement.
     replaced: false,
   };
 }
@@ -320,7 +319,7 @@ export function repositoryBrowse(client: VcsClient = vcsClient): RepositoryBrows
 /**
  * The version control calls of scenario `scenarioId`. Writes that change the sources go through
  * `revisions`, shared with the editor's other views, so the canvas's next save does not conflict
- * with a commit's materialization or a link; remote calls carry the GitHub session's CSRF token.
+ * with a branch switch; remote calls carry the GitHub session's CSRF token.
  */
 export function scenarioVcsApi(
   scenarioId: string,

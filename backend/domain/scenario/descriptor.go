@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -15,10 +16,6 @@ import (
 type Descriptor struct {
 	raw rawScenario
 }
-
-// TypeLoader returns the bytes of node type id's file and whether it was
-// found; the store decides where types live.
-type TypeLoader func(id string) ([]byte, bool, error)
 
 // NewDescriptor returns the descriptor of an empty scenario.
 func NewDescriptor(id, name, description, icon string) *Descriptor {
@@ -43,20 +40,6 @@ func (d *Descriptor) Marshal() ([]byte, error) {
 	return out, nil
 }
 
-// TypeRefs returns the distinct node-type ids the descriptor references, in
-// first-seen order.
-func (d *Descriptor) TypeRefs() []string {
-	seen := make(map[string]bool)
-	var ids []string
-	for _, n := range d.raw.Nodes {
-		if n.Type != "" && !seen[n.Type] {
-			seen[n.Type] = true
-			ids = append(ids, n.Type)
-		}
-	}
-	return ids
-}
-
 // SetMetadata replaces the description and icon.
 func (d *Descriptor) SetMetadata(description, icon string) {
 	d.raw.Description, d.raw.Icon = description, icon
@@ -75,31 +58,16 @@ func (d *Descriptor) Rename(id, name string) {
 	d.raw.ID, d.raw.Name = id, name
 }
 
-// SetTopology replaces the topology, writing each node as its id (its name
-// when it has none), its type reference and its overrides, and dropping
-// layout entries of absent nodes and buses. A
-// node whose type is missing or no longer loads is written in full with its
-// reference kept, so Resolve reports it. A node's ui, its type's, is never
-// written.
-func (d *Descriptor) SetTopology(t schema.Topology, load TypeLoader) {
-	raw := rawTypeLoader(load)
-	types := cachedLoader(func(id string) (rawNode, bool, error) {
-		base, found, err := raw(id)
-		return normalizedType(base), found, err
-	})
+// SetTopology replaces the topology, writing each node whole, with its id
+// (its name when it has none), and dropping layout entries of absent nodes
+// and buses. A node's ui, its type's, is never written.
+func (d *Descriptor) SetTopology(t schema.Topology) {
 	nodes := make([]rawNode, len(t.Nodes))
 	for i, n := range t.Nodes {
-		full := nodeToRaw(n)
+		nodes[i] = nodeToRaw(n)
 		// Write a defaulted id, so a later rename keeps it.
-		full.ID = nodeID(n)
-		full.UI = nil
-		nodes[i] = full
-		if n.Type == "" {
-			continue
-		}
-		if base, found, err := types(n.Type); err == nil && found {
-			nodes[i] = onlyOverrides(full, base)
-		}
+		nodes[i].ID = nodeID(n)
+		nodes[i].UI = nil
 	}
 	d.raw.Signals = toRawSignals(t.Signals)
 	d.raw.Nodes = nodes
@@ -110,32 +78,9 @@ func (d *Descriptor) SetTopology(t schema.Topology, load TypeLoader) {
 	d.raw.Annotations = toRawAnnotations(t.Annotations, t.Nodes)
 }
 
-// Resolve overlays each node on the type it references, loaded once per id
-// through load, and validates the resulting scenario.
-func (d *Descriptor) Resolve(load TypeLoader) (*schema.Scenario, error) {
-	resolved, err := d.raw.resolveTypes(rawTypeLoader(load))
-	if err != nil {
-		return nil, err
-	}
-	return resolved.validate()
-}
-
-// rawTypeLoader decodes the type files load returns, loading each id once.
-func rawTypeLoader(load TypeLoader) typeLoader {
-	return cachedLoader(func(id string) (rawNode, bool, error) {
-		if !ValidID(id) {
-			return rawNode{}, false, fmt.Errorf("invalid node type id %q", id)
-		}
-		data, found, err := load(id)
-		if err != nil || !found {
-			return rawNode{}, found, err
-		}
-		rn, err := decodeNodeType(data)
-		if err != nil {
-			return rawNode{}, false, fmt.Errorf("node type %q: %w", id, err)
-		}
-		return rn, true, nil
-	})
+// Scenario validates the descriptor and returns the scenario it holds.
+func (d *Descriptor) Scenario() (*schema.Scenario, error) {
+	return d.raw.validate()
 }
 
 // maxIDLen bounds a scenario or node-type id well below Linux's 255-byte
@@ -195,8 +140,9 @@ func ValidTypeID(id string) bool {
 	return typeIDPattern.MatchString(id)
 }
 
-// DecodeType turns a type file into a validated NodeType named id; a type
-// file must not carry a name or a node id of its own, which the referencing
+// DecodeType turns a type file into a validated NodeType named id. Its node,
+// which a placed node starts as a copy of, takes category when the file
+// declares none. A type file must not carry a name or a node id of its own, which the referencing
 // node supplies, nor a provider's API key: a type is a shared template and
 // its values are public.
 func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
@@ -208,6 +154,7 @@ func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
 		return schema.NodeType{}, fmt.Errorf("node type %q: a type must not set name or id; the referencing node supplies them", id)
 	}
 	rn.Name = id
+	rn.Category = cmp.Or(rn.Category, category)
 	node, err := rn.validate()
 	if err != nil {
 		return schema.NodeType{}, fmt.Errorf("node type %q: %w", id, err)
@@ -216,27 +163,4 @@ func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
 		return schema.NodeType{}, fmt.Errorf("node type %q: a type must not set a provider's api_key; set it on each node that uses the type", id)
 	}
 	return schema.NodeType{ID: id, Category: category, Node: node}, nil
-}
-
-// WithCategory appends a top-level `category:` to a type file that declares
-// none, so the category its library folder gives it travels with the file.
-// The original bytes are kept verbatim; data that does not decode is
-// returned as is, for the type's own decoding to report.
-func WithCategory(data []byte, category string) []byte {
-	if category == "" {
-		return data
-	}
-	rn, err := decodeNodeType(data)
-	if err != nil || rn.Category != "" {
-		return data
-	}
-	line, err := yaml.Marshal(map[string]string{"category": category})
-	if err != nil {
-		return data
-	}
-	out := append([]byte{}, data...)
-	if len(out) > 0 && out[len(out)-1] != '\n' {
-		out = append(out, '\n')
-	}
-	return append(out, line...)
 }

@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,26 +19,25 @@ import (
 	"heracles/backend/logging"
 )
 
-// fixture is one scenarios root with a scenario "demo" referencing a shared
-// type, and a Coordinator over it.
+// fixture is one scenarios root with a scenario "demo", and a Coordinator over
+// it.
 type fixture struct {
-	root, shared string
-	repo         *storage.Repository
-	coord        *Coordinator
-	logs         *syncBuffer
+	root  string
+	repo  *storage.Repository
+	coord *Coordinator
+	logs  *syncBuffer
 }
 
 // newFixture lays down the scenario and builds a coordinator that never
 // reports a slow wait.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{root: t.TempDir(), shared: t.TempDir()}
+	f := &fixture{root: t.TempDir()}
 	src := filepath.Join(f.root, "demo", "src")
 	mkdir(t, filepath.Join(src, "files"))
-	write(t, filepath.Join(f.shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	write(t, filepath.Join(src, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box}\n")
+	write(t, filepath.Join(src, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box, image: box:1}\n")
 	write(t, filepath.Join(src, "files", "run.py"), "print('v1')\n")
-	f.repo = storage.NewRepository(f.root, f.shared, t.TempDir())
+	f.repo = storage.NewRepository(f.root, t.TempDir(), t.TempDir())
 	f.coord, f.logs = newCoordinator(t, f.repo, time.Hour)
 	return f
 }
@@ -278,13 +276,10 @@ func TestPinnedReadsRunOnCurrentRevision(t *testing.T) {
 }
 
 // TestRevisionTracksSources checks which events change a scenario's revision:
-// none for an untouched tree, a new one for any edit of src/ or of a
-// referenced shared type, including a type referenced only after a
-// descriptor change.
+// none for an untouched tree, a new one for any edit of src/.
 func TestRevisionTracksSources(t *testing.T) {
 	tests := []struct {
 		name   string
-		setup  func(t *testing.T, f *fixture)
 		change func(t *testing.T, f *fixture)
 		moves  bool
 	}{
@@ -298,39 +293,10 @@ func TestRevisionTracksSources(t *testing.T) {
 			change: func(t *testing.T, f *fixture) { write(t, f.path("files/run.py"), "print('edited outside')\n") },
 			moves:  true,
 		},
-		{
-			name: "an edit of a referenced shared type moves it",
-			change: func(t *testing.T, f *fixture) {
-				write(t, filepath.Join(f.shared, "box.yaml"), "runtime: image\nimage: {ref: shared:v2}\n")
-			},
-			moves: true,
-		},
-		{
-			name: "an edit of a type referenced only after a descriptor change moves it",
-			setup: func(t *testing.T, f *fixture) {
-				write(t, filepath.Join(f.shared, "crate.yaml"), "runtime: image\nimage: {ref: crate:latest}\n")
-				f.read(t)
-				write(t, f.path("scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box}\n  - {name: b, type: crate}\n")
-			},
-			change: func(t *testing.T, f *fixture) {
-				write(t, filepath.Join(f.shared, "crate.yaml"), "runtime: image\nimage: {ref: crate:v2}\n")
-			},
-			moves: true,
-		},
-		{
-			name: "an edit of an unreferenced shared type keeps it",
-			change: func(t *testing.T, f *fixture) {
-				write(t, filepath.Join(f.shared, "crate.yaml"), "runtime: image\nimage: {ref: crate:v2}\n")
-			},
-			moves: false,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
-			if tt.setup != nil {
-				tt.setup(t, f)
-			}
 			rev := f.read(t)
 			tt.change(t, f)
 			if moved := f.read(t) != rev; moved != tt.moves {
@@ -478,16 +444,6 @@ func TestMutateReportsChangesOutsideScope(t *testing.T) {
 			outside:  "files/run.py",
 			applied:  metadataSaved,
 		},
-		{
-			name:  "the descriptor scope reports an outside edit of a still-referenced shared type",
-			scope: Descriptor(),
-			write: saveMetadata,
-			external: func(t *testing.T, f *fixture) {
-				write(t, filepath.Join(f.shared, "box.yaml"), "runtime: image\nimage: {ref: shared:edited-meanwhile}\n")
-			},
-			outside: storage.DependencyChangePrefix + "box",
-			applied: metadataSaved,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -554,9 +510,6 @@ func TestOperationErrorsPassThrough(t *testing.T) {
 		}},
 		{"Snapshot", func(ctx context.Context, f *fixture, _ string) (string, error) {
 			return f.coord.Snapshot(ctx, "demo", func(*storage.Snapshot) error { return boom })
-		}},
-		{"UpdateCatalog", func(ctx context.Context, f *fixture, _ string) (string, error) {
-			return "", f.coord.UpdateCatalog(ctx, fail)
 		}},
 	}
 	for _, tt := range tests {
@@ -625,18 +578,6 @@ func TestObservationFailuresRefuseTheOperation(t *testing.T) {
 				t.Cleanup(func() { _ = os.Chmod(f.local(""), 0o700) })
 			},
 		},
-		{
-			// The shared type the descriptor references cannot be looked up.
-			name: "an unsearchable shared library",
-			id:   "demo",
-			setup: func(t *testing.T, f *fixture) {
-				skipIfRoot(t)
-				if err := os.Chmod(f.shared, 0o000); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.Chmod(f.shared, 0o700) })
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -655,16 +596,16 @@ func TestObservationFailuresRefuseTheOperation(t *testing.T) {
 }
 
 // TestBrokenDescriptorStillHasRevision checks a scenario whose descriptor
-// does not decode or references an invalid type id can still be observed -- so it can be fixed or deleted -- while a read that needs
-// the descriptor reports the problem itself.
+// does not decode or validate can still be observed -- so it can be fixed or
+// deleted -- while a read that needs the descriptor reports the problem itself.
 func TestBrokenDescriptorStillHasRevision(t *testing.T) {
 	tests := []struct {
 		name    string
 		corrupt func(t *testing.T, f *fixture)
 	}{
 		{"undecodable", func(t *testing.T, f *fixture) { write(t, f.path("scenario.yaml"), "not: [valid") }},
-		{"invalid type id", func(t *testing.T, f *fixture) {
-			write(t, f.path("scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: \"Bad Type\"}\n")
+		{"invalid node", func(t *testing.T, f *fixture) {
+			write(t, f.path("scenario.yaml"), "id: demo\nnodes:\n  - {name: a, runtime: bogus}\n")
 		}},
 	}
 	for _, tt := range tests {
@@ -682,21 +623,6 @@ func TestBrokenDescriptorStillHasRevision(t *testing.T) {
 				t.Fatalf("Remove of a broken scenario: %v", err)
 			}
 		})
-	}
-}
-
-// TestNodesFileKeepsTheScenarioObservable checks a src/nodes that is a
-// regular file provides no local type, so the scenario still has a revision
-// and can be removed.
-func TestNodesFileKeepsTheScenarioObservable(t *testing.T) {
-	f := newFixture(t)
-	if err := os.RemoveAll(f.path("nodes")); err != nil {
-		t.Fatal(err)
-	}
-	write(t, f.path("nodes"), "x")
-	rev := f.read(t)
-	if err := f.coord.Remove(t.Context(), "demo", rev, func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err }); err != nil {
-		t.Fatalf("Remove: %v", err)
 	}
 }
 
@@ -777,9 +703,6 @@ func TestCancelledContextNeverRuns(t *testing.T) {
 		{"Snapshot", func(ctx context.Context, f *fixture, t *testing.T, _ string) error {
 			_, err := f.coord.Snapshot(ctx, "demo", func(*storage.Snapshot) error { return never(t)() })
 			return err
-		}},
-		{"UpdateCatalog", func(ctx context.Context, f *fixture, t *testing.T, _ string) error {
-			return f.coord.UpdateCatalog(ctx, never(t))
 		}},
 	}
 	for _, tt := range tests {
@@ -889,9 +812,6 @@ func TestSnapshotHandsOverOrRemoves(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(kept.SrcDir(), "files", "run.py")); err != nil || string(data) != "print('v1')\n" {
 		t.Fatalf("snapshot content = %q, %v", data, err)
 	}
-	if _, err := os.Stat(filepath.Join(kept.SrcDir(), "nodes", "box.yaml")); err != nil {
-		t.Fatalf("snapshot lacks the inlined shared type: %v", err)
-	}
 	var dropped *storage.Snapshot
 	boom := errors.New("boom")
 	if _, err := f.coord.Snapshot(ctx, "demo", func(s *storage.Snapshot) error {
@@ -932,135 +852,6 @@ func TestSnapshotRemovalFailureIsJoined(t *testing.T) {
 	})
 	if !errors.Is(err, boom) || !strings.Contains(err.Error(), "remove snapshot") {
 		t.Fatalf("Snapshot = %v, want fn's error joined with the removal failure", err)
-	}
-}
-
-// TestCatalogWritesWaitForScenarioOperations checks a library write cannot
-// land inside a coordinated scenario operation: it waits until the operation
-// releases its locks, and the scenario's revision then changes.
-func TestCatalogWritesWaitForScenarioOperations(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	inside := make(chan struct{})
-	release := make(chan struct{})
-	readDone := make(chan string, 1)
-	go func() {
-		rev, err := f.coord.Read(ctx, "demo", func() error {
-			close(inside)
-			<-release
-			return nil
-		})
-		if err != nil {
-			t.Errorf("Read: %v", err)
-		}
-		readDone <- rev
-	}()
-	<-inside
-	wrote := make(chan error, 1)
-	go func() {
-		wrote <- f.coord.UpdateCatalog(ctx, func() error {
-			return os.WriteFile(filepath.Join(f.shared, "box.yaml"), []byte("runtime: image\nimage: {ref: shared:v3}\n"), 0o600)
-		})
-	}()
-	select {
-	case err := <-wrote:
-		t.Fatalf("a library write landed inside a coordinated read: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
-	close(release)
-	before := <-readDone
-	if err := <-wrote; err != nil {
-		t.Fatalf("UpdateCatalog: %v", err)
-	}
-	if before == "" || f.read(t) == before {
-		t.Fatal("the library write did not change the scenario revision")
-	}
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	if err := f.coord.UpdateCatalog(cancelled, never(t)); !errors.Is(err, context.Canceled) {
-		t.Fatalf("UpdateCatalog with a cancelled context = %v", err)
-	}
-}
-
-// TestReaderCancelledWhileWaitingForCatalog checks a scenario operation
-// cancelled while it waits for a library write gives up with the context's
-// error, never runs, and releases the scenario lock it already held.
-func TestReaderCancelledWhileWaitingForCatalog(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	writing := make(chan struct{})
-	release := make(chan struct{})
-	writeDone := make(chan error, 1)
-	go func() {
-		writeDone <- f.coord.UpdateCatalog(ctx, func() error {
-			close(writing)
-			<-release
-			return nil
-		})
-	}()
-	<-writing
-
-	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	defer cancel()
-	if _, err := f.coord.Read(waitCtx, "demo", never(t)); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Read waiting for the catalog = %v, want context.DeadlineExceeded", err)
-	}
-	// The scenario lock must be free again while the write still holds the
-	// catalog.
-	if refsOf(f.coord, "demo") != 0 {
-		t.Fatal("a cancelled read left the scenario locked")
-	}
-
-	close(release)
-	if err := <-writeDone; err != nil {
-		t.Fatalf("UpdateCatalog: %v", err)
-	}
-	f.read(t)
-}
-
-// TestWriterCancelledWhileWaitingForCatalog checks a library write cancelled
-// while it waits for scenario operations gives up with the context's error
-// and never runs, not even once the catalog frees up, while the next write
-// proceeds normally.
-func TestWriterCancelledWhileWaitingForCatalog(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	reading := make(chan struct{})
-	release := make(chan struct{})
-	readDone := make(chan error, 1)
-	go func() {
-		_, err := f.coord.Read(ctx, "demo", func() error {
-			close(reading)
-			<-release
-			return nil
-		})
-		readDone <- err
-	}()
-	<-reading
-
-	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	defer cancel()
-	var ran atomic.Bool
-	if err := f.coord.UpdateCatalog(waitCtx, func() error {
-		ran.Store(true)
-		return nil
-	}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("UpdateCatalog waiting for a read = %v, want context.DeadlineExceeded", err)
-	}
-
-	close(release)
-	if err := <-readDone; err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	next := false
-	if err := f.coord.UpdateCatalog(ctx, func() error {
-		next = true
-		return nil
-	}); err != nil || !next {
-		t.Fatalf("UpdateCatalog after the cancelled one = %v (ran: %v)", err, next)
-	}
-	if ran.Load() {
-		t.Fatal("a cancelled library write ran its callback once the catalog freed up")
 	}
 }
 
@@ -1276,53 +1067,6 @@ func TestSlowWaitNamesTheHolder(t *testing.T) {
 	}
 	got := logs.String()
 	for _, want := range []string{`msg="still waiting"`, `for="scenario sources"`, "scenario_id=demo", "op=read", "held_by=snapshot", "held_for="} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("log %q lacks %q", got, want)
-		}
-	}
-}
-
-// TestSlowWaitForTheLibrary checks a node-type library write waiting behind
-// a scenario operation, and an operation waiting behind that write, are each
-// reported.
-func TestSlowWaitForTheLibrary(t *testing.T) {
-	f := newFixture(t)
-	coord, logs := newCoordinator(t, f.repo, 20*time.Millisecond)
-	ctx := context.Background()
-	held, release := make(chan struct{}), make(chan struct{})
-	readDone := make(chan error, 1)
-	go func() {
-		_, err := coord.Read(ctx, "demo", func() error {
-			close(held)
-			<-release
-			return nil
-		})
-		readDone <- err
-	}()
-	<-held
-	writing, finish := make(chan struct{}), make(chan struct{})
-	writeDone := make(chan error, 1)
-	go func() {
-		writeDone <- coord.UpdateCatalog(ctx, func() error {
-			close(writing)
-			<-finish
-			return nil
-		})
-	}()
-	time.AfterFunc(60*time.Millisecond, func() { close(release) })
-	if err := <-readDone; err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	<-writing
-	time.AfterFunc(60*time.Millisecond, func() { close(finish) })
-	if _, err := coord.Read(ctx, "demo", func() error { return nil }); err != nil {
-		t.Fatalf("Read behind the library write: %v", err)
-	}
-	if err := <-writeDone; err != nil {
-		t.Fatalf("UpdateCatalog: %v", err)
-	}
-	got := logs.String()
-	for _, want := range []string{`for="every scenario operation to end"`, `for="node-type library"`, `held_by="node-type library write"`} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("log %q lacks %q", got, want)
 		}

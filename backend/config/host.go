@@ -17,11 +17,10 @@ import (
 type Paths struct {
 	// ScenariosDir is the root of every scenario (scenarios/<id>/{src,dist,var}).
 	ScenariosDir string `toml:"scenarios_dir"`
-	// NodeTypesDir is the read-only catalog of built-in node types. A
-	// scenario's own src/nodes/ takes precedence over it.
+	// NodeTypesDir is the read-only catalog of built-in node types.
 	NodeTypesDir string `toml:"node_types_dir"`
 	// CustomNodeTypesDir is the writable tree of user-authored node types
-	// (<id>.yaml), merged with NodeTypesDir when types are listed or resolved.
+	// (<id>.yaml), merged with NodeTypesDir when types are listed.
 	CustomNodeTypesDir string `toml:"custom_node_types_dir"`
 	// ProtocolTypesDir is the flat library of protocol descriptors a node's
 	// protocol binding references by id.

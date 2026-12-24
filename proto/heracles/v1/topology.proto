@@ -457,11 +457,8 @@ message NodeUI {
 message Node {
   string name = 1;
   Runtime runtime = 2;
-  // type is the library node type this node was placed from, kept so a
-  // descriptor can be written back as a reference plus this node's own
-  // overrides rather than a flattened copy -- editing the type then reaches
-  // every scenario referencing it on the next load. Empty for a node authored
-  // inline.
+  // type is the library node type this node was placed from as a copy; an
+  // editor takes the icon and label from it. Nothing else depends on it.
   string type = 29;
   // image is set for RUNTIME_IMAGE (required) and may be set for the
   // framework runtimes to layer packages on the runner image.
@@ -480,7 +477,7 @@ message Node {
   // protocols are the protocol bindings the node exposes or consumes.
   repeated ProtocolBinding protocols = 9;
   // ui is presentational metadata (icon, display label) for a graphical
-  // editor; unset means none was authored.
+  // editor; set only on a node type's node.
   NodeUI ui = 12;
   // category is a snapshot of the originating NodeType's library subfolder
   // (see NodeType.category in management.proto), copied onto the node at

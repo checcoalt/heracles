@@ -11,18 +11,21 @@ signals:
 nodes:
     - name: tank-a
       type: plant
+      runtime: plant
       category: field
       plant:
         script: files/tank_a.py
         step: 100ms
     - name: tank-b
       type: plant
+      runtime: plant
       category: field
       plant:
         script: files/tank_b.py
         step: 100ms
     - name: plc
       type: plc
+      runtime: controller
       category: control
       controller:
         script: files/plc.py

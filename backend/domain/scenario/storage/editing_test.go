@@ -10,7 +10,7 @@ import (
 // TestEditingSessionsRoundTripPerInstance checks sessions round-trip for their
 // instance and read as none for another.
 func TestEditingSessionsRoundTripPerInstance(t *testing.T) {
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	instance, err := r.EnsureInstance(t.Context(), "demo")
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func (r *Repository) mustDir(t *testing.T, id string) string {
 // file is an error, session ids are validated, and only a saved canvas with
 // no buffer is clean.
 func TestEditingSessionsRefuseWhatCannotBeTrusted(t *testing.T) {
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	instance, err := r.EnsureInstance(t.Context(), "demo")
 	if err != nil {
 		t.Fatal(err)

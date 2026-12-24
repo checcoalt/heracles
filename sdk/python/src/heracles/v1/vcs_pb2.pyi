@@ -302,14 +302,12 @@ class LinkScenarioRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., repository_path: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ...) -> None: ...
 
 class LinkScenarioResponse(_message.Message):
-    __slots__ = ("revision", "binding", "materialized_types")
+    __slots__ = ("revision", "binding")
     REVISION_FIELD_NUMBER: _ClassVar[int]
     BINDING_FIELD_NUMBER: _ClassVar[int]
-    MATERIALIZED_TYPES_FIELD_NUMBER: _ClassVar[int]
     revision: str
     binding: Binding
-    materialized_types: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ..., materialized_types: _Optional[_Iterable[str]] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ...) -> None: ...
 
 class Binding(_message.Message):
     __slots__ = ("scenario_path", "base_branch", "work_branch", "state", "source_repository", "remote")
@@ -540,7 +538,7 @@ class PrepareCommitRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., expected_binding: _Optional[str] = ..., include_secrets: _Optional[bool] = ...) -> None: ...
 
 class Preparation(_message.Message):
-    __slots__ = ("preparation_id", "revision", "binding", "branch", "parent_commit", "changes", "patch", "patch_truncated", "materialized_types", "expires_at")
+    __slots__ = ("preparation_id", "revision", "binding", "branch", "parent_commit", "changes", "patch", "patch_truncated", "expires_at")
     PREPARATION_ID_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     BINDING_FIELD_NUMBER: _ClassVar[int]
@@ -549,7 +547,6 @@ class Preparation(_message.Message):
     CHANGES_FIELD_NUMBER: _ClassVar[int]
     PATCH_FIELD_NUMBER: _ClassVar[int]
     PATCH_TRUNCATED_FIELD_NUMBER: _ClassVar[int]
-    MATERIALIZED_TYPES_FIELD_NUMBER: _ClassVar[int]
     EXPIRES_AT_FIELD_NUMBER: _ClassVar[int]
     preparation_id: str
     revision: str
@@ -559,9 +556,8 @@ class Preparation(_message.Message):
     changes: _containers.RepeatedCompositeFieldContainer[Change]
     patch: str
     patch_truncated: bool
-    materialized_types: _containers.RepeatedScalarFieldContainer[str]
     expires_at: _timestamp_pb2.Timestamp
-    def __init__(self, preparation_id: _Optional[str] = ..., revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ..., branch: _Optional[str] = ..., parent_commit: _Optional[str] = ..., changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., patch: _Optional[str] = ..., patch_truncated: _Optional[bool] = ..., materialized_types: _Optional[_Iterable[str]] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, preparation_id: _Optional[str] = ..., revision: _Optional[str] = ..., binding: _Optional[_Union[Binding, _Mapping]] = ..., branch: _Optional[str] = ..., parent_commit: _Optional[str] = ..., changes: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., patch: _Optional[str] = ..., patch_truncated: _Optional[bool] = ..., expires_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class CommitRequest(_message.Message):
     __slots__ = ("scenario_id", "preparation_id", "message", "author_name", "author_email")

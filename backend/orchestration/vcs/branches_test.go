@@ -3,7 +3,6 @@ package vcs
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,9 +120,6 @@ func TestCreateBranchFromBaseAndSwitch(t *testing.T) {
 	if data, _ := os.ReadFile(f.src("plant", "files/run.py")); string(data) != "print('v1')\n" {
 		t.Fatalf("sources not replaced by the base tree: %q", data)
 	}
-	if _, err := os.Stat(f.src("plant", "nodes/box.yaml")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("the base tree has no local type copy, yet one survived")
-	}
 	after := f.status("plant")
 	if after.Current.Hash != head || len(after.Changes) != 0 || after.Revision != res.Revision {
 		t.Fatalf("status after replacement = %+v", after)
@@ -228,7 +224,7 @@ func TestFailedSwitchIsRecoveredBeforeAnyAccess(t *testing.T) {
 	path, head := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	f.commitTypes("plant")
+	f.commitNote("plant")
 	ctx := context.Background()
 	st := f.status("plant")
 	// An export in progress reads its snapshot outside the lock; neither

@@ -245,10 +245,7 @@ type ManagementServiceClient interface {
 	WatchScenario(context.Context, *connect.Request[v1.WatchScenarioRequest]) (*connect.ServerStreamForClient[v1.ScenarioChangedEvent], error)
 	// ListNodeTypes returns every node type in the shared library (config's
 	// [paths] node_types_dir), grouped by the domain subfolder ("category") it
-	// lives under. With scenario_id set, a type also checks that scenario's
-	// own src/nodes/ first, the same local-first resolution its topology
-	// load/save already uses -- see ListNodeTypesRequest's own doc comment.
-	// A type is a shared template: its values are public.
+	// lives under. A placed node starts as a copy of its type's node. A type is a shared template: its values are public.
 	ListNodeTypes(context.Context, *connect.Request[v1.ListNodeTypesRequest]) (*connect.Response[v1.ListNodeTypesResponse], error)
 	// CreateNodeType adds a user-authored node type to the shared library's
 	// writable custom category, validated whole before anything is written.
@@ -856,10 +853,7 @@ type ManagementServiceHandler interface {
 	WatchScenario(context.Context, *connect.Request[v1.WatchScenarioRequest], *connect.ServerStream[v1.ScenarioChangedEvent]) error
 	// ListNodeTypes returns every node type in the shared library (config's
 	// [paths] node_types_dir), grouped by the domain subfolder ("category") it
-	// lives under. With scenario_id set, a type also checks that scenario's
-	// own src/nodes/ first, the same local-first resolution its topology
-	// load/save already uses -- see ListNodeTypesRequest's own doc comment.
-	// A type is a shared template: its values are public.
+	// lives under. A placed node starts as a copy of its type's node. A type is a shared template: its values are public.
 	ListNodeTypes(context.Context, *connect.Request[v1.ListNodeTypesRequest]) (*connect.Response[v1.ListNodeTypesResponse], error)
 	// CreateNodeType adds a user-authored node type to the shared library's
 	// writable custom category, validated whole before anything is written.

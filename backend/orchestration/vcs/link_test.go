@@ -161,13 +161,13 @@ func TestImportRefusals(t *testing.T) {
 	}
 }
 
-func TestLinkNewPathMaterializesAndRefusesAmbiguity(t *testing.T) {
+func TestLinkNewPathAndRefusesAmbiguity(t *testing.T) {
 	f := newFixture(t)
 	path, head := f.bareSource("lab.git", repoFiles)
 	ctx := context.Background()
 
-	// A local scenario referencing the shared type, linked at a new path.
-	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes:\n  - {name: n, type: box}\n")
+	// A local scenario linked at a new path.
+	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes:\n  - {name: n, type: box, image: box:1}\n")
 	writeFile(t, f.src("local", "files/x.py"), "x\n")
 	st := f.status("local")
 	if st.Linked {
@@ -177,14 +177,11 @@ func TestLinkNewPathMaterializesAndRefusesAmbiguity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LinkScenario: %v", err)
 	}
-	if strings.Join(res.Materialized, ",") != "box" || res.Revision == st.Revision || res.Binding.Path != "scenarios/local" {
+	if res.Revision != st.Revision || res.Binding.Path != "scenarios/local" {
 		t.Fatalf("link result = %+v", res)
 	}
-	if data, _ := os.ReadFile(f.src("local", "nodes/box.yaml")); !strings.Contains(string(data), "shared:latest") {
-		t.Fatalf("type not materialized: %q", data)
-	}
 	linked := f.status("local")
-	if !linked.Linked || linked.Revision != res.Revision || linked.Base.Hash != head || len(linked.Changes) != 3 || linked.Changes[0].Kind != ChangeAdded {
+	if !linked.Linked || linked.Revision != res.Revision || linked.Base.Hash != head || len(linked.Changes) != 2 || linked.Changes[0].Kind != ChangeAdded {
 		t.Fatalf("status after link = %+v", linked)
 	}
 	if _, err := f.svc.LinkScenario(ctx, "local", linked.Revision, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/local"}); !errors.Is(err, ErrAlreadyLinked) {
@@ -221,8 +218,7 @@ func TestLinkNewPathMaterializesAndRefusesAmbiguity(t *testing.T) {
 	}
 	f.running.running["other"] = false
 
-	// Identical content at an existing path links cleanly and compares the
-	// sources before materialization adds the type copy.
+	// Identical content at an existing path links cleanly.
 	for rel, content := range repoFiles {
 		if sub, ok := strings.CutPrefix(rel, "scenarios/plant/src/"); ok {
 			writeFile(t, f.src("same", sub), content)
@@ -233,12 +229,11 @@ func TestLinkNewPathMaterializesAndRefusesAmbiguity(t *testing.T) {
 	}
 	st = f.status("same")
 	res, err = f.svc.LinkScenario(ctx, "same", st.Revision, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/plant"})
-	if err != nil || strings.Join(res.Materialized, ",") != "box" {
+	if err != nil {
 		t.Fatalf("link of identical content = %+v, %v", res, err)
 	}
-	same := f.status("same")
-	if len(same.Changes) != 1 || same.Changes[0].Path != "nodes/box.yaml" {
-		t.Fatalf("after linking identical content only the materialized type should differ: %+v", same.Changes)
+	if same := f.status("same"); len(same.Changes) != 0 {
+		t.Fatalf("identical content differs after the link: %+v", same.Changes)
 	}
 }
 
@@ -355,22 +350,5 @@ func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(f.src("plant-before", "files/local.txt")); string(data) != "saved local work\n" {
 		t.Fatalf("the restored scenario lost the local work: %q", data)
-	}
-}
-
-// TestCheckPendingTypesRefusesAnUnscopedType checks a type that became
-// shared after the scope was read is refused, and a scoped one passes.
-func TestCheckPendingTypesRefusesAnUnscopedType(t *testing.T) {
-	f := newFixture(t)
-	dir := filepath.Join(f.root, "demo", "src")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(dir, "scenario.yaml"), "id: demo\nnodes:\n  - name: b1\n    type: box\n")
-	if err := f.svc.checkPendingTypes(t.Context(), "demo", nil); !errors.Is(err, sources.ErrExternalChange) {
-		t.Fatalf("checkPendingTypes(unscoped) = %v, want ErrExternalChange", err)
-	}
-	if err := f.svc.checkPendingTypes(t.Context(), "demo", []string{"box"}); err != nil {
-		t.Fatalf("checkPendingTypes(scoped) = %v", err)
 	}
 }

@@ -24,9 +24,6 @@ nodes:
           address: 10.0.0.1/24
     - name: hmi
       image: python:3.12-slim
-      ui:
-        icon: monitor
-        label: "Operator HMI"
       interfaces:
         - name: eth1
           address: 10.0.0.2/24
@@ -92,13 +89,7 @@ func TestParseValid(t *testing.T) {
 	if len(n.Cmd) != 2 || n.Cmd[0] != "python" || len(n.Env) != 1 || n.Env[0] != "RATE=10" {
 		t.Fatalf("node cmd/env mapped wrong: %+v", n)
 	}
-	if n.UI != nil {
-		t.Fatalf("plc1 should have no ui block, got %+v", n.UI)
-	}
 	hmi := sc.Nodes[1]
-	if hmi.UI == nil || hmi.UI.Icon != "monitor" || hmi.UI.Label != "Operator HMI" {
-		t.Fatalf("hmi ui block mapped wrong: %+v", hmi.UI)
-	}
 
 	if len(sc.Links) != 1 {
 		t.Fatalf("got %d links, want 1", len(sc.Links))
@@ -1064,11 +1055,11 @@ nodes:
     image: img
     plant: {script: x.py, sensors: [s], step: 1ms}
 `, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
-		{"unresolved node type", `
+		{"a type alone", `
 id: s
 nodes:
   - {name: a, type: kali}
-`, "node \"a\" references type \"kali\" but was not resolved"},
+`, "runtime \"image\" requires an image"},
 		{"image with two sources", `
 id: s
 nodes:

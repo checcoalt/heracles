@@ -18,7 +18,7 @@ import (
 // management interface.
 func (rn rawNode) validateInterfaces(node *schema.Node) error {
 	names := map[string]bool{}
-	for i, ri := range items(rn.Interfaces) {
+	for i, ri := range rn.Interfaces {
 		iface, err := ri.validate(node.Runtime)
 		if err != nil {
 			return fmt.Errorf("interface %d: %w", i, err)

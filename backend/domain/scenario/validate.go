@@ -63,14 +63,17 @@ func validateSignals(raw []rawSignal) ([]schema.Signal, error) {
 	return out, nil
 }
 
-// validateNodes checks each node and refuses a duplicate name or id or a
-// bus runtime, which a node type may carry but a scenario node may not. A
+// validateNodes checks each node and refuses its own ui, a duplicate name or
+// id, or a bus runtime, which a node type may carry but a scenario node may not. A
 // node without an id takes its name as id.
 func validateNodes(raw []rawNode) ([]schema.Node, error) {
 	var out []schema.Node
 	names := make(map[string]bool, len(raw))
 	ids := make(map[string]bool, len(raw))
 	for i, rn := range raw {
+		if rn.UI != nil {
+			return nil, fmt.Errorf("node %d (%q): ui belongs to its node type, not to the scenario", i, rn.Name)
+		}
 		node, err := rn.validate()
 		if err != nil {
 			return nil, fmt.Errorf("node %d (%q): %w", i, rn.Name, err)

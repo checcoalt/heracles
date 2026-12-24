@@ -14,67 +14,6 @@ import (
 	"heracles/backend/domain/vcs"
 )
 
-// TestMaterializeTypes checks every pending type is copied, a failed call takes
-// its copies back, and a call interrupted half-way leaves a scenario that loads
-// and that the next call completes.
-func TestMaterializeTypes(t *testing.T) {
-	root, shared := t.TempDir(), t.TempDir()
-	srcDir := filepath.Join(root, "demo", "src")
-	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	writeFile(t, filepath.Join(shared, "crate.yaml"), "runtime: image\nimage: {ref: crate:latest}\n")
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box}\n  - {name: b, type: crate}\n")
-	r := NewRepository(root, shared, t.TempDir())
-	box, crate := filepath.Join(srcDir, "nodes", "box.yaml"), filepath.Join(srcDir, "nodes", "crate.yaml")
-
-	// Something in the way of the second copy: the first one is taken back.
-	mustMkdir(t, filepath.Dir(crate))
-	if err := os.Symlink("nowhere", crate); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.MaterializeTypes(t.Context(), "demo"); err == nil {
-		t.Fatal("a copy over an existing entry succeeded")
-	}
-	if _, err := os.Lstat(box); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("the first copy was not taken back: %v", err)
-	}
-	if target, err := os.Readlink(crate); err != nil || target != "nowhere" {
-		t.Fatalf("the entry in the way was replaced: %q, %v", target, err)
-	}
-	if err := os.Remove(crate); err != nil {
-		t.Fatal(err)
-	}
-
-	if ids, err := r.MaterializeTypes(t.Context(), "demo"); err != nil || strings.Join(ids, ",") != "box,crate" {
-		t.Fatalf("MaterializeTypes = %v, %v", ids, err)
-	}
-	if again, err := r.MaterializeTypes(t.Context(), "demo"); err != nil || len(again) != 0 {
-		t.Fatalf("second MaterializeTypes = %v, %v", again, err)
-	}
-
-	// A crash between the two copies: one in place, the other still staged.
-	if err := os.Remove(crate); err != nil {
-		t.Fatal(err)
-	}
-	staged := filepath.Join(root, "demo", localTmpRel, ".tmp-crate.yaml-1")
-	writeNested(t, staged, "runtime: im")
-	if err := r.RecoverLocal(t.Context(), "demo", testStores); err != nil {
-		t.Fatalf("RecoverLocal: %v", err)
-	}
-	if _, err := os.Stat(staged); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("the staged copy survived recovery")
-	}
-	if sc, err := r.Load(t.Context(), "demo"); err != nil || sc.Nodes[1].Image.Ref != "crate:latest" {
-		t.Fatalf("Load after the crash = %+v, %v", sc, err)
-	}
-	if ids, err := r.MaterializeTypes(t.Context(), "demo"); err != nil || strings.Join(ids, ",") != "crate" {
-		t.Fatalf("MaterializeTypes after the crash = %v, %v", ids, err)
-	}
-	if left, _ := os.ReadDir(filepath.Join(root, "demo", localTmpRel)); len(left) != 0 {
-		t.Fatalf("staged copies left behind: %v", left)
-	}
-}
-
 // TestImportReplacementPublishesACompleteFreshInstance checks a replacing
 // import swaps in the new scenario with a fresh identity.
 func TestImportReplacementPublishesACompleteFreshInstance(t *testing.T) {

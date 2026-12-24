@@ -73,19 +73,17 @@ func makeArchive(t *testing.T, entries map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// TestExportInlinesSharedTypesAndKeepsSourcePristine checks an export inlines
-// the shared types into src/nodes/ without writing to the live src/.
-func TestExportInlinesSharedTypesAndKeepsSourcePristine(t *testing.T) {
+// TestExportArchivesTheSource checks an export holds the descriptor and the
+// author's files.
+func TestExportArchivesTheSource(t *testing.T) {
 	root := t.TempDir()
-	shared := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
 	mustMkdir(t, filepath.Join(srcDir, "files"))
 	writeFile(t, filepath.Join(srcDir, "files", "note.txt"), "hello")
 
-	rc, err := exportForTest(NewRepository(root, shared, t.TempDir()), "demo")
+	rc, err := exportForTest(NewRepository(root, t.TempDir(), t.TempDir()), "demo")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -97,25 +95,16 @@ func TestExportInlinesSharedTypesAndKeepsSourcePristine(t *testing.T) {
 	if files["src/files/note.txt"] != "hello" {
 		t.Fatalf("author file not archived: %q", files["src/files/note.txt"])
 	}
-	if !strings.Contains(files["src/nodes/box.yaml"], "shared:latest") {
-		t.Fatalf("shared type not inlined under src/nodes/: %v", keys(files))
-	}
-	// Export must not have written the shared type into the source on disk.
-	if _, err := os.Stat(filepath.Join(srcDir, "nodes", "box.yaml")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("Export mutated the source tree: %v", err)
-	}
 }
 
 // TestExportImportRoundTrip checks an exported scenario imports and loads.
 func TestExportImportRoundTrip(t *testing.T) {
 	root := t.TempDir()
-	shared := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box, image: box:1}\n")
 
-	repo := NewRepository(root, shared, t.TempDir())
+	repo := NewRepository(root, t.TempDir(), t.TempDir())
 	rc, err := exportForTest(repo, "demo")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -126,16 +115,16 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 	_ = rc.Close()
 
-	// Import into a fresh id, and prove it resolves without the shared library.
+	// Import into a fresh id.
 	if err := repo.Import(t.Context(), "copy", &archive, testMaxBytes, testMaxEntries); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 	sc, err := NewRepository(root, t.TempDir(), t.TempDir()).Load(t.Context(), "copy")
 	if err != nil {
-		t.Fatalf("Load after import (no shared): %v", err)
+		t.Fatalf("Load after import: %v", err)
 	}
-	if sc.Nodes[0].Image == nil || sc.Nodes[0].Image.Ref != "shared:latest" {
-		t.Fatalf("imported scenario lost its inlined type: %+v", sc.Nodes[0].Image)
+	if sc.Nodes[0].Image == nil || sc.Nodes[0].Image.Ref != "box:1" {
+		t.Fatalf("imported node image = %+v", sc.Nodes[0].Image)
 	}
 }
 

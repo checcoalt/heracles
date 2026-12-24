@@ -29,15 +29,7 @@ func observeForTest(r *Repository, id string) (SourceState, error) {
 	if err != nil {
 		return SourceState{}, err
 	}
-	ids, err := r.DescriptorTypes(context.Background(), id)
-	if err != nil {
-		ids = nil
-	}
-	deps, err := r.TypeDependencies(context.Background(), id, ids)
-	if err != nil {
-		return SourceState{}, err
-	}
-	return SourceState{Instance: inst, Entries: entries, Dependencies: deps}, nil
+	return SourceState{Instance: inst, Entries: entries}, nil
 }
 
 // exportForTest is the uncoordinated export path: observe, snapshot, export.
@@ -63,28 +55,26 @@ func mustObserve(t *testing.T, r *Repository, id string) SourceState {
 	return st
 }
 
-// sourceFixture lays down a scenario "demo" that references one shared type
-// ("box") and one local type ("local"), with an authored script, and returns
-// the repository, the scenario's src/ dir, and the shared library dir.
-func sourceFixture(t *testing.T) (*Repository, string, string) {
+// sourceFixture lays down a scenario "demo" of one node, with an authored
+// script and a file in another directory, and returns the repository and the
+// scenario's src/ dir.
+func sourceFixture(t *testing.T) (*Repository, string) {
 	t.Helper()
 	root := t.TempDir()
-	shared := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, filepath.Join(srcDir, "files"))
-	mustMkdir(t, filepath.Join(srcDir, "nodes"))
-	writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:latest}\n")
-	writeFile(t, filepath.Join(srcDir, "nodes", "local.yaml"), "runtime: image\nimage: {ref: local:latest}\n")
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box}\n  - {name: b, type: local}\n")
+	mustMkdir(t, filepath.Join(srcDir, "models"))
+	writeFile(t, filepath.Join(srcDir, "models", "tank.txt"), "tank")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, type: box, image: box:1}\n")
 	writeFile(t, filepath.Join(srcDir, "files", "run.py"), "print('v1')\n")
-	return NewRepository(root, shared, t.TempDir()), srcDir, shared
+	return NewRepository(root, t.TempDir(), t.TempDir()), srcDir
 }
 
 // TestScanSourceListsEveryEntry checks the scan reports files, directories,
 // and symlinks with their src/-relative paths, sorted, and leaves the local
 // metadata area out.
 func TestScanSourceListsEveryEntry(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	if err := os.Symlink("run.py", filepath.Join(srcDir, "files", "alias.py")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -101,7 +91,7 @@ func TestScanSourceListsEveryEntry(t *testing.T) {
 		got = append(got, e.Path)
 		kinds[e.Path] = e.Kind
 	}
-	want := []string{"files", "files/alias.py", "files/run.py", "nodes", "nodes/local.yaml", "scenario.yaml"}
+	want := []string{"files", "files/alias.py", "files/run.py", "models", "models/tank.txt", "scenario.yaml"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("entries = %v, want %v", got, want)
 	}
@@ -116,20 +106,19 @@ func TestScanSourceListsEveryEntry(t *testing.T) {
 }
 
 // TestSourceStateModTime checks the state dates the sources by their newest
-// regular file, ignoring directories, links and shared dependencies, and is
-// the zero time for a tree with no file.
+// regular file, ignoring directories and links, and is the zero
+// time for a tree with no file.
 func TestSourceStateModTime(t *testing.T) {
-	r, srcDir, shared := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	older := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 	newest := time.Date(2021, 6, 7, 8, 9, 10, 11, time.UTC)
 	later := newest.Add(time.Hour)
 	for path, at := range map[string]time.Time{
-		filepath.Join(srcDir, "scenario.yaml"):       older,
-		filepath.Join(srcDir, "nodes", "local.yaml"): older,
-		filepath.Join(srcDir, "files", "run.py"):     newest,
-		// Neither a directory nor a shared type dates the scenario
-		filepath.Join(srcDir, "files"):    later,
-		filepath.Join(shared, "box.yaml"): later,
+		filepath.Join(srcDir, "scenario.yaml"):      older,
+		filepath.Join(srcDir, "models", "tank.txt"): older,
+		filepath.Join(srcDir, "files", "run.py"):    newest,
+		// A directory does not date the scenario
+		filepath.Join(srcDir, "files"): later,
 	} {
 		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatalf("chtimes %s: %v", path, err)
@@ -155,10 +144,10 @@ func TestScanSourceMissingScenario(t *testing.T) {
 }
 
 // TestRevisionTracksEverySourceChange checks every kind of source change
-// (rewrite, add, delete, rename, exec bit, shared type) moves the revision and
+// (rewrite, add, delete, rename, exec bit) moves the revision and
 // an untouched tree keeps it.
 func TestRevisionTracksEverySourceChange(t *testing.T) {
-	r, srcDir, shared := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	const epoch = "e1"
 	revision := func() string { return mustObserve(t, r, "demo").Revision(epoch) }
 	base := revision()
@@ -191,14 +180,6 @@ func TestRevisionTracksEverySourceChange(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{"change the shared type", func() {
-			writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:v2}\n")
-		}},
-		{"change the local type", func() {
-			if err := writeSourceFile(filepath.Dir(srcDir), filepath.Join(srcDir, "nodes", "local.yaml"), []byte("runtime: image\nimage: {ref: local:v2}\n")); err != nil {
-				t.Fatal(err)
-			}
-		}},
 	}
 	prev := base
 	for _, step := range steps {
@@ -214,7 +195,7 @@ func TestRevisionTracksEverySourceChange(t *testing.T) {
 // TestRevisionDependsOnEpochAndInstance checks the same tree yields
 // different revisions for another epoch or another instance identity.
 func TestRevisionDependsOnEpochAndInstance(t *testing.T) {
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	st := mustObserve(t, r, "demo")
 	if st.Revision("a") == st.Revision("b") {
 		t.Fatal("revision ignores the epoch")
@@ -229,131 +210,24 @@ func TestRevisionDependsOnEpochAndInstance(t *testing.T) {
 	}
 }
 
-// TestChangesNamesWhatDiffers checks Changes reports paths, dependencies,
-// and an instance change, sorted, and nothing for equal states.
+// TestChangesNamesWhatDiffers checks Changes reports paths and an
+// instance change, sorted, and nothing for equal states.
 func TestChangesNamesWhatDiffers(t *testing.T) {
 	a := SourceState{
-		Instance:     "i",
-		Entries:      []SourceEntry{{Path: "a", Kind: EntryFile, Stamp: Stamp{Inode: 1}}, {Path: "b", Kind: EntryFile}},
-		Dependencies: []TypeDependency{{TypeID: "box", Path: "/x"}, {TypeID: "gone"}},
+		Instance: "i",
+		Entries:  []SourceEntry{{Path: "a", Kind: EntryFile, Stamp: Stamp{Inode: 1}}, {Path: "b", Kind: EntryFile}},
 	}
 	if got := a.Changes(a); len(got) != 0 {
 		t.Fatalf("Changes(self) = %v, want none", got)
 	}
 	b := SourceState{
-		Instance:     "j",
-		Entries:      []SourceEntry{{Path: "a", Kind: EntryFile, Stamp: Stamp{Inode: 2}}, {Path: "c", Kind: EntryDir}},
-		Dependencies: []TypeDependency{{TypeID: "box", Path: "/y"}, {TypeID: "new"}},
+		Instance: "j",
+		Entries:  []SourceEntry{{Path: "a", Kind: EntryFile, Stamp: Stamp{Inode: 2}}, {Path: "c", Kind: EntryDir}},
 	}
 	got := strings.Join(a.Changes(b), ",")
-	want := strings.Join([]string{"", DependencyChangePrefix + "box", DependencyChangePrefix + "gone", DependencyChangePrefix + "new", "a", "b", "c"}, ",")
+	want := ",a,b,c"
 	if got != want {
 		t.Fatalf("Changes = %q, want %q", got, want)
-	}
-}
-
-// TestChangesKeepsPathsAndTypesApart checks a src/ entry named like a
-// dependency change is never reported as one.
-func TestChangesKeepsPathsAndTypesApart(t *testing.T) {
-	for _, name := range []string{"type:box", "type:", strings.TrimPrefix(DependencyChangePrefix, "/") + "box"} {
-		before := SourceState{}
-		after := SourceState{Entries: []SourceEntry{{Path: name, Kind: EntryFile}}}
-		for _, change := range before.Changes(after) {
-			if strings.HasPrefix(change, DependencyChangePrefix) {
-				t.Errorf("the entry %q is reported as the dependency change %q", name, change)
-			}
-		}
-	}
-	dep := SourceState{Dependencies: []TypeDependency{{TypeID: "box"}}}
-	if got := (SourceState{}).Changes(dep); len(got) != 1 || got[0] != DependencyChangePrefix+"box" {
-		t.Fatalf("dependency change = %v", got)
-	}
-}
-
-// TestTypeDependencies checks a locally provided type is skipped, a shared
-// one is fingerprinted at its resolved path, and a missing one is reported
-// with no path rather than as an error.
-func TestTypeDependencies(t *testing.T) {
-	r, _, shared := sourceFixture(t)
-	deps, err := r.TypeDependencies(t.Context(), "demo", []string{"local", "box", "ghost"})
-	if err != nil {
-		t.Fatalf("TypeDependencies: %v", err)
-	}
-	if len(deps) != 2 || deps[0].TypeID != "box" || deps[1].TypeID != "ghost" {
-		t.Fatalf("deps = %+v, want box and ghost, sorted", deps)
-	}
-	if deps[0].Path != filepath.Join(shared, "box.yaml") || deps[0].Stamp.Inode == 0 {
-		t.Fatalf("box dependency = %+v", deps[0])
-	}
-	if deps[1].Path != "" || deps[1].Stamp != (Stamp{}) {
-		t.Fatalf("missing dependency = %+v, want empty", deps[1])
-	}
-	if _, err := r.TypeDependencies(t.Context(), "../escape", nil); err == nil {
-		t.Fatal("expected an error for an invalid scenario id")
-	}
-}
-
-// TestTypeDependenciesNeverFailOnTheDescriptorsContent checks an invalid type
-// id, and a src/nodes that is not a directory, resolve as types the scenario
-// does not provide, so a broken scenario stays observable.
-func TestTypeDependenciesNeverFailOnTheDescriptorsContent(t *testing.T) {
-	cases := []struct {
-		name    string
-		prepare func(t *testing.T, srcDir string)
-		ids     []string
-		want    []TypeDependency
-	}{
-		{"an invalid type id resolves nowhere", func(*testing.T, string) {}, []string{"../evil", "Bad Type"},
-			[]TypeDependency{{TypeID: "../evil"}, {TypeID: "Bad Type"}}},
-		{"a src/nodes file provides no type", func(t *testing.T, srcDir string) {
-			nodes := filepath.Join(srcDir, "nodes")
-			if err := os.RemoveAll(nodes); err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, nodes, "not a directory")
-		}, []string{"box", "local"}, []TypeDependency{{TypeID: "box", Path: "box"}, {TypeID: "local"}}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			r, srcDir, shared := sourceFixture(t)
-			tc.prepare(t, srcDir)
-			deps, err := r.TypeDependencies(t.Context(), "demo", tc.ids)
-			if err != nil {
-				t.Fatalf("TypeDependencies: %v", err)
-			}
-			if len(deps) != len(tc.want) {
-				t.Fatalf("deps = %+v, want %+v", deps, tc.want)
-			}
-			for i, w := range tc.want {
-				wantPath := ""
-				if w.Path != "" {
-					wantPath = filepath.Join(shared, w.Path+".yaml")
-				}
-				if deps[i].TypeID != w.TypeID || deps[i].Path != wantPath {
-					t.Errorf("deps[%d] = %+v, want %s at %q", i, deps[i], w.TypeID, wantPath)
-				}
-			}
-		})
-	}
-}
-
-// TestDescriptorTypes checks the referenced ids come from the descriptor and
-// a malformed or missing descriptor is an error.
-func TestDescriptorTypes(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
-	ids, err := r.DescriptorTypes(t.Context(), "demo")
-	if err != nil || strings.Join(ids, ",") != "box,local" {
-		t.Fatalf("DescriptorTypes = %v, %v", ids, err)
-	}
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "not: [valid")
-	if _, err := r.DescriptorTypes(t.Context(), "demo"); err == nil {
-		t.Fatal("expected an error for a malformed descriptor")
-	}
-	if _, err := r.DescriptorTypes(t.Context(), "ghost"); err == nil {
-		t.Fatal("expected an error for a missing descriptor")
-	}
-	if _, err := r.DescriptorTypes(t.Context(), "../escape"); err == nil {
-		t.Fatal("expected an error for an invalid id")
 	}
 }
 
@@ -361,7 +235,7 @@ func TestDescriptorTypes(t *testing.T) {
 // that later calls keep, outside src/, and that a malformed identity file is
 // replaced rather than wedging the scenario.
 func TestEnsureInstance(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	before := mustScan(t, r)
 	first, err := r.EnsureInstance(t.Context(), "demo")
 	if err != nil || first == "" {
@@ -389,7 +263,7 @@ func TestEnsureInstance(t *testing.T) {
 // EnsureInstance wrote, reads a missing or malformed one as none without
 // creating anything, and fails for a missing scenario.
 func TestInstanceReadsWithoutWriting(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	local := filepath.Join(filepath.Dir(srcDir), localRel)
 	if got, err := r.Instance(t.Context(), "demo"); err != nil || got != "" {
 		t.Fatalf("Instance before any identity = %q, %v", got, err)
@@ -460,7 +334,7 @@ func TestRecreatedScenarioGetsNewInstance(t *testing.T) {
 // TestWritesStageOutsideSrc checks atomic writes stage in the local metadata
 // area, so no temporary file is ever created inside src/.
 func TestWritesStageOutsideSrc(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	if err := r.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", testMaxBytes); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
@@ -480,7 +354,7 @@ func TestWritesStageOutsideSrc(t *testing.T) {
 // TestRecoverLocalAndStaging checks the recovery sweeps remove what an
 // interrupted operation leaves behind and nothing else.
 func TestRecoverLocalAndStaging(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	scenarioDir := filepath.Dir(srcDir)
 	writeNested(t, filepath.Join(scenarioDir, localTmpRel, ".tmp-x-1"), "partial")
 	writeNested(t, filepath.Join(scenarioDir, snapshotsRel, "snap-1", "src", "scenario.yaml"), "id: demo\n")
@@ -538,10 +412,9 @@ func TestRecoverLocalAndStaging(t *testing.T) {
 }
 
 // TestSnapshotIsolatedFromLaterWrites checks a snapshot keeps the state it
-// was taken at while every kind of Heracles write changes the live tree, and
-// that it loads without the shared library.
+// was taken at while every kind of Heracles write changes the live tree.
 func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
-	r, srcDir, shared := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	st := mustObserve(t, r, "demo")
 	snap, err := r.CreateSnapshot(t.Context(), "demo", st)
 	if err != nil {
@@ -558,8 +431,7 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 	if err := r.SaveMetadata(t.Context(), "demo", "changed", ""); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(shared, "box.yaml"), "runtime: image\nimage: {ref: shared:v2}\n")
-	if err := os.Remove(filepath.Join(srcDir, "nodes", "local.yaml")); err != nil {
+	if err := os.Remove(filepath.Join(srcDir, "models", "tank.txt")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -569,9 +441,9 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 	}
 	sc, err := NewRepository(t.TempDir(), t.TempDir(), t.TempDir()).LoadSnapshot(t.Context(), snap)
 	if err != nil {
-		t.Fatalf("LoadSnapshot without any library: %v", err)
+		t.Fatalf("LoadSnapshot: %v", err)
 	}
-	if sc.Description != "" || sc.Nodes[0].Image.Ref != "shared:latest" || sc.Nodes[1].Image.Ref != "local:latest" {
+	if sc.Description != "" || sc.Nodes[0].Image.Ref != "box:1" {
 		t.Fatalf("snapshot scenario = %+v", sc)
 	}
 	if err := snap.Remove(t.Context()); err != nil {
@@ -586,10 +458,10 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 }
 
 // TestSnapshotWorkingFilesListsWhatADeployRuns checks the snapshot listing
-// holds own files, inlined types and symlinks, refuses an in-place rewrite, and
+// holds files and symlinks, refuses an in-place rewrite, and
 // stops on cancellation.
 func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	if err := os.Symlink("run.py", filepath.Join(srcDir, "files", "alias.py")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -606,14 +478,14 @@ func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 	for _, f := range files {
 		got = append(got, f.Path+":"+f.Mode.String())
 	}
-	want := "files/alias.py:symlink,files/run.py:file,nodes/box.yaml:file,nodes/local.yaml:file,scenario.yaml:file"
+	want := "files/alias.py:symlink,files/run.py:file,models/tank.txt:file,scenario.yaml:file"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("listing = %v, want %s", got, want)
 	}
 	link, _ := vcs.HashBlob(strings.NewReader("run.py"), 6)
 	script, _ := vcs.HashBlob(strings.NewReader("print('v1')\n"), 12)
-	box, _ := vcs.HashBlob(strings.NewReader("runtime: image\nimage: {ref: shared:latest}\n"), 43)
-	if files[0].Hash != link || files[1].Hash != script || files[1].Size != 12 || files[2].Hash != box {
+	model, _ := vcs.HashBlob(strings.NewReader("tank"), 4)
+	if files[0].Hash != link || files[1].Hash != script || files[1].Size != 12 || files[2].Hash != model {
 		t.Fatalf("listing = %+v", files)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -622,7 +494,7 @@ func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 		t.Fatalf("WorkingFiles after cancel = %v", err)
 	}
 	// The live file and the snapshot's share an inode
-	appendTo(t, filepath.Join(srcDir, "files", "run.py"), "# in place\n")
+	appendTo(t, filepath.Join(srcDir, "files", "run.py"))
 	if _, err := snap.WorkingFiles(context.Background()); !errors.Is(err, ErrSourceUnstable) {
 		t.Fatalf("WorkingFiles after an in-place edit = %v, want ErrSourceUnstable", err)
 	}
@@ -632,7 +504,7 @@ func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 // hard-linked file rewritten in place and a removed one, and stays silent
 // for the writes Heracles makes, which replace files by rename.
 func TestSnapshotChangedReportsInPlaceRewrites(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	snap, err := r.CreateSnapshot(t.Context(), "demo", mustObserve(t, r, "demo"))
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
@@ -648,23 +520,23 @@ func TestSnapshotChangedReportsInPlaceRewrites(t *testing.T) {
 		t.Fatalf("Changed after a Heracles write = %v, %v", changed, err)
 	}
 	// The live descriptor and the snapshot's share an inode
-	appendTo(t, filepath.Join(srcDir, "scenario.yaml"), "# in place\n")
-	if err := os.Remove(filepath.Join(snap.SrcDir(), "nodes", "local.yaml")); err != nil {
+	appendTo(t, filepath.Join(srcDir, "scenario.yaml"))
+	if err := os.Remove(filepath.Join(snap.SrcDir(), "models", "tank.txt")); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := snap.Changed(t.Context())
-	if err != nil || strings.Join(changed, ",") != "nodes/local.yaml,scenario.yaml" {
+	if err != nil || strings.Join(changed, ",") != "models/tank.txt,scenario.yaml" {
 		t.Fatalf("Changed = %v, %v", changed, err)
 	}
 	// A snapshot directory that cannot be read is an error, not a change
 	if os.Geteuid() == 0 {
 		return
 	}
-	nodes := filepath.Join(snap.SrcDir(), "nodes")
-	if err := os.Chmod(nodes, 0); err != nil {
+	models := filepath.Join(snap.SrcDir(), "models")
+	if err := os.Chmod(models, 0); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = os.Chmod(nodes, 0o750) }()
+	defer func() { _ = os.Chmod(models, 0o750) }()
 	if _, err := snap.Changed(t.Context()); err == nil {
 		t.Fatal("Changed read through an unreadable directory")
 	}
@@ -674,7 +546,7 @@ func TestSnapshotChangedReportsInPlaceRewrites(t *testing.T) {
 // -- hard links, which update the linked files' change time -- leaves the
 // source revision unchanged.
 func TestSnapshotDoesNotChangeRevision(t *testing.T) {
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	before := mustObserve(t, r, "demo")
 	snap, err := r.CreateSnapshot(t.Context(), "demo", before)
 	if err != nil {
@@ -694,12 +566,11 @@ func TestSnapshotDoesNotChangeRevision(t *testing.T) {
 }
 
 // TestSnapshotRejectsStateMismatch checks a file that changed between the
-// scan and the snapshot, or a dependency that changed, abandons the snapshot
-// with ErrSourceUnstable and leaves nothing behind.
+// scan and the snapshot abandons the snapshot with ErrSourceUnstable and leaves nothing behind.
 func TestSnapshotRejectsStateMismatch(t *testing.T) {
-	r, srcDir, shared := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	st := mustObserve(t, r, "demo")
-	appendTo(t, filepath.Join(srcDir, "files", "run.py"), "# in place\n")
+	appendTo(t, filepath.Join(srcDir, "files", "run.py"))
 	if _, err := r.CreateSnapshot(t.Context(), "demo", st); !errors.Is(err, ErrSourceUnstable) {
 		t.Fatalf("CreateSnapshot after an in-place edit = %v, want ErrSourceUnstable", err)
 	}
@@ -710,21 +581,16 @@ func TestSnapshotRejectsStateMismatch(t *testing.T) {
 	if _, err := r.CreateSnapshot(t.Context(), "demo", st); !errors.Is(err, ErrSourceUnstable) {
 		t.Fatalf("CreateSnapshot after a removal = %v, want ErrSourceUnstable", err)
 	}
-	st = mustObserve(t, r, "demo")
-	appendTo(t, filepath.Join(shared, "box.yaml"), "# changed\n")
-	if _, err := r.CreateSnapshot(t.Context(), "demo", st); !errors.Is(err, ErrSourceUnstable) {
-		t.Fatalf("CreateSnapshot after a shared-type edit = %v, want ErrSourceUnstable", err)
-	}
 	left, err := os.ReadDir(filepath.Join(filepath.Dir(srcDir), snapshotsRel))
 	if err != nil || len(left) != 0 {
 		t.Fatalf("abandoned snapshots left behind: %v, %v", left, err)
 	}
 }
 
-// TestSnapshotRejectsUnsupportedEntries checks a FIFO in src/ and a type
-// that resolves nowhere both refuse the snapshot.
+// TestSnapshotRejectsUnsupportedEntries checks a FIFO in src/ and a missing
+// scenario both refuse the snapshot.
 func TestSnapshotRejectsUnsupportedEntries(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	if err := syscall.Mkfifo(filepath.Join(srcDir, "files", "pipe"), 0o600); err != nil {
 		t.Skipf("mkfifo unavailable: %v", err)
 	}
@@ -733,11 +599,6 @@ func TestSnapshotRejectsUnsupportedEntries(t *testing.T) {
 	}
 	if err := os.Remove(filepath.Join(srcDir, "files", "pipe")); err != nil {
 		t.Fatal(err)
-	}
-	st := mustObserve(t, r, "demo")
-	st.Dependencies = append(st.Dependencies, TypeDependency{TypeID: "ghost"})
-	if _, err := r.CreateSnapshot(t.Context(), "demo", st); err == nil || !strings.Contains(err.Error(), "ghost") {
-		t.Fatalf("CreateSnapshot with an unresolved type = %v", err)
 	}
 	if _, err := r.CreateSnapshot(t.Context(), "ghost", SourceState{}); err == nil {
 		t.Fatal("expected an error snapshotting a missing scenario")
@@ -807,12 +668,12 @@ func TestLinkOrCopy(t *testing.T) {
 // the shared inode after the snapshot was taken fails the stream instead of
 // producing a mixed archive, and that closing still removes the snapshot.
 func TestExportDetectsInPlaceChange(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	snap, err := r.CreateSnapshot(t.Context(), "demo", mustObserve(t, r, "demo"))
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
-	appendTo(t, filepath.Join(srcDir, "files", "run.py"), "# in place\n")
+	appendTo(t, filepath.Join(srcDir, "files", "run.py"))
 	rc, err := r.ExportSnapshot(t.Context(), snap, false)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -831,7 +692,7 @@ func TestExportDetectsInPlaceChange(t *testing.T) {
 // TestExportExcludesLocalMetadata checks the archive carries src/ only: no
 // instance identity, staging, or snapshot of the local metadata area.
 func TestExportExcludesLocalMetadata(t *testing.T) {
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	if err := r.WriteFile(t.Context(), "demo", "files/run.py", "print('v2')\n", testMaxBytes); err != nil {
 		t.Fatal(err)
 	}
@@ -850,7 +711,7 @@ func TestExportExcludesLocalMetadata(t *testing.T) {
 // ErrSourceUnstable, not a clean EOF, when the file is rewritten in place
 // while it is read, and a clean EOF otherwise.
 func TestDownloadFileDetectsInPlaceChange(t *testing.T) {
-	r, srcDir, _ := sourceFixture(t)
+	r, srcDir := sourceFixture(t)
 	rc, err := r.DownloadFile(t.Context(), "demo", "run.py")
 	if err != nil {
 		t.Fatalf("DownloadFile: %v", err)
@@ -865,21 +726,21 @@ func TestDownloadFileDetectsInPlaceChange(t *testing.T) {
 		t.Fatalf("DownloadFile: %v", err)
 	}
 	defer func() { _ = rc.Close() }()
-	appendTo(t, filepath.Join(srcDir, "files", "run.py"), "# in place\n")
+	appendTo(t, filepath.Join(srcDir, "files", "run.py"))
 	if _, err := io.ReadAll(rc); !errors.Is(err, ErrSourceUnstable) {
 		t.Fatalf("download after an in-place edit = %v, want ErrSourceUnstable", err)
 	}
 }
 
-// appendTo appends text to path in place, keeping its inode.
-func appendTo(t *testing.T, path, text string) {
+// appendTo appends a line to path in place, keeping its inode.
+func appendTo(t *testing.T, path string) {
 	t.Helper()
 	// #nosec G304 -- test fixture path.
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.WriteString(text); err != nil {
+	if _, err := f.WriteString("# in place\n"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Close(); err != nil {
@@ -947,7 +808,7 @@ func TestFailedPublicationLeavesNoStaging(t *testing.T) {
 // write to a path under new directories leaves src/ exactly as it was: the
 // size is checked on the staged payload before any parent is created.
 func TestFailedWritesLeaveNoDirectories(t *testing.T) {
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	before := mustScan(t, r)
 	if err := r.UploadFile(t.Context(), "demo", "new/deep/big.bin", strings.NewReader("too large"), 3); err == nil {
 		t.Fatal("expected the oversized upload to fail")
@@ -999,7 +860,7 @@ func TestPublishStagedRemovesCreatedParents(t *testing.T) {
 // TestOperationsTraceThroughTheContextLogger checks the repository traces its
 // I/O through the logger ctx carries, with the scenario it touched.
 func TestOperationsTraceThroughTheContextLogger(t *testing.T) {
-	r, _, _ := sourceFixture(t)
+	r, _ := sourceFixture(t)
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: logging.LevelTrace}))
 	ctx := logging.IntoContext(t.Context(), logger)

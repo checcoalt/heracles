@@ -71,12 +71,9 @@ service VersionControlService {
   // the branch's history is replicated into the scenario's private storage
   // and the scenario is bound to scenario_path on it. A path the branch does
   // not hold makes the scenario a new one to commit; a path it holds must
-  // carry the same sources byte for byte, compared before anything is
-  // materialized, or the link is refused as ambiguous (LINK_AMBIGUOUS:
-  // import that scenario, or pick another path). Linking then copies the
-  // referenced shared node types into src/nodes/ (materialized_types), a
-  // source change that produces the returned revision. Requires
-  // expected_revision and a scenario that is not deployed.
+  // carry the same sources byte for byte, or the link is refused as
+  // ambiguous (LINK_AMBIGUOUS: import that scenario, or pick another path).
+  // The sources do not change. Requires expected_revision and a scenario that is not deployed.
   rpc LinkScenario(LinkScenarioRequest) returns (LinkScenarioResponse);
   // GetStatus reports the binding, the heads of the base and selected
   // branches, and how the saved sources differ from the selected branch's
@@ -112,9 +109,7 @@ service VersionControlService {
   rpc SwitchBranch(SwitchBranchRequest) returns (BranchResponse);
   // PrepareCommit stages a commit of the saved sources on the selected
   // branch -- the work branch, or the base branch itself while none is
-  // chosen: it copies the referenced shared node types into src/nodes/ (a
-  // source change: the returned revision replaces the client's), hashes
-  // every file's bytes into the private storage, builds the repository tree
+  // chosen: it hashes every file's bytes into the private storage, builds the repository tree
   // with the scenario's src/ subtree replaced and everything else preserved
   // (the rest of the repository for a scenario at its root included), and
   // renders a bounded diff against the branch's head. The preparation id
@@ -305,12 +300,10 @@ message LinkScenarioRequest {
   string scenario_path = 5;
 }
 
-// LinkScenarioResponse is the revision the link produced (materialization
-// included), the binding, and the type ids copied into src/nodes/.
+// LinkScenarioResponse is the revision the link was made at and the binding.
 message LinkScenarioResponse {
   string revision = 1;
   Binding binding = 2;
-  repeated string materialized_types = 3;
 }
 
 // Binding is how a scenario instance is linked to its private storage. It
@@ -589,8 +582,8 @@ message PrepareCommitRequest {
 message Preparation {
   // preparation_id is the opaque id Commit must present.
   string preparation_id = 1;
-  // revision is the source revision after materialization; the commit
-  // requires it to still be current, and the client adopts it.
+  // revision is the source revision the preparation holds; the commit
+  // requires it to still be current.
   string revision = 2;
   Binding binding = 3;
   // branch is the selected branch the commit goes to; parent_commit its
@@ -603,10 +596,7 @@ message Preparation {
   // patch_truncated reports that vcs.diff_max_bytes cut the patch short;
   // changes is always complete.
   bool patch_truncated = 8;
-  // materialized_types are the type ids copied into src/nodes/ by this
-  // preparation.
-  repeated string materialized_types = 9;
-  google.protobuf.Timestamp expires_at = 10;
+  google.protobuf.Timestamp expires_at = 9;
 }
 
 // CommitRequest confirms a preparation with its message and author.

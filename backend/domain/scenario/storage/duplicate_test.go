@@ -9,15 +9,12 @@ import (
 )
 
 // duplicateFixture writes scenario demo under root with clear secrets, a
-// node of the shared type relay, a file, an empty directory, a symlink,
+// second node, a file, an empty directory, a symlink,
 // stored local metadata and runtime state, and returns its repository.
 func duplicateFixture(t *testing.T, root string) *Repository {
 	t.Helper()
-	shared := t.TempDir()
-	writeNodeType(t, shared, "relay.yaml", "runtime: image\nimage: {ref: \"alpine:3.20\"}\n")
 	writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nname: Demo\ndescription: a plant\nicon: factory\nnodes:\n"+
-		"  - {name: n, type: box, env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n  - {name: r, type: relay}\n")
-	writeSourceFileForTest(t, root, "nodes/box.yaml", legacyType)
+		"  - {name: n, type: box, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n  - {name: r, type: relay, image: \"alpine:3.20\"}\n")
 	writeSourceFileForTest(t, root, "files/plc/pid.py", "print('pid')\n")
 	dir := filepath.Join(root, "demo")
 	for _, rel := range []string{"src/files/empty", "dist", "var/observed", ".heracles/git"} {
@@ -29,7 +26,7 @@ func duplicateFixture(t *testing.T, root string) *Repository {
 		t.Fatal(err)
 	}
 	writeStoreFile(t, root, `{"scenario.yaml":{"nodes.n.env.OTHER":"st0red"}}`)
-	return NewRepository(root, shared, t.TempDir())
+	return NewRepository(root, t.TempDir(), t.TempDir())
 }
 
 // duplicateForTest duplicates scenario demo as id through a fresh snapshot.
@@ -44,8 +41,8 @@ func duplicateForTest(t *testing.T, r *Repository, id, name string) error {
 }
 
 // TestDuplicateCopiesTheSealedSource checks the copy has the new id and
-// name, the source's description, icon, files, directories and symlinks, a
-// sealed descriptor, its own node type, and no inlined shared type.
+// name, the source's description, icon, files, directories and symlinks, and a
+// sealed descriptor.
 func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 	root := t.TempDir()
 	r := duplicateFixture(t, root)
@@ -55,9 +52,6 @@ func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 		t.Fatalf("Duplicate: %v", err)
 	}
 	assertSealed(t, "the copy's descriptor", readSourceFile(t, root, "copy", "scenario.yaml"))
-	if got := readSourceFile(t, root, "copy", "nodes/box.yaml"); got != legacyType {
-		t.Fatalf("the copy's node type = %q, want it as authored", got)
-	}
 	if got := readSourceFile(t, root, "copy", "files/plc/pid.py"); got != "print('pid')\n" {
 		t.Fatalf("copied file = %q", got)
 	}
@@ -66,9 +60,6 @@ func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(root, "copy", "src", "files", "empty")); err != nil || !info.IsDir() {
 		t.Fatalf("empty directory not copied: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "copy", "src", "nodes", "relay.yaml")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the shared type was inlined into the copy: %v", err)
 	}
 	sc, err := r.Load(t.Context(), "copy")
 	if err != nil {

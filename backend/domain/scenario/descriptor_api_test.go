@@ -1,19 +1,13 @@
 package scenario
 
 import (
-	"errors"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
-	"heracles/backend/domain/scenario/scenariotest"
 	"heracles/backend/schema"
 )
-
-// noTypes is a TypeLoader for a library holding no node type.
-func noTypes(string) ([]byte, bool, error) { return nil, false, nil }
 
 // everyBlockScenario authors at least one value for each block the encoder
 // converts, so a round trip through Descriptor exercises all of them.
@@ -88,11 +82,11 @@ annotations:
 // TestDescriptorRoundTripsEveryBlock checks a parsed scenario written back
 // through SetTopology and Marshal decodes and resolves to the same value.
 func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
-	authored, err := DecodeDescriptor([]byte(scenariotest.TypedYAML(everyBlockScenario)))
+	authored, err := DecodeDescriptor([]byte(everyBlockScenario))
 	if err != nil {
 		t.Fatalf("DecodeDescriptor: %v", err)
 	}
-	want, err := authored.Resolve(scenariotest.Loader)
+	want, err := authored.Scenario()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -100,7 +94,7 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 	d.SetTopology(schema.Topology{
 		Signals: want.Signals, Nodes: want.Nodes, Links: want.Links, Buses: want.Buses,
 		Layout: want.Layout, BusLayout: want.BusLayout, Annotations: want.Annotations,
-	}, scenariotest.Loader)
+	})
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
@@ -109,7 +103,7 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeDescriptor: %v\n%s", err, out)
 	}
-	got, err := back.Resolve(scenariotest.Loader)
+	got, err := back.Scenario()
 	if err != nil {
 		t.Fatalf("Resolve: %v\n%s", err, out)
 	}
@@ -124,14 +118,14 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 func TestSetTopologyDropsAnchorsOfAbsentNodes(t *testing.T) {
 	d := NewDescriptor("s", "S", "", "")
 	d.SetTopology(schema.Topology{
-		Nodes: []schema.Node{{Name: "kept", Type: scenariotest.TypeID}},
+		Nodes: []schema.Node{{Name: "kept", Type: "box", Image: &schema.ImageSource{Ref: "img"}}},
 		Annotations: []schema.Annotation{{
 			ID: "a1", Kind: schema.AnnotationKindArrow, X1: 1, Y1: 2, X2: 3, Y2: 4,
 			StartAnchor: &schema.AnnotationAnchor{Node: "gone", Side: schema.AnchorSideTop},
 			EndAnchor:   &schema.AnnotationAnchor{Node: "kept", Side: schema.AnchorSideLeft},
 		}},
-	}, scenariotest.Loader)
-	sc, err := d.Resolve(scenariotest.Loader)
+	})
+	sc, err := d.Scenario()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -161,7 +155,7 @@ func TestDescriptorMetadata(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			d := NewDescriptor("s", "S", "d", "i")
 			c.edit(d)
-			sc, err := d.Resolve(noTypes)
+			sc, err := d.Scenario()
 			if err != nil {
 				t.Fatalf("Resolve: %v", err)
 			}
@@ -180,151 +174,33 @@ func TestDecodeDescriptorRefusesUnknownFields(t *testing.T) {
 	}
 }
 
-// TestDescriptorTypeRefs checks the referenced type ids come back once each,
-// in first-seen order, skipping untyped nodes.
-func TestDescriptorTypeRefs(t *testing.T) {
-	d, err := DecodeDescriptor([]byte(`
-id: s
-nodes:
-  - {name: a, type: kali}
-  - {name: b, image: img}
-  - {name: c, type: plc}
-  - {name: e, type: kali}
-`))
+// TestSetTopologyWritesWholeNodes checks a node is written with everything it
+// has and its type's id, and reads back without the type: what the node lacks
+// is absent, whatever the type sets.
+func TestSetTopologyWritesWholeNodes(t *testing.T) {
+	node := schema.Node{ID: "a", Name: "a", Type: "gone", Runtime: schema.RuntimeImage, Category: "attack",
+		Image: &schema.ImageSource{Ref: "img"}, Env: []string{"A=1"}, Binds: []string{}}
+	d := NewDescriptor("s", "", "", "")
+	d.SetTopology(schema.Topology{Nodes: []schema.Node{node}})
+	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := d.TypeRefs(), []string{"kali", "plc"}; !slices.Equal(got, want) {
-		t.Fatalf("TypeRefs = %v, want %v", got, want)
+	for _, want := range []string{"type: gone", "ref: img", "A=1", "category: attack"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("scenario.yaml lacks %q:\n%s", want, out)
+		}
 	}
-	if got := NewDescriptor("s", "", "", "").TypeRefs(); got != nil {
-		t.Fatalf("TypeRefs of an empty scenario = %v, want nil", got)
+	if strings.Contains(string(out), "binds") {
+		t.Errorf("scenario.yaml writes an empty list:\n%s", out)
 	}
-}
-
-// TestDescriptorResolveLoadsEachTypeOnce checks two nodes of one type cost
-// one load, and a type id that is not a path element is refused unread.
-func TestDescriptorResolveLoadsEachTypeOnce(t *testing.T) {
-	calls := 0
-	load := func(string) ([]byte, bool, error) {
-		calls++
-		return []byte("image: img\n"), true, nil
-	}
-	d, err := DecodeDescriptor([]byte("id: s\nnodes: [{name: a, type: box}, {name: b, type: box}]\n"))
+	sc, err := Parse(out)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Parse: %v", err)
 	}
-	if _, err := d.Resolve(load); err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if calls != 1 {
-		t.Fatalf("loaded the type %d times, want 1", calls)
-	}
-
-	calls = 0
-	d, err = DecodeDescriptor([]byte("id: s\nnodes: [{name: a, type: ..}]\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.Resolve(load); err == nil || !strings.Contains(err.Error(), "invalid node type id") || calls != 0 {
-		t.Fatalf("Resolve = %v after %d loads, want an invalid id error and no load", err, calls)
-	}
-}
-
-// TestDescriptorResolveTypeErrors checks a type that fails to load or
-// decode fails the whole resolution, naming the node.
-func TestDescriptorResolveTypeErrors(t *testing.T) {
-	cases := []struct {
-		name string
-		load TypeLoader
-		want string
-	}{
-		{"read error", func(string) ([]byte, bool, error) { return nil, false, errors.New("disk on fire") }, "disk on fire"},
-		{"undecodable type", func(string) ([]byte, bool, error) { return []byte("bogus: 1\n"), true, nil }, `node type "box"`},
-		{"missing type", noTypes, `unknown type "box"`},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			d, err := DecodeDescriptor([]byte("id: s\nnodes: [{name: a, type: box}]\n"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = d.Resolve(c.load)
-			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), `node "a"`) {
-				t.Fatalf("Resolve = %v, want an error naming node a and %q", err, c.want)
-			}
-		})
-	}
-}
-
-// TestSetTopologyWritesTypedNodes checks a typed node is written as its
-// reference plus overrides while its type loads, and in full, keeping the
-// reference, once the type is gone or unreadable, so Resolve reports it.
-func TestSetTopologyWritesTypedNodes(t *testing.T) {
-	typed := schema.Node{Name: "a", Type: "box", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Env: []string{"A=1", "B=2"}}
-	cases := []struct {
-		name       string
-		load       TypeLoader
-		want, lose []string
-	}{
-		{"type loads", func(string) ([]byte, bool, error) { return []byte("image: img\nenv: [A=1]\n"), true, nil },
-			[]string{"type: box", "B=2"}, []string{"image:", "A=1"}},
-		{"type gone", noTypes, []string{"type: box", "ref: img", "A=1", "B=2"}, nil},
-		{"type unreadable", func(string) ([]byte, bool, error) { return nil, false, errors.New("eio") },
-			[]string{"type: box", "ref: img", "A=1"}, nil},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			d := NewDescriptor("s", "", "", "")
-			d.SetTopology(schema.Topology{Nodes: []schema.Node{typed}}, c.load)
-			out, err := d.Marshal()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, s := range c.want {
-				if !strings.Contains(string(out), s) {
-					t.Errorf("scenario.yaml lacks %q:\n%s", s, out)
-				}
-			}
-			for _, s := range c.lose {
-				if strings.Contains(string(out), s) {
-					t.Errorf("scenario.yaml carries %q:\n%s", s, out)
-				}
-			}
-		})
-	}
-}
-
-// TestResolveRefusesNodesWithoutALoadableType checks every node must come
-// from a library type: a node without one, and a node whose type is gone
-// after a save, are refused by Resolve with the node named.
-func TestResolveRefusesNodesWithoutALoadableType(t *testing.T) {
-	untyped := schema.Node{Name: "a", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}
-	gone := schema.Node{Name: "b", Type: "box", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}
-	cases := []struct {
-		name string
-		node schema.Node
-		want string
-	}{
-		{"no type", untyped, `node "a" has no type: every node comes from a library node type, built-in or custom`},
-		{"type gone", gone, `node "b" references unknown type "box"`},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			d := NewDescriptor("s", "", "", "")
-			d.SetTopology(schema.Topology{Nodes: []schema.Node{c.node}}, noTypes)
-			out, err := d.Marshal()
-			if err != nil {
-				t.Fatal(err)
-			}
-			back, err := DecodeDescriptor(out)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := back.Resolve(noTypes); err == nil || err.Error() != c.want {
-				t.Fatalf("Resolve = %v, want %q", err, c.want)
-			}
-		})
+	node.Binds = nil
+	if got := sc.Nodes[0]; !reflect.DeepEqual(got, node) {
+		t.Fatalf("read back\n%+v\nwant\n%+v", got, node)
 	}
 }
 
@@ -332,91 +208,13 @@ func TestResolveRefusesNodesWithoutALoadableType(t *testing.T) {
 // node no longer in the topology is not written.
 func TestSetTopologyDropsLayoutOfAbsentNodes(t *testing.T) {
 	d := NewDescriptor("s", "", "", "")
-	d.SetTopology(schema.Topology{Layout: map[string]schema.NodeLayout{"gone": {X: 1}}}, noTypes)
+	d.SetTopology(schema.Topology{Layout: map[string]schema.NodeLayout{"gone": {X: 1}}})
 	out, err := d.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(out), "gone") || strings.Contains(string(out), "layout") {
 		t.Fatalf("scenario.yaml keeps the layout of an absent node:\n%s", out)
-	}
-}
-
-// TestSetTopologyClearsWhatTheNodeEmptied checks a list or url the type sets
-// and the node leaves empty, nil included as the API sends it, is written as
-// an explicit clear, and a list both leave empty is not written.
-func TestSetTopologyClearsWhatTheNodeEmptied(t *testing.T) {
-	load := func(string) ([]byte, bool, error) {
-		return []byte("image: img\ncmd: [sleep, infinity]\nbinds: [\"data:/data:ro\"]\npublished_ports: [\"8080:80\"]\n" +
-			"interfaces:\n  - {name: eth0}\nseed_files: []\nurl: http://x\n"), true, nil
-	}
-	node := schema.Node{Name: "a", Type: "box", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Binds: []string{}}
-	d := NewDescriptor("s", "", "", "")
-	d.SetTopology(schema.Topology{Nodes: []schema.Node{node}}, load)
-	out, err := d.Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"cmd: []", "binds: []", "published_ports: []", "interfaces: []", `url: ""`} {
-		if !strings.Contains(string(out), want) {
-			t.Errorf("scenario.yaml lacks %q:\n%s", want, out)
-		}
-	}
-	if strings.Contains(string(out), "seed_files") {
-		t.Errorf("scenario.yaml clears a list the type leaves empty:\n%s", out)
-	}
-	sc, err := d.Resolve(load)
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if got := sc.Nodes[0]; len(got.Cmd)+len(got.Binds)+len(got.PublishedPorts)+len(got.Interfaces) != 0 || got.URL != "" {
-		t.Fatalf("resolved node = %+v, want what it emptied to stay empty", got)
-	}
-}
-
-// TestSetTopologyKeepsAnUntouchedNodeOnItsType checks a node nobody changed
-// is written as its reference alone, however the type's file spells its
-// values.
-func TestSetTopologyKeepsAnUntouchedNodeOnItsType(t *testing.T) {
-	for name, body := range map[string]string{
-		"duration": "runtime: controller\ncontroller: {script: files/a.py, step: 1000ms}\n",
-		"empty":    "runtime: dns\nimage: img\ndns: {records: {}}\n",
-		"default":  "runtime: vm\nvm: {disk: a.qcow2, cpu: 1, memory_mib: 512, firmware: bios, nic: e1000, boot: disk}\n",
-	} {
-		load := func(string) ([]byte, bool, error) { return []byte(body), true, nil }
-		d, err := DecodeDescriptor([]byte("id: s\nnodes:\n  - {id: a, name: a, type: box}\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		before, err := d.Marshal()
-		if err != nil {
-			t.Fatal(err)
-		}
-		sc, err := d.Resolve(load)
-		if err != nil {
-			t.Fatalf("%s: Resolve: %v", name, err)
-		}
-		d.SetTopology(sc.Topology(), load)
-		if after, err := d.Marshal(); err != nil || string(after) != string(before) {
-			t.Errorf("%s: scenario.yaml = %v\n%s\nwant\n%s", name, err, after, before)
-		}
-	}
-}
-
-// TestResolveHandWrittenEmptyURLClears checks a hand-written `url: ""` in a
-// descriptor clears the type's url, the YAML way to drop it.
-func TestResolveHandWrittenEmptyURLClears(t *testing.T) {
-	load := func(string) ([]byte, bool, error) { return []byte("image: img\nurl: http://x\n"), true, nil }
-	d, err := DecodeDescriptor([]byte("id: s\nnodes:\n  - name: a\n    type: box\n    url: \"\"\n"))
-	if err != nil {
-		t.Fatalf("DecodeDescriptor: %v", err)
-	}
-	sc, err := d.Resolve(load)
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if got := sc.Nodes[0].URL; got != "" {
-		t.Fatalf("url = %q, want the type's cleared", got)
 	}
 }
 
@@ -466,13 +264,12 @@ func TestValidateTypeBody(t *testing.T) {
 }
 
 // TestDecodeType checks a type file becomes a NodeType named by its id, with
-// its category, whatever package_catalog an older export left in it, and every
+// its category, which its node takes when the file names none, and every
 // refusal.
 func TestDecodeType(t *testing.T) {
 	body := `
 runtime: image
 image: {packages: {base: "debian:12", apt: [curl]}}
-package_catalog: {version: 2, categories: [{id: net, apt: [nmap]}]}
 `
 	got, err := DecodeType([]byte(body), "box", "tools")
 	if err != nil {
@@ -480,6 +277,12 @@ package_catalog: {version: 2, categories: [{id: net, apt: [nmap]}]}
 	}
 	if got.ID != "box" || got.Category != "tools" || got.Node.Name != "box" || got.Node.ID != "" || got.Node.Runtime != schema.RuntimeImage {
 		t.Fatalf("DecodeType = %+v, want box in tools", got)
+	}
+	if got.Node.Category != "tools" {
+		t.Fatalf("node category = %q, want the folder's", got.Node.Category)
+	}
+	if own, err := DecodeType([]byte(body+"category: attack\n"), "box", "custom"); err != nil || own.Category != "custom" || own.Node.Category != "attack" {
+		t.Fatalf("DecodeType with a category = %+v, %v, want the file's on the node", own, err)
 	}
 	refusals := []struct {
 		name, body, want string

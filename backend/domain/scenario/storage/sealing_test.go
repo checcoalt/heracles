@@ -14,15 +14,11 @@ import (
 )
 
 // legacyDescriptor is a descriptor written before the secret store: a
-// secret env entry in clear on a node of the scenario's own type box.
+// secret env entry in clear.
 const legacyDescriptor = `id: demo
 nodes:
-  - {name: n, type: box, env: ["TOKEN=t0k", "MODE=fast"]}
+  - {name: n, type: box, image: "alpine:3.20", env: ["TOKEN=t0k", "MODE=fast"]}
 `
-
-// legacyType is a scenario-local node type; its values are public, whatever
-// their names.
-const legacyType = "runtime: image\nimage: {ref: \"alpine:3.20\"}\nenv: [\"ADMIN_PASSWORD=adm1n\"]\n"
 
 // writeSourceFileForTest writes body at rel under scenario demo's src/.
 func writeSourceFileForTest(t *testing.T, root, rel, body string) {
@@ -37,11 +33,10 @@ func writeSourceFileForTest(t *testing.T, root, rel, body string) {
 }
 
 // legacyScenario writes scenario demo with a secret in clear in its
-// descriptor, and its own node type.
+// descriptor.
 func legacyScenario(t *testing.T, root string) {
 	t.Helper()
 	writeSourceFileForTest(t, root, "scenario.yaml", legacyDescriptor)
-	writeSourceFileForTest(t, root, "nodes/box.yaml", legacyType)
 }
 
 // readSourceFile returns rel under scenario id's src/.
@@ -66,8 +61,7 @@ func assertSealed(t *testing.T, what, body string) {
 	}
 }
 
-// assertSecretsLoad fails unless scenario id loads with the node's secret and
-// the type's value.
+// assertSecretsLoad fails unless scenario id loads with the node's secret.
 func assertSecretsLoad(t *testing.T, r *Repository, id string) {
 	t.Helper()
 	sc, err := r.Load(t.Context(), id)
@@ -75,8 +69,8 @@ func assertSecretsLoad(t *testing.T, r *Repository, id string) {
 		t.Fatalf("Load: %v", err)
 	}
 	env := strings.Join(sc.Nodes[0].Env, " ")
-	if !strings.Contains(env, "TOKEN=t0k") || !strings.Contains(env, "ADMIN_PASSWORD=adm1n") || !strings.Contains(env, "MODE=fast") {
-		t.Fatalf("loaded env = %v, want both secrets and the plain entry", sc.Nodes[0].Env)
+	if !strings.Contains(env, "TOKEN=t0k") || !strings.Contains(env, "MODE=fast") {
+		t.Fatalf("loaded env = %v, want the secret and the plain entry", sc.Nodes[0].Env)
 	}
 }
 
@@ -90,9 +84,6 @@ func TestExportNeverCarriesClearSecrets(t *testing.T) {
 
 	sealed := readArchive(t, exportWith(t, r, false))
 	assertSealed(t, "archived descriptor", sealed["src/scenario.yaml"])
-	if sealed["src/nodes/box.yaml"] != legacyType {
-		t.Fatalf("archived type = %q, want it as authored", sealed["src/nodes/box.yaml"])
-	}
 	if !strings.Contains(sealed["src/scenario.yaml"], "MODE=fast") {
 		t.Fatalf("archived descriptor lost its plain env entry:\n%s", sealed["src/scenario.yaml"])
 	}
@@ -170,51 +161,6 @@ func TestEveryWriteSealsTheSource(t *testing.T) {
 	})
 }
 
-// TestSaveTopologyKeepsTypeValuesPublic checks a value a node takes from its
-// type is not written while its field stays the type's, stays in clear once
-// the node edits that field, and is sealed once the node sets its own.
-func TestSaveTopologyKeepsTypeValuesPublic(t *testing.T) {
-	root := t.TempDir()
-	writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nnodes:\n  - {name: n, type: ap}\n")
-	writeSourceFileForTest(t, root, "nodes/ap.yaml", `image: {ref: "alpine:3.20"}
-interfaces:
-  - name: wlan0
-    radio: {role: ap, ssid: lab, frequency_mhz: 2437, security: {mode: wpa2-psk, passphrase: of-the-type}}
-`)
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	for _, step := range []struct {
-		name    string
-		edit    func(*schema.Radio)
-		present []string
-		absent  []string
-	}{
-		{"unchanged", func(*schema.Radio) {}, nil, []string{"passphrase"}},
-		{"another field", func(c *schema.Radio) { c.SSID = "plant" }, []string{"plant", "of-the-type"}, []string{schema.RedactedSecret}},
-		{"its own secret", func(c *schema.Radio) { c.Security.Passphrase = "of-the-node" }, []string{schema.RedactedSecret}, []string{"of-the-node", "of-the-type"}},
-	} {
-		sc, err := r.Load(t.Context(), "demo")
-		if err != nil {
-			t.Fatalf("%s: Load: %v", step.name, err)
-		}
-		topology := sc.Topology()
-		step.edit(topology.Nodes[0].Interfaces[0].Radio)
-		if err := r.SaveTopology(t.Context(), "demo", topology); err != nil {
-			t.Fatalf("%s: SaveTopology: %v", step.name, err)
-		}
-		descriptor := readSourceFile(t, root, "demo", "scenario.yaml")
-		for _, want := range step.present {
-			if !strings.Contains(descriptor, want) {
-				t.Errorf("%s: descriptor lacks %q:\n%s", step.name, want, descriptor)
-			}
-		}
-		for _, unwanted := range step.absent {
-			if strings.Contains(descriptor, unwanted) {
-				t.Errorf("%s: descriptor holds %q:\n%s", step.name, unwanted, descriptor)
-			}
-		}
-	}
-}
-
 // TestPublishedFilesWithoutSecrets checks a sealed source publishes as it
 // is, while the commit view with secrets carries the stored values.
 func TestPublishedFilesWithoutSecrets(t *testing.T) {
@@ -270,15 +216,11 @@ func TestPublishedFilesFailures(t *testing.T) {
 			legacyScenario(t, root)
 			writeStoreFile(t, root, "{")
 		}, nil, secretsRel},
-		{"invalid local type", func(t *testing.T, root string) {
-			writeSourceFileForTest(t, root, "scenario.yaml", legacyDescriptor)
-			writeSourceFileForTest(t, root, "nodes/box.yaml", "image: [\n")
-		}, nil, `"box"`},
 		{"descriptor that does not decode", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "scenario.yaml", "nodes: [\n")
 		}, nil, "scenario"},
-		{"descriptor that does not resolve", func(t *testing.T, root string) {
-			writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nnodes:\n  - {name: n, type: ghost}\n")
+		{"descriptor that does not validate", func(t *testing.T, root string) {
+			writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nnodes:\n  - {name: n, runtime: ghost}\n")
 		}, nil, "ghost"},
 		{"no descriptor", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "files/x", "x")
@@ -311,7 +253,7 @@ func TestCreateAndImportRefuseWhatCannotBeSealed(t *testing.T) {
 	if err := r.Create(t.Context(), "demo", "Demo", "", "", filepath.Join(template, "demo")); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("Create = %v, want the key error", err)
 	}
-	archive := makeArchive(t, map[string]string{"src/scenario.yaml": legacyDescriptor, "src/nodes/box.yaml": legacyType})
+	archive := makeArchive(t, map[string]string{"src/scenario.yaml": legacyDescriptor})
 	if err := r.Import(t.Context(), "copy", bytes.NewReader(archive), 1<<20, 100); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("Import = %v, want the key error", err)
 	}

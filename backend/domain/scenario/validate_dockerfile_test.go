@@ -70,7 +70,7 @@ func TestNodeValidateRejectsCmdWithBuild(t *testing.T) {
 		Name:    "caldera",
 		Runtime: "image",
 		Image:   &rawImage{Build: &rawImageBuild{Dockerfile: "FROM debian:12-slim\n"}},
-		Cmd:     listOf([]string{"python3", "server.py"}),
+		Cmd:     []string{"python3", "server.py"},
 	}
 	if _, err := rn.validate(); err == nil {
 		t.Fatal("expected node validation to reject cmd alongside image.build")
