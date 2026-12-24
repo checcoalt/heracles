@@ -106,12 +106,6 @@
   background: var(--accent-fg);
 }
 
-.hs-sidebar__divider {
-  height: var(--size-border-thin);
-  margin: var(--space-2) var(--space-3);
-  background: var(--border-divider);
-}
-
 /* The help link keeps to the foot of the column. */
 .hs-sidebar__footer {
   margin-top: auto;

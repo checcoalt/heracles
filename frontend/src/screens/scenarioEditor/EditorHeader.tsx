@@ -1,3 +1,4 @@
+import { count } from '../../format/plural';
 import { Link } from 'react-router-dom';
 import { Button, Menu, StatusBadge, Switch, Tag, type MenuEntry } from '../../components';
 import {
@@ -18,7 +19,6 @@ import {
 } from '../../icons';
 import { isDeployed } from './editorRun';
 import { clock } from './dialogs/canvasCounts';
-import { problemsWord } from './problems/problems';
 import type { EditorActions, ProblemCheck, RunState, SaveState, WidthClass } from './types';
 
 export interface EditorHeaderProps {
@@ -54,7 +54,7 @@ const SAVE = {
 /** "2 changes", "1 change", "No changes". */
 function changes(n: number): string {
   if (n === 0) return 'No changes';
-  return `${String(n)} ${n === 1 ? 'change' : 'changes'}`;
+  return count(n, 'change');
 }
 
 /**
@@ -78,7 +78,7 @@ export function EditorHeader({
   onRetryCheck,
   capture,
 }: EditorHeaderProps) {
-  const count = problems?.problems.length ?? 0;
+  const blocking = problems?.problems.length ?? 0;
   const { phase } = run;
   const compact = widthClass === 'compact';
   // Medium and compact move the secondary actions into More; compact also shows icons alone.
@@ -122,14 +122,14 @@ export function EditorHeader({
           {onRetryCheck && <Button label="Retry" variant="ghost" size="sm" onClick={onRetryCheck} />}
         </span>
       ) : (
-        count > 0 && (
+        blocking > 0 && (
           <Button
-            label={problemsWord(count)}
+            label={count(blocking, 'problem')}
             variant="ghost"
             size="sm"
             icon={problems?.status === 'checking' ? SpinnerIcon : AlertIcon}
             className="sc-ed-header__problems"
-            aria-label={`${problemsWord(count)} block the deploy${problems?.status === 'checking' ? ', checking again' : ''}, show them`}
+            aria-label={`${count(blocking, 'problem')} block the deploy${problems?.status === 'checking' ? ', checking again' : ''}, show them`}
             onClick={onOpenProblems}
           />
         )

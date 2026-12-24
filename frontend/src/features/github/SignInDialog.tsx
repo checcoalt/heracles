@@ -1,3 +1,4 @@
+import { useCopied } from '../../hooks/useCopied';
 import { useEffect, useState } from 'react';
 import { Banner, Button, Dialog, InlineCode } from '../../components';
 import { CopyIcon, ExternalIcon, SpinnerIcon } from '../../icons';
@@ -39,17 +40,10 @@ function Waiting({ children }: { children: string }) {
 
 /** The code to type on GitHub, with Copy and the button that opens GitHub. */
 function CodeStep({ attempt }: { attempt: Attempt }) {
-  const [copied, setCopied] = useState<'yes' | 'failed'>();
+  const [copied, copyText] = useCopied();
   const minutes = useMinutesLeft(attempt.expiresAt);
   const copy = () => {
-    navigator.clipboard.writeText(attempt.userCode).then(
-      () => {
-        setCopied('yes');
-      },
-      () => {
-        setCopied('failed');
-      },
-    );
+    copyText(attempt.userCode);
   };
   return (
     <>

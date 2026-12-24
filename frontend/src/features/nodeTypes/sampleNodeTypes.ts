@@ -1,19 +1,16 @@
 import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
 import type { CustomNodeType, NodeTypeLibrary, VmSpec } from './types';
 import type { VmImageChoice } from './vmImageChoices';
-import { traitsFromKind, type LegacyKind } from './vmTraits';
 import { ApiError } from '../../api/errors';
 import { pretend } from '../../api/pretend';
-import { toYaml } from './yaml';
 
-/** A sample virtual machine type, written as an older file with a guest kind. */
+/** A sample virtual machine type, its launch traits in `extra`. */
 function vm(
   id: string,
   name: string,
   category: string,
   icon: string,
   disk: string,
-  kind: LegacyKind,
   extra: Partial<VmSpec> = {},
 ): CustomNodeType {
   return {
@@ -25,7 +22,7 @@ function vm(
     runtime: 'vm',
     url: '',
     resolver: '',
-    vm: { ...EMPTY_VM, ...traitsFromKind(kind), disk, ...extra },
+    vm: { ...EMPTY_VM, disk, ...extra },
     revision: '1',
   };
 }
@@ -68,16 +65,20 @@ export const SAMPLE_NODE_TYPES: readonly CustomNodeType[] = [
     },
     revision: '7',
   },
-  vm('mikrotik_chr', 'MikroTik CHR', 'network', 'si:mikrotik', 'mikrotik-chr.qcow2', 'mikrotik', {
+  vm('mikrotik_chr', 'MikroTik CHR', 'network', 'si:mikrotik', 'mikrotik-chr.qcow2', {
     cpu: 1,
     memoryMib: 256,
   }),
   {
-    ...vm('opnsense', 'OPNsense firewall', 'network', 'si:opnsense', 'opnsense.qcow2', 'opnsense'),
+    ...vm('opnsense', 'OPNsense firewall', 'network', 'si:opnsense', 'opnsense.qcow2'),
   },
-  vm('pfsense', 'pfSense firewall', 'network', 'si:pfsense', 'pfsense.qcow2', 'pfsense'),
+  vm('pfsense', 'pfSense firewall', 'network', 'si:pfsense', 'pfsense.qcow2', { diskBus: 'sata' }),
   {
-    ...vm('rtems', 'RTEMS RTOS PLC', 'control', 'Cpu', 'rtems.exe', 'rtems', {
+    ...vm('rtems', 'RTEMS RTOS PLC', 'control', 'Cpu', 'rtems.exe', {
+      boot: 'kernel',
+      arch: 'i386',
+      accel: 'emulated',
+      kernelArgs: '--console=/dev/com1',
       cpu: 1,
       memoryMib: 128,
       firmware: 'bios',
@@ -85,7 +86,7 @@ export const SAMPLE_NODE_TYPES: readonly CustomNodeType[] = [
     }),
   },
   {
-    ...vm('vyos', 'VyOS router', 'network', 'Router', 'vyos.qcow2', 'vyos', { memoryMib: 1024 }),
+    ...vm('vyos', 'VyOS router', 'network', 'Router', 'vyos.qcow2', { memoryMib: 1024 }),
   },
   {
     id: 'weak-ssh-host',
@@ -107,13 +108,18 @@ export const SAMPLE_NODE_TYPES: readonly CustomNodeType[] = [
     revision: '4',
   },
   {
-    ...vm('windows', 'Windows workstation', 'endpoints', 'Monitor', 'windows.qcow2', 'windows', {
+    ...vm('windows', 'Windows workstation', 'endpoints', 'Monitor', 'windows.qcow2', {
+      diskBus: 'sata',
+      display: 'graphical',
       cpu: 4,
       memoryMib: 4096,
       readyPort: 3389,
     }),
   },
-  vm('zephyr', 'Zephyr RTOS PLC', 'control', 'Cpu', 'zephyr.elf', 'zephyr', {
+  vm('zephyr', 'Zephyr RTOS PLC', 'control', 'Cpu', 'zephyr.elf', {
+    boot: 'kernel',
+    arch: 'i386',
+    accel: 'emulated',
     cpu: 1,
     memoryMib: 64,
     firmware: 'bios',
@@ -209,6 +215,7 @@ export function sampleNodeTypeBackend(initial: readonly CustomNodeType[] = SAMPL
       await pretend();
       types = types.filter((x) => x.id !== t.id);
     },
-    render: (t: CustomNodeType) => Promise.resolve(toYaml(t)),
+    render: (t: CustomNodeType) =>
+      Promise.resolve(`name: ${t.id}\nruntime: ${t.runtime}\nui:\n  label: ${JSON.stringify(t.name)}\n`),
   };
 }

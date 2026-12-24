@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { checkedNote, problemAction, problemsWord } from './problems';
+import { checkedNote, problemAction } from './problems';
 import { ProblemsPanel } from './ProblemsPanel';
 import { SAMPLE_CHECK } from './sampleProblems';
 
@@ -32,9 +32,7 @@ describe('problems', () => {
     ).toMatchObject({ kind: 'configure', name: 'plant-1', section: 'Interfaces', iface: 'wlan0' });
   });
 
-  it('says how many and when', () => {
-    expect(problemsWord(1)).toBe('1 problem');
-    expect(problemsWord(4)).toBe('4 problems');
+  it('says when', () => {
     expect(checkedNote(new Date(2026, 11, 14, 9, 5))).toBe('Checked after the last save, 09:05.');
   });
 });

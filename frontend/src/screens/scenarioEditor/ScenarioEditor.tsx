@@ -56,7 +56,8 @@ import { contentWords } from './dialogs/canvasCounts';
 import type { Snapshot } from './dialogs/snapshots';
 import { canvasSvg, themeColors } from './dialogs/svgExport';
 import { useCapture } from './dialogs/useCapture';
-import { saveBlob } from './terminal/logText';
+import { saveBlob } from '../../api/download';
+import { errorMessage } from '../../format/errorMessage';
 import { busNameError, findLink } from './canvas/links';
 import { configContext } from './config/configContext';
 import type { ProtocolInfo } from './config/configTypes';
@@ -353,7 +354,7 @@ export function ScenarioEditor({
       toast({
         tone: 'danger',
         text: `Could not list the snapshots of ${node}.`,
-        detail: e instanceof Error ? e.message : String(e),
+        detail: errorMessage(e),
       });
     });
   };
@@ -377,7 +378,7 @@ export function ScenarioEditor({
       { drawings: choice.drawings, ...(area && { area }), ...(pictures && { pictures }) },
       themeColors(choice.colors),
     );
-    saveBlob(`${scenario.id}.svg`, new Blob([svg], { type: 'image/svg+xml' }));
+    saveBlob(new Blob([svg], { type: 'image/svg+xml' }), `${scenario.id}.svg`);
     toast({ tone: 'success', text: `Saved ${scenario.id}.svg.`, detail: 'It is in your downloads folder.' });
   };
 

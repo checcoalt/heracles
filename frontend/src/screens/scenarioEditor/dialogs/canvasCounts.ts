@@ -1,3 +1,4 @@
+import { count } from '../../../format/plural';
 import type { CanvasModel } from '../canvas/useCanvas';
 
 /** "12 nodes, 15 links and 6 drawings", leaving out what is not there. */
@@ -7,7 +8,7 @@ export function contentWords(m: CanvasModel): string {
     [m.links.length, 'link'],
     [m.drawings.length, 'drawing'],
   ] as const;
-  const words = parts.filter(([n]) => n > 0).map(([n, w]) => `${String(n)} ${w}${n === 1 ? '' : 's'}`);
+  const words = parts.filter(([n]) => n > 0).map(([n, w]) => count(n, w));
   if (words.length <= 1) return words[0] ?? 'nothing';
   return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''}`;
 }

@@ -1,3 +1,4 @@
+import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -428,30 +429,12 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
   };
 
   const active: ActiveFilter[] = [
-    ...(usable
-      ? [
-          {
-            id: 'usable',
-            kind: 'Usable as',
-            label: USABLE.find((o) => o.value === usable)?.label ?? '',
-            onRemove: () => {
-              setUsable('');
-            },
-          },
-        ]
-      : []),
-    ...(use
-      ? [
-          {
-            id: 'use',
-            kind: 'Use',
-            label: USE.find((o) => o.value === use)?.label ?? '',
-            onRemove: () => {
-              setUse('');
-            },
-          },
-        ]
-      : []),
+    ...filterChip('usable', 'Usable as', usable, USABLE, () => {
+      setUsable('');
+    }),
+    ...filterChip('use', 'Use', use, USE, () => {
+      setUse('');
+    }),
   ];
 
   const loading = status === 'loading';

@@ -1,7 +1,8 @@
+import { count } from '../../format/plural';
 import { Link } from 'react-router-dom';
 import { Banner, CodeBlock, Facts, Identifier, Tag, Timeline, formatFull } from '../../components';
 import { formatBytes } from '../../format/bytes';
-import { counted, durationText, outcomeOf, sdkSnippet, shortId, timelineOf } from './runs';
+import { durationText, outcomeOf, sdkSnippet, shortId, timelineOf } from './runs';
 import type { ObservedRun } from './types';
 
 export interface RunOverviewProps {
@@ -83,7 +84,7 @@ export function RunOverview({ run, scenarioName, fileCount, now }: RunOverviewPr
                 ['Closed', closed],
                 ['Duration', durationText(run, now)],
                 ['Source', <SourceFact key="src" run={run} />],
-                ['Size', `${formatBytes(run.sizeBytes)} in ${counted(fileCount, 'file')}`],
+                ['Size', `${formatBytes(run.sizeBytes)} in ${count(fileCount, 'file')}`],
                 ['Format', `Version ${String(run.formatVersion)}`],
               ]}
             />

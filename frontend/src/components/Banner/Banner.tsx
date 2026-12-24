@@ -38,7 +38,7 @@ export function Banner({ tone = 'info', title, children, actions, onDismiss, liv
     <div className={tone === 'info' ? 'hs-banner' : `hs-banner hs-banner--${tone}`} role={role}>
       <Icon className="hs-icon" aria-hidden />
       <div className="hs-banner__content">
-        <p className="hs-banner__text">
+        <div className="hs-banner__text">
           <span className="hs-banner__title">{title}</span>
           {children && (
             <>
@@ -50,7 +50,7 @@ export function Banner({ tone = 'info', title, children, actions, onDismiss, liv
               )}
             </>
           )}
-        </p>
+        </div>
         {actions && <div className="hs-banner__actions">{actions}</div>}
       </div>
       {dismissible ? (

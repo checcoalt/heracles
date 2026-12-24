@@ -1,3 +1,4 @@
+import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -272,18 +273,9 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
     },
   };
   const active: ActiveFilter[] = [
-    ...(phase
-      ? [
-          {
-            id: 'phase',
-            kind: 'State',
-            label: PHASES.find((p) => p.value === phase)?.label ?? phase,
-            onRemove: () => {
-              setPhase('');
-            },
-          },
-        ]
-      : []),
+    ...filterChip('phase', 'State', phase, PHASES, () => {
+      setPhase('');
+    }),
     ...types.map((t) => ({
       id: `type-${t}`,
       kind: 'Contains',

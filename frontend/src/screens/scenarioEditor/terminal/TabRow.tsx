@@ -1,9 +1,10 @@
+import { count } from '../../../format/plural';
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
 import { Menu, type MenuEntry } from '../../../components';
 import { CloseIcon, FailIcon, LogIcon, PlusIcon, SpinnerIcon, TerminalIcon } from '../../../icons';
 import type { TerminalTab } from '../types';
 import { isFixed } from './layout';
-import { countOf, problemCounts } from './logFilter';
+import { problemCounts } from './logFilter';
 
 /** The drag type of a terminal tab. */
 export const TAB_DRAG_TYPE = 'application/x-heracles-terminal-tab';
@@ -39,8 +40,8 @@ function tabName(tab: TerminalTab): string {
 function problems(tab: TerminalTab): { warnings: number; errors: number; text: string } {
   const c = problemCounts(tab.lines);
   const words = [
-    ...(c.warnings > 0 ? [countOf(c.warnings, 'warning')] : []),
-    ...(c.errors > 0 ? [countOf(c.errors, 'error')] : []),
+    ...(c.warnings > 0 ? [count(c.warnings, 'warning')] : []),
+    ...(c.errors > 0 ? [count(c.errors, 'error')] : []),
   ];
   return { ...c, text: words.join(', ') };
 }
@@ -127,12 +128,12 @@ export function TabRow({
               {/* Problem badges: their words are the tab's description */}
               {p.warnings > 0 && (
                 <span className="sc-term-tab__badge sc-term-tab__badge--warning" aria-hidden>
-                  {countOf(p.warnings, 'warning')}
+                  {count(p.warnings, 'warning')}
                 </span>
               )}
               {p.errors > 0 && (
                 <span className="sc-term-tab__badge sc-term-tab__badge--danger" aria-hidden>
-                  {countOf(p.errors, 'error')}
+                  {count(p.errors, 'error')}
                 </span>
               )}
               {/* A pointer target only: the keyboard closes with Delete or the tab menu */}

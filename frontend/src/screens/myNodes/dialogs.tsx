@@ -156,14 +156,28 @@ export function DuplicateNodeTypeDialog({
   );
 }
 
-/** The type's library file as the backend writes it, read-only, in a drawer. */
+/** The type's library file as the backend writes it, read-only. */
+export function TypeFile({
+  type,
+  render,
+}: {
+  type: CustomNodeType;
+  render: (t: CustomNodeType) => Promise<string>;
+}) {
+  const load = useCallback(() => render(type), [render, type]);
+  const yaml = useResource(load);
+  if (yaml.status === 'failed')
+    return <LoadFailedNotice what="the file" reason={yaml.failure} onRetry={yaml.reload} />;
+  if (yaml.data === undefined) return <Skeleton />;
+  return <CodeBlock language="yaml" code={yaml.data} caption={`~/.heracles/nodes/custom/${type.id}.yaml`} />;
+}
+
+/** The type's library file, in a drawer. */
 export function YamlDrawer({
   type,
   render,
   onClose,
 }: TypeDialogProps & { render: (t: CustomNodeType) => Promise<string> }) {
-  const load = useCallback(() => render(type), [render, type]);
-  const yaml = useResource(load);
   return (
     <Dialog
       open
@@ -173,13 +187,7 @@ export function YamlDrawer({
       meta="As saved. Edits show here after Save."
       footer={(close) => <Button label="Close" onClick={close} />}
     >
-      {yaml.status === 'failed' ? (
-        <LoadFailedNotice what="the file" reason={yaml.failure} onRetry={yaml.reload} />
-      ) : yaml.data === undefined ? (
-        <Skeleton />
-      ) : (
-        <CodeBlock language="yaml" code={yaml.data} caption={`~/.heracles/nodes/custom/${type.id}.yaml`} />
-      )}
+      <TypeFile type={type} render={render} />
     </Dialog>
   );
 }

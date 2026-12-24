@@ -1,3 +1,4 @@
+import { count as counted } from '../../../format/plural';
 import { inside } from '../drawings/drawGeometry';
 import type { Box } from '../drawings/types';
 
@@ -65,10 +66,9 @@ export function count(sel: Selection): number {
 
 /** "4 nodes selected", "1 node and 2 drawings selected". */
 export function selectionLabel(sel: Selection): string {
-  const part = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
   const parts = [
-    ...(sel.nodes.length > 0 ? [part(sel.nodes.length, 'node')] : []),
-    ...(sel.drawings.length > 0 ? [part(sel.drawings.length, 'drawing')] : []),
+    ...(sel.nodes.length > 0 ? [counted(sel.nodes.length, 'node')] : []),
+    ...(sel.drawings.length > 0 ? [counted(sel.drawings.length, 'drawing')] : []),
   ];
   return `${parts.join(' and ')} selected`;
 }

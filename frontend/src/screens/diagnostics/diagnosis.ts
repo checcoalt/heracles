@@ -1,3 +1,4 @@
+import { count } from '../../format/plural';
 import type { BannerTone, CheckItem, CheckStatus } from '../../components';
 import type { CheckLevel, CheckResult } from './types';
 import type { HostUsage } from '../../hooks/useHostUsage';
@@ -71,8 +72,6 @@ export interface Verdict {
   text: string;
 }
 
-const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
-
 /** One sentence on whether this host can deploy, and what to do first. */
 export function verdictOf(results: readonly CheckResult[]): Verdict {
   const errors = results.filter((r) => r.status === 'error');
@@ -89,7 +88,7 @@ export function verdictOf(results: readonly CheckResult[]): Verdict {
     const rest = others.length > 0 ? ` ${capitalize(joinWords(others))}.` : '';
     return {
       tone: 'danger',
-      title: `${plural(errors.length, 'problem', 'problems')} ${blocks} every deploy`,
+      title: `${count(errors.length, 'problem', 'problems')} ${blocks} every deploy`,
       text: `Fix ${first.label} first.${rest}`,
     };
   }
@@ -105,7 +104,7 @@ export function verdictOf(results: readonly CheckResult[]): Verdict {
   return {
     tone: 'success',
     title: 'Ready to deploy',
-    text: `Every node kind can run on this host. ${plural(passed, 'check', 'checks')} passed${
+    text: `Every node kind can run on this host. ${count(passed, 'check', 'checks')} passed${
       info > 0 ? `, ${String(info)} informational` : ''
     }.`,
   };

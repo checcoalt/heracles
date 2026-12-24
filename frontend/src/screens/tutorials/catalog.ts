@@ -29,14 +29,9 @@ export function readingMinutes(markdown: string): number {
   return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
 }
 
-/** The template ids a chapter's ```heracles-scenario blocks name, in order. */
-export function templateIds(markdown: string): string[] {
-  const ids: string[] = [];
-  for (const m of markdown.matchAll(/^```heracles-scenario\n([\s\S]*?)^```/gm)) {
-    const id = /^template:\s*([a-z0-9-]+)\s*$/m.exec(m[1] ?? '')?.[1];
-    if (id) ids.push(id);
-  }
-  return ids;
+/** The template a ```heracles-scenario block names, if any. */
+export function templateId(block: string): string | undefined {
+  return /^template:\s*([a-z0-9-]+)\s*$/m.exec(block)?.[1];
 }
 
 /** A chapter's reading state: done once marked, current once opened, pending before. */

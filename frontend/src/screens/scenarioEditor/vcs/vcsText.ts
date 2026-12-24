@@ -15,11 +15,6 @@ export function branchWhere(b: VcsBranch, hasRemote: boolean): string {
   return b.onGitHub ? 'on GitHub' : 'only here';
 }
 
-/** "14:02", the time of day a check happened. */
-export function clockTime(d: Date): string {
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 /** Why a new branch name is refused, or undefined when Git takes it. */
 export function branchNameProblem(name: string, taken: readonly string[]): string | undefined {
   const n = name.trim();

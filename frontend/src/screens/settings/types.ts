@@ -2,7 +2,7 @@
 export type ConfigValue = string | readonly string[];
 
 /** The control a setting gets. */
-export type SettingKind = 'text' | 'url' | 'duration' | 'number' | 'bytes' | 'switch' | 'select' | 'list';
+export type SettingKind = 'text' | 'duration' | 'number' | 'bytes' | 'switch' | 'select' | 'list';
 
 /** One backend setting: a dotted config.toml key and how the page shows it. */
 export interface SettingDef {

@@ -16,7 +16,7 @@ import {
   type ProseDocument,
 } from '../../components';
 import { CheckIcon, TutorialsIcon } from '../../icons';
-import { flattenCatalog, readingMinutes, readingState, templateIds } from './catalog';
+import { flattenCatalog, readingMinutes, readingState, templateId } from './catalog';
 import { ChapterDiagram } from './ChapterDiagram';
 import { useTutorialProgress, type ProgressStorage } from './progress';
 import { TryItCard } from './TryItCard';
@@ -211,14 +211,12 @@ function ChapterBody({ doc, images, loadTemplate, onTry }: ChapterBodyProps) {
   const current = useCurrentHeading(toc.map((h) => h.id));
   const firstTemplate = useMemo(() => {
     const block = doc.blocks.find((b) => b.type === 'code' && b.lang === 'heracles-scenario');
-    return block?.type === 'code'
-      ? templateIds(`\`\`\`heracles-scenario\n${block.value}\n\`\`\`\n`)[0]
-      : undefined;
+    return block?.type === 'code' ? templateId(block.value) : undefined;
   }, [doc]);
 
   const renderCode = (lang: string, code: string) => {
     if (lang === 'heracles-scenario') {
-      const id = templateIds(`\`\`\`heracles-scenario\n${code}\n\`\`\`\n`)[0];
+      const id = templateId(code);
       return id ? <TryItCard templateId={id} loadTemplate={loadTemplate} onTry={onTry} /> : undefined;
     }
     if (lang === DIAGRAM_LANG) {

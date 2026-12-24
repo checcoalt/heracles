@@ -1,3 +1,4 @@
+import { filterChip } from '../../features/lists/filterChip';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import {
   Button,
@@ -291,30 +292,12 @@ export function DockerPage({ load, scenarios, prune, remove }: DockerPageProps) 
       setF(kind, NO_FILTERS);
     };
     const active: ActiveFilter[] = [
-      ...(cur.owner
-        ? [
-            {
-              id: 'owner',
-              kind: 'Owner',
-              label: OWNERS.find((o) => o.value === cur.owner)?.label ?? '',
-              onRemove: () => {
-                setF(kind, { owner: '' });
-              },
-            },
-          ]
-        : []),
-      ...(cur.state
-        ? [
-            {
-              id: 'state',
-              kind: sf.label,
-              label: sf.options.find((o) => o.value === cur.state)?.label ?? '',
-              onRemove: () => {
-                setF(kind, { state: '' });
-              },
-            },
-          ]
-        : []),
+      ...filterChip('owner', 'Owner', cur.owner, OWNERS, () => {
+        setF(kind, { owner: '' });
+      }),
+      ...filterChip('state', sf.label, cur.state, sf.options, () => {
+        setF(kind, { state: '' });
+      }),
     ];
     return (
       <div className="sc-docker-panel">

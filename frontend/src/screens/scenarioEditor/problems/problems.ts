@@ -36,11 +36,6 @@ export function problemAction(p: Problem): ProblemAction | undefined {
   }
 }
 
-/** "1 problem", "4 problems". */
-export function problemsWord(n: number): string {
-  return `${String(n)} ${n === 1 ? 'problem' : 'problems'}`;
-}
-
 /** "Checked after the last save, 10:42." */
 export function checkedNote(at: Date | undefined): string {
   if (!at) return 'Checked after the last save.';

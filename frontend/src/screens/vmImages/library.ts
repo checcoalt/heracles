@@ -1,3 +1,4 @@
+import { count } from '../../format/plural';
 import type { Role, VMImage } from './types';
 
 /** The roles in the order the page shows them, with their words. */
@@ -42,8 +43,7 @@ export function nameProblem(name: string, taken: readonly string[]): string | un
 export function usersText(i: VMImage): string {
   const types = i.usedBy.filter((u) => u.kind === 'nodeType').length;
   const scenarios = i.usedBy.length - types;
-  const part = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
-  return [types && part(types, 'node type'), scenarios && part(scenarios, 'scenario')]
+  return [types && count(types, 'node type'), scenarios && count(scenarios, 'scenario')]
     .filter(Boolean)
     .join(' and ');
 }

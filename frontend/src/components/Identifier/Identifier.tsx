@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCopied } from '../../hooks/useCopied';
 import { CopyIcon, TickIcon } from '../../icons';
 import '../Button/Button.css';
 import './Identifier.css';
@@ -16,20 +16,9 @@ export interface IdentifierProps {
   copy?: boolean;
 }
 
-const COPIED_MS = 2000;
-
 /** A machine value in the code font, with an optional copy button that always copies it whole. */
 export function Identifier({ value, truncate = false, keep = 10, copy = true }: IdentifierProps) {
-  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
-  useEffect(() => {
-    if (copied !== 'yes') return;
-    const t = window.setTimeout(() => {
-      setCopied('no');
-    }, COPIED_MS);
-    return () => {
-      window.clearTimeout(t);
-    };
-  }, [copied]);
+  const [copied, copyText] = useCopied();
 
   const cut = truncate && value.length > keep;
   const tip =
@@ -62,14 +51,7 @@ export function Identifier({ value, truncate = false, keep = 10, copy = true }: 
           aria-label={`Copy ${value}`}
           data-tip={tip}
           onClick={() => {
-            navigator.clipboard.writeText(value).then(
-              () => {
-                setCopied('yes');
-              },
-              () => {
-                setCopied('failed');
-              },
-            );
+            copyText(value);
           }}
         >
           {copied === 'yes' ? (

@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCopied } from '../../hooks/useCopied';
+import { useId, useMemo } from 'react';
 import { CopyIcon, TickIcon } from '../../icons';
 import { Button } from '../Button';
 import { highlight, LANGUAGE_LABEL, type CodeLanguage } from './highlight';
@@ -18,22 +19,12 @@ export interface CodeBlockProps {
   caption?: string | undefined;
 }
 
-const COPIED_MS = 2000;
 const SHELL_CAPTION = 'Run on the host';
 
 /** Monospace text that keeps its lines, with a caption and a Copy button that copies all of it. */
 export function CodeBlock({ code, variant = 'code', language, caption }: CodeBlockProps) {
-  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  const [copied, copyText] = useCopied();
   const captionId = useId();
-  useEffect(() => {
-    if (copied !== 'yes') return;
-    const t = window.setTimeout(() => {
-      setCopied('no');
-    }, COPIED_MS);
-    return () => {
-      window.clearTimeout(t);
-    };
-  }, [copied]);
 
   const shell = variant === 'shell';
   const lang = language ?? (shell ? 'shell' : 'plain');
@@ -52,14 +43,7 @@ export function CodeBlock({ code, variant = 'code', language, caption }: CodeBlo
           icon={copied === 'yes' ? TickIcon : CopyIcon}
           className={copied === 'yes' ? 'hs-code__copy is-copied' : 'hs-code__copy'}
           onClick={() => {
-            navigator.clipboard.writeText(code).then(
-              () => {
-                setCopied('yes');
-              },
-              () => {
-                setCopied('failed');
-              },
-            );
+            copyText(code);
           }}
         />
       </figcaption>

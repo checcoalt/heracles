@@ -3,7 +3,7 @@ import { consoleLine, logText, type LogLine } from '../../../components';
 import type { TerminalTab } from '../types';
 import { deriveSteps } from './deploySteps';
 import { afterClose, clampSplit, isFixed, nodeTabId, shownIn, splitAfterKey, splitGroups } from './layout';
-import { componentsOf, countOf, filterLines, inStep, problemCounts } from './logFilter';
+import { componentsOf, filterLines, inStep, problemCounts } from './logFilter';
 import { findIn, findMatches, matchLabel, searchParts, stepMatch } from './logSearch';
 import { logFileName } from './logText';
 import { NO_NODE_RUNNING, nodeMenuEntries } from './nodeMenu';
@@ -60,8 +60,6 @@ describe('filterLines', () => {
   it('lists components sorted and counts problems', () => {
     expect(componentsOf(LINES)).toEqual(['deployment', 'docker', 'ethernet']);
     expect(problemCounts(LINES)).toEqual({ warnings: 1, errors: 1 });
-    expect(countOf(1, 'warning')).toBe('1 warning');
-    expect(countOf(14, 'line')).toBe('14 lines');
   });
 });
 

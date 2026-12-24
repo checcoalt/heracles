@@ -6,7 +6,7 @@ import {
   nextChapter,
   readingMinutes,
   readingState,
-  templateIds,
+  templateId,
 } from './catalog';
 import { allTopics, filterChapters } from './filterChapters';
 import { TEST_SECTIONS } from './testData';
@@ -25,13 +25,14 @@ describe('catalog', () => {
     expect(flat[0]?.prev).toBeUndefined();
   });
 
-  it('estimates at least one minute and finds template ids', () => {
+  it('estimates at least one minute', () => {
     expect(readingMinutes('one two')).toBe(1);
     expect(readingMinutes('w '.repeat(900))).toBe(5);
-    expect(
-      templateIds('x\n```heracles-scenario\ntemplate: a-b\n```\n```heracles-scenario\ntemplate: c\n```\n'),
-    ).toEqual(['a-b', 'c']);
-    expect(templateIds('```heracles-scenario\nname: x\n```\n')).toEqual([]);
+  });
+
+  it('reads the template a scenario block names', () => {
+    expect(templateId('template: a-b\n')).toBe('a-b');
+    expect(templateId('name: x\n')).toBeUndefined();
   });
 
   it('derives the reading state and the chapter to continue', () => {

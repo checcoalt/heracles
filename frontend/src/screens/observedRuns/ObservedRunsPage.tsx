@@ -1,3 +1,5 @@
+import { filterChip } from '../../features/lists/filterChip';
+import { count } from '../../format/plural';
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -10,7 +12,6 @@ import {
   Tag,
   UsageBar,
   useToast,
-  type ActiveFilter,
   type Column,
   type MenuEntry,
   type SelectOption,
@@ -29,7 +30,6 @@ import {
 import { CleanUpRunsDialog, DeleteRunsDialog } from './dialogs';
 import { DownloadList, useRunDownloads, type DownloadRun } from './downloads';
 import {
-  counted,
   durationMs,
   durationText,
   flagsOf,
@@ -160,7 +160,7 @@ export function ObservedRunsPage({
       setCleanUp(false);
       toast({
         tone: 'success',
-        text: `Deleted ${counted(result.deleted.length, 'run')}.`,
+        text: `Deleted ${count(result.deleted.length, 'run')}.`,
         detail: `${formatBytes(result.reclaimedBytes)} freed.`,
       });
     } finally {
@@ -190,7 +190,7 @@ export function ObservedRunsPage({
         runs
           ? runs.length === 0
             ? 'What the observer recorded for each deploy'
-            : `${counted(runs.length, 'run')} in ${counted(new Set(runs.map((r) => r.scenarioId)).size, 'scenario')}, ${formatBytes(totalBytes(runs))}.${stillRecording(runs) ? ` ${counted(runs.filter((r) => r.inProgress).length, 'run')} recording.` : ''}`
+            : `${count(runs.length, 'run')} in ${count(new Set(runs.map((r) => r.scenarioId)).size, 'scenario')}, ${formatBytes(totalBytes(runs))}.${stillRecording(runs) ? ` ${count(runs.filter((r) => r.inProgress).length, 'run')} recording.` : ''}`
           : 'What the observer recorded for each deploy'
       }
       actions={
@@ -240,19 +240,10 @@ export function ObservedRunsPage({
   const clear = () => {
     setFilters(NO_FILTERS);
   };
-  const chip = (id: keyof Filters, kind: string, options: readonly SelectOption[]): ActiveFilter[] =>
-    filters[id]
-      ? [
-          {
-            id,
-            kind,
-            label: options.find((o) => o.value === filters[id])?.label ?? '',
-            onRemove: () => {
-              setF({ [id]: '' });
-            },
-          },
-        ]
-      : [];
+  const chip = (id: keyof Filters, kind: string, options: readonly SelectOption[]) =>
+    filterChip(id, kind, filters[id], options, () => {
+      setF({ [id]: '' });
+    });
 
   const columns: Column<ObservedRun>[] = [
     {
@@ -361,7 +352,7 @@ export function ObservedRunsPage({
     id: s.scenarioId,
     label: nameOf(s.scenarioId),
     value: s.bytes,
-    detail: `${formatBytes(s.bytes)} in ${counted(s.runs, 'run')}`,
+    detail: `${formatBytes(s.bytes)} in ${count(s.runs, 'run')}`,
   }));
 
   const loading = status === 'loading';
@@ -461,8 +452,8 @@ export function ObservedRunsPage({
               defaultSort={{ column: 'started', direction: 'descending' }}
               countLabel={(n) =>
                 n === all.length
-                  ? `${counted(n, 'run')}, ${formatBytes(totalBytes(all))}`
-                  : `Showing ${String(n)} of ${counted(all.length, 'run')}`
+                  ? `${count(n, 'run')}, ${formatBytes(totalBytes(all))}`
+                  : `Showing ${String(n)} of ${count(all.length, 'run')}`
               }
               selected={selected}
               onSelectedChange={setSelected}

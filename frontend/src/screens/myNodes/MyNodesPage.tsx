@@ -1,3 +1,4 @@
+import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -122,18 +123,9 @@ export function MyNodesPage() {
     },
   };
   const active: ActiveFilter[] = [
-    ...(runtime
-      ? [
-          {
-            id: 'runtime',
-            kind: 'Runtime',
-            label: RUNTIMES.find((r) => r.value === runtime)?.label ?? runtime,
-            onRemove: () => {
-              setRuntime('');
-            },
-          },
-        ]
-      : []),
+    ...filterChip('runtime', 'Runtime', runtime, RUNTIMES, () => {
+      setRuntime('');
+    }),
     ...(category
       ? [
           {

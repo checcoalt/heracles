@@ -1,3 +1,4 @@
+import { count } from '../../../format/plural';
 import { useState } from 'react';
 import { boxOf, fitAround, snap } from '../drawings/drawGeometry';
 import type { Box, Drawing, DrawTool } from '../drawings/types';
@@ -69,7 +70,7 @@ const PASTE_OFFSET = 40;
 
 /** "plc-1", "3 nodes": what an edit of these nodes is called in the undo history. */
 export function nodesWord(names: readonly string[]): string {
-  return names.length === 1 ? (names[0] ?? '') : `${String(names.length)} nodes`;
+  return names.length === 1 ? (names[0] ?? '') : count(names.length, 'node');
 }
 
 /** The node form at a zoom: symbols under 60 percent. */
@@ -293,10 +294,7 @@ export function useCanvas(initial: CanvasModel, scenario: string, initialZoom = 
       const nodes = new Set(target.nodes);
       const drawings = new Set(target.drawings);
       if (nodes.size + drawings.size === 0) return;
-      const what =
-        nodes.size > 0
-          ? nodesWord(target.nodes)
-          : `${String(drawings.size)} drawing${drawings.size === 1 ? '' : 's'}`;
+      const what = nodes.size > 0 ? nodesWord(target.nodes) : count(drawings.size, 'drawing');
       change((m) => {
         const rest = removeNodes(m, nodes);
         return { ...rest, drawings: rest.drawings.filter((d) => !drawings.has(d.id)) };

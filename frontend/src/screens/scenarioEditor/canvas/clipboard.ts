@@ -1,3 +1,4 @@
+import { count } from '../../../format/plural';
 import { moveDrawing } from '../drawings/drawGeometry';
 import type { Drawing, FlowEnd } from '../drawings/types';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
@@ -139,10 +140,7 @@ export function paste(
 export function pasteMessage(clip: Clip, report: PasteReport, here: string): string {
   const n = clip.nodes.length;
   const d = clip.drawings.length;
-  const what = [
-    ...(n > 0 ? [`${String(n)} node${n === 1 ? '' : 's'}`] : []),
-    ...(d > 0 ? [`${String(d)} drawing${d === 1 ? '' : 's'}`] : []),
-  ].join(' and ');
+  const what = [...(n > 0 ? [count(n, 'node')] : []), ...(d > 0 ? [count(d, 'drawing')] : [])].join(' and ');
   const from = clip.source === here ? '' : ` from ${clip.source}`;
   const addresses = report.readdressed.map((r) => `${r.node} got ${r.address}`).join(', ');
   return `Pasted ${what}${from}.${addresses ? ` ${addresses}.` : ''}`;

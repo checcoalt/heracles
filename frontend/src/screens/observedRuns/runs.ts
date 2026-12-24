@@ -1,3 +1,4 @@
+import { count } from '../../format/plural';
 /** Pure logic of the Observed Runs page: outcomes, filters, sums, timeline and file groups. */
 import { formatFull, type TagTone, type TimelineEvent } from '../../components';
 import { formatBytes } from '../../format/bytes';
@@ -18,39 +19,31 @@ import type { LinkConditioning, ModelExchange, ObservedFile, ObservedRun, RunRef
 export type Outcome = 'recording' | 'ended' | 'shutdown' | 'failed' | 'cut';
 
 /** The word, tone and icon of each outcome; the word always says it, so color is never alone. */
-export const OUTCOME: Record<
-  Outcome,
-  { label: string; tone: TagTone; icon: IconComponent; meaning: string }
-> = {
+export const OUTCOME: Record<Outcome, { label: string; tone: TagTone; icon: IconComponent }> = {
   recording: {
     label: 'Recording',
     tone: 'success',
     icon: CircleIcon,
-    meaning: 'The scenario is running and the run is still written.',
   },
   ended: {
     label: 'Ended',
     tone: 'muted',
     icon: CheckIcon,
-    meaning: 'The scenario was destroyed and the run closed.',
   },
   shutdown: {
     label: 'Backend stopped',
     tone: 'muted',
     icon: CheckIcon,
-    meaning: 'The backend stopped and closed the run.',
   },
   failed: {
     label: 'Failed',
     tone: 'danger',
     icon: FailIcon,
-    meaning: 'The deploy failed, or a fatal error stopped the scenario.',
   },
   cut: {
     label: 'Cut short',
     tone: 'warning',
     icon: WarningIcon,
-    meaning: 'The backend stopped without closing the run.',
   },
 };
 
@@ -74,11 +67,6 @@ export function runKey(r: RunRef): string {
   return `${r.scenarioId}/${r.runId}`;
 }
 
-/** "1 note", "3 notes". */
-export function counted(n: number, one: string, many = `${one}s`): string {
-  return `${String(n)} ${n === 1 ? one : many}`;
-}
-
 /** A property worth seeing in the list, beside the outcome. */
 export interface RunFlag {
   label: string;
@@ -91,11 +79,11 @@ export function flagsOf(run: ObservedRun): RunFlag[] {
   const flags: RunFlag[] = [];
   if (run.truncated) flags.push({ label: 'Truncated', tone: 'warning', icon: WarningIcon });
   if (run.nodeExits.length > 0)
-    flags.push({ label: counted(run.nodeExits.length, 'node exit'), tone: 'warning', icon: WarningIcon });
+    flags.push({ label: count(run.nodeExits.length, 'node exit'), tone: 'warning', icon: WarningIcon });
   if (run.notes.length > 0)
-    flags.push({ label: counted(run.notes.length, 'note'), tone: 'muted', icon: InfoIcon });
+    flags.push({ label: count(run.notes.length, 'note'), tone: 'muted', icon: InfoIcon });
   if (run.actors.length > 0)
-    flags.push({ label: counted(run.actors.length, 'actor'), tone: 'muted', icon: CpuIcon });
+    flags.push({ label: count(run.actors.length, 'actor'), tone: 'muted', icon: CpuIcon });
   return flags;
 }
 

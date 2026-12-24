@@ -1,3 +1,4 @@
+import { count } from '../../../format/plural';
 import type { KeyboardEvent } from 'react';
 import { Button, Chip, Select, TextField } from '../../../components';
 import {
@@ -9,7 +10,7 @@ import {
   SearchIcon,
   WrapIcon,
 } from '../../../icons';
-import { LEVEL_OPTIONS, NETWORKS_STEP, countOf } from './logFilter';
+import { LEVEL_OPTIONS, NETWORKS_STEP } from './logFilter';
 import { matchLabel, stepMatch } from './logSearch';
 import type { LevelFilter, LogViewState } from './types';
 
@@ -161,7 +162,7 @@ export function LogTools({
             />
           )}
           {filters.hidden > 0 && (
-            <span className="sc-term-tools__hidden">{`${countOf(filters.hidden, 'line')} hidden`}</span>
+            <span className="sc-term-tools__hidden">{`${count(filters.hidden, 'line')} hidden`}</span>
           )}
         </div>
       )}

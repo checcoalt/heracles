@@ -1,3 +1,4 @@
+import { Checkbox } from '../Checkbox';
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon, SortIcon, SpinnerIcon } from '../../icons';
 import '../Checkbox/Checkbox.css';
@@ -152,9 +153,11 @@ export function Table<T>({
         <tr key={id} aria-selected={selectable ? isSel : undefined} aria-busy={busy ? true : undefined}>
           {selectable && (
             <td className="is-check">
-              <CheckCell
+              <Checkbox
+                hideLabel
                 label={`Select ${rowName(row)}`}
                 checked={isSel}
+                onChange={() => undefined}
                 onClick={(e) => {
                   toggle(id, e);
                 }}
@@ -251,9 +254,11 @@ export function Table<T>({
             <tr>
               {selectable && (
                 <th className="is-check" scope="col">
-                  <CheckCell
+                  <Checkbox
+                    hideLabel
                     label={`Select all ${caption.toLowerCase()}`}
                     checked={all}
+                    onChange={() => undefined}
                     indeterminate={count > 0 && !all}
                     disabled={state !== 'ready' || ids.length === 0}
                     onClick={() => {
@@ -311,58 +316,5 @@ export function Table<T>({
         </table>
       </div>
     </div>
-  );
-}
-
-interface CheckCellProps {
-  label: string;
-  checked: boolean;
-  indeterminate?: boolean;
-  disabled?: boolean;
-  onClick: (e: MouseEvent<HTMLInputElement>) => void;
-}
-
-/** A bare checkbox for a table cell, named for screen readers only. */
-function CheckCell({ label, checked, indeterminate = false, disabled = false, onClick }: CheckCellProps) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = indeterminate;
-  }, [indeterminate]);
-  return (
-    <label className="hs-check">
-      <input
-        ref={ref}
-        type="checkbox"
-        className="hs-check__input"
-        aria-label={label}
-        checked={checked}
-        disabled={disabled}
-        onChange={() => undefined}
-        onClick={onClick}
-      />
-      <span className="hs-check__box" aria-hidden>
-        <svg
-          className="hs-check__tick"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
-        <svg
-          className="hs-check__dash"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-        >
-          <path d="M6 12h12" />
-        </svg>
-      </span>
-    </label>
   );
 }

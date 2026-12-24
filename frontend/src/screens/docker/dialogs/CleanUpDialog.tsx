@@ -1,3 +1,4 @@
+import { count as counted } from '../../../format/plural';
 import { useEffect, useRef, useState } from 'react';
 import { Banner, Button, Checkbox, ChoiceGroup, Dialog, Steps, type StepItem } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
@@ -21,7 +22,7 @@ export interface CleanUpDialogProps {
 function describe(kind: DockerKind, s: KindSummary): string {
   const frees = s.reclaimableBytes ? `frees ${formatBytes(s.reclaimableBytes)}` : 'frees nothing';
   const n = s.prunable ?? 0;
-  const count = `${String(n)} ${n === 1 ? KIND_TEXT[kind].one : KIND_TEXT[kind].noun}`;
+  const count = counted(n, KIND_TEXT[kind].one, KIND_TEXT[kind].noun);
   switch (kind) {
     case 'containers':
       return `${count}, ${frees}.`;

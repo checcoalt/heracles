@@ -1,3 +1,4 @@
+import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -89,18 +90,15 @@ export function TutorialsPage({ load, storage }: TutorialsPageProps) {
         setTopics(topics.filter((x) => x !== t));
       },
     })),
-    ...(progressFilter === 'all'
-      ? []
-      : [
-          {
-            id: 'progress',
-            kind: 'Progress',
-            label: PROGRESS_FILTERS.find((p) => p.value === progressFilter)?.label ?? '',
-            onRemove: () => {
-              setProgressFilter('all');
-            },
-          },
-        ]),
+    ...filterChip(
+      'progress',
+      'Progress',
+      progressFilter === 'all' ? '' : progressFilter,
+      PROGRESS_FILTERS,
+      () => {
+        setProgressFilter('all');
+      },
+    ),
   ];
 
   const reset = () => {

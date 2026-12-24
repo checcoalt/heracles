@@ -1,3 +1,4 @@
+import { keyOf } from './enums';
 import { clone, create } from '@bufbuild/protobuf';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType, ImageSpec, NodeTypeLibrary, VmSpec } from '../features/nodeTypes/types';
@@ -36,11 +37,6 @@ const ACCEL = { kvm: VmAccel.KVM, emulated: VmAccel.EMULATED } as const;
 const ARCH = { x86_64: VmArch.X86_64, i386: VmArch.I386 } as const;
 const FIRMWARE = { uefi: Firmware.UEFI, bios: Firmware.BIOS } as const;
 
-/** The name of a wire enum value in a table above; the fallback when the wire leaves it unset. */
-function nameOf<K extends string>(table: Readonly<Record<K, number>>, value: number, fallback: K): K {
-  return (Object.keys(table) as K[]).find((k) => table[k] === value) ?? fallback;
-}
-
 /** The container part of a wire node. */
 function imageFromWire(n: Node): ImageSpec {
   const src = n.image?.source;
@@ -56,7 +52,7 @@ function imageFromWire(n: Node): ImageSpec {
     ports: n.publishedPorts,
     mounts: n.binds,
     actor: n.actor,
-    egress: nameOf(EGRESS, n.egress?.mode ?? 0, 'none'),
+    egress: keyOf(EGRESS, n.egress?.mode ?? 0, 'none'),
     allow: n.egress?.allow ?? [],
     cpu: n.resources?.cpu ? String(n.resources.cpu) : '',
     memoryMib: n.resources && n.resources.memoryMib > 0 ? n.resources.memoryMib : null,
@@ -76,19 +72,19 @@ function vmFromWire(n: Node): VmSpec {
   if (!v) return EMPTY_VM;
   return {
     disk: v.disk,
-    firmware: nameOf(FIRMWARE, v.firmware, EMPTY_VM.firmware),
+    firmware: keyOf(FIRMWARE, v.firmware, EMPTY_VM.firmware),
     nic: v.nic || EMPTY_VM.nic,
     usbImage: v.usbImage,
     cpu: v.cpu || EMPTY_VM.cpu,
     memoryMib: v.memoryMib || EMPTY_VM.memoryMib,
     readyPort: v.readyPort,
-    boot: nameOf(BOOT, v.boot, EMPTY_VM.boot),
+    boot: keyOf(BOOT, v.boot, EMPTY_VM.boot),
     kernelArgs: v.kernelArgs,
-    diskBus: nameOf(DISK_BUS, v.diskBus, EMPTY_VM.diskBus),
-    display: nameOf(DISPLAY, v.display, EMPTY_VM.display),
-    accel: nameOf(ACCEL, v.accel, EMPTY_VM.accel),
+    diskBus: keyOf(DISK_BUS, v.diskBus, EMPTY_VM.diskBus),
+    display: keyOf(DISPLAY, v.display, EMPTY_VM.display),
+    accel: keyOf(ACCEL, v.accel, EMPTY_VM.accel),
     cpuModel: v.cpuModel,
-    arch: nameOf(ARCH, v.arch, EMPTY_VM.arch),
+    arch: keyOf(ARCH, v.arch, EMPTY_VM.arch),
   };
 }
 

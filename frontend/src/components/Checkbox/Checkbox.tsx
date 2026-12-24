@@ -1,8 +1,10 @@
 import { useEffect, useRef, type InputHTMLAttributes } from 'react';
 import './Checkbox.css';
 
-export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'disabled'> {
+export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   label: string;
+  /** Keeps the label for screen readers only, as in a table cell. */
+  hideLabel?: boolean;
   /** A second line under the label. */
   description?: string;
   /** Some, not all, of the options it stands for are on: shows a dash. */
@@ -10,7 +12,14 @@ export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement
 }
 
 /** A tick box for an option that can be on or off; several can be on at once. */
-export function Checkbox({ label, description, indeterminate = false, className, ...input }: CheckboxProps) {
+export function Checkbox({
+  label,
+  hideLabel = false,
+  description,
+  indeterminate = false,
+  className,
+  ...input
+}: CheckboxProps) {
   const ref = useRef<HTMLInputElement>(null);
   // indeterminate exists only as a DOM property, never as an attribute.
   useEffect(() => {
@@ -42,7 +51,7 @@ export function Checkbox({ label, description, indeterminate = false, className,
           <path d="M6 12h12" />
         </svg>
       </span>
-      <span className="hs-check__text">
+      <span className={hideLabel ? 'hs-visually-hidden' : 'hs-check__text'}>
         <span>{label}</span>
         {description && <span className="hs-check__desc">{description}</span>}
       </span>

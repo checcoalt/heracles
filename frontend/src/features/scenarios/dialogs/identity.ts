@@ -32,10 +32,10 @@ export function checkName(name: string): string | undefined {
  * A name and the id it suggests: the id follows the name until the user edits it. Errors show
  * once a field is left, or after submit, never while typing.
  */
-export function useNameAndId(taken: ReadonlySet<string>, initialName = '', initialId?: string) {
+export function useNameAndId(taken: ReadonlySet<string>, initialName = '') {
   const [name, setNameRaw] = useState(initialName);
-  const [id, setIdRaw] = useState(initialId ?? idFromName(initialName));
-  const [idEdited, setIdEdited] = useState(initialId !== undefined);
+  const [id, setIdRaw] = useState(idFromName(initialName));
+  const [idEdited, setIdEdited] = useState(false);
   const [shown, setShown] = useState({ name: false, id: false });
 
   const setName = (v: string) => {

@@ -90,7 +90,7 @@ describe('the documentation in docs/', () => {
           'hs-prose__cell--prose',
         ]);
       }
-      if (entry.slug === 'modules/backend/domain/medium' && entry.block.head.length === 5) {
+      if (entry.slug === 'modules/backend/domain/medium' && entry.block.head.length === 4) {
         checkedMedium = true;
         expect(headers.every((h) => h.className === '')).toBe(true);
       }

@@ -1,3 +1,5 @@
+import { errorMessage } from '../../format/errorMessage';
+import { count } from '../../format/plural';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -189,7 +191,7 @@ export function SettingsPage({ load, save }: SettingsPageProps) {
         if (alive) setSnapshot(normalize(s));
       })
       .catch((e: unknown) => {
-        if (alive) setLoadError(e instanceof Error ? e.message : String(e));
+        if (alive) setLoadError(errorMessage(e));
       })
       .finally(() => {
         clearTimeout(timer);
@@ -289,7 +291,7 @@ export function SettingsPage({ load, save }: SettingsPageProps) {
       });
       return true;
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorMessage(e);
       setRefused({ message, key: e instanceof ConfigRejectedError ? e.key : undefined });
       return false;
     } finally {
@@ -305,7 +307,7 @@ export function SettingsPage({ load, save }: SettingsPageProps) {
     setConfirmDiscard(false);
     if (before.size <= DISCARD_CONFIRM_ABOVE) {
       toast({
-        text: `Discarded ${String(before.size)} ${before.size === 1 ? 'change' : 'changes'}.`,
+        text: `Discarded ${count(before.size, 'change')}.`,
         action: {
           label: 'Undo',
           icon: UndoIcon,
@@ -392,7 +394,7 @@ export function SettingsPage({ load, save }: SettingsPageProps) {
       ) : (
         <>
           <p className="sc-settings__note" role="status">
-            {`${String(total)} ${total === 1 ? 'setting matches' : 'settings match'}`}
+            {count(total, 'setting matches', 'settings match')}
           </p>
           {results.map((r) => (
             <section key={r.group.id} className="sc-settings__section" aria-label={r.group.label}>

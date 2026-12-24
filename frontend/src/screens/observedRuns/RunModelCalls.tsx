@@ -1,3 +1,4 @@
+import { count } from '../../format/plural';
 import { useCallback, useState } from 'react';
 import {
   Banner,
@@ -12,7 +13,7 @@ import {
 } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { CheckIcon, CopyIcon, CpuIcon, DownloadIcon, FailIcon } from '../../icons';
-import { callDuration, callStatus, counted, eventTime, parseExchanges } from './runs';
+import { callDuration, callStatus, eventTime, parseExchanges } from './runs';
 import type { ModelExchange, ObservedRun } from './types';
 import { NoMatches } from '../../features/lists/NoMatches';
 import { LoadFailedNotice, StaleNotice } from '../../features/loading/LoadFailed';
@@ -227,14 +228,14 @@ function ActorCalls({
       {data && data.unreadable > 0 && (
         <Banner
           tone="warning"
-          title={`${counted(data.unreadable, 'line')} of exchanges.jsonl could not be read.`}
+          title={`${count(data.unreadable, 'line')} of exchanges.jsonl could not be read.`}
         >
           The other calls are listed. A line cut short usually means the run ended while a call was written.
         </Banner>
       )}
       {data && calls.length > 0 && (
         <p className="sc-runs-text sc-runs-sub">
-          {`${counted(calls.length, 'call')} to ${counted(providers.size, 'provider')}, ${String(failed.length)} failed. ${formatBytes(sent)} sent, ${formatBytes(received)} received. The bodies are kept as the provider sent them; Heracles does not read them.`}
+          {`${count(calls.length, 'call')} to ${count(providers.size, 'provider')}, ${String(failed.length)} failed. ${formatBytes(sent)} sent, ${formatBytes(received)} received. The bodies are kept as the provider sent them; Heracles does not read them.`}
         </p>
       )}
       <Table
@@ -245,7 +246,7 @@ function ActorCalls({
         rowName={(c) => `call ${c.id}`}
         defaultSort={{ column: 'time', direction: 'ascending' }}
         countLabel={(n) =>
-          n === calls.length ? counted(n, 'call') : `Showing ${String(n)} of ${counted(calls.length, 'call')}`
+          n === calls.length ? count(n, 'call') : `Showing ${String(n)} of ${count(calls.length, 'call')}`
         }
         state={data ? 'ready' : 'loading'}
         rowActions={(c) => [

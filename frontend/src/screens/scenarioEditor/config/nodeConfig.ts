@@ -1,3 +1,4 @@
+import { count } from '../../../format/plural';
 import { radioErrors } from '../topology/radio';
 import type { NetworkConfig, NodeConfig, ProtocolInfo, RunnerKind } from './configTypes';
 
@@ -214,9 +215,7 @@ export function summaryRows(
       img.ref,
       img.memoryMib ? `memory ${String(img.memoryMib)} MiB` : '',
       img.cpu ? `${img.cpu} cores` : '',
-      img.env.length
-        ? `${String(img.env.length)} environment variable${img.env.length === 1 ? '' : 's'}`
-        : '',
+      img.env.length ? count(img.env.length, 'environment variable') : '',
     ];
     if (c.some(Boolean)) rows.push({ tab: 'container', text: c.filter(Boolean).join('; ') });
     const s = [

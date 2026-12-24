@@ -1,5 +1,7 @@
+import { phaseFromWire } from './run';
+import { count } from '../format/plural';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
-import type { DeployLog, ScenarioPhase, ScenarioSummary } from '../features/scenarios/types';
+import type { DeployLog, ScenarioSummary } from '../features/scenarios/types';
 import type { Removal, Risk } from '../features/scenarios/dialogs/Confirm';
 import { controlClient, editingClient, managementClient, vcsClient } from './client';
 import { isClean, workFromWire } from './editing';
@@ -9,16 +11,6 @@ import { call } from './errors';
 import { importsApi } from './imports';
 import type { Summary } from './generated/heracles/v1/control_pb';
 import type { RemovalReport } from './generated/heracles/v1/vcs_pb';
-
-const PHASES: readonly ScenarioPhase[] = [
-  'starting',
-  'running',
-  'pausing',
-  'paused',
-  'stopping',
-  'stopped',
-  'failed',
-];
 
 /**
  * One scenario of the list as the pages read it. The wire names a node type by its id only, so the
@@ -41,7 +33,7 @@ export function summaryFromWire(s: Summary): ScenarioSummary {
     links: s.linkCount,
     revision: s.revision,
     // A phase this client does not know is shown as stopped: it offers Deploy, which the backend refuses if wrong.
-    phase: PHASES.find((p) => p === s.phase) ?? 'stopped',
+    phase: phaseFromWire(s.phase),
     updatedAt: (s.updatedAt ? timestampDate(s.updatedAt) : new Date(0)).toISOString(),
     ...(github && { github: `${github.owner}/${github.name}` }),
     ...(s.failure && { failure: s.failure }),
@@ -58,11 +50,6 @@ export function isLive(phase: string): boolean {
   return phase !== 'stopped' && phase !== 'failed';
 }
 
-/** "3 files" or "1 file". */
-function counted(n: number, noun: string): string {
-  return `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-}
-
 /** A removal report as the delete dialog reads it. */
 export function removalFromWire(r: RemovalReport): Removal {
   const risks: Risk[] = [];
@@ -70,12 +57,12 @@ export function removalFromWire(r: RemovalReport): Removal {
     if (b.unpublished > 0)
       risks.push({
         title: 'Unpublished branch',
-        detail: `${b.name} has ${b.capped ? 'at least ' : ''}${counted(b.unpublished, 'commit')} that ${b.unpublished === 1 ? 'is' : 'are'} not published.`,
+        detail: `${b.name} has ${b.capped ? 'at least ' : ''}${count(b.unpublished, 'commit')} that ${b.unpublished === 1 ? 'is' : 'are'} not published.`,
       });
   if (r.uncommitted.length > 0)
     risks.push({
       title: 'Uncommitted changes',
-      detail: `${counted(r.uncommitted.length, 'file')} changed since the last commit.`,
+      detail: `${count(r.uncommitted.length, 'file')} changed since the last commit.`,
     });
   const others = r.editingSessions.filter((e) => !e.requester);
   const live = others.filter((e) => e.reachable).length;
@@ -83,9 +70,9 @@ export function removalFromWire(r: RemovalReport): Removal {
   const unsaved = others.some((e) => !e.reachable && !isClean(workFromWire(e.work)));
   const refusal =
     live > 0
-      ? `${counted(live, 'editing session')} on another device or tab ${live === 1 ? 'is' : 'are'} open on it. Close ${live === 1 ? 'it' : 'them'}, then delete.`
+      ? `${count(live, 'editing session')} on another device or tab ${live === 1 ? 'is' : 'are'} open on it. Close ${live === 1 ? 'it' : 'them'}, then delete.`
       : gone > 0
-        ? `${counted(gone, 'editing session')} on another device or tab ${gone === 1 ? 'no longer answers' : 'no longer answer'}.${unsaved ? ' Releasing gives up the changes not saved there.' : ''} Release, then delete.`
+        ? `${count(gone, 'editing session')} on another device or tab ${gone === 1 ? 'no longer answers' : 'no longer answer'}.${unsaved ? ' Releasing gives up the changes not saved there.' : ''} Release, then delete.`
         : r.remotePending
           ? 'A push or a pull request is being sent. Wait for it to end, then delete.'
           : undefined;

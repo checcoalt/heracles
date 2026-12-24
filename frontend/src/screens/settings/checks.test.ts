@@ -4,19 +4,16 @@ import { GROUPS, groupOfKey } from './groups';
 import { SETTINGS } from './settingsSchema';
 import { toToml } from './toml';
 import type { ConfigValue } from './types';
-import { checkDuration, checkUrl } from './validate';
+import { checkDuration } from './validate';
 
 /** A valueOf over a plain record. */
 const from = (r: Record<string, ConfigValue>) => (k: string) => r[k];
 
 describe('checks', () => {
-  it('reads durations, URLs and whole numbers', () => {
+  it('reads durations and whole numbers', () => {
     expect(checkDuration('1h30m')).toBeUndefined();
     expect(checkDuration('0s')).toBe('Enter a duration above zero.');
     expect(checkDuration('5 seconds')).toMatch(/duration such as/);
-    expect(checkUrl('https://api.example.com/v1')).toBeUndefined();
-    expect(checkUrl('http://127.0.0.1:11434/v1')).toBeUndefined();
-    expect(checkUrl('http://api.example.com')).toMatch(/Use https/);
     expect(checkKey('deployment.default_pids_limit', from({ 'deployment.default_pids_limit': '5.5' }))).toBe(
       'Enter a whole number.',
     );

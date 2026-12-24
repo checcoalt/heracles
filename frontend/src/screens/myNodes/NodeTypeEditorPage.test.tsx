@@ -224,9 +224,11 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  it('shows a package-list image read-only, as its file', () => {
+  it('shows a package-list image read-only, as the file the backend writes', async () => {
     renderMyNodes('/my-nodes/snort_sensor', { types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE] });
     expect(screen.getByText('Read-only here.')).toBeTruthy();
+    expect(await screen.findByText('snort_sensor.yaml', { exact: false })).toBeTruthy();
+    expect(document.querySelector('pre')?.textContent).toContain('name: snort_sensor');
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 });

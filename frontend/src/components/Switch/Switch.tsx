@@ -1,3 +1,4 @@
+import { errorMessage } from '../../format/errorMessage';
 import { useId, useState } from 'react';
 import { AlertIcon, SpinnerIcon } from '../../icons';
 import '../Checkbox/Checkbox.css';
@@ -31,7 +32,7 @@ export function Switch({ label, description, checked, onToggle }: SwitchProps) {
     try {
       await onToggle(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setAsked(undefined);
     }

@@ -1,8 +1,9 @@
+import { count } from '../../format/plural';
 import { useState } from 'react';
 import { Accordion, Button, EmptyState, Identifier } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { DownloadIcon, FailIcon } from '../../icons';
-import { counted, fileGroups, type FileGroup } from './runs';
+import { fileGroups, type FileGroup } from './runs';
 import type { ObservedFile } from './types';
 
 /** How many files a group shows before Show more. */
@@ -38,7 +39,7 @@ function GroupFiles({ group, onDownload }: { group: FileGroup; onDownload: (path
       {more > 0 && (
         <li>
           <Button
-            label={`Show ${counted(Math.min(more, PAGE), 'more file')}`}
+            label={`Show ${count(Math.min(more, PAGE), 'more file')}`}
             variant="ghost"
             size="sm"
             onClick={() => {
@@ -59,7 +60,7 @@ export function RunFiles({ files, onDownload }: RunFilesProps) {
   return (
     <div className="sc-runs-panel">
       <p className="sc-runs-text sc-runs-sub">
-        {`${counted(files.length, 'file')}, ${formatBytes(bytes)}. `}
+        {`${count(files.length, 'file')}, ${formatBytes(bytes)}. `}
         <span className="sc-runs-code">run.json</span> holds the facts and the timeline.
       </p>
       <Accordion
@@ -67,7 +68,7 @@ export function RunFiles({ files, onDownload }: RunFilesProps) {
         sections={groups.map((g) => ({
           id: g.id,
           title: g.title,
-          aside: `${counted(g.files.length, 'file')}, ${formatBytes(g.bytes)}`,
+          aside: `${count(g.files.length, 'file')}, ${formatBytes(g.bytes)}`,
           children: <GroupFiles group={g} onDownload={onDownload} />,
         }))}
       />

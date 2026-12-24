@@ -1,3 +1,4 @@
+import { count } from '../../format/plural';
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -18,7 +19,7 @@ import { OutcomeTags } from './ObservedRunsPage';
 import { RunFiles } from './RunFiles';
 import { RunModelCalls } from './RunModelCalls';
 import { RunOverview } from './RunOverview';
-import { counted, startedText } from './runs';
+import { startedText } from './runs';
 import {
   KNOWN_FORMAT,
   type DeleteResult,
@@ -225,7 +226,7 @@ export function RunPage(props: RunPageProps) {
           title={`${scenarioName}, ${startedText(run)}`}
           summary={
             run.actors.length > 0
-              ? `Run ${run.runId}, ${counted(run.actors.length, 'actor')}: ${run.actors.join(', ')}`
+              ? `Run ${run.runId}, ${count(run.actors.length, 'actor')}: ${run.actors.join(', ')}`
               : `Run ${run.runId}`
           }
           actions={

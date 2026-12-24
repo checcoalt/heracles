@@ -1,8 +1,9 @@
+import { MEDIUM, ROLE } from './topology/interfaceFacts';
+import { count } from '../../format/plural';
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { Button, Facts, InlineCode, categoryLabel, colorCategory } from '../../components';
 import { CloseIcon, PlusIcon } from '../../icons';
 import { PinMark } from './topology/NodePin';
-import type { WifiRole } from './topology/types';
 import type { LibraryType, NodeRuntime } from './types';
 import './TypeCard.css';
 
@@ -27,15 +28,6 @@ const RUNTIME: Record<NodeRuntime, string> = {
   bus: 'Shared bus',
 };
 
-const MEDIUM = { ethernet: 'Ethernet', wifi: 'Wi-Fi', can: 'CAN' } as const;
-
-const ROLE: Record<WifiRole, string> = {
-  ap: 'access point',
-  station: 'station',
-  mesh: 'mesh',
-  monitor: 'monitor',
-};
-
 /** The gap between the library and the card, and the notch's offset from the card's top edge. */
 const GAP = 10;
 const NOTCH = 22;
@@ -43,7 +35,7 @@ const NOTCH = 22;
 /** "Not on the canvas yet.", or "2 nodes: " before the names. */
 function usageLead(n: number): string {
   if (n === 0) return 'Not on the canvas yet.';
-  return `${String(n)} ${n === 1 ? 'node' : 'nodes'}: `;
+  return `${count(n, 'node')}: `;
 }
 
 /** Places the card beside the library, level with the row, kept inside the window. */

@@ -1,3 +1,4 @@
+import { clock } from '../../../format/clock';
 import { useState } from 'react';
 import {
   Banner,
@@ -43,7 +44,7 @@ import type {
   RepositoryBrowse,
 } from '../../../features/scenarios/dialogs/repositories';
 import { errorMessage } from '../../../format/errorMessage';
-import { CHANGE_KIND, branchNameProblem, branchWhere, clockTime } from './vcsText';
+import { CHANGE_KIND, branchNameProblem, branchWhere } from './vcsText';
 import './VersionControlPanel.css';
 import { count } from '../../../format/plural';
 import { useSlow } from '../../../hooks/useSlow';
@@ -286,7 +287,7 @@ export function VersionControlPanel({
   const sync = ((): { text: string; tone: 'ok' | 'todo' | 'problem' } => {
     if (remote && unreachable)
       return {
-        text: `GitHub not reachable, as of ${remote.checkedAt ? clockTime(remote.checkedAt) : 'the last try'}`,
+        text: `GitHub not reachable, as of ${remote.checkedAt ? clock(remote.checkedAt) : 'the last try'}`,
         tone: 'problem',
       };
     if (remote?.relation === 'diverged')

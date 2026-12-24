@@ -1,3 +1,4 @@
+import { count } from '../../../format/plural';
 import {
   Fragment,
   useEffect,
@@ -21,7 +22,7 @@ import {
 } from '../../../icons';
 import type { TerminalTab } from '../types';
 import { afterClose, clampSplit, isFixed, nodeTabId, shownIn, splitAfterKey, splitGroups } from './layout';
-import { countOf, problemCounts } from './logFilter';
+import { problemCounts } from './logFilter';
 import { PlainLogPanel, StructuredLogPanel } from './LogPanels';
 import { logFileName, saveText } from './logText';
 import { nodeMenuEntries } from './nodeMenu';
@@ -246,8 +247,8 @@ export function TerminalDock({
             }}
           />
           <span className="sc-term__summary">{summary}</span>
-          {totals.warnings > 0 && <Tag tone="warning" label={countOf(totals.warnings, 'warning')} />}
-          {totals.errors > 0 && <Tag tone="danger" label={countOf(totals.errors, 'error')} />}
+          {totals.warnings > 0 && <Tag tone="warning" label={count(totals.warnings, 'warning')} />}
+          {totals.errors > 0 && <Tag tone="danger" label={count(totals.errors, 'error')} />}
           {toggle}
         </div>
       </section>

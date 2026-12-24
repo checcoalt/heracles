@@ -12,8 +12,8 @@ export interface NavItem {
 }
 
 export interface SidebarProps {
-  /** The sections, in groups shown with a divider between them. */
-  groups: readonly (readonly NavItem[])[];
+  /** The sections. */
+  items: readonly NavItem[];
   /** Links kept at the foot, above the collapse button, such as the help for this page. */
   footer?: readonly NavItem[];
   /** Shows the rail whatever the saved choice, without changing it: the scenario editor needs the room. */
@@ -50,7 +50,7 @@ function savedCollapsed(): boolean {
  * the same links with their names. The collapse button sits at the foot, in the same place whether
  * the column is expanded or collapsed.
  */
-export function Sidebar({ groups, footer = [], forceCollapsed = false }: SidebarProps) {
+export function Sidebar({ items, footer = [], forceCollapsed = false }: SidebarProps) {
   const [saved, setCollapsed] = useState(savedCollapsed);
   const collapsed = forceCollapsed || saved;
   const toggle = () => {
@@ -101,10 +101,9 @@ export function Sidebar({ groups, footer = [], forceCollapsed = false }: Sidebar
         </button>
       </div>
       <ul className="hs-sidebar__list" id={menuId}>
-        {groups.map((group, i) => [
-          ...(i > 0 ? [<li key={`divider-${String(i)}`} className="hs-sidebar__divider" aria-hidden />] : []),
-          ...group.map((item) => <Item key={item.to} {...item} />),
-        ])}
+        {items.map((item) => (
+          <Item key={item.to} {...item} />
+        ))}
       </ul>
       {footer.length > 0 && (
         <ul className="hs-sidebar__list hs-sidebar__footer">

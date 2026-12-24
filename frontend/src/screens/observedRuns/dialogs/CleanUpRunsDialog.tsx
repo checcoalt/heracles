@@ -1,3 +1,4 @@
+import { count } from '../../../format/plural';
 import { useState } from 'react';
 import {
   Banner,
@@ -12,7 +13,7 @@ import {
   type SelectOption,
 } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
-import { ageCutoff, counted, olderThan, totalBytes, type AgeUnit } from '../runs';
+import { ageCutoff, olderThan, totalBytes, type AgeUnit } from '../runs';
 import type { ObservedRun, ScenarioRef } from '../types';
 import { RunList } from './DeleteRunsDialog';
 import { useSubmit } from '../../../hooks/useSubmit';
@@ -100,7 +101,7 @@ export function CleanUpRunsDialog({
         <>
           <Button label="Cancel" variant="ghost" data-autofocus onClick={close} />
           <Button
-            label={going.length > 0 ? `Delete ${counted(going.length, 'run')}` : 'Delete runs'}
+            label={going.length > 0 ? `Delete ${count(going.length, 'run')}` : 'Delete runs'}
             variant="danger"
             busy={busy}
             {...(invalidAmount
@@ -165,7 +166,7 @@ export function CleanUpRunsDialog({
         {going.length > 0 ? (
           <>
             <p className="sc-runs-text sc-runs-strong">
-              {`${counted(going.length, 'run')} ${going.length === 1 ? 'goes' : 'go'}, ${formatBytes(totalBytes(going))} freed`}
+              {`${count(going.length, 'run')} ${going.length === 1 ? 'goes' : 'go'}, ${formatBytes(totalBytes(going))} freed`}
             </p>
             <RunList runs={going} nameOf={nameOf} />
           </>

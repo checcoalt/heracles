@@ -1,3 +1,5 @@
+import { CHANGE_KIND } from '../vcs/vcsText';
+import { count } from '../../../format/plural';
 import {
   useEffect,
   useId,
@@ -25,7 +27,6 @@ import {
 } from '../../../icons';
 import { FileEditorLoader } from './FileEditorLoader';
 import {
-  GIT_MARK,
   baseName,
   buildTree,
   filesIn,
@@ -38,7 +39,6 @@ import {
   nameProblem,
   namesIn,
   parentOf,
-  plural,
   usageSentence,
   visibleRows,
 } from './tree';
@@ -118,7 +118,7 @@ function rowLabel(node: TreeNode): string {
   if (node.kind === 'folder') return node.name;
   const f = node.file;
   const users = f.users?.length ? `used by ${f.users.map((u) => u.node).join(', ')}` : undefined;
-  return [node.name, users, formatBytes(f.size), f.git && GIT_MARK[f.git].word.toLowerCase()]
+  return [node.name, users, formatBytes(f.size), f.git && CHANGE_KIND[f.git].word.toLowerCase()]
     .filter(Boolean)
     .join(', ');
 }
@@ -300,7 +300,7 @@ export function FilesPanel({
         toast({
           tone: 'info',
           text: `${node.path}/ is not empty.`,
-          detail: `Move or delete its ${plural(node.children.length, 'entry', 'entries')} first.`,
+          detail: `Move or delete its ${count(node.children.length, 'entry', 'entries')} first.`,
         });
         return;
       }
@@ -336,7 +336,7 @@ export function FilesPanel({
   const finishUpload = (folder: string, list: readonly File[]) => {
     onUpload(folder, list);
     if (folder) toggle(folder, true);
-    toast({ tone: 'success', text: `Uploaded ${plural(list.length, 'file')} to ${folderLabel(folder)}` });
+    toast({ tone: 'success', text: `Uploaded ${count(list.length, 'file')} to ${folderLabel(folder)}` });
   };
 
   const move = (from: string, folder: string) => {
@@ -573,14 +573,14 @@ export function FilesPanel({
                   type="button"
                   className={`sc-files__git sc-files__git--${file.git}`}
                   tabIndex={-1}
-                  aria-label={`${GIT_MARK[file.git].word}: show the change since the last commit`}
-                  data-tip={GIT_MARK[file.git].word}
+                  aria-label={`${CHANGE_KIND[file.git].word}: show the change since the last commit`}
+                  data-tip={CHANGE_KIND[file.git].word}
                   onClick={(e) => {
                     e.stopPropagation();
                     onShowChange(file.path);
                   }}
                 >
-                  {GIT_MARK[file.git].letter}
+                  {CHANGE_KIND[file.git].letter}
                 </button>
               ) : (
                 <span className="sc-files__git" aria-hidden />
@@ -697,7 +697,7 @@ export function FilesPanel({
 
       <p className="sc-files__drop" role="status">
         {drop?.count !== undefined &&
-          `Drop to upload ${plural(drop.count, 'file')} into ${folderLabel(drop.folder)}`}
+          `Drop to upload ${count(drop.count, 'file')} into ${folderLabel(drop.folder)}`}
       </p>
 
       {empty ? (

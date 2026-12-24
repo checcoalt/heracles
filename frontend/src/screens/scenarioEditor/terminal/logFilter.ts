@@ -68,8 +68,3 @@ export function problemCounts(lines: readonly LogLine[]): { warnings: number; er
   }
   return { warnings, errors };
 }
-
-/** "2 warnings", "1 error", "14 lines". */
-export function countOf(n: number, noun: string): string {
-  return `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-}

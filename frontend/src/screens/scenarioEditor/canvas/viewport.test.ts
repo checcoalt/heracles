@@ -11,7 +11,6 @@ import {
   toWorld,
   visibleBox,
   zoomAt,
-  zoomLabel,
 } from './viewport';
 
 const V = { zoom: 1, x: 0, y: 0 };
@@ -64,9 +63,5 @@ describe('viewport', () => {
     expect(toView(big, 904, 200)).toEqual([500, 300]);
     expect(fit({ x: 0, y: 0, width: 100, height: 100 }, 1000, 600).zoom).toBe(1);
     expect(fit(undefined, 1000, 600)).toEqual({ zoom: 1, x: 0, y: 0 });
-  });
-
-  it('labels a zoom as a whole percent', () => {
-    expect(zoomLabel(0.746)).toBe('75%');
   });
 });

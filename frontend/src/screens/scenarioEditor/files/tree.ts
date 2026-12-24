@@ -1,4 +1,5 @@
-import type { GitMark, ScenarioFile, TreeNode } from './types';
+import { count } from '../../../format/plural';
+import type { ScenarioFile, TreeNode } from './types';
 
 /** The folder a path sits in, "" for the top of src/files. */
 export function parentOf(path: string): string {
@@ -131,29 +132,16 @@ export function nameProblem(
   return undefined;
 }
 
-/** The letter, word and tone of a Git mark. */
-export const GIT_MARK: Record<GitMark, { letter: string; word: string }> = {
-  modified: { letter: 'M', word: 'Modified' },
-  added: { letter: 'A', word: 'Added' },
-  deleted: { letter: 'D', word: 'Deleted' },
-};
-
-/** "1 file", "8 files". */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${String(n)} ${n === 1 ? one : many}`;
-}
-
 /** The footer line under the tree: counts, or how many match the filter. */
 export function footerText(all: readonly ScenarioFile[], matching: number, filtering: boolean): string {
   if (filtering)
     return matching === 0
       ? `No file matches. Esc clears the filter.`
-      : `${String(matching)} of ${plural(all.length, 'file')} ${matching === 1 ? 'matches' : 'match'}. Esc clears the filter.`;
+      : `${String(matching)} of ${count(all.length, 'file')} ${matching === 1 ? 'matches' : 'match'}. Esc clears the filter.`;
   const used = all.filter((f) => (f.users?.length ?? 0) > 0).length;
   const changes = all.filter((f) => f.git).length;
-  const committed =
-    changes === 0 ? 'Everything is committed.' : `${plural(changes, 'change')} not committed.`;
-  return `${plural(all.length, 'file')}, ${String(used)} used by nodes. ${committed}`;
+  const committed = changes === 0 ? 'Everything is committed.' : `${count(changes, 'change')} not committed.`;
+  return `${count(all.length, 'file')}, ${String(used)} used by nodes. ${committed}`;
 }
 
 /** The sentence that says what a node does with a file: "plant-1 runs it as its plant script." */

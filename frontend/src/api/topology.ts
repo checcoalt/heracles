@@ -1,3 +1,4 @@
+import { keyOf } from './enums';
 import { clone, create } from '@bufbuild/protobuf';
 import { durationOf, msOf } from './duration';
 import { nodeBox, type CanvasModel } from '../screens/scenarioEditor/canvas/useCanvas';
@@ -15,7 +16,6 @@ import type {
   Edge,
   NodeInterface,
   TopologyNodeData,
-  WifiRole,
 } from '../screens/scenarioEditor/topology/types';
 import type { LibraryType, NodeRuntime } from '../screens/scenarioEditor/types';
 import type { ProtocolInfo } from '../screens/scenarioEditor/config/configTypes';
@@ -27,7 +27,7 @@ import { call } from './errors';
 import { ScenarioSourcePart, SignalDirection, type NodeType } from './generated/heracles/v1/management_pb';
 import { scenariosApi } from './scenarios';
 import { applyConfig, configFromWire, protocolsFromWire } from './nodeConfig';
-import { radioFields, radioToWire } from './radio';
+import { ROLES, radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
 import { mergeTopology, nodeId, same } from './topologyMerge';
 import {
@@ -39,7 +39,6 @@ import {
   InterfaceSchema,
   LinkSchema,
   NodeSchema,
-  RadioRole,
   Runtime,
   TopologySchema,
   type Annotation,
@@ -51,12 +50,6 @@ import {
 /** Finds the component of a stored icon name; the caller loads the catalog first. */
 export type IconFinder = (name: string) => IconComponent;
 
-const ROLES: Readonly<Record<WifiRole, RadioRole>> = {
-  ap: RadioRole.AP,
-  station: RadioRole.STATION,
-  mesh: RadioRole.MESH,
-  monitor: RadioRole.MONITOR,
-};
 const PIN_EDGES: ReadonlySet<string> = new Set<Edge>(['top', 'right', 'bottom', 'left']);
 
 /** A wire placement string as a canvas edge, defaulting unknown or unset values to top. */
@@ -70,11 +63,6 @@ const SIDES: Readonly<Record<Side, AnchorSide>> = {
   bottom: AnchorSide.BOTTOM,
   left: AnchorSide.LEFT,
 };
-
-/** The key of a table whose value is `value`; `fallback` for an unset or unknown one. */
-function keyOf<K extends string>(table: Readonly<Record<K, number>>, value: number, fallback: K): K {
-  return (Object.keys(table) as K[]).find((k) => table[k] === value) ?? fallback;
-}
 
 /** Where a node runs, as the canvas draws it. */
 function runtimeOf(r: Runtime): Exclude<NodeRuntime, 'bus'> {

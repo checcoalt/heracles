@@ -9,7 +9,7 @@ const ITEMS = [{ to: '/scenarios', label: 'Scenarios', icon: ScenariosIcon }];
 function renderSidebar() {
   return render(
     <MemoryRouter>
-      <Sidebar groups={[ITEMS]} />
+      <Sidebar items={ITEMS} />
     </MemoryRouter>,
   );
 }
@@ -34,7 +34,7 @@ describe('Sidebar', () => {
   it('shows the rail when forced, without saving it or offering the toggle', () => {
     render(
       <MemoryRouter>
-        <Sidebar groups={[ITEMS]} forceCollapsed />
+        <Sidebar items={ITEMS} forceCollapsed />
       </MemoryRouter>,
     );
     expect(screen.getByRole('navigation', { name: 'Main' }).classList).toContain('hs-sidebar--collapsed');

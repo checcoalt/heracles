@@ -1,11 +1,10 @@
+import { MEDIUM } from '../topology/interfaceFacts';
 import { linkKey, type SceneBus, type SceneLink } from '../topology/TopologyScene';
 
 export { linkKey };
 import type { FlowEnd } from '../drawings/types';
 import type { Conditioning, Medium, SignalGroup, TopologyNodeData } from '../topology/types';
 import type { CanvasModel } from './model';
-
-const MEDIUM: Record<Medium, string> = { ethernet: 'Ethernet', wifi: 'Wi-Fi', can: 'CAN' };
 
 /** "Ethernet, plc-1 eth1 to sw-1 eth2". */
 export function linkLabel(l: SceneLink, medium: Medium): string {

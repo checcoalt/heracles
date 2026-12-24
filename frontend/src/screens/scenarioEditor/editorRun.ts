@@ -1,3 +1,4 @@
+import { count } from '../../format/plural';
 import type { RunPhase, RunState, WidthClass } from './types';
 
 /** The phases in which the scenario holds containers, so its topology cannot change. */
@@ -10,7 +11,7 @@ export function isDeployed(phase: RunPhase): boolean {
 
 /** "3 tabs", "1 tab". */
 function tabs(n: number): string {
-  return `${String(n)} ${n === 1 ? 'tab' : 'tabs'}`;
+  return count(n, 'tab');
 }
 
 /** The one line the closed terminal dock shows: what is happening, or what will appear there. */

@@ -80,8 +80,3 @@ export function fit(bounds: Box | undefined, width: number, height: number): Vie
     y: bounds.y + bounds.height / 2 - height / 2 / zoom,
   };
 }
-
-/** "75%". */
-export function zoomLabel(zoom: number): string {
-  return `${String(Math.round(zoom * 100))}%`;
-}

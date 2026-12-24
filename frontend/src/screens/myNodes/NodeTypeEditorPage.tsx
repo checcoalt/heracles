@@ -4,7 +4,6 @@ import {
   Banner,
   Breadcrumb,
   Button,
-  CodeBlock,
   EmptyState,
   FormValidationScope,
   Menu,
@@ -17,7 +16,7 @@ import {
 } from '../../components';
 import { BoxesIcon, DuplicateIcon, FileIcon, TrashIcon } from '../../icons';
 import { LeaveDialog } from '../../features/leave/LeaveDialog';
-import { DeleteNodeTypeDialog, DuplicateNodeTypeDialog, YamlDrawer } from './dialogs';
+import { DeleteNodeTypeDialog, DuplicateNodeTypeDialog, TypeFile, YamlDrawer } from './dialogs';
 import { panelOf } from '../../features/nodeTypes/editorTabs';
 import {
   changedFields,
@@ -35,7 +34,6 @@ import {
 import { useNodeTypes } from './store';
 import type { CustomNodeType, Runtime } from '../../features/nodeTypes/types';
 import { EMPTY_IMAGE } from '../../features/nodeTypes/defaults';
-import { toYaml } from '../../features/nodeTypes/yaml';
 import './MyNodesPage.css';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
 import { ApiError } from '../../api/errors';
@@ -120,7 +118,7 @@ export function NodeTypeEditorPage() {
       </div>
     );
   if (!stored) return <Missing id={id} isBuiltIn={library.builtIn.has(id)} taken={types} store={store} />;
-  if (stored.image?.source === 'packages') return <ReadOnly type={stored} />;
+  if (stored.image?.source === 'packages') return <ReadOnly type={stored} render={store.render} />;
   return <Editor key={id} base={stored} runtime={stored.runtime} taken={types} store={store} />;
 }
 
@@ -211,7 +209,13 @@ function Missing({
 }
 
 /** A package-list image: this form cannot carry it, so it shows its file and offers a copy. */
-function ReadOnly({ type }: { type: CustomNodeType }) {
+function ReadOnly({
+  type,
+  render,
+}: {
+  type: CustomNodeType;
+  render: (t: CustomNodeType) => Promise<string>;
+}) {
   return (
     <div className="hs-page sc-mn-page">
       <Breadcrumb trail={[{ label: 'My nodes', href: '/my-nodes' }]} current={type.name} />
@@ -220,7 +224,7 @@ function ReadOnly({ type }: { type: CustomNodeType }) {
         This type builds its image from a package list, which this form cannot edit. Edit its file, or
         duplicate it into a Dockerfile type.
       </Banner>
-      <CodeBlock language="yaml" code={toYaml(type)} caption={`~/.heracles/nodes/custom/${type.id}.yaml`} />
+      <TypeFile type={type} render={render} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../format/errorMessage';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Banner,
@@ -96,7 +97,7 @@ export function FileEditorDialog({
       toast({ tone: 'success', text: `Saved ${file.path}` });
       if (thenClose) onClose();
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : String(e));
+      setFailure(errorMessage(e));
     } finally {
       setSaving(false);
     }

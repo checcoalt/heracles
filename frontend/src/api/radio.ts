@@ -1,3 +1,4 @@
+import { keyOf } from './enums';
 import { create } from '@bufbuild/protobuf';
 import {
   isEnterprise,
@@ -21,7 +22,7 @@ import {
  * A Wi-Fi interface's radio, as the interfaces tab edits it, from and to the backend.
  */
 
-const ROLES: Readonly<Record<WifiRole, RadioRole>> = {
+export const ROLES: Readonly<Record<WifiRole, RadioRole>> = {
   ap: RadioRole.AP,
   station: RadioRole.STATION,
   mesh: RadioRole.MESH,
@@ -40,11 +41,6 @@ const EAP: Readonly<Record<string, EAPMethod>> = {
   'peap-mschapv2': EAPMethod.EAP_METHOD_PEAP_MSCHAPV2,
   'ttls-mschapv2': EAPMethod.EAP_METHOD_TTLS_MSCHAPV2,
 };
-
-/** The key of a table whose value is `value`, or `fallback`. */
-function keyOf<K extends string>(table: Readonly<Record<K, number>>, value: number, fallback: K): K {
-  return (Object.keys(table) as K[]).find((k) => table[k] === value) ?? fallback;
-}
 
 /** What the canvas shows and edits of a radio. */
 export function radioFields(r: Radio): Partial<NodeInterface> {

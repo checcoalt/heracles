@@ -1,8 +1,9 @@
+import { count } from '../../../format/plural';
 import { useEffect, useRef } from 'react';
 import { Banner, Button, EmptyState } from '../../../components';
 import { AlertIcon, BuildIcon, CheckIcon, DeployIcon, SettingsIcon } from '../../../icons';
 import type { Problem, ProblemCheck } from '../types';
-import { checkedNote, problemAction, problemsWord, type ProblemAction } from './problems';
+import { checkedNote, problemAction, type ProblemAction } from './problems';
 import './ProblemsPanel.css';
 
 export interface ProblemsPanelProps {
@@ -55,7 +56,7 @@ export function ProblemsPanel({
         </Banner>
       )}
       <p className="sc-problems__note">
-        {problemsWord(problems.length)} {problems.length === 1 ? 'blocks' : 'block'} the deploy.{' '}
+        {count(problems.length, 'problem')} {problems.length === 1 ? 'blocks' : 'block'} the deploy.{' '}
         {checkedNote(check.checkedAt)}
       </p>
       <ul className="sc-problems__list">

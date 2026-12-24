@@ -1,6 +1,7 @@
+import { count } from '../../../format/plural';
 import { Banner, Button, Dialog } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
-import { counted, startedText, totalBytes } from '../runs';
+import { startedText, totalBytes } from '../runs';
 import type { ObservedRun } from '../types';
 import { useSubmit } from '../../../hooks/useSubmit';
 
@@ -31,7 +32,7 @@ export function RunList({ runs, nameOf }: { runs: readonly ObservedRun[]; nameOf
       {runs.slice(0, LISTED).map((r) => (
         <li key={`${r.scenarioId}/${r.runId}`}>{line(r, nameOf)}</li>
       ))}
-      {more > 0 && <li>{`and ${counted(more, 'more run')}`}</li>}
+      {more > 0 && <li>{`and ${count(more, 'more run')}`}</li>}
     </ul>
   );
 }
@@ -44,7 +45,7 @@ export function DeleteRunsDialog({ open, onClose, runs, nameOf, onConfirm }: Del
   const { busy, failure: error, run } = useSubmit();
   const deletable = runs.filter((r) => !r.inProgress);
   const kept = runs.filter((r) => r.inProgress);
-  const what = counted(deletable.length, 'run');
+  const what = count(deletable.length, 'run');
 
   const confirm = async () => {
     await run(() => onConfirm(deletable));
@@ -88,7 +89,7 @@ export function DeleteRunsDialog({ open, onClose, runs, nameOf, onConfirm }: Del
         </>
       )}
       {kept.length > 0 && (
-        <Banner title={`${counted(kept.length, 'run')} ${kept.length === 1 ? 'stays' : 'stay'}.`}>
+        <Banner title={`${count(kept.length, 'run')} ${kept.length === 1 ? 'stays' : 'stay'}.`}>
           {`${kept.map((r) => line(r, nameOf)).join('; ')}: still recording. Stop the scenario to delete it.`}
         </Banner>
       )}

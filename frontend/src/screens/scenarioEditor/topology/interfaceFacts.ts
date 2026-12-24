@@ -13,8 +13,8 @@ export interface PinFacts {
   foot: string;
 }
 
-const MEDIUM: Record<Medium, string> = { ethernet: 'Ethernet', wifi: 'Wi-Fi', can: 'CAN' };
-const ROLE: Record<WifiRole, string> = {
+export const MEDIUM: Record<Medium, string> = { ethernet: 'Ethernet', wifi: 'Wi-Fi', can: 'CAN' };
+export const ROLE: Record<WifiRole, string> = {
   ap: 'access point',
   station: 'station',
   mesh: 'mesh',

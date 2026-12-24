@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { saveBlob } from '../terminal/logText';
+import { saveBlob } from '../../../api/download';
 
 /** High enough to keep UI text crisp. */
 const BITS_PER_SECOND = 8_000_000;
@@ -61,7 +61,7 @@ export function useCapture(scenario: string, onError: (text: string) => void) {
       });
       recorder.current = null;
       setSeconds(undefined);
-      saveBlob(`${scenario}.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`, new Blob(chunks, { type }));
+      saveBlob(new Blob(chunks, { type }), `${scenario}.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`);
     };
     // Stopping the share from the browser's own bar ends the recording too.
     stream.getVideoTracks()[0]?.addEventListener('ended', () => {
