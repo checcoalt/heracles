@@ -2,7 +2,9 @@ package scenario
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,6 +127,42 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 			p := got[0]
 			if !strings.Contains(p.Message, `"`+tc.want.Target.Name+`"`) || p.Remedy == "" {
 				t.Errorf("problem texts = %q / %q, want a message naming %q and a remedy", p.Message, p.Remedy, tc.want.Target.Name)
+			}
+		})
+	}
+}
+
+// TestLinkAddressProblems checks a link whose ends' addresses disagree is
+// saved and reported at deploy, on the end to change.
+func TestLinkAddressProblems(t *testing.T) {
+	const router = "runtime: network, image: img, network_device: {router: true}"
+	for _, tc := range []struct{ name, a, b, bRuns, on string }{
+		{"neither addressed", "", "", "image: img", ""},
+		{"one subnet", "10.0.0.1/24", "10.0.0.2/24", "image: img", ""},
+		{"one IPv6 subnet", "fd00::1/64", "fd00::2/64", "image: img", ""},
+		{"opposite a switch", "10.0.0.1/24", "", "runtime: network, image: img, network_device: {stp: true}", ""},
+		{"b unaddressed", "10.0.0.1/24", "", "image: img", "b"},
+		{"a unaddressed", "", "10.0.0.2/24", "image: img", "a"},
+		{"opposite a router", "10.0.0.1/24", "", router, "b"},
+		{"one address", "10.0.0.1/24", "10.0.0.1/24", "image: img", "b"},
+		{"two subnets", "10.0.0.1/24", "10.1.0.2/24", "image: img", "b"},
+		{"two families", "10.0.0.1/24", "fd00::2/64", "image: img", "b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc := parseScenario(t, fmt.Sprintf(`
+id: s
+nodes:
+  - {name: a, image: img, interfaces: [{name: eth1, address: "%s"}]}
+  - {name: b, %s, interfaces: [{name: eth1, address: "%s"}]}
+links:
+  - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]
+`, tc.a, tc.bRuns, tc.b))
+			var want []problemKey
+			if tc.on != "" {
+				want = []problemKey{{CodeLinkAddressMismatch, ProblemTarget{TargetNode, tc.on, "eth1"}, SectionInterfaces}}
+			}
+			if got := keysOf(DeployProblems(sc, libraryProtocolTypes(t))); !slices.Equal(got, want) {
+				t.Fatalf("DeployProblems = %+v, want %+v", got, want)
 			}
 		})
 	}

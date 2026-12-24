@@ -30,9 +30,9 @@ nodes:
 // TestHardwareLinkSideIsABridgePort checks a hardware node's side of a link
 // may carry no address opposite an addressed peer, as a switch port does: the
 // node bridges its links onto the real port, so the address belongs to the
-// device behind it. A node that does not bridge still needs both or neither.
+// device behind it.
 func TestHardwareLinkSideIsABridgePort(t *testing.T) {
-	if _, err := Parse([]byte(`
+	sc, err := Parse([]byte(`
 id: s
 nodes:
     - name: plc-reale
@@ -43,19 +43,12 @@ nodes:
     - {name: rio, image: img, interfaces: [{name: eth1, address: 10.40.0.10/24}]}
 links:
     - endpoints: [{node: rio, iface: eth1}, {node: plc-reale, iface: eth1}]
-`)); err != nil {
+`))
+	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	_, err := Parse([]byte(`
-id: s
-nodes:
-    - {name: a, image: img, interfaces: [{name: eth1, address: 10.40.0.10/24}]}
-    - {name: b, image: img, interfaces: [{name: eth1}]}
-links:
-    - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]
-`))
-	if err == nil || !strings.Contains(err.Error(), "two addressed interfaces or two unaddressed ones") {
-		t.Fatalf("Parse(non-bridging peer without address) = %v, want the both-or-neither error", err)
+	if got := DeployProblems(sc, libraryProtocolTypes(t)); len(got) > 0 {
+		t.Fatalf("DeployProblems = %+v, want none", got)
 	}
 }
 

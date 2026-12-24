@@ -430,28 +430,3 @@ links:
 		t.Errorf("sw eth1 address = %q, want empty -- a bridge port carries no address", got)
 	}
 }
-
-// TestParseLinkAddressRequiredOnRoutingNode checks a routing network node
-// must address its endpoint like any other node.
-func TestParseLinkAddressRequiredOnRoutingNode(t *testing.T) {
-	const y = `
-id: s
-nodes:
-    - {name: host, image: img, interfaces: [{name: eth1, address: 10.0.0.10/24}]}
-    - name: rtr
-      runtime: network
-      image: {packages: {base: 'debian:12-slim', apt: [iproute2, iptables]}}
-      network_device: {nat: eth0}
-      interfaces:
-        - name: eth1
-links:
-    - endpoints:
-        - node: host
-          iface: eth1
-        - node: rtr
-          iface: eth1
-`
-	if _, err := Parse([]byte(y)); err == nil {
-		t.Fatal("expected an error: a routing network node's port is not exempt from the address rule")
-	}
-}

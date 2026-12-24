@@ -959,42 +959,6 @@ links:
         - node: b
           iface: eth1
 `, "interface 0: interface \"eth1\": invalid address \"10.0.0.1\": invalid CIDR address: 10.0.0.1"},
-		{"link address on one endpoint only", `
-id: s
-nodes:
-    - {name: a, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
-    - {name: b, image: img, interfaces: [{name: eth1}]}
-links:
-    - endpoints:
-        - node: a
-          iface: eth1
-        - node: b
-          iface: eth1
-`, "a link must join two addressed interfaces or two unaddressed ones"},
-		{"link endpoints on different subnets", `
-id: s
-nodes:
-    - {name: a, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
-    - {name: b, image: img, interfaces: [{name: eth1, address: 10.1.0.2/24}]}
-links:
-    - endpoints:
-        - node: a
-          iface: eth1
-        - node: b
-          iface: eth1
-`, "endpoints are on different subnets (10.0.0.1/24 and 10.1.0.2/24); a cable's two ends must"},
-		{"link endpoints share one address", `
-id: s
-nodes:
-    - {name: a, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
-    - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
-links:
-    - endpoints:
-        - node: a
-          iface: eth1
-        - node: b
-          iface: eth1
-`, "both endpoints use address 10.0.0.1; a link's two ends need distinct addresses"},
 		{"bus unknown kind", `
 id: s
 nodes:

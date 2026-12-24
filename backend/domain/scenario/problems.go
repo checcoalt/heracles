@@ -3,6 +3,7 @@ package scenario
 import (
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 
 	"heracles/backend/schema"
@@ -50,6 +51,7 @@ const (
 	CodeImageMissing           = "image_missing"
 	CodeHostPortDuplicate      = "host_port_duplicate"
 	CodeInterfaceNameReserved  = "interface_name_reserved"
+	CodeLinkAddressMismatch    = "link_address_mismatch"
 	CodeGooseWithoutRawSocket  = "goose_without_raw_socket"
 	CodeProtocolSettingInvalid = "protocol_setting_invalid"
 	CodeProtocolSettingMissing = "protocol_setting_missing"
@@ -135,6 +137,7 @@ func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Prob
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
 	out = append(out, interfaceNameProblems(sc.Nodes)...)
+	out = append(out, linkAddressProblems(sc.Nodes, sc.Links)...)
 	out = append(out, gooseProblems(sc.Nodes)...)
 	return out
 }
@@ -453,6 +456,62 @@ func interfaceNameProblems(nodes []schema.Node) []Problem {
 		}
 	}
 	return out
+}
+
+// linkAddressProblems reports each link whose ends' addresses do not agree, on
+// the end to change: both must have distinct addresses of one subnet, or
+// neither any. Opposite an address, only a bridge port may have none.
+func linkAddressProblems(nodes []schema.Node, links []schema.Link) []Problem {
+	byName := make(map[string]schema.Node, len(nodes))
+	for _, n := range nodes {
+		byName[n.Name] = n
+	}
+	address := func(e schema.Endpoint) string {
+		ifaces := byName[e.Node].Interfaces
+		i := slices.IndexFunc(ifaces, func(i schema.Interface) bool { return i.Name == e.Iface })
+		if i < 0 {
+			return ""
+		}
+		return ifaces[i].Address
+	}
+	var out []Problem
+	report := func(at, other schema.Endpoint, wrong, remedy string) {
+		out = append(out, Problem{
+			Code:    CodeLinkAddressMismatch,
+			Target:  ProblemTarget{Kind: TargetNode, Name: at.Node, Field: at.Iface},
+			Section: SectionInterfaces,
+			Message: fmt.Sprintf("Node %q: %s %s, linked to %s %s.", at.Node, at.Iface, wrong, other.Node, other.Iface),
+			Remedy:  remedy,
+		})
+	}
+	for _, l := range links {
+		a, b := address(l.A), address(l.B)
+		switch {
+		case a == "" && b == "":
+		case a == "" && !bridges(byName[l.A.Node]):
+			report(l.A, l.B, "has no address", "Give it an address in the subnet of "+b+".")
+		case b == "" && !bridges(byName[l.B.Node]):
+			report(l.B, l.A, "has no address", "Give it an address in the subnet of "+a+".")
+		case a == "" || b == "":
+		default:
+			ipA, netA, _ := net.ParseCIDR(a)
+			ipB, netB, _ := net.ParseCIDR(b)
+			if ipA.Equal(ipB) {
+				report(l.B, l.A, "has the same address, "+ipB.String(), "Give the two ends distinct addresses.")
+			} else if netA.String() != netB.String() {
+				report(l.B, l.A, "has "+b+", in another subnet than "+a, "Give the two ends addresses of one subnet.")
+			}
+		}
+	}
+	return out
+}
+
+// bridges reports whether n joins its links into one layer-2 segment instead of
+// routing between them: a switching network node, or a hardware node, whose
+// links join the real port (or radio) in its bridge.
+func bridges(n schema.Node) bool {
+	return n.Runtime == schema.RuntimeHardware ||
+		n.Runtime == schema.RuntimeNetwork && n.NetworkDevice != nil && n.NetworkDevice.Bridges()
 }
 
 // gooseProblems reports each node that speaks GOOSE without NET_RAW: GOOSE

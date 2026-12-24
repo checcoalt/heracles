@@ -147,6 +147,8 @@ export function checkNode(
     names.add(i.name);
     if (i.address && !isCidr(i.address))
       e[`iface.${String(n)}.address`] = 'Use an IP address with its prefix, as in 10.10.0.11/24.';
+    else if (i.address && cfg.runtime === 'vm' && !parseCidr(i.address))
+      e[`iface.${String(n)}.address`] = 'A virtual machine takes an IPv4 address only.';
     if (i.mac && !MAC.test(i.mac))
       e[`iface.${String(n)}.mac`] = 'Use a unicast MAC address, as in 02:42:0a:0a:00:0b.';
     if (i.medium === 'wifi')

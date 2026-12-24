@@ -315,20 +315,10 @@ func isValidIPOrCIDR(s string) bool {
 	return err == nil
 }
 
-// nodeBridges reports whether the node named name bridges its links into one
-// layer-2 segment instead of routing between them: a switching network node,
-// or a hardware node, whose links join the real port (or radio) in its bridge.
-func nodeBridges(byName map[string]schema.Node, name string) bool {
-	node := byName[name]
-	if node.Runtime == schema.RuntimeHardware {
-		return true
-	}
-	return node.Runtime == schema.RuntimeNetwork && node.NetworkDevice != nil && node.NetworkDevice.Bridges()
-}
-
 // validate checks a link's two endpoints (distinct nodes, both wired or both
-// radios, compatible addresses or radios) and its conditioning, and returns
-// it, marked wireless when it joins two radios.
+// radios, compatible radios) and its conditioning, and returns it, marked
+// wireless when it joins two radios. Whether its addresses agree is checked at
+// deploy (linkAddressProblems), since they are set one node at a time.
 func (rl rawLink) validate(byName map[string]schema.Node) (schema.Link, error) {
 	if len(rl.Endpoints) != 2 {
 		return schema.Link{}, fmt.Errorf("a link needs exactly 2 endpoints, got %d", len(rl.Endpoints))
@@ -347,24 +337,6 @@ func (rl rawLink) validate(byName map[string]schema.Node) (schema.Link, error) {
 	// Both endpoints must agree on wired or wireless.
 	if ifaceA.Wireless() != ifaceB.Wireless() {
 		return schema.Link{}, errors.New("a link's two endpoints must both be wired or both be radios")
-	}
-	switch {
-	case ifaceA.Address == "" && ifaceB.Address == "":
-		// Neither interface is addressed -- nothing to reconcile.
-	case ifaceA.Address == "" || ifaceB.Address == "":
-		addrless := a
-		if ifaceB.Address == "" {
-			addrless = b
-		}
-		// Only a bridge port, which carries no address, may sit opposite an
-		// addressed peer.
-		if !nodeBridges(byName, addrless.Node) {
-			return schema.Link{}, errors.New("a link must join two addressed interfaces or two unaddressed ones")
-		}
-	default:
-		if err := sameSubnet(ifaceA.Address, ifaceB.Address); err != nil {
-			return schema.Link{}, err
-		}
 	}
 	wireless := ifaceA.Wireless()
 	if wireless {
@@ -529,20 +501,6 @@ func (rc *rawCANBus) validate() (*schema.CANBus, error) {
 		return nil, fmt.Errorf("can bitrate must be between 1 and %d bit/s, got %d", schema.MaxCANBitrate, rc.Bitrate)
 	}
 	return &schema.CANBus{Bitrate: rc.Bitrate}, nil
-}
-
-// sameSubnet checks that two validated CIDR endpoint addresses are distinct
-// hosts on the same network and prefix length.
-func sameSubnet(a, b string) error {
-	ipA, netA, _ := net.ParseCIDR(a)
-	ipB, netB, _ := net.ParseCIDR(b)
-	if ipA.Equal(ipB) {
-		return fmt.Errorf("both endpoints use address %s; a link's two ends need distinct addresses", ipA)
-	}
-	if netA.String() != netB.String() {
-		return fmt.Errorf("endpoints are on different subnets (%s and %s); a cable's two ends must share one subnet", a, b)
-	}
-	return nil
 }
 
 // validate checks an endpoint names a node and an interface that node

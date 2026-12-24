@@ -137,4 +137,39 @@ describe('useAutosave', () => {
     expect(result.current.problem).toEqual({ kind: 'refused', reason: 'node name taken' });
     expect(result.current.save).toBe('unsaved');
   });
+
+  it('saves the next change after a refused one, made during the save or later', async () => {
+    let refuse: () => void = () => undefined;
+    const no = () =>
+      new Promise<void>((_, reject) => {
+        refuse = () => {
+          reject(new ApiError('half done', 'invalid'));
+        };
+      });
+    const write = vi
+      .fn<(v: number) => Promise<void>>()
+      .mockImplementationOnce(no)
+      .mockImplementationOnce(no)
+      .mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(({ v }) => useAutosave(v, write, noMerge, 100), {
+      initialProps: { v: 1 },
+    });
+    rerender({ v: 2 });
+    await tick(100);
+    rerender({ v: 3 });
+    await tick(200);
+    refuse();
+    await tick(0);
+    expect(write).toHaveBeenLastCalledWith(3);
+    refuse();
+    await tick(5 * RETRY_MS);
+    // The refused value is not sent again on its own.
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(result.current.problem).toEqual({ kind: 'refused', reason: 'half done' });
+    rerender({ v: 4 });
+    await tick(100);
+    expect(write).toHaveBeenLastCalledWith(4);
+    expect(result.current.problem).toBeUndefined();
+    expect(result.current.save).toBe('saved');
+  });
 });

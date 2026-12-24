@@ -77,6 +77,9 @@ describe('nodeConfig', () => {
     const iface = (name: string, address: string) =>
       checkNode('a', [{ name, medium: 'ethernet', edge: 'top', address }], cfg, new Set(), []);
     expect(iface('wlan-ap', 'fd00::11/64')).toEqual({});
+    const guest = { name: 'eth1', medium: 'ethernet' as const, edge: 'top' as const, address: 'fd00::11/64' };
+    const vm = checkNode('a', [guest], { ...cfg, runtime: 'vm' }, new Set(), []);
+    expect(vm['iface.0.address']).toMatch(/IPv4 address only/);
     expect(Object.keys(iface('an-interface-too', '10.0.0.300/24'))).toEqual([
       'iface.0.name',
       'iface.0.address',
