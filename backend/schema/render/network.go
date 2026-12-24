@@ -82,7 +82,7 @@ func bridgePortLoop(c *schema.NetworkDeviceConfig) []string {
 		}
 		loop = append(loop, fmt.Sprintf("    esac && %s || true", record))
 	}
-	return append(loop, "  done", "  sleep 1", "done) &")
+	return append(loop, "  done", pollPause, "done) &")
 }
 
 // vlanPortCommands renders the commands tagging port "$n" per v: an access

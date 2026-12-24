@@ -23,14 +23,14 @@ func TestShQuote(t *testing.T) {
 	}
 }
 
-// TestPollLoop checks a body is wrapped in a backgrounded one-second loop,
+// TestPollLoop checks a body is wrapped in a backgrounded loop,
 // and no body gives no loop.
 func TestPollLoop(t *testing.T) {
 	if got := pollLoop(nil); got != nil {
 		t.Fatalf("pollLoop(nil) = %q, want nil", got)
 	}
 	got := pollLoop([]string{"  step"})
-	want := []string{"(while :; do", "  step", "  sleep 1", "done) &"}
+	want := []string{"(while :; do", "  step", pollPause, "done) &"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("pollLoop() = %q, want %q", got, want)
 	}

@@ -16,14 +16,19 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// pollLoop wraps body in a background loop that runs it once a second, so
+// pollPause is the wait between two ticks of a background loop: a tenth of a
+// second for its first ten seconds, when the backend wires the links and the
+// simulated nodes start using them, then a second.
+const pollPause = "  [ $((t+=1)) -gt 100 ] && sleep 1 || sleep 0.1"
+
+// pollLoop wraps body in a background loop that runs it at every pollPause, so
 // its steps apply whenever the interfaces they need appear. Nil for no body.
 func pollLoop(body []string) []string {
 	if len(body) == 0 {
 		return nil
 	}
 	lines := append([]string{"(while :; do"}, body...)
-	return append(lines, "  sleep 1", "done) &")
+	return append(lines, pollPause, "done) &")
 }
 
 // createWhenParentExists renders one poll-loop step creating interface name

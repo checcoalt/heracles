@@ -39,15 +39,15 @@ const hostType = "linux"
 var alpineImage = &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Ref{Ref: "alpine:3.20"}}
 
 // alpineNode is a plain node named name, of hostType on alpineImage, with
-// ifaces. It sets no cmd: it stays up on the type's `sleep infinity`, so the
-// suite covers a node inheriting its type's lists (an explicit cmd here once
-// hid a save that wrote `cmd: []` and cleared the type's).
+// ifaces. Like every node a client saves it is whole: its type's cmd is its
+// own, since an empty list means none.
 func alpineNode(name string, ifaces ...*heraclesv1.Interface) *heraclesv1.Node {
 	return &heraclesv1.Node{
 		Name:       name,
 		Type:       hostType,
 		Runtime:    heraclesv1.Runtime_RUNTIME_IMAGE,
 		Image:      alpineImage,
+		Cmd:        []string{"sleep", "infinity"},
 		Interfaces: ifaces,
 	}
 }

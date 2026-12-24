@@ -171,7 +171,7 @@ var bridgeLoopHead = []string{
 // TestBridgeBlock checks a switch creates br0 and enslaves each port once
 // per instance, tagging VLANs when it has some, and a router renders none.
 func TestBridgeBlock(t *testing.T) {
-	loopTail := []string{"  done", "  sleep 1", "done) &"}
+	loopTail := []string{"  done", pollPause, "done) &"}
 	cases := []struct {
 		name string
 		c    schema.NetworkDeviceConfig
@@ -296,7 +296,7 @@ func TestVlanSubInterfaceBlock(t *testing.T) {
 				"    ip link set 'eth1.10' up ||\n" +
 				"    ip link del 'eth1.10' 2>/dev/null || true\n" +
 				"  fi\n" +
-				"  sleep 1\n" +
+				pollPause + "\n" +
 				"done) &"},
 	}
 	for _, tc := range cases {
@@ -328,7 +328,7 @@ func TestVRRPInterfaceBlock(t *testing.T) {
 		"    ip link set dev 'vrrp4-16' up ||\n" +
 		"    ip link del 'vrrp4-16' 2>/dev/null || true\n" +
 		"  fi\n" +
-		"  sleep 1\n" +
+		pollPause + "\n" +
 		"done) &"
 	if got := strings.Join(vrrpInterfaceBlock(c), "\n"); got != want {
 		t.Fatalf("vrrpInterfaceBlock() =\n%s\nwant\n%s", got, want)

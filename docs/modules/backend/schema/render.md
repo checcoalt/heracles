@@ -90,7 +90,7 @@ Each section renders nothing when its fields are empty, so an empty config is a 
 
 ```mermaid
 flowchart TD
-    T["every second, in the background"] --> E{"interfaces present?"}
+    T["ten times a second for ten seconds, then every second, in the background"] --> E{"interfaces present?"}
     E -- no --> T
     E -- yes --> K{"instance key already applied?"}
     K -- yes --> T
