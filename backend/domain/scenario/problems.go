@@ -2,7 +2,6 @@ package scenario
 
 import (
 	"fmt"
-	"net"
 	"slices"
 
 	"heracles/backend/schema"
@@ -32,6 +31,7 @@ const (
 	SectionBus        = "bus"
 	SectionContainer  = "container"
 	SectionActor      = "actor"
+	SectionDNS        = "dns"
 )
 
 // Problem codes: one stable id per deploy rule.
@@ -41,13 +41,19 @@ const (
 	CodeInputAlsoProtocolFed   = "input_also_protocol_fed"
 	CodeSignalTwoWriters       = "signal_two_writers"
 	CodeBusTooFewMembers       = "bus_too_few_members"
+	CodeBusMemberUnsupported   = "bus_member_unsupported"
 	CodeCanopenBusUnknown      = "canopen_bus_unknown"
 	CodeCanopenNodeNotOnBus    = "canopen_node_not_on_bus"
 	CodeCanopenTargetSelf      = "canopen_target_self"
 	CodeCanopenTargetNotOnBus  = "canopen_target_not_on_bus"
 	CodeHostPortDuplicate      = "host_port_duplicate"
 	CodeInterfaceNameReserved  = "interface_name_reserved"
+	CodeMACDuplicate           = "mac_duplicate"
+	CodeInterfaceTwoLinks      = "interface_two_links"
+	CodeLinkMediumMismatch     = "link_medium_mismatch"
+	CodeRadioMismatch          = "radio_mismatch"
 	CodeLinkAddressMismatch    = "link_address_mismatch"
+	CodeNameTargetUnresolved   = "name_target_unresolved"
 	CodeGooseWithoutRawSocket  = "goose_without_raw_socket"
 	CodeProtocolSettingInvalid = "protocol_setting_invalid"
 	CodeProtocolSettingMissing = "protocol_setting_missing"
@@ -139,12 +145,14 @@ func DeployProblems(sc *schema.Scenario, protocols []schema.ProtocolType) []Prob
 	var out []Problem
 	out = append(out, secretProblems(sc)...)
 	out = append(out, fieldBusProblems(sc)...)
-	out = append(out, busMemberProblems(sc.Buses)...)
+	out = append(out, busMemberProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, bindingProblems(sc.Nodes, protocols)...)
 	out = append(out, canopenProblems(sc.Nodes, sc.Buses)...)
 	out = append(out, hostPortProblems(sc.Nodes)...)
 	out = append(out, interfaceNameProblems(sc.Nodes)...)
-	out = append(out, linkAddressProblems(sc.Nodes, sc.Links)...)
+	out = append(out, macProblems(sc.Nodes)...)
+	out = append(out, linkProblems(sc.Nodes, sc.Links)...)
+	out = append(out, nameTargetProblems(sc.Nodes)...)
 	out = append(out, gooseProblems(sc.Nodes)...)
 	return out
 }
@@ -305,10 +313,23 @@ func signalUseProblem(node string, use fieldBusUse, id string, declared map[stri
 }
 
 // busMemberProblems checks every bus has at least two members to carry
-// frames between.
-func busMemberProblems(buses []schema.Bus) []Problem {
+// frames between, each running in its container: a vcan interface lands in the
+// container's namespace, which a vm's guest kernel cannot see and a hardware
+// envelope runs nothing in.
+func busMemberProblems(nodes []schema.Node, buses []schema.Bus) []Problem {
 	var out []Problem
 	for _, b := range buses {
+		for _, n := range nodes {
+			if slices.Contains(b.Members, n.Name) && !n.Runtime.RunsInContainer() {
+				out = append(out, Problem{
+					Code:    CodeBusMemberUnsupported,
+					Target:  ProblemTarget{Kind: TargetBus, Name: b.Name, Field: n.Name},
+					Section: SectionBus,
+					Message: fmt.Sprintf("Bus %q: node %q is a %s node, which cannot use a CAN interface.", b.Name, n.Name, n.Runtime),
+					Remedy:  "Disconnect the node from the bus.",
+				})
+			}
+		}
 		if len(b.Members) < 2 {
 			out = append(out, Problem{
 				Code:    CodeBusTooFewMembers,
@@ -446,54 +467,6 @@ func interfaceNameProblems(nodes []schema.Node) []Problem {
 				Message: fmt.Sprintf("Node %q: interface name %s is already taken in the container by %s.", n.Name, i.Name, holder),
 				Remedy:  "Rename the interface.",
 			})
-		}
-	}
-	return out
-}
-
-// linkAddressProblems reports each link whose ends' addresses do not agree, on
-// the end to change: both must have distinct addresses of one subnet, or
-// neither any. Opposite an address, only a bridge port may have none.
-func linkAddressProblems(nodes []schema.Node, links []schema.Link) []Problem {
-	byName := make(map[string]schema.Node, len(nodes))
-	for _, n := range nodes {
-		byName[n.Name] = n
-	}
-	address := func(e schema.Endpoint) string {
-		ifaces := byName[e.Node].Interfaces
-		i := slices.IndexFunc(ifaces, func(i schema.Interface) bool { return i.Name == e.Iface })
-		if i < 0 {
-			return ""
-		}
-		return ifaces[i].Address
-	}
-	var out []Problem
-	report := func(at, other schema.Endpoint, wrong, remedy string) {
-		out = append(out, Problem{
-			Code:    CodeLinkAddressMismatch,
-			Target:  ProblemTarget{Kind: TargetNode, Name: at.Node, Field: at.Iface},
-			Section: SectionInterfaces,
-			Message: fmt.Sprintf("Node %q: %s %s, linked to %s %s.", at.Node, at.Iface, wrong, other.Node, other.Iface),
-			Remedy:  remedy,
-		})
-	}
-	for _, l := range links {
-		a, b := address(l.A), address(l.B)
-		switch {
-		case a == "" && b == "":
-		case a == "" && !bridges(byName[l.A.Node]):
-			report(l.A, l.B, "has no address", "Give it an address in the subnet of "+b+".")
-		case b == "" && !bridges(byName[l.B.Node]):
-			report(l.B, l.A, "has no address", "Give it an address in the subnet of "+a+".")
-		case a == "" || b == "":
-		default:
-			ipA, netA, _ := net.ParseCIDR(a)
-			ipB, netB, _ := net.ParseCIDR(b)
-			if ipA.Equal(ipB) {
-				report(l.B, l.A, "has the same address, "+ipB.String(), "Give the two ends distinct addresses.")
-			} else if netA.String() != netB.String() {
-				report(l.B, l.A, "has "+b+", in another subnet than "+a, "Give the two ends addresses of one subnet.")
-			}
 		}
 	}
 	return out

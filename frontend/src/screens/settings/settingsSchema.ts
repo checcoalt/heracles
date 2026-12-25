@@ -804,14 +804,6 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'duration',
   },
   {
-    key: 'editing.unreachable_after',
-    label: 'Unreachable after',
-    description:
-      'Silence after which a session is reported as not reachable. Nothing is released on this timeout. Longer than the 15 seconds between two reports of an open editor.',
-    kind: 'duration',
-    advanced: true,
-  },
-  {
     key: 'hardware.image',
     label: 'Envelope image',
     description:

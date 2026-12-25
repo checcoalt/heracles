@@ -574,11 +574,6 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING VersionControlReason = 52
 	// The scenario changed since its removal summary: inspect again.
 	VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE VersionControlReason = 53
-	// An editing session other than the caller's is open on the scenario, or
-	// the caller's own reports unsaved work (editing.proto): nothing is
-	// removed until that work is saved, its session closed, or -- for a
-	// session that cannot be reached -- released explicitly.
-	VersionControlReason_VERSION_CONTROL_REASON_EDITING_IN_PROGRESS VersionControlReason = 57
 	// GitHub refused the push because the branch is protected: certain, the
 	// remote branch did not move; only GitHub's branch protection or rulesets
 	// can change that (FAILED_PRECONDITION).
@@ -643,7 +638,6 @@ var (
 		51: "VERSION_CONTROL_REASON_PULL_REQUEST_INVALID",
 		52: "VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING",
 		53: "VERSION_CONTROL_REASON_REMOVAL_STALE",
-		57: "VERSION_CONTROL_REASON_EDITING_IN_PROGRESS",
 		58: "VERSION_CONTROL_REASON_BRANCH_PROTECTED",
 		59: "VERSION_CONTROL_REASON_AUTHOR_INVALID",
 	}
@@ -700,7 +694,6 @@ var (
 		"VERSION_CONTROL_REASON_PULL_REQUEST_INVALID":        51,
 		"VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING":    52,
 		"VERSION_CONTROL_REASON_REMOVAL_STALE":               53,
-		"VERSION_CONTROL_REASON_EDITING_IN_PROGRESS":         57,
 		"VERSION_CONTROL_REASON_BRANCH_PROTECTED":            58,
 		"VERSION_CONTROL_REASON_AUTHOR_INVALID":              59,
 	}
@@ -3394,7 +3387,7 @@ type ImportRemoteScenarioRequest struct {
 	PublicationName  string `protobuf:"bytes,7,opt,name=publication_name,json=publicationName,proto3" json:"publication_name,omitempty"`
 	// replacement is present only after explicit confirmation of an occupied
 	// local id. Download and validation finish before the existing instance
-	// is exchanged atomically; its revision, removal token and editing guards
+	// is exchanged atomically; its revision and removal token
 	// must still match at publication. Absent means never overwrite.
 	Replacement   *ImportReplacement `protobuf:"bytes,8,opt,name=replacement,proto3" json:"replacement,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3491,10 +3484,10 @@ func (x *ImportRemoteScenarioRequest) GetReplacement() *ImportReplacement {
 type ImportReplacement struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ExpectedRevision string                 `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	RemovalToken     string                 `protobuf:"bytes,2,opt,name=removal_token,json=removalToken,proto3" json:"removal_token,omitempty"`
-	EditingSession   string                 `protobuf:"bytes,3,opt,name=editing_session,json=editingSession,proto3" json:"editing_session,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// removal_token is the RemovalReport's; empty for an unlinked scenario.
+	RemovalToken  string `protobuf:"bytes,2,opt,name=removal_token,json=removalToken,proto3" json:"removal_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ImportReplacement) Reset() {
@@ -3537,13 +3530,6 @@ func (x *ImportReplacement) GetExpectedRevision() string {
 func (x *ImportReplacement) GetRemovalToken() string {
 	if x != nil {
 		return x.RemovalToken
-	}
-	return ""
-}
-
-func (x *ImportReplacement) GetEditingSession() string {
-	if x != nil {
-		return x.EditingSession
 	}
 	return ""
 }
@@ -4897,13 +4883,10 @@ func (x *GitHubPullRequestResult) GetHeadMoved() bool {
 
 // InspectRemovalRequest names the scenario.
 type InspectRemovalRequest struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	ScenarioId string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	// editing_session is the caller's own editing session on the scenario,
-	// when the removal is asked from the editor; empty from the scenario list.
-	EditingSession string `protobuf:"bytes,2,opt,name=editing_session,json=editingSession,proto3" json:"editing_session,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ScenarioId    string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InspectRemovalRequest) Reset() {
@@ -4939,13 +4922,6 @@ func (*InspectRemovalRequest) Descriptor() ([]byte, []int) {
 func (x *InspectRemovalRequest) GetScenarioId() string {
 	if x != nil {
 		return x.ScenarioId
-	}
-	return ""
-}
-
-func (x *InspectRemovalRequest) GetEditingSession() string {
-	if x != nil {
-		return x.EditingSession
 	}
 	return ""
 }
@@ -5041,7 +5017,8 @@ func (x *RemovalBranch) GetBase() bool {
 type RemovalReport struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// linked is false for a scenario without Git storage: no token.
+	// linked is false for a scenario without Git storage: its removal needs
+	// no token.
 	Linked      bool             `protobuf:"varint,2,opt,name=linked,proto3" json:"linked,omitempty"`
 	Uncommitted []*Change        `protobuf:"bytes,3,rep,name=uncommitted,proto3" json:"uncommitted,omitempty"`
 	Branches    []*RemovalBranch `protobuf:"bytes,4,rep,name=branches,proto3" json:"branches,omitempty"`
@@ -5052,15 +5029,10 @@ type RemovalReport struct {
 	// remote_pending: a push or a pull request being sent
 	// refuses the removal.
 	RemotePending bool `protobuf:"varint,6,opt,name=remote_pending,json=remotePending,proto3" json:"remote_pending,omitempty"`
-	// token confirms this state to the removal; present for every scenario,
-	// linked or not, since it covers the editing sessions too.
-	Token string `protobuf:"bytes,8,opt,name=token,proto3" json:"token,omitempty"`
-	// editing_sessions are the sessions open on the scenario, the caller's
-	// own marked as requester. Any other one refuses the removal; the
-	// caller's own does when its reported work is not clean.
-	EditingSessions []*EditingSession `protobuf:"bytes,9,rep,name=editing_sessions,json=editingSessions,proto3" json:"editing_sessions,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// token confirms this state to the removal; empty when linked is false.
+	Token         string `protobuf:"bytes,8,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RemovalReport) Reset() {
@@ -5142,23 +5114,14 @@ func (x *RemovalReport) GetToken() string {
 	return ""
 }
 
-func (x *RemovalReport) GetEditingSessions() []*EditingSession {
-	if x != nil {
-		return x.EditingSessions
-	}
-	return nil
-}
-
 // UnlinkScenarioRequest confirms an unlink.
 type UnlinkScenarioRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ScenarioId       string                 `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	ExpectedRevision string                 `protobuf:"bytes,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	RemovalToken     string                 `protobuf:"bytes,3,opt,name=removal_token,json=removalToken,proto3" json:"removal_token,omitempty"`
-	// editing_session is the caller's own editing session (editing.proto).
-	EditingSession string `protobuf:"bytes,4,opt,name=editing_session,json=editingSession,proto3" json:"editing_session,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UnlinkScenarioRequest) Reset() {
@@ -5212,13 +5175,6 @@ func (x *UnlinkScenarioRequest) GetRemovalToken() string {
 	return ""
 }
 
-func (x *UnlinkScenarioRequest) GetEditingSession() string {
-	if x != nil {
-		return x.EditingSession
-	}
-	return ""
-}
-
 // UnlinkScenarioResponse is an unlink's outcome.
 type UnlinkScenarioResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -5268,7 +5224,7 @@ var File_heracles_v1_vcs_proto protoreflect.FileDescriptor
 
 const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\n" +
-	"\x15heracles/v1/vcs.proto\x12\vheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19heracles/v1/editing.proto\".\n" +
+	"\x15heracles/v1/vcs.proto\x12\vheracles.v1\x1a\x1fgoogle/protobuf/timestamp.proto\".\n" +
 	"\x18InspectRepositoryRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"\xc2\x01\n" +
 	"\x19InspectRepositoryResponse\x12\x14\n" +
@@ -5478,11 +5434,10 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"scenarioId\x12+\n" +
 	"\x11publication_owner\x18\x06 \x01(\tR\x10publicationOwner\x12)\n" +
 	"\x10publication_name\x18\a \x01(\tR\x0fpublicationName\x12@\n" +
-	"\vreplacement\x18\b \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"\x8e\x01\n" +
+	"\vreplacement\x18\b \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"e\n" +
 	"\x11ImportReplacement\x12+\n" +
 	"\x11expected_revision\x18\x01 \x01(\tR\x10expectedRevision\x12#\n" +
-	"\rremoval_token\x18\x02 \x01(\tR\fremovalToken\x12'\n" +
-	"\x0fediting_session\x18\x03 \x01(\tR\x0eeditingSession\"\xd0\x01\n" +
+	"\rremoval_token\x18\x02 \x01(\tR\fremovalToken\"\xd0\x01\n" +
 	"\x19LinkRemoteScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +
@@ -5600,18 +5555,17 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\aoutcome\x18\x01 \x01(\x0e2%.heracles.v1.GitHubPullRequestOutcomeR\aoutcome\x12A\n" +
 	"\fpull_request\x18\x02 \x01(\v2\x1e.heracles.v1.GitHubPullRequestR\vpullRequest\x12\x1d\n" +
 	"\n" +
-	"head_moved\x18\x03 \x01(\bR\theadMoved\"a\n" +
+	"head_moved\x18\x03 \x01(\bR\theadMoved\"8\n" +
 	"\x15InspectRemovalRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\x12'\n" +
-	"\x0fediting_session\x18\x02 \x01(\tR\x0eeditingSession\"\xa1\x01\n" +
+	"scenarioId\"\xa1\x01\n" +
 	"\rRemovalBranch\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04head\x18\x02 \x01(\tR\x04head\x12 \n" +
 	"\vunpublished\x18\x03 \x01(\x05R\vunpublished\x12\x16\n" +
 	"\x06capped\x18\x04 \x01(\bR\x06capped\x12\x1a\n" +
 	"\bselected\x18\x05 \x01(\bR\bselected\x12\x12\n" +
-	"\x04base\x18\x06 \x01(\bR\x04base\"\xea\x02\n" +
+	"\x04base\x18\x06 \x01(\bR\x04base\"\xa2\x02\n" +
 	"\rRemovalReport\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
 	"\x06linked\x18\x02 \x01(\bR\x06linked\x125\n" +
@@ -5619,14 +5573,12 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\bbranches\x18\x04 \x03(\v2\x1a.heracles.v1.RemovalBranchR\bbranches\x121\n" +
 	"\x06remote\x18\x05 \x01(\v2\x19.heracles.v1.RemoteStatusR\x06remote\x12%\n" +
 	"\x0eremote_pending\x18\x06 \x01(\bR\rremotePending\x12\x14\n" +
-	"\x05token\x18\b \x01(\tR\x05token\x12F\n" +
-	"\x10editing_sessions\x18\t \x03(\v2\x1b.heracles.v1.EditingSessionR\x0feditingSessions\"\xb3\x01\n" +
+	"\x05token\x18\b \x01(\tR\x05token\"\x8a\x01\n" +
 	"\x15UnlinkScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +
 	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12#\n" +
-	"\rremoval_token\x18\x03 \x01(\tR\fremovalToken\x12'\n" +
-	"\x0fediting_session\x18\x04 \x01(\tR\x0eeditingSession\"4\n" +
+	"\rremoval_token\x18\x03 \x01(\tR\fremovalToken\"4\n" +
 	"\x16UnlinkScenarioResponse\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision*\xae\x01\n" +
 	"\x0fRemoteFreshness\x12 \n" +
@@ -5664,7 +5616,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\x1aUPDATE_OUTCOME_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18UPDATE_OUTCOME_UNCHANGED\x10\x01\x12 \n" +
 	"\x1cUPDATE_OUTCOME_ALREADY_AHEAD\x10\x02\x12!\n" +
-	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xdd\x13\n" +
+	"\x1dUPDATE_OUTCOME_FAST_FORWARDED\x10\x03*\xad\x13\n" +
 	"\x14VersionControlReason\x12&\n" +
 	"\"VERSION_CONTROL_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!VERSION_CONTROL_REASON_NOT_LINKED\x10\x01\x12)\n" +
@@ -5718,8 +5670,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	",VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED\x102\x12/\n" +
 	"+VERSION_CONTROL_REASON_PULL_REQUEST_INVALID\x103\x123\n" +
 	"/VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING\x104\x12(\n" +
-	"$VERSION_CONTROL_REASON_REMOVAL_STALE\x105\x12.\n" +
-	"*VERSION_CONTROL_REASON_EDITING_IN_PROGRESS\x109\x12+\n" +
+	"$VERSION_CONTROL_REASON_REMOVAL_STALE\x105\x12+\n" +
 	"'VERSION_CONTROL_REASON_BRANCH_PROTECTED\x10:\x12)\n" +
 	"%VERSION_CONTROL_REASON_AUTHOR_INVALID\x10;*\xb7\x01\n" +
 	"\x16GitHubPullRequestState\x12*\n" +
@@ -5848,7 +5799,6 @@ var file_heracles_v1_vcs_proto_goTypes = []any{
 	(*UnlinkScenarioRequest)(nil),           // 69: heracles.v1.UnlinkScenarioRequest
 	(*UnlinkScenarioResponse)(nil),          // 70: heracles.v1.UnlinkScenarioResponse
 	(*timestamppb.Timestamp)(nil),           // 71: google.protobuf.Timestamp
-	(*EditingSession)(nil),                  // 72: heracles.v1.EditingSession
 }
 var file_heracles_v1_vcs_proto_depIdxs = []int32{
 	12, // 0: heracles.v1.InspectRepositoryResponse.branches:type_name -> heracles.v1.Branch
@@ -5909,64 +5859,63 @@ var file_heracles_v1_vcs_proto_depIdxs = []int32{
 	29, // 55: heracles.v1.RemovalReport.uncommitted:type_name -> heracles.v1.Change
 	67, // 56: heracles.v1.RemovalReport.branches:type_name -> heracles.v1.RemovalBranch
 	27, // 57: heracles.v1.RemovalReport.remote:type_name -> heracles.v1.RemoteStatus
-	72, // 58: heracles.v1.RemovalReport.editing_sessions:type_name -> heracles.v1.EditingSession
-	10, // 59: heracles.v1.VersionControlService.InspectRepository:input_type -> heracles.v1.InspectRepositoryRequest
-	13, // 60: heracles.v1.VersionControlService.ListRepositoryScenarios:input_type -> heracles.v1.ListRepositoryScenariosRequest
-	15, // 61: heracles.v1.VersionControlService.ImportScenario:input_type -> heracles.v1.ImportScenarioRequest
-	17, // 62: heracles.v1.VersionControlService.LinkScenario:input_type -> heracles.v1.LinkScenarioRequest
-	22, // 63: heracles.v1.VersionControlService.GetStatus:input_type -> heracles.v1.GetStatusRequest
-	23, // 64: heracles.v1.VersionControlService.DiffFile:input_type -> heracles.v1.DiffFileRequest
-	30, // 65: heracles.v1.VersionControlService.ListBranches:input_type -> heracles.v1.ListBranchesRequest
-	32, // 66: heracles.v1.VersionControlService.GetHistory:input_type -> heracles.v1.GetHistoryRequest
-	34, // 67: heracles.v1.VersionControlService.CreateBranch:input_type -> heracles.v1.CreateBranchRequest
-	35, // 68: heracles.v1.VersionControlService.SwitchBranch:input_type -> heracles.v1.SwitchBranchRequest
-	37, // 69: heracles.v1.VersionControlService.PrepareCommit:input_type -> heracles.v1.PrepareCommitRequest
-	39, // 70: heracles.v1.VersionControlService.Commit:input_type -> heracles.v1.CommitRequest
-	41, // 71: heracles.v1.VersionControlService.InspectRemoteRepository:input_type -> heracles.v1.InspectRemoteRepositoryRequest
-	44, // 72: heracles.v1.VersionControlService.ListRemoteScenarios:input_type -> heracles.v1.ListRemoteScenariosRequest
-	46, // 73: heracles.v1.VersionControlService.ImportRemoteScenario:input_type -> heracles.v1.ImportRemoteScenarioRequest
-	48, // 74: heracles.v1.VersionControlService.LinkRemoteScenario:input_type -> heracles.v1.LinkRemoteScenarioRequest
-	49, // 75: heracles.v1.VersionControlService.SetPublication:input_type -> heracles.v1.SetPublicationRequest
-	51, // 76: heracles.v1.VersionControlService.FetchRemote:input_type -> heracles.v1.FetchRemoteRequest
-	52, // 77: heracles.v1.VersionControlService.PreviewPush:input_type -> heracles.v1.PreviewPushRequest
-	54, // 78: heracles.v1.VersionControlService.Push:input_type -> heracles.v1.PushRequest
-	56, // 79: heracles.v1.VersionControlService.Pull:input_type -> heracles.v1.PullRequest
-	57, // 80: heracles.v1.VersionControlService.UpdateFromBase:input_type -> heracles.v1.UpdateFromBaseRequest
-	60, // 81: heracles.v1.VersionControlService.PreviewGitHubPullRequest:input_type -> heracles.v1.PreviewGitHubPullRequestRequest
-	64, // 82: heracles.v1.VersionControlService.CreateGitHubPullRequest:input_type -> heracles.v1.CreateGitHubPullRequestRequest
-	66, // 83: heracles.v1.VersionControlService.InspectRemoval:input_type -> heracles.v1.InspectRemovalRequest
-	69, // 84: heracles.v1.VersionControlService.UnlinkScenario:input_type -> heracles.v1.UnlinkScenarioRequest
-	11, // 85: heracles.v1.VersionControlService.InspectRepository:output_type -> heracles.v1.InspectRepositoryResponse
-	14, // 86: heracles.v1.VersionControlService.ListRepositoryScenarios:output_type -> heracles.v1.ListRepositoryScenariosResponse
-	16, // 87: heracles.v1.VersionControlService.ImportScenario:output_type -> heracles.v1.ImportScenarioResponse
-	18, // 88: heracles.v1.VersionControlService.LinkScenario:output_type -> heracles.v1.LinkScenarioResponse
-	25, // 89: heracles.v1.VersionControlService.GetStatus:output_type -> heracles.v1.VersionControlStatus
-	24, // 90: heracles.v1.VersionControlService.DiffFile:output_type -> heracles.v1.DiffFileResponse
-	31, // 91: heracles.v1.VersionControlService.ListBranches:output_type -> heracles.v1.ListBranchesResponse
-	33, // 92: heracles.v1.VersionControlService.GetHistory:output_type -> heracles.v1.GetHistoryResponse
-	36, // 93: heracles.v1.VersionControlService.CreateBranch:output_type -> heracles.v1.BranchResponse
-	36, // 94: heracles.v1.VersionControlService.SwitchBranch:output_type -> heracles.v1.BranchResponse
-	38, // 95: heracles.v1.VersionControlService.PrepareCommit:output_type -> heracles.v1.Preparation
-	40, // 96: heracles.v1.VersionControlService.Commit:output_type -> heracles.v1.CommitResponse
-	43, // 97: heracles.v1.VersionControlService.InspectRemoteRepository:output_type -> heracles.v1.RemoteRepositoryInfo
-	45, // 98: heracles.v1.VersionControlService.ListRemoteScenarios:output_type -> heracles.v1.ListRemoteScenariosResponse
-	16, // 99: heracles.v1.VersionControlService.ImportRemoteScenario:output_type -> heracles.v1.ImportScenarioResponse
-	18, // 100: heracles.v1.VersionControlService.LinkRemoteScenario:output_type -> heracles.v1.LinkScenarioResponse
-	50, // 101: heracles.v1.VersionControlService.SetPublication:output_type -> heracles.v1.SetPublicationResponse
-	25, // 102: heracles.v1.VersionControlService.FetchRemote:output_type -> heracles.v1.VersionControlStatus
-	53, // 103: heracles.v1.VersionControlService.PreviewPush:output_type -> heracles.v1.PushPreview
-	55, // 104: heracles.v1.VersionControlService.Push:output_type -> heracles.v1.PushResponse
-	58, // 105: heracles.v1.VersionControlService.Pull:output_type -> heracles.v1.UpdateResponse
-	58, // 106: heracles.v1.VersionControlService.UpdateFromBase:output_type -> heracles.v1.UpdateResponse
-	63, // 107: heracles.v1.VersionControlService.PreviewGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestPreview
-	65, // 108: heracles.v1.VersionControlService.CreateGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestResult
-	68, // 109: heracles.v1.VersionControlService.InspectRemoval:output_type -> heracles.v1.RemovalReport
-	70, // 110: heracles.v1.VersionControlService.UnlinkScenario:output_type -> heracles.v1.UnlinkScenarioResponse
-	85, // [85:111] is the sub-list for method output_type
-	59, // [59:85] is the sub-list for method input_type
-	59, // [59:59] is the sub-list for extension type_name
-	59, // [59:59] is the sub-list for extension extendee
-	0,  // [0:59] is the sub-list for field type_name
+	10, // 58: heracles.v1.VersionControlService.InspectRepository:input_type -> heracles.v1.InspectRepositoryRequest
+	13, // 59: heracles.v1.VersionControlService.ListRepositoryScenarios:input_type -> heracles.v1.ListRepositoryScenariosRequest
+	15, // 60: heracles.v1.VersionControlService.ImportScenario:input_type -> heracles.v1.ImportScenarioRequest
+	17, // 61: heracles.v1.VersionControlService.LinkScenario:input_type -> heracles.v1.LinkScenarioRequest
+	22, // 62: heracles.v1.VersionControlService.GetStatus:input_type -> heracles.v1.GetStatusRequest
+	23, // 63: heracles.v1.VersionControlService.DiffFile:input_type -> heracles.v1.DiffFileRequest
+	30, // 64: heracles.v1.VersionControlService.ListBranches:input_type -> heracles.v1.ListBranchesRequest
+	32, // 65: heracles.v1.VersionControlService.GetHistory:input_type -> heracles.v1.GetHistoryRequest
+	34, // 66: heracles.v1.VersionControlService.CreateBranch:input_type -> heracles.v1.CreateBranchRequest
+	35, // 67: heracles.v1.VersionControlService.SwitchBranch:input_type -> heracles.v1.SwitchBranchRequest
+	37, // 68: heracles.v1.VersionControlService.PrepareCommit:input_type -> heracles.v1.PrepareCommitRequest
+	39, // 69: heracles.v1.VersionControlService.Commit:input_type -> heracles.v1.CommitRequest
+	41, // 70: heracles.v1.VersionControlService.InspectRemoteRepository:input_type -> heracles.v1.InspectRemoteRepositoryRequest
+	44, // 71: heracles.v1.VersionControlService.ListRemoteScenarios:input_type -> heracles.v1.ListRemoteScenariosRequest
+	46, // 72: heracles.v1.VersionControlService.ImportRemoteScenario:input_type -> heracles.v1.ImportRemoteScenarioRequest
+	48, // 73: heracles.v1.VersionControlService.LinkRemoteScenario:input_type -> heracles.v1.LinkRemoteScenarioRequest
+	49, // 74: heracles.v1.VersionControlService.SetPublication:input_type -> heracles.v1.SetPublicationRequest
+	51, // 75: heracles.v1.VersionControlService.FetchRemote:input_type -> heracles.v1.FetchRemoteRequest
+	52, // 76: heracles.v1.VersionControlService.PreviewPush:input_type -> heracles.v1.PreviewPushRequest
+	54, // 77: heracles.v1.VersionControlService.Push:input_type -> heracles.v1.PushRequest
+	56, // 78: heracles.v1.VersionControlService.Pull:input_type -> heracles.v1.PullRequest
+	57, // 79: heracles.v1.VersionControlService.UpdateFromBase:input_type -> heracles.v1.UpdateFromBaseRequest
+	60, // 80: heracles.v1.VersionControlService.PreviewGitHubPullRequest:input_type -> heracles.v1.PreviewGitHubPullRequestRequest
+	64, // 81: heracles.v1.VersionControlService.CreateGitHubPullRequest:input_type -> heracles.v1.CreateGitHubPullRequestRequest
+	66, // 82: heracles.v1.VersionControlService.InspectRemoval:input_type -> heracles.v1.InspectRemovalRequest
+	69, // 83: heracles.v1.VersionControlService.UnlinkScenario:input_type -> heracles.v1.UnlinkScenarioRequest
+	11, // 84: heracles.v1.VersionControlService.InspectRepository:output_type -> heracles.v1.InspectRepositoryResponse
+	14, // 85: heracles.v1.VersionControlService.ListRepositoryScenarios:output_type -> heracles.v1.ListRepositoryScenariosResponse
+	16, // 86: heracles.v1.VersionControlService.ImportScenario:output_type -> heracles.v1.ImportScenarioResponse
+	18, // 87: heracles.v1.VersionControlService.LinkScenario:output_type -> heracles.v1.LinkScenarioResponse
+	25, // 88: heracles.v1.VersionControlService.GetStatus:output_type -> heracles.v1.VersionControlStatus
+	24, // 89: heracles.v1.VersionControlService.DiffFile:output_type -> heracles.v1.DiffFileResponse
+	31, // 90: heracles.v1.VersionControlService.ListBranches:output_type -> heracles.v1.ListBranchesResponse
+	33, // 91: heracles.v1.VersionControlService.GetHistory:output_type -> heracles.v1.GetHistoryResponse
+	36, // 92: heracles.v1.VersionControlService.CreateBranch:output_type -> heracles.v1.BranchResponse
+	36, // 93: heracles.v1.VersionControlService.SwitchBranch:output_type -> heracles.v1.BranchResponse
+	38, // 94: heracles.v1.VersionControlService.PrepareCommit:output_type -> heracles.v1.Preparation
+	40, // 95: heracles.v1.VersionControlService.Commit:output_type -> heracles.v1.CommitResponse
+	43, // 96: heracles.v1.VersionControlService.InspectRemoteRepository:output_type -> heracles.v1.RemoteRepositoryInfo
+	45, // 97: heracles.v1.VersionControlService.ListRemoteScenarios:output_type -> heracles.v1.ListRemoteScenariosResponse
+	16, // 98: heracles.v1.VersionControlService.ImportRemoteScenario:output_type -> heracles.v1.ImportScenarioResponse
+	18, // 99: heracles.v1.VersionControlService.LinkRemoteScenario:output_type -> heracles.v1.LinkScenarioResponse
+	50, // 100: heracles.v1.VersionControlService.SetPublication:output_type -> heracles.v1.SetPublicationResponse
+	25, // 101: heracles.v1.VersionControlService.FetchRemote:output_type -> heracles.v1.VersionControlStatus
+	53, // 102: heracles.v1.VersionControlService.PreviewPush:output_type -> heracles.v1.PushPreview
+	55, // 103: heracles.v1.VersionControlService.Push:output_type -> heracles.v1.PushResponse
+	58, // 104: heracles.v1.VersionControlService.Pull:output_type -> heracles.v1.UpdateResponse
+	58, // 105: heracles.v1.VersionControlService.UpdateFromBase:output_type -> heracles.v1.UpdateResponse
+	63, // 106: heracles.v1.VersionControlService.PreviewGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestPreview
+	65, // 107: heracles.v1.VersionControlService.CreateGitHubPullRequest:output_type -> heracles.v1.GitHubPullRequestResult
+	68, // 108: heracles.v1.VersionControlService.InspectRemoval:output_type -> heracles.v1.RemovalReport
+	70, // 109: heracles.v1.VersionControlService.UnlinkScenario:output_type -> heracles.v1.UnlinkScenarioResponse
+	84, // [84:110] is the sub-list for method output_type
+	58, // [58:84] is the sub-list for method input_type
+	58, // [58:58] is the sub-list for extension type_name
+	58, // [58:58] is the sub-list for extension extendee
+	0,  // [0:58] is the sub-list for field type_name
 }
 
 func init() { file_heracles_v1_vcs_proto_init() }
@@ -5974,7 +5923,6 @@ func file_heracles_v1_vcs_proto_init() {
 	if File_heracles_v1_vcs_proto != nil {
 		return
 	}
-	file_heracles_v1_editing_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

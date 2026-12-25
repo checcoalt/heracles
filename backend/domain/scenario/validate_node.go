@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net/netip"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"heracles/backend/domain/openplc"
@@ -133,22 +131,13 @@ func validateEgressAllowEntry(entry string) error {
 	if !ok || host == "" {
 		return fmt.Errorf("egress allow entry %q must be \"host:port\"", entry)
 	}
-	if !validAllowHost(host) {
+	if !isIPv4OrPrefix(host) && !isHostname(host) {
 		return fmt.Errorf("egress allow entry %q: %q must be a hostname, an IPv4 address, or an IPv4 CIDR", entry, host)
 	}
-	return validatePortText("egress allow entry", entry, port)
-}
-
-// validAllowHost reports whether host is a hostname, an IPv4 address, or an
-// IPv4 CIDR.
-func validAllowHost(host string) bool {
-	if addr, err := netip.ParseAddr(host); err == nil {
-		return addr.Is4()
+	if _, err := schema.ParsePort(port); err != nil {
+		return fmt.Errorf("egress allow entry %q: %w", entry, err)
 	}
-	if prefix, err := netip.ParsePrefix(host); err == nil {
-		return prefix.Addr().Is4()
-	}
-	return isHostname(host)
+	return nil
 }
 
 // validateHardware checks a hardware attachment: the closed kind,
@@ -451,7 +440,7 @@ func (rn rawNode) validatePosture(node *schema.Node) error {
 }
 
 // validate checks a plant has exactly one source (script, fmu or a logical
-// device), unique signals and a positive step.
+// device), signals, unique, only with a device, and a positive step.
 func (rp rawPlant) validate() (schema.Plant, error) {
 	if countSet(rp.Script != "", rp.FMU != "", rp.Device != "") != 1 {
 		return schema.Plant{}, errors.New("set exactly one source: script, fmu or device")
@@ -464,6 +453,9 @@ func (rp rawPlant) validate() (schema.Plant, error) {
 			"device %q is a host path; name a logical device from the host's [hardware.devices] instead",
 			rp.Device,
 		)
+	}
+	if rp.Device == "" && len(rp.Sensors)+len(rp.Actuators) > 0 {
+		return schema.Plant{}, errors.New("sensors and actuators are listed only for a device: a script declares its own as SENSORS and ACTUATORS, an fmu as its variables")
 	}
 	sensors, err := uniqueNonEmpty("sensor", rp.Sensors)
 	if err != nil {
@@ -488,24 +480,16 @@ func (rp rawPlant) validate() (schema.Plant, error) {
 	}, nil
 }
 
-// validate checks a controller has a script, unique signals and a positive step.
+// validate checks a controller has a script and a positive step.
 func (rc rawController) validate() (schema.Controller, error) {
 	if rc.Script == "" {
 		return schema.Controller{}, errors.New("controller script is required")
-	}
-	inputs, err := uniqueNonEmpty("input", rc.Inputs)
-	if err != nil {
-		return schema.Controller{}, err
-	}
-	outputs, err := uniqueNonEmpty("output", rc.Outputs)
-	if err != nil {
-		return schema.Controller{}, err
 	}
 	step, err := parsePositiveDuration("step", rc.Step)
 	if err != nil {
 		return schema.Controller{}, err
 	}
-	return schema.Controller{Script: rc.Script, Inputs: inputs, Outputs: outputs, Step: step}, nil
+	return schema.Controller{Script: rc.Script, Step: step}, nil
 }
 
 // validateOpenPLCBinding checks an openplc node with an authored io map binds
@@ -674,16 +658,6 @@ func validateSeedFile(seed schema.SeedFile) (string, error) {
 		return "", fmt.Errorf("seed file %q: dst %q must name a file", src, container)
 	}
 	return cleaned, nil
-}
-
-// validatePortText checks port, the textual port of the what entry rule, is
-// a TCP/UDP port number.
-func validatePortText(what, rule, port string) error {
-	n, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || n == 0 {
-		return fmt.Errorf("%s %q: port %q must be between 1 and 65535", what, rule, port)
-	}
-	return nil
 }
 
 // validate checks the optional readiness probe: a port, when set, must be a

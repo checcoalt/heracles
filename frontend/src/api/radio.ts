@@ -1,4 +1,3 @@
-import { keyOf } from './enums';
 import { create } from '@bufbuild/protobuf';
 import {
   isEnterprise,
@@ -9,12 +8,9 @@ import {
 } from '../screens/scenarioEditor/topology/radio';
 import type { NodeInterface, WifiRole } from '../screens/scenarioEditor/topology/types';
 import {
-  EAPMethod,
   EnterpriseSecuritySchema,
-  RadioRole,
   RadioSchema,
   RadioSecuritySchema,
-  SecurityMode,
   type Radio,
 } from './generated/heracles/v1/topology_pb';
 
@@ -22,32 +18,12 @@ import {
  * A Wi-Fi interface's radio, as the interfaces tab edits it, from and to the backend.
  */
 
-export const ROLES: Readonly<Record<WifiRole, RadioRole>> = {
-  ap: RadioRole.AP,
-  station: RadioRole.STATION,
-  mesh: RadioRole.MESH,
-  monitor: RadioRole.MONITOR,
-};
-const MODES: Readonly<Record<string, SecurityMode>> = {
-  open: SecurityMode.OPEN,
-  wep: SecurityMode.WEP,
-  'wpa2-psk': SecurityMode.WPA2_PSK,
-  'wpa3-sae': SecurityMode.WPA3_SAE,
-  'wpa2-enterprise': SecurityMode.WPA2_ENTERPRISE,
-  'wpa3-enterprise': SecurityMode.WPA3_ENTERPRISE,
-};
-const EAP: Readonly<Record<string, EAPMethod>> = {
-  tls: EAPMethod.EAP_METHOD_TLS,
-  'peap-mschapv2': EAPMethod.EAP_METHOD_PEAP_MSCHAPV2,
-  'ttls-mschapv2': EAPMethod.EAP_METHOD_TTLS_MSCHAPV2,
-};
-
 /** What the canvas shows and edits of a radio. */
 export function radioFields(r: Radio): Partial<NodeInterface> {
   const sec = r.security;
   const ent = sec?.enterprise;
   return {
-    role: keyOf(ROLES, r.role, 'station'),
+    role: r.role as WifiRole,
     ...(r.ssid && { ssid: r.ssid }),
     ...(r.bridge && { bridge: r.bridge }),
     ...(r.frequencyMhz > 0 && { frequencyMhz: r.frequencyMhz }),
@@ -55,14 +31,14 @@ export function radioFields(r: Radio): Partial<NodeInterface> {
     ...(r.port && { hostRadio: r.port }),
     ...(r.macAllowlist.length > 0 && { macFilter: 'allow' as const, macList: r.macAllowlist }),
     ...(r.macDenylist.length > 0 && { macFilter: 'deny' as const, macList: r.macDenylist }),
-    ...(sec && sec.mode !== SecurityMode.UNSPECIFIED && { security: keyOf(MODES, sec.mode, 'open') }),
+    ...(sec?.mode && { security: sec.mode }),
     ...(sec?.pmf && { pmf: true }),
     ...(sec?.passphrase && { passphrase: sec.passphrase }),
     ...(ent?.radiusSharedSecret && { radiusSecret: ent.radiusSharedSecret }),
     ...(ent && {
       enterprise: {
         radius: ent.radiusServerAddr,
-        eap: keyOf(EAP, ent.eapMethod, 'tls'),
+        eap: ent.eapMethod || 'tls',
         identity: ent.identity,
         password: ent.password,
         clientCert: ent.clientCert,
@@ -77,7 +53,7 @@ export function radioFields(r: Radio): Partial<NodeInterface> {
 export function radioToWire(i: NodeInterface): Radio {
   const role = roleOf(i);
   const ap = role === 'ap';
-  const r = create(RadioSchema, { role: ROLES[role], frequencyMhz: i.frequencyMhz ?? 0 });
+  const r = create(RadioSchema, { role, frequencyMhz: i.frequencyMhz ?? 0 });
   if (role === 'monitor') return r;
   r.ssid = i.ssid ?? '';
   if (ap) {
@@ -90,7 +66,7 @@ export function radioToWire(i: NodeInterface): Radio {
   if (i.security === undefined) return r;
   const mode = securityOf(i);
   r.security = create(RadioSecuritySchema, {
-    mode: MODES[mode] ?? SecurityMode.OPEN,
+    mode,
     pmf: pmfOf(i),
     passphrase: usesPassphrase(mode) ? (i.passphrase ?? '') : '',
   });
@@ -103,7 +79,7 @@ export function radioToWire(i: NodeInterface): Radio {
       ap
         ? { radiusServerAddr: ent?.radius ?? '', radiusSharedSecret: i.radiusSecret ?? '' }
         : {
-            eapMethod: EAP[eap] ?? EAPMethod.EAP_METHOD_TLS,
+            eapMethod: eap,
             identity: ent?.identity ?? '',
             caCert: ent?.caCert ?? '',
             password: tls ? '' : (ent?.password ?? ''),

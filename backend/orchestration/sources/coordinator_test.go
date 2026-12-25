@@ -533,22 +533,23 @@ func TestFailedObservationAfterTheBody(t *testing.T) {
 	tests := []struct {
 		name string
 		call func(ctx context.Context, f *fixture, rev string) (string, error)
+		want error
 	}{
 		{"Read", func(ctx context.Context, f *fixture, _ string) (string, error) {
 			return f.coord.Read(ctx, "demo", func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err })
-		}},
+		}, fs.ErrNotExist},
 		{"Mutate", func(ctx context.Context, f *fixture, rev string) (string, error) {
 			return f.coord.Mutate(ctx, "demo", rev, All(), func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err })
-		}},
+		}, ErrExternalChange},
 		{"Create", func(ctx context.Context, f *fixture, _ string) (string, error) {
 			return f.coord.Create(ctx, "fresh", func() error { return nil })
-		}},
+		}, fs.ErrNotExist},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
-			if rev, err := tt.call(context.Background(), f, f.read(t)); !errors.Is(err, fs.ErrNotExist) || rev != "" {
-				t.Fatalf("%s = %q, %v; want fs.ErrNotExist and no revision", tt.name, rev, err)
+			if rev, err := tt.call(context.Background(), f, f.read(t)); !errors.Is(err, tt.want) || rev != "" {
+				t.Fatalf("%s = %q, %v; want %v and no revision", tt.name, rev, err, tt.want)
 			}
 		})
 	}

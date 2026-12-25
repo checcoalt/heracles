@@ -56,7 +56,7 @@ type Signal struct {
 // script plant's SENSORS and ACTUATORS, an FMU plant's output and input
 // variables, a device plant's authored lists, a controller's INPUTS and
 // OUTPUTS, an openplc node's supported program variables (or its authored io
-// map). Lists a scenario file still holds for a script or an FMU are ignored.
+// map).
 // An error the node's code is at fault for is the scenario.Problem that says
 // so; any other is the host's.
 func Of(ctx context.Context, node schema.Node, code Code) ([]Signal, error) {

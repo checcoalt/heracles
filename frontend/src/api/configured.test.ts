@@ -4,13 +4,7 @@ import { DEFAULT_ICON } from '../icons/namedIcon';
 import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
 import { nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
 import { configuredFields, withDefault } from './configured';
-import {
-  NodeSchema,
-  NodeTypeSchema,
-  Runtime,
-  TopologySchema,
-  type Node,
-} from './generated/heracles/v1/topology_pb';
+import { NodeSchema, NodeTypeSchema, TopologySchema, type Node } from './generated/heracles/v1/topology_pb';
 import { configFromWire, configured } from './nodeConfig';
 import { libraryFromWire, modelFromWire, modelToWire } from './topology';
 import { mergeTopology } from './topologyMerge';
@@ -19,7 +13,7 @@ const icon = () => DEFAULT_ICON;
 const LINUX = create(NodeTypeSchema, {
   id: 'linux',
   node: {
-    runtime: Runtime.IMAGE,
+    runtime: 'image',
     category: 'endpoints',
     ui: { label: 'Linux', icon: 'Terminal' },
     image: { source: { case: 'ref', value: 'debian:12' } },

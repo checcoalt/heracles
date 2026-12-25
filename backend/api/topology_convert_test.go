@@ -11,153 +11,17 @@ import (
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 )
 
-// TestRuntimeMapsAreInverses checks the two hand-authored enum maps agree in
-// both directions, so there is one true mapping rather than two that could
-// silently drift apart.
-func TestRuntimeMapsAreInverses(t *testing.T) {
-	if len(runtimeToProto) != len(protoToRuntime) {
-		t.Fatalf("runtimeToProto has %d entries, protoToRuntime has %d", len(runtimeToProto), len(protoToRuntime))
-	}
-	for domain, wire := range runtimeToProto {
-		if got := protoToRuntime[wire]; got != domain {
-			t.Errorf("protoToRuntime[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
-// TestVMTraitMapsAreInverses checks each vm launch trait map and its
-// inverse agree entry for entry.
-func TestVMTraitMapsAreInverses(t *testing.T) {
-	checkInverse(t, "vmBootToProto", vmBootToProto, protoToVMBoot)
-	checkInverse(t, "vmDiskBusToProto", vmDiskBusToProto, protoToVMDiskBus)
-	checkInverse(t, "vmDisplayToProto", vmDisplayToProto, protoToVMDisplay)
-	checkInverse(t, "vmAccelToProto", vmAccelToProto, protoToVMAccel)
-	checkInverse(t, "vmArchToProto", vmArchToProto, protoToVMArch)
-}
-
-// checkInverse fails t unless inverse holds exactly the entries of forward,
-// swapped.
-func checkInverse[D, W comparable](t *testing.T, name string, forward map[D]W, inverse map[W]D) {
-	t.Helper()
-	if len(forward) != len(inverse) {
-		t.Fatalf("%s has %d entries, its inverse %d", name, len(forward), len(inverse))
-	}
-	for domain, wire := range forward {
-		if got := inverse[wire]; got != domain {
-			t.Errorf("%s inverse[%v] = %v, want %v", name, wire, got, domain)
-		}
-	}
-}
-
-func TestFirmwareMapsAreInverses(t *testing.T) {
-	if len(firmwareToProto) != len(protoToFirmware) {
-		t.Fatalf("firmwareToProto has %d entries, protoToFirmware has %d", len(firmwareToProto), len(protoToFirmware))
-	}
-	for domain, wire := range firmwareToProto {
-		if got := protoToFirmware[wire]; got != domain {
-			t.Errorf("protoToFirmware[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
-func TestCapabilityMapsAreInverses(t *testing.T) {
-	if len(capabilityToProto) != len(protoToCapability) {
-		t.Fatalf("capabilityToProto has %d entries, protoToCapability has %d", len(capabilityToProto), len(protoToCapability))
-	}
-	for domain, wire := range capabilityToProto {
-		if got := protoToCapability[wire]; got != domain {
-			t.Errorf("protoToCapability[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
-// TestCapabilitiesRoundTrip checks CapAdd/CapDrop survive a domain -> proto
-// -> domain round trip through toProtoCapabilities/fromProtoCapabilities,
-// the shared conversion every capability-carrying field reuses -- including
-// nil staying nil (no capabilities authored) rather than becoming an empty
-// slice.
-func TestCapabilitiesRoundTrip(t *testing.T) {
-	caps := []schema.Capability{schema.CapabilityNetRaw, schema.CapabilitySysAdmin}
-	got, err := fromProtoCapabilities(toProtoCapabilities(caps))
-	if err != nil || !reflect.DeepEqual(got, caps) {
-		t.Errorf("round trip = %v, want %v", got, caps)
-	}
-	if toProtoCapabilities(nil) != nil {
-		t.Errorf("toProtoCapabilities(nil) = %v, want nil", toProtoCapabilities(nil))
-	}
-	if got, err := fromProtoCapabilities(nil); got != nil || err != nil {
-		t.Errorf("fromProtoCapabilities(nil) = %v, %v, want nil", got, err)
-	}
-}
-
-func TestHardwareKindMapsAreInverses(t *testing.T) {
-	if len(hardwareKindToProto) != len(protoToHardwareKind) {
-		t.Fatalf("hardwareKindToProto has %d entries, protoToHardwareKind has %d", len(hardwareKindToProto), len(protoToHardwareKind))
-	}
-	for domain, wire := range hardwareKindToProto {
-		if got := protoToHardwareKind[wire]; got != domain {
-			t.Errorf("protoToHardwareKind[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
-func TestHardwareModeMapsAreInverses(t *testing.T) {
-	if len(hardwareModeToProto) != len(protoToHardwareMode) {
-		t.Fatalf("hardwareModeToProto has %d entries, protoToHardwareMode has %d", len(hardwareModeToProto), len(protoToHardwareMode))
-	}
-	for domain, wire := range hardwareModeToProto {
-		if got := protoToHardwareMode[wire]; got != domain {
-			t.Errorf("protoToHardwareMode[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
-func TestEgressModeMapsAreInverses(t *testing.T) {
-	if len(protoEgressMode) != len(domainEgressMode) {
-		t.Fatalf("protoEgressMode has %d entries, domainEgressMode has %d", len(protoEgressMode), len(domainEgressMode))
-	}
-	for domain, wire := range protoEgressMode {
-		if got := domainEgressMode[wire]; got != domain {
-			t.Errorf("domainEgressMode[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
-// TestUnknownWireValuesAreRefused checks a value this build does not know is
-// an error naming it, never another value in its place.
-func TestUnknownWireValuesAreRefused(t *testing.T) {
-	for want, convert := range map[string]func() error{
-		"unknown egress mode 99": func() error {
-			_, err := fromProtoEgress(&heraclesv1.Egress{Mode: 99})
-			return err
-		},
-		"unknown capability 9999": func() error {
-			_, err := fromProtoContainerSecurity(&heraclesv1.ContainerSecurity{CapAdd: []heraclesv1.Capability{9999}})
-			return err
-		},
-		"unknown radio role 99": func() error {
-			_, err := fromProtoRadio(&heraclesv1.Radio{Role: 99})
-			return err
-		},
-		"unknown radio role RADIO_ROLE_UNSPECIFIED": func() error {
-			_, err := fromProtoRadio(&heraclesv1.Radio{})
-			return err
-		},
-		"unknown EAP method 99": func() error {
-			_, err := fromProtoEnterpriseSecurity(&heraclesv1.EnterpriseSecurity{EapMethod: 99})
-			return err
-		},
-		"unknown hardware mode 99": func() error {
-			_, err := fromProtoHardwareSpec(&heraclesv1.HardwareSpec{Kind: heraclesv1.HardwareKind_HARDWARE_KIND_ETHERNET, Mode: 99})
-			return err
-		},
+// TestFromProtoTopologyRefusals checks what the domain cannot hold is refused,
+// naming the node or the drawing.
+func TestFromProtoTopologyRefusals(t *testing.T) {
+	for want, wire := range map[string]*heraclesv1.Topology{
+		`node "plc": published port "80"`:      {Nodes: []*heraclesv1.Node{{Name: "plc", PublishedPorts: []string{"80"}}}},
+		`node type "box": published port "80"`: {Types: []*heraclesv1.NodeType{{Id: "box", Node: &heraclesv1.Node{PublishedPorts: []string{"80"}}}}},
+		"annotation 0: no shape set":           {Annotations: []*heraclesv1.Annotation{{}}},
 	} {
-		if err := convert(); err == nil || err.Error() != want {
+		if _, err := fromProtoTopology(wire); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("error = %v, want %q", err, want)
 		}
-	}
-	if got, err := fromProtoEgress(&heraclesv1.Egress{}); err != nil || got.Mode != "" {
-		t.Errorf("an unspecified egress mode = %+v, %v, want it left empty", got, err)
 	}
 }
 
@@ -166,9 +30,8 @@ func TestUnknownWireValuesAreRefused(t *testing.T) {
 func TestUnsetAndZeroDiffer(t *testing.T) {
 	zero := int64(0)
 	for _, limit := range []*int64{nil, &zero} {
-		got, err := fromProtoContainerSecurity(toProtoContainerSecurity(&schema.ContainerSecurity{PidsLimit: limit}))
-		if err != nil || !reflect.DeepEqual(got.PidsLimit, limit) {
-			t.Errorf("pids limit = %v, %v, want %v", got.PidsLimit, err, limit)
+		if got := fromProtoContainerSecurity(toProtoContainerSecurity(&schema.ContainerSecurity{PidsLimit: limit})); !reflect.DeepEqual(got.PidsLimit, limit) {
+			t.Errorf("pids limit = %v, want %v", got.PidsLimit, limit)
 		}
 	}
 	routing := func(v *heraclesv1.VrrpInstance) bool {
@@ -191,7 +54,7 @@ func TestNodeRoundTrip(t *testing.T) {
 		},
 		{
 			Name: "ctrl", Runtime: schema.RuntimeController,
-			Controller: &schema.Controller{Script: "logic.py", Inputs: []string{"level"}, Outputs: []string{"valve"}, Step: 100 * time.Millisecond},
+			Controller: &schema.Controller{Script: "logic.py", Step: 100 * time.Millisecond},
 		},
 		{Name: "net", Runtime: schema.RuntimeNetwork},
 		{
@@ -278,68 +141,6 @@ func TestNodeRoundTrip(t *testing.T) {
 	}
 }
 
-// TestNodeRoundTripUnknownRuntime checks a client-supplied out-of-range
-// runtime enum value is rejected rather than silently zero-valued.
-func TestNodeRoundTripUnknownRuntime(t *testing.T) {
-	_, err := fromProtoNode(&heraclesv1.Node{Name: "x", Runtime: heraclesv1.Runtime(99)})
-	if err == nil {
-		t.Fatal("fromProtoNode with an unknown runtime should error")
-	}
-}
-
-// TestNodeRoundTripUnknownHardwareKind checks a client-supplied out-of-range
-// hardware kind enum value is rejected rather than silently becoming the
-// empty HardwareKind -- the same guard TestNodeRoundTripUnknownRuntime pins
-// for the runtime enum.
-func TestNodeRoundTripUnknownHardwareKind(t *testing.T) {
-	_, err := fromProtoNode(&heraclesv1.Node{
-		Name:     "x",
-		Runtime:  heraclesv1.Runtime_RUNTIME_HARDWARE,
-		Hardware: &heraclesv1.HardwareSpec{Kind: heraclesv1.HardwareKind(99)},
-	})
-	if err == nil {
-		t.Fatal("fromProtoNode with an unknown hardware kind should error")
-	}
-}
-
-// TestNodeRoundTripUnknownHardwareMode checks the same for an out-of-range
-// hardware mode value that is not HARDWARE_MODE_UNSPECIFIED (the one
-// zero-valued mode fromProtoHardwareSpec must accept, since it is what an
-// omitted mode legitimately sends).
-func TestNodeRoundTripUnknownHardwareMode(t *testing.T) {
-	_, err := fromProtoNode(&heraclesv1.Node{
-		Name:    "x",
-		Runtime: heraclesv1.Runtime_RUNTIME_HARDWARE,
-		Hardware: &heraclesv1.HardwareSpec{
-			Kind: heraclesv1.HardwareKind_HARDWARE_KIND_ETHERNET,
-			Mode: heraclesv1.HardwareMode(99),
-		},
-	})
-	if err == nil {
-		t.Fatal("fromProtoNode with an unknown hardware mode should error")
-	}
-}
-
-// TestNodeRoundTripHardwareModeUnspecified checks HARDWARE_MODE_UNSPECIFIED
-// itself decodes cleanly to the empty HardwareMode, not an error: validation
-// reads an omitted mode as macvlan, so the wire must not invent one.
-func TestNodeRoundTripHardwareModeUnspecified(t *testing.T) {
-	got, err := fromProtoNode(&heraclesv1.Node{
-		Name:    "x",
-		Runtime: heraclesv1.Runtime_RUNTIME_HARDWARE,
-		Hardware: &heraclesv1.HardwareSpec{
-			Kind: heraclesv1.HardwareKind_HARDWARE_KIND_ETHERNET,
-			Mode: heraclesv1.HardwareMode_HARDWARE_MODE_UNSPECIFIED,
-		},
-	})
-	if err != nil {
-		t.Fatalf("fromProtoNode with HARDWARE_MODE_UNSPECIFIED: %v", err)
-	}
-	if got.Hardware == nil || got.Hardware.Mode != "" {
-		t.Fatalf("Hardware.Mode = %+v, want the empty HardwareMode", got.Hardware)
-	}
-}
-
 // TestLinkRoundTrip checks a wired link's endpoints survive a domain ->
 // proto -> domain round trip unchanged.
 func TestLinkRoundTrip(t *testing.T) {
@@ -411,6 +212,10 @@ func TestNodeVariantsCoverEveryField(t *testing.T) {
 		uncovered = intersect(uncovered, zeroFields(v))
 	}
 	for _, path := range uncovered {
+		// Read from the controller's script, never authored
+		if strings.HasSuffix(path, "Controller.Inputs") || strings.HasSuffix(path, "Controller.Outputs") {
+			continue
+		}
 		t.Errorf("no node fixture sets %s", path)
 	}
 }
@@ -487,10 +292,8 @@ func baseFullNode(name string) schema.Node {
 			Step:      10 * time.Millisecond,
 		},
 		Controller: &schema.Controller{
-			Script:  "logic.py",
-			Inputs:  []string{"level"},
-			Outputs: []string{"valve"},
-			Step:    100 * time.Millisecond,
+			Script: "logic.py",
+			Step:   100 * time.Millisecond,
 		},
 		VM: &schema.VMSource{
 			Disk: "win10.qcow2", CPU: 2, MemoryMiB: 4096,
@@ -732,81 +535,6 @@ func TestDNSEmptyZoneRoundTrip(t *testing.T) {
 	}
 }
 
-// TestShapeGeometryMapsAreInverses checks the domain and wire shape
-// geometries map one to one, so neither direction can drift from the other.
-func TestShapeGeometryMapsAreInverses(t *testing.T) {
-	if len(shapeGeometryToProto) != len(protoToShapeGeometry) {
-		t.Fatalf("shapeGeometryToProto has %d entries, protoToShapeGeometry has %d", len(shapeGeometryToProto), len(protoToShapeGeometry))
-	}
-	for domain, wire := range shapeGeometryToProto {
-		if got := protoToShapeGeometry[wire]; got != domain {
-			t.Errorf("protoToShapeGeometry[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
-// TestEnterpriseSecurityUnspecifiedMethodReadsAsNone checks an access
-// point's block, which has no EAP method, reads back without one instead of
-// gaining a default.
-func TestEnterpriseSecurityUnspecifiedMethodReadsAsNone(t *testing.T) {
-	ap := &schema.EnterpriseSecurity{RadiusServerAddr: "10.0.0.9:1812", RadiusSharedSecret: "s3cr3t"}
-	if got, err := fromProtoEnterpriseSecurity(toProtoEnterpriseSecurity(ap)); err != nil || !reflect.DeepEqual(got, ap) {
-		t.Fatalf("round trip = %+v, %v, want %+v", got, err, ap)
-	}
-}
-
-// TestFromProtoVMSourceUnspecifiedTraitsStayEmpty checks an UNSPECIFIED
-// launch trait becomes the empty value validation defaults, and an empty one
-// goes back out as UNSPECIFIED.
-func TestFromProtoVMSourceUnspecifiedTraitsStayEmpty(t *testing.T) {
-	got, err := fromProtoVMSource(&heraclesv1.VmSource{Disk: "d.qcow2", Firmware: heraclesv1.Firmware_FIRMWARE_BIOS})
-	if err != nil {
-		t.Fatalf("fromProtoVMSource: %v", err)
-	}
-	if got.Boot != "" || got.DiskBus != "" || got.Display != "" || got.Accel != "" || got.Arch != "" {
-		t.Errorf("traits = %+v, want all empty", got)
-	}
-	back := toProtoVMSource(got)
-	if back.GetBoot() != 0 || back.GetDiskBus() != 0 || back.GetDisplay() != 0 || back.GetAccel() != 0 || back.GetArch() != 0 {
-		t.Errorf("wire traits = %v, want all UNSPECIFIED", back)
-	}
-}
-
-// TestFromProtoVMSourceRefusesUnknownTraits checks a trait value outside its
-// enum is an error naming the trait.
-func TestFromProtoVMSourceRefusesUnknownTraits(t *testing.T) {
-	cases := map[string]func(*heraclesv1.VmSource){
-		"boot":     func(v *heraclesv1.VmSource) { v.Boot = 99 },
-		"disk bus": func(v *heraclesv1.VmSource) { v.DiskBus = 99 },
-		"display":  func(v *heraclesv1.VmSource) { v.Display = 99 },
-		"accel":    func(v *heraclesv1.VmSource) { v.Accel = 99 },
-		"arch":     func(v *heraclesv1.VmSource) { v.Arch = 99 },
-		"firmware": func(v *heraclesv1.VmSource) { v.Firmware = 99 },
-	}
-	for name, mutate := range cases {
-		t.Run(name, func(t *testing.T) {
-			v := &heraclesv1.VmSource{Disk: "d.qcow2", Firmware: heraclesv1.Firmware_FIRMWARE_BIOS}
-			mutate(v)
-			if _, err := fromProtoVMSource(v); err == nil || !strings.Contains(err.Error(), name) {
-				t.Errorf("err = %v, want one naming %q", err, name)
-			}
-		})
-	}
-}
-
-// TestAnchorSideMapsAreInverses checks the domain and wire anchor sides map
-// one to one, so neither direction can drift from the other.
-func TestAnchorSideMapsAreInverses(t *testing.T) {
-	if len(anchorSideToProto) != len(protoToAnchorSide) {
-		t.Fatalf("anchorSideToProto has %d entries, protoToAnchorSide has %d", len(anchorSideToProto), len(protoToAnchorSide))
-	}
-	for domain, wire := range anchorSideToProto {
-		if got := protoToAnchorSide[wire]; got != domain {
-			t.Errorf("protoToAnchorSide[%v] = %v, want %v", wire, got, domain)
-		}
-	}
-}
-
 // TestAnnotationRoundTripsAnchorsLockedDashedAndAlt checks the fields the
 // canvas editor added cross the wire both ways on every kind that has them,
 // and that an annotation without them stays without.
@@ -834,38 +562,5 @@ func TestAnnotationRoundTripsAnchorsLockedDashedAndAlt(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: round trip = %+v, want %+v", want.ID, got, want)
 		}
-	}
-}
-
-// TestAnnotationAnchorUnspecifiedSideIsInvalid checks an anchor whose side
-// is left unset is refused on either end of an arrow.
-func TestAnnotationAnchorUnspecifiedSideIsInvalid(t *testing.T) {
-	anchor := &heraclesv1.AnnotationAnchor{Node: "plc"}
-	for name, arrow := range map[string]*heraclesv1.ArrowAnnotation{
-		"start anchor": {Id: "a1", StartAnchor: anchor},
-		"end anchor":   {Id: "a1", EndAnchor: anchor},
-	} {
-		_, err := fromProtoAnnotation(&heraclesv1.Annotation{Shape: &heraclesv1.Annotation_Arrow{Arrow: arrow}})
-		if err == nil || !strings.Contains(err.Error(), name+": unknown anchor side") {
-			t.Errorf("%s: error = %v, want an unknown anchor side", name, err)
-		}
-	}
-}
-
-// TestFromProtoNodeEmptyListsAreUnset checks every empty repeated field of a
-// node arrives as a nil list.
-func TestFromProtoNodeEmptyListsAreUnset(t *testing.T) {
-	n, err := fromProtoNode(&heraclesv1.Node{
-		Name: "box", Type: "linux", Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
-		Cmd: []string{}, Env: []string{}, Binds: []string{}, PublishedPorts: []string{},
-		SeedFiles: []*heraclesv1.SeedFile{}, Protocols: []*heraclesv1.ProtocolBinding{},
-		Interfaces: []*heraclesv1.Interface{}, ModelProviders: []*heraclesv1.ModelProvider{},
-	})
-	if err != nil {
-		t.Fatalf("fromProtoNode: %v", err)
-	}
-	if n.Cmd != nil || n.Env != nil || n.Binds != nil || n.PublishedPorts != nil ||
-		n.SeedFiles != nil || n.Protocols != nil || n.Interfaces != nil || n.ModelProviders != nil {
-		t.Fatalf("empty repeated fields must be nil, got %+v", n)
 	}
 }

@@ -5,7 +5,6 @@
 package orchestration
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -655,26 +654,23 @@ type mediaPlan struct {
 
 // planMedia derives sc's mediaPlan, with a problem for each port or radio this
 // host cannot give it.
-func (o *Orchestrator) planMedia(sc *schema.Scenario) (mediaPlan, []ScenarioProblem, error) {
-	wifiPlan, err := wifi.BuildPlan(sc.Nodes, sc.Links)
-	if err != nil {
-		return mediaPlan{}, nil, fmt.Errorf("build wifi plan: %w", err)
-	}
+func (o *Orchestrator) planMedia(sc *schema.Scenario) (mediaPlan, []ScenarioProblem) {
+	wifiPlan := wifi.BuildPlan(sc.Nodes, sc.Links)
 	hwPlan, problems := hardware.BuildPlan(sc.Nodes, sc.Links, o.cfg.Hardware.Ports)
 	claims := hwPlan.Claims()
 	if len(wifiPlan.Radios) > 0 {
 		// mac80211_hwsim is one module for the whole host
 		claims = append(claims, medium.Claim{Node: wifiPlan.Radios[0].Node, Resource: "the simulated wifi radios", Exclusive: true})
 	}
-	return mediaPlan{wifi: wifiPlan, hardware: hwPlan, claims: claims}, problems, nil
+	return mediaPlan{wifi: wifiPlan, hardware: hwPlan, claims: claims}, problems
 }
 
 // claimMedia builds scenario id's wireless and hardware managers, claiming the
 // host resources both plans take: the claim closes the window between two
 // deploys' checks. On failure nothing stays claimed.
 func (o *Orchestrator) claimMedia(id string, sc *schema.Scenario) (*wifi.Manager, *hardware.Manager, error) {
-	media, problems, err := o.planMedia(sc)
-	if err := cmp.Or(err, notDeployable(problems)); err != nil {
+	media, problems := o.planMedia(sc)
+	if err := notDeployable(problems); err != nil {
 		return nil, nil, err
 	}
 	if err := notDeployable(conflictProblems(o.hostClaims.Take(id, media.claims))); err != nil {

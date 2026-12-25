@@ -15,14 +15,6 @@ func TestParseRefusesWithReason(t *testing.T) {
     image: {packages: {apt: [frr]}}
     interfaces: [{name: eth1}]
 `
-	const radioPair = `
-id: s
-nodes:
-  - {name: ap, image: img, interfaces: [{name: wlan0, address: 10.0.0.1/24, radio: {role: ap, ssid: net, frequency_mhz: 2412, security: %s}}]}
-  - {name: sta, image: img, interfaces: [{name: wlan0, address: 10.0.0.2/24, radio: {role: station, ssid: net, frequency_mhz: %s}}]}
-links:
-  - endpoints: [{node: ap, iface: wlan0}, {node: sta, iface: wlan0}]
-`
 	radio := func(r string) string {
 		return "id: s\nnodes:\n  - {name: a, image: img, interfaces: [{name: wlan0, radio: " + r + "}]}\n"
 	}
@@ -45,8 +37,6 @@ links:
 		{"open network with a passphrase", radio("{role: station, ssid: n, frequency_mhz: 2412, security: {mode: open, passphrase: secret12}}"), "must not set a passphrase"},
 		{"enterprise with a passphrase", radio("{role: ap, ssid: n, frequency_mhz: 2412, security: {mode: wpa2-enterprise, passphrase: secret12}}"), "not by a shared passphrase"},
 		{"enterprise without its block", radio("{role: ap, ssid: n, frequency_mhz: 2412, security: {mode: wpa2-enterprise}}"), "requires an enterprise block"},
-		{"radio link on two channels", strings.Replace(strings.Replace(radioPair, "%s", "{mode: open}", 1), "%s", "2437", 1), "disagree on frequency_mhz"},
-		{"radio link on two schemes", strings.Replace(strings.Replace(radioPair, "%s", "{mode: wpa2-psk, passphrase: secret12}", 1), "%s", "2412", 1), "disagree on security mode"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

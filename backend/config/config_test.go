@@ -119,8 +119,6 @@ max_run_bytes = 10737418240
 signal_sample_interval = "100ms"
 actor_workspace = "/home/agent/workspace"
 media_queue_records = 65536
-[editing]
-unreachable_after = "60s"
 [logging]
 level = "info"
 format = "text"
@@ -299,8 +297,6 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"unclean actor workspace", `actor_workspace = "/home/agent/workspace"`, `actor_workspace = "/home/../workspace"`, "observer.actor_workspace"},
 		{"named port", `address = "127.0.0.1:8080"`, `address = "127.0.0.1:http"`, "api.address"},
 		{"port out of range", `address = "127.0.0.1:8080"`, `address = "127.0.0.1:80800"`, "api.address"},
-		{"zero unreachable_after", `unreachable_after = "60s"`, `unreachable_after = "0s"`, "editing.unreachable_after"},
-		{"unreachable_after not above the heartbeat", `unreachable_after = "60s"`, `unreachable_after = "15s"`, "editing.unreachable_after"},
 		{"unknown log level", `level = "info"`, `level = "verbose"`, "logging.level"},
 		{"unknown log format", `format = "text"`, `format = "xml"`, "logging.format"},
 		{"negative snapshot interval", `io_snapshot_interval = "1000ms"`, `io_snapshot_interval = "-1ms"`, "logging.io_snapshot_interval"},

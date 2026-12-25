@@ -59,9 +59,8 @@ func interfaceAddress(node string, i schema.Interface) (string, string, error) {
 	return prefix.Addr().String(), node, nil
 }
 
-// validateTargetSyntax checks a name target is well-formed on its own; that
-// it names a real interface is checked once the nodes are known
-// (validateNameTargets). A comma would split a dnsmasq host record.
+// validateTargetSyntax checks a name target is well-formed on its own; whether
+// it names a real interface is nameTargetProblems's. A comma would split a dnsmasq host record.
 func validateTargetSyntax(target string) error {
 	if target == "" {
 		return errors.New("target is required")
@@ -71,36 +70,6 @@ func validateTargetSyntax(target string) error {
 	}
 	if a, err := netip.ParseAddr(target); err == nil && !a.Is4() {
 		return fmt.Errorf("%q is not an IPv4 address", target)
-	}
-	return nil
-}
-
-// validateNameTargets checks, across the whole scenario, that every dns
-// node's record and every node's resolver designate a real address, and
-// that a resolver naming a node names a dns node.
-func validateNameTargets(nodes []schema.Node) error {
-	runtimeOf := make(map[string]schema.Runtime, len(nodes))
-	for _, n := range nodes {
-		runtimeOf[n.Name] = n.Runtime
-	}
-	for _, n := range nodes {
-		if n.Resolver != "" {
-			_, target, err := TargetAddress(n.Resolver, nodes)
-			if err != nil {
-				return fmt.Errorf("node %q: resolver: %w", n.Name, err)
-			}
-			if target != "" && runtimeOf[target] != schema.RuntimeDNS {
-				return fmt.Errorf("node %q: resolver %q names node %q, which is not a dns node", n.Name, n.Resolver, target)
-			}
-		}
-		if n.DNS == nil {
-			continue
-		}
-		for name, target := range n.DNS.Records {
-			if _, _, err := TargetAddress(target, nodes); err != nil {
-				return fmt.Errorf("node %q: dns record %q: %w", n.Name, name, err)
-			}
-		}
 	}
 	return nil
 }

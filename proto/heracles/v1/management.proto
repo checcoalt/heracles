@@ -74,12 +74,18 @@ service ManagementService {
   // scenario is NOT_FOUND; one whose source does not decode or validate is
   // FAILED_PRECONDITION.
   rpc GetScenario(GetScenarioRequest) returns (GetScenarioResponse);
-  // PutTopology validates and replaces a scenario's topology, leaving its id,
-  // name, description and icon untouched, provided expected_revision is
-  // current. A topology that fails validation is INVALID_ARGUMENT. It is
-  // atomic: a scenario that fails validation is left as it was. Validation is
-  // the editing contract, not deploy readiness: a draft that Deploy would
-  // still refuse is saved.
+  // PutTopology replaces a scenario's whole topology (node types, nodes,
+  // links, signals, buses, layout and annotations), leaving its id, name,
+  // description and icon untouched, provided expected_revision is current. It
+  // refuses, with INVALID_ARGUMENT and nothing written, only what could not be
+  // read back: an invalid name, an unknown type, enum value or reference, a
+  // field out of its shape. Everything else is saved, conflicts between nodes
+  // included: ControlService.CheckScenario lists what blocks a deploy. The
+  // files are replaced one by one, each whole: a save that fails while writing
+  // may leave new node types beside the old descriptor, which keeps its
+  // secrets. If the backend is killed while writing, or cannot put the secrets
+  // back, the old descriptor may be left with the new value of a secret that
+  // both topologies hold in the same field of a node of the same name.
   rpc PutTopology(PutTopologyRequest) returns (PutTopologyResponse);
   // Delete removes a scenario's source from the backend entirely, provided
   // expected_revision is current. It refuses to delete a scenario that is
@@ -108,16 +114,13 @@ service ManagementService {
   rpc UpdateMetadata(UpdateMetadataRequest) returns (UpdateMetadataResponse);
   // WatchScenario streams a scenario's source revisions, so a client learns
   // that another client saved and can read the new state. The first event
-  // carries the current revision and no parts. Then an event follows every
-  // change made through the backend: a topology, metadata or file write, a
+  // carries the current revision. Then an event follows every change made
+  // through the backend: a topology, metadata or file write, a
   // version-control operation that moves the sources. Events coalesce: a
-  // client that reads slowly gets one event with the latest revision and the
-  // union of the parts changed since its last event, never a stale revision
-  // and never a closed stream; two consecutive events never carry the same
-  // revision. A change made outside the backend is not streamed (a read or a
-  // write reports it).
-  // A scenario takes at most 16 watchers, the backend 256
-  // (RESOURCE_EXHAUSTED). An unknown scenario is NOT_FOUND. The stream ends
+  // client that reads slowly gets one event with the latest revision, never a
+  // stale one and never a closed stream; two consecutive events never carry
+  // the same revision. A change made outside the backend sends no event of
+  // its own. An unknown scenario is NOT_FOUND. The stream ends
   // with NOT_FOUND when the scenario is deleted, and like every stream when
   // the client disconnects or the backend shuts down.
   rpc WatchScenario(WatchScenarioRequest) returns (stream ScenarioChangedEvent);
@@ -390,7 +393,8 @@ message GetScenarioResponse {
 message PutTopologyRequest {
   // scenario_id is the scenario's identifier.
   string scenario_id = 1;
-  // topology is the complete topology to write, each node whole.
+  // topology is the complete topology to write, each node whole; required,
+  // while an empty one empties the scenario.
   Topology topology = 2;
   // expected_revision is the source revision the client last saw; required.
   string expected_revision = 3;
@@ -413,16 +417,9 @@ message DeleteRequest {
   // removal_token is the token of a VersionControlService.InspectRemoval of
   // this very state; required for a scenario linked to a repository
   // (HISTORY_LOSS_UNACKNOWLEDGED without it, REMOVAL_STALE when the state
-  // changed since). A push or pull request being sent refuses the delete (REMOTE_OPERATION_PENDING). For an unlinked
-  // scenario it may be empty; when given it must still match the summary.
-  // Whatever the scenario, an editing session open on it from another
-  // context, or the caller's own with unsaved work, refuses the delete
-  // (EDITING_IN_PROGRESS; editing.proto).
+  // changed since) and ignored for any other. A push or pull request being
+  // sent refuses the delete (REMOTE_OPERATION_PENDING).
   string removal_token = 4;
-  // editing_session is the caller's own editing session on the scenario
-  // (editing.proto), when the delete is asked from the editor; empty from
-  // the scenario list.
-  string editing_session = 5;
 }
 
 // DeleteResponse is the (empty) reply for Delete; success is the absence of
@@ -499,21 +496,6 @@ message ScenarioChangedEvent {
   // revision is the scenario's source revision after the change, as reads
   // return it and mutations expect it.
   string revision = 1;
-  // parts are the areas that changed since the previous event, each once,
-  // in enum order; empty in the first event.
-  repeated ScenarioSourcePart parts = 2;
-}
-
-// ScenarioSourcePart is an area of a scenario's sources an event reports
-// changed, so a client reads only what it shows.
-enum ScenarioSourcePart {
-  SCENARIO_SOURCE_PART_UNSPECIFIED = 0;
-  // The descriptor, scenario.yaml: the topology or the metadata.
-  SCENARIO_SOURCE_PART_DESCRIPTOR = 1;
-  // The scenario's files, under src/files/.
-  SCENARIO_SOURCE_PART_FILES = 2;
-  // Anything else under src/, or the scenario's identity.
-  SCENARIO_SOURCE_PART_OTHER = 3;
 }
 
 // ListNodeTypesResponse carries every node type in the shared library.

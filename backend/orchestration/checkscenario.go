@@ -93,10 +93,7 @@ func (o *Orchestrator) deployProblems(ctx context.Context, id string, sc *schema
 	if err != nil {
 		return nil, err
 	}
-	media, hardwareProblems, err := o.planMedia(sc)
-	if err != nil {
-		return nil, err
-	}
+	media, hardwareProblems := o.planMedia(sc)
 	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
 	if err != nil {
 		return nil, err

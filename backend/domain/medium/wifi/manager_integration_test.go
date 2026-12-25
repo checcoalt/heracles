@@ -182,10 +182,7 @@ func TestManagerAssociationIntegration(t *testing.T) {
 				Wireless: true,
 			}}
 
-			plan, err := BuildPlan(nodes, links)
-			if err != nil {
-				t.Fatalf("BuildPlan() = %v", err)
-			}
+			plan := BuildPlan(nodes, links)
 
 			workDir := t.TempDir()
 			defer dumpDaemonLogsOnFailure(t, workDir)

@@ -91,7 +91,7 @@ func (tx *transaction) writeJournal() error {
 	if err != nil {
 		return fmt.Errorf("encode journal: %w", err)
 	}
-	if err := writeFileAtomic(tx.path, filepath.Join(tx.path, journalFile), data); err != nil {
+	if err := writeFileAtomic(tx.path, filepath.Join(tx.path, journalFile), data, filePerm); err != nil {
 		return fmt.Errorf("write journal: %w", err)
 	}
 	return nil
@@ -310,7 +310,7 @@ func installBinding(gitDir string, b Binding) error {
 	if current, rerr := os.ReadFile(filepath.Join(gitDir, bindingFile)); rerr == nil && bytes.Equal(current, data) {
 		return nil
 	}
-	if err := writeFileAtomic(gitDir, filepath.Join(gitDir, bindingFile), data); err != nil {
+	if err := writeFileAtomic(gitDir, filepath.Join(gitDir, bindingFile), data, filePerm); err != nil {
 		return fmt.Errorf("write binding: %w", err)
 	}
 	return nil

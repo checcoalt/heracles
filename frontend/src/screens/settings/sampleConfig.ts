@@ -124,7 +124,6 @@ const SAVED: Record<string, string | string[]> = {
   'diagnostics.min_free_bytes': '21474836480',
   'diagnostics.check_timeout': '15s',
   'host_usage.sample_window': '500ms',
-  'editing.unreachable_after': '60s',
   'hardware.image': 'alpine:3.20',
   'hardware.idle_cmd': ['sleep', 'infinity'],
   'hardware.handshake_timeout': '5s',

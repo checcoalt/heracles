@@ -4,14 +4,14 @@
 
 `backend/api` is the backend's network boundary (L4). It serves the Connect services of the
 [`proto`](../proto.md) contract (`ControlService`, `ManagementService`, `TutorialService`,
-`DiagnosticsService`, `HostUsageService`, `VersionControlService`, `EditingService` and
+`DiagnosticsService`, `HostUsageService`, `VersionControlService` and
 `GitHubService`), the two node WebSockets (shell and display), the built frontend, and the origin policy of the GitHub integration. A handler validates
 the request, calls the orchestration service behind it and encodes the answer; it holds no lifecycle
 logic. Its callers are the browser GUI, the Python SDK and any Connect or gRPC client; `cmd/heracles`
 builds the handlers and mounts them on one HTTP server. It calls
 [`orchestration`](orchestration.md) (`Control` and `Management`) and the
 [`diagnostics`](orchestration/diagnostics.md), [`hostusage`](orchestration/hostusage.md),
-[`editing`](orchestration/editing.md), [`vcs`](orchestration/vcs.md) and
+[`vcs`](orchestration/vcs.md) and
 [`githubauth`](orchestration/githubauth.md) services. It imports no `domain` or adapter package.
 
 ## Data model
@@ -59,9 +59,9 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `ControlHandler` | `ControlService`: lifecycle, observation, node actions, VM snapshots, Docker resources, observer runs, configuration. |
-| `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: each change's revision and its areas in enum order; a deletion NotFound, too many watchers ResourceExhausted, a failed send or the client's cancellation returned as they are), node and protocol types, the YAML preview of a node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix, its users; the library's folder, disk size, free space and KVM answer), export. |
+| `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: the revision after each change; a deletion NotFound), node and protocol types, the YAML preview of a node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix, its users; the library's folder, disk size, free space and KVM answer), export. |
 | `TutorialHandler` | `TutorialService`: the tutorial catalog, the images a chapter's Markdown cites (`GetChapterImages`: the handler passes the slug and copies what the library read; an unknown chapter is NotFound) and its scenario templates. |
-| `VersionControlHandler`, `EditingHandler`, `GitHubHandler` | Version control, editing sessions and the GitHub session; a remote operation resolves the caller's GitHub authorization from the session cookie and CSRF header. |
+| `VersionControlHandler`, `GitHubHandler` | Version control and the GitHub session; a remote operation resolves the caller's GitHub authorization from the session cookie and CSRF header. |
 | `DiagnosticsHandler`, `HostUsageHandler` | Host readiness checks and samples of CPU, memory and the scenarios' disk, whose figures stay unset when it could not be read. |
 | `requestLogging` | The interceptor `HandlerOptions` installs: a request logger in the context, one outcome line per failure. |
 | `OriginPolicy` | The provenance policy in force on every route while the GitHub integration is active. |
@@ -69,13 +69,11 @@ classDiagram
 
 Each handler depends on an interface (`orchestration.Control`, `orchestration.Management`,
 `ShellOpener`, ...) and is tested against a fake of it. The `convert_*.go` and
-`topology_convert.go` files map `schema` types to `heraclesv1` messages and back: each enum has one
-hand-written map, its inverse derived by `invert`, and a value outside it is refused, never replaced. An arrow annotation's anchor is refused when
-its `AnchorSide` is UNSPECIFIED; its node name is not checked here, since a save drops an anchor on
-an absent node (see [domain/scenario](domain/scenario.md)).
-The vm launch traits (`VmBoot`, `VmDiskBus`,
-`VmDisplay`, `VmAccel`, `VmArch`), the egress and hardware modes and the EAP method read UNSPECIFIED
-as the empty value, which validation defaults or refuses; an empty one goes out as UNSPECIFIED.
+`topology_convert.go` files map `schema` types to `heraclesv1` messages and back. A value of a closed
+set in the scenario model (a runtime, a firmware, a radio role) crosses as the string `scenario.yaml`
+writes, and [domain/scenario](domain/scenario.md) refuses an unknown one, so the conversion of a
+topology fails only on what the model cannot hold: a malformed published port or an annotation without
+a shape. A `PutTopology` without a `topology` is InvalidArgument; an empty one is saved.
 A node type that cannot be used is listed with a `load_error` and no node; `custom` marks the user's own.
 A node's empty repeated field (cmd, env, binds, published ports, seed files, protocols, interfaces,
 model providers) arrives as an unset list and an empty `url` as an unset url: the node has none. Whether that is its
@@ -107,13 +105,12 @@ runs. The services below log through the context's logger, so their `TRACE`, `DE
 carry the request's `request_id` and `procedure`. A handler maps an error by sentinel, never by its
 text, through `serviceError`: the refusals with a detail, then the service's own table of sentinels,
 then the errors every service shares. A source conflict carries a `SourceConflict` detail, a
-version-control refusal a `VersionControlError`, a GitHub refusal a `GitHubError`, an editing refusal
-an `EditingError`, a Docker daemon the backend could not reach Unavailable with a
+version-control refusal a `VersionControlError`, a GitHub refusal a `GitHubError`, a Docker daemon the backend could not reach Unavailable with a
 `DependencyUnavailable` detail; a client's own cancellation is Canceled, a deadline DeadlineExceeded,
 a deploy that arrives after shutdown began Unavailable, a snapshot call on a vm whose QMP monitor is
 not up yet (`orchestration.ErrVMNotReady`, most often right after a deploy) or held by another client
 (`orchestration.ErrVMMonitorBusy`) Unavailable without a detail, so the caller may retry, an upload
-session or a watcher past its cap ResourceExhausted, a scenario that does not exist NotFound, and an
+session past its cap ResourceExhausted, a scenario that does not exist NotFound, and an
 error no sentinel names Internal, on a read as on a write.
 A scenario whose source, as it is on disk, does not decode or validate
 (`orchestration.ErrInvalidSource`) is FailedPrecondition, for a read and for a write that starts from

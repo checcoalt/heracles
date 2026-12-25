@@ -19,13 +19,13 @@ import (
 // schema.RedactedSecret in their place.
 const secretsRel = localRel + "/secrets.json"
 
-// descriptorFile is the descriptor's path within src/.
-const descriptorFile = "scenario.yaml"
-
 // Protocols returns the descriptors of the protocol library.
 func (r *Repository) Protocols() []schema.ProtocolType {
 	return r.protocols
 }
+
+// secretPerm lets the owner alone read the secrets.
+const secretPerm = 0o600
 
 // secretStore holds a scenario's secrets by their path within its topology.
 type secretStore map[string]string
@@ -41,14 +41,14 @@ func readSecretStore(dir string) (secretStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", secretsRel, err)
 	}
-	files := map[string]secretStore{}
-	if err := json.Unmarshal(data, &files); err != nil {
+	var held secretStore
+	if err := json.Unmarshal(data, &held); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", secretsRel, err)
 	}
-	if store := files[descriptorFile]; store != nil {
-		return store, nil
-	}
-	return secretStore{}, nil
+	// A file holding null is one without secrets.
+	store := secretStore{}
+	maps.Copy(store, held)
+	return store, nil
 }
 
 // writeSecretStore replaces the secrets stored for the scenario rooted at
@@ -60,7 +60,7 @@ func writeSecretStore(dir string, store secretStore) error {
 		}
 		return nil
 	}
-	data, err := json.Marshal(map[string]secretStore{descriptorFile: store})
+	data, err := json.Marshal(store)
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", secretsRel, err)
 	}
@@ -68,23 +68,7 @@ func writeSecretStore(dir string, store secretStore) error {
 	if err != nil {
 		return err
 	}
-	// CreateTemp opens the file 0600, so the secrets are never world-readable.
-	tmp, err := os.CreateTemp(tmpDir, ".tmp-secrets-")
-	if err != nil {
-		return fmt.Errorf("write %s: %w", secretsRel, err)
-	}
-	_, err = tmp.Write(data)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(dir, secretsRel))
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("write %s: %w", secretsRel, err)
-	}
-	return nil
+	return writeFileAtomic(tmpDir, filepath.Join(dir, secretsRel), data, secretPerm)
 }
 
 // source is a scenario's source as read: its descriptor file and the node
@@ -99,7 +83,7 @@ func readSource(root string) (source, error) {
 	// #nosec G304 -- root is a scenario's or a snapshot's directory.
 	data, err := os.ReadFile(filepath.Join(root, descriptorRel))
 	if err != nil {
-		return source{}, fmt.Errorf("read %s: %w", descriptorFile, err)
+		return source{}, fmt.Errorf("read %s: %w", DescriptorFile, err)
 	}
 	types, err := readTypes(root)
 	if err != nil {
@@ -128,26 +112,21 @@ func validate(id string, d *scenario.Descriptor) (*schema.Scenario, error) {
 	return sc, nil
 }
 
-// seal returns the descriptor data of scenario id with its clear secrets
-// taken out into store; one that holds none is returned as it is. A value a
-// node takes from its type is public, so it is no secret of the node.
+// seal returns the descriptor data of scenario id, which must be valid, with its
+// clear secrets taken out into store; one that holds none is returned as it is.
 func seal(id string, src source, store secretStore, keys schema.SecretConfigKeys) ([]byte, error) {
 	d, err := src.decode(id)
 	if err != nil {
 		return nil, err
 	}
-	sc, err := validate(id, d)
-	if err != nil {
+	if _, err := validate(id, d); err != nil {
 		return nil, err
 	}
-	t := sc.Topology
-	t.Nodes = scenario.OwnFields(t.Nodes)
-	sealed, secrets, err := schema.ExtractSecrets(t, keys)
-	if err != nil || len(secrets) == 0 {
-		return src.data, err
+	secrets := d.ExtractSecrets(keys)
+	if len(secrets) == 0 {
+		return src.data, nil
 	}
 	maps.Copy(store, secrets)
-	d.SetTopology(sealed)
 	return d.Marshal()
 }
 
@@ -182,13 +161,29 @@ func (r *Repository) sealDir(dir, id string) error {
 	return writeSealed(dir, sealed, store)
 }
 
-// writeSealed writes store, then the sealed descriptor, so a placeholder
-// never reaches the source before its value is stored.
+// writeSealed writes the sealed descriptor of the scenario rooted at dir and
+// store, its secrets. Until the new descriptor is in place the file holds the
+// secrets of both, the new value where they share a path; a descriptor that
+// cannot be written gets the file back as it was read. A process killed in
+// between, or a file that cannot be put back, leaves the old descriptor with
+// the new values of the shared paths.
 func writeSealed(dir string, descriptor []byte, store secretStore) error {
-	if err := writeSecretStore(dir, store); err != nil {
+	old, err := readSecretStore(dir)
+	if err != nil {
 		return err
 	}
-	return writeSourceFile(dir, filepath.Join(dir, descriptorRel), descriptor)
+	both := maps.Clone(old)
+	maps.Copy(both, store)
+	if err := writeSecretStore(dir, both); err != nil {
+		return err
+	}
+	if err := writeSourceFile(dir, DescriptorFile, descriptor); err != nil {
+		return errors.Join(err, writeSecretStore(dir, old))
+	}
+	if len(both) == len(store) {
+		return nil
+	}
+	return writeSecretStore(dir, store)
 }
 
 // publishedFiles returns the files of the source under root/src, of the
@@ -212,7 +207,7 @@ func (r *Repository) publishedFiles(root, dir, id string, includeSecrets bool) (
 	if err != nil || bytes.Equal(published, src.data) {
 		return nil, err
 	}
-	return map[string][]byte{descriptorFile: published}, nil
+	return map[string][]byte{DescriptorFile: published}, nil
 }
 
 // PublishedFiles returns, by src-relative path, the files of scenario id's

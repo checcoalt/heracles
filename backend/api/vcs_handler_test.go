@@ -61,10 +61,9 @@ type fakeVersionControl struct {
 	removal   vcs.RemovalReport
 	unlinked  string
 
-	gotPullRequest    vcs.PullRequestRequest
-	gotRemovalToken   string
-	gotEditingSession string
-	fileDiff          vcs.FileDiff
+	gotPullRequest  vcs.PullRequestRequest
+	gotRemovalToken string
+	fileDiff        vcs.FileDiff
 }
 
 func (f *fakeVersionControl) InspectRepository(_ context.Context, path string) (vcs.RepositoryInfo, error) {
@@ -204,15 +203,14 @@ func (f *fakeVersionControl) CreatePullRequest(ctx context.Context, auth vcs.Rem
 	return f.prResult, f.err
 }
 
-func (f *fakeVersionControl) InspectRemoval(ctx context.Context, id, requester string) (vcs.RemovalReport, error) {
+func (f *fakeVersionControl) InspectRemoval(ctx context.Context, id string) (vcs.RemovalReport, error) {
 	f.remoteCall(ctx, "InspectRemoval", id, nil)
-	f.gotEditingSession = requester
 	return f.removal, f.err
 }
 
-func (f *fakeVersionControl) UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (string, error) {
+func (f *fakeVersionControl) UnlinkScenario(ctx context.Context, id, expectedRevision, token string) (string, error) {
 	f.remoteCall(ctx, "UnlinkScenario", id, nil)
-	f.gotRevision, f.gotRemovalToken, f.gotEditingSession = expectedRevision, token, requester
+	f.gotRevision, f.gotRemovalToken = expectedRevision, token
 	return f.unlinked, f.err
 }
 
@@ -283,8 +281,8 @@ func TestVersionControlRoundTrips(t *testing.T) {
 	}
 	// A confirmed replacement carries the reviewed state.
 	replaced, err := client.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "plant",
-		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"}}))
-	if err != nil || svc.gotImport.Replacement == nil || *svc.gotImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token", EditingSession: "tab-aaaaaaaa"}) {
+		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token"}}))
+	if err != nil || svc.gotImport.Replacement == nil || *svc.gotImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token"}) {
 		t.Fatalf("confirmed ImportScenario = %+v, %v; received %+v", replaced, err, svc.gotImport)
 	}
 	linked, err := client.LinkScenario(ctx, connect.NewRequest(&heraclesv1.LinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r0", RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant"}))
@@ -504,15 +502,15 @@ func TestVersionControlErrorsCarryCodeAndDetail(t *testing.T) {
 }
 
 // TestDeleteForwardsTheRemovalToken checks the management Delete forwards
-// the removal token and the editing session, and maps each removal guard refusal to its
-// code and VersionControlError detail.
+// the removal token, and maps each removal guard refusal to its code and
+// VersionControlError detail.
 func TestDeleteForwardsTheRemovalToken(t *testing.T) {
 	ctx := context.Background()
 	mgmt := &fakeManagement{}
 	client := newMgmtClient(t, mgmt)
-	resp, err := client.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo", ExpectedRevision: "r1", RemovalToken: "tok", EditingSession: "tab-aaaaaaaa"}))
-	if err != nil || mgmt.gotRemovalToken != "tok" || mgmt.gotEditingSession != "tab-aaaaaaaa" {
-		t.Fatalf("Delete forwarded token %q, session %q, answered %v, err %v", mgmt.gotRemovalToken, mgmt.gotEditingSession, resp, err)
+	resp, err := client.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo", ExpectedRevision: "r1", RemovalToken: "tok"}))
+	if err != nil || mgmt.gotRemovalToken != "tok" {
+		t.Fatalf("Delete forwarded token %q, answered %v, err %v", mgmt.gotRemovalToken, resp, err)
 	}
 	for _, c := range []struct {
 		err    error

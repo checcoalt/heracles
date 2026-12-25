@@ -212,7 +212,7 @@ func guestInterfaces(node schema.Node) []schema.Interface {
 // with an address for dnsmasq that no node of the scenario has, and the address
 // of the node's resolver, if any. A linked interface without an address, no
 // addressed interface at all, a subnet with no free address, a gateway on none
-// of the subnets or an unknown resolver is an error, which HostProblems reports.
+// of the subnets or an unknown resolver is an error.
 func vmInterfaces(node schema.Node, nodes []schema.Node, links []schema.Link) (out []vmInterface, dns string, err error) {
 	if node.Resolver != "" {
 		if dns, _, err = scenario.TargetAddress(node.Resolver, nodes); err != nil {

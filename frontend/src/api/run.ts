@@ -83,6 +83,7 @@ const SECTIONS: Readonly<Record<string, string>> = {
   protocols: 'Protocols',
   container: 'Container',
   actor: 'AI actor',
+  dns: 'DNS',
 };
 
 /**

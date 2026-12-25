@@ -12,6 +12,4 @@ export const STORAGE_KEYS = {
   libraryClosedGroups: 'heracles.editor.libraryClosedGroups',
   editorView: 'heracles.editor.view',
   tutorialProgress: 'heracles.tutorials.progress.v1',
-  /** This browser's id in editing sessions, so the backend tells its tabs from other browsers'. */
-  clientId: 'heracles.clientId',
 } as const;

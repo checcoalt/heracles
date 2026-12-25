@@ -57,17 +57,17 @@ func handlerOptions(level slog.Level) *slog.HandlerOptions {
 				return a
 			}
 			if lvl, ok := a.Value.Any().(slog.Level); ok {
-				a.Value = slog.StringValue(levelName(lvl))
+				a.Value = slog.StringValue(LevelName(lvl))
 			}
 			return a
 		},
 	}
 }
 
-// levelName returns the label printed for level: TRACE for LevelTrace, slog's
-// own name otherwise.
-func levelName(level slog.Level) string {
-	if level == LevelTrace {
+// LevelName returns the label printed for level: TRACE below debug, slog's own
+// name otherwise.
+func LevelName(level slog.Level) string {
+	if level < slog.LevelDebug {
 		return "TRACE"
 	}
 	return level.String()

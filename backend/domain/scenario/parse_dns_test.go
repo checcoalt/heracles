@@ -30,7 +30,7 @@ nodes:
 		t.Fatalf("encoded Resolver = %q, want 1.1.1.1", raw[0].Resolver)
 	}
 
-	_, err = Parse([]byte(strings.Replace(y, "1.1.1.1", "dns-1", 1)))
+	_, err = Parse([]byte(strings.Replace(y, "1.1.1.1", "'a,b'", 1)))
 	if err == nil || !strings.Contains(err.Error(), "resolver") {
 		t.Fatalf("Parse with an invalid resolver = %v, want an error naming the resolver", err)
 	}
@@ -117,15 +117,12 @@ func TestParseDNSScenarioRoundTrips(t *testing.T) {
 	}
 }
 
-// TestParseDNSRules checks the block is required exactly for runtime dns,
-// that a dns node may not bind protocols, and that a resolver naming a node
-// that is not a dns server fails the parse.
+// TestParseDNSRules checks the block is required exactly for runtime dns, and
+// that a dns node may not bind protocols.
 func TestParseDNSRules(t *testing.T) {
 	for name, y := range map[string]string{
 		"dns without block": strings.Replace(dnsScenario, "    dns:\n      records:\n        hmi.plant.local: hmi-1\n", "", 1),
 		"block on image":    strings.Replace(dnsScenario, "runtime: dns", "runtime: image", 1),
-		"resolver to image": strings.Replace(dnsScenario, "resolver: dns-1", "resolver: sw", 1),
-		"record to nothing": strings.Replace(dnsScenario, "hmi.plant.local: hmi-1", "hmi.plant.local: ghost", 1),
 		"protocols on dns":  strings.Replace(dnsScenario, "    image: img\n    dns:", "    image: img\n    protocols:\n      - protocol: modbus\n        role: server\n    dns:", 1),
 	} {
 		if _, err := Parse([]byte(y)); err == nil {

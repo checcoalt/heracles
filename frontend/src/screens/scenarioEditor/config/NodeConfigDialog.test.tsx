@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { configFromWire } from '../../../api/nodeConfig';
-import { NodeSchema, NodeTypeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
+import { NodeSchema, NodeTypeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { NodeConfigDialog } from './NodeConfigDialog';
 import { SAMPLE_PROTOCOLS } from './sampleConfig';
@@ -233,7 +233,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const onSaveType = vi.fn();
-    const linux = { runtime: Runtime.IMAGE, env: ['LOG=info'], url: 'http://localhost:3000' };
+    const linux = { runtime: 'image', env: ['LOG=info'], url: 'http://localhost:3000' };
     const descriptor = create(NodeTypeSchema, { id: 'linux', node: linux });
     const wire = create(NodeSchema, { ...linux, type: 'linux', env: ['LOG=debug'], configured: ['env'] });
     const node = { ...plc, name: 'box', type: 'Linux', wire, descriptor };
@@ -291,7 +291,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const wire = create(NodeSchema, {
-      runtime: Runtime.IMAGE,
+      runtime: 'image',
       image: { source: { case: 'ref', value: 'nginx' } },
     });
     render(
@@ -314,7 +314,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const wire = create(NodeSchema, {
-      runtime: Runtime.IMAGE,
+      runtime: 'image',
       image: { source: { case: 'packages', value: { base: 'debian:12', apt: ['nmap'] } } },
     });
     render(
@@ -348,10 +348,10 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
         />,
       );
     const actor = () => screen.queryByRole('checkbox', { name: /AI actor/, hidden: true });
-    const { unmount } = show({ runtime: Runtime.OPENPLC });
+    const { unmount } = show({ runtime: 'openplc' });
     expect(actor()).toBeNull();
     unmount();
-    show({ runtime: Runtime.IMAGE, resolver: '1.1.1.1' });
+    show({ runtime: 'image', resolver: '1.1.1.1' });
     expect(actor()).not.toBeNull();
     await user.click(tab('Interfaces'));
     const resolver = screen.getByRole<HTMLSelectElement>('combobox', { name: /^DNS resolver/, hidden: true });
@@ -465,7 +465,7 @@ describe('NodeConfigDialog', { timeout: 15_000 }, () => {
     const onSave = vi.fn();
     const provider = { model: 'm', baseUrl: 'https://x' };
     const wire = create(NodeSchema, {
-      runtime: Runtime.IMAGE,
+      runtime: 'image',
       actor: true,
       modelProviders: [
         { ...provider, name: 'first' },

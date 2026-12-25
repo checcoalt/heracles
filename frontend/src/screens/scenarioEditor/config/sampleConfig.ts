@@ -1,11 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { ProtocolTypeSchema, type ProtocolType } from '../../../api/generated/heracles/v1/management_pb';
-import {
-  NodeSchema,
-  Runtime,
-  type Node,
-  NodeTypeSchema,
-} from '../../../api/generated/heracles/v1/topology_pb';
+import { NodeSchema, type Node, NodeTypeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import type { LibraryType, NodeRuntime } from '../types';
 
 /** A few protocols of the library, with the kinds of role and setting a descriptor can hold. */
@@ -102,27 +97,26 @@ interface Sample {
 }
 
 /** The runtime of a sample container type, read from its name. */
-function runtimeOf(t: string): Runtime {
-  if (t.includes('openplc')) return Runtime.OPENPLC;
-  if (t.includes('plant')) return Runtime.PLANT;
-  if (t.includes('controller')) return Runtime.CONTROLLER;
-  if (t.includes('proxy')) return Runtime.PROXY;
-  if (t === 'dns' || t.includes('dns server')) return Runtime.DNS;
-  if (/router|switch|firewall|gateway/.test(t)) return Runtime.NETWORK;
-  return Runtime.IMAGE;
+function runtimeOf(t: string): string {
+  if (t.includes('openplc')) return 'openplc';
+  if (t.includes('plant')) return 'plant';
+  if (t.includes('controller')) return 'controller';
+  if (t.includes('proxy')) return 'proxy';
+  if (t === 'dns' || t.includes('dns server')) return 'dns';
+  if (/router|switch|firewall|gateway/.test(t)) return 'network';
+  return 'image';
 }
 
 /** A sample node over a backend node that has only its kind, read from its type's name. */
 export function withWire<T extends Sample>(sample: T): T & { wire: Node } {
   const type = (sample.type ?? sample.name).toLowerCase();
-  const runtime =
-    sample.runtime === 'vm' ? Runtime.VM : sample.runtime === 'hardware' ? Runtime.HARDWARE : runtimeOf(type);
+  const runtime = sample.runtime === 'vm' || sample.runtime === 'hardware' ? sample.runtime : runtimeOf(type);
   const wire = create(NodeSchema, {
     runtime,
     category: sample.category ?? '',
     // The library type fixes what the device is: a switch bridges, a router routes, a firewall
     // also filters what it forwards.
-    ...(runtime === Runtime.NETWORK && {
+    ...(runtime === 'network' && {
       networkDevice: { router: !type.includes('switch'), firewall: type.includes('firewall') },
     }),
   });

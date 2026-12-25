@@ -184,9 +184,6 @@ check_timeout = "15s"
 [host_usage]
 sample_window = "500ms"
 
-[editing]
-unreachable_after = "60s"
-
 [hardware]
 image = "alpine:3.20"
 idle_cmd = ["sleep", "infinity"]

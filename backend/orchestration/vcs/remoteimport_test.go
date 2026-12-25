@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	domaingithub "heracles/backend/domain/github"
-	"heracles/backend/orchestration/editing"
 	"heracles/backend/orchestration/management"
 	"heracles/backend/orchestration/sources"
 )
@@ -26,7 +25,7 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 	if _, err := r.prepare("alpha"); err != nil {
 		t.Fatal(err)
 	}
-	report, err := r.svc.InspectRemoval(context.Background(), "alpha", "")
+	report, err := r.svc.InspectRemoval(context.Background(), "alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,12 +65,12 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 }
 
 func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
-	for _, kind := range []string{"invalid scenario", "stale revision", "stale token", "missing revision", "missing token", "deployed", "editing", "changed during download", "download failure", "authorization ended"} {
+	for _, kind := range []string{"invalid scenario", "stale revision", "stale token", "missing revision", "missing token", "deployed", "changed during download", "download failure", "authorization ended"} {
 		t.Run(kind, func(t *testing.T) {
 			r := newRemoteFixture(t)
 			r.seed()
 			old := r.importPlant("alpha")
-			report, err := r.svc.InspectRemoval(context.Background(), "alpha", "")
+			report, err := r.svc.InspectRemoval(context.Background(), "alpha")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,11 +94,6 @@ func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
 			case "deployed":
 				r.running.running["alpha"] = true
 				want = ErrDeployActive
-			case "editing":
-				if _, err := r.editing.Open(context.Background(), "alpha", editing.OpenRequest{SessionID: "tab-aaaaaaaa", ClientID: "browser-aaaaaaaa", Work: editing.Work{Canvas: editing.CanvasSaved}}); err != nil {
-					t.Fatal(err)
-				}
-				want = ErrEditingInProgress
 			case "changed during download":
 				r.svc.opener = gitOpener{srv: r.srv, onFetch: func() { writeFile(t, r.src("alpha", "files/local.txt"), "arrived during download") }}
 				want = sources.ErrStaleRevision
@@ -129,7 +123,7 @@ func TestConfirmedRemoteImportCanReplaceAnUnlinkedLocalScenario(t *testing.T) {
 	r.seed()
 	writeFile(t, r.src("alpha", "scenario.yaml"), "id: alpha\nnodes: []\n")
 	writeFile(t, r.src("alpha", "files/local.txt"), "local draft\n")
-	report, err := r.svc.InspectRemoval(context.Background(), "alpha", "")
+	report, err := r.svc.InspectRemoval(context.Background(), "alpha")
 	if err != nil {
 		t.Fatal(err)
 	}

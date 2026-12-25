@@ -1,9 +1,9 @@
 package scenario
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 
@@ -18,8 +18,6 @@ type Descriptor struct {
 	raw rawScenario
 	// types are the descriptors of the node types its nodes name.
 	types Types
-	// changedTypes are the types SetTopology added or replaced.
-	changedTypes map[string]bool
 }
 
 // NewDescriptor returns the descriptor of an empty scenario.
@@ -84,6 +82,13 @@ func (d *Descriptor) SetTopology(t schema.Topology) {
 	d.raw.Annotations = toRawAnnotations(t.Annotations, t.Nodes)
 }
 
+// ExtractSecrets takes the descriptor's clear secrets out of it, keys naming
+// those of protocol bindings, and returns them by path, a schema.RedactedSecret
+// left in the place of each.
+func (d *Descriptor) ExtractSecrets(keys schema.SecretConfigKeys) map[string]string {
+	return schema.ExtractSecrets(&d.raw, keys)
+}
+
 // FillSecrets replaces each schema.RedactedSecret of the descriptor whose path
 // has a value in secrets, and returns how many it replaced.
 func (d *Descriptor) FillSecrets(secrets map[string]string) int {
@@ -95,39 +100,21 @@ func (d *Descriptor) Scenario() (*schema.Scenario, error) {
 	return d.raw.validate(d.types)
 }
 
-// setTypes keeps the types t's nodes name. One the scenario holds stays as its
-// author wrote it unless t's differs, so what a client shows is what is
-// saved. A type found in neither is left out, for validation to report.
+// setTypes makes the types those t's nodes name, as t has them or, for one it
+// does not send, as the scenario does. A type found in neither is left out, for
+// validation to report.
 func (d *Descriptor) setTypes(t schema.Topology) {
-	held := d.types
-	d.types = Types{}
+	known := Types{}
+	maps.Copy(known, d.types)
 	for _, nt := range t.Types {
-		if !slices.ContainsFunc(t.Nodes, func(n schema.Node) bool { return n.Type == nt.ID }) {
-			continue
-		}
-		if was, err := validateType(held[nt.ID], nt.ID); err == nil && sameType(was, nt.Node) {
-			continue
-		}
-		d.types[nt.ID] = typeToRaw(nt.Node)
-		if d.changedTypes == nil {
-			d.changedTypes = map[string]bool{}
-		}
-		d.changedTypes[nt.ID] = true
+		known[nt.ID] = typeToRaw(nt.Node)
 	}
+	d.types = Types{}
 	for _, n := range t.Nodes {
-		if rn, ok := held[n.Type]; ok {
-			if _, sent := d.types[n.Type]; !sent {
-				d.types[n.Type] = rn
-			}
+		if rn, ok := known[n.Type]; ok {
+			d.types[n.Type] = rn
 		}
 	}
-}
-
-// sameType reports whether two types write the same file.
-func sameType(a, b schema.Node) bool {
-	left, errLeft := EncodeType(a)
-	right, errRight := EncodeType(b)
-	return errLeft == nil && errRight == nil && bytes.Equal(left, right)
 }
 
 // Types returns the scenario's node type descriptors.
@@ -135,14 +122,10 @@ func (d *Descriptor) Types() Types {
 	return d.types
 }
 
-// TypeFiles renders, by type id, the descriptors SetTopology added or
-// replaced.
+// TypeFiles renders the files of the scenario's node types, by type id.
 func (d *Descriptor) TypeFiles() (map[string][]byte, error) {
 	files := map[string][]byte{}
 	for id, rn := range d.types {
-		if !d.changedTypes[id] {
-			continue
-		}
 		data, err := yaml.Marshal(rn)
 		if err != nil {
 			return nil, fmt.Errorf("encode node type %q: %w", id, err)
@@ -181,8 +164,8 @@ func validNodeID(id string) bool {
 	return len(id) <= maxNodeIDLen && nodeIDPattern.MatchString(id)
 }
 
-// nodeID returns n's id, or its name when it has none: the id a node
-// written before ids existed reads with.
+// nodeID returns n's id, or its name when it has none: who writes a
+// scenario.yaml by hand need not make ids up.
 func nodeID(n schema.Node) string {
 	if n.ID == "" {
 		return n.Name
@@ -197,9 +180,6 @@ var typeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 // with the decode a read applies, so an accepted body always loads. A refusal
 // is ErrInvalidContent.
 func ValidateTypeBody(id string, body []byte) error {
-	if !ValidTypeID(id) {
-		return fmt.Errorf("%w: invalid node type id %q", ErrInvalidContent, id)
-	}
 	if _, err := DecodeType(body, id, ""); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidContent, err)
 	}
@@ -228,6 +208,9 @@ func DecodeType(data []byte, id, category string) (schema.Node, error) {
 // validateType turns the decoded file of type id into its node, as DecodeType
 // says.
 func validateType(rn rawNode, id string) (schema.Node, error) {
+	if !ValidTypeID(id) {
+		return schema.Node{}, fmt.Errorf("invalid node type id %q", id)
+	}
 	if rn.Name != "" || rn.ID != "" {
 		return schema.Node{}, fmt.Errorf("node type %q: a type must not set name or id; the referencing node supplies them", id)
 	}

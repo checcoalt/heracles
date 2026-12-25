@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/sources` serializes every access to a scenario's source tree, issues the source revisions that guard it, and streams each scenario's revisions to its watchers. It belongs to the orchestration layer. Its callers are the other orchestration services: the orchestrator (scenario listing, build, deploy), `orchestration/management` (authoring, files, node types), `orchestration/vcs` (version control) and `orchestration/editing`. The composition root builds one `Coordinator` per process through `orchestration.NewSourceCoordinator` and hands it to all of them. Below it, the coordinator calls [`domain/scenario/storage`](../domain/scenario/storage.md) to fingerprint, snapshot and recover the tree, passing it a `vcs.StoreOpener` from [`domain/vcs`](../domain/vcs.md) for the branch moves a recovery replays. It owns no file layout: storage does.
+`backend/orchestration/sources` serializes every access to a scenario's source tree, issues the source revisions that guard it, and streams each scenario's revisions to its watchers. It belongs to the orchestration layer. Its callers are the other orchestration services: the orchestrator (scenario listing, build, deploy), `orchestration/management` (authoring, files, node types) and `orchestration/vcs` (version control). The composition root builds one `Coordinator` per process through `orchestration.NewSourceCoordinator` and hands it to all of them. Below it, the coordinator calls [`domain/scenario/storage`](../domain/scenario/storage.md) to fingerprint, snapshot and recover the tree, passing it a `vcs.StoreOpener` from [`domain/vcs`](../domain/vcs.md) for the branch moves a recovery replays. It owns no file layout: storage does.
 
 ## Data model
 
@@ -20,19 +20,15 @@ classDiagram
         +Remove(ctx, id, expected, fn)
         +Snapshot(ctx, id, fn) revision
         +SnapshotAt(ctx, id, expected, fn) revision
-        +Watch(ctx, id) Watcher, Change
+        +Watch(ctx, id) Watcher
         +Repo() Repository
     }
     class Watcher {
-        -pending Change
+        -pending string
         -removed bool
         -sent string
-        +Next(ctx) Change
+        +Next(ctx) revision
         +Close()
-    }
-    class Change {
-        +Revision string
-        +Parts Part
     }
     class state {
         -lock channel
@@ -56,17 +52,15 @@ classDiagram
     Coordinator o-- "0..*" state : by scenario id
     Coordinator ..> SourceState : observes
     Coordinator ..> Scope : Mutate checks
-    Coordinator o-- "0..16" Watcher : by scenario id
-    Watcher ..> Change : Next returns
+    Coordinator o-- "0..*" Watcher : by scenario id
 ```
 
 | Type | Role |
 | :--- | :--- |
 | `Coordinator` | One per process. Holds a lock per scenario and the random epoch mixed into every revision. |
 | `state` | One scenario's record: its lock, the operation holding it, whether its local area was recovered in this process, whether a transaction replay is pending, and a cache of the instance identity. A record is dropped once no operation holds or waits for it, unless the scenario was observed (and not removed since) or has a pending replay, so only scenarios that exist keep one. |
-| `Scope` | What a mutation may change: `Paths(...)` (the paths with their ancestors and descendants), `Descriptor()` (`scenario.yaml`), `All()` (anything). |
-| `Watcher` | One client following one scenario's revisions. It holds the change published since its last `Next`, merged, so a slow reader never blocks a writer and never falls behind: it skips to the latest revision. |
-| `Change` | A revision and the `Part` set changed since the previous `Change`: `PartDescriptor` (`scenario.yaml`, topology or metadata), `PartFiles` (`files/`), `PartOther` (anything else, or the instance identity). The first `Change` carries no parts. |
+| `Scope` | What a mutation may change: `Paths(...)` (the paths with their ancestors and descendants), `Descriptor()` (`scenario.yaml` and `nodes/`), `All()` (anything). |
+| `Watcher` | One client following one scenario's revisions. It holds the revision observed last, so a slow reader never blocks a writer and never falls behind: it skips to the latest. |
 | `storage.SourceState` | Defined by storage: the instance identity and the `lstat` fingerprint of every `src/` entry. `Revision(epoch)` digests it into the opaque revision string; `Changes` names what differs between two observations. |
 
 A revision is valid only for the process that issued it: a restart draws a new epoch, so every revision a client holds becomes stale.
@@ -99,7 +93,7 @@ sequenceDiagram
     C->>C: release the lock
 ```
 
-Every operation follows this shape. `Read` and `ReadAt` observe before and after `fn`, fail with `ErrSourceUnstable` on any difference, and return the revision `fn` read at; an error of `fn` is returned as it is, without the second observation. `ReadState` is `Read` whose `fn` also receives the observed `storage.SourceState`, so a caller that needs more than the revision (the scenario listing dates the sources with `SourceState.ModTime`) pays no second scan. `Mutate` compares the two observations through its `Scope`: its own write is expected, anything else comes from a writer outside Heracles, so the write stays applied and the caller is told to reload. `Create` takes the lock without a revision check, because `fn` must itself refuse an existing id. `Remove` checks the revision and drops the cached identity once `fn` has deleted the scenario. No filesystem watcher is involved: each access re-reads the tree's metadata, and no authored file is opened.
+Every operation follows this shape. `Read` and `ReadAt` observe before and after `fn`, fail with `ErrSourceUnstable` on any difference, and return the revision `fn` read at; an error of `fn` is returned as it is, without the second observation. `ReadState` is `Read` whose `fn` also receives the observed `storage.SourceState`, so a caller that needs more than the revision (the scenario listing dates the sources with `SourceState.ModTime`) pays no second scan. `Mutate` compares the two observations through its `Scope`: its own write is expected, anything else comes from a writer outside Heracles, so the write stays applied and the caller is told to reload. It is told the same when the sources cannot be read after its write. `Create` takes the lock without a revision check, because `fn` must itself refuse an existing id. `Remove` checks the revision and drops the cached identity once `fn` has deleted the scenario. No filesystem watcher is involved: each access re-reads the tree's metadata, and no authored file is opened.
 
 ### Snapshot for a deploy or an export
 
@@ -131,16 +125,17 @@ sequenceDiagram
     participant C as Coordinator
     participant M as Writer
     W->>C: Watch(ctx, id)
-    C->>C: lock, observe, register the watcher
-    C-->>W: first Change (current revision)
-    M->>C: Mutate(ctx, id, expected, scope, fn)
-    C->>C: observe after fn, Changes(before, after)
-    C->>C: merge into each watcher's pending Change, wake it
+    C->>C: register the watcher, lock, observe
     W->>C: Next(ctx)
-    C-->>W: Change (latest revision, parts since the last one)
+    C-->>W: the current revision
+    M->>C: Mutate(ctx, id, expected, scope, fn)
+    C->>C: observe before and after fn
+    C->>C: give the revision to each watcher, wake it
+    W->>C: Next(ctx)
+    C-->>W: the latest revision
 ```
 
-`Watch` registers the watcher inside a coordinated read, so the revision it returns first and every later write are ordered by the scenario's lock: no write is missed and none is reported before the first revision. `Mutate` publishes whenever the two observations differ, including a write refused with `ErrExternalChange` (it stayed applied) and, when the scenario has a watcher, a failed `fn` that changed something before failing. The areas come from the paths `SourceState.Changes` names, so they cost nothing more. `Next` never returns the revision it returned last. `Remove` ends the scenario's watchers: their `Next` fails with `ErrScenarioRemoved`, which wraps `fs.ErrNotExist`. A watcher ends with its context; the caller runs `Close`, idempotent, to free its slot. A scenario holds at most 16 watchers and the process 256 (`maxScenarioWatchers`, `maxWatchers`, constants); past either, `Watch` fails with `ErrTooManyWatchers`. Reads that replay a journaled transaction, and changes made outside Heracles, publish nothing: the next coordinated access reports them through its revision.
+Every observation of a scenario's sources, by any operation, publishes its revision to the scenario's watchers, under the lock and so in order. `Watch` registers the watcher and reads the sources once, which gives it the current revision. `Mutate` observes after `fn` whatever its outcome, so a write refused with `ErrExternalChange` and what a failed `fn` left are published too, and a change made outside Heracles is as soon as an operation finds it. `Next` never returns the revision it returned last. `Remove` ends the scenario's watchers: their `Next` fails with `ErrScenarioRemoved`, which wraps `fs.ErrNotExist`. A watcher ends with its context; the caller runs `Close`, idempotent, to forget it.
 
 ## Boundaries
 
@@ -153,10 +148,10 @@ sequenceDiagram
 - At most one lock per scenario id at any time: a record is dropped only when nothing holds or waits for it. A scenario that was observed keeps its record, and with it its first-access recovery, until it is removed. The revision check and the write it guards share one critical section, so two writers holding the same revision cannot both succeed.
 - A revision covers the epoch, the instance identity and the metadata of every `src/` entry. A removed and re-created scenario gets a new instance identity, so an old revision never becomes valid again.
 - A scenario whose descriptor does not decode still has a revision, so it can be fixed or removed.
-- `ErrRevisionRequired`: a revision-pinned call (`ReadAt`, `Mutate`, `Remove`, `SnapshotAt`) without a revision. `ErrStaleRevision`: the revision is not current, and nothing ran. `ErrSourceUnstable`: the tree changed while a read or a snapshot observed it. `ErrExternalChange`: the write was applied, but something outside its scope changed too.
-- `ErrTooManyWatchers`: a `Watch` past a bound. `ErrScenarioRemoved`: the watched scenario was deleted.
+- `ErrRevisionRequired`: a revision-pinned call (`ReadAt`, `Mutate`, `Remove`, `SnapshotAt`) without a revision. `ErrStaleRevision`: the revision is not current, and nothing ran. `ErrSourceUnstable`: the tree changed while a read or a snapshot observed it. `ErrExternalChange`: the write was applied, but something outside its scope changed too, or the sources cannot be read after it.
+- `ErrScenarioRemoved`: the watched scenario was deleted.
 - An error from `fn` or from storage, and a cancelled context, are returned as they are. The lock is released on every path, a panic in `fn` included.
 
 ## Tests
 
-Tier 1 and 2 tests in `backend/orchestration/sources/`, run under `-race`. `scope_test.go` checks each scope's rule over hand-built source states. `coordinator_test.go` runs the coordinator over a real `storage.Repository` in temporary directories: revisions, stale and missing revisions, outside changes, snapshots, recovery, cancellation and slow-wait warnings. `watch_test.go` checks the first change, one change per write with its area, coalescing, a failed or out-of-scope write still reported, removal, the bounds, cancellation, a burst of writes a silent watcher never blocks, and the path-to-area mapping. The callers' tests exercise the coordinator from each service.
+Tier 1 and 2 tests in `backend/orchestration/sources/`, run under `-race`. `scope_test.go` checks each scope's rule over hand-built source states. `coordinator_test.go` runs the coordinator over a real `storage.Repository` in temporary directories: revisions, stale and missing revisions, outside changes, snapshots, recovery, cancellation and slow-wait warnings. `watch_test.go` checks the first revision, one per write, coalescing, a failed or out-of-scope write and an outside change still reported, removal, cancellation, and a burst of writes a silent watcher never blocks. The callers' tests exercise the coordinator from each service.

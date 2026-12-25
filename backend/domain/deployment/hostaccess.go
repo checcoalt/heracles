@@ -44,9 +44,11 @@ func HostProblems(id string, sc *schema.Scenario, cfg ManagerConfig) []scenario.
 			devices[device] = n.Name
 		}
 		if n.VM != nil {
+			// scenario.DeployProblems reports an unknown resolver
+			n.Resolver = ""
 			if _, _, err := vmInterfaces(n, sc.Nodes, sc.Links); err != nil {
 				out = append(out, nodeProblem(scenario.CodeVMNetworkUnusable, n, "", scenario.SectionInterfaces, err.Error(),
-					"Correct the addresses of the node's wired interfaces, its gateway or its resolver."))
+					"Correct the addresses of the node's wired interfaces or its gateway."))
 			}
 		}
 	}

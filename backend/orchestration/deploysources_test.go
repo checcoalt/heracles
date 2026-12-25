@@ -67,7 +67,7 @@ func (noDisk) KVMUsable() bool { return false }
 // noGuard is a RemovalGuard for scenarios without Git storage.
 type noGuard struct{}
 
-func (noGuard) GuardRemoval(context.Context, string, string, string) error {
+func (noGuard) GuardRemoval(context.Context, string, string) error {
 	return nil
 }
 
@@ -169,7 +169,7 @@ func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, management.ErrScenarioRunning) {
+	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); !errors.Is(err, management.ErrScenarioRunning) {
 		t.Fatalf("Delete while starting = %v, want management.ErrScenarioRunning", err)
 	}
 	if _, err := lib.UpdateMetadata(ctx, "demo", revision(t, lib), "edited while starting", ""); err != nil {
@@ -177,19 +177,19 @@ func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 	}
 	close(dep.release)
 	waitOrchPhase(t, o, "running")
-	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, management.ErrScenarioRunning) {
+	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); !errors.Is(err, management.ErrScenarioRunning) {
 		t.Fatalf("Delete while running = %v, want management.ErrScenarioRunning", err)
 	}
 	if err := o.Pause(ctx, "demo"); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); !errors.Is(err, management.ErrScenarioRunning) {
+	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); !errors.Is(err, management.ErrScenarioRunning) {
 		t.Fatalf("Delete while paused = %v, want management.ErrScenarioRunning", err)
 	}
 	if err := destroy(ctx, o); err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), "", ""); err != nil {
+	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); err != nil {
 		t.Fatalf("Delete after Destroy: %v", err)
 	}
 }
@@ -214,7 +214,7 @@ func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			deleteErr = lib.Delete(ctx, "demo", rev, "", "")
+			deleteErr = lib.Delete(ctx, "demo", rev, "")
 		}()
 		wg.Wait()
 
@@ -284,7 +284,7 @@ func TestListCarriesRevisions(t *testing.T) {
 	if summaries[0].Revision == "" || summaries[0].Revision != revision(t, lib) {
 		t.Fatalf("summary revision = %q, want the current one", summaries[0].Revision)
 	}
-	if err := lib.Delete(context.Background(), "demo", summaries[0].Revision, "", ""); err != nil {
+	if err := lib.Delete(context.Background(), "demo", summaries[0].Revision, ""); err != nil {
 		t.Fatalf("Delete with the listed revision: %v", err)
 	}
 }

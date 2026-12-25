@@ -41,7 +41,7 @@ func TestControlCheckScenarioReportsWhatBlocksADeploy(t *testing.T) {
 
 	// A CAN bus with one member is saved, but cannot deploy
 	putTopology(t, srv, id, &heraclesv1.Topology{Nodes: nodes, Buses: []*heraclesv1.Bus{
-		{Name: "canbus-01", Kind: heraclesv1.BusKind_BUS_KIND_CAN, Members: []string{"a"}},
+		{Name: "canbus-01", Kind: "can", Members: []string{"a"}},
 	}})
 	revision := currentRevision(t, srv, id)
 	problems := checkScenario(t, srv, id)

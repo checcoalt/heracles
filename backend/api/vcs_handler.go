@@ -88,7 +88,7 @@ func importReplacement(confirmed *heraclesv1.ImportReplacement) *vcs.ImportRepla
 	if confirmed == nil {
 		return nil
 	}
-	return &vcs.ImportReplacement{ExpectedRevision: confirmed.GetExpectedRevision(), RemovalToken: confirmed.GetRemovalToken(), EditingSession: confirmed.GetEditingSession()}
+	return &vcs.ImportReplacement{ExpectedRevision: confirmed.GetExpectedRevision(), RemovalToken: confirmed.GetRemovalToken()}
 }
 
 // LinkScenario links an existing scenario to a local repository.
@@ -309,7 +309,6 @@ var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 	{vcs.ErrPullRequestInvalid, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID},
 	{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
 	{vcs.ErrRemovalStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE},
-	{vcs.ErrEditingInProgress, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_EDITING_IN_PROGRESS},
 }
 
 // versionControlError returns the Connect error for a version-control

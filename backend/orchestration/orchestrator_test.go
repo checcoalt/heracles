@@ -649,7 +649,7 @@ signals:
 nodes:
   - name: plc1
     runtime: controller
-    controller: {script: c.py, inputs: [s], outputs: [s], step: 10ms}
+    controller: {script: c.py, step: 10ms}
 `)
 	if err := os.WriteFile(filepath.Join(root, "demo", "src", "c.py"), []byte("INPUTS = ('s',)\nOUTPUTS = ('s',)\n"), 0o600); err != nil {
 		t.Fatalf("write controller script: %v", err)
@@ -873,7 +873,7 @@ signals:
 nodes:
   - name: plc1
     runtime: controller
-    controller: {script: c.py, inputs: [s], outputs: [s], step: 10ms}
+    controller: {script: c.py, step: 10ms}
 `)
 	if err := os.WriteFile(filepath.Join(scenarios, "demo", "src", "c.py"), []byte("INPUTS = ('s',)\nOUTPUTS = ('s',)\n"), 0o600); err != nil {
 		t.Fatalf("write controller script: %v", err)
@@ -1233,7 +1233,6 @@ func fullTestConfig(root string) *config.AppConfig {
 		HostUsage: config.HostUsage{SampleWindow: time.Second},
 		Observer:  config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: time.Second, MediaQueueRecords: 1024},
 
-		Editing:  config.Editing{UnreachableAfter: time.Minute},
 		Signal:   config.Signal{MaxConnections: 64, ExchangeTimeout: 5 * time.Second, StartMargin: time.Second, StartTimeout: time.Minute},
 		CAN:      config.CAN{DefaultBitrate: 500_000, TxQueueFrames: 64, Restart: 100 * time.Millisecond},
 		Ethernet: config.Ethernet{NetemLimit: 1000},
@@ -1831,7 +1830,7 @@ signals:
 nodes:
   - name: plc
     runtime: plant
-    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}
+    plant: {script: p.py, step: 10ms}
     image: {packages: {pip: [numpy]}}
 `)
 	dep := &recordingDeployer{}
@@ -1869,7 +1868,7 @@ signals:
 nodes:
   - name: plc
     runtime: plant
-    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}
+    plant: {script: p.py, step: 10ms}
     image: {packages: {pip: [numpy]}}
 `)
 	dep := &recordingDeployer{buildErr: errors.New("build boom")}

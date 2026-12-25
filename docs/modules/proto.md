@@ -44,7 +44,7 @@ classDiagram
     class Node {
         string id
         string name
-        Runtime runtime
+        string runtime
         Interface[] interfaces
         ProtocolBinding[] protocols
         ModelProvider[] model_providers
@@ -69,7 +69,6 @@ classDiagram
 | `topology.proto` | none | The scenario model: `Scenario` (what `GetScenario` and `GetTemplate` return), `Topology`, `Node`, `Link`, `Interface`, `Radio`, `Signal`, `Bus`, the canvas layout and annotations. It mirrors [schema](backend/schema.md) field by field. |
 | `vcs.proto` | `VersionControlService` | A scenario's private Git storage: import, link, status, branches, commits, and with a GitHub remote fetch, pull, push and pull requests. Error detail `VersionControlError`. |
 | `github.proto` | `GitHubService` | The browser session's GitHub authorization through a GitHub App's device flow. Error detail `GitHubError`. |
-| `editing.proto` | `EditingService` | Editing sessions that keep a scenario with unsaved work from being deleted or unlinked elsewhere. Error detail `EditingError`. |
 | `tutorial.proto` | `TutorialService` | The tutorial catalog, the images its chapters cite and its scenario templates. |
 | `diagnostics.proto` | `DiagnosticsService` | The host readiness checks. A `CheckResult`'s `status` (`CheckStatus`) and `scope` say what the outcome blocks. |
 | `hostusage.proto` | `HostUsageService` | Host-wide CPU and memory usage, and the size, free space and threshold of the disk that holds the scenarios. |
@@ -112,13 +111,15 @@ sequenceDiagram
     end
 ```
 
-The browser uses the Connect protocol over HTTP (`@connectrpc/connect-web`); the Python SDK uses gRPC over a plain HTTP/2 channel; the Go clients use the generated Connect clients. All reach the same handlers. A refusal that a client must tell apart carries a typed error detail named by an enum (`SourceConflictReason`, `VersionControlReason`, `GitHubErrorReason`, `EditingReason`, `Dependency`), so no client parses an error message. Every mutation of a scenario's sources carries the revision the client last saw; the rules are in the header of `management.proto`.
+The browser uses the Connect protocol over HTTP (`@connectrpc/connect-web`); the Python SDK uses gRPC over a plain HTTP/2 channel; the Go clients use the generated Connect clients. All reach the same handlers. A refusal that a client must tell apart carries a typed error detail named by an enum (`SourceConflictReason`, `VersionControlReason`, `GitHubErrorReason`, `Dependency`), so no client parses an error message. Every mutation of a scenario's sources carries the revision the client last saw; the rules are in the header of `management.proto`.
 
 ### Node ids and a scenario's saves
 
-A `Node` in a topology carries every value it runs with; `configured` names the fields it sets itself, and the others are the defaults of its `type`, whose descriptor is in `Topology.types`. A client that changes a field adds it to `configured`, or the save ignores the change. A node has an `id` (field 38) besides its `name`, so a client merging concurrent edits of a topology matches a renamed node by id. A client generates it when it creates a node (1 to 128 characters among letters, digits, `_`, `.` and `-`, not starting with `.`); a node saved without one reads with its name as id, and the next `PutTopology` writes it, so it survives a later rename. Ids are unique per topology, a repeated one is INVALID_ARGUMENT naming it; every reference (links, buses, layout, annotations, signal bindings) still names the node. A node type's body has none.
+A `Node` in a topology carries every value it runs with; `configured` names the fields it sets itself, and the others are the defaults of its `type`, whose descriptor is in `Topology.types`. A client that changes a field adds it to `configured`: a save refuses, with INVALID_ARGUMENT, another value than the type's in any other field, and reads an unset one as the type's. A node has an `id` (field 38) besides its `name`, so a client merging concurrent edits of a topology matches a renamed node by id. A client generates it when it creates a node (1 to 128 characters among letters, digits, `_`, `.` and `-`, not starting with `.`); a node without one, as in a `scenario.yaml` written by hand, takes its name as id, and a `PutTopology` writes it, so it survives a later rename. Ids are unique per topology, a repeated one is INVALID_ARGUMENT naming it; every reference (links, buses, layout, annotations, signal bindings) still names the node. A node type's body has none.
 
-`WatchScenario` streams `ScenarioChangedEvent`s: first the current `revision` with no `parts`, then one per change made through the backend, with the `ScenarioSourcePart`s it touched (`DESCRIPTOR` for the topology or the metadata, `FILES`, `OTHER`), so a client reads only what it shows. A slow client gets one merged event with the latest revision, never a closed stream. A scenario takes 16 watchers and the backend 256 (RESOURCE_EXHAUSTED past either); an unknown or deleted scenario ends the stream with NOT_FOUND.
+`PutTopology` refuses only what could not be written and read back: an invalid or repeated name, an unknown type, value or reference, a field out of its shape. Conflicts between nodes, such as one MAC on two of them, are saved, and `CheckScenario` lists them with everything else that blocks a deploy.
+
+`WatchScenario` streams `ScenarioChangedEvent`s: the current `revision`, then the one after each change made through the backend. A client that finds a revision it did not make reads again what it shows. A slow client gets one event with the latest revision, never a closed stream; an unknown or deleted scenario ends the stream with NOT_FOUND. A browser opens six HTTP/1.1 connections per host for all its tabs, so the web client holds this stream and the logs it follows only while its page is visible.
 
 ### Lifecycle events
 
@@ -126,7 +127,7 @@ A `Node` in a topology carries every value it runs with; `configured` names the 
 
 ### Problems before deploy
 
-`CheckScenario` answers with every problem that keeps a scenario from deploying, in one list, the one `Deploy` refuses it with: an empty list means it may deploy. The backend compiles an OpenPLC Editor project it does not remember before it answers. Each `ScenarioProblem` has a stable snake_case `code` (one per rule, listed in [domain/scenario](backend/domain/scenario.md)), a `target` (`ProblemTarget`: a `ProblemTargetKind`, a `name` and an optional `field`), the configuration `section` it is fixed in (`general`, `interfaces`, `signals`, `plant`, `protocols`, `secrets`, `bus`, `container` or `actor`) and two sentences written by the backend, `message` and `remedy`. A client leads to the fix from the target alone: the configuration of the node (`PROBLEM_TARGET_KIND_NODE`) or of the bus (`PROBLEM_TARGET_KIND_BUS`) at `section` and `field`. Codes serve tests and future special cases; no client copies a rule. A vm node's image files are part of the check: `vm_image_missing`, `vm_image_unreadable`, `vm_disk_unusable`, `vm_kernel_unusable` and `vm_usb_image_unusable` target the node in the `general` section, with `vm.disk`, `vm.usb_image` or `vm.initrd` as the field (an initrd is any file, so only the first two codes apply to it).
+`CheckScenario` answers with every problem that keeps a scenario from deploying, in one list, the one `Deploy` refuses it with: an empty list means it may deploy. The backend compiles an OpenPLC Editor project it does not remember before it answers. Each `ScenarioProblem` has a stable snake_case `code` (one per rule, listed in [domain/scenario](backend/domain/scenario.md)), a `target` (`ProblemTarget`: a `ProblemTargetKind`, a `name` and an optional `field`), the configuration `section` it is fixed in (`general`, `interfaces`, `signals`, `plant`, `protocols`, `secrets`, `bus`, `container`, `actor` or `dns`) and two sentences written by the backend, `message` and `remedy`. A client leads to the fix from the target alone: the configuration of the node (`PROBLEM_TARGET_KIND_NODE`) or of the bus (`PROBLEM_TARGET_KIND_BUS`) at `section` and `field`. Codes serve tests and future special cases; no client copies a rule. A vm node's image files are part of the check: `vm_image_missing`, `vm_image_unreadable`, `vm_disk_unusable`, `vm_kernel_unusable` and `vm_usb_image_unusable` target the node in the `general` section, with `vm.disk`, `vm.usb_image` or `vm.initrd` as the field (an initrd is any file, so only the first two codes apply to it).
 
 ### VM images before and after an upload
 
@@ -145,7 +146,7 @@ Every `ControlService` RPC that goes through the Docker daemon (the Docker RPCs,
 ## Versioning and compatibility
 
 - **One package, `heracles.v1`.** Every element of the contract is in use: a call, a field or an enum value nothing serves is removed, with nothing left in its place.
-- **Enums** start with an `_UNSPECIFIED` value at 0, so an unset field is never mistaken for a real value.
+- **Closed sets.** A value a scenario holds (runtime, firmware, radio role, capability) is the string `scenario.yaml` writes: its field lists the values and scenario validation refuses any other. What the backend alone answers (reasons, outcomes, event levels) is an enum, which starts with an `_UNSPECIFIED` value at 0, so an unset field is never mistaken for a real value.
 - **Lint.** `proto/buf.yaml` applies buf's `STANDARD` rules, except `RPC_RESPONSE_STANDARD_NAME` and `RPC_REQUEST_RESPONSE_UNIQUE`: the four lifecycle streams share `Event`.
 - **Breaking changes.** `buf breaking` runs with the `FILE` rules against the latest release, the last `v*` tag, so a change that would break a released client (a renumbered or retyped field, a removed or renamed element) fails.
 - **Drift.** The committed bindings must equal what the current `.proto` files generate, for each of the three languages.
@@ -186,7 +187,7 @@ flowchart TB
 
 - Every enum has a zero `_UNSPECIFIED` value.
 - The committed Go, TypeScript and Python bindings match the `.proto` files.
-- Errors travel as Connect or gRPC status codes. A refusal a client acts on carries a typed detail: `SourceConflict`, `VersionControlError`, `GitHubError`, `EditingError` or `DependencyUnavailable`.
+- Errors travel as Connect or gRPC status codes. A refusal a client acts on carries a typed detail: `SourceConflict`, `VersionControlError`, `GitHubError` or `DependencyUnavailable`.
 
 ## Tests
 

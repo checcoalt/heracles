@@ -31,7 +31,7 @@ export interface ScenarioFiles {
   panel: ScenarioFilesProps;
   /** Every file's path, for the pickers of node configurations. */
   paths: readonly string[];
-  /** The open editor's unsaved work by path, for UpdateEditingSession. */
+  /** The open editor's unsaved work by path, which leaving the page would lose. */
   buffers: Readonly<Record<string, BufferState>>;
 }
 

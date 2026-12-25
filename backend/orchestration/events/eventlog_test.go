@@ -201,21 +201,3 @@ func TestKindFromLevel(t *testing.T) {
 		})
 	}
 }
-
-// TestLevelName checks the published level names, TRACE below debug
-// included.
-func TestLevelName(t *testing.T) {
-	cases := map[slog.Level]string{
-		slog.Level(-8):  "TRACE",
-		slog.Level(-5):  "TRACE",
-		slog.LevelDebug: "DEBUG",
-		slog.LevelInfo:  "INFO",
-		slog.LevelWarn:  "WARN",
-		slog.LevelError: "ERROR",
-	}
-	for level, want := range cases {
-		if got := levelName(level); got != want {
-			t.Errorf("levelName(%d) = %q, want %q", level, got, want)
-		}
-	}
-}

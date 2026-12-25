@@ -96,10 +96,8 @@ func TestParseRealRadio(t *testing.T) {
 }
 
 // TestParseRealRadioRejections checks the rules a real radio adds: it must be
-// protected, serve as an access point, name a clean port, and reach its
-// clients over the air rather than through a scenario link.
+// protected, serve as an access point and name a clean port.
 func TestParseRealRadioRejections(t *testing.T) {
-	const psk = ", security: {mode: wpa2-psk, passphrase: labpass1}"
 	cases := []struct {
 		name, yaml, want string
 	}{
@@ -125,14 +123,6 @@ nodes:
     - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, port: "lab radio", ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
 `,
 			want: "without whitespace",
-		},
-		{
-			name: "wireless link",
-			yaml: realRadioScenario(psk, `    - {name: sta, image: img, interfaces: [{name: wlan0, address: 10.30.2.9/24, radio: {role: station, ssid: plant-wifi, frequency_mhz: 2437, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
-links:
-    - endpoints: [{node: maint-router, iface: wlan0}, {node: sta, iface: wlan0}]
-`),
-			want: "is a real radio",
 		},
 	}
 	for _, tc := range cases {

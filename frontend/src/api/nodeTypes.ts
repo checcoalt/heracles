@@ -1,4 +1,3 @@
-import { keyOf } from './enums';
 import { clone, create } from '@bufbuild/protobuf';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import { trimImage, trimVm } from '../features/nodeTypes/nodeTypeForm';
@@ -8,36 +7,15 @@ import { managementClient } from './client';
 import { call } from './errors';
 import type { NodeType } from './generated/heracles/v1/topology_pb';
 import {
-  Capability,
   ContainerSecuritySchema,
-  EgressMode,
   EgressSchema,
-  Firmware,
   ImageSourceSchema,
   NodeSchema,
   NodeUISchema,
   ResourcesSchema,
-  Runtime,
-  VmAccel,
-  VmArch,
-  VmBoot,
-  VmDiskBus,
-  VmDisplay,
   VmSourceSchema,
   type Node,
 } from './generated/heracles/v1/topology_pb';
-
-const EGRESS = {
-  none: EgressMode.NONE,
-  internet: EgressMode.INTERNET,
-  allowlist: EgressMode.ALLOWLIST,
-} as const;
-const BOOT = { disk: VmBoot.DISK, kernel: VmBoot.KERNEL } as const;
-const DISK_BUS = { virtio: VmDiskBus.VIRTIO, sata: VmDiskBus.SATA } as const;
-const DISPLAY = { serial: VmDisplay.SERIAL, graphical: VmDisplay.GRAPHICAL } as const;
-const ACCEL = { kvm: VmAccel.KVM, emulated: VmAccel.EMULATED } as const;
-const ARCH = { x86_64: VmArch.X86_64, i386: VmArch.I386 } as const;
-const FIRMWARE = { uefi: Firmware.UEFI, bios: Firmware.BIOS } as const;
 
 /** The container part of a wire node. */
 export function imageFromWire(n: Node): ImageSpec {
@@ -54,13 +32,13 @@ export function imageFromWire(n: Node): ImageSpec {
     ports: n.publishedPorts,
     mounts: n.binds,
     actor: n.actor,
-    egress: keyOf(EGRESS, n.egress?.mode ?? 0, 'none'),
+    egress: (n.egress?.mode ?? 'none') as ImageSpec['egress'],
     allow: n.egress?.allow ?? [],
     cpu: n.resources?.cpu ? String(n.resources.cpu) : '',
     memoryMib: n.resources && n.resources.memoryMib > 0 ? n.resources.memoryMib : null,
     cpuset: n.resources?.cpuset ?? '',
     readonlyRootfs: sec?.readonlyRootfs ?? false,
-    capAdd: (sec?.capAdd ?? []).map((c) => Capability[c]),
+    capAdd: sec?.capAdd ?? [],
     user: sec?.user ?? '',
     pidsLimit: sec?.pidsLimit ? Number(sec.pidsLimit) : null,
     cmd: n.cmd,
@@ -74,26 +52,26 @@ export function vmFromWire(n: Node): VmSpec {
   if (!v) return EMPTY_VM;
   return {
     disk: v.disk,
-    firmware: keyOf(FIRMWARE, v.firmware, EMPTY_VM.firmware),
+    firmware: (v.firmware || EMPTY_VM.firmware) as VmSpec['firmware'],
     nic: v.nic || EMPTY_VM.nic,
     usbImage: v.usbImage,
     cpu: v.cpu || EMPTY_VM.cpu,
     memoryMib: v.memoryMib || EMPTY_VM.memoryMib,
     readyPort: v.readyPort,
-    boot: keyOf(BOOT, v.boot, EMPTY_VM.boot),
+    boot: (v.boot || EMPTY_VM.boot) as VmSpec['boot'],
     kernelArgs: v.kernelArgs,
-    diskBus: keyOf(DISK_BUS, v.diskBus, EMPTY_VM.diskBus),
-    display: keyOf(DISPLAY, v.display, EMPTY_VM.display),
-    accel: keyOf(ACCEL, v.accel, EMPTY_VM.accel),
+    diskBus: (v.diskBus || EMPTY_VM.diskBus) as VmSpec['diskBus'],
+    display: (v.display || EMPTY_VM.display) as VmSpec['display'],
+    accel: (v.accel || EMPTY_VM.accel) as VmSpec['accel'],
     cpuModel: v.cpuModel,
-    arch: keyOf(ARCH, v.arch, EMPTY_VM.arch),
+    arch: (v.arch || EMPTY_VM.arch) as VmSpec['arch'],
   };
 }
 
 /** A library type as the My nodes pages show and edit it. */
 export function typeFromWire(t: NodeType): CustomNodeType {
   const n = t.node ?? create(NodeSchema);
-  const vm = n.runtime === Runtime.VM;
+  const vm = n.runtime === 'vm';
   return {
     id: t.id,
     // An empty label reads as the id, as an unset one does.
@@ -135,7 +113,7 @@ export function writeImage(n: Node, part: ImageSpec): void {
   // An actor reaches only its model proxy: it has no egress of its own.
   if (i.actor) delete n.egress;
   else if (edited('egress', 'allow'))
-    n.egress = create(EgressSchema, { mode: EGRESS[i.egress], allow: [...i.allow] });
+    n.egress = create(EgressSchema, { mode: i.egress, allow: [...i.allow] });
   if (edited('cpu', 'memoryMib', 'cpuset'))
     n.resources = create(ResourcesSchema, {
       cpu: Number(i.cpu) || 0,
@@ -151,9 +129,7 @@ export function writeImage(n: Node, part: ImageSpec): void {
       if (i.pidsLimit === null) delete n.security.pidsLimit;
       else n.security.pidsLimit = BigInt(i.pidsLimit);
     }
-    n.security.capAdd = i.capAdd.flatMap((c) =>
-      c in Capability ? [Capability[c as keyof typeof Capability]] : [],
-    );
+    n.security.capAdd = [...i.capAdd];
   }
 }
 
@@ -165,17 +141,17 @@ export function writeVm(n: Node, part: VmSpec): void {
     disk: v.disk,
     cpu: v.cpu,
     memoryMib: v.memoryMib,
-    firmware: FIRMWARE[v.firmware],
+    firmware: v.firmware,
     nic: v.nic,
     readyPort: v.readyPort,
     usbImage: v.usbImage,
-    boot: BOOT[v.boot],
+    boot: v.boot,
     kernelArgs: v.kernelArgs,
-    diskBus: DISK_BUS[v.diskBus],
-    display: DISPLAY[v.display],
-    accel: ACCEL[v.accel],
+    diskBus: v.diskBus,
+    display: v.display,
+    accel: v.accel,
     cpuModel: v.cpuModel,
-    arch: ARCH[v.arch],
+    arch: v.arch,
     // The form has no field for it: a guest that boots a kernel keeps the initrd it came with.
     initrd: v.boot === 'kernel' ? (n.vm?.initrd ?? '') : '',
   });
@@ -186,9 +162,7 @@ export function writeVm(n: Node, part: VmSpec): void {
  * the page does not edit (its runtime, protocols, seed files, a package list) is sent back as it was.
  */
 export function nodeToWire(t: CustomNodeType, base?: Node): Node {
-  const n = base
-    ? clone(NodeSchema, base)
-    : create(NodeSchema, { runtime: t.runtime === 'vm' ? Runtime.VM : Runtime.IMAGE });
+  const n = base ? clone(NodeSchema, base) : create(NodeSchema, { runtime: t.runtime });
   n.ui = create(NodeUISchema, { icon: t.icon, label: t.name, description: t.description });
   n.category = t.category;
   n.url = t.url;

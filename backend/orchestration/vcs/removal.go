@@ -7,11 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 
 	domainvcs "heracles/backend/domain/vcs"
-	"heracles/backend/orchestration/editing"
 )
 
 // RemovalBranch is a local branch as a removal summary shows it.
@@ -42,33 +40,24 @@ type RemovalReport struct {
 	// RemotePending reports a push or a pull request being sent now: the
 	// removal is refused until it ends.
 	RemotePending bool
-	// Token confirms this state to DeleteScenario or UnlinkScenario; present
-	// for every scenario, linked or not, since it covers the editing
-	// sessions too.
+	// Token confirms this state to DeleteScenario or UnlinkScenario; empty
+	// when Linked is false.
 	Token string
-	// Sessions are the editing sessions open on the scenario, the caller's
-	// own marked as requester (editing.Session.Blocks says which refuse).
-	Sessions []editing.Session
 }
 
 // InspectRemoval reports what deleting or unlinking scenario id would put at
-// risk -- editing sessions, uncommitted changes, unpublished commits per
-// branch, the remote state and pending remote operations -- with the token
-// that confirms exactly this state.
-func (s *Service) InspectRemoval(ctx context.Context, id, requester string) (RemovalReport, error) {
+// risk -- uncommitted changes, unpublished commits per branch, the remote
+// state and pending remote operations -- with the token that confirms exactly
+// this state.
+func (s *Service) InspectRemoval(ctx context.Context, id string) (RemovalReport, error) {
 	var r RemovalReport
 	rev, err := s.sources.Read(ctx, id, func() error {
 		binding, err := s.readBinding(ctx, id)
-		unlinked := errors.Is(err, ErrNotLinked)
-		if err != nil && !unlinked {
-			return err
-		}
-		if r.Sessions, err = s.editing.Sessions(ctx, id, binding.Instance, requester); err != nil {
-			return err
-		}
-		if unlinked {
-			r.Token = unlinkedRemovalToken(binding.Instance, r.Sessions)
+		if errors.Is(err, ErrNotLinked) {
 			return nil
+		}
+		if err != nil {
+			return err
 		}
 		store, err := s.openStore(ctx, id)
 		if err != nil {
@@ -98,7 +87,7 @@ func (s *Service) InspectRemoval(ctx context.Context, id, requester string) (Rem
 		}
 		// Computed from what this very section read: the summary and the
 		// token describe the same state.
-		r.Token, err = s.removalTokenOf(ctx, id, binding, store, working, r.Sessions)
+		r.Token, err = s.removalTokenOf(ctx, id, binding, store, working)
 		return err
 	})
 	if err != nil {
@@ -145,36 +134,10 @@ func (s *Service) removalBranches(store domainvcs.Store, b Binding) ([]RemovalBr
 	return out, nil
 }
 
-// unlinkedRemovalToken is the token of a scenario without Git storage: its
-// instance and its editing sessions, which are all a removal of it can put
-// at risk.
-func unlinkedRemovalToken(instance string, sessions []editing.Session) string {
-	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "instance %s\n", instance)
-	writeSessions(h, sessions)
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// writeSessions feeds the editing sessions' identities and generations into
-// a token: a session opened, closed, released, or reporting again gives
-// another token.
-func writeSessions(h io.Writer, sessions []editing.Session) {
-	ids := make([]string, 0, len(sessions))
-	byID := make(map[string]uint64, len(sessions))
-	for _, cur := range sessions {
-		ids = append(ids, cur.ID)
-		byID[cur.ID] = cur.Generation
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		_, _ = fmt.Fprintf(h, "session %s %d\n", id, byID[id])
-	}
-}
-
 // removalTokenOf hashes everything a removal summary shows: the sources'
 // content, the binding state, every branch and remote-tracking reference,
-// the remote state and the editing sessions. The caller holds the lock.
-func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding, store domainvcs.Store, working []domainvcs.WorkingFile, sessions []editing.Session) (string, error) {
+// and the remote state. The caller holds the lock.
+func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding, store domainvcs.Store, working []domainvcs.WorkingFile) (string, error) {
 	branches, err := store.Branches()
 	if err != nil {
 		return "", repositoryError(err)
@@ -211,32 +174,19 @@ func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding
 		return "", err
 	}
 	_, _ = fmt.Fprintf(h, "state %s\n", encoded)
-	writeSessions(h, sessions)
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// GuardRemoval checks that scenario id may be removed: no other editing
-// session holds it, and a linked scenario has the current InspectRemoval
-// token and no remote operation in flight. The caller holds the scenario
-// lock.
-func (s *Service) GuardRemoval(ctx context.Context, id, token, requester string) error {
+// GuardRemoval checks that scenario id may be removed: a linked one needs
+// the current InspectRemoval token and no remote operation in flight, any
+// other needs nothing. The caller holds the scenario lock.
+func (s *Service) GuardRemoval(ctx context.Context, id, token string) error {
 	binding, err := s.readBinding(ctx, id)
-	unlinked := errors.Is(err, ErrNotLinked)
-	if err != nil && !unlinked {
-		return err
+	if errors.Is(err, ErrNotLinked) {
+		return nil
 	}
-	sessions, err := s.editing.Sessions(ctx, id, binding.Instance, requester)
 	if err != nil {
 		return err
-	}
-	if err := editing.RefuseRemoval(sessions); err != nil {
-		return fmt.Errorf("scenario %q: %w", id, err)
-	}
-	if unlinked {
-		if token != "" && token != unlinkedRemovalToken(binding.Instance, sessions) {
-			return ErrRemovalStale
-		}
-		return nil
 	}
 	if token == "" {
 		return fmt.Errorf("scenario %q: %w", id, ErrHistoryLossUnacknowledged)
@@ -250,7 +200,7 @@ func (s *Service) GuardRemoval(ctx context.Context, id, token, requester string)
 	if err != nil {
 		return err
 	}
-	current, err := s.removalTokenOf(ctx, id, binding, store, working, sessions)
+	current, err := s.removalTokenOf(ctx, id, binding, store, working)
 	if err != nil {
 		return err
 	}
@@ -267,7 +217,7 @@ func (s *Service) GuardRemoval(ctx context.Context, id, token, requester string)
 
 // UnlinkScenario removes scenario id's Git storage for good, keeps its
 // sources and returns their revision. Nothing on GitHub is touched.
-func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (string, error) {
+func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, token string) (string, error) {
 	ctx, cancel := s.withTimeout(ctx)
 	defer cancel()
 	if err := s.checkNotRunning(id); err != nil {
@@ -280,7 +230,7 @@ func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, toke
 		if _, err := s.readBinding(ctx, id); err != nil {
 			return err
 		}
-		if err := s.GuardRemoval(ctx, id, token, requester); err != nil {
+		if err := s.GuardRemoval(ctx, id, token); err != nil {
 			return err
 		}
 		return s.repo().RemoveGitArea(ctx, id)

@@ -67,7 +67,7 @@ func TestErrorCodesOverTheRealStorage(t *testing.T) {
 		_, err := mgmt.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: revision(id), Path: path}))
 		return err
 	}
-	unnamed := &heraclesv1.Node{Runtime: heraclesv1.Runtime_RUNTIME_IMAGE}
+	unnamed := &heraclesv1.Node{Runtime: "image"}
 	for _, c := range []struct {
 		name string
 		call func() error

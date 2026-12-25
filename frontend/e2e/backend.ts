@@ -286,13 +286,13 @@ const ANSWERS: Record<string, Stub> = {
   'ManagementService/PutTopology': { revision: 'r2' },
   'ManagementService/ListNodeTypes': {
     types: [
-      { id: 'kali', node: { runtime: 'RUNTIME_IMAGE', category: 'attack', ui: { label: 'Kali' } } },
+      { id: 'kali', node: { runtime: 'image', category: 'attack', ui: { label: 'Kali' } } },
       {
         id: 'dvwa',
         custom: true,
         revision: 'r1',
         node: {
-          runtime: 'RUNTIME_IMAGE',
+          runtime: 'image',
           category: 'attack',
           image: { ref: 'vulnerables/web-dvwa:latest' },
           ui: { label: 'DVWA', description: 'A vulnerable web app.' },
@@ -394,6 +394,8 @@ export async function standInBackend(page: Page, overrides: Record<string, Stub>
   const answers: Partial<Record<string, Stub>> = { ...ANSWERS, ...overrides };
   await page.route('**/heracles.v1.*/*', async (route) => {
     const key = /heracles\.v1\.([A-Za-z]+\/[A-Za-z]+)/.exec(route.request().url())?.[1] ?? '';
+    // The watch of a scenario nobody else touches: open, and silent.
+    if (key === 'ManagementService/WatchScenario') return;
     const unknown: Answer = { status: 501, error: { code: 'unimplemented', message: `no stub for ${key}` } };
     const stub = answers[key] ?? unknown;
     if (fromBytes(stub)) {

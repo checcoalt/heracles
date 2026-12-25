@@ -18,7 +18,7 @@ import {
   type NodeLayout,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
-import { mergeConfigured } from './configured';
+import { mergeConfigured, overType } from './configured';
 import { mapReferences } from './references';
 import { same } from './same';
 
@@ -96,7 +96,7 @@ function mergeKeyed<T extends Message>(
   return out;
 }
 
-/** A node's identity: its id, or its name for a node saved before ids existed. */
+/** A node's identity: its id, or its name for one written by hand without it. */
 export function nodeId(n: Node): string {
   return n.id === '' ? n.name : n.id;
 }
@@ -202,9 +202,15 @@ export function mergeTopology(base: Topology, mine: Topology, theirs: Topology):
   // Theirs first: the backend keeps the types it holds. One no node names is dropped on save.
   const types = [...theirs.types, ...mine.types.filter((x) => !theirs.types.some((y) => y.id === x.id))];
 
+  // A node only this tab has takes their version of its type, keeping its values as its own.
+  const typed = (n: Node) => {
+    const type = t.nodes.has(nodeId(n)) ? undefined : theirs.types.find((x) => x.id === n.type);
+    return type ? overType(n, type) : n;
+  };
+
   return create(TopologySchema, {
     types,
-    nodes: [...nodes.values()].map((n) => mapReferences(n, names)),
+    nodes: [...nodes.values()].map((n) => mapReferences(typed(n), names)),
     links,
     signals,
     layout,

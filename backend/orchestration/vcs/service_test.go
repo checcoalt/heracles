@@ -21,7 +21,6 @@ import (
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration/editing"
 	"heracles/backend/orchestration/sources"
 )
 
@@ -212,8 +211,6 @@ type fixture struct {
 	coord   *sources.Coordinator
 	running *fakeRunning
 	clock   time.Time
-	// editing records the editing sessions a removal respects.
-	editing *editing.Service
 }
 
 // author is the explicit author tests commit with.
@@ -249,8 +246,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.coord = coord
 	f.clock = time.Unix(1_700_000_000, 0)
-	f.editing = editing.New(f.cfg, coord, func() time.Time { return f.clock })
-	f.svc = New(f.cfg, discardLogger, f.running, coord, gitOpener{}, nil, f.editing)
+	f.svc = New(f.cfg, discardLogger, f.running, coord, gitOpener{}, nil)
 	f.svc.now = func() time.Time { return f.clock }
 	return f
 }
@@ -474,7 +470,7 @@ func TestRecoveryRunsBeforeFirstAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := New(f.cfg, discardLogger, f.running, coord, gitOpener{}, nil, editing.New(f.cfg, coord, time.Now))
+	svc := New(f.cfg, discardLogger, f.running, coord, gitOpener{}, nil)
 	gitDir := filepath.Join(f.root, "plant", ".heracles", "git")
 	binding, err := os.ReadFile(filepath.Join(gitDir, "binding.json"))
 	if err != nil {
@@ -667,7 +663,7 @@ var discardLogger = slog.New(slog.DiscardHandler)
 func TestWarningsGoToTheContextLoggerElseTheServiceOne(t *testing.T) {
 	f := newFixture(t)
 	var own, carried bytes.Buffer
-	svc := New(f.cfg, slog.New(slog.NewJSONHandler(&own, nil)), f.running, f.coord, gitOpener{}, nil, f.editing)
+	svc := New(f.cfg, slog.New(slog.NewJSONHandler(&own, nil)), f.running, f.coord, gitOpener{}, nil)
 	cause := errors.New("network down")
 	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewJSONHandler(&carried, nil)))
 	if err := svc.recordFetchFailure(ctx, "missing", Binding{}, cause); !errors.Is(err, cause) {

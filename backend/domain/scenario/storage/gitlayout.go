@@ -236,7 +236,7 @@ func writeBindingTo(gitDir string, b Binding) (Binding, error) {
 	if err != nil {
 		return Binding{}, fmt.Errorf("encode binding: %w", err)
 	}
-	if err := writeFileAtomic(gitDir, filepath.Join(gitDir, bindingFile), data); err != nil {
+	if err := writeFileAtomic(gitDir, filepath.Join(gitDir, bindingFile), data, filePerm); err != nil {
 		return Binding{}, fmt.Errorf("write binding: %w", err)
 	}
 	return b, nil

@@ -39,7 +39,7 @@ func bindingProblems(nodes []schema.Node, protocols []schema.ProtocolType) []Pro
 				out = append(out, bindingProblem(CodeProtocolSettingInvalid, n.Name, "",
 					fmt.Sprintf("Node %q: %s.", n.Name, err), "Correct the binding's settings."))
 			}
-			for _, f := range roleFields(b, protocols) {
+			for _, f := range roleFields(findProtocol(b.Protocol, protocols), b.Role) {
 				if f.Required && b.Config[f.Key] == "" {
 					out = append(out, bindingProblem(CodeProtocolSettingMissing, n.Name, f.Key,
 						fmt.Sprintf("Node %q: the %s %s binding has no %s.", n.Name, b.Protocol, b.Role, f.Key),
@@ -72,11 +72,11 @@ func findProtocol(id string, protocols []schema.ProtocolType) schema.ProtocolTyp
 	return protocols[i]
 }
 
-// roleFields returns the settings the binding's protocol offers its role.
-func roleFields(b schema.ProtocolBinding, protocols []schema.ProtocolType) []schema.FieldSpec {
+// roleFields returns the settings the protocol pt offers role.
+func roleFields(pt schema.ProtocolType, role string) []schema.FieldSpec {
 	var out []schema.FieldSpec
-	for _, f := range findProtocol(b.Protocol, protocols).Config {
-		if len(f.Roles) == 0 || slices.Contains(f.Roles, b.Role) {
+	for _, f := range pt.Config {
+		if len(f.Roles) == 0 || slices.Contains(f.Roles, role) {
 			out = append(out, f)
 		}
 	}
@@ -86,10 +86,11 @@ func roleFields(b schema.ProtocolBinding, protocols []schema.ProtocolType) []sch
 // bindingFaults returns what is wrong in the binding's role and settings, in
 // key order; a protocol without a descriptor has no role.
 func bindingFaults(b schema.ProtocolBinding, protocols []schema.ProtocolType) []error {
-	if !slices.ContainsFunc(findProtocol(b.Protocol, protocols).Roles, func(r schema.ProtocolRole) bool { return r.ID == b.Role }) {
+	pt := findProtocol(b.Protocol, protocols)
+	if !slices.ContainsFunc(pt.Roles, func(r schema.ProtocolRole) bool { return r.ID == b.Role }) {
 		return []error{fmt.Errorf("protocol %q has no role %q", b.Protocol, b.Role)}
 	}
-	fields := roleFields(b, protocols)
+	fields := roleFields(pt, b.Role)
 	var errs []error
 	for _, key := range slices.Sorted(maps.Keys(b.Config)) {
 		i := slices.IndexFunc(fields, func(f schema.FieldSpec) bool { return f.Key == key })

@@ -74,7 +74,7 @@ The elements are plain string literals (no prefix, `u` or `r`); adjacent literal
 
 ### Lists in the scenario file
 
-A script plant's `sensors`/`actuators`, an FMU plant's and a controller's `inputs`/`outputs` are accepted in a scenario file and ignored: the code is the one source of the node's signals, and a save never writes them back. An openplc node's authored `io` map, with its `inputs` and `outputs`, defines the node's signals and is written back as it was read, and its program is read all the same, so one that is missing or cannot run is found: it renames the program's variables to the scenario's signal names (often dotted, which a Structured Text identifier cannot hold), so dropping it would cut the wires that use those names.
+The code is the one source of a script's or an FMU's signals: a scenario file that lists `sensors` or `actuators` for such a plant, or `inputs` or `outputs` for a controller, is refused. A device plant lists its own. An openplc node's authored `io` map, with its `inputs` and `outputs`, defines the node's signals and is written back as it was read, and its program is read all the same, so one that is missing or cannot run is found: it renames the program's variables to the scenario's signal names (often dotted, which a Structured Text identifier cannot hold), so dropping it would cut the wires that use those names.
 
 ### Resolve
 

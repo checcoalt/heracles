@@ -5,19 +5,11 @@ import (
 	"testing"
 )
 
-// TestAuthoredSignalLists checks a script plant's and a
-// controller's authored lists are read but not written back, while a device
-// plant's lists and an openplc node's authored io map are kept.
+// TestAuthoredSignalLists checks a device plant's signal lists and an openplc
+// node's io map are read and written back.
 func TestAuthoredSignalLists(t *testing.T) {
 	const y = `id: s
-signals: [{id: level}, {id: valve}]
 nodes:
-  - name: tank
-    runtime: plant
-    plant: {script: files/tank.py, sensors: [level], actuators: [valve], step: 100ms}
-  - name: ctl
-    runtime: controller
-    controller: {script: files/ctl.py, inputs: [level], outputs: [valve], step: 50ms}
   - name: mcu
     runtime: plant
     plant: {device: board, sensors: [level], actuators: [valve], step: 100ms}
@@ -32,28 +24,18 @@ nodes:
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if got := sc.Nodes[0].Plant.Sensors; len(got) != 1 {
-		t.Fatalf("authored sensors not read: %q", got)
-	}
-	for i, wantLists := range []bool{false, false, true} {
+	for i, want := range [][]string{{"sensors:", "actuators:"}, {"LIT101.level", "inputs:"}} {
 		body, err := EncodeType(sc.Nodes[i])
 		if err != nil {
 			t.Fatalf("EncodeType: %v", err)
 		}
-		text := string(body)
-		has := strings.Contains(text, "sensors:") || strings.Contains(text, "inputs:")
-		if has != wantLists {
-			t.Errorf("node %s writes lists = %v, want %v:\n%s", sc.Nodes[i].Name, has, wantLists, text)
+		for _, w := range want {
+			if !strings.Contains(string(body), w) {
+				t.Errorf("node %s lacks %s:\n%s", sc.Nodes[i].Name, w, body)
+			}
 		}
 	}
-	body, err := EncodeType(sc.Nodes[3])
-	if err != nil {
-		t.Fatalf("EncodeType: %v", err)
-	}
-	if !strings.Contains(string(body), "LIT101.level") || !strings.Contains(string(body), "inputs:") {
-		t.Errorf("authored io map not written back:\n%s", body)
-	}
-	if sc.Nodes[4].OpenPLC.Step == 0 {
+	if sc.Nodes[2].OpenPLC.Step == 0 {
 		t.Error("a step without an io map was not kept")
 	}
 }

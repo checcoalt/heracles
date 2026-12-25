@@ -564,17 +564,6 @@ func TestLoadScenarioDir(t *testing.T) {
 	}
 }
 
-// TestWriteEditingSessionsRefusesBadID checks a session id the reader would
-// refuse is never written.
-func TestWriteEditingSessionsRefusesBadID(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	if err := r.WriteEditingSessions(t.Context(), "demo", "inst", []EditingSession{{ID: "bad id!"}}); err == nil {
-		t.Fatal("invalid session id written")
-	}
-}
-
 // mustMkdir creates dir and its parents, failing the test on error.
 func mustMkdir(t *testing.T, dir string) {
 	t.Helper()

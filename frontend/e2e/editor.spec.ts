@@ -31,7 +31,7 @@ function withNode(name: string) {
     nodes: { name: string; [field: string]: string }[];
     layout: Record<string, object>;
   };
-  t.nodes.push({ id: name, name, runtime: 'RUNTIME_IMAGE', category: 'endpoint' });
+  t.nodes.push({ id: name, name, runtime: 'image', category: 'endpoint' });
   t.layout[name] = { x: 1200, y: 600 };
   return t;
 }
@@ -88,7 +88,7 @@ test('A save made by another client appears in the open canvas', async ({ page }
     await route.fulfill({
       status: 200,
       contentType: 'application/connect+json',
-      body: streamBody([{ revision: 'r1' }, { revision: 'r2', parts: ['SCENARIO_SOURCE_PART_DESCRIPTOR'] }]),
+      body: streamBody([{ revision: 'r1' }, { revision: 'r2' }]),
     });
   });
   await page.goto('/scenarios/modbus-lab');
@@ -122,7 +122,7 @@ test('A save made by another client drops the undo steps, so Undo never takes ba
     await route.fulfill({
       status: 200,
       contentType: 'application/connect+json',
-      body: streamBody([{ revision: 'r3', parts: ['SCENARIO_SOURCE_PART_DESCRIPTOR'] }]),
+      body: streamBody([{ revision: 'r3' }]),
     });
   });
   await page.goto('/scenarios/modbus-lab');
@@ -190,7 +190,7 @@ test('Configure link opens the link fields in the card, saved with the node', as
 test('A node whose type came with the scenario can add that type to My nodes', async ({ page }) => {
   const created: { id?: string; node?: { ui?: { label?: string } } }[] = [];
   const probe = {
-    runtime: 'RUNTIME_IMAGE',
+    runtime: 'image',
     category: 'debugging',
     ui: { label: 'Field probe' },
     image: { ref: 'probe:1' },

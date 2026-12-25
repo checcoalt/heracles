@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -30,7 +29,7 @@ func TestControlBuildBuildsCustomImage(t *testing.T) {
 	createScenario(t, srv, id)
 	putTopology(t, srv, id, &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{
 		Name:    node,
-		Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
+		Runtime: "image",
 		Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Build{Build: &heraclesv1.ImageBuild{
 			Dockerfile: "FROM alpine:3.20\nCMD [\"sleep\", \"infinity\"]\n",
 		}}},
@@ -59,9 +58,8 @@ const (
 )
 
 // deployVMScenario deploys vmScenario: vmNode booting a blank qcow2 disk,
-// linked to a plain node. The guest runs under KVM when the diagnostics found
-// the device, emulated otherwise; the test skips only without qemu-img to create the
-// disk.
+// linked to a plain node. The guest is emulated, or runs under KVM with
+// HERACLES_E2E_KVM=1; the test skips only without qemu-img to create the disk.
 func deployVMScenario(t *testing.T, srv *harness.Server) {
 	t.Helper()
 	if _, err := exec.LookPath("qemu-img"); err != nil {
@@ -87,28 +85,22 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 	t.Cleanup(func() {
 		_, _ = srv.Management.DeleteVMImage(context.Background(), connect.NewRequest(&heraclesv1.DeleteVMImageRequest{Name: diskName}))
 	})
-	// KVM only where the check found the device: it cannot say before the image is built
-	report, err := srv.Diagnostics.RunAll(ctx, connect.NewRequest(&heraclesv1.RunAllRequest{}))
-	if err != nil {
-		t.Fatalf("RunAll: %v", err)
-	}
-	accel := heraclesv1.VmAccel_VM_ACCEL_EMULATED
-	if slices.ContainsFunc(report.Msg.GetChecks(), func(c *heraclesv1.CheckResult) bool {
-		return c.GetId() == "kvm" && c.GetStatus() == heraclesv1.CheckStatus_CHECK_STATUS_OK
-	}) {
-		accel = heraclesv1.VmAccel_VM_ACCEL_KVM
+	// Emulated unless asked: on a host that is itself a virtual machine, KVM can harm it
+	accel := "emulated"
+	if os.Getenv("HERACLES_E2E_KVM") == "1" {
+		accel = "kvm"
 	}
 
 	// The library ships no vm type: the node comes from a custom one
 	const vmType = "e2e_vm"
 	createNodeType(t, srv, vmType, &heraclesv1.Node{
-		Runtime: heraclesv1.Runtime_RUNTIME_VM,
+		Runtime: "vm",
 		Vm: &heraclesv1.VmSource{
-			Disk: diskName, Cpu: 1, MemoryMib: 256, Firmware: heraclesv1.Firmware_FIRMWARE_BIOS, Nic: "e1000", Accel: accel,
+			Disk: diskName, Cpu: 1, MemoryMib: 256, Firmware: "bios", Nic: "e1000", Accel: accel,
 		},
 	})
 	vm := &heraclesv1.Node{
-		Name: node, Type: vmType, Runtime: heraclesv1.Runtime_RUNTIME_VM, Configured: []string{"interfaces"},
+		Name: node, Type: vmType, Runtime: "vm", Configured: []string{"interfaces"},
 		Interfaces: []*heraclesv1.Interface{{Name: "eth1", Address: "10.55.0.5/24"}},
 	}
 	deployTopology(t, srv, scenarioID, &heraclesv1.Topology{

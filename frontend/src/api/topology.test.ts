@@ -4,16 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { configFromWire, configured } from './nodeConfig';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
-import {
-  AnchorSide,
-  BusKind,
-  BusSchema,
-  NodeSchema,
-  RadioRole,
-  Runtime,
-  SecurityMode,
-  TopologySchema,
-} from './generated/heracles/v1/topology_pb';
+import { BusSchema, NodeSchema, TopologySchema } from './generated/heracles/v1/topology_pb';
 import { libraryFromWire, modelFromWire, modelToWire, withSignals } from './topology';
 import { busFromType, nodeFromType } from '../screens/scenarioEditor/canvas/editorData';
 import { copy, paste } from '../screens/scenarioEditor/canvas/clipboard';
@@ -26,7 +17,7 @@ const icon = () => DEFAULT_ICON;
 const PLC = create(NodeTypeSchema, {
   id: 'openplc',
   node: {
-    runtime: Runtime.OPENPLC,
+    runtime: 'openplc',
     category: 'control',
     ui: { label: 'OpenPLC', icon: 'Cpu' },
     interfaces: [{ name: 'eth0' }],
@@ -42,7 +33,7 @@ const WIRE = create(TopologySchema, {
       type: 'openplc',
       configured: ['env', 'interfaces', 'protocols'],
       ui: { label: 'OpenPLC', icon: 'Cpu' },
-      runtime: Runtime.OPENPLC,
+      runtime: 'openplc',
       category: 'control',
       interfaces: [{ name: 'eth0', address: '10.0.0.2/24', mac: '02:00:00:00:00:02' }],
       env: ['MODE=demo'],
@@ -51,9 +42,9 @@ const WIRE = create(TopologySchema, {
     {
       name: 'ap-1',
       type: 'access-point',
-      runtime: Runtime.NETWORK,
+      runtime: 'network',
       interfaces: [
-        { name: 'wlan0', radio: { role: RadioRole.AP, ssid: 'plant', frequencyMhz: 2437 } },
+        { name: 'wlan0', radio: { role: 'ap', ssid: 'plant', frequencyMhz: 2437 } },
         { name: 'eth0' },
       ],
     },
@@ -96,8 +87,8 @@ const WIRE = create(TopologySchema, {
           y2: 200,
           color: 'red',
           protocol: 'Modbus',
-          startAnchor: { node: 'plc-1', side: AnchorSide.RIGHT },
-          endAnchor: { node: 'ap-1', side: AnchorSide.LEFT },
+          startAnchor: { node: 'plc-1', side: 'right' },
+          endAnchor: { node: 'ap-1', side: 'left' },
           bend: { x: 260, y: 200 },
         },
       },
@@ -131,7 +122,7 @@ describe('libraryFromWire', () => {
       const own = create(NodeTypeSchema, {
         id: 'vyos',
         custom: true,
-        node: { runtime: Runtime.VM, category },
+        node: { runtime: 'vm', category },
       });
       const [type] = libraryFromWire([own], icon);
       if (!type) throw new Error('no type');
@@ -147,7 +138,7 @@ describe('libraryFromWire', () => {
   });
 
   it('marks a bus type, which places a shared medium rather than a node', () => {
-    const bus = create(NodeTypeSchema, { id: 'can-bus', node: { runtime: Runtime.BUS } });
+    const bus = create(NodeTypeSchema, { id: 'can-bus', node: { runtime: 'bus' } });
     expect(libraryFromWire([bus], icon)[0]?.runtime).toBe('bus');
   });
 });
@@ -215,8 +206,8 @@ describe('modelFromWire', () => {
   it('avoids duplicate CAN names, ignores stale layout entries, and places buses cleanly for negative coords', () => {
     const wire = create(TopologySchema, {
       nodes: [
-        { name: 'ecu-1', runtime: Runtime.IMAGE, interfaces: [{ name: 'can0' }] },
-        { name: 'vm-1', runtime: Runtime.VM, interfaces: [{ name: 'eth0' }] },
+        { name: 'ecu-1', runtime: 'image', interfaces: [{ name: 'can0' }] },
+        { name: 'vm-1', runtime: 'vm', interfaces: [{ name: 'eth0' }] },
       ],
       buses: [
         { name: 'bus-a', members: ['ecu-1'] },
@@ -254,7 +245,7 @@ describe('modelToWire', () => {
   it('gives back what was loaded when nothing changed, drawings the canvas cannot show included', () => {
     const model = modelFromWire(WIRE, icon);
     const back = modelToWire(model, WIRE);
-    // A node saved before ids existed is written with its name as id, as the backend reads it.
+    // A node written by hand without an id is written with its name as id, as the backend reads it.
     expect(back.nodes).toEqual(WIRE.nodes.map((n) => create(NodeSchema, { ...n, id: n.name })));
     expect(back.links).toEqual(WIRE.links);
     expect(back.signals).toEqual(WIRE.signals);
@@ -307,7 +298,7 @@ describe('modelToWire', () => {
     const added = { ...model, buses: [busFromType('can-bus-1', [120, 400])] };
     const saved = modelToWire(added, empty);
     expect(saved.nodes).toEqual([]);
-    expect(saved.buses).toEqual([create(BusSchema, { name: 'can-bus-1', kind: BusKind.CAN, members: [] })]);
+    expect(saved.buses).toEqual([create(BusSchema, { name: 'can-bus-1', kind: 'can', members: [] })]);
     expect(saved.busLayout['can-bus-1']).toMatchObject({ x: 120, y: 400 });
     // A bitrate chosen in the bus dialog reaches the wire.
     const rated = modelToWire(setBusBitrate(added, 'can-bus-1', 1_000_000), empty);
@@ -318,15 +309,15 @@ describe('modelToWire', () => {
     const AP = create(NodeTypeSchema, {
       id: 'access-point',
       node: {
-        runtime: Runtime.IMAGE,
+        runtime: 'image',
         interfaces: [
           {
             name: 'wlan0',
             radio: {
-              role: RadioRole.AP,
+              role: 'ap',
               ssid: 'heracles-ap',
               frequencyMhz: 2437,
-              security: { mode: SecurityMode.WPA2_PSK, passphrase: 'heracles-lab' },
+              security: { mode: 'wpa2-psk', passphrase: 'heracles-lab' },
             },
           },
         ],
@@ -345,7 +336,7 @@ describe('modelToWire', () => {
     const web = create(NodeTypeSchema, {
       id: 'web',
       node: {
-        runtime: Runtime.IMAGE,
+        runtime: 'image',
         image: { source: { case: 'ref', value: 'nginx:1.29' } },
         controller: { script: 'pid.py' },
         env: ['MODE=demo'],
@@ -378,11 +369,11 @@ describe('modelToWire', () => {
         {
           id: 'x',
           name: 'ap',
-          runtime: Runtime.IMAGE,
+          runtime: 'image',
           interfaces: [
             {
               name: 'wlan0',
-              radio: { role: RadioRole.AP, security: { mode: SecurityMode.WPA2_ENTERPRISE, enterprise } },
+              radio: { role: 'ap', security: { mode: 'wpa2-enterprise', enterprise } },
             },
           ],
           actor: true,
@@ -426,7 +417,7 @@ describe('modelToWire', () => {
     expect(back.nodes[1]).toMatchObject({
       name: 'plc-2',
       type: 'openplc',
-      runtime: Runtime.OPENPLC,
+      runtime: 'openplc',
       env: ['MODE=demo'],
     });
   });
@@ -470,7 +461,7 @@ describe('modelToWire', () => {
           id: 'x',
           name: 'gw',
           type: 'openplc',
-          runtime: Runtime.IMAGE,
+          runtime: 'image',
           protocols: [{ protocol: 'mqtt', role: 'client', config: { password: 'pw' } }],
         },
       ],

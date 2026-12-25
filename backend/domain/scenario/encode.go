@@ -65,21 +65,21 @@ func openPLCToRaw(o *schema.OpenPLCSource) *rawOpenPLC {
 }
 
 // networkDeviceToRaw converts a network device config back to its on-disk
-// shape, writing empty lists as nil; nil stays nil.
+// shape; nil stays nil.
 func networkDeviceToRaw(c *schema.NetworkDeviceConfig) *rawNetworkDevice {
 	if c == nil {
 		return nil
 	}
 	return &rawNetworkDevice{
-		Vlans:        nilIfEmpty(c.Vlans),
+		Vlans:        c.Vlans,
 		STP:          c.STP,
-		Mirrors:      nilIfEmpty(c.Mirrors),
+		Mirrors:      c.Mirrors,
 		Router:       c.Router,
-		Routes:       nilIfEmpty(c.Routes),
+		Routes:       c.Routes,
 		NAT:          c.NAT,
-		Dnat:         nilIfEmpty(c.Dnat),
-		ForwardAllow: nilIfEmpty(c.ForwardAllow),
-		RateLimit:    nilIfEmpty(c.RateLimit),
+		Dnat:         c.Dnat,
+		ForwardAllow: c.ForwardAllow,
+		RateLimit:    c.RateLimit,
 		Firewall:     c.Firewall,
 		LogDrops:     c.LogDrops,
 		VPN:          c.VPN,
@@ -88,8 +88,7 @@ func networkDeviceToRaw(c *schema.NetworkDeviceConfig) *rawNetworkDevice {
 	}
 }
 
-// routingToRaw converts a validated routing block back to its on-disk shape,
-// with the same nil-for-empty lists validate produces.
+// routingToRaw converts a validated routing block back to its on-disk shape.
 func routingToRaw(r *schema.RoutingConfig) *rawRouting {
 	if r == nil {
 		return nil
@@ -102,7 +101,7 @@ func routingToRaw(r *schema.RoutingConfig) *rawRouting {
 		}
 	}
 	if r.RIP != nil {
-		raw.RIP = &rawRIP{Interfaces: nilIfEmpty(r.RIP.Interfaces), Auth: passwordAuthToRaw(r.RIP.Auth), Redistribute: sourcesToRaw(r.RIP.Redistribute)}
+		raw.RIP = &rawRIP{Interfaces: r.RIP.Interfaces, Auth: passwordAuthToRaw(r.RIP.Auth), Redistribute: sourcesToRaw(r.RIP.Redistribute)}
 	}
 	if r.ISIS != nil {
 		interfaces := make([]rawISISInterface, len(r.ISIS.Interfaces))
@@ -250,27 +249,22 @@ func imageSourceToRaw(s *schema.ImageSource) *rawImage {
 }
 
 // plantToRaw converts a plant spec back to its on-disk shape; nil stays nil.
-// Only a device plant writes its sensors and actuators: a script or an FMU
-// declares its own, so an authored list is never written back.
 func plantToRaw(p *schema.Plant) *rawPlant {
 	if p == nil {
 		return nil
 	}
-	raw := &rawPlant{
-		Script: p.Script,
-		FMU:    p.FMU,
-		Device: p.Device,
-		Step:   durationToRaw(p.Step),
+	return &rawPlant{
+		Script:    p.Script,
+		FMU:       p.FMU,
+		Device:    p.Device,
+		Sensors:   p.Sensors,
+		Actuators: p.Actuators,
+		Step:      durationToRaw(p.Step),
 	}
-	if p.Device != "" {
-		raw.Sensors, raw.Actuators = p.Sensors, p.Actuators
-	}
-	return raw
 }
 
 // controllerToRaw converts a controller spec back to its on-disk shape; nil
-// stays nil. Its inputs and outputs are the script's INPUTS and OUTPUTS, so
-// an authored list is never written back.
+// stays nil. Its inputs and outputs are the script's own, never written.
 func controllerToRaw(c *schema.Controller) *rawController {
 	if c == nil {
 		return nil
@@ -391,7 +385,7 @@ func radioToRaw(r schema.Radio) rawRadio {
 
 // radioSecurityToRaw writes a radio's security back to its on-disk block.
 func radioSecurityToRaw(s schema.RadioSecurity) *rawRadioSecurity {
-	if s.Passphrase == "" && s.Enterprise == nil && (s.Mode == schema.SecurityOpen || s.Mode == "") {
+	if s.Passphrase == "" && !s.Pmf && s.Enterprise == nil && (s.Mode == schema.SecurityOpen || s.Mode == "") {
 		return nil
 	}
 	return &s

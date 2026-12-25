@@ -120,6 +120,18 @@ the library, the minimap and the legend. It also owns the editor's dialogs:
   canvas; Record canvas video shows its time and Stop in the header. Edit details and Export are the
   Scenarios page's dialogs, opened by the screen.
 
+## In sync with other clients
+
+The canvas is saved as it changes. While its page is visible the editor follows the scenario
+(`useScenarioSync`): a change made elsewhere is merged into the canvas, and the files and the Git
+status are read again. A hidden page gives its connection back, since a browser has six per host for
+all its tabs, and catches up when it shows (`api/follow.ts`).
+
+- A conflict between nodes, such as two with one MAC, is saved and listed in Problems; only what
+  could not be read back is refused, in a danger Banner with Retry.
+- When the scenario is deleted elsewhere, a danger Banner says "This scenario was deleted". The canvas
+  and an open file stay on screen, and leaving with unsaved changes asks first.
+
 ## Width classes
 
 The frame measures its own width, in em of its text, so 200% text moves it to a narrower class.

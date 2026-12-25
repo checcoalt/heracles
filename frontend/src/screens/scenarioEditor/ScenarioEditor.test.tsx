@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
-import { managementClient } from '../../api/client';
+import { managementClient, vcsClient } from '../../api/client';
 import { ApiError } from '../../api/errors';
 import {
   ListScenarioFilesResponseSchema,
@@ -17,7 +17,7 @@ import { ScenarioEditorScreen, type ScenarioManageCalls } from './ScenarioEditor
 import { sampleRunCalls } from './sampleRun';
 import { fakeShell } from './terminal/sampleTerminal';
 import { AUTOSAVE_MS } from './useAutosave';
-import { SAMPLE_EDITING, sampleOpened } from './sampleEditor';
+import { sampleOpened } from './sampleEditor';
 import { sampleScenarioCalls } from '../../features/scenarios/sampleScenarios';
 
 const PANELS = { vcs: <p>vcs content</p>, files: <p>files content</p> };
@@ -401,7 +401,6 @@ describe('ScenarioEditorScreen', () => {
       <ScenarioEditorScreen
         opened={opened}
         onReload={() => undefined}
-        editing={SAMPLE_EDITING}
         manage={manage}
         runCalls={sampleRunCalls()}
         connectShell={fakeShell}
@@ -444,6 +443,26 @@ describe('ScenarioEditorScreen', () => {
     await editAndLeave(router);
     expect(await screen.findByText('the list')).toBeTruthy();
     expect(save).toHaveBeenCalledOnce();
+  });
+
+  it('says that its scenario was deleted, and keeps the canvas on screen', async () => {
+    let gone: () => void = () => undefined;
+    const watch: OpenScenario['watch'] = (_changed, deleted) => {
+      gone = deleted;
+      return () => undefined;
+    };
+    const save = vi.fn(() => Promise.reject(new ApiError('scenario not found', 'not-found')));
+    const { router } = renderScreen(undefined, undefined, { save, watch });
+    act(gone);
+    expect(screen.getByText('This scenario was deleted')).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'Topology canvas' })).getAllByRole('button', {
+        name: /^plc-1/,
+      }).length,
+    ).toBeGreaterThan(0);
+    await editAndLeave(router);
+    expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeTruthy();
+    expect(screen.getByText('This scenario was deleted')).toBeTruthy();
   });
 
   it('asks before it leaves with a change the backend refused', async () => {
@@ -592,6 +611,24 @@ describe('ScenarioEditorScreen', () => {
       await waitFor(() => {
         expect(signals).toHaveBeenCalledTimes(2);
       });
+    });
+
+    it('reads the files and the Git status again on a change made elsewhere', async () => {
+      const status = vi.spyOn(vcsClient, 'getStatus');
+      let changed: () => void = () => undefined;
+      renderScreen(undefined, undefined, {
+        watch: (heard) => {
+          changed = heard;
+          return () => undefined;
+        },
+      });
+      await settled();
+      const files = vi.mocked(managementClient.listScenarioFiles).mock.calls.length;
+      const statuses = status.mock.calls.length;
+      act(changed);
+      await settled();
+      expect(managementClient.listScenarioFiles).toHaveBeenCalledTimes(files + 1);
+      expect(status.mock.calls.length).toBeGreaterThan(statuses);
     });
 
     it('has one read of the signals open at a time, and one more for the saves made meanwhile', async () => {

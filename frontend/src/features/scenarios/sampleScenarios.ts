@@ -339,7 +339,6 @@ export function sampleScenarioCalls(initial: readonly ScenarioSummary[] = SAMPLE
       const github = scenarios.find((s) => s.id === id)?.github;
       return { risks: sampleRisks(id, github), token: 't1', revision: 'r1' };
     },
-    releaseSessions: () => pretend(300),
     remove: async (id: string) => {
       await pretend();
       scenarios = scenarios.filter((s) => s.id !== id);
@@ -380,10 +379,5 @@ function sampleRisks(id: string, github?: string): Risk[] {
     });
   if (id.length % 2 === 0)
     risks.push({ title: 'Uncommitted changes', detail: '4 files changed since the last commit.' });
-  if (id.includes('dam'))
-    risks.push({
-      title: 'Open in another browser',
-      detail: 'An editing session on another device holds unsaved edits.',
-    });
   return risks;
 }

@@ -1,15 +1,7 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { durationFromMs } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
-import {
-  Capability,
-  EgressMode,
-  HardwareMode,
-  NodeSchema,
-  Runtime,
-  VmBoot,
-  type Node,
-} from './generated/heracles/v1/topology_pb';
+import { NodeSchema, type Node } from './generated/heracles/v1/topology_pb';
 import type { ImageSpec } from '../features/nodeTypes/types';
 import type { NodeConfig } from '../screens/scenarioEditor/config/configTypes';
 import { configFromWire, configured } from './nodeConfig';
@@ -23,7 +15,7 @@ const NODES: Record<string, Node> = {
   openplc: create(NodeSchema, {
     name: 'plc-1',
     type: 'openplc',
-    runtime: Runtime.OPENPLC,
+    runtime: 'openplc',
     openplc: {
       program: 'swat.st',
       io: { LIT101: '%IW0', MV101: '%QX0.0' },
@@ -44,7 +36,7 @@ const NODES: Record<string, Node> = {
   }),
   plant: create(NodeSchema, {
     name: 'plant-1',
-    runtime: Runtime.PLANT,
+    runtime: 'plant',
     plant: {
       source: { case: 'fmu', value: 'files/tank.fmu' },
       sensors: ['LIT101'],
@@ -54,34 +46,34 @@ const NODES: Record<string, Node> = {
   }),
   controller: create(NodeSchema, {
     name: 'ctl-1',
-    runtime: Runtime.CONTROLLER,
-    controller: { script: 'files/ctl.py', inputs: ['LIT101'], outputs: ['P101'] },
+    runtime: 'controller',
+    controller: { script: 'files/ctl.py' },
     gateway: '10.10.0.1',
     resolver: '10.10.0.53',
   }),
   proxy: create(NodeSchema, {
     name: 'px',
-    runtime: Runtime.PROXY,
+    runtime: 'proxy',
     proxy: { upstream: 'historian', ports: [80, 443] },
   }),
   dns: create(NodeSchema, {
     name: 'ns',
-    runtime: Runtime.DNS,
+    runtime: 'dns',
     dns: { records: { 'historian.plant.lan': 'historian.eth1' } },
   }),
   router: create(NodeSchema, {
     name: 'r1',
-    runtime: Runtime.NETWORK,
+    runtime: 'network',
     networkDevice: { router: true, routes: [{ destination: '10.20.0.0/24', via: '10.10.0.2' }], nat: 'eth0' },
   }),
   container: create(NodeSchema, {
     // An actor's traffic leaves through its model proxy only: its egress is none.
     name: 'kali',
-    runtime: Runtime.IMAGE,
+    runtime: 'image',
     image: { source: { case: 'ref', value: 'kalilinux/kali-rolling' } },
     resources: { cpu: 2, memoryMib: 2048 },
     security: {
-      capAdd: [Capability.NET_ADMIN],
+      capAdd: ['NET_ADMIN'],
       usernsMode: 'host',
       securityOpt: ['seccomp=unconfined'],
       allowNewPrivileges: true,
@@ -100,10 +92,10 @@ const NODES: Record<string, Node> = {
   }),
   vm: create(NodeSchema, {
     name: 'hmi-1',
-    runtime: Runtime.VM,
+    runtime: 'vm',
     vm: {
       disk: 'zephyr.elf',
-      boot: VmBoot.KERNEL,
+      boot: 'kernel',
       kernelArgs: 'console=ttyS0',
       cpu: 1,
       memoryMib: 256,
@@ -112,8 +104,8 @@ const NODES: Record<string, Node> = {
   }),
   hardware: create(NodeSchema, {
     name: 'rpi',
-    runtime: Runtime.HARDWARE,
-    hardware: { port: 'enp3s0', mode: HardwareMode.PASSTHROUGH },
+    runtime: 'hardware',
+    hardware: { port: 'enp3s0', mode: 'passthrough' },
   }),
 };
 
@@ -131,15 +123,15 @@ describe('configFromWire and configured', () => {
   it('writes the container part the dialog changed, and only that', () => {
     const web = create(NodeSchema, {
       name: 'web',
-      runtime: Runtime.IMAGE,
+      runtime: 'image',
       image: { source: { case: 'ref', value: 'nginx' } },
-      egress: { mode: EgressMode.INTERNET },
+      egress: { mode: 'internet' },
     });
     const cfg = configFromWire(web);
     const out = configured(web, withImage(cfg, { cpu: '1.5' }));
     expect(out.configured).toEqual(['resources']);
     expect(out.resources?.cpu).toBe(1.5);
-    expect(out.egress?.mode).toBe(EgressMode.INTERNET);
+    expect(out.egress?.mode).toBe('internet');
     expect(out.vm).toBeUndefined();
   });
 
@@ -182,7 +174,7 @@ describe('configFromWire and configured', () => {
 
   it('saves the variables, command and limits of a node on a package image, and keeps its user', () => {
     const kali = create(NodeSchema, {
-      runtime: Runtime.IMAGE,
+      runtime: 'image',
       image: { source: { case: 'packages', value: { base: 'debian', apt: ['nmap'] } } },
       env: ['A=1'],
       security: { user: 'op' },
@@ -201,8 +193,8 @@ describe('configFromWire and configured', () => {
   });
 
   it('leaves an actor without an egress of its own, whatever it had', () => {
-    for (const mode of [EgressMode.NONE, EgressMode.INTERNET]) {
-      const kali = create(NodeSchema, { runtime: Runtime.IMAGE, egress: { mode } });
+    for (const mode of ['none', 'internet']) {
+      const kali = create(NodeSchema, { runtime: 'image', egress: { mode } });
       const out = configured(kali, withImage(configFromWire(kali), { actor: true }));
       expect(out.egress).toBeUndefined();
       expect(out.configured).toEqual(['actor', 'egress']);
@@ -210,7 +202,7 @@ describe('configFromWire and configured', () => {
   });
 
   it('knows the runner of a node with no settings yet, and writes its first', () => {
-    const plc = create(NodeSchema, { runtime: Runtime.OPENPLC });
+    const plc = create(NodeSchema, { runtime: 'openplc' });
     const cfg = configFromWire(plc);
     expect(cfg.runner).toBe('openplc');
     const out = configured(plc, { ...cfg, openplc: { program: 'plc.st', stepMs: null } });
@@ -219,7 +211,7 @@ describe('configFromWire and configured', () => {
 
   it('tells a network node with a program of its own from one with rules', () => {
     const own = (n: MessageInitShape<typeof NodeSchema>) =>
-      configFromWire(create(NodeSchema, { runtime: Runtime.NETWORK, ...n })).ownProgram;
+      configFromWire(create(NodeSchema, { runtime: 'network', ...n })).ownProgram;
     expect(own({ script: 'ip link' })).toBe(true);
     expect(own({ cmd: ['sleep', '9'] })).toBe(true);
     expect(own({})).toBe(false);
@@ -227,7 +219,7 @@ describe('configFromWire and configured', () => {
 
   it('keeps the located variables that are no signal when the step changes', () => {
     const plc = create(NodeSchema, {
-      runtime: Runtime.OPENPLC,
+      runtime: 'openplc',
       openplc: { program: 'a.st', io: { L: '%IW0', SP: '%MW0' }, inputs: ['L'] },
     });
     const cfg = configFromWire(plc);

@@ -3,8 +3,8 @@
 // per-scenario lock, and hands out source revisions valid for one process
 // (its epoch). A revision check and the write it guards share one critical
 // section; a writer outside Heracles is detected by observing the tree
-// before and after each operation (storage.Stamp fingerprints). Every write
-// is also published to the scenario's watchers (Watch).
+// before and after each operation (storage.Stamp fingerprints). Every
+// observation is published to the scenario's watchers (Watch).
 package sources
 
 import (
@@ -34,15 +34,10 @@ var (
 	// operation was observing them; nothing inconsistent was returned.
 	ErrSourceUnstable = storage.ErrSourceUnstable
 	// ErrExternalChange is returned when a mutation was applied but other
-	// sources changed outside Heracles while it ran: the caller must reload
-	// before writing again, so no revision is returned.
+	// sources changed outside Heracles while it ran, or could not be read
+	// after it: the caller must reload before writing again, so no revision
+	// is returned.
 	ErrExternalChange = errors.New("scenario sources changed outside Heracles during the write")
-)
-
-// The src/-relative paths of the descriptor and of its node types.
-const (
-	descriptorPath = "scenario.yaml"
-	typesPath      = "nodes"
 )
 
 // Coordinator serializes source access per scenario and issues revisions.
@@ -59,10 +54,8 @@ type Coordinator struct {
 	mu     sync.Mutex
 	states map[string]*state
 
-	// watchers are each scenario's source watchers and watcherCount their
-	// total; guarded by mu.
-	watchers     map[string]map[*Watcher]struct{}
-	watcherCount int
+	// watchers are each scenario's source watchers; guarded by mu.
+	watchers map[string]map[*Watcher]struct{}
 
 	// logger is the fallback when ctx carries none; slowWait is how long a
 	// lock wait lasts before it is reported.
@@ -172,8 +165,7 @@ func (c *Coordinator) read(ctx context.Context, id, expected string, fn func(sto
 // check and the write share one critical section, so two writers holding the
 // same revision can never both succeed. scope lists what fn may change; a
 // change outside it while fn ran leaves fn's write applied and fails with
-// ErrExternalChange. Every change, even one a failed fn left, is published
-// to the scenario's watchers.
+// ErrExternalChange.
 func (c *Coordinator) Mutate(ctx context.Context, id, expected string, scope Scope, fn func() error) (string, error) {
 	if expected == "" {
 		return "", ErrRevisionRequired
@@ -183,16 +175,17 @@ func (c *Coordinator) Mutate(ctx context.Context, id, expected string, scope Sco
 		return "", err
 	}
 	defer release()
-	if err := c.run(ctx, id, st, fn); err != nil {
-		c.publishAfterFailure(ctx, id, st, before)
-		return "", err
+	fnErr := c.run(ctx, id, st, fn)
+	// Observed even when fn failed: what it left is published, and the write
+	// of a caller that went away too.
+	after, err := c.observe(context.WithoutCancel(ctx), id, st)
+	switch {
+	case fnErr != nil:
+		return "", fnErr
+	case err != nil:
+		return "", fmt.Errorf("scenario %q: %w: %s", id, ErrExternalChange, err.Error())
 	}
 	// Refuse to vouch for changes the scope does not cover.
-	after, err := c.observe(ctx, id, st)
-	if err != nil {
-		return "", err
-	}
-	c.publish(id, before, after)
 	if outside := scope.outside(before, after); len(outside) > 0 {
 		return "", fmt.Errorf("scenario %q: %w: %s", id, ErrExternalChange, strings.Join(outside, ", "))
 	}
@@ -382,9 +375,10 @@ func (c *Coordinator) begin(ctx context.Context, id, op, expected string) (*stat
 	return st, before, release, nil
 }
 
-// observe reads scenario id's current source state. On the first access of
-// this process it recovers the scenario's local area; while a transaction is
-// pending it replays it first. The caller holds the scenario's lock.
+// observe reads scenario id's current source state and publishes its revision
+// to the scenario's watchers. On the first access of this process it recovers
+// the scenario's local area; while a transaction is pending it replays it
+// first. The caller holds the scenario's lock.
 func (c *Coordinator) observe(ctx context.Context, id string, st *state) (storage.SourceState, error) {
 	if err := c.recoverOnAccess(ctx, id, st); err != nil {
 		return storage.SourceState{}, err
@@ -399,7 +393,9 @@ func (c *Coordinator) observe(ctx context.Context, id string, st *state) (storag
 			return storage.SourceState{}, err
 		}
 	}
-	return storage.SourceState{Instance: st.instance, Entries: entries}, nil
+	observed := storage.SourceState{Instance: st.instance, Entries: entries}
+	c.publish(id, observed)
+	return observed, nil
 }
 
 // recoverOnAccess runs the first-access sweep of scenario id's local area

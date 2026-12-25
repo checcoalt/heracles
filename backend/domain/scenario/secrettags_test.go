@@ -3,6 +3,7 @@ package scenario
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"heracles/backend/schema"
@@ -23,7 +24,7 @@ func secretFields(t reflect.Type, path string) []string {
 			}
 			if tag := f.Tag.Get("secret"); tag == "" {
 				out = append(out, secretFields(f.Type, at)...)
-			} else if tag != "-" {
+			} else {
 				out = append(out, at+" "+tag)
 			}
 		}
@@ -38,6 +39,8 @@ func secretFields(t reflect.Type, path string) []string {
 func TestRawFieldsCarryTheSchemaSecrets(t *testing.T) {
 	raw := secretFields(reflect.TypeFor[rawScenario](), "")
 	want := secretFields(reflect.TypeFor[schema.Topology](), "")
+	// A type's values are public, and the descriptor holds none of them
+	want = slices.DeleteFunc(want, func(path string) bool { return strings.HasPrefix(path, ".Types.") })
 	slices.Sort(raw)
 	slices.Sort(want)
 	if len(want) == 0 || !slices.Equal(raw, want) {

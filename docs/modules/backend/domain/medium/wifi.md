@@ -93,14 +93,14 @@ flowchart TD
     B --> E["for each wireless link"]
     E --> F{"one ap and one station, or two mesh?"}
     F -- yes --> G["Association, access point in A"]
-    F -- "no, or undeclared radio" --> H["error, no plan"]
+    F -- "no, or undeclared radio" --> H["no association"]
 ```
 
 `BuildPlan` is pure: it does no I/O and does not log. Every simulated radio gets a `RadioSpec`,
 whether or not a link references it, so an unlinked monitor radio is still placed. A radio takes
 the node's gateway and routes (`schema.Node.GatewayRoutes`) only when its address lies in the
-gateway's subnet and it is not a monitor. The pairing check repeats the scenario validation, so a
-link built elsewhere cannot mislabel a role.
+gateway's subnet and it is not a monitor. A link whose radios cannot associate gets no
+`Association`: `scenario.DeployProblems` reports it, so such a plan is never deployed.
 
 ### Deploying the radios
 

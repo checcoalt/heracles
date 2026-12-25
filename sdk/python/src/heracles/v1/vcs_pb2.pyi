@@ -1,7 +1,6 @@
 import datetime
 
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
-from heracles.v1 import editing_pb2 as _editing_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -114,7 +113,6 @@ class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOVAL_STALE: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_EDITING_IN_PROGRESS: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_BRANCH_PROTECTED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_AUTHOR_INVALID: _ClassVar[VersionControlReason]
 
@@ -210,7 +208,6 @@ VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: VersionControlReason
 VERSION_CONTROL_REASON_REMOVAL_STALE: VersionControlReason
-VERSION_CONTROL_REASON_EDITING_IN_PROGRESS: VersionControlReason
 VERSION_CONTROL_REASON_BRANCH_PROTECTED: VersionControlReason
 VERSION_CONTROL_REASON_AUTHOR_INVALID: VersionControlReason
 GIT_HUB_PULL_REQUEST_STATE_UNSPECIFIED: GitHubPullRequestState
@@ -662,14 +659,12 @@ class ImportRemoteScenarioRequest(_message.Message):
     def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ..., scenario_id: _Optional[str] = ..., publication_owner: _Optional[str] = ..., publication_name: _Optional[str] = ..., replacement: _Optional[_Union[ImportReplacement, _Mapping]] = ...) -> None: ...
 
 class ImportReplacement(_message.Message):
-    __slots__ = ("expected_revision", "removal_token", "editing_session")
+    __slots__ = ("expected_revision", "removal_token")
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     REMOVAL_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    EDITING_SESSION_FIELD_NUMBER: _ClassVar[int]
     expected_revision: str
     removal_token: str
-    editing_session: str
-    def __init__(self, expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ..., editing_session: _Optional[str] = ...) -> None: ...
+    def __init__(self, expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ...) -> None: ...
 
 class LinkRemoteScenarioRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision", "owner", "name", "branch", "scenario_path")
@@ -906,12 +901,10 @@ class GitHubPullRequestResult(_message.Message):
     def __init__(self, outcome: _Optional[_Union[GitHubPullRequestOutcome, str]] = ..., pull_request: _Optional[_Union[GitHubPullRequest, _Mapping]] = ..., head_moved: _Optional[bool] = ...) -> None: ...
 
 class InspectRemovalRequest(_message.Message):
-    __slots__ = ("scenario_id", "editing_session")
+    __slots__ = ("scenario_id",)
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    EDITING_SESSION_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
-    editing_session: str
-    def __init__(self, scenario_id: _Optional[str] = ..., editing_session: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
 class RemovalBranch(_message.Message):
     __slots__ = ("name", "head", "unpublished", "capped", "selected", "base")
@@ -930,7 +923,7 @@ class RemovalBranch(_message.Message):
     def __init__(self, name: _Optional[str] = ..., head: _Optional[str] = ..., unpublished: _Optional[int] = ..., capped: _Optional[bool] = ..., selected: _Optional[bool] = ..., base: _Optional[bool] = ...) -> None: ...
 
 class RemovalReport(_message.Message):
-    __slots__ = ("revision", "linked", "uncommitted", "branches", "remote", "remote_pending", "token", "editing_sessions")
+    __slots__ = ("revision", "linked", "uncommitted", "branches", "remote", "remote_pending", "token")
     REVISION_FIELD_NUMBER: _ClassVar[int]
     LINKED_FIELD_NUMBER: _ClassVar[int]
     UNCOMMITTED_FIELD_NUMBER: _ClassVar[int]
@@ -938,7 +931,6 @@ class RemovalReport(_message.Message):
     REMOTE_FIELD_NUMBER: _ClassVar[int]
     REMOTE_PENDING_FIELD_NUMBER: _ClassVar[int]
     TOKEN_FIELD_NUMBER: _ClassVar[int]
-    EDITING_SESSIONS_FIELD_NUMBER: _ClassVar[int]
     revision: str
     linked: bool
     uncommitted: _containers.RepeatedCompositeFieldContainer[Change]
@@ -946,20 +938,17 @@ class RemovalReport(_message.Message):
     remote: RemoteStatus
     remote_pending: bool
     token: str
-    editing_sessions: _containers.RepeatedCompositeFieldContainer[_editing_pb2.EditingSession]
-    def __init__(self, revision: _Optional[str] = ..., linked: _Optional[bool] = ..., uncommitted: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., branches: _Optional[_Iterable[_Union[RemovalBranch, _Mapping]]] = ..., remote: _Optional[_Union[RemoteStatus, _Mapping]] = ..., remote_pending: _Optional[bool] = ..., token: _Optional[str] = ..., editing_sessions: _Optional[_Iterable[_Union[_editing_pb2.EditingSession, _Mapping]]] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ..., linked: _Optional[bool] = ..., uncommitted: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., branches: _Optional[_Iterable[_Union[RemovalBranch, _Mapping]]] = ..., remote: _Optional[_Union[RemoteStatus, _Mapping]] = ..., remote_pending: _Optional[bool] = ..., token: _Optional[str] = ...) -> None: ...
 
 class UnlinkScenarioRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_revision", "removal_token", "editing_session")
+    __slots__ = ("scenario_id", "expected_revision", "removal_token")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     REMOVAL_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    EDITING_SESSION_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     expected_revision: str
     removal_token: str
-    editing_session: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ..., editing_session: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ...) -> None: ...
 
 class UnlinkScenarioResponse(_message.Message):
     __slots__ = ("revision",)

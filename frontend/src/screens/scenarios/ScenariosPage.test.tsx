@@ -8,7 +8,7 @@ import { ScenarioEditorPage } from '../scenarioEditor/ScenarioEditorPage';
 import { ScenariosPage, type ScenariosPageProps } from './ScenariosPage';
 import { SAMPLE_SCENARIOS, sampleScenarioCalls } from '../../features/scenarios/sampleScenarios';
 import type { ScenarioSummary } from '../../features/scenarios/types';
-import { SAMPLE_EDITING, sampleEditorLoad } from '../scenarioEditor/sampleEditor';
+import { sampleEditorLoad } from '../scenarioEditor/sampleEditor';
 import { sampleRunCalls } from '../scenarioEditor/sampleRun';
 import { fakeShell } from '../scenarioEditor/terminal/sampleTerminal';
 
@@ -27,7 +27,6 @@ async function renderPage(props: Partial<ScenariosPageProps> = {}) {
             load={sampleEditorLoad()}
             runCalls={sampleRunCalls()}
             shells={() => fakeShell}
-            editing={SAMPLE_EDITING}
             manage={sampleScenarioCalls()}
           />
         ),
@@ -211,44 +210,5 @@ describe('ScenariosPage and the backend', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Show problems' }));
     expect(router.state.location.pathname).toBe('/scenarios/dnp3-substation');
     expect(router.state.location.search).toBe('?panel=problems');
-  });
-
-  it('releases editing sessions that no longer answer, then offers the delete', async () => {
-    const calls = sampleScenarioCalls();
-    const gone = { session: 'tab-2', generation: 4n };
-    let released = false;
-    const inspectRemoval = vi.fn(() =>
-      Promise.resolve(
-        released
-          ? { risks: [], token: 't2', revision: 'r1' }
-          : {
-              risks: [],
-              refusal: '1 editing session no longer answers.',
-              release: [gone],
-              token: 't1',
-              revision: 'r1',
-            },
-      ),
-    );
-    const releaseSessions = vi.fn(() => {
-      released = true;
-      return Promise.resolve();
-    });
-    const remove = vi.fn(() => Promise.resolve());
-    await renderPage({ ...calls, inspectRemoval, releaseSessions, remove });
-    const trigger = screen.getByRole('button', { name: 'Actions for DNP3 substation' });
-    await userEvent.click(trigger);
-    const menu = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
-    if (!menu) throw new Error('no menu');
-    await userEvent.click(within(menu).getByRole('menuitem', { name: /Delete/, hidden: true }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Release' }));
-    expect(releaseSessions).toHaveBeenCalledWith('dnp3-substation', [gone]);
-    expect(await within(dialog).findByRole('button', { name: 'Delete scenario' })).toBeTruthy();
-    expect(inspectRemoval).toHaveBeenCalledTimes(2);
-    // The delete confirms the state read after the release, not the refused one.
-    await userEvent.type(within(dialog).getByRole('textbox'), 'dnp3-substation');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete scenario' }));
-    expect(remove).toHaveBeenCalledWith('dnp3-substation', expect.objectContaining({ token: 't2' }));
   });
 });

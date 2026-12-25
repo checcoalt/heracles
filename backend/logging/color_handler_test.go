@@ -120,6 +120,7 @@ func TestColorHandlerLevelNamesAndColors(t *testing.T) {
 		color string
 	}{
 		{LevelTrace, "TRACE", ColorDim},
+		{LevelTrace + 3, "TRACE", ""},
 		{slog.LevelDebug, "DEBUG", ColorCyan},
 		{slog.LevelInfo, "INFO ", ColorGreen},
 		{slog.LevelWarn, "WARN ", ColorYellow},

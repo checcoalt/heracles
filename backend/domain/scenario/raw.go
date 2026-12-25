@@ -266,10 +266,8 @@ type rawPlant struct {
 
 // rawController is the on-disk controller spec.
 type rawController struct {
-	Script  string   `yaml:"script,omitempty"`
-	Inputs  []string `yaml:"inputs,omitempty"`
-	Outputs []string `yaml:"outputs,omitempty"`
-	Step    string   `yaml:"step,omitempty"`
+	Script string `yaml:"script,omitempty"`
+	Step   string `yaml:"step,omitempty"`
 }
 
 // rawVM is the on-disk vm source.

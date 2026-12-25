@@ -517,15 +517,13 @@ const canopenMaxNodeID = 127
 // "sdo:[<node_id>:]<index>[:input|output]", where index and node_id are hex
 // or decimal integers and index fits 16 bits; it returns an error otherwise.
 func parseCanopenAddress(addr string) error {
-	parts := strings.Split(addr, ":")
-	if parts[0] != "sdo" {
-		return fmt.Errorf("canopen address %q must be \"sdo:[node_id:]index[:input|output]\" (e.g. sdo:0x2000)", addr)
+	head, _, err := peelQualifiers(addr, nil)
+	if err != nil {
+		return fmt.Errorf("canopen address %q %w", addr, err)
 	}
+	parts := strings.Split(head, ":")
 	rest := parts[1:]
-	if n := len(rest); n > 0 && signalDirections[strings.ToLower(rest[n-1])] {
-		rest = rest[:n-1]
-	}
-	if len(rest) != 1 && len(rest) != 2 {
+	if parts[0] != "sdo" || len(rest) != 1 && len(rest) != 2 {
 		return fmt.Errorf("canopen address %q must be \"sdo:[node_id:]index[:input|output]\" (e.g. sdo:0x2000)", addr)
 	}
 	if len(rest) == 2 {

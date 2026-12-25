@@ -259,38 +259,6 @@ func TestEnsureInstance(t *testing.T) {
 	}
 }
 
-// TestInstanceReadsWithoutWriting checks Instance reports the identity
-// EnsureInstance wrote, reads a missing or malformed one as none without
-// creating anything, and fails for a missing scenario.
-func TestInstanceReadsWithoutWriting(t *testing.T) {
-	r, srcDir := sourceFixture(t)
-	local := filepath.Join(filepath.Dir(srcDir), localRel)
-	if got, err := r.Instance(t.Context(), "demo"); err != nil || got != "" {
-		t.Fatalf("Instance before any identity = %q, %v", got, err)
-	}
-	if _, err := os.Stat(local); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("Instance created the local area: %v", err)
-	}
-	want, err := r.EnsureInstance(t.Context(), "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := r.Instance(t.Context(), "demo"); err != nil || got != want {
-		t.Fatalf("Instance = %q, %v; want %q", got, err, want)
-	}
-	path := filepath.Join(filepath.Dir(srcDir), instanceRel)
-	writeFile(t, path, "{broken")
-	if got, err := r.Instance(t.Context(), "demo"); err != nil || got != "" {
-		t.Fatalf("Instance over a malformed file = %q, %v", got, err)
-	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "{broken" {
-		t.Fatalf("Instance rewrote the malformed file: %q, %v", data, err)
-	}
-	if _, err := r.Instance(t.Context(), "ghost"); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("Instance of a missing scenario = %v", err)
-	}
-}
-
 // mustScan is ScanSource("demo") that fails the test on error.
 func mustScan(t *testing.T, r *Repository) []SourceEntry {
 	t.Helper()

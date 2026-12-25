@@ -89,7 +89,7 @@ func (h *colorHandler) Enabled(_ context.Context, level slog.Level) bool {
 // Handle renders r as one line and writes it to w; it returns the write error.
 func (h *colorHandler) Handle(_ context.Context, r slog.Record) error {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s%s%s %s%-5s%s", ColorDim, r.Time.Format("15:04:05.000"), ColorReset, levelColors[r.Level], levelName(r.Level), ColorReset)
+	fmt.Fprintf(&b, "%s%s%s %s%-5s%s", ColorDim, r.Time.Format("15:04:05.000"), ColorReset, levelColors[r.Level], LevelName(r.Level), ColorReset)
 
 	// The component gets its own column; every other attribute trails the message
 	component, attrs := splitComponent(h.attrs, r)

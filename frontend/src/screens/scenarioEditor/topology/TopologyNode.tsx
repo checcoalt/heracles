@@ -1,4 +1,3 @@
-import { Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { useRef, useState, type RefObject } from 'react';
 import { Button, StatusBadge, colorCategory, type Status } from '../../../components';
 import {
@@ -383,7 +382,7 @@ export function TopologyNode({
               }}
             />
           )}
-          {live && node.wire.runtime === Runtime.VM && onSnapshot && (
+          {live && node.wire.runtime === 'vm' && onSnapshot && (
             <Button
               tabIndex={-1}
               label="Snapshot"
@@ -396,7 +395,7 @@ export function TopologyNode({
               }}
             />
           )}
-          {live && node.wire.runtime === Runtime.VM && onRestore && (
+          {live && node.wire.runtime === 'vm' && onRestore && (
             <Button
               tabIndex={-1}
               label="Restore snapshot"

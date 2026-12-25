@@ -544,7 +544,9 @@ func (n Node) RunsNodeRunner() bool {
 	return false
 }
 
-// Plant is a validated physical-process spec.
+// Plant is a validated physical-process spec. Only a device plant is written
+// with its Sensors and Actuators: domain/nodesignals reads those of a script or
+// an FMU before a deploy.
 type Plant struct {
 	Script    string
 	FMU       string
@@ -554,7 +556,8 @@ type Plant struct {
 	Step      time.Duration
 }
 
-// Controller is a validated control-logic spec.
+// Controller is a validated control-logic spec. domain/nodesignals reads its
+// Inputs and Outputs from the script before a deploy.
 type Controller struct {
 	Script  string
 	Inputs  []string

@@ -197,7 +197,7 @@ func TestSaveMetadataReadDescriptorFails(t *testing.T) {
 func TestWriteFileAtomicStagingFails(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "out.yaml")
-	if err := writeFileAtomic(filepath.Join(dir, "gone"), target, []byte("x")); err == nil {
+	if err := writeFileAtomic(filepath.Join(dir, "gone"), target, []byte("x"), filePerm); err == nil {
 		t.Fatal("expected an error when the staging directory does not exist")
 	}
 	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
@@ -211,7 +211,7 @@ func TestWriteFileAtomicStagingFails(t *testing.T) {
 func TestWriteFileAtomicRenameFails(t *testing.T) {
 	staging := t.TempDir()
 	target := filepath.Join(t.TempDir(), "gone", "out.yaml")
-	if err := writeFileAtomic(staging, target, []byte("x")); err == nil {
+	if err := writeFileAtomic(staging, target, []byte("x"), filePerm); err == nil {
 		t.Fatal("expected an error when the destination directory does not exist")
 	}
 	left, err := os.ReadDir(staging)

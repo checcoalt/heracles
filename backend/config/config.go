@@ -49,8 +49,6 @@ type AppConfig struct {
 	Ethernet Ethernet `toml:"ethernet"`
 	// VCS holds the limits and defaults of a scenario's local version control.
 	VCS VCS `toml:"vcs"`
-	// Editing holds the policy for the editing sessions browser tabs open.
-	Editing Editing `toml:"editing"`
 	// GitHub holds the optional GitHub integration.
 	GitHub GitHub `toml:"github"`
 	// Observer holds the experiment observer's settings.
@@ -194,7 +192,6 @@ func Validate(cfg *AppConfig) error {
 		cfg.Logging.validate(),
 		cfg.Observer.validate(),
 		cfg.VCS.validate(),
-		cfg.Editing.validate(),
 		cfg.GitHub.validate(),
 	)
 }

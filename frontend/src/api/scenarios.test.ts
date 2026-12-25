@@ -3,7 +3,6 @@ import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
 import { SummarySchema } from './generated/heracles/v1/control_pb';
 import { RemovalReportSchema } from './generated/heracles/v1/vcs_pb';
-import { EditingCanvasState } from './generated/heracles/v1/editing_pb';
 import { isLive, removalFromWire, summaryFromWire } from './scenarios';
 
 describe('summaryFromWire', () => {
@@ -76,7 +75,6 @@ describe('removalFromWire', () => {
         linked: true,
         branches: [{ name: 'main' }, { name: 'experiment', unpublished: 3 }],
         uncommitted: [{ path: 'a' }],
-        editingSessions: [{ sessionId: 'mine', requester: true }],
       }),
     );
     expect(r).toEqual({
@@ -89,43 +87,10 @@ describe('removalFromWire', () => {
     });
   });
 
-  it('says why the backend would refuse, most blocking reason first', () => {
-    const open = removalFromWire(
-      create(RemovalReportSchema, {
-        editingSessions: [{ sessionId: 'other', reachable: true }],
-        remotePending: true,
-      }),
-    );
-    expect(open.refusal).toMatch(/^1 editing session on another device or tab is open/);
-    expect(open.release).toBeUndefined();
+  it('says why the backend would refuse', () => {
     expect(removalFromWire(create(RemovalReportSchema, { remotePending: true })).refusal).toMatch(
       /is being sent/,
     );
     expect(removalFromWire(create(RemovalReportSchema, { linked: true })).refusal).toBeUndefined();
-    expect(removalFromWire(create(RemovalReportSchema, {})).refusal).toBeUndefined();
-  });
-
-  it('offers to release the sessions that no longer answer, saying when unsaved work goes', () => {
-    const gone = removalFromWire(
-      create(RemovalReportSchema, {
-        editingSessions: [
-          { sessionId: 'mine', requester: true, reachable: true },
-          { sessionId: 'tab-2', generation: 4n, work: { canvas: EditingCanvasState.UNSAVED } },
-        ],
-      }),
-    );
-    expect(gone.refusal).toBe(
-      '1 editing session on another device or tab no longer answers. Releasing gives up the changes not saved there. Release, then delete.',
-    );
-    expect(gone.release).toEqual([{ session: 'tab-2', generation: 4n }]);
-    const clean = removalFromWire(
-      create(RemovalReportSchema, {
-        editingSessions: [{ sessionId: 'a', work: { canvas: EditingCanvasState.SAVED } }, { sessionId: 'b' }],
-      }),
-    );
-    expect(clean.refusal).toBe(
-      '2 editing sessions on another device or tab no longer answer. Release, then delete.',
-    );
-    expect(clean.release).toHaveLength(2);
   });
 });

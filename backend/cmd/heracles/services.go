@@ -15,7 +15,6 @@ import (
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/diagnostics"
-	"heracles/backend/orchestration/editing"
 	"heracles/backend/orchestration/hostusage"
 	"heracles/backend/orchestration/management"
 	"heracles/backend/orchestration/observer"
@@ -31,7 +30,6 @@ type services struct {
 	orch      *orchestration.Orchestrator
 	library   *management.Library
 	vcs       *vcs.Service
-	editing   *editing.Service
 	diag      *diagnostics.Service
 	hostUsage *hostusage.Service
 	github    gitHubIntegration
@@ -67,8 +65,7 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string
 		return nil, fmt.Errorf("github integration: %w", err)
 	}
 	// Version control guards linked scenarios' removal and records each deploy's source provenance
-	svc.editing = editing.New(cfg, coord, time.Now)
-	svc.vcs = vcs.New(cfg, logger, svc.orch, coord, gitOpener{http: svc.github.gitHTTP}, svc.github.repos, svc.editing)
+	svc.vcs = vcs.New(cfg, logger, svc.orch, coord, gitOpener{http: svc.github.gitHTTP}, svc.github.repos)
 	svc.orch.UseSourceProvenance(svc.vcs)
 	tutorials, err := tutorial.Load(cfg.Paths.TutorialsDir, logger)
 	if err != nil {
@@ -135,7 +132,6 @@ func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope
 	mux.Handle(heraclesv1connect.NewDiagnosticsServiceHandler(api.NewDiagnosticsHandler(svc.diag), opts...))
 	mux.Handle(heraclesv1connect.NewHostUsageServiceHandler(api.NewHostUsageHandler(svc.hostUsage), opts...))
 	mux.Handle(heraclesv1connect.NewVersionControlServiceHandler(api.NewVersionControlHandler(svc.vcs, svc.github.auth, logger), opts...))
-	mux.Handle(heraclesv1connect.NewEditingServiceHandler(api.NewEditingHandler(svc.editing, logger), opts...))
 	mux.Handle(api.NoStore(heraclesv1connect.NewGitHubServiceHandler(api.NewGitHubHandler(svc.github.auth, logger), opts...)))
 	shellPath, shell := api.NewShellHandler(svc.orch, cfg.API, cfg.Shell, logger)
 	mux.Handle(shellPath, streams.Wrap(shell))

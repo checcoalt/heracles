@@ -1,10 +1,9 @@
 import { Code, ConnectError, type Client } from '@connectrpc/connect';
-import type { BufferState, ScenarioFile } from '../screens/scenarioEditor/files/types';
+import type { ScenarioFile } from '../screens/scenarioEditor/files/types';
 import { controlClient, managementClient } from './client';
 import { collect } from './download';
 import { ApiError, call, toApiError } from './errors';
 import type { ControlService } from './generated/heracles/v1/control_pb';
-import { EditingBufferState } from './generated/heracles/v1/editing_pb';
 import type { ListScenarioFilesResponse, ManagementService } from './generated/heracles/v1/management_pb';
 import type { SourceRevisions } from './sourceRevisions';
 
@@ -82,22 +81,6 @@ export function listingFromWire(r: ListScenarioFilesResponse): FileListing {
     folders: r.entries.filter((e) => e.isDir).map((e) => e.path),
     revision: r.revision,
   };
-}
-
-const BUFFER_STATE: Record<BufferState, EditingBufferState> = {
-  dirty: EditingBufferState.DIRTY,
-  saving: EditingBufferState.SAVING,
-  error: EditingBufferState.ERROR,
-};
-
-/** The file editors' unsaved work as an editing session reports it, by the path a person reads. */
-export function buffersToWire(
-  buffers: Readonly<Record<string, BufferState>>,
-): { path: string; state: EditingBufferState }[] {
-  return Object.entries(buffers).map(([path, state]) => ({
-    path: `src/files/${path}`,
-    state: BUFFER_STATE[state],
-  }));
 }
 
 /** The error of a failed write: a stale revision apart, as the panel acts on it differently. */

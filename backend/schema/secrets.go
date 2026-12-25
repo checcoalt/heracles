@@ -1,7 +1,6 @@
 package schema
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -12,14 +11,13 @@ const RedactedSecret = "[REDACTED]"
 
 // Secret field tags: a `secret:"value"` string is replaced whole, each
 // `KEY=VALUE` entry of a `secret:"env"` list whose key SecretEnvName accepts
-// keeps its key, a `secret:"config"` binding config hides the values of the
-// keys its protocol marks secret, and a `secret:"-"` field holds none.
+// keeps its key, and a `secret:"config"` binding config hides the values of the
+// keys its protocol marks secret.
 const (
 	secretTag    = "secret"
 	secretValue  = "value"
 	secretEnv    = "env"
 	secretConfig = "config"
-	secretNone   = "-"
 )
 
 // secretEnvParts are the name parts, split on '_', '-' and '.', that mark an
@@ -62,15 +60,4 @@ func SecretConfigKeysOf(protocols []ProtocolType) SecretConfigKeys {
 		}
 	}
 	return keys
-}
-
-// deepCopy copies v through a JSON round trip.
-func deepCopy[T any](v T) (T, error) {
-	var out T
-	data, err := json.Marshal(v)
-	if err != nil {
-		return out, err
-	}
-	err = json.Unmarshal(data, &out)
-	return out, err
 }

@@ -191,8 +191,8 @@ func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 			alpineNode("b"),
 		},
 		Buses: []*heraclesv1.Bus{
-			{Name: "canbus-01", Kind: heraclesv1.BusKind_BUS_KIND_CAN, Members: []string{"a", "b"}, Can: &heraclesv1.CanBus{Bitrate: 250000}},
-			{Name: "canbus-02", Kind: heraclesv1.BusKind_BUS_KIND_CAN, Members: []string{"a", "b"}},
+			{Name: "canbus-01", Kind: "can", Members: []string{"a", "b"}, Can: &heraclesv1.CanBus{Bitrate: 250000}},
+			{Name: "canbus-02", Kind: "can", Members: []string{"a", "b"}},
 		},
 	}
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: want})); err != nil {
@@ -216,7 +216,7 @@ func TestManagementPutTopologyBusesRoundTrip(t *testing.T) {
 
 	// A bus that fails validation is refused, and the saved buses stay.
 	bad := &heraclesv1.Topology{Nodes: want.GetNodes(), Buses: []*heraclesv1.Bus{
-		{Name: "canbus-01", Kind: heraclesv1.BusKind_BUS_KIND_CAN, Members: []string{"a", "b"}, Can: &heraclesv1.CanBus{Bitrate: 2_000_000}},
+		{Name: "canbus-01", Kind: "can", Members: []string{"a", "b"}, Can: &heraclesv1.CanBus{Bitrate: 2_000_000}},
 	}}
 	if _, err := srv.Management.PutTopology(ctx, connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: id, ExpectedRevision: currentRevision(t, srv, id), Topology: bad})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("PutTopology with a 2 Mbit/s CAN bus: code = %v, want InvalidArgument", connect.CodeOf(err))
@@ -327,7 +327,7 @@ func TestManagementPutTopologyRoutingRoundTrip(t *testing.T) {
 	router := func(r *heraclesv1.RoutingConfig) *heraclesv1.Topology {
 		return &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{
 			Name:    "r1",
-			Runtime: heraclesv1.Runtime_RUNTIME_NETWORK,
+			Runtime: "network",
 			Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Packages{
 				Packages: &heraclesv1.ImagePackages{Apt: []string{"iproute2"}},
 			}},

@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType } from '../features/nodeTypes/types';
 import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
-import { Capability, EgressMode, Runtime, VmBoot } from './generated/heracles/v1/topology_pb';
 import { DEFAULT_ICON } from '../icons/namedIcon';
 
 const management = vi.hoisted(() => ({
@@ -46,9 +45,9 @@ const DVWA: CustomNodeType = {
 describe('nodeToWire and typeFromWire', () => {
   it('carry a container type there and back unchanged', () => {
     const node = nodeToWire(DVWA);
-    expect(node.runtime).toBe(Runtime.IMAGE);
-    expect(node.egress?.mode).toBe(EgressMode.ALLOWLIST);
-    expect(node.security?.capAdd).toEqual([Capability.NET_ADMIN]);
+    expect(node.runtime).toBe('image');
+    expect(node.egress?.mode).toBe('allowlist');
+    expect(node.security?.capAdd).toEqual(['NET_ADMIN']);
     expect(node.resources?.cpu).toBe(1.5);
     const back = typeFromWire(create(NodeTypeSchema, { id: 'dvwa', custom: true, node, revision: 'r1' }));
     expect(back).toEqual(DVWA);
@@ -63,10 +62,10 @@ describe('nodeToWire and typeFromWire', () => {
     };
     delete (vm as { image?: unknown }).image;
     const node = nodeToWire(vm);
-    expect(node.vm?.boot).toBe(VmBoot.KERNEL);
+    expect(node.vm?.boot).toBe('kernel');
     expect(typeFromWire(create(NodeTypeSchema, { id: 'dvwa', node, revision: 'r1' }))).toEqual(vm);
     const bare = typeFromWire(
-      create(NodeTypeSchema, { id: 'x', node: { runtime: Runtime.VM, vm: { disk: 'd.qcow2' } } }),
+      create(NodeTypeSchema, { id: 'x', node: { runtime: 'vm', vm: { disk: 'd.qcow2' } } }),
     );
     expect(bare.vm).toEqual({ ...EMPTY_VM, disk: 'd.qcow2' });
     expect(bare.name).toBe('x');
@@ -76,7 +75,7 @@ describe('nodeToWire and typeFromWire', () => {
     const base = create(NodeTypeSchema, {
       id: 'kali',
       node: {
-        runtime: Runtime.IMAGE,
+        runtime: 'image',
         image: {
           source: {
             case: 'packages',
@@ -98,9 +97,9 @@ describe('nodeToWire and typeFromWire', () => {
   });
 
   it('keep the runtime of a type the form shows as a container, and set only what was edited', () => {
-    const type = create(NodeTypeSchema, { id: 'px', node: { runtime: Runtime.PROXY } });
+    const type = create(NodeTypeSchema, { id: 'px', node: { runtime: 'proxy' } });
     const saved = nodeToWire(typeFromWire(type), type.node);
-    expect(saved.runtime).toBe(Runtime.PROXY);
+    expect(saved.runtime).toBe('proxy');
     // A proxy with an egress is refused.
     expect(saved.egress).toBeUndefined();
     expect(saved.security).toBeUndefined();
@@ -114,7 +113,7 @@ describe('nodeToWire and typeFromWire', () => {
       ).toBeUndefined();
     const lifted = create(NodeTypeSchema, {
       id: 'x',
-      node: { runtime: Runtime.IMAGE, security: { pidsLimit: 0n } },
+      node: { runtime: 'image', security: { pidsLimit: 0n } },
     });
     const shown = typeFromWire(lifted);
     if (!shown.image) throw new Error('no image');
@@ -139,7 +138,7 @@ describe('nodeToWire and typeFromWire', () => {
 
 describe('nodeTypesApi', () => {
   it('never takes a built-in type for the user type of the same id', async () => {
-    const node = { runtime: Runtime.IMAGE, category: 'attack', cmd: ['run'], ui: { icon: 'Bug' } };
+    const node = { runtime: 'image', category: 'attack', cmd: ['run'], ui: { icon: 'Bug' } };
     management.listNodeTypes.mockResolvedValue({
       types: [
         create(NodeTypeSchema, { id: 'kali', node }),

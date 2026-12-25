@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { NodeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_MODEL } from '../canvas/sampleModel';
 import { renameNode } from '../canvas/rename';
@@ -29,18 +29,18 @@ describe('nodeConfig', () => {
   });
 
   it('has no rules to set for a network node with a program of its own', () => {
-    const cfg = configFromWire(create(NodeSchema, { runtime: Runtime.NETWORK }));
+    const cfg = configFromWire(create(NodeSchema, { runtime: 'network' }));
     expect(tabsFor(cfg)).toContain('network');
     expect(tabsFor({ ...cfg, ownProgram: true })).not.toContain('network');
   });
 
   it('checks what a proxy and a DNS server need', () => {
-    const cfg = configFromWire(create(NodeSchema, { runtime: Runtime.PROXY }));
+    const cfg = configFromWire(create(NodeSchema, { runtime: 'proxy' }));
     expect(Object.keys(checkNode('a', [], cfg, new Set(), []))).toEqual(['proxy.upstream', 'proxy.ports']);
     const set = { ...cfg, proxy: { upstream: 'h', ports: ['443', 'x'] } };
     expect(Object.keys(checkNode('a', [], set, new Set(), []))).toEqual(['proxy.ports.1']);
     expect(tabOfKey('proxy.ports.1')).toBe('proxy');
-    const dns = configFromWire(create(NodeSchema, { runtime: Runtime.DNS, dns: { records: { a: '' } } }));
+    const dns = configFromWire(create(NodeSchema, { runtime: 'dns', dns: { records: { a: '' } } }));
     expect(Object.keys(checkNode('a', [], dns, new Set(), []))).toEqual(['dns.0.target']);
     expect(tabOfKey('dns.0.target')).toBe('dns');
   });

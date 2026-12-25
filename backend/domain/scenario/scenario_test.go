@@ -103,9 +103,8 @@ func TestParseValid(t *testing.T) {
 	}
 }
 
-// TestParseRuntimes checks the plant (Python script), controller (script with
-// field-bus inputs/outputs), and protocol binding blocks parse into the expected
-// typed values, and that an omitted runtime defaults to image.
+// TestParseRuntimes checks the plant (Python script), controller and protocol
+// binding blocks parse into the expected typed values, and that an omitted runtime defaults to image.
 func TestParseRuntimes(t *testing.T) {
 	const y = `
 id: loop
@@ -114,22 +113,18 @@ nodes:
     runtime: plant
     plant:
       script: programs/tank.py
-      sensors: [level]
-      actuators: [inflow]
       step: 100ms
   - name: plc
     runtime: controller
     controller:
       script: programs/line_control.py
-      inputs: [level]
-      outputs: [inflow]
       step: 50ms
     protocols:
       - protocol: modbus_tcp
         role: server
         config: { port: "502" }
         signals: { level: "hr:0", inflow: "hr:2" }
-  - name: legacy
+  - name: plain
     image: python:3.12-slim
 `
 	sc, err := Parse([]byte(y))
@@ -147,9 +142,7 @@ nodes:
 	if tank.Plant.Script != "programs/tank.py" {
 		t.Fatalf("plant script mapped wrong: %q", tank.Plant.Script)
 	}
-	if tank.Plant.Step != 100*time.Millisecond ||
-		len(tank.Plant.Sensors) != 1 || tank.Plant.Sensors[0] != "level" ||
-		len(tank.Plant.Actuators) != 1 || tank.Plant.Actuators[0] != "inflow" {
+	if tank.Plant.Step != 100*time.Millisecond {
 		t.Fatalf("plant spec mapped wrong: %+v", tank.Plant)
 	}
 
@@ -160,10 +153,6 @@ nodes:
 	if plc.Controller.Script != "programs/line_control.py" || plc.Controller.Step != 50*time.Millisecond {
 		t.Fatalf("controller spec mapped wrong: %+v", plc.Controller)
 	}
-	if len(plc.Controller.Inputs) != 1 || plc.Controller.Inputs[0] != "level" ||
-		len(plc.Controller.Outputs) != 1 || plc.Controller.Outputs[0] != "inflow" {
-		t.Fatalf("controller bus I/O mapped wrong: %+v", plc.Controller)
-	}
 	if len(plc.Protocols) != 1 {
 		t.Fatalf("got %d bindings, want 1", len(plc.Protocols))
 	}
@@ -173,9 +162,9 @@ nodes:
 		t.Fatalf("binding mapped wrong: %+v", b)
 	}
 
-	legacy := sc.Nodes[2]
-	if legacy.Runtime != schema.RuntimeImage || legacy.Image == nil || legacy.Image.Ref != "python:3.12-slim" {
-		t.Fatalf("image default mapped wrong: %+v", legacy)
+	plain := sc.Nodes[2]
+	if plain.Runtime != schema.RuntimeImage || plain.Image == nil || plain.Image.Ref != "python:3.12-slim" {
+		t.Fatalf("image default mapped wrong: %+v", plain)
 	}
 }
 
@@ -189,7 +178,6 @@ nodes:
     runtime: plant
     plant:
       fmu: models/tank.fmu
-      sensors: [level]
       step: 10ms
 `
 	sc, err := Parse([]byte(y))
@@ -266,13 +254,13 @@ signals: [{id: level}]
 nodes:
   - name: tank
     runtime: plant
-    plant: {script: x.py, sensors: [level], step: 10ms}
+    plant: {script: x.py, step: 10ms}
 `
 		sc, err := Parse([]byte(y))
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := refusal(DeployProblems(sc, nil)); err != nil {
+		if err := refusal(DeployProblems(withSignals(t, sc, "tank writes level"), nil)); err != nil {
 			t.Fatalf("DeployProblems: %v", err)
 		}
 	})
@@ -280,13 +268,16 @@ nodes:
 	// The field bus carries only the scenario's declared signals: a runner
 	// asking it for any other name fails at its first exchange, so each
 	// field-bus list a node names is checked here, before anything starts.
-	undeclared := []struct{ name, node string }{
-		{"plant sensor", `{name: tank, runtime: plant, plant: {script: x.py, sensors: [level, flow], actuators: [inflow], step: 10ms}}`},
-		{"plant actuator", `{name: tank, runtime: plant, plant: {script: x.py, sensors: [level], actuators: [inflow, valve], step: 10ms}}`},
-		{"controller input", `{name: plc, runtime: controller, controller: {script: x.py, inputs: [level, flow], outputs: [inflow], step: 10ms}}`},
-		{"controller output", `{name: plc, runtime: controller, controller: {script: x.py, inputs: [level], outputs: [inflow, valve], step: 10ms}}`},
-		{"openplc input", `{name: plc, runtime: openplc, openplc: {io: {level: "%ID0", flow: "%ID1"}, inputs: [level, flow], step: 10ms}}`},
-		{"openplc output", `{name: plc, runtime: openplc, openplc: {io: {inflow: "%QD0", valve: "%QX0.0"}, outputs: [inflow, valve], step: 10ms}}`},
+	undeclared := []struct {
+		name, node string
+		signals    []string
+	}{
+		{"plant sensor", `{name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}`, []string{"tank writes level flow", "tank reads inflow"}},
+		{"plant actuator", `{name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}`, []string{"tank writes level", "tank reads inflow valve"}},
+		{"controller input", `{name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}`, []string{"plc reads level flow", "plc writes inflow"}},
+		{"controller output", `{name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}`, []string{"plc reads level", "plc writes inflow valve"}},
+		{"openplc input", `{name: plc, runtime: openplc, openplc: {io: {level: "%ID0", flow: "%ID1"}, inputs: [level, flow], step: 10ms}}`, nil},
+		{"openplc output", `{name: plc, runtime: openplc, openplc: {io: {inflow: "%QD0", valve: "%QX0.0"}, outputs: [inflow, valve], step: 10ms}}`, nil},
 	}
 	for _, c := range undeclared {
 		t.Run("rejects an undeclared "+c.name, func(t *testing.T) {
@@ -295,7 +286,7 @@ nodes:
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = refusal(DeployProblems(sc, nil))
+			err = refusal(DeployProblems(withSignals(t, sc, c.signals...), nil))
 			if err == nil || !strings.Contains(err.Error(), "not a declared signal") {
 				t.Fatalf("DeployProblems = %v, want an undeclared-signal error", err)
 			}
@@ -307,14 +298,15 @@ nodes:
 id: s
 signals: [{id: level}, {id: inflow}]
 nodes:
-  - {name: tank, runtime: plant, plant: {script: x.py, sensors: [level], actuators: [inflow], step: 10ms}}
-  - {name: plc, runtime: controller, controller: {script: x.py, inputs: [level], outputs: [inflow], step: 10ms}}
+  - {name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}
+  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}
 `
 		sc, err := Parse([]byte(y))
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
 		}
-		if err := refusal(DeployProblems(sc, nil)); err != nil {
+		signals := []string{"tank writes level", "tank reads inflow", "plc reads level", "plc writes inflow"}
+		if err := refusal(DeployProblems(withSignals(t, sc, signals...), nil)); err != nil {
 			t.Fatalf("DeployProblems: %v", err)
 		}
 	})
@@ -531,8 +523,8 @@ links:
 	if ws := sc.Nodes[0]; ws.Gateway != "10.32.0.1" || ws.Resolver != "site-dns" {
 		t.Fatalf("vm gateway/resolver = %q/%q", ws.Gateway, ws.Resolver)
 	}
-	if _, err := Parse([]byte(strings.Replace(y, "resolver: site-dns", "resolver: eng-fw", 1))); err == nil || !strings.Contains(err.Error(), "not a dns node") {
-		t.Fatalf("Parse(resolver naming a router) = %v, want the dns-node refusal", err)
+	if got := refusal(DeployProblems(parseScenario(t, strings.Replace(y, "resolver: site-dns", "resolver: eng-fw", 1)), nil)); got == nil || !strings.Contains(got.Error(), "not a dns node") {
+		t.Fatalf("problems of a resolver naming a router = %v, want the dns-node one", got)
 	}
 	if _, err := Parse([]byte(strings.Replace(y, "gateway: 10.32.0.1", "gateway: 10.33.0.1", 1))); err == nil || !strings.Contains(err.Error(), "outside the subnet") {
 		t.Fatalf("Parse(off-subnet gateway) = %v, want the subnet refusal", err)
@@ -1108,66 +1100,67 @@ nodes:
     runtime: plant
     plant: {device: /dev/ttyACM0, sensors: [s], step: 1ms}
 `, "plant: device \"/dev/ttyACM0\" is a host path; name a logical device from the host's"},
-		{"controller duplicate input", `
-id: s
-nodes:
-  - name: a
-    runtime: controller
-    controller: {script: c.py, inputs: [x, x], step: 1ms}
-`, "controller: duplicate input \"x\""},
 		{"node negative resources cpu", `
 id: s
 nodes:
   - {name: a, image: img, resources: {cpu: -1}}
 `, "resources: resources cpu must be non-negative, got -1"},
-		{"controller duplicate output", `
+		{"controller with a signal list", `
 id: s
 nodes:
-  - name: a
-    runtime: controller
-    controller: {script: c.py, outputs: [y, y], step: 1ms}
-`, "controller: duplicate output \"y\""},
+  - {name: a, runtime: controller, controller: {script: c.py, inputs: [x], step: 1ms}}
+`, "field inputs not found"},
+		{"script plant with a signal list", `
+id: s
+nodes:
+  - {name: a, runtime: plant, plant: {script: x.py, sensors: [s], step: 1ms}}
+`, "plant: sensors and actuators are listed only for a device"},
+		{"fmu plant with a signal list", `
+id: s
+nodes:
+  - {name: a, runtime: plant, plant: {fmu: x.fmu, actuators: [v], step: 1ms}}
+`, "plant: sensors and actuators are listed only for a device"},
 		{"plant duplicate actuator", `
 id: s
 nodes:
   - name: a
     runtime: plant
-    plant: {script: x.py, actuators: [v, v], step: 1ms}
+    plant: {device: mcu-a, actuators: [v, v], step: 1ms}
 `, "plant: duplicate actuator \"v\""},
 		{"plant duplicate sensor", `
 id: s
 nodes:
   - name: a
     runtime: plant
-    plant: {script: x.py, sensors: [s, s], step: 1ms}
+    plant: {device: mcu-a, sensors: [s, s], step: 1ms}
 `, "plant: duplicate sensor \"s\""},
 		{"plant empty sensor name", `
 id: s
 nodes:
   - name: a
     runtime: plant
-    plant: {script: x.py, sensors: ["", s], step: 1ms}
+    plant: {device: mcu-a, sensors: ["", s], step: 1ms}
 `, "plant: sensor name must not be empty"},
 		{"plant malformed step", `
 id: s
 nodes:
   - name: a
     runtime: plant
-    plant: {script: x.py, sensors: [s], step: nonsense}
+    plant: {script: x.py, step: nonsense}
 `, "plant: invalid step \"nonsense\": time: invalid duration \"nonsense\""},
 		{"plant non-positive step", `
 id: s
 nodes:
   - name: a
     runtime: plant
-    plant: {script: x.py, sensors: [s], step: 0s}
+    plant: {script: x.py, step: 0s}
 `, "plant: step must be positive, got 0s"},
 		{"plant sub-millisecond step", `
 id: s
 nodes:
   - name: a
     runtime: plant
-    plant: {script: x.py, sensors: [s], step: 500us}
+    plant: {script: x.py, step: 500us}
 `, "plant: step must be at least 1ms, got 500µs"},
 		{"controller missing script", `
 id: s
@@ -1409,26 +1402,6 @@ nodes:
         - name: wlan0
           radio: {role: monitor, frequency_mhz: 2412, bridge: br0}
 `, "interface 0: interface \"wlan0\" radio: bridge is only valid for role ap, got role \"monitor\""},
-		{"endpoint names a monitor radio", `
-id: s
-nodes:
-    - name: ap
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: ap, ssid: net, frequency_mhz: 2412}
-    - name: sniffer
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: monitor, frequency_mhz: 2412}
-links:
-    - endpoints:
-        - node: ap
-          iface: wlan0
-        - node: sniffer
-          iface: wlan0
-`, "endpoint b: node \"sniffer\" radio \"wlan0\" has role monitor and cannot terminate a link"},
 		{"radio mesh with bridge", `
 id: s
 nodes:
@@ -1456,26 +1429,6 @@ nodes:
         - name: wlan0
           radio: {role: mesh, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\" radio: ssid is required"},
-		{"mesh radio linked to an ap radio", `
-id: s
-nodes:
-    - name: ap
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: ap, ssid: net, frequency_mhz: 2412}
-    - name: mp1
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: mesh, ssid: net, frequency_mhz: 2412}
-links:
-    - endpoints:
-        - node: ap
-          iface: wlan0
-        - node: mp1
-          iface: wlan0
-`, "a mesh radio may only link to another mesh radio, got \"ap\" and \"mesh\""},
 		{"duplicate interface name on a node", `
 id: s
 nodes:
@@ -1487,82 +1440,6 @@ nodes:
         - name: wlan0
           radio: {role: station, ssid: upstream, frequency_mhz: 2412}
 `, "interface 1: duplicate interface name \"wlan0\" on node \"repeater\""},
-		{"wireless link with no ap endpoint", `
-id: s
-nodes:
-    - name: a
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: station, ssid: net, frequency_mhz: 2412}
-    - name: b
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: station, ssid: net, frequency_mhz: 2412}
-links:
-    - endpoints:
-        - node: a
-          iface: wlan0
-        - node: b
-          iface: wlan0
-`, "a wireless link must join exactly one ap radio and one station radio, both are \"station\""},
-		{"wireless link with both endpoints as ap", `
-id: s
-nodes:
-    - name: a
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: ap, ssid: net, frequency_mhz: 2412}
-    - name: b
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: ap, ssid: net, frequency_mhz: 2412}
-links:
-    - endpoints:
-        - node: a
-          iface: wlan0
-        - node: b
-          iface: wlan0
-`, "a wireless link must join exactly one ap radio and one station radio, both are \"ap\""},
-		{"wireless link endpoints disagree on ssid", `
-id: s
-nodes:
-    - name: ap
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: ap, ssid: net-a, frequency_mhz: 2412}
-    - name: sta
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: station, ssid: net-b, frequency_mhz: 2412}
-links:
-    - endpoints:
-        - node: ap
-          iface: wlan0
-        - node: sta
-          iface: wlan0
-`, "wireless link endpoints disagree on ssid: \"net-a\" vs \"net-b\""},
-		{"link between a wired interface and a radio", `
-id: s
-nodes:
-    - name: ap
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: ap, ssid: net, frequency_mhz: 2412}
-    - {name: sta, image: img, interfaces: [{name: eth0}]}
-links:
-    - endpoints:
-        - node: ap
-          iface: wlan0
-        - node: sta
-          iface: eth0
-`, "a link's two endpoints must both be wired or both be radios"},
 		{"endpoint sets neither iface nor radio", `
 id: s
 nodes:
@@ -1575,18 +1452,6 @@ links:
         - node: b
           iface: eth0
 `, "endpoint a: iface is required"},
-		{"endpoint names a wired interface opposite a radio", `
-id: s
-nodes:
-    - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412}}, {name: wlan1}]}
-    - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, frequency_mhz: 2412}}]}
-links:
-    - endpoints:
-        - node: ap
-          iface: wlan1
-        - node: sta
-          iface: wlan0
-`, "a link's two endpoints must both be wired or both be radios"},
 		{"bind relative container path", `
 id: s
 nodes:

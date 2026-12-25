@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { NodeSchema, Runtime } from '../../../api/generated/heracles/v1/topology_pb';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { describe, expect, it } from 'vitest';
 import { CpuIcon } from '../../../icons';
 import type { Drawing } from '../drawings/types';
@@ -141,7 +141,7 @@ describe('linking', () => {
         },
       ],
     });
-  const onRuntime = (n: PlacedNode, runtime: Runtime): PlacedNode => ({
+  const onRuntime = (n: PlacedNode, runtime: string): PlacedNode => ({
     ...n,
     node: { ...n.node, wire: create(NodeSchema, { runtime }) },
   });
@@ -171,8 +171,8 @@ describe('linking', () => {
       interfaces: [{ name: 'eth1', medium: 'ethernet', edge: 'top' }],
     });
     expect(targetNote(target(plc1, 'eth2', full, cabled))).toBe('new eth2');
-    expect(targetNote(target(plc1, 'eth2', onRuntime(full, Runtime.HARDWARE), cabled))).toBe('no free port');
-    expect(targetNote(target(radio('ap-1', {}), 'wlan0', onRuntime(hmi, Runtime.VM)))).toBe('no Wi-Fi');
+    expect(targetNote(target(plc1, 'eth2', onRuntime(full, 'hardware'), cabled))).toBe('no free port');
+    expect(targetNote(target(radio('ap-1', {}), 'wlan0', onRuntime(hmi, 'vm')))).toBe('no Wi-Fi');
     expect(targetNote(target(hmi, 'eth1', hmi))).toBe('the same node');
   });
 

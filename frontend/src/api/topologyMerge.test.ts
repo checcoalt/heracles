@@ -1,10 +1,9 @@
 import { clone, create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import {
-  AnchorSide,
   NodeLayoutSchema,
   NodeSchema,
-  Runtime,
+  NodeTypeSchema,
   TopologySchema,
   type Topology,
 } from './generated/heracles/v1/topology_pb';
@@ -13,8 +12,8 @@ import { same } from './same';
 
 const BASE = create(TopologySchema, {
   nodes: [
-    { name: 'plc-1', runtime: Runtime.OPENPLC, env: ['A=1'], interfaces: [{ name: 'eth0' }] },
-    { name: 'hmi-1', runtime: Runtime.IMAGE, interfaces: [{ name: 'eth0' }] },
+    { name: 'plc-1', runtime: 'openplc', env: ['A=1'], interfaces: [{ name: 'eth0' }] },
+    { name: 'hmi-1', runtime: 'image', interfaces: [{ name: 'eth0' }] },
   ],
   links: [{ a: { node: 'plc-1', iface: 'eth0' }, b: { node: 'hmi-1', iface: 'eth0' } }],
   layout: { 'plc-1': { x: 0, y: 0 }, 'hmi-1': { x: 300, y: 0 } },
@@ -22,7 +21,7 @@ const BASE = create(TopologySchema, {
     {
       shape: {
         case: 'arrow',
-        value: { id: 'f1', protocol: 'Modbus', startAnchor: { node: 'plc-1', side: AnchorSide.RIGHT } },
+        value: { id: 'f1', protocol: 'Modbus', startAnchor: { node: 'plc-1', side: 'right' } },
       },
     },
   ],
@@ -160,6 +159,18 @@ describe('mergeTopology', () => {
       (t.layout['hmi-1'] ?? { x: 0 }).x = 1;
     });
     expect(same(mergeTopology(BASE, clone(TopologySchema, BASE), theirs), theirs)).toBe(true);
+  });
+
+  it('keeps the values of a node added over another version of its type, as its own', () => {
+    const adding = (name: string, log: string) =>
+      edited((t) => {
+        t.types.push(create(NodeTypeSchema, { id: 'box', node: { env: [log] } }));
+        t.nodes.push(create(NodeSchema, { name, type: 'box', env: [log] }));
+      });
+    const merged = mergeTopology(BASE, adding('mine', 'LOG=2'), adding('theirs', 'LOG=1'));
+    expect(merged.types.map((x) => x.node?.env)).toEqual([['LOG=1']]);
+    expect(node(merged, 'theirs')?.configured).toEqual([]);
+    expect(node(merged, 'mine')).toMatchObject({ env: ['LOG=2'], configured: ['env'] });
   });
 
   it('merges concurrent pin placement edits on different interfaces of the same node', () => {

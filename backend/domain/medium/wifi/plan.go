@@ -81,9 +81,9 @@ type radioKey struct{ node, radio string }
 // BuildPlan derives the wireless plan of nodes and links: one RadioSpec per
 // simulated wireless interface, in node-then-interface order, and one
 // Association per wireless link. A radio no link references still gets a
-// RadioSpec. It fails when a wireless link names an undeclared radio or is
-// not one ap and one station, or two mesh radios.
-func BuildPlan(nodes []schema.Node, links []schema.Link) (Plan, error) {
+// RadioSpec. A link whose radios cannot associate, which
+// scenario.DeployProblems reports, gets no Association.
+func BuildPlan(nodes []schema.Node, links []schema.Link) Plan {
 	plan := Plan{}
 	index := make(map[radioKey]int)
 
@@ -114,40 +114,29 @@ func BuildPlan(nodes []schema.Node, links []schema.Link) (Plan, error) {
 
 	// Pair the two radios of every wireless link
 	for _, l := range links {
-		if l.Kind() != schema.LinkKindWifi {
-			continue
+		if association, ok := associationOf(plan.Radios, index, l); ok {
+			plan.Associations = append(plan.Associations, association)
 		}
-		a, b, err := linkRadios(plan.Radios, index, l)
-		if err != nil {
-			return Plan{}, err
-		}
-		plan.Associations = append(plan.Associations, Association{
-			NodeA: a.Node, RadioA: a.Name,
-			NodeB: b.Node, RadioB: b.Name,
-		})
 	}
-	return plan, nil
+	return plan
 }
 
-// linkRadios returns the two radios of wireless link l in Association order:
-// (ap, station), or (l.A, l.B) for two mesh radios. Any other pairing, or an
-// endpoint naming no collected radio, is an error.
-func linkRadios(radios []RadioSpec, index map[radioKey]int, l schema.Link) (a, b RadioSpec, err error) {
+// associationOf returns the association of the wireless link l: (ap, station),
+// or (l.A, l.B) for two mesh radios. Any other pairing, or an endpoint naming no
+// collected radio, has none.
+func associationOf(radios []RadioSpec, index map[radioKey]int, l schema.Link) (Association, bool) {
 	ia, aOK := index[radioKey{l.A.Node, l.A.Iface}]
 	ib, bOK := index[radioKey{l.B.Node, l.B.Iface}]
 	if !aOK || !bOK {
-		return RadioSpec{}, RadioSpec{}, fmt.Errorf("wireless link %q-%q references an undeclared radio", l.A.Node, l.B.Node)
+		return Association{}, false
 	}
-	a, b = radios[ia], radios[ib]
-	switch {
-	case a.Radio.Role == schema.RadioRoleAP && b.Radio.Role == schema.RadioRoleStation:
-		return a, b, nil
-	case b.Radio.Role == schema.RadioRoleAP && a.Radio.Role == schema.RadioRoleStation:
-		return b, a, nil
-	case a.Radio.Role == schema.RadioRoleMesh && b.Radio.Role == schema.RadioRoleMesh:
-		return a, b, nil
+	a, b := radios[ia], radios[ib]
+	switch [2]schema.RadioRole{a.Radio.Role, b.Radio.Role} {
+	case [2]schema.RadioRole{schema.RadioRoleAP, schema.RadioRoleStation}, [2]schema.RadioRole{schema.RadioRoleMesh, schema.RadioRoleMesh}:
+	case [2]schema.RadioRole{schema.RadioRoleStation, schema.RadioRoleAP}:
+		a, b = b, a
 	default:
-		return RadioSpec{}, RadioSpec{}, fmt.Errorf(
-			"wireless link between %q and %q is not a valid pairing (want one ap and one station, or two mesh)", l.A.Node, l.B.Node)
+		return Association{}, false
 	}
+	return Association{NodeA: a.Node, RadioA: a.Name, NodeB: b.Node, RadioB: b.Name}, true
 }

@@ -114,8 +114,6 @@ export interface ScenariosPageProps {
   inspectRemoval: (id: string) => Promise<Removal>;
   /** Deletes a scenario in the state inspected. */
   remove: (id: string, confirmed: Removal) => Promise<void>;
-  /** Releases the editing sessions of other tabs that no longer answer. */
-  releaseSessions: (id: string, sessions: NonNullable<Removal['release']>) => Promise<void>;
   /** Downloads a scenario as an archive. */
   exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
   /** Deploys a scenario; resolves when its start is over, however it went. */
@@ -547,7 +545,6 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
           onClose={close}
           scenario={current}
           inspect={calls.inspectRemoval}
-          onRelease={(sessions) => calls.releaseSessions(current.id, sessions)}
           onDeleted={async (confirmed) => {
             // The backend deletes only what is not deployed: a live scenario is stopped first.
             if (isLive(current.phase)) await calls.stop(current.id);

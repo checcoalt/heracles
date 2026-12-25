@@ -195,11 +195,11 @@ flowchart TD
     X --> OUT[in the trash]
 ```
 
-The running check and the guard run under the scenario's lock, so neither a deploy nor another writer can interleave. The guard refuses while another editing session or unsaved work is open and, for a scenario linked to a repository, without the token of its current state. Nothing on GitHub is touched. The scenario moves to the [trash](../domain/scenario/storage.md#trash): `ListTrash` lists it, `RestoreFromTrash` brings it back whole under a free id, taking that id's lock, and `PurgeFromTrash` removes it for good.
+The running check and the guard run under the scenario's lock, so neither a deploy nor another writer can interleave. The guard refuses a scenario linked to a repository without the token of its current state. An open editor of the scenario learns of the deletion from its watch, and keeps what is on screen. Nothing on GitHub is touched. The scenario moves to the [trash](../domain/scenario/storage.md#trash): `ListTrash` lists it, `RestoreFromTrash` brings it back whole under a free id, taking that id's lock, and `PurgeFromTrash` removes it for good.
 
 ### Watching a scenario's saves
 
-`WatchScenario(ctx, id, emit)` relays a [`sources`](sources.md) `Watcher` to `emit`: the current revision first, then one change per write that went through the coordinator (a topology, metadata or file write, a version-control operation), each with the areas it touched, coalesced while `emit` runs. It returns `sources.ErrScenarioRemoved` once the scenario is deleted, the context's error once it ends, and `emit`'s error as it is, and frees the watcher on every path. The bounds (16 watchers per scenario, 256 in all) are the coordinator's.
+`WatchScenario(ctx, id, emit)` relays a [`sources`](sources.md) `Watcher` to `emit`: the current revision first, then the one after each write that went through the coordinator (a topology, metadata or file write, a version-control operation), the latest alone when several come while `emit` runs. It returns `sources.ErrScenarioRemoved` once the scenario is deleted, the context's error once it ends, and `emit`'s error as it is, and frees the watcher on every path.
 
 ### Node ids
 

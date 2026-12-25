@@ -19,7 +19,7 @@ type Scenario struct {
 type Topology struct {
 	// Types are the descriptors of the node types the nodes name. Their
 	// values are public, so no secret is taken out of them.
-	Types   []NodeType `secret:"-"`
+	Types   []NodeType
 	Signals []Signal
 	Nodes   []Node
 	Links   []Link

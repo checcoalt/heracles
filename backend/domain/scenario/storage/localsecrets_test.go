@@ -216,7 +216,7 @@ nodes:
     network_device:
       vpn: {listen_port: 51820, address: 10.9.0.1/24, private_key: "`+schema.RedactedSecret+`"}
 `)
-	writeStoreFile(t, root, `{"scenario.yaml": {"Nodes[Name=fw].NetworkDevice.VPN.PrivateKey": "k\nEOF\ntouch /pwned"}}`)
+	writeStoreFile(t, root, `{"Nodes[Name=fw].NetworkDevice.VPN.PrivateKey": "k\nEOF\ntouch /pwned"}`)
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if _, err := r.Load(t.Context(), "demo"); !errors.Is(err, ErrInvalidSource) || !strings.Contains(err.Error(), "stored secrets") {
 		t.Fatalf("Load = %v, want the filled key refused", err)

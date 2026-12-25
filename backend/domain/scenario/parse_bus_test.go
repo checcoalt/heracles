@@ -317,18 +317,16 @@ func TestCANBusBitrateValidation(t *testing.T) {
 	}
 }
 
-// TestCANBusRejectsVMAndHardwareMember checks a CAN bus refuses a vm or
-// hardware member, whose container namespace holds the vcan where no guest or
-// process can use it.
-func TestCANBusRejectsVMAndHardwareMember(t *testing.T) {
+// TestCANBusReportsVMAndHardwareMembers checks a CAN bus has a deploy problem
+// for a vm or hardware member, whose container namespace holds the vcan where no
+// guest or process can use it.
+func TestCANBusReportsVMAndHardwareMembers(t *testing.T) {
 	for _, rt := range []schema.Runtime{schema.RuntimeVM, schema.RuntimeHardware} {
 		t.Run(string(rt), func(t *testing.T) {
-			nodes := map[string]schema.Node{
-				"hmi":  {Name: "hmi", Runtime: schema.RuntimeImage},
-				"ecu1": {Name: "ecu1", Runtime: rt},
-			}
-			if _, err := (rawBus{Name: "canbus-01", Kind: "can", Members: []string{"hmi", "ecu1"}}).validate(nodes); err == nil {
-				t.Fatalf("rawBus.validate accepted a %q member on a CAN bus", rt)
+			nodes := []schema.Node{{Name: "hmi", Runtime: schema.RuntimeImage}, {Name: "ecu1", Runtime: rt}}
+			got := busMemberProblems(nodes, []schema.Bus{{Name: "canbus-01", Kind: schema.BusKindCAN, Members: []string{"hmi", "ecu1"}}})
+			if len(got) != 1 || got[0].Code != CodeBusMemberUnsupported || got[0].Target.Field != "ecu1" {
+				t.Fatalf("problems = %+v, want one on ecu1", got)
 			}
 		})
 	}

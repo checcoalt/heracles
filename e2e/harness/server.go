@@ -47,7 +47,6 @@ type Server struct {
 	Tutorial       heraclesv1connect.TutorialServiceClient
 	VersionControl heraclesv1connect.VersionControlServiceClient
 	GitHub         heraclesv1connect.GitHubServiceClient
-	Editing        heraclesv1connect.EditingServiceClient
 
 	home   string
 	output *syncBuffer
@@ -96,13 +95,6 @@ func FromHome(edit func(text string) string) Option {
 		o.home = true
 		o.editConfig = edit
 	}
-}
-
-// WithUnreachableAfter sets editing.unreachable_after to the given TOML
-// duration, so a test sees a silent editing session become unreachable
-// within its budget.
-func WithUnreachableAfter(d string) Option {
-	return func(o *options) { o.values = append(o.values, [2]string{"unreachable_after", d}) }
 }
 
 // WithTutorials points paths.tutorials_dir at dir, a directory of the
@@ -266,7 +258,6 @@ func (s *Server) connect(asBrowser bool) {
 	s.Tutorial = heraclesv1connect.NewTutorialServiceClient(httpClient, s.BaseURL)
 	s.VersionControl = heraclesv1connect.NewVersionControlServiceClient(httpClient, s.BaseURL)
 	s.GitHub = heraclesv1connect.NewGitHubServiceClient(httpClient, s.BaseURL)
-	s.Editing = heraclesv1connect.NewEditingServiceClient(httpClient, s.BaseURL)
 }
 
 // syncBuffer is a bytes.Buffer safe for the process's concurrent writes to

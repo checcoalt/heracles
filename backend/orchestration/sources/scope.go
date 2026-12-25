@@ -30,7 +30,7 @@ func Paths(paths ...string) Scope {
 
 // Descriptor scopes a mutation to the scenario descriptor and its node types.
 func Descriptor() Scope {
-	return Paths(descriptorPath, typesPath)
+	return Paths(storage.DescriptorFile, storage.TypesDir)
 }
 
 // All scopes a mutation that replaces the whole source tree (a branch

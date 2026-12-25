@@ -28,14 +28,12 @@ export const pages: RouteObject[] = [
     path: 'scenarios/:id',
     lazy: async () => {
       // The editor and its calls are one chunk, loaded when a scenario is first opened.
-      const [{ ScenarioEditorPage }, { editorApi }, { runApi }, { shellConnector }, { editingApi }] =
-        await Promise.all([
-          import('../screens/scenarioEditor/ScenarioEditorPage'),
-          import('../api/topology'),
-          import('../api/run'),
-          import('../api/shell'),
-          import('../api/editing'),
-        ]);
+      const [{ ScenarioEditorPage }, { editorApi }, { runApi }, { shellConnector }] = await Promise.all([
+        import('../screens/scenarioEditor/ScenarioEditorPage'),
+        import('../api/topology'),
+        import('../api/run'),
+        import('../api/shell'),
+      ]);
       return {
         Component: function ScenarioEditorRoute() {
           return (
@@ -44,7 +42,6 @@ export const pages: RouteObject[] = [
                 load={editorApi.load}
                 runCalls={runApi}
                 shells={shellConnector}
-                editing={editingApi}
                 manage={scenariosApi}
               />
             </VmImageChoices>

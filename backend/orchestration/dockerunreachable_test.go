@@ -240,7 +240,7 @@ signals:
 nodes:
   - name: plc
     runtime: plant
-    plant: {script: p.py, sensors: [s], actuators: [a], step: 10ms}
+    plant: {script: p.py, step: 10ms}
     image: {packages: {pip: [numpy]}}
 `)
 		o := newTestOrch(t, root, &recordingDeployer{down: down}, &recordingLinker{})

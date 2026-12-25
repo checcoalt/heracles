@@ -10,14 +10,6 @@ import (
 	"heracles/backend/schema"
 )
 
-// sameScheme reports whether a and b use the same security scheme: the mode
-// and management-frame protection. Credentials are each end's own, so a
-// station with a wrong passphrase or password is an experiment, not an
-// authoring error: its association fails at run time.
-func sameScheme(a, b schema.RadioSecurity) bool {
-	return a.Mode == b.Mode && a.Pmf == b.Pmf
-}
-
 // validateSSID checks an SSID fits 802.11's 32 bytes and cannot break out
 // of a daemon config line.
 func validateSSID(ssid string) error {
@@ -228,8 +220,8 @@ func validateAuthenticator(re *schema.EnterpriseSecurity) error {
 	if err := checkIPv4(host); err != nil {
 		return fmt.Errorf("radius_server_addr: %w", err)
 	}
-	if err := validatePortText("radius_server_addr", re.RadiusServerAddr, port); err != nil {
-		return err
+	if _, err := schema.ParsePort(port); err != nil {
+		return fmt.Errorf("radius_server_addr %q: %w", re.RadiusServerAddr, err)
 	}
 	if re.RadiusSharedSecret == "" {
 		return errors.New("radius_shared_secret is required")
@@ -271,14 +263,6 @@ func validateSupplicant(re *schema.EnterpriseSecurity) error {
 		if re.ClientCert != "" || re.ClientKey != "" {
 			return fmt.Errorf("client_cert/client_key are not valid for eap_method %q: client authentication is by password", re.EAPMethod)
 		}
-	case "":
-		return errors.New("eap_method is required; want tls, peap-mschapv2, or ttls-mschapv2")
-	case "md5", "eap-md5":
-		return errors.New("eap_method \"md5\" cannot authenticate a wireless radio: EAP-MD5 derives no key for the WPA handshake")
-	case "leap":
-		return errors.New("eap_method \"leap\" is not supported: hostapd never implemented a LEAP authenticator")
-	case "sim", "eap-sim", "aka", "eap-aka", "fast", "eap-fast":
-		return fmt.Errorf("eap_method %q has no OT relevance for this project and is not supported", re.EAPMethod)
 	default:
 		return fmt.Errorf("unknown eap_method %q; want tls, peap-mschapv2, or ttls-mschapv2", re.EAPMethod)
 	}

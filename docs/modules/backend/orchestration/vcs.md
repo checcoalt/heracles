@@ -15,7 +15,6 @@ classDiagram
         -sources Coordinator
         -opener Opener
         -repos Repositories
-        -editing EditingSessions
         -preparations map of id to preparation
         -caches map of id to BlobCache
         -relations map of key to cachedRelation
@@ -26,8 +25,8 @@ classDiagram
         +Commit(ctx, id, prepID, message, author) CommitResult
         +SwitchBranch(ctx, id, rev, binding, name) BranchResult
         +Push(ctx, auth, id, req) PushResult
-        +InspectRemoval(ctx, id, requester) RemovalReport
-        +GuardRemoval(ctx, id, rev, token, requester, reason) string
+        +InspectRemoval(ctx, id) RemovalReport
+        +GuardRemoval(ctx, id, token)
         +SnapshotProvenance(ctx, id, snap) Provenance
     }
     class preparation {
@@ -73,7 +72,7 @@ classDiagram
 | `FileDiff` | One source file's change against the selected head at one revision, with its unified diff when textual, or none when the file is as committed. It compares the file as a commit would record it (sealed, for the descriptor) and writes nothing, not even an object. |
 | `RemovalReport` | What a delete or unlink would lose, with a token of that exact state. |
 | `RemoteAuthorization` | One browser session's GitHub authorization (`githubauth.Grant`): its context ends with the authorization, and a 401 gets one forced refresh. |
-| `EditingSessions`, `RunningChecker` | The narrow views of [`orchestration/editing`](editing.md) and of the runtime registry that removals and source replacements need. |
+| `RunningChecker` | The narrow view of the runtime registry that removals and source replacements need. |
 
 ## Data flows
 
@@ -149,12 +148,8 @@ An outcome that may have reached GitHub is `ErrPushUncertain` and leaves no reco
 
 ```mermaid
 flowchart TD
-    A["GuardRemoval(id, token)"] --> B{another editing session or unsaved work}
-    B -- yes --> X1[ErrEditingInProgress]
-    B -- no --> C{linked}
-    C -- no --> U{token absent or current}
-    U -- yes --> OK[the caller removes]
-    U -- no --> X2[ErrRemovalStale]
+    A["GuardRemoval(id, token)"] --> C{linked}
+    C -- no --> OK[the caller removes]
     C -- yes --> D{token current}
     D -- no --> X3[ErrHistoryLossUnacknowledged or ErrRemovalStale]
     D -- yes --> E{a push or a pull request being sent}
@@ -162,7 +157,7 @@ flowchart TD
     E -- no --> OK
 ```
 
-`InspectRemoval` computes the token from what the removal summary shows: the sources' content, the binding state, every branch and remote-tracking reference, the remote state and the editing sessions. Its unpublished count per branch is the commits no remote-tracking reference reaches; for a scenario linked to a local repository, which has none, the base head stands for the source. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history; an unlinked one keeps its sources and loses its Git storage for good.
+`InspectRemoval` computes the token from what the removal summary shows: the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. Its unpublished count per branch is the commits no remote-tracking reference reaches; for a scenario linked to a local repository, which has none, the base head stands for the source. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history; an unlinked one keeps its sources and loses its Git storage for good.
 
 ## Boundaries
 
@@ -174,7 +169,6 @@ flowchart LR
     subgraph orchestration
         V[orchestration/vcs]
         S[orchestration/sources]
-        E[orchestration/editing]
         A[orchestration/githubauth]
         M[orchestration/management]
         O[orchestrator]
@@ -192,7 +186,6 @@ flowchart LR
     M -- GuardRemoval --> V
     O -- SnapshotProvenance --> V
     V --> S
-    V --> E
     A -. RemoteAuthorization .-> V
     V --> ST
     V --> DV

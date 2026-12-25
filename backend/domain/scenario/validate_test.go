@@ -522,10 +522,9 @@ func TestNetworkDeviceToRawKeepsMirrorDirection(t *testing.T) {
 }
 
 // TestRawEndpointValidate checks an endpoint must name a declared interface
-// of a known node, and that a monitor radio terminates no link.
+// of a known node.
 func TestRawEndpointValidate(t *testing.T) {
-	monitor := &schema.Radio{Role: schema.RadioRoleMonitor}
-	byName := map[string]schema.Node{"a": {Name: "a", Runtime: schema.RuntimeImage, Interfaces: []schema.Interface{{Name: "eth1"}, {Name: "mon0", Radio: monitor}}}}
+	byName := map[string]schema.Node{"a": {Name: "a", Runtime: schema.RuntimeImage, Interfaces: []schema.Interface{{Name: "eth1"}}}}
 	ep, iface, err := validateEndpoint(rawEndpoint{Node: "a", Iface: "eth1"}, byName)
 	if err != nil || ep != (schema.Endpoint{Node: "a", Iface: "eth1"}) || iface.Name != "eth1" {
 		t.Fatalf("eth1 = %+v, %+v, %v", ep, iface, err)
@@ -538,7 +537,6 @@ func TestRawEndpointValidate(t *testing.T) {
 		{rawEndpoint{Node: "ghost", Iface: "eth1"}, "unknown node"},
 		{rawEndpoint{Node: "a"}, "iface is required"},
 		{rawEndpoint{Node: "a", Iface: "eth9"}, "declares no interface"},
-		{rawEndpoint{Node: "a", Iface: "mon0"}, "role monitor"},
 	} {
 		if _, _, err := validateEndpoint(tc.ep, byName); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: err = %v, want %q", tc.ep, err, tc.want)

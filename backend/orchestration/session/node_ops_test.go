@@ -193,10 +193,7 @@ func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
 	links := []schema.Link{{A: schema.Endpoint{Node: "ap1", Iface: "wlan0"}, B: schema.Endpoint{Node: "sta1", Iface: "wlan0"}, Wireless: true}}
 	for _, op := range rebuildOps {
 		t.Run(op.name, func(t *testing.T) {
-			plan, err := wifi.BuildPlan(nodes, links)
-			if err != nil {
-				t.Fatalf("BuildPlan: %v", err)
-			}
+			plan := wifi.BuildPlan(nodes, links)
 			radio := &fakeRadio{}
 			s, _ := runningSession(t, &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: nodes, Links: links}}, &recordingDeployer{}, &recordingLinker{})
 			s.wifiMgr = wifi.NewManager(radio, radio, plan)

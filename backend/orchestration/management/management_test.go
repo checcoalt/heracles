@@ -127,8 +127,8 @@ type recordingGuard struct {
 }
 
 // GuardRemoval records the call and answers err.
-func (g *recordingGuard) GuardRemoval(_ context.Context, id, token, requester string) error {
-	g.calls = append(g.calls, id+" "+token+" "+requester)
+func (g *recordingGuard) GuardRemoval(_ context.Context, id, token string) error {
+	g.calls = append(g.calls, id+" "+token)
 	return g.err
 }
 
@@ -270,7 +270,7 @@ func TestGetPutTopologyRoundTrip(t *testing.T) {
 }
 
 // TestDeleteGoesThroughTheRemovalGuard checks Delete asks the guard, under
-// the scenario lock, with the token and session it got: a refusal leaves the
+// the scenario lock, with the token it got: a refusal leaves the
 // scenario in place, an accepted removal moves it to the trash, from where
 // it is restored or purged.
 func TestDeleteGoesThroughTheRemovalGuard(t *testing.T) {
@@ -280,17 +280,17 @@ func TestDeleteGoesThroughTheRemovalGuard(t *testing.T) {
 	guard := o.guard.(*recordingGuard)
 	rev := revisionOf(t, o)
 	guard.err = errors.New("refused by the guard")
-	if err := o.Delete(context.Background(), "demo", rev, "tok", "tab"); err == nil || err.Error() != "refused by the guard" {
+	if err := o.Delete(context.Background(), "demo", rev, "tok"); err == nil || err.Error() != "refused by the guard" {
 		t.Fatalf("Delete refused by the guard = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(scenarios, "demo", "src", "scenario.yaml")); err != nil {
 		t.Fatalf("a refused delete removed the scenario: %v", err)
 	}
 	guard.err = nil
-	if err := o.Delete(context.Background(), "demo", rev, "tok", "tab"); err != nil {
+	if err := o.Delete(context.Background(), "demo", rev, "tok"); err != nil {
 		t.Fatalf("Delete = %v", err)
 	}
-	if len(guard.calls) != 2 || guard.calls[1] != "demo tok tab" {
+	if len(guard.calls) != 2 || guard.calls[1] != "demo tok" {
 		t.Fatalf("guard calls = %v", guard.calls)
 	}
 	if _, err := os.Stat(filepath.Join(scenarios, "demo")); !os.IsNotExist(err) {
@@ -316,7 +316,7 @@ func TestDeleteRefusesRunning(t *testing.T) {
 	reg := staticRunningChecker{running: map[string]bool{"demo": true}}
 	o := newLibrary(t, testMgmtConfig(scenarios, t.TempDir(), t.TempDir()), reg)
 
-	err := o.Delete(context.Background(), "demo", revisionOf(t, o), "", "")
+	err := o.Delete(context.Background(), "demo", revisionOf(t, o), "")
 	if !errors.Is(err, ErrScenarioRunning) {
 		t.Fatalf("expected ErrScenarioRunning, got %v", err)
 	}

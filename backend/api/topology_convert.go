@@ -8,24 +8,6 @@ import (
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 )
 
-// runtimeToProto and protoToRuntime are the one authored mapping between the
-// domain's Runtime string enum and the wire's Runtime int enum; a test
-// asserts they are exact inverses so there is never a second, drifting copy.
-var runtimeToProto = map[schema.Runtime]heraclesv1.Runtime{
-	schema.RuntimeImage:      heraclesv1.Runtime_RUNTIME_IMAGE,
-	schema.RuntimePlant:      heraclesv1.Runtime_RUNTIME_PLANT,
-	schema.RuntimeController: heraclesv1.Runtime_RUNTIME_CONTROLLER,
-	schema.RuntimeNetwork:    heraclesv1.Runtime_RUNTIME_NETWORK,
-	schema.RuntimeVM:         heraclesv1.Runtime_RUNTIME_VM,
-	schema.RuntimeOpenPLC:    heraclesv1.Runtime_RUNTIME_OPENPLC,
-	schema.RuntimeHardware:   heraclesv1.Runtime_RUNTIME_HARDWARE,
-	schema.RuntimeProxy:      heraclesv1.Runtime_RUNTIME_PROXY,
-	schema.RuntimeDNS:        heraclesv1.Runtime_RUNTIME_DNS,
-	schema.RuntimeBus:        heraclesv1.Runtime_RUNTIME_BUS,
-}
-
-var protoToRuntime = invert(runtimeToProto)
-
 // toProtoScenario converts a scenario, but its id, to the wire message.
 func toProtoScenario(sc *schema.Scenario) *heraclesv1.Scenario {
 	return &heraclesv1.Scenario{Name: sc.Name, Description: sc.Description, Icon: sc.Icon, Topology: toProtoTopology(sc.Topology)}
@@ -46,15 +28,16 @@ func toProtoTopology(topo schema.Topology) *heraclesv1.Topology {
 	}
 }
 
-// fromProtoTopology converts a wire Topology to the domain; it fails on an
-// unknown enum value or an out-of-range field.
+// fromProtoTopology converts a wire Topology to the domain, for scenario
+// validation to check; it fails on what the domain cannot hold: a malformed
+// published port or an annotation of no shape.
 func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 	topo := schema.Topology{
 		Types:       make([]schema.NodeType, len(t.GetTypes())),
 		Signals:     mapSlice(t.GetSignals(), fromProtoSignal),
 		Nodes:       make([]schema.Node, len(t.GetNodes())),
 		Links:       mapSlice(t.GetLinks(), fromProtoLink),
-		Buses:       make([]schema.Bus, len(t.GetBuses())),
+		Buses:       mapSlice(t.GetBuses(), fromProtoBus),
 		Layout:      mapValues(t.GetLayout(), fromProtoNodeLayout),
 		BusLayout:   mapValues(t.GetBusLayout(), fromProtoBusLayout),
 		Annotations: make([]schema.Annotation, len(t.GetAnnotations())),
@@ -68,12 +51,7 @@ func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 	}
 	for i, n := range t.GetNodes() {
 		if topo.Nodes[i], err = fromProtoNode(n); err != nil {
-			return schema.Topology{}, fmt.Errorf("node %d: %w", i, err)
-		}
-	}
-	for i, b := range t.GetBuses() {
-		if topo.Buses[i], err = fromProtoBus(b); err != nil {
-			return schema.Topology{}, fmt.Errorf("bus %d: %w", i, err)
+			return schema.Topology{}, fmt.Errorf("node %q: %w", n.GetName(), err)
 		}
 	}
 	for i, a := range t.GetAnnotations() {
@@ -139,49 +117,21 @@ func fromProtoAnnotationBend(b *heraclesv1.AnnotationBend) (x, y *float64) {
 	return &bx, &by
 }
 
-// shapeGeometryToProto and protoToShapeGeometry are the one authored mapping
-// between the domain's ShapeGeometry and the wire's; a test asserts they are
-// exact inverses. UNSPECIFIED is absent, so a lookup miss rejects it.
-var shapeGeometryToProto = map[schema.ShapeGeometry]heraclesv1.ShapeGeometry{
-	schema.ShapeGeometryRectangle: heraclesv1.ShapeGeometry_SHAPE_GEOMETRY_RECTANGLE,
-	schema.ShapeGeometryEllipse:   heraclesv1.ShapeGeometry_SHAPE_GEOMETRY_ELLIPSE,
-	schema.ShapeGeometryTriangle:  heraclesv1.ShapeGeometry_SHAPE_GEOMETRY_TRIANGLE,
-}
-
-var protoToShapeGeometry = invert(shapeGeometryToProto)
-
-// anchorSideToProto and protoToAnchorSide are the one authored mapping
-// between the domain's AnchorSide and the wire's; a test asserts they are
-// exact inverses. UNSPECIFIED is absent, so a lookup miss rejects it.
-var anchorSideToProto = map[schema.AnchorSide]heraclesv1.AnchorSide{
-	schema.AnchorSideTop:    heraclesv1.AnchorSide_ANCHOR_SIDE_TOP,
-	schema.AnchorSideRight:  heraclesv1.AnchorSide_ANCHOR_SIDE_RIGHT,
-	schema.AnchorSideBottom: heraclesv1.AnchorSide_ANCHOR_SIDE_BOTTOM,
-	schema.AnchorSideLeft:   heraclesv1.AnchorSide_ANCHOR_SIDE_LEFT,
-}
-
-var protoToAnchorSide = invert(anchorSideToProto)
-
 // toProtoAnnotationAnchor converts an arrow end's optional anchor; nil in,
 // nil out.
 func toProtoAnnotationAnchor(a *schema.AnnotationAnchor) *heraclesv1.AnnotationAnchor {
 	if a == nil {
 		return nil
 	}
-	return &heraclesv1.AnnotationAnchor{Node: a.Node, Side: anchorSideToProto[a.Side]}
+	return &heraclesv1.AnnotationAnchor{Node: a.Node, Side: string(a.Side)}
 }
 
-// fromProtoAnnotationAnchor converts a wire anchor back to its domain shape;
-// nil in, nil out. It fails on a side outside the enum's named values.
-func fromProtoAnnotationAnchor(a *heraclesv1.AnnotationAnchor) (*schema.AnnotationAnchor, error) {
+// fromProtoAnnotationAnchor is the inverse of toProtoAnnotationAnchor.
+func fromProtoAnnotationAnchor(a *heraclesv1.AnnotationAnchor) *schema.AnnotationAnchor {
 	if a == nil {
-		return nil, nil
+		return nil
 	}
-	side, ok := protoToAnchorSide[a.GetSide()]
-	if !ok {
-		return nil, fmt.Errorf("unknown anchor side %v", a.GetSide())
-	}
-	return &schema.AnnotationAnchor{Node: a.GetNode(), Side: side}, nil
+	return &schema.AnnotationAnchor{Node: a.GetNode(), Side: schema.AnchorSide(a.GetSide())}
 }
 
 // toProtoAnnotation converts one domain annotation to its wire oneof, one
@@ -224,38 +174,28 @@ func toProtoAnnotation(a schema.Annotation) *heraclesv1.Annotation {
 	case schema.AnnotationKindShape:
 		return &heraclesv1.Annotation{Shape: &heraclesv1.Annotation_BasicShape{BasicShape: &heraclesv1.ShapeAnnotation{
 			Id: a.ID, X: a.X, Y: a.Y, W: a.W, H: a.H, Color: a.Color,
-			Geometry: shapeGeometryToProto[a.Geometry], Filled: a.Filled, Dashed: a.Dashed, Label: a.Label,
+			Geometry: string(a.Geometry), Filled: a.Filled, Dashed: a.Dashed, Label: a.Label,
 			Locked: a.Locked,
 		}}}
 	default:
-		// Unreachable: every Annotation in memory was itself decoded through
-		// fromProtoAnnotation or the scenario loader, both of which already
-		// reject an unknown Kind.
+		// Unreachable: validation refuses an unknown Kind.
 		return &heraclesv1.Annotation{}
 	}
 }
 
 // fromProtoAnnotation converts a wire annotation back to its domain shape. It
-// can fail: a client-supplied message may leave every oneof case unset, or
-// carry a shape geometry or an anchor side outside the named values.
+// fails when the message leaves every oneof case unset.
 func fromProtoAnnotation(a *heraclesv1.Annotation) (schema.Annotation, error) {
 	switch shape := a.GetShape().(type) {
 	case *heraclesv1.Annotation_Arrow:
 		x, y := fromProtoAnnotationBend(shape.Arrow.GetBend())
-		start, err := fromProtoAnnotationAnchor(shape.Arrow.GetStartAnchor())
-		if err != nil {
-			return schema.Annotation{}, fmt.Errorf("annotation: start anchor: %w", err)
-		}
-		end, err := fromProtoAnnotationAnchor(shape.Arrow.GetEndAnchor())
-		if err != nil {
-			return schema.Annotation{}, fmt.Errorf("annotation: end anchor: %w", err)
-		}
 		return schema.Annotation{
 			ID: shape.Arrow.GetId(), Kind: schema.AnnotationKindArrow,
 			X1: shape.Arrow.GetX1(), Y1: shape.Arrow.GetY1(), X2: shape.Arrow.GetX2(), Y2: shape.Arrow.GetY2(),
 			Color: shape.Arrow.GetColor(), Dashed: shape.Arrow.GetDashed(),
 			DoubleHeaded: shape.Arrow.GetDoubleHeaded(), Protocol: shape.Arrow.GetProtocol(),
-			BendX: x, BendY: y, StartAnchor: start, EndAnchor: end, Locked: shape.Arrow.GetLocked(),
+			BendX: x, BendY: y, Locked: shape.Arrow.GetLocked(),
+			StartAnchor: fromProtoAnnotationAnchor(shape.Arrow.GetStartAnchor()), EndAnchor: fromProtoAnnotationAnchor(shape.Arrow.GetEndAnchor()),
 		}, nil
 	case *heraclesv1.Annotation_Boundary:
 		x, y := fromProtoAnnotationBend(shape.Boundary.GetBend())
@@ -294,18 +234,14 @@ func fromProtoAnnotation(a *heraclesv1.Annotation) (schema.Annotation, error) {
 		}, nil
 	case *heraclesv1.Annotation_BasicShape:
 		s := shape.BasicShape
-		geometry, ok := protoToShapeGeometry[s.GetGeometry()]
-		if !ok {
-			return schema.Annotation{}, fmt.Errorf("annotation: unknown shape geometry %v", s.GetGeometry())
-		}
 		return schema.Annotation{
 			ID: s.GetId(), Kind: schema.AnnotationKindShape,
 			X: s.GetX(), Y: s.GetY(), W: s.GetW(), H: s.GetH(), Color: s.GetColor(),
-			Geometry: geometry, Filled: s.GetFilled(), Dashed: s.GetDashed(), Label: s.GetLabel(),
+			Geometry: schema.ShapeGeometry(s.GetGeometry()), Filled: s.GetFilled(), Dashed: s.GetDashed(), Label: s.GetLabel(),
 			Locked: s.GetLocked(),
 		}, nil
 	default:
-		return schema.Annotation{}, errors.New("annotation: no shape set")
+		return schema.Annotation{}, errors.New("no shape set")
 	}
 }
 
@@ -321,14 +257,4 @@ func fromProtoSignal(s *heraclesv1.Signal) schema.Signal {
 	return schema.Signal{
 		ID: s.GetId(),
 	}
-}
-
-// invert returns m with keys and values swapped, so each wire enum mapping
-// is authored once and its inverse derived; m must be one to one.
-func invert[K, V comparable](m map[K]V) map[V]K {
-	out := make(map[V]K, len(m))
-	for k, v := range m {
-		out[v] = k
-	}
-	return out
 }

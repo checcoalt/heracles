@@ -85,9 +85,8 @@ func TestValidateInterfacesAndGateway(t *testing.T) {
 	}
 }
 
-// TestValidateLinksInterfaceRules checks the rules spanning interfaces and
-// links: a wired interface takes at most one cable, a link names declared
-// interfaces, and two interfaces never share a MAC.
+// TestValidateLinksInterfaceRules checks a link names declared interfaces of
+// two nodes.
 func TestValidateLinksInterfaceRules(t *testing.T) {
 	const head = `
 id: s
@@ -96,22 +95,14 @@ nodes:
   - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}, {name: eth2, address: 10.0.1.2/24}]}
 `
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"one cable per wired interface": {head + `
-links:
-  - endpoints: [{node: a, iface: eth2}, {node: b, iface: eth2}]
-  - endpoints: [{node: a, iface: eth1}, {node: b, iface: eth1}]
-  - endpoints: [{node: b, iface: eth1}, {node: a, iface: eth1}]
-`, "already terminates link 1"},
 		"undeclared interface": {head + `
 links:
   - endpoints: [{node: a, iface: eth9}, {node: b, iface: eth1}]
 `, "declares no interface"},
-		"duplicate mac": {`
-id: s
-nodes:
-  - {name: a, image: img, interfaces: [{name: eth1, mac: "02:aa:bb:cc:dd:ee"}]}
-  - {name: b, image: img, interfaces: [{name: eth1, mac: "02:AA:BB:CC:DD:EE"}]}
-`, "have the same MAC"},
+		"one node at both ends": {head + `
+links:
+  - endpoints: [{node: a, iface: eth1}, {node: a, iface: eth2}]
+`, "two different nodes"},
 	} {
 		if _, err := Parse([]byte(tc.yaml)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)

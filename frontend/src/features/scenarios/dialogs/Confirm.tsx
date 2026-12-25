@@ -12,11 +12,7 @@ export interface Removal {
   risks: Risk[];
   /** Why the backend would refuse the delete now; shown in place of the button. */
   refusal?: string;
-  /**
-   * The editing sessions of other tabs the backend no longer hears from, which refuse the delete:
-   * releasing them gives up the unsaved work they reported, and lets the delete go on.
-   */
-  release?: readonly { session: string; generation: bigint }[];
+  /** Empty for a scenario without Git storage, whose removal needs none. */
   token: string;
   revision: string;
 }
