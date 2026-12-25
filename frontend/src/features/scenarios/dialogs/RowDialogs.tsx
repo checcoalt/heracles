@@ -138,8 +138,8 @@ export function DuplicateDialog({
         </Banner>
       )}
       <p className="sc-dialog-text">
-        Copies the topology, files and node settings. Runs, captures and the Git history stay with the
-        original.
+        Copies the topology, files, node settings and passwords. Runs, captures and the Git history stay with
+        the original.
       </p>
       <NameAndIdFields ident={ident} idHint="The new scenario's folder name." />
     </Dialog>
@@ -211,10 +211,10 @@ export function DeleteDialog({
   onDeleted,
 }: RowDialogProps & {
   scenario: ScenarioSummary;
-  /** Reads what the delete would lose, with the token that confirms that state. */
+  /** Reads what of the scenario exists nowhere else. */
   inspect: (id: string) => Promise<Removal>;
-  /** Deletes the scenario in the state inspected; a rejection is shown in the dialog. */
-  onDeleted: (confirmed: Removal) => Promise<void>;
+  /** Deletes the scenario at the revision inspected; a rejection is shown in the dialog. */
+  onDeleted: (revision: string) => Promise<void>;
 }) {
   // The page mounts this dialog only while it is open, so each opening checks afresh.
   const check = useResource(useCallback(() => inspect(scenario.id), [inspect, scenario.id]));
@@ -222,8 +222,7 @@ export function DeleteDialog({
   const risks = removal?.risks ?? null;
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState<string>();
-  const { busy, failure: refused, run } = useSubmit();
-  const failure = refused ?? check.stale?.reason ?? check.failure;
+  const { busy, failure, run } = useSubmit();
 
   const running = ['starting', 'running', 'pausing', 'paused'].includes(scenario.phase);
   const submit = async () => {
@@ -232,8 +231,8 @@ export function DeleteDialog({
       focusFirstError();
       return;
     }
-    if (!removal) return;
-    await run(() => onDeleted(removal));
+    // A scenario too damaged to be inspected is deleted as the list shows it.
+    await run(() => onDeleted(removal?.revision ?? scenario.revision));
   };
   return (
     <Dialog
@@ -251,7 +250,7 @@ export function DeleteDialog({
             <Button
               label="Delete scenario"
               variant="danger"
-              busy={busy || (risks === null && !failure)}
+              busy={busy || check.status === 'loading'}
               onClick={() => void submit()}
             />
           )}
@@ -273,8 +272,13 @@ export function DeleteDialog({
           {removal.refusal}
         </Banner>
       )}
+      {check.status === 'failed' && (
+        <Banner tone="warning" title="Heracles could not read what this scenario holds" live>
+          {check.failure} It can still be deleted: the trash keeps everything.
+        </Banner>
+      )}
       {risks === null ? (
-        !failure && <Progress label="Checking what would be lost" />
+        check.status === 'loading' && <Progress label="Checking what would be lost" />
       ) : (
         <>
           <p className="sc-dialog-text">Not saved anywhere else:</p>

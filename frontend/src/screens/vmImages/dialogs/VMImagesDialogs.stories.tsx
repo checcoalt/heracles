@@ -9,7 +9,6 @@ import { UploadDialog } from './UploadDialog';
 const noop = () => undefined;
 const { inspect } = sampleImageCalls();
 const GIB = 1024 ** 3;
-const TAKEN = SAMPLE_IMAGES.map((i) => i.name);
 
 /** The sample image of that name. */
 function image(name: string): VMImage {
@@ -52,9 +51,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Upload, opened from the header: no file yet. */
 export const UploadEmpty: Story = {
-  render: () => (
-    <UploadDialog open onClose={noop} taken={TAKEN} maxBytes={16 * GIB} inspect={inspect} onUpload={noop} />
-  ),
+  render: () => <UploadDialog open onClose={noop} maxBytes={16 * GIB} inspect={inspect} onUpload={noop} />,
 };
 
 /** A qcow2 disk: its format, virtual size and role, and the name it gets. */
@@ -64,7 +61,6 @@ export const UploadUsable: Story = {
       open
       onClose={noop}
       initialFile={file('windows11-eng.qcow2', qcow2Head())}
-      taken={TAKEN}
       maxBytes={16 * GIB}
       inspect={inspect}
       onUpload={noop}
@@ -79,7 +75,6 @@ export const UploadNotUsable: Story = {
       open
       onClose={noop}
       initialFile={file('opnsense-25.1.vmdk', [0x4b, 0x44, 0x4d, 0x56])}
-      taken={TAKEN}
       maxBytes={16 * GIB}
       inspect={inspect}
       onUpload={noop}
@@ -94,7 +89,6 @@ export const UploadNameTaken: Story = {
       open
       onClose={noop}
       initialFile={file('vyos-1.4.qcow2', qcow2Head())}
-      taken={TAKEN}
       maxBytes={16 * GIB}
       inspect={inspect}
       onUpload={noop}

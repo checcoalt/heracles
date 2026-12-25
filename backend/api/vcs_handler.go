@@ -88,7 +88,7 @@ func importReplacement(confirmed *heraclesv1.ImportReplacement) *vcs.ImportRepla
 	if confirmed == nil {
 		return nil
 	}
-	return &vcs.ImportReplacement{ExpectedRevision: confirmed.GetExpectedRevision(), RemovalToken: confirmed.GetRemovalToken()}
+	return &vcs.ImportReplacement{ExpectedRevision: confirmed.GetExpectedRevision()}
 }
 
 // LinkScenario links an existing scenario to a local repository.

@@ -12,7 +12,7 @@ import (
 // second node, a file, an empty directory, stored local metadata and runtime state, and returns its repository.
 func duplicateFixture(t *testing.T, root string) *Repository {
 	t.Helper()
-	writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nname: Demo\ndescription: a plant\nicon: factory\nnodes:\n"+
+	writeSourceFileForTest(t, root, "scenario.yaml", "name: Demo\ndescription: a plant\nicon: factory\nnodes:\n"+
 		"  - {name: n, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n  - {name: r, image: \"alpine:3.20\"}\n")
 	writeSourceFileForTest(t, root, "files/plc/pid.py", "print('pid')\n")
 	dir := filepath.Join(root, "demo")
@@ -32,14 +32,14 @@ func duplicateForTest(t *testing.T, r *Repository, id, name string) error {
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
-	defer func() { _ = snap.Remove(t.Context()) }()
+	defer snap.Remove(t.Context())
 	return r.Duplicate(t.Context(), snap, id, name)
 }
 
 // TestDuplicateCopiesTheSealedSource checks the copy has the new id and
 // name, the source's description, icon, files and directories, and a
 // sealed descriptor.
-func TestDuplicateCopiesTheSealedSource(t *testing.T) {
+func TestDuplicateCopiesTheSource(t *testing.T) {
 	root := t.TempDir()
 	r := duplicateFixture(t, root)
 	before := readSourceFile(t, root, "demo", "scenario.yaml")
@@ -58,7 +58,7 @@ func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load(copy): %v", err)
 	}
-	if sc.ID != "copy" || sc.Name != "The Copy" || sc.Description != "a plant" || sc.Icon != "factory" || len(sc.Nodes) != 2 {
+	if sc.Name != "The Copy" || sc.Description != "a plant" || sc.Icon != "factory" || len(sc.Nodes) != 2 {
 		t.Fatalf("copy = %+v, want the new identity over the source's content", sc)
 	}
 	if got := readSourceFile(t, root, "demo", "scenario.yaml"); got != before {
@@ -67,14 +67,14 @@ func TestDuplicateCopiesTheSealedSource(t *testing.T) {
 }
 
 // TestDuplicateIsIndependentOfItsSource checks the copy shares no file
-// with the source and takes none of its local metadata or runtime state.
+// with the source and takes neither its repository nor its runtime state.
 func TestDuplicateIsIndependentOfItsSource(t *testing.T) {
 	root := t.TempDir()
 	r := duplicateFixture(t, root)
 	if err := duplicateForTest(t, r, "copy", ""); err != nil {
 		t.Fatalf("Duplicate: %v", err)
 	}
-	for _, rel := range []string{secretsRel, "dist", "var", ".heracles/git", snapshotsRel} {
+	for _, rel := range []string{"dist", "var", ".heracles/git", snapshotsRel} {
 		if _, err := os.Stat(filepath.Join(root, "copy", filepath.FromSlash(rel))); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("the copy has %s: %v", rel, err)
 		}
@@ -129,7 +129,7 @@ func TestDuplicateRefusesAChangedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
-	defer func() { _ = snap.Remove(t.Context()) }()
+	defer snap.Remove(t.Context())
 	if err := os.WriteFile(filepath.Join(snap.SrcDir(), "files", "plc", "pid.py"), []byte("changed in place, longer\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"unicode/utf8"
 
 	"heracles/backend/schema"
 
@@ -21,8 +22,8 @@ type Descriptor struct {
 }
 
 // NewDescriptor returns the descriptor of an empty scenario.
-func NewDescriptor(id, name, description, icon string) *Descriptor {
-	return &Descriptor{raw: rawScenario{ID: id, Name: name, Description: description, Icon: icon}}
+func NewDescriptor(name string) *Descriptor {
+	return &Descriptor{raw: rawScenario{Name: name}}
 }
 
 // DecodeDescriptor decodes a scenario.yaml whose nodes take their defaults
@@ -39,27 +40,29 @@ func DecodeDescriptor(data []byte, types Types) (*Descriptor, error) {
 func (d *Descriptor) Marshal() ([]byte, error) {
 	out, err := yaml.Marshal(d.raw)
 	if err != nil {
-		return nil, fmt.Errorf("marshal scenario %q: %w", d.raw.ID, err)
+		return nil, fmt.Errorf("marshal scenario: %w", err)
 	}
 	return out, nil
 }
 
-// SetMetadata replaces the description and icon.
-func (d *Descriptor) SetMetadata(description, icon string) {
+// maxDescription is the longest description written, in characters: a list
+// shows it whole.
+const maxDescription = 280
+
+// SetMetadata replaces the description and icon; a description over
+// maxDescription is ErrInvalidContent.
+func (d *Descriptor) SetMetadata(description, icon string) error {
+	if n := utf8.RuneCountInString(description); n > maxDescription {
+		return fmt.Errorf("%w: the description has %d characters, over the limit of %d", ErrInvalidContent, n, maxDescription)
+	}
 	d.raw.Description, d.raw.Icon = description, icon
+	return nil
 }
 
-// SetIdentity replaces the id, name, description and icon: a copy of
-// another scenario's source becomes a scenario of its own.
-func (d *Descriptor) SetIdentity(id, name, description, icon string) {
-	d.raw.ID, d.raw.Name = id, name
-	d.SetMetadata(description, icon)
-}
-
-// Rename replaces the id and name and keeps everything else: a duplicate of
-// a scenario keeps its description and icon.
-func (d *Descriptor) Rename(id, name string) {
-	d.raw.ID, d.raw.Name = id, name
+// Rename replaces the name and keeps everything else, the description and icon
+// included.
+func (d *Descriptor) Rename(name string) {
+	d.raw.Name = name
 }
 
 // SetTopology replaces the topology, writing each node's configured fields
@@ -135,18 +138,15 @@ func (d *Descriptor) TypeFiles() (map[string][]byte, error) {
 	return files, nil
 }
 
-// maxIDLen bounds a scenario id well below Linux's 255-byte filename limit so
-// staging directories and Docker names never overflow.
-const maxIDLen = 128
+// idPattern is the scenario id rule. An id is a directory name and part of the
+// Docker names a deploy derives (heracles-<id>-<node>); it never starts with a
+// dot, which marks what Heracles stages beside the scenarios.
+var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 
-// idPattern is the Docker object-name charset: deploy derives container and
-// network names (heracles-<id>-<node>) from the id without sanitising it.
-var idPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-
-// ValidID reports whether id can name a scenario: a single path element of at
-// most maxIDLen bytes made only of characters a Docker object name accepts.
+// ValidID reports whether id can name a scenario: 1 to 48 lowercase letters,
+// digits and hyphens, starting with a letter or a digit.
 func ValidID(id string) bool {
-	return len(id) <= maxIDLen && id != "." && id != ".." && idPattern.MatchString(id)
+	return idPattern.MatchString(id)
 }
 
 // maxNodeIDLen bounds a node id: room for any client-generated identifier

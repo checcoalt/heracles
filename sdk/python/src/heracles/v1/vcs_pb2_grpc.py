@@ -462,7 +462,8 @@ class VersionControlServiceServicer:
         at risk -- uncommitted changes, local branches with the commits only
         this installation holds, the remote state and its reliability, remote
         operations being sent -- and the token that confirms exactly this
-        state to ManagementService.Delete or UnlinkScenario.
+        state to UnlinkScenario. ManagementService.Delete and a replacing import
+        need no token: the trash keeps everything.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

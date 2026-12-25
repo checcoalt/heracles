@@ -113,7 +113,7 @@ function upload(
   name: string,
   progress: (share: number) => void,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<unknown> {
   return uploadFile({ case: 'vmImage', value: { name } }, file, progress, signal);
 }
 
@@ -129,15 +129,16 @@ export const vmImagesApi = {
   choices: (): Promise<readonly VMImage[]> =>
     call(async () => libraryFromWire(await managementClient.listVMImages({}), new Set()).images),
   /**
-   * Asks the backend what a file is before it is uploaded, from its first bytes: the same rules
-   * as the listing, so the preview and the list never disagree.
+   * Asks the backend what a file is before it is uploaded, from its first bytes, and whether the
+   * library can take it as `name`: the rules of the listing and of the upload, so the preview never
+   * disagrees with them.
    */
   inspect: (file: File, name: string): Promise<Verdict> =>
     call(async () => {
       const header = new Uint8Array(await file.slice(0, HEADER_BYTES).arrayBuffer());
-      const { image } = await managementClient.inspectVMImage({ name, header });
+      const { image, nameProblem } = await managementClient.inspectVMImage({ name, header });
       if (!image) throw new Error('The backend sent no verdict for this file.');
-      return verdictFromWire(image);
+      return { ...verdictFromWire(image), ...(nameProblem && { nameProblem }) };
     }),
   upload,
   /** Deletes one image. */

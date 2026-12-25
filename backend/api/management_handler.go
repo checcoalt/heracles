@@ -58,45 +58,45 @@ func (h *ManagementHandler) Export(ctx context.Context, req *connect.Request[her
 // disk image for the vm/ library, whichever target the request sets.
 func (h *ManagementHandler) BeginUpload(ctx context.Context, req *connect.Request[heraclesv1.BeginUploadRequest]) (*connect.Response[heraclesv1.BeginUploadResponse], error) {
 	var (
-		kind   management.UploadKind
-		target string
+		id, target string
+		chunkBytes int
+		err        error
 	)
 	switch t := req.Msg.GetTarget().(type) {
 	case *heraclesv1.BeginUploadRequest_ScenarioImport:
-		id, err := scenarioID(t.ScenarioImport.GetScenarioId())
-		if err != nil {
+		if target, err = scenarioID(t.ScenarioImport.GetScenarioId()); err != nil {
 			return nil, err
 		}
-		kind, target = management.UploadKindScenarioImport, id
+		id, chunkBytes, err = h.mgmt.BeginImport(ctx, target, req.Msg.GetSizeBytes())
 	case *heraclesv1.BeginUploadRequest_VmImage:
-		kind, target = management.UploadKindVMImage, t.VmImage.GetName()
+		target = t.VmImage.GetName()
+		id, chunkBytes, err = h.mgmt.BeginVMImageUpload(ctx, target, req.Msg.GetSizeBytes())
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("upload target is required"))
 	}
-	id, chunkBytes, err := h.mgmt.BeginUpload(ctx, kind, target)
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("upload begun", "upload_id", id, "target", target)
+	logging.FromContext(ctx, h.logger).Info("upload begun", "upload_id", id, "target", target, "bytes", req.Msg.GetSizeBytes())
 	return connect.NewResponse(&heraclesv1.BeginUploadResponse{UploadId: id, ChunkBytes: int64(chunkBytes)}), nil
 }
 
 // AppendUpload adds the next slice of a session's payload.
 func (h *ManagementHandler) AppendUpload(ctx context.Context, req *connect.Request[heraclesv1.AppendUploadRequest]) (*connect.Response[heraclesv1.AppendUploadResponse], error) {
-	received, err := h.mgmt.AppendUpload(ctx, req.Msg.GetUploadId(), req.Msg.GetOffset(), req.Msg.GetChunk())
-	if err != nil {
+	if err := h.mgmt.AppendUpload(ctx, req.Msg.GetUploadId(), req.Msg.GetOffset(), req.Msg.GetChunk()); err != nil {
 		return nil, mapManagementError(err)
 	}
-	return connect.NewResponse(&heraclesv1.AppendUploadResponse{ReceivedBytes: received}), nil
+	return connect.NewResponse(&heraclesv1.AppendUploadResponse{}), nil
 }
 
 // CommitUpload hands a session's whole payload to its target.
 func (h *ManagementHandler) CommitUpload(ctx context.Context, req *connect.Request[heraclesv1.CommitUploadRequest]) (*connect.Response[heraclesv1.CommitUploadResponse], error) {
-	if err := h.mgmt.CommitUpload(ctx, req.Msg.GetUploadId()); err != nil {
+	ignored, err := h.mgmt.CommitUpload(ctx, req.Msg.GetUploadId())
+	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("upload committed", "upload_id", req.Msg.GetUploadId())
-	return connect.NewResponse(&heraclesv1.CommitUploadResponse{}), nil
+	logging.FromContext(ctx, h.logger).Info("upload committed", "upload_id", req.Msg.GetUploadId(), "ignored_files", len(ignored))
+	return connect.NewResponse(&heraclesv1.CommitUploadResponse{IgnoredFiles: ignored}), nil
 }
 
 // AbortUpload drops a session and deletes the bytes it staged.
@@ -108,22 +108,26 @@ func (h *ManagementHandler) AbortUpload(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&heraclesv1.AbortUploadResponse{}), nil
 }
 
-// CreateScenario makes a new scenario, empty or from a tutorial template.
+// CreateScenario makes a new scenario, empty or from a tutorial template, whose
+// description and icon the request may not replace.
 func (h *ManagementHandler) CreateScenario(ctx context.Context, req *connect.Request[heraclesv1.CreateScenarioRequest]) (*connect.Response[heraclesv1.CreateScenarioResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	rev, err := h.mgmt.CreateScenario(ctx, id, req.Msg.GetName(), req.Msg.GetDescription(), req.Msg.GetIcon(), req.Msg.GetTemplate())
-	if err != nil {
+	name, description, icon, template := req.Msg.GetName(), req.Msg.GetDescription(), req.Msg.GetIcon(), req.Msg.GetTemplate()
+	if template != "" && description+icon != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a copy of a template keeps its description and icon: set neither"))
+	}
+	if err := h.mgmt.CreateScenario(ctx, id, name, description, icon, template); err != nil {
 		return nil, mapManagementError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("scenario created", "scenario_id", id, "template", req.Msg.GetTemplate(), "revision", rev)
-	return connect.NewResponse(&heraclesv1.CreateScenarioResponse{Revision: rev}), nil
+	logging.FromContext(ctx, h.logger).Info("scenario created", "scenario_id", id, "template", template)
+	return connect.NewResponse(&heraclesv1.CreateScenarioResponse{}), nil
 }
 
-// DuplicateScenario copies a scenario's sources, at the request's expected
-// revision, as a new unlinked scenario without its stored secrets.
+// DuplicateScenario copies a scenario, its stored secrets included, as a new
+// unlinked one.
 func (h *ManagementHandler) DuplicateScenario(ctx context.Context, req *connect.Request[heraclesv1.DuplicateScenarioRequest]) (*connect.Response[heraclesv1.DuplicateScenarioResponse], error) {
 	source, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -133,12 +137,11 @@ func (h *ManagementHandler) DuplicateScenario(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, err
 	}
-	rev, err := h.mgmt.DuplicateScenario(ctx, source, req.Msg.GetExpectedRevision(), id, req.Msg.GetName())
-	if err != nil {
+	if err := h.mgmt.DuplicateScenario(ctx, source, id, req.Msg.GetName()); err != nil {
 		return nil, mapManagementError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("scenario duplicated", "scenario_id", id, "source", source, "revision", rev)
-	return connect.NewResponse(&heraclesv1.DuplicateScenarioResponse{Revision: rev}), nil
+	logging.FromContext(ctx, h.logger).Info("scenario duplicated", "scenario_id", id, "source", source)
+	return connect.NewResponse(&heraclesv1.DuplicateScenarioResponse{}), nil
 }
 
 // GetScenario reads a scenario, its secrets included, and its revision.
@@ -177,14 +180,13 @@ func (h *ManagementHandler) PutTopology(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&heraclesv1.PutTopologyResponse{Revision: rev}), nil
 }
 
-// Delete moves a scenario to the trash; for a linked scenario the request
-// confirms an InspectRemoval token.
+// Delete moves a scenario to the trash.
 func (h *ManagementHandler) Delete(ctx context.Context, req *connect.Request[heraclesv1.DeleteRequest]) (*connect.Response[heraclesv1.DeleteResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	if err := h.mgmt.Delete(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken()); err != nil {
+	if err := h.mgmt.Delete(ctx, id, req.Msg.GetExpectedRevision()); err != nil {
 		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario deleted", "scenario_id", id)
@@ -210,12 +212,11 @@ func (h *ManagementHandler) RestoreFromTrash(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, err
 	}
-	revision, err := h.mgmt.RestoreFromTrash(ctx, req.Msg.GetName(), id)
-	if err != nil {
+	if err := h.mgmt.RestoreFromTrash(ctx, req.Msg.GetName(), id); err != nil {
 		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario restored", "scenario_id", id, "name", req.Msg.GetName())
-	return connect.NewResponse(&heraclesv1.RestoreFromTrashResponse{Revision: revision}), nil
+	return connect.NewResponse(&heraclesv1.RestoreFromTrashResponse{}), nil
 }
 
 // PurgeFromTrash removes a deleted scenario for good.
@@ -568,7 +569,6 @@ func (h *ManagementHandler) InspectVMImage(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&heraclesv1.InspectVMImageResponse{
 		Image:       image,
 		NameProblem: verdict.NameProblem,
-		NameTaken:   verdict.NameTaken,
 	}), nil
 }
 
@@ -614,7 +614,7 @@ var managementErrors = refusals[struct{}]{
 	{err: management.ErrInvalidScenarioID, code: connect.CodeInvalidArgument},
 	{err: management.ErrScenarioFileUnsafe, code: connect.CodeInvalidArgument},
 	{err: management.ErrTooManyUploads, code: connect.CodeResourceExhausted},
-	{err: management.ErrScenarioRunning, code: connect.CodeFailedPrecondition},
+	{err: management.ErrNoSpace, code: connect.CodeResourceExhausted},
 	{err: management.ErrScenarioFileNotEmpty, code: connect.CodeFailedPrecondition},
 	{err: management.ErrScenarioFileNotEditable, code: connect.CodeFailedPrecondition},
 	{err: management.ErrUploadOffset, code: connect.CodeFailedPrecondition},

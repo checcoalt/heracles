@@ -71,7 +71,6 @@ describe('removalFromWire', () => {
     const r = removalFromWire(
       create(RemovalReportSchema, {
         revision: 'r7',
-        token: 't',
         linked: true,
         branches: [{ name: 'main' }, { name: 'experiment', unpublished: 3 }],
         uncommitted: [{ path: 'a' }],
@@ -82,7 +81,6 @@ describe('removalFromWire', () => {
         { title: 'Unpublished branch', detail: 'experiment has 3 commits that are not published.' },
         { title: 'Uncommitted changes', detail: '1 file changed since the last commit.' },
       ],
-      token: 't',
       revision: 'r7',
     });
   });

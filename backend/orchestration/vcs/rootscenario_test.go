@@ -19,9 +19,9 @@ import (
 var rootFiles = map[string]string{
 	"README.md":                          "genesis\n",
 	"config/settings.toml":               "mode = \"lab\"\n",
-	"src/scenario.yaml":                  "id: genesis\nnodes: []\n",
+	"src/scenario.yaml":                  "nodes: []\n",
 	"src/files/run.py":                   "print('root')\n",
-	"scenarios/nested/src/scenario.yaml": "id: nested\nnodes: []\n",
+	"scenarios/nested/src/scenario.yaml": "nodes: []\n",
 }
 
 // seedRoot creates the base repository with rootFiles on trunk and returns
@@ -287,7 +287,7 @@ func TestLocalImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 	if err != nil || linked.Binding.Path != domainvcs.RootScenarioPath {
 		t.Fatalf("LinkScenario(root, identical sources) = %+v, %v", linked, err)
 	}
-	writeFile(t, f.src("odd", "scenario.yaml"), "id: odd\nnodes: []\n")
+	writeFile(t, f.src("odd", "scenario.yaml"), "nodes: []\n")
 	odd := f.status("odd")
 	if _, err := f.svc.LinkScenario(ctx, "odd", odd.Revision, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: domainvcs.RootScenarioPath}); !errors.Is(err, ErrLinkAmbiguous) {
 		t.Fatalf("LinkScenario(root, different sources) = %v, want ErrLinkAmbiguous", err)

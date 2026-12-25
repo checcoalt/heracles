@@ -25,7 +25,7 @@ func decodeWithLinux(t *testing.T, node string) *Descriptor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := DecodeDescriptor([]byte("id: s\nnodes:\n  - "+node+"\n"), types)
+	d, err := DecodeDescriptor([]byte("nodes:\n  - "+node+"\n"), types)
 	if err != nil {
 		t.Fatal(err)
 	}

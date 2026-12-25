@@ -324,7 +324,7 @@ func commitTo(t *testing.T, s *gitstore.Store, parent, prefix string, files map[
 var repoFiles = map[string]string{
 	"README.md":                          "shared scenarios\n",
 	"other/notes.txt":                    "untouched\n",
-	"scenarios/plant/src/scenario.yaml":  "id: plant\nnodes:\n  - {name: a, image: box:1}\n",
+	"scenarios/plant/src/scenario.yaml":  "nodes:\n  - {name: a, image: box:1}\n",
 	"scenarios/plant/src/files/run.py":   "print('v1')\n",
 	"scenarios/plant/src/files/tool.sh":  "#!/bin/sh\n",
 	"scenarios/plant/src/files/data.bin": "\x00\x01\x02",
@@ -434,7 +434,7 @@ func dirDigest(t *testing.T, root string) string {
 
 func TestUnlinkedScenarioOperations(t *testing.T) {
 	f := newFixture(t)
-	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+	writeFile(t, f.src("local", "scenario.yaml"), "nodes: []\n")
 	ctx := context.Background()
 	st := f.status("local")
 	if st.Linked {
@@ -632,7 +632,7 @@ func TestCancellationBeforePublication(t *testing.T) {
 
 	// A link cancelled once its replica is complete publishes nothing and
 	// leaves no staging.
-	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+	writeFile(t, f.src("local", "scenario.yaml"), "nodes: []\n")
 	lst := f.status("local")
 	linkCtx, cancelLink := context.WithCancel(context.Background())
 	defer cancelLink()

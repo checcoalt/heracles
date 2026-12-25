@@ -11,7 +11,6 @@ import (
 )
 
 const validYAML = `
-id: caldaia-demo
 signals:
     - id: temperatura_caldaia
 nodes:
@@ -40,7 +39,7 @@ links:
 // omitted.
 func TestParseMetadata(t *testing.T) {
 	sc, err := Parse(
-		[]byte("id: demo\nname: Demo\ndescription: A demo scenario.\nicon: Gauge\n"),
+		[]byte("name: Demo\ndescription: A demo scenario.\nicon: Gauge\n"),
 	)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -52,7 +51,7 @@ func TestParseMetadata(t *testing.T) {
 		)
 	}
 
-	sc, err = Parse([]byte("id: demo\n"))
+	sc, err = Parse([]byte("nodes: []\n"))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -67,9 +66,6 @@ func TestParseValid(t *testing.T) {
 	sc, err := Parse([]byte(validYAML))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
-	}
-	if sc.ID != "caldaia-demo" {
-		t.Fatalf("ID = %q, want caldaia-demo", sc.ID)
 	}
 	if len(sc.Signals) != 1 {
 		t.Fatalf("got %d signals, want 1", len(sc.Signals))
@@ -107,7 +103,6 @@ func TestParseValid(t *testing.T) {
 // binding blocks parse into the expected typed values, and that an omitted runtime defaults to image.
 func TestParseRuntimes(t *testing.T) {
 	const y = `
-id: loop
 nodes:
   - name: tank
     runtime: plant
@@ -172,7 +167,6 @@ nodes:
 // Python script.
 func TestParseFMUPlant(t *testing.T) {
 	const y = `
-id: adv
 nodes:
   - name: tank
     runtime: plant
@@ -194,7 +188,6 @@ nodes:
 // portable and carries no host device path.
 func TestParseDevicePlant(t *testing.T) {
 	const y = `
-id: hil
 nodes:
   - name: tank
     runtime: plant
@@ -218,7 +211,6 @@ nodes:
 // parses.
 func TestParsePlantWithNoSignalsYet(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: tank
     runtime: plant
@@ -236,7 +228,7 @@ nodes:
 // TestDeployProblems checks the deploy-only constraints on parsed scenarios.
 func TestDeployProblems(t *testing.T) {
 	t.Run("rejects a secret this host does not hold", func(t *testing.T) {
-		y := "id: s\nnodes:\n  - {name: n, image: img, env: [\"MODE=x\", \"TOKEN=" + schema.RedactedSecret + "\"]}\n"
+		y := "nodes:\n  - {name: n, image: img, env: [\"MODE=x\", \"TOKEN=" + schema.RedactedSecret + "\"]}\n"
 		sc, err := Parse([]byte(y))
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
@@ -249,7 +241,6 @@ func TestDeployProblems(t *testing.T) {
 
 	t.Run("accepts a plant with at least a sensor", func(t *testing.T) {
 		const y = `
-id: s
 signals: [{id: level}]
 nodes:
   - name: tank
@@ -281,7 +272,7 @@ nodes:
 	}
 	for _, c := range undeclared {
 		t.Run("rejects an undeclared "+c.name, func(t *testing.T) {
-			y := "id: s\nsignals: [{id: level}, {id: inflow}]\nnodes:\n  - " + c.node + "\n"
+			y := "signals: [{id: level}, {id: inflow}]\nnodes:\n  - " + c.node + "\n"
 			sc, err := Parse([]byte(y))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
@@ -295,7 +286,6 @@ nodes:
 
 	t.Run("accepts field-bus lists that name only declared signals", func(t *testing.T) {
 		const y = `
-id: s
 signals: [{id: level}, {id: inflow}]
 nodes:
   - {name: tank, runtime: plant, plant: {script: x.py, step: 10ms}}
@@ -313,7 +303,6 @@ nodes:
 
 	t.Run("rejects a bus with fewer than two members, which Parse accepts", func(t *testing.T) {
 		const y = `
-id: s
 nodes:
   - {name: a, image: img}
 buses:
@@ -330,7 +319,6 @@ buses:
 
 	t.Run("accepts a scenario with no plant nodes at all", func(t *testing.T) {
 		const y = `
-id: s
 nodes:
   - name: a
     runtime: controller
@@ -350,7 +338,6 @@ nodes:
 // a build, an agent package variant on a base, and a framework package layer.
 func TestParseImageSources(t *testing.T) {
 	const y = `
-id: img
 nodes:
   - name: proxy
     runtime: image
@@ -408,7 +395,6 @@ nodes:
 // wrongly-shaped field is rejected.
 func TestParseImageMalformedMapping(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: n
     runtime: image
@@ -424,7 +410,6 @@ nodes:
 // DHCP-lease fallback).
 func TestParseVM(t *testing.T) {
 	const y = `
-id: vm
 nodes:
   - name: workstation
     runtime: vm
@@ -487,7 +472,6 @@ nodes:
 // node is refused the same way as for a container.
 func TestParseVMGatewayAndResolver(t *testing.T) {
 	const y = `
-id: vm
 nodes:
   - name: eng-workstation
     runtime: vm
@@ -535,7 +519,6 @@ links:
 // resolution root is refused at load time, the same way a disk name is.
 func TestParseVMUSBImageEscape(t *testing.T) {
 	const y = `
-id: vm
 nodes:
   - name: workstation
     runtime: vm
@@ -556,7 +539,6 @@ nodes:
 // upstream OpenPLC image), no protocols (it is an opaque network node).
 func TestParseOpenPLC(t *testing.T) {
 	const y = `
-id: plc
 nodes:
   - name: plc1
     runtime: openplc
@@ -587,7 +569,6 @@ nodes:
 // parses into the typed OpenPLCSource.
 func TestParseOpenPLCProgram(t *testing.T) {
 	const y = `
-id: plc
 nodes:
   - name: plc1
     runtime: openplc
@@ -608,7 +589,6 @@ nodes:
 // step and protocols parse into the typed OpenPLCSource and bindings.
 func TestParseOpenPLCBridge(t *testing.T) {
 	const y = `
-id: plc
 nodes:
   - name: plc1
     runtime: openplc
@@ -648,7 +628,6 @@ nodes:
 // Modbus server with no signals of its own, refused anywhere else.
 func TestParseRegisterMap(t *testing.T) {
 	const node = `
-id: plc
 nodes:
   - name: plc1
     runtime: %s
@@ -681,7 +660,6 @@ nodes:
 		})
 	}
 	const controller = `
-id: c
 nodes:
   - name: c1
     runtime: controller
@@ -700,7 +678,6 @@ nodes:
 // their identity, while a client's keys do not count.
 func TestParseModbusIdentity(t *testing.T) {
 	const node = `
-id: plc
 nodes:
   - name: plc1
     runtime: controller
@@ -741,7 +718,6 @@ nodes:
 // its io map, with NET_RAW from its own security block.
 func TestParseOpenPLCGoose(t *testing.T) {
 	const y = `
-id: plc
 nodes:
   - name: plc1
     runtime: openplc
@@ -794,44 +770,37 @@ func TestParseErrors(t *testing.T) {
 		yaml string
 		want string
 	}{
-		{"missing scenario id", `
-signals: []
-`, "scenario id is required"},
-		{"missing signal id", `
+		{"scenario id", `
 id: s
+`, "field id not found"},
+		{"missing signal id", `
 signals:
   - {}
 `, "id is required"},
 		{"removed period field", `
-id: s
 signals:
   - id: a
     period: 1s
 `, "field period not found"},
 		{"duplicate signal id", `
-id: s
 signals:
   - id: a
   - id: a
 `, "duplicate signal id \"a\""},
 		{"unknown field (typo)", `
-id: s
 signals:
   - id: a
     perood: 1s
 `, "field perood not found"},
 		{"node missing name", `
-id: s
 nodes:
   - image: img
 `, "name is required"},
 		{"node missing image", `
-id: s
 nodes:
   - name: plc1
 `, "runtime \"image\" requires an image"},
 		{"duplicate node name", `
-id: s
 nodes:
   - name: plc1
     image: img
@@ -839,7 +808,6 @@ nodes:
     image: img
 `, "duplicate node name \"plc1\""},
 		{"link wrong endpoint count", `
-id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1}]}
 links:
@@ -848,7 +816,6 @@ links:
           iface: eth1
 `, "a link needs exactly 2 endpoints, got 1"},
 		{"link endpoint missing node", `
-id: s
 nodes:
     - {name: a, image: img}
     - {name: b, image: img, interfaces: [{name: eth1}]}
@@ -860,7 +827,6 @@ links:
           iface: eth1
 `, "endpoint a: node is required"},
 		{"link endpoint unknown node", `
-id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1}]}
 links:
@@ -871,7 +837,6 @@ links:
           iface: eth1
 `, "endpoint b: unknown node \"ghost\""},
 		{"link endpoint missing iface", `
-id: s
 nodes:
     - {name: a, image: img}
     - {name: b, image: img, interfaces: [{name: eth1}]}
@@ -883,7 +848,6 @@ links:
           iface: eth1
 `, "endpoint a: iface is required"},
 		{"link joins a node to itself", `
-id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1}, {name: eth2}]}
 links:
@@ -894,7 +858,6 @@ links:
           iface: eth2
 `, "a link must join two different nodes, both are \"a\""},
 		{"gateway without an address", `
-id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1}], gateway: 10.0.0.1}
     - {name: b, image: img, interfaces: [{name: eth1}]}
@@ -906,7 +869,6 @@ links:
           iface: eth1
 `, "gateway \"10.0.0.1\" is outside the subnet of every interface of node \"a\""},
 		{"gateway in cidr form", `
-id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}], gateway: 10.0.0.1/24}
     - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
@@ -918,7 +880,6 @@ links:
           iface: eth1
 `, "gateway: \"10.0.0.1/24\" is not an IPv4 address"},
 		{"gateway outside the interface subnet", `
-id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}], gateway: 192.168.5.1}
     - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
@@ -930,7 +891,6 @@ links:
           iface: eth1
 `, "gateway \"192.168.5.1\" is outside the subnet of every interface of node \"a\""},
 		{"link address not cidr", `
-id: s
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1, address: 10.0.0.1}]}
     - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}]}
@@ -942,14 +902,12 @@ links:
           iface: eth1
 `, "interface 0: interface \"eth1\": address: \"10.0.0.1\" is not an IPv4 address with its prefix length"},
 		{"bus member unknown node", `
-id: s
 nodes:
   - {name: a, image: img}
 buses:
   - {name: can0, kind: can, members: [a, ghost]}
 `, "bus member \"ghost\" is not a declared node"},
 		{"bus duplicate member", `
-id: s
 nodes:
   - {name: a, image: img}
   - {name: b, image: img}
@@ -957,36 +915,30 @@ buses:
   - {name: can0, kind: can, members: [a, b, a]}
 `, "duplicate bus member \"a\""},
 		{"unknown runtime", `
-id: s
 nodes:
   - {name: a, runtime: bogus, image: img}
 `, "unknown runtime \"bogus\""},
 		{"plant runtime without plant block", `
-id: s
 nodes:
   - {name: a, runtime: plant}
 `, "a plant block is required for runtime plant and forbidden otherwise"},
 		{"plant block on wrong runtime", `
-id: s
 nodes:
   - name: a
     image: img
     plant: {script: x.py, sensors: [s], step: 1ms}
 `, "a plant block is required for runtime plant and forbidden otherwise"},
 		{"controller runtime without controller block", `
-id: s
 nodes:
   - {name: a, runtime: controller}
 `, "a controller block is required for runtime controller and forbidden otherwise"},
 		{"controller block on wrong runtime", `
-id: s
 nodes:
   - name: a
     image: img
     controller: {script: x.py, step: 1ms}
 `, "a controller block is required for runtime controller and forbidden otherwise"},
 		{"non-image runtime sets image", `
-id: s
 nodes:
   - name: a
     runtime: plant
@@ -994,64 +946,52 @@ nodes:
     plant: {script: x.py, sensors: [s], step: 1ms}
 `, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
 		{"a type without its descriptor", `
-id: s
 nodes:
   - {name: a, type: kali}
 `, "node type \"kali\" has no descriptor"},
 		{"image with two sources", `
-id: s
 nodes:
   - {name: a, image: {ref: r, packages: {apt: [x]}}}
 `, "image: set exactly one source: ref, build, or packages"},
 		{"image empty mapping", `
-id: s
 nodes:
   - {name: a, image: {}}
 `, "image: set exactly one source: ref, build, or packages"},
 		{"build carrying a removed field", `
-id: s
 nodes:
   - {name: a, runtime: image, image: {build: {dockerfile: "FROM x", base: y}}}
 `, "field base not found"},
 		{"build with no dockerfile", `
-id: s
 nodes:
   - {name: a, runtime: image, image: {build: {}}}
 `, "image: build: dockerfile is required"},
 		{"packages with no apt or pip", `
-id: s
 nodes:
   - {name: a, runtime: image, image: {packages: {base: b}}}
 `, "image: packages: set at least one apt or pip package"},
 		{"packages empty apt name", `
-id: s
 nodes:
   - {name: a, runtime: image, image: {packages: {base: b, apt: ["", curl]}}}
 `, "image: packages: a package name must not be empty"},
-		{"packages apt name with a newline", "id: s\nnodes:\n  - {name: a, runtime: image, image: {packages: {base: b, apt: [\"curl\\nRUN evil\"]}}}\n", "package name \"curl\\nRUN evil\" must not contain"},
-		{"packages base with a newline", "id: s\nnodes:\n  - {name: a, runtime: image, image: {packages: {base: \"debian\\nRUN evil\", apt: [curl]}}}\n", "base must not contain a newline or null byte"},
+		{"packages apt name with a newline", "nodes:\n  - {name: a, runtime: image, image: {packages: {base: b, apt: [\"curl\\nRUN evil\"]}}}\n", "package name \"curl\\nRUN evil\" must not contain"},
+		{"packages base with a newline", "nodes:\n  - {name: a, runtime: image, image: {packages: {base: \"debian\\nRUN evil\", apt: [curl]}}}\n", "base must not contain a newline or null byte"},
 		{"node name containing a slash", `
-id: s
 nodes:
   - {name: "../../etc/cron.d/x", image: img}
 `, "node name \"../../etc/cron.d/x\" must start with a letter or digit and hold only letters,"},
 		{"node name that is exactly ..", `
-id: s
 nodes:
   - {name: "..", image: img}
 `, "node name \"..\" must start with a letter or digit and hold only letters, digits, '_', '.'"},
 		{"image carrying an unknown field", `
-id: s
 nodes:
   - {name: a, runtime: image, image: {build: {dockerfile: "FROM x"}, nonsense: 1}}
 `, "field nonsense not found"},
 		{"image packages without base", `
-id: s
 nodes:
   - {name: a, runtime: image, image: {packages: {apt: [curl]}}}
 `, "runtime \"image\" packages need a base image"},
 		{"framework packages with base", `
-id: s
 nodes:
   - name: a
     runtime: plant
@@ -1059,13 +999,11 @@ nodes:
     image: {packages: {base: b, apt: [curl]}}
 `, "runtime \"plant\" packages must not set a base; they layer on the runner image"},
 		{"bus as a node runtime", `
-id: s
 nodes:
   - name: a
     runtime: bus
 `, "runtime \"bus\" is a shared medium, not a node; declare it under the scenario's `buses:`"},
 		{"framework runtime sets build", `
-id: s
 nodes:
   - name: a
     runtime: plant
@@ -1073,111 +1011,94 @@ nodes:
     image: {build: {dockerfile: "FROM x"}}
 `, "runtime \"plant\" must not set a ref or build image; it runs the framework runner (use"},
 		{"plant with no source", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {sensors: [s], step: 1ms}
 `, "plant: set exactly one source: script, fmu or device"},
 		{"plant with both sources", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {script: x.py, fmu: m.fmu, sensors: [s], step: 1ms}
 `, "plant: set exactly one source: script, fmu or device"},
 		{"plant with a script and a device", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {script: x.py, device: mcu-a, sensors: [s], step: 1ms}
 `, "plant: set exactly one source: script, fmu or device"},
 		{"plant device written as a host path", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {device: /dev/ttyACM0, sensors: [s], step: 1ms}
 `, "plant: device \"/dev/ttyACM0\" is a host path; name a logical device from the host's"},
 		{"node negative resources cpu", `
-id: s
 nodes:
   - {name: a, image: img, resources: {cpu: -1}}
 `, "resources: resources cpu must be non-negative, got -1"},
 		{"controller with a signal list", `
-id: s
 nodes:
   - {name: a, runtime: controller, controller: {script: c.py, inputs: [x], step: 1ms}}
 `, "field inputs not found"},
 		{"script plant with a signal list", `
-id: s
 nodes:
   - {name: a, runtime: plant, plant: {script: x.py, sensors: [s], step: 1ms}}
 `, "plant: sensors and actuators are listed only for a device"},
 		{"fmu plant with a signal list", `
-id: s
 nodes:
   - {name: a, runtime: plant, plant: {fmu: x.fmu, actuators: [v], step: 1ms}}
 `, "plant: sensors and actuators are listed only for a device"},
 		{"plant duplicate actuator", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {device: mcu-a, actuators: [v, v], step: 1ms}
 `, "plant: duplicate actuator \"v\""},
 		{"plant duplicate sensor", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {device: mcu-a, sensors: [s, s], step: 1ms}
 `, "plant: duplicate sensor \"s\""},
 		{"plant empty sensor name", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {device: mcu-a, sensors: ["", s], step: 1ms}
 `, "plant: sensor name must not be empty"},
 		{"plant malformed step", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {script: x.py, step: nonsense}
 `, "plant: invalid step \"nonsense\": time: invalid duration \"nonsense\""},
 		{"plant non-positive step", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {script: x.py, step: 0s}
 `, "plant: step must be positive, got 0s"},
 		{"plant sub-millisecond step", `
-id: s
 nodes:
   - name: a
     runtime: plant
     plant: {script: x.py, step: 500us}
 `, "plant: step must be at least 1ms, got 500µs"},
 		{"controller missing script", `
-id: s
 nodes:
   - name: a
     runtime: controller
     controller: {step: 1ms}
 `, "controller: controller script is required"},
 		{"controller non-positive step", `
-id: s
 nodes:
   - name: a
     runtime: controller
     controller: {script: c.py, step: 0s}
 `, "controller: step must be positive, got 0s"},
 		{"binding unknown protocol", `
-id: s
 nodes:
   - name: a
     runtime: controller
@@ -1186,7 +1107,6 @@ nodes:
       - {protocol: carrier_pigeon, role: server}
 `, "protocol binding 0: unknown protocol \"carrier_pigeon\""},
 		{"binding bad modbus address", `
-id: s
 nodes:
   - name: a
     runtime: controller
@@ -1195,7 +1115,6 @@ nodes:
       - {protocol: modbus_tcp, role: server, signals: {level: "xx:0"}}
 `, "protocol binding 0: signal \"level\": unknown modbus space \"xx\" (want hr, ir, coil, di)"},
 		{"binding empty tag address", `
-id: s
 nodes:
   - name: a
     runtime: controller
@@ -1204,7 +1123,6 @@ nodes:
       - {protocol: ethernet_ip, role: client, signals: {level: "  "}}
 `, "has an invalid tag name \"  \""},
 		{"binding bad canopen address", `
-id: s
 nodes:
   - name: a
     runtime: controller
@@ -1213,7 +1131,6 @@ nodes:
       - {protocol: canopen, role: slave, signals: {level: "pdo:0x2000"}}
 `, "protocol binding 0: signal \"level\": canopen address \"pdo:0x2000\" must be"},
 		{"binding canopen index out of range", `
-id: s
 nodes:
   - name: a
     runtime: controller
@@ -1222,19 +1139,16 @@ nodes:
       - {protocol: canopen, role: slave, signals: {level: "sdo:0x10000"}}
 `, "protocol binding 0: signal \"level\": canopen address \"sdo:0x10000\" has an invalid index:"},
 		{"vm runtime without vm block", `
-id: s
 nodes:
   - {name: a, runtime: vm}
 `, "a vm block is required for runtime vm and forbidden otherwise"},
 		{"vm block on wrong runtime", `
-id: s
 nodes:
   - name: a
     image: img
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
 `, "a vm block is required for runtime vm and forbidden otherwise"},
 		{"vm sets an image", `
-id: s
 nodes:
   - name: a
     runtime: vm
@@ -1242,7 +1156,6 @@ nodes:
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
 `, "runtime \"vm\" must not set an image; the framework supplies the qemu-runner"},
 		{"vm sets protocols", `
-id: s
 nodes:
   - name: a
     runtime: vm
@@ -1251,7 +1164,6 @@ nodes:
       - {protocol: modbus_tcp, role: server}
 `, "runtime \"vm\" must not set protocols"},
 		{"vm sets radios", `
-id: s
 nodes:
     - name: a
       runtime: vm
@@ -1262,12 +1174,10 @@ nodes:
           radio: {role: ap, ssid: plant-wifi, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\": a vm guest cannot reach the simulated wifi medium, so it"},
 		{"network missing image", `
-id: s
 nodes:
   - {name: a, runtime: network}
 `, "runtime \"network\" requires an image"},
 		{"network sets protocols", `
-id: s
 nodes:
   - name: a
     runtime: network
@@ -1276,63 +1186,54 @@ nodes:
       - {protocol: modbus_tcp, role: server}
 `, "runtime \"network\" must not set protocols"},
 		{"vm missing disk", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {cpu: 1, memory_mib: 512, firmware: bios}
 `, "vm: disk is required"},
 		{"vm disk with parent traversal", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: ../../etc/shadow, cpu: 1, memory_mib: 512, firmware: bios}
 `, "vm: disk \"../../etc/shadow\" must not contain \"..\""},
 		{"vm disk absolute path", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: /etc/shadow, cpu: 1, memory_mib: 512, firmware: bios}
 `, "vm: disk \"/etc/shadow\" must be a relative path"},
 		{"vm non-positive cpu", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: d.qcow2, cpu: 0, memory_mib: 512, firmware: bios}
 `, "vm: cpu must be between 1 and 2147483647, got 0"},
 		{"vm non-positive memory", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 0, firmware: bios}
 `, "vm: memory_mib must be between 1 and 2147483647, got 0"},
 		{"vm unknown firmware", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: coreboot}
 `, "vm: unknown firmware \"coreboot\", want uefi or bios"},
 		{"vm unknown nic", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios, nic: rtl8139}
 `, "vm: unknown nic \"rtl8139\", want e1000 or virtio"},
 		{"vm ready port out of range", `
-id: s
 nodes:
   - name: a
     runtime: vm
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios, ready: {port: 70000}}
 `, "vm: ready.port must be in [0, 65535], got 70000"},
 		{"vm sets cmd", `
-id: s
 nodes:
   - name: a
     runtime: vm
@@ -1340,7 +1241,6 @@ nodes:
     vm: {disk: d.qcow2, cpu: 1, memory_mib: 512, firmware: bios}
 `, "runtime \"vm\" must not set cmd"},
 		{"radio non-positive frequency", `
-id: s
 nodes:
     - name: ap
       image: img
@@ -1349,7 +1249,6 @@ nodes:
           radio: {role: ap, ssid: net, frequency_mhz: 0}
 `, "interface 0: interface \"wlan0\" radio: frequency_mhz: frequency 0 MHz is not a 2.4 GHz"},
 		{"radio missing ssid", `
-id: s
 nodes:
     - name: ap
       image: img
@@ -1358,7 +1257,6 @@ nodes:
           radio: {role: ap, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\" radio: ssid is required"},
 		{"radio unknown role", `
-id: s
 nodes:
     - name: ap
       image: img
@@ -1367,7 +1265,6 @@ nodes:
           radio: {role: repeater, ssid: net, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\" radio: unknown role \"repeater\"; want ap, station, monitor,"},
 		{"radio bridge on a station", `
-id: s
 nodes:
     - name: sta
       image: img
@@ -1376,7 +1273,6 @@ nodes:
           radio: {role: station, ssid: net, frequency_mhz: 2412, bridge: br0}
 `, "interface 0: interface \"wlan0\" radio: bridge is only valid for role ap, got role \"station\""},
 		{"radio monitor with ssid", `
-id: s
 nodes:
     - name: sniffer
       image: img
@@ -1385,7 +1281,6 @@ nodes:
           radio: {role: monitor, ssid: net, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\" radio: ssid is not valid for role monitor, got \"net\""},
 		{"radio monitor with security", `
-id: s
 nodes:
     - name: sniffer
       image: img
@@ -1394,7 +1289,6 @@ nodes:
           radio: {role: monitor, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: labpass1}}
 `, "interface 0: interface \"wlan0\" radio: security is not valid for role monitor"},
 		{"radio monitor with bridge", `
-id: s
 nodes:
     - name: sniffer
       image: img
@@ -1403,7 +1297,6 @@ nodes:
           radio: {role: monitor, frequency_mhz: 2412, bridge: br0}
 `, "interface 0: interface \"wlan0\" radio: bridge is only valid for role ap, got role \"monitor\""},
 		{"radio mesh with bridge", `
-id: s
 nodes:
     - name: mp1
       image: img
@@ -1412,7 +1305,6 @@ nodes:
           radio: {role: mesh, ssid: backhaul, frequency_mhz: 2412, bridge: br0}
 `, "interface 0: interface \"wlan0\" radio: bridge is only valid for role ap, got role \"mesh\""},
 		{"radio mesh with wep", `
-id: s
 nodes:
     - name: mp1
       image: img
@@ -1421,7 +1313,6 @@ nodes:
           radio: {role: mesh, ssid: backhaul, frequency_mhz: 2412, security: {mode: wep, passphrase: abcde}}
 `, "interface 0: interface \"wlan0\" radio: wep is not valid for role mesh"},
 		{"radio mesh with no ssid", `
-id: s
 nodes:
     - name: mp1
       image: img
@@ -1430,7 +1321,6 @@ nodes:
           radio: {role: mesh, frequency_mhz: 2412}
 `, "interface 0: interface \"wlan0\" radio: ssid is required"},
 		{"duplicate interface name on a node", `
-id: s
 nodes:
     - name: repeater
       image: img
@@ -1441,7 +1331,6 @@ nodes:
           radio: {role: station, ssid: upstream, frequency_mhz: 2412}
 `, "interface 1: duplicate interface name \"wlan0\" on node \"repeater\""},
 		{"endpoint sets neither iface nor radio", `
-id: s
 nodes:
     - {name: a, image: img}
     - {name: b, image: img, interfaces: [{name: eth0}]}
@@ -1453,50 +1342,41 @@ links:
           iface: eth0
 `, "endpoint a: iface is required"},
 		{"bind relative container path", `
-id: s
 nodes:
   - {name: a, image: img, binds: ["/opt/plugin:opt/plugin"]}
 `, "bind \"/opt/plugin:opt/plugin\": container path must be absolute"},
 		{"bind bad ro suffix", `
-id: s
 nodes:
   - {name: a, image: img, binds: ["/opt/plugin:/opt/plugin:rw"]}
 `, "bind \"/opt/plugin:/opt/plugin:rw\": third segment must be \"ro\""},
 		{"bind wrong shape", `
-id: s
 nodes:
   - {name: a, image: img, binds: ["/opt/plugin"]}
 `, "bind \"/opt/plugin\" must be \"hostPath:containerPath[:ro]\""},
 		{"published port bad shape", `
-id: s
 nodes:
   - {name: a, image: img, published_ports: ["8080"]}
 `, "published port \"8080\" must be \"hostPort:containerPort[/proto]\""},
 		{"published port out of range", `
-id: s
 nodes:
   - {name: a, image: img, published_ports: ["8080:70000"]}
 `, "published port \"8080:70000\": port \"70000\" must be between 1 and 65535"},
 		{"published port host out of range", `
-id: s
 nodes:
   - {name: a, image: img, published_ports: ["70000:8080"]}
 `, "published port \"70000:8080\": port \"70000\" must be between 1 and 65535"},
 		{"published port bad proto", `
-id: s
 nodes:
   - {name: a, image: img, published_ports: ["8080:80/quic"]}
 `, "published port \"8080:80/quic\": proto must be \"tcp\" or \"udp\""},
 		{"malformed yaml", `id: : :`, "mapping values are not allowed"},
 		{"openplc with image", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
     image: {ref: alpine:3.20}
 `, "runtime \"openplc\" must not set an image; the framework supplies the pinned OpenPLC image"},
 		{"openplc binding a signal outside its io map", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
@@ -1508,7 +1388,6 @@ nodes:
         signals: {flow: "ir:0"}
 `, "protocol binding 0: signal \"flow\" is not a PLC variable: add it to the openplc io map"},
 		{"openplc goose binding a signal outside its io map", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
@@ -1520,42 +1399,36 @@ nodes:
         signals: {breaker: "goose:0:bool"}
 `, "protocol binding 0: signal \"breaker\" is not a PLC variable: add it to the openplc io map"},
 		{"openplc io with a bad address", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
     openplc: {io: {level: "%IX0"}, step: 100ms}
 `, "openplc: io \"level\": \"%IX0\" needs a bit from 0 to 7 (%IX<byte>.<bit>)"},
 		{"openplc input on an output variable", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
     openplc: {io: {level: "%QD0"}, inputs: [level], step: 100ms}
 `, "openplc: input \"level\" is mapped to output %QD0: the program overwrites it every scan;"},
 		{"openplc field-bus signal without an io entry", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
     openplc: {io: {level: "%ID0"}, outputs: [inflow], step: 100ms}
 `, "openplc: field-bus signal \"inflow\" has no io entry"},
 		{"openplc with cmd", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
     cmd: ["/bin/sh"]
 `, "runtime \"openplc\" must not set cmd"},
 		{"openplc with script", `
-id: s
 nodes:
   - name: plc1
     runtime: openplc
     script: files/plc1.sh
 `, "runtime \"openplc\" must not set script"},
 		{"openplc block on wrong runtime", `
-id: s
 nodes:
   - name: a
     image: img
@@ -1563,37 +1436,31 @@ nodes:
       program: files/a-program.zip
 `, "an openplc block is forbidden outside runtime openplc"},
 		{"annotation unknown kind", `
-id: s
 annotations:
   - id: note-1
     kind: sticky
     text: hello
 `, "unknown kind \"sticky\"; want arrow, boundary, zone, subnetLabel, text, image, or shape"},
 		{"shape annotation unknown geometry", `
-id: s
 annotations:
   - id: shape-1
     kind: shape
     geometry: hexagon
 `, "unknown shape geometry \"hexagon\"; want rectangle, ellipse, or triangle"},
 		{"shape annotation without geometry", `
-id: s
 annotations:
   - id: shape-1
     kind: shape
 `, "unknown shape geometry \"\"; want rectangle, ellipse, or triangle"},
 		{"arrow anchored to an unknown node", `
-id: s
 annotations:
   - {id: a1, kind: arrow, start_anchor: {node: ghost, side: top}}
 `, "annotation 0: start_anchor: unknown node \"ghost\""},
 		{"arrow anchor without a node", `
-id: s
 annotations:
   - {id: a1, kind: arrow, end_anchor: {side: top}}
 `, "annotation 0: end_anchor: unknown node \"\""},
 		{"arrow anchored to an unknown side", `
-id: s
 nodes:
   - {name: a, image: img}
 annotations:

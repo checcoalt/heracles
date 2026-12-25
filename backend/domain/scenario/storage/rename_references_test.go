@@ -16,8 +16,7 @@ func referencesFixture(t *testing.T) (*Repository, string) {
 	t.Helper()
 	root := t.TempDir()
 	src := filepath.Join(root, "demo", "src")
-	writeNested(t, filepath.Join(src, "scenario.yaml"), `id: demo
-nodes:
+	writeNested(t, filepath.Join(src, "scenario.yaml"), `nodes:
   - {name: a, image: "box:1", env: ["TOKEN=t0k"], seed_files: [{src: files/plc/run.sh, dst: /run.sh}]}
   - {name: b, type: box}
 annotations:

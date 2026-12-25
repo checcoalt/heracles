@@ -212,7 +212,8 @@ service VersionControlService {
   // at risk -- uncommitted changes, local branches with the commits only
   // this installation holds, the remote state and its reliability, remote
   // operations being sent -- and the token that confirms exactly this
-  // state to ManagementService.Delete or UnlinkScenario.
+  // state to UnlinkScenario. ManagementService.Delete and a replacing import
+  // need no token: the trash keeps everything.
   rpc InspectRemoval(InspectRemovalRequest) returns (RemovalReport);
   // UnlinkScenario removes a scenario's Git storage for good, keeping its
   // sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
@@ -674,16 +675,15 @@ message ImportRemoteScenarioRequest {
   string publication_name = 7;
   // replacement is present only after explicit confirmation of an occupied
   // local id. Download and validation finish before the existing instance
-  // is exchanged atomically; its revision and removal token
-  // must still match at publication. Absent means never overwrite.
+  // moves to the trash; its revision must still match at publication. Absent
+  // means never overwrite.
   ImportReplacement replacement = 8;
 }
 
 // ImportReplacement confirms the existing local instance shown to the user.
 message ImportReplacement {
+  // expected_revision is the source revision the client last saw; required.
   string expected_revision = 1;
-  // removal_token is the RemovalReport's; empty for an unlinked scenario.
-  string removal_token = 2;
 }
 
 // LinkRemoteScenarioRequest names the GitHub repository a scenario is
@@ -865,9 +865,8 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT = 23;
   // The scenario has too many live preparations (RESOURCE_EXHAUSTED).
   VERSION_CONTROL_REASON_TOO_MANY_PREPARATIONS = 24;
-  // Deleting or unlinking a linked scenario needs the token of an
-  // InspectRemoval of its state (FAILED_PRECONDITION; management.proto
-  // Delete, UnlinkScenario).
+  // Unlinking a scenario needs the token of an InspectRemoval of its state
+  // (FAILED_PRECONDITION; UnlinkScenario).
   VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED = 25;
   // The scenario has no GitHub remote (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_NOT_REMOTE = 26;
@@ -927,7 +926,8 @@ enum VersionControlReason {
   // A push or a pull request of the scenario is being sent: another one, a
   // change of publication or a removal waits for it (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 52;
-  // The scenario changed since its removal summary: inspect again.
+  // The scenario changed since the removal summary an UnlinkScenario confirms:
+  // inspect again.
   VERSION_CONTROL_REASON_REMOVAL_STALE = 53;
   // GitHub refused the push because the branch is protected: certain, the
   // remote branch did not move; only GitHub's branch protection or rulesets
@@ -1061,8 +1061,7 @@ message RemovalBranch {
 // RemovalReport is what a removal would put at risk.
 message RemovalReport {
   string revision = 1;
-  // linked is false for a scenario without Git storage: its removal needs
-  // no token.
+  // linked is false for a scenario without Git storage.
   bool linked = 2;
   repeated Change uncommitted = 3;
   repeated RemovalBranch branches = 4;
@@ -1073,7 +1072,7 @@ message RemovalReport {
   // remote_pending: a push or a pull request being sent
   // refuses the removal.
   bool remote_pending = 6;
-  // token confirms this state to the removal; empty when linked is false.
+  // token confirms this state to UnlinkScenario; empty when linked is false.
   string token = 8;
 }
 

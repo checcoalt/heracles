@@ -44,7 +44,6 @@ func (p *fakePortProbe) probes() []string {
 
 // hostPortYAML publishes three host ports from two nodes.
 const hostPortYAML = `
-id: demo
 signals:
   - id: s
 nodes:

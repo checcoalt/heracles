@@ -29,12 +29,12 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	newHead := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "downloaded replacement\n"})
+	newHead := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "downloaded replacement\n"})
 	req := RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha"}
 	if _, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, req); !errors.Is(err, management.ErrScenarioExists) {
 		t.Fatalf("unconfirmed import = %v", err)
 	}
-	req.Replacement = &ImportReplacement{ExpectedRevision: report.Revision, RemovalToken: report.Token}
+	req.Replacement = &ImportReplacement{ExpectedRevision: report.Revision}
 	res, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, req)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 	if _, err := r.prepare("alpha"); err != nil {
 		t.Fatalf("previous preparations block the fresh instance: %v", err)
 	}
-	if _, err := r.library().RestoreFromTrash(context.Background(), r.trash()[0].Name, "recovered"); err != nil {
+	if err := r.library().RestoreFromTrash(context.Background(), r.trash()[0].Name, "recovered"); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(r.src("recovered", "files/local.txt")); string(data) != "saved local work\n" {
@@ -65,7 +65,7 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 }
 
 func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
-	for _, kind := range []string{"invalid scenario", "stale revision", "stale token", "missing revision", "missing token", "deployed", "changed during download", "download failure", "authorization ended"} {
+	for _, kind := range []string{"invalid scenario", "stale revision", "missing revision", "deployed", "sending a push", "changed during download", "download failure", "authorization ended"} {
 		t.Run(kind, func(t *testing.T) {
 			r := newRemoteFixture(t)
 			r.seed()
@@ -74,7 +74,7 @@ func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha", Replacement: &ImportReplacement{ExpectedRevision: report.Revision, RemovalToken: report.Token}}
+			req := RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha", Replacement: &ImportReplacement{ExpectedRevision: report.Revision}}
 			var want error
 			switch kind {
 			case "invalid scenario":
@@ -82,15 +82,12 @@ func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
 			case "stale revision":
 				req.Replacement.ExpectedRevision = "stale"
 				want = sources.ErrStaleRevision
-			case "stale token":
-				req.Replacement.RemovalToken = "stale"
-				want = ErrRemovalStale
 			case "missing revision":
 				req.Replacement.ExpectedRevision = ""
 				want = sources.ErrRevisionRequired
-			case "missing token":
-				req.Replacement.RemovalToken = ""
-				want = ErrHistoryLossUnacknowledged
+			case "sending a push":
+				r.svc.publishing["alpha"] = true
+				want = ErrRemoteOperationPending
 			case "deployed":
 				r.running.running["alpha"] = true
 				want = ErrDeployActive
@@ -121,7 +118,7 @@ func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
 func TestConfirmedRemoteImportCanReplaceAnUnlinkedLocalScenario(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
-	writeFile(t, r.src("alpha", "scenario.yaml"), "id: alpha\nnodes: []\n")
+	writeFile(t, r.src("alpha", "scenario.yaml"), "nodes: []\n")
 	writeFile(t, r.src("alpha", "files/local.txt"), "local draft\n")
 	report, err := r.svc.InspectRemoval(context.Background(), "alpha")
 	if err != nil {
@@ -130,7 +127,7 @@ func TestConfirmedRemoteImportCanReplaceAnUnlinkedLocalScenario(t *testing.T) {
 	if report.Linked {
 		t.Fatal("fixture is linked")
 	}
-	res, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha", Replacement: &ImportReplacement{ExpectedRevision: report.Revision, RemovalToken: report.Token}})
+	res, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha", Replacement: &ImportReplacement{ExpectedRevision: report.Revision}})
 	if err != nil {
 		t.Fatalf("replace unlinked = %+v, %v", res, err)
 	}
@@ -257,7 +254,7 @@ func TestLinkRemoteScenarioKeepsTheLocalRule(t *testing.T) {
 	r.seed()
 	ctx := context.Background()
 	// A new path: linked, nothing remote changed.
-	writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+	writeFile(t, r.src("local", "scenario.yaml"), "nodes: []\n")
 	st := r.status("local")
 	res, err := r.svc.LinkRemoteScenario(ctx, r.auth, "local", st.Revision, RemoteLinkRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/local"})
 	if err != nil || res.Binding.Remote.Base.ID != 100 || res.Binding.Path != "scenarios/local" {
@@ -267,7 +264,7 @@ func TestLinkRemoteScenarioKeepsTheLocalRule(t *testing.T) {
 		t.Fatalf("status after link = %+v", linked)
 	}
 	// An existing path with other content: refused, nothing written.
-	writeFile(t, r.src("clash", "scenario.yaml"), "id: clash\nnodes: []\n")
+	writeFile(t, r.src("clash", "scenario.yaml"), "nodes: []\n")
 	st = r.status("clash")
 	before := dirDigest(t, filepath.Join(r.root, "clash"))
 	_, err = r.svc.LinkRemoteScenario(ctx, r.auth, "clash", st.Revision, RemoteLinkRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant"})
@@ -345,7 +342,7 @@ func TestAnIdTakenDuringTheDownloadKeepsTheOtherScenario(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	r.svc.opener = gitOpener{srv: r.srv, onFetch: func() {
-		writeFile(t, r.src("alpha", "scenario.yaml"), "id: alpha\nnodes: []\n# local\n")
+		writeFile(t, r.src("alpha", "scenario.yaml"), "nodes: []\n# local\n")
 	}}
 	_, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha"})
 	if err == nil || !strings.Contains(err.Error(), "exists") {
@@ -354,7 +351,7 @@ func TestAnIdTakenDuringTheDownloadKeepsTheOtherScenario(t *testing.T) {
 	if dirs := r.scenarioDirs(); len(dirs) != 1 || dirs[0] != "alpha" {
 		t.Fatalf("scenarios after the refused import = %v", dirs)
 	}
-	if data, _ := os.ReadFile(r.src("alpha", "scenario.yaml")); string(data) != "id: alpha\nnodes: []\n# local\n" {
+	if data, _ := os.ReadFile(r.src("alpha", "scenario.yaml")); string(data) != "nodes: []\n# local\n" {
 		t.Fatalf("the other scenario changed: %q", data)
 	}
 }

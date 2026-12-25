@@ -162,7 +162,7 @@ var (
 	// of the scenario is being sent, by what cannot run beside it.
 	ErrRemoteOperationPending = errors.New("a push or a pull request of this scenario is being sent; wait for it to end")
 	// ErrHistoryLossUnacknowledged is returned when a linked scenario would
-	// be deleted or unlinked without the token of an inspection of its
+	// be unlinked without the token of an inspection of its
 	// state: its local Git history would go unseen.
 	ErrHistoryLossUnacknowledged = errors.New("removing this scenario's Git storage requires inspecting and confirming it first")
 	// ErrRemovalStale is returned when the scenario changed since the

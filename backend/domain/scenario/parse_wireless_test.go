@@ -16,7 +16,6 @@ import (
 // positions, and that export round-trips it back to the same YAML shape.
 func TestParseWirelessLink(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
     - name: ap
       image: img
@@ -60,7 +59,7 @@ links:
 		t.Fatalf("link = %+v, want a wireless link between the two wlan0", sc.Links[0])
 	}
 
-	raw := rawScenario{ID: sc.ID, Nodes: toRawNodes(sc.Nodes), Links: toRawLinks(sc.Links)}
+	raw := rawScenario{Nodes: toRawNodes(sc.Nodes), Links: toRawLinks(sc.Links)}
 	out, err := yaml.Marshal(raw)
 	if err != nil {
 		t.Fatalf("marshal exported yaml: %v", err)
@@ -81,7 +80,6 @@ links:
 // one station radio) is valid and dispatches to LinkKindWifi.
 func TestParseRadioLink(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
     - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412}}]}
     - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, frequency_mhz: 2412}}]}
@@ -105,7 +103,6 @@ links:
 // station, and that a wrong passphrase on a station is a valid scenario.
 func TestParseEnterpriseRadioLink(t *testing.T) {
 	_, err := Parse([]byte(`
-id: s
 nodes:
     - name: ap
       image: img
@@ -145,7 +142,6 @@ links:
 		t.Fatalf("Parse: %v", err)
 	}
 	_, err = Parse([]byte(`
-id: s
 nodes:
     - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
     - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: wrongpass}}}]}
@@ -165,7 +161,6 @@ links:
 // ssid/security/bridge, terminates no link, and round-trips through export.
 func TestParseMonitorRadio(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
     - name: sniffer
       image: img
@@ -182,7 +177,7 @@ nodes:
 		t.Fatalf("Radios = %+v, want [%+v]", radios, want)
 	}
 
-	raw := rawScenario{ID: sc.ID, Nodes: toRawNodes(sc.Nodes)}
+	raw := rawScenario{Nodes: toRawNodes(sc.Nodes)}
 	out, err := yaml.Marshal(raw)
 	if err != nil {
 		t.Fatalf("marshal exported yaml: %v", err)
@@ -200,7 +195,6 @@ nodes:
 // ssid, frequency and security.
 func TestParseMeshLink(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
     - name: mp1
       image: img
@@ -236,7 +230,6 @@ links:
 // mac_allowlist author and round-trip through export unchanged.
 func TestParseHiddenSSIDAndMACAllowlist(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
     - name: ap
       image: img
@@ -260,7 +253,7 @@ nodes:
 		t.Fatalf("MACDenylist = %+v, want nil", radio.MACDenylist)
 	}
 
-	raw := rawScenario{ID: sc.ID, Nodes: toRawNodes(sc.Nodes)}
+	raw := rawScenario{Nodes: toRawNodes(sc.Nodes)}
 	out, err := yaml.Marshal(raw)
 	if err != nil {
 		t.Fatalf("marshal exported yaml: %v", err)
@@ -290,7 +283,6 @@ func TestParseRadioACLRejectsNonAP(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Parse([]byte(fmt.Sprintf(`
-id: s
 nodes:
   - name: n
     image: img
@@ -325,7 +317,6 @@ func TestParseRadioSecurity(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			sc, err := Parse([]byte(`
-id: s
 nodes:
   - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412` + tc.block + `}}]}
   - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, ssid: net, frequency_mhz: 2412` + tc.block + `}}]}
@@ -361,7 +352,6 @@ func TestParseRadioSecurityInvalid(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Parse([]byte(`
-id: s
 nodes:
   - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, ssid: net, frequency_mhz: 2412, security: ` + tc.block + `}}]}
 `))
@@ -392,7 +382,7 @@ func TestRadioSecurityRoundTrip(t *testing.T) {
 // protection on an open network is refused, not written as a plain open one.
 func TestPmfWithoutWPA2IsRefusedWhenWritten(t *testing.T) {
 	for _, mode := range []schema.SecurityMode{"", schema.SecurityOpen} {
-		d, err := DecodeDescriptor([]byte("id: s\n"), nil)
+		d, err := DecodeDescriptor([]byte("nodes: []\n"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

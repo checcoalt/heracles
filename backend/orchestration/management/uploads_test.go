@@ -5,23 +5,23 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"heracles/backend/config"
 )
 
-// uploadTestEnv is a Library over temp scenarios, vm and upload directories,
-// with a controllable clock for the session expiry.
+// uploadTestEnv is a Library over temp scenarios, vm and upload directories.
 type uploadTestEnv struct {
 	o         *Library
 	scenarios string
 	vmDir     string
 	uploadDir string
-	now       time.Time
 }
 
 // newUploadTestEnv builds an uploadTestEnv with small upload limits.
@@ -31,7 +31,6 @@ func newUploadTestEnv(t *testing.T) *uploadTestEnv {
 		scenarios: t.TempDir(),
 		vmDir:     t.TempDir(),
 		uploadDir: filepath.Join(t.TempDir(), "uploads"),
-		now:       time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 	cfg := &config.AppConfig{
 		Paths: config.Paths{
@@ -41,7 +40,7 @@ func newUploadTestEnv(t *testing.T) *uploadTestEnv {
 			VMDir:              env.vmDir,
 		},
 		Management: config.Management{
-			ImportMaxBytes:    1 << 20,
+			ImportMaxBytes:    2048,
 			ExportChunkBytes:  4096,
 			VMImageMaxBytes:   16,
 			UploadDir:         env.uploadDir,
@@ -49,101 +48,93 @@ func newUploadTestEnv(t *testing.T) *uploadTestEnv {
 			UploadTTL:         time.Hour,
 			MaxUploadSessions: 2,
 		},
-		VCS: config.VCS{SubtreeMaxFiles: 1000},
+		VCS: config.VCS{SubtreeMaxFiles: 1000, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 20, SubtreeMaxPathBytes: 1024},
 	}
-	env.o = newLibrary(t, cfg, dummyRunningChecker{})
-	env.o.uploads.now = func() time.Time { return env.now }
+	env.o = newLibrary(t, cfg)
 	return env
 }
 
-// stagedFiles lists the files currently in the upload directory.
+// begin opens the upload of a disk image of size bytes.
+func (env *uploadTestEnv) begin(t *testing.T, name string, size int64) string {
+	t.Helper()
+	id, _, err := env.o.BeginVMImageUpload(t.Context(), name, size)
+	if err != nil {
+		t.Fatalf("BeginVMImageUpload(%q): %v", name, err)
+	}
+	return id
+}
+
+// stagedFiles lists the files staged in either directory.
 func (env *uploadTestEnv) stagedFiles(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(env.uploadDir)
-	if err != nil {
-		t.Fatalf("read upload dir: %v", err)
+	var staged []string
+	for _, dir := range []string{env.uploadDir, env.vmDir} {
+		found, err := filepath.Glob(filepath.Join(dir, stagedPrefix+"*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		staged = append(staged, found...)
 	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	return names
+	return staged
 }
 
 // appendAll sends payload to session id in chunks of at most size bytes.
 func appendAll(t *testing.T, o *Library, id string, payload []byte, size int) {
 	t.Helper()
-	var offset int64
-	for len(payload) > 0 {
-		n := min(size, len(payload))
-		got, err := o.AppendUpload(context.Background(), id, offset, payload[:n])
-		if err != nil {
+	for offset := 0; offset < len(payload); offset += size {
+		if err := o.AppendUpload(t.Context(), id, int64(offset), payload[offset:min(offset+size, len(payload))]); err != nil {
 			t.Fatalf("AppendUpload at %d: %v", offset, err)
 		}
-		offset += int64(n)
-		if got != offset {
-			t.Fatalf("AppendUpload received = %d, want %d", got, offset)
-		}
-		payload = payload[n:]
 	}
 }
 
 // TestUploadVMImageSessionStoresPayload checks a chunked VM image upload is
-// stored whole, leaves no staging, and ends its session.
+// staged beside its library, unseen by the listing, then stored whole with the
+// image mode, leaving no staging and no session.
 func TestUploadVMImageSessionStoresPayload(t *testing.T) {
 	env := newUploadTestEnv(t)
-	ctx := context.Background()
-
-	id, chunk, err := env.o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	if chunk != 8 {
-		t.Fatalf("BeginUpload chunk = %d, want the configured 8", chunk)
+	ctx := t.Context()
+	id, chunk, err := env.o.BeginVMImageUpload(ctx, "disk.qcow2", 11)
+	if err != nil || chunk != 8 {
+		t.Fatalf("BeginVMImageUpload = chunk %d, %v; want the configured 8", chunk, err)
 	}
 	appendAll(t, env.o, id, []byte("hello world"), chunk)
-	if err := env.o.CommitUpload(ctx, id); err != nil {
-		t.Fatalf("CommitUpload: %v", err)
+	if staged := env.stagedFiles(t); len(staged) != 1 || filepath.Dir(staged[0]) != env.vmDir {
+		t.Fatalf("staged files = %v, want one in the vm/ library", staged)
 	}
-
-	got, err := os.ReadFile(filepath.Join(env.vmDir, "disk.qcow2"))
-	if err != nil {
-		t.Fatalf("read stored image: %v", err)
+	if listing, err := env.o.ListVMImages(ctx); err != nil || len(listing.Images) != 0 {
+		t.Fatalf("ListVMImages during the upload = %+v, %v; want none", listing.Images, err)
 	}
-	if string(got) != "hello world" {
-		t.Fatalf("stored image = %q, want %q", got, "hello world")
+	if ignored, err := env.o.CommitUpload(ctx, id); err != nil || len(ignored) != 0 {
+		t.Fatalf("CommitUpload = %v, %v", ignored, err)
+	}
+	path := filepath.Join(env.vmDir, "disk.qcow2")
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "hello world" {
+		t.Fatalf("stored image = %q, %v", got, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != imagePerm {
+		t.Fatalf("stored image = %v, %v; want mode %o", info, err, imagePerm)
 	}
 	if files := env.stagedFiles(t); len(files) != 0 {
 		t.Fatalf("staged files after commit = %v, want none", files)
 	}
-	if _, err := env.o.AppendUpload(ctx, id, 11, []byte("x")); !errors.Is(err, ErrUploadNotFound) {
+	if err := env.o.AppendUpload(ctx, id, 11, []byte("x")); !errors.Is(err, ErrUploadNotFound) {
 		t.Fatalf("AppendUpload after commit = %v, want ErrUploadNotFound", err)
 	}
 }
 
-// TestUploadEmptyVMImage checks an upload with no chunk stores an empty image.
-func TestUploadEmptyVMImage(t *testing.T) {
-	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	id, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "empty.img")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	if err := env.o.CommitUpload(ctx, id); err != nil {
-		t.Fatalf("CommitUpload: %v", err)
-	}
-	info, err := os.Stat(filepath.Join(env.vmDir, "empty.img"))
-	if err != nil || info.Size() != 0 {
-		t.Fatalf("stat stored image = %v, %v; want an empty file", info, err)
-	}
-}
-
 // TestUploadScenarioImportSession checks an uploaded export imports as a new
-// scenario.
+// scenario, and that the files macOS added to an archive are named.
 func TestUploadScenarioImportSession(t *testing.T) {
 	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	writeScenario(t, env.scenarios, "id: demo\nnodes: []\n")
+	ctx := t.Context()
+	writeScenario(t, env.scenarios, "nodes: []\n")
+	appleDouble := filepath.Join(env.scenarios, "demo", "src", "files", "._note.txt")
+	if err := os.MkdirAll(filepath.Dir(appleDouble), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, appleDouble, "x")
 	rc, err := env.o.Export(ctx, "demo", false)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -154,83 +145,104 @@ func TestUploadScenarioImportSession(t *testing.T) {
 	}
 	_ = rc.Close()
 
-	id, chunk, err := env.o.BeginUpload(ctx, UploadKindScenarioImport, "copy")
+	id, chunk, err := env.o.BeginImport(ctx, "copy", int64(archive.Len()))
 	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
+		t.Fatalf("BeginImport: %v", err)
 	}
 	appendAll(t, env.o, id, archive.Bytes(), chunk)
-	if err := env.o.CommitUpload(ctx, id); err != nil {
-		t.Fatalf("CommitUpload: %v", err)
+	ignored, err := env.o.CommitUpload(ctx, id)
+	if err != nil || len(ignored) != 1 || ignored[0] != "src/files/._note.txt" {
+		t.Fatalf("CommitUpload = %v, %v; want the file left out", ignored, err)
 	}
 	if _, err := os.Stat(filepath.Join(env.scenarios, "copy", "src", "scenario.yaml")); err != nil {
 		t.Fatalf("imported scenario missing: %v", err)
 	}
+	if files := env.stagedFiles(t); len(files) != 0 {
+		t.Fatalf("staged files after commit = %v, want none", files)
+	}
 }
 
-// TestBeginUploadRefusesDoomedTargets checks a target no commit could reach
-// is refused before anything is staged.
-func TestBeginUploadRefusesDoomedTargets(t *testing.T) {
+// TestBeginUploadRefusesDoomedUploads checks a target no commit could reach, a
+// size no payload may have and one the disk has no room for are refused before
+// anything is staged.
+func TestBeginUploadRefusesDoomedUploads(t *testing.T) {
 	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	writeScenario(t, env.scenarios, "id: demo\nnodes: []\n")
-	if err := os.WriteFile(filepath.Join(env.vmDir, "taken.qcow2"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	cases := []struct {
+	env.o.disk = fakeDisk{free: 1024}
+	writeScenario(t, env.scenarios, "nodes: []\n")
+	writeFile(t, filepath.Join(env.vmDir, "taken.qcow2"), "x")
+	for _, c := range []struct {
 		name   string
-		kind   UploadKind
+		begin  func(ctx context.Context, target string, size int64) (string, int, error)
 		target string
+		size   int64
 		want   error
 	}{
-		{"existing scenario", UploadKindScenarioImport, "demo", ErrScenarioExists},
-		{"invalid scenario id", UploadKindScenarioImport, "../escape", nil},
-		{"existing vm image", UploadKindVMImage, "taken.qcow2", ErrVMImageExists},
-		{"vm image path", UploadKindVMImage, "a/b.qcow2", nil},
-		{"unknown kind", UploadKind(0), "x", nil},
-	}
-	for _, c := range cases {
+		{"existing scenario", env.o.BeginImport, "demo", 1, ErrScenarioExists},
+		{"invalid scenario id", env.o.BeginImport, "../escape", 1, ErrInvalidScenarioID},
+		{"archive over the limit", env.o.BeginImport, "new", 2049, ErrInvalidContent},
+		{"archive over the free space", env.o.BeginImport, "new", 1025, ErrNoSpace},
+		{"existing vm image", env.o.BeginVMImageUpload, "taken.qcow2", 1, ErrVMImageExists},
+		{"vm image path", env.o.BeginVMImageUpload, "a/b.qcow2", 1, ErrInvalidContent},
+		{"vm image over the limit", env.o.BeginVMImageUpload, "disk.qcow2", 17, ErrInvalidContent},
+		{"nothing", env.o.BeginVMImageUpload, "disk.qcow2", 0, ErrInvalidContent},
+		{"less than nothing", env.o.BeginVMImageUpload, "disk.qcow2", -1, ErrInvalidContent},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, _, err := env.o.BeginUpload(ctx, c.kind, c.target)
-			if err == nil {
-				t.Fatal("BeginUpload = nil error, want a refusal")
-			}
-			if c.want != nil && !errors.Is(err, c.want) {
-				t.Fatalf("BeginUpload = %v, want %v", err, c.want)
+			if _, _, err := c.begin(t.Context(), c.target, c.size); !errors.Is(err, c.want) {
+				t.Fatalf("begin = %v, want %v", err, c.want)
 			}
 		})
 	}
-	if _, err := os.Stat(env.uploadDir); !os.IsNotExist(err) {
-		t.Fatalf("a refused BeginUpload staged something: stat err = %v", err)
+	if files := env.stagedFiles(t); len(files) != 0 {
+		t.Fatalf("a refused upload staged %v", files)
+	}
+	failed := errors.New("statfs failed")
+	env.o.disk = fakeDisk{err: failed}
+	if _, _, err := env.o.BeginImport(t.Context(), "new", 1); !errors.Is(err, failed) {
+		t.Fatalf("BeginImport = %v, want the probe's error", err)
 	}
 }
 
-// TestAppendUploadRefusesBadChunks checks an oversized chunk, a stale
-// offset, growth past the cap and an unknown session are refused.
-func TestAppendUploadRefusesBadChunks(t *testing.T) {
-	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	id, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	if _, err := env.o.AppendUpload(ctx, id, 0, []byte("123456789")); !errors.Is(err, ErrInvalidContent) {
-		t.Fatal("expected a chunk over upload_chunk_bytes to be refused")
-	}
-	if _, err := env.o.AppendUpload(ctx, id, 0, []byte("12345678")); err != nil {
-		t.Fatalf("AppendUpload: %v", err)
-	}
-	if _, err := env.o.AppendUpload(ctx, id, 0, []byte("again")); !errors.Is(err, ErrUploadOffset) {
-		t.Fatalf("AppendUpload at a stale offset = %v, want ErrUploadOffset", err)
-	}
-	if _, err := env.o.AppendUpload(ctx, id, 8, []byte("12345678")); err != nil {
-		t.Fatalf("AppendUpload up to the cap: %v", err)
-	}
-	if _, err := env.o.AppendUpload(ctx, id, 16, []byte("x")); !errors.Is(err, ErrInvalidContent) {
-		t.Fatal("expected a chunk past vm_image_max_bytes to be refused")
-	}
-	if _, err := env.o.AppendUpload(ctx, "nope", 0, []byte("x")); !errors.Is(err, ErrUploadNotFound) {
-		t.Fatalf("AppendUpload to an unknown session = %v, want ErrUploadNotFound", err)
+// TestFailedChunkEndsTheSession checks an oversized chunk, one at another
+// offset, one past the announced size and one that cannot be written each end
+// the session and delete its staging.
+func TestFailedChunkEndsTheSession(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		offset int64
+		chunk  string
+		broken bool
+		want   error
+	}{
+		{name: "over upload_chunk_bytes", offset: 2, chunk: "123456789", want: ErrInvalidContent},
+		{name: "repeated", offset: 0, chunk: "ab", want: ErrUploadOffset},
+		{name: "past the size", offset: 2, chunk: "abc", want: ErrInvalidContent},
+		{name: "not written", offset: 2, chunk: "ab", broken: true, want: os.ErrClosed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env := newUploadTestEnv(t)
+			size := int64(4)
+			if len(c.chunk) > 8 {
+				// Within the size, so only the chunk limit refuses it
+				size = 16
+			}
+			id := env.begin(t, "disk.qcow2", size)
+			appendAll(t, env.o, id, []byte("ab"), 8)
+			if c.broken {
+				if err := env.o.uploads.sessions[id].file.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := env.o.AppendUpload(t.Context(), id, c.offset, []byte(c.chunk)); !errors.Is(err, c.want) {
+				t.Fatalf("AppendUpload = %v, want %v", err, c.want)
+			}
+			if err := env.o.AppendUpload(t.Context(), id, 2, []byte("cd")); !errors.Is(err, ErrUploadNotFound) {
+				t.Errorf("AppendUpload after the failure = %v, want ErrUploadNotFound", err)
+			}
+			if files := env.stagedFiles(t); len(files) != 0 {
+				t.Errorf("staged files after the failure = %v, want none", files)
+			}
+		})
 	}
 }
 
@@ -238,11 +250,8 @@ func TestAppendUploadRefusesBadChunks(t *testing.T) {
 // ends the session and stores nothing.
 func TestAbortUploadDeletesStagedBytes(t *testing.T) {
 	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	id, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
+	ctx := t.Context()
+	id := env.begin(t, "disk.qcow2", 8)
 	appendAll(t, env.o, id, []byte("partial"), 8)
 	if err := env.o.AbortUpload(ctx, id); err != nil {
 		t.Fatalf("AbortUpload: %v", err)
@@ -250,95 +259,126 @@ func TestAbortUploadDeletesStagedBytes(t *testing.T) {
 	if files := env.stagedFiles(t); len(files) != 0 {
 		t.Fatalf("staged files after abort = %v, want none", files)
 	}
-	if err := env.o.CommitUpload(ctx, id); !errors.Is(err, ErrUploadNotFound) {
+	if _, err := env.o.CommitUpload(ctx, id); !errors.Is(err, ErrUploadNotFound) {
 		t.Fatalf("CommitUpload after abort = %v, want ErrUploadNotFound", err)
 	}
 	if err := env.o.AbortUpload(ctx, id); !errors.Is(err, ErrUploadNotFound) {
 		t.Fatalf("second AbortUpload = %v, want ErrUploadNotFound", err)
 	}
-	if _, err := os.Stat(filepath.Join(env.vmDir, "disk.qcow2")); !os.IsNotExist(err) {
-		t.Fatalf("an aborted upload stored an image: stat err = %v", err)
+	if entries, err := os.ReadDir(env.vmDir); err != nil || len(entries) != 0 {
+		t.Fatalf("vm/ library after abort = %v, %v; want nothing", entries, err)
 	}
 }
 
-// TestFailedCommitEndsSession checks a failed commit still ends the session
-// and deletes its staging.
+// TestFailedCommitEndsSession checks a commit of a payload that is no archive,
+// or that is not whole, fails, ends the session and deletes its staging.
 func TestFailedCommitEndsSession(t *testing.T) {
-	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	id, _, err := env.o.BeginUpload(ctx, UploadKindScenarioImport, "copy")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	appendAll(t, env.o, id, []byte("not an archive"), 8)
-	if err := env.o.CommitUpload(ctx, id); !errors.Is(err, ErrInvalidContent) {
-		t.Fatal("expected a commit of a non-archive to fail")
-	}
-	if files := env.stagedFiles(t); len(files) != 0 {
-		t.Fatalf("staged files after a failed commit = %v, want none", files)
-	}
-	if err := env.o.CommitUpload(ctx, id); !errors.Is(err, ErrUploadNotFound) {
-		t.Fatalf("second CommitUpload = %v, want ErrUploadNotFound", err)
+	for name, size := range map[string]int64{"no archive": 14, "not whole": 15} {
+		t.Run(name, func(t *testing.T) {
+			env := newUploadTestEnv(t)
+			id, _, err := env.o.BeginImport(t.Context(), "copy", size)
+			if err != nil {
+				t.Fatalf("BeginImport: %v", err)
+			}
+			appendAll(t, env.o, id, []byte("not an archive"), 8)
+			if _, err := env.o.CommitUpload(t.Context(), id); !errors.Is(err, ErrInvalidContent) {
+				t.Fatalf("CommitUpload = %v, want ErrInvalidContent", err)
+			}
+			if files := env.stagedFiles(t); len(files) != 0 {
+				t.Fatalf("staged files after a failed commit = %v, want none", files)
+			}
+			if _, err := env.o.CommitUpload(t.Context(), id); !errors.Is(err, ErrUploadNotFound) {
+				t.Fatalf("second CommitUpload = %v, want ErrUploadNotFound", err)
+			}
+		})
 	}
 }
 
-// TestIdleUploadExpires checks the TTL counts from the last append and an
-// expired session is gone with its staging.
+// TestIncompleteImageIsNotStored checks the commit of an image with bytes missing
+// is refused and puts nothing in the library.
+func TestIncompleteImageIsNotStored(t *testing.T) {
+	env := newUploadTestEnv(t)
+	id := env.begin(t, "disk.qcow2", 8)
+	appendAll(t, env.o, id, []byte("partial"), 8)
+	if _, err := env.o.CommitUpload(t.Context(), id); !errors.Is(err, ErrInvalidContent) {
+		t.Fatalf("CommitUpload = %v, want ErrInvalidContent", err)
+	}
+	if entries, err := os.ReadDir(env.vmDir); err != nil || len(entries) != 0 {
+		t.Fatalf("vm/ library = %v, %v; want nothing", entries, err)
+	}
+}
+
+// TestNewLibraryRemovesLeftoverUploads checks the start of a Library empties
+// both staging directories.
+func TestNewLibraryRemovesLeftoverUploads(t *testing.T) {
+	cfg := testMgmtConfig(t.TempDir(), t.TempDir(), t.TempDir())
+	cfg.Management.UploadDir, cfg.Paths.VMDir = t.TempDir(), t.TempDir()
+	for _, dir := range []string{cfg.Management.UploadDir, cfg.Paths.VMDir} {
+		writeFile(t, filepath.Join(dir, stagedPrefix+"left"), "x")
+	}
+	newLibrary(t, cfg)
+	for _, dir := range []string{cfg.Management.UploadDir, cfg.Paths.VMDir} {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("%s after the start = %v, %v; want nothing", dir, entries, err)
+		}
+	}
+}
+
+// TestIdleUploadExpires checks an idle session ends by itself, its staging
+// deleted, once the TTL has passed since its last append.
 func TestIdleUploadExpires(t *testing.T) {
 	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	id, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	env.now = env.now.Add(30 * time.Minute)
-	if _, err := env.o.AppendUpload(ctx, id, 0, []byte("x")); err != nil {
-		t.Fatalf("AppendUpload within the TTL: %v", err)
-	}
-	// The append refreshed the session, so the TTL counts from it.
-	env.now = env.now.Add(59 * time.Minute)
-	if _, err := env.o.AppendUpload(ctx, id, 1, []byte("y")); err != nil {
-		t.Fatalf("AppendUpload within the TTL of the last append: %v", err)
-	}
-	env.now = env.now.Add(61 * time.Minute)
-	if _, err := env.o.AppendUpload(ctx, id, 2, []byte("z")); !errors.Is(err, ErrUploadNotFound) {
-		t.Fatalf("AppendUpload after the TTL = %v, want ErrUploadNotFound", err)
-	}
-	if files := env.stagedFiles(t); len(files) != 0 {
-		t.Fatalf("staged files after expiry = %v, want none", files)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		id := env.begin(t, "disk.qcow2", 4)
+		for offset := range int64(2) {
+			time.Sleep(59 * time.Minute)
+			if err := env.o.AppendUpload(t.Context(), id, offset, []byte("x")); err != nil {
+				t.Fatalf("AppendUpload within the TTL: %v", err)
+			}
+		}
+		time.Sleep(59 * time.Minute)
+		if files := env.stagedFiles(t); len(files) != 1 {
+			t.Fatalf("staged files within the TTL = %v, want one", files)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if files := env.stagedFiles(t); len(files) != 0 {
+			t.Fatalf("staged files after the TTL = %v, want none", files)
+		}
+		if err := env.o.AppendUpload(t.Context(), id, 2, []byte("x")); !errors.Is(err, ErrUploadNotFound) {
+			t.Fatalf("AppendUpload after the TTL = %v, want ErrUploadNotFound", err)
+		}
+	})
 }
 
-// TestSweepRemovesOrphanedStagedFiles checks an old staged file no session
-// owns is deleted, and other files are kept.
-func TestSweepRemovesOrphanedStagedFiles(t *testing.T) {
+// TestStartRemovesLeftoverUploads checks a new Library deletes what an earlier
+// one staged, in both directories, and nothing else, and warns of what it
+// cannot delete.
+func TestStartRemovesLeftoverUploads(t *testing.T) {
 	env := newUploadTestEnv(t)
-	ctx := context.Background()
 	if err := os.MkdirAll(env.uploadDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	orphan := filepath.Join(env.uploadDir, "left-by-a-previous-run"+stagedSuffix)
-	unrelated := filepath.Join(env.uploadDir, "keep.txt")
-	for _, p := range []string{orphan, unrelated} {
-		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
+	for _, dir := range []string{env.uploadDir, env.vmDir} {
+		writeFile(t, filepath.Join(dir, stagedPrefix+"left"), "x")
+		writeFile(t, filepath.Join(dir, "kept"), "x")
+	}
+	stuck := filepath.Join(env.uploadDir, stagedPrefix+"stuck")
+	if err := os.MkdirAll(filepath.Join(stuck, "full"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	removeLeftoverUploads(slog.New(slog.NewTextHandler(&logged, nil)), env.uploadDir, env.vmDir, filepath.Join(env.vmDir, "absent"))
+	if files := env.stagedFiles(t); len(files) != 1 || files[0] != stuck {
+		t.Fatalf("staged files after the start = %v, want only %s", files, stuck)
+	}
+	if out := logged.String(); strings.Count(out, "level=WARN") != 1 || !strings.Contains(out, "stuck") {
+		t.Fatalf("logged %q, want one warning naming what is left", out)
+	}
+	for _, dir := range []string{env.uploadDir, env.vmDir} {
+		if _, err := os.Stat(filepath.Join(dir, "kept")); err != nil {
+			t.Errorf("the start removed a file that is no upload: %v", err)
 		}
-	}
-	old := env.now.Add(-2 * time.Hour)
-	for _, p := range []string{orphan, unrelated} {
-		if err := os.Chtimes(p, old, old); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if _, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2"); err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
-		t.Fatalf("orphaned staged file survived the sweep: stat err = %v", err)
-	}
-	if _, err := os.Stat(unrelated); err != nil {
-		t.Fatalf("the sweep removed a file that is not a staged upload: %v", err)
 	}
 }
 
@@ -347,82 +387,33 @@ func TestSweepRemovesOrphanedStagedFiles(t *testing.T) {
 // once another ends.
 func TestBeginUploadCapsOpenSessions(t *testing.T) {
 	env := newUploadTestEnv(t)
-	ctx := context.Background()
-	first, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "a.qcow2")
-	if err != nil {
-		t.Fatalf("BeginUpload 1: %v", err)
+	first := env.begin(t, "a.qcow2", 1)
+	env.begin(t, "b.qcow2", 1)
+	if _, _, err := env.o.BeginVMImageUpload(t.Context(), "c.qcow2", 1); !errors.Is(err, ErrTooManyUploads) {
+		t.Fatalf("third upload = %v, want ErrTooManyUploads", err)
 	}
-	if _, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "b.qcow2"); err != nil {
-		t.Fatalf("BeginUpload 2: %v", err)
+	if files := env.stagedFiles(t); len(files) != 2 {
+		t.Fatalf("staged files = %v, want 2", files)
 	}
-	if _, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "c.qcow2"); !errors.Is(err, ErrTooManyUploads) {
-		t.Fatalf("BeginUpload 3 = %v, want ErrTooManyUploads", err)
-	}
-	if entries, _ := os.ReadDir(env.uploadDir); len(entries) != 2 {
-		t.Fatalf("staged files = %d, want 2", len(entries))
-	}
-	if err := env.o.AbortUpload(ctx, first); err != nil {
+	if err := env.o.AbortUpload(t.Context(), first); err != nil {
 		t.Fatalf("AbortUpload: %v", err)
 	}
-	if _, _, err := env.o.BeginUpload(ctx, UploadKindVMImage, "c.qcow2"); err != nil {
-		t.Fatalf("BeginUpload after a slot freed: %v", err)
-	}
+	env.begin(t, "c.qcow2", 1)
 }
 
 // TestBeginUploadWithoutStaging checks a staging file that cannot be created
-// fails BeginUpload without taking a session slot.
+// fails the upload without taking a session slot.
 func TestBeginUploadWithoutStaging(t *testing.T) {
 	env := newUploadTestEnv(t)
 	if err := os.MkdirAll(env.uploadDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	makeUnreadable(t, env.uploadDir)
-	if _, _, err := env.o.BeginUpload(t.Context(), UploadKindVMImage, "a.qcow2"); err == nil {
-		t.Fatal("BeginUpload without a writable upload directory succeeded")
+	if _, _, err := env.o.BeginImport(t.Context(), "copy", 1); err == nil {
+		t.Fatal("BeginImport without a writable upload directory succeeded")
 	}
 	if n := len(env.o.uploads.sessions); n != 0 {
 		t.Fatalf("open sessions = %d, want none", n)
-	}
-}
-
-// TestBeginUploadOverAnUnlistableDirectory checks an upload directory the
-// sweep cannot list still stages new uploads.
-func TestBeginUploadOverAnUnlistableDirectory(t *testing.T) {
-	env := newUploadTestEnv(t)
-	if err := os.MkdirAll(env.uploadDir, 0o300); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(env.uploadDir, 0o750) })
-	if os.Geteuid() == 0 {
-		t.Skip("root lists regardless of permissions")
-	}
-	id, _, err := env.o.BeginUpload(t.Context(), UploadKindVMImage, "a.qcow2")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(env.uploadDir, id+stagedSuffix)); err != nil {
-		t.Fatalf("staged file missing: %v", err)
-	}
-}
-
-// TestAppendUploadReportsAFailedRollback checks a chunk whose write fails is
-// refused, and a rollback that also fails is joined to the error.
-func TestAppendUploadReportsAFailedRollback(t *testing.T) {
-	env := newUploadTestEnv(t)
-	id, _, err := env.o.BeginUpload(t.Context(), UploadKindVMImage, "disk.qcow2")
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
-	}
-	// Close the staging file under the session, so write and rollback fail.
-	if err := env.o.uploads.sessions[id].file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	_, err = env.o.AppendUpload(t.Context(), id, 0, []byte("x"))
-	if err == nil || !strings.Contains(err.Error(), "stage chunk") || !strings.Contains(err.Error(), "roll back staged upload") {
-		t.Fatalf("AppendUpload = %v, want the write and rollback failures", err)
-	}
-	if size := env.o.uploads.sessions[id].size; size != 0 {
-		t.Fatalf("session size = %d after a failed write, want 0", size)
 	}
 }
 

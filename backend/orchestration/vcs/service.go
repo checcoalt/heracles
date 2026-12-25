@@ -107,14 +107,11 @@ type ImportRequest struct {
 	Replacement *ImportReplacement
 }
 
-// ImportReplacement confirms the source revision and removal report reviewed
-// by the caller, for an import -- from a local repository or from GitHub --
-// into an occupied local id. An absent confirmation always refuses an
-// occupied id.
+// ImportReplacement confirms the source revision reviewed by the caller, for an
+// import -- from a local repository or from GitHub -- into an occupied local id.
+// An absent confirmation always refuses an occupied id.
 type ImportReplacement struct {
 	ExpectedRevision string
-	// RemovalToken is the RemovalReport's, empty for an unlinked scenario.
-	RemovalToken string
 }
 
 // LinkRequest names the repository a local scenario is linked to.

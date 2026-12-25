@@ -117,7 +117,6 @@ func (f *fakeRadio) snapshot() (loaded int, unloaded bool, moved, ap, sta, stopp
 }
 
 const wirelessScenarioYAML = `
-id: demo
 signals:
     - id: s
 nodes:
@@ -187,7 +186,6 @@ func TestDeployWirelessBusyRejectsSecondScenario(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", wirelessScenarioYAML)
 	writeScenario(t, root, "demo2", `
-id: demo2
 nodes:
     - name: ap
       image: img

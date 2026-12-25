@@ -64,7 +64,6 @@ type runJSON struct {
 func imageScenario(t *testing.T, root string) {
 	t.Helper()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: n1
     image: alpine:3.20
@@ -179,7 +178,6 @@ func TestDeployWithoutRecordOpensNoRun(t *testing.T) {
 func TestDeployRecordsAnActorScenarioAnyway(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: attacker
     image: agent:latest
@@ -387,7 +385,6 @@ func (o *recordingOpener) Open(_ context.Context, netns, iface string, inbound b
 func TestDeployCapturesLinks(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
     - {name: a, image: img, interfaces: [{name: eth1}]}
     - {name: b, image: img, interfaces: [{name: eth1}]}
@@ -441,7 +438,6 @@ links:
 func TestRemoveNodeRecapturesLinks(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
     - {name: plc1, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}]}
     - {name: sim1, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}]}
@@ -481,7 +477,6 @@ links:
 func TestDeploySamplesSignals(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: level
 nodes:
@@ -562,7 +557,6 @@ func TestDeployFollowsNodeLogs(t *testing.T) {
 func TestDestroyCollectsNodeFiles(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: plc
     image: img
@@ -612,7 +606,6 @@ nodes:
 func TestDeployRecordsSpecs(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: plc
     image: img
@@ -643,7 +636,6 @@ nodes:
 func TestSeedOverBudgetIsNoted(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: plc
     image: img

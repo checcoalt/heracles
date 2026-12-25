@@ -13,7 +13,6 @@ import (
 // encode, and that an invalid one fails the parse with the field named.
 func TestParseResolverRoundTrips(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: orchestrator
     image: img
@@ -78,7 +77,6 @@ func TestParseProxyRules(t *testing.T) {
 // route the proxy reaches its upstream through.
 func TestParseProxyTakesNoGateway(t *testing.T) {
 	const doc = `
-id: s
 nodes:
     - name: vendor
       runtime: proxy
@@ -134,13 +132,12 @@ func TestParseDNSRules(t *testing.T) {
 // proxyScenario is a one-node scenario whose node carries body under its
 // name, image and runtime lines.
 func proxyScenario(runtime, body string) string {
-	return "id: s\nnodes:\n  - name: gh\n    runtime: " + runtime + "\n    image: img\n" + body
+	return "nodes:\n  - name: gh\n    runtime: " + runtime + "\n    image: img\n" + body
 }
 
 // dnsScenario is a dns node and a consumer on one link, the consumer
 // resolving through the dns node, plus an unlinked plain node.
 const dnsScenario = `
-id: s
 nodes:
   - name: dns-1
     runtime: dns

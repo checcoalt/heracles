@@ -55,7 +55,7 @@ func TestImportStatError(t *testing.T) {
 	defer chmodRestore(t, root, 0o000)()
 
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	if err := r.Import(t.Context(), "demo", bytes.NewReader(nil), testMaxBytes, testMaxEntries); err == nil {
+	if _, err := r.Import(t.Context(), "demo", bytes.NewReader(nil), testLimits); err == nil {
 		t.Fatal("expected an error when the root cannot be statted into")
 	}
 }
@@ -64,7 +64,7 @@ func TestImportStatError(t *testing.T) {
 // (here: a root that does not exist) rather than panicking.
 func TestImportMkdirTempFails(t *testing.T) {
 	r := NewRepository(filepath.Join(t.TempDir(), "absent"), t.TempDir(), t.TempDir(), nil)
-	if err := r.Import(t.Context(), "demo", bytes.NewReader(nil), testMaxBytes, testMaxEntries); err == nil {
+	if _, err := r.Import(t.Context(), "demo", bytes.NewReader(nil), testLimits); err == nil {
 		t.Fatal("expected an error when the scenarios root does not exist")
 	}
 }
@@ -98,8 +98,8 @@ func TestExtractArchiveMkdirAllFails(t *testing.T) {
 		t.Fatalf("seed a colliding file: %v", err)
 	}
 
-	archive := makeArchive(t, map[string]string{descriptorRel: "id: demo\n"})
-	if err := extractArchive(bytes.NewReader(archive), destDir, testMaxBytes, testMaxEntries); err == nil {
+	archive := makeArchive(t, map[string]string{descriptorRel: "nodes: []\n"})
+	if _, err := extractArchive(bytes.NewReader(archive), filepath.Join(destDir, srcRel), testLimits); err == nil {
 		t.Fatal("expected an error when destDir/src cannot be created")
 	}
 }
@@ -115,8 +115,8 @@ func TestExtractFileOpenFails(t *testing.T) {
 	}
 	defer chmodRestore(t, srcDir, 0o500)()
 
-	archive := makeArchive(t, map[string]string{descriptorRel: "id: demo\n"})
-	if err := extractArchive(bytes.NewReader(archive), destDir, testMaxBytes, testMaxEntries); err == nil {
+	archive := makeArchive(t, map[string]string{descriptorRel: "nodes: []\n"})
+	if _, err := extractArchive(bytes.NewReader(archive), filepath.Join(destDir, srcRel), testLimits); err == nil {
 		t.Fatal("expected an error when the target file cannot be created")
 	}
 }
@@ -125,7 +125,7 @@ func TestExtractFileOpenFails(t *testing.T) {
 // failure for a stream that is not gzip at all.
 func TestImportRejectsNonGzip(t *testing.T) {
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
-	if err := r.Import(t.Context(), "demo", bytes.NewReader([]byte("not a gzip stream")), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
+	if _, err := r.Import(t.Context(), "demo", bytes.NewReader([]byte("not a gzip stream")), testLimits); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error importing a non-gzip stream")
 	}
 }
@@ -143,7 +143,7 @@ func TestImportRejectsCorruptTar(t *testing.T) {
 	}
 
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
-	if err := r.Import(t.Context(), "demo", &buf, testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
+	if _, err := r.Import(t.Context(), "demo", &buf, testLimits); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error importing a corrupt tar stream")
 	}
 }
@@ -154,7 +154,7 @@ func TestImportRejectsTruncatedEntry(t *testing.T) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	body := "id: demo\n"
+	body := "nodes: []\n"
 	hdr := &tar.Header{Name: descriptorRel, Mode: 0o644, Size: int64(len(body)) + 100, Typeflag: tar.TypeReg}
 	if err := tw.WriteHeader(hdr); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestImportRejectsTruncatedEntry(t *testing.T) {
 	}
 
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
-	if err := r.Import(t.Context(), "demo", &buf, testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
+	if _, err := r.Import(t.Context(), "demo", &buf, testLimits); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error importing an entry shorter than its declared size")
 	}
 }

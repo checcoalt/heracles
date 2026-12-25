@@ -143,7 +143,6 @@ func TestRenderParsedNoVRRPNoMacvlans(t *testing.T) {
 func TestLinkRejectsVRRPInterfaceNames(t *testing.T) {
 	scenarioWith := func(iface string) string {
 		return `
-id: s
 nodes:
   - name: r1
     runtime: network

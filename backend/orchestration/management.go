@@ -2,7 +2,9 @@ package orchestration
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"path/filepath"
 
 	"heracles/backend/config"
 	"heracles/backend/domain/nodesignals"
@@ -26,7 +28,11 @@ func NewSourceCoordinator(ctx context.Context, cfg *config.AppConfig, stores dom
 	if err != nil {
 		return nil, err
 	}
-	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, protocols)
+	root, err := filepath.Abs(cfg.Paths.ScenariosDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the scenarios directory: %w", err)
+	}
+	repo := storage.NewRepository(root, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, protocols)
 	return sources.New(ctx, repo, stores, logger, cfg.Orchestration.SourceLockWarnAfter)
 }
 

@@ -35,7 +35,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{root: t.TempDir()}
 	src := filepath.Join(f.root, "demo", "src")
 	mkdir(t, filepath.Join(src, "files"))
-	write(t, filepath.Join(src, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, image: box:1}\n")
+	write(t, filepath.Join(src, "scenario.yaml"), "nodes:\n  - {name: a, image: box:1}\n")
 	write(t, filepath.Join(src, "files", "run.py"), "print('v1')\n")
 	f.repo = storage.NewRepository(f.root, t.TempDir(), t.TempDir(), nil)
 	f.coord, f.logs = newCoordinator(t, f.repo, time.Hour)
@@ -270,9 +270,7 @@ func TestPinnedReadsRunOnCurrentRevision(t *testing.T) {
 	if err != nil || got != rev {
 		t.Fatalf("SnapshotAt current = %q, %v; want %q", got, err, rev)
 	}
-	if err := snap.Remove(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	snap.Remove(t.Context())
 }
 
 // TestRevisionTracksSources checks which events change a scenario's revision:
@@ -332,13 +330,12 @@ func TestDeleteAndRecreateInvalidatesRevisions(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	create := func() error { return f.repo.Create(t.Context(), "fresh", "Fresh", "", "", "") }
-	created, err := f.coord.Create(ctx, "fresh", create)
-	if err != nil {
+	if err := f.coord.Create(ctx, "fresh", create); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	rev, err := f.coord.Read(ctx, "fresh", func() error { return nil })
-	if err != nil || rev != created {
-		t.Fatalf("Read after Create = %q, %v; want the created revision %q", rev, err, created)
+	if err != nil {
+		t.Fatalf("Read after Create: %v", err)
 	}
 	if err := f.coord.Remove(ctx, "fresh", rev, func() error { _, err := f.repo.Delete(t.Context(), "fresh"); return err }); err != nil {
 		t.Fatalf("Remove: %v", err)
@@ -346,12 +343,8 @@ func TestDeleteAndRecreateInvalidatesRevisions(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.root, "fresh")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("removed scenario still on disk: %v", err)
 	}
-	recreated, err := f.coord.Create(ctx, "fresh", create)
-	if err != nil {
+	if err := f.coord.Create(ctx, "fresh", create); err != nil {
 		t.Fatalf("re-Create: %v", err)
-	}
-	if recreated == rev {
-		t.Fatal("re-created scenario reissued the deleted one's revision")
 	}
 	if _, err := f.coord.Mutate(ctx, "fresh", rev, Descriptor(), never(t)); !errors.Is(err, ErrStaleRevision) {
 		t.Fatalf("Mutate with the deleted scenario's revision = %v, want ErrStaleRevision", err)
@@ -430,7 +423,7 @@ func TestMutateReportsChangesOutsideScope(t *testing.T) {
 			write: func(f *fixture) error {
 				return f.repo.WriteFile(t.Context(), "demo", "files/deep/new.py", []byte("x"), 1<<20)
 			},
-			external: func(t *testing.T, f *fixture) { write(t, f.path("scenario.yaml"), "id: demo\nnodes: []\n") },
+			external: func(t *testing.T, f *fixture) { write(t, f.path("scenario.yaml"), "nodes: []\n") },
 			outside:  "scenario.yaml",
 			applied: func(t *testing.T, f *fixture) {
 				if _, err := os.Stat(f.path("files/deep/new.py")); err != nil {
@@ -479,12 +472,12 @@ func TestMutateInScopeReturnsNewRevision(t *testing.T) {
 }
 
 // TestCreateRefusalPassesThrough checks Create surfaces fn's own refusal
-// (an existing id) without inventing a revision.
+// (an existing id).
 func TestCreateRefusalPassesThrough(t *testing.T) {
 	f := newFixture(t)
-	rev, err := f.coord.Create(context.Background(), "demo", func() error { return f.repo.Create(t.Context(), "demo", "", "", "", "") })
-	if !errors.Is(err, storage.ErrExists) || rev != "" {
-		t.Fatalf("Create over an existing id = %q, %v; want ErrExists", rev, err)
+	err := f.coord.Create(context.Background(), "demo", func() error { return f.repo.Create(t.Context(), "demo", "", "", "", "") })
+	if !errors.Is(err, storage.ErrExists) {
+		t.Fatalf("Create over an existing id = %v, want ErrExists", err)
 	}
 }
 
@@ -508,7 +501,7 @@ func TestOperationErrorsPassThrough(t *testing.T) {
 			return "", f.coord.Remove(ctx, "demo", rev, fail)
 		}},
 		{"Create", func(ctx context.Context, f *fixture, _ string) (string, error) {
-			return f.coord.Create(ctx, "fresh", fail)
+			return "", f.coord.Create(ctx, "fresh", fail)
 		}},
 		{"Snapshot", func(ctx context.Context, f *fixture, _ string) (string, error) {
 			return f.coord.Snapshot(ctx, "demo", func(*storage.Snapshot) error { return boom })
@@ -543,9 +536,6 @@ func TestFailedObservationAfterTheBody(t *testing.T) {
 		{"Mutate", func(ctx context.Context, f *fixture, rev string) (string, error) {
 			return f.coord.Mutate(ctx, "demo", rev, All(), func() error { _, err := f.repo.Delete(t.Context(), "demo"); return err })
 		}, ErrExternalChange},
-		{"Create", func(ctx context.Context, f *fixture, _ string) (string, error) {
-			return f.coord.Create(ctx, "fresh", func() error { return nil })
-		}, fs.ErrNotExist},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -608,7 +598,7 @@ func TestBrokenDescriptorStillHasRevision(t *testing.T) {
 	}{
 		{"undecodable", func(t *testing.T, f *fixture) { write(t, f.path("scenario.yaml"), "not: [valid") }},
 		{"invalid node", func(t *testing.T, f *fixture) {
-			write(t, f.path("scenario.yaml"), "id: demo\nnodes:\n  - {name: a, runtime: bogus}\n")
+			write(t, f.path("scenario.yaml"), "nodes:\n  - {name: a, runtime: bogus}\n")
 		}},
 	}
 	for _, tt := range tests {
@@ -700,7 +690,7 @@ func TestCancelledContextNeverRuns(t *testing.T) {
 			return f.coord.Remove(ctx, "demo", rev, never(t))
 		}},
 		{"Create", func(ctx context.Context, f *fixture, t *testing.T, _ string) error {
-			_, err := f.coord.Create(ctx, "fresh", never(t))
+			err := f.coord.Create(ctx, "fresh", never(t))
 			return err
 		}},
 		{"Snapshot", func(ctx context.Context, f *fixture, t *testing.T, _ string) error {
@@ -772,8 +762,7 @@ func TestFirstAccessRecoversLocalArea(t *testing.T) {
 // one it cannot read.
 func TestNewRecoversStaging(t *testing.T) {
 	root := t.TempDir()
-	mkdir(t, filepath.Join(root, ".import-demo-1", "src"))
-	write(t, filepath.Join(root, ".import-demo-1", ".heracles-staging"), ".import-demo-1")
+	mkdir(t, filepath.Join(root, ".staging-demo-1", "src"))
 	write(t, filepath.Join(root, "file"), "x")
 	tests := []struct {
 		name    string
@@ -792,7 +781,7 @@ func TestNewRecoversStaging(t *testing.T) {
 			}
 		})
 	}
-	if _, err := os.Stat(filepath.Join(root, ".import-demo-1")); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(root, ".staging-demo-1")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("staging directory survived construction: %v", err)
 	}
 }
@@ -811,7 +800,7 @@ func TestSnapshotHandsOverOrRemoves(t *testing.T) {
 	if err != nil || rev != f.read(t) {
 		t.Fatalf("Snapshot = %q, %v; want the current revision", rev, err)
 	}
-	t.Cleanup(func() { _ = kept.Remove(t.Context()) })
+	t.Cleanup(func() { kept.Remove(context.Background()) })
 	if data, err := os.ReadFile(filepath.Join(kept.SrcDir(), "files", "run.py")); err != nil || string(data) != "print('v1')\n" {
 		t.Fatalf("snapshot content = %q, %v", data, err)
 	}
@@ -839,22 +828,23 @@ func TestSnapshotCreationFailure(t *testing.T) {
 	}
 }
 
-// TestSnapshotRemovalFailureIsJoined checks a refused snapshot that cannot
-// be removed reports the removal failure together with fn's error.
-func TestSnapshotRemovalFailureIsJoined(t *testing.T) {
+// TestSnapshotRemovalFailureIsLogged checks a refused snapshot that cannot be
+// removed answers fn's error and warns of what it leaves.
+func TestSnapshotRemovalFailureIsLogged(t *testing.T) {
 	skipIfRoot(t)
 	f := newFixture(t)
 	boom := errors.New("boom")
 	area := f.local("snapshots")
 	t.Cleanup(func() { _ = os.Chmod(area, 0o700) })
-	_, err := f.coord.Snapshot(context.Background(), "demo", func(*storage.Snapshot) error {
+	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewTextHandler(f.logs, nil)))
+	_, err := f.coord.Snapshot(ctx, "demo", func(*storage.Snapshot) error {
 		if err := os.Chmod(area, 0o500); err != nil {
 			t.Fatal(err)
 		}
 		return boom
 	})
-	if !errors.Is(err, boom) || !strings.Contains(err.Error(), "remove snapshot") {
-		t.Fatalf("Snapshot = %v, want fn's error joined with the removal failure", err)
+	if !errors.Is(err, boom) || !strings.Contains(f.logs.String(), "cannot remove a snapshot") {
+		t.Fatalf("Snapshot = %v, logged %q; want fn's error and a warning", err, f.logs.String())
 	}
 }
 
@@ -873,7 +863,7 @@ func TestRecoveryNeededIsRecoveredUnderTheLock(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = kept.Remove(t.Context()) })
+	t.Cleanup(func() { kept.Remove(context.Background()) })
 	txDir := f.local("git/transactions/replace-sources-x")
 	_, err := f.coord.Mutate(ctx, "demo", f.read(t), All(), func() error {
 		mkdir(t, txDir)
@@ -967,7 +957,7 @@ func TestRecordsShrinkBack(t *testing.T) {
 			}
 			cancelled, cancel := context.WithCancel(ctx)
 			cancel()
-			_, _ = f.coord.Create(cancelled, fmt.Sprintf("late-%d", i), never(t))
+			_ = f.coord.Create(cancelled, fmt.Sprintf("late-%d", i), never(t))
 			if _, err := f.coord.Read(ctx, "demo", func() error { return nil }); err != nil {
 				t.Errorf("Read(demo): %v", err)
 			}
@@ -993,7 +983,7 @@ func TestWaiterKeepsTheRecord(t *testing.T) {
 	holding, release := make(chan struct{}), make(chan struct{})
 	first := make(chan error, 1)
 	go func() {
-		_, err := f.coord.Create(ctx, "fresh", func() error {
+		err := f.coord.Create(ctx, "fresh", func() error {
 			close(holding)
 			<-release
 			return errors.New("refused")
@@ -1003,7 +993,7 @@ func TestWaiterKeepsTheRecord(t *testing.T) {
 	<-holding
 	second := make(chan error, 1)
 	go func() {
-		_, err := f.coord.Create(ctx, "fresh", func() error { return f.repo.Create(t.Context(), "fresh", "Fresh", "", "", "") })
+		err := f.coord.Create(ctx, "fresh", func() error { return f.repo.Create(t.Context(), "fresh", "Fresh", "", "", "") })
 		second <- err
 	}()
 	// Wait until the second Create is queued behind the first.
@@ -1022,8 +1012,8 @@ func TestWaiterKeepsTheRecord(t *testing.T) {
 	if err := <-second; err != nil {
 		t.Fatalf("second Create: %v", err)
 	}
-	if got := recordedIDs(f.coord); !slices.Contains(got, "fresh") {
-		t.Fatalf("records = %v, want the created scenario kept", got)
+	if got := recordedIDs(f.coord); slices.Contains(got, "fresh") {
+		t.Fatalf("records = %v, want none for a scenario nothing uses yet", got)
 	}
 }
 
@@ -1056,7 +1046,8 @@ func TestSlowWaitNamesTheHolder(t *testing.T) {
 		_, err := coord.Snapshot(ctx, "demo", func(s *storage.Snapshot) error {
 			close(held)
 			<-release
-			return s.Remove(t.Context())
+			s.Remove(t.Context())
+			return nil
 		})
 		done <- err
 	}()
@@ -1149,5 +1140,35 @@ func TestAccessRecoversFirst(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatalf("Access = %v", err)
+	}
+}
+
+// TestDamagedScenarioIsStillRemoved checks a scenario whose recovery fails, here
+// on a journal that does not decode, has a revision, is refused to every other
+// operation and is removed at that revision.
+func TestDamagedScenarioIsStillRemoved(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	mkdir(t, f.local("git/transactions/tx-1"))
+	write(t, f.local("git/transactions/tx-1/journal.json"), "{")
+	var damage error
+	rev, err := f.coord.ReadState(ctx, "demo", func(st storage.SourceState) error {
+		damage = st.Check()
+		return nil
+	})
+	if err != nil || rev == "" || !errors.Is(damage, storage.ErrRecoveryNeeded) {
+		t.Fatalf("ReadState = %q, %v, with the check %v; want a revision and ErrRecoveryNeeded", rev, err, damage)
+	}
+	if _, err := f.coord.Read(ctx, "demo", never(t)); !errors.Is(err, storage.ErrRecoveryNeeded) {
+		t.Errorf("Read = %v, want ErrRecoveryNeeded", err)
+	}
+	if _, err := f.coord.Mutate(ctx, "demo", rev, All(), never(t)); !errors.Is(err, storage.ErrRecoveryNeeded) {
+		t.Errorf("Mutate = %v, want ErrRecoveryNeeded", err)
+	}
+	if _, err := f.coord.Snapshot(ctx, "demo", func(*storage.Snapshot) error { return never(t)() }); !errors.Is(err, storage.ErrRecoveryNeeded) {
+		t.Errorf("Snapshot = %v, want ErrRecoveryNeeded", err)
+	}
+	if err := f.coord.Remove(ctx, "demo", rev, func() error { _, err := f.repo.Delete(ctx, "demo"); return err }); err != nil {
+		t.Errorf("Remove = %v", err)
 	}
 }

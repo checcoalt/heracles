@@ -34,7 +34,7 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	if err := os.MkdirAll(src, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(src, "scenario.yaml"), []byte("id: demo\nnodes: []\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "scenario.yaml"), []byte("nodes: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(testServerHandler(t, cfg, disabledGitHub(t), nil))

@@ -83,70 +83,70 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 	}{
 		{
 			name: "interface named like the management interface",
-			yaml: "id: s\nnodes:\n  - {name: n, image: img, interfaces: [{name: eth0}, {name: eth1}]}\n",
+			yaml: "nodes:\n  - {name: n, image: img, interfaces: [{name: eth0}, {name: eth1}]}\n",
 			want: problemKey{CodeInterfaceNameReserved, ProblemTarget{TargetNode, "n", "eth0"}, SectionInterfaces},
 		},
 		{
 			name: "goose without a raw socket",
-			yaml: "id: s\nnodes:\n  - {name: relay, runtime: controller, controller: {script: c.py, step: 10ms}, security: {cap_add: [NET_ADMIN]}, protocols: [{protocol: goose, role: subscriber, config: {iface: eth1, dst_mac: \"01:0c:cd:01:00:01\", appid: \"0x1000\", gocbref: g, dataset_ref: d}, signals: {trip: \"goose:0:bool\"}}]}\n",
+			yaml: "nodes:\n  - {name: relay, runtime: controller, controller: {script: c.py, step: 10ms}, security: {cap_add: [NET_ADMIN]}, protocols: [{protocol: goose, role: subscriber, config: {iface: eth1, dst_mac: \"01:0c:cd:01:00:01\", appid: \"0x1000\", gocbref: g, dataset_ref: d}, signals: {trip: \"goose:0:bool\"}}]}\n",
 			want: problemKey{CodeGooseWithoutRawSocket, ProblemTarget{TargetNode, "relay", "security.cap_add"}, SectionContainer},
 		},
 		{
 			name: "secret unset",
-			yaml: "id: s\nnodes:\n  - {name: n, image: img, env: [\"TOKEN=" + schema.RedactedSecret + "\"]}\n",
+			yaml: "nodes:\n  - {name: n, image: img, env: [\"TOKEN=" + schema.RedactedSecret + "\"]}\n",
 			want: problemKey{CodeSecretUnset, ProblemTarget{TargetNode, "n", "Env[TOKEN#0]"}, SectionSecrets},
 		},
 		{
 			name:    "signal undeclared",
-			yaml:    "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}\n",
+			yaml:    "nodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}\n",
 			signals: []string{"plc reads level"},
 			want:    problemKey{CodeSignalUndeclared, ProblemTarget{TargetNode, "plc", "level"}, SectionSignals},
 		},
 		{
 			name:    "input also protocol fed",
-			yaml:    "id: s\nsignals: [{id: setpoint}]\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [{protocol: modbus_tcp, role: server, config: {port: \"502\"}, signals: {setpoint: \"hr:0:output\"}}]}\n",
+			yaml:    "signals: [{id: setpoint}]\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [{protocol: modbus_tcp, role: server, config: {port: \"502\"}, signals: {setpoint: \"hr:0:output\"}}]}\n",
 			signals: []string{"plc reads setpoint"},
 			want:    problemKey{CodeInputAlsoProtocolFed, ProblemTarget{TargetNode, "plc", "setpoint"}, SectionSignals},
 		},
 		{
 			name:    "signal two writers",
-			yaml:    "id: s\nsignals: [{id: level}]\nnodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}\n  - {name: twin, runtime: plant, plant: {script: t.py, step: 10ms}}\n",
+			yaml:    "signals: [{id: level}]\nnodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}\n  - {name: twin, runtime: plant, plant: {script: t.py, step: 10ms}}\n",
 			signals: []string{"tank writes level", "twin writes level"},
 			want:    problemKey{CodeSignalTwoWriters, ProblemTarget{TargetNode, "twin", "level"}, SectionSignals},
 		},
 		{
 			name: "bus too few members",
-			yaml: "id: s\nnodes:\n  - {name: a, image: img}\nbuses:\n  - {name: canbus-01, kind: can, members: [a]}\n",
+			yaml: "nodes:\n  - {name: a, image: img}\nbuses:\n  - {name: canbus-01, kind: can, members: [a]}\n",
 			want: problemKey{CodeBusTooFewMembers, ProblemTarget{TargetBus, "canbus-01", ""}, SectionBus},
 		},
 		{
 			name: "canopen bus unset",
-			yaml: "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {}}]}\n  - {name: hmi, image: img}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {}}]}\n  - {name: hmi, image: img}\n" + canBus,
 			want: problemKey{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "bus"}, SectionProtocols},
 		},
 		{
 			name: "canopen bus unknown",
-			yaml: "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: ghost}}]}\n  - {name: hmi, image: img}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: ghost}}]}\n  - {name: hmi, image: img}\n" + canBus,
 			want: problemKey{CodeCanopenBusUnknown, ProblemTarget{TargetNode, "plc", ""}, SectionProtocols},
 		},
 		{
 			name: "canopen node not on bus",
-			yaml: "id: s\nnodes:\n  - {name: plc, image: img}\n  - {name: hmi, image: img}\n  - {name: rtu, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}}]}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, image: img}\n  - {name: hmi, image: img}\n  - {name: rtu, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}}]}\n" + canBus,
 			want: problemKey{CodeCanopenNodeNotOnBus, ProblemTarget{TargetNode, "rtu", ""}, SectionProtocols},
 		},
 		{
 			name: "canopen target unset",
-			yaml: "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}\n  - {name: hmi, image: img}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}\n  - {name: hmi, image: img}\n" + canBus,
 			want: problemKey{CodeProtocolSettingMissing, ProblemTarget{TargetNode, "plc", "target"}, SectionProtocols},
 		},
 		{
 			name: "canopen target self",
-			yaml: "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: plc}}]}\n  - {name: hmi, image: img}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: plc}}]}\n  - {name: hmi, image: img}\n" + canBus,
 			want: problemKey{CodeCanopenTargetSelf, ProblemTarget{TargetNode, "plc", ""}, SectionProtocols},
 		},
 		{
 			name: "canopen target not on bus",
-			yaml: "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: rtu}}]}\n  - {name: hmi, image: img}\n  - {name: rtu, image: img}\n" + canBus,
+			yaml: "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: rtu}}]}\n  - {name: hmi, image: img}\n  - {name: rtu, image: img}\n" + canBus,
 			want: problemKey{CodeCanopenTargetNotOnBus, ProblemTarget{TargetNode, "plc", ""}, SectionProtocols},
 		},
 	}
@@ -180,7 +180,6 @@ func TestLinkAddressProblems(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sc := parseScenario(t, fmt.Sprintf(`
-id: s
 nodes:
   - {name: a, image: img, interfaces: [{name: eth1, address: "%s"}]}
   - {name: b, %s, interfaces: [{name: eth1, address: "%s"}]}
@@ -202,7 +201,6 @@ links:
 // gets every problem, in rule order.
 func TestDeployProblemsAllAtOnce(t *testing.T) {
 	const y = `
-id: s
 signals: [{id: level}]
 nodes:
   - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, env: ["API_KEY=` + schema.RedactedSecret + `"], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}
@@ -229,7 +227,6 @@ buses:
 // problem.
 func TestDeployProblemsNoneOnAReadyScenario(t *testing.T) {
 	const y = `
-id: s
 signals: [{id: level}]
 nodes:
   - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}

@@ -148,12 +148,21 @@ export const EMPTY_LIBRARY: VMLibrary = { ...SAMPLE_LIBRARY, images: [], diskFre
 export function sampleImageCalls(library: VMLibrary = SAMPLE_LIBRARY) {
   return {
     load: () => Promise.resolve(library),
-    /** Tells a qcow2 and a vmdk by their first bytes, as the backend would; anything else is raw. */
-    inspect: async (file: File): Promise<Verdict> => {
+    /** Tells a qcow2 and a vmdk by their first bytes, and a taken name, as the backend would; any other file is raw. */
+    inspect: async (file: File, name: string): Promise<Verdict> => {
+      const taken = library.images.some((i) => i.name === name) && {
+        nameProblem: `vm image "${name}": the library already has an image of this name`,
+      };
       const b = new Uint8Array(await file.slice(0, 4).arrayBuffer());
       const magic = String.fromCharCode(...b);
       if (magic === 'QFI\xfb')
-        return { format: 'qcow2', formatText: 'qcow2 v3', usableAs: ['disk'], virtualBytes: 64 * 1024 ** 3 };
+        return {
+          format: 'qcow2',
+          formatText: 'qcow2 v3',
+          usableAs: ['disk'],
+          virtualBytes: 64 * 1024 ** 3,
+          ...taken,
+        };
       if (magic === 'KDMV')
         return {
           format: 'vmdk',
@@ -161,8 +170,9 @@ export function sampleImageCalls(library: VMLibrary = SAMPLE_LIBRARY) {
           usableAs: [],
           problem: 'QEMU boots only qcow2 disks here: convert this one first.',
           fix: 'convert',
+          ...taken,
         };
-      return { format: 'raw', formatText: 'Raw', usableAs: ['usb'] };
+      return { format: 'raw', formatText: 'Raw', usableAs: ['usb'], ...taken };
     },
     upload: async (_file: File, _name: string, progress: (share: number) => void, signal: AbortSignal) => {
       for (let i = 1; i <= 10; i += 1) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -248,7 +249,7 @@ func TestSetPublication(t *testing.T) {
 	if _, err := r.svc.SetPublication(ctx, r.auth, "alpha", b.State, "owner", "repo"); err != nil {
 		t.Fatalf("SetPublication(base) = %v", err)
 	}
-	writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+	writeFile(t, r.src("local", "scenario.yaml"), "nodes: []\n")
 	if _, err := r.svc.SetPublication(ctx, r.auth, "local", "x", "owner", "repo"); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("publication of an unlinked scenario = %v", err)
 	}
@@ -271,7 +272,7 @@ func TestPushToAForkShowsChangesOutsideTheScenario(t *testing.T) {
 	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: seed}); err != nil {
 		t.Fatalf("seed push to the fork: %v", err)
 	}
-	next := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# upstream\n"})
+	next := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# upstream\n"})
 	st = r.fetch("alpha")
 	if _, err := r.svc.UpdateFromBase(context.Background(), "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: seed, ExpectedTarget: next}); err != nil {
 		t.Fatal(err)
@@ -291,6 +292,9 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	r.workBranch("alpha", "work")
 	local := r.commitEdit("alpha", "print('mine')\n")
 	entered, release := make(chan struct{}), make(chan struct{})
+	// A failure below lets the push go too, or the server never closes.
+	letGo := sync.OnceFunc(func() { close(release) })
+	defer letGo()
 	r.srv.BeforeApply(func() {
 		close(entered)
 		<-release
@@ -318,7 +322,7 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	if _, err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision, rep.Token); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("UnlinkScenario during a push = %v, want ErrRemoteOperationPending", err)
 	}
-	close(release)
+	letGo()
 	if err := <-done; err != nil {
 		t.Fatalf("first Push = %v", err)
 	}
@@ -354,7 +358,7 @@ func TestPreviewPushNamesWhyAPushCannotGoAhead(t *testing.T) {
 		t.Fatalf("blocked after publishing = %v, want ErrNothingToPush", err)
 	}
 	// Someone else adds a commit: before a fetch it is unknown here.
-	theirs := r.advance("owner", "work", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# theirs\n"})
+	theirs := r.advance("owner", "work", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# theirs\n"})
 	if err := blocked(); !errors.Is(err, ErrRemoteChanged) {
 		t.Fatalf("blocked before a fetch = %v, want ErrRemoteChanged", err)
 	}

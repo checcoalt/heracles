@@ -42,7 +42,6 @@ func wiredLink(a, b string) schema.Link {
 // link plugs into, and alone, which has no link at all.
 func starScenario() *schema.Scenario {
 	return &schema.Scenario{
-		ID: "demo",
 		Topology: schema.Topology{
 			Nodes: []schema.Node{
 				imageNode("hub", schema.Interface{Name: "eth1", Address: "10.0.1.1/24"}, schema.Interface{Name: "eth2", Address: "10.0.2.1/24"}, schema.Interface{Name: "eth3", Address: "10.0.3.1/24"}),
@@ -222,7 +221,7 @@ func TestCANBusRunsWithoutAStoppedMember(t *testing.T) {
 	buses := []schema.Bus{{Kind: schema.BusKindCAN, Members: []string{"ecu1", "ecu2", "ecu3"}}}
 	for _, op := range rebuildOps {
 		t.Run(op.name, func(t *testing.T) {
-			sc := &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: []schema.Node{imageNode("ecu1"), imageNode("ecu2"), imageNode("ecu3")}, Buses: buses}}
+			sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{imageNode("ecu1"), imageNode("ecu2"), imageNode("ecu3")}, Buses: buses}}
 			medium := &recordingCanMedium{}
 			s, mgr := runningSession(t, sc, &recordingDeployer{}, &recordingLinker{})
 			s.canMgr = canbus.NewManager(medium, buses, 500_000, 16, 100*time.Millisecond, nil)
@@ -434,7 +433,7 @@ func TestRebuiltOpenPLCNodeRunsItsProgram(t *testing.T) {
 	src := t.TempDir()
 	writeCompiledProgram(t, src, "files/program.zip")
 	node := schema.Node{Name: "plc", Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/program.zip"}}
-	s, _ := runningSession(t, &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: []schema.Node{node}}}, openPLCDeployer{&recordingDeployer{}, ip}, &recordingLinker{})
+	s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{node}}}, openPLCDeployer{&recordingDeployer{}, ip}, &recordingLinker{})
 	s.srcDir = src
 
 	if err := s.RemoveNode(t.Context(), "plc"); err != nil {

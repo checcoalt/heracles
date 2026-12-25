@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { ToastProvider } from '../../../components';
+import { formatFull, ToastProvider } from '../../../components';
 import { sampleImportCalls } from '../sampleScenarios';
 import {
   ImportArchiveDialog,
@@ -21,7 +21,7 @@ function spied(): ImportCalls {
     importLocal: vi.fn(() => Promise.resolve()),
     importGitHub: vi.fn(() => Promise.resolve()),
     archiveLimit: () => Promise.resolve(1024),
-    importArchive: vi.fn(() => Promise.resolve()),
+    importArchive: vi.fn(() => Promise.resolve(['src/._a'])),
     restore: vi.fn(() => Promise.resolve()),
   };
 }
@@ -134,7 +134,6 @@ describe('ImportRepositoryDialog', () => {
     const inspect = vi.fn(() =>
       Promise.resolve({
         risks: [{ title: 'Uncommitted changes', detail: '2 files.' }],
-        token: 't9',
         revision: 'r9',
       }),
     );
@@ -158,10 +157,7 @@ describe('ImportRepositoryDialog', () => {
     expect(await within(dialog).findByText('Uncommitted changes')).toBeTruthy();
     await userEvent.type(within(dialog).getByLabelText('Type swat-stage1 to confirm'), 'swat-stage1');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Replace swat-stage1' }));
-    expect(calls.importLocal).toHaveBeenCalledWith(expect.anything(), 'swat-stage1', {
-      token: 't9',
-      revision: 'r9',
-    });
+    expect(calls.importLocal).toHaveBeenCalledWith(expect.anything(), 'swat-stage1', { revision: 'r9' });
   });
 
   it('keeps the dialog open with the reason when the import is refused', async () => {
@@ -286,7 +282,12 @@ describe('ImportArchiveDialog', () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
-    expect(onImported).toHaveBeenCalledWith({ id: 'water-plant', name: 'water-plant', replaced: false });
+    expect(onImported).toHaveBeenCalledWith({
+      id: 'water-plant',
+      name: 'water-plant',
+      replaced: false,
+      ignored: ['src/._a'],
+    });
   });
 });
 
@@ -319,6 +320,30 @@ describe('RestoreDialog', () => {
       },
       { timeout: 3000 },
     );
+  });
+
+  it('tells two deletions of one scenario apart by their date and time', async () => {
+    const at = (hour: number) => new Date(2026, 10, 30, hour, 15, 7);
+    const calls = {
+      ...spied(),
+      trash: () =>
+        Promise.resolve([9, 8].map((h) => ({ name: `lab-${String(h)}`, scenario: 'lab', deletedAt: at(h) }))),
+    };
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    for (const h of [9, 8]) expect(await screen.findByText(`Deleted ${formatFull(at(h))}`)).toBeTruthy();
+  });
+
+  it('reads the list again after a deletion that failed', async () => {
+    const calls = { ...spied(), purge: () => Promise.reject(new Error('Permission denied.')) };
+    const trash = vi.spyOn(calls, 'trash');
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    trash.mockResolvedValueOnce([]);
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(await dialog.findByText('The trash is empty.')).toBeTruthy();
+    expect(dialog.getByText('Permission denied.')).toBeTruthy();
   });
 
   it('says when the trash is empty', async () => {

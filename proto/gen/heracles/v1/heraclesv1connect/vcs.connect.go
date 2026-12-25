@@ -321,7 +321,8 @@ type VersionControlServiceClient interface {
 	// at risk -- uncommitted changes, local branches with the commits only
 	// this installation holds, the remote state and its reliability, remote
 	// operations being sent -- and the token that confirms exactly this
-	// state to ManagementService.Delete or UnlinkScenario.
+	// state to UnlinkScenario. ManagementService.Delete and a replacing import
+	// need no token: the trash keeps everything.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
 	// UnlinkScenario removes a scenario's Git storage for good, keeping its
 	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
@@ -829,7 +830,8 @@ type VersionControlServiceHandler interface {
 	// at risk -- uncommitted changes, local branches with the commits only
 	// this installation holds, the remote state and its reliability, remote
 	// operations being sent -- and the token that confirms exactly this
-	// state to ManagementService.Delete or UnlinkScenario.
+	// state to UnlinkScenario. ManagementService.Delete and a replacing import
+	// need no token: the trash keeps everything.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
 	// UnlinkScenario removes a scenario's Git storage for good, keeping its
 	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.

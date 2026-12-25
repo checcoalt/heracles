@@ -157,9 +157,9 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	srv := gitstoretest.New(t)
 	repo := srv.Repo("owner", "repo")
 	seed := gitstoretest.Commit(t, repo, "", "", map[string]string{
-		"scenarios/plant/src/scenario.yaml": "id: plant\nnodes: []\n",
+		"scenarios/plant/src/scenario.yaml": "nodes: []\n",
 		"scenarios/plant/src/files/run.py":  "print('v1')\n",
-		"scenarios/other/src/scenario.yaml": "id: other\nnodes: []\n",
+		"scenarios/other/src/scenario.yaml": "nodes: []\n",
 	}, "seed")
 	if err := repo.CreateBranch("trunk", seed); err != nil {
 		t.Fatal(err)
@@ -283,7 +283,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	}
 	// The base moves on outside the scenario; fetch, then update.
 	upstream := srv.Repo("owner", "repo")
-	next := gitstoretest.Commit(t, upstream, seed, "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"}, "upstream")
+	next := gitstoretest.Commit(t, upstream, seed, "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"}, "upstream")
 	if err := upstream.UpdateBranch("trunk", seed, next); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	importReq.Msg.Replacement = &heraclesv1.ImportReplacement{ExpectedRevision: report.Msg.GetRevision(), RemovalToken: report.Msg.GetToken()}
+	importReq.Msg.Replacement = &heraclesv1.ImportReplacement{ExpectedRevision: report.Msg.GetRevision()}
 	replaced, err := vc.ImportRemoteScenario(ctx, importReq)
 	if err != nil {
 		t.Fatalf("confirmed replacement = %+v, %v", replaced, err)
@@ -395,7 +395,7 @@ func TestGitOpenerReadsALocalSource(t *testing.T) {
 	if !ok {
 		t.Fatalf("Init returned %T, want the adapter's store", store)
 	}
-	head := gitstoretest.Commit(t, gs, "", "", map[string]string{"scenario.yaml": "id: demo\n"}, "seed")
+	head := gitstoretest.Commit(t, gs, "", "", map[string]string{"scenario.yaml": "nodes: []\n"}, "seed")
 	if err := gs.CreateBranch("main", head); err != nil {
 		t.Fatal(err)
 	}

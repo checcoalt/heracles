@@ -17,7 +17,6 @@ import (
 func TestDeployActorMintsAndRevokesIdentity(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: attacker
     image: agent:latest

@@ -18,7 +18,7 @@ func TestUpdateFromBaseRelations(t *testing.T) {
 		r := newRemoteFixture(t)
 		r.seed()
 		r.importPlant("alpha")
-		next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "print('v2')\n"})
+		next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "print('v2')\n"})
 		st := r.fetch("alpha")
 		if st.Remote.Base.Kind != RelationBehind {
 			t.Fatalf("relation before the update = %+v", st.Remote.Base)
@@ -60,7 +60,7 @@ func TestUpdateFromBaseRelations(t *testing.T) {
 		r.importPlant("alpha")
 		r.workBranch("alpha", "work")
 		local := r.commitEdit("alpha", "print('mine')\n")
-		r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# theirs\n"})
+		r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# theirs\n"})
 		st := r.fetch("alpha")
 		before := dirDigest(t, filepath.Join(r.root, "alpha"))
 		_, err := r.svc.UpdateFromBase(ctx, "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: local, ExpectedTarget: st.Remote.BaseHead})
@@ -77,7 +77,7 @@ func TestUpdateFromBaseRelations(t *testing.T) {
 		r.seed()
 		r.importPlant("alpha")
 		r.workBranch("alpha", "work")
-		next := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+		next := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 		st := r.fetch("alpha")
 		res, err := r.svc.UpdateFromBase(ctx, "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next})
 		if err != nil || res.Outcome != UpdateFastForwarded || !res.BaseAdvanced {
@@ -95,7 +95,7 @@ func TestTwoInstancesUpdateIndependently(t *testing.T) {
 	seed := r.seed()
 	r.importPlant("one")
 	r.importPlant("two")
-	next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "v2\n"})
+	next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "v2\n"})
 	st := r.fetch("one")
 	if _, err := r.svc.UpdateFromBase(context.Background(), "one", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: seed, ExpectedTarget: next}); err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestFastForwardPreconditions(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	r.importPlant("alpha")
-	next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "v2\n"})
+	next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "v2\n"})
 	st := r.fetch("alpha")
 	ok := UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next}
 	ctx := context.Background()
@@ -160,7 +160,7 @@ func TestFastForwardPreconditions(t *testing.T) {
 		t.Fatal("the uncommitted edit was lost")
 	}
 	// A scenario without a remote, and a remote never fetched.
-	writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+	writeFile(t, r.src("local", "scenario.yaml"), "nodes: []\n")
 	if _, err := r.svc.FetchRemote(ctx, r.auth, "local"); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("fetch of an unlinked scenario = %v", err)
 	}
@@ -170,7 +170,7 @@ func TestFastForwardToAScenarioThatDoesNotLoadChangesNothing(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	r.importPlant("alpha")
-	next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: [\n"})
+	next := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: [\n"})
 	st := r.fetch("alpha")
 	before := dirDigest(t, filepath.Join(r.root, "alpha", "src"))
 	_, err := r.svc.UpdateFromBase(context.Background(), "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: next})
@@ -209,7 +209,7 @@ func TestPullFastForwardsTheWorkBranchFromThePublication(t *testing.T) {
 	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: mine}); err != nil {
 		t.Fatalf("Push: %v", err)
 	}
-	theirs := r.advance("owner", "work", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "print('theirs')\n"})
+	theirs := r.advance("owner", "work", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "print('theirs')\n"})
 	if rs := r.fetch("alpha").Remote; rs.PublicationHead != theirs || rs.Publication.Kind != RelationBehind {
 		t.Fatalf("publication after the fetch = %+v", rs)
 	}
@@ -250,7 +250,7 @@ func TestPullFastForwardsTheWorkBranchFromThePublication(t *testing.T) {
 		t.Fatalf("Pull(ahead) = %+v, %v", res, err)
 	}
 	// Diverged: blocked, with both heads.
-	other := r.advance("owner", "work", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "print('other')\n"})
+	other := r.advance("owner", "work", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "print('other')\n"})
 	r.fetch("alpha")
 	_, err = pull(other)
 	var div *DivergedError
@@ -327,7 +327,7 @@ func TestUpdateFromBaseMovesTheLocalBaseOnlyForward(t *testing.T) {
 		if _, err := r.svc.SwitchBranch(ctx, "alpha", st.Revision, st.Binding.State, "trunk"); err != nil {
 			t.Fatalf("SwitchBranch(trunk): %v", err)
 		}
-		t1 := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# t1\n"})
+		t1 := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# t1\n"})
 		if res, err := update(r); err != nil || res.Outcome != UpdateFastForwarded {
 			t.Fatalf("UpdateFromBase(trunk) = %+v, %v", res, err)
 		}
@@ -337,7 +337,7 @@ func TestUpdateFromBaseMovesTheLocalBaseOnlyForward(t *testing.T) {
 		}
 		// Upstream rewrites trunk: a new commit on the seed, without t1.
 		store := r.srv.Repo("owner", "repo")
-		rewritten := gitstoretest.Commit(t, store, seed, "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# rewritten\n"}, "rewritten")
+		rewritten := gitstoretest.Commit(t, store, seed, "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# rewritten\n"}, "rewritten")
 		_ = store.Close()
 		moveRemoteTrunk(r, t1, rewritten)
 		_, err := update(r)

@@ -55,7 +55,7 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 	orch := orchestration.New(cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, coord, logger)
 	vcsService := vcs.New(cfg, logger, orch, coord, opener, repos)
 	diag := diagnostics.New(diagnostics.Config{}, nil, nil, host.New())
-	lib, err := management.NewLibrary(cfg, logger, orch, coord, vcsService, orch, &tutorial.Catalog{}, host.New(), diag)
+	lib, err := management.NewLibrary(cfg, logger, coord, vcsService, orch, &tutorial.Catalog{}, host.New(), diag)
 	if err != nil {
 		t.Fatalf("NewLibrary: %v", err)
 	}

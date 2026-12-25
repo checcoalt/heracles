@@ -8,18 +8,23 @@ import (
 	"heracles/backend/schema"
 )
 
-// TestValidID covers the Docker-safe id charset and the path-element guards.
+// TestValidID covers the scenario id rule.
 func TestValidID(t *testing.T) {
 	cases := []struct {
 		id   string
 		want bool
 	}{
 		{"openplc-tank", true},
-		{"Lab_1.v2", true},
 		{"a", true},
-		{strings.Repeat("a", maxIDLen), true},
-		{strings.Repeat("a", maxIDLen+1), false},
-		{strings.Repeat("a", 500), false},
+		{"2-tanks", true},
+		{strings.Repeat("a", 48), true},
+		{strings.Repeat("a", 49), false},
+		{"Lab", false},
+		{"lab_1", false},
+		{"lab.v2", false},
+		{"-lab", false},
+		{".lab", false},
+		{"lab\n", false},
 		{"", false},
 		{".", false},
 		{"..", false},
@@ -41,7 +46,7 @@ func TestValidID(t *testing.T) {
 // each interface taps, survive a save and a reload, a bus sharing a node's name keeps its own, and the
 // entry of a bus no longer in the topology is dropped.
 func TestSetTopologyKeepsBusPositions(t *testing.T) {
-	d := NewDescriptor("s", "s", "", "")
+	d := NewDescriptor("s")
 	d.SetTopology(schema.Topology{
 		Nodes: []schema.Node{
 			{Name: "can0", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}},

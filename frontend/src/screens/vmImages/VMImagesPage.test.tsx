@@ -135,7 +135,7 @@ describe('VMImagesPage', { timeout: 20_000 }, () => {
     await userEvent.upload(dialog.getByLabelText(/File/, { selector: 'input' }), vmdk);
     expect(await dialog.findByText('A vm node cannot use this file.')).toBeTruthy();
     await userEvent.click(dialog.getByRole('button', { name: 'Upload anyway' }));
-    expect(dialog.getByText(/already in the library/)).toBeTruthy();
+    expect(dialog.getByText(/already has an image of this name/)).toBeTruthy();
     const name = dialog.getByRole('textbox', { name: 'Name in the library' });
     await userEvent.clear(name);
     await userEvent.type(name, 'opnsense-new.vmdk');

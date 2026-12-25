@@ -110,7 +110,7 @@ version-control refusal a `VersionControlError`, a GitHub refusal a `GitHubError
 a deploy that arrives after shutdown began Unavailable, a snapshot call on a vm whose QMP monitor is
 not up yet (`orchestration.ErrVMNotReady`, most often right after a deploy) or held by another client
 (`orchestration.ErrVMMonitorBusy`) Unavailable without a detail, so the caller may retry, an upload
-session past its cap ResourceExhausted, a scenario that does not exist NotFound, and an
+session past its cap or without room on the disk ResourceExhausted, a scenario that does not exist NotFound, and an
 error no sentinel names Internal, on a read as on a write.
 A scenario whose source, as it is on disk, does not decode or validate
 (`orchestration.ErrInvalidSource`) is FailedPrecondition, for a read and for a write that starts from
@@ -132,8 +132,8 @@ shared secrets on screen; environment values are shown as they are.
 What leaves the host is protected instead. `storage` keeps every secret but an `export_key` provider
 key in the scenario's local metadata, out of `src/`. `Export` and `PrepareCommit` (so `Commit` and
 `Push` too) carry `schema.RedactedSecret` in their place, even for a source still holding clear
-values, unless the request sets `include_secrets`. `DuplicateScenario` copies none of the stored
-values. A secret this host does not hold, as after an import, reads as `[REDACTED]` until it is
+values, unless the request sets `include_secrets`. A duplicate stays on the host, so
+`DuplicateScenario` copies the stored values. A secret this host does not hold, as after an import, reads as `[REDACTED]` until it is
 entered. A node type is a shared template: its values are public.
 
 A wireless security mode the backend does not know, UNSPECIFIED
@@ -149,7 +149,7 @@ operation ended because the Docker daemon could not be reached, after the events
 Any other failed build, deploy or destroy still ends its stream cleanly, its error event being the
 report. `forwardLogs` sends a node's log line by line, splitting a
 line longer than the frame size. `sendChunks` sends a download (deploy log, observer file, observer run archive, export,
-scenario file) in frames of `management.export_chunk_bytes`, none for an empty file; a read failure is mapped like any error, a send failure ends the stream as it
+scenario file) in frames of `management.export_chunk_bytes`, each full but the last, none for an empty file; a read failure is mapped like any error, a send failure ends the stream as it
 is.
 `DownloadObservedRun` identifies the run like `DownloadObservedFile` and streams the gzip-compressed
 tar `orchestration` builds; an unknown scenario or run is NotFound, and a failure while archiving
@@ -183,7 +183,7 @@ prune of the images during a deploy (`orchestration.ErrDeployInProgress`). Every
 Docker failure keeps its code: Internal, or Canceled and DeadlineExceeded for the request's context.
 `InspectVMImage` passes the name and the header to Management and answers with a `VMImage` holding
 the verdict (name, format, format text, virtual size, uses, problem, fix; no size, modification
-time, users or unreadable flag, since no file is stored), next to `name_problem` and `name_taken`.
+time, users or unreadable flag, since no file is stored), next to `name_problem`.
 A header longer than a verdict reads is InvalidArgument; a library that cannot be looked into is
 Internal.
 

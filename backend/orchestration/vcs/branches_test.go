@@ -236,7 +236,7 @@ func TestFailedSwitchIsRecoveredBeforeAnyAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = kept.Remove(t.Context()) }()
+	defer kept.Remove(t.Context())
 	hooks := f.hook()
 	bindingPath := filepath.Join(f.root, "plant", ".heracles", "git", "binding.json")
 	// The binding becomes unwritable after the switch read it and before

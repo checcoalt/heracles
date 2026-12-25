@@ -7,9 +7,8 @@ import (
 	"heracles/backend/schema"
 )
 
-// Template loads tutorial template id as CreateScenario would copy it,
-// resolved against the node-type library. Templates are read-only, so no
-// scenario lock is taken.
+// Template loads tutorial template id as CreateScenario would copy it, with the
+// node types it carries. Templates are read-only, so no scenario lock is taken.
 func (o *Library) Template(ctx context.Context, id string) (*schema.Scenario, error) {
 	dir, err := o.tutorials.TemplateDir(id)
 	if err != nil {

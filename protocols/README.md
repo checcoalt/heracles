@@ -8,8 +8,8 @@ binding names a protocol by its id, which is the descriptor's file name without 
 It is the single source of a protocol's roles and settings:
 
 - **The editor** draws a binding from it: the roles to choose from and one control per setting.
-- **The backend** checks a binding against it: a wrong role, an unknown setting or a wrong value is refused on a save,
-  a missing required setting before a deploy (see [`domain/scenario`](../docs/modules/backend/domain/scenario.md)).
+- **The backend** checks a binding against it: a wrong role, an unknown setting, a wrong value or a missing required
+  setting blocks a deploy, never a save (see [`domain/scenario`](../docs/modules/backend/domain/scenario.md)).
 
 The backend reads the descriptors once, at startup, and does not start when one is missing or invalid.
 

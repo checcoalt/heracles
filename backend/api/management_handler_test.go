@@ -45,7 +45,9 @@ type fakeManagement struct {
 	gotID          string
 	gotWithSecrets bool
 
-	gotBeginKind    management.UploadKind
+	gotBeginKind    string
+	gotBeginSize    int64
+	ignoredFiles    []string
 	gotBeginTarget  string
 	beginErr        error
 	gotAppendID     string
@@ -82,10 +84,9 @@ type fakeManagement struct {
 	gotPutBusLayout   map[string]schema.BusLayout
 	gotPutAnnotations []schema.Annotation
 
-	deleteErr       error
-	gotRemovalToken string
-	trash           []management.TrashedScenario
-	gotTrashName    string
+	deleteErr    error
+	trash        []management.TrashedScenario
+	gotTrashName string
 
 	gotUpdateDesc, gotUpdateIcon string
 	updateMetadataErr            error
@@ -148,18 +149,18 @@ func (f *fakeManagement) mutated(expected string, err error) (string, error) {
 	return f.revision, nil
 }
 
-func (f *fakeManagement) DuplicateScenario(_ context.Context, sourceID, expectedRevision, id, name string) (string, error) {
+func (f *fakeManagement) DuplicateScenario(_ context.Context, sourceID, id, name string) error {
 	f.gotDuplicateSource, f.gotID, f.gotCreateName = sourceID, id, name
-	return f.mutated(expectedRevision, f.duplicateErr)
+	return f.duplicateErr
 }
 
-func (f *fakeManagement) CreateScenario(_ context.Context, id, name, description, icon, template string) (string, error) {
+func (f *fakeManagement) CreateScenario(_ context.Context, id, name, description, icon, template string) error {
 	f.gotID = id
 	f.gotCreateName = name
 	f.gotCreateDesc = description
 	f.gotCreateIcon = icon
 	f.gotCreateTemplate = template
-	return f.mutated("", f.createErr)
+	return f.createErr
 }
 
 func (f *fakeManagement) Template(_ context.Context, id string) (*schema.Scenario, error) {
@@ -204,28 +205,33 @@ func (f *fakeManagement) Export(_ context.Context, id string, includeSecrets boo
 	return io.NopCloser(strings.NewReader(f.exportBody)), nil
 }
 
-func (f *fakeManagement) BeginUpload(_ context.Context, kind management.UploadKind, target string) (string, int, error) {
-	f.gotBeginKind = kind
-	f.gotBeginTarget = target
+func (f *fakeManagement) BeginImport(_ context.Context, id string, size int64) (string, int, error) {
+	return f.begin("import", id, size)
+}
+
+func (f *fakeManagement) BeginVMImageUpload(_ context.Context, name string, size int64) (string, int, error) {
+	return f.begin("vm image", name, size)
+}
+
+// begin records which upload a client opened and answers it.
+func (f *fakeManagement) begin(kind, target string, size int64) (string, int, error) {
+	f.gotBeginKind, f.gotBeginTarget, f.gotBeginSize = kind, target, size
 	if f.beginErr != nil {
 		return "", 0, f.beginErr
 	}
 	return "upload-1", 4096, nil
 }
 
-func (f *fakeManagement) AppendUpload(_ context.Context, id string, offset int64, chunk []byte) (int64, error) {
+func (f *fakeManagement) AppendUpload(_ context.Context, id string, offset int64, chunk []byte) error {
 	f.gotAppendID = id
 	f.gotAppendOffset = offset
 	f.gotAppendChunk = chunk
-	if f.appendErr != nil {
-		return 0, f.appendErr
-	}
-	return offset + int64(len(chunk)), nil
+	return f.appendErr
 }
 
-func (f *fakeManagement) CommitUpload(_ context.Context, id string) error {
+func (f *fakeManagement) CommitUpload(_ context.Context, id string) ([]string, error) {
 	f.gotCommitID = id
-	return f.commitErr
+	return f.ignoredFiles, f.commitErr
 }
 
 func (f *fakeManagement) AbortUpload(_ context.Context, id string) error {
@@ -233,9 +239,8 @@ func (f *fakeManagement) AbortUpload(_ context.Context, id string) error {
 	return f.abortErr
 }
 
-func (f *fakeManagement) Delete(_ context.Context, id, expected, removalToken string) error {
+func (f *fakeManagement) Delete(_ context.Context, id, expected string) error {
 	f.gotID = id
-	f.gotRemovalToken = removalToken
 	_, err := f.mutated(expected, f.deleteErr)
 	return err
 }
@@ -244,9 +249,9 @@ func (f *fakeManagement) ListTrash(context.Context) ([]management.TrashedScenari
 	return f.trash, f.deleteErr
 }
 
-func (f *fakeManagement) RestoreFromTrash(_ context.Context, name, id string) (string, error) {
+func (f *fakeManagement) RestoreFromTrash(_ context.Context, name, id string) error {
 	f.gotTrashName, f.gotID = name, id
-	return "r1", f.deleteErr
+	return f.deleteErr
 }
 
 func (f *fakeManagement) PurgeFromTrash(_ context.Context, name string) error {
@@ -466,22 +471,22 @@ func TestBeginUploadMapsTargets(t *testing.T) {
 	cases := []struct {
 		name       string
 		req        *heraclesv1.BeginUploadRequest
-		wantKind   management.UploadKind
+		wantKind   string
 		wantTarget string
 	}{
 		{
 			"scenario import",
-			&heraclesv1.BeginUploadRequest{Target: &heraclesv1.BeginUploadRequest_ScenarioImport{
+			&heraclesv1.BeginUploadRequest{SizeBytes: 7, Target: &heraclesv1.BeginUploadRequest_ScenarioImport{
 				ScenarioImport: &heraclesv1.ScenarioImportTarget{ScenarioId: " copy "},
 			}},
-			management.UploadKindScenarioImport, "copy",
+			"import", "copy",
 		},
 		{
 			"vm image",
-			&heraclesv1.BeginUploadRequest{Target: &heraclesv1.BeginUploadRequest_VmImage{
+			&heraclesv1.BeginUploadRequest{SizeBytes: 7, Target: &heraclesv1.BeginUploadRequest_VmImage{
 				VmImage: &heraclesv1.VMImageTarget{Name: "debian12.qcow2"},
 			}},
-			management.UploadKindVMImage, "debian12.qcow2",
+			"vm image", "debian12.qcow2",
 		},
 	}
 	for _, c := range cases {
@@ -491,8 +496,8 @@ func TestBeginUploadMapsTargets(t *testing.T) {
 			if err != nil {
 				t.Fatalf("BeginUpload: %v", err)
 			}
-			if mgmt.gotBeginKind != c.wantKind || mgmt.gotBeginTarget != c.wantTarget {
-				t.Fatalf("got kind %v target %q, want %v %q", mgmt.gotBeginKind, mgmt.gotBeginTarget, c.wantKind, c.wantTarget)
+			if mgmt.gotBeginKind != c.wantKind || mgmt.gotBeginTarget != c.wantTarget || mgmt.gotBeginSize != 7 {
+				t.Fatalf("got a %s of %q, %d bytes; want a %s of %q, 7 bytes", mgmt.gotBeginKind, mgmt.gotBeginTarget, mgmt.gotBeginSize, c.wantKind, c.wantTarget)
 			}
 			if resp.Msg.GetUploadId() != "upload-1" || resp.Msg.GetChunkBytes() != 4096 {
 				t.Fatalf("response = %+v, want upload-1 / 4096", resp.Msg)
@@ -516,6 +521,7 @@ func TestBeginUploadRefusals(t *testing.T) {
 		{"no target", &fakeManagement{}, &heraclesv1.BeginUploadRequest{}, connect.CodeInvalidArgument},
 		{"empty scenario id", &fakeManagement{}, importTarget("  "), connect.CodeInvalidArgument},
 		{"too many sessions", &fakeManagement{beginErr: management.ErrTooManyUploads}, importTarget("demo"), connect.CodeResourceExhausted},
+		{"full disk", &fakeManagement{beginErr: management.ErrNoSpace}, importTarget("demo"), connect.CodeResourceExhausted},
 		{"existing scenario", &fakeManagement{beginErr: management.ErrScenarioExists}, importTarget("demo"), connect.CodeAlreadyExists},
 		{"existing vm image", &fakeManagement{beginErr: management.ErrVMImageExists}, &heraclesv1.BeginUploadRequest{
 			Target: &heraclesv1.BeginUploadRequest_VmImage{VmImage: &heraclesv1.VMImageTarget{Name: "taken.qcow2"}},
@@ -533,7 +539,7 @@ func TestBeginUploadRefusals(t *testing.T) {
 
 func TestAppendUploadPassesChunk(t *testing.T) {
 	mgmt := &fakeManagement{}
-	resp, err := newMgmtClient(t, mgmt).AppendUpload(context.Background(), connect.NewRequest(&heraclesv1.AppendUploadRequest{
+	_, err := newMgmtClient(t, mgmt).AppendUpload(context.Background(), connect.NewRequest(&heraclesv1.AppendUploadRequest{
 		UploadId: "upload-1", Offset: 6, Chunk: []byte("world"),
 	}))
 	if err != nil {
@@ -541,9 +547,6 @@ func TestAppendUploadPassesChunk(t *testing.T) {
 	}
 	if mgmt.gotAppendID != "upload-1" || mgmt.gotAppendOffset != 6 || string(mgmt.gotAppendChunk) != "world" {
 		t.Fatalf("got %q@%d %q, want upload-1@6 \"world\"", mgmt.gotAppendID, mgmt.gotAppendOffset, mgmt.gotAppendChunk)
-	}
-	if resp.Msg.GetReceivedBytes() != 11 {
-		t.Fatalf("received = %d, want 11", resp.Msg.GetReceivedBytes())
 	}
 }
 
@@ -579,11 +582,12 @@ func TestUploadErrorCodes(t *testing.T) {
 }
 
 func TestCommitAndAbortUploadPassID(t *testing.T) {
-	mgmt := &fakeManagement{}
+	mgmt := &fakeManagement{ignoredFiles: []string{"src/._a"}}
 	client := newMgmtClient(t, mgmt)
 	ctx := context.Background()
-	if _, err := client.CommitUpload(ctx, connect.NewRequest(&heraclesv1.CommitUploadRequest{UploadId: "c"})); err != nil {
-		t.Fatalf("CommitUpload: %v", err)
+	committed, err := client.CommitUpload(ctx, connect.NewRequest(&heraclesv1.CommitUploadRequest{UploadId: "c"}))
+	if err != nil || !slices.Equal(committed.Msg.GetIgnoredFiles(), mgmt.ignoredFiles) {
+		t.Fatalf("CommitUpload = %v, %v; want the files left out", committed, err)
 	}
 	if _, err := client.AbortUpload(ctx, connect.NewRequest(&heraclesv1.AbortUploadRequest{UploadId: "a"})); err != nil {
 		t.Fatalf("AbortUpload: %v", err)
@@ -601,19 +605,34 @@ func TestCreateScenario(t *testing.T) {
 		Name:        "Demo Scenario",
 		Description: "A demo plant.",
 		Icon:        "Gauge",
-		Template:    "first-process",
 	}
 	if _, err := client.CreateScenario(context.Background(), connect.NewRequest(req)); err != nil {
 		t.Fatalf("CreateScenario: %v", err)
-	}
-	if mgmt.gotCreateTemplate != "first-process" {
-		t.Fatalf("template = %q, want first-process", mgmt.gotCreateTemplate)
 	}
 	if mgmt.gotID != "demo" || mgmt.gotCreateName != "Demo Scenario" {
 		t.Fatalf("got = %q/%q, want demo/Demo Scenario", mgmt.gotID, mgmt.gotCreateName)
 	}
 	if mgmt.gotCreateDesc != "A demo plant." || mgmt.gotCreateIcon != "Gauge" {
 		t.Fatalf("got = %q/%q, want the authored description and icon", mgmt.gotCreateDesc, mgmt.gotCreateIcon)
+	}
+}
+
+// TestCreateScenarioFromATemplate checks a template reaches Management, and one
+// sent with a description or an icon of its own is refused before.
+func TestCreateScenarioFromATemplate(t *testing.T) {
+	mgmt := &fakeManagement{}
+	client := newMgmtClient(t, mgmt)
+	for _, req := range []*heraclesv1.CreateScenarioRequest{
+		{ScenarioId: "demo", Template: "first-process", Description: "Mine."},
+		{ScenarioId: "demo", Template: "first-process", Icon: "Gauge"},
+	} {
+		if _, err := client.CreateScenario(t.Context(), connect.NewRequest(req)); connect.CodeOf(err) != connect.CodeInvalidArgument || mgmt.gotID != "" {
+			t.Errorf("CreateScenario(%v) = %v, want InvalidArgument", req, err)
+		}
+	}
+	req := &heraclesv1.CreateScenarioRequest{ScenarioId: "demo", Name: "Demo", Template: "first-process"}
+	if _, err := client.CreateScenario(t.Context(), connect.NewRequest(req)); err != nil || mgmt.gotCreateTemplate != "first-process" {
+		t.Fatalf("CreateScenario = %v, template %q", err, mgmt.gotCreateTemplate)
 	}
 }
 
@@ -648,7 +667,7 @@ func TestCreateScenarioBlankIDIsInvalid(t *testing.T) {
 
 func TestGetScenario(t *testing.T) {
 	mgmt := &fakeManagement{revision: "r1", scenario: schema.Scenario{
-		ID: "demo", Name: "Demo", Description: "A plant.", Icon: "Gauge",
+		Name: "Demo", Description: "A plant.", Icon: "Gauge",
 		Topology: schema.Topology{
 			Signals:   []schema.Signal{{ID: "level"}},
 			Nodes:     []schema.Node{{Name: "plc1", Runtime: schema.RuntimeImage}},
@@ -767,15 +786,6 @@ func TestDelete(t *testing.T) {
 	}
 	if mgmt.gotID != "demo" {
 		t.Fatalf("gotID = %q, want demo", mgmt.gotID)
-	}
-}
-
-func TestDeleteRunningIsFailedPrecondition(t *testing.T) {
-	mgmt := &fakeManagement{deleteErr: fmt.Errorf("scenario %q: %w", "demo", management.ErrScenarioRunning)}
-	client := newMgmtClient(t, mgmt)
-	_, err := client.Delete(context.Background(), connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo"}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("code = %v, want FailedPrecondition", connect.CodeOf(err))
 	}
 }
 
@@ -1323,8 +1333,7 @@ func TestInspectVMImage(t *testing.T) {
 			Format: orchestration.VMImageFormatLinux, FormatText: "Linux kernel (bzImage, boot protocol 2.15)",
 			UsableAs: []orchestration.VMImageRole{orchestration.VMImageRoleKernel}, Problem: "It needs its own initramfs.",
 		},
-		NameProblem: `vm image "vmlinuz": vm image already exists`,
-		NameTaken:   true,
+		NameProblem: "taken",
 	}}
 	resp, err := newMgmtClient(t, mgmt).InspectVMImage(context.Background(), connect.NewRequest(&heraclesv1.InspectVMImageRequest{Name: "vmlinuz", Header: []byte("first bytes")}))
 	if err != nil {
@@ -1342,8 +1351,8 @@ func TestInspectVMImage(t *testing.T) {
 	if img.GetModifiedAt() != nil || img.GetSizeBytes() != 0 || len(img.GetUsedBy()) != 0 || img.GetUnreadable() {
 		t.Fatalf("image = %v, want no fact of a stored file", img)
 	}
-	if resp.Msg.GetNameProblem() != `vm image "vmlinuz": vm image already exists` || !resp.Msg.GetNameTaken() {
-		t.Fatalf("name = %q taken %v, want the taken name's problem", resp.Msg.GetNameProblem(), resp.Msg.GetNameTaken())
+	if resp.Msg.GetNameProblem() != "taken" {
+		t.Fatalf("name problem = %q, want Management's", resp.Msg.GetNameProblem())
 	}
 }
 
@@ -1367,27 +1376,22 @@ func TestInspectVMImageErrors(t *testing.T) {
 	}
 }
 
-// TestDuplicateScenario checks the source, its expected revision, the new
-// id and the name reach Management and the copy's revision comes back.
+// TestDuplicateScenario checks the source, the new id and the name reach
+// Management.
 func TestDuplicateScenario(t *testing.T) {
-	mgmt := &fakeManagement{revision: "rev-copy"}
+	mgmt := &fakeManagement{}
 	client := newMgmtClient(t, mgmt)
-	req := &heraclesv1.DuplicateScenarioRequest{ScenarioId: "demo", ExpectedRevision: "rev-1", Id: "copy", Name: "The Copy"}
-	resp, err := client.DuplicateScenario(context.Background(), connect.NewRequest(req))
-	if err != nil {
+	req := &heraclesv1.DuplicateScenarioRequest{ScenarioId: "demo", Id: "copy", Name: "The Copy"}
+	if _, err := client.DuplicateScenario(context.Background(), connect.NewRequest(req)); err != nil {
 		t.Fatalf("DuplicateScenario: %v", err)
 	}
-	if mgmt.gotDuplicateSource != "demo" || mgmt.gotExpected != "rev-1" || mgmt.gotID != "copy" || mgmt.gotCreateName != "The Copy" {
-		t.Fatalf("got = %q at %q as %q/%q", mgmt.gotDuplicateSource, mgmt.gotExpected, mgmt.gotID, mgmt.gotCreateName)
-	}
-	if resp.Msg.GetRevision() != "rev-copy" {
-		t.Fatalf("revision = %q, want rev-copy", resp.Msg.GetRevision())
+	if mgmt.gotDuplicateSource != "demo" || mgmt.gotID != "copy" || mgmt.gotCreateName != "The Copy" {
+		t.Fatalf("got = %q as %q/%q", mgmt.gotDuplicateSource, mgmt.gotID, mgmt.gotCreateName)
 	}
 }
 
 // TestDuplicateScenarioErrors checks each refusal's code: a blank id, a
-// taken id, an unknown source, a stale revision (with its SourceConflict
-// detail) and an invalid new id.
+// taken id, an unknown source and an invalid new id.
 func TestDuplicateScenarioErrors(t *testing.T) {
 	cases := []struct {
 		name string
@@ -1399,8 +1403,6 @@ func TestDuplicateScenarioErrors(t *testing.T) {
 		{"blank id", &heraclesv1.DuplicateScenarioRequest{ScenarioId: "demo", Id: " "}, nil, connect.CodeInvalidArgument},
 		{"taken id", nil, fmt.Errorf("scenario %q: %w", "copy", management.ErrScenarioExists), connect.CodeAlreadyExists},
 		{"unknown source", nil, fmt.Errorf("scenario %q: %w", "demo", fs.ErrNotExist), connect.CodeNotFound},
-		{"stale revision", nil, fmt.Errorf("scenario %q: %w", "demo", sources.ErrStaleRevision), connect.CodeAborted},
-		{"missing revision", nil, sources.ErrRevisionRequired, connect.CodeInvalidArgument},
 		{"invalid id", nil, fmt.Errorf("%w %q", management.ErrInvalidScenarioID, "a/b"), connect.CodeInvalidArgument},
 	}
 	for _, c := range cases {
@@ -1408,7 +1410,7 @@ func TestDuplicateScenarioErrors(t *testing.T) {
 			client := newMgmtClient(t, &fakeManagement{duplicateErr: c.err})
 			req := c.req
 			if req == nil {
-				req = &heraclesv1.DuplicateScenarioRequest{ScenarioId: "demo", ExpectedRevision: "rev-1", Id: "copy"}
+				req = &heraclesv1.DuplicateScenarioRequest{ScenarioId: "demo", Id: "copy"}
 			}
 			_, err := client.DuplicateScenario(context.Background(), connect.NewRequest(req))
 			if connect.CodeOf(err) != c.want {
@@ -1708,7 +1710,7 @@ func TestTrashOverTheWire(t *testing.T) {
 		t.Fatalf("trashed scenario = %+v", s)
 	}
 	restore := connect.NewRequest(&heraclesv1.RestoreFromTrashRequest{Name: "lab.v2-x", ScenarioId: "back"})
-	if resp, err := client.RestoreFromTrash(ctx, restore); err != nil || resp.Msg.GetRevision() != "r1" || mgmt.gotTrashName != "lab.v2-x" || mgmt.gotID != "back" {
+	if resp, err := client.RestoreFromTrash(ctx, restore); err != nil || mgmt.gotTrashName != "lab.v2-x" || mgmt.gotID != "back" {
 		t.Fatalf("RestoreFromTrash = %+v, %v", resp, err)
 	}
 	mgmt.deleteErr = fmt.Errorf("%q: %w", "gone", management.ErrNotInTrash)

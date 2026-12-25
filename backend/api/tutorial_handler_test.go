@@ -55,7 +55,7 @@ func TestListTutorialsTranslatesTheCatalog(t *testing.T) {
 
 func TestGetTemplateReturnsMetadataAndTopology(t *testing.T) {
 	mgmt := &fakeManagement{template: &schema.Scenario{
-		ID: "tank", Name: "Draining Tank", Description: "A tank.", Icon: "Gauge",
+		Name: "Draining Tank", Description: "A tank.", Icon: "Gauge",
 		Topology: schema.Topology{
 			Signals: []schema.Signal{{ID: "level"}},
 			Nodes:   []schema.Node{{Name: "tank", Runtime: schema.RuntimePlant}},

@@ -65,16 +65,10 @@ func managementRevisionContract(t *testing.T, srv *harness.Server) {
 	ctx := context.Background()
 	const id = "e2e-revisions"
 
-	created, err := srv.Management.CreateScenario(ctx, connect.NewRequest(&heraclesv1.CreateScenarioRequest{ScenarioId: id}))
-	if err != nil {
-		t.Fatalf("CreateScenario: %v", err)
-	}
-	first := created.Msg.GetRevision()
-	if first == "" || first != currentRevision(t, srv, id) {
-		t.Fatalf("CreateScenario revision = %q, want the scenario's current one", first)
-	}
+	createScenario(t, srv, id)
+	first := currentRevision(t, srv, id)
 
-	_, err = srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, Path: "files/a.py", Content: []byte("x")}))
+	_, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, Path: "files/a.py", Content: []byte("x")}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || sourceConflictReason(t, err) != heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_REVISION_REQUIRED {
 		t.Fatalf("PutScenarioFile without revision = %v, want INVALID_ARGUMENT / REVISION_REQUIRED", err)
 	}

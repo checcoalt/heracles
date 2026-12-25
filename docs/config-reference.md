@@ -34,7 +34,7 @@ Instances of different homes may share one host and one Docker daemon, for examp
 - their names, `heracles-<id>-<scenario>-<node>` and `heracles-<id>-<scenario>-net`, so two homes may run scenarios of the same id;
 - the nftables table holding its rules, `heracles-<id>` in each family.
 
-At startup an instance removes only its own home's containers, networks and table. Containers and networks without the label, made by an older binary, are kept with one warning that counts them; remove them on the Docker page once no older instance runs. Another home's firewall table is dropped only when that home owns no container or network on the host. Moving a home, or changing `paths.scenarios_dir`, changes the id: the old resources then show on the Docker page as another home's. Two instances must not share one scenarios directory: they would share the id and sweep each other's containers.
+At startup an instance removes only its own home's containers, networks and table. Containers and networks without the label, made by an older binary, are kept with one warning that counts them; remove them on the Docker page once no older instance runs. Another home's firewall table is dropped only when that home owns no container or network on the host. Moving a home, or changing `paths.scenarios_dir`, changes the id: the old resources then show on the Docker page as another home's. Two instances must not share one scenarios directory: they would share the id and sweep each other's containers. Nor one `paths.vm_dir` or `management.upload_dir`: each deletes at startup the uploads it finds there, the other's running ones included.
 
 Host resources that are not named per scenario are not partitioned: a hardware-in-the-loop device or host port, and the `mac80211_hwsim` radios of wireless scenarios, can serve one instance at a time.
 
@@ -194,14 +194,14 @@ Scenario import and export, and upload sessions. All values positive; `upload_di
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `import_max_bytes` | `67108864` | Bytes an import may extract from an archive. |
+| `import_max_bytes` | `67108864` | Size of an archive uploaded to be imported. What it unpacks to has the limits of any scenario, `[vcs]` `subtree_max_*`. |
 | `export_chunk_bytes` | `65536` | Size of each chunk of a streamed export. |
 | `max_file_bytes` | `1048576` | Size of one scenario file written through the API, or read as text to be edited; a download has no limit. |
 | `node_code_max_bytes` | `67108864` | Size of the file a node's signals are read from (its script, FMU or OpenPLC program), and of each file read out of an OpenPLC program. |
 | `vm_image_max_bytes` | `17179869184` | Size of one disk image uploaded into the `vm` library. |
-| `upload_dir` | `"var/uploads"` | Where upload sessions stage their bytes, one file each. Moved into the home on first run. |
+| `upload_dir` | `"var/uploads"` | Where an uploaded archive is staged; a disk image is staged beside the `vm` library, in `paths.vm_dir`. Files named `.upload-*` in either are deleted at startup. Moved into the home on first run. |
 | `upload_chunk_bytes` | `4194304` | Largest slice one `AppendUpload` call may send; `BeginUpload` hands it to the client. |
-| `upload_ttl` | `"1h"` | Idle time after which an upload session, or an orphaned staged file, is deleted. |
+| `upload_ttl` | `"1h"` | Idle time after which an upload session is deleted with its bytes. |
 | `max_upload_sessions` | `8` | Upload sessions open at once. |
 
 ## `[vcs]`
@@ -214,10 +214,10 @@ A scenario's local version control. All limits positive.
 | `author_name`, `author_email` | `""` | Commit author used when a request names none; both empty requires every commit to name one. |
 | `import_max_bytes` | `268435456` | Object bytes replicated from a source repository. |
 | `import_max_objects` | `200000` | Objects replicated from a source repository. |
-| `subtree_max_files` | `5000` | Files of a scenario subtree imported, applied or committed. |
-| `subtree_max_file_bytes` | `67108864` | Size of one file of such a subtree. |
-| `subtree_max_bytes` | `268435456` | Total size of such a subtree. |
-| `subtree_max_path_bytes` | `1024` | Length of one path in such a subtree. |
+| `subtree_max_files` | `5000` | Files of a scenario imported from a repository or an archive, applied or committed. In an archive, folders count too. |
+| `subtree_max_file_bytes` | `67108864` | Size of one file of such a scenario. |
+| `subtree_max_bytes` | `268435456` | Total size of its files. |
+| `subtree_max_path_bytes` | `1024` | Length of one path in it, relative to `src/`. |
 | `branch_name_max_bytes` | `200` | Length of a branch name. |
 | `diff_max_bytes` | `262144` | Text of the diff a commit preparation shows. |
 | `diff_max_file_bytes` | `1048576` | Largest file that gets a textual diff. |

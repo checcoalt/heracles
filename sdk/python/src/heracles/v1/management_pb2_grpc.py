@@ -221,9 +221,11 @@ class ManagementServiceServicer:
         """BeginUpload opens an upload session for one large payload (a scenario
         archive to import, or a disk image for the shared vm/ library) and
         returns the session's id and the largest chunk AppendUpload accepts. It
-        checks the target first (a valid id or file name not taken yet), so a
-        doomed upload fails before any byte is sent. With
-        management.max_upload_sessions sessions open it is RESOURCE_EXHAUSTED.
+        checks the target (a valid id or file name not taken yet), the payload's
+        size against the target's limit (INVALID_ARGUMENT) and the free space of
+        the disk (RESOURCE_EXHAUSTED), so a doomed upload fails before any byte is
+        sent. With management.max_upload_sessions sessions open it is
+        RESOURCE_EXHAUSTED too.
         Uploads are a session of unary calls because a browser cannot send a
         client-streaming request.
         """
@@ -233,19 +235,24 @@ class ManagementServiceServicer:
 
     def AppendUpload(self, request, context):
         """AppendUpload adds the next slice of a session's payload. offset must
-        equal the number of bytes the session already holds, so a retried or
-        reordered call is refused instead of corrupting the payload. A session
-        with no AppendUpload for management.upload_ttl is dropped.
+        equal the number of bytes the session already holds, so a repeated or
+        reordered call is refused instead of corrupting the payload. A slice that
+        is refused or cannot be written ends the session: the upload starts again
+        from BeginUpload. A session with no AppendUpload for
+        management.upload_ttl is deleted with its bytes.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CommitUpload(self, request, context):
-        """CommitUpload closes a session and hands its whole payload to the target:
+        """CommitUpload closes a session and hands its payload, which must have the
+        size BeginUpload was given, to the target:
         an archive is unpacked as a new scenario (atomically -- the scenario
         appears only once it has unpacked and validated whole), a disk image is
-        stored in the vm/ library. Neither overwrites an existing target. The
+        stored in the vm/ library. Neither overwrites an existing target. A
+        corrupted archive, or one whose scenario is not valid, is INVALID_ARGUMENT;
+        what only blocks a deploy is accepted, as in PutTopology. The
         session is gone afterwards, whether or not the commit succeeded.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -261,23 +268,22 @@ class ManagementServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def CreateScenario(self, request, context):
-        """CreateScenario scaffolds a new scenario: an empty one, a minimal
+        """CreateScenario makes a new scenario: an empty one, a minimal
         descriptor with no nodes, links or signals ready to be filled in from the
-        topology editor, or a copy of a tutorial template. It refuses to
-        overwrite an existing scenario.
+        topology editor, or a copy of a tutorial template. It never overwrites an
+        existing scenario (ALREADY_EXISTS).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DuplicateScenario(self, request, context):
-        """DuplicateScenario copies a scenario's sources, as they are at
-        expected_revision, under a new id and name; the source may be deployed.
-        The copy is a scenario of its own: it has no link to a repository and no
-        history, no runtime state (builds, observed runs, logs), and none of the
-        source's stored secrets, each one being the "[REDACTED]" placeholder an
-        Export without include_secrets writes. It appears only once it is
-        complete, and never overwrites an existing scenario (ALREADY_EXISTS).
+        """DuplicateScenario copies a scenario as it is, its description, icon and
+        stored secrets included, under a new id and name; the source may be
+        deployed. The copy is a scenario of its own: it has no link to a repository
+        and no history, and no runtime state (builds, observed runs, logs). It
+        appears only once it is complete, and never overwrites an existing scenario
+        (ALREADY_EXISTS).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -312,19 +318,14 @@ class ManagementServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Delete(self, request, context):
-        """Delete removes a scenario's source from the backend entirely, provided
-        expected_revision is current. It refuses to delete a scenario that is
-        deployed in any phase -- starting, running, paused, or stopping
-        (FAILED_PRECONDITION; destroy it first). A scenario linked to a
-        repository (vcs.proto) holds a local history that goes with it: the
-        request must carry the removal_token of a
-        VersionControlService.InspectRemoval of that very state, or the delete
-        is refused with FAILED_PRECONDITION and a VersionControlError
-        HISTORY_LOSS_UNACKNOWLEDGED detail, so consenting to the delete and
-        consenting to losing commits are two distinct acts.
-
-        The scenario moves to the trash, whole: sources, stored secrets, local
-        history and recorded runs.
+        """Delete moves a scenario to the trash, whole: sources, stored secrets, local
+        history and recorded runs. It requires a current expected_revision and
+        refuses, with FAILED_PRECONDITION and a VersionControlError detail, a
+        scenario that is deployed in any phase -- starting, running, paused, or
+        stopping (DEPLOY_ACTIVE; destroy it first) -- or that is sending a push or
+        a pull request (REMOTE_OPERATION_PENDING). A scenario that does not load can
+        be deleted. VersionControlService.InspectRemoval says what of it exists
+        nowhere else.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -353,9 +354,9 @@ class ManagementServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def UpdateMetadata(self, request, context):
-        """UpdateMetadata replaces a scenario's description and icon,
-        leaving its id, name, and topology untouched. It is atomic: a scenario
-        that fails validation is left as it was.
+        """UpdateMetadata replaces a scenario's description and icon and leaves
+        everything else untouched. A description over 280 characters is
+        INVALID_ARGUMENT.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

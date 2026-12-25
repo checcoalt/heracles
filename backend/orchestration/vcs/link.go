@@ -163,8 +163,8 @@ func (s *Service) firstRemoteState(b Binding) storage.RemoteState {
 // importScenario creates or replaces scenario id from branch: source builds the
 // private storage in a staging outside any lock, the subtree at path is
 // checked and staged into src/, and the staging is published under the
-// scenario lock. A replacement rechecks revision, deploy and removal token
-// and moves the previous instance to the trash first. Nothing is left behind
+// scenario lock. A replacement rechecks the revision and GuardRemoval, and moves
+// the previous instance to the trash first. Nothing is left behind
 // on failure.
 func (s *Service) importScenario(ctx context.Context, id, path, branch string, replacement *ImportReplacement, source historySource) (LinkResult, error) {
 	if err := s.validateBranch(branch); err != nil {
@@ -205,12 +205,14 @@ func (s *Service) importScenario(ctx context.Context, id, path, branch string, r
 	binding.Path, binding.BaseBranch = path, branch
 	var rev string
 	if replacement == nil {
-		rev, err = s.sources.Create(ctx, id, func() error {
+		if err = s.sources.Create(ctx, id, func() error {
 			return staging.Publish(ctx, repo, id, binding, s.firstRemoteState(binding))
-		})
+		}); err == nil {
+			rev, err = s.sources.Read(ctx, id, func() error { return nil })
+		}
 	} else {
 		rev, err = s.sources.Mutate(ctx, id, replacement.ExpectedRevision, sources.All(), func() error {
-			return s.publishReplacement(ctx, id, replacement, staging, binding)
+			return s.publishReplacement(ctx, id, staging, binding)
 		})
 	}
 	if err != nil {
@@ -236,22 +238,18 @@ func (s *Service) checkReplacement(ctx context.Context, id string, replacement *
 // publishReplacement replaces scenario id with the loaded staging: the
 // existing instance passes GuardRemoval and moves to the trash. The caller
 // holds the scenario lock.
-func (s *Service) publishReplacement(ctx context.Context, id string, replacement *ImportReplacement, staging *storage.ImportStaging, binding Binding) error {
-	if err := s.checkNotRunning(id); err != nil {
-		return err
-	}
+func (s *Service) publishReplacement(ctx context.Context, id string, staging *storage.ImportStaging, binding Binding) error {
 	// Validate the candidate before the existing instance moves.
 	repo := s.repo()
 	if _, err := repo.LoadScenarioDir(ctx, staging.Dir(), id); err != nil {
 		return err
 	}
-	if err := s.GuardRemoval(ctx, id, replacement.RemovalToken); err != nil {
-		return err
-	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return staging.Publish(ctx, repo, id, binding, s.firstRemoteState(binding))
+	return s.GuardRemoval(id, func() error {
+		return staging.Publish(ctx, repo, id, binding, s.firstRemoteState(binding))
+	})
 }
 
 // LinkScenario links existing scenario id to Branch of a local repository at

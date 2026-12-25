@@ -22,7 +22,7 @@ func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	local := r.commitEdit("alpha", "print('local')\n")
 	before := r.status("alpha")
 	srcDigest := dirDigest(t, filepath.Join(r.root, "alpha", "src"))
-	remoteHead := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+	remoteHead := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 	r.clock = r.clock.Add(time.Minute)
 	st := r.fetch("alpha")
 	if st.Revision != before.Revision || st.Binding != before.Binding || st.Current.Hash != local || dirDigest(t, filepath.Join(r.root, "alpha", "src")) != srcDigest {
@@ -40,7 +40,7 @@ func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	}
 	// The remote later fails: the earlier data stays, never as current.
 	r.srv.FailRequests(1)
-	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v3\n"})
+	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v3\n"})
 	r.clock = r.clock.Add(time.Minute)
 	if _, err := r.svc.FetchRemote(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrRemoteUnavailable) {
 		t.Fatalf("FetchRemote(unavailable) = %v", err)
@@ -69,7 +69,7 @@ func TestFetchRechecksEverythingAfterTheNetwork(t *testing.T) {
 		r.seed()
 		r.importPlant("alpha")
 		head := r.fetch("alpha").Remote.BaseHead
-		r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+		r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 		r.clock = r.clock.Add(time.Minute)
 		return r, head
 	}
@@ -164,7 +164,7 @@ func TestAFetchMovesNoReferenceUntilEveryPackIsInstalled(t *testing.T) {
 		t.Fatalf("Push: %v", err)
 	}
 	head := r.fetch("alpha").Remote.BaseHead
-	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 	// The base pack verifies; the publication's, fetched second, does not.
 	var verifications atomic.Int32
 	r.svc.opener = &hookedOpener{Opener: gitOpener{srv: r.srv}, failVerifyComplete: func() error {

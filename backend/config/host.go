@@ -274,7 +274,8 @@ func (d Deployment) validate() error {
 
 // Management holds settings for scenario import, export and file uploads.
 type Management struct {
-	// ImportMaxBytes caps the bytes an import extracts from an archive.
+	// ImportMaxBytes caps an archive uploaded to be imported; what it unpacks to
+	// has the limits of any scenario (VCS.SubtreeMax*).
 	ImportMaxBytes int64 `toml:"import_max_bytes"`
 	// ExportChunkBytes is the size of each chunk of a streamed export.
 	ExportChunkBytes int `toml:"export_chunk_bytes"`
@@ -285,12 +286,13 @@ type Management struct {
 	NodeCodeMaxBytes int64 `toml:"node_code_max_bytes"`
 	// VMImageMaxBytes caps one disk image uploaded into the vm library.
 	VMImageMaxBytes int64 `toml:"vm_image_max_bytes"`
-	// UploadDir is where upload sessions stage their bytes, one file each.
+	// UploadDir is where uploaded archives are staged, one file each. A disk image
+	// is staged in the vm library.
 	UploadDir string `toml:"upload_dir"`
 	// UploadChunkBytes is the largest slice one AppendUpload call may send.
 	UploadChunkBytes int `toml:"upload_chunk_bytes"`
-	// UploadTTL is the idle time after which an upload session, or an
-	// orphaned staged file, is deleted.
+	// UploadTTL is the idle time after which an upload session is deleted with
+	// its bytes.
 	UploadTTL time.Duration `toml:"upload_ttl"`
 	// MaxUploadSessions caps the upload sessions open at once.
 	MaxUploadSessions int `toml:"max_upload_sessions"`

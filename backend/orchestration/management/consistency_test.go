@@ -23,7 +23,7 @@ import (
 // nothing.
 func TestEveryMutationRequiresRevision(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	before := revisionOf(t, o)
@@ -50,7 +50,7 @@ func TestEveryMutationRequiresRevision(t *testing.T) {
 			_, err := o.RenameScenarioFile(ctx, "demo", "", "files/a.bin", "files/b.bin")
 			return err
 		},
-		"Delete": func() error { err := o.Delete(ctx, "demo", "", ""); return err },
+		"Delete": func() error { err := o.Delete(ctx, "demo", ""); return err },
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, sources.ErrRevisionRequired) {
@@ -67,7 +67,7 @@ func TestEveryMutationRequiresRevision(t *testing.T) {
 // source, not only the one the first touched -- is refused without effect.
 func TestStaleTabCannotOverwrite(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	seen := revisionOf(t, o)
@@ -88,7 +88,7 @@ func TestStaleTabCannotOverwrite(t *testing.T) {
 	if !strings.Contains(string(data), "from tab one") || strings.Contains(string(data), "from tab two") {
 		t.Fatalf("descriptor = %q, want only the first tab's write", data)
 	}
-	if err := o.Delete(ctx, "demo", seen, ""); !errors.Is(err, sources.ErrStaleRevision) {
+	if err := o.Delete(ctx, "demo", seen); !errors.Is(err, sources.ErrStaleRevision) {
 		t.Fatalf("stale Delete = %v, want ErrStaleRevision", err)
 	}
 }
@@ -98,7 +98,7 @@ func TestStaleTabCannotOverwrite(t *testing.T) {
 // refuses, is saved and read back.
 func TestDraftNotDeployReadyIsSaved(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - name: tank\n    runtime: plant\n    plant: {script: files/x.py, step: 10ms}\n")
+	writeScenario(t, scenarios, "nodes:\n  - name: tank\n    runtime: plant\n    plant: {script: files/x.py, step: 10ms}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	topology, rev, err := o.GetScenario(ctx, "demo")
@@ -120,7 +120,7 @@ func TestDraftNotDeployReadyIsSaved(t *testing.T) {
 func TestPutTopologyPreservesTypeReferences(t *testing.T) {
 	scenarios := t.TempDir()
 	writeType(t, scenarios, "box", "image: {ref: shared:latest}\ncmd: [sleep, infinity]\n")
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: box, image: {ref: override:1}}\nlayout:\n  a: {x: 3, y: 4}\nannotations:\n  - {id: n1, kind: text, x: 1, y: 2, w: 10, h: 5, text: hi}\n")
+	writeScenario(t, scenarios, "nodes:\n  - {name: a, type: box, image: {ref: override:1}}\nlayout:\n  a: {x: 3, y: 4}\nannotations:\n  - {id: n1, kind: text, x: 1, y: 2, w: 10, h: 5, text: hi}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	topology, rev, err := o.GetScenario(ctx, "demo")
@@ -153,7 +153,7 @@ func TestPutTopologyPreservesTypeReferences(t *testing.T) {
 // client reads the stream, and that the archive never carries local metadata.
 func TestExportIsConsistentDuringWrites(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	rev, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/run.py", []byte("v1"))
@@ -186,7 +186,7 @@ func TestExportIsConsistentDuringWrites(t *testing.T) {
 // missing file is this package's sentinel.
 func TestDownloadScenarioFile(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	if _, err := o.PutScenarioFile(ctx, "demo", revisionOf(t, o), "files/img.png", []byte("png")); err != nil {
@@ -207,13 +207,13 @@ func TestDownloadScenarioFile(t *testing.T) {
 }
 
 // TestImportRefusedWhenTargetCreatedDuringUpload checks a scenario created
-// under the import's id after BeginUpload accepted it makes CommitUpload
+// under the import's id after BeginImport accepted it makes CommitUpload
 // fail cleanly, leaving the new scenario intact and no staging behind.
 func TestImportRefusedWhenTargetCreatedDuringUpload(t *testing.T) {
 	env := newUploadTestEnv(t)
 	ctx := context.Background()
 	src := newTestMgmt(t, t.TempDir(), t.TempDir(), t.TempDir())
-	if _, err := src.CreateScenario(ctx, "origin", "Origin", "", "", ""); err != nil {
+	if err := src.CreateScenario(ctx, "origin", "Origin", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	rc, err := src.Export(ctx, "origin", false)
@@ -226,15 +226,15 @@ func TestImportRefusedWhenTargetCreatedDuringUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, chunk, err := env.o.BeginUpload(ctx, UploadKindScenarioImport, "demo")
+	id, chunk, err := env.o.BeginImport(ctx, "demo", int64(len(archive)))
 	if err != nil {
 		t.Fatalf("BeginUpload: %v", err)
 	}
 	appendAll(t, env.o, id, archive, chunk)
-	if _, err := env.o.CreateScenario(ctx, "demo", "Created meanwhile", "", "", ""); err != nil {
+	if err := env.o.CreateScenario(ctx, "demo", "Created meanwhile", "", "", ""); err != nil {
 		t.Fatalf("CreateScenario during the upload: %v", err)
 	}
-	if err := env.o.CommitUpload(ctx, id); !errors.Is(err, ErrScenarioExists) {
+	if _, err := env.o.CommitUpload(ctx, id); !errors.Is(err, ErrScenarioExists) {
 		t.Fatalf("CommitUpload = %v, want ErrScenarioExists", err)
 	}
 	data, _ := os.ReadFile(filepath.Join(env.scenarios, "demo", "src", "scenario.yaml"))
@@ -243,7 +243,7 @@ func TestImportRefusedWhenTargetCreatedDuringUpload(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(env.scenarios)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".import-") {
+		if strings.HasPrefix(e.Name(), ".staging-") {
 			t.Fatalf("import staging left behind: %s", e.Name())
 		}
 	}
@@ -303,7 +303,7 @@ func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeType(t, scenarios, "my_box", "image: \"debian:12-slim\"\n")
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, type: my_box}\n")
+	writeScenario(t, scenarios, "nodes:\n  - {name: a, type: my_box}\n")
 	before, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil {
 		t.Fatal(err)
@@ -329,25 +329,22 @@ func TestATypeUpdateLeavesPlacedNodesAlone(t *testing.T) {
 // takes a ctx fails with context.Canceled once it is cancelled.
 func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	node := schema.Node{Runtime: schema.RuntimeImage}
 	calls := map[string]func() error{
-		"Export":         func() error { _, err := o.Export(ctx, "demo", false); return err },
-		"CreateScenario": func() error { _, err := o.CreateScenario(ctx, "new", "New", "", "", ""); return err },
-		"DuplicateScenario": func() error {
-			_, err := o.DuplicateScenario(ctx, "demo", "any", "copy", "Copy")
-			return err
-		},
-		"RenderNodeType": func() error { _, err := o.RenderNodeType(ctx, "custom", node); return err },
-		"GetScenario":    func() error { _, _, err := o.GetScenario(ctx, "demo"); return err },
+		"Export":            func() error { _, err := o.Export(ctx, "demo", false); return err },
+		"CreateScenario":    func() error { return o.CreateScenario(ctx, "new", "New", "", "", "") },
+		"DuplicateScenario": func() error { return o.DuplicateScenario(ctx, "demo", "copy", "Copy") },
+		"RenderNodeType":    func() error { _, err := o.RenderNodeType(ctx, "custom", node); return err },
+		"GetScenario":       func() error { _, _, err := o.GetScenario(ctx, "demo"); return err },
 		"PutTopology": func() error {
 			_, err := o.PutTopology(ctx, "demo", "any", schema.Topology{})
 			return err
 		},
-		"Delete":          func() error { err := o.Delete(ctx, "demo", "any", ""); return err },
+		"Delete":          func() error { err := o.Delete(ctx, "demo", "any"); return err },
 		"UpdateMetadata":  func() error { _, err := o.UpdateMetadata(ctx, "demo", "any", "d", "i"); return err },
 		"ListNodeTypes":   func() error { _, err := o.ListNodeTypes(ctx); return err },
 		"CreateNodeType":  func() error { return o.CreateNodeType(ctx, "my_box", node) },
@@ -366,13 +363,14 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 			_, err := o.RenameScenarioFile(ctx, "demo", "any", "files/x.bin", "files/y.bin")
 			return err
 		},
-		"ListVMImages":   func() error { _, err := o.ListVMImages(ctx); return err },
-		"InspectVMImage": func() error { _, err := o.InspectVMImage(ctx, "disk.qcow2", nil); return err },
-		"DeleteVMImage":  func() error { return o.DeleteVMImage(ctx, "disk.qcow2") },
-		"BeginUpload":    func() error { _, _, err := o.BeginUpload(ctx, UploadKindVMImage, "disk.qcow2"); return err },
-		"AppendUpload":   func() error { _, err := o.AppendUpload(ctx, "x", 0, nil); return err },
-		"CommitUpload":   func() error { return o.CommitUpload(ctx, "x") },
-		"AbortUpload":    func() error { return o.AbortUpload(ctx, "x") },
+		"ListVMImages":       func() error { _, err := o.ListVMImages(ctx); return err },
+		"InspectVMImage":     func() error { _, err := o.InspectVMImage(ctx, "disk.qcow2", nil); return err },
+		"DeleteVMImage":      func() error { return o.DeleteVMImage(ctx, "disk.qcow2") },
+		"BeginImport":        func() error { _, _, err := o.BeginImport(ctx, "new", 1); return err },
+		"BeginVMImageUpload": func() error { _, _, err := o.BeginVMImageUpload(ctx, "disk.qcow2", 1); return err },
+		"AppendUpload":       func() error { return o.AppendUpload(ctx, "x", 0, nil) },
+		"CommitUpload":       func() error { _, err := o.CommitUpload(ctx, "x"); return err },
+		"AbortUpload":        func() error { return o.AbortUpload(ctx, "x") },
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, context.Canceled) {
@@ -388,7 +386,7 @@ func TestMissingScenarioIsNotExist(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func() error{
 		"GetScenario":    func() error { _, _, err := o.GetScenario(ctx, "ghost"); return err },
-		"Delete":         func() error { err := o.Delete(ctx, "ghost", "any", ""); return err },
+		"Delete":         func() error { err := o.Delete(ctx, "ghost", "any"); return err },
 		"UpdateMetadata": func() error { _, err := o.UpdateMetadata(ctx, "ghost", "any", "d", "i"); return err },
 	}
 	for name, call := range calls {

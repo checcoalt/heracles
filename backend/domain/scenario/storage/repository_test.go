@@ -20,7 +20,7 @@ func writeScenarioDir(t *testing.T, root, id string) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	body := "\nid: " + id + "\nsignals:\n  - id: s\n"
+	body := "signals:\n  - id: s\n"
 	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatalf("write descriptor: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestIDsMissingRoot(t *testing.T) {
 // TestDir checks Dir and SrcDir return absolute paths for a valid id and
 // reject ids that could escape the root.
 func TestDir(t *testing.T) {
-	r := NewRepository("scenarios", "nodes", t.TempDir(), nil)
+	r := NewRepository(t.TempDir(), "nodes", t.TempDir(), nil)
 	dir, err := r.Dir("demo")
 	if err != nil {
 		t.Fatalf("Dir(demo) = %v", err)
@@ -93,8 +93,8 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load(demo) = %v", err)
 	}
-	if sc.ID != "demo" {
-		t.Fatalf("loaded scenario ID = %q, want demo", sc.ID)
+	if len(sc.Signals) != 1 {
+		t.Fatalf("loaded scenario = %+v, want its signal", sc)
 	}
 
 	if _, err := r.Load(t.Context(), "../evil"); err == nil {
@@ -558,7 +558,7 @@ func TestLoadScenarioDir(t *testing.T) {
 		t.Fatalf("valid dir refused: %v", err)
 	}
 	mustMkdir(t, filepath.Join(root, "bad", "src"))
-	writeFile(t, filepath.Join(root, "bad", "src", "scenario.yaml"), "id: bad\nnodes:\n  - {name: n, type: missing}\n")
+	writeFile(t, filepath.Join(root, "bad", "src", "scenario.yaml"), "nodes:\n  - {name: n, type: missing}\n")
 	if _, err := r.LoadScenarioDir(t.Context(), filepath.Join(root, "bad"), "bad"); err == nil {
 		t.Fatal("dir referencing a missing type accepted")
 	}

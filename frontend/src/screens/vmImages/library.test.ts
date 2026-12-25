@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canConvert, nameProblem, shows, usersText } from './library';
+import { canConvert, shows, usersText } from './library';
 import { SAMPLE_IMAGES } from './sampleImages';
 import type { VMImage } from './types';
 
@@ -23,22 +23,6 @@ describe('shows', () => {
     expect(names('none')).toHaveLength(3);
     expect(names('', 'unused')).not.toContain('windows10-hmi.qcow2');
     expect(names('disk', 'used')).toEqual(['windows10-hmi.qcow2', 'vyos-1.4.qcow2']);
-  });
-});
-
-describe('nameProblem', () => {
-  it('accepts a plain file name', () => {
-    expect(nameProblem('disk.qcow2', [])).toBeUndefined();
-  });
-
-  it.each([
-    ['', /Enter/],
-    [' disk.qcow2', /spaces/],
-    ['vm/disk.qcow2', /folders/],
-    ['.hidden', /dot/],
-    ['vyos-1.4.qcow2', /already/],
-  ])('refuses %j', (name, why) => {
-    expect(nameProblem(name, ['vyos-1.4.qcow2'])).toMatch(why);
   });
 });
 

@@ -276,6 +276,7 @@ export function sampleImportCalls(added: (id: string) => void = () => undefined)
         await pretend(120);
       }
       await done(id, 200);
+      return [];
     },
     importLocal: (_from, id) => done(id, 800),
     importGitHub: (_from, id) => done(id, 1100),
@@ -329,15 +330,15 @@ export function sampleScenarioCalls(initial: readonly ScenarioSummary[] = SAMPLE
       await pretend(700);
       set(s.id, v);
     },
-    duplicate: async (s: Pick<ScenarioSummary, 'id'>, copy: { id: string; name: string }) => {
+    duplicate: async (id: string, copy: { id: string; name: string }) => {
       await pretend();
-      const from = scenarios.find((x) => x.id === s.id);
+      const from = scenarios.find((s) => s.id === id);
       scenarios = [fresh(copy.id, copy.name, from), ...scenarios];
     },
     inspectRemoval: async (id: string): Promise<Removal> => {
       await pretend(800);
       const github = scenarios.find((s) => s.id === id)?.github;
-      return { risks: sampleRisks(id, github), token: 't1', revision: 'r1' };
+      return { risks: sampleRisks(id, github), revision: 'r1' };
     },
     remove: async (id: string) => {
       await pretend();

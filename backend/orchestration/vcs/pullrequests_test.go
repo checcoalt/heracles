@@ -506,7 +506,7 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrNoWorkBranch) {
 			t.Fatalf("PreviewPullRequest without a work branch = %v", err)
 		}
-		writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+		writeFile(t, r.src("local", "scenario.yaml"), "nodes: []\n")
 		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "local"); !errors.Is(err, ErrNotLinked) {
 			t.Fatalf("PreviewPullRequest of an unlinked scenario = %v", err)
 		}

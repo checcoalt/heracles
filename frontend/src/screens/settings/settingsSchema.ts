@@ -405,7 +405,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'management.import_max_bytes',
     label: 'Import max size',
-    description: 'Bytes an import may extract from an archive.',
+    description: 'Size of an archive uploaded to be imported.',
     kind: 'bytes',
   },
   {
@@ -439,7 +439,8 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'management.upload_dir',
     label: 'Upload dir',
-    description: 'Where upload sessions stage their bytes, one file each. Moved into the home on first run.',
+    description:
+      'Where an uploaded archive is staged; a disk image is staged beside the VM library. Moved into the home on first run.',
     kind: 'text',
   },
   {
@@ -452,7 +453,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'management.upload_ttl',
     label: 'Upload TTL',
-    description: 'Idle time after which an upload session, or an orphaned staged file, is deleted.',
+    description: 'Idle time after which an upload session is deleted with its bytes.',
     kind: 'duration',
     advanced: true,
   },
@@ -487,28 +488,28 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'vcs.subtree_max_files',
     label: 'Subtree max files',
-    description: 'Files of a scenario subtree imported, applied or committed.',
+    description: 'Files of a scenario imported, applied or committed; in an archive, its folders count too.',
     kind: 'number',
     advanced: true,
   },
   {
     key: 'vcs.subtree_max_file_bytes',
     label: 'Subtree max file size',
-    description: 'Size of one file of such a subtree.',
+    description: 'Size of one file of such a scenario.',
     kind: 'bytes',
     advanced: true,
   },
   {
     key: 'vcs.subtree_max_bytes',
     label: 'Subtree max size',
-    description: 'Total size of such a subtree.',
+    description: 'Total size of the files of a scenario imported, applied or committed.',
     kind: 'bytes',
     advanced: true,
   },
   {
     key: 'vcs.subtree_max_path_bytes',
     label: 'Subtree max path size',
-    description: 'Length of one path in such a subtree.',
+    description: 'Length of one path in it, relative to src/.',
     kind: 'bytes',
     advanced: true,
   },

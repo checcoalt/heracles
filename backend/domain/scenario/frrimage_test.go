@@ -33,7 +33,6 @@ func TestNetworkNodeImageForFRR(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			y := `
-id: s
 nodes:
   - name: r1
     runtime: network
@@ -53,7 +52,6 @@ nodes:
 // an image source: the FRR base applies to a packages layer, not to no image.
 func TestNetworkNodeWithoutImageRejected(t *testing.T) {
 	y := `
-id: s
 nodes:
   - name: r1
     runtime: network

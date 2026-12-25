@@ -359,7 +359,7 @@ func (ls *LinkStaging) Discard() {
 }
 
 // ImportStaging is a scenario being imported from a committed tree: a
-// marked staging directory the caller fills with src/ and the private
+// staging directory the caller fills with src/ and the private
 // storage outside any lock, then publishes under id.
 type ImportStaging struct {
 	st      *staging
@@ -370,14 +370,14 @@ type ImportStaging struct {
 // unless replace explicitly requests replacement of that existing scenario.
 func (r *Repository) NewImportStaging(ctx context.Context, id string, replace bool) (*ImportStaging, error) {
 	logging.Trace(ctx, nil, "create import staging", "scenario_id", id, "replace", replace)
-	err := r.CheckImportTarget(ctx, id)
+	err := r.CheckFree(ctx, id)
 	if replace && (err == nil || errors.Is(err, ErrExists)) {
 		_, err = r.existingScenarioDir(id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	st, err := r.newStaging(importStagingPrefix, id)
+	st, err := r.newStaging(id)
 	if err != nil {
 		return nil, fmt.Errorf("prepare import: %w", err)
 	}
@@ -436,13 +436,13 @@ func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, 
 		}
 	}
 	if !is.replace {
-		return is.st.publish(ctx, r, id)
+		return is.st.publish(r, id)
 	}
 	trashed, err := r.Delete(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := is.st.publish(ctx, r, id); err != nil {
+	if err := is.st.publish(r, id); err != nil {
 		return errors.Join(err, r.RestoreTrashed(ctx, trashed, id))
 	}
 	return nil

@@ -659,12 +659,10 @@ class ImportRemoteScenarioRequest(_message.Message):
     def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ..., scenario_id: _Optional[str] = ..., publication_owner: _Optional[str] = ..., publication_name: _Optional[str] = ..., replacement: _Optional[_Union[ImportReplacement, _Mapping]] = ...) -> None: ...
 
 class ImportReplacement(_message.Message):
-    __slots__ = ("expected_revision", "removal_token")
+    __slots__ = ("expected_revision",)
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
-    REMOVAL_TOKEN_FIELD_NUMBER: _ClassVar[int]
     expected_revision: str
-    removal_token: str
-    def __init__(self, expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ...) -> None: ...
+    def __init__(self, expected_revision: _Optional[str] = ...) -> None: ...
 
 class LinkRemoteScenarioRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision", "owner", "name", "branch", "scenario_path")

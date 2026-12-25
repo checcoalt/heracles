@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
+	"unicode"
 
 	"heracles/backend/domain/vmimage"
 	"heracles/backend/logging"
@@ -20,7 +18,7 @@ import (
 
 var (
 	// ErrVMImageExists is returned when a VM image of that name already exists.
-	ErrVMImageExists = errors.New("vm image already exists")
+	ErrVMImageExists = errors.New("the library already has an image of this name")
 	// ErrVMImageNotFound re-exports vmimage.ErrNotFound: no image has the name.
 	ErrVMImageNotFound = vmimage.ErrNotFound
 )
@@ -87,11 +85,8 @@ type VMImageInspection struct {
 	// Info is what the header says, as a listed image's.
 	vmimage.Info
 	// NameProblem is why an upload under the name would be refused, in the
-	// words BeginUpload uses; empty when the name is valid and free.
+	// words BeginVMImageUpload uses; empty when the name is valid and free.
 	NameProblem string
-	// NameTaken is set when NameProblem is an image that already has the
-	// name.
-	NameTaken bool
 }
 
 // imagePerm is a stored image's mode: the vm runner reads it through a
@@ -220,7 +215,7 @@ func vmImagesOf(n schema.Node) []string {
 
 // InspectVMImage judges a file before it is uploaded as image name: header,
 // its first bytes (at most vmimage.HeaderBytes, all of a shorter file),
-// gets the verdict a listed image has, and name the checks BeginUpload runs,
+// gets the verdict a listed image has, and name the checks BeginVMImageUpload runs,
 // reported in the result rather than as an error. Nothing is read but the
 // library's entry of that name, and nothing is written.
 func (o *Library) InspectVMImage(ctx context.Context, name string, header []byte) (VMImageInspection, error) {
@@ -234,9 +229,7 @@ func (o *Library) InspectVMImage(ctx context.Context, name string, header []byte
 	err := o.vmImages().checkNew(ctx, name)
 	switch {
 	case err == nil:
-	case errors.Is(err, ErrVMImageExists):
-		out.NameProblem, out.NameTaken = err.Error(), true
-	case errors.Is(err, ErrInvalidContent):
+	case errors.Is(err, ErrVMImageExists), errors.Is(err, ErrInvalidContent):
 		out.NameProblem = err.Error()
 	default:
 		return VMImageInspection{}, err
@@ -298,21 +291,25 @@ func (invalidVMImageName) Is(target error) bool { return target == ErrInvalidCon
 // maxImageNameBytes is the longest file name Linux takes.
 const maxImageNameBytes = 255
 
-// validateVMImageName rejects any name that could escape the library: it
-// must be a bare file name the file system takes, and not start with "." (dot
-// files are the library's staged images).
+// validateVMImageName rejects any name that could escape the library or be
+// misread: it must be a bare file name the file system takes, without spaces at
+// its ends or control characters, and not start with "." (dot files are the
+// library's staged images).
 func validateVMImageName(name string) error {
 	if name == "" {
 		return invalidVMImageName("vm image name must not be empty")
 	}
-	if name != filepath.Base(name) {
-		return invalidVMImageName(fmt.Sprintf("vm image name %q must be a bare file name", name))
+	if strings.ContainsAny(name, "/\\") {
+		return invalidVMImageName(fmt.Sprintf("vm image name %q must be a file name, without folders", name))
+	}
+	if name != strings.TrimSpace(name) {
+		return invalidVMImageName(fmt.Sprintf("vm image name %q must not start or end with a space", name))
 	}
 	if strings.HasPrefix(name, ".") {
 		return invalidVMImageName(fmt.Sprintf("vm image name %q must not start with %q", name, "."))
 	}
-	if len(name) > maxImageNameBytes || strings.ContainsRune(name, 0) {
-		return invalidVMImageName(fmt.Sprintf("vm image name %q must be at most %d bytes and hold no NUL", name, maxImageNameBytes))
+	if len(name) > maxImageNameBytes || strings.ContainsFunc(name, unicode.IsControl) {
+		return invalidVMImageName(fmt.Sprintf("vm image name %q must be at most %d bytes and hold no control character", name, maxImageNameBytes))
 	}
 	return nil
 }
@@ -333,53 +330,6 @@ func (l vmLibrary) checkNew(ctx context.Context, name string) error {
 		return fmt.Errorf("stat %q: %w", dst, err)
 	}
 	return nil
-}
-
-// storeStaged publishes the staged upload at path as image name by linking
-// it in place, or by a capped copy when path is on another filesystem.
-func (l vmLibrary) storeStaged(ctx context.Context, path, name string) error {
-	if err := l.checkNew(ctx, name); err != nil {
-		return err
-	}
-	err := l.publish(ctx, path, name)
-	if !errors.Is(err, syscall.EXDEV) {
-		return err
-	}
-	logging.FromContext(ctx, nil).Debug("staged vm image is on another filesystem, copying it", "name", name, "dir", l.dir)
-	// #nosec G304 -- path is the backend-generated staging path.
-	f, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("open staged vm image %q: %w", name, err)
-	}
-	defer func() { _ = f.Close() }()
-	return l.save(ctx, name, f)
-}
-
-// save stores src as image name, capped at the library's maxBytes: it is
-// written to a hidden temporary file and then linked to its name, so a
-// partial image is never visible; an existing image is ErrVMImageExists.
-func (l vmLibrary) save(ctx context.Context, name string, src io.Reader) error {
-	tmp, err := os.CreateTemp(l.dir, ".tmp-")
-	if err != nil {
-		return fmt.Errorf("stage vm image %q: %w", name, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	// Copy at most one byte past the cap, so an oversized image is detected
-	limit := l.maxBytes
-	if limit < math.MaxInt64 {
-		limit++
-	}
-	n, copyErr := io.Copy(tmp, io.LimitReader(src, limit))
-	closeErr := tmp.Close()
-	switch {
-	case copyErr != nil:
-		return fmt.Errorf("stage vm image %q: %w", name, copyErr)
-	case n > l.maxBytes:
-		return fmt.Errorf("vm image %q: %w: over the %d byte limit", name, ErrInvalidContent, l.maxBytes)
-	case closeErr != nil:
-		return fmt.Errorf("stage vm image %q: %w", name, closeErr)
-	}
-	return l.publish(ctx, tmp.Name(), name)
 }
 
 // publish gives the file at path the image mode and links it as image name,

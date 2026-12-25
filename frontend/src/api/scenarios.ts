@@ -75,7 +75,6 @@ export function removalFromWire(r: RemovalReport): Removal {
     ...(r.remotePending && {
       refusal: 'A push or a pull request is being sent. Wait for it to end, then delete.',
     }),
-    token: r.token,
     revision: r.revision,
   };
 }
@@ -112,22 +111,18 @@ export const scenariosApi = {
         (await managementClient.updateMetadata({ scenarioId: s.id, expectedRevision: s.revision, ...v }))
           .revision,
     ),
-  /** Copies a scenario's sources under a new id and name. */
-  duplicate: (s: ScenarioRef, copy: { id: string; name: string }): Promise<void> =>
+  /** Copies a scenario as it is, passwords included, under a new id and name. */
+  duplicate: (id: string, copy: { id: string; name: string }): Promise<void> =>
     call(async () => {
-      await managementClient.duplicateScenario({ scenarioId: s.id, expectedRevision: s.revision, ...copy });
+      await managementClient.duplicateScenario({ scenarioId: id, ...copy });
     }),
   /** What a delete would lose, read before the user confirms it. */
   inspectRemoval: (id: string): Promise<Removal> =>
     call(async () => removalFromWire(await vcsClient.inspectRemoval({ scenarioId: id }))),
-  /** Deletes a scenario in the state the user confirmed; a state that changed since is refused. */
-  remove: (id: string, confirmed: Pick<Removal, 'token' | 'revision'>): Promise<void> =>
+  /** Moves a scenario to the trash at the revision the user confirmed; one that changed since is refused. */
+  remove: (id: string, revision: string): Promise<void> =>
     call(async () => {
-      await managementClient.delete({
-        scenarioId: id,
-        expectedRevision: confirmed.revision,
-        removalToken: confirmed.token,
-      });
+      await managementClient.delete({ scenarioId: id, expectedRevision: revision });
     }),
   /** Downloads the scenario as <id>.tar.gz, with its secrets only when asked. */
   exportArchive: (id: string, includeSecrets: boolean): Promise<void> =>

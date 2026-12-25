@@ -5,10 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
-	"sync"
 
 	"heracles/backend/domain/vcs"
 	"heracles/backend/logging"
@@ -23,14 +22,13 @@ const snapshotPrefix = "snap-"
 // deploy reads instead of the live tree: a tree of hard links (copies where
 // linking fails). Heracles writes by rename, so only an outside in-place edit reaches it.
 type Snapshot struct {
-	id   string
+	id string
+	// root is laid out as a scenario directory: src/ and, when the scenario
+	// stores some, its secrets.
 	root string
-	// files is the fingerprint of every regular file in the snapshot, keyed by
-	// its src/-relative slash path, as it was when the snapshot was verified.
-	files map[string]Stamp
-
-	removeOnce sync.Once
-	removeErr  error
+	// entries are the entries of the snapshot's src/, sorted by path, with their
+	// fingerprint as it was when the snapshot was verified.
+	entries []SourceEntry
 }
 
 // SrcDir is the snapshot's src/ directory: the source tree a consumer reads.
@@ -38,26 +36,19 @@ func (s *Snapshot) SrcDir() string {
 	return filepath.Join(s.root, srcRel)
 }
 
-// Remove deletes the snapshot. It is idempotent.
-func (s *Snapshot) Remove(ctx context.Context) error {
+// Remove deletes the snapshot, warning when it cannot: what stays goes at the
+// scenario's first access after a restart (RecoverLocal). It is idempotent.
+func (s *Snapshot) Remove(ctx context.Context) {
 	logging.Trace(ctx, nil, "remove snapshot", "scenario_id", s.id, "dir", s.root)
-	return s.remove()
+	if err := os.RemoveAll(s.root); err != nil {
+		logging.FromContext(ctx, nil).Warn("cannot remove a snapshot", "scenario_id", s.id, "path", s.root, "error", err)
+	}
 }
 
-// remove deletes the snapshot once and returns the outcome of that one try.
-func (s *Snapshot) remove() error {
-	s.removeOnce.Do(func() {
-		if err := os.RemoveAll(s.root); err != nil {
-			s.removeErr = fmt.Errorf("remove snapshot of scenario %q: %w", s.id, err)
-		}
-	})
-	return s.removeErr
-}
-
-// CreateSnapshot builds a snapshot of scenario id from the state the caller
-// just observed, which must pass its Check, failing with ErrSourceUnstable when
-// an entry no longer matches its fingerprint. The caller must Remove the
-// snapshot.
+// CreateSnapshot builds a snapshot of scenario id, its stored secrets included,
+// from the state the caller just observed, which must pass its Check, failing
+// with ErrSourceUnstable when an entry no longer matches its fingerprint. The
+// caller holds the scenario's lock, and must Remove the snapshot.
 func (r *Repository) CreateSnapshot(ctx context.Context, id string, state SourceState) (*Snapshot, error) {
 	if err := state.Check(); err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
@@ -75,16 +66,28 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 	if err != nil {
 		return nil, fmt.Errorf("prepare snapshot of scenario %q: %w", id, err)
 	}
-	snap := &Snapshot{id: id, root: root, files: map[string]Stamp{}}
+	snap := &Snapshot{id: id, root: root}
 	ok := false
 	defer func() {
 		if !ok {
-			_ = snap.Remove(ctx)
+			snap.Remove(ctx)
 		}
 	}()
 	srcDir := filepath.Join(dir, srcRel)
-	if err := os.Mkdir(snap.SrcDir(), dirPerm); err != nil {
-		return nil, fmt.Errorf("prepare snapshot of scenario %q: %w", id, err)
+	for _, d := range []string{snap.SrcDir(), filepath.Join(root, localRel)} {
+		if err := os.Mkdir(d, dirPerm); err != nil {
+			return nil, fmt.Errorf("prepare snapshot of scenario %q: %w", id, err)
+		}
+	}
+	// The secrets are copied as they are, for whoever needs them to decode.
+	// #nosec G304 -- a fixed name under a validated scenario directory.
+	secrets, err := os.ReadFile(filepath.Join(dir, secretsRel))
+	if err == nil {
+		// #nosec G703 -- a fixed name in the snapshot's own directory.
+		err = os.WriteFile(filepath.Join(root, secretsRel), secrets, secretPerm)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("snapshot the secrets of scenario %q: %w", id, err)
 	}
 	// Reproduce the entries (sorted, so directories come first).
 	for _, e := range state.Entries {
@@ -101,14 +104,16 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 func (s *Snapshot) addEntry(srcDir string, e SourceEntry) error {
 	source := filepath.Join(srcDir, filepath.FromSlash(e.Path))
 	target := filepath.Join(s.SrcDir(), filepath.FromSlash(e.Path))
+	var err error
 	if e.Stamp.Mode.IsDir() {
-		return wrapPath(e.Path, os.Mkdir(target, dirPerm))
+		err = os.Mkdir(target, dirPerm)
+	} else {
+		e.Stamp, err = linkOrCopy(source, target, e.Stamp)
 	}
-	stamp, err := linkOrCopy(source, target, e.Stamp)
 	if err != nil {
 		return wrapPath(e.Path, err)
 	}
-	s.files[e.Path] = stamp
+	s.entries = append(s.entries, e)
 	return nil
 }
 
@@ -188,18 +193,20 @@ func unchanged(f *os.File, want Stamp) error {
 // blob id, sorted by path, hashing actual bytes. A file whose fingerprint
 // changed fails with ErrSourceUnstable; ctx cancellation stops it.
 func (s *Snapshot) WorkingFiles(ctx context.Context) ([]vcs.WorkingFile, error) {
-	files := make([]vcs.WorkingFile, 0, len(s.files))
-	for rel, stamp := range s.files {
+	files := make([]vcs.WorkingFile, 0, len(s.entries))
+	for _, e := range s.entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		f, err := hashedFile(s.SrcDir(), rel, stamp, nil)
+		if e.Stamp.Mode.IsDir() {
+			continue
+		}
+		f, err := hashedFile(s.SrcDir(), e.Path, e.Stamp, nil)
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, f)
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
 }
 
@@ -207,51 +214,39 @@ func (s *Snapshot) WorkingFiles(ctx context.Context) ([]vcs.WorkingFile, error) 
 // rewritten in place or removed since the snapshot, reading only metadata.
 func (s *Snapshot) Changed(ctx context.Context) ([]string, error) {
 	var changed []string
-	for rel, stamp := range s.files {
-		info, err := os.Lstat(filepath.Join(s.SrcDir(), filepath.FromSlash(rel)))
-		if errors.Is(err, os.ErrNotExist) {
-			changed = append(changed, rel)
+	for _, e := range s.entries {
+		if e.Stamp.Mode.IsDir() {
 			continue
 		}
-		if err != nil {
+		info, err := os.Lstat(filepath.Join(s.SrcDir(), filepath.FromSlash(e.Path)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("check snapshot of scenario %q: %w", s.id, err)
 		}
-		if stampOf(info) != stamp {
-			changed = append(changed, rel)
+		if err != nil || stampOf(info) != e.Stamp {
+			changed = append(changed, e.Path)
 		}
 	}
-	sort.Strings(changed)
 	logging.Trace(ctx, nil, "snapshot changes checked", "scenario_id", s.id, "changed", len(changed))
 	return changed, nil
 }
 
-// LoadSnapshot decodes and validates the scenario a snapshot
-// holds, exactly as Load does for the live tree, secrets from the
-// scenario's local metadata included.
+// LoadSnapshot decodes and validates the scenario a snapshot holds, its stored
+// secrets included, exactly as Load does for the live tree.
 func (r *Repository) LoadSnapshot(ctx context.Context, s *Snapshot) (*schema.Scenario, error) {
 	logging.Trace(ctx, nil, "load snapshot", "scenario_id", s.id)
-	dir, err := r.Dir(s.id)
-	if err != nil {
-		return nil, err
-	}
-	return r.loadWithSecrets(s.root, dir, s.id)
+	return loadWithSecrets(s.root, s.id)
 }
 
 // ExportSnapshot streams snapshot s's src/ as a gzip'd tar archive written
 // by a goroutine into a pipe. The descriptor is archived
 // sealed, so no clear secret leaves, or, when includeSecrets, carrying every
 // value the scenario stores. A file that changed fails the stream with
-// ErrSourceUnstable. Closing the reader removes the snapshot, and so does a
-// source that cannot be sealed.
+// ErrSourceUnstable. Closing the reader removes the snapshot; after an error the
+// caller does.
 func (r *Repository) ExportSnapshot(ctx context.Context, s *Snapshot, includeSecrets bool) (io.ReadCloser, error) {
 	logging.Trace(ctx, nil, "export snapshot", "scenario_id", s.id, "include_secrets", includeSecrets)
-	dir, err := r.Dir(s.id)
-	var published map[string][]byte
-	if err == nil {
-		published, err = r.publishedFiles(s.root, dir, s.id, includeSecrets)
-	}
+	published, err := r.publishedFiles(s.root, s.id, includeSecrets)
 	if err != nil {
-		_ = s.Remove(ctx)
 		return nil, fmt.Errorf("export scenario %q: %w", s.id, err)
 	}
 	// Write the archive into a pipe in the background.
@@ -259,26 +254,22 @@ func (r *Repository) ExportSnapshot(ctx context.Context, s *Snapshot, includeSec
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = pw.CloseWithError(writeArchive(pw, s.SrcDir(), s.files, published))
+		_ = pw.CloseWithError(writeArchive(pw, s, published))
 	}()
-	return &snapshotExport{pr: pr, done: done, snap: s}, nil
+	return &snapshotExport{PipeReader: pr, done: done, remove: func() { s.Remove(context.WithoutCancel(ctx)) }}, nil
 }
 
 // snapshotExport is the reader ExportSnapshot returns.
 type snapshotExport struct {
-	pr   *io.PipeReader
-	done chan struct{}
-	snap *Snapshot
-}
-
-// Read reads the next slice of the archive.
-func (e *snapshotExport) Read(p []byte) (int, error) {
-	return e.pr.Read(p)
+	*io.PipeReader
+	done   chan struct{}
+	remove func()
 }
 
 // Close stops the archive writer, waits for it, and removes the snapshot.
 func (e *snapshotExport) Close() error {
-	_ = e.pr.Close()
+	_ = e.PipeReader.Close()
 	<-e.done
-	return e.snap.remove()
+	e.remove()
+	return nil
 }

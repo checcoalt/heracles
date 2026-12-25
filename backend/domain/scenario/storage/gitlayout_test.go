@@ -210,7 +210,7 @@ func TestImportStaging(t *testing.T) {
 		writeFile(t, is.PackPath(), "PACK")
 		return is
 	}
-	is := stage("fresh", "id: fresh\nnodes: []\n", true)
+	is := stage("fresh", "nodes: []\n", true)
 	remote := Remote{Provider: RemoteProvider, Base: RemoteRepository{ID: 5, Owner: "org", Name: "s"}}
 	if err := is.Publish(t.Context(), r, "fresh", Binding{Path: "scenarios/fresh", BaseBranch: "main", Remote: remote}, RemoteState{VerifiedAt: time.Unix(1_700_000_000, 0).UTC()}); err != nil {
 		t.Fatalf("Publish: %v", err)
@@ -233,8 +233,8 @@ func TestImportStaging(t *testing.T) {
 		t.Fatalf("staging a taken id = %v, want ErrExists", err)
 	}
 	// The id taken while the staging filled: publication refused, nothing left.
-	late := stage("late", "id: late\nnodes: []\n", true)
-	writeNested(t, filepath.Join(root, "late", srcRel, "scenario.yaml"), "id: late\nnodes: []\n")
+	late := stage("late", "nodes: []\n", true)
+	writeNested(t, filepath.Join(root, "late", srcRel, "scenario.yaml"), "nodes: []\n")
 	if err := late.Publish(t.Context(), r, "late", Binding{Path: "s/late", BaseBranch: "main"}, RemoteState{}); !errors.Is(err, ErrExists) {
 		t.Fatalf("publishing over a taken id = %v, want ErrExists", err)
 	}
@@ -245,12 +245,12 @@ func TestImportStaging(t *testing.T) {
 		t.Fatal("invalid scenario imported")
 	}
 	broken.Discard()
-	norepo := stage("norepo", "id: norepo\nnodes: []\n", false)
+	norepo := stage("norepo", "nodes: []\n", false)
 	if err := norepo.Publish(t.Context(), r, "norepo", Binding{Path: "s/n", BaseBranch: "main"}, RemoteState{}); err == nil {
 		t.Fatal("import without a repository accepted")
 	}
 	norepo.Discard()
-	partial := stage("partial", "id: partial\nnodes: []\n", true)
+	partial := stage("partial", "nodes: []\n", true)
 	if err := partial.Publish(t.Context(), r, "partial", Binding{Path: "s/p", BaseBranch: "main", Remote: Remote{Base: RemoteRepository{ID: 1}}}, RemoteState{}); err == nil {
 		t.Fatal("import with an incomplete remote accepted")
 	}

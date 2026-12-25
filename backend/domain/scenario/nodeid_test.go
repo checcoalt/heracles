@@ -10,7 +10,7 @@ import (
 // TestNodeIDDefaultsToName checks a node without an id reads with its name
 // as id, and an explicit id is kept as written.
 func TestNodeIDDefaultsToName(t *testing.T) {
-	sc, err := Parse([]byte("id: s\nnodes:\n  - {name: a, image: img}\n  - {id: n-1f3e, name: b, image: img}\n"))
+	sc, err := Parse([]byte("nodes:\n  - {name: a, image: img}\n  - {id: n-1f3e, name: b, image: img}\n"))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -26,14 +26,14 @@ func TestNodeIDRefusals(t *testing.T) {
 	cases := []struct {
 		name, yaml, want string
 	}{
-		{"leading dot", "id: s\nnodes:\n  - {id: .x, name: a, image: img}\n", `id ".x"`},
-		{"dot dot", "id: s\nnodes:\n  - {id: '..', name: a, image: img}\n", `id ".."`},
-		{"slash", "id: s\nnodes:\n  - {id: a/b, name: a, image: img}\n", `id "a/b"`},
-		{"space", "id: s\nnodes:\n  - {id: 'a b', name: a, image: img}\n", `id "a b"`},
-		{"too long", "id: s\nnodes:\n  - {id: " + long + ", name: a, image: img}\n", "1 to 128 characters"},
-		{"default too long", "id: s\nnodes:\n  - {name: " + long + ", image: img}\n", "1 to 128 characters"},
-		{"repeated id", "id: s\nnodes:\n  - {id: k, name: a, image: img}\n  - {id: k, name: b, image: img}\n", `duplicate node id "k"`},
-		{"id equal to a defaulted one", "id: s\nnodes:\n  - {name: a, image: img}\n  - {id: a, name: b, image: img}\n", `duplicate node id "a"`},
+		{"leading dot", "nodes:\n  - {id: .x, name: a, image: img}\n", `id ".x"`},
+		{"dot dot", "nodes:\n  - {id: '..', name: a, image: img}\n", `id ".."`},
+		{"slash", "nodes:\n  - {id: a/b, name: a, image: img}\n", `id "a/b"`},
+		{"space", "nodes:\n  - {id: 'a b', name: a, image: img}\n", `id "a b"`},
+		{"too long", "nodes:\n  - {id: " + long + ", name: a, image: img}\n", "1 to 128 characters"},
+		{"default too long", "nodes:\n  - {name: " + long + ", image: img}\n", "1 to 128 characters"},
+		{"repeated id", "nodes:\n  - {id: k, name: a, image: img}\n  - {id: k, name: b, image: img}\n", `duplicate node id "k"`},
+		{"id equal to a defaulted one", "nodes:\n  - {name: a, image: img}\n  - {id: a, name: b, image: img}\n", `duplicate node id "a"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,7 +62,7 @@ func TestValidNodeID(t *testing.T) {
 // TestSetTopologyWritesNodeIDs checks a save writes every node's id, its
 // name when it had none, so a later rename keeps the id.
 func TestSetTopologyWritesNodeIDs(t *testing.T) {
-	d := NewDescriptor("s", "S", "", "")
+	d := NewDescriptor("S")
 	d.SetTopology(schema.Topology{Nodes: []schema.Node{
 		{Name: "legacy", Image: &schema.ImageSource{Ref: "img"}},
 		{ID: "k7", Name: "fresh", Image: &schema.ImageSource{Ref: "img"}},

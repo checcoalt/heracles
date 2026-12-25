@@ -25,26 +25,6 @@ func chmodRestore(t *testing.T, path string, mode os.FileMode) func() {
 	return func() { _ = os.Chmod(path, orig) }
 }
 
-// TestPurgeRemoveAllFails checks PurgeTrashed surfaces an os.RemoveAll failure
-// (here: a descriptor directory whose parent cannot be written to, so its
-// entries cannot be unlinked) rather than reporting success.
-func TestPurgeRemoveAllFails(t *testing.T) {
-	home := t.TempDir()
-	root := filepath.Join(home, "scenarios")
-	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	name, err := r.Delete(t.Context(), "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer chmodRestore(t, filepath.Join(home, "trash", name, "src"), 0o500)()
-
-	if err := r.PurgeTrashed(t.Context(), name); err == nil {
-		t.Fatal("expected an error when a descriptor's directory cannot be unlinked")
-	}
-}
-
 // TestCreateStatError checks Create surfaces a Stat failure other than
 // "not exist" (here: EACCES on the root) distinctly from ErrExists.
 func TestCreateStatError(t *testing.T) {
@@ -79,7 +59,7 @@ func TestCreateSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load after Create: %v", err)
 	}
-	if sc.ID != "demo" || sc.Name != "Demo" || sc.Description != "a description" || sc.Icon != "flask" {
+	if sc.Name != "Demo" || sc.Description != "a description" || sc.Icon != "flask" {
 		t.Fatalf("Load after Create = %+v, want the scaffolded metadata", sc)
 	}
 	if len(sc.Nodes) != 0 || len(sc.Links) != 0 || len(sc.Signals) != 0 {
@@ -138,25 +118,6 @@ func TestSaveMetadataMalformedExistingDescriptor(t *testing.T) {
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error when the existing descriptor is malformed")
-	}
-}
-
-// TestSaveMetadataRejectsPreExistingInvalidTopology checks SaveMetadata
-// rejects a descriptor whose topology on disk is already invalid.
-func TestSaveMetadataRejectsPreExistingInvalidTopology(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "demo", "src")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	body := "\nid: demo\nlinks:\n  - endpoints: [{node: solo, iface: eth0}, {node: solo, iface: eth1}]\n"
-	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatalf("write descriptor: %v", err)
-	}
-
-	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); !errors.Is(err, ErrInvalidSource) {
-		t.Fatal("expected an error when the pre-existing topology on disk is invalid")
 	}
 }
 

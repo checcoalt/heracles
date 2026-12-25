@@ -25,12 +25,11 @@ type RemovalBranch struct {
 	Base        bool
 }
 
-// RemovalReport is what deleting or unlinking scenario id would put at
-// risk, and the token that confirms exactly this state.
+// RemovalReport is what deleting, replacing or unlinking a scenario takes away
+// from it, and the token that confirms exactly this state to an unlink.
 type RemovalReport struct {
 	Revision string
-	// Linked is false for a scenario without Git storage: its removal needs
-	// no token.
+	// Linked is false for a scenario without Git storage.
 	Linked      bool
 	Uncommitted []Change
 	Branches    []RemovalBranch
@@ -41,8 +40,7 @@ type RemovalReport struct {
 	// RemotePending reports a push or a pull request being sent now: the
 	// removal is refused until it ends.
 	RemotePending bool
-	// Token confirms this state to DeleteScenario or UnlinkScenario; empty
-	// when Linked is false.
+	// Token confirms this state to UnlinkScenario; empty when Linked is false.
 	Token string
 }
 
@@ -179,17 +177,28 @@ func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// GuardRemoval checks that scenario id may be removed: a linked one needs
-// the current InspectRemoval token and no remote operation in flight, any
-// other needs nothing. The caller holds the scenario lock.
-func (s *Service) GuardRemoval(ctx context.Context, id, token string) error {
-	binding, err := s.readBinding(ctx, id)
-	if errors.Is(err, ErrNotLinked) {
-		return nil
-	}
-	if err != nil {
+// GuardRemoval runs remove, which takes scenario id or its Git storage away,
+// unless the scenario is deployed (ErrDeployActive) or is sending a push or a
+// pull request (ErrRemoteOperationPending), then drops what the service keeps
+// of it in memory. It reads nothing of the scenario, so a damaged one can be
+// removed. The caller holds the scenario lock.
+func (s *Service) GuardRemoval(id string, remove func() error) error {
+	if err := s.checkNotRunning(id); err != nil {
 		return err
 	}
+	if s.isPublishing(id) {
+		return ErrRemoteOperationPending
+	}
+	if err := remove(); err != nil {
+		return err
+	}
+	s.forget(id)
+	return nil
+}
+
+// checkRemovalToken refuses an unlink of scenario id, linked by binding, unless
+// token is the current InspectRemoval's. The caller holds the scenario lock.
+func (s *Service) checkRemovalToken(ctx context.Context, id string, binding Binding, token string) error {
 	if token == "" {
 		return fmt.Errorf("scenario %q: %w", id, ErrHistoryLossUnacknowledged)
 	}
@@ -209,11 +218,6 @@ func (s *Service) GuardRemoval(ctx context.Context, id, token string) error {
 	if current != token {
 		return ErrRemovalStale
 	}
-	if s.isPublishing(id) {
-		return ErrRemoteOperationPending
-	}
-	// The storage these records belong to is about to go.
-	s.forget(id)
 	return nil
 }
 
@@ -226,16 +230,14 @@ func (s *Service) UnlinkScenario(ctx context.Context, id, expectedRevision, toke
 		return "", err
 	}
 	return s.sources.ReadAt(ctx, id, expectedRevision, func() error {
-		if err := s.checkNotRunning(id); err != nil {
+		binding, err := s.readBinding(ctx, id)
+		if err != nil {
 			return err
 		}
-		if _, err := s.readBinding(ctx, id); err != nil {
+		if err := s.checkRemovalToken(ctx, id, binding, token); err != nil {
 			return err
 		}
-		if err := s.GuardRemoval(ctx, id, token); err != nil {
-			return err
-		}
-		return s.repo().RemoveGitArea(ctx, id)
+		return s.GuardRemoval(id, func() error { return s.repo().RemoveGitArea(ctx, id) })
 	})
 }
 

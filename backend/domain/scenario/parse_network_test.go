@@ -13,7 +13,6 @@ import (
 // cmd override, like an image/agent node, and mounts no bus.
 func TestParseNetwork(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: sw1
     runtime: network
@@ -47,7 +46,6 @@ nodes:
 // instead of cmd.
 func TestParseNetworkScript(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: sw1
     runtime: network
@@ -71,7 +69,6 @@ nodes:
 // script and cmd — exactly one execution channel is allowed at a time.
 func TestParseNetworkScriptAndCmdRejected(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: sw1
     runtime: network
@@ -88,7 +85,6 @@ nodes:
 // runtime network, mirroring plant/controller/vm's own runtime-scoped blocks.
 func TestParseScriptOnNonNetworkRejected(t *testing.T) {
 	const y = `
-id: img
 nodes:
   - name: box
     runtime: image
@@ -105,7 +101,6 @@ nodes:
 // mutually exclusive with the other two the same way script and cmd are.
 func TestParseNetworkDeviceAndCmdRejected(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: sw1
     runtime: network
@@ -122,7 +117,6 @@ nodes:
 // forbidden outside runtime network, mirroring script's own gating.
 func TestParseNetworkDeviceOnNonNetworkRejected(t *testing.T) {
 	const y = `
-id: img
 nodes:
   - name: box
     runtime: image
@@ -138,7 +132,6 @@ nodes:
 // block survives Parse.
 func TestParseNetworkDeviceRoundTrips(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: fw1
     runtime: network
@@ -203,7 +196,6 @@ nodes:
 // survive Parse and the domain-raw-domain round trip.
 func TestParseVlanTrunkAddressesRoundTrips(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: r1
     runtime: network
@@ -227,7 +219,7 @@ nodes:
 		t.Fatalf("Addresses = %+v, want the two authored vlan/address pairs", addrs)
 	}
 
-	raw := rawScenario{ID: sc.ID, Nodes: toRawNodes(sc.Nodes)}
+	raw := rawScenario{Nodes: toRawNodes(sc.Nodes)}
 	out, err := yaml.Marshal(raw)
 	if err != nil {
 		t.Fatalf("marshal exported yaml: %v", err)
@@ -246,7 +238,6 @@ nodes:
 // addressing concept, unlike a trunk's per-VLAN sub-interfaces.
 func TestParseVlanAddressesRejectsAccessMode(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: r1
     runtime: network
@@ -269,7 +260,6 @@ nodes:
 // a bridging switch, where it would do nothing.
 func TestParseVlanAddressesRejectsNonRouter(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: sw1
     runtime: network
@@ -292,7 +282,6 @@ nodes:
 // sub-interface for a VLAN the trunk was never told to carry.
 func TestParseVlanAddressesRejectsUnlistedVlanID(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: r1
     runtime: network
@@ -315,7 +304,6 @@ nodes:
 // same VLAN ID are refused -- a sub-interface can only have one address.
 func TestParseVlanAddressesRejectsDuplicateVlanID(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: r1
     runtime: network
@@ -340,7 +328,6 @@ nodes:
 // inside the deployed container.
 func TestParseVlanAddressesRejectsBadCIDR(t *testing.T) {
 	const y = `
-id: net
 nodes:
   - name: r1
     runtime: network
@@ -363,7 +350,6 @@ nodes:
 // survives export.
 func TestParseNodeGateway(t *testing.T) {
 	const y = `
-id: s
 nodes:
     - {name: host, image: img, interfaces: [{name: eth1, address: 10.20.0.50/24}], gateway: 10.20.0.1}
     - {name: rtr, image: img, interfaces: [{name: eth2, address: 10.20.0.1/24}]}
@@ -385,7 +371,7 @@ links:
 		t.Fatalf("rtr gateway = %q, want empty -- the router declares none", got)
 	}
 
-	raw := rawScenario{ID: sc.ID, Nodes: toRawNodes(sc.Nodes), Links: toRawLinks(sc.Links)}
+	raw := rawScenario{Nodes: toRawNodes(sc.Nodes), Links: toRawLinks(sc.Links)}
 	out, err := yaml.Marshal(raw)
 	if err != nil {
 		t.Fatalf("marshal exported yaml: %v", err)
@@ -403,7 +389,6 @@ links:
 // endpoint may omit its address opposite an addressed peer.
 func TestParseLinkAddressOptionalOnBridgePort(t *testing.T) {
 	const y = `
-id: s
 nodes:
     - {name: host, image: img, interfaces: [{name: eth1, address: 10.0.0.10/24}]}
     - name: sw

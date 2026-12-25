@@ -47,7 +47,7 @@ func newOrchAndLibrary(t *testing.T, root string, dep deployment.Deployer) (*Orc
 // next to o, with no Git storage to guard.
 func newTestLibrary(t *testing.T, cfg *config.AppConfig, o *Orchestrator, coord *sources.Coordinator) *management.Library {
 	t.Helper()
-	lib, err := management.NewLibrary(cfg, slog.New(slog.DiscardHandler), o, coord, noGuard{}, o, &tutorial.Catalog{}, noDisk{}, noDisk{})
+	lib, err := management.NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, runningGuard{o}, o, &tutorial.Catalog{}, noDisk{}, noDisk{})
 	if err != nil {
 		t.Fatalf("NewLibrary: %v", err)
 	}
@@ -64,11 +64,18 @@ func (noDisk) DiskUsage(context.Context, string) (total, free uint64, err error)
 // these tests never reach.
 func (noDisk) KVMUsable() bool { return false }
 
-// noGuard is a RemovalGuard for scenarios without Git storage.
-type noGuard struct{}
+// errRunning is runningGuard's refusal.
+var errRunning = errors.New("the scenario is running")
 
-func (noGuard) GuardRemoval(context.Context, string, string) error {
-	return nil
+// runningGuard is a RemovalGuard that refuses a scenario o runs.
+type runningGuard struct{ o *Orchestrator }
+
+// GuardRemoval runs remove unless scenario id is running.
+func (g runningGuard) GuardRemoval(id string, remove func() error) error {
+	if g.o.IsRunning(id) {
+		return errRunning
+	}
+	return remove()
 }
 
 // revision returns scenario id's current source revision through lib.
@@ -83,7 +90,6 @@ func revision(t *testing.T, lib *management.Library) string {
 }
 
 const bindScenario = `
-id: demo
 signals:
   - id: s
 nodes:
@@ -161,7 +167,7 @@ func TestDeployConsumesSnapshotNotLiveSources(t *testing.T) {
 // destroyed, while editing stays allowed throughout.
 func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nsignals:\n  - id: s\nnodes:\n  - {name: plc1, image: img}\n")
+	writeScenario(t, root, "demo", "signals:\n  - id: s\nnodes:\n  - {name: plc1, image: img}\n")
 	dep := &gatedDeployer{recordingDeployer: &recordingDeployer{}, release: make(chan struct{})}
 	o, lib := newOrchAndLibrary(t, root, dep)
 	ctx := context.Background()
@@ -169,27 +175,27 @@ func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); !errors.Is(err, management.ErrScenarioRunning) {
-		t.Fatalf("Delete while starting = %v, want management.ErrScenarioRunning", err)
+	if err := lib.Delete(ctx, "demo", revision(t, lib)); !errors.Is(err, errRunning) {
+		t.Fatalf("Delete while starting = %v, want errRunning", err)
 	}
 	if _, err := lib.UpdateMetadata(ctx, "demo", revision(t, lib), "edited while starting", ""); err != nil {
 		t.Fatalf("edit while starting: %v", err)
 	}
 	close(dep.release)
 	waitOrchPhase(t, o, "running")
-	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); !errors.Is(err, management.ErrScenarioRunning) {
-		t.Fatalf("Delete while running = %v, want management.ErrScenarioRunning", err)
+	if err := lib.Delete(ctx, "demo", revision(t, lib)); !errors.Is(err, errRunning) {
+		t.Fatalf("Delete while running = %v, want errRunning", err)
 	}
 	if err := o.Pause(ctx, "demo"); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); !errors.Is(err, management.ErrScenarioRunning) {
-		t.Fatalf("Delete while paused = %v, want management.ErrScenarioRunning", err)
+	if err := lib.Delete(ctx, "demo", revision(t, lib)); !errors.Is(err, errRunning) {
+		t.Fatalf("Delete while paused = %v, want errRunning", err)
 	}
 	if err := destroy(ctx, o); err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
-	if err := lib.Delete(ctx, "demo", revision(t, lib), ""); err != nil {
+	if err := lib.Delete(ctx, "demo", revision(t, lib)); err != nil {
 		t.Fatalf("Delete after Destroy: %v", err)
 	}
 }
@@ -200,7 +206,7 @@ func TestDeleteRefusedInEveryDeployPhase(t *testing.T) {
 func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 	for round := range 20 {
 		root := t.TempDir()
-		writeScenario(t, root, "demo", "id: demo\nsignals:\n  - id: s\n")
+		writeScenario(t, root, "demo", "signals:\n  - id: s\n")
 		o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 		ctx := context.Background()
 		rev := revision(t, lib)
@@ -214,7 +220,7 @@ func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			deleteErr = lib.Delete(ctx, "demo", rev, "")
+			deleteErr = lib.Delete(ctx, "demo", rev)
 		}()
 		wg.Wait()
 
@@ -222,8 +228,8 @@ func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 		case deployErr == nil && deleteErr == nil:
 			t.Fatalf("round %d: both Deploy and Delete succeeded", round)
 		case deployErr == nil:
-			if !errors.Is(deleteErr, management.ErrScenarioRunning) {
-				t.Fatalf("round %d: Delete after the deploy registered = %v, want management.ErrScenarioRunning", round, deleteErr)
+			if !errors.Is(deleteErr, errRunning) {
+				t.Fatalf("round %d: Delete after the deploy registered = %v, want errRunning", round, deleteErr)
 			}
 			if _, err := os.Stat(filepath.Join(root, "demo", "src", "scenario.yaml")); err != nil {
 				t.Fatalf("round %d: deployed scenario's sources vanished: %v", round, err)
@@ -246,7 +252,7 @@ func TestDeployAndDeleteNeverBothWin(t *testing.T) {
 // snapshot and does not block the next write.
 func TestFailedDeployReleasesLockAndSnapshot(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - name: tank\n    runtime: plant\n    plant: {script: files/x.py, step: 10ms}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - name: tank\n    runtime: plant\n    plant: {script: files/x.py, step: 10ms}\n")
 	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 	ctx := context.Background()
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); !errors.Is(err, ErrNotDeployable) {
@@ -275,7 +281,7 @@ func TestFailedDeployReleasesLockAndSnapshot(t *testing.T) {
 // a Delete must present.
 func TestListCarriesRevisions(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nsignals:\n  - id: s\n")
+	writeScenario(t, root, "demo", "signals:\n  - id: s\n")
 	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 	summaries, err := o.List(context.Background())
 	if err != nil || len(summaries) != 1 {
@@ -284,7 +290,7 @@ func TestListCarriesRevisions(t *testing.T) {
 	if summaries[0].Revision == "" || summaries[0].Revision != revision(t, lib) {
 		t.Fatalf("summary revision = %q, want the current one", summaries[0].Revision)
 	}
-	if err := lib.Delete(context.Background(), "demo", summaries[0].Revision, ""); err != nil {
+	if err := lib.Delete(context.Background(), "demo", summaries[0].Revision); err != nil {
 		t.Fatalf("Delete with the listed revision: %v", err)
 	}
 }
@@ -294,7 +300,7 @@ func TestListCarriesRevisions(t *testing.T) {
 // is read, snapshotted, or registered, and run the current one.
 func TestDeployAndBuildRunOnlyTheRevisionSeen(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nsignals:\n  - id: s\n")
+	writeScenario(t, root, "demo", "signals:\n  - id: s\n")
 	o, lib := newOrchAndLibrary(t, root, &recordingDeployer{})
 	ctx := context.Background()
 	seen := revision(t, lib)
@@ -344,7 +350,6 @@ func TestOpenPLCProgramRunsTheOpenPLCImage(t *testing.T) {
 }
 
 const opcuaScenario = `
-id: demo
 signals:
   - id: s
 nodes:

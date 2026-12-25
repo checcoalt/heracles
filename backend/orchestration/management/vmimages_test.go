@@ -3,7 +3,6 @@ package management
 import (
 	"encoding/binary"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,10 +16,10 @@ import (
 	"heracles/backend/schema"
 )
 
-// newVMLibrary returns a vmLibrary over a fresh directory capped at maxBytes.
-func newVMLibrary(t *testing.T, maxBytes int64) vmLibrary {
+// newVMLibrary returns a vmLibrary over a fresh directory, of images up to 1 KiB.
+func newVMLibrary(t *testing.T) vmLibrary {
 	t.Helper()
-	return vmLibrary{dir: t.TempDir(), maxBytes: maxBytes}
+	return vmLibrary{dir: t.TempDir(), maxBytes: 1024}
 }
 
 // writeFile writes content at path.
@@ -42,7 +41,7 @@ func stagedFile(t *testing.T, content string) string {
 // TestListVMImages checks the listing holds only the library's images, sorted
 // by name with their sizes, and skips directories and hidden staged files.
 func TestListVMImages(t *testing.T) {
-	l := newVMLibrary(t, 1024)
+	l := newVMLibrary(t)
 	if images, err := l.list(t.Context()); err != nil || len(images) != 0 {
 		t.Fatalf("list(empty) = %v, %v; want no image", images, err)
 	}
@@ -99,7 +98,7 @@ func imagesByName(t *testing.T, l vmLibrary) map[string]VMImage {
 // that dangles or leaves the library, a pipe) is reported for that image
 // alone, the others listed normally.
 func TestListVMImagesDetection(t *testing.T) {
-	l := newVMLibrary(t, 1024)
+	l := newVMLibrary(t)
 	outside := filepath.Join(t.TempDir(), "outside.qcow2")
 	writeFile(t, outside, qcow2Header(1<<30))
 	writeFile(t, filepath.Join(l.dir, "disk.qcow2"), qcow2Header(8<<30))
@@ -168,7 +167,7 @@ func TestListVMImagesUnreadable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens a file of any mode")
 	}
-	l := newVMLibrary(t, 1024)
+	l := newVMLibrary(t)
 	path := filepath.Join(l.dir, "locked.qcow2")
 	writeFile(t, path, qcow2Header(1<<30))
 	writeFile(t, filepath.Join(l.dir, "open.qcow2"), qcow2Header(1<<30))
@@ -204,7 +203,7 @@ func TestProblemsAreOneASCIISentence(t *testing.T) {
 // TestListVMImagesConcurrent lists the library from many goroutines while
 // images change, appear and disappear; no listing fails.
 func TestListVMImagesConcurrent(t *testing.T) {
-	l := newVMLibrary(t, 1024)
+	l := newVMLibrary(t)
 	for _, name := range []string{"a.qcow2", "b.qcow2", "c.qcow2"} {
 		writeFile(t, filepath.Join(l.dir, name), qcow2Header(1<<30))
 	}
@@ -245,7 +244,7 @@ func TestListVMImagesLibraryFacts(t *testing.T) {
 	vmDir := t.TempDir()
 	writeFile(t, filepath.Join(vmDir, "disk.qcow2"), qcow2Header(1<<30))
 	cfg := &config.AppConfig{Paths: config.Paths{VMDir: vmDir}, Management: config.Management{VMImageMaxBytes: 777}}
-	o := newLibrary(t, cfg, dummyRunningChecker{})
+	o := newLibrary(t, cfg)
 	for _, kvm := range []bool{true, false} {
 		o.kvm = fakeKVM(kvm)
 		listing, err := o.ListVMImages(t.Context())
@@ -296,63 +295,10 @@ func TestValidateVMImageName(t *testing.T) {
 	}
 }
 
-// TestSaveVMImage checks save stores the content under the cap, including a
-// cap at math.MaxInt64, and refuses an oversized image leaving nothing behind.
-func TestSaveVMImage(t *testing.T) {
-	cases := []struct {
-		name     string
-		maxBytes int64
-		content  string
-		stored   bool
-	}{
-		{"content under the cap", 1024, "fake-qcow2-bytes", true},
-		{"content at the cap", 4, "qcow", true},
-		{"a cap at the largest int64", math.MaxInt64, "fake-qcow2-bytes", true},
-		{"content past the cap", 4, "qcow2", false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			l := newVMLibrary(t, c.maxBytes)
-			err := l.save(t.Context(), "disk.qcow2", strings.NewReader(c.content))
-			if c.stored {
-				got, readErr := os.ReadFile(filepath.Join(l.dir, "disk.qcow2"))
-				if err != nil || readErr != nil || string(got) != c.content {
-					t.Fatalf("save = %v, stored %q (%v), want %q", err, got, readErr, c.content)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatal("save accepted an image past the cap")
-			}
-			if entries, _ := os.ReadDir(l.dir); len(entries) != 0 {
-				t.Fatalf("leftovers after a refused image: %v", entries)
-			}
-		})
-	}
-}
-
-// TestSaveVMImageCopyError checks a failing source fails the save and leaves
-// no staged file.
-func TestSaveVMImageCopyError(t *testing.T) {
-	l := newVMLibrary(t, 1024)
-	if err := l.save(t.Context(), "disk.qcow2", failingReader{}); err == nil {
-		t.Fatal("save from a failing source succeeded")
-	}
-	if entries, _ := os.ReadDir(l.dir); len(entries) != 0 {
-		t.Fatalf("leftovers after a failed copy: %v", entries)
-	}
-}
-
-// failingReader is an io.Reader that always fails.
-type failingReader struct{}
-
-// Read fails.
-func (failingReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
-
 // TestPublishVMImage checks publish never overwrites an image and fails on a
 // missing staged file.
 func TestPublishVMImage(t *testing.T) {
-	l := newVMLibrary(t, 1024)
+	l := newVMLibrary(t)
 	writeFile(t, filepath.Join(l.dir, "debian12.qcow2"), "existing")
 	if err := l.publish(t.Context(), stagedFile(t, "new"), "debian12.qcow2"); !errors.Is(err, ErrVMImageExists) {
 		t.Fatalf("publish over an existing image = %v, want ErrVMImageExists", err)
@@ -362,54 +308,6 @@ func TestPublishVMImage(t *testing.T) {
 	}
 	if err := l.publish(t.Context(), filepath.Join(l.dir, "absent"), "other.qcow2"); err == nil {
 		t.Fatal("publish of a missing staged file succeeded")
-	}
-}
-
-// TestStoreStagedVMImage checks a staged upload becomes the image with the
-// image mode, and a taken or invalid name is refused.
-func TestStoreStagedVMImage(t *testing.T) {
-	l := newVMLibrary(t, 1024)
-	staged := filepath.Join(l.dir, "upload.part")
-	writeFile(t, staged, "disk")
-	if err := l.storeStaged(t.Context(), staged, "debian.qcow2"); err != nil {
-		t.Fatalf("storeStaged: %v", err)
-	}
-	info, err := os.Stat(filepath.Join(l.dir, "debian.qcow2"))
-	if err != nil || info.Mode().Perm() != imagePerm || info.Size() != 4 {
-		t.Fatalf("image = %v, %v; want 4 bytes with mode %o", info, err, imagePerm)
-	}
-	if err := l.storeStaged(t.Context(), staged, "debian.qcow2"); !errors.Is(err, ErrVMImageExists) {
-		t.Fatalf("second store = %v, want ErrVMImageExists", err)
-	}
-	if err := l.storeStaged(t.Context(), staged, "../escape.qcow2"); err == nil {
-		t.Fatal("store under an escaping name succeeded")
-	}
-}
-
-// TestStoreStagedVMImageCopiesAcrossFilesystems checks a staged upload on
-// another filesystem is copied under the cap rather than linked.
-func TestStoreStagedVMImageCopiesAcrossFilesystems(t *testing.T) {
-	other, err := os.MkdirTemp("/dev/shm", "heracles-vm-")
-	if err != nil {
-		t.Skipf("no tmpfs at /dev/shm: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(other) })
-	staged := filepath.Join(other, "upload.part")
-	writeFile(t, staged, "qcow2")
-
-	small := newVMLibrary(t, 2)
-	if err := small.storeStaged(t.Context(), staged, "too-big.qcow2"); !errors.Is(err, ErrInvalidContent) {
-		t.Fatal("storeStaged copied past the cap")
-	}
-	l := newVMLibrary(t, 1024)
-	if err := l.storeStaged(t.Context(), staged, "debian12.qcow2"); err != nil {
-		t.Fatalf("storeStaged = %v", err)
-	}
-	if data, err := os.ReadFile(filepath.Join(l.dir, "debian12.qcow2")); err != nil || string(data) != "qcow2" {
-		t.Fatalf("stored image = %q (err %v), want the staged content", data, err)
-	}
-	if err := l.storeStaged(t.Context(), filepath.Join(other, "absent.part"), "absent.qcow2"); err == nil {
-		t.Fatal("storeStaged of a missing staged file succeeded")
 	}
 }
 
@@ -428,7 +326,7 @@ func TestRemoveVMImage(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			l := newVMLibrary(t, 1024)
+			l := newVMLibrary(t)
 			c.setup(l.dir)
 			if err := l.remove(t.Context(), "disk.qcow2"); !errors.Is(err, c.want) || (c.want == nil && err != nil) {
 				t.Fatalf("remove = %v, want %v", err, c.want)
@@ -444,7 +342,7 @@ func TestRemoveVMImage(t *testing.T) {
 // TestRemoveVMImageRejectsInvalidName checks an escaping name is refused
 // before anything is touched.
 func TestRemoveVMImageRejectsInvalidName(t *testing.T) {
-	l := newVMLibrary(t, 1024)
+	l := newVMLibrary(t)
 	if err := l.remove(t.Context(), "../escape.qcow2"); !errors.Is(err, ErrInvalidContent) {
 		t.Fatalf("remove(escaping name) = %v, want a name error", err)
 	}
@@ -454,7 +352,7 @@ func TestRemoveVMImageRejectsInvalidName(t *testing.T) {
 // configured vm/ library.
 func TestLibraryVMImages(t *testing.T) {
 	vmDir := t.TempDir()
-	o := newLibrary(t, &config.AppConfig{Paths: config.Paths{VMDir: vmDir}, Management: config.Management{VMImageMaxBytes: 1 << 20}}, dummyRunningChecker{})
+	o := newLibrary(t, &config.AppConfig{Paths: config.Paths{VMDir: vmDir}, Management: config.Management{VMImageMaxBytes: 1 << 20}})
 	writeFile(t, filepath.Join(vmDir, "debian12.qcow2"), "fake-qcow2")
 	listing, err := o.ListVMImages(t.Context())
 	if err != nil || len(listing.Images) != 1 || listing.Images[0].Name != "debian12.qcow2" || listing.Images[0].SizeBytes != int64(len("fake-qcow2")) {
@@ -483,7 +381,6 @@ func TestVMLibraryOverAFile(t *testing.T) {
 	ops := map[string]func() error{
 		"checkNew": func() error { return l.checkNew(t.Context(), "disk.qcow2") },
 		"remove":   func() error { return l.remove(t.Context(), "disk.qcow2") },
-		"save":     func() error { return l.save(t.Context(), "disk.qcow2", strings.NewReader("x")) },
 	}
 	for name, op := range ops {
 		err := op()
@@ -511,7 +408,7 @@ func writeVMScenario(t *testing.T, root, id, name, nodes string) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, "scenario.yaml"), "id: "+id+"\nname: "+name+"\nnodes:\n"+nodes)
+	writeFile(t, filepath.Join(dir, "scenario.yaml"), "name: "+name+"\nnodes:\n"+nodes)
 }
 
 // TestListVMImagesUsedBy checks each image lists the shared node types that
@@ -544,7 +441,7 @@ func TestListVMImagesUsedBy(t *testing.T) {
 
 	cfg := testMgmtConfig(scenarios, shared, custom)
 	cfg.Paths.VMDir = vmDir
-	listing, err := newLibrary(t, cfg, dummyRunningChecker{}).ListVMImages(t.Context())
+	listing, err := newLibrary(t, cfg).ListVMImages(t.Context())
 	if err != nil {
 		t.Fatalf("ListVMImages: %v", err)
 	}
@@ -568,7 +465,7 @@ func TestListVMImagesUsedBy(t *testing.T) {
 // TestListVMImagesFreeSpaceError checks a library whose free space cannot
 // be read fails the listing instead of reporting zero.
 func TestListVMImagesFreeSpaceError(t *testing.T) {
-	o := newLibrary(t, &config.AppConfig{Paths: config.Paths{VMDir: t.TempDir()}}, dummyRunningChecker{})
+	o := newLibrary(t, &config.AppConfig{Paths: config.Paths{VMDir: t.TempDir()}})
 	failed := errors.New("statfs failed")
 	o.disk = fakeDisk{err: failed}
 	if _, err := o.ListVMImages(t.Context()); !errors.Is(err, failed) {

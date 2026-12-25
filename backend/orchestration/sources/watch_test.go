@@ -70,7 +70,7 @@ func TestWatchReportsEachWrite(t *testing.T) {
 	if first != f.read(t) {
 		t.Fatalf("first = %s, want the current revision", first)
 	}
-	for rel, body := range map[string]string{"files/run.py": "print('v2')\n", "scenario.yaml": "id: demo\ndescription: d\nnodes: []\n"} {
+	for rel, body := range map[string]string{"files/run.py": "print('v2')\n", "scenario.yaml": "description: d\nnodes: []\n"} {
 		rev := f.mutate(t, rel, body)
 		if got := next(t, w); got != rev {
 			t.Fatalf("after writing %s = %s, want %s", rel, got, rev)
@@ -129,7 +129,7 @@ func TestWatchReportsAWriteOutsideItsScope(t *testing.T) {
 	w, _ := f.watch(t)
 	_, err := f.coord.Mutate(t.Context(), "demo", f.read(t), Paths("files/run.py"), func() error {
 		write(t, f.path("files/run.py"), "print('v2')\n")
-		write(t, f.path("scenario.yaml"), "id: demo\ndescription: outside\nnodes:\n  - {name: a, image: box:1}\n")
+		write(t, f.path("scenario.yaml"), "description: outside\nnodes:\n  - {name: a, image: box:1}\n")
 		return nil
 	})
 	if !errors.Is(err, ErrExternalChange) {
@@ -272,7 +272,7 @@ func TestMutateOutlivesItsCaller(t *testing.T) {
 	_, err := f.coord.Mutate(ctx, "demo", first, All(), func() error {
 		mkdir(t, filepath.Join(tx, "src"))
 		write(t, filepath.Join(tx, "journal.json"), `{"format":1,"op":"replace-sources","state":"publishing","binding":{"format":1},"refs":[{}]}`)
-		write(t, filepath.Join(tx, "src", "scenario.yaml"), "id: demo\nnodes: []\n")
+		write(t, filepath.Join(tx, "src", "scenario.yaml"), "nodes: []\n")
 		cancel()
 		return errors.Join(storage.ErrRecoveryNeeded, os.Rename(f.path(""), filepath.Join(tx, "src.old")))
 	})

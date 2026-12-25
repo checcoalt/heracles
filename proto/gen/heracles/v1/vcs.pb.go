@@ -510,9 +510,8 @@ const (
 	VersionControlReason_VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT VersionControlReason = 23
 	// The scenario has too many live preparations (RESOURCE_EXHAUSTED).
 	VersionControlReason_VERSION_CONTROL_REASON_TOO_MANY_PREPARATIONS VersionControlReason = 24
-	// Deleting or unlinking a linked scenario needs the token of an
-	// InspectRemoval of its state (FAILED_PRECONDITION; management.proto
-	// Delete, UnlinkScenario).
+	// Unlinking a scenario needs the token of an InspectRemoval of its state
+	// (FAILED_PRECONDITION; UnlinkScenario).
 	VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED VersionControlReason = 25
 	// The scenario has no GitHub remote (FAILED_PRECONDITION).
 	VersionControlReason_VERSION_CONTROL_REASON_NOT_REMOTE VersionControlReason = 26
@@ -572,7 +571,8 @@ const (
 	// A push or a pull request of the scenario is being sent: another one, a
 	// change of publication or a removal waits for it (FAILED_PRECONDITION).
 	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING VersionControlReason = 52
-	// The scenario changed since its removal summary: inspect again.
+	// The scenario changed since the removal summary an UnlinkScenario confirms:
+	// inspect again.
 	VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE VersionControlReason = 53
 	// GitHub refused the push because the branch is protected: certain, the
 	// remote branch did not move; only GitHub's branch protection or rulesets
@@ -3387,8 +3387,8 @@ type ImportRemoteScenarioRequest struct {
 	PublicationName  string `protobuf:"bytes,7,opt,name=publication_name,json=publicationName,proto3" json:"publication_name,omitempty"`
 	// replacement is present only after explicit confirmation of an occupied
 	// local id. Download and validation finish before the existing instance
-	// is exchanged atomically; its revision and removal token
-	// must still match at publication. Absent means never overwrite.
+	// moves to the trash; its revision must still match at publication. Absent
+	// means never overwrite.
 	Replacement   *ImportReplacement `protobuf:"bytes,8,opt,name=replacement,proto3" json:"replacement,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3482,12 +3482,11 @@ func (x *ImportRemoteScenarioRequest) GetReplacement() *ImportReplacement {
 
 // ImportReplacement confirms the existing local instance shown to the user.
 type ImportReplacement struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ExpectedRevision string                 `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	// removal_token is the RemovalReport's; empty for an unlinked scenario.
-	RemovalToken  string `protobuf:"bytes,2,opt,name=removal_token,json=removalToken,proto3" json:"removal_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// expected_revision is the source revision the client last saw; required.
+	ExpectedRevision string `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ImportReplacement) Reset() {
@@ -3523,13 +3522,6 @@ func (*ImportReplacement) Descriptor() ([]byte, []int) {
 func (x *ImportReplacement) GetExpectedRevision() string {
 	if x != nil {
 		return x.ExpectedRevision
-	}
-	return ""
-}
-
-func (x *ImportReplacement) GetRemovalToken() string {
-	if x != nil {
-		return x.RemovalToken
 	}
 	return ""
 }
@@ -5017,8 +5009,7 @@ func (x *RemovalBranch) GetBase() bool {
 type RemovalReport struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// linked is false for a scenario without Git storage: its removal needs
-	// no token.
+	// linked is false for a scenario without Git storage.
 	Linked      bool             `protobuf:"varint,2,opt,name=linked,proto3" json:"linked,omitempty"`
 	Uncommitted []*Change        `protobuf:"bytes,3,rep,name=uncommitted,proto3" json:"uncommitted,omitempty"`
 	Branches    []*RemovalBranch `protobuf:"bytes,4,rep,name=branches,proto3" json:"branches,omitempty"`
@@ -5029,7 +5020,7 @@ type RemovalReport struct {
 	// remote_pending: a push or a pull request being sent
 	// refuses the removal.
 	RemotePending bool `protobuf:"varint,6,opt,name=remote_pending,json=remotePending,proto3" json:"remote_pending,omitempty"`
-	// token confirms this state to the removal; empty when linked is false.
+	// token confirms this state to UnlinkScenario; empty when linked is false.
 	Token         string `protobuf:"bytes,8,opt,name=token,proto3" json:"token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5434,10 +5425,9 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"scenarioId\x12+\n" +
 	"\x11publication_owner\x18\x06 \x01(\tR\x10publicationOwner\x12)\n" +
 	"\x10publication_name\x18\a \x01(\tR\x0fpublicationName\x12@\n" +
-	"\vreplacement\x18\b \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"e\n" +
+	"\vreplacement\x18\b \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"@\n" +
 	"\x11ImportReplacement\x12+\n" +
-	"\x11expected_revision\x18\x01 \x01(\tR\x10expectedRevision\x12#\n" +
-	"\rremoval_token\x18\x02 \x01(\tR\fremovalToken\"\xd0\x01\n" +
+	"\x11expected_revision\x18\x01 \x01(\tR\x10expectedRevision\"\xd0\x01\n" +
 	"\x19LinkRemoteScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +

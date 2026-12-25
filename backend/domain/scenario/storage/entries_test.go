@@ -84,7 +84,7 @@ func TestMissingFilesAreNotFound(t *testing.T) {
 // TestImportRefusesLinksAndSpecialFiles checks an archive holding a link of
 // either kind or a FIFO is refused by the entry's name and leaves nothing.
 func TestImportRefusesLinksAndSpecialFiles(t *testing.T) {
-	descriptor := tarEntry{name: "src/scenario.yaml", body: "id: x\n", kind: tar.TypeReg}
+	descriptor := tarEntry{name: "src/scenario.yaml", body: "nodes: []\n", kind: tar.TypeReg}
 	for name, odd := range map[string]tarEntry{
 		"a link inside src/": {name: "src/files/odd", link: "../scenario.yaml", kind: tar.TypeSymlink},
 		"a link out of src/": {name: "src/files/odd", link: "/etc/passwd", kind: tar.TypeSymlink},
@@ -94,7 +94,7 @@ func TestImportRefusesLinksAndSpecialFiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-			err := r.Import(t.Context(), "x", bytes.NewReader(makeTar(t, descriptor, odd)), testMaxBytes, testMaxEntries)
+			_, err := r.Import(t.Context(), "x", bytes.NewReader(makeTar(t, descriptor, odd)), testLimits)
 			if !errors.Is(err, scenario.ErrInvalidContent) || !strings.Contains(err.Error(), `"src/files/odd"`) || !strings.Contains(err.Error(), onlyFiles) {
 				t.Fatalf("Import = %v, want ErrInvalidContent naming src/files/odd", err)
 			}

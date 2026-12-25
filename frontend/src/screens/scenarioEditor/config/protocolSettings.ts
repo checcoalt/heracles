@@ -4,7 +4,7 @@ import type { ProtocolConfig } from './configTypes';
 /*
  * A binding's settings, as the protocol's descriptor in the library declares them: which ones its
  * role has, what a new binding starts from and what a value may be. The backend checks the same
- * descriptor on a save.
+ * descriptor before a deploy.
  */
 
 /** The protocol's name for a person; an unnamed one goes by its id. */

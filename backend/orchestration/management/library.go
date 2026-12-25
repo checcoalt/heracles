@@ -27,8 +27,6 @@ var (
 	// ErrInvalidContent re-exports scenario.ErrInvalidContent: what the caller
 	// asked to store is refused.
 	ErrInvalidContent = scenario.ErrInvalidContent
-	// ErrScenarioRunning is returned when a scenario is running.
-	ErrScenarioRunning = errors.New("scenario is running")
 	// ErrNodeTypeExists re-exports storage.ErrTypeExists: the node type id is
 	// taken.
 	ErrNodeTypeExists = storage.ErrTypeExists
@@ -79,17 +77,12 @@ type FileListing struct {
 	MaxFileBytes int64
 }
 
-// RemovalGuard checks, under the scenario lock the caller holds, that a
-// scenario may be removed (orchestration/vcs.Service).
+// RemovalGuard decides whether a scenario may be removed
+// (orchestration/vcs.Service).
 type RemovalGuard interface {
-	// GuardRemoval checks, for a scenario id with Git storage, token against
-	// the inspected state.
-	GuardRemoval(ctx context.Context, id, token string) error
-}
-
-// RunningChecker reports whether a scenario is registered in the runtime.
-type RunningChecker interface {
-	IsRunning(id string) bool
+	// GuardRemoval runs remove unless scenario id is deployed or is sending
+	// something to GitHub. The caller holds the scenario lock.
+	GuardRemoval(id string, remove func() error) error
 }
 
 // OpenPLCCompiler returns the program the OpenPLC runtime runs out of an
@@ -120,20 +113,21 @@ type KVMProbe interface {
 // one it produced.
 type Management interface {
 	Export(ctx context.Context, scenarioID string, includeSecrets bool) (io.ReadCloser, error)
-	BeginUpload(ctx context.Context, kind UploadKind, target string) (string, int, error)
-	AppendUpload(ctx context.Context, uploadID string, offset int64, chunk []byte) (int64, error)
-	CommitUpload(ctx context.Context, uploadID string) error
+	BeginImport(ctx context.Context, scenarioID string, size int64) (string, int, error)
+	BeginVMImageUpload(ctx context.Context, name string, size int64) (string, int, error)
+	AppendUpload(ctx context.Context, uploadID string, offset int64, chunk []byte) error
+	CommitUpload(ctx context.Context, uploadID string) ([]string, error)
 	AbortUpload(ctx context.Context, uploadID string) error
-	CreateScenario(ctx context.Context, scenarioID, name, description, icon, template string) (string, error)
-	DuplicateScenario(ctx context.Context, sourceID, expectedRevision, scenarioID, name string) (string, error)
+	CreateScenario(ctx context.Context, scenarioID, name, description, icon, template string) error
+	DuplicateScenario(ctx context.Context, sourceID, scenarioID, name string) error
 	Template(ctx context.Context, templateID string) (*schema.Scenario, error)
 	Tutorials() []tutorial.Section
 	TutorialChapterImages(slug string) ([]tutorial.Image, error)
 	GetScenario(ctx context.Context, scenarioID string) (*schema.Scenario, string, error)
 	PutTopology(ctx context.Context, scenarioID, expectedRevision string, topology schema.Topology) (string, error)
-	Delete(ctx context.Context, scenarioID, expectedRevision, removalToken string) error
+	Delete(ctx context.Context, scenarioID, expectedRevision string) error
 	ListTrash(ctx context.Context) ([]TrashedScenario, error)
-	RestoreFromTrash(ctx context.Context, name, scenarioID string) (string, error)
+	RestoreFromTrash(ctx context.Context, name, scenarioID string) error
 	PurgeFromTrash(ctx context.Context, name string) error
 	UpdateMetadata(ctx context.Context, scenarioID, expectedRevision, description, icon string) (string, error)
 	WatchScenario(ctx context.Context, scenarioID string, emit func(revision string) error) error
@@ -158,9 +152,8 @@ type Management interface {
 
 // Library is the implementation of Management.
 type Library struct {
-	cfg     *config.AppConfig
-	logger  *slog.Logger
-	running RunningChecker
+	cfg    *config.AppConfig
+	logger *slog.Logger
 	// sources is shared with the orchestrator, so a deploy and a
 	// management write never interleave on one scenario.
 	sources  *sources.Coordinator
@@ -177,25 +170,25 @@ type Library struct {
 
 var _ Management = (*Library)(nil)
 
-// NewLibrary builds a Library over cfg, the runtime registry view, the
-// shared source coordinator, the removal guard of linked scenarios, the
-// OpenPLC project compiler, the tutorial catalog whose templates a scenario
-// can be created from, the probe of the vm library's disk and the probe of
-// the host's KVM.
-func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, running RunningChecker, coord *sources.Coordinator, guard RemovalGuard, compiler OpenPLCCompiler, tutorials *tutorial.Catalog, disk DiskProbe, kvm KVMProbe) (*Library, error) {
-	if cfg == nil || logger == nil || running == nil || coord == nil || guard == nil || compiler == nil || tutorials == nil || disk == nil || kvm == nil {
+// NewLibrary builds a Library over cfg, the shared source coordinator, the
+// guard of a scenario's removal, the OpenPLC project compiler, the tutorial
+// catalog whose templates a scenario can be created from, the probe of the
+// disks uploads are staged on and the probe of the host's KVM. It removes the
+// uploads an earlier run left, so one Library at a time serves a home.
+func NewLibrary(cfg *config.AppConfig, logger *slog.Logger, coord *sources.Coordinator, guard RemovalGuard, compiler OpenPLCCompiler, tutorials *tutorial.Catalog, disk DiskProbe, kvm KVMProbe) (*Library, error) {
+	if cfg == nil || logger == nil || coord == nil || guard == nil || compiler == nil || tutorials == nil || disk == nil || kvm == nil {
 		return nil, errors.New("management: NewLibrary needs every collaborator")
 	}
+	removeLeftoverUploads(logger, cfg.Management.UploadDir, cfg.Paths.VMDir)
 	return &Library{
 		cfg:       cfg,
 		logger:    logger,
-		running:   running,
 		sources:   coord,
 		guard:     guard,
 		compiler:  compiler,
 		disk:      disk,
 		kvm:       kvm,
-		uploads:   newUploads(cfg.Management),
+		uploads:   &uploads{sessions: map[string]*uploadSession{}, limits: cfg.Management},
 		tutorials: tutorials,
 	}, nil
 }

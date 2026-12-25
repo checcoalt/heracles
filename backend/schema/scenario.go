@@ -5,9 +5,9 @@ import (
 	"slices"
 )
 
-// Scenario is a validated scenario descriptor.
+// Scenario is a validated scenario descriptor. Its id is the name of its
+// directory, which the descriptor does not repeat.
 type Scenario struct {
-	ID          string
 	Name        string
 	Description string
 	Icon        string

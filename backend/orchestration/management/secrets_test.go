@@ -26,7 +26,7 @@ func nodeNamed(t *testing.T, sc *schema.Scenario, name string) schema.Node {
 // the descriptor.
 func TestPutTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=stored, MODE=x]}\n  - {name: b, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=old]}\n")
+	writeScenario(t, scenarios, "nodes:\n  - {name: a, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=stored, MODE=x]}\n  - {name: b, runtime: image, image: {ref: alpine:3.20}, env: [TOKEN=old]}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	next, rev, err := o.GetScenario(ctx, "demo")
@@ -67,7 +67,7 @@ func TestPutTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 // store, not to the descriptor, and reads back whole.
 func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
+	writeScenario(t, scenarios, "nodes:\n  - {name: a, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	current, rev, err := o.GetScenario(ctx, "demo")
@@ -99,8 +99,7 @@ func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 // or removes the binding before its own.
 func TestSecretsFollowTheirEntry(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, `id: demo
-nodes:
+	writeScenario(t, scenarios, `nodes:
   - id: x
     name: a
     runtime: controller

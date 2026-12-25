@@ -776,9 +776,7 @@ func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, 
 		}
 	}
 	o.releaseClaims(id)
-	if err := snap.Remove(ctx); err != nil {
-		o.logger.Warn("cannot remove deploy snapshot", "scenario_id", id, "error", err)
-	}
+	snap.Remove(ctx)
 	o.registry.Remove(id)
 	close(rs.Done)
 }

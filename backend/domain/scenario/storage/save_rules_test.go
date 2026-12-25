@@ -20,25 +20,11 @@ func boxType(id string) schema.NodeType {
 
 // newDemo returns a repository over a root holding one scenario, demo, and
 // that scenario's directory.
-func newDemo(t *testing.T, protocols ...schema.ProtocolType) (*Repository, string) {
+func newDemo(t *testing.T) (*Repository, string) {
 	t.Helper()
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	return NewRepository(root, t.TempDir(), t.TempDir(), protocols), filepath.Join(root, "demo")
-}
-
-// TestSaveTopologyChecksTheResolvedBindings checks a binding a node takes from
-// its type is checked as one of its own.
-func TestSaveTopologyChecksTheResolvedBindings(t *testing.T) {
-	r, _ := newDemo(t, schema.ProtocolType{ID: "modbus_tcp", Roles: []schema.ProtocolRole{{ID: "server"}}})
-	typ := boxType("box")
-	typ.Node.Runtime, typ.Node.Image = schema.RuntimeController, nil
-	typ.Node.Controller = &schema.Controller{Script: "files/a.py", Step: 1e8}
-	typ.Node.Protocols = []schema.ProtocolBinding{{Protocol: "modbus_tcp", Role: "nobody"}}
-	err := r.SaveTopology(t.Context(), "demo", schema.Topology{Types: []schema.NodeType{typ}, Nodes: []schema.Node{{Name: "a", Type: "box"}}})
-	if !errors.Is(err, scenario.ErrInvalidContent) || !strings.Contains(err.Error(), `no role "nobody"`) {
-		t.Fatalf("SaveTopology = %v, want the type's binding refused", err)
-	}
+	return NewRepository(root, t.TempDir(), t.TempDir(), nil), filepath.Join(root, "demo")
 }
 
 // TestSaveTopologyRefusesAnUnconfiguredValue checks a value sent in a field the

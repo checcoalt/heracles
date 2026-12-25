@@ -64,7 +64,7 @@ func sourceFixture(t *testing.T) (*Repository, string) {
 	mustMkdir(t, filepath.Join(srcDir, "files"))
 	mustMkdir(t, filepath.Join(srcDir, "models"))
 	writeFile(t, filepath.Join(srcDir, "models", "tank.txt"), "tank")
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, image: box:1}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "nodes:\n  - {name: a, image: box:1}\n")
 	writeFile(t, filepath.Join(srcDir, "files", "run.py"), "print('v1')\n")
 	return NewRepository(root, t.TempDir(), t.TempDir(), nil), srcDir
 }
@@ -281,8 +281,8 @@ func TestRecreatedScenarioGetsNewInstance(t *testing.T) {
 		t.Fatal("re-created scenario kept the old instance identity")
 	}
 
-	archive := makeArchive(t, map[string]string{descriptorRel: "id: demo\n"})
-	if err := r.Import(t.Context(), "copy", bytes.NewReader(archive), testMaxBytes, testMaxEntries); err != nil {
+	archive := makeArchive(t, map[string]string{descriptorRel: "nodes: []\n"})
+	if _, err := r.Import(t.Context(), "copy", bytes.NewReader(archive), testLimits); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 	if imported := mustObserve(t, r, "copy"); imported.Instance == "" || imported.Instance == second.Instance {
@@ -316,7 +316,7 @@ func TestRecoverLocalAndStaging(t *testing.T) {
 	r, srcDir := sourceFixture(t)
 	scenarioDir := filepath.Dir(srcDir)
 	writeNested(t, filepath.Join(scenarioDir, localTmpRel, ".tmp-x-1"), "partial")
-	writeNested(t, filepath.Join(scenarioDir, snapshotsRel, "snap-1", "src", "scenario.yaml"), "id: demo\n")
+	writeNested(t, filepath.Join(scenarioDir, snapshotsRel, "snap-1", "src", "scenario.yaml"), "nodes: []\n")
 	if _, err := r.EnsureInstance(t.Context(), "demo"); err != nil {
 		t.Fatal(err)
 	}
@@ -336,31 +336,20 @@ func TestRecoverLocalAndStaging(t *testing.T) {
 	}
 
 	root := filepath.Dir(scenarioDir)
-	// Two interrupted stagings Heracles owns: each carries its own marker.
-	for _, name := range []string{createStagingPrefix + "x-1", importStagingPrefix + "y-1"} {
-		writeNested(t, filepath.Join(root, name, "src", "scenario.yaml"), "id: x\n")
-		writeFile(t, filepath.Join(root, name, stagingMarker), name)
+	// Two interrupted stagings, neither of which is a scenario.
+	for _, name := range []string{stagingPrefix + "x-1", stagingPrefix + "y-1"} {
+		writeNested(t, filepath.Join(root, name, "src", "scenario.yaml"), "nodes: []\n")
 	}
-	// A marker naming another directory proves nothing.
-	writeNested(t, filepath.Join(root, createStagingPrefix+"copied", "src", "scenario.yaml"), "id: c\n")
-	writeFile(t, filepath.Join(root, createStagingPrefix+"copied", stagingMarker), createStagingPrefix+"x-1")
 	ids, err := r.IDs(t.Context())
-	if err != nil || strings.Join(ids, ",") != createStagingPrefix+"copied,demo" {
+	if err != nil || strings.Join(ids, ",") != "demo" {
 		t.Fatalf("IDs with staging dirs present = %v, %v", ids, err)
 	}
 	if err := r.RecoverStaging(t.Context()); err != nil {
 		t.Fatalf("RecoverStaging: %v", err)
 	}
 	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var left []string
-	for _, e := range entries {
-		left = append(left, e.Name())
-	}
-	if strings.Join(left, ",") != createStagingPrefix+"copied,demo" {
-		t.Fatalf("root after RecoverStaging = %v", left)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "demo" {
+		t.Fatalf("root after RecoverStaging = %v, %v", entries, err)
 	}
 	if err := NewRepository(filepath.Join(root, "absent"), "", "", nil).RecoverStaging(t.Context()); err != nil {
 		t.Fatalf("RecoverStaging of a missing root = %v, want nothing to recover", err)
@@ -397,7 +386,7 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
-	defer func() { _ = snap.Remove(t.Context()) }()
+	defer snap.Remove(t.Context())
 
 	if err := r.WriteFile(t.Context(), "demo", "files/run.py", []byte("print('v2')\n"), testMaxBytes); err != nil {
 		t.Fatal(err)
@@ -423,12 +412,8 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 	if sc.Description != "" || sc.Nodes[0].Image.Ref != "box:1" {
 		t.Fatalf("snapshot scenario = %+v", sc)
 	}
-	if err := snap.Remove(t.Context()); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	if err := snap.Remove(t.Context()); err != nil {
-		t.Fatalf("second Remove: %v", err)
-	}
+	snap.Remove(t.Context())
+	snap.Remove(t.Context())
 	if _, err := os.Stat(snap.SrcDir()); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("snapshot survived Remove: %v", err)
 	}
@@ -442,7 +427,7 @@ func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
-	defer func() { _ = snap.Remove(t.Context()) }()
+	defer snap.Remove(t.Context())
 	files, err := snap.WorkingFiles(context.Background())
 	if err != nil {
 		t.Fatalf("WorkingFiles: %v", err)
@@ -481,7 +466,7 @@ func TestSnapshotChangedReportsInPlaceRewrites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
-	defer func() { _ = snap.Remove(t.Context()) }()
+	defer snap.Remove(t.Context())
 	if changed, err := snap.Changed(t.Context()); err != nil || len(changed) != 0 {
 		t.Fatalf("Changed of a fresh snapshot = %v, %v", changed, err)
 	}
@@ -525,9 +510,7 @@ func TestSnapshotDoesNotChangeRevision(t *testing.T) {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
 	during := mustObserve(t, r, "demo")
-	if err := snap.Remove(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	snap.Remove(t.Context())
 	after := mustObserve(t, r, "demo")
 	if ch := before.Changes(during); len(ch) != 0 {
 		t.Fatalf("snapshot creation changed the source state: %v", ch)
@@ -717,43 +700,17 @@ func writeNested(t *testing.T, path, body string) {
 	writeFile(t, path, body)
 }
 
-// TestScenarioNamedLikeStagingIsKept checks a scenario whose id merely
-// starts with a staging prefix is created, listed, and survives the startup
-// recovery: only marked directories are staging.
-func TestScenarioNamedLikeStagingIsKept(t *testing.T) {
-	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	for _, id := range []string{".create-lab", ".import-lab"} {
-		if err := r.Create(t.Context(), id, "Lab", "", "", ""); err != nil {
-			t.Fatalf("Create(%q): %v", id, err)
-		}
-		if _, err := os.Stat(filepath.Join(root, id, stagingMarker)); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("published scenario %q kept its staging marker: %v", id, err)
-		}
-	}
-	if err := r.RecoverStaging(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	ids, err := r.IDs(t.Context())
-	if err != nil || strings.Join(ids, ",") != ".create-lab,.import-lab" {
-		t.Fatalf("IDs after recovery = %v, %v", ids, err)
-	}
-}
-
 // TestFailedPublicationLeavesNoStaging checks a Create refused at
 // publication removes its whole staging directory.
 func TestFailedPublicationLeavesNoStaging(t *testing.T) {
 	root := t.TempDir()
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	st, err := r.newStaging(createStagingPrefix, "demo")
+	st, err := r.newStaging("demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.isOwnedStaging(filepath.Base(st.path)) {
-		t.Fatal("a fresh staging directory is not recognized as owned")
-	}
-	mustMkdir(t, filepath.Join(root, "demo"))
-	if err := st.publish(t.Context(), r, "demo"); !errors.Is(err, ErrExists) {
+	writeScenarioDir(t, root, "demo")
+	if err := st.publish(r, "demo"); !errors.Is(err, ErrExists) {
 		t.Fatalf("publish over an existing id = %v, want ErrExists", err)
 	}
 	st.discard()
@@ -761,7 +718,7 @@ func TestFailedPublicationLeavesNoStaging(t *testing.T) {
 	if len(entries) != 1 || entries[0].Name() != "demo" {
 		t.Fatalf("root after a refused publication = %v", entries)
 	}
-	if _, err := NewRepository(filepath.Join(root, "absent"), "", "", nil).newStaging(createStagingPrefix, "x"); err == nil {
+	if _, err := NewRepository(filepath.Join(root, "absent"), "", "", nil).newStaging("x"); err == nil {
 		t.Fatal("expected an error staging under a missing root")
 	}
 }
@@ -835,9 +792,7 @@ func TestOperationsTraceThroughTheContextLogger(t *testing.T) {
 	if _, err := snap.Changed(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := snap.Remove(ctx); err != nil {
-		t.Fatal(err)
-	}
+	snap.Remove(ctx)
 	if _, err := r.ListTrash(ctx); err != nil {
 		t.Fatal(err)
 	}

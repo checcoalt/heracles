@@ -89,7 +89,6 @@ func TestValidateInterfacesAndGateway(t *testing.T) {
 // two nodes.
 func TestValidateLinksInterfaceRules(t *testing.T) {
 	const head = `
-id: s
 nodes:
   - {name: a, image: img, interfaces: [{name: eth1, address: 10.0.0.1/24}, {name: eth2, address: 10.0.1.1/24}]}
   - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}, {name: eth2, address: 10.0.1.2/24}]}
@@ -115,7 +114,6 @@ links:
 // survives being encoded and parsed again.
 func TestUncabledInterfaceRoundTrip(t *testing.T) {
 	const nodes = `
-id: s
 nodes:
   - {name: a, image: img, gateway: 10.0.1.254, interfaces: [{name: eth1, address: 10.0.0.1/24}, {name: eth2, address: 10.0.1.1/24, mac: "02:aa:bb:cc:dd:ee"}]}
   - {name: b, image: img, interfaces: [{name: eth1, address: 10.0.0.2/24}]}

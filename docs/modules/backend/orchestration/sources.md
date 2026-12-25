@@ -17,7 +17,7 @@ classDiagram
         +ReadAt(ctx, id, expected, fn) revision
         +Access(ctx, id, fn)
         +Mutate(ctx, id, expected, scope, fn) revision
-        +Create(ctx, id, fn) revision
+        +Create(ctx, id, fn)
         +Remove(ctx, id, expected, fn)
         +Snapshot(ctx, id, fn) revision
         +SnapshotAt(ctx, id, expected, fn) revision
@@ -47,6 +47,7 @@ classDiagram
     class SourceState {
         +Instance string
         +Entries SourceEntry[]
+        +Damage error
         +Revision(epoch) string
         +Changes(next) string[]
     }
@@ -94,7 +95,7 @@ sequenceDiagram
     C->>C: release the lock
 ```
 
-Every operation follows this shape. `Read` and `ReadAt` observe before and after `fn`, fail with `ErrSourceUnstable` on any difference, and return the revision `fn` read at; an error of `fn` is returned as it is, without the second observation. `ReadState` is `Read` whose `fn` also receives the observed `storage.SourceState`, so a caller that needs more than the revision (the scenario listing dates the sources with `SourceState.ModTime`, the file listing is their entries under `files/`) pays no second scan. `Access` only takes the lock and recovers the scenario, for a read that needs no revision and checks what it reads by itself: the download of one file, which a change to another does not refuse. `Mutate` compares the two observations through its `Scope`: its own write is expected, anything else comes from a writer outside Heracles, so the write stays applied and the caller is told to reload. It is told the same when the sources cannot be read after its write. `Create` takes the lock without a revision check, because `fn` must itself refuse an existing id. `Remove` checks the revision and drops the cached identity once `fn` has deleted the scenario. No filesystem watcher is involved: each access re-reads the tree's metadata, and no authored file is opened.
+Every operation follows this shape. `Read` and `ReadAt` observe before and after `fn`, fail with `ErrSourceUnstable` on any difference, and return the revision `fn` read at; an error of `fn` is returned as it is, without the second observation. `ReadState` is `Read` whose `fn` also receives the observed `storage.SourceState`, so a caller that needs more than the revision (the scenario listing dates the sources with `SourceState.ModTime`, the file listing is their entries under `files/`) pays no second scan. `Access` only takes the lock and recovers the scenario, for a read that needs no revision and checks what it reads by itself: the download of one file, which a change to another does not refuse. `Mutate` compares the two observations through its `Scope`: its own write is expected, anything else comes from a writer outside Heracles, so the write stays applied and the caller is told to reload. It is told the same when the sources cannot be read after its write. `Create` takes the lock without a revision check, because `fn` must itself refuse an existing id, and observes nothing: the new scenario's first revision comes with its first read. `Remove` checks the revision and drops the cached identity once `fn` has deleted the scenario. No filesystem watcher is involved: each access re-reads the tree's metadata, and no authored file is opened.
 
 ### Snapshot for a deploy or an export
 
@@ -109,14 +110,14 @@ flowchart TD
     F -- no --> R[remove the snapshot, ErrSourceUnstable]
     F -- yes --> G["fn(snapshot)"]
     G -- error --> R2[remove the snapshot, return the error]
-    G -- ok --> H[return the revision, fn owns the snapshot]
+    G -- ok --> H[return the revision, the caller owns the snapshot]
 ```
 
-The snapshot is handed to `fn` while the scenario is still locked, so the orchestrator registers its deploy before a delete can check whether the scenario runs. `Snapshot` is the same flow without the revision check (an export). When a refused snapshot cannot be removed, that error is joined to the returned one.
+The snapshot is handed to `fn` while the scenario is still locked, so the orchestrator registers its deploy before a delete can check whether the scenario runs. `Snapshot` is the same flow without the revision check (an export, a duplicate).
 
 ### Recovery
 
-`New` removes the `Create` and `Import` staging directories left in the scenarios root, once, before any operation, and warns of the directories whose name is no scenario id (storage's `RecoverStaging`). The first coordinated access of a scenario in a process runs storage's `RecoverLocal`, which removes staged writes and snapshots a previous run left behind and recovers the version-control area. When an operation's `fn` reports `storage.ErrRecoveryNeeded` (a journaled transaction left half-way), the coordinator replays the scenario's journals at once, still under the lock, and never the first-access sweep, since a snapshot may be in use. If the replay fails, its error is joined to the operation's, and every later access replays first and is refused until the replay succeeds.
+`New` removes, once, before any operation, what an earlier run left half created in the scenarios root or half purged in the trash, and warns of the directories whose name is no scenario id (storage's `RecoverStaging`). The first coordinated access of a scenario in a process runs storage's `RecoverLocal`, which removes staged writes and snapshots a previous run left behind and recovers the version-control area. When an operation's `fn` reports `storage.ErrRecoveryNeeded` (a journaled transaction left half-way), the coordinator replays the scenario's journals at once, still under the lock, and never the first-access sweep, since a snapshot may be in use. If the replay fails, its error is joined to the operation's, and every later access replays first. While a recovery fails, its error is the observed state's `Damage`: the scenario still has a revision, which `ReadState` gives and `Remove` takes, and every other operation is refused with it.
 
 ### Watching a scenario's revisions
 
@@ -148,7 +149,7 @@ Every observation of a scenario's sources, by any operation, publishes its revis
 
 - At most one lock per scenario id at any time: a record is dropped only when nothing holds or waits for it. A scenario that was observed keeps its record, and with it its first-access recovery, until it is removed. The revision check and the write it guards share one critical section, so two writers holding the same revision cannot both succeed.
 - A revision covers the epoch, the instance identity and the metadata of every `src/` entry. A removed and re-created scenario gets a new instance identity, so an old revision never becomes valid again.
-- A scenario whose descriptor does not decode still has a revision, so it can be fixed or removed. So does one whose `src/` holds a link or a special file, but `Read`, `ReadAt`, `Mutate`, `Snapshot` and `SnapshotAt` refuse it with `storage.ErrInvalidSource`, naming the entry, before `fn` runs (`storage.SourceState.Check`). `Remove` and `Access` take it, and the `fn` of `ReadState` decides.
+- A scenario whose descriptor does not decode still has a revision, so it can be fixed or removed. So does one whose recovery fails, and one whose `src/` holds a link or a special file, but `Read`, `ReadAt`, `Mutate`, `Snapshot` and `SnapshotAt` refuse them before `fn` runs (`storage.SourceState.Check`), with the recovery's error or with `storage.ErrInvalidSource`, naming the entry. `Remove` takes them, and the `fn` of `ReadState` decides. `Access` refuses the first alone.
 - `ErrRevisionRequired`: a revision-pinned call (`ReadAt`, `Mutate`, `Remove`, `SnapshotAt`) without a revision. `ErrStaleRevision`: the revision is not current, and nothing ran. `ErrSourceUnstable`: the tree changed while a read or a snapshot observed it. `ErrExternalChange`: the write was applied, but something outside its scope changed too, or the sources cannot be read after it.
 - `ErrScenarioRemoved`: the watched scenario was deleted.
 - An error from `fn` or from storage, and a cancelled context, are returned as they are. The lock is released on every path, a panic in `fn` included.

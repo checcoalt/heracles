@@ -609,7 +609,6 @@ func TestConditioningBoundMatchesTheAdapter(t *testing.T) {
 // in the adapter's tap range, so a tap never collides with an authored one.
 func TestScenarioReservesTapNames(t *testing.T) {
 	y := `
-id: s
 nodes:
   - {name: h1, image: img}
   - {name: h2, image: img}

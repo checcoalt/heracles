@@ -71,7 +71,7 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string
 	if err != nil {
 		return nil, err
 	}
-	if svc.library, err = management.NewLibrary(cfg, logger, svc.orch, coord, svc.vcs, svc.orch, tutorials, probe, diag); err != nil {
+	if svc.library, err = management.NewLibrary(cfg, logger, coord, svc.vcs, svc.orch, tutorials, probe, diag); err != nil {
 		return nil, fmt.Errorf("management library: %w", err)
 	}
 	if cfg.Observer.ModelProxy.Enabled {

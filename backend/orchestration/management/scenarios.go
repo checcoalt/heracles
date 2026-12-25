@@ -2,11 +2,10 @@ package management
 
 import (
 	"context"
-	"fmt"
 	"io"
 
 	"heracles/backend/domain/scenario/storage"
-	"heracles/backend/logging"
+	"heracles/backend/domain/vcs"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
@@ -16,33 +15,39 @@ import (
 // The archive carries no secret unless includeSecrets asks for the values
 // the scenario stores.
 func (o *Library) Export(ctx context.Context, id string, includeSecrets bool) (io.ReadCloser, error) {
-	var snap *storage.Snapshot
-	if _, err := o.sources.Snapshot(ctx, id, func(s *storage.Snapshot) error {
-		snap = s
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return o.repo().ExportSnapshot(ctx, snap, includeSecrets)
-}
-
-// importArchive unpacks src as the new scenario id: the commit step of a
-// scenario-import upload, under id's lock so a concurrent Create is caught.
-func (o *Library) importArchive(ctx context.Context, id string, src io.Reader) error {
-	_, err := o.sources.Create(ctx, id, func() error {
-		return o.repo().Import(ctx, id, src, o.cfg.Management.ImportMaxBytes, o.cfg.VCS.SubtreeMaxFiles)
+	var archive io.ReadCloser
+	_, err := o.sources.Snapshot(ctx, id, func(s *storage.Snapshot) error {
+		var err error
+		archive, err = o.repo().ExportSnapshot(ctx, s, includeSecrets)
+		return err
 	})
-	return err
+	return archive, err
 }
 
-// CreateScenario makes a new scenario, empty or, with template set, a copy
-// of that tutorial template, and returns its first revision.
-func (o *Library) CreateScenario(ctx context.Context, id, name, description, icon, template string) (string, error) {
+// importArchive unpacks src as the new scenario id, the commit step of its
+// upload, within the limits of a scenario's source ([vcs] subtree_max_*). It
+// returns the names of the archive's entries it left out.
+func (o *Library) importArchive(ctx context.Context, id string, src io.Reader) ([]string, error) {
+	v := o.cfg.VCS
+	limits := vcs.SubtreeLimits{MaxFiles: v.SubtreeMaxFiles, MaxFileBytes: v.SubtreeMaxFileBytes, MaxTotalBytes: v.SubtreeMaxBytes, MaxPathBytes: v.SubtreeMaxPathBytes}
+	var ignored []string
+	err := o.sources.Create(ctx, id, func() error {
+		var err error
+		ignored, err = o.repo().Import(ctx, id, src, limits)
+		return err
+	})
+	return ignored, err
+}
+
+// CreateScenario makes a new scenario: an empty one with the given description
+// and icon or, with template set, a copy of that tutorial template, which keeps
+// the template's.
+func (o *Library) CreateScenario(ctx context.Context, id, name, description, icon, template string) error {
 	var from string
 	if template != "" {
 		var err error
 		if from, err = o.tutorials.TemplateDir(template); err != nil {
-			return "", err
+			return err
 		}
 	}
 	return o.sources.Create(ctx, id, func() error {
@@ -50,34 +55,26 @@ func (o *Library) CreateScenario(ctx context.Context, id, name, description, ico
 	})
 }
 
-// DuplicateScenario copies scenario sourceID's sources at expectedRevision
-// as the new scenario id, named name, and returns the copy's first
-// revision. It reads a snapshot, as Export does, so the source may be
-// running; the copy is sealed (no stored secret), unlinked and has no
-// runtime state. The source's lock is released before id's is taken, so two
-// duplicates can never wait on each other.
-func (o *Library) DuplicateScenario(ctx context.Context, sourceID, expectedRevision, id, name string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
+// DuplicateScenario copies scenario sourceID, as it is now, as the new scenario
+// id, named name (storage.Repository.Duplicate). It reads a snapshot, as Export
+// does, so the source may be running. The source's lock is released before id's
+// is taken, so two duplicates can never wait on each other.
+func (o *Library) DuplicateScenario(ctx context.Context, sourceID, id, name string) error {
 	// Refuse a doomed copy before snapshotting the source.
-	if err := o.repo().CheckImportTarget(ctx, id); err != nil {
-		return "", err
+	if err := o.repo().CheckFree(ctx, id); err != nil {
+		return err
 	}
 	var snap *storage.Snapshot
-	if _, err := o.sources.SnapshotAt(ctx, sourceID, expectedRevision, func(s *storage.Snapshot) error {
+	if _, err := o.sources.Snapshot(ctx, sourceID, func(s *storage.Snapshot) error {
 		snap = s
 		return nil
 	}); err != nil {
-		return "", err
+		return err
 	}
-	rev, err := o.sources.Create(ctx, id, func() error {
+	defer snap.Remove(context.WithoutCancel(ctx))
+	return o.sources.Create(ctx, id, func() error {
 		return o.repo().Duplicate(ctx, snap, id, name)
 	})
-	if rmErr := snap.Remove(ctx); rmErr != nil {
-		logging.FromContext(ctx, o.logger).Warn("cannot remove the snapshot a duplicate read", "scenario_id", sourceID, "error", rmErr)
-	}
-	return rev, err
 }
 
 // GetScenario reads scenario id, its secrets included, with the revision it
@@ -104,19 +101,14 @@ func (o *Library) PutTopology(ctx context.Context, id, expectedRevision string, 
 	})
 }
 
-// Delete moves scenario id to the trash at expectedRevision. Under the
-// scenario's lock it refuses a registered scenario, then asks the guard.
-// Nothing on GitHub is touched.
-func (o *Library) Delete(ctx context.Context, id, expectedRevision, removalToken string) error {
+// Delete moves scenario id to the trash at expectedRevision, unless the guard
+// refuses it. Nothing on GitHub is touched.
+func (o *Library) Delete(ctx context.Context, id, expectedRevision string) error {
 	return o.sources.Remove(ctx, id, expectedRevision, func() error {
-		if o.running.IsRunning(id) {
-			return fmt.Errorf("scenario %q: %w", id, ErrScenarioRunning)
-		}
-		if err := o.guard.GuardRemoval(ctx, id, removalToken); err != nil {
+		return o.guard.GuardRemoval(id, func() error {
+			_, err := o.repo().Delete(ctx, id)
 			return err
-		}
-		_, err := o.repo().Delete(ctx, id)
-		return err
+		})
 	})
 }
 
@@ -126,8 +118,8 @@ func (o *Library) ListTrash(ctx context.Context) ([]TrashedScenario, error) {
 }
 
 // RestoreFromTrash brings deleted scenario name back as id, whole: sources,
-// secrets, history and runs. It returns the scenario's revision.
-func (o *Library) RestoreFromTrash(ctx context.Context, name, id string) (string, error) {
+// secrets, history and runs.
+func (o *Library) RestoreFromTrash(ctx context.Context, name, id string) error {
 	return o.sources.Create(ctx, id, func() error {
 		return o.repo().RestoreTrashed(ctx, name, id)
 	})

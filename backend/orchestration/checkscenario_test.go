@@ -76,7 +76,6 @@ func problemsOf(t *testing.T, o *Orchestrator) []string {
 
 // brokenYAML breaks one rule of each kind, in the order they are listed.
 const brokenYAML = `
-id: demo
 nodes:
   - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}
   - {name: guest, runtime: vm, vm: {disk: gone.qcow2, cpu: 1, memory_mib: 1024, firmware: bios}}
@@ -150,7 +149,7 @@ func TestCheckScenarioListsWhatADeployRefuses(t *testing.T) {
 // are no problem.
 func TestCheckScenarioReady(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
 	writeSource(t, root, "c.py", declaredScript)
 	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{down: errors.New("daemon unreachable")})
 	if got := problemsOf(t, o); got != nil {
@@ -165,7 +164,7 @@ func TestCheckScenarioReady(t *testing.T) {
 // problem alone: the field bus rules do not judge signals nobody could read.
 func TestCheckScenarioUnreadPlant(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: tank, runtime: plant, plant: {script: files/t.py, step: 10ms}}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - {name: tank, runtime: plant, plant: {script: files/t.py, step: 10ms}}\n")
 	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{})
 	if got, want := problemsOf(t, o), []string{"script_signals_missing tank"}; !slices.Equal(got, want) {
 		t.Fatalf("problems = %q, want %q", got, want)
@@ -176,7 +175,7 @@ func TestCheckScenarioUnreadPlant(t *testing.T) {
 // or does not compile, with an authored io map too, is a problem of its node with
 // the compiler's text, beside the scenario's other problems.
 func TestCheckScenarioOpenPLCProgram(t *testing.T) {
-	const y = "id: demo\nnodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip%s}}\nbuses:\n  - {name: can0, kind: can, members: [p]}\n"
+	const y = "nodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip%s}}\nbuses:\n  - {name: can0, kind: can, members: [p]}\n"
 	cases := []struct{ name, io, content, message string }{
 		{"missing", "", "", "files/p.zip does not exist"},
 		{"missing with an io map", `, io: {level: "%ID0"}`, "", "files/p.zip does not exist"},
@@ -206,7 +205,7 @@ func TestCheckScenarioOpenPLCProgram(t *testing.T) {
 // the check compiles a project, and that a second check compiles nothing.
 func TestCheckScenarioCompilesWithoutTheLock(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip}}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - {name: p, runtime: openplc, openplc: {program: files/p.zip}}\n")
 	writeSource(t, root, "files/p.zip", openPLCProject(t))
 	dep := &compileDeployer{recordingDeployer: &recordingDeployer{}, code: 1}
 	o, lib := newOrchAndLibrary(t, root, dep)

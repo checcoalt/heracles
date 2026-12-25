@@ -7,13 +7,11 @@ export interface Risk {
   detail: string;
 }
 
-/** What deleting a scenario would lose, and the token that confirms this very state. */
+/** What of a scenario exists nowhere else, and the revision it was read at. */
 export interface Removal {
   risks: Risk[];
   /** Why the backend would refuse the delete now; shown in place of the button. */
   refusal?: string;
-  /** Empty for a scenario without Git storage, whose removal needs none. */
-  token: string;
   revision: string;
 }
 

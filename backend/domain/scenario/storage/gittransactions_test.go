@@ -24,7 +24,7 @@ func TestImportReplacementPublishesACompleteFreshInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Discard()
-	writeNested(t, filepath.Join(st.SrcDir(), "scenario.yaml"), "id: imported\nname: replacement\nnodes: []\n")
+	writeNested(t, filepath.Join(st.SrcDir(), "scenario.yaml"), "name: replacement\nnodes: []\n")
 	if err := os.MkdirAll(st.RepositoryDir(), dirPerm); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestIgnoredFilesSurviveSourceReplacementRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nname: recovered\nnodes: []\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: recovered\nnodes: []\n")
 	include := func(e SourceEntry) bool { return e.Path != "cache" && !strings.HasPrefix(e.Path, "cache/") }
 	if err := r.PreserveIgnored(context.Background(), "demo", sr.SrcDir(), include); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 	if sr.Binding().State == "" || sr.Binding().State == b.State || sr.Binding().WorkBranch != "feature" {
 		t.Fatalf("journaled binding = %+v", sr.Binding())
 	}
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nname: switched\nnodes: []\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: switched\nnodes: []\n")
 	if err := sr.Commit(t.Context()); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 
 	// Abort leaves everything as it is.
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nname: aborted\nnodes: []\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: aborted\nnodes: []\n")
 	sr.Abort()
 	if data, _ := os.ReadFile(filepath.Join(srcDir, "scenario.yaml")); strings.Contains(string(data), "aborted") {
 		t.Fatal("aborted replacement reached src/")
@@ -152,7 +152,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 	// Recovery: interrupted before the swap -> rolled back; after the first
 	// rename -> rolled forward; after the second rename -> binding completed.
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nname: never\nnodes: []\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: never\nnodes: []\n")
 	_ = sr.tx.markPublishing()
 	if err := r.RecoverLocal(t.Context(), "demo", testStores); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 	}
 
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nname: forward\nnodes: []\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: forward\nnodes: []\n")
 	_ = sr.tx.markPublishing()
 	if err := os.Rename(srcDir, filepath.Join(sr.tx.path, txSrcOldRel)); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 	}
 
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nname: binding-only\nnodes: []\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: binding-only\nnodes: []\n")
 	_ = sr.tx.markPublishing()
 	if err := os.Rename(srcDir, filepath.Join(sr.tx.path, txSrcOldRel)); err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 
 	// Both the live and the staged sources present is unresolvable.
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "nodes: []\n")
 	_ = sr.tx.markPublishing()
 	mustMkdir(t, filepath.Join(sr.tx.path, txSrcOldRel))
 	if err := r.RecoverLocal(t.Context(), "demo", testStores); !errors.Is(err, ErrRecoveryNeeded) {
@@ -236,7 +236,7 @@ func TestSourceReplacementFailuresLeaveNoHalfState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "nodes: []\n")
 	if err := os.Rename(srcDir, srcDir+".away"); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestSourceReplacementFailuresLeaveNoHalfState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nname: blocked\nnodes: []\n")
+	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: blocked\nnodes: []\n")
 	if err := sr.Commit(t.Context()); !errors.Is(err, ErrRecoveryNeeded) {
 		t.Fatalf("Commit with an unwritable binding = %v, want ErrRecoveryNeeded", err)
 	}
@@ -299,7 +299,7 @@ func TestSourceReplacementMovesBranchesTransactionally(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "id: demo\nnodes: []\n")
+		writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "nodes: []\n")
 		writeNested(t, filepath.Join(sr.SrcDir(), "files", "new.txt"), "fast-forwarded")
 		return sr
 	}

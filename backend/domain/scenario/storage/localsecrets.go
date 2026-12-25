@@ -130,12 +130,18 @@ func seal(id string, src source, store secretStore, keys schema.SecretConfigKeys
 	return d.Marshal()
 }
 
-// reveal returns the descriptor data of scenario id with store's values in
-// place of its placeholders, or as it is when store fills none.
+// reveal returns the descriptor data of scenario id, which must be valid, with
+// store's values in place of its placeholders, or as it is when store fills none.
 func reveal(id string, src source, store secretStore) ([]byte, error) {
 	d, err := src.decode(id)
-	if err != nil || d.FillSecrets(store) == 0 {
-		return src.data, err
+	if err != nil {
+		return nil, err
+	}
+	if _, err := validate(id, d); err != nil {
+		return nil, err
+	}
+	if d.FillSecrets(store) == 0 {
+		return src.data, nil
 	}
 	return d.Marshal()
 }
@@ -186,23 +192,23 @@ func writeSealed(dir string, descriptor []byte, store secretStore) error {
 	return writeSecretStore(dir, store)
 }
 
-// publishedFiles returns the files of the source under root/src, of the
-// scenario rooted at dir, whose published bytes differ from the source's: the
-// descriptor, sealed, or with every stored value in place when includeSecrets.
-func (r *Repository) publishedFiles(root, dir, id string, includeSecrets bool) (map[string][]byte, error) {
-	src, err := readSource(root)
+// publishedFiles returns the files of the scenario rooted at dir whose published
+// bytes differ from the source's: the descriptor, sealed, so a secret written in
+// it by hand does not leave, or with every stored value in place when
+// includeSecrets.
+func (r *Repository) publishedFiles(dir, id string, includeSecrets bool) (map[string][]byte, error) {
+	src, err := readSource(dir)
 	if err != nil {
 		return nil, err
 	}
-	store, err := readSecretStore(dir)
-	if err != nil {
-		return nil, err
-	}
-	// Sealed first, so a source written before its secrets were stored never
-	// leaves in clear.
-	published, err := seal(id, src, store, schema.SecretConfigKeysOf(r.protocols))
-	if err == nil && includeSecrets {
-		published, err = reveal(id, source{data: published, types: src.types}, store)
+	var published []byte
+	if includeSecrets {
+		var store secretStore
+		if store, err = readSecretStore(dir); err == nil {
+			published, err = reveal(id, src, store)
+		}
+	} else {
+		published, err = seal(id, src, secretStore{}, schema.SecretConfigKeysOf(r.protocols))
 	}
 	if err != nil || bytes.Equal(published, src.data) {
 		return nil, err
@@ -219,5 +225,5 @@ func (r *Repository) PublishedFiles(id string, includeSecrets bool) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	return r.publishedFiles(dir, dir, id, includeSecrets)
+	return r.publishedFiles(dir, id, includeSecrets)
 }

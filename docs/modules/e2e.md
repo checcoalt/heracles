@@ -121,7 +121,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `management_e2e_test.go` | Scenario lifecycle and metadata; PutTopology round trips (empty, buses, conditioning, routing with its keys); Export and import; the node type library. |
 | `management_files_e2e_test.go` | Scenario files and directories; uploads; custom node types; protocol library; vm image library; ListNodeSignals reading a script's SENSORS and ACTUATORS, or the node's error. |
 | `sources_e2e_test.go` | The source revision contract, also under the GitHub origin policy; the watch of a scenario through a save and its deletion. |
-| `upload_e2e_test.go` | Upload sessions: offsets, multi-chunk payloads, abort. |
+| `upload_e2e_test.go` | Upload sessions: the size limit, a chunk at the wrong offset, abort, multi-chunk payloads. |
 | `vcs_e2e_test.go` | Local version control: import, branches, commits, removal, trash, restore, unlink. |
 | `github_e2e_test.go` | GitHub session cookie and CSRF; the origin policy on RPCs and WebSockets; the integration turned off. |
 | `github_remote_e2e_test.go` | Every remote RPC refused without an authorized session, or with the integration off; fast-forwards refusing a local link. |

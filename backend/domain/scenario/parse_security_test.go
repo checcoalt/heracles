@@ -14,7 +14,6 @@ import (
 // into their typed Node fields, independent of runtime.
 func TestParseHostAccess(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: plc1
     image: img
@@ -46,7 +45,6 @@ nodes:
 // block survives Parse.
 func TestParseContainerSecurityRoundTrips(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: sniffer
     image: img
@@ -80,7 +78,7 @@ nodes:
 		t.Errorf("AllowNewPrivileges = %v, want true", sec.AllowNewPrivileges)
 	}
 
-	raw := rawScenario{ID: sc.ID, Nodes: toRawNodes(sc.Nodes)}
+	raw := rawScenario{Nodes: toRawNodes(sc.Nodes)}
 	out, err := yaml.Marshal(raw)
 	if err != nil {
 		t.Fatalf("marshal exported yaml: %v", err)
@@ -101,7 +99,6 @@ nodes:
 // entry is rejected.
 func TestParseContainerSecurityRejectsEmptyCapAddEntry(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: sniffer
     image: img
@@ -117,7 +114,6 @@ nodes:
 // absolute for both absolute and scenario-relative host paths.
 func TestParseBindRelativeMountRejected(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: box
     image: {ref: "alpine:3.20"}
@@ -132,7 +128,6 @@ nodes:
 // contain a ".." traversal segment.
 func TestParseBindMountTraversalRejected(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: box
     image: {ref: "alpine:3.20"}
@@ -147,7 +142,6 @@ nodes:
 // marked ":rw" is rejected.
 func TestParseBindRelativeExplicitRWRejected(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: box
     image: {ref: "alpine:3.20"}

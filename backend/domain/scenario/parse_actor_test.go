@@ -13,7 +13,6 @@ import (
 // egress, which the deploy derives for an actor.
 func TestParseActor(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: attacker
     image: img
@@ -47,7 +46,6 @@ nodes:
 // and encode, and every rejection path of validateModelProviders.
 func TestParseModelProviders(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: attacker
     image: img
@@ -107,7 +105,6 @@ nodes:
 // TestParseSeedFiles checks a node's seed files survive parse and encode.
 func TestParseSeedFiles(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: agent
     image: img
@@ -170,7 +167,6 @@ func TestValidateSeedFiles(t *testing.T) {
 // read-only root filesystem, where the daemon could not copy them.
 func TestParseSeedFilesNeedWritableRootfs(t *testing.T) {
 	const y = `
-id: s
 nodes:
   - name: agent
     image: img

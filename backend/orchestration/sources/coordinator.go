@@ -94,8 +94,8 @@ type state struct {
 // New builds a Coordinator over repo, with stores for the branch moves a
 // recovery replays, logging on logger when ctx carries no logger, and
 // warning whenever an operation waits longer than slowWait for a lock. It
-// first removes the Create and Import staging directories a previous run
-// left behind, so it must run before any Create or Import of this process.
+// first removes what a previous run left half created or half purged, so it must
+// run before anything of this process creates or purges a scenario.
 func New(ctx context.Context, repo *storage.Repository, stores vcs.StoreOpener, logger *slog.Logger, slowWait time.Duration) (*Coordinator, error) {
 	if err := repo.RecoverStaging(ctx); err != nil {
 		return nil, err
@@ -138,8 +138,8 @@ func checked(fn func() error) func(storage.SourceState) error {
 
 // ReadState is Read for a caller that also needs the source state the
 // returned revision digests (a listing dating the sources): fn receives it,
-// so no second scan is paid for, and decides what sources that do not pass its
-// Check are to it.
+// so no second scan is paid for, and decides what a scenario that does not pass
+// its Check, a damaged one included, is to it.
 func (c *Coordinator) ReadState(ctx context.Context, id string, fn func(storage.SourceState) error) (string, error) {
 	return c.read(ctx, id, "", fn)
 }
@@ -222,8 +222,8 @@ func (c *Coordinator) Mutate(ctx context.Context, id, expected string, scope Sco
 // Remove runs fn, which deletes scenario id, only if expected is its
 // current revision, then ends the scenario's watchers. fn runs under the
 // scenario's lock, so a check there that the scenario is not running cannot
-// interleave with a deploy. Sources that do not pass their Check are removed
-// like any other.
+// interleave with a deploy. A scenario that does not pass its Check, a damaged
+// one included, is removed like any other.
 func (c *Coordinator) Remove(ctx context.Context, id, expected string, fn func() error) error {
 	if expected == "" {
 		return ErrRevisionRequired
@@ -241,32 +241,26 @@ func (c *Coordinator) Remove(ctx context.Context, id, expected string, fn func()
 	return nil
 }
 
-// Create runs fn, which brings scenario id into existence (scaffold or
-// import) and must itself refuse an id that already exists, under the
-// scenario's lock, and returns the new scenario's revision.
-func (c *Coordinator) Create(ctx context.Context, id string, fn func() error) (string, error) {
+// Create runs fn, which brings scenario id into existence and must itself refuse
+// an id that already exists, under the scenario's lock.
+func (c *Coordinator) Create(ctx context.Context, id string, fn func() error) error {
 	st, release, err := c.acquire(ctx, id, "create")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer release()
-	if err := c.run(ctx, id, st, fn); err != nil {
-		return "", err
+	if err := fn(); err != nil {
+		return err
 	}
 	st.forget()
-	after, err := c.observe(ctx, id, st)
-	if err != nil {
-		return "", err
-	}
-	st.observed = true
-	return after.Revision(c.epoch), nil
+	return nil
 }
 
 // Snapshot creates a verified snapshot of scenario id's sources and hands it
 // to fn under the scenario's lock, so fn can register its consumer before
 // any other access proceeds. A change while the snapshot is taken fails with
-// ErrSourceUnstable. If fn fails the snapshot is removed; otherwise fn owns
-// it and must Remove it. It returns the revision the snapshot was taken at.
+// ErrSourceUnstable. If fn fails the snapshot is removed; otherwise fn's caller
+// owns it and must Remove it. It returns the revision the snapshot was taken at.
 func (c *Coordinator) Snapshot(ctx context.Context, id string, fn func(*storage.Snapshot) error) (string, error) {
 	return c.snapshot(ctx, id, "", fn)
 }
@@ -283,7 +277,7 @@ func (c *Coordinator) SnapshotAt(ctx context.Context, id, expected string, fn fu
 }
 
 // snapshot implements Snapshot and SnapshotAt; an empty expected accepts any
-// revision. A failed removal of the refused snapshot is joined to the error.
+// revision.
 func (c *Coordinator) snapshot(ctx context.Context, id, expected string, fn func(*storage.Snapshot) error) (string, error) {
 	st, before, release, err := c.begin(ctx, id, "snapshot", expected)
 	if err != nil {
@@ -300,7 +294,8 @@ func (c *Coordinator) snapshot(ctx context.Context, id, expected string, fn func
 		err = fn(snap)
 	}
 	if err != nil {
-		return "", errors.Join(err, snap.Remove(ctx))
+		snap.Remove(ctx)
+		return "", err
 	}
 	return before.Revision(c.epoch), nil
 }
@@ -406,11 +401,10 @@ func (c *Coordinator) begin(ctx context.Context, id, op, expected string) (*stat
 // observe reads scenario id's current source state and publishes its revision
 // to the scenario's watchers. On the first access of this process it recovers
 // the scenario's local area; while a transaction is pending it replays it
-// first. The caller holds the scenario's lock.
+// first. A failed recovery is the state's Damage. The caller holds the
+// scenario's lock.
 func (c *Coordinator) observe(ctx context.Context, id string, st *state) (storage.SourceState, error) {
-	if err := c.recoverOnAccess(ctx, id, st); err != nil {
-		return storage.SourceState{}, err
-	}
+	damage := c.recoverOnAccess(ctx, id, st)
 	// Fingerprint src/ and the instance.
 	entries, err := c.repo.ScanSource(ctx, id)
 	if err != nil {
@@ -421,7 +415,7 @@ func (c *Coordinator) observe(ctx context.Context, id string, st *state) (storag
 			return storage.SourceState{}, err
 		}
 	}
-	observed := storage.SourceState{Instance: st.instance, Entries: entries}
+	observed := storage.SourceState{Instance: st.instance, Entries: entries, Damage: damage}
 	c.publish(id, observed)
 	return observed, nil
 }
@@ -476,8 +470,9 @@ func (c *Coordinator) unchanged(ctx context.Context, id string, st *state, befor
 	return nil
 }
 
-// forget drops what st caches about the scenario's identity, and marks it unobserved, after the scenario was removed or re-created. The
-// caller holds the lock.
+// forget drops what st caches about the scenario's identity, and marks it
+// unobserved, after the scenario was removed or re-created. The caller holds the
+// lock.
 func (st *state) forget() {
 	st.observed = false
 	st.instance = ""

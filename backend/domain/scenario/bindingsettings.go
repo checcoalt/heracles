@@ -13,24 +13,9 @@ import (
 	"heracles/backend/schema"
 )
 
-// CheckBindings refuses a node's protocol binding with a role its protocol
-// does not offer, a setting unknown to that role or a value its descriptor
-// in protocols does not allow, and joins every fault found. A missing
-// setting passes: a scenario may be saved unfinished.
-func CheckBindings(nodes []schema.Node, protocols []schema.ProtocolType) error {
-	var errs []error
-	for _, n := range nodes {
-		for i, b := range n.Protocols {
-			for _, err := range bindingFaults(b, protocols) {
-				errs = append(errs, fmt.Errorf("node %q: protocol binding %d: %w", n.Name, i, err))
-			}
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// bindingProblems reports what CheckBindings refuses, for a scenario written
-// by hand, and each setting a binding's role requires and leaves unset.
+// bindingProblems reports what a node's protocol binding holds that its
+// protocol's descriptor does not allow (bindingFaults), and each setting its role
+// requires and leaves unset. A scenario is saved and imported with either.
 func bindingProblems(nodes []schema.Node, protocols []schema.ProtocolType) []Problem {
 	var out []Problem
 	for _, n := range nodes {

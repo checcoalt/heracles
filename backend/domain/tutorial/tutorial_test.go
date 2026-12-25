@@ -57,7 +57,7 @@ func validTree() map[string]string {
 		"catalog.yaml":                     validCatalog,
 		"chapters/basics/intro.md":         "## Overview\n",
 		"chapters/basics/first-process.md": "## Steps\n\n" + scenarioBlockOf("template: tank"),
-		"scenarios/tank/src/scenario.yaml": "id: tank\n",
+		"scenarios/tank/src/scenario.yaml": "nodes: []\n",
 	}
 }
 
@@ -127,7 +127,7 @@ func TestLoadEmbeddedTemplates(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			files := withFile("chapters/basics/first-process.md", tc.md)
-			files["scenarios/pump/src/scenario.yaml"] = "id: pump\n"
+			files["scenarios/pump/src/scenario.yaml"] = "nodes: []\n"
 			if !slices.Contains(tc.want, "pump") {
 				delete(files, "scenarios/pump/src/scenario.yaml")
 			}
@@ -178,7 +178,7 @@ func TestLoadRefusals(t *testing.T) {
 		{"invalid template id", withFile("chapters/basics/first-process.md", scenarioBlockOf("template: ../tank")), `invalid template id "../tank"`},
 		{"indented block naming a missing template", withFile("chapters/basics/intro.md", "1. Try it:\n\n   ```"+scenarioBlockLang+"\n   template: pump\n   ```\n"), `chapter "intro": template "pump"`},
 		{"missing template", withFile("chapters/basics/first-process.md", scenarioBlockOf("template: tank")+scenarioBlockOf("template: pump")), `chapter "first-process": template "pump"`},
-		{"unembedded template", withFile("scenarios/pump/src/scenario.yaml", "id: pump\n"), `template "pump" is embedded by no chapter`},
+		{"unembedded template", withFile("scenarios/pump/src/scenario.yaml", "nodes: []\n"), `template "pump" is embedded by no chapter`},
 		{"unreadable templates directory", unreadableTemplates, "read templates"},
 	}
 	for _, tc := range cases {

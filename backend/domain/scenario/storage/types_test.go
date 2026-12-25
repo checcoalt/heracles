@@ -110,7 +110,7 @@ func TestATypesPasswordIsNoSecretOfItsNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(src, "nodes", "scada.yaml"), "image: scada:1\nenv: [ADMIN_PASSWORD=public]\n")
-	writeFile(t, filepath.Join(src, "scenario.yaml"), "# by hand\nid: demo\nnodes: [{name: a, type: scada}]\n")
+	writeFile(t, filepath.Join(src, "scenario.yaml"), "# by hand\nnodes: [{name: a, type: scada}]\n")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if files, err := r.PublishedFiles("demo", false); err != nil || files != nil {
 		t.Fatalf("PublishedFiles = %v, %v, want the source as it is", files, err)

@@ -9,44 +9,37 @@ import (
 	"strings"
 	"testing"
 
-	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
 
 // secretScenario is scenario demo with one node holding a secret env entry.
-const secretScenario = "id: demo\nname: Demo\ndescription: a plant\nnodes:\n  - {name: n, image: img, env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n"
+const secretScenario = "name: Demo\ndescription: a plant\nnodes:\n  - {name: n, image: img, env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n"
 
-// TestDuplicateScenario checks the copy has the new id and name, the
-// revision DuplicateScenario returned, and the source's topology with its
-// secret sealed, while the source keeps its own.
+// TestDuplicateScenario checks the copy has the new name and the source's
+// description and topology, its secret included, and leaves the source as it was.
 func TestDuplicateScenario(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, secretScenario)
-	// A running source is still duplicated: only its sources are read.
-	o := newLibrary(t, testMgmtConfig(scenarios, t.TempDir(), t.TempDir()), staticRunningChecker{running: map[string]bool{"demo": true}})
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
+	before := revisionOf(t, o)
 
-	rev, err := o.DuplicateScenario(ctx, "demo", revisionOf(t, o), "copy", "The Copy")
-	if err != nil {
+	if err := o.DuplicateScenario(ctx, "demo", "copy", "The Copy"); err != nil {
 		t.Fatalf("DuplicateScenario: %v", err)
 	}
-	topology, current, err := o.GetScenario(ctx, "copy")
+	sc, _, err := o.GetScenario(ctx, "copy")
 	if err != nil {
 		t.Fatalf("GetScenario(copy): %v", err)
 	}
-	if current != rev {
-		t.Fatalf("DuplicateScenario returned revision %q, the copy is at %q", rev, current)
+	if env := strings.Join(sc.Nodes[0].Env, " "); env != "TOKEN=t0k MODE=fast" || sc.Name != "The Copy" || sc.Description != "a plant" {
+		t.Fatalf("copy = %+v, want the new name over the source's content", sc)
 	}
-	if env := strings.Join(topology.Nodes[0].Env, " "); env != "TOKEN="+schema.RedactedSecret+" MODE=fast" {
-		t.Fatalf("copy env = %q, want the secret sealed", env)
+	data, err := os.ReadFile(filepath.Join(scenarios, "copy", "src", "scenario.yaml"))
+	if err != nil || strings.Contains(string(data), "t0k") {
+		t.Fatalf("the copy's scenario.yaml = %s, %v; want no secret in clear", data, err)
 	}
-	sc, err := o.repo().Load(ctx, "copy")
-	if err != nil || sc.ID != "copy" || sc.Name != "The Copy" || sc.Description != "a plant" {
-		t.Fatalf("copy = %+v, %v; want the new id and name over the source's description", sc, err)
-	}
-	source, _, err := o.GetScenario(ctx, "demo")
-	if err != nil || source.Nodes[0].Env[0] != "TOKEN=t0k" {
-		t.Fatalf("source = %+v, %v; want its secret kept", source, err)
+	if after := revisionOf(t, o); after != before {
+		t.Fatal("the duplicate changed its source")
 	}
 	if left, _ := os.ReadDir(filepath.Join(scenarios, "demo", ".heracles", "snapshots")); len(left) != 0 {
 		t.Fatalf("the duplicate left snapshots behind: %v", left)
@@ -60,29 +53,27 @@ func TestDuplicateScenarioRefusals(t *testing.T) {
 	writeScenario(t, scenarios, secretScenario)
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
-	rev := revisionOf(t, o)
 
-	if _, err := o.DuplicateScenario(ctx, "demo", "stale", "copy", ""); !errors.Is(err, sources.ErrStaleRevision) {
-		t.Fatalf("stale revision = %v, want ErrStaleRevision", err)
-	}
-	if _, err := o.DuplicateScenario(ctx, "demo", "", "copy", ""); !errors.Is(err, sources.ErrRevisionRequired) {
-		t.Fatalf("no revision = %v, want ErrRevisionRequired", err)
-	}
-	if _, err := o.DuplicateScenario(ctx, "absent", rev, "copy", ""); !errors.Is(err, fs.ErrNotExist) {
+	if err := o.DuplicateScenario(ctx, "absent", "copy", ""); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("unknown source = %v, want fs.ErrNotExist", err)
 	}
-	if _, err := o.DuplicateScenario(ctx, "demo", rev, "a/b", ""); err == nil || !strings.Contains(err.Error(), `invalid scenario id "a/b"`) {
-		t.Fatalf("invalid id = %v, want CreateScenario's refusal", err)
+	if err := o.DuplicateScenario(ctx, "demo", "a/b", ""); !errors.Is(err, ErrInvalidScenarioID) {
+		t.Fatalf("invalid id = %v, want ErrInvalidScenarioID", err)
 	}
-	if _, err := o.CreateScenario(ctx, "a/b", "", "", "", ""); err == nil || !strings.Contains(err.Error(), `invalid scenario id "a/b"`) {
-		t.Fatalf("CreateScenario(invalid id) = %v", err)
+	if err := o.CreateScenario(ctx, "a/b", "", "", "", ""); !errors.Is(err, ErrInvalidScenarioID) {
+		t.Fatalf("CreateScenario(invalid id) = %v, want ErrInvalidScenarioID", err)
+	}
+	if err := o.DuplicateScenario(ctx, "demo", "demo", ""); !errors.Is(err, ErrScenarioExists) {
+		t.Fatalf("taken id = %v, want ErrScenarioExists", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := o.DuplicateScenario(cancelled, "demo", "copy", ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled = %v, want the cancellation", err)
 	}
 	entries, err := os.ReadDir(scenarios)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("scenarios root = %v, %v; want only demo", entries, err)
-	}
-	if _, err := o.DuplicateScenario(ctx, "demo", rev, "demo", ""); !errors.Is(err, ErrScenarioExists) {
-		t.Fatalf("taken id = %v, want ErrScenarioExists", err)
 	}
 }
 
