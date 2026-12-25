@@ -1830,7 +1830,7 @@ func TestListCarriesPhaseAndUpdatedAt(t *testing.T) {
 }
 
 // TestListCarriesTheGitHubRemote checks a scenario linked to GitHub is listed
-// with its base repository, while an unlinked one, and one whose binding
+// with its repository, while an unlinked one, and one whose binding
 // cannot be read, are listed without one rather than failing the listing.
 func TestListCarriesTheGitHubRemote(t *testing.T) {
 	root := t.TempDir()
@@ -1838,7 +1838,7 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 		writeScenario(t, root, id, "id: "+id+"\n")
 	}
 	repo := storage.NewRepository(root, "", "", nil)
-	link := func(id string, remote storage.Remote) {
+	link := func(id string, remote storage.RemoteRepository) {
 		instance, err := repo.EnsureInstance(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
@@ -1851,8 +1851,8 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	link("linked", storage.Remote{Provider: storage.RemoteProvider, Base: storage.RemoteRepository{ID: 7, Owner: "org", Name: "plant"}})
-	link("local", storage.Remote{})
+	link("linked", storage.RemoteRepository{ID: 7, Owner: "org", Name: "plant"})
+	link("local", storage.RemoteRepository{})
 	if err := os.MkdirAll(filepath.Join(root, "broken", ".heracles", "git"), 0o755); err != nil {
 		t.Fatal(err)
 	}

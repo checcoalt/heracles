@@ -17,9 +17,8 @@
 //     heracles_session cookie names or creates one (never adopting a value
 //     the client chose), and returns the session's CSRF token.
 //   - Every other RPC needs a live session cookie (SESSION_REQUIRED).
-//   - StartAuthorization, CancelAuthorization, Logout, and VerifyAccount
-//     also need the CSRF token in the X-Heracles-CSRF header
-//     (CSRF_INVALID).
+//   - StartAuthorization, CancelAuthorization, and Logout also need the CSRF
+//     token in the X-Heracles-CSRF header (CSRF_INVALID).
 //   - StartAuthorization rotates the session: it sets a new cookie and
 //     returns a new CSRF token. A request still carrying the old cookie in
 //     the following moments is refused with SESSION_ROTATED (ABORTED)
@@ -45,27 +44,21 @@ service GitHubService {
   // session. It never contacts GitHub and is safe to poll.
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   // StartAuthorization starts a device-flow attempt, or returns the one in
-  // progress (two concurrent calls never create two attempts). It returns
-  // once GitHub issued the user code, or once the attempt ended; a failed
-  // code request is reported in the attempt's failure, not as an error.
-  // The user enters the code at the verification URI; the backend alone
-  // polls GitHub. Refused with ALREADY_AUTHORIZED when an account is
-  // connected.
+  // progress (two concurrent calls never create two attempts). It does not wait
+  // for GitHub: the attempt is REQUESTING_CODE until the user code, or the
+  // failure of the request, shows in the session. The user enters the code at
+  // the verification URI; the backend alone polls GitHub. Refused with
+  // ALREADY_AUTHORIZED when an account is connected.
   rpc StartAuthorization(StartAuthorizationRequest) returns (StartAuthorizationResponse);
-  // CancelAuthorization cancels the attempt in progress; for an attempt that
-  // already ended it succeeds and changes nothing, and for one that is not
-  // this session's it fails with ATTEMPT_NOT_FOUND. A late answer from
-  // GitHub to the cancelled attempt is discarded.
+  // CancelAuthorization cancels the attempt in progress; with none it succeeds
+  // and changes nothing. A late answer from GitHub to the cancelled attempt is
+  // discarded.
   rpc CancelAuthorization(CancelAuthorizationRequest) returns (CancelAuthorizationResponse);
   // Logout disconnects the account locally: the backend drops the
   // credentials and cancels any attempt or refresh in progress. It does not
   // revoke the authorization on GitHub, which only the user can do from
   // GitHub's settings (GitHubIntegration.authorizations_url).
   rpc Logout(LogoutRequest) returns (LogoutResponse);
-  // VerifyAccount re-reads the connected user from GitHub, refreshing the
-  // credentials first when they are about to expire. A connected account
-  // proves nothing about access to any repository.
-  rpc VerifyAccount(VerifyAccountRequest) returns (VerifyAccountResponse);
 }
 
 // GitHubIntegrationState is whether the integration can be used.
@@ -89,8 +82,8 @@ enum GitHubAuthStatus {
   GIT_HUB_AUTH_STATUS_AUTHORIZING = 2;
   // An account is connected.
   GIT_HUB_AUTH_STATUS_AUTHORIZED = 3;
-  // The credentials were lost; a new authorization is needed. account is
-  // the last connected one, reauthorization_reason why.
+  // The credentials were lost, for example revoked on GitHub; a new
+  // authorization is needed. account is the last connected one.
   GIT_HUB_AUTH_STATUS_REAUTHORIZATION_REQUIRED = 4;
 }
 
@@ -130,20 +123,12 @@ enum GitHubErrorReason {
   GIT_HUB_ERROR_REASON_CSRF_INVALID = 5;
   // Too many sessions that cannot be evicted (RESOURCE_EXHAUSTED).
   GIT_HUB_ERROR_REASON_SESSION_LIMIT = 6;
-  // No such attempt in this session (NOT_FOUND).
-  GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND = 7;
   // An account is already connected (FAILED_PRECONDITION).
   GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED = 8;
   // No account is connected (FAILED_PRECONDITION).
   GIT_HUB_ERROR_REASON_NOT_AUTHORIZED = 9;
   // The credentials were lost; authorize again (FAILED_PRECONDITION).
   GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED = 10;
-  // The attempt was cancelled (CANCELED).
-  GIT_HUB_ERROR_REASON_CANCELLED = 11;
-  // The code expired (DEADLINE_EXCEEDED).
-  GIT_HUB_ERROR_REASON_EXPIRED = 12;
-  // The user denied the authorization (PERMISSION_DENIED).
-  GIT_HUB_ERROR_REASON_DENIED = 13;
   // GitHub refused the app's configuration: device flow disabled or
   // client ID rejected (FAILED_PRECONDITION).
   GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION = 14;
@@ -151,23 +136,18 @@ enum GitHubErrorReason {
   GIT_HUB_ERROR_REASON_PROVIDER_REJECTED = 15;
   // GitHub is unreachable or failing; retry later (UNAVAILABLE).
   GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE = 16;
-  // GitHub's rate limit; retry_after_seconds says when (RESOURCE_EXHAUSTED).
+  // GitHub's rate limit; the message says how long to wait (RESOURCE_EXHAUSTED).
   GIT_HUB_ERROR_REASON_RATE_LIMITED = 17;
   // GitHub answered outside the protocol (UNAVAILABLE).
   GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE = 18;
   // GitHub refused the request without it being a rate limit
   // (PERMISSION_DENIED); the credentials are not considered expired.
   GIT_HUB_ERROR_REASON_FORBIDDEN = 19;
-  // GitHub reports another user than the connected one; the credentials
-  // were dropped (FAILED_PRECONDITION).
-  GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH = 20;
 }
 
 // GitHubError is the error detail every refused GitHubService call carries.
 message GitHubError {
   GitHubErrorReason reason = 1;
-  // For RATE_LIMITED: seconds to wait before retrying.
-  int64 retry_after_seconds = 2;
 }
 
 // GitHubIntegration is the integration's state.
@@ -185,17 +165,14 @@ message GitHubIntegration {
   string installation_url = 4;
 }
 
-// GitHubAccount is the public identity of the connected user: its stable
-// id and what a UI shows. It says nothing about repository access, which
-// depends on the app's installation and the user's permissions.
+// GitHubAccount is the public identity of the connected user. It says nothing
+// about repository access, which depends on the app's installation and the
+// user's permissions.
 message GitHubAccount {
-  int64 id = 1;
-  string login = 2;
-  string name = 3;
+  string login = 1;
+  string name = 2;
   // https://github.com/<login>.
-  string profile_url = 4;
-  // When GitHub last confirmed the identity.
-  google.protobuf.Timestamp verified_at = 5;
+  string profile_url = 3;
 }
 
 // GitHubAuthorizationAttempt is a device-flow attempt. It never carries the
@@ -210,7 +187,7 @@ message GitHubAuthorizationAttempt {
   string verification_uri = 4;
   // When the code expires.
   google.protobuf.Timestamp expires_at = 5;
-  // Why a FAILED (or DENIED, EXPIRED, CANCELLED) attempt ended.
+  // Why a FAILED attempt ended.
   GitHubErrorReason failure = 6;
   // A transient failure (network, GitHub error, rate limit) is being
   // retried while the attempt stays active.
@@ -228,21 +205,20 @@ message GitHubSession {
   GitHubIntegration integration = 3;
   // The fields below are set only when the integration is READY.
   GitHubAuthStatus status = 4;
-  // The connected account, or the last one when REAUTHORIZATION_REQUIRED.
+  // The connected account, or the last one when REAUTHORIZATION_REQUIRED or
+  // while it is being authorized again.
   GitHubAccount account = 5;
-  // The attempt in progress, or the last that ended.
+  // The attempt in progress, or the last that ended; none after a logout.
   GitHubAuthorizationAttempt attempt = 6;
   google.protobuf.Timestamp authorized_at = 7;
-  // Why a new authorization is required.
-  GitHubErrorReason reauthorization_reason = 8;
   // When the session ends at the latest; inactivity may end it earlier.
   // The connection lasts only as long as the session.
-  google.protobuf.Timestamp session_expires_at = 9;
+  google.protobuf.Timestamp session_expires_at = 8;
   // How often the client should re-read the session while an account is
   // connected (github session_poll_interval), and while an attempt is in
   // progress (attempt_poll_interval).
-  int64 session_poll_interval_ms = 10;
-  int64 attempt_poll_interval_ms = 11;
+  int64 session_poll_interval_ms = 9;
+  int64 attempt_poll_interval_ms = 10;
 }
 
 // GetSessionRequest takes no fields: the session comes from the cookie.
@@ -266,10 +242,8 @@ message StartAuthorizationResponse {
   string csrf_token = 2;
 }
 
-// CancelAuthorizationRequest names the attempt to cancel.
-message CancelAuthorizationRequest {
-  string attempt_id = 1;
-}
+// CancelAuthorizationRequest takes no fields.
+message CancelAuthorizationRequest {}
 
 // CancelAuthorizationResponse is the session after the cancellation.
 message CancelAuthorizationResponse {
@@ -281,13 +255,5 @@ message LogoutRequest {}
 
 // LogoutResponse is the session after the local logout.
 message LogoutResponse {
-  GitHubSession session = 1;
-}
-
-// VerifyAccountRequest takes no fields.
-message VerifyAccountRequest {}
-
-// VerifyAccountResponse is the session with the re-verified account.
-message VerifyAccountResponse {
   GitHubSession session = 1;
 }

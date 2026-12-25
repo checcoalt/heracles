@@ -27,11 +27,9 @@ describe('sessionFromWire', () => {
         },
         status: GitHubAuthStatus.AUTHORIZED,
         account: {
-          id: 1n,
           login: 'octo',
           name: '',
           profileUrl: 'https://github.com/octo',
-          verifiedAt: timestampFromDate(AT),
         },
         authorizedAt: timestampFromDate(AT),
         sessionExpiresAt: timestampFromDate(AT),
@@ -49,7 +47,7 @@ describe('sessionFromWire', () => {
         status: 'authorized',
         authorizationsUrl: 'https://github.com/settings/apps/authorizations',
         installationUrl: 'https://github.com/apps/x/installations/new',
-        account: { login: 'octo', name: 'octo', profileUrl: 'https://github.com/octo', verifiedAt: AT },
+        account: { login: 'octo', name: 'octo', profileUrl: 'https://github.com/octo' },
         authorizedAt: AT,
         sessionExpiresAt: AT,
       },
@@ -68,16 +66,16 @@ describe('sessionFromWire', () => {
     expect(s.pollMs).toBeGreaterThan(0);
   });
 
-  it('says why a new authorization is needed', () => {
+  it('keeps the account to connect again', () => {
     const s = sessionFromWire(
       create(GitHubSessionSchema, {
         integration: { state: GitHubIntegrationState.DISABLED },
         status: GitHubAuthStatus.REAUTHORIZATION_REQUIRED,
-        reauthorizationReason: GitHubErrorReason.IDENTITY_MISMATCH,
+        account: { login: 'octo' },
       }),
     );
     expect(s.session.integration).toEqual({ state: 'disabled' });
-    expect(s.session.reauthorizeReason).toBe('identity-mismatch');
+    expect(s.session).toMatchObject({ status: 'reauthorize', account: { login: 'octo' } });
   });
 });
 

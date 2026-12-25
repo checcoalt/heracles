@@ -29,9 +29,8 @@ export interface GitHubRepository {
   owner: string;
   name: string;
   defaultBranch: string;
+  /** None for an empty repository. */
   branches: readonly string[];
-  /** The account may push to it; the GitHub App may still grant less. */
-  canPush: boolean;
 }
 
 /** The scenarios one branch of a repository holds. */

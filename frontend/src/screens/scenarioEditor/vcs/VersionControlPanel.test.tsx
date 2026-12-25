@@ -6,8 +6,9 @@ import { ToastProvider } from '../../../components';
 import { SampleGitHubProvider, mockSession } from '../../../features/github';
 import {
   AHEAD_WITH_CHANGES,
+  BASE_MOVED,
   BEHIND,
-  DIVERGED_UNREACHABLE,
+  DIVERGED_CHECK_FAILED,
   LOCAL_ONLY,
   NOT_LINKED,
   ON_BASE,
@@ -31,6 +32,12 @@ const prepared = (changes = AHEAD_WITH_CHANGES.changes): Preparation => ({
   author: { name: 'Octo Lab', email: 'octo@example.org' },
 });
 
+/** `status` once a check of GitHub failed. */
+const checkFailed = (status: VcsStatus): VcsStatus => ({
+  ...status,
+  ...(status.remote && { remote: { ...status.remote, freshness: 'failed' } }),
+});
+
 function renderPanel(
   status: VcsStatus,
   props: Partial<VersionControlPanelProps> = {},
@@ -50,7 +57,7 @@ function renderPanel(
         onSwitchBranch={noop}
         onCreateBranch={noop}
         onFetch={noop}
-        onPull={noop}
+        onUpdate={noop}
         onPush={noop}
         pullRequests={SAMPLE_PULL_REQUESTS}
         browse={sampleRepositoryBrowse()}
@@ -123,18 +130,69 @@ describe('VersionControlPanel steps', () => {
   });
 
   it('asks to pull first when GitHub is ahead', async () => {
-    const onPull = vi.fn();
-    renderPanel(BEHIND, { onPull });
+    const onUpdate = vi.fn();
+    renderPanel(BEHIND, { onUpdate });
     expect(screen.getByText('GitHub has 2 newer commits')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Pull 2 commits' }));
-    expect(onPull).toHaveBeenCalledOnce();
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith('tune-valve');
+  });
+
+  it('brings in the commits of the base branch, before anything is proposed to it', async () => {
+    const onUpdate = vi.fn();
+    renderPanel(BASE_MOVED, { onUpdate });
+    await userEvent.click(screen.getByRole('button', { name: 'Update from main' }));
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith('main');
+  });
+
+  it('proposes commits also when the base branch moved', () => {
+    renderPanel({ ...UP_TO_DATE, behindBase: 2 });
+    expect(screen.queryByRole('button', { name: 'Update from main' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open a pull request' })).toBeTruthy();
   });
 
   it('puts a problem with GitHub first in the sync line', () => {
-    renderPanel(DIVERGED_UNREACHABLE);
-    expect(screen.getByText('GitHub not reachable, as of 14:02')).toBeTruthy();
+    renderPanel(DIVERGED_CHECK_FAILED);
+    expect(screen.getByText('The last check of GitHub failed, 14:02')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Pull/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /push/i })).toBeNull();
+  });
+
+  it('sends commits though the last check failed, and says why it did', async () => {
+    const onFetch = vi.fn(() => Promise.reject(new Error("The branch's history is incomplete.")));
+    renderPanel(checkFailed(READY_TO_PUSH), { onFetch });
+    expect(screen.getByRole('button', { name: 'Review and push' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Check GitHub' }));
+    // In the toast, and in the panel, where it stays.
+    expect(await screen.findAllByText("The branch's history is incomplete.")).toHaveLength(2);
+  });
+
+  it('offers a pull request though the last check failed', () => {
+    renderPanel(checkFailed(UP_TO_DATE));
+    expect(screen.getByRole('button', { name: 'Open a pull request' })).toBeTruthy();
+    expect(screen.queryByText('up to date')).toBeNull();
+  });
+
+  it('counts the commits older than the history shown', async () => {
+    const remote = READY_TO_PUSH.remote;
+    renderPanel({ ...READY_TO_PUSH, historyMore: true, ...(remote && { remote: { ...remote, ahead: 60 } }) });
+    expect(screen.getByText('and 59 older')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Review and push' }));
+    const dialog = screen.getByRole('dialog', { name: 'Push 60 commits to GitHub' });
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(dialog).getByText('and 59 older')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Push 60 commits' }));
+    expect(await screen.findByText('Pushed 60 commits to octo-lab/swat-s1')).toBeTruthy();
+  });
+
+  it('says that a pull request did not complete, with the reason', async () => {
+    const create = () => Promise.reject(new Error('The pull request may have reached GitHub.'));
+    renderPanel(UP_TO_DATE, { pullRequests: { preview: SAMPLE_PULL_REQUESTS.preview, create } });
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    const dialog = screen.getByRole('dialog', { name: 'Open a pull request' });
+    await within(dialog).findByRole('textbox', { name: 'Title' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open pull request' }));
+    expect(await within(dialog).findByText('The pull request did not complete.')).toBeTruthy();
+    expect(within(dialog).getByText('The pull request may have reached GitHub.')).toBeTruthy();
   });
 
   it('offers a pull request once the work branch is published, and opens it as previewed', async () => {
@@ -150,7 +208,7 @@ describe('VersionControlPanel steps', () => {
     expect((title as HTMLInputElement).value).toBe('Tune the inlet valve model');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Open pull request' }));
     expect(create).toHaveBeenCalledWith(
-      { binding: 'b1', headSha: 'aaaa', baseSha: 'bbbb' },
+      { binding: 'b1', headSha: 'aaaa' },
       { title: 'Tune the inlet valve model', body: 'Two commits from Heracles.' },
     );
     expect(await screen.findByText('Opened pull request #7')).toBeTruthy();

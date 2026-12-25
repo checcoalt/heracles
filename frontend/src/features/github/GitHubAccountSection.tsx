@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Banner, Button, Dialog, Facts, InlineCode, RelativeTime, useToast } from '../../components';
 import { ExternalIcon, GitHubLogo } from '../../icons';
 import { useGitHub } from './GitHubProvider';
-import { failureText } from './session';
 import './github.css';
 import { GitHubUnavailable } from './GitHubUnavailable';
 
@@ -16,14 +15,14 @@ function initials(name: string, login: string): string {
 }
 
 /**
- * The GitHub account in Settings: connect, see who is connected, verify, disconnect. Every other
+ * The GitHub account in Settings: connect, see who is connected, disconnect. Every other
  * screen asks for the account on demand through `useGitHub().signIn`, with the same dialog.
  */
 export function GitHubAccountSection() {
-  const { session, signIn, cancel, disconnect, verify } = useGitHub();
+  const { session, signIn, cancel, disconnect } = useGitHub();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState<'verify' | 'disconnect' | null>(null);
+  const [busy, setBusy] = useState(false);
   const { integration, status, account } = session;
 
   if (integration.state === 'disabled') {
@@ -114,7 +113,8 @@ export function GitHubAccountSection() {
             />
           }
         >
-          {failureText(session.reauthorizeReason)}
+          Heracles no longer has valid credentials for this account, for example after they were revoked on
+          GitHub.
         </Banner>
         {who}
       </div>
@@ -127,25 +127,12 @@ export function GitHubAccountSection() {
       <Facts
         rows={[
           ['Connected', session.authorizedAt ? <RelativeTime value={session.authorizedAt} /> : 'Unknown'],
-          ['Verified by GitHub', <RelativeTime key="v" value={account.verifiedAt} />],
           ...(session.sessionExpiresAt
             ? ([['Session ends', <RelativeTime key="e" value={session.sessionExpiresAt} ahead />]] as const)
             : []),
         ]}
       />
       <div className="sc-gh-account__actions">
-        <Button
-          label="Verify now"
-          variant="secondary"
-          busy={busy === 'verify'}
-          onClick={() => {
-            setBusy('verify');
-            void verify().then((ok) => {
-              setBusy(null);
-              if (ok) toast({ tone: 'success', text: `GitHub confirmed ${account.login}.` });
-            });
-          }}
-        />
         <Button
           label="Disconnect"
           variant="danger"
@@ -160,7 +147,7 @@ export function GitHubAccountSection() {
           open
           size="sm"
           title={`Disconnect ${account.login}?`}
-          busy={busy === 'disconnect'}
+          busy={busy}
           busyNote="Forgetting the credentials."
           onClose={() => {
             setConfirming(false);
@@ -171,11 +158,11 @@ export function GitHubAccountSection() {
               <Button
                 label="Disconnect"
                 variant="danger"
-                busy={busy === 'disconnect'}
+                busy={busy}
                 onClick={() => {
-                  setBusy('disconnect');
+                  setBusy(true);
                   void disconnect().then((ok) => {
-                    setBusy(null);
+                    setBusy(false);
                     if (!ok) return;
                     setConfirming(false);
                     toast({ tone: 'info', text: `Disconnected ${account.login}.` });

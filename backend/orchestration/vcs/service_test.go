@@ -29,8 +29,9 @@ import (
 // remote URLs on https://github.com are sent to it instead.
 type gitOpener struct {
 	srv *gitstoretest.Server
-	// onFetch, when set, runs as a fetch starts.
-	onFetch func()
+	// onFetch, when set, runs as a fetch starts; onFetched and onPushed run once
+	// GitHub answered.
+	onFetch, onFetched, onPushed func()
 }
 
 func (gitOpener) Init(ctx context.Context, path string) (domainvcs.Store, error) {
@@ -47,35 +48,39 @@ func (o gitOpener) Remote(url, token string) domainvcs.Remote {
 		url = strings.Replace(url, "https://github.com", o.srv.BaseURL(), 1)
 		client = o.srv.Client()
 	}
-	return testRemote{r: gitstore.NewRemote(client, url, token), onFetch: o.onFetch}
+	return testRemote{r: gitstore.NewRemote(client, url, token), hooks: o}
 }
 
 // testRemote is the composition root's gitRemote, unwrapping a hooked store.
 type testRemote struct {
-	r       *gitstore.Remote
-	onFetch func()
+	r     *gitstore.Remote
+	hooks gitOpener
 }
 
 func (t testRemote) Branches(ctx context.Context, l domainvcs.TransferLimits) ([]domainvcs.Ref, error) {
 	return t.r.Branches(ctx, l)
 }
 
-func (t testRemote) PushBranches(ctx context.Context, l domainvcs.TransferLimits) ([]domainvcs.Ref, error) {
-	return t.r.PushBranches(ctx, l)
-}
-
 func (t testRemote) Fetch(ctx context.Context, branches, haves []string, dest string, l domainvcs.TransferLimits) (domainvcs.FetchReport, error) {
-	if t.onFetch != nil {
-		t.onFetch()
+	if t.hooks.onFetch != nil {
+		t.hooks.onFetch()
 	}
-	return t.r.Fetch(ctx, branches, haves, dest, l)
+	report, err := t.r.Fetch(ctx, branches, haves, dest, l)
+	if t.hooks.onFetched != nil {
+		t.hooks.onFetched()
+	}
+	return report, err
 }
 
-func (t testRemote) Push(ctx context.Context, store domainvcs.Store, u domainvcs.RefUpdate, l domainvcs.TransferLimits) error {
+func (t testRemote) Push(ctx context.Context, store domainvcs.Store, branch, commit string, l domainvcs.TransferLimits) error {
 	if h, ok := store.(*hookedStore); ok {
 		store = h.Store
 	}
-	return t.r.Push(ctx, store.(*gitstore.Store), u, l)
+	err := t.r.Push(ctx, store.(*gitstore.Store), branch, commit, l)
+	if t.hooks.onPushed != nil {
+		t.hooks.onPushed()
+	}
+	return err
 }
 
 func (gitOpener) Open(ctx context.Context, path string) (domainvcs.Store, error) {
@@ -668,16 +673,12 @@ func TestWarningsGoToTheContextLoggerElseTheServiceOne(t *testing.T) {
 	svc := New(f.cfg, slog.New(slog.NewJSONHandler(&own, nil)), f.running, f.coord, gitOpener{}, nil)
 	cause := errors.New("network down")
 	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewJSONHandler(&carried, nil)))
-	if err := svc.recordFetchFailure(ctx, "missing", Binding{}, cause); !errors.Is(err, cause) {
-		t.Fatalf("recordFetchFailure = %v, want the fetch's own error", err)
-	}
+	svc.noteFailedFetch(ctx, newAuth(), "missing", Binding{}, cause)
 	if !strings.Contains(carried.String(), `"msg":"could not record a failed fetch"`) || own.Len() != 0 {
 		t.Fatalf("with a context logger: carried %q, own %q", carried.String(), own.String())
 	}
-	if err := svc.recordFetchFailure(t.Context(), "missing", Binding{}, cause); !errors.Is(err, cause) {
-		t.Fatalf("recordFetchFailure = %v, want the fetch's own error", err)
-	}
-	if out := own.String(); !strings.Contains(out, `"component":"orchestration/vcs"`) || !strings.Contains(out, `"failure":"failed"`) {
+	svc.noteFailedFetch(t.Context(), newAuth(), "missing", Binding{}, cause)
+	if out := own.String(); !strings.Contains(out, `"component":"orchestration/vcs"`) || !strings.Contains(out, `"failure":"network down"`) {
 		t.Fatalf("service logger output = %q", out)
 	}
 }

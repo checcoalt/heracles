@@ -49,7 +49,7 @@ func (s *Service) Status(ctx context.Context, id string) (Status, error) {
 			return err
 		}
 		if binding.Remote.IsSet() {
-			if st.Remote, err = s.remoteStatus(ctx, id, binding, store, st.Current); err != nil {
+			if st.Remote, err = s.remoteStatus(ctx, id, binding, store, st.Current.Hash); err != nil {
 				return err
 			}
 		}
@@ -83,10 +83,9 @@ func (s *Service) readHistory(id string, store domainvcs.Store, st *Status) erro
 	if err != nil {
 		return err
 	}
-	b := st.Binding
 	for _, ref := range branches {
-		_, published := refs[domainvcs.RemoteRefName(domainvcs.PublicationRemote, ref.Name)]
-		st.Branches = append(st.Branches, Branch{Name: ref.Name, OnGitHub: published || b.Remote.IsSet() && ref.Name == b.BaseBranch})
+		_, seen := refs[domainvcs.RemoteRefName(ref.Name)]
+		st.Branches = append(st.Branches, Branch{Name: ref.Name, OnGitHub: seen && st.Binding.Remote.IsSet()})
 	}
 	s.mu.Lock()
 	h, ok := s.histories[id]
@@ -152,8 +151,26 @@ func (s *Service) withStore(ctx context.Context, id string, fn func(Binding, dom
 	})
 }
 
+// withRemote is withStore for a scenario linked to GitHub (ErrNotRemote).
+func (s *Service) withRemote(ctx context.Context, id string, fn func(Binding, domainvcs.Store) error) error {
+	return s.withStore(ctx, id, func(b Binding, store domainvcs.Store) error {
+		if err := requireRemote(id, b); err != nil {
+			return err
+		}
+		return fn(b, store)
+	})
+}
+
+// requireRemote refuses scenario id when b links it to no GitHub repository.
+func requireRemote(id string, b Binding) error {
+	if !b.Remote.IsSet() {
+		return fmt.Errorf("scenario %q: %w", id, ErrNotRemote)
+	}
+	return nil
+}
+
 // sameRemote reports whether two reads of a binding name the same scenario
-// instance and the same repositories.
+// instance and the same repository.
 func sameRemote(a, b Binding) bool {
 	return a.Instance == b.Instance && a.Remote == b.Remote
 }

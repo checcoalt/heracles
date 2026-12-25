@@ -9,9 +9,8 @@ import (
 	domainvcs "heracles/backend/domain/vcs"
 )
 
-// gitOpener adapts the gitstore adapter to the domain's vcs.Opener: the
-// one place the adapter's *Store becomes the domain's Store, so
-// neither layer names the other. A store logs on the logger its opening
+// gitOpener adapts the gitstore adapter to the domain's vcs.Opener: the one
+// place the adapter's *Store becomes the domain's Store. A store logs on the logger its opening
 // ctx carries. http is the client of Git requests to GitHub
 // (github.NewGitHTTPClient); nil while the integration is not ready, when
 // no remote is ever opened.
@@ -66,11 +65,11 @@ type gitRemote struct {
 // errForeignStore is a push from a store this opener did not open.
 var errForeignStore = errors.New("push from a store the Git adapter did not open")
 
-// Push publishes update from store.
-func (g gitRemote) Push(ctx context.Context, store domainvcs.Store, update domainvcs.RefUpdate, limits domainvcs.TransferLimits) error {
+// Push moves branch to commit, from store.
+func (g gitRemote) Push(ctx context.Context, store domainvcs.Store, branch, commit string, limits domainvcs.TransferLimits) error {
 	s, ok := store.(*gitstore.Store)
 	if !ok {
 		return errForeignStore
 	}
-	return g.Remote.Push(ctx, s, update, limits)
+	return g.Remote.Push(ctx, s, branch, commit, limits)
 }

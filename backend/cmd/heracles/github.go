@@ -37,6 +37,9 @@ func newGitHubIntegration(cfg *config.AppConfig, logger *slog.Logger) (gitHubInt
 		ClientID:            cfg.GitHub.ClientID,
 		RequestTimeout:      cfg.GitHub.RequestTimeout,
 		MaxResponseBytes:    cfg.GitHub.MaxResponseBytes,
+		ListingMaxBytes:     cfg.GitHub.ListingMaxBytes,
+		PullRequestMaxBytes: cfg.GitHub.PullRequestResponseMaxBytes,
+		MessageMaxBytes:     cfg.GitHub.RemoteMessageMaxBytes,
 		UseEnvironmentProxy: cfg.GitHub.UseEnvironmentProxy,
 	})
 	if err != nil {

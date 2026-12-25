@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 )
 
@@ -14,136 +13,86 @@ import (
 // read never reaches the network, so it is offline-safe and says how old
 // its knowledge is instead.
 type RemoteStatus struct {
-	// BaseHead is the base repository's base branch as last fetched; "" when
-	// never fetched.
-	BaseHead string
-	// PublicationHead is the publication repository's copy of the selected
-	// branch as last fetched or pushed; "" when that branch is absent there
-	// or was never observed.
-	PublicationHead string
-	// VerifiedAt is when the last fetch succeeded; AttemptedAt when the last
-	// one was attempted, and Failure why it failed ("" when it succeeded).
-	VerifiedAt  time.Time
-	AttemptedAt time.Time
-	Failure     string
-	Freshness   Freshness
-	// Base compares the selected branch with BaseHead: base updates
-	// available (RemoteOnly) or local commits beyond the base (LocalOnly).
-	Base Comparison
-	// Publication compares the selected branch with PublicationHead -- or,
-	// when that branch does not exist on the publication repository yet,
-	// with BaseHead -- so LocalOnly counts the commits not yet published.
-	Publication Comparison
+	// VerifiedAt is when the last fetch succeeded, FailedAt when a later one
+	// failed (zero when none did).
+	VerifiedAt time.Time
+	FailedAt   time.Time
+	Freshness  Freshness
+	// Base compares the selected branch with the base branch of GitHub, Branch
+	// with its own copy there, both as last seen; nil when GitHub has none.
+	Base   *Comparison
+	Branch *Comparison
 }
 
-// Comparison is how a local branch's history relates to a remote one's.
-// Known is false when there is nothing to compare with.
+// Comparison counts the commits only the selected branch has, and those only a
+// branch of GitHub has.
 type Comparison struct {
-	Known      bool
-	Kind       RelationKind
 	LocalOnly  int
 	RemoteOnly int
-	MergeBase  string
 }
 
-// relationKey names one of a scenario's two comparisons: the selected
-// branch against the base, or against its publication.
+// relationKey names a comparison of a scenario's selected branch with a branch
+// of GitHub.
 type relationKey struct {
-	id   string
-	kind string
+	id     string
+	branch string
 }
 
-// cachedRelation is the latest comparison of one kind and the commits it
-// relates; a comparison of other commits replaces it.
+// cachedRelation is the latest comparison with a branch, and the commits it
+// relates.
 type cachedRelation struct {
 	local, remote string
 	rel           domainvcs.Relation
 }
 
-// remoteStatus reads scenario id's remote state. The caller holds the
-// scenario lock and passes the binding, the open store, and the heads of
-// the base and selected branches.
-func (s *Service) remoteStatus(ctx context.Context, id string, binding Binding, store domainvcs.Store, current CommitInfo) (*RemoteStatus, error) {
-	state, err := s.repo().ReadRemoteState(ctx, id, binding.Instance, binding.Remote)
+// remoteStatus reads scenario id's remote state, with the selected branch of
+// binding at commit head. The caller holds the scenario lock.
+func (s *Service) remoteStatus(ctx context.Context, id string, binding Binding, store domainvcs.Store, head string) (*RemoteStatus, error) {
+	state, err := s.repo().ReadRemoteState(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	rs := &RemoteStatus{
-		VerifiedAt:  state.VerifiedAt,
-		AttemptedAt: state.AttemptedAt,
-		Failure:     state.Failure,
-		Freshness:   domainvcs.RemoteFreshness(state.VerifiedAt, state.Failure != "", s.now(), s.cfg.GitHub.RemoteStaleAfter),
+		VerifiedAt: state.VerifiedAt,
+		FailedAt:   state.FailedAt,
+		Freshness:  domainvcs.RemoteFreshness(state.VerifiedAt, state.FailedAt, s.now(), s.cfg.GitHub.RemoteStaleAfter),
 	}
-	if rs.BaseHead, err = trackingHead(store, domainvcs.BaseRemote, binding.BaseBranch); err != nil {
+	compare := func(branch string) (*Comparison, error) {
+		c, err := s.compare(id, store, head, branch)
+		if errors.Is(err, domainvcs.ErrRefNotFound) {
+			return nil, nil
+		}
+		return &Comparison{LocalOnly: c.rel.AOnly, RemoteOnly: c.rel.BOnly}, err
+	}
+	if rs.Base, err = compare(binding.BaseBranch); err != nil {
 		return nil, err
 	}
-	if binding.Remote.HasPublication() {
-		if rs.PublicationHead, err = trackingHead(store, domainvcs.PublicationRemote, binding.SelectedBranch()); err != nil {
-			return nil, err
-		}
-	}
-	if rs.BaseHead != "" {
-		if rs.Base, err = s.compare(relationKey{id, domainvcs.BaseRemote}, store, current.Hash, rs.BaseHead); err != nil {
-			return nil, err
-		}
-	}
-	if binding.Remote.HasPublication() {
-		reference := rs.PublicationHead
-		if reference == "" {
-			reference = rs.BaseHead
-		}
-		if reference != "" {
-			if rs.Publication, err = s.compare(relationKey{id, domainvcs.PublicationRemote}, store, current.Hash, reference); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return rs, nil
+	rs.Branch, err = compare(binding.SelectedBranch())
+	return rs, err
 }
 
-// trackingHead reads a remote-tracking reference, "" when absent.
-func trackingHead(store domainvcs.Store, remote, branch string) (string, error) {
-	h, err := store.RemoteRef(domainvcs.RemoteRefName(remote, branch))
-	if errors.Is(err, domainvcs.ErrRefNotFound) {
-		return "", nil
-	}
-	return h, err
-}
-
-// compare relates local to remote, reusing the latest comparison of the
-// same kind when it related the same commits: the cache holds at most two
-// entries per scenario. The caller holds the scenario lock.
-func (s *Service) compare(key relationKey, store domainvcs.Store, local, remote string) (Comparison, error) {
-	s.mu.Lock()
-	cached, ok := s.relations[key]
-	s.mu.Unlock()
-	rel := cached.rel
-	if !ok || cached.local != local || cached.remote != remote {
-		var err error
-		if rel, err = store.Relation(local, remote); err != nil {
-			return Comparison{}, err
-		}
-		s.mu.Lock()
-		s.relations[key] = cachedRelation{local: local, remote: remote, rel: rel}
-		s.mu.Unlock()
-	}
-	return Comparison{
-		Known:      true,
-		Kind:       domainvcs.Classify(rel),
-		LocalOnly:  rel.AOnly,
-		RemoteOnly: rel.BOnly,
-		MergeBase:  rel.MergeBase,
-	}, nil
-}
-
-// updateRemoteState applies edit to scenario id's remote state. The caller
-// holds the scenario lock.
-func (s *Service) updateRemoteState(ctx context.Context, id string, binding Binding, edit func(*storage.RemoteState)) error {
-	repo := s.repo()
-	st, err := repo.ReadRemoteState(ctx, id, binding.Instance, binding.Remote)
+// compare relates commit local to branch of GitHub as last seen (ErrRefNotFound
+// when it is not there), reusing the latest comparison with that branch while it
+// relates the same commits. The caller holds the scenario lock.
+func (s *Service) compare(id string, store domainvcs.Store, local, branch string) (cachedRelation, error) {
+	remote, err := store.RemoteRef(domainvcs.RemoteRefName(branch))
 	if err != nil {
-		return err
+		return cachedRelation{}, err
 	}
-	edit(&st)
-	return repo.WriteRemoteState(ctx, id, binding.Instance, binding.Remote, st)
+	key := relationKey{id, branch}
+	s.mu.Lock()
+	c := s.relations[key]
+	s.mu.Unlock()
+	if c.local == local && c.remote == remote {
+		return c, nil
+	}
+	rel, err := store.Relation(local, remote)
+	if err != nil {
+		return cachedRelation{}, repositoryError(err)
+	}
+	c = cachedRelation{local: local, remote: remote, rel: rel}
+	s.mu.Lock()
+	s.relations[key] = c
+	s.mu.Unlock()
+	return c, nil
 }

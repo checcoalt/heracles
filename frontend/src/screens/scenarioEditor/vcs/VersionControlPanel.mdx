@@ -16,18 +16,19 @@ steps; the history in its own tab.
   "on GitHub", "only here", and for the current one "2 commits only here"), a tick on the current one, and "New branch from tune-valve". Under it the
   repository in the code font (only with GitHub), the sync line in words after a dot in its tone
   ("4 changes not in a commit", "1 commit only on this machine", "GitHub has 2 newer commits", "Up
-  to date with GitHub"; a problem with GitHub comes first), with Check GitHub beside it, and
-  "Checked 2 min ago".
+  to date with GitHub"; a failed check comes first: "The last check of GitHub failed, 14:02"), with
+  Check GitHub beside it, and "Checked 2 min ago", or why the check just made failed.
 - **Next steps:** `Steps` in the path variant, three steps:
   1. **Commit:** with changes, the list (letter M, A, D, R, read as a word; the path from `src/`;
      a short summary), the Commit message and Review and commit. Without: done, "no changes".
-  2. **Publish to GitHub:** Connect GitHub account when signed out; Try again when GitHub is not
-     reachable; the warning Banner when both sides changed (Heracles does not merge); Pull N
+  2. **Publish to GitHub:** Connect GitHub account when signed out; the warning Banner when both sides changed (Heracles does not merge); Pull N
      commits when GitHub is ahead; the commits to send and Review and push when this branch is
-     ahead (no list when GitHub has them on another branch); done when up to date. Waiting while changes are not committed; skipped with no GitHub
-     repository.
-  3. **Propose to main:** Open a pull request once the work branch is published and ahead of main.
-     On main itself: "start a branch to propose changes to it" with New branch. Skipped with no
+     ahead ("and 59 older" under the ones the history lists; no list when GitHub has them on another
+     branch); done when up to date. A failed check hides none of these. Waiting while
+     changes are not committed; skipped with no GitHub repository.
+  3. **Propose to main:** Open a pull request once the work branch is published and ahead of main;
+     Update from main when the branch has nothing of its own and main has moved on GitHub. On main
+     itself: "start a branch to propose changes to it" with New branch. Skipped with no
      GitHub repository.
 - **History** tab, with the commit count when all of them are listed: a dot (filled in the accent color for a commit only
   here), the message, the short hash, the author, the relative time, and a Tag "Only here" (accent)
@@ -50,8 +51,15 @@ steps; the history in its own tab.
   request is being sent. It works while the scenario is deployed.
 - **Git storage damaged** (its repository or its binding is missing or cannot be read): the
   failed-load banner with the reason and Retry, and Unlink under it.
-- **Push** opens the push preview: the destination and every commit it will send, newest first,
-  with Cancel and Push N commits.
+- **Push** opens the push preview: the destination and the commits it will send, newest first, then
+  "and 59 older" for those past the history shown, with Cancel and Push N commits. It sends those: a commit made since in another tab is refused.
+  When it fails, the reason stays in the dialog, and pushing again settles a push GitHub did not
+  confirm.
+- **Pull** and **Update from main** move the branch forward to what GitHub has, and replace the
+  sources; with commits on both sides they are not offered.
+- **Pull request** (`PullRequestDialog`): the pull request already open for the branch, or the title
+  and the description of a new one, with what it would hold; or why it cannot be opened from here. When opening it fails, the
+  dialog stays with "The pull request did not complete." and the reason.
 - **Commit review** (`CommitReviewDialog`, large): "Commit 4 changes to tune-valve", "Recorded
   locally; Push sends them to GitHub later.", the prepared changes on the left, the unified diff of
   the selected one on the right (`DiffView`: colored added and removed lines, old and new line
@@ -71,9 +79,9 @@ steps; the history in its own tab.
 
 `VcsStatus` mirrors `VersionControlStatus`: the binding (base and work branch), the changes
 (`Change` with kind, patch, and why there is none), the branches, the history, and `RemoteStatus` (freshness,
-`RelationKind` with the counts on each side). The callbacks map to the RPCs: `onSwitchBranch` to
-`SwitchBranch`, `onCreateBranch` to `CreateBranch`, `onFetch` to `FetchRemote`, `onPull` to `Pull`,
-`onPush` to `Push` after `PreviewPush`, `pullRequests` to `PreviewGitHubPullRequest` and
+and the commits on each side against the base branch and against the branch's copy on GitHub). The callbacks map to the RPCs: `onSwitchBranch` to
+`SwitchBranch`, `onCreateBranch` to `CreateBranch`, `onFetch` to `FetchRemote`, `onUpdate` to
+`UpdateBranch`, `onPush` to `Push`, `pullRequests` to `PreviewGitHubPullRequest` and
 `CreateGitHubPullRequest`, `onPrepareCommit` and `onCommit` to `PrepareCommit` and `Commit`, the
 link dialogs to `LinkRemoteScenario` and `LinkScenario` (with `browse` finding the repository),
 `onInspectUnlink` and `onUnlink` to `InspectRemoval` and `UnlinkScenario`.

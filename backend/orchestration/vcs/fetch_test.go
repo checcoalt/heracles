@@ -4,15 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	domaingithub "heracles/backend/domain/github"
 	domainvcs "heracles/backend/domain/vcs"
 )
+
+// downloads lists what fetches of alpha left in its temporary area.
+func (r *remoteFixture) downloads() []string {
+	left, err := filepath.Glob(filepath.Join(r.root, "alpha", ".heracles", "tmp", "fetch-*"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return left
+}
 
 func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	r := newRemoteFixture(t)
@@ -22,7 +30,7 @@ func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	local := r.commitEdit("alpha", "print('local')\n")
 	before := r.status("alpha")
 	srcDigest := dirDigest(t, filepath.Join(r.root, "alpha", "src"))
-	remoteHead := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+	remoteHead := r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
 	r.clock = r.clock.Add(time.Minute)
 	st := r.fetch("alpha")
 	if st.Revision != before.Revision || st.Binding != before.Binding || st.Current.Hash != local || dirDigest(t, filepath.Join(r.root, "alpha", "src")) != srcDigest {
@@ -31,152 +39,187 @@ func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	if r.branches("alpha")["trunk"] == remoteHead {
 		t.Fatal("fetch moved the local base branch")
 	}
-	rs := st.Remote
-	if rs.BaseHead != remoteHead || !rs.VerifiedAt.Equal(r.clock) || rs.Freshness != FreshnessCurrent || rs.Base.Kind != RelationDiverged || rs.Base.RemoteOnly != 1 || rs.Base.LocalOnly != 1 {
+	if rs := st.Remote; !rs.VerifiedAt.Equal(r.clock) || rs.Freshness != FreshnessCurrent || *rs.Base != (Comparison{LocalOnly: 1, RemoteOnly: 1}) || rs.Branch != nil {
 		t.Fatalf("remote status after fetch = %+v", rs)
 	}
 	// The remote later fails: the earlier data stays, never as current.
+	verified := r.clock
 	r.srv.FailRequests(1)
-	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v3\n"})
+	r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v3\n"})
 	r.clock = r.clock.Add(time.Minute)
-	if _, err := r.svc.FetchRemote(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrRemoteUnavailable) {
+	if err := r.svc.FetchRemote(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrRemoteUnavailable) {
 		t.Fatalf("FetchRemote(unavailable) = %v", err)
 	}
-	failed := r.status("alpha").Remote
-	if failed.Freshness != FreshnessUnverifiable || failed.Failure != "unavailable" || failed.BaseHead != remoteHead || !failed.AttemptedAt.Equal(r.clock) || failed.VerifiedAt.Equal(r.clock) {
-		t.Fatalf("remote status after a failed fetch = %+v", failed)
+	if rs := r.status("alpha").Remote; rs.Freshness != FreshnessUnverifiable || rs.Base.RemoteOnly != 1 || !rs.FailedAt.Equal(r.clock) || !rs.VerifiedAt.Equal(verified) {
+		t.Fatalf("remote status after a failed fetch = %+v", rs)
 	}
 	// Time alone makes a verified state stale.
-	r.fetch("alpha")
+	if rs := r.fetch("alpha").Remote; rs.Freshness != FreshnessCurrent || !rs.FailedAt.IsZero() {
+		t.Fatalf("remote status once GitHub is back = %+v", rs)
+	}
 	r.clock = r.clock.Add(time.Hour)
 	if stale := r.status("alpha").Remote; stale.Freshness != FreshnessStale {
 		t.Fatalf("freshness after an hour = %v", stale.Freshness)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(r.root, "alpha", ".heracles", "git", "incoming")); len(entries) != 0 {
-		t.Fatalf("downloads left behind: %v", entries)
+	if left := r.downloads(); len(left) != 0 {
+		t.Fatalf("downloads left behind: %v", left)
 	}
 }
 
-func TestFetchRechecksEverythingAfterTheNetwork(t *testing.T) {
+// TestFetchChecksEveryLocalBranch checks one fetch, made on another branch, says
+// what GitHub has of each: moved, removed or never there.
+func TestFetchChecksEveryLocalBranch(t *testing.T) {
+	r, local := pushFixture(t)
+	r.push(local)
+	r.workBranch("alpha", "never-pushed")
+	r.switchTo("alpha", "trunk")
+	r.advance("work", "docs", map[string]string{"n.md": "theirs\n"})
+	st := r.fetch("alpha")
+	on := map[string]bool{}
+	for _, b := range st.Branches {
+		on[b.Name] = b.OnGitHub
+	}
+	if !on["trunk"] || !on["work"] || on["never-pushed"] {
+		t.Fatalf("branches on GitHub = %v", on)
+	}
+	r.switchTo("alpha", "work")
+	if rs := r.status("alpha").Remote; rs.Freshness != FreshnessCurrent || *rs.Branch != (Comparison{RemoteOnly: 1}) {
+		t.Fatalf("work after a fetch made on trunk = %+v (branch %+v)", rs, rs.Branch)
+	}
+	r.srv.DeleteBranch("owner", "repo", "work")
+	if rs := r.fetch("alpha").Remote; rs.Branch != nil {
+		t.Fatalf("a branch deleted on GitHub is still compared: %+v", rs.Branch)
+	}
+}
+
+// TestOnlyWhatGitHubDidIsAFailedCheck checks a fetch that ended here -- the page
+// closed, the account disconnected, the disk refusing the download -- leaves the
+// last verification as it was, and one GitHub made fail does not.
+func TestOnlyWhatGitHubDidIsAFailedCheck(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		arm  func(r *remoteFixture, leave context.CancelFunc)
+		want error
+		kept bool
+	}{
+		{"the page was closed", func(r *remoteFixture, leave context.CancelFunc) {
+			r.svc.opener = gitOpener{srv: r.srv, onFetch: leave}
+		}, context.Canceled, true},
+		{"the authorization ended", func(r *remoteFixture, _ context.CancelFunc) {
+			r.svc.opener = gitOpener{srv: r.srv, onFetch: r.auth.cancel}
+		}, errAuthEnded, true},
+		{"this host failed", func(r *remoteFixture, _ context.CancelFunc) {
+			r.gh.fail = &fs.PathError{Op: "write", Path: "x.pack", Err: errors.New("no space left on device")}
+		}, nil, true},
+		{"it timed out", func(r *remoteFixture, _ context.CancelFunc) {
+			r.gh.fail, r.cfg.GitHub.RemoteOperationTimeout = context.DeadlineExceeded, time.Nanosecond
+		}, ErrRemoteUnavailable, false},
+		{"the repository is gone", func(r *remoteFixture, _ context.CancelFunc) {
+			r.gh.fail = domaingithub.ErrNotFound
+		}, ErrRemoteNotFound, false},
+		{"the base branch is gone", func(r *remoteFixture, _ context.CancelFunc) {
+			r.srv.DeleteBranch("owner", "repo", "trunk")
+		}, ErrBranchNotFound, false},
+		{"its history is incomplete", func(r *remoteFixture, _ context.CancelFunc) {
+			r.svc.opener = &hookedOpener{Opener: gitOpener{srv: r.srv}, failVerifyComplete: func() error {
+				return fmt.Errorf("simulated: %w", domainvcs.ErrIncompleteHistory)
+			}}
+		}, ErrRepositoryUnsupported, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRemoteFixture(t)
+			r.seed()
+			r.importPlant("alpha")
+			r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+			ctx, leave := context.WithCancel(context.Background())
+			defer leave()
+			c.arm(r, leave)
+			err := r.svc.FetchRemote(ctx, r.auth, "alpha")
+			if err == nil || c.want != nil && !errors.Is(err, c.want) {
+				t.Fatalf("FetchRemote = %v, want %v", err, c.want)
+			}
+			rs := r.status("alpha").Remote
+			if kept := rs.Freshness == FreshnessCurrent; kept != c.kept || *rs.Base != (Comparison{}) {
+				t.Fatalf("remote status after the failed fetch = %+v (base %+v)", rs, rs.Base)
+			}
+			if left := r.downloads(); len(left) != 0 {
+				t.Fatalf("downloads left behind: %v", left)
+			}
+		})
+	}
+}
+
+func TestFetchRechecksTheScenarioAfterTheNetwork(t *testing.T) {
 	ctx := context.Background()
-	// setup imports alpha, fetches once, and advances the remote base, so a
-	// further fetch has something to bring; it returns the tracked base head.
-	setup := func(t *testing.T) (*remoteFixture, string) {
+	setup := func(t *testing.T) *remoteFixture {
 		r := newRemoteFixture(t)
 		r.seed()
 		r.importPlant("alpha")
-		head := r.fetch("alpha").Remote.BaseHead
-		r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
-		r.clock = r.clock.Add(time.Minute)
-		return r, head
+		r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+		return r
 	}
-	// unchanged checks the tracked head did not move, the failure is shown,
-	// and no download was left behind.
-	unchanged := func(t *testing.T, r *remoteFixture, head string) {
-		t.Helper()
-		rs := r.status("alpha").Remote
-		if rs.BaseHead != head || rs.Freshness != FreshnessUnverifiable || rs.Failure == "" {
-			t.Fatalf("remote status after the failed fetch = %+v", rs)
+	t.Run("linked elsewhere meanwhile", func(t *testing.T) {
+		r := setup(t)
+		other := r.srv.Repo("else", "repo")
+		head := commitTo(t, other, "", "", baseFiles, "theirs")
+		if err := other.CreateBranch("trunk", head); err != nil {
+			t.Fatal(err)
 		}
-		if entries, _ := os.ReadDir(filepath.Join(r.root, "alpha", ".heracles", "git", "incoming")); len(entries) != 0 {
-			t.Fatalf("downloads left behind: %v", entries)
-		}
-	}
-
-	t.Run("a pack that does not verify is a failed fetch", func(t *testing.T) {
-		r, head := setup(t)
-		r.svc.opener = &hookedOpener{Opener: gitOpener{srv: r.srv}, failVerifyComplete: func() error {
-			return fmt.Errorf("simulated: %w", domainvcs.ErrIncompleteHistory)
-		}}
-		if _, err := r.svc.FetchRemote(ctx, r.auth, "alpha"); err == nil {
-			t.Fatal("a fetch whose pack does not verify succeeded")
-		}
-		unchanged(t, r, head)
-	})
-
-	t.Run("the remote identity changed during the download", func(t *testing.T) {
-		r, head := setup(t)
-		r.gh.add(fork)
-		_ = r.srv.Repo("me", "repo").Close()
-		var once sync.Once
+		_ = other.Close()
+		r.gh.add(domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 300, Owner: "else", Name: "repo"}})
+		relinked := false
 		r.svc.opener = gitOpener{srv: r.srv, onFetch: func() {
-			once.Do(func() {
-				st := r.status("alpha")
-				if _, err := r.svc.SetPublication(ctx, r.auth, "alpha", st.Binding.State, "me", "repo"); err != nil {
-					t.Errorf("SetPublication during the download: %v", err)
-				}
-			})
+			if relinked {
+				return
+			}
+			relinked = true
+			if err := r.svc.UnlinkScenario(ctx, "alpha", r.status("alpha").Revision); err != nil {
+				t.Errorf("unlink during the download: %v", err)
+			}
+			if _, err := r.svc.LinkRemoteScenario(ctx, r.auth, "alpha", r.status("alpha").Revision, RemoteLinkRequest{Owner: "else", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant"}); err != nil {
+				t.Errorf("link during the download: %v", err)
+			}
 		}}
-		if _, err := r.svc.FetchRemote(ctx, r.auth, "alpha"); !errors.Is(err, ErrBindingChanged) {
+		if err := r.svc.FetchRemote(ctx, r.auth, "alpha"); !errors.Is(err, ErrBindingChanged) {
 			t.Fatalf("FetchRemote = %v, want ErrBindingChanged", err)
 		}
-		rs := r.status("alpha").Remote
-		if rs.BaseHead != head {
-			t.Fatalf("the base moved to %s although the binding changed", rs.BaseHead)
-		}
-		if entries, _ := os.ReadDir(filepath.Join(r.root, "alpha", ".heracles", "git", "incoming")); len(entries) != 0 {
-			t.Fatalf("downloads left behind: %v", entries)
+		if rs := r.status("alpha").Remote; rs.Freshness != FreshnessCurrent || *rs.Base != (Comparison{}) {
+			t.Fatalf("the fetch of the old repository touched the new link: %+v", rs)
 		}
 	})
-
-	t.Run("the authorization ended during the download", func(t *testing.T) {
-		r, head := setup(t)
-		r.svc.opener = gitOpener{srv: r.srv, onFetch: r.auth.cancel}
-		if _, err := r.svc.FetchRemote(ctx, r.auth, "alpha"); !errors.Is(err, errAuthEnded) {
-			t.Fatalf("FetchRemote = %v, want the end of the authorization", err)
-		}
-		unchanged(t, r, head)
-	})
-
+	for name, before := range map[string]bool{"pushed for the first time meanwhile": false, "pushed again meanwhile": true} {
+		t.Run(name, func(t *testing.T) {
+			r, local := pushFixture(t)
+			if before {
+				r.push(local)
+				local = r.commitEdit("alpha", "print('again')\n")
+			}
+			r.svc.opener = gitOpener{srv: r.srv, onFetched: func() { r.push(local) }}
+			if rs := r.fetch("alpha").Remote; rs.Branch == nil || *rs.Branch != (Comparison{}) {
+				t.Fatalf("the fetch undid what the push recorded: %+v", rs.Branch)
+			}
+		})
+	}
 	t.Run("no scenario lock is held during the download", func(t *testing.T) {
-		r, _ := setup(t)
+		r := setup(t)
 		var readErr error
 		r.svc.opener = gitOpener{srv: r.srv, onFetch: func() {
 			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
 			_, readErr = r.svc.Status(rctx, "alpha")
 		}}
-		if _, err := r.svc.FetchRemote(ctx, r.auth, "alpha"); err != nil {
+		if err := r.svc.FetchRemote(ctx, r.auth, "alpha"); err != nil {
 			t.Fatalf("FetchRemote = %v", err)
 		}
 		if readErr != nil {
 			t.Fatalf("a status read during the download = %v: the scenario lock was held", readErr)
 		}
 	})
-}
-
-func TestAFetchMovesNoReferenceUntilEveryPackIsInstalled(t *testing.T) {
-	r := newRemoteFixture(t)
-	r.seed()
-	// The publication is a fork: two repositories, so two pulls and two
-	// packs (one repository is fetched once however many branches it holds).
-	r.gh.add(fork)
-	_ = r.srv.Repo("me", "repo").Close()
-	r.importPlant("alpha")
-	r.publishTo("alpha", "me", "repo")
-	r.workBranch("alpha", "work")
-	mine := r.commitEdit("alpha", "print('mine')\n")
-	st := r.status("alpha")
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: mine}); err != nil {
-		t.Fatalf("Push: %v", err)
-	}
-	head := r.fetch("alpha").Remote.BaseHead
-	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
-	// The base pack verifies; the publication's, fetched second, does not.
-	var verifications atomic.Int32
-	r.svc.opener = &hookedOpener{Opener: gitOpener{srv: r.srv}, failVerifyComplete: func() error {
-		if verifications.Add(1) > 1 {
-			return fmt.Errorf("simulated: %w", domainvcs.ErrIncompleteHistory)
+	t.Run("an unlinked scenario", func(t *testing.T) {
+		r := newRemoteFixture(t)
+		writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+		if err := r.svc.FetchRemote(ctx, r.auth, "local"); !errors.Is(err, ErrNotLinked) {
+			t.Fatalf("fetch of an unlinked scenario = %v", err)
 		}
-		return nil
-	}}
-	if _, err := r.svc.FetchRemote(context.Background(), r.auth, "alpha"); err == nil {
-		t.Fatal("a fetch whose second pack does not verify succeeded")
-	}
-	if verifications.Load() < 2 {
-		t.Fatalf("only %d packs were verified: the fetch did not reach the publication", verifications.Load())
-	}
-	if rs := r.status("alpha").Remote; rs.BaseHead != head || rs.Freshness != FreshnessUnverifiable {
-		t.Fatalf("remote status after the half-failed fetch = %+v: the base moved", rs)
-	}
+	})
 }

@@ -43,8 +43,10 @@ describe('GitHub account', () => {
     await elapse(0);
     fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub account' }));
     await elapse(0);
+    expect(screen.getByText('Asking GitHub for a code.')).toBeTruthy();
+    await elapse(MOCK_ATTEMPT_POLL_MS);
     expect(screen.getAllByText('WDJB-MJHT', { exact: false }).length).toBeGreaterThan(0);
-    await elapse(1000 + MOCK_ATTEMPT_POLL_MS);
+    await elapse(1000 + 2 * MOCK_ATTEMPT_POLL_MS);
     expect(screen.getByRole('link', { name: /^octo-lab/ })).toBeTruthy();
   });
 
@@ -52,12 +54,12 @@ describe('GitHub account', () => {
     renderAccount('deny');
     await elapse(0);
     fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub account' }));
-    await elapse(1000 + MOCK_ATTEMPT_POLL_MS);
+    await elapse(1000 + 2 * MOCK_ATTEMPT_POLL_MS);
     expect(screen.getByText('The authorization was denied')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Get a new code' })).toBeTruthy();
   });
 
-  it('does not call a failed verify or disconnect done', async () => {
+  it('does not call a failed disconnect done', async () => {
     const read = () =>
       Promise.resolve({
         epoch: 'a',
@@ -69,21 +71,52 @@ describe('GitHub account', () => {
     const refuse = () => Promise.reject(new Error('GitHub did not answer within 10s'));
     render(
       <ToastProvider>
-        <GitHubProvider calls={{ read, start: read, cancel: read, logout: refuse, verify: refuse }}>
+        <GitHubProvider calls={{ read, start: read, cancel: read, logout: refuse }}>
           <GitHubAccountSection />
         </GitHubProvider>
       </ToastProvider>,
     );
     await elapse(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Verify now' }));
-    await elapse(0);
-    expect(screen.queryAllByText(/GitHub confirmed/)).toHaveLength(0);
-    expect(screen.getAllByText('GitHub did not answer within 10s').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disconnect' }));
     await elapse(0);
+    expect(screen.getAllByText('GitHub did not answer within 10s').length).toBeGreaterThan(0);
     expect(screen.queryAllByText(/^Disconnected/)).toHaveLength(0);
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('drops a late answer that is older than the session shown', async () => {
+    const snapshot = (version: number, status: 'authorized' | 'unauthenticated'): SessionSnapshot => ({
+      epoch: 'a',
+      version,
+      pollMs: 1000,
+      attemptPollMs: 1000,
+      session: mockSession(status),
+    });
+    // The read sent before the disconnect answers after it.
+    let answerLate: (s: SessionSnapshot) => void = () => undefined;
+    const read = vi
+      .fn<() => Promise<SessionSnapshot>>()
+      .mockResolvedValueOnce(snapshot(1, 'authorized'))
+      .mockImplementationOnce(() => new Promise((resolve) => (answerLate = resolve)));
+    const logout = () => Promise.resolve(snapshot(2, 'unauthenticated'));
+    render(
+      <ToastProvider>
+        <GitHubProvider calls={{ read, start: read, cancel: read, logout }}>
+          <GitHubAccountSection />
+        </GitHubProvider>
+      </ToastProvider>,
+    );
+    await elapse(0);
+    await elapse(1000);
+    expect(read).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Disconnect' }));
+    await elapse(0);
+    expect(screen.getByRole('button', { name: 'Connect GitHub account' })).toBeTruthy();
+    answerLate(snapshot(1, 'authorized'));
+    await elapse(0);
+    expect(screen.getByRole('button', { name: 'Connect GitHub account' })).toBeTruthy();
   });
 
   it('says why GitHub cannot be used when the backend does not report the session', async () => {
@@ -93,7 +126,6 @@ describe('GitHub account', () => {
       start: fail,
       cancel: fail,
       logout: fail,
-      verify: fail,
     };
     render(
       <ToastProvider>

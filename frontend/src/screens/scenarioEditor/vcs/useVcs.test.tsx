@@ -10,7 +10,6 @@ const VIEW: VcsView = {
   revision: 'r1',
   binding: 'b1',
   head: 'h1',
-  publicationHead: 'p1',
 };
 
 /** Calls that answer with `view` and record what the hook asked. */
@@ -21,7 +20,7 @@ function calls(view: VcsView = VIEW): VcsCalls {
     switchBranch: vi.fn(() => Promise.resolve({ revision: 'r2', replaced: true })),
     createBranch: vi.fn(() => Promise.resolve()),
     fetch: vi.fn(() => Promise.resolve()),
-    pull: vi.fn(() => Promise.resolve(change)),
+    update: vi.fn(() => Promise.resolve(change)),
     push: vi.fn(() => Promise.resolve()),
     prepare: vi.fn(() =>
       Promise.resolve({ id: 'p1', branch: 'tune-valve', changes: [], author: SAMPLE_AUTHOR }),
@@ -87,13 +86,13 @@ describe('useVcs', () => {
 
   it('reads the status again after a failed action too, and rejects with its reason', async () => {
     const c = calls();
-    c.pull = vi.fn(() => Promise.reject(new Error('Diverged.')));
+    c.update = vi.fn(() => Promise.reject(new Error('Diverged.')));
     const { result } = renderHook(() => useVcs(c));
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
     await act(async () => {
-      await expect(result.current.panel.onPull()).rejects.toThrow('Diverged.');
+      await expect(result.current.panel.onUpdate('main')).rejects.toThrow('Diverged.');
     });
     await waitFor(() => {
       expect(c.load).toHaveBeenCalledTimes(2);

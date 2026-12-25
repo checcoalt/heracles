@@ -8,7 +8,6 @@ import (
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // PreviewGitHubPullRequest reads what a pull request from the work branch
@@ -42,69 +41,37 @@ func (h *VersionControlHandler) CreateGitHubPullRequest(ctx context.Context, req
 	}
 	m := req.Msg
 	res, err := h.svc.CreatePullRequest(ctx, auth, id, vcs.PullRequestRequest{
-		ExpectedBinding: m.GetExpectedBinding(), HeadSHA: m.GetHeadSha(), BaseSHA: m.GetBaseSha(), Title: m.GetTitle(), Body: m.GetBody(),
+		ExpectedBinding: m.GetExpectedBinding(), HeadSHA: m.GetHeadSha(), Title: m.GetTitle(), Body: m.GetBody(),
 	})
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	out := toProtoPullRequestResult(res)
-	logging.FromContext(ctx, h.logger).Info("pull request settled", "scenario_id", id, "outcome", out.GetOutcome().String(), "number", out.GetPullRequest().GetNumber())
-	return connect.NewResponse(out), nil
-}
-
-// pullRequestOutcomeToProto maps creation outcomes.
-var pullRequestOutcomeToProto = map[vcs.PullRequestOutcome]heraclesv1.GitHubPullRequestOutcome{
-	vcs.PullRequestCreated: heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED,
-	vcs.PullRequestReused:  heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_REUSED,
+	logging.FromContext(ctx, h.logger).Info("pull request open", "scenario_id", id, "number", res.PullRequest.Number, "reused", res.Reused)
+	return connect.NewResponse(&heraclesv1.GitHubPullRequestResult{PullRequest: toProtoPullRequest(&res.PullRequest), Reused: res.Reused}), nil
 }
 
 // toProtoPullRequest maps an open pull request; nil stays nil.
-func toProtoPullRequest(pr *vcs.PullRequestInfo) *heraclesv1.GitHubPullRequest {
+func toProtoPullRequest(pr *vcs.PullRequest) *heraclesv1.GitHubPullRequest {
 	if pr == nil {
 		return nil
 	}
-	return &heraclesv1.GitHubPullRequest{
-		Number:    clampInt32(pr.Number),
-		State:     heraclesv1.GitHubPullRequestState_GIT_HUB_PULL_REQUEST_STATE_OPEN,
-		Draft:     pr.Draft,
-		Title:     pr.Title,
-		Url:       pr.URL,
-		Author:    pr.Author,
-		HeadSha:   pr.HeadSHA,
-		BaseSha:   pr.BaseSHA,
-		CreatedAt: timestamppb.New(pr.CreatedAt),
-	}
-}
-
-// toProtoPullRequestSide maps one side of the pair.
-func toProtoPullRequestSide(s vcs.PullRequestSide) *heraclesv1.GitHubPullRequestSide {
-	return &heraclesv1.GitHubPullRequestSide{Repository: toProtoRemoteRepository(s.Repository), Branch: s.Branch, Sha: s.SHA}
+	return &heraclesv1.GitHubPullRequest{Number: clampInt32(pr.Number), Title: pr.Title, Url: pr.HTMLURL}
 }
 
 // toProtoPullRequestPreview maps a preview.
 func toProtoPullRequestPreview(p vcs.PullRequestPreview) *heraclesv1.GitHubPullRequestPreview {
 	out := &heraclesv1.GitHubPullRequestPreview{
 		Account:        p.Account,
-		Head:           toProtoPullRequestSide(p.Head),
-		Base:           toProtoPullRequestSide(p.Base),
+		Binding:        toProtoBinding(p.Binding),
+		HeadSha:        p.HeadSHA,
+		Open:           toProtoPullRequest(p.Open),
 		Commits:        clampInt32(p.Commits),
 		Files:          clampInt32(p.Files),
-		Open:           toProtoPullRequest(p.Open),
 		SuggestedTitle: p.SuggestedTitle,
 		SuggestedBody:  p.SuggestedBody,
-		BindingState:   p.BindingState,
 	}
 	if p.Blocked != nil {
-		out.Blocked, out.BlockedMessage = versionControlReason(p.Blocked), p.Blocked.Error()
+		out.Blocked = p.Blocked.Error()
 	}
 	return out
-}
-
-// toProtoPullRequestResult maps a creation's outcome.
-func toProtoPullRequestResult(r vcs.PullRequestResult) *heraclesv1.GitHubPullRequestResult {
-	return &heraclesv1.GitHubPullRequestResult{
-		Outcome:     pullRequestOutcomeToProto[r.Outcome],
-		PullRequest: toProtoPullRequest(r.PullRequest),
-		HeadMoved:   r.HeadMoved,
-	}
 }

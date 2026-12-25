@@ -124,7 +124,7 @@ Every node of a test comes from a library node type, as the backend requires: pl
 | `upload_e2e_test.go` | Upload sessions: offsets, multi-chunk payloads, abort. |
 | `vcs_e2e_test.go` | Local version control: import, branches, commits, removal, trash, restore, unlink. |
 | `github_e2e_test.go` | GitHub session cookie and CSRF; the origin policy on RPCs and WebSockets; the integration turned off. |
-| `github_remote_e2e_test.go` | Every remote RPC refused without an authorized session, or with the integration off; fast-forwards refusing a local link. |
+| `github_remote_e2e_test.go` | Every remote RPC refused without an authorized session, or with the integration off; `UpdateBranch` refusing a local link. |
 | `config_e2e_test.go` | An older home's `config.toml` left as it is at startup, its missing keys taking their defaults; a saved setting. |
 | `diagnostics_e2e_test.go` | RunAll: every check, and none in error after a startup. |
 | `hostusage_e2e_test.go` | Sample. |

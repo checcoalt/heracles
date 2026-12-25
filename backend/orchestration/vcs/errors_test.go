@@ -1,52 +1,12 @@
 package vcs
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
-	"time"
 
 	domainvcs "heracles/backend/domain/vcs"
 )
-
-// TestErrorMessages checks the structured errors' text and that a
-// divergence matches ErrDiverged.
-func TestErrorMessages(t *testing.T) {
-	rl := &RemoteRateLimitedError{RetryAfter: time.Minute}
-	if !strings.Contains(rl.Error(), "1m0s") {
-		t.Errorf("rate limit message = %q", rl.Error())
-	}
-	d := &DivergedError{Local: "0123456789", Remote: "abcdef0123", MergeBase: "fe", LocalOnly: 2, RemoteOnly: 3}
-	if msg := d.Error(); !strings.Contains(msg, "0123456 has 2") || !strings.Contains(msg, "abcdef0 lacks, which has 3") || !strings.Contains(msg, `"fe"`) {
-		t.Errorf("divergence message = %q", msg)
-	}
-	if !errors.Is(fmt.Errorf("push: %w", d), ErrDiverged) {
-		t.Error("a divergence does not match ErrDiverged")
-	}
-}
-
-// TestFailureCode checks every recorded failure code.
-func TestFailureCode(t *testing.T) {
-	cases := map[string]error{
-		"rate-limited":     &RemoteRateLimitedError{},
-		"not-found":        ErrRemoteNotFound,
-		"access-denied":    ErrRemoteAccessDenied,
-		"moved":            ErrRemoteMoved,
-		"limit-exceeded":   ErrLimitExceeded,
-		"incomplete":       ErrRepositoryUnsupported,
-		"branch-not-found": ErrBranchNotFound,
-		"interrupted":      context.DeadlineExceeded,
-		"unavailable":      ErrRemoteUnavailable,
-		"failed":           errors.New("other"),
-	}
-	for want, err := range cases {
-		if got := failureCode(fmt.Errorf("wrapped: %w", err)); got != want {
-			t.Errorf("failureCode(%v) = %q, want %q", err, got, want)
-		}
-	}
-}
 
 // TestStoreErrorMapping checks how store refusals map onto this package's
 // errors, the original kept in the chain, and that nil and unknown errors

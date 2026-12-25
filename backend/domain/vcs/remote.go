@@ -19,12 +19,12 @@ const (
 	FreshnessUnverifiable
 )
 
-// RemoteFreshness classifies the remote state from when it was last
-// verified, whether the last attempt failed, the time now, and the stale
+// RemoteFreshness classifies the remote state from when it was last verified,
+// when a later attempt failed (zero when none did), the time now, and the stale
 // threshold.
-func RemoteFreshness(verifiedAt time.Time, lastFailed bool, now time.Time, staleAfter time.Duration) Freshness {
+func RemoteFreshness(verifiedAt, failedAt, now time.Time, staleAfter time.Duration) Freshness {
 	switch {
-	case lastFailed:
+	case !failedAt.IsZero():
 		return FreshnessUnverifiable
 	case verifiedAt.IsZero():
 		return FreshnessUnknown
@@ -35,47 +35,6 @@ func RemoteFreshness(verifiedAt time.Time, lastFailed bool, now time.Time, stale
 	}
 }
 
-// RelationKind classifies two commits' histories.
-type RelationKind int
-
-// The relation kinds, from the point of view of the first commit (local)
-// against the second (target).
-const (
-	// RelationSame: the same commit.
-	RelationSame RelationKind = iota + 1
-	// RelationAhead: the target is an ancestor of local; nothing to apply.
-	RelationAhead
-	// RelationBehind: local is an ancestor of the target; a fast-forward.
-	RelationBehind
-	// RelationDiverged: each has commits the other lacks; a merge is needed,
-	// outside Heracles.
-	RelationDiverged
-)
-
-// Classify reads a Relation computed with local first and the target
-// second, with a limit of at least 1.
-func Classify(r Relation) RelationKind {
-	switch {
-	case r.AOnly == 0 && r.BOnly == 0:
-		return RelationSame
-	case r.BOnly == 0:
-		return RelationAhead
-	case r.AOnly == 0:
-		return RelationBehind
-	default:
-		return RelationDiverged
-	}
-}
-
-// Remote-tracking reference namespaces: what the base repository's and the
-// publication repository's branches pointed to when last observed.
-const (
-	BaseRemote        = "base"
-	PublicationRemote = "publication"
-)
-
-// RemoteRefName names the remote-tracking reference of branch on remote
-// (BaseRemote or PublicationRemote), relative to refs/remotes/.
-func RemoteRefName(remote, branch string) string {
-	return remote + "/" + branch
-}
+// RemoteRefName names the remote-tracking reference, relative to refs/remotes/,
+// that records where branch was in the linked repository when last seen.
+func RemoteRefName(branch string) string { return "origin/" + branch }

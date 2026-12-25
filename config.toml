@@ -149,7 +149,6 @@ max_response_bytes = 65536
 retry_limit = 3
 retry_backoff = "2s"
 refresh_margin = "5m"
-refresh_retry_limit = 2
 session_idle_timeout = "2h"
 session_max_lifetime = "12h"
 max_sessions = 32
@@ -164,9 +163,6 @@ remote_operation_timeout = "300s"
 remote_stale_after = "15m"
 remote_message_max_bytes = 512
 pull_request_response_max_bytes = 4194304
-pull_request_max_files = 3000
-pull_request_title_max_bytes = 256
-pull_request_body_max_bytes = 65536
 
 [shell]
 read_buffer_bytes = 4096

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	domaingithub "heracles/backend/domain/github"
+	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/orchestration/management"
 	"heracles/backend/orchestration/sources"
 )
@@ -29,7 +29,7 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	newHead := r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "downloaded replacement\n"})
+	newHead := r.advance("trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "downloaded replacement\n"})
 	req := RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: "alpha"}
 	if _, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, req); !errors.Is(err, management.ErrScenarioExists) {
 		t.Fatalf("unconfirmed import = %v", err)
@@ -41,6 +41,15 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 	}
 	if res.Binding.Instance == old.Binding.Instance || res.Revision == report.Revision {
 		t.Fatalf("replacement = %+v", res)
+	}
+	_, err = r.coord.ReadState(t.Context(), "alpha", func(st storage.SourceState) error {
+		if st.Instance != res.Binding.Instance {
+			t.Errorf("the coordinator still says %s, the binding %s", st.Instance, res.Binding.Instance)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	st := r.status("alpha")
 	if st.Current.Hash != newHead || len(st.Changes) != 0 {
@@ -78,7 +87,7 @@ func TestRemoteImportReplacementRefusalsKeepTheExistingInstance(t *testing.T) {
 			var want error
 			switch kind {
 			case "invalid scenario":
-				r.advance("owner", "trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "broken: ["})
+				r.advance("trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "broken: ["})
 			case "stale revision":
 				req.Replacement.ExpectedRevision = "stale"
 				want = sources.ErrStaleRevision
@@ -151,11 +160,11 @@ func TestRemoteImportBringsTheChosenScenarioWithItsHistory(t *testing.T) {
 		t.Fatalf("ListRemoteScenarios = %+v, %v", list, err)
 	}
 	info, err := r.svc.InspectRemoteRepository(ctx, r.auth, "owner", "repo")
-	if err != nil || info.Repository.ID != 100 || len(info.Branches) != 1 || info.Branches[0].Hash != head {
+	if err != nil || info.Owner != "owner" || info.Name != "repo" || info.DefaultBranch != "trunk" || len(info.Branches) != 1 || info.Branches[0].Hash != head {
 		t.Fatalf("InspectRemoteRepository = %+v, %v", info, err)
 	}
 	res := r.importPlant("alpha")
-	want := Remote{Provider: "github.com", Base: RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}}
+	want := RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}
 	if res.Binding.Remote != want || res.Binding.BaseBranch != "trunk" || res.Revision == "" {
 		t.Fatalf("binding = %+v", res.Binding)
 	}
@@ -163,7 +172,7 @@ func TestRemoteImportBringsTheChosenScenarioWithItsHistory(t *testing.T) {
 		t.Fatalf("run.py = %q", data)
 	}
 	st := r.status("alpha")
-	if st.Remote == nil || st.Remote.BaseHead != head || st.Remote.Freshness != FreshnessCurrent || st.Remote.Base.Kind != RelationSame || st.Current.Hash != head || len(st.Changes) != 0 {
+	if st.Remote == nil || st.Remote.Freshness != FreshnessCurrent || *st.Remote.Base != (Comparison{}) || st.Current.Hash != head || len(st.Changes) != 0 {
 		t.Fatalf("status after import = %+v (remote %+v)", st, st.Remote)
 	}
 	// The whole repository is in the private storage: the other scenario
@@ -215,9 +224,6 @@ func TestRemoteImportFailuresLeaveNothing(t *testing.T) {
 		{"missing repository", nil, RemoteImportRequest{Name: "nope"}, ErrRemoteNotFound},
 		{"invalid name", nil, RemoteImportRequest{Name: "../x"}, ErrInvalidRemoteName},
 		{"limits", func(r *remoteFixture) { r.cfg.GitHub.FetchMaxObjects = 1 }, RemoteImportRequest{}, ErrLimitExceeded},
-		{"unrelated publication", func(r *remoteFixture) {
-			r.gh.add(domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 999, Owner: "else", Name: "x"}})
-		}, RemoteImportRequest{PublicationOwner: "else", PublicationName: "x"}, ErrPublicationInvalid},
 		{"authorization ends during the download", func(r *remoteFixture) {
 			r.svc.opener = gitOpener{srv: r.srv, onFetch: r.auth.cancel}
 		}, RemoteImportRequest{}, errAuthEnded},
@@ -240,10 +246,9 @@ func TestRemoteImportFailuresLeaveNothing(t *testing.T) {
 			if c.req.Name != "" {
 				req.Name = c.req.Name
 			}
-			req.PublicationOwner, req.PublicationName = c.req.PublicationOwner, c.req.PublicationName
 			_, err := r.svc.ImportRemoteScenario(ctx, r.auth, req)
-			if !errors.Is(err, c.want) {
-				t.Fatalf("import = %v, want %v", err, c.want)
+			if !errors.Is(err, c.want) || strings.Count(err.Error(), c.want.Error()) != 1 {
+				t.Fatalf("import = %v, want %v, told once", err, c.want)
 			}
 			if dirs := r.scenarioDirs(); len(dirs) != 0 {
 				t.Fatalf("a failed import left %v behind", dirs)
@@ -260,7 +265,7 @@ func TestLinkRemoteScenarioKeepsTheLocalRule(t *testing.T) {
 	writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
 	st := r.status("local")
 	res, err := r.svc.LinkRemoteScenario(ctx, r.auth, "local", st.Revision, RemoteLinkRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/local"})
-	if err != nil || res.Binding.Remote.Base.ID != 100 || res.Binding.Path != "scenarios/local" {
+	if err != nil || res.Binding.Remote.ID != 100 || res.Binding.Path != "scenarios/local" {
 		t.Fatalf("LinkRemoteScenario(new path) = %+v, %v", res, err)
 	}
 	if linked := r.status("local"); linked.Remote == nil || linked.Remote.Freshness != FreshnessCurrent || len(linked.Changes) != 1 {
@@ -316,24 +321,19 @@ func TestANameNowHeldByAnotherRepositoryReceivesNothing(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
 	r.workBranch("alpha", "work")
 	local := r.commitEdit("alpha", "print('mine')\n")
-	st := r.status("alpha")
 	// owner/repo was renamed and its old name taken by another repository.
 	impostor := base
 	impostor.ID = 999
 	r.gh.add(impostor)
-	if _, err := r.svc.FetchRemote(ctx, r.auth, "alpha"); !errors.Is(err, ErrRemoteMoved) {
+	if err := r.svc.FetchRemote(ctx, r.auth, "alpha"); !errors.Is(err, ErrRemoteMoved) {
 		t.Fatalf("FetchRemote = %v, want ErrRemoteMoved", err)
 	}
-	if rs := r.status("alpha").Remote; rs.Failure != "moved" || rs.Freshness != FreshnessUnverifiable {
+	if rs := r.status("alpha").Remote; rs.Freshness != FreshnessUnverifiable {
 		t.Fatalf("remote status after the refused fetch = %+v", rs)
 	}
-	if _, err := r.svc.PreviewPush(ctx, r.auth, "alpha"); !errors.Is(err, ErrRemoteMoved) {
-		t.Fatalf("PreviewPush = %v, want ErrRemoteMoved", err)
-	}
-	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); !errors.Is(err, ErrRemoteMoved) {
+	if err := r.tryPush("alpha", local); !errors.Is(err, ErrRemoteMoved) {
 		t.Fatalf("Push = %v, want ErrRemoteMoved", err)
 	}
 	if r.srv.Pushes.Load() != 0 || r.srv.Branch("owner", "repo", "work") != "" {

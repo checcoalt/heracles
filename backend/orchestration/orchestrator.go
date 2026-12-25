@@ -211,7 +211,7 @@ var _ Control = (*Orchestrator)(nil)
 // List summarises every scenario available to run by reading the scenarios
 // root. Each summary carries the source revision it was read at, the
 // revision a client deleting or re-describing that scenario must present,
-// the base repository of its GitHub remote, if it has one, the phase of its
+// the GitHub repository it is linked to, if any, the phase of its
 // session ("stopped" without one, or "failed" with the reason while its last
 // deploy is recorded as failed) and when its sources last changed. A
 // scenario that cannot be read is listed with the reason in LoadError; one
@@ -275,7 +275,7 @@ func (o *Orchestrator) readSummary(ctx context.Context, id string) (session.Summ
 		} else {
 			summary = session.Summarize(id, sc)
 		}
-		summary.GitHubRepository = o.linkedRemote(ctx, id, st.Instance).Base
+		summary.GitHubRepository = o.linkedRemote(ctx, id, st.Instance)
 		summary.UpdatedAt = st.ModTime()
 		return nil
 	})
@@ -283,11 +283,11 @@ func (o *Orchestrator) readSummary(ctx context.Context, id string) (session.Summ
 	return summary, err
 }
 
-// linkedRemote returns the GitHub remote of scenario id, whose identity is
+// linkedRemote returns the GitHub repository of scenario id, whose identity is
 // instance, zero when it has none or when its binding cannot be read: the
 // scenario's version-control status reports that problem, so the listing goes
 // on without it.
-func (o *Orchestrator) linkedRemote(ctx context.Context, id, instance string) storage.Remote {
+func (o *Orchestrator) linkedRemote(ctx context.Context, id, instance string) storage.RemoteRepository {
 	binding, err := o.sources.Repo().ReadBinding(ctx, id, instance)
 	if err == nil {
 		return binding.Remote
@@ -295,7 +295,7 @@ func (o *Orchestrator) linkedRemote(ctx context.Context, id, instance string) st
 	if !errors.Is(err, storage.ErrNotLinked) {
 		logging.FromContext(ctx, o.logger).Debug("listing scenario without its unreadable remote", "scenario_id", id, "error", err)
 	}
-	return storage.Remote{}
+	return storage.RemoteRepository{}
 }
 
 // builtImages maps cfg onto the framework images Heracles builds from a

@@ -12,17 +12,13 @@ import (
 // attempt is one device-flow attempt, guarded by its session's mu. The
 // device code is not among its fields: it stays in the worker's variables.
 type attempt struct {
-	id              string
-	status          AttemptStatus
-	userCode        string
-	verificationURI string
-	expiresAt       time.Time
-	failure         error
-	retrying        bool
-	// codeReady is closed once the attempt leaves AttemptRequestingCode,
-	// releasing every StartAuthorization waiting for the code.
-	codeReady  chan struct{}
-	codeClosed bool
+	id        string
+	status    AttemptStatus
+	userCode  string
+	expiresAt time.Time
+	// failure is why an AttemptFailed one failed.
+	failure  error
+	retrying bool
 	// cancel stops the attempt's worker.
 	cancel context.CancelFunc
 }
@@ -33,106 +29,67 @@ func (a *attempt) view() *Attempt {
 		ID:              a.id,
 		Status:          a.status,
 		UserCode:        a.userCode,
-		VerificationURI: a.verificationURI,
+		VerificationURI: domain.VerificationURI,
 		ExpiresAt:       a.expiresAt,
 		Failure:         a.failure,
 		Retrying:        a.retrying,
 	}
 }
 
-// releaseWaiters closes codeReady once.
-func (a *attempt) releaseWaiters() {
-	if !a.codeClosed {
-		a.codeClosed = true
-		close(a.codeReady)
-	}
-}
-
-// finish records the outcome of the active attempt, releases its waiters,
-// and stops its worker. The caller holds the session's mu.
+// finish records the outcome of the active attempt and stops its worker. The
+// caller holds the session's mu.
 func (a *attempt) finish(status AttemptStatus, failure error) {
 	a.status, a.failure, a.retrying = status, failure, false
-	a.releaseWaiters()
 	a.cancel()
 }
 
 // StartAuthorization starts a device-flow attempt for the session, or joins
-// the one in progress, and rotates the session's cookie and CSRF token. It
-// returns once GitHub's user code is known or the attempt ended; a failed
-// code request is reported in the snapshot's attempt, not as an error. It
-// needs the CSRF token and refuses when an account is already connected.
-func (s *Service) StartAuthorization(ctx context.Context, cookies []string, csrf string) (Started, error) {
-	sess, att, started, err := s.startOrJoin(cookies, csrf)
-	if err != nil {
-		return Started{}, err
-	}
-	select {
-	case <-att.codeReady:
-	case <-ctx.Done():
-		return started, ctx.Err()
-	}
-	sess.mu.Lock()
-	defer sess.mu.Unlock()
-	started.Snapshot = s.snapshotLocked(sess)
-	return started, nil
-}
-
-// startOrJoin authenticates the call, starts an attempt or takes the one in
-// progress, and rotates the session. The returned Started carries only the
-// new cookie and CSRF token.
-func (s *Service) startOrJoin(cookies []string, csrf string) (*session, *attempt, Started, error) {
+// the one in progress, and rotates the session's cookie and CSRF token. It does
+// not wait for GitHub: the user code, or a failed request for one, shows in the
+// snapshots that follow. It needs the CSRF token and refuses when an account is
+// already connected.
+func (s *Service) StartAuthorization(cookies []string, csrf string) (Started, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, err := s.authenticateLocked(cookies, csrf, true)
 	if err != nil {
-		return nil, nil, Started{}, err
+		return Started{}, err
 	}
 	defer sess.mu.Unlock()
 	switch sess.phase.(type) {
 	case *authorizedPhase:
-		return nil, nil, Started{}, ErrAlreadyAuthorized
+		return Started{}, ErrAlreadyAuthorized
 	case *authorizingPhase:
 	default:
 		s.beginAttemptLocked(sess)
 	}
 	s.rotateLocked(sess, s.clock.Now())
-	return sess, sess.attempt, Started{CSRFToken: sess.csrf, NewCookie: sess.cookie}, nil
+	return Started{Snapshot: s.snapshotLocked(sess), CSRFToken: sess.csrf, NewCookie: sess.cookie}, nil
 }
 
 // beginAttemptLocked creates an attempt, moves sess to authorizing, and
 // starts the attempt's worker. The caller holds s.mu and sess.mu.
 func (s *Service) beginAttemptLocked(sess *session) {
 	ctx, cancel := context.WithCancel(sess.ctx)
-	att := &attempt{
-		id:        randomHex(),
-		status:    AttemptRequestingCode,
-		codeReady: make(chan struct{}),
-		cancel:    cancel,
-	}
-	sess.gen++
+	att := &attempt{id: randomHex(), status: AttemptRequestingCode, cancel: cancel}
 	sess.attempt = att
 	sess.phase = &authorizingPhase{previous: sess.phase}
 	s.bumpLocked(sess)
 	s.wg.Add(1)
 	go s.runAttempt(ctx, sess, att)
-	logging.FromContext(ctx, nil).Debug("github authorization started", "attempt_id", att.id)
+	logging.FromContext(ctx, nil).Debug("github device flow started", "attempt_id", att.id)
 }
 
-// CancelAuthorization cancels the session's attempt in progress; for an
-// attempt that already ended it changes nothing and succeeds. It needs the
-// CSRF token.
-func (s *Service) CancelAuthorization(cookies []string, csrf, attemptID string) (Snapshot, error) {
+// CancelAuthorization cancels the session's attempt in progress; with none it
+// changes nothing and succeeds. It needs the CSRF token.
+func (s *Service) CancelAuthorization(cookies []string, csrf string) (Snapshot, error) {
 	sess, err := s.authenticate(cookies, csrf, true)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	defer sess.mu.Unlock()
-	if sess.attempt == nil || sess.attempt.id != attemptID {
-		return Snapshot{}, ErrAttemptNotFound
-	}
 	if ph, ok := sess.phase.(*authorizingPhase); ok {
-		s.endAttemptLocked(sess, ph, AttemptCancelled, ErrCancelled)
-		logging.FromContext(sess.ctx, nil).Debug("github authorization cancelled", "attempt_id", attemptID)
+		s.endAttemptLocked(sess, ph, AttemptCancelled, nil)
 	}
 	return s.snapshotLocked(sess), nil
 }
@@ -142,7 +99,6 @@ func (s *Service) CancelAuthorization(cookies []string, csrf, attemptID string) 
 func (s *Service) endAttemptLocked(sess *session, ph *authorizingPhase, status AttemptStatus, failure error) {
 	sess.attempt.finish(status, failure)
 	sess.phase = ph.previous
-	sess.gen++
 	s.bumpLocked(sess)
 }
 
@@ -198,9 +154,7 @@ func (s *Service) publishCode(ctx context.Context, sess *session, att *attempt, 
 	}
 	att.status = AttemptAwaitingUser
 	att.userCode = da.UserCode
-	att.verificationURI = domain.VerificationURI
 	att.expiresAt = s.clock.Now().Add(da.ExpiresIn)
-	att.releaseWaiters()
 	s.bumpLocked(sess)
 	return att.expiresAt, true
 }
@@ -210,14 +164,11 @@ func (s *Service) publishCode(ctx context.Context, sess *session, att *attempt, 
 // long as a rate limit asks, and retries transient failures up to the
 // configured limit.
 func (s *Service) pollToken(ctx context.Context, sess *session, att *attempt, deviceCode string, interval time.Duration, deadline time.Time) (domain.Token, bool) {
-	if interval <= 0 {
-		interval = domain.DefaultPollInterval
-	}
 	wait, failures := interval, 0
 	for {
 		if !s.sleep(ctx, wait, deadline) {
 			if ctx.Err() == nil {
-				s.failAttempt(ctx, sess, att, AttemptExpired, ErrExpired)
+				s.failAttempt(ctx, sess, att, AttemptExpired, nil)
 			}
 			return domain.Token{}, false
 		}
@@ -249,10 +200,10 @@ func (s *Service) pollToken(ctx context.Context, sess *session, att *attempt, de
 			wait = domain.RetryWait(err, max(interval, s.settings.RetryBackoff))
 			logging.FromContext(ctx, nil).Debug("github token poll retried", "attempt_id", att.id, "failures", failures, "wait", wait, "error", serviceError(err))
 		case errors.Is(err, domain.ErrAccessDenied):
-			s.failAttempt(ctx, sess, att, AttemptDenied, ErrDenied)
+			s.failAttempt(ctx, sess, att, AttemptDenied, nil)
 			return domain.Token{}, false
 		case errors.Is(err, domain.ErrExpiredToken):
-			s.failAttempt(ctx, sess, att, AttemptExpired, ErrExpired)
+			s.failAttempt(ctx, sess, att, AttemptExpired, nil)
 			return domain.Token{}, false
 		default:
 			s.failAttempt(ctx, sess, att, AttemptFailed, serviceError(err))
@@ -310,7 +261,7 @@ func (s *Service) failAttempt(ctx context.Context, sess *session, att *attempt, 
 	defer sess.mu.Unlock()
 	if ph, ok := currentAttemptLocked(sess, att); ok {
 		s.endAttemptLocked(sess, ph, status, failure)
-		logging.FromContext(ctx, nil).Info("github authorization ended", "attempt_id", att.id, "status", status, "outcome", failure)
+		logging.FromContext(ctx, nil).Info("github authorization ended", "attempt_id", att.id, "status", status, "error", failure)
 	}
 }
 
@@ -347,23 +298,16 @@ func (s *Service) publishAuthorized(ctx context.Context, sess *session, att *att
 		return
 	}
 	now := s.clock.Now()
-	att.status, att.retrying = AttemptAuthorized, false
-	att.cancel()
+	att.finish(AttemptAuthorized, nil)
 	authCtx, cancel := context.WithCancel(sess.ctx)
 	sess.phase = &authorizedPhase{
 		ctx:          authCtx,
 		cancel:       cancel,
 		creds:        domain.NewCredentials(now, tok),
 		credVer:      1,
-		account:      accountOf(user, now),
+		account:      Account{Login: user.Login, Name: user.Name, ProfileURL: user.ProfileURL},
 		authorizedAt: now,
 	}
-	sess.gen++
 	s.bumpLocked(sess)
 	logging.FromContext(ctx, nil).Info("github account connected", "attempt_id", att.id, "login", user.Login)
-}
-
-// accountOf is the public account of user, verified at now.
-func accountOf(user domain.User, now time.Time) Account {
-	return Account{ID: user.ID, Login: user.Login, Name: user.Name, ProfileURL: user.ProfileURL, VerifiedAt: now}
 }

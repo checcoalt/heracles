@@ -95,7 +95,7 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
       )}
     >
       {failure && (
-        <Banner tone="danger" live title="GitHub did not take it.">
+        <Banner tone="danger" live title="The pull request did not complete.">
           {failure}
         </Banner>
       )}
@@ -112,8 +112,9 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
         <>
           <p>
             From <span className="sc-vcs__mono">{preview.head}</span> into{' '}
-            <span className="sc-vcs__mono">{preview.base}</span>: {count(preview.commits, 'commit')},{' '}
-            {count(preview.files, 'file')} changed, as {preview.account}.
+            <span className="sc-vcs__mono">{preview.base}</span>
+            {!blocked && `: ${count(preview.commits, 'commit')}, ${count(preview.files, 'file')} changed`}, as{' '}
+            {preview.account}.
           </p>
           {preview.open && (
             <Banner tone="info" title={`Pull request #${String(preview.open.number)} is open`}>

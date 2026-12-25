@@ -23,13 +23,12 @@ func githubConfig() *config.AppConfig {
 		API:   config.API{Address: "127.0.0.1:8080", AllowedOrigins: []string{"http://127.0.0.1:8080", "http://localhost:5173"}},
 		GitHub: config.GitHub{
 			Enabled: true, ClientID: "Iv23liComposition1", RequestTimeout: 15 * time.Second, MaxResponseBytes: 65536,
-			RetryLimit: 3, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute, RefreshRetryLimit: 2,
+			RetryLimit: 3, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute,
 			SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 32,
 			SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
 			FetchMaxBytes: 64 << 20, FetchMaxObjects: 10_000, ObjectMaxBytes: 16 << 20, PushMaxBytes: 64 << 20,
 			ListingMaxBytes: 1 << 20, RemoteOperationTimeout: 30 * time.Second, RemoteStaleAfter: 15 * time.Minute,
 			RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 1 << 20,
-			PullRequestMaxFiles: 100, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 4096,
 		},
 	}
 }

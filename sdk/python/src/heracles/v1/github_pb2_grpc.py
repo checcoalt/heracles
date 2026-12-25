@@ -55,11 +55,6 @@ class GitHubServiceStub:
                 request_serializer=heracles_dot_v1_dot_github__pb2.LogoutRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_github__pb2.LogoutResponse.FromString,
                 _registered_method=True)
-        self.VerifyAccount = channel.unary_unary(
-                '/heracles.v1.GitHubService/VerifyAccount',
-                request_serializer=heracles_dot_v1_dot_github__pb2.VerifyAccountRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_github__pb2.VerifyAccountResponse.FromString,
-                _registered_method=True)
 
 
 class GitHubServiceServicer:
@@ -77,22 +72,20 @@ class GitHubServiceServicer:
 
     def StartAuthorization(self, request, context):
         """StartAuthorization starts a device-flow attempt, or returns the one in
-        progress (two concurrent calls never create two attempts). It returns
-        once GitHub issued the user code, or once the attempt ended; a failed
-        code request is reported in the attempt's failure, not as an error.
-        The user enters the code at the verification URI; the backend alone
-        polls GitHub. Refused with ALREADY_AUTHORIZED when an account is
-        connected.
+        progress (two concurrent calls never create two attempts). It does not wait
+        for GitHub: the attempt is REQUESTING_CODE until the user code, or the
+        failure of the request, shows in the session. The user enters the code at
+        the verification URI; the backend alone polls GitHub. Refused with
+        ALREADY_AUTHORIZED when an account is connected.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CancelAuthorization(self, request, context):
-        """CancelAuthorization cancels the attempt in progress; for an attempt that
-        already ended it succeeds and changes nothing, and for one that is not
-        this session's it fails with ATTEMPT_NOT_FOUND. A late answer from
-        GitHub to the cancelled attempt is discarded.
+        """CancelAuthorization cancels the attempt in progress; with none it succeeds
+        and changes nothing. A late answer from GitHub to the cancelled attempt is
+        discarded.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -103,15 +96,6 @@ class GitHubServiceServicer:
         credentials and cancels any attempt or refresh in progress. It does not
         revoke the authorization on GitHub, which only the user can do from
         GitHub's settings (GitHubIntegration.authorizations_url).
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def VerifyAccount(self, request, context):
-        """VerifyAccount re-reads the connected user from GitHub, refreshing the
-        credentials first when they are about to expire. A connected account
-        proves nothing about access to any repository.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -139,11 +123,6 @@ def add_GitHubServiceServicer_to_server(servicer, server):
                     servicer.Logout,
                     request_deserializer=heracles_dot_v1_dot_github__pb2.LogoutRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_github__pb2.LogoutResponse.SerializeToString,
-            ),
-            'VerifyAccount': grpc.unary_unary_rpc_method_handler(
-                    servicer.VerifyAccount,
-                    request_deserializer=heracles_dot_v1_dot_github__pb2.VerifyAccountRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_github__pb2.VerifyAccountResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -255,33 +234,6 @@ class GitHubService:
             '/heracles.v1.GitHubService/Logout',
             heracles_dot_v1_dot_github__pb2.LogoutRequest.SerializeToString,
             heracles_dot_v1_dot_github__pb2.LogoutResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def VerifyAccount(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.GitHubService/VerifyAccount',
-            heracles_dot_v1_dot_github__pb2.VerifyAccountRequest.SerializeToString,
-            heracles_dot_v1_dot_github__pb2.VerifyAccountResponse.FromString,
             options,
             channel_credentials,
             insecure,

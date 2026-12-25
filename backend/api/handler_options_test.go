@@ -165,7 +165,7 @@ func TestFailedRequestsAreLoggedOnceByOutcome(t *testing.T) {
 func TestGitHubRefusalIsLoggedByReason(t *testing.T) {
 	var logs lockedBuffer
 	ctx := logging.IntoContext(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)))
-	logOutcome(ctx, githubError(fmt.Errorf("POST https://github.com/x quoted-request: %w", githubauth.ErrProviderUnavailable), "", http.Header{}))
+	logOutcome(ctx, githubError(fmt.Errorf("POST https://github.com/x quoted-request: %w", githubauth.ErrProviderUnavailable)))
 	text := logs.String()
 	if !strings.Contains(text, "level=ERROR") || !strings.Contains(text, "reason=GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE") || strings.Contains(text, "quoted-request") {
 		t.Fatalf("log = %s, want an ERROR naming the reason and no message", text)

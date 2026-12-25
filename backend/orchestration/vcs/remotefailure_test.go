@@ -10,32 +10,53 @@ import (
 	domainvcs "heracles/backend/domain/vcs"
 )
 
-// TestRemoteFailureMapsInvalidNames keeps a repository-name refusal and a
-// branch-name refusal apart.
-func TestRemoteFailureMapsInvalidNames(t *testing.T) {
-	ctx := context.Background()
-	if err := remoteFailure(ctx, nil, fmt.Errorf("x: %w", domaingithub.ErrInvalidRepositoryName)); !errors.Is(err, ErrInvalidRemoteName) {
-		t.Fatalf("repository name = %v", err)
-	}
-	if err := remoteFailure(ctx, nil, fmt.Errorf("x: %w", domaingithub.ErrInvalidBranchName)); !errors.Is(err, domainvcs.ErrInvalidBranchName) {
-		t.Fatalf("branch name = %v", err)
+// TestRemoteFailure checks what each kind of failure becomes: what was sent stays
+// uncertain whatever ended the call, then why the authorization ended, then the
+// caller's own cancellation, then the remote's answer.
+func TestRemoteFailure(t *testing.T) {
+	live, left := context.Background(), cancelled(context.Background())
+	ended := newAuth()
+	ended.cancel()
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+		auth *fakeAuth
+		err  error
+		want error
+	}{
+		{"nothing", live, ended, nil, nil},
+		{"a push sent", left, ended, fmt.Errorf("%w: %w", domainvcs.ErrOutcomeUnknown, context.Canceled), ErrPushUncertain},
+		{"a pull request sent", left, ended, fmt.Errorf("%w: %w", domaingithub.ErrOutcomeUnknown, context.Canceled), ErrPullRequestUncertain},
+		{"the authorization ended", live, ended, context.Canceled, errAuthEnded},
+		{"the caller left", left, newAuth(), context.Canceled, context.Canceled},
+		{"the operation timed out", live, newAuth(), context.DeadlineExceeded, ErrRemoteUnavailable},
+		{"a repository name", live, newAuth(), fmt.Errorf("x: %w", domaingithub.ErrInvalidRepositoryName), ErrInvalidRemoteName},
+		{"a refusal of this package", live, newAuth(), ErrLinkAmbiguous, ErrLinkAmbiguous},
+	} {
+		if err := remoteFailure(c.ctx, c.auth, c.err); !errors.Is(err, c.want) {
+			t.Errorf("%s: remoteFailure = %v, want %v", c.name, err, c.want)
+		}
 	}
 }
 
-// lenientAuth is an authorization whose Rejected always hands out a token.
-type lenientAuth struct{ *fakeAuth }
-
-func (a lenientAuth) Rejected(context.Context) (string, error) { return "again", nil }
+// cancelled returns ctx, ended.
+func cancelled(ctx context.Context) context.Context {
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+	return ctx
+}
 
 // TestWithTokenFailsOnASecondUnauthorized checks a call refused with both
-// tokens fails even when the authorization still hands out tokens.
+// tokens ends the authorization.
 func TestWithTokenFailsOnASecondUnauthorized(t *testing.T) {
 	calls := 0
-	_, err := withToken(context.Background(), lenientAuth{newAuth()}, func(string) (int, error) {
+	auth := newAuth()
+	auth.renew = "again"
+	_, err := withToken(context.Background(), auth, func(string) (int, error) {
 		calls++
 		return 0, domaingithub.ErrUnauthorized
 	})
-	if !errors.Is(err, domaingithub.ErrUnauthorized) || calls != 2 {
-		t.Fatalf("withToken = %v after %d calls, want ErrUnauthorized after 2", err, calls)
+	if !errors.Is(err, errAuthEnded) || calls != 2 {
+		t.Fatalf("withToken = %v after %d calls, want the end of the authorization after 2", err, calls)
 	}
 }

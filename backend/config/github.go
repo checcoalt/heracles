@@ -36,9 +36,6 @@ type GitHub struct {
 	// RefreshMargin is how long before its expiry an access token is
 	// refreshed ahead of use.
 	RefreshMargin time.Duration `toml:"refresh_margin"`
-	// RefreshRetryLimit is how many consecutive refreshes with an uncertain
-	// outcome a session tolerates before it requires a new authorization.
-	RefreshRetryLimit int `toml:"refresh_retry_limit"`
 	// SessionIdleTimeout ends a browser session that sees no request for
 	// this long.
 	SessionIdleTimeout time.Duration `toml:"session_idle_timeout"`
@@ -72,12 +69,6 @@ type GitHub struct {
 	RemoteMessageMaxBytes int64 `toml:"remote_message_max_bytes"`
 	// PullRequestResponseMaxBytes caps one pull request response read.
 	PullRequestResponseMaxBytes int64 `toml:"pull_request_response_max_bytes"`
-	// PullRequestMaxFiles caps the files a pull request opened here may change.
-	PullRequestMaxFiles int `toml:"pull_request_max_files"`
-	// PullRequestTitleMaxBytes and PullRequestBodyMaxBytes cap a new pull
-	// request's title and description.
-	PullRequestTitleMaxBytes int `toml:"pull_request_title_max_bytes"`
-	PullRequestBodyMaxBytes  int `toml:"pull_request_body_max_bytes"`
 }
 
 // maxClientIDLength bounds a GitHub client ID.
@@ -107,7 +98,6 @@ func (g GitHub) validate() error {
 		positive("github.retry_limit", g.RetryLimit),
 		positive("github.retry_backoff", g.RetryBackoff),
 		positive("github.refresh_margin", g.RefreshMargin),
-		positive("github.refresh_retry_limit", g.RefreshRetryLimit),
 		positive("github.session_idle_timeout", g.SessionIdleTimeout),
 		positive("github.session_max_lifetime", g.SessionMaxLifetime),
 		positive("github.max_sessions", g.MaxSessions),
@@ -120,9 +110,6 @@ func (g GitHub) validate() error {
 		positive("github.remote_stale_after", g.RemoteStaleAfter),
 		positive("github.remote_message_max_bytes", g.RemoteMessageMaxBytes),
 		positive("github.pull_request_response_max_bytes", g.PullRequestResponseMaxBytes),
-		positive("github.pull_request_max_files", g.PullRequestMaxFiles),
-		positive("github.pull_request_title_max_bytes", g.PullRequestTitleMaxBytes),
-		positive("github.pull_request_body_max_bytes", g.PullRequestBodyMaxBytes),
 	); err != nil {
 		return err
 	}

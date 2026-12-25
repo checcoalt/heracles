@@ -46,7 +46,7 @@ func (h *VersionControlHandler) InspectRepository(ctx context.Context, req *conn
 		Repositories: info.Repositories,
 		Path:         info.Path,
 		Head:         info.Head,
-		Branches:     toProtoBranches(info.Branches),
+		Branches:     branchNames(info.Branches),
 	}), nil
 }
 
@@ -240,22 +240,15 @@ var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 	{vcs.ErrPushUncertain, connect.CodeUnavailable, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN},
 	{vcs.ErrPushRejected, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_REJECTED},
 	{vcs.ErrBranchProtected, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_BRANCH_PROTECTED},
-	{vcs.ErrRemoteChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_CHANGED},
 	{vcs.ErrDiverged, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DIVERGED},
-	{vcs.ErrTargetChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_TARGET_CHANGED},
 	{vcs.ErrRemoteNotFetched, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED},
-	{vcs.ErrPublicationRequired, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUBLICATION_REQUIRED},
-	{vcs.ErrPublicationInvalid, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUBLICATION_INVALID},
-	{vcs.ErrNothingToPush, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOTHING_TO_PUSH},
 	{vcs.ErrRemoteAhead, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_AHEAD},
 	{vcs.ErrRemoteNotFound, connect.CodeNotFound, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FOUND},
 	{vcs.ErrRemoteAccessDenied, connect.CodePermissionDenied, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED},
 	{vcs.ErrRemoteMoved, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_MOVED},
 	{vcs.ErrRemoteUnavailable, connect.CodeUnavailable, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE},
-	{vcs.ErrHeadNotPublished, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED},
+	{vcs.ErrRemoteRateLimited, connect.CodeResourceExhausted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED},
 	{vcs.ErrPreviewStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_STALE},
-	{vcs.ErrNothingToPropose, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE},
-	{vcs.ErrPreviewIncomplete, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE},
 	{vcs.ErrPullRequestUncertain, connect.CodeUnavailable, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN},
 	{vcs.ErrPullRequestRejected, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED},
 	{vcs.ErrPullRequestInvalid, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID},
@@ -266,44 +259,22 @@ var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 // versionControlError returns the Connect error for a version-control
 // refusal, carrying a VersionControlError detail, or nil for any other error.
 func versionControlError(err error) *connect.Error {
-	code, reason, ok := versionControlCode(err)
+	code, reason, ok := versionControlErrors.find(err)
 	if !ok {
 		return nil
 	}
-	detail := &heraclesv1.VersionControlError{Reason: reason}
-	remoteErrorDetail(err, detail)
-	return detailedError(code, err, detail)
-}
-
-// versionControlCode is the Connect code and wire reason of a
-// version-control refusal; false for any other error.
-func versionControlCode(err error) (connect.Code, heraclesv1.VersionControlReason, bool) {
-	var rl *vcs.RemoteRateLimitedError
-	if errors.As(err, &rl) {
-		return connect.CodeResourceExhausted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED, true
-	}
-	return versionControlErrors.find(err)
-}
-
-// versionControlReason is the wire reason of a version-control refusal,
-// UNSPECIFIED for any other error.
-func versionControlReason(err error) heraclesv1.VersionControlReason {
-	_, reason, _ := versionControlCode(err)
-	return reason
+	return detailedError(code, err, &heraclesv1.VersionControlError{Reason: reason})
 }
 
 // toProtoBinding maps a binding; the instance identity stays local.
 func toProtoBinding(b vcs.Binding) *heraclesv1.Binding {
-	out := &heraclesv1.Binding{
+	return &heraclesv1.Binding{
 		ScenarioPath: b.Path,
 		BaseBranch:   b.BaseBranch,
 		WorkBranch:   b.WorkBranch,
 		State:        b.State,
+		Remote:       toProtoRemoteRepository(b.Remote),
 	}
-	if b.Remote.IsSet() {
-		out.Remote = &heraclesv1.RemoteBinding{Base: toProtoRemoteRepository(b.Remote.Base), Publication: toProtoRemoteRepository(b.Remote.Publication)}
-	}
-	return out
 }
 
 // toProtoCommit maps a commit description.
@@ -319,12 +290,9 @@ func toProtoCommit(c vcs.CommitInfo) *heraclesv1.Commit {
 	}
 }
 
-// toProtoBranches maps branch references.
-func toProtoBranches(refs []vcs.Ref) []*heraclesv1.Branch {
-	out := mapSlice(refs, func(r vcs.Ref) *heraclesv1.Branch {
-		return &heraclesv1.Branch{Name: r.Name, Commit: r.Hash}
-	})
-	return out
+// branchNames are the names of refs.
+func branchNames(refs []vcs.Ref) []string {
+	return mapSlice(refs, func(r vcs.Ref) string { return r.Name })
 }
 
 // changeKindToProto maps change kinds; an unknown kind reads as unspecified.

@@ -1017,9 +1017,8 @@ export type Summary = Message<"heracles.v1.Summary"> & {
 
   /**
    * github_repository is the GitHub repository the scenario was imported from
-   * or linked to (its base repository); unset for a scenario with no GitHub
-   * remote, or whose binding cannot be read (its version-control status says
-   * why).
+   * or linked to; unset for a scenario with no GitHub remote, or whose binding
+   * cannot be read (its version-control status says why).
    *
    * @generated from field: heracles.v1.RemoteRepository github_repository = 7;
    */

@@ -17,9 +17,8 @@
 //     heracles_session cookie names or creates one (never adopting a value
 //     the client chose), and returns the session's CSRF token.
 //   - Every other RPC needs a live session cookie (SESSION_REQUIRED).
-//   - StartAuthorization, CancelAuthorization, Logout, and VerifyAccount
-//     also need the CSRF token in the X-Heracles-CSRF header
-//     (CSRF_INVALID).
+//   - StartAuthorization, CancelAuthorization, and Logout also need the CSRF
+//     token in the X-Heracles-CSRF header (CSRF_INVALID).
 //   - StartAuthorization rotates the session: it sets a new cookie and
 //     returns a new CSRF token. A request still carrying the old cookie in
 //     the following moments is refused with SESSION_ROTATED (ABORTED)
@@ -47,7 +46,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file heracles/v1/github.proto.
  */
 export const file_heracles_v1_github: GenFile = /*@__PURE__*/
-  fileDesc("ChhoZXJhY2xlcy92MS9naXRodWIucHJvdG8SC2hlcmFjbGVzLnYxIloKC0dpdEh1YkVycm9yEi4KBnJlYXNvbhgBIAEoDjIeLmhlcmFjbGVzLnYxLkdpdEh1YkVycm9yUmVhc29uEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAiABKAMijwEKEUdpdEh1YkludGVncmF0aW9uEjIKBXN0YXRlGAEgASgOMiMuaGVyYWNsZXMudjEuR2l0SHViSW50ZWdyYXRpb25TdGF0ZRIQCghwcm9ibGVtcxgCIAMoCRIaChJhdXRob3JpemF0aW9uc191cmwYAyABKAkSGAoQaW5zdGFsbGF0aW9uX3VybBgEIAEoCSJ+Cg1HaXRIdWJBY2NvdW50EgoKAmlkGAEgASgDEg0KBWxvZ2luGAIgASgJEgwKBG5hbWUYAyABKAkSEwoLcHJvZmlsZV91cmwYBCABKAkSLwoLdmVyaWZpZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIp8CChpHaXRIdWJBdXRob3JpemF0aW9uQXR0ZW1wdBISCgphdHRlbXB0X2lkGAEgASgJEjAKBnN0YXR1cxgCIAEoDjIgLmhlcmFjbGVzLnYxLkdpdEh1YkF0dGVtcHRTdGF0dXMSEQoJdXNlcl9jb2RlGAMgASgJEhgKEHZlcmlmaWNhdGlvbl91cmkYBCABKAkSLgoKZXhwaXJlc19hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoHZmFpbHVyZRgGIAEoDjIeLmhlcmFjbGVzLnYxLkdpdEh1YkVycm9yUmVhc29uEhAKCHJldHJ5aW5nGAcgASgIEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYCCABKAMi7wMKDUdpdEh1YlNlc3Npb24SDQoFZXBvY2gYASABKAkSFQoNc3RhdGVfdmVyc2lvbhgCIAEoBBIzCgtpbnRlZ3JhdGlvbhgDIAEoCzIeLmhlcmFjbGVzLnYxLkdpdEh1YkludGVncmF0aW9uEi0KBnN0YXR1cxgEIAEoDjIdLmhlcmFjbGVzLnYxLkdpdEh1YkF1dGhTdGF0dXMSKwoHYWNjb3VudBgFIAEoCzIaLmhlcmFjbGVzLnYxLkdpdEh1YkFjY291bnQSOAoHYXR0ZW1wdBgGIAEoCzInLmhlcmFjbGVzLnYxLkdpdEh1YkF1dGhvcml6YXRpb25BdHRlbXB0EjEKDWF1dGhvcml6ZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEj4KFnJlYXV0aG9yaXphdGlvbl9yZWFzb24YCCABKA4yHi5oZXJhY2xlcy52MS5HaXRIdWJFcnJvclJlYXNvbhI2ChJzZXNzaW9uX2V4cGlyZXNfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiAKGHNlc3Npb25fcG9sbF9pbnRlcnZhbF9tcxgKIAEoAxIgChhhdHRlbXB0X3BvbGxfaW50ZXJ2YWxfbXMYCyABKAMiEwoRR2V0U2Vzc2lvblJlcXVlc3QiVQoSR2V0U2Vzc2lvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5oZXJhY2xlcy52MS5HaXRIdWJTZXNzaW9uEhIKCmNzcmZfdG9rZW4YAiABKAkiGwoZU3RhcnRBdXRob3JpemF0aW9uUmVxdWVzdCJdChpTdGFydEF1dGhvcml6YXRpb25SZXNwb25zZRIrCgdzZXNzaW9uGAEgASgLMhouaGVyYWNsZXMudjEuR2l0SHViU2Vzc2lvbhISCgpjc3JmX3Rva2VuGAIgASgJIjAKGkNhbmNlbEF1dGhvcml6YXRpb25SZXF1ZXN0EhIKCmF0dGVtcHRfaWQYASABKAkiSgobQ2FuY2VsQXV0aG9yaXphdGlvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5oZXJhY2xlcy52MS5HaXRIdWJTZXNzaW9uIg8KDUxvZ291dFJlcXVlc3QiPQoOTG9nb3V0UmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmhlcmFjbGVzLnYxLkdpdEh1YlNlc3Npb24iFgoUVmVyaWZ5QWNjb3VudFJlcXVlc3QiRAoVVmVyaWZ5QWNjb3VudFJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5oZXJhY2xlcy52MS5HaXRIdWJTZXNzaW9uKrsBChZHaXRIdWJJbnRlZ3JhdGlvblN0YXRlEikKJUdJVF9IVUJfSU5URUdSQVRJT05fU1RBVEVfVU5TUEVDSUZJRUQQABImCiJHSVRfSFVCX0lOVEVHUkFUSU9OX1NUQVRFX0RJU0FCTEVEEAESKQolR0lUX0hVQl9JTlRFR1JBVElPTl9TVEFURV9VTkFWQUlMQUJMRRACEiMKH0dJVF9IVUJfSU5URUdSQVRJT05fU1RBVEVfUkVBRFkQAyrbAQoQR2l0SHViQXV0aFN0YXR1cxIjCh9HSVRfSFVCX0FVVEhfU1RBVFVTX1VOU1BFQ0lGSUVEEAASJwojR0lUX0hVQl9BVVRIX1NUQVRVU19VTkFVVEhFTlRJQ0FURUQQARIjCh9HSVRfSFVCX0FVVEhfU1RBVFVTX0FVVEhPUklaSU5HEAISIgoeR0lUX0hVQl9BVVRIX1NUQVRVU19BVVRIT1JJWkVEEAMSMAosR0lUX0hVQl9BVVRIX1NUQVRVU19SRUFVVEhPUklaQVRJT05fUkVRVUlSRUQQBCrwAgoTR2l0SHViQXR0ZW1wdFN0YXR1cxImCiJHSVRfSFVCX0FUVEVNUFRfU1RBVFVTX1VOU1BFQ0lGSUVEEAASKgomR0lUX0hVQl9BVFRFTVBUX1NUQVRVU19SRVFVRVNUSU5HX0NPREUQARIoCiRHSVRfSFVCX0FUVEVNUFRfU1RBVFVTX0FXQUlUSU5HX1VTRVIQAhIkCiBHSVRfSFVCX0FUVEVNUFRfU1RBVFVTX1ZFUklGWUlORxADEiUKIUdJVF9IVUJfQVRURU1QVF9TVEFUVVNfQVVUSE9SSVpFRBAEEiEKHUdJVF9IVUJfQVRURU1QVF9TVEFUVVNfREVOSUVEEAUSIgoeR0lUX0hVQl9BVFRFTVBUX1NUQVRVU19FWFBJUkVEEAYSJAogR0lUX0hVQl9BVFRFTVBUX1NUQVRVU19DQU5DRUxMRUQQBxIhCh1HSVRfSFVCX0FUVEVNUFRfU1RBVFVTX0ZBSUxFRBAIKpAHChFHaXRIdWJFcnJvclJlYXNvbhIkCiBHSVRfSFVCX0VSUk9SX1JFQVNPTl9VTlNQRUNJRklFRBAAEi0KKUdJVF9IVUJfRVJST1JfUkVBU09OX0lOVEVHUkFUSU9OX0RJU0FCTEVEEAESLworR0lUX0hVQl9FUlJPUl9SRUFTT05fSU5TRUNVUkVfQ09ORklHVVJBVElPThACEikKJUdJVF9IVUJfRVJST1JfUkVBU09OX1NFU1NJT05fUkVRVUlSRUQQAxIoCiRHSVRfSFVCX0VSUk9SX1JFQVNPTl9TRVNTSU9OX1JPVEFURUQQBBIlCiFHSVRfSFVCX0VSUk9SX1JFQVNPTl9DU1JGX0lOVkFMSUQQBRImCiJHSVRfSFVCX0VSUk9SX1JFQVNPTl9TRVNTSU9OX0xJTUlUEAYSKgomR0lUX0hVQl9FUlJPUl9SRUFTT05fQVRURU1QVF9OT1RfRk9VTkQQBxIrCidHSVRfSFVCX0VSUk9SX1JFQVNPTl9BTFJFQURZX0FVVEhPUklaRUQQCBInCiNHSVRfSFVCX0VSUk9SX1JFQVNPTl9OT1RfQVVUSE9SSVpFRBAJEjEKLUdJVF9IVUJfRVJST1JfUkVBU09OX1JFQVVUSE9SSVpBVElPTl9SRVFVSVJFRBAKEiIKHkdJVF9IVUJfRVJST1JfUkVBU09OX0NBTkNFTExFRBALEiAKHEdJVF9IVUJfRVJST1JfUkVBU09OX0VYUElSRUQQDBIfChtHSVRfSFVCX0VSUk9SX1JFQVNPTl9ERU5JRUQQDRIvCitHSVRfSFVCX0VSUk9SX1JFQVNPTl9QUk9WSURFUl9DT05GSUdVUkFUSU9OEA4SKgomR0lUX0hVQl9FUlJPUl9SRUFTT05fUFJPVklERVJfUkVKRUNURUQQDxItCilHSVRfSFVCX0VSUk9SX1JFQVNPTl9QUk9WSURFUl9VTkFWQUlMQUJMRRAQEiUKIUdJVF9IVUJfRVJST1JfUkVBU09OX1JBVEVfTElNSVRFRBAREjIKLkdJVF9IVUJfRVJST1JfUkVBU09OX0lOVkFMSURfUFJPVklERVJfUkVTUE9OU0UQEhIiCh5HSVRfSFVCX0VSUk9SX1JFQVNPTl9GT1JCSURERU4QExIqCiZHSVRfSFVCX0VSUk9SX1JFQVNPTl9JREVOVElUWV9NSVNNQVRDSBAUMsoDCg1HaXRIdWJTZXJ2aWNlEk0KCkdldFNlc3Npb24SHi5oZXJhY2xlcy52MS5HZXRTZXNzaW9uUmVxdWVzdBofLmhlcmFjbGVzLnYxLkdldFNlc3Npb25SZXNwb25zZRJlChJTdGFydEF1dGhvcml6YXRpb24SJi5oZXJhY2xlcy52MS5TdGFydEF1dGhvcml6YXRpb25SZXF1ZXN0GicuaGVyYWNsZXMudjEuU3RhcnRBdXRob3JpemF0aW9uUmVzcG9uc2USaAoTQ2FuY2VsQXV0aG9yaXphdGlvbhInLmhlcmFjbGVzLnYxLkNhbmNlbEF1dGhvcml6YXRpb25SZXF1ZXN0GiguaGVyYWNsZXMudjEuQ2FuY2VsQXV0aG9yaXphdGlvblJlc3BvbnNlEkEKBkxvZ291dBIaLmhlcmFjbGVzLnYxLkxvZ291dFJlcXVlc3QaGy5oZXJhY2xlcy52MS5Mb2dvdXRSZXNwb25zZRJWCg1WZXJpZnlBY2NvdW50EiEuaGVyYWNsZXMudjEuVmVyaWZ5QWNjb3VudFJlcXVlc3QaIi5oZXJhY2xlcy52MS5WZXJpZnlBY2NvdW50UmVzcG9uc2VClgEKD2NvbS5oZXJhY2xlcy52MUILR2l0aHViUHJvdG9QAVopaGVyYWNsZXMvcHJvdG8vZ2VuL2hlcmFjbGVzL3YxO2hlcmFjbGVzdjGiAgNIWFiqAgtIZXJhY2xlcy5WMcoCC0hlcmFjbGVzXFYx4gIXSGVyYWNsZXNcVjFcR1BCTWV0YWRhdGHqAgxIZXJhY2xlczo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChhoZXJhY2xlcy92MS9naXRodWIucHJvdG8SC2hlcmFjbGVzLnYxIj0KC0dpdEh1YkVycm9yEi4KBnJlYXNvbhgBIAEoDjIeLmhlcmFjbGVzLnYxLkdpdEh1YkVycm9yUmVhc29uIo8BChFHaXRIdWJJbnRlZ3JhdGlvbhIyCgVzdGF0ZRgBIAEoDjIjLmhlcmFjbGVzLnYxLkdpdEh1YkludGVncmF0aW9uU3RhdGUSEAoIcHJvYmxlbXMYAiADKAkSGgoSYXV0aG9yaXphdGlvbnNfdXJsGAMgASgJEhgKEGluc3RhbGxhdGlvbl91cmwYBCABKAkiQQoNR2l0SHViQWNjb3VudBINCgVsb2dpbhgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC3Byb2ZpbGVfdXJsGAMgASgJIp8CChpHaXRIdWJBdXRob3JpemF0aW9uQXR0ZW1wdBISCgphdHRlbXB0X2lkGAEgASgJEjAKBnN0YXR1cxgCIAEoDjIgLmhlcmFjbGVzLnYxLkdpdEh1YkF0dGVtcHRTdGF0dXMSEQoJdXNlcl9jb2RlGAMgASgJEhgKEHZlcmlmaWNhdGlvbl91cmkYBCABKAkSLgoKZXhwaXJlc19hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoHZmFpbHVyZRgGIAEoDjIeLmhlcmFjbGVzLnYxLkdpdEh1YkVycm9yUmVhc29uEhAKCHJldHJ5aW5nGAcgASgIEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYCCABKAMirwMKDUdpdEh1YlNlc3Npb24SDQoFZXBvY2gYASABKAkSFQoNc3RhdGVfdmVyc2lvbhgCIAEoBBIzCgtpbnRlZ3JhdGlvbhgDIAEoCzIeLmhlcmFjbGVzLnYxLkdpdEh1YkludGVncmF0aW9uEi0KBnN0YXR1cxgEIAEoDjIdLmhlcmFjbGVzLnYxLkdpdEh1YkF1dGhTdGF0dXMSKwoHYWNjb3VudBgFIAEoCzIaLmhlcmFjbGVzLnYxLkdpdEh1YkFjY291bnQSOAoHYXR0ZW1wdBgGIAEoCzInLmhlcmFjbGVzLnYxLkdpdEh1YkF1dGhvcml6YXRpb25BdHRlbXB0EjEKDWF1dGhvcml6ZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjYKEnNlc3Npb25fZXhwaXJlc19hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASIAoYc2Vzc2lvbl9wb2xsX2ludGVydmFsX21zGAkgASgDEiAKGGF0dGVtcHRfcG9sbF9pbnRlcnZhbF9tcxgKIAEoAyITChFHZXRTZXNzaW9uUmVxdWVzdCJVChJHZXRTZXNzaW9uUmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmhlcmFjbGVzLnYxLkdpdEh1YlNlc3Npb24SEgoKY3NyZl90b2tlbhgCIAEoCSIbChlTdGFydEF1dGhvcml6YXRpb25SZXF1ZXN0Il0KGlN0YXJ0QXV0aG9yaXphdGlvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5oZXJhY2xlcy52MS5HaXRIdWJTZXNzaW9uEhIKCmNzcmZfdG9rZW4YAiABKAkiHAoaQ2FuY2VsQXV0aG9yaXphdGlvblJlcXVlc3QiSgobQ2FuY2VsQXV0aG9yaXphdGlvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5oZXJhY2xlcy52MS5HaXRIdWJTZXNzaW9uIg8KDUxvZ291dFJlcXVlc3QiPQoOTG9nb3V0UmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmhlcmFjbGVzLnYxLkdpdEh1YlNlc3Npb24quwEKFkdpdEh1YkludGVncmF0aW9uU3RhdGUSKQolR0lUX0hVQl9JTlRFR1JBVElPTl9TVEFURV9VTlNQRUNJRklFRBAAEiYKIkdJVF9IVUJfSU5URUdSQVRJT05fU1RBVEVfRElTQUJMRUQQARIpCiVHSVRfSFVCX0lOVEVHUkFUSU9OX1NUQVRFX1VOQVZBSUxBQkxFEAISIwofR0lUX0hVQl9JTlRFR1JBVElPTl9TVEFURV9SRUFEWRADKtsBChBHaXRIdWJBdXRoU3RhdHVzEiMKH0dJVF9IVUJfQVVUSF9TVEFUVVNfVU5TUEVDSUZJRUQQABInCiNHSVRfSFVCX0FVVEhfU1RBVFVTX1VOQVVUSEVOVElDQVRFRBABEiMKH0dJVF9IVUJfQVVUSF9TVEFUVVNfQVVUSE9SSVpJTkcQAhIiCh5HSVRfSFVCX0FVVEhfU1RBVFVTX0FVVEhPUklaRUQQAxIwCixHSVRfSFVCX0FVVEhfU1RBVFVTX1JFQVVUSE9SSVpBVElPTl9SRVFVSVJFRBAEKvACChNHaXRIdWJBdHRlbXB0U3RhdHVzEiYKIkdJVF9IVUJfQVRURU1QVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIqCiZHSVRfSFVCX0FUVEVNUFRfU1RBVFVTX1JFUVVFU1RJTkdfQ09ERRABEigKJEdJVF9IVUJfQVRURU1QVF9TVEFUVVNfQVdBSVRJTkdfVVNFUhACEiQKIEdJVF9IVUJfQVRURU1QVF9TVEFUVVNfVkVSSUZZSU5HEAMSJQohR0lUX0hVQl9BVFRFTVBUX1NUQVRVU19BVVRIT1JJWkVEEAQSIQodR0lUX0hVQl9BVFRFTVBUX1NUQVRVU19ERU5JRUQQBRIiCh5HSVRfSFVCX0FUVEVNUFRfU1RBVFVTX0VYUElSRUQQBhIkCiBHSVRfSFVCX0FUVEVNUFRfU1RBVFVTX0NBTkNFTExFRBAHEiEKHUdJVF9IVUJfQVRURU1QVF9TVEFUVVNfRkFJTEVEEAgq0QUKEUdpdEh1YkVycm9yUmVhc29uEiQKIEdJVF9IVUJfRVJST1JfUkVBU09OX1VOU1BFQ0lGSUVEEAASLQopR0lUX0hVQl9FUlJPUl9SRUFTT05fSU5URUdSQVRJT05fRElTQUJMRUQQARIvCitHSVRfSFVCX0VSUk9SX1JFQVNPTl9JTlNFQ1VSRV9DT05GSUdVUkFUSU9OEAISKQolR0lUX0hVQl9FUlJPUl9SRUFTT05fU0VTU0lPTl9SRVFVSVJFRBADEigKJEdJVF9IVUJfRVJST1JfUkVBU09OX1NFU1NJT05fUk9UQVRFRBAEEiUKIUdJVF9IVUJfRVJST1JfUkVBU09OX0NTUkZfSU5WQUxJRBAFEiYKIkdJVF9IVUJfRVJST1JfUkVBU09OX1NFU1NJT05fTElNSVQQBhIrCidHSVRfSFVCX0VSUk9SX1JFQVNPTl9BTFJFQURZX0FVVEhPUklaRUQQCBInCiNHSVRfSFVCX0VSUk9SX1JFQVNPTl9OT1RfQVVUSE9SSVpFRBAJEjEKLUdJVF9IVUJfRVJST1JfUkVBU09OX1JFQVVUSE9SSVpBVElPTl9SRVFVSVJFRBAKEi8KK0dJVF9IVUJfRVJST1JfUkVBU09OX1BST1ZJREVSX0NPTkZJR1VSQVRJT04QDhIqCiZHSVRfSFVCX0VSUk9SX1JFQVNPTl9QUk9WSURFUl9SRUpFQ1RFRBAPEi0KKUdJVF9IVUJfRVJST1JfUkVBU09OX1BST1ZJREVSX1VOQVZBSUxBQkxFEBASJQohR0lUX0hVQl9FUlJPUl9SRUFTT05fUkFURV9MSU1JVEVEEBESMgouR0lUX0hVQl9FUlJPUl9SRUFTT05fSU5WQUxJRF9QUk9WSURFUl9SRVNQT05TRRASEiIKHkdJVF9IVUJfRVJST1JfUkVBU09OX0ZPUkJJRERFThATMvICCg1HaXRIdWJTZXJ2aWNlEk0KCkdldFNlc3Npb24SHi5oZXJhY2xlcy52MS5HZXRTZXNzaW9uUmVxdWVzdBofLmhlcmFjbGVzLnYxLkdldFNlc3Npb25SZXNwb25zZRJlChJTdGFydEF1dGhvcml6YXRpb24SJi5oZXJhY2xlcy52MS5TdGFydEF1dGhvcml6YXRpb25SZXF1ZXN0GicuaGVyYWNsZXMudjEuU3RhcnRBdXRob3JpemF0aW9uUmVzcG9uc2USaAoTQ2FuY2VsQXV0aG9yaXphdGlvbhInLmhlcmFjbGVzLnYxLkNhbmNlbEF1dGhvcml6YXRpb25SZXF1ZXN0GiguaGVyYWNsZXMudjEuQ2FuY2VsQXV0aG9yaXphdGlvblJlc3BvbnNlEkEKBkxvZ291dBIaLmhlcmFjbGVzLnYxLkxvZ291dFJlcXVlc3QaGy5oZXJhY2xlcy52MS5Mb2dvdXRSZXNwb25zZUKWAQoPY29tLmhlcmFjbGVzLnYxQgtHaXRodWJQcm90b1ABWiloZXJhY2xlcy9wcm90by9nZW4vaGVyYWNsZXMvdjE7aGVyYWNsZXN2MaICA0hYWKoCC0hlcmFjbGVzLlYxygILSGVyYWNsZXNcVjHiAhdIZXJhY2xlc1xWMVxHUEJNZXRhZGF0YeoCDEhlcmFjbGVzOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * GitHubError is the error detail every refused GitHubService call carries.
@@ -59,13 +58,6 @@ export type GitHubError = Message<"heracles.v1.GitHubError"> & {
    * @generated from field: heracles.v1.GitHubErrorReason reason = 1;
    */
   reason: GitHubErrorReason;
-
-  /**
-   * For RATE_LIMITED: seconds to wait before retrying.
-   *
-   * @generated from field: int64 retry_after_seconds = 2;
-   */
-  retryAfterSeconds: bigint;
 };
 
 /**
@@ -120,41 +112,29 @@ export const GitHubIntegrationSchema: GenMessage<GitHubIntegration> = /*@__PURE_
   messageDesc(file_heracles_v1_github, 1);
 
 /**
- * GitHubAccount is the public identity of the connected user: its stable
- * id and what a UI shows. It says nothing about repository access, which
- * depends on the app's installation and the user's permissions.
+ * GitHubAccount is the public identity of the connected user. It says nothing
+ * about repository access, which depends on the app's installation and the
+ * user's permissions.
  *
  * @generated from message heracles.v1.GitHubAccount
  */
 export type GitHubAccount = Message<"heracles.v1.GitHubAccount"> & {
   /**
-   * @generated from field: int64 id = 1;
-   */
-  id: bigint;
-
-  /**
-   * @generated from field: string login = 2;
+   * @generated from field: string login = 1;
    */
   login: string;
 
   /**
-   * @generated from field: string name = 3;
+   * @generated from field: string name = 2;
    */
   name: string;
 
   /**
    * https://github.com/<login>.
    *
-   * @generated from field: string profile_url = 4;
+   * @generated from field: string profile_url = 3;
    */
   profileUrl: string;
-
-  /**
-   * When GitHub last confirmed the identity.
-   *
-   * @generated from field: google.protobuf.Timestamp verified_at = 5;
-   */
-  verifiedAt?: Timestamp | undefined;
 };
 
 /**
@@ -205,7 +185,7 @@ export type GitHubAuthorizationAttempt = Message<"heracles.v1.GitHubAuthorizatio
   expiresAt?: Timestamp | undefined;
 
   /**
-   * Why a FAILED (or DENIED, EXPIRED, CANCELLED) attempt ended.
+   * Why a FAILED attempt ended.
    *
    * @generated from field: heracles.v1.GitHubErrorReason failure = 6;
    */
@@ -267,14 +247,15 @@ export type GitHubSession = Message<"heracles.v1.GitHubSession"> & {
   status: GitHubAuthStatus;
 
   /**
-   * The connected account, or the last one when REAUTHORIZATION_REQUIRED.
+   * The connected account, or the last one when REAUTHORIZATION_REQUIRED or
+   * while it is being authorized again.
    *
    * @generated from field: heracles.v1.GitHubAccount account = 5;
    */
   account?: GitHubAccount | undefined;
 
   /**
-   * The attempt in progress, or the last that ended.
+   * The attempt in progress, or the last that ended; none after a logout.
    *
    * @generated from field: heracles.v1.GitHubAuthorizationAttempt attempt = 6;
    */
@@ -286,17 +267,10 @@ export type GitHubSession = Message<"heracles.v1.GitHubSession"> & {
   authorizedAt?: Timestamp | undefined;
 
   /**
-   * Why a new authorization is required.
-   *
-   * @generated from field: heracles.v1.GitHubErrorReason reauthorization_reason = 8;
-   */
-  reauthorizationReason: GitHubErrorReason;
-
-  /**
    * When the session ends at the latest; inactivity may end it earlier.
    * The connection lasts only as long as the session.
    *
-   * @generated from field: google.protobuf.Timestamp session_expires_at = 9;
+   * @generated from field: google.protobuf.Timestamp session_expires_at = 8;
    */
   sessionExpiresAt?: Timestamp | undefined;
 
@@ -305,12 +279,12 @@ export type GitHubSession = Message<"heracles.v1.GitHubSession"> & {
    * connected (github session_poll_interval), and while an attempt is in
    * progress (attempt_poll_interval).
    *
-   * @generated from field: int64 session_poll_interval_ms = 10;
+   * @generated from field: int64 session_poll_interval_ms = 9;
    */
   sessionPollIntervalMs: bigint;
 
   /**
-   * @generated from field: int64 attempt_poll_interval_ms = 11;
+   * @generated from field: int64 attempt_poll_interval_ms = 10;
    */
   attemptPollIntervalMs: bigint;
 };
@@ -405,15 +379,11 @@ export const StartAuthorizationResponseSchema: GenMessage<StartAuthorizationResp
   messageDesc(file_heracles_v1_github, 8);
 
 /**
- * CancelAuthorizationRequest names the attempt to cancel.
+ * CancelAuthorizationRequest takes no fields.
  *
  * @generated from message heracles.v1.CancelAuthorizationRequest
  */
 export type CancelAuthorizationRequest = Message<"heracles.v1.CancelAuthorizationRequest"> & {
-  /**
-   * @generated from field: string attempt_id = 1;
-   */
-  attemptId: string;
 };
 
 /**
@@ -475,40 +445,6 @@ export type LogoutResponse = Message<"heracles.v1.LogoutResponse"> & {
  */
 export const LogoutResponseSchema: GenMessage<LogoutResponse> = /*@__PURE__*/
   messageDesc(file_heracles_v1_github, 12);
-
-/**
- * VerifyAccountRequest takes no fields.
- *
- * @generated from message heracles.v1.VerifyAccountRequest
- */
-export type VerifyAccountRequest = Message<"heracles.v1.VerifyAccountRequest"> & {
-};
-
-/**
- * Describes the message heracles.v1.VerifyAccountRequest.
- * Use `create(VerifyAccountRequestSchema)` to create a new message.
- */
-export const VerifyAccountRequestSchema: GenMessage<VerifyAccountRequest> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_github, 13);
-
-/**
- * VerifyAccountResponse is the session with the re-verified account.
- *
- * @generated from message heracles.v1.VerifyAccountResponse
- */
-export type VerifyAccountResponse = Message<"heracles.v1.VerifyAccountResponse"> & {
-  /**
-   * @generated from field: heracles.v1.GitHubSession session = 1;
-   */
-  session?: GitHubSession | undefined;
-};
-
-/**
- * Describes the message heracles.v1.VerifyAccountResponse.
- * Use `create(VerifyAccountResponseSchema)` to create a new message.
- */
-export const VerifyAccountResponseSchema: GenMessage<VerifyAccountResponse> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_github, 14);
 
 /**
  * GitHubIntegrationState is whether the integration can be used.
@@ -583,8 +519,8 @@ export enum GitHubAuthStatus {
   AUTHORIZED = 3,
 
   /**
-   * The credentials were lost; a new authorization is needed. account is
-   * the last connected one, reauthorization_reason why.
+   * The credentials were lost, for example revoked on GitHub; a new
+   * authorization is needed. account is the last connected one.
    *
    * @generated from enum value: GIT_HUB_AUTH_STATUS_REAUTHORIZATION_REQUIRED = 4;
    */
@@ -725,13 +661,6 @@ export enum GitHubErrorReason {
   SESSION_LIMIT = 6,
 
   /**
-   * No such attempt in this session (NOT_FOUND).
-   *
-   * @generated from enum value: GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND = 7;
-   */
-  ATTEMPT_NOT_FOUND = 7,
-
-  /**
    * An account is already connected (FAILED_PRECONDITION).
    *
    * @generated from enum value: GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED = 8;
@@ -751,27 +680,6 @@ export enum GitHubErrorReason {
    * @generated from enum value: GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED = 10;
    */
   REAUTHORIZATION_REQUIRED = 10,
-
-  /**
-   * The attempt was cancelled (CANCELED).
-   *
-   * @generated from enum value: GIT_HUB_ERROR_REASON_CANCELLED = 11;
-   */
-  CANCELLED = 11,
-
-  /**
-   * The code expired (DEADLINE_EXCEEDED).
-   *
-   * @generated from enum value: GIT_HUB_ERROR_REASON_EXPIRED = 12;
-   */
-  EXPIRED = 12,
-
-  /**
-   * The user denied the authorization (PERMISSION_DENIED).
-   *
-   * @generated from enum value: GIT_HUB_ERROR_REASON_DENIED = 13;
-   */
-  DENIED = 13,
 
   /**
    * GitHub refused the app's configuration: device flow disabled or
@@ -796,7 +704,7 @@ export enum GitHubErrorReason {
   PROVIDER_UNAVAILABLE = 16,
 
   /**
-   * GitHub's rate limit; retry_after_seconds says when (RESOURCE_EXHAUSTED).
+   * GitHub's rate limit; the message says how long to wait (RESOURCE_EXHAUSTED).
    *
    * @generated from enum value: GIT_HUB_ERROR_REASON_RATE_LIMITED = 17;
    */
@@ -816,14 +724,6 @@ export enum GitHubErrorReason {
    * @generated from enum value: GIT_HUB_ERROR_REASON_FORBIDDEN = 19;
    */
   FORBIDDEN = 19,
-
-  /**
-   * GitHub reports another user than the connected one; the credentials
-   * were dropped (FAILED_PRECONDITION).
-   *
-   * @generated from enum value: GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH = 20;
-   */
-  IDENTITY_MISMATCH = 20,
 }
 
 /**
@@ -852,12 +752,11 @@ export const GitHubService: GenService<{
   },
   /**
    * StartAuthorization starts a device-flow attempt, or returns the one in
-   * progress (two concurrent calls never create two attempts). It returns
-   * once GitHub issued the user code, or once the attempt ended; a failed
-   * code request is reported in the attempt's failure, not as an error.
-   * The user enters the code at the verification URI; the backend alone
-   * polls GitHub. Refused with ALREADY_AUTHORIZED when an account is
-   * connected.
+   * progress (two concurrent calls never create two attempts). It does not wait
+   * for GitHub: the attempt is REQUESTING_CODE until the user code, or the
+   * failure of the request, shows in the session. The user enters the code at
+   * the verification URI; the backend alone polls GitHub. Refused with
+   * ALREADY_AUTHORIZED when an account is connected.
    *
    * @generated from rpc heracles.v1.GitHubService.StartAuthorization
    */
@@ -867,10 +766,9 @@ export const GitHubService: GenService<{
     output: typeof StartAuthorizationResponseSchema;
   },
   /**
-   * CancelAuthorization cancels the attempt in progress; for an attempt that
-   * already ended it succeeds and changes nothing, and for one that is not
-   * this session's it fails with ATTEMPT_NOT_FOUND. A late answer from
-   * GitHub to the cancelled attempt is discarded.
+   * CancelAuthorization cancels the attempt in progress; with none it succeeds
+   * and changes nothing. A late answer from GitHub to the cancelled attempt is
+   * discarded.
    *
    * @generated from rpc heracles.v1.GitHubService.CancelAuthorization
    */
@@ -891,18 +789,6 @@ export const GitHubService: GenService<{
     methodKind: "unary";
     input: typeof LogoutRequestSchema;
     output: typeof LogoutResponseSchema;
-  },
-  /**
-   * VerifyAccount re-reads the connected user from GitHub, refreshing the
-   * credentials first when they are about to expire. A connected account
-   * proves nothing about access to any repository.
-   *
-   * @generated from rpc heracles.v1.GitHubService.VerifyAccount
-   */
-  verifyAccount: {
-    methodKind: "unary";
-    input: typeof VerifyAccountRequestSchema;
-    output: typeof VerifyAccountResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_heracles_v1_github, 0);

@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"heracles/backend/logging"
 )
@@ -25,9 +24,6 @@ const (
 	// gitBaseURL prefixes "<owner>/<name>.git" to form a repository's Git
 	// URL.
 	gitBaseURL = "https://" + gitHost + "/"
-	// maxBranchNameBytes bounds a branch name, as Git's ref names are
-	// bounded by the filesystem's 255-byte component limit.
-	maxBranchNameBytes = 255
 )
 
 // Errors of the repository calls, besides the ones every call can report.
@@ -38,9 +34,6 @@ var (
 	// ErrInvalidRepositoryName is an owner or repository name GitHub would
 	// not accept; nothing is requested.
 	ErrInvalidRepositoryName = errors.New("github: invalid owner or repository name")
-	// ErrInvalidBranchName is a branch name that cannot be a Git branch;
-	// nothing is requested.
-	ErrInvalidBranchName = errors.New("github: invalid branch name")
 	// ErrGitHostRefused is a Git request to anything but HTTPS on gitHost,
 	// refused before it leaves the process.
 	ErrGitHostRefused = errors.New("github: Git requests may only go to https://github.com")
@@ -53,36 +46,16 @@ type RepositoryRef struct {
 	Name  string
 }
 
-// Repository is what Heracles reads of a repository: identity, its fork
-// network, its state, and the authenticated user's role permissions on it.
+// Repository is what Heracles reads of a repository.
 type Repository struct {
 	RepositoryRef
-	Private       bool
-	Archived      bool
-	Disabled      bool
 	DefaultBranch string
-	Fork          bool
-	// Parent is the repository a fork was made from; Source the root of its
-	// fork network. Both nil for a repository that is not a fork.
-	Parent *RepositoryRef
-	Source *RepositoryRef
-	// CanPull and CanPush are the user's role permissions.
-	CanPull bool
-	CanPush bool
-	// HTMLURL is the repository page, kept only when on github.com.
-	HTMLURL string
-}
-
-// TreeEntry is one path of a recursive tree listing.
-type TreeEntry struct {
-	Path string
-	// Type is the entry type as GitHub reports it (blob, tree, commit).
-	Type string
 }
 
 // Tree is a branch's recursive tree listing.
 type Tree struct {
-	Entries []TreeEntry
+	// Files are the paths of the files, links included.
+	Files []string
 	// Truncated reports that GitHub cut the listing at its own limits.
 	Truncated bool
 }
@@ -97,21 +70,6 @@ func ValidateRepositoryName(owner, name string) error {
 		return fmt.Errorf("%q/%q: %w", owner, name, ErrInvalidRepositoryName)
 	}
 	return nil
-}
-
-// validBranchName reports whether name can be a Git branch name sent in a
-// URL path: non-empty, bounded, valid UTF-8, no control character, no "..".
-// Git's finer rules are the domain's (domain/vcs.ValidateBranchName).
-func validBranchName(name string) bool {
-	if name == "" || len(name) > maxBranchNameBytes || !utf8.ValidString(name) || strings.Contains(name, "..") {
-		return false
-	}
-	for _, r := range name {
-		if r < 0x20 || r == 0x7f {
-			return false
-		}
-	}
-	return true
 }
 
 // GitURL is the HTTPS Git URL of repository owner/name.
@@ -180,7 +138,7 @@ func (c *Client) GetRepository(ctx context.Context, accessToken, owner, name str
 		return Repository{}, err
 	}
 	repo, err := parseRepository(body)
-	logging.Trace(ctx, nil, "read repository", "owner", owner, "name", name, "id", repo.ID, "fork", repo.Fork, "error", err)
+	logging.Trace(ctx, nil, "read repository", "owner", owner, "name", name, "id", repo.ID, "error", err)
 	return repo, err
 }
 
@@ -188,60 +146,13 @@ func (c *Client) GetRepository(ctx context.Context, accessToken, owner, name str
 func parseRepository(body []byte) (Repository, error) {
 	var r struct {
 		repoJSON
-		Private       *bool     `json:"private"`
-		Archived      *bool     `json:"archived"`
-		Disabled      *bool     `json:"disabled"`
-		DefaultBranch *string   `json:"default_branch"`
-		Fork          *bool     `json:"fork"`
-		Parent        *repoJSON `json:"parent"`
-		Source        *repoJSON `json:"source"`
-		HTMLURL       *string   `json:"html_url"`
-		Permissions   *struct {
-			Pull bool `json:"pull"`
-			Push bool `json:"push"`
-		} `json:"permissions"`
+		DefaultBranch string `json:"default_branch"`
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
 		return Repository{}, invalid("repository response is not JSON")
 	}
 	ref, err := r.ref()
-	if err != nil {
-		return Repository{}, err
-	}
-	if r.DefaultBranch == nil || !validBranchName(*r.DefaultBranch) || r.Fork == nil || r.Private == nil {
-		return Repository{}, invalid("repository response misses required fields")
-	}
-	out := Repository{RepositoryRef: ref, Private: *r.Private, DefaultBranch: *r.DefaultBranch, Fork: *r.Fork}
-	out.Archived = r.Archived != nil && *r.Archived
-	out.Disabled = r.Disabled != nil && *r.Disabled
-	if r.HTMLURL != nil && strings.HasPrefix(*r.HTMLURL, profileBaseURL) {
-		out.HTMLURL = *r.HTMLURL
-	}
-	if r.Permissions != nil {
-		out.CanPull, out.CanPush = r.Permissions.Pull, r.Permissions.Push
-	}
-	if out.Parent, err = optionalRef(r.Parent); err != nil {
-		return Repository{}, err
-	}
-	if out.Source, err = optionalRef(r.Source); err != nil {
-		return Repository{}, err
-	}
-	if out.Fork && (out.Parent == nil || out.Source == nil) {
-		return Repository{}, invalid("fork without parent or source")
-	}
-	return out, nil
-}
-
-// optionalRef converts an identity that may be absent; nil stays nil.
-func optionalRef(r *repoJSON) (*RepositoryRef, error) {
-	if r == nil {
-		return nil, nil
-	}
-	ref, err := r.ref()
-	if err != nil {
-		return nil, err
-	}
-	return &ref, nil
+	return Repository{RepositoryRef: ref, DefaultBranch: r.DefaultBranch}, err
 }
 
 // repoJSON is the identity part of a repository object.
@@ -264,24 +175,18 @@ func (r repoJSON) ref() (RepositoryRef, error) {
 	return RepositoryRef{ID: *r.ID, Owner: *r.Owner.Login, Name: *r.Name}, nil
 }
 
-// GetTree lists, recursively, the tree branch points to in repository
-// owner/name, reading at most maxBytes of the response.
-func (c *Client) GetTree(ctx context.Context, accessToken, owner, name, branch string, maxBytes int64) (Tree, error) {
+// GetTree lists, recursively, the files of the tree branch points to in
+// repository owner/name.
+func (c *Client) GetTree(ctx context.Context, accessToken, owner, name, branch string) (Tree, error) {
 	if err := ValidateRepositoryName(owner, name); err != nil {
 		return Tree{}, err
 	}
-	if !validBranchName(branch) {
-		return Tree{}, fmt.Errorf("branch %q: %w", branch, ErrInvalidBranchName)
-	}
-	if maxBytes <= 0 {
-		return Tree{}, errors.New("github: tree response limit must be positive")
-	}
-	body, err := c.restGet(ctx, accessToken, treeEndpoint(owner, name, branch), maxBytes)
+	body, err := c.restGet(ctx, accessToken, treeEndpoint(owner, name, branch), c.listingMaxBytes)
 	if err != nil {
 		return Tree{}, err
 	}
 	tree, err := parseTree(body)
-	logging.Trace(ctx, nil, "listed tree", "owner", owner, "name", name, "branch", branch, "entries", len(tree.Entries), "truncated", tree.Truncated, "error", err)
+	logging.Trace(ctx, nil, "listed tree", "owner", owner, "name", name, "branch", branch, "files", len(tree.Files), "truncated", tree.Truncated, "error", err)
 	return tree, err
 }
 
@@ -303,12 +208,14 @@ func parseTree(body []byte) (Tree, error) {
 	if err := json.Unmarshal(body, &r); err != nil {
 		return Tree{}, invalid("tree response is not JSON")
 	}
-	out := Tree{Truncated: r.Truncated, Entries: make([]TreeEntry, 0, len(r.Tree))}
+	out := Tree{Truncated: r.Truncated}
 	for _, e := range r.Tree {
 		if e.Path == nil || e.Type == nil {
 			return Tree{}, invalid("tree entry missing path or type")
 		}
-		out.Entries = append(out.Entries, TreeEntry{Path: *e.Path, Type: *e.Type})
+		if *e.Type == "blob" {
+			out.Files = append(out.Files, *e.Path)
+		}
 	}
 	return out, nil
 }
@@ -316,6 +223,5 @@ func parseTree(body []byte) (Tree, error) {
 // restGet sends an authenticated REST GET and returns the body of a 200,
 // read up to maxBytes; every other answer becomes a typed error.
 func (c *Client) restGet(ctx context.Context, accessToken, endpoint string, maxBytes int64) ([]byte, error) {
-	body, err := c.restCall(ctx, accessToken, http.MethodGet, endpoint, nil, responseLimits{maxBytes: maxBytes}, http.StatusOK)
-	return body, err
+	return c.restCall(ctx, accessToken, http.MethodGet, endpoint, nil, maxBytes, http.StatusOK)
 }

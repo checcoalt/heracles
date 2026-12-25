@@ -17,9 +17,8 @@
 //     heracles_session cookie names or creates one (never adopting a value
 //     the client chose), and returns the session's CSRF token.
 //   - Every other RPC needs a live session cookie (SESSION_REQUIRED).
-//   - StartAuthorization, CancelAuthorization, Logout, and VerifyAccount
-//     also need the CSRF token in the X-Heracles-CSRF header
-//     (CSRF_INVALID).
+//   - StartAuthorization, CancelAuthorization, and Logout also need the CSRF
+//     token in the X-Heracles-CSRF header (CSRF_INVALID).
 //   - StartAuthorization rotates the session: it sets a new cookie and
 //     returns a new CSRF token. A request still carrying the old cookie in
 //     the following moments is refused with SESSION_ROTATED (ABORTED)
@@ -79,9 +78,6 @@ const (
 	GitHubServiceCancelAuthorizationProcedure = "/heracles.v1.GitHubService/CancelAuthorization"
 	// GitHubServiceLogoutProcedure is the fully-qualified name of the GitHubService's Logout RPC.
 	GitHubServiceLogoutProcedure = "/heracles.v1.GitHubService/Logout"
-	// GitHubServiceVerifyAccountProcedure is the fully-qualified name of the GitHubService's
-	// VerifyAccount RPC.
-	GitHubServiceVerifyAccountProcedure = "/heracles.v1.GitHubService/VerifyAccount"
 )
 
 // GitHubServiceClient is a client for the heracles.v1.GitHubService service.
@@ -91,27 +87,21 @@ type GitHubServiceClient interface {
 	// session. It never contacts GitHub and is safe to poll.
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
 	// StartAuthorization starts a device-flow attempt, or returns the one in
-	// progress (two concurrent calls never create two attempts). It returns
-	// once GitHub issued the user code, or once the attempt ended; a failed
-	// code request is reported in the attempt's failure, not as an error.
-	// The user enters the code at the verification URI; the backend alone
-	// polls GitHub. Refused with ALREADY_AUTHORIZED when an account is
-	// connected.
+	// progress (two concurrent calls never create two attempts). It does not wait
+	// for GitHub: the attempt is REQUESTING_CODE until the user code, or the
+	// failure of the request, shows in the session. The user enters the code at
+	// the verification URI; the backend alone polls GitHub. Refused with
+	// ALREADY_AUTHORIZED when an account is connected.
 	StartAuthorization(context.Context, *connect.Request[v1.StartAuthorizationRequest]) (*connect.Response[v1.StartAuthorizationResponse], error)
-	// CancelAuthorization cancels the attempt in progress; for an attempt that
-	// already ended it succeeds and changes nothing, and for one that is not
-	// this session's it fails with ATTEMPT_NOT_FOUND. A late answer from
-	// GitHub to the cancelled attempt is discarded.
+	// CancelAuthorization cancels the attempt in progress; with none it succeeds
+	// and changes nothing. A late answer from GitHub to the cancelled attempt is
+	// discarded.
 	CancelAuthorization(context.Context, *connect.Request[v1.CancelAuthorizationRequest]) (*connect.Response[v1.CancelAuthorizationResponse], error)
 	// Logout disconnects the account locally: the backend drops the
 	// credentials and cancels any attempt or refresh in progress. It does not
 	// revoke the authorization on GitHub, which only the user can do from
 	// GitHub's settings (GitHubIntegration.authorizations_url).
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
-	// VerifyAccount re-reads the connected user from GitHub, refreshing the
-	// credentials first when they are about to expire. A connected account
-	// proves nothing about access to any repository.
-	VerifyAccount(context.Context, *connect.Request[v1.VerifyAccountRequest]) (*connect.Response[v1.VerifyAccountResponse], error)
 }
 
 // NewGitHubServiceClient constructs a client for the heracles.v1.GitHubService service. By default,
@@ -149,12 +139,6 @@ func NewGitHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(gitHubServiceMethods.ByName("Logout")),
 			connect.WithClientOptions(opts...),
 		),
-		verifyAccount: connect.NewClient[v1.VerifyAccountRequest, v1.VerifyAccountResponse](
-			httpClient,
-			baseURL+GitHubServiceVerifyAccountProcedure,
-			connect.WithSchema(gitHubServiceMethods.ByName("VerifyAccount")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
@@ -164,7 +148,6 @@ type gitHubServiceClient struct {
 	startAuthorization  *connect.Client[v1.StartAuthorizationRequest, v1.StartAuthorizationResponse]
 	cancelAuthorization *connect.Client[v1.CancelAuthorizationRequest, v1.CancelAuthorizationResponse]
 	logout              *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
-	verifyAccount       *connect.Client[v1.VerifyAccountRequest, v1.VerifyAccountResponse]
 }
 
 // GetSession calls heracles.v1.GitHubService.GetSession.
@@ -187,11 +170,6 @@ func (c *gitHubServiceClient) Logout(ctx context.Context, req *connect.Request[v
 	return c.logout.CallUnary(ctx, req)
 }
 
-// VerifyAccount calls heracles.v1.GitHubService.VerifyAccount.
-func (c *gitHubServiceClient) VerifyAccount(ctx context.Context, req *connect.Request[v1.VerifyAccountRequest]) (*connect.Response[v1.VerifyAccountResponse], error) {
-	return c.verifyAccount.CallUnary(ctx, req)
-}
-
 // GitHubServiceHandler is an implementation of the heracles.v1.GitHubService service.
 type GitHubServiceHandler interface {
 	// GetSession reports the integration's state and, when it is ready, the
@@ -199,27 +177,21 @@ type GitHubServiceHandler interface {
 	// session. It never contacts GitHub and is safe to poll.
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
 	// StartAuthorization starts a device-flow attempt, or returns the one in
-	// progress (two concurrent calls never create two attempts). It returns
-	// once GitHub issued the user code, or once the attempt ended; a failed
-	// code request is reported in the attempt's failure, not as an error.
-	// The user enters the code at the verification URI; the backend alone
-	// polls GitHub. Refused with ALREADY_AUTHORIZED when an account is
-	// connected.
+	// progress (two concurrent calls never create two attempts). It does not wait
+	// for GitHub: the attempt is REQUESTING_CODE until the user code, or the
+	// failure of the request, shows in the session. The user enters the code at
+	// the verification URI; the backend alone polls GitHub. Refused with
+	// ALREADY_AUTHORIZED when an account is connected.
 	StartAuthorization(context.Context, *connect.Request[v1.StartAuthorizationRequest]) (*connect.Response[v1.StartAuthorizationResponse], error)
-	// CancelAuthorization cancels the attempt in progress; for an attempt that
-	// already ended it succeeds and changes nothing, and for one that is not
-	// this session's it fails with ATTEMPT_NOT_FOUND. A late answer from
-	// GitHub to the cancelled attempt is discarded.
+	// CancelAuthorization cancels the attempt in progress; with none it succeeds
+	// and changes nothing. A late answer from GitHub to the cancelled attempt is
+	// discarded.
 	CancelAuthorization(context.Context, *connect.Request[v1.CancelAuthorizationRequest]) (*connect.Response[v1.CancelAuthorizationResponse], error)
 	// Logout disconnects the account locally: the backend drops the
 	// credentials and cancels any attempt or refresh in progress. It does not
 	// revoke the authorization on GitHub, which only the user can do from
 	// GitHub's settings (GitHubIntegration.authorizations_url).
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
-	// VerifyAccount re-reads the connected user from GitHub, refreshing the
-	// credentials first when they are about to expire. A connected account
-	// proves nothing about access to any repository.
-	VerifyAccount(context.Context, *connect.Request[v1.VerifyAccountRequest]) (*connect.Response[v1.VerifyAccountResponse], error)
 }
 
 // NewGitHubServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -253,12 +225,6 @@ func NewGitHubServiceHandler(svc GitHubServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(gitHubServiceMethods.ByName("Logout")),
 		connect.WithHandlerOptions(opts...),
 	)
-	gitHubServiceVerifyAccountHandler := connect.NewUnaryHandler(
-		GitHubServiceVerifyAccountProcedure,
-		svc.VerifyAccount,
-		connect.WithSchema(gitHubServiceMethods.ByName("VerifyAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/heracles.v1.GitHubService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case GitHubServiceGetSessionProcedure:
@@ -269,8 +235,6 @@ func NewGitHubServiceHandler(svc GitHubServiceHandler, opts ...connect.HandlerOp
 			gitHubServiceCancelAuthorizationHandler.ServeHTTP(w, r)
 		case GitHubServiceLogoutProcedure:
 			gitHubServiceLogoutHandler.ServeHTTP(w, r)
-		case GitHubServiceVerifyAccountProcedure:
-			gitHubServiceVerifyAccountHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -294,8 +258,4 @@ func (UnimplementedGitHubServiceHandler) CancelAuthorization(context.Context, *c
 
 func (UnimplementedGitHubServiceHandler) Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.GitHubService.Logout is not implemented"))
-}
-
-func (UnimplementedGitHubServiceHandler) VerifyAccount(context.Context, *connect.Request[v1.VerifyAccountRequest]) (*connect.Response[v1.VerifyAccountResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.GitHubService.VerifyAccount is not implemented"))
 }

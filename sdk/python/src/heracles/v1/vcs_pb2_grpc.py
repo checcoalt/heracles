@@ -89,7 +89,7 @@ class VersionControlServiceStub:
         self.InspectRemoteRepository = channel.unary_unary(
                 '/heracles.v1.VersionControlService/InspectRemoteRepository',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.InspectRemoteRepositoryRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.RemoteRepositoryInfo.FromString,
+                response_deserializer=heracles_dot_v1_dot_vcs__pb2.InspectRemoteRepositoryResponse.FromString,
                 _registered_method=True)
         self.ListRemoteScenarios = channel.unary_unary(
                 '/heracles.v1.VersionControlService/ListRemoteScenarios',
@@ -106,35 +106,20 @@ class VersionControlServiceStub:
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.LinkRemoteScenarioRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_vcs__pb2.LinkScenarioResponse.FromString,
                 _registered_method=True)
-        self.SetPublication = channel.unary_unary(
-                '/heracles.v1.VersionControlService/SetPublication',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.SetPublicationRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.SetPublicationResponse.FromString,
-                _registered_method=True)
         self.FetchRemote = channel.unary_unary(
                 '/heracles.v1.VersionControlService/FetchRemote',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.FetchRemoteRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.VersionControlStatus.FromString,
-                _registered_method=True)
-        self.PreviewPush = channel.unary_unary(
-                '/heracles.v1.VersionControlService/PreviewPush',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.PreviewPushRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.PushPreview.FromString,
+                response_deserializer=heracles_dot_v1_dot_vcs__pb2.FetchRemoteResponse.FromString,
                 _registered_method=True)
         self.Push = channel.unary_unary(
                 '/heracles.v1.VersionControlService/Push',
                 request_serializer=heracles_dot_v1_dot_vcs__pb2.PushRequest.SerializeToString,
                 response_deserializer=heracles_dot_v1_dot_vcs__pb2.PushResponse.FromString,
                 _registered_method=True)
-        self.Pull = channel.unary_unary(
-                '/heracles.v1.VersionControlService/Pull',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.PullRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.UpdateResponse.FromString,
-                _registered_method=True)
-        self.UpdateFromBase = channel.unary_unary(
-                '/heracles.v1.VersionControlService/UpdateFromBase',
-                request_serializer=heracles_dot_v1_dot_vcs__pb2.UpdateFromBaseRequest.SerializeToString,
-                response_deserializer=heracles_dot_v1_dot_vcs__pb2.UpdateResponse.FromString,
+        self.UpdateBranch = channel.unary_unary(
+                '/heracles.v1.VersionControlService/UpdateBranch',
+                request_serializer=heracles_dot_v1_dot_vcs__pb2.UpdateBranchRequest.SerializeToString,
+                response_deserializer=heracles_dot_v1_dot_vcs__pb2.UpdateBranchResponse.FromString,
                 _registered_method=True)
         self.PreviewGitHubPullRequest = channel.unary_unary(
                 '/heracles.v1.VersionControlService/PreviewGitHubPullRequest',
@@ -302,9 +287,8 @@ class VersionControlServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def InspectRemoteRepository(self, request, context):
-        """InspectRemoteRepository reads a GitHub repository -- identity, fork
-        network, state, the account's role permissions -- and its branches.
-        Session required; no CSRF (a read).
+        """InspectRemoteRepository reads a GitHub repository's default branch and
+        branches. Session required; no CSRF (a read).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -325,9 +309,8 @@ class VersionControlServiceServicer:
         into the new scenario's private storage and the subtree at
         scenario_path becomes its src/. The scenario appears only once sources,
         storage, binding, and identity are in place; a failure, a cancellation,
-        or the end of the authorization leaves nothing. A publication
-        repository, when named, must be the base or an existing fork in its
-        network (PUBLICATION_INVALID); none is ever created. Session and CSRF.
+        or the end of the authorization leaves nothing. A taken id is replaced
+        only with replacement. Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -337,94 +320,58 @@ class VersionControlServiceServicer:
         """LinkRemoteScenario links an existing, unlinked local scenario to a
         GitHub repository under the rule of LinkScenario: a path the branch does
         not hold, or one holding the scenario as a commit would record it;
-        anything else is LINK_AMBIGUOUS and nothing is written. Session and CSRF.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def SetPublication(self, request, context):
-        """SetPublication chooses where the selected branch is pushed: the base
-        repository or an existing fork in its network, verified on GitHub. It
-        writes a new binding state and forgets the previous publication's
-        remote state; refused while a push or a pull request is being
-        sent (REMOTE_OPERATION_PENDING).
-        Session and CSRF.
+        anything else is LINK_AMBIGUOUS and nothing is written. The scenario may
+        be deployed. Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def FetchRemote(self, request, context):
-        """FetchRemote updates the remote-tracking references and objects (base
-        branch from the base repository; the selected branch from the
-        publication repository, once one is chosen) without touching the
-        sources, the selected branch, or any local branch, and records when the
-        remote was verified -- or when and why verifying failed. Session and
-        CSRF.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def PreviewPush(self, request, context):
-        """PreviewPush reads what a push of the selected branch -- the work
-        branch, or the base branch itself while none is chosen -- would do
-        without sending anything: destination, branch, remote head (through the
-        receive-pack advertisement, which GitHub only answers to an
-        authorization that may write: REMOTE_ACCESS_DENIED otherwise), the local
-        commits to publish, the repository paths they change, and which of
-        those lie outside the scenario. Session required; no CSRF.
+        """FetchRemote reads what GitHub has of every local branch, into the private
+        storage only: the sources and the local branches stay. The status then
+        compares them, and says when the check succeeded or that it failed. A fetch
+        the client cancels, or that the end of the authorization cuts, is no
+        failed check. Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Push(self, request, context):
-        """Push publishes the selected branch's head non-forced, from the remote
-        head the preview showed: REMOTE_CHANGED when the remote moved since
-        (nothing sent), PUSH_REJECTED when GitHub refused it (certain),
-        BRANCH_PROTECTED when it refused it because the branch is protected
-        (certain too), PUSH_UNCERTAIN when it failed after being sent (it may
-        have been applied: the next PreviewPush reads whether it was). Never a deletion, never a commit made here, never
-        a merge, rebase, or reset. Session and CSRF.
+        """Push publishes the selected branch -- the work branch, or the base branch
+        while none is chosen -- at the commit the user reviewed (HEAD_CHANGED when
+        the branch moved since), non-forced. A commit GitHub already has is a
+        success. Refused with nothing changed: REMOTE_AHEAD when GitHub's branch has
+        commits the local one lacks, REMOTE_ACCESS_DENIED without write access,
+        PUSH_REJECTED and BRANCH_PROTECTED when GitHub refused it. PUSH_UNCERTAIN is
+        one that failed after being sent: pushing again settles it. Session and
+        CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def Pull(self, request, context):
-        """Pull fast-forwards the selected branch to the publication repository's
-        copy of it as last fetched. Requires the remote-tracking commit the client
-        saw (TARGET_CHANGED), the head it saw (HEAD_CHANGED), a current revision
-        and binding, clean sources, and no deploy. Same commit: nothing changes;
-        remote behind the head: nothing is rewound; divergence: DIVERGED with
-        both heads and their merge base. Sources, branch, and binding move as one
-        journaled transaction. No session: no credential is used.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def UpdateFromBase(self, request, context):
-        """UpdateFromBase fast-forwards the selected branch, and the local base
-        branch, to the base repository's base branch as last fetched, under the
-        same rules as Pull.
+    def UpdateBranch(self, request, context):
+        """UpdateBranch fast-forwards the selected branch to a branch of GitHub as last
+        fetched (REMOTE_NOT_FETCHED when it is not there): its own copy, or the base
+        branch. With nothing new nothing changes; when each side has commits the
+        other lacks it is DIVERGED. A move replaces the sources, as SwitchBranch
+        does: it requires clean sources (DIRTY_SOURCES), a scenario that is not
+        deployed (DEPLOY_ACTIVE) and one that loads, and takes the passwords in
+        clear out of scenario.yaml. Requires current expected_revision and
+        expected_binding. No session: no credential is used.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def PreviewGitHubPullRequest(self, request, context):
-        """PreviewGitHubPullRequest reads what a pull request from the work branch
-        of the publication repository to the base branch of the base repository
-        would propose, creating nothing: both repositories re-verified by id,
-        the branches' commits observed on GitHub, the pair's open pull
-        request, and -- once the work is published and fetched --
-        the proposal's commits and its changes across the whole repository,
-        computed with the pull request's merge-base semantics. A proposal that
-        cannot be created from here carries the reason in blocked. Session
-        required; no CSRF (a read).
+        """PreviewGitHubPullRequest reads what a pull request from the work branch to
+        the base branch would propose, creating nothing: the pair's open pull
+        request or, without one, the commits and files a new one would hold against
+        the base branch as last fetched, or why it cannot be created. The base
+        branch selected is NO_WORK_BRANCH. Session required; no CSRF (a read).
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -432,11 +379,11 @@ class VersionControlServiceServicer:
 
     def CreateGitHubPullRequest(self, request, context):
         """CreateGitHubPullRequest opens the pull request a preview showed, with
-        the title and description the user confirmed. The branches are re-read
-        first (PREVIEW_STALE when they moved), an open pull request of the pair
-        is reused instead of duplicated, and a creation whose outcome is unknown
-        is PULL_REQUEST_UNCERTAIN: another one reuses what it left. Never retried
-        by the backend. Session and CSRF.
+        the title and description the user confirmed. The work branch must still be
+        at the commit previewed, here and on GitHub (PREVIEW_STALE); the base branch
+        may have moved. One already open for the pair is returned instead, and a
+        creation whose outcome is unknown is PULL_REQUEST_UNCERTAIN: another one
+        settles it. Session and CSRF.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -520,7 +467,7 @@ def add_VersionControlServiceServicer_to_server(servicer, server):
             'InspectRemoteRepository': grpc.unary_unary_rpc_method_handler(
                     servicer.InspectRemoteRepository,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.InspectRemoteRepositoryRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.RemoteRepositoryInfo.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_vcs__pb2.InspectRemoteRepositoryResponse.SerializeToString,
             ),
             'ListRemoteScenarios': grpc.unary_unary_rpc_method_handler(
                     servicer.ListRemoteScenarios,
@@ -537,35 +484,20 @@ def add_VersionControlServiceServicer_to_server(servicer, server):
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.LinkRemoteScenarioRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_vcs__pb2.LinkScenarioResponse.SerializeToString,
             ),
-            'SetPublication': grpc.unary_unary_rpc_method_handler(
-                    servicer.SetPublication,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.SetPublicationRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.SetPublicationResponse.SerializeToString,
-            ),
             'FetchRemote': grpc.unary_unary_rpc_method_handler(
                     servicer.FetchRemote,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.FetchRemoteRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.VersionControlStatus.SerializeToString,
-            ),
-            'PreviewPush': grpc.unary_unary_rpc_method_handler(
-                    servicer.PreviewPush,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.PreviewPushRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.PushPreview.SerializeToString,
+                    response_serializer=heracles_dot_v1_dot_vcs__pb2.FetchRemoteResponse.SerializeToString,
             ),
             'Push': grpc.unary_unary_rpc_method_handler(
                     servicer.Push,
                     request_deserializer=heracles_dot_v1_dot_vcs__pb2.PushRequest.FromString,
                     response_serializer=heracles_dot_v1_dot_vcs__pb2.PushResponse.SerializeToString,
             ),
-            'Pull': grpc.unary_unary_rpc_method_handler(
-                    servicer.Pull,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.PullRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.UpdateResponse.SerializeToString,
-            ),
-            'UpdateFromBase': grpc.unary_unary_rpc_method_handler(
-                    servicer.UpdateFromBase,
-                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.UpdateFromBaseRequest.FromString,
-                    response_serializer=heracles_dot_v1_dot_vcs__pb2.UpdateResponse.SerializeToString,
+            'UpdateBranch': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpdateBranch,
+                    request_deserializer=heracles_dot_v1_dot_vcs__pb2.UpdateBranchRequest.FromString,
+                    response_serializer=heracles_dot_v1_dot_vcs__pb2.UpdateBranchResponse.SerializeToString,
             ),
             'PreviewGitHubPullRequest': grpc.unary_unary_rpc_method_handler(
                     servicer.PreviewGitHubPullRequest,
@@ -886,7 +818,7 @@ class VersionControlService:
             target,
             '/heracles.v1.VersionControlService/InspectRemoteRepository',
             heracles_dot_v1_dot_vcs__pb2.InspectRemoteRepositoryRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.RemoteRepositoryInfo.FromString,
+            heracles_dot_v1_dot_vcs__pb2.InspectRemoteRepositoryResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -979,33 +911,6 @@ class VersionControlService:
             _registered_method=True)
 
     @staticmethod
-    def SetPublication(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/SetPublication',
-            heracles_dot_v1_dot_vcs__pb2.SetPublicationRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.SetPublicationResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def FetchRemote(request,
             target,
             options=(),
@@ -1021,34 +926,7 @@ class VersionControlService:
             target,
             '/heracles.v1.VersionControlService/FetchRemote',
             heracles_dot_v1_dot_vcs__pb2.FetchRemoteRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.VersionControlStatus.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def PreviewPush(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/PreviewPush',
-            heracles_dot_v1_dot_vcs__pb2.PreviewPushRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.PushPreview.FromString,
+            heracles_dot_v1_dot_vcs__pb2.FetchRemoteResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1087,7 +965,7 @@ class VersionControlService:
             _registered_method=True)
 
     @staticmethod
-    def Pull(request,
+    def UpdateBranch(request,
             target,
             options=(),
             channel_credentials=None,
@@ -1100,36 +978,9 @@ class VersionControlService:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/heracles.v1.VersionControlService/Pull',
-            heracles_dot_v1_dot_vcs__pb2.PullRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.UpdateResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def UpdateFromBase(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/heracles.v1.VersionControlService/UpdateFromBase',
-            heracles_dot_v1_dot_vcs__pb2.UpdateFromBaseRequest.SerializeToString,
-            heracles_dot_v1_dot_vcs__pb2.UpdateResponse.FromString,
+            '/heracles.v1.VersionControlService/UpdateBranch',
+            heracles_dot_v1_dot_vcs__pb2.UpdateBranchRequest.SerializeToString,
+            heracles_dot_v1_dot_vcs__pb2.UpdateBranchResponse.FromString,
             options,
             channel_credentials,
             insecure,

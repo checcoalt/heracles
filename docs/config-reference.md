@@ -244,7 +244,6 @@ The integration runs only on a personal local installation: `api.address` must b
 | `retry_limit` | `3` | Consecutive transient failures device-flow polling and identity checks tolerate. |
 | `retry_backoff` | `"2s"` | Least wait after a transient failure. |
 | `refresh_margin` | `"5m"` | How long before expiry an access token is refreshed. |
-| `refresh_retry_limit` | `2` | Consecutive refreshes with an uncertain outcome tolerated before a new authorization is required. |
 | `session_idle_timeout` | `"2h"` | Idle time that ends a browser session. At most `session_max_lifetime`. |
 | `session_max_lifetime` | `"12h"` | Lifetime of a browser session. |
 | `max_sessions` | `32` | Browser sessions held at once. |
@@ -259,9 +258,6 @@ The integration runs only on a personal local installation: `api.address` must b
 | `remote_stale_after` | `"15m"` | Age after which a verified remote state is shown as possibly stale. |
 | `remote_message_max_bytes` | `512` | Bytes of a server's refusal text kept in an error. |
 | `pull_request_response_max_bytes` | `4194304` | Bytes of one pull request response. |
-| `pull_request_max_files` | `3000` | Changed files a pull request opened from Heracles may hold. |
-| `pull_request_title_max_bytes` | `256` | Length of a pull request title. |
-| `pull_request_body_max_bytes` | `65536` | Length of a pull request description. |
 
 When enabled, every numeric and duration key is positive.
 

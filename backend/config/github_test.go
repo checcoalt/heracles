@@ -21,7 +21,6 @@ max_response_bytes = 65536
 retry_limit = 3
 retry_backoff = "2s"
 refresh_margin = "5m"
-refresh_retry_limit = 2
 session_idle_timeout = "2h"
 session_max_lifetime = "12h"
 max_sessions = 32
@@ -36,9 +35,6 @@ remote_operation_timeout = "300s"
 remote_stale_after = "15m"
 remote_message_max_bytes = 512
 pull_request_response_max_bytes = 4194304
-pull_request_max_files = 3000
-pull_request_title_max_bytes = 256
-pull_request_body_max_bytes = 65536
 `
 
 // TestParseOriginCanonicalizes checks every accepted spelling of an origin
@@ -161,13 +157,12 @@ func TestParseGitHub(t *testing.T) {
 	}
 	want := GitHub{
 		Enabled: true, ClientID: "Iv23liExampleClient1", AppSlug: "heracles-example", RequestTimeout: 15 * time.Second, MaxResponseBytes: 65536,
-		RetryLimit: 3, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute, RefreshRetryLimit: 2,
+		RetryLimit: 3, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute,
 		SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour, MaxSessions: 32,
 		SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
 		FetchMaxBytes: 268435456, FetchMaxObjects: 200000, ObjectMaxBytes: 67108864, PushMaxBytes: 268435456,
 		ListingMaxBytes: 8388608, RemoteOperationTimeout: 300 * time.Second, RemoteStaleAfter: 15 * time.Minute,
 		RemoteMessageMaxBytes: 512, PullRequestResponseMaxBytes: 4194304,
-		PullRequestMaxFiles: 3000, PullRequestTitleMaxBytes: 256, PullRequestBodyMaxBytes: 65536,
 	}
 	if !reflect.DeepEqual(cfg.GitHub, want) {
 		t.Fatalf("GitHub = %+v, want %+v", cfg.GitHub, want)
@@ -202,7 +197,6 @@ func TestParseInvalidGitHub(t *testing.T) {
 		"retry limit":          {`retry_limit = 3`, `retry_limit = 0`, "github.retry_limit"},
 		"retry backoff":        {`retry_backoff = "2s"`, `retry_backoff = "-1s"`, "github.retry_backoff"},
 		"refresh margin":       {`refresh_margin = "5m"`, ``, "github.refresh_margin"},
-		"refresh retry limit":  {`refresh_retry_limit = 2`, `refresh_retry_limit = -1`, "github.refresh_retry_limit"},
 		"idle timeout":         {`session_idle_timeout = "2h"`, ``, "github.session_idle_timeout"},
 		"max lifetime":         {`session_max_lifetime = "12h"`, `session_max_lifetime = "0s"`, "github.session_max_lifetime"},
 		"idle above lifetime":  {`session_idle_timeout = "2h"`, `session_idle_timeout = "13h"`, "github.session_idle_timeout"},
@@ -218,9 +212,6 @@ func TestParseInvalidGitHub(t *testing.T) {
 		"stale after":          {`remote_stale_after = "15m"`, ``, "github.remote_stale_after"},
 		"message bytes":        {`remote_message_max_bytes = 512`, `remote_message_max_bytes = 0`, "github.remote_message_max_bytes"},
 		"pr response":          {`pull_request_response_max_bytes = 4194304`, `pull_request_response_max_bytes = -1`, "github.pull_request_response_max_bytes"},
-		"pr files":             {`pull_request_max_files = 3000`, ``, "github.pull_request_max_files"},
-		"pr title":             {`pull_request_title_max_bytes = 256`, ``, "github.pull_request_title_max_bytes"},
-		"pr body":              {`pull_request_body_max_bytes = 65536`, `pull_request_body_max_bytes = 0`, "github.pull_request_body_max_bytes"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

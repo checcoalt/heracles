@@ -214,6 +214,50 @@ describe('ImportGitHubDialog', () => {
     );
   });
 
+  /** Finds octo/big, read by `browse`, in the import dialog. */
+  const findIn = async (browse: Partial<ImportCalls['browse']>) => {
+    const calls = spied();
+    calls.browse = { ...calls.browse, ...browse };
+    wrap(
+      <ImportGitHubDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={vi.fn()}
+        signedIn
+      />,
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Repository' }), 'octo/big');
+    await userEvent.click(dialog.getByRole('button', { name: 'Find scenarios' }));
+    return { calls, dialog };
+  };
+
+  it('takes the folder typed when GitHub cut the list', async () => {
+    const { calls, dialog } = await findIn({
+      gitHubScenarios: () => Promise.resolve({ paths: [], truncated: true }),
+    });
+    const folder = await dialog.findByRole('textbox', { name: 'Scenario folder' }, { timeout: 3000 });
+    expect(dialog.queryByText(/No scenario on/)).toBeNull();
+    await userEvent.type(folder, 'plants/water');
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+    expect(calls.importGitHub).toHaveBeenCalledWith(
+      { owner: 'octo', name: 'big', branch: 'main', scenarioPath: 'plants/water' },
+      'water',
+      undefined,
+    );
+  });
+
+  it('says a repository without commits has no branches', async () => {
+    const { dialog } = await findIn({
+      inspectGitHub: (owner, name) => Promise.resolve({ owner, name, defaultBranch: 'main', branches: [] }),
+    });
+    expect(await dialog.findByText(/has no branches yet/)).toBeTruthy();
+    expect(dialog.queryByRole('combobox', { name: 'Branch' })).toBeNull();
+  });
+
   it('says what is missing when no scenario is chosen', async () => {
     const calls = spied();
     wrap(

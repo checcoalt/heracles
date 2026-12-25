@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	domaingithub "heracles/backend/domain/github"
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
-	"heracles/backend/logging"
 )
 
 // RemoteAuthorization is one remote operation's hold on the GitHub
@@ -38,12 +38,9 @@ type RemoteVersionControl interface {
 	ListRemoteScenarios(ctx context.Context, auth RemoteAuthorization, owner, name, branch string) (RemoteScenarioList, error)
 	ImportRemoteScenario(ctx context.Context, auth RemoteAuthorization, req RemoteImportRequest) (BindingResult, error)
 	LinkRemoteScenario(ctx context.Context, auth RemoteAuthorization, id, expectedRevision string, req RemoteLinkRequest) (BindingResult, error)
-	SetPublication(ctx context.Context, auth RemoteAuthorization, id, expectedBinding, owner, name string) (Binding, error)
-	FetchRemote(ctx context.Context, auth RemoteAuthorization, id string) (Status, error)
-	PreviewPush(ctx context.Context, auth RemoteAuthorization, id string) (PushPreview, error)
-	Push(ctx context.Context, auth RemoteAuthorization, id string, req PushRequest) (PushResult, error)
-	Pull(ctx context.Context, id string, req UpdateRequest) (UpdateResult, error)
-	UpdateFromBase(ctx context.Context, id string, req UpdateRequest) (UpdateResult, error)
+	FetchRemote(ctx context.Context, auth RemoteAuthorization, id string) error
+	Push(ctx context.Context, auth RemoteAuthorization, id, expectedBinding, expectedHead string) error
+	UpdateBranch(ctx context.Context, id, expectedRevision, expectedBinding, source string) (UpdateResult, error)
 	PreviewPullRequest(ctx context.Context, auth RemoteAuthorization, id string) (PullRequestPreview, error)
 	CreatePullRequest(ctx context.Context, auth RemoteAuthorization, id string, req PullRequestRequest) (PullRequestResult, error)
 }
@@ -51,7 +48,9 @@ type RemoteVersionControl interface {
 // RemoteRepositoryInfo is what InspectRemoteRepository reads of a GitHub
 // repository.
 type RemoteRepositoryInfo struct {
-	Repository domaingithub.Repository
+	// Owner and Name are spelled as GitHub does.
+	Owner, Name   string
+	DefaultBranch string
 	// Branches are the branches a fetch would see.
 	Branches []Ref
 }
@@ -70,10 +69,7 @@ type RemoteImportRequest struct {
 	Branch       string
 	ScenarioPath string
 	ScenarioID   string
-	// PublicationOwner and PublicationName name the publication repository,
-	// both empty to choose it later.
-	PublicationOwner, PublicationName string
-	// Replacement confirms the existing local instance before overwriting it.
+	// Replacement confirms the existing local instance, which goes to the trash.
 	Replacement *ImportReplacement
 }
 
@@ -85,36 +81,33 @@ type RemoteLinkRequest struct {
 	ScenarioPath string
 }
 
-// remoteContext bounds ctx by the configured remote timeout and ends it with
-// the authorization.
-func (s *Service) remoteContext(ctx context.Context, auth RemoteAuthorization) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.GitHub.RemoteOperationTimeout)
-	stop := context.AfterFunc(auth.Context(), cancel)
-	return ctx, func() {
-		stop()
-		cancel()
-	}
+// onGitHub runs call, the part of a remote operation that reaches GitHub, within
+// the configured timeout and no longer than the authorization, and maps its
+// failure (remoteFailure).
+func (s *Service) onGitHub(ctx context.Context, auth RemoteAuthorization, call func(ctx context.Context) error) error {
+	callCtx, cancel := context.WithTimeout(ctx, s.cfg.GitHub.RemoteOperationTimeout)
+	defer cancel()
+	defer context.AfterFunc(auth.Context(), cancel)()
+	return remoteFailure(ctx, auth, call(callCtx))
 }
 
 // transferLimits are the configured bounds of one remote transfer.
 func (s *Service) transferLimits() domainvcs.TransferLimits {
 	g := s.cfg.GitHub
-	return domainvcs.TransferLimits{MaxBytes: g.FetchMaxBytes, MaxObjects: g.FetchMaxObjects, MaxObjectBytes: g.ObjectMaxBytes, MaxMessageBytes: g.RemoteMessageMaxBytes}
+	return domainvcs.TransferLimits{MaxBytes: g.FetchMaxBytes, MaxPushBytes: g.PushMaxBytes, MaxObjects: g.FetchMaxObjects, MaxObjectBytes: g.ObjectMaxBytes, MaxMessageBytes: g.RemoteMessageMaxBytes}
 }
 
-// pushLimits are the configured bounds of one push.
-func (s *Service) pushLimits() domainvcs.TransferLimits {
-	l := s.transferLimits()
-	l.MaxBytes = s.cfg.GitHub.PushMaxBytes
-	return l
-}
-
-// requireRemotes refuses a remote operation when no GitHub client exists.
-func (s *Service) requireRemotes() error {
-	if s.repos == nil {
-		return fmt.Errorf("%w: the GitHub integration is not enabled", ErrRemoteUnavailable)
-	}
-	return nil
+// withGit runs call on the Git endpoint of repo, with the authorization's token
+// (withToken).
+func withGit[T any](ctx context.Context, s *Service, auth RemoteAuthorization, repo RemoteRepository, call func(domainvcs.Remote) (T, error)) (T, error) {
+	return withToken(ctx, auth, func(token string) (T, error) {
+		url, err := domaingithub.GitURL(repo.Owner, repo.Name)
+		if err != nil {
+			var zero T
+			return zero, err
+		}
+		return call(s.opener.Remote(url, token))
+	})
 }
 
 // withToken runs call with the authorization's token; a 401 triggers one
@@ -132,13 +125,9 @@ func withToken[T any](ctx context.Context, auth RemoteAuthorization, call func(t
 	if token, err = auth.Rejected(ctx); err != nil {
 		return zero, err
 	}
-	v, err = call(token)
-	if unauthorized(err) {
+	if v, err = call(token); unauthorized(err) {
 		// The refreshed token was refused too: the authorization is spent.
-		if _, rerr := auth.Rejected(ctx); rerr != nil {
-			return zero, rerr
-		}
-		return zero, err
+		_, err = auth.Rejected(ctx)
 	}
 	return v, err
 }
@@ -148,48 +137,43 @@ func unauthorized(err error) bool {
 	return errors.Is(err, domainvcs.ErrRemoteUnauthorized) || errors.Is(err, domaingithub.ErrUnauthorized)
 }
 
-// remoteFailure maps a remote error onto this package's errors. An ended
-// authorization reports why it ended; the caller's own cancellation stays.
+// remoteFailure maps the error of an operation called with ctx onto this
+// package's errors. An ended authorization reports why it ended; the caller's
+// own cancellation stays.
 func remoteFailure(ctx context.Context, auth RemoteAuthorization, err error) error {
 	var rl *domaingithub.RateLimitError
 	var rejected *domainvcs.PushRejectedError
+	var refused *domaingithub.ValidationError
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, domainvcs.ErrOutcomeUnknown), errors.Is(err, ErrPushUncertain):
-		// Checked first: a push already sent stays uncertain whatever ended
-		// the call afterwards, the authorization included.
-		return ErrPushUncertain
-	case auth != nil && auth.Err() != nil:
-		return auth.Err()
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	case errors.Is(err, ErrPushUncertain):
+		// Checked first: what was sent stays uncertain whatever ended the call
+		// afterwards, the authorization included.
 		return err
+	case errors.Is(err, domaingithub.ErrOutcomeUnknown):
+		return fmt.Errorf("%w: %w", ErrPullRequestUncertain, err)
+	case auth.Err() != nil:
+		return auth.Err()
+	case ctx.Err() == nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+		return fmt.Errorf("%w: the operation timed out", ErrRemoteUnavailable)
+	case errors.As(err, &refused):
+		return fmt.Errorf("%w: %s", ErrPullRequestRejected, strings.Join(refused.Messages, "; "))
 	case errors.As(err, &rl):
-		return &RemoteRateLimitedError{RetryAfter: rl.RetryAfter}
+		return fmt.Errorf("%w; retry after %s", ErrRemoteRateLimited, rl.RetryAfter)
 	case errors.As(err, &rejected):
 		if domaingithub.ProtectedBranchRefusal(rejected.Reason) {
 			return fmt.Errorf("%w: %s", ErrBranchProtected, rejected.Reason)
 		}
 		return fmt.Errorf("%w: %s", ErrPushRejected, rejected.Reason)
-	case errors.Is(err, domainvcs.ErrRemoteChanged):
-		return fmt.Errorf("%w: %w", ErrRemoteChanged, err)
-	case errors.Is(err, domainvcs.ErrNotFastForward):
-		return fmt.Errorf("%w: %w", ErrDiverged, err)
 	case errors.Is(err, domaingithub.ErrInvalidRepositoryName):
 		return fmt.Errorf("%w: %w", ErrInvalidRemoteName, err)
-	case errors.Is(err, domaingithub.ErrInvalidBranchName):
-		return fmt.Errorf("%w: %w", domainvcs.ErrInvalidBranchName, err)
 	case errors.Is(err, domaingithub.ErrNotFound), errors.Is(err, domainvcs.ErrRemoteNotFound):
 		return ErrRemoteNotFound
 	case errors.Is(err, domaingithub.ErrForbidden), errors.Is(err, domainvcs.ErrRemoteForbidden):
 		return ErrRemoteAccessDenied
 	case errors.Is(err, domaingithub.ErrMoved), errors.Is(err, domainvcs.ErrRemoteMoved):
 		return ErrRemoteMoved
-	case errors.Is(err, domainvcs.ErrIncompleteHistory):
-		return fmt.Errorf("%w: %w", ErrRepositoryUnsupported, err)
 	case errors.Is(err, domaingithub.ErrUnavailable), errors.Is(err, domaingithub.ErrInvalidResponse),
 		errors.Is(err, domainvcs.ErrRemoteUnavailable), errors.Is(err, domainvcs.ErrRemoteProtocol), errors.Is(err, domaingithub.ErrGitHostRefused):
 		return fmt.Errorf("%w: %w", ErrRemoteUnavailable, err)
@@ -198,51 +182,11 @@ func remoteFailure(ctx context.Context, auth RemoteAuthorization, err error) err
 	}
 }
 
-// failureCode is the short reason a failed fetch records in remote.json.
-func failureCode(err error) string {
-	var rl *RemoteRateLimitedError
-	switch {
-	case errors.As(err, &rl):
-		return "rate-limited"
-	case errors.Is(err, ErrRemoteNotFound):
-		return "not-found"
-	case errors.Is(err, ErrRemoteAccessDenied):
-		return "access-denied"
-	case errors.Is(err, ErrRemoteMoved):
-		return "moved"
-	case errors.Is(err, ErrLimitExceeded):
-		return "limit-exceeded"
-	case errors.Is(err, ErrRepositoryUnsupported):
-		return "incomplete"
-	case errors.Is(err, ErrBranchNotFound):
-		return "branch-not-found"
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return "interrupted"
-	case errors.Is(err, ErrRemoteUnavailable):
-		return "unavailable"
-	default:
-		return "failed"
-	}
-}
-
-// remoteOf opens owner/name with token.
-func (s *Service) remoteOf(owner, name, token string) (domainvcs.Remote, error) {
-	url, err := domaingithub.GitURL(owner, name)
-	if err != nil {
-		return nil, err
-	}
-	return s.opener.Remote(url, token), nil
-}
-
 // lookupRepository reads owner/name from GitHub under auth.
 func (s *Service) lookupRepository(ctx context.Context, auth RemoteAuthorization, owner, name string) (domaingithub.Repository, error) {
-	if err := domaingithub.ValidateRepositoryName(owner, name); err != nil {
-		return domaingithub.Repository{}, fmt.Errorf("%w: %w", ErrInvalidRemoteName, err)
-	}
-	repo, err := withToken(ctx, auth, func(token string) (domaingithub.Repository, error) {
+	return withToken(ctx, auth, func(token string) (domaingithub.Repository, error) {
 		return s.repos.GetRepository(ctx, token, owner, name)
 	})
-	return repo, remoteFailure(ctx, auth, err)
 }
 
 // confirmIdentity checks that owner/name on GitHub still has the numeric id
@@ -259,235 +203,93 @@ func (s *Service) confirmIdentity(ctx context.Context, auth RemoteAuthorization,
 	return nil
 }
 
-// InspectRemoteRepository reads a GitHub repository's identity, fork
-// network, state, the account's role permissions, and its branches.
+// InspectRemoteRepository reads a GitHub repository's default branch and
+// branches, none for an empty one.
 func (s *Service) InspectRemoteRepository(ctx context.Context, auth RemoteAuthorization, owner, name string) (RemoteRepositoryInfo, error) {
-	if err := s.requireRemotes(); err != nil {
-		return RemoteRepositoryInfo{}, err
-	}
-	ctx, cancel := s.remoteContext(ctx, auth)
-	defer cancel()
-	repo, err := s.lookupRepository(ctx, auth, owner, name)
-	if err != nil {
-		return RemoteRepositoryInfo{}, err
-	}
-	branches, err := withToken(ctx, auth, func(token string) ([]Ref, error) {
-		r, err := s.remoteOf(repo.Owner, repo.Name, token)
+	var info RemoteRepositoryInfo
+	err := s.onGitHub(ctx, auth, func(ctx context.Context) error {
+		repo, err := s.lookupRepository(ctx, auth, owner, name)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return r.Branches(ctx, s.transferLimits())
+		info = RemoteRepositoryInfo{Owner: repo.Owner, Name: repo.Name, DefaultBranch: repo.DefaultBranch}
+		info.Branches, err = withGit(ctx, s, auth, RemoteRepository(repo.RepositoryRef), func(r domainvcs.Remote) ([]Ref, error) {
+			return r.Branches(ctx, s.transferLimits())
+		})
+		return err
 	})
-	if err != nil {
-		return RemoteRepositoryInfo{}, remoteFailure(ctx, auth, err)
-	}
-	return RemoteRepositoryInfo{Repository: repo, Branches: branches}, nil
+	return info, err
 }
 
 // ListRemoteScenarios lists the scenarios committed on branch of a GitHub
 // repository, from the branch's tree listing; nothing is downloaded.
 func (s *Service) ListRemoteScenarios(ctx context.Context, auth RemoteAuthorization, owner, name, branch string) (RemoteScenarioList, error) {
-	if err := s.requireRemotes(); err != nil {
-		return RemoteScenarioList{}, err
-	}
 	if err := s.validateBranch(branch); err != nil {
 		return RemoteScenarioList{}, err
 	}
-	if err := domaingithub.ValidateRepositoryName(owner, name); err != nil {
-		return RemoteScenarioList{}, fmt.Errorf("%w: %w", ErrInvalidRemoteName, err)
-	}
-	ctx, cancel := s.remoteContext(ctx, auth)
-	defer cancel()
-	tree, err := withToken(ctx, auth, func(token string) (domaingithub.Tree, error) {
-		return s.repos.GetTree(ctx, token, owner, name, branch, s.cfg.GitHub.ListingMaxBytes)
+	var tree domaingithub.Tree
+	err := s.onGitHub(ctx, auth, func(ctx context.Context) error {
+		var err error
+		tree, err = withToken(ctx, auth, func(token string) (domaingithub.Tree, error) {
+			return s.repos.GetTree(ctx, token, owner, name, branch)
+		})
+		return err
 	})
-	if err != nil {
-		return RemoteScenarioList{}, remoteFailure(ctx, auth, err)
-	}
-	files := make([]string, 0, len(tree.Entries))
-	for _, e := range tree.Entries {
-		if e.Type == "blob" {
-			files = append(files, e.Path)
-		}
-	}
-	return RemoteScenarioList{Paths: domainvcs.ScenarioPaths(files), Truncated: tree.Truncated}, nil
+	return RemoteScenarioList{Paths: domainvcs.ScenarioPaths(tree.Files), Truncated: tree.Truncated}, err
 }
 
-// remoteIdentity converts a verified GitHub repository.
-func remoteIdentity(r domaingithub.Repository) RemoteRepository {
-	return RemoteRepository{ID: r.ID, Owner: r.Owner, Name: r.Name}
-}
-
-// fetchInto fetches branch's history from base into a new private store at
-// storeDir through packfile pack, and creates the local branch and its base
-// remote-tracking reference. It returns the open store and the head.
-func (s *Service) fetchInto(ctx context.Context, auth RemoteAuthorization, base RemoteRepository, branch, storeDir, pack string) (domainvcs.Store, string, error) {
-	logging.Trace(ctx, s.logger, "fetch", "repository", base.Owner+"/"+base.Name, "branch", branch)
-	report, err := withToken(ctx, auth, func(token string) (domainvcs.FetchReport, error) {
-		r, err := s.remoteOf(base.Owner, base.Name, token)
-		if err != nil {
-			return domainvcs.FetchReport{}, err
-		}
-		return r.Fetch(ctx, []string{branch}, nil, pack, s.transferLimits())
-	})
-	if err != nil {
-		return nil, "", remoteFailure(ctx, auth, err)
-	}
-	head, ok := report.Heads[branch]
-	if !ok {
-		return nil, "", fmt.Errorf("remote branch %q: %w", branch, ErrBranchNotFound)
-	}
-	store, err := s.opener.Init(ctx, storeDir)
-	if err != nil {
-		return nil, "", err
-	}
-	if err := installFetched(store, pack, report, nil); err != nil {
-		_ = store.Close()
-		return nil, "", err
-	}
-	if err := store.CreateBranch(branch, head); err != nil {
-		_ = store.Close()
-		return nil, "", err
-	}
-	if err := store.SetRemoteRef(domainvcs.RemoteRefName(domainvcs.BaseRemote, branch), head); err != nil {
-		_ = store.Close()
-		return nil, "", err
-	}
-	return store, head, nil
-}
-
-// ImportRemoteScenario creates scenario ScenarioID from Branch of a GitHub
-// repository, fetched into new private storage (see importScenario). A
-// named publication repository must be the base or a fork in its network.
-func (s *Service) ImportRemoteScenario(ctx context.Context, auth RemoteAuthorization, req RemoteImportRequest) (BindingResult, error) {
-	if err := s.requireRemotes(); err != nil {
-		return BindingResult{}, err
-	}
-	ctx, cancel := s.remoteContext(ctx, auth)
-	defer cancel()
-	result, err := s.importScenario(ctx, req.ScenarioID, req.ScenarioPath, req.Branch, req.Replacement, s.remoteHistory(auth, req))
-	return result, remoteFailure(ctx, auth, err)
-}
-
-// remoteHistory fetches the branch of the GitHub repository req names, with
-// its publication repository when it names one.
-func (s *Service) remoteHistory(auth RemoteAuthorization, req RemoteImportRequest) historySource {
-	return func(ctx context.Context, dir historyDir) (history, error) {
-		remote, err := s.verifyRemote(ctx, auth, req.Owner, req.Name, req.PublicationOwner, req.PublicationName)
+// remoteHistory downloads branch of the GitHub repository owner/name, whose head
+// becomes its remote-tracking reference.
+func (s *Service) remoteHistory(auth RemoteAuthorization, owner, name, branch string) historySource {
+	return func(ctx context.Context, area storage.GitArea) (history, error) {
+		repo, err := s.lookupRepository(ctx, auth, owner, name)
 		if err != nil {
 			return history{}, err
 		}
-		store, head, err := s.fetchInto(ctx, auth, remote.Base, req.Branch, dir.RepositoryDir(), dir.PackPath())
-		return history{store: store, head: head, remote: remote}, err
+		remote := RemoteRepository(repo.RepositoryRef)
+		report, err := s.download(ctx, auth, remote, branch, []string{branch}, nil, area.PackPath())
+		if err != nil {
+			return history{}, err
+		}
+		store, err := s.opener.Init(ctx, area.RepositoryDir())
+		if err != nil {
+			return history{}, err
+		}
+		head := report.Heads[branch]
+		if err = installFetched(store, area.PackPath(), report, nil); err == nil {
+			err = store.CreateBranch(branch, head)
+		}
+		if err == nil {
+			err = store.SetRemoteRef(domainvcs.RemoteRefName(branch), head)
+		}
+		if err != nil {
+			return history{}, errors.Join(err, store.Close())
+		}
+		return history{store: store, head: head, remote: remote}, nil
 	}
 }
 
-// verifyRemote reads the base repository, and the publication repository
-// when one is named, and returns the remote identity they make, refusing a
-// publication outside the base's fork network.
-func (s *Service) verifyRemote(ctx context.Context, auth RemoteAuthorization, owner, name, pubOwner, pubName string) (Remote, error) {
-	base, err := s.lookupRepository(ctx, auth, owner, name)
-	if err != nil {
-		return Remote{}, err
-	}
-	remote := Remote{Provider: storage.RemoteProvider, Base: remoteIdentity(base)}
-	if pubOwner == "" && pubName == "" {
-		return remote, nil
-	}
-	pub, err := s.lookupRepository(ctx, auth, pubOwner, pubName)
-	if err != nil {
-		return Remote{}, err
-	}
-	if !domaingithub.CanPublishFor(base, pub) {
-		return Remote{}, fmt.Errorf("%w: %s/%s is not %s/%s nor a fork of its network", ErrPublicationInvalid, pub.Owner, pub.Name, base.Owner, base.Name)
-	}
-	remote.Publication = remoteIdentity(pub)
-	return remote, nil
+// ImportRemoteScenario creates scenario ScenarioID from Branch of a GitHub
+// repository, fetched into new private storage, or with Replacement replaces the
+// existing one (see importScenario).
+func (s *Service) ImportRemoteScenario(ctx context.Context, auth RemoteAuthorization, req RemoteImportRequest) (BindingResult, error) {
+	var result BindingResult
+	err := s.onGitHub(ctx, auth, func(ctx context.Context) error {
+		var err error
+		result, err = s.importScenario(ctx, req.ScenarioID, req.ScenarioPath, req.Branch, req.Replacement, s.remoteHistory(auth, req.Owner, req.Name, req.Branch))
+		return err
+	})
+	return result, err
 }
 
 // LinkRemoteScenario links existing scenario id to Branch of a GitHub
 // repository at ScenarioPath (see link).
 func (s *Service) LinkRemoteScenario(ctx context.Context, auth RemoteAuthorization, id, expectedRevision string, req RemoteLinkRequest) (BindingResult, error) {
-	if err := s.requireRemotes(); err != nil {
-		return BindingResult{}, err
-	}
-	ctx, cancel := s.remoteContext(ctx, auth)
-	defer cancel()
-	source := s.remoteHistory(auth, RemoteImportRequest{Owner: req.Owner, Name: req.Name, Branch: req.Branch})
-	result, err := s.link(ctx, id, expectedRevision, req.ScenarioPath, req.Branch, source)
-	return result, remoteFailure(ctx, auth, err)
-}
-
-// SetPublication sets the repository the selected branch is pushed to: the
-// base or an existing fork in its network. It requires expectedBinding and
-// no pending remote operation, and drops the previous publication's
-// remote-tracking references.
-func (s *Service) SetPublication(ctx context.Context, auth RemoteAuthorization, id, expectedBinding, owner, name string) (Binding, error) {
-	if err := s.requireRemotes(); err != nil {
-		return Binding{}, err
-	}
-	binding, err := s.readRemoteBinding(ctx, id)
-	if err != nil {
-		return Binding{}, err
-	}
-	rctx, cancel := s.remoteContext(ctx, auth)
-	defer cancel()
-	remote, err := s.verifyRemote(rctx, auth, binding.Remote.Base.Owner, binding.Remote.Base.Name, owner, name)
-	if err != nil {
-		return Binding{}, err
-	}
-	if remote.Base.ID != binding.Remote.Base.ID {
-		return Binding{}, fmt.Errorf("%w: the base repository is no longer the one linked", ErrRemoteMoved)
-	}
-	var written Binding
-	err = s.withStore(ctx, id, func(current Binding, store domainvcs.Store) error {
-		if err := checkBinding(current, expectedBinding); err != nil {
-			return err
-		}
-		if current.Remote.Base.ID != remote.Base.ID {
-			return ErrBindingChanged
-		}
-		// What is on the wire goes to the publication it was confirmed for.
-		if s.isPublishing(id) {
-			return ErrRemoteOperationPending
-		}
-		if err := store.RemoveRemoteRefs(domainvcs.PublicationRemote); err != nil {
-			return err
-		}
-		current.Remote.Publication = remote.Publication
-		written, err = s.repo().WriteBinding(ctx, id, current)
+	var result BindingResult
+	err := s.onGitHub(ctx, auth, func(ctx context.Context) error {
+		var err error
+		result, err = s.link(ctx, id, expectedRevision, req.ScenarioPath, req.Branch, s.remoteHistory(auth, req.Owner, req.Name, req.Branch))
 		return err
 	})
-	if err != nil {
-		return Binding{}, err
-	}
-	return written, nil
-}
-
-// readRemoteBinding reads scenario id's binding and requires a remote.
-func (s *Service) readRemoteBinding(ctx context.Context, id string) (Binding, error) {
-	var binding Binding
-	err := s.withStore(ctx, id, func(b Binding, _ domainvcs.Store) error {
-		binding = b
-		return nil
-	})
-	if err != nil {
-		return Binding{}, err
-	}
-	if !binding.Remote.IsSet() {
-		return Binding{}, fmt.Errorf("scenario %q: %w", id, ErrNotRemote)
-	}
-	return binding, nil
-}
-
-// requirePublication refuses a binding without a remote (ErrNotRemote) or
-// without a publication repository (ErrPublicationRequired).
-func requirePublication(id string, b Binding) error {
-	switch {
-	case !b.Remote.IsSet():
-		return fmt.Errorf("scenario %q: %w", id, ErrNotRemote)
-	case !b.Remote.HasPublication():
-		return ErrPublicationRequired
-	}
-	return nil
+	return result, err
 }

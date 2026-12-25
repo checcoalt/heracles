@@ -38,14 +38,11 @@ type Relation struct {
 	// MergeBase is one best common ancestor, or "" when the histories share
 	// no commit.
 	MergeBase string
-	// MergeBases counts the best common ancestors: more than one (criss-
-	// cross histories) means MergeBase is one choice among several.
-	MergeBases int
 }
 
 // RemoteRef returns the commit the remote-tracking reference name points
 // to, ErrRefNotFound when it does not exist. name is relative to
-// refs/remotes/, e.g. "base/main".
+// refs/remotes/, e.g. "origin/main".
 func (s *Store) RemoteRef(name string) (string, error) {
 	full, err := remoteRefName(name)
 	if err != nil {
@@ -81,42 +78,22 @@ func (s *Store) SetRemoteRef(name, hash string) error {
 	return nil
 }
 
-// RemoveRemoteRefs deletes the remote-tracking reference named name
-// (relative to refs/remotes/) and every one under name/: "publication"
-// drops a whole remote, "publication/work" one branch and never a sibling
-// such as "publication/work-old". None existing is not an error.
-func (s *Store) RemoveRemoteRefs(name string) error {
+// RemoveRemoteRef deletes the remote-tracking reference name; a missing one is
+// not an error.
+func (s *Store) RemoveRemoteRef(name string) error {
 	ref, err := remoteRefName(name)
 	if err != nil {
 		return err
 	}
-	full := ref.String()
-	iter, err := s.repo.Storer.IterReferences()
-	if err != nil {
-		return fmt.Errorf("list references: %w", err)
+	if err := s.repo.Storer.RemoveReference(ref); err != nil {
+		return fmt.Errorf("remove remote reference %q: %w", name, err)
 	}
-	var doomed []plumbing.ReferenceName
-	err = iter.ForEach(func(ref *plumbing.Reference) error {
-		if n := ref.Name().String(); n == full || strings.HasPrefix(n, full+"/") {
-			doomed = append(doomed, ref.Name())
-		}
-		return nil
-	})
-	iter.Close()
-	if err != nil {
-		return fmt.Errorf("list references: %w", err)
-	}
-	for _, name := range doomed {
-		if err := s.repo.Storer.RemoveReference(name); err != nil {
-			return fmt.Errorf("remove remote reference %q: %w", name, err)
-		}
-	}
-	s.trace("removed remote references", "ref", name, "removed", len(doomed))
+	s.trace("removed remote reference", "ref", name)
 	return nil
 }
 
 // RemoteRefs maps every remote-tracking reference, by its name relative
-// to refs/remotes/ ("base/main"), to its commit.
+// to refs/remotes/ ("origin/main"), to its commit.
 func (s *Store) RemoteRefs() (map[string]string, error) {
 	iter, err := s.repo.Storer.IterReferences()
 	if err != nil {
@@ -218,7 +195,6 @@ func (s *Store) Relation(a, b string) (Relation, error) {
 	if len(bases) > 0 {
 		out.MergeBase = bases[0].Hash.String()
 	}
-	out.MergeBases = len(bases)
 	s.trace("related histories", "a", a, "b", b, "a_only", out.AOnly, "b_only", out.BOnly, "merge_base", out.MergeBase)
 	return out, nil
 }

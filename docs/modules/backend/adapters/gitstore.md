@@ -32,9 +32,8 @@ classDiagram
         -url string
         -token string
         +Branches(ctx, limits) Ref[]
-        +PushBranches(ctx, limits) Ref[]
         +Fetch(ctx, branches, haves, dest, limits) FetchReport
-        +Push(ctx, store, update, limits) error
+        +Push(ctx, store, branch, commit, limits) error
     }
     class operation {
         -transport Transport
@@ -50,6 +49,7 @@ classDiagram
     }
     class TransferLimits {
         +MaxBytes int64
+        +MaxPushBytes int64
         +MaxObjects int64
         +MaxObjectBytes int64
         +MaxMessageBytes int64
@@ -80,7 +80,7 @@ classDiagram
 | `Change` | One path's difference: kind, modes, sizes, blob ids, and once rendered its patch or the reason it has none (`PatchBinary`, `PatchTooLarge`). |
 | `FilePatch`, `PatchLimits` | One change's unified diff from the two contents alone, within a size per file, a size per patch and a time; it reads no store, so a working file is compared with its committed blob without writing it as an object. |
 | `IgnoreFile`, `IgnoreMatcher` | A `.gitignore` and its bytes, and the matcher built from a set of them. |
-| `Remote`, `TransferLimits`, `FetchReport`, `RefUpdate` | One GitHub repository reached with one token; the limits of one remote operation; what a fetch received; the single branch update a push sends. |
+| `Remote`, `TransferLimits`, `FetchReport` | One GitHub repository reached with one token; the limits of one remote operation; what a fetch received. |
 | `PushRejectedError` | A push the remote received and refused, with its printable reason. |
 | `ReplicationLimits`, `SourceInfo` | The bounds of a replication, and the description of a local source. |
 
@@ -118,20 +118,20 @@ flowchart TD
     req --> scan["scan the pack into dest as it arrives"]
     scan --> limit{"count, object size or delta target over a limit?"}
     limit -- yes --> drop["remove dest, ErrLimitExceeded"]
-    limit -- no --> pack["cut after the checksum, report objects and bytes"]
+    limit -- no --> pack["cut after the checksum"]
 ```
 
-Every response byte, the advertisement included, counts against `MaxBytes`, and the pack is scanned object by object, so an oversized one is refused part-way rather than after download. `Fetch` writes nothing but the new file at `dest`. The caller then calls `InstallPack`, which indexes it into the store, and `VerifyComplete`, which walks from the new tips back to commits already known and fails with `ErrIncompleteHistory` on any missing object.
+Every response byte, the advertisement included, counts against `MaxBytes`, and the pack is scanned object by object, so an oversized one is refused part-way rather than after download. `Fetch` writes nothing but the new file at `dest`, and an error of that file is returned as it is, never as a failure of the remote. An empty repository has no branches: `Branches` lists none and `Fetch` reports no head. The caller then calls `InstallPack`, which indexes it into the store, and `VerifyComplete`, which walks from the new tips back to commits already known and fails with `ErrIncompleteHistory` on any missing object.
 
 ### Push to GitHub
 
 ```mermaid
 flowchart TD
-    adv["receive-pack advertisement"] --> old{"remote head equals update.Old?"}
-    old -- no --> changed["ErrRemoteChanged, nothing sent"]
-    old -- yes --> ff{"update.New descends from update.Old?"}
-    ff -- no --> nff["ErrNotFastForward, nothing sent"]
-    ff -- yes --> pack["pack of what the advertised heads lack, within MaxBytes"]
+    adv["receive-pack advertisement"] --> there{"branch at the commit already?"}
+    there -- yes --> same["done, nothing sent"]
+    there -- no --> ff{"branch absent, or the commit descends from its head?"}
+    ff -- no --> ahead["ErrRemoteAhead, nothing sent"]
+    ff -- yes --> pack["pack of what the advertised heads lack, within MaxPushBytes"]
     pack --> send["send one non-forced command"]
     send --> answer{"answer"}
     answer -- "report ok" --> ok["pushed"]
@@ -140,7 +140,7 @@ flowchart TD
     answer -- "failure after the request was written, or no report" --> unknown["ErrOutcomeUnknown"]
 ```
 
-A push sends one command and never deletes a branch. An HTTP trace records whether the request was written in full: only then can the remote have applied it, so only then is a failure `ErrOutcomeUnknown`. Every other error means the remote branch did not move.
+A push sends one command and never deletes a branch. A remote head the store does not hold counts as commits the local branch lacks. The command names the head it replaces, so a branch that moves in between is refused by the server. An HTTP trace records whether the request was written in full: only then can the remote have applied it, so only then is a failure `ErrOutcomeUnknown`. Every other error means the remote branch did not move.
 
 ### Replicate a local repository
 
@@ -155,7 +155,7 @@ A push sends one command and never deletes a branch. An HTTP trace records wheth
 - **Configuration.** The package reads no configuration; callers pass limits as values. They come from [`[vcs]`](../../../config-reference.md#vcs) (`import_max_bytes`, `import_max_objects`, `diff_max_bytes`, `diff_max_file_bytes`, `diff_timeout`, and `subtree_max_bytes` for ignore files) and [`[github]`](../../../config-reference.md#github) (`fetch_max_bytes`, `fetch_max_objects`, `object_max_bytes`, `push_max_bytes`, `remote_message_max_bytes`).
 - **Host resources.** Bare repositories on disk; pack files under a caller's staging directory; read-only access to local source repositories; HTTPS connections through the caller's `http.Client`, whose transport decides where requests go.
 - **Credentials.** A `Remote` sends its token only as the HTTP Basic password (user `x-access-token`) of requests to its own URL and refuses every redirect (`ErrRemoteMoved`). The token and server bodies never reach an error or a log line: a transport failure is reduced to its sentinel and a short kind.
-- **Logging.** Operations trace their outcome at `TRACE`. `Remote` methods, `ChangedFiles`, `Replicate`, `Inspect`, `ListPaths` and the constructors log on the context's logger; the other `Store` methods take no context and log on the logger of the context the store was opened with (`Init`, `Open`), for its whole life. `DEBUG` marks a fetch skipped because every head is local and a move `ApplyRefMoves` finds already done.
+- **Logging.** Operations trace their outcome at `TRACE`. `Remote` methods, `ChangedFiles`, `Replicate`, `Inspect`, `ListPaths` and the constructors log on the context's logger; the other `Store` methods take no context and log on the logger of the context the store was opened with (`Init`, `Open`), for its whole life. `DEBUG` marks a fetch skipped because every head is local, a push skipped because the branch is there, and a move `ApplyRefMoves` finds already done.
 
 ## Invariants and errors
 
@@ -163,7 +163,7 @@ A push sends one command and never deletes a branch. An HTTP trace records wheth
 - `CreateBranch` refuses a name that is taken or that clashes with one (`ErrRefExists`): Git stores branches as paths, so `feature` and `feature/x` exclude each other.
 - A tree built here never holds an unclean path, a `.git` component in any spelling, a symlink or a submodule.
 - A source with a `.git` file, a `commondir`, alternates, a shallow file, a symlink in `HEAD`, `packed-refs`, `objects/` or `refs/`, a format version above 1, or an extension go-git does not know (an object format, `worktreeConfig`, which `git sparse-checkout` sets) is `ErrUnsupportedRepository`; a working tree's files are never read.
-- Errors wrap a package sentinel callers can match: `ErrNotRepository`, `ErrRefNotFound`, `ErrRefExists`, `ErrRefChanged`, `ErrPathNotFound`, `ErrNotDirectory` (a file lies at the path or on the way), `ErrObjectNotFound`, `ErrIncompleteHistory` (from any history walk that meets a missing commit), `ErrLimitExceeded`, and the remote ones (`ErrRemoteUnauthorized`, `ErrRemoteForbidden`, `ErrRemoteNotFound`, `ErrRemoteMoved`, `ErrRemoteUnavailable`, `ErrRemoteProtocol`, `ErrRemoteChanged`, `ErrNotFastForward`, `ErrOutcomeUnknown`). A cancelled context surfaces as the context's own error.
+- Errors wrap a package sentinel callers can match: `ErrNotRepository`, `ErrRefNotFound`, `ErrRefExists`, `ErrRefChanged`, `ErrPathNotFound`, `ErrNotDirectory` (a file lies at the path or on the way), `ErrObjectNotFound`, `ErrIncompleteHistory` (from any history walk that meets a missing commit), `ErrLimitExceeded`, and the remote ones (`ErrRemoteUnauthorized`, `ErrRemoteForbidden`, `ErrRemoteNotFound`, `ErrRemoteMoved`, `ErrRemoteUnavailable`, `ErrRemoteProtocol`, `ErrRemoteAhead`, `ErrOutcomeUnknown`). A cancelled context surfaces as the context's own error.
 
 ## Tests
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptrace"
 	"regexp"
@@ -48,15 +49,12 @@ var (
 	ErrRemoteUnavailable = errors.New("the remote is unreachable or failing")
 	// ErrRemoteProtocol is an answer outside the Git protocol.
 	ErrRemoteProtocol = errors.New("the remote answered outside the Git protocol")
-	// ErrRemoteChanged is returned when the remote branch no longer points
-	// where the caller expected; nothing was sent.
-	ErrRemoteChanged = errors.New("the remote branch moved since it was read")
-	// ErrNotFastForward is returned when the commit to publish does not
-	// descend from the remote branch's head; nothing was sent.
-	ErrNotFastForward = errors.New("the commit does not descend from the remote branch")
+	// ErrRemoteAhead is returned when the commit to publish does not descend
+	// from the remote branch's head; nothing was sent.
+	ErrRemoteAhead = errors.New("GitHub has commits this branch lacks: use Check GitHub, then Pull")
 	// ErrOutcomeUnknown is returned when a push failed after its request was
 	// written in full: the remote may have applied it.
-	ErrOutcomeUnknown = errors.New("the push may have reached the remote; its outcome is unknown")
+	ErrOutcomeUnknown = errors.New("the push may have arrived; push again to find out")
 )
 
 // PushRejectedError is a push the remote received and refused: certain, the
@@ -82,20 +80,6 @@ type FetchReport struct {
 	// Pack reports that a packfile was written to the destination; false
 	// when the local store already held every requested commit.
 	Pack bool
-	// Objects and Bytes count what was received.
-	Objects int64
-	Bytes   int64
-}
-
-// RefUpdate is the one branch update a push sends.
-type RefUpdate struct {
-	// Branch is the remote branch's short name.
-	Branch string
-	// Old is the commit the remote branch must still point at, "" for a
-	// branch the remote must not have yet.
-	Old string
-	// New is the local commit to publish; it must descend from Old.
-	New string
 }
 
 // Remote is one remote repository reached over Git's smart HTTP protocol
@@ -117,8 +101,7 @@ func NewRemote(client *http.Client, url, token string) *Remote {
 }
 
 // operation is one remote operation's transport: the HTTP client wrapped so
-// every response byte counts against one budget, and a trace that reports
-// whether a request was written in full.
+// every response byte counts against one budget.
 type operation struct {
 	// transport is go-git's HTTP transport over the counting client.
 	transport transport.Transport
@@ -156,36 +139,21 @@ func (r *Remote) open(limits TransferLimits) (*operation, error) {
 }
 
 // Branches lists the remote's branches from its upload-pack advertisement:
-// what a fetch would see, read access only.
+// what a fetch would see, none for an empty repository.
 func (r *Remote) Branches(ctx context.Context, limits TransferLimits) ([]Ref, error) {
-	return r.advertisedBranches(ctx, limits, false)
-}
-
-// PushBranches lists the remote's branches from its receive-pack
-// advertisement. GitHub answers it only to a credential that may write, so
-// it is the check of the effective write permission.
-func (r *Remote) PushBranches(ctx context.Context, limits TransferLimits) ([]Ref, error) {
-	return r.advertisedBranches(ctx, limits, true)
-}
-
-// advertisedBranches lists the branches of the upload-pack, or with receive
-// the receive-pack, advertisement.
-func (r *Remote) advertisedBranches(ctx context.Context, limits TransferLimits, receive bool) ([]Ref, error) {
 	op, err := r.open(limits)
 	if err != nil {
 		return nil, err
 	}
-	var sess transport.Session
-	if receive {
-		sess, err = op.transport.NewReceivePackSession(op.endpoint, op.auth)
-	} else {
-		sess, err = op.transport.NewUploadPackSession(op.endpoint, op.auth)
-	}
+	sess, err := op.transport.NewUploadPackSession(op.endpoint, op.auth)
 	if err != nil {
 		return nil, op.fail(ctx, err)
 	}
 	defer func() { _ = sess.Close() }()
 	adv, err := sess.AdvertisedReferencesContext(ctx)
+	if errors.Is(err, transport.ErrEmptyRemoteRepository) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, op.fail(ctx, err)
 	}
@@ -193,7 +161,7 @@ func (r *Remote) advertisedBranches(ctx context.Context, limits TransferLimits, 
 	if err != nil {
 		return nil, err
 	}
-	logging.Trace(ctx, nil, "listed remote branches", "url", r.url, "receive", receive, "count", len(refs), "bytes", op.budget.used())
+	logging.Trace(ctx, nil, "listed remote branches", "url", r.url, "count", len(refs), "bytes", op.budget.used())
 	return refs, nil
 }
 
@@ -213,6 +181,9 @@ func (r *Remote) Fetch(ctx context.Context, branches, haves []string, dest strin
 	}
 	defer func() { _ = sess.Close() }()
 	adv, err := sess.AdvertisedReferencesContext(ctx)
+	if errors.Is(err, transport.ErrEmptyRemoteRepository) {
+		return FetchReport{}, nil
+	}
 	if err != nil {
 		return FetchReport{}, op.fail(ctx, err)
 	}
@@ -222,7 +193,6 @@ func (r *Remote) Fetch(ctx context.Context, branches, haves []string, dest strin
 	}
 	report := FetchReport{Heads: heads}
 	if len(req.Wants) == 0 {
-		report.Bytes = op.budget.used()
 		logging.FromContext(ctx, nil).Debug("fetch skipped: every wanted commit is local", "url", r.url, "branches", len(branches))
 		return report, nil
 	}
@@ -232,11 +202,15 @@ func (r *Remote) Fetch(ctx context.Context, branches, haves []string, dest strin
 	}
 	defer func() { _ = resp.Close() }()
 	n, err := receivePack(demux(resp, req.Capabilities), dest, limits)
+	if local := new(fs.PathError); errors.As(err, &local) {
+		// The packfile could not be written here: nothing to do with the remote.
+		return FetchReport{}, err
+	}
 	if err != nil {
 		return FetchReport{}, op.fail(ctx, err)
 	}
-	report.Pack, report.Objects, report.Bytes = true, n, op.budget.used()
-	logging.Trace(ctx, nil, "fetched packfile", "url", r.url, "wants", len(req.Wants), "haves", len(req.Haves), "objects", report.Objects, "bytes", report.Bytes)
+	report.Pack = true
+	logging.Trace(ctx, nil, "fetched packfile", "url", r.url, "wants", len(req.Wants), "haves", len(req.Haves), "objects", n, "bytes", op.budget.used())
 	return report, nil
 }
 
@@ -314,14 +288,12 @@ func newUploadRequest(adv *capability.List) *packp.UploadPackRequest {
 	return req
 }
 
-// Push sends one non-forced command update.Old->update.New with the objects
-// the remote lacks, within limits. Errors other than ErrOutcomeUnknown mean
-// the remote branch did not move; branches are never deleted.
-func (r *Remote) Push(ctx context.Context, store *Store, update RefUpdate, limits TransferLimits) error {
-	if update.New == "" {
-		return errors.New("a push needs the commit to publish: branches are never deleted")
-	}
-	newH, err := store.commitHash(update.New)
+// Push moves branch on the remote to commit, non-forced, with the objects the
+// remote lacks, within limits; a branch already there is a success, and nothing
+// is sent. Errors other than ErrOutcomeUnknown mean the remote branch did not
+// move.
+func (r *Remote) Push(ctx context.Context, store *Store, branch, commit string, limits TransferLimits) error {
+	newH, err := store.commitHash(commit)
 	if err != nil {
 		return err
 	}
@@ -338,11 +310,15 @@ func (r *Remote) Push(ctx context.Context, store *Store, update RefUpdate, limit
 	if err != nil {
 		return op.fail(ctx, err)
 	}
-	cmd, haves, err := pushCommand(store, adv, update, newH)
+	cmd, haves, err := pushCommand(store, adv, branch, newH)
 	if err != nil {
 		return err
 	}
-	pack, err := encodePack(store, newH, haves, adv, limits.MaxBytes)
+	if cmd.Old == cmd.New {
+		logging.FromContext(ctx, nil).Debug("push skipped: the remote branch is at the commit", "url", r.url, "branch", branch, "commit", commit)
+		return nil
+	}
+	pack, err := encodePack(store, newH, haves, adv, limits.MaxPushBytes)
 	if err != nil {
 		return err
 	}
@@ -350,46 +326,38 @@ func (r *Remote) Push(ctx context.Context, store *Store, update RefUpdate, limit
 	req.Commands = []*packp.Command{cmd}
 	req.Packfile = io.NopCloser(bytes.NewReader(pack))
 	status, wrote, err := sendTraced(ctx, sess, req)
-	err = classifyPush(ctx, op, req, status, wrote, err, limits.MaxMessageBytes)
-	logging.Trace(ctx, nil, "pushed branch", "url", r.url, "branch", update.Branch, "old", update.Old, "new", update.New, "pack_bytes", len(pack), "wrote", wrote, "failed", err != nil)
+	err = classifyPush(ctx, op, status, wrote, err, limits.MaxMessageBytes)
+	logging.Trace(ctx, nil, "pushed branch", "url", r.url, "branch", branch, "old", cmd.Old.String(), "new", commit, "pack_bytes", len(pack), "wrote", wrote, "error", err)
 	return err
 }
 
-// pushCommand checks the remote head is still update.Old and update.New
-// descends from it, and returns the command and the commits the remote has.
-func pushCommand(store *Store, adv *packp.AdvRefs, update RefUpdate, newH plumbing.Hash) (*packp.Command, []plumbing.Hash, error) {
+// pushCommand returns the command that moves branch from its advertised head to
+// newH, which must descend from it (ErrRemoteAhead), and the commits the remote
+// has.
+func pushCommand(store *Store, adv *packp.AdvRefs, branch string, newH plumbing.Hash) (*packp.Command, []plumbing.Hash, error) {
 	advertised, err := adv.AllReferences()
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrRemoteProtocol, err)
 	}
-	name := plumbing.NewBranchReferenceName(update.Branch)
-	current := ""
-	if ref, err := advertised.Reference(name); err == nil {
-		current = ref.Hash().String()
-	} else if !errors.Is(err, plumbing.ErrReferenceNotFound) {
+	cmd := &packp.Command{Name: plumbing.NewBranchReferenceName(branch), New: newH}
+	ref, err := advertised.Reference(cmd.Name)
+	switch {
+	case errors.Is(err, plumbing.ErrReferenceNotFound):
+	case err != nil:
 		return nil, nil, fmt.Errorf("%w: %w", ErrRemoteProtocol, err)
-	}
-	if current != update.Old {
-		return nil, nil, fmt.Errorf("remote branch %q is at %q, expected %q: %w", update.Branch, current, update.Old, ErrRemoteChanged)
-	}
-	cmd := &packp.Command{Name: name, New: newH}
-	// Advertised branches the store already holds are haves
-	haves, err := sharedHeads(store, advertised)
-	if err != nil {
-		return nil, nil, err
-	}
-	if update.Old != "" {
-		descends, err := store.Contains(update.New, update.Old)
+	default:
+		cmd.Old = ref.Hash()
+		descends, err := store.Contains(newH.String(), cmd.Old.String())
 		if err != nil {
 			return nil, nil, err
 		}
 		if !descends {
-			return nil, nil, fmt.Errorf("%s does not descend from %s: %w", update.New, update.Old, ErrNotFastForward)
+			return nil, nil, fmt.Errorf("branch %q: %w", branch, ErrRemoteAhead)
 		}
-		cmd.Old = plumbing.NewHash(update.Old)
-		haves = append(haves, cmd.Old)
 	}
-	return cmd, haves, nil
+	// Advertised branches the store already holds are haves
+	haves, err := sharedHeads(store, advertised)
+	return cmd, haves, err
 }
 
 // sendTraced sends req and reports whether the request was written in full.
@@ -408,13 +376,13 @@ func sendTraced(ctx context.Context, sess transport.ReceivePackSession, req *pac
 
 // classifyPush maps a push's answer: a refusal and a failure before the
 // request was written are certain, anything after it is ErrOutcomeUnknown.
-func classifyPush(ctx context.Context, op *operation, req *packp.ReferenceUpdateRequest, status *packp.ReportStatus, wrote bool, err error, maxMessage int64) error {
+func classifyPush(ctx context.Context, op *operation, status *packp.ReportStatus, wrote bool, err error, maxMessage int64) error {
 	if rejected := rejection(status, maxMessage); rejected != nil {
 		return rejected
 	}
 	if err == nil {
-		// A report was asked for: an answer without one says nothing about the branch
-		if status == nil && req.Capabilities.Supports(capability.ReportStatus) {
+		// An answer without a report says nothing about the branch
+		if status == nil {
 			return fmt.Errorf("%w: the remote answered without a report", ErrOutcomeUnknown)
 		}
 		return nil
@@ -516,8 +484,6 @@ func (op *operation) fail(ctx context.Context, err error) error {
 		return ErrRemoteForbidden
 	case errors.Is(err, transport.ErrRepositoryNotFound):
 		return ErrRemoteNotFound
-	case errors.Is(err, transport.ErrEmptyRemoteRepository):
-		return fmt.Errorf("the remote repository is empty: %w", ErrRemoteNotFound)
 	}
 	var herr *githttp.Err
 	if errors.As(err, &herr) {

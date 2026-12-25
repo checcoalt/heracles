@@ -25,14 +25,17 @@ classDiagram
         +RefreshAccessToken(ctx, refreshToken) Token
         +AuthenticatedUser(ctx, token) User
         +GetRepository(ctx, token, owner, name) Repository
-        +GetTree(ctx, token, owner, name, branch, maxBytes) Tree
-        +OpenPullRequests(ctx, token, owner, name, q, limits) PullRequest[]
-        +CreatePullRequest(ctx, token, owner, name, req, limits) PullRequest
+        +GetTree(ctx, token, owner, name, branch) Tree
+        +OpenPullRequests(ctx, token, owner, name, q) PullRequest[]
+        +CreatePullRequest(ctx, token, owner, name, req) PullRequest
     }
     class Options {
         +ClientID
         +RequestTimeout
         +MaxResponseBytes
+        +ListingMaxBytes
+        +PullRequestMaxBytes
+        +MessageMaxBytes
         +UseEnvironmentProxy
     }
     class gitHostGuard {
@@ -57,54 +60,37 @@ classDiagram
     }
     class Repository {
         +DefaultBranch
-        +Fork
-        +CanPull
-        +CanPush
     }
     class PullRequest {
         +Number
-        +State
-        +Merged
+        +Title
         +HTMLURL
-    }
-    class PullRequestRef {
-        +Branch
-        +SHA
-    }
-    class PullRequestLimits {
-        +PageSize
-        +MaxPages
-        +MaxBytes
-        +MaxMessageBytes
+        +HeadRepositoryID
     }
     Options ..> Client : New
     Client ..> DeviceAuthorization
     Client ..> Token
     Client ..> Repository
     Client ..> PullRequest
-    Client ..> PullRequestLimits
     Repository *-- RepositoryRef : identity
-    Repository o-- RepositoryRef : Parent, Source
-    PullRequest *-- PullRequestRef : Head, Base
-    PullRequestRef o-- RepositoryRef
 ```
 
 | Type | Role |
 | :--- | :--- |
 | `Client` | Device flow, user, repository, tree and pull request calls; built by `New` from `Options`. |
 | `DeviceAuthorization`, `Token`, `User` | A started device flow, an access token with its optional refresh token and expiries, the authenticated user's public identity. |
-| `Repository`, `RepositoryRef` | A repository's identity with its stable numeric id, its fork network, its state, and the user's pull and push permissions. |
-| `Tree`, `TreeEntry` | A branch's recursive tree listing, and whether GitHub truncated it. |
-| `PullRequest`, `PullRequestRef` | A validated pull request, and its head and base sides. |
-| `PullRequestQuery`, `NewPullRequest`, `PullRequestLimits` | What a listing selects, what a creation sends, and the byte bounds of both. |
+| `Repository`, `RepositoryRef` | A repository's identity with its stable numeric id, and its default branch. |
+| `Tree` | The files of a branch, and whether GitHub truncated the listing. |
+| `PullRequest` | A validated pull request, with the repository its branch is in. |
+| `PullRequestQuery`, `NewPullRequest` | What a listing selects, and what a creation sends. |
 | `SlowDownError`, `RateLimitError`, `OAuthError`, `ValidationError` | Typed errors that carry a value: a new polling interval, a wait, an uninterpreted OAuth code, GitHub's 422 reasons. |
 | `gitHostGuard` | The `http.RoundTripper` of the Git client: it refuses every request that is not HTTPS to `github.com`. |
 
 Every response is decoded into pointer fields and validated before a value is returned: logins,
-repository names, branch names, commit SHAs and opaque tokens must match their expected shape, durations
+repository names and opaque tokens must match their expected shape, durations
 must fit a `time.Duration`, and titles and display names are reduced to printable characters. Web
 addresses are derived from validated values (`ProfileURL` from the login, a pull request's `HTMLURL`
-from its base repository and number), not copied from the response.
+from its repository and number), not copied from the response.
 
 ## Data flows
 
@@ -141,9 +127,8 @@ path with the refresh grant.
 
 ```mermaid
 flowchart TD
-    V["validate names and limits"] -->|invalid| E0["typed error, nothing sent"]
+    V["validate names"] -->|invalid| E0["typed error, nothing sent"]
     V --> S["send with the bearer token"]
-    S -->|"no connection obtained"| NS["ErrUnavailable and ErrNotSent"]
     S -->|"failed after a write was sent"| OU["ErrOutcomeUnknown"]
     S -->|"failed otherwise"| UN["ErrUnavailable"]
     S -->|"3xx"| MV["ErrInvalidResponse and ErrMoved"]
@@ -176,10 +161,10 @@ A redirect is refused with `ErrMoved`. `GitURL` builds the one Git URL shape the
 ## Boundaries
 
 - **Configuration.** The package reads no configuration itself. `cmd/heracles` fills `Options` from
-  `github.client_id`, `github.request_timeout`, `github.max_response_bytes` and
+  `github.client_id`, `github.request_timeout`, `github.max_response_bytes`, `github.listing_max_bytes`,
+  `github.pull_request_response_max_bytes`, `github.remote_message_max_bytes` and
   `github.use_environment_proxy`, and the Git client's response-header timeout from
-  `github.remote_operation_timeout`; `orchestration/vcs` passes `github.listing_max_bytes` to `GetTree`
-  and builds `PullRequestLimits` from the `pull_request_*` keys and `remote_message_max_bytes`. See
+  `github.remote_operation_timeout`. See
   [`[github]`](../../../config-reference.md#github).
 - **Network.** HTTPS to `github.com` and `api.github.com` only, with Go's default transport settings and
   TLS 1.2 as the floor. The environment's proxy is used only when `use_environment_proxy` is set.
@@ -191,18 +176,17 @@ A redirect is refused with `ErrMoved`. `GitURL` builds the one Git URL shape the
 ## Invariants and errors
 
 - A credential is sent only in a header or a form body, never in a URL, and only to the two GitHub hosts.
-- Names, branches and limits are validated before any request; a refusal (`ErrInvalidRepositoryName`,
-  `ErrInvalidBranchName`, invalid limits) sends nothing.
+- Owner and repository names are validated before any request; a refusal (`ErrInvalidRepositoryName`) sends
+  nothing. A branch name is sent as one escaped path segment.
 - At most the configured number of bytes is read from a response; a longer one is `ErrInvalidResponse`.
 - Error messages never carry a token, a device code, the client ID, or GitHub's own error text; only
-  `ValidationError` keeps GitHub's reasons, reduced to printable ASCII within `MaxMessageBytes`.
+  `ValidationError` keeps GitHub's reasons, reduced to printable ASCII within `MessageMaxBytes`.
 - A failure caused by GitHub's answer or by the transport matches a sentinel with `errors.Is` or a typed
-  error with `errors.As`; the transient ones are `ErrUnavailable` and `*RateLimitError`, and `ErrNotSent`
-  marks a request GitHub never received.
+  error with `errors.As`; the transient ones are `ErrUnavailable` and `*RateLimitError`.
 
 ## Tests
 
 T1 and T2 tests in the package run the real client over fake transports (`fakeTransport`, `net.Pipe`
 connections, an `httptest` TLS server for the certificate refusal); no test reaches GitHub. They cover
-every status and OAuth outcome, response validation, limits, redirects, pagination links, the Git host
+every status and OAuth outcome, response validation, limits, redirects, the Git host
 guard, and the certain or uncertain outcome of a write.

@@ -39,12 +39,15 @@ type session struct {
 	// Guarded by mu.
 	mu      sync.Mutex
 	csrf    string
-	gen     uint64
 	version uint64
 	phase   phase
 	// attempt is the active attempt or the last that ended, nil if none.
 	attempt *attempt
 }
+
+// holds reports whether ph is still the session's authorization. The caller holds
+// mu.
+func (sess *session) holds(ph *authorizedPhase) bool { return sess.phase == phase(ph) }
 
 // retiredCookie is a cookie replaced by a rotation, remembered for the
 // rotation grace so that a request still carrying it is told to repeat.
@@ -81,33 +84,20 @@ type authorizedPhase struct {
 	authorizedAt time.Time
 	// refresh is the one refresh in flight, if any.
 	refresh *refreshOp
-	// uncertain counts consecutive refreshes with an unknown outcome.
-	uncertain int
 	// refreshNotBefore is when GitHub's last rate limit allows the next
 	// refresh.
 	refreshNotBefore time.Time
 }
 
-// reauthPhase has lost its credentials; account and reason remain for the
-// UI.
+// reauthPhase has lost the credentials of account.
 type reauthPhase struct {
 	account Account
-	reason  error
 }
 
 func (*unauthenticatedPhase) status() AuthStatus { return StatusUnauthenticated }
 func (*authorizingPhase) status() AuthStatus     { return StatusAuthorizing }
 func (*authorizedPhase) status() AuthStatus      { return StatusAuthorized }
 func (*reauthPhase) status() AuthStatus          { return StatusReauthorizationRequired }
-
-// end cancels the authorization's context and its refresh in flight, if
-// any. The caller holds the session's mu.
-func (p *authorizedPhase) end() {
-	if p.refresh != nil {
-		p.refresh.cancel()
-	}
-	p.cancel()
-}
 
 // newCookie returns a fresh session cookie value.
 func newCookie() string {
@@ -303,15 +293,7 @@ func (s *Service) removeLocked(sess *session) {
 // attempt and refresh cancelled with the session's context. The caller holds
 // sess.mu.
 func (s *Service) endLocked(sess *session) {
-	switch ph := sess.phase.(type) {
-	case *authorizingPhase:
-		sess.attempt.finish(AttemptCancelled, ErrSessionRequired)
-	case *authorizedPhase:
-		ph.end()
-	}
-	sess.phase = &unauthenticatedPhase{}
-	sess.gen++
-	s.bumpLocked(sess)
+	s.disconnectLocked(sess)
 	sess.cancel()
 }
 
@@ -338,7 +320,12 @@ func (s *Service) snapshotLocked(sess *session) Snapshot {
 	snap.Version = sess.version
 	snap.Status = sess.phase.status()
 	snap.SessionExpiresAt = sess.lifetimeEnd
-	switch ph := sess.phase.(type) {
+	current := sess.phase
+	if ph, ok := current.(*authorizingPhase); ok {
+		// The account being reconnected stays in sight
+		current = ph.previous
+	}
+	switch ph := current.(type) {
 	case *authorizedPhase:
 		account := ph.account
 		snap.Account = &account
@@ -346,7 +333,6 @@ func (s *Service) snapshotLocked(sess *session) Snapshot {
 	case *reauthPhase:
 		account := ph.account
 		snap.Account = &account
-		snap.ReauthReason = ph.reason
 	}
 	if sess.attempt != nil {
 		snap.Attempt = sess.attempt.view()

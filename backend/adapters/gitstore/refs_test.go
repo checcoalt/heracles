@@ -14,15 +14,15 @@ func TestRemoteRefsAreSeparateFromBranches(t *testing.T) {
 	s := newStore(t)
 	c1 := commitFiles(t, s, "", "s/src", map[string]string{"a": "1"})
 	c2 := commitFiles(t, s, c1, "s/src", map[string]string{"a": "2"})
-	if _, err := s.RemoteRef("base/main"); !errors.Is(err, ErrRefNotFound) {
+	if _, err := s.RemoteRef("origin/main"); !errors.Is(err, ErrRefNotFound) {
 		t.Fatalf("RemoteRef(absent) = %v, want ErrRefNotFound", err)
 	}
-	for name, hash := range map[string]string{"base/main": c1, "publication/work": c2, "publication/work-old": c1, "publication/other": c1} {
+	for name, hash := range map[string]string{"origin/main": c1, "origin/work": c2, "origin/work-old": c1, "origin/other": c1} {
 		if err := s.SetRemoteRef(name, hash); err != nil {
 			t.Fatalf("SetRemoteRef(%s): %v", name, err)
 		}
 	}
-	if h, err := s.RemoteRef("publication/work"); err != nil || h != c2 {
+	if h, err := s.RemoteRef("origin/work"); err != nil || h != c2 {
 		t.Fatalf("RemoteRef = %s, %v", h, err)
 	}
 	branches, err := s.Branches()
@@ -34,41 +34,32 @@ func TestRemoteRefsAreSeparateFromBranches(t *testing.T) {
 		t.Fatalf("Tips = %v, %v", tips, err)
 	}
 	// One branch goes, never a sibling that merely shares its prefix.
-	if err := s.RemoveRemoteRefs("publication/work"); err != nil {
+	if err := s.RemoveRemoteRef("origin/work"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RemoteRef("publication/work"); !errors.Is(err, ErrRefNotFound) {
-		t.Fatalf("publication/work survived its removal: %v", err)
+	if _, err := s.RemoteRef("origin/work"); !errors.Is(err, ErrRefNotFound) {
+		t.Fatalf("origin/work survived its removal: %v", err)
 	}
-	if h, err := s.RemoteRef("publication/work-old"); err != nil || h != c1 {
-		t.Fatalf("publication/work-old = %s, %v after removing publication/work", h, err)
+	if h, err := s.RemoteRef("origin/work-old"); err != nil || h != c1 {
+		t.Fatalf("origin/work-old = %s, %v after removing origin/work", h, err)
 	}
-	if err := s.SetRemoteRef("publication/work", c2); err != nil {
-		t.Fatal(err)
+	if err := s.RemoveRemoteRef("origin/work"); err != nil {
+		t.Fatalf("removing it again = %v", err)
 	}
-	if err := s.RemoveRemoteRefs("publication"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RemoteRef("publication/work-old"); !errors.Is(err, ErrRefNotFound) {
-		t.Fatalf("publication/work-old survived removing the remote: %v", err)
-	}
-	if _, err := s.RemoteRef("publication/work"); !errors.Is(err, ErrRefNotFound) {
-		t.Fatalf("publication/work survived: %v", err)
-	}
-	if h, _ := s.RemoteRef("base/main"); h != c1 {
-		t.Fatalf("base/main = %s after removing publication/", h)
+	if h, _ := s.RemoteRef("origin/main"); h != c1 {
+		t.Fatalf("origin/main = %s after removing origin/work", h)
 	}
 	for _, bad := range []string{"", "/x", "x/", "a/../b", "a//b"} {
 		if err := s.SetRemoteRef(bad, c1); err == nil {
 			t.Fatalf("SetRemoteRef(%q) accepted", bad)
 		}
 	}
-	for _, bad := range []string{"", "publication/", "a/../b"} {
-		if err := s.RemoveRemoteRefs(bad); err == nil {
-			t.Fatalf("RemoveRemoteRefs(%q) accepted", bad)
+	for _, bad := range []string{"", "origin/", "a/../b"} {
+		if err := s.RemoveRemoteRef(bad); err == nil {
+			t.Fatalf("RemoveRemoteRef(%q) accepted", bad)
 		}
 	}
-	if err := s.SetRemoteRef("base/x", "0123456789012345678901234567890123456789"); !errors.Is(err, ErrObjectNotFound) {
+	if err := s.SetRemoteRef("origin/x", "0123456789012345678901234567890123456789"); !errors.Is(err, ErrObjectNotFound) {
 		t.Fatalf("SetRemoteRef(missing commit) = %v", err)
 	}
 }
@@ -221,10 +212,10 @@ func TestUnpublishedCountsWhatNoKnownCopyReaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel, err := s.Relation(mx, my); err != nil || rel.MergeBases != 2 {
-		t.Fatalf("Relation of criss-cross merges = %+v, %v; want two merge bases", rel, err)
+	if rel, err := s.Relation(mx, my); err != nil || rel.MergeBase != x1 && rel.MergeBase != y1 {
+		t.Fatalf("Relation of criss-cross merges = %+v, %v; want one of the two merge bases", rel, err)
 	}
-	if rel, err := s.Relation(c3, side); err != nil || rel.MergeBases != 1 || rel.MergeBase != c1 {
+	if rel, err := s.Relation(c3, side); err != nil || rel.MergeBase != c1 {
 		t.Fatalf("Relation = %+v, %v", rel, err)
 	}
 }
@@ -238,16 +229,16 @@ func TestRemoteRefsMapsEveryTrackingRef(t *testing.T) {
 	}
 	c1 := commitFiles(t, s, "", "s/src", map[string]string{"a": "1"})
 	c2 := commitFiles(t, s, c1, "s/src", map[string]string{"a": "2"})
-	_ = s.SetRemoteRef("base/main", c1)
-	_ = s.SetRemoteRef("publication/work", c2)
+	_ = s.SetRemoteRef("origin/main", c1)
+	_ = s.SetRemoteRef("origin/work", c2)
 	_ = s.CreateBranch("main", c2)
 	refs, err := s.RemoteRefs()
-	if err != nil || len(refs) != 2 || refs["base/main"] != c1 || refs["publication/work"] != c2 {
+	if err != nil || len(refs) != 2 || refs["origin/main"] != c1 || refs["origin/work"] != c2 {
 		t.Fatalf("RemoteRefs = %v, %v", refs, err)
 	}
-	for _, bad := range []string{"", "/base", "base/", "a//b", "a/../b"} {
-		if err := s.RemoveRemoteRefs(bad); err == nil {
-			t.Fatalf("RemoveRemoteRefs(%q) accepted", bad)
+	for _, bad := range []string{"", "/base", "origin/", "a//b", "a/../b"} {
+		if err := s.RemoveRemoteRef(bad); err == nil {
+			t.Fatalf("RemoveRemoteRef(%q) accepted", bad)
 		}
 		if err := s.SetRemoteRef(bad, c1); err == nil {
 			t.Fatalf("SetRemoteRef(%q) accepted", bad)

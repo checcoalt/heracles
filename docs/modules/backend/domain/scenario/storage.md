@@ -77,7 +77,7 @@ classDiagram
     Repository ..> ImportStaging : creates
     SourceReplacement ..> Binding : installs
     ImportStaging ..> Binding : writes
-    Binding *-- Remote
+    Binding *-- RemoteRepository
 ```
 
 | Type | Role |
@@ -86,8 +86,8 @@ classDiagram
 | `Stamp`, `SourceEntry` | Metadata fingerprints (inode, size, modification time, mode) of each `src/` entry. |
 | `SourceState` | Everything a source revision depends on; `Revision` digests it without reading any file, and `ModTime` dates it by the newest regular file of `src/` (the zero time for a tree with no file). |
 | `Snapshot` | A hard-link copy of `src/`, read by a deploy or an export. |
-| `Binding`, `Remote`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, GitHub identity, the last fetch and its outcome. |
-| `LinkStaging`, `ImportStaging`, `Incoming` | Directories assembled outside the lock: the first two are published in one rename, the last holds a download until it is installed. |
+| `Binding`, `RemoteRepository`, `RemoteState` | A linked scenario's `.heracles/git/binding.json` and `remote.json`: path in the repository, branches, the GitHub repository by its numeric id, when a fetch last succeeded and when a later one failed. |
+| `LinkStaging`, `ImportStaging`, `GitArea` | Directories assembled outside the lock and published in one rename. Both hold a `GitArea`, the future `git/`: its repository and the packfile downloaded for it. A fetch downloads into a directory of its own (`NewFetchPack`). |
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
 | `TrashedScenario` | A deleted scenario, or an unlinked one as it was, in the trash: the entry's name, the id it had and when it was deleted. |
 
@@ -138,7 +138,7 @@ The built-in catalog holds `<category>/<id>.yaml`, the custom directory the user
 
 ### Secrets out of the source
 
-No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import`, `Duplicate`, `ImportStaging.Publish`, `SealSource`, which a link to a repository calls, and `SourceReplacement.Seal`, for a switch or a pull, seal the descriptor.
+No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import`, `Duplicate`, `ImportStaging.Publish`, `SealSource`, which a link to a repository calls, and `SourceReplacement.Seal`, for a switch or an update of the branch, seal the descriptor.
 
 In a linked scenario the store is the one of the branch checked out; `.heracles/git/branch-secrets.json` (`0600`) holds those of the other branches, by name. Replacing the sources puts the store aside for the branch it leaves and installs the one of the branch it enters, or a copy of the first when that branch has none. A new branch starts with a copy too (`KeepBranchSecrets`). The clear values a commit holds go to the store of its branch as it is checked out. A save drops the values its topology does not use, except in a linked scenario, where the commit of the branch can still name them, and an unlink keeps the store of the branch checked out.
 
@@ -214,7 +214,7 @@ Only a regular file is read (`openRegular`, which opens without blocking, so a F
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths of entries under `src/files/`, and resolves each one through an `os.Root` on `src/`, so a link put there since the last scan does not lead it outside `src/`. Both refusals fail with `ErrUnsafePath`.
 - No operation places a link or a special file in `src/`, except a restore from the trash, which brings a scenario back as it was deleted. Sources that hold one are only listed, deleted and downloaded file by file.
 - `EnsureInstance` writes a fresh `instance.json` over a missing or malformed one, under the scenario lock.
-- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds a link or a special file), `ErrHalfApplied` (a replay completes the source replacement), `ErrRecoveryNeeded` (an operator must, or the Git area is damaged: a binding missing from it, malformed or of another instance), `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotEditable` for a read of a file that is not UTF-8 or is over the limit of a write, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a name a commit would refuse, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
+- Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds a link or a special file), `ErrHalfApplied` (a replay completes the source replacement), `ErrRecoveryNeeded` (an operator must, or the Git area is damaged: a binding missing from it, malformed, with an unknown field or of another instance), `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotEditable` for a read of a file that is not UTF-8 or is over the limit of a write, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a name a commit would refuse, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
 
 ## Tests
 

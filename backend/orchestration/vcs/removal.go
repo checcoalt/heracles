@@ -134,7 +134,7 @@ func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding
 	if err != nil {
 		return "", err
 	}
-	state, err := s.repo().ReadRemoteState(ctx, id, binding.Instance, binding.Remote)
+	state, err := s.repo().ReadRemoteState(ctx, id)
 	if err != nil {
 		return "", err
 	}

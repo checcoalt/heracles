@@ -14,39 +14,13 @@ import (
 	"heracles/backend/orchestration/sources"
 )
 
-// prFixture is a remote fixture whose scenario alpha has its work branch
-// published with one commit the base branch lacks.
-type prFixture struct {
-	*remoteFixture
-	seed, local string
-}
-
-// newPRFixture imports alpha, chooses owner/name as its publication (extra
-// adds repositories to the fake GitHub first), commits one edit on the work
-// branch and pushes it.
-func newPRFixture(t *testing.T, owner, name string, extra ...domaingithub.Repository) *prFixture {
+// prFixture is a push fixture whose work branch is published; it returns the
+// commit proposed.
+func prFixture(t *testing.T) (*remoteFixture, string) {
 	t.Helper()
-	r := newRemoteFixture(t)
-	seed := r.seed()
-	for _, repo := range extra {
-		r.gh.add(repo)
-		_ = r.srv.Repo(repo.Owner, repo.Name).Close()
-	}
-	r.importPlant("alpha")
-	r.publishTo("alpha", owner, name)
-	r.workBranch("alpha", "work")
-	local := r.commitEdit("alpha", "print('mine')\n")
+	r, local := pushFixture(t)
 	r.push(local)
-	return &prFixture{remoteFixture: r, seed: seed, local: local}
-}
-
-// push publishes id's work branch at local.
-func (r *remoteFixture) push(local string) {
-	r.t.Helper()
-	st := r.status("alpha")
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); err != nil {
-		r.t.Fatalf("Push: %v", err)
-	}
+	return r, local
 }
 
 // preview reads alpha's pull request preview and fails the test on error.
@@ -77,202 +51,117 @@ func (r *remoteFixture) restart() {
 	r.svc.now = func() time.Time { return r.clock }
 }
 
-// request confirms preview p with its suggested title and description.
+// request confirms preview p with a title.
 func request(p PullRequestPreview) PullRequestRequest {
-	return PullRequestRequest{ExpectedBinding: p.BindingState, HeadSHA: p.Head.SHA, BaseSHA: p.Base.SHA, Title: p.SuggestedTitle, Body: p.SuggestedBody}
+	return PullRequestRequest{ExpectedBinding: p.Binding.State, HeadSHA: p.HeadSHA, Title: "Mine", Body: p.SuggestedBody}
 }
 
-// baseRepository is the base repository's identity as the service names it.
-var baseRepository = RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}
-
-func TestPullRequestWithinTheBaseRepository(t *testing.T) {
-	r := newPRFixture(t, "owner", "repo")
+func TestPullRequestOfTheWorkBranch(t *testing.T) {
+	r, local := prFixture(t)
 	p := r.preview()
-	if p.Blocked != nil || p.Account != fakeLogin ||
-		p.Head != (PullRequestSide{Repository: baseRepository, Branch: "work", SHA: r.local}) ||
-		p.Base != (PullRequestSide{Repository: baseRepository, Branch: "trunk", SHA: r.seed}) {
+	if p.Blocked != nil || p.Open != nil || p.Account != fakeLogin || p.HeadSHA != local || p.Binding != r.status("alpha").Binding {
 		t.Fatalf("preview = %+v", p)
 	}
-	if p.Commits != 1 || p.Files != 1 || p.Open != nil || p.BindingState != r.status("alpha").Binding.State {
+	if p.Commits != 1 || p.Files != 1 || p.SuggestedTitle != "edit" || p.SuggestedBody != "- edit\n" {
 		t.Fatalf("proposal = %+v", p)
 	}
-	if p.SuggestedTitle != "edit" || p.SuggestedBody != "- edit\n" {
-		t.Fatalf("suggestion = %q, %q", p.SuggestedTitle, p.SuggestedBody)
-	}
-	// Previewing created nothing.
 	if r.gh.creates != 0 {
 		t.Fatal("a preview reached the creation endpoint")
 	}
 	req := request(p)
-	req.Title, req.Body = "Mine", "Edited run.py."
+	r.gh.lists = 0
 	res, err := r.create(req)
-	if err != nil || res.Outcome != PullRequestCreated || res.HeadMoved || res.PullRequest == nil || res.PullRequest.Number != 1 ||
-		res.PullRequest.URL != "https://github.com/owner/repo/pull/1" ||
-		res.PullRequest.HeadSHA != r.local || res.PullRequest.BaseSHA != r.seed || res.PullRequest.Author != fakeLogin {
+	if err != nil || res.Reused || res.PullRequest.Number != 1 || res.PullRequest.HTMLURL != "https://github.com/owner/repo/pull/1" {
 		t.Fatalf("CreatePullRequest = %+v, %v", res, err)
 	}
-	if got := r.gh.requests; len(got) != 1 || got[0] != (domaingithub.NewPullRequest{Title: "Mine", Body: "Edited run.py.", Head: "work", Base: "trunk"}) {
+	if r.gh.lists != 0 {
+		t.Fatal("a creation searched before it asked GitHub")
+	}
+	if got := r.gh.requests; len(got) != 1 || got[0] != (domaingithub.NewPullRequest{Title: "Mine", Body: "- edit\n", Head: "work", Base: "trunk"}) {
 		t.Fatalf("creation requests = %+v", got)
 	}
-	// The pair's open pull request is shown, and confirming again reuses it.
-	again := r.preview()
-	if again.Open == nil || again.Open.Number != 1 || again.Open.Title != "Mine" || again.Blocked != nil {
-		t.Fatalf("preview with an open pull request = %+v", again)
+	// The pair's open pull request is all a preview shows, also with a commit
+	// not pushed yet, and confirming again returns it.
+	if again, err := r.create(req); err != nil || !again.Reused || again.PullRequest != res.PullRequest || len(r.gh.pulls) != 1 {
+		t.Fatalf("second CreatePullRequest = %+v, %v", again, err)
 	}
-	res, err = r.create(request(again))
-	if err != nil || res.Outcome != PullRequestReused || res.PullRequest.Number != 1 || r.gh.creates != 1 {
-		t.Fatalf("second CreatePullRequest = %+v, %v (creates %d)", res, err, r.gh.creates)
+	r.commitEdit("alpha", "print('later')\n")
+	if open := r.preview(); open.Open == nil || open.Open.Number != 1 || open.Blocked != nil || open.Commits != 0 {
+		t.Fatalf("preview with an open pull request = %+v", open)
 	}
-	// Nothing was ever pushed, saved or committed by the pull request.
-	if h := r.srv.Branch("owner", "repo", "work"); h != r.local {
-		t.Fatalf("remote work = %s", h)
-	}
-	if st := r.status("alpha"); st.Current.Hash != r.local || len(st.Changes) != 0 {
-		t.Fatalf("local work after the pull request = %s, %d changes", st.Current.Hash, len(st.Changes))
-	}
-}
-
-func TestPullRequestFromAForkNamesTheHeadAsGitHubRequires(t *testing.T) {
-	sameOwner := domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 300, Owner: "owner", Name: "repo-copy"}, DefaultBranch: "trunk", Fork: true,
-		Parent: &domaingithub.RepositoryRef{ID: 100, Owner: "owner", Name: "repo"}, Source: &domaingithub.RepositoryRef{ID: 100, Owner: "owner", Name: "repo"}}
-	for _, c := range []struct {
-		repo           domaingithub.Repository
-		head, headRepo string
-	}{
-		{fork, "me:work", ""},
-		{sameOwner, "owner:work", "repo-copy"},
-	} {
-		t.Run(c.repo.Owner+"/"+c.repo.Name, func(t *testing.T) {
-			r := newPRFixture(t, c.repo.Owner, c.repo.Name, c.repo)
-			// An open pull request of a branch of the same name in the base
-			// repository is another pair: never taken for this one.
-			baseRef := base.RepositoryRef
-			r.gh.pulls = append(r.gh.pulls, domaingithub.PullRequest{Number: 1, State: "open", Title: "theirs", Author: "someone",
-				HTMLURL: "https://github.com/owner/repo/pull/1",
-				Head:    domaingithub.PullRequestRef{Repository: &baseRef, Branch: "work", SHA: r.seed},
-				Base:    domaingithub.PullRequestRef{Repository: &baseRef, Branch: "trunk", SHA: r.seed}})
-			p := r.preview()
-			if p.Blocked != nil || p.Head.Repository.ID != c.repo.ID || p.Base.Repository.ID != 100 || p.Head.SHA != r.local || p.Open != nil {
-				t.Fatalf("preview from the fork = %+v", p)
-			}
-			res, err := r.create(request(p))
-			if err != nil || res.Outcome != PullRequestCreated || res.PullRequest.Number != 2 || res.PullRequest.URL != "https://github.com/owner/repo/pull/2" {
-				t.Fatalf("CreatePullRequest = %+v, %v", res, err)
-			}
-			if got := r.gh.requests[0]; got.Head != c.head || got.HeadRepo != c.headRepo || got.Base != "trunk" {
-				t.Fatalf("creation request = %+v", got)
-			}
-			if again := r.preview(); again.Open == nil || again.Open.Number != 2 {
-				t.Fatalf("preview after the creation = %+v", again)
-			}
-		})
-	}
-}
-
-func TestAClosedPullRequestIsNeverReused(t *testing.T) {
-	r := newPRFixture(t, "owner", "repo")
-	if _, err := r.create(request(r.preview())); err != nil {
-		t.Fatal(err)
-	}
+	// Closed, it is never reused.
+	r.push(r.status("alpha").Current.Hash)
 	r.gh.closePull(1)
-	p := r.preview()
-	if p.Open != nil || p.Blocked != nil {
-		t.Fatalf("preview after the close = %+v", p)
-	}
-	// A new proposal is an explicit creation, never a reopening.
-	res, err := r.create(request(p))
-	if err != nil || res.Outcome != PullRequestCreated || res.PullRequest.Number != 2 {
+	if res, err := r.create(request(r.preview())); err != nil || res.Reused || res.PullRequest.Number != 2 {
 		t.Fatalf("CreatePullRequest after the close = %+v, %v", res, err)
 	}
 }
 
-func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
-	ctx := context.Background()
+// TestAForksPullRequestIsNotOurs checks the pull request of a fork that has the
+// repository's owner and a branch of the same name is not taken for this one.
+func TestAForksPullRequestIsNotOurs(t *testing.T) {
+	r, _ := prFixture(t)
+	r.gh.pulls = append(r.gh.pulls, pull{PullRequest: PullRequest{Number: 1, HeadRepositoryID: 300}, head: "work", base: "trunk"})
+	if p := r.preview(); p.Open != nil {
+		t.Fatalf("preview = %+v", p)
+	}
+	if res, err := r.create(request(r.preview())); err != nil || res.Reused || res.PullRequest.Number != 2 {
+		t.Fatalf("CreatePullRequest = %+v, %v", res, err)
+	}
+}
+
+func TestPullRequestPreviewSaysWhatBlocksIt(t *testing.T) {
+	blocked := func(t *testing.T, r *remoteFixture, want error) {
+		t.Helper()
+		if p := r.preview(); !errors.Is(p.Blocked, want) || p.Commits != 0 {
+			t.Fatalf("preview = %+v, want it blocked by %v", p, want)
+		}
+	}
 	t.Run("never pushed", func(t *testing.T) {
+		r, _ := pushFixture(t)
+		blocked(t, r, ErrHeadNotPublished)
+	})
+	t.Run("commits after the push", func(t *testing.T) {
+		r, _ := prFixture(t)
+		r.commitEdit("alpha", "print('again')\n")
+		blocked(t, r, ErrHeadNotPublished)
+	})
+	t.Run("commits of someone else, unknown here and then fetched", func(t *testing.T) {
+		r, _ := prFixture(t)
+		r.advance("work", "docs", map[string]string{"notes.md": "theirs\n"})
+		blocked(t, r, ErrRemoteAhead)
+		r.fetch("alpha")
+		blocked(t, r, ErrRemoteAhead)
+	})
+	t.Run("nothing the base lacks", func(t *testing.T) {
 		r := newRemoteFixture(t)
 		seed := r.seed()
 		r.importPlant("alpha")
-		r.publishTo("alpha", "owner", "repo")
-		r.workBranch("alpha", "work")
-		local := r.commitEdit("alpha", "print('mine')\n")
-		p := r.preview()
-		if !errors.Is(p.Blocked, ErrHeadNotPublished) || p.Head.SHA != "" {
-			t.Fatalf("preview of an unpushed branch = %+v", p)
-		}
-		st := r.status("alpha")
-		if _, err := r.create(PullRequestRequest{ExpectedBinding: st.Binding.State, HeadSHA: local, BaseSHA: seed, Title: "t"}); !errors.Is(err, ErrHeadNotPublished) {
-			t.Fatalf("CreatePullRequest of an unpushed branch = %v", err)
-		}
-		if r.gh.creates != 0 || r.srv.Branch("owner", "repo", "work") != "" {
-			t.Fatal("the refused creation pushed, created, or left a record")
-		}
-	})
-	t.Run("local commits after the push", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		next := r.commitEdit("alpha", "print('again')\n")
-		p := r.preview()
-		if !errors.Is(p.Blocked, ErrHeadNotPublished) || p.Head.SHA != r.local {
-			t.Fatalf("preview with an unpushed commit = %+v", p)
-		}
-		// Neither the published head nor the local one can be proposed: one
-		// is not the local branch any more, the other is not on GitHub.
-		if _, err := r.create(request(p)); !errors.Is(err, ErrPreviewStale) {
-			t.Fatalf("CreatePullRequest of the published head = %v", err)
-		}
-		req := request(p)
-		req.HeadSHA = next
-		if _, err := r.create(req); !errors.Is(err, ErrPreviewStale) {
-			t.Fatalf("CreatePullRequest of the unpushed head = %v", err)
-		}
-		if r.gh.creates != 0 || r.srv.Branch("owner", "repo", "work") != r.local {
-			t.Fatal("a refused creation pushed or created")
-		}
-	})
-	t.Run("uncommitted changes stay local", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		writeFile(t, r.src("alpha", "files/draft.py"), "print('draft')\n")
-		p := r.preview()
-		if p.Blocked != nil || p.Files != 1 {
-			t.Fatalf("preview with uncommitted work = %+v", p)
-		}
-		res, err := r.create(request(p))
-		if err != nil || res.PullRequest.HeadSHA != r.local {
-			t.Fatalf("CreatePullRequest = %+v, %v", res, err)
-		}
-		if st := r.status("alpha"); len(st.Changes) != 1 || st.Current.Hash != r.local {
-			t.Fatal("the creation committed the saved changes")
-		}
-	})
-	t.Run("nothing to propose", func(t *testing.T) {
-		r := newRemoteFixture(t)
-		seed := r.seed()
-		r.importPlant("alpha")
-		r.publishTo("alpha", "owner", "repo")
 		r.workBranch("alpha", "work")
 		r.push(seed)
-		p := r.preview()
-		if !errors.Is(p.Blocked, ErrNothingToPropose) || p.Files != 0 {
-			t.Fatalf("preview of an empty proposal = %+v", p)
-		}
-		req := request(p)
-		req.Title = "empty"
-		if _, err := r.create(req); !errors.Is(err, ErrNothingToPropose) || r.gh.creates != 0 {
-			t.Fatalf("CreatePullRequest of an empty proposal = %v", err)
+		blocked(t, r, ErrNothingToPropose)
+	})
+	t.Run("a commit made while GitHub answered", func(t *testing.T) {
+		r, _ := prFixture(t)
+		r.gh.onList = func() { r.commitEdit("alpha", "print('meanwhile')\n") }
+		blocked(t, r, ErrHeadNotPublished)
+	})
+	t.Run("not changes left to commit", func(t *testing.T) {
+		r, _ := prFixture(t)
+		writeFile(t, r.src("alpha", "files/draft.py"), "print('draft')\n")
+		if p := r.preview(); p.Blocked != nil || p.Files != 1 {
+			t.Fatalf("preview with uncommitted work = %+v", p)
 		}
 	})
-	t.Run("published by someone else", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		theirs := r.advance("owner", "work", "docs", map[string]string{"notes.md": "theirs\n"})
-		if p := r.preview(); !errors.Is(p.Blocked, ErrRemoteNotFetched) || p.Head.SHA != theirs {
-			t.Fatalf("preview before the fetch = %+v", p)
-		}
-		r.fetch("alpha")
+	t.Run("not a base branch that moved on GitHub", func(t *testing.T) {
+		r, _ := prFixture(t)
 		p := r.preview()
-		if !errors.Is(p.Blocked, ErrRemoteChanged) {
-			t.Fatalf("preview of a branch behind the published one = %+v", p)
+		r.advance("trunk", "docs", map[string]string{"notes.md": "upstream\n"})
+		if p := r.preview(); p.Blocked != nil || p.Commits != 1 || p.Files != 1 {
+			t.Fatalf("preview after the base moved = %+v", p)
 		}
-		if _, err := r.svc.CreatePullRequest(ctx, r.auth, "alpha", request(p)); !errors.Is(err, ErrPreviewStale) || r.gh.creates != 0 {
-			t.Fatalf("CreatePullRequest = %v", err)
+		if _, err := r.create(request(p)); err != nil {
+			t.Fatalf("CreatePullRequest after the base moved = %v", err)
 		}
 	})
 }
@@ -284,25 +173,24 @@ func TestPullRequestProposesOnlyPublishedFetchedWork(t *testing.T) {
 func TestAnUncertainCreationIsSettledByTheNextOne(t *testing.T) {
 	for _, created := range []bool{true, false} {
 		t.Run(fmt.Sprintf("created %t", created), func(t *testing.T) {
-			r := newPRFixture(t, "owner", "repo")
+			r, _ := prFixture(t)
 			lost := fmt.Errorf("%w: connection reset", domaingithub.ErrOutcomeUnknown)
-			want := PullRequestCreated
 			if created {
-				r.gh.lostAnswer, want = lost, PullRequestReused
+				r.gh.lostAnswer = lost
 			} else {
 				r.gh.createErr = lost
 			}
-			if _, err := r.create(request(r.preview())); !errors.Is(err, ErrPullRequestUncertain) {
+			req := request(r.preview())
+			if _, err := r.create(req); !errors.Is(err, ErrPullRequestUncertain) {
 				t.Fatalf("CreatePullRequest = %v, want ErrPullRequestUncertain", err)
 			}
 			r.gh.lostAnswer, r.gh.createErr = nil, nil
 			r.restart()
-			p := r.preview()
-			if p.Blocked != nil || (p.Open != nil) != created {
+			if p := r.preview(); p.Blocked != nil || (p.Open != nil) != created {
 				t.Fatalf("preview after an uncertain creation = %+v", p)
 			}
-			if res, err := r.create(request(p)); err != nil || res.Outcome != want || res.PullRequest.Number != 1 {
-				t.Fatalf("second CreatePullRequest = %+v, %v; want %v", res, err, want)
+			if res, err := r.create(req); err != nil || res.Reused != created || res.PullRequest.Number != 1 {
+				t.Fatalf("second CreatePullRequest = %+v, %v", res, err)
 			}
 			if len(r.gh.pulls) != 1 {
 				t.Fatalf("GitHub holds %d pull requests, want 1", len(r.gh.pulls))
@@ -312,7 +200,7 @@ func TestAnUncertainCreationIsSettledByTheNextOne(t *testing.T) {
 }
 
 func TestACreationInterruptedByTheEndOfTheAuthorizationStaysUncertain(t *testing.T) {
-	r := newPRFixture(t, "owner", "repo")
+	r, _ := prFixture(t)
 	p := r.preview()
 	// The request reached GitHub, which created the pull request; the logout
 	// comes while the answer is on its way.
@@ -321,13 +209,10 @@ func TestACreationInterruptedByTheEndOfTheAuthorizationStaysUncertain(t *testing
 	if _, err := r.create(request(p)); !errors.Is(err, ErrPullRequestUncertain) {
 		t.Fatalf("CreatePullRequest = %v, want ErrPullRequestUncertain", err)
 	}
-	if len(r.gh.pulls) != 1 {
-		t.Fatal("the pull request was not created in this scenario")
-	}
 }
 
 func TestOnlyOnePullRequestCreationRunsAtATime(t *testing.T) {
-	r := newPRFixture(t, "owner", "repo")
+	r, local := prFixture(t)
 	p := r.preview()
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -342,59 +227,13 @@ func TestOnlyOnePullRequestCreationRunsAtATime(t *testing.T) {
 	if _, err := r.create(request(p)); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("concurrent CreatePullRequest = %v", err)
 	}
-	st := r.status("alpha")
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: r.local}); !errors.Is(err, ErrRemoteOperationPending) {
+	if err := r.tryPush("alpha", local); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("Push during the creation = %v", err)
 	}
 	close(release)
-	if err := <-done; err != nil {
-		t.Fatalf("CreatePullRequest = %v", err)
+	if err := <-done; err != nil || r.gh.creates != 1 {
+		t.Fatalf("CreatePullRequest = %v after %d creations", err, r.gh.creates)
 	}
-	if r.gh.creates != 1 {
-		t.Fatalf("creates = %d, want 1", r.gh.creates)
-	}
-	res, err := r.create(request(p))
-	if err != nil || res.Outcome != PullRequestReused || len(r.gh.pulls) != 1 {
-		t.Fatalf("CreatePullRequest after the creation = %+v, %v", res, err)
-	}
-}
-
-func TestPullRequestRefusesAPreviewOvertakenOnGitHub(t *testing.T) {
-	t.Run("base moved", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		p := r.preview()
-		r.advance("owner", "trunk", "docs", map[string]string{"notes.md": "upstream\n"})
-		if _, err := r.create(request(p)); !errors.Is(err, ErrPreviewStale) || r.gh.creates != 0 {
-			t.Fatalf("CreatePullRequest over a moved base = %v", err)
-		}
-	})
-	t.Run("published head moved", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		p := r.preview()
-		r.advance("owner", "work", "docs", map[string]string{"notes.md": "theirs\n"})
-		if _, err := r.create(request(p)); !errors.Is(err, ErrPreviewStale) || r.gh.creates != 0 {
-			t.Fatalf("CreatePullRequest over a moved head = %v", err)
-		}
-	})
-	t.Run("base branch deleted", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		p := r.preview()
-		r.srv.DeleteBranch("owner", "repo", "trunk")
-		if _, err := r.create(request(p)); !errors.Is(err, ErrBranchNotFound) || r.gh.creates != 0 {
-			t.Fatalf("CreatePullRequest toward a deleted base = %v", err)
-		}
-		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrBranchNotFound) {
-			t.Fatalf("PreviewPullRequest toward a deleted base = %v", err)
-		}
-	})
-	t.Run("head moved during the creation", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		r.gh.answer = func(pr *domaingithub.PullRequest) { pr.Head.SHA = r.seed }
-		res, err := r.create(request(r.preview()))
-		if err != nil || res.Outcome != PullRequestCreated || !res.HeadMoved {
-			t.Fatalf("CreatePullRequest = %+v, %v", res, err)
-		}
-	})
 }
 
 func TestPullRequestCreationRefusals(t *testing.T) {
@@ -406,109 +245,74 @@ func TestPullRequestCreationRefusals(t *testing.T) {
 		}{
 			{"forbidden", domaingithub.ErrForbidden, func(err error) bool { return errors.Is(err, ErrRemoteAccessDenied) }},
 			{"rate limited", &domaingithub.RateLimitError{RetryAfter: time.Minute}, func(err error) bool {
-				var rl *RemoteRateLimitedError
-				return errors.As(err, &rl) && rl.RetryAfter == time.Minute
+				return errors.Is(err, ErrRemoteRateLimited) && strings.Contains(err.Error(), "retry after 1m0s")
 			}},
-			{"invalid", &domaingithub.ValidationError{Messages: []string{"Validation Failed"}}, func(err error) bool {
-				return errors.Is(err, ErrPullRequestRejected) && strings.Contains(err.Error(), "Validation Failed")
+			{"invalid", &domaingithub.ValidationError{Messages: []string{"title is too long"}}, func(err error) bool {
+				return errors.Is(err, ErrPullRequestRejected) && strings.Contains(err.Error(), "title is too long")
 			}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
-				r := newPRFixture(t, "owner", "repo")
+				r, _ := prFixture(t)
 				r.gh.createErr = c.err
 				if _, err := r.create(request(r.preview())); !c.want(err) {
 					t.Fatalf("CreatePullRequest = %v", err)
 				}
-				if len(r.gh.pulls) != 0 {
-					t.Fatal("a certain refusal left a pull request")
+			})
+		}
+	})
+	t.Run("GitHub refuses, and the search for an open one fails", func(t *testing.T) {
+		r, _ := prFixture(t)
+		req := request(r.preview())
+		r.gh.createErr = &domaingithub.ValidationError{Messages: []string{"refused"}}
+		r.gh.listErr = domaingithub.ErrUnavailable
+		if _, err := r.create(req); !errors.Is(err, ErrPullRequestRejected) {
+			t.Fatalf("CreatePullRequest = %v, want GitHub's refusal", err)
+		}
+	})
+	t.Run("the work branch moved", func(t *testing.T) {
+		for name, move := range map[string]func(r *remoteFixture){
+			"here":      func(r *remoteFixture) { r.commitEdit("alpha", "print('again')\n") },
+			"on GitHub": func(r *remoteFixture) { r.advance("work", "docs", map[string]string{"n.md": "x\n"}) },
+			"away":      func(r *remoteFixture) { r.srv.DeleteBranch("owner", "repo", "work") },
+		} {
+			t.Run(name, func(t *testing.T) {
+				r, _ := prFixture(t)
+				req := request(r.preview())
+				move(r)
+				if _, err := r.create(req); !errors.Is(err, ErrPreviewStale) || r.gh.creates != 0 {
+					t.Fatalf("CreatePullRequest = %v after %d creations", err, r.gh.creates)
 				}
 			})
 		}
 	})
-	t.Run("created concurrently elsewhere", func(t *testing.T) {
-		// Another client opens the pull request between the check and the
-		// creation: GitHub's 422 is followed by a search, and the pair's
-		// pull request is reused, never duplicated.
-		r := newPRFixture(t, "owner", "repo")
-		baseRef := base.RepositoryRef
-		r.gh.onCreate = func() {
-			r.gh.mu.Lock()
-			defer r.gh.mu.Unlock()
-			r.gh.pulls = append(r.gh.pulls, domaingithub.PullRequest{Number: 1, State: "open", Title: "other client", Author: "someone",
-				HTMLURL: "https://github.com/owner/repo/pull/1",
-				Head:    domaingithub.PullRequestRef{Repository: &baseRef, Branch: "work", SHA: r.local},
-				Base:    domaingithub.PullRequestRef{Repository: &baseRef, Branch: "trunk", SHA: r.seed}})
-		}
-		res, err := r.create(request(r.preview()))
-		if err != nil || res.Outcome != PullRequestReused || res.PullRequest.Title != "other client" || len(r.gh.pulls) != 1 {
-			t.Fatalf("CreatePullRequest = %+v, %v", res, err)
-		}
-	})
-	t.Run("answer of another pair", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		r.gh.answer = func(pr *domaingithub.PullRequest) {
-			pr.Head.Repository = &domaingithub.RepositoryRef{ID: 999, Owner: "else", Name: "x"}
-		}
-		if _, err := r.create(request(r.preview())); !errors.Is(err, ErrPullRequestUncertain) {
-			t.Fatalf("CreatePullRequest = %v", err)
-		}
-		r.gh.answer = nil
-		res, err := r.create(request(r.preview()))
-		if err != nil || res.Outcome != PullRequestReused || res.PullRequest.Number != 1 {
-			t.Fatalf("second CreatePullRequest = %+v, %v", res, err)
-		}
-	})
 	t.Run("invalid confirmations", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
+		r, _ := prFixture(t)
 		p := r.preview()
-		for name, edit := range map[string]func(*PullRequestRequest){
-			"no title":       func(q *PullRequestRequest) { q.Title = " \t" },
-			"long title":     func(q *PullRequestRequest) { q.Title = strings.Repeat("t", 257) },
-			"long body":      func(q *PullRequestRequest) { q.Body = strings.Repeat("b", 4097) },
-			"binary title":   func(q *PullRequestRequest) { q.Title = "\xff" },
-			"no head commit": func(q *PullRequestRequest) { q.HeadSHA = "" },
-			"no base commit": func(q *PullRequestRequest) { q.BaseSHA = "" },
-		} {
-			req := request(p)
-			edit(&req)
-			if _, err := r.create(req); !errors.Is(err, ErrPullRequestInvalid) {
-				t.Fatalf("%s: CreatePullRequest = %v", name, err)
-			}
+		untitled, stale := request(p), request(p)
+		untitled.Title, stale.ExpectedBinding = " \t", "old"
+		if _, err := r.create(untitled); !errors.Is(err, ErrPullRequestInvalid) {
+			t.Fatalf("CreatePullRequest without a title = %v", err)
 		}
-		req := request(p)
-		req.ExpectedBinding = "old"
-		if _, err := r.create(req); !errors.Is(err, ErrBindingChanged) {
+		if _, err := r.create(stale); !errors.Is(err, ErrBindingChanged) {
 			t.Fatalf("CreatePullRequest(stale binding) = %v", err)
 		}
-		if r.gh.creates != 0 {
-			t.Fatal("an invalid confirmation reached GitHub")
-		}
-	})
-	t.Run("authorization ended before sending", func(t *testing.T) {
-		r := newPRFixture(t, "owner", "repo")
-		p := r.preview()
 		r.auth.cancel()
-		if _, err := r.create(request(p)); !errors.Is(err, errAuthEnded) {
+		if _, err := r.create(request(p)); !errors.Is(err, errAuthEnded) || r.gh.creates != 0 {
 			t.Fatalf("CreatePullRequest after the authorization ended = %v", err)
-		}
-		if r.gh.creates != 0 {
-			t.Fatal("an unsent creation reached GitHub")
 		}
 	})
 	t.Run("not a GitHub proposal", func(t *testing.T) {
 		r := newRemoteFixture(t)
 		r.seed()
 		r.importPlant("alpha")
-		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrPublicationRequired) {
-			t.Fatalf("PreviewPullRequest without a publication = %v", err)
-		}
-		r.publishTo("alpha", "owner", "repo")
 		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrNoWorkBranch) {
 			t.Fatalf("PreviewPullRequest without a work branch = %v", err)
 		}
-		writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
-		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "local"); !errors.Is(err, ErrNotLinked) {
-			t.Fatalf("PreviewPullRequest of an unlinked scenario = %v", err)
+		path, _ := r.bareSource("lab.git", repoFiles)
+		r.fixture.importPlant("local", path)
+		r.workBranch("local", "work")
+		if _, err := r.svc.PreviewPullRequest(context.Background(), r.auth, "local"); !errors.Is(err, ErrNotRemote) {
+			t.Fatalf("PreviewPullRequest of a local link = %v", err)
 		}
 	})
 }
@@ -517,44 +321,21 @@ func TestPullRequestPreviewCountsTheWholeProposal(t *testing.T) {
 	r := newRemoteFixture(t)
 	seed := r.seed()
 	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
 	r.workBranch("alpha", "work")
 	r.push(seed)
 	// Commits from elsewhere on the published work branch: a rename and a
 	// binary file in the scenario, a file outside it, another scenario
-	// removed.
-	r.advance("owner", "work", "scenarios/plant/src/files", map[string]string{"main.py": "print('v1')\n", "image.bin": "\x00\x01\x02\x03binary"})
-	r.advance("owner", "work", "docs", map[string]string{"guide.md": "outside\n"})
-	theirs := r.advance("owner", "work", "scenarios/other", nil)
-	st := r.fetch("alpha")
-	if _, err := r.svc.Pull(context.Background(), "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: seed, ExpectedTarget: theirs}); err != nil {
-		t.Fatalf("Pull: %v", err)
+	// removed. The suggestion lists only a page of them.
+	r.cfg.VCS.HistoryPageSize = 2
+	r.advance("work", "scenarios/plant/src/files", map[string]string{"main.py": "print('v1')\n", "image.bin": "\x00\x01\x02\x03binary"})
+	r.advance("work", "docs", map[string]string{"guide.md": "outside\n"})
+	r.advance("work", "scenarios/other", nil)
+	r.fetch("alpha")
+	if _, err := r.update("alpha", "work"); err != nil {
+		t.Fatalf("UpdateBranch: %v", err)
 	}
-	p := r.preview()
 	// A rename counts as the file removed and the one added.
-	if p.Blocked != nil || p.Commits != 3 || p.Files != 5 {
+	if p := r.preview(); p.Blocked != nil || p.Commits != 3 || p.Files != 5 || p.SuggestedTitle != "work" || strings.Count(p.SuggestedBody, "- ") != 3 || !strings.HasSuffix(p.SuggestedBody, "- ...\n") {
 		t.Fatalf("preview = %+v", p)
-	}
-	// More files than the limit: never created from here, whoever asks.
-	r.cfg.GitHub.PullRequestMaxFiles = 2
-	p = r.preview()
-	if p.Files != 5 || !errors.Is(p.Blocked, ErrPreviewIncomplete) {
-		t.Fatalf("preview over the file limit = %+v", p)
-	}
-	if _, err := r.create(request(p)); !errors.Is(err, ErrPreviewIncomplete) || r.gh.creates != 0 {
-		t.Fatalf("CreatePullRequest over the file limit = %v", err)
-	}
-	r.cfg.GitHub.PullRequestMaxFiles = 100
-}
-
-func TestPullRequestOperationsNeedTheIntegration(t *testing.T) {
-	f := newFixture(t)
-	auth := newAuth()
-	ctx := context.Background()
-	if _, err := f.svc.PreviewPullRequest(ctx, auth, "x"); !errors.Is(err, ErrRemoteUnavailable) {
-		t.Fatalf("PreviewPullRequest without GitHub = %v", err)
-	}
-	if _, err := f.svc.CreatePullRequest(ctx, auth, "x", PullRequestRequest{Title: "t", HeadSHA: "h", BaseSHA: "b"}); !errors.Is(err, ErrRemoteUnavailable) {
-		t.Fatalf("CreatePullRequest without GitHub = %v", err)
 	}
 }

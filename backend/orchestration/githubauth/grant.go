@@ -5,16 +5,13 @@ import (
 	"sync"
 )
 
-// Grant is one remote operation's hold on a browser session's GitHub
-// authorization at one generation. Its context ends with that
-// authorization, and its tokens are refused once a later authorization of
-// the session replaced it.
+// Grant is one remote operation's hold on one GitHub authorization of a browser
+// session. Its context ends with that authorization, and its tokens are refused
+// once a later one of the session replaced it.
 type Grant struct {
-	svc     *Service
-	sess    *session
-	gen     uint64
-	ctx     context.Context
-	account Account
+	svc   *Service
+	sess  *session
+	phase *authorizedPhase
 
 	// mu guards credVer and rejected; it is a leaf, never held while the
 	// service is called.
@@ -39,21 +36,21 @@ func (s *Service) Authorize(cookies []string, csrf string, requireCSRF bool) (*G
 	if !ok {
 		return nil, phaseError(sess)
 	}
-	return &Grant{svc: s, sess: sess, gen: sess.gen, ctx: ph.ctx, account: ph.account, credVer: ph.credVer}, nil
+	return &Grant{svc: s, sess: sess, phase: ph, credVer: ph.credVer}, nil
 }
 
 // Context ends when the granted authorization ends.
-func (g *Grant) Context() context.Context { return g.ctx }
+func (g *Grant) Context() context.Context { return g.phase.ctx }
 
 // Login is the GitHub account the authorization belongs to: the account a
 // pull request is created as.
-func (g *Grant) Login() string { return g.account.Login }
+func (g *Grant) Login() string { return g.phase.account.Login }
 
 // Token returns an access token of the granted authorization, refreshed
 // through the session's shared refresh when it is about to expire. It fails
 // once the authorization ended or was replaced.
 func (g *Grant) Token(ctx context.Context) (string, error) {
-	return g.token(ctx, false)
+	return g.token(ctx, 0)
 }
 
 // Rejected reports that GitHub answered 401 to the last token handed out.
@@ -66,10 +63,10 @@ func (g *Grant) Rejected(ctx context.Context) (string, error) {
 	n, ver := g.rejected, g.credVer
 	g.mu.Unlock()
 	if n > 1 {
-		g.svc.requireReauth(g.sess, g.gen, ver, ErrReauthorizationRequired)
+		g.svc.requireReauth(g.sess, g.phase, ver)
 		return "", ErrReauthorizationRequired
 	}
-	return g.token(ctx, true)
+	return g.token(ctx, ver)
 }
 
 // Err reports why the granted authorization no longer holds, nil while it
@@ -77,29 +74,17 @@ func (g *Grant) Rejected(ctx context.Context) (string, error) {
 func (g *Grant) Err() error {
 	g.sess.mu.Lock()
 	defer g.sess.mu.Unlock()
-	if _, ok := g.sess.phase.(*authorizedPhase); ok && g.sess.gen == g.gen && g.ctx.Err() == nil {
+	if g.sess.holds(g.phase) {
 		return nil
 	}
 	return phaseError(g.sess)
 }
 
-// token is Token, or the forced refresh of Rejected. The wait ends with
-// the caller's ctx or with the authorization.
-func (g *Grant) token(ctx context.Context, force bool) (string, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(g.ctx, cancel)()
-	g.mu.Lock()
-	stale := g.credVer
-	g.mu.Unlock()
-	tok, gen, ver, err := g.svc.accessToken(ctx, g.sess, force, stale)
-	if err == nil && gen != g.gen {
-		err = ErrReauthorizationRequired
-	}
+// token is Token, or the forced refresh of Rejected when GitHub refused the
+// credentials of version refused (0 for none).
+func (g *Grant) token(ctx context.Context, refused uint64) (string, error) {
+	tok, ver, err := g.svc.accessToken(ctx, g.sess, g.phase, refused)
 	if err != nil {
-		if g.ctx.Err() != nil {
-			return "", g.Err()
-		}
 		return "", err
 	}
 	g.mu.Lock()

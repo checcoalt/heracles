@@ -13,7 +13,6 @@ import (
 
 	"heracles/backend/domain/scenario/storage"
 	"heracles/backend/domain/tutorial"
-	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/orchestration/management"
 	"heracles/backend/orchestration/sources"
 )
@@ -32,7 +31,6 @@ func newRemovalFixture(t *testing.T) *removalFixture {
 	r := newRemoteFixture(t)
 	seed := r.seed()
 	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
 	r.workBranch("alpha", "work")
 	pushed := r.commitEdit("alpha", "print('pushed')\n")
 	r.push(pushed)
@@ -113,7 +111,7 @@ func TestInspectRemovalReportsWhatIsAtRisk(t *testing.T) {
 		"save":   func() { writeFile(t, r.src("alpha", "files/draft.py"), "print('draft 2')\n") },
 		"commit": func() { r.commitEdit("alpha", "print('side 2')\n") },
 		"fetch": func() {
-			r.advance("owner", "trunk", "docs", map[string]string{"notes.md": "upstream\n"})
+			r.advance("trunk", "docs", map[string]string{"notes.md": "upstream\n"})
 			r.fetch("alpha")
 		},
 	} {
@@ -224,7 +222,7 @@ func TestDeletedScenarioComesBackWhole(t *testing.T) {
 	}
 	after := r.status("restored")
 	if after.Binding != before.Binding || after.Current.Hash != r.side || len(after.Changes) != 1 ||
-		after.Remote == nil || after.Remote.BaseHead != r.seed || after.Remote.Base.LocalOnly != 3 {
+		after.Remote == nil || *after.Remote.Base != (Comparison{LocalOnly: 3}) {
 		t.Fatalf("restored status = %+v, before %+v", after, before)
 	}
 	if h := after.History; len(h) != 4 || h[1].Hash != r.work || h[1].Published || h[2].Hash != r.pushed || !h[2].Published || h[3].Hash != r.seed {
@@ -259,8 +257,7 @@ func TestRemovalNeedsNoVerificationOfAnUncertainPush(t *testing.T) {
 	r := newRemovalFixture(t)
 	r.srv.HangBeforeApply(true)
 	r.cfg.GitHub.RemoteOperationTimeout = 300 * time.Millisecond
-	st := r.status("alpha")
-	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: r.side}); !errors.Is(err, ErrPushUncertain) {
+	if err := r.tryPush("alpha", r.side); !errors.Is(err, ErrPushUncertain) {
 		t.Fatalf("Push = %v", err)
 	}
 	rep := r.inspect("alpha")
@@ -344,8 +341,8 @@ func TestForgetDropsEveryRecordOfTheScenario(t *testing.T) {
 	s.caches["a"], s.caches["b"] = storage.NewBlobCache(), storage.NewBlobCache()
 	s.preparations["a"], s.preparations["b"] = &preparation{}, &preparation{}
 	s.histories["a"], s.histories["b"] = cachedHistory{}, cachedHistory{}
-	s.relations[relationKey{"a", domainvcs.BaseRemote}] = cachedRelation{}
-	s.relations[relationKey{"b", domainvcs.BaseRemote}] = cachedRelation{}
+	s.relations[relationKey{"a", "main"}] = cachedRelation{}
+	s.relations[relationKey{"b", "main"}] = cachedRelation{}
 
 	s.forget("a")
 

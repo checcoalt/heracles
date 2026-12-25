@@ -59,19 +59,19 @@ export interface VcsBranch {
 
 /**
  * Whether the remote state is known; mirrors `heracles.v1.RemoteFreshness`, with UNVERIFIABLE
- * reported as unreachable.
+ * reported as failed: the last check did not complete.
  */
-export type Freshness = 'current' | 'stale' | 'unknown' | 'unreachable';
+export type Freshness = 'current' | 'stale' | 'unknown' | 'failed';
 
-/** The branch against its copy on GitHub; mirrors `heracles.v1.RelationKind`. */
+/** The branch against its copy on GitHub, from the commits each has alone. */
 export type Relation = 'same' | 'ahead' | 'behind' | 'diverged';
 
-/** The publication repository on GitHub and how the branch compares with it. */
+/** The scenario's repository on GitHub and how the branch compares with its copy there. */
 export interface VcsRemote {
   /** "owner/name". */
   repository: string;
   freshness: Freshness;
-  /** When GitHub last answered; when it is not reachable, when it was last tried. */
+  /** When GitHub was last checked, whether or not that check failed. */
   checkedAt?: Date;
   relation: Relation;
   /** Commits here that GitHub lacks. */
@@ -100,6 +100,8 @@ export interface VcsStatus {
   historyMore?: boolean;
   /** Commits of the current branch that its base lacks; a pull request can merge them. */
   aheadOfBase: number;
+  /** Commits of the base branch on GitHub that the current branch lacks. */
+  behindBase: number;
   /** Absent for a local repository with no GitHub link. */
   remote?: VcsRemote;
 }
@@ -120,17 +122,15 @@ export type CommitResult = 'committed' | 'stale';
 
 /**
  * The status with the preconditions every mutation presents: the source revision and binding
- * state it was read at, and the heads the client saw.
+ * state it was read at, and the head the client saw.
  */
 export interface VcsView {
   status: VcsStatus;
   revision: string;
   /** Binding.state; empty when not linked. */
   binding: string;
-  /** The selected branch's head. */
+  /** The selected branch's head, whose history the view shows. */
   head: string;
-  /** The selected branch on the publication repository as last fetched; empty when unknown. */
-  publicationHead: string;
 }
 
 /** What a mutation did to the sources: a new revision to adopt, or sources to read again. */
@@ -147,6 +147,7 @@ export interface PullRequestPreview {
   /** "owner/name:branch" of each side. */
   head: string;
   base: string;
+  /** What a new one would hold; zero when it is blocked or one is open. */
   commits: number;
   files: number;
   /** Why a new pull request cannot be opened from here. */
@@ -155,8 +156,8 @@ export interface PullRequestPreview {
   open?: { number: number; url: string; title: string };
   title: string;
   body: string;
-  /** What Create confirms: the binding and both heads the preview read. */
-  confirm: { binding: string; headSha: string; baseSha: string };
+  /** What Create confirms: the binding and the head the preview read. */
+  confirm: { binding: string; headSha: string };
 }
 
 /** The pull request opened, or the open one reused. */
@@ -178,9 +179,9 @@ export interface VcsCalls {
   createBranch: (view: VcsView, name: string) => Promise<void>;
   /** Reads GitHub again (FetchRemote). */
   fetch: () => Promise<void>;
-  /** Fast-forwards to the publication repository's copy as last fetched (Pull). */
-  pull: (view: VcsView) => Promise<SourcesChange>;
-  /** Re-reads what a push sends, then pushes exactly that (PreviewPush, Push). */
+  /** Fast-forwards to a branch of GitHub as last fetched: the same branch, or the base (UpdateBranch). */
+  update: (view: VcsView, source: string) => Promise<SourcesChange>;
+  /** Pushes the commits the view shows, and none made since (Push). */
   push: (view: VcsView) => Promise<void>;
   /** Stages a commit of the saved sources (PrepareCommit), with the secrets in clear when asked. */
   prepare: (view: VcsView, includeSecrets: boolean) => Promise<Preparation>;

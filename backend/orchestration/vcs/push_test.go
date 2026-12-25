@@ -9,204 +9,177 @@ import (
 	"testing"
 	"time"
 
-	domaingithub "heracles/backend/domain/github"
+	domainvcs "heracles/backend/domain/vcs"
 )
 
-func TestPushPreviewPublishAndRemoteRefusals(t *testing.T) {
-	ctx := context.Background()
-	setup := func(t *testing.T) (*remoteFixture, string) {
-		r := newRemoteFixture(t)
-		r.seed()
-		r.importPlant("alpha")
-		r.publishTo("alpha", "owner", "repo")
-		r.workBranch("alpha", "work")
-		return r, r.commitEdit("alpha", "print('mine')\n")
-	}
-	t.Run("publish a new branch", func(t *testing.T) {
-		r, local := setup(t)
-		p, err := r.svc.PreviewPush(ctx, r.auth, "alpha")
-		if err != nil || p.Blocked != nil || p.RemoteHead != "" || p.LocalHead != local || p.Destination.ID != 100 {
-			t.Fatalf("PreviewPush = %+v, %v", p, err)
+// pushFixture is a remote fixture with alpha on its work branch, one commit
+// ahead of trunk and never pushed; it returns that commit.
+func pushFixture(t *testing.T) (*remoteFixture, string) {
+	t.Helper()
+	r := newRemoteFixture(t)
+	r.seed()
+	r.importPlant("alpha")
+	r.workBranch("alpha", "work")
+	return r, r.commitEdit("alpha", "print('mine')\n")
+}
+
+func TestPushPublishesTheReviewedCommit(t *testing.T) {
+	t.Run("a new branch, then what is there already", func(t *testing.T) {
+		r, local := pushFixture(t)
+		if rs := r.status("alpha").Remote; rs.Branch != nil {
+			t.Fatalf("comparison with a branch GitHub does not have = %+v", rs.Branch)
+		}
+		for range 2 {
+			if err := r.tryPush("alpha", local); err != nil {
+				t.Fatalf("Push = %v", err)
+			}
+		}
+		if h := r.srv.Branch("owner", "repo", "work"); h != local || r.srv.Pushes.Load() != 1 {
+			t.Fatalf("remote work = %s after %d pushes, want %s after one", h, r.srv.Pushes.Load(), local)
 		}
 		st := r.status("alpha")
-		res, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local})
-		if err != nil || res.Commit != local {
-			t.Fatalf("Push = %+v, %v", res, err)
+		if rs := st.Remote; rs.Branch == nil || *rs.Branch != (Comparison{}) {
+			t.Fatalf("remote status after the push = %+v", rs)
 		}
-		if h := r.srv.Branch("owner", "repo", "work"); h != local {
-			t.Fatalf("remote work = %s", h)
-		}
-		after := r.status("alpha").Remote
-		if after.PublicationHead != local || after.Publication.Kind != RelationSame {
-			t.Fatalf("remote status after the push = %+v", after)
-		}
-		if p, _ := r.svc.PreviewPush(ctx, r.auth, "alpha"); !errors.Is(p.Blocked, ErrNothingToPush) {
-			t.Fatalf("preview after the push = %+v", p)
-		}
-		// Login and remote operations leave the configured author alone.
-		if r.cfg.VCS.AuthorName != "" || r.cfg.VCS.AuthorEmail != "" {
-			t.Fatal("a remote operation set the commit author")
+		for _, b := range st.Branches {
+			if !b.OnGitHub {
+				t.Fatalf("branch %s is not on GitHub after the push", b.Name)
+			}
 		}
 	})
-	t.Run("read only", func(t *testing.T) {
-		r, _ := setup(t)
-		r.srv.SetReadOnly(true)
-		if _, err := r.svc.PreviewPush(ctx, r.auth, "alpha"); !errors.Is(err, ErrRemoteAccessDenied) {
-			t.Fatalf("PreviewPush(read only) = %v", err)
-		}
-	})
-	t.Run("remote moved after the preview", func(t *testing.T) {
-		r, local := setup(t)
-		st := r.status("alpha")
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); err != nil {
-			t.Fatal(err)
-		}
-		next := r.commitEdit("alpha", "print('again')\n")
-		theirs := r.advance("owner", "work", "scenarios/other/src", map[string]string{"scenario.yaml": "x\n"})
-		st = r.status("alpha")
-		_, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: next, ExpectedRemoteHead: local})
-		if !errors.Is(err, ErrRemoteChanged) {
-			t.Fatalf("Push over a moved remote = %v", err)
-		}
-		if h := r.srv.Branch("owner", "repo", "work"); h != theirs {
-			t.Fatal("someone else's work was overwritten")
-		}
-		// The preview after a fetch shows the divergence instead.
-		r.fetch("alpha")
-		if p, err := r.svc.PreviewPush(ctx, r.auth, "alpha"); err != nil || !errors.Is(p.Blocked, ErrDiverged) {
-			t.Fatalf("preview of a diverged branch = %+v, %v", p, err)
-		}
-	})
-	t.Run("server refuses", func(t *testing.T) {
-		r, local := setup(t)
-		r.srv.RejectWith("pre-receive hook declined")
-		st := r.status("alpha")
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); !errors.Is(err, ErrPushRejected) || errors.Is(err, ErrBranchProtected) || !strings.Contains(err.Error(), "hook declined") {
+	t.Run("the page left once GitHub had it", func(t *testing.T) {
+		r, local := pushFixture(t)
+		ctx, leave := context.WithCancel(t.Context())
+		r.svc.opener = gitOpener{srv: r.srv, onPushed: leave}
+		if err := r.svc.Push(ctx, r.auth, "alpha", r.status("alpha").Binding.State, local); err != nil {
 			t.Fatalf("Push = %v", err)
 		}
-	})
-	t.Run("protected branch", func(t *testing.T) {
-		// GitHub's refusal of a push to a protected branch is told apart from
-		// any other rejection: certain, nothing moved, and only GitHub's
-		// settings can change it.
-		r, local := setup(t)
-		r.srv.RejectWith("protected branch hook declined")
-		st := r.status("alpha")
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); !errors.Is(err, ErrBranchProtected) || errors.Is(err, ErrPushRejected) {
-			t.Fatalf("Push to a protected branch = %v", err)
-		}
-		if r.srv.Branch("owner", "repo", "work") != "" {
-			t.Fatal("a protected-branch refusal moved the branch")
+		if rs := r.status("alpha").Remote; rs.Branch == nil || *rs.Branch != (Comparison{}) {
+			t.Fatalf("the published push was not recorded: %+v", rs.Branch)
 		}
 	})
-	t.Run("stale preconditions", func(t *testing.T) {
-		r, local := setup(t)
-		st := r.status("alpha")
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: "old", ExpectedLocalHead: local}); !errors.Is(err, ErrBindingChanged) {
-			t.Fatalf("Push(binding) = %v", err)
+	t.Run("a commit added since is not sent", func(t *testing.T) {
+		r, reviewed := pushFixture(t)
+		r.commitEdit("alpha", "print('from another tab')\n")
+		if err := r.tryPush("alpha", reviewed); !errors.Is(err, ErrHeadChanged) {
+			t.Fatalf("Push of the commit reviewed = %v, want ErrHeadChanged", err)
 		}
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: st.Base.Hash}); !errors.Is(err, ErrHeadChanged) {
-			t.Fatalf("Push(head) = %v", err)
+		if err := r.svc.Push(t.Context(), r.auth, "alpha", "old", reviewed); !errors.Is(err, ErrBindingChanged) {
+			t.Fatalf("Push with an old binding = %v", err)
 		}
 		if r.srv.Pushes.Load() != 0 {
 			t.Fatal("a refused push reached GitHub")
 		}
 	})
-	t.Run("authorization ended before sending", func(t *testing.T) {
-		r, local := setup(t)
-		st := r.status("alpha")
+	t.Run("the authorization ended before sending", func(t *testing.T) {
+		r, local := pushFixture(t)
 		r.auth.cancel()
-		if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}); !errors.Is(err, errAuthEnded) {
-			t.Fatalf("Push after the authorization ended = %v", err)
+		if err := r.tryPush("alpha", local); !errors.Is(err, errAuthEnded) || r.srv.Pushes.Load() != 0 {
+			t.Fatalf("Push = %v after %d pushes", err, r.srv.Pushes.Load())
 		}
-		if r.srv.Pushes.Load() != 0 {
-			t.Fatal("an unsent push reached GitHub")
+	})
+	t.Run("not a scenario of GitHub's", func(t *testing.T) {
+		r := newRemoteFixture(t)
+		writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+		if err := r.svc.Push(t.Context(), r.auth, "local", "x", "y"); !errors.Is(err, ErrNotLinked) {
+			t.Fatalf("Push of an unlinked scenario = %v", err)
+		}
+	})
+}
+
+// TestPushNeverOverwrites checks a branch with commits the local one lacks is
+// refused the same way before and after they are fetched, nothing sent.
+func TestPushNeverOverwrites(t *testing.T) {
+	r, local := pushFixture(t)
+	r.push(local)
+	theirs := r.advance("work", "scenarios/other/src", map[string]string{"scenario.yaml": "x\n"})
+	refused := func(when, head string) {
+		t.Helper()
+		if err := r.tryPush("alpha", head); !errors.Is(err, ErrRemoteAhead) {
+			t.Fatalf("%s: Push = %v, want ErrRemoteAhead", when, err)
+		}
+	}
+	refused("unknown here", local)
+	r.fetch("alpha")
+	refused("behind", local)
+	refused("diverged", r.commitEdit("alpha", "print('again')\n"))
+	if h := r.srv.Branch("owner", "repo", "work"); h != theirs || r.srv.Pushes.Load() != 1 {
+		t.Fatalf("remote work = %s after %d pushes", h, r.srv.Pushes.Load())
+	}
+}
+
+func TestPushRefusedByGitHub(t *testing.T) {
+	for _, c := range []struct {
+		name, reason string
+		want         error
+	}{
+		{"a hook", "pre-receive hook declined", ErrPushRejected},
+		{"branch protection", "protected branch hook declined", ErrBranchProtected},
+		{"a ruleset", "push declined due to repository rule violations", ErrBranchProtected},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, local := pushFixture(t)
+			r.srv.RejectWith(c.reason)
+			if err := r.tryPush("alpha", local); !errors.Is(err, c.want) || !strings.Contains(err.Error(), c.reason) {
+				t.Fatalf("Push = %v, want %v with the reason", err, c.want)
+			}
+			if r.srv.Branch("owner", "repo", "work") != "" {
+				t.Fatal("a refused push moved the branch")
+			}
+		})
+	}
+	t.Run("a read-only account", func(t *testing.T) {
+		r, local := pushFixture(t)
+		r.srv.SetReadOnly(true)
+		if err := r.tryPush("alpha", local); !errors.Is(err, ErrRemoteAccessDenied) {
+			t.Fatalf("Push = %v, want ErrRemoteAccessDenied", err)
 		}
 	})
 }
 
 // TestAnUncertainPushIsSettledByTheNextOne checks a push whose answer was
-// lost: when it arrived the next preview finds nothing to push and records
-// it, when it did not the same push goes ahead.
+// lost: repeating it succeeds whether it arrived or not, and records it.
 func TestAnUncertainPushIsSettledByTheNextOne(t *testing.T) {
-	ctx := context.Background()
 	for _, applied := range []bool{true, false} {
 		t.Run(fmt.Sprintf("applied %t", applied), func(t *testing.T) {
-			r := newRemoteFixture(t)
-			r.seed()
-			r.importPlant("alpha")
-			r.publishTo("alpha", "owner", "repo")
-			r.workBranch("alpha", "work")
-			local := r.commitEdit("alpha", "print('mine')\n")
+			r, local := pushFixture(t)
 			r.srv.HangAfterApply(applied)
 			r.srv.HangBeforeApply(!applied)
 			r.cfg.GitHub.RemoteOperationTimeout = 300 * time.Millisecond
-			st := r.status("alpha")
-			req := PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}
-			if _, err := r.svc.Push(ctx, r.auth, "alpha", req); !errors.Is(err, ErrPushUncertain) {
-				t.Fatalf("Push = %v, want ErrPushUncertain", err)
+			err := r.tryPush("alpha", local)
+			if !errors.Is(err, ErrPushUncertain) || !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Push = %v, want ErrPushUncertain with its cause", err)
 			}
-			if h := r.status("alpha").Remote.PublicationHead; h != "" {
-				t.Fatalf("an uncertain push was recorded as published at %s", h)
+			if rs := r.status("alpha").Remote; rs.Branch != nil {
+				t.Fatalf("an uncertain push was recorded as published: %+v", rs.Branch)
 			}
 			r.srv.HangAfterApply(false)
 			r.srv.HangBeforeApply(false)
 			r.cfg.GitHub.RemoteOperationTimeout = 30 * time.Second
-			p, err := r.svc.PreviewPush(ctx, r.auth, "alpha")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if applied {
-				if !errors.Is(p.Blocked, ErrNothingToPush) {
-					t.Fatalf("preview of a push that arrived = %+v", p)
-				}
-			} else {
-				if p.Blocked != nil {
-					t.Fatalf("preview of a push that did not arrive = %+v", p)
-				}
-				if _, err := r.svc.Push(ctx, r.auth, "alpha", req); err != nil {
-					t.Fatalf("second Push = %v", err)
-				}
-			}
+			r.push(local)
 			if h := r.srv.Branch("owner", "repo", "work"); h != local {
 				t.Fatalf("remote work = %s, want %s", h, local)
 			}
-			if rs := r.status("alpha").Remote; rs.PublicationHead != local || rs.Publication.Kind != RelationSame {
+			if rs := r.status("alpha").Remote; rs.Branch == nil || *rs.Branch != (Comparison{}) {
 				t.Fatalf("remote status once settled = %+v", rs)
 			}
 		})
 	}
 }
 
-// TestPushInterruptedByTheEndOfTheAuthorizationStaysUncertain: the request
-// reached GitHub, which applied it -- objects stored, the branch moved --
-// and the authorization ended right then, before the client received a
-// conclusive answer. The order is fixed by the server itself: the fake
-// server ends the authorization from its after-apply hook, so the branch
-// has moved before the client can learn of anything, and the client, whose
-// request was written in full, never gets the report (the server hangs
-// until the client gives up). The push must then be uncertain, not a
-// certain failure.
+// TestPushInterruptedByTheEndOfTheAuthorizationStaysUncertain: the server ends
+// the authorization once it applied the push and never answers, so the client,
+// whose request was written in full, cannot tell. That is uncertain, not the
+// authorization's own end.
 func TestPushInterruptedByTheEndOfTheAuthorizationStaysUncertain(t *testing.T) {
-	r := newRemoteFixture(t)
-	r.seed()
-	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
-	r.workBranch("alpha", "work")
-	local := r.commitEdit("alpha", "print('mine')\n")
+	r, local := pushFixture(t)
 	applied := make(chan string, 1)
 	r.srv.HangAfterApply(true)
 	r.srv.AfterApply(func() {
-		// 2 and 3: the remote has applied the push; 4: the authorization ends.
 		applied <- r.srv.Branch("owner", "repo", "work")
 		r.auth.cancel()
 	})
-	st := r.status("alpha")
-	_, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local})
-	// 5 and 6: no conclusive answer reached the client; the outcome is
-	// uncertain, never a certain failure such as ErrRemoteUnavailable or the
-	// authorization's own end.
-	if !errors.Is(err, ErrPushUncertain) {
+	if err := r.tryPush("alpha", local); !errors.Is(err, ErrPushUncertain) {
 		t.Fatalf("Push = %v, want ErrPushUncertain", err)
 	}
 	select {
@@ -217,80 +190,10 @@ func TestPushInterruptedByTheEndOfTheAuthorizationStaysUncertain(t *testing.T) {
 	default:
 		t.Fatal("the push returned before the remote applied it")
 	}
-	if h := r.srv.Branch("owner", "repo", "work"); h != local {
-		t.Fatalf("remote work = %s after the push, want %s", h, local)
-	}
-	if r.srv.Pushes.Load() != 1 {
-		t.Fatalf("the server received %d pushes, want 1", r.srv.Pushes.Load())
-	}
-	if rs := r.status("alpha").Remote; rs.PublicationHead == local {
-		t.Fatal("an uncertain push was recorded as published")
-	}
-}
-
-func TestSetPublication(t *testing.T) {
-	r := newRemoteFixture(t)
-	r.seed()
-	r.importPlant("alpha")
-	r.gh.add(fork)
-	r.gh.add(domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 300, Owner: "else", Name: "x"}})
-	ctx := context.Background()
-	st := r.status("alpha")
-	if _, err := r.svc.SetPublication(ctx, r.auth, "alpha", st.Binding.State, "else", "x"); !errors.Is(err, ErrPublicationInvalid) {
-		t.Fatalf("unrelated publication = %v", err)
-	}
-	if _, err := r.svc.SetPublication(ctx, r.auth, "alpha", "old", "me", "repo"); !errors.Is(err, ErrBindingChanged) {
-		t.Fatalf("stale binding = %v", err)
-	}
-	b, err := r.svc.SetPublication(ctx, r.auth, "alpha", st.Binding.State, "me", "repo")
-	if err != nil || b.Remote.Publication.ID != 200 || b.State == st.Binding.State {
-		t.Fatalf("SetPublication(fork) = %+v, %v", b, err)
-	}
-	if _, err := r.svc.SetPublication(ctx, r.auth, "alpha", b.State, "owner", "repo"); err != nil {
-		t.Fatalf("SetPublication(base) = %v", err)
-	}
-	writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
-	if _, err := r.svc.SetPublication(ctx, r.auth, "local", "x", "owner", "repo"); !errors.Is(err, ErrNotLinked) {
-		t.Fatalf("publication of an unlinked scenario = %v", err)
-	}
-}
-
-func TestPushToAForkShowsChangesOutsideTheScenario(t *testing.T) {
-	r := newRemoteFixture(t)
-	seed := r.seed()
-	r.gh.add(fork)
-	// The fork has the seed only; the base moved on outside the scenario.
-	forkStore := r.srv.Repo("me", "repo")
-	baseStore := r.srv.Repo("owner", "repo")
-	_ = baseStore.Close()
-	_ = forkStore.Close()
-	r.importPlant("alpha")
-	// Mirror the seed into the fork through a push from the scenario.
-	r.publishTo("alpha", "me", "repo")
-	r.workBranch("alpha", "work")
-	st := r.status("alpha")
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: seed}); err != nil {
-		t.Fatalf("seed push to the fork: %v", err)
-	}
-	next := r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# upstream\n"})
-	st = r.fetch("alpha")
-	if _, err := r.svc.UpdateFromBase(context.Background(), "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: seed, ExpectedTarget: next}); err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.svc.PreviewPush(context.Background(), r.auth, "alpha")
-	if err != nil || p.Blocked != nil || p.RemoteHead != seed {
-		t.Fatalf("preview to the fork = %+v, %v", p, err)
-	}
 }
 
 func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
-	r := newRemoteFixture(t)
-	r.seed()
-	r.gh.add(fork)
-	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
-	r.workBranch("alpha", "work")
-	local := r.commitEdit("alpha", "print('mine')\n")
+	r, local := pushFixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	r.srv.BeforeApply(func() {
 		close(entered)
@@ -299,21 +202,13 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	// The server waits for its requests to end: a failure below must let go.
 	letGo := sync.OnceFunc(func() { close(release) })
 	defer letGo()
-	st := r.status("alpha")
-	req := PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: local}
 	done := make(chan error, 1)
-	go func() {
-		_, err := r.svc.Push(context.Background(), r.auth, "alpha", req)
-		done <- err
-	}()
+	go func() { done <- r.tryPush("alpha", local) }()
 	<-entered
-	// While the first push is on the wire nothing else may push, change
-	// where it goes, or remove the scenario.
-	if _, err := r.svc.Push(context.Background(), r.auth, "alpha", req); !errors.Is(err, ErrRemoteOperationPending) {
+	// While the first push is on the wire nothing else may push or remove the
+	// scenario.
+	if err := r.tryPush("alpha", local); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("concurrent Push = %v, want ErrRemoteOperationPending", err)
-	}
-	if _, err := r.svc.SetPublication(context.Background(), r.auth, "alpha", st.Binding.State, "me", "repo"); !errors.Is(err, ErrRemoteOperationPending) {
-		t.Fatalf("SetPublication during a push = %v, want ErrRemoteOperationPending", err)
 	}
 	rep, err := r.svc.InspectRemoval(context.Background(), "alpha")
 	if err != nil || !rep.RemotePending {
@@ -329,79 +224,41 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	if r.srv.Pushes.Load() != 1 {
 		t.Fatalf("the server received %d pushes, want 1", r.srv.Pushes.Load())
 	}
-	if rs := r.status("alpha").Remote; rs.PublicationHead != local {
-		t.Fatalf("status after the push = %+v", rs)
-	}
 }
 
-func TestPreviewPushNamesWhyAPushCannotGoAhead(t *testing.T) {
-	ctx := context.Background()
+// TestCommitAndPushOnTheBaseBranch is the flow without a work branch: the
+// scenario at the repository root is edited, committed and pushed on the base
+// branch itself.
+func TestCommitAndPushOnTheBaseBranch(t *testing.T) {
 	r := newRemoteFixture(t)
-	r.seed()
-	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
-	r.workBranch("alpha", "work")
-	first := r.commitEdit("alpha", "print('first')\n")
-	st := r.status("alpha")
-	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: first}); err != nil {
-		t.Fatalf("Push: %v", err)
+	r.seedRoot()
+	r.importRoot("genesis")
+	local := r.commitEdit("genesis", "print('mine')\n")
+	st := r.status("genesis")
+	if st.Binding.WorkBranch != "" || st.Current.Hash != local || st.Base.Hash != local {
+		t.Fatalf("status after a commit on the base = %+v", st)
 	}
-	blocked := func() error {
-		t.Helper()
-		p, err := r.svc.PreviewPush(ctx, r.auth, "alpha")
-		if err != nil {
-			t.Fatalf("PreviewPush: %v", err)
-		}
-		return p.Blocked
+	if want := (Comparison{LocalOnly: 1}); *st.Remote.Base != want || *st.Remote.Branch != want {
+		t.Fatalf("remote comparisons after the commit = %+v", st.Remote)
 	}
-	if err := blocked(); !errors.Is(err, ErrNothingToPush) {
-		t.Fatalf("blocked after publishing = %v, want ErrNothingToPush", err)
+	if err := r.tryPush("genesis", local); err != nil {
+		t.Fatalf("Push = %v", err)
 	}
-	// Someone else adds a commit: before a fetch it is unknown here.
-	theirs := r.advance("owner", "work", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# theirs\n"})
-	if err := blocked(); !errors.Is(err, ErrRemoteChanged) {
-		t.Fatalf("blocked before a fetch = %v, want ErrRemoteChanged", err)
+	if got := r.srv.Branch("owner", "repo", "trunk"); got != local {
+		t.Fatalf("remote trunk = %s, want %s", got, local)
 	}
-	r.fetch("alpha")
-	if err := blocked(); !errors.Is(err, ErrRemoteAhead) {
-		t.Fatalf("blocked once fetched = %v, want ErrRemoteAhead", err)
+	if rs := r.status("genesis").Remote; *rs.Base != (Comparison{}) || *rs.Branch != (Comparison{}) {
+		t.Fatalf("remote status after the push = %+v", rs)
 	}
-	// A local commit on top of the old head diverges from it.
-	r.commitEdit("alpha", "print('mine')\n")
-	var div *DivergedError
-	if err := blocked(); !errors.As(err, &div) || div.Remote != theirs || div.MergeBase != first {
-		t.Fatalf("blocked after diverging = %v", err)
+	if _, err := r.svc.PreviewPullRequest(t.Context(), r.auth, "genesis"); !errors.Is(err, ErrNoWorkBranch) {
+		t.Fatalf("PreviewPullRequest on the base = %v, want ErrNoWorkBranch", err)
 	}
-	if r.srv.Pushes.Load() != 1 {
-		t.Fatalf("a preview sent a push: %d pushes", r.srv.Pushes.Load())
+	store, err := r.svc.openStore(t.Context(), "genesis")
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestChoosingAnotherPublicationForgetsTheOld(t *testing.T) {
-	ctx := context.Background()
-	r := newRemoteFixture(t)
-	r.seed()
-	r.gh.add(fork)
-	_ = r.srv.Repo("me", "repo").Close()
-	r.importPlant("alpha")
-	r.publishTo("alpha", "owner", "repo")
-	r.workBranch("alpha", "work")
-	first := r.commitEdit("alpha", "print('first')\n")
-	st := r.status("alpha")
-	if _, err := r.svc.Push(ctx, r.auth, "alpha", PushRequest{ExpectedBinding: st.Binding.State, ExpectedLocalHead: first}); err != nil {
-		t.Fatalf("Push: %v", err)
-	}
-	r.fetch("alpha")
-	st = r.status("alpha")
-	if st.Remote.PublicationHead != first || st.Remote.VerifiedAt.IsZero() {
-		t.Fatalf("remote status before the change = %+v", st.Remote)
-	}
-	if _, err := r.svc.SetPublication(ctx, r.auth, "alpha", st.Binding.State, "me", "repo"); err != nil {
-		t.Fatalf("SetPublication: %v", err)
-	}
-	// What was known of the old publication is gone, and nothing of the
-	// new one is known yet.
-	if rs := r.status("alpha").Remote; rs.PublicationHead != "" || !rs.VerifiedAt.IsZero() || rs.Freshness != FreshnessUnknown {
-		t.Fatalf("remote status after the change = %+v", rs)
+	defer func() { _ = store.Close() }()
+	if h, err := store.RemoteRef(domainvcs.RemoteRefName("trunk")); err != nil || h != local {
+		t.Fatalf("remote-tracking reference = %s, %v; want %s", h, err, local)
 	}
 }

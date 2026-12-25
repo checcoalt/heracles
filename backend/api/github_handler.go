@@ -47,7 +47,7 @@ var _ heraclesv1connect.GitHubServiceHandler = (*GitHubHandler)(nil)
 func (h *GitHubHandler) GetSession(_ context.Context, req *connect.Request[heraclesv1.GetSessionRequest]) (*connect.Response[heraclesv1.GetSessionResponse], error) {
 	opened, err := h.svc.OpenSession(sessionCookies(req.Header()))
 	if err != nil {
-		return nil, githubError(err, "", req.Header())
+		return nil, githubError(err)
 	}
 	res := connect.NewResponse(&heraclesv1.GetSessionResponse{
 		Session:   toProtoGitHubSession(opened.Snapshot),
@@ -59,26 +59,28 @@ func (h *GitHubHandler) GetSession(_ context.Context, req *connect.Request[herac
 
 // StartAuthorization starts, or joins, the session's device-flow attempt.
 func (h *GitHubHandler) StartAuthorization(ctx context.Context, req *connect.Request[heraclesv1.StartAuthorizationRequest]) (*connect.Response[heraclesv1.StartAuthorizationResponse], error) {
-	started, err := h.svc.StartAuthorization(ctx, sessionCookies(req.Header()), req.Header().Get(CSRFHeader))
+	started, err := h.svc.StartAuthorization(sessionCookies(req.Header()), req.Header().Get(CSRFHeader))
 	if err != nil {
-		return nil, githubError(err, started.NewCookie, req.Header())
+		return nil, githubError(err)
 	}
 	res := connect.NewResponse(&heraclesv1.StartAuthorizationResponse{
 		Session:   toProtoGitHubSession(started.Snapshot),
 		CsrfToken: started.CSRFToken,
 	})
 	setSessionCookie(res.Header(), req.Header(), started.NewCookie)
-	logging.FromContext(ctx, h.logger).Info("github authorization started", "attempt_id", started.Snapshot.Attempt.ID)
+	logging.FromContext(ctx, h.logger).Info("github authorization started or joined", "attempt_id", started.Snapshot.Attempt.ID)
 	return res, nil
 }
 
 // CancelAuthorization cancels the session's attempt in progress.
 func (h *GitHubHandler) CancelAuthorization(ctx context.Context, req *connect.Request[heraclesv1.CancelAuthorizationRequest]) (*connect.Response[heraclesv1.CancelAuthorizationResponse], error) {
-	snap, err := h.svc.CancelAuthorization(sessionCookies(req.Header()), req.Header().Get(CSRFHeader), req.Msg.GetAttemptId())
+	snap, err := h.svc.CancelAuthorization(sessionCookies(req.Header()), req.Header().Get(CSRFHeader))
 	if err != nil {
-		return nil, githubError(err, "", req.Header())
+		return nil, githubError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("github authorization cancelled", "attempt_id", req.Msg.GetAttemptId())
+	if att := snap.Attempt; att != nil && att.Status == githubauth.AttemptCancelled {
+		logging.FromContext(ctx, h.logger).Info("github authorization cancelled", "attempt_id", att.ID)
+	}
 	return connect.NewResponse(&heraclesv1.CancelAuthorizationResponse{Session: toProtoGitHubSession(snap)}), nil
 }
 
@@ -86,19 +88,10 @@ func (h *GitHubHandler) CancelAuthorization(ctx context.Context, req *connect.Re
 func (h *GitHubHandler) Logout(ctx context.Context, req *connect.Request[heraclesv1.LogoutRequest]) (*connect.Response[heraclesv1.LogoutResponse], error) {
 	snap, err := h.svc.Logout(sessionCookies(req.Header()), req.Header().Get(CSRFHeader))
 	if err != nil {
-		return nil, githubError(err, "", req.Header())
+		return nil, githubError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("github account logged out")
 	return connect.NewResponse(&heraclesv1.LogoutResponse{Session: toProtoGitHubSession(snap)}), nil
-}
-
-// VerifyAccount re-reads the connected user from GitHub.
-func (h *GitHubHandler) VerifyAccount(ctx context.Context, req *connect.Request[heraclesv1.VerifyAccountRequest]) (*connect.Response[heraclesv1.VerifyAccountResponse], error) {
-	snap, err := h.svc.VerifyAccount(ctx, sessionCookies(req.Header()), req.Header().Get(CSRFHeader))
-	if err != nil {
-		return nil, githubError(err, "", req.Header())
-	}
-	return connect.NewResponse(&heraclesv1.VerifyAccountResponse{Session: toProtoGitHubSession(snap)}), nil
 }
 
 // sessionCookies returns every heracles_session value the request carries:
@@ -147,20 +140,15 @@ var githubErrors = refusals[heraclesv1.GitHubErrorReason]{
 	{githubauth.ErrSessionRotated, connect.CodeAborted, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_SESSION_ROTATED},
 	{githubauth.ErrCSRFInvalid, connect.CodePermissionDenied, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_CSRF_INVALID},
 	{githubauth.ErrSessionLimit, connect.CodeResourceExhausted, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_SESSION_LIMIT},
-	{githubauth.ErrAttemptNotFound, connect.CodeNotFound, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_ATTEMPT_NOT_FOUND},
 	{githubauth.ErrAlreadyAuthorized, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_ALREADY_AUTHORIZED},
 	{githubauth.ErrNotAuthorized, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_NOT_AUTHORIZED},
 	{githubauth.ErrReauthorizationRequired, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_REAUTHORIZATION_REQUIRED},
-	{githubauth.ErrCancelled, connect.CodeCanceled, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_CANCELLED},
-	{githubauth.ErrExpired, connect.CodeDeadlineExceeded, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_EXPIRED},
-	{githubauth.ErrDenied, connect.CodePermissionDenied, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_DENIED},
 	{githubauth.ErrProviderConfiguration, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_PROVIDER_CONFIGURATION},
 	{githubauth.ErrProviderRejected, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_PROVIDER_REJECTED},
 	{githubauth.ErrRateLimited, connect.CodeResourceExhausted, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_RATE_LIMITED},
 	{githubauth.ErrInvalidProviderResponse, connect.CodeUnavailable, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_INVALID_PROVIDER_RESPONSE},
 	{githubauth.ErrProviderUnavailable, connect.CodeUnavailable, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_PROVIDER_UNAVAILABLE},
 	{githubauth.ErrForbidden, connect.CodePermissionDenied, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_FORBIDDEN},
-	{githubauth.ErrIdentityMismatch, connect.CodeFailedPrecondition, heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_IDENTITY_MISMATCH},
 }
 
 // githubReason is the wire reason of a service error, or UNSPECIFIED.
@@ -178,28 +166,25 @@ func gitHubAuthError(err error) *connect.Error {
 	if !ok {
 		return nil
 	}
-	return detailedError(code, err, &heraclesv1.GitHubError{Reason: reason, RetryAfterSeconds: retryAfterSeconds(err)})
+	return detailedError(code, err, &heraclesv1.GitHubError{Reason: reason})
 }
 
-// retryAfterSeconds is a rate limit's wait in whole seconds, 0 for any other
-// error.
+// retryAfterSeconds is a rate limit's wait in whole seconds, rounded up so that a
+// client never comes back early, 0 for any other error.
 func retryAfterSeconds(err error) int64 {
 	var rl *githubauth.RateLimitedError
 	if !errors.As(err, &rl) {
 		return 0
 	}
-	return wholeSeconds(rl.RetryAfter)
+	return int64((rl.RetryAfter + time.Second - 1) / time.Second)
 }
 
-// githubError converts a failed call's error, with the new session cookie
-// when the call rotated it before failing.
-func githubError(err error, cookie string, request http.Header) error {
-	cerr := gitHubAuthError(err)
-	if cerr == nil {
-		cerr = commonError(err)
+// githubError converts a failed call's error.
+func githubError(err error) error {
+	if cerr := gitHubAuthError(err); cerr != nil {
+		return cerr
 	}
-	setSessionCookie(cerr.Meta(), request, cookie)
-	return cerr
+	return commonError(err)
 }
 
 // toProtoGitHubSession converts a snapshot. Nothing in a snapshot is a
@@ -217,18 +202,15 @@ func toProtoGitHubSession(s githubauth.Snapshot) *heraclesv1.GitHubSession {
 		Status:                authStatusToProto[s.Status],
 		Attempt:               toProtoGitHubAttempt(s.Attempt),
 		AuthorizedAt:          optionalTimestamp(s.AuthorizedAt),
-		ReauthorizationReason: githubReason(s.ReauthReason),
 		SessionExpiresAt:      optionalTimestamp(s.SessionExpiresAt),
 		SessionPollIntervalMs: s.SessionPollInterval.Milliseconds(),
 		AttemptPollIntervalMs: s.AttemptPollInterval.Milliseconds(),
 	}
 	if s.Account != nil {
 		out.Account = &heraclesv1.GitHubAccount{
-			Id:         s.Account.ID,
 			Login:      s.Account.Login,
 			Name:       s.Account.Name,
 			ProfileUrl: s.Account.ProfileURL,
-			VerifiedAt: optionalTimestamp(s.Account.VerifiedAt),
 		}
 	}
 	return out

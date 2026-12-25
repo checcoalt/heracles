@@ -10,11 +10,9 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"heracles/backend/logging"
 )
@@ -42,31 +40,17 @@ func (e *ValidationError) Error() string {
 	return "github: validation failed: " + strings.Join(e.Messages, "; ")
 }
 
-// PullRequestRef is one side of a pull request: the repository (absent
-// when a fork was deleted), the branch, and its commit.
-type PullRequestRef struct {
-	Repository *RepositoryRef
-	Branch     string
-	SHA        string
-}
-
 // PullRequest is a pull request as GitHub reported it, validated.
 type PullRequest struct {
 	Number int
-	// State is "open" or "closed"; a merged pull request is closed with
-	// Merged set.
-	State  string
-	Merged bool
-	Draft  bool
 	// Title is reduced to printable characters.
 	Title string
-	// HTMLURL is derived: https://github.com/<base owner>/<base name>/pull/<number>,
+	// HTMLURL is derived: https://github.com/<owner>/<name>/pull/<number>,
 	// checked against the page the response names.
-	HTMLURL   string
-	Author    string
-	Head      PullRequestRef
-	Base      PullRequestRef
-	CreatedAt time.Time
+	HTMLURL string
+	// HeadRepositoryID is the repository the proposed branch is in, 0 when that
+	// repository was deleted.
+	HeadRepositoryID int64
 }
 
 // PullRequestQuery selects the pull requests of one pair: head is
@@ -76,68 +60,24 @@ type PullRequestQuery struct {
 	Base string
 }
 
-// PullRequestLimits bound the pull request calls: each response's bytes, and
-// the bytes of GitHub's refusal reasons kept in an error.
-type PullRequestLimits struct {
-	MaxBytes        int64
-	MaxMessageBytes int64
-}
-
-// validate checks the limits.
-func (l PullRequestLimits) validate() error {
-	if l.MaxBytes <= 0 || l.MaxMessageBytes < 0 {
-		return errors.New("github: invalid pull request limits")
-	}
-	return nil
-}
-
-// response is the per-response part of l.
-func (l PullRequestLimits) response() responseLimits {
-	return responseLimits{maxBytes: l.MaxBytes, maxMessageBytes: l.MaxMessageBytes}
-}
-
-// responseLimits bound what one REST response may make this client read
-// and keep.
-type responseLimits struct {
-	maxBytes        int64
-	maxMessageBytes int64
-}
-
-// NewPullRequest is a creation request: Head is the branch, as
-// "owner:branch" from another repository; HeadRepo names that repository
-// when it has the base's owner, as GitHub then requires.
+// NewPullRequest is a creation request, of branch Head to branch Base of one
+// repository.
 type NewPullRequest struct {
-	Title    string
-	Body     string
-	Head     string
-	HeadRepo string
-	Base     string
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Head  string `json:"head"`
+	Base  string `json:"base"`
 }
-
-// prCreateJSON is the body of a pull request creation.
-type prCreateJSON struct {
-	Title    string `json:"title"`
-	Head     string `json:"head"`
-	HeadRepo string `json:"head_repo,omitempty"`
-	Base     string `json:"base"`
-	Body     string `json:"body"`
-}
-
-// shaPattern is a commit id in pull request responses.
-var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // OpenPullRequests lists the open pull requests of repository owner/name
 // that q selects: GitHub allows one per pair of branches, so one page holds
 // them all.
-func (c *Client) OpenPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery, limits PullRequestLimits) ([]PullRequest, error) {
+func (c *Client) OpenPullRequests(ctx context.Context, accessToken, owner, name string, q PullRequestQuery) ([]PullRequest, error) {
 	if err := ValidateRepositoryName(owner, name); err != nil {
 		return nil, err
 	}
-	if err := limits.validate(); err != nil {
-		return nil, err
-	}
 	params := url.Values{"state": {"open"}, "head": {q.Head}, "base": {q.Base}}
-	body, err := c.restCall(ctx, accessToken, http.MethodGet, "https://"+apiHost+pullsPath(owner, name)+"?"+params.Encode(), nil, limits.response(), http.StatusOK)
+	body, err := c.restCall(ctx, accessToken, http.MethodGet, "https://"+apiHost+pullsPath(owner, name)+"?"+params.Encode(), nil, c.pullRequestMaxBytes, http.StatusOK)
 	if err != nil {
 		return nil, err
 	}
@@ -175,18 +115,15 @@ func decodePullRequests(body []byte, owner, name string) ([]PullRequest, error) 
 // CreatePullRequest opens a pull request in repository owner/name. It
 // returns ErrOutcomeUnknown when the request was written but the answer is
 // missing, a 5xx, or an unreadable 201; every other error is certain.
-func (c *Client) CreatePullRequest(ctx context.Context, accessToken, owner, name string, req NewPullRequest, limits PullRequestLimits) (PullRequest, error) {
+func (c *Client) CreatePullRequest(ctx context.Context, accessToken, owner, name string, req NewPullRequest) (PullRequest, error) {
 	if err := ValidateRepositoryName(owner, name); err != nil {
 		return PullRequest{}, err
 	}
-	if err := limits.validate(); err != nil {
-		return PullRequest{}, err
-	}
-	data, err := json.Marshal(prCreateJSON{Title: req.Title, Head: req.Head, HeadRepo: req.HeadRepo, Base: req.Base, Body: req.Body})
+	data, err := json.Marshal(req)
 	if err != nil {
 		return PullRequest{}, fmt.Errorf("github: encode pull request: %w", err)
 	}
-	body, err := c.restCall(ctx, accessToken, http.MethodPost, "https://"+apiHost+pullsPath(owner, name), data, limits.response(), http.StatusCreated)
+	body, err := c.restCall(ctx, accessToken, http.MethodPost, "https://"+apiHost+pullsPath(owner, name), data, c.pullRequestMaxBytes, http.StatusCreated)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -202,10 +139,11 @@ func (c *Client) CreatePullRequest(ctx context.Context, accessToken, owner, name
 	return pr, nil
 }
 
-// restCall sends one REST request and returns the body of an answer with
-// status want, mapping every other outcome to the client's errors. A request with a body is a write: a failure after it was written
-// in full is ErrOutcomeUnknown rather than a certain one.
-func (c *Client) restCall(ctx context.Context, accessToken, method, endpoint string, payload []byte, limits responseLimits, want int) ([]byte, error) {
+// restCall sends one REST request and returns the body, up to maxBytes, of an
+// answer with status want, mapping every other outcome to the client's errors. A
+// request with a body is a write: a failure after it was written in full is
+// ErrOutcomeUnknown rather than a certain one.
+func (c *Client) restCall(ctx context.Context, accessToken, method, endpoint string, payload []byte, maxBytes int64, want int) ([]byte, error) {
 	req, wrote, err := newRESTRequest(ctx, accessToken, method, endpoint, payload)
 	if err != nil {
 		return nil, err
@@ -219,7 +157,7 @@ func (c *Client) restCall(ctx context.Context, accessToken, method, endpoint str
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	return c.classifyREST(resp, want, payload != nil, limits)
+	return c.classifyREST(resp, want, payload != nil, maxBytes)
 }
 
 // newRESTRequest builds an authenticated REST request; for a payload it
@@ -254,13 +192,13 @@ func newRESTRequest(ctx context.Context, accessToken, method, endpoint string, p
 // classifyREST maps an answer to its body when its status is want,
 // otherwise to the client's errors; write marks a request whose
 // unexpected success or server error leaves the outcome unknown.
-func (c *Client) classifyREST(resp *http.Response, want int, write bool, limits responseLimits) ([]byte, error) {
+func (c *Client) classifyREST(resp *http.Response, want int, write bool, maxBytes int64) ([]byte, error) {
 	if err := c.rateLimitError(resp); err != nil {
 		return nil, err
 	}
 	switch {
 	case resp.StatusCode == want:
-		body, err := readBodyLimit(resp, limits.maxBytes)
+		body, err := readBodyLimit(resp, maxBytes)
 		if err != nil && write {
 			// Created, but the answer could not be read: the resource may exist
 			return nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
@@ -273,7 +211,7 @@ func (c *Client) classifyREST(resp *http.Response, want int, write bool, limits 
 	case resp.StatusCode == http.StatusForbidden:
 		return nil, ErrForbidden
 	case resp.StatusCode == http.StatusUnprocessableEntity:
-		return nil, validationError(resp, limits)
+		return nil, c.validationError(resp, maxBytes)
 	case resp.StatusCode >= http.StatusInternalServerError:
 		if write {
 			return nil, fmt.Errorf("%w: server error %d", ErrOutcomeUnknown, resp.StatusCode)
@@ -288,10 +226,10 @@ func (c *Client) classifyREST(resp *http.Response, want int, write bool, limits 
 }
 
 // validationError reads GitHub's 422 answer into a ValidationError, its
-// reasons kept within limits.maxMessageBytes in all.
-func validationError(resp *http.Response, limits responseLimits) error {
+// reasons kept within the configured bytes in all.
+func (c *Client) validationError(resp *http.Response, maxBytes int64) error {
 	out := &ValidationError{}
-	body, err := readBodyLimit(resp, limits.maxBytes)
+	body, err := readBodyLimit(resp, maxBytes)
 	if err != nil {
 		return out
 	}
@@ -305,7 +243,7 @@ func validationError(resp *http.Response, limits responseLimits) error {
 	if json.Unmarshal(body, &r) != nil {
 		return out
 	}
-	left := limits.maxMessageBytes
+	left := c.messageMaxBytes
 	add := func(s string) {
 		s = printableMessage(s, left)
 		if s == "" {
@@ -340,82 +278,27 @@ func printableMessage(s string, limit int64) string {
 
 // prJSON is the part of a pull request object Heracles reads.
 type prJSON struct {
-	Number    *int       `json:"number"`
-	State     *string    `json:"state"`
-	Draft     *bool      `json:"draft"`
-	Title     *string    `json:"title"`
-	HTMLURL   *string    `json:"html_url"`
-	CreatedAt *time.Time `json:"created_at"`
-	User      *struct {
-		Login *string `json:"login"`
-	} `json:"user"`
-	Head *prSideJSON `json:"head"`
-	Base *prSideJSON `json:"base"`
-}
-
-// prSideJSON is one side of a pull request object.
-type prSideJSON struct {
-	Ref  *string   `json:"ref"`
-	SHA  *string   `json:"sha"`
-	Repo *repoJSON `json:"repo"`
+	Number  int    `json:"number"`
+	Title   string `json:"title"`
+	HTMLURL string `json:"html_url"`
+	Head    struct {
+		Repo *repoJSON `json:"repo"`
+	} `json:"head"`
 }
 
 // pullRequest validates r as a pull request of repository owner/name.
 func (r prJSON) pullRequest(owner, name string) (PullRequest, error) {
-	if r.Number == nil || *r.Number <= 0 || r.State == nil || (*r.State != "open" && *r.State != "closed") ||
-		r.Title == nil || r.HTMLURL == nil || r.Head == nil || r.Base == nil {
-		return PullRequest{}, invalid("pull request misses required fields")
-	}
-	head, err := r.Head.side(false)
-	if err != nil {
-		return PullRequest{}, err
-	}
-	base, err := r.Base.side(true)
-	if err != nil {
-		return PullRequest{}, err
-	}
-	if !strings.EqualFold(base.Repository.Owner, owner) || !strings.EqualFold(base.Repository.Name, name) {
-		return PullRequest{}, invalid("pull request of another repository")
-	}
-	want := profileBaseURL + base.Repository.Owner + "/" + base.Repository.Name + "/pull/" + strconv.Itoa(*r.Number)
-	if *r.HTMLURL != want {
+	page := profileBaseURL + owner + "/" + name + "/pull/" + strconv.Itoa(r.Number)
+	if r.Number <= 0 || !strings.EqualFold(r.HTMLURL, page) {
 		return PullRequest{}, invalid("pull request page address does not match its repository and number")
 	}
-	pr := PullRequest{
-		Number:  *r.Number,
-		State:   *r.State,
-		Draft:   r.Draft != nil && *r.Draft,
-		Title:   printableText(*r.Title),
-		HTMLURL: want,
-		Head:    head,
-		Base:    base,
-	}
-	if r.User != nil && r.User.Login != nil && loginPattern.MatchString(*r.User.Login) {
-		pr.Author = *r.User.Login
-	}
-	if r.CreatedAt != nil {
-		pr.CreatedAt = *r.CreatedAt
+	pr := PullRequest{Number: r.Number, Title: printableText(r.Title), HTMLURL: page}
+	if r.Head.Repo != nil {
+		head, err := r.Head.Repo.ref()
+		if err != nil {
+			return PullRequest{}, err
+		}
+		pr.HeadRepositoryID = head.ID
 	}
 	return pr, nil
-}
-
-// side validates one side; a base always names its repository, a head may
-// not (its fork was deleted).
-func (s prSideJSON) side(requireRepo bool) (PullRequestRef, error) {
-	if s.Ref == nil || !validBranchName(*s.Ref) || s.SHA == nil || !shaPattern.MatchString(*s.SHA) {
-		return PullRequestRef{}, invalid("pull request side misses its branch or commit")
-	}
-	out := PullRequestRef{Branch: *s.Ref, SHA: *s.SHA}
-	if s.Repo == nil {
-		if requireRepo {
-			return PullRequestRef{}, invalid("pull request base has no repository")
-		}
-		return out, nil
-	}
-	ref, err := s.Repo.ref()
-	if err != nil {
-		return PullRequestRef{}, err
-	}
-	out.Repository = &ref
-	return out, nil
 }

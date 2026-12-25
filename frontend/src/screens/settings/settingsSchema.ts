@@ -644,14 +644,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'github.refresh_retry_limit',
-    label: 'Refresh retry limit',
-    description:
-      'Consecutive refreshes with an uncertain outcome tolerated before a new authorization is required.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
     key: 'github.session_idle_timeout',
     label: 'Session idle timeout',
     description: 'Idle time that ends a browser session. At most session_max_lifetime.',
@@ -746,27 +738,6 @@ export const SETTINGS: readonly SettingDef[] = [
     key: 'github.pull_request_response_max_bytes',
     label: 'Pull request response max size',
     description: 'Bytes of one pull request response.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_max_files',
-    label: 'Pull request max files',
-    description: 'Changed files a pull request opened from Heracles may hold.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_title_max_bytes',
-    label: 'Pull request title max size',
-    description: 'Length of a pull request title.',
-    kind: 'bytes',
-    advanced: true,
-  },
-  {
-    key: 'github.pull_request_body_max_bytes',
-    label: 'Pull request body max size',
-    description: 'Length of a pull request description.',
     kind: 'bytes',
     advanced: true,
   },

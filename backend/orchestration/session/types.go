@@ -151,8 +151,8 @@ type Summary struct {
 	// Revision is the source revision the summary was read at: what a
 	// client listing scenarios passes to Delete or UpdateMetadata.
 	Revision string
-	// GitHubRepository is the base repository of the scenario's GitHub
-	// remote, zero for a scenario without one.
+	// GitHubRepository is the GitHub repository the scenario is linked to, zero
+	// for a scenario without one.
 	GitHubRepository storage.RemoteRepository
 	// Phase is the lifecycle stage of the scenario's session, in
 	// Phase.String's vocabulary; a scenario with no session is "stopped",

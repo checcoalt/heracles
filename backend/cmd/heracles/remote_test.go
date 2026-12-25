@@ -66,11 +66,11 @@ func (r testRepos) GetRepository(_ context.Context, token, owner, name string) (
 	if owner != "owner" || name != "repo" {
 		return domaingithub.Repository{}, domaingithub.ErrNotFound
 	}
-	return domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 100, Owner: owner, Name: name}, DefaultBranch: "trunk", CanPull: true, CanPush: true}, nil
+	return domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID: 100, Owner: owner, Name: name}, DefaultBranch: "trunk"}, nil
 }
 
 // GetTree lists a branch's files from the test server.
-func (r testRepos) GetTree(_ context.Context, token, owner, name, branch string, _ int64) (domaingithub.Tree, error) {
+func (r testRepos) GetTree(_ context.Context, token, owner, name, branch string) (domaingithub.Tree, error) {
 	if token != gitstoretest.AccessValue {
 		return domaingithub.Tree{}, domaingithub.ErrUnauthorized
 	}
@@ -86,19 +86,19 @@ func (r testRepos) GetTree(_ context.Context, token, owner, name, branch string,
 	}
 	var out domaingithub.Tree
 	for _, e := range entries {
-		out.Entries = append(out.Entries, domaingithub.TreeEntry{Path: e.Path, Type: "blob"})
+		out.Files = append(out.Files, e.Path)
 	}
 	return out, nil
 }
 
 // OpenPullRequests lists no pull request: the binary's tests reach
 // GitHub's pull requests only through the vcs package's own fakes.
-func (r testRepos) OpenPullRequests(context.Context, string, string, string, domaingithub.PullRequestQuery, domaingithub.PullRequestLimits) ([]domaingithub.PullRequest, error) {
+func (r testRepos) OpenPullRequests(context.Context, string, string, string, domaingithub.PullRequestQuery) ([]domaingithub.PullRequest, error) {
 	return nil, nil
 }
 
 // CreatePullRequest refuses: see OpenPullRequests.
-func (r testRepos) CreatePullRequest(context.Context, string, string, string, domaingithub.NewPullRequest, domaingithub.PullRequestLimits) (domaingithub.PullRequest, error) {
+func (r testRepos) CreatePullRequest(context.Context, string, string, string, domaingithub.NewPullRequest) (domaingithub.PullRequest, error) {
 	return domaingithub.PullRequest{}, domaingithub.ErrForbidden
 }
 
@@ -147,8 +147,8 @@ func (l *syncLog) String() string {
 }
 
 // TestRemoteFlowThroughTheServedHandler drives the whole remote flow --
-// device flow, import from GitHub, branch, commit, publication, preview,
-// push, fetch, update from the base -- through the exact handler chain the
+// device flow, import from GitHub, branch, commit, push, fetch, update from the
+// base branch -- through the exact handler chain the
 // binary serves (exposure policy, session cookie, CSRF), in-process: GitHub
 // is a gitstoretest server reached through the real Git adapter and the
 // composition root's opener, and a fake repository reader. It is an API
@@ -231,7 +231,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 		}
 	}
 
-	importReq := connect.NewRequest(&heraclesv1.ImportRemoteScenarioRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioId: "plant", PublicationOwner: "owner", PublicationName: "repo"})
+	importReq := connect.NewRequest(&heraclesv1.ImportRemoteScenarioRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioId: "plant"})
 	withCSRF(importReq.Header())
 	if _, err := vc.ImportRemoteScenario(ctx, importReq); err != nil {
 		t.Fatalf("ImportRemoteScenario: %v", err)
@@ -245,7 +245,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 		return st.Msg
 	}
 	st := status()
-	if st.GetRemote().GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_CURRENT || st.GetRemote().GetBaseHead() != seed || st.GetBinding().GetRemote().GetPublication().GetId() != 100 {
+	if st.GetRemote().GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_CURRENT || st.GetBinding().GetRemote().GetName() != "repo" {
 		t.Fatalf("status after import = %+v", st)
 	}
 	if _, err := vc.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: "plant", ExpectedBinding: st.GetBinding().GetState(), Name: "work"})); err != nil {
@@ -264,19 +264,14 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := committed.Msg.GetCommit().GetHash()
-	preview, err := vc.PreviewPush(ctx, connect.NewRequest(&heraclesv1.PreviewPushRequest{ScenarioId: "plant"}))
-	if err != nil || preview.Msg.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_UNSPECIFIED || preview.Msg.GetLocalHead() != local {
-		t.Fatalf("PreviewPush = %+v, %v", preview, err)
-	}
 	st = status()
-	pushReq := connect.NewRequest(&heraclesv1.PushRequest{ScenarioId: "plant", ExpectedBinding: st.GetBinding().GetState(), ExpectedLocalHead: local, ExpectedRemoteHead: preview.Msg.GetRemoteHead()})
+	pushReq := connect.NewRequest(&heraclesv1.PushRequest{ScenarioId: "plant", ExpectedBinding: st.GetBinding().GetState(), ExpectedHead: local})
 	if _, err := vc.Push(ctx, pushReq); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatalf("Push without CSRF = %v", err)
 	}
 	withCSRF(pushReq.Header())
-	pushed, err := vc.Push(ctx, pushReq)
-	if err != nil || pushed.Msg.GetOutcome() != heraclesv1.PushOutcome_PUSH_OUTCOME_PUBLISHED {
-		t.Fatalf("Push = %+v, %v", pushed, err)
+	if _, err := vc.Push(ctx, pushReq); err != nil {
+		t.Fatalf("Push = %v", err)
 	}
 	if srv.Branch("owner", "repo", "work") != local {
 		t.Fatal("the push did not reach the remote")
@@ -290,13 +285,16 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	_ = upstream.Close()
 	fetchReq := connect.NewRequest(&heraclesv1.FetchRemoteRequest{ScenarioId: "plant"})
 	withCSRF(fetchReq.Header())
-	fetched, err := vc.FetchRemote(ctx, fetchReq)
-	if err != nil || fetched.Msg.GetRemote().GetBaseHead() != next || fetched.Msg.GetRemote().GetBase().GetKind() != heraclesv1.RelationKind_RELATION_KIND_DIVERGED {
-		t.Fatalf("FetchRemote = %+v, %v", fetched, err)
+	if _, err := vc.FetchRemote(ctx, fetchReq); err != nil {
+		t.Fatalf("FetchRemote = %v", err)
 	}
-	update, err := vc.UpdateFromBase(ctx, connect.NewRequest(&heraclesv1.UpdateFromBaseRequest{ScenarioId: "plant", ExpectedRevision: fetched.Msg.GetRevision(), ExpectedBinding: fetched.Msg.GetBinding().GetState(), ExpectedHead: local, ExpectedTarget: next}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || update != nil {
-		t.Fatalf("UpdateFromBase over a diverged work branch = %+v, %v", update, err)
+	st = status()
+	if c := st.GetRemote().GetBase(); c.GetLocalOnly() != 1 || c.GetRemoteOnly() != 1 || st.GetRemote().GetBranch() == nil {
+		t.Fatalf("status after the fetch = %+v", st)
+	}
+	_, err = vc.UpdateBranch(ctx, connect.NewRequest(&heraclesv1.UpdateBranchRequest{ScenarioId: "plant", ExpectedRevision: st.GetRevision(), ExpectedBinding: st.GetBinding().GetState(), SourceBranch: "trunk"}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("UpdateBranch from a diverged base = %v", err)
 	}
 	// Re-importing into the occupied local id requires the state the user
 	// reviewed; it replaces the complete instance and trashes the old one.
@@ -350,7 +348,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 // adapter's results and errors through.
 func TestGitRemoteRefusesAForeignStore(t *testing.T) {
 	r := gitOpener{http: http.DefaultClient}.Remote("https://github.com/o/r.git", "t")
-	if err := r.Push(context.Background(), struct{ domainvcs.Store }{}, domainvcs.RefUpdate{}, domainvcs.TransferLimits{}); !errors.Is(err, errForeignStore) {
+	if err := r.Push(context.Background(), struct{ domainvcs.Store }{}, "main", "abc", domainvcs.TransferLimits{}); !errors.Is(err, errForeignStore) {
 		t.Fatalf("Push from a foreign store = %v", err)
 	}
 	s, err := gitOpener{}.Init(t.Context(), filepath.Join(t.TempDir(), "x.git"))
@@ -367,9 +365,6 @@ func TestGitRemoteRefusesAForeignStore(t *testing.T) {
 	limits := domainvcs.TransferLimits{MaxBytes: 1 << 20, MaxObjects: 10, MaxObjectBytes: 1 << 20, MaxMessageBytes: 512}
 	if _, err := unreachable.Branches(context.Background(), limits); !errors.Is(err, gitstore.ErrRemoteUnavailable) {
 		t.Fatalf("Branches = %v", err)
-	}
-	if _, err := unreachable.PushBranches(context.Background(), limits); !errors.Is(err, gitstore.ErrRemoteUnavailable) {
-		t.Fatalf("PushBranches = %v", err)
 	}
 	if _, err := unreachable.Fetch(context.Background(), []string{"main"}, nil, filepath.Join(t.TempDir(), "p"), limits); !errors.Is(err, gitstore.ErrRemoteUnavailable) {
 		t.Fatalf("Fetch = %v", err)

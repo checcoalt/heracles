@@ -26,25 +26,26 @@ func (f *fixture) intoRefreshMargin() {
 	f.clock.Advance(56 * time.Minute)
 }
 
-// verify calls VerifyAccount for b.
-func (f *fixture) verify(ctx context.Context, b *browser) (githubauth.Snapshot, error) {
-	return f.svc.VerifyAccount(ctx, b.cookies(), b.csrf)
-}
-
-// TestVerifyAccountUsesValidCredentialsWithoutRefresh checks verify account uses valid credentials without refresh.
-func TestVerifyAccountUsesValidCredentialsWithoutRefresh(t *testing.T) {
-	f := newFixture(t)
-	b := f.newBrowser()
-	f.authorize(b, expiring())
-	f.waitCall(githubauthtest.MethodUser)
-	f.clock.Advance(10 * time.Minute)
-	snap, err := f.verify(f.ctx(), b)
-	if err != nil || snap.Account.VerifiedAt != start.Add(5*time.Second+10*time.Minute) {
-		t.Fatalf("verify = %+v, %v", snap, err)
-	}
-	if used := f.waitCall(githubauthtest.MethodUser); used != "ghu_old" || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
-		t.Fatalf("verified with %q after %d refreshes", used, f.provider.Count(githubauthtest.MethodRefresh))
-	}
+// use runs a remote operation of b as a caller does: GitHub reads the user with
+// the token of a grant, and with a renewed one after a 401. It returns the
+// session after it.
+func (f *fixture) use(ctx context.Context, b *browser) (githubauth.Snapshot, error) {
+	err := func() error {
+		g, err := f.svc.Authorize(b.cookies(), b.csrf, true)
+		if err != nil {
+			return err
+		}
+		tok, err := g.Token(ctx)
+		for err == nil {
+			if _, err = f.provider.AuthenticatedUser(ctx, tok); !errors.Is(err, domain.ErrUnauthorized) {
+				return err
+			}
+			tok, err = g.Rejected(ctx)
+		}
+		return err
+	}()
+	snap, _ := f.svc.Peek(b.cookie)
+	return snap, err
 }
 
 // TestConcurrentRefreshesShareOneRequest checks concurrent refreshes share one request.
@@ -71,7 +72,7 @@ func TestConcurrentRefreshesShareOneRequest(t *testing.T) {
 	errs := make(chan error, callers)
 	for i := 0; i < callers; i++ {
 		go func() {
-			_, err := f.verify(f.ctx(), b)
+			_, err := f.use(f.ctx(), b)
 			errs <- err
 		}()
 	}
@@ -122,13 +123,13 @@ func TestCancelledWaiterDoesNotDisturbTheSharedRefresh(t *testing.T) {
 	defer cancel()
 	first := make(chan error, 1)
 	go func() {
-		_, err := f.verify(gone, b)
+		_, err := f.use(gone, b)
 		first <- err
 	}()
 	f.waitCall(githubauthtest.MethodRefresh)
 	second := make(chan error, 1)
 	go func() {
-		_, err := f.verify(f.ctx(), b)
+		_, err := f.use(f.ctx(), b)
 		second <- err
 	}()
 	if !f.svc.WaitRefreshJoined(f.ctx(), b.cookie, 2) {
@@ -145,21 +146,19 @@ func TestCancelledWaiterDoesNotDisturbTheSharedRefresh(t *testing.T) {
 	if f.provider.Count(githubauthtest.MethodRefresh) != 1 {
 		t.Fatal("the cancelled waiter caused a second refresh")
 	}
-	snap, err := f.verify(f.ctx(), b)
+	snap, err := f.use(f.ctx(), b)
 	if err != nil || snap.Status != githubauth.StatusAuthorized || f.provider.Count(githubauthtest.MethodRefresh) != 1 {
 		t.Fatalf("after the refresh = %+v, %v", snap, err)
 	}
 }
 
-// TestRefreshWithALostResponseEndsInReauthorization checks refresh with a lost response ends in reauthorization.
-func TestRefreshWithALostResponseEndsInReauthorization(t *testing.T) {
+// TestALostRefreshIsSettledByTheNext checks a refresh whose answer never arrived
+// leaves the token in use while it lasts, and that the pair GitHub had replaced
+// is then rejected for good.
+func TestALostRefreshIsSettledByTheNext(t *testing.T) {
 	f := newFixture(t)
-	b := f.newBrowser()
-	f.authorize(b, expiring())
-	f.waitCall(githubauthtest.MethodUser)
+	b := f.authorized(expiring())
 	f.intoRefreshMargin()
-	// GitHub processes the first refresh -- rotating the pair -- but the
-	// answer never arrives; the old refresh token is then rejected.
 	rotated := false
 	f.provider.OnRefresh(func(_ context.Context, rt string) (domain.Token, error) {
 		if rotated || rt != "ghr_old" {
@@ -168,79 +167,42 @@ func TestRefreshWithALostResponseEndsInReauthorization(t *testing.T) {
 		rotated = true
 		return domain.Token{}, fmt.Errorf("%w: request timed out", domain.ErrUnavailable)
 	})
-	snap, err := f.verify(f.ctx(), b)
-	if !errors.Is(err, githubauth.ErrProviderUnavailable) || snap.Status != githubauth.StatusAuthorized {
-		t.Fatalf("uncertain refresh = %+v, %v", snap, err)
+	if snap, err := f.use(f.ctx(), b); err != nil || snap.Status != githubauth.StatusAuthorized {
+		t.Fatalf("the token still good, after a lost refresh = %+v, %v", snap, err)
 	}
-	snap, err = f.verify(f.ctx(), b)
+	snap, err := f.use(f.ctx(), b)
 	if !errors.Is(err, githubauth.ErrReauthorizationRequired) || snap.Status != githubauth.StatusReauthorizationRequired {
 		t.Fatalf("after the rejected retry = %+v, %v", snap, err)
 	}
-	if snap.Account == nil || snap.Account.Login != githubauthtest.UserLogin || !errors.Is(snap.ReauthReason, githubauth.ErrReauthorizationRequired) {
+	if snap.Account == nil || snap.Account.Login != githubauthtest.UserLogin {
 		t.Fatalf("the reauthorization keeps the account for the UI: %+v", snap)
 	}
-	if f.provider.Count(githubauthtest.MethodRefresh) != 2 || f.provider.Count(githubauthtest.MethodUser) != 1 {
-		t.Fatalf("%d refreshes and %d identity checks, want 2 and only the one of the authorization", f.provider.Count(githubauthtest.MethodRefresh), f.provider.Count(githubauthtest.MethodUser))
-	}
 	// Nothing is retried once a new authorization is required.
-	if _, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) || f.provider.Count(githubauthtest.MethodRefresh) != 2 {
-		t.Fatalf("verify after the reauthorization = %v (%d refreshes)", err, f.provider.Count(githubauthtest.MethodRefresh))
+	if _, err := f.use(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) || f.provider.Count(githubauthtest.MethodRefresh) != 2 {
+		t.Fatalf("use after the reauthorization = %v (%d refreshes)", err, f.provider.Count(githubauthtest.MethodRefresh))
 	}
 }
 
-// notSent is a failure before any connection to GitHub existed.
-func notSent() error {
-	return fmt.Errorf("%w: %w: connection failed", domain.ErrUnavailable, domain.ErrNotSent)
-}
-
-// TestUncertainRefreshesAreBounded checks uncertain refreshes are bounded.
-func TestUncertainRefreshesAreBounded(t *testing.T) {
+// TestAnOutageKeepsTheCredentials checks that failed refreshes, however many,
+// never drop the pair: the token serves while it lasts, then each use reports the
+// outage, and the first refresh GitHub answers settles it.
+func TestAnOutageKeepsTheCredentials(t *testing.T) {
 	f := newFixture(t)
-	b := f.newBrowser()
-	f.authorize(b, expiring())
-	f.waitCall(githubauthtest.MethodUser)
+	b := f.authorized(expiring())
 	f.intoRefreshMargin()
-	// Two uncertain outcomes exceed the limit of one; the request never
-	// sent between them neither counts nor resets the count.
-	answers := []error{
-		fmt.Errorf("%w: request timed out", domain.ErrUnavailable),
-		notSent(),
-		fmt.Errorf("%w: server error", domain.ErrUnavailable),
-	}
 	f.provider.OnRefresh(func(context.Context, string) (domain.Token, error) {
-		err := answers[0]
-		answers = answers[1:]
-		return domain.Token{}, err
+		return domain.Token{}, fmt.Errorf("%w: server error", domain.ErrUnavailable)
 	})
-	for i := 0; i < 2; i++ {
-		if snap, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrProviderUnavailable) || snap.Status != githubauth.StatusAuthorized {
-			t.Fatalf("refresh %d within the limit = %+v, %v", i+1, snap, err)
+	for i := range 4 {
+		if _, err := f.use(f.ctx(), b); err != nil {
+			t.Fatalf("use %d with the token still good = %v", i+1, err)
 		}
 	}
-	snap, err := f.verify(f.ctx(), b)
-	if !errors.Is(err, githubauth.ErrReauthorizationRequired) || snap.Status != githubauth.StatusReauthorizationRequired {
-		t.Fatalf("beyond the limit = %+v, %v", snap, err)
-	}
-	if f.provider.Count(githubauthtest.MethodRefresh) != 3 {
-		t.Fatalf("%d refreshes, want the limit plus one uncertain, and the one never sent", f.provider.Count(githubauthtest.MethodRefresh))
-	}
-}
-
-// TestRefreshNeverSentSpendsNoRetry checks refresh never sent spends no retry.
-func TestRefreshNeverSentSpendsNoRetry(t *testing.T) {
-	f := newFixture(t)
-	b := f.newBrowser()
-	f.authorize(b, expiring())
-	f.waitCall(githubauthtest.MethodUser)
-	f.intoRefreshMargin()
-	f.provider.OnRefresh(func(context.Context, string) (domain.Token, error) { return domain.Token{}, notSent() })
-	for i := 0; i < 4; i++ {
-		if snap, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrProviderUnavailable) || snap.Status != githubauth.StatusAuthorized {
-			t.Fatalf("refresh %d never sent = %+v, %v", i+1, snap, err)
+	f.clock.Advance(5 * time.Minute)
+	for i := range 4 {
+		if snap, err := f.use(f.ctx(), b); !errors.Is(err, githubauth.ErrProviderUnavailable) || snap.Status != githubauth.StatusAuthorized {
+			t.Fatalf("use %d with the token expired = %+v, %v", i+1, snap, err)
 		}
-	}
-	if n := f.provider.Count(githubauthtest.MethodRefresh); n != 4 {
-		t.Fatalf("%d refreshes, want each try sent at once", n)
 	}
 	f.provider.OnRefresh(func(_ context.Context, rt string) (domain.Token, error) {
 		if rt != "ghr_old" {
@@ -248,13 +210,14 @@ func TestRefreshNeverSentSpendsNoRetry(t *testing.T) {
 		}
 		return token("ghu_new", "ghr_new"), nil
 	})
-	if _, err := f.verify(f.ctx(), b); err != nil {
-		t.Fatalf("the untouched pair no longer refreshes: %v", err)
+	if _, err := f.use(f.ctx(), b); err != nil {
+		t.Fatalf("use once GitHub is back = %v", err)
 	}
 }
 
-// TestRateLimitedRefreshDefersTheNextWithoutSpendingRetries checks rate limited refresh defers the next without spending retries.
-func TestRateLimitedRefreshDefersTheNextWithoutSpendingRetries(t *testing.T) {
+// TestARateLimitedRefreshDefersTheNext checks no refresh is sent before the wait
+// GitHub asked for, and what a use gets meanwhile.
+func TestARateLimitedRefreshDefersTheNext(t *testing.T) {
 	f := newFixture(t)
 	b := f.newBrowser()
 	f.authorize(b, expiring())
@@ -264,25 +227,25 @@ func TestRateLimitedRefreshDefersTheNextWithoutSpendingRetries(t *testing.T) {
 		return domain.Token{}, &domain.RateLimitError{RetryAfter: 10 * time.Minute}
 	})
 	var rl *githubauth.RateLimitedError
-	snap, err := f.verify(f.ctx(), b)
-	if !errors.As(err, &rl) || rl.RetryAfter != 10*time.Minute || snap.Status != githubauth.StatusAuthorized {
-		t.Fatalf("rate-limited refresh = %+v, %v", snap, err)
-	}
-	refreshes, users := f.provider.Count(githubauthtest.MethodRefresh), f.provider.Count(githubauthtest.MethodUser)
 	// While the wait lasts, the access token that has not expired is used
 	// as it is.
-	if _, err := f.verify(f.ctx(), b); err != nil {
-		t.Fatalf("verify with the unexpired token while deferred = %v", err)
+	for range 2 {
+		if _, err := f.use(f.ctx(), b); err != nil {
+			t.Fatalf("use of the unexpired token = %v", err)
+		}
+		if used := f.waitCall(githubauthtest.MethodUser); used != "ghu_old" {
+			t.Fatalf("used %q", used)
+		}
 	}
-	if used := f.waitCall(githubauthtest.MethodUser); used != "ghu_old" || f.provider.Count(githubauthtest.MethodRefresh) != refreshes {
-		t.Fatalf("verified with %q after %d refreshes, want the old token and no new refresh", used, f.provider.Count(githubauthtest.MethodRefresh))
+	refreshes, users := f.provider.Count(githubauthtest.MethodRefresh), f.provider.Count(githubauthtest.MethodUser)
+	if refreshes != 1 {
+		t.Fatalf("%d refreshes, want none during the wait", refreshes)
 	}
-	users++
 	// Once it expired, every call reports the remaining wait without a
 	// request -- and without nearing a new authorization.
 	f.clock.Advance(5 * time.Minute)
 	for i := 0; i < 3; i++ {
-		snap, err := f.verify(f.ctx(), b)
+		snap, err := f.use(f.ctx(), b)
 		if !errors.As(err, &rl) || rl.RetryAfter != 5*time.Minute || snap.Status != githubauth.StatusAuthorized {
 			t.Fatalf("click %d while deferred = %+v, %v", i+1, snap, err)
 		}
@@ -297,11 +260,11 @@ func TestRateLimitedRefreshDefersTheNextWithoutSpendingRetries(t *testing.T) {
 		return token("ghu_new", "ghr_new"), nil
 	})
 	f.clock.Advance(5*time.Minute - time.Second)
-	if _, err := f.verify(f.ctx(), b); !errors.As(err, &rl) || rl.RetryAfter != time.Second {
+	if _, err := f.use(f.ctx(), b); !errors.As(err, &rl) || rl.RetryAfter != time.Second {
 		t.Fatalf("a second before the wait ends = %v", err)
 	}
 	f.clock.Advance(time.Second)
-	if _, err := f.verify(f.ctx(), b); err != nil {
+	if _, err := f.use(f.ctx(), b); err != nil {
 		t.Fatalf("refresh once the wait ended = %v", err)
 	}
 	if used := f.waitCall(githubauthtest.MethodUser); used != "ghu_new" || f.provider.Count(githubauthtest.MethodRefresh) != refreshes+1 {
@@ -336,7 +299,7 @@ func TestUnauthorizedCallsWithTheSameCredentialsRefreshOnce(t *testing.T) {
 	errs := make(chan error, 2)
 	for i := 0; i < 2; i++ {
 		go func() {
-			_, err := f.verify(f.ctx(), b)
+			_, err := f.use(f.ctx(), b)
 			errs <- err
 		}()
 	}
@@ -359,83 +322,6 @@ func TestUnauthorizedCallsWithTheSameCredentialsRefreshOnce(t *testing.T) {
 	}
 }
 
-// TestVerificationOfAReplacedAuthorizationKeepsTheNewOne checks verification of a replaced authorization keeps the new one.
-func TestVerificationOfAReplacedAuthorizationKeepsTheNewOne(t *testing.T) {
-	f := newFixture(t)
-	b := f.newBrowser()
-	f.authorize(b, token("ghu_old", "ghr_old"))
-	f.waitCall(githubauthtest.MethodUser)
-	// The check with the old token answers, late, with another user.
-	release := make(chan struct{})
-	f.provider.OnUser(func(_ context.Context, at string) (domain.User, error) {
-		if at != "ghu_old" {
-			return githubauthtest.DefaultUser(), nil
-		}
-		<-release
-		u := githubauthtest.DefaultUser()
-		u.ID = 7
-		return u, nil
-	})
-	cookies, csrf := b.cookies(), b.csrf
-	stale := make(chan error, 1)
-	go func() {
-		_, err := f.svc.VerifyAccount(f.ctx(), cookies, csrf)
-		stale <- err
-	}()
-	f.waitCall(githubauthtest.MethodUser)
-	if _, err := f.svc.Logout(b.cookies(), b.csrf); err != nil {
-		t.Fatal(err)
-	}
-	f.authorize(b, token("ghu_new", "ghr_new"))
-	f.waitCall(githubauthtest.MethodUser)
-	close(release)
-	if err := <-stale; errors.Is(err, githubauth.ErrIdentityMismatch) || !errors.Is(err, githubauth.ErrReauthorizationRequired) {
-		t.Fatalf("verification of the replaced authorization = %v, want it discarded", err)
-	}
-	snap, _ := f.svc.Peek(b.cookie)
-	if snap.Status != githubauth.StatusAuthorized || snap.Account == nil || snap.Account.ID != githubauthtest.UserID {
-		t.Fatalf("the new authorization was dropped: %+v", snap)
-	}
-	if _, err := f.verify(f.ctx(), b); err != nil {
-		t.Fatalf("verify with the new authorization = %v", err)
-	}
-	if used := f.waitCall(githubauthtest.MethodUser); used != "ghu_new" {
-		t.Fatalf("verified with %q", used)
-	}
-}
-
-// TestShutdownEndsAVerificationInFlight checks shutdown ends a verification in flight.
-func TestShutdownEndsAVerificationInFlight(t *testing.T) {
-	f := newFixture(t)
-	b := f.newBrowser()
-	f.authorize(b, token("ghu_live", "ghr_live"))
-	f.waitCall(githubauthtest.MethodUser)
-	// GitHub never answers: only the end of the call's context releases it.
-	f.provider.OnUser(func(ctx context.Context, _ string) (domain.User, error) {
-		<-ctx.Done()
-		return domain.User{}, ctx.Err()
-	})
-	cookies, csrf := b.cookies(), b.csrf
-	verified := make(chan error, 1)
-	go func() {
-		// The caller never gives up: only the session's end can stop it.
-		_, err := f.svc.VerifyAccount(context.Background(), cookies, csrf)
-		verified <- err
-	}()
-	f.waitCall(githubauthtest.MethodUser)
-	if err := f.svc.Shutdown(f.ctx()); err != nil {
-		t.Fatalf("Shutdown: %v", err)
-	}
-	select {
-	case err := <-verified:
-		if !errors.Is(err, githubauth.ErrSessionRequired) {
-			t.Fatalf("verification after shutdown = %v, want the session ended", err)
-		}
-	case <-f.ctx().Done():
-		t.Fatal("the verification outlived the shutdown")
-	}
-}
-
 // TestRefreshRejectionOrMalformedAnswerRequiresReauthorization checks refresh rejection or malformed answer requires reauthorization.
 func TestRefreshRejectionOrMalformedAnswerRequiresReauthorization(t *testing.T) {
 	for name, refreshErr := range map[string]error{
@@ -450,7 +336,7 @@ func TestRefreshRejectionOrMalformedAnswerRequiresReauthorization(t *testing.T) 
 			f.waitCall(githubauthtest.MethodUser)
 			f.intoRefreshMargin()
 			f.provider.OnRefresh(func(context.Context, string) (domain.Token, error) { return domain.Token{}, refreshErr })
-			snap, err := f.verify(f.ctx(), b)
+			snap, err := f.use(f.ctx(), b)
 			if !errors.Is(err, githubauth.ErrReauthorizationRequired) || snap.Status != githubauth.StatusReauthorizationRequired {
 				t.Fatalf("refresh %s = %+v, %v", name, snap, err)
 			}
@@ -472,7 +358,7 @@ func TestLogoutDuringRefreshDiscardsTheNewCredentials(t *testing.T) {
 	})
 	waiter := make(chan error, 1)
 	go func() {
-		_, err := f.verify(f.ctx(), b)
+		_, err := f.use(f.ctx(), b)
 		waiter <- err
 	}()
 	f.waitCall(githubauthtest.MethodRefresh)
@@ -488,7 +374,7 @@ func TestLogoutDuringRefreshDiscardsTheNewCredentials(t *testing.T) {
 	if after, _ := f.svc.Peek(b.cookie); after.Status != githubauth.StatusUnauthenticated || after.Version != snap.Version {
 		t.Fatalf("a late refresh restored credentials: %+v", after)
 	}
-	if _, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrNotAuthorized) {
+	if _, err := f.use(f.ctx(), b); !errors.Is(err, githubauth.ErrNotAuthorized) {
 		t.Fatalf("verify after logout = %v", err)
 	}
 }
@@ -507,7 +393,7 @@ func TestUnauthorizedIsHandledOnceAndDeterministically(t *testing.T) {
 			}
 			return githubauthtest.DefaultUser(), nil
 		})
-		if _, err := f.verify(f.ctx(), b); err != nil {
+		if _, err := f.use(f.ctx(), b); err != nil {
 			t.Fatalf("verify after a 401 = %v", err)
 		}
 		if f.provider.Count(githubauthtest.MethodRefresh) != 1 || f.provider.Count(githubauthtest.MethodUser) != 3 {
@@ -521,7 +407,7 @@ func TestUnauthorizedIsHandledOnceAndDeterministically(t *testing.T) {
 		f.waitCall(githubauthtest.MethodUser)
 		f.provider.OnRefresh(func(context.Context, string) (domain.Token, error) { return token("ghu_new", "ghr_new"), nil })
 		f.provider.OnUser(func(context.Context, string) (domain.User, error) { return domain.User{}, domain.ErrUnauthorized })
-		snap, err := f.verify(f.ctx(), b)
+		snap, err := f.use(f.ctx(), b)
 		if !errors.Is(err, githubauth.ErrReauthorizationRequired) || snap.Status != githubauth.StatusReauthorizationRequired {
 			t.Fatalf("two 401s = %+v, %v", snap, err)
 		}
@@ -535,60 +421,10 @@ func TestUnauthorizedIsHandledOnceAndDeterministically(t *testing.T) {
 		f.authorize(b, domain.Token{AccessToken: "ghu_only"})
 		f.waitCall(githubauthtest.MethodUser)
 		f.provider.OnUser(func(context.Context, string) (domain.User, error) { return domain.User{}, domain.ErrUnauthorized })
-		if _, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
+		if _, err := f.use(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
 			t.Fatalf("401 without a refresh token = %v after %d refreshes", err, f.provider.Count(githubauthtest.MethodRefresh))
 		}
 	})
-}
-
-// TestForbiddenRateLimitsAndOutagesKeepTheSession checks forbidden rate limits and outages keep the session.
-func TestForbiddenRateLimitsAndOutagesKeepTheSession(t *testing.T) {
-	cases := map[string]struct {
-		err  error
-		want error
-	}{
-		"forbidden":    {domain.ErrForbidden, githubauth.ErrForbidden},
-		"rate limited": {&domain.RateLimitError{RetryAfter: 42 * time.Second}, githubauth.ErrRateLimited},
-		"unavailable":  {fmt.Errorf("%w: server error", domain.ErrUnavailable), githubauth.ErrProviderUnavailable},
-		"malformed":    {fmt.Errorf("%w: x", domain.ErrInvalidResponse), githubauth.ErrInvalidProviderResponse},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			b := f.newBrowser()
-			f.authorize(b, token("ghu_old", "ghr_old"))
-			f.waitCall(githubauthtest.MethodUser)
-			f.provider.OnUser(func(context.Context, string) (domain.User, error) { return domain.User{}, c.err })
-			snap, err := f.verify(f.ctx(), b)
-			if !errors.Is(err, c.want) || snap.Status != githubauth.StatusAuthorized {
-				t.Fatalf("verify = %+v, %v", snap, err)
-			}
-			var rl *githubauth.RateLimitedError
-			if errors.As(err, &rl) && rl.RetryAfter != 42*time.Second {
-				t.Fatalf("retry after = %s", rl.RetryAfter)
-			}
-			if f.provider.Count(githubauthtest.MethodRefresh) != 0 {
-				t.Fatal("a non-401 failure triggered a refresh")
-			}
-		})
-	}
-}
-
-// TestIdentityMismatchDropsTheCredentials checks identity mismatch drops the credentials.
-func TestIdentityMismatchDropsTheCredentials(t *testing.T) {
-	f := newFixture(t)
-	b := f.newBrowser()
-	f.authorize(b, token("ghu_old", "ghr_old"))
-	f.waitCall(githubauthtest.MethodUser)
-	f.provider.OnUser(func(context.Context, string) (domain.User, error) {
-		u := githubauthtest.DefaultUser()
-		u.ID = 7
-		return u, nil
-	})
-	snap, err := f.verify(f.ctx(), b)
-	if !errors.Is(err, githubauth.ErrIdentityMismatch) || snap.Status != githubauth.StatusReauthorizationRequired || !errors.Is(snap.ReauthReason, githubauth.ErrIdentityMismatch) {
-		t.Fatalf("mismatch = %+v, %v", snap, err)
-	}
 }
 
 // TestTokensWithoutOptionalFields checks tokens without optional fields.
@@ -601,7 +437,7 @@ func TestTokensWithoutOptionalFields(t *testing.T) {
 		f.authorize(b, domain.Token{AccessToken: "ghu_forever"})
 		f.waitCall(githubauthtest.MethodUser)
 		f.clock.Advance(30 * 24 * time.Hour)
-		if _, err := f.verify(f.ctx(), b); err != nil || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
+		if _, err := f.use(f.ctx(), b); err != nil || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
 			t.Fatalf("verify = %v after %d refreshes", err, f.provider.Count(githubauthtest.MethodRefresh))
 		}
 	})
@@ -611,12 +447,12 @@ func TestTokensWithoutOptionalFields(t *testing.T) {
 		f.authorize(b, domain.Token{AccessToken: "ghu_short", ExpiresIn: time.Hour})
 		f.waitCall(githubauthtest.MethodUser)
 		f.intoRefreshMargin()
-		if _, err := f.verify(f.ctx(), b); err != nil {
+		if _, err := f.use(f.ctx(), b); err != nil {
 			t.Fatalf("an expiring token that cannot be refreshed is still used: %v", err)
 		}
 		f.clock.Advance(5 * time.Minute)
 		users := f.provider.Count(githubauthtest.MethodUser)
-		snap, err := f.verify(f.ctx(), b)
+		snap, err := f.use(f.ctx(), b)
 		if !errors.Is(err, githubauth.ErrReauthorizationRequired) || snap.Status != githubauth.StatusReauthorizationRequired || f.provider.Count(githubauthtest.MethodUser) != users {
 			t.Fatalf("expired and not refreshable = %+v, %v", snap, err)
 		}
@@ -627,11 +463,11 @@ func TestTokensWithoutOptionalFields(t *testing.T) {
 		f.authorize(b, domain.Token{AccessToken: "ghu_a", RefreshToken: "ghr_a", ExpiresIn: time.Hour, RefreshTokenExpiresIn: 30 * time.Minute})
 		f.waitCall(githubauthtest.MethodUser)
 		f.intoRefreshMargin()
-		if _, err := f.verify(f.ctx(), b); err != nil || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
+		if _, err := f.use(f.ctx(), b); err != nil || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
 			t.Fatalf("an unexpired access token with an expired refresh token = %v (%d refreshes)", err, f.provider.Count(githubauthtest.MethodRefresh))
 		}
 		f.clock.Advance(5 * time.Minute)
-		if _, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
+		if _, err := f.use(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
 			t.Fatalf("expired pair = %v (%d refreshes)", err, f.provider.Count(githubauthtest.MethodRefresh))
 		}
 	})
@@ -643,22 +479,20 @@ func TestReauthorizationSurvivesAFailedAttemptAndAcceptsANewOne(t *testing.T) {
 	b := f.newBrowser()
 	f.authorize(b, token("ghu_old", "ghr_old"))
 	f.waitCall(githubauthtest.MethodUser)
-	f.provider.OnUser(func(context.Context, string) (domain.User, error) {
-		u := githubauthtest.DefaultUser()
-		u.ID = 7
-		return u, nil
-	})
-	if _, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrIdentityMismatch) {
+	f.provider.OnRefresh(func(context.Context, string) (domain.Token, error) { return domain.Token{}, domain.ErrBadRefreshToken })
+	if _, err := f.grant(b, true).Rejected(f.ctx()); !errors.Is(err, githubauth.ErrReauthorizationRequired) {
 		t.Fatal(err)
 	}
 	f.provider.OnPoll(func(context.Context, string) (domain.Token, error) { return domain.Token{}, domain.ErrAccessDenied })
-	f.start(b)
+	// The account being reconnected stays in sight during the attempt.
+	if s := f.start(b).Snapshot; s.Status != githubauth.StatusAuthorizing || s.Account == nil {
+		t.Fatalf("while reconnecting = %+v", s)
+	}
 	f.tick(5 * time.Second)
-	snap := f.waitFor(b, "denied", func(s githubauth.Snapshot) bool { return !s.Attempt.Status.Active() })
+	snap := f.waitFor(b, "denied", attemptEnded)
 	if snap.Status != githubauth.StatusReauthorizationRequired || snap.Account == nil || snap.Attempt.Status != githubauth.AttemptDenied {
 		t.Fatalf("a failed attempt must restore the reauthorization state: %+v", snap)
 	}
-	f.provider.OnUser(func(context.Context, string) (domain.User, error) { return githubauthtest.DefaultUser(), nil })
 	if snap := f.authorize(b, token("ghu_new", "ghr_new")); snap.Account.Login != githubauthtest.UserLogin {
 		t.Fatalf("reauthorized = %+v", snap)
 	}
@@ -672,7 +506,7 @@ func TestLogoutFromEveryState(t *testing.T) {
 	f.waitCall(githubauthtest.MethodUser)
 	f.provider.OnUser(func(context.Context, string) (domain.User, error) { return domain.User{}, domain.ErrUnauthorized })
 	f.provider.OnRefresh(func(context.Context, string) (domain.Token, error) { return domain.Token{}, domain.ErrBadRefreshToken })
-	if _, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) {
+	if _, err := f.use(f.ctx(), b); !errors.Is(err, githubauth.ErrReauthorizationRequired) {
 		t.Fatal(err)
 	}
 	snap, err := f.svc.Logout(b.cookies(), b.csrf)
@@ -685,12 +519,7 @@ func TestLogoutFromEveryState(t *testing.T) {
 	c := f.newBrowser()
 	f.authorize(c, token("ghu_c", "ghr_c"))
 	f.waitCall(githubauthtest.MethodUser)
-	f.provider.OnUser(func(context.Context, string) (domain.User, error) {
-		u := githubauthtest.DefaultUser()
-		u.ID = 9
-		return u, nil
-	})
-	if _, err := f.verify(f.ctx(), c); !errors.Is(err, githubauth.ErrIdentityMismatch) {
+	if _, err := f.grant(c, true).Rejected(f.ctx()); !errors.Is(err, githubauth.ErrReauthorizationRequired) {
 		t.Fatal(err)
 	}
 	f.provider.OnPoll(func(context.Context, string) (domain.Token, error) {
@@ -698,7 +527,7 @@ func TestLogoutFromEveryState(t *testing.T) {
 	})
 	f.start(c)
 	snap, err = f.svc.Logout(c.cookies(), c.csrf)
-	if err != nil || snap.Status != githubauth.StatusUnauthenticated || snap.Attempt.Status != githubauth.AttemptCancelled {
+	if err != nil || snap.Status != githubauth.StatusUnauthenticated || snap.Attempt != nil {
 		t.Fatalf("logout during a reauthorization attempt = %+v, %v", snap, err)
 	}
 }
@@ -713,7 +542,7 @@ func TestIdleSessionExpiryDropsCredentials(t *testing.T) {
 	if _, live := f.svc.Peek(b.cookie); live {
 		t.Fatal("an idle session outlived its timeout")
 	}
-	if _, err := f.verify(f.ctx(), b); !errors.Is(err, githubauth.ErrSessionRequired) {
+	if _, err := f.use(f.ctx(), b); !errors.Is(err, githubauth.ErrSessionRequired) {
 		t.Fatalf("verify on an expired session = %v", err)
 	}
 	o := f.open(b)
@@ -817,7 +646,7 @@ func TestShutdownStopsEveryWorker(t *testing.T) {
 	})
 	waiter := make(chan error, 1)
 	go func() {
-		_, err := f.verify(f.ctx(), refreshing)
+		_, err := f.use(f.ctx(), refreshing)
 		waiter <- err
 	}()
 	f.waitCall(githubauthtest.MethodRefresh)
@@ -835,7 +664,7 @@ func TestShutdownStopsEveryWorker(t *testing.T) {
 	if _, err := f.svc.OpenSession(nil); !errors.Is(err, githubauth.ErrProviderUnavailable) {
 		t.Fatalf("OpenSession after shutdown = %v", err)
 	}
-	if _, err := f.svc.StartAuthorization(ctx, polling.cookies(), polling.csrf); !errors.Is(err, githubauth.ErrProviderUnavailable) {
+	if _, err := f.svc.StartAuthorization(polling.cookies(), polling.csrf); !errors.Is(err, githubauth.ErrProviderUnavailable) {
 		t.Fatalf("Start after shutdown = %v", err)
 	}
 	if err := f.svc.Shutdown(ctx); err != nil {
@@ -849,7 +678,7 @@ func TestSettingsFrom(t *testing.T) {
 		API: config.API{Address: "127.0.0.1:8080", AllowedOrigins: []string{"http://127.0.0.1:8080"}},
 		GitHub: config.GitHub{
 			Enabled: true, ClientID: "Iv23liX", AppSlug: "heracles-example", RequestTimeout: 15 * time.Second, RetryLimit: 3, RetryBackoff: 2 * time.Second,
-			RefreshMargin: 5 * time.Minute, RefreshRetryLimit: 2, SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour,
+			RefreshMargin: 5 * time.Minute, SessionIdleTimeout: 2 * time.Hour, SessionMaxLifetime: 12 * time.Hour,
 			MaxSessions: 32, SessionPollInterval: 5 * time.Second, AttemptPollInterval: 2 * time.Second,
 		},
 	}
@@ -882,10 +711,5 @@ func TestSettingsFrom(t *testing.T) {
 func TestErrorsDescribeThemselves(t *testing.T) {
 	if (&githubauth.RateLimitedError{RetryAfter: time.Second}).Error() == "" {
 		t.Fatal("empty message")
-	}
-	for _, st := range []githubauth.AttemptStatus{githubauth.AttemptAuthorized, githubauth.AttemptDenied, githubauth.AttemptExpired, githubauth.AttemptCancelled, githubauth.AttemptFailed} {
-		if st.Active() {
-			t.Fatalf("outcome %d reported active", st)
-		}
 	}
 }

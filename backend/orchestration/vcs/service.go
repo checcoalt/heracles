@@ -48,14 +48,10 @@ type (
 	Ref = domainvcs.Ref
 	// SourceInfo is domainvcs.SourceInfo.
 	SourceInfo = domainvcs.SourceInfo
-	// Remote is storage.Remote.
-	Remote = storage.Remote
 	// RemoteRepository is storage.RemoteRepository.
 	RemoteRepository = storage.RemoteRepository
 	// Freshness is domainvcs.Freshness.
 	Freshness = domainvcs.Freshness
-	// RelationKind is domainvcs.RelationKind.
-	RelationKind = domainvcs.RelationKind
 )
 
 // Change kinds and modes, named through this package for the api layer.
@@ -72,11 +68,6 @@ const (
 	FreshnessCurrent      = domainvcs.FreshnessCurrent
 	FreshnessStale        = domainvcs.FreshnessStale
 	FreshnessUnverifiable = domainvcs.FreshnessUnverifiable
-
-	RelationSame     = domainvcs.RelationSame
-	RelationAhead    = domainvcs.RelationAhead
-	RelationBehind   = domainvcs.RelationBehind
-	RelationDiverged = domainvcs.RelationDiverged
 )
 
 // RepositoryInfo describes a local repository the user may import from, or
@@ -98,7 +89,7 @@ type ImportRequest struct {
 	Branch         string
 	ScenarioPath   string
 	ScenarioID     string
-	// Replacement confirms the existing local instance before overwriting it.
+	// Replacement confirms the existing local instance, which goes to the trash.
 	Replacement *ImportReplacement
 }
 
@@ -206,8 +197,8 @@ type Service struct {
 	caches       map[string]*storage.BlobCache
 	// histories caches the last history read.
 	histories map[string]cachedHistory
-	// relations caches the latest history comparison of each kind per
-	// scenario: a status read after every save must not walk the history.
+	// relations caches the latest comparison with each branch of GitHub: a
+	// status read after every save must not walk the history.
 	relations map[relationKey]cachedRelation
 	// publishing marks the scenarios with a push or a pull request creation
 	// in flight; the two exclude each other.

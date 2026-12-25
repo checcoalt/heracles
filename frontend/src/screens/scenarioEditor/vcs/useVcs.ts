@@ -72,7 +72,7 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
           await calls.fetch();
           return undefined;
         }),
-      onPull: () => write((v) => calls.pull(v)),
+      onUpdate: (source) => write((v) => calls.update(v, source)),
       onPush: () =>
         write(async (v) => {
           await calls.push(v);

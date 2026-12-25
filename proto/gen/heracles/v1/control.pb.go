@@ -2191,9 +2191,8 @@ type Summary struct {
 	// client passes to ManagementService.Delete or UpdateMetadata for it.
 	Revision string `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
 	// github_repository is the GitHub repository the scenario was imported from
-	// or linked to (its base repository); unset for a scenario with no GitHub
-	// remote, or whose binding cannot be read (its version-control status says
-	// why).
+	// or linked to; unset for a scenario with no GitHub remote, or whose binding
+	// cannot be read (its version-control status says why).
 	GithubRepository *RemoteRepository `protobuf:"bytes,7,opt,name=github_repository,json=githubRepository,proto3" json:"github_repository,omitempty"`
 	// node_types counts the scenario's nodes by the library node type each
 	// comes from, one entry per type present in the scenario, ordered

@@ -100,6 +100,23 @@ func TestGrantEndsWithItsAuthorization(t *testing.T) {
 			t.Fatalf("an old grant used a later authorization's token: %v", err)
 		}
 	})
+	t.Run("a late 401 after a new login", func(t *testing.T) {
+		f := newFixture(t)
+		b := f.authorized(token("ghu_one", "ghr_one"))
+		g := f.grant(b, true)
+		if _, err := f.svc.Logout(b.cookies(), b.csrf); err != nil {
+			t.Fatal(err)
+		}
+		f.authorize(b, token("ghu_two", ""))
+		for range 2 {
+			if _, err := g.Rejected(f.ctx()); !errors.Is(err, githubauth.ErrReauthorizationRequired) {
+				t.Fatalf("Rejected = %v", err)
+			}
+		}
+		if snap, _ := f.svc.Peek(b.cookie); snap.Status != githubauth.StatusAuthorized || f.provider.Count(githubauthtest.MethodRefresh) != 0 {
+			t.Fatalf("the old token's 401 fell on the new authorization: %+v", snap)
+		}
+	})
 	t.Run("shutdown", func(t *testing.T) {
 		f := newFixture(t)
 		b := f.authorized(token("ghu_one", "ghr_one"))
@@ -223,6 +240,31 @@ func TestLateRefreshAfterLogoutRestoresNothing(t *testing.T) {
 	}
 }
 
+// TestALateRefusedRefreshLeavesTheNextLogin checks GitHub refusing the refresh of
+// an authorization that ended does not end the one of a login made since.
+func TestALateRefusedRefreshLeavesTheNextLogin(t *testing.T) {
+	f := newFixture(t)
+	b := f.authorized(expiring())
+	f.intoRefreshMargin()
+	refuse := make(chan struct{})
+	f.provider.OnRefresh(func(context.Context, string) (domain.Token, error) {
+		<-refuse
+		return domain.Token{}, domain.ErrBadRefreshToken
+	})
+	g := f.grant(b, true)
+	go func() { _, _ = g.Token(context.Background()) }()
+	f.waitCall(githubauthtest.MethodRefresh)
+	if _, err := f.svc.Logout(b.cookies(), b.csrf); err != nil {
+		t.Fatal(err)
+	}
+	f.authorize(b, token("ghu_new", "ghr_new"))
+	close(refuse)
+	f.idle()
+	if tok, err := f.grant(b, true).Token(t.Context()); err != nil || tok != "ghu_new" {
+		t.Fatalf("Token of the new login = %q, %v", tok, err)
+	}
+}
+
 // TestPlantedSessionIsLostToThePlanterOnceJoined checks that whoever put
 // its own session, with an attempt in progress, into the user's browser
 // (cookies ignore ports) reaches nothing once the user joined the attempt:
@@ -247,10 +289,9 @@ func TestPlantedSessionIsLostToThePlanterOnceJoined(t *testing.T) {
 	refused := func(want error) {
 		t.Helper()
 		_, authorizeErr := f.svc.Authorize(planter.cookies(), planter.csrf, false)
-		_, startErr := f.svc.StartAuthorization(f.ctx(), planter.cookies(), planter.csrf)
+		_, startErr := f.svc.StartAuthorization(planter.cookies(), planter.csrf)
 		_, logoutErr := f.svc.Logout(planter.cookies(), planter.csrf)
-		_, verifyErr := f.svc.VerifyAccount(f.ctx(), planter.cookies(), planter.csrf)
-		for _, err := range []error{authorizeErr, startErr, logoutErr, verifyErr} {
+		for _, err := range []error{authorizeErr, startErr, logoutErr} {
 			if !errors.Is(err, want) {
 				t.Fatalf("the planter's cookie = %v, want %v", err, want)
 			}

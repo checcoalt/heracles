@@ -242,6 +242,7 @@ func TestAReviewLeavesOutOnlyThePatchesThatDoNotFit(t *testing.T) {
 	f := newFixture(t)
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
+	f.cfg.VCS.DiffTimeout = time.Minute
 	f.cfg.VCS.DiffMaxBytes = 400
 	f.cfg.VCS.DiffMaxFileBytes = 1000
 	writeFile(t, f.src("plant", "files/a-long.txt"), strings.Repeat("a line of text\n", 60))

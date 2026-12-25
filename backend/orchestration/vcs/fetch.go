@@ -2,8 +2,9 @@ package vcs
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"slices"
+	"io/fs"
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
@@ -28,212 +29,123 @@ func installFetched(store domainvcs.Store, pack string, report domainvcs.FetchRe
 	return nil
 }
 
-// fetchPlan is what one fetch asks of each repository, read under the lock.
-type fetchPlan struct {
-	binding Binding
-	haves   []string
-	// pulls are the downloads, one per repository however many branches,
-	// or names for one branch, it is asked for.
-	pulls []fetchPull
-}
-
-// fetchPull is one repository's part of a fetch: the branches downloaded
-// from it. Which remote-tracking references each updates is trackingRefs'.
-type fetchPull struct {
-	repo     RemoteRepository
-	branches []string
-}
-
-// trackingRefs names the remote-tracking references that record branch of
-// repo: base/<branch> for the base repository's base branch, and
-// publication/<branch> for the publication repository; both when the two
-// repositories are one.
-func trackingRefs(b Binding, repo RemoteRepository, branch string) []string {
-	var refs []string
-	if repo.ID == b.Remote.Base.ID && branch == b.BaseBranch {
-		refs = append(refs, domainvcs.RemoteRefName(domainvcs.BaseRemote, branch))
-	}
-	if b.Remote.HasPublication() && repo.ID == b.Remote.Publication.ID {
-		refs = append(refs, domainvcs.RemoteRefName(domainvcs.PublicationRemote, branch))
-	}
-	return refs
-}
-
-// addPull adds branch of repo to plan, grouped with the other branches
-// asked of the same repository, each branch once.
-func (p *fetchPlan) addPull(repo RemoteRepository, branch string) {
-	for i := range p.pulls {
-		if p.pulls[i].repo.ID != repo.ID {
-			continue
-		}
-		if !slices.Contains(p.pulls[i].branches, branch) {
-			p.pulls[i].branches = append(p.pulls[i].branches, branch)
-		}
-		return
-	}
-	p.pulls = append(p.pulls, fetchPull{repo: repo, branches: []string{branch}})
-}
-
-// FetchRemote downloads the base branch from the base repository and the
-// selected branch from the publication repository, then updates the
-// remote-tracking references, never the sources or a local branch. The
-// download runs outside the lock; a failure is recorded in the remote state.
-func (s *Service) FetchRemote(ctx context.Context, auth RemoteAuthorization, id string) (Status, error) {
-	if err := s.requireRemotes(); err != nil {
-		return Status{}, err
-	}
-	plan, err := s.planFetch(ctx, id)
-	if err != nil {
-		return Status{}, err
-	}
-	if err := s.runFetch(ctx, auth, id, plan); err != nil {
-		return Status{}, err
-	}
-	return s.Status(ctx, id)
-}
-
-// planFetch reads, under the lock, what a fetch of scenario id needs.
-func (s *Service) planFetch(ctx context.Context, id string) (fetchPlan, error) {
-	var plan fetchPlan
-	err := s.withStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
-		var err error
-		if !binding.Remote.IsSet() {
-			return fmt.Errorf("scenario %q: %w", id, ErrNotRemote)
-		}
-		if plan.haves, err = store.Tips(); err != nil {
-			return err
-		}
-		plan.binding = binding
-		r := binding.Remote
-		plan.addPull(r.Base, binding.BaseBranch)
-		if r.HasPublication() {
-			plan.addPull(r.Publication, binding.SelectedBranch())
-		}
-		return nil
-	})
-	return plan, err
-}
-
-// runFetch downloads what plan asks, outside the lock, then installs it
-// under the lock after re-checking the scenario's instance and remote, and
-// records the verification. Every failure is recorded as such.
-func (s *Service) runFetch(ctx context.Context, auth RemoteAuthorization, id string, plan fetchPlan) error {
-	logging.Trace(ctx, s.logger, "run fetch", "scenario_id", id, "pulls", len(plan.pulls))
-	rctx, cancel := s.remoteContext(ctx, auth)
-	defer cancel()
-	incoming, err := s.repo().NewIncoming(ctx, id)
-	if err != nil {
-		return err
-	}
-	defer incoming.Discard()
-	reports := make([]domainvcs.FetchReport, len(plan.pulls))
-	packs := make([]string, len(plan.pulls))
-	for i, pull := range plan.pulls {
-		packs[i] = fmt.Sprintf("%s.%d", incoming.PackPath(), i)
-		if reports[i], err = s.downloadPull(rctx, auth, plan, pull, packs[i]); err != nil {
-			return s.recordFetchFailure(ctx, id, plan.binding, err)
-		}
-	}
-	if err := rctx.Err(); err != nil {
-		return s.recordFetchFailure(ctx, id, plan.binding, remoteFailure(rctx, auth, err))
-	}
-	err = s.sources.Hold(ctx, id, func() error {
-		return s.installPulls(ctx, id, plan, packs, reports)
+// download fetches branches of repo into the packfile pack, but for the history
+// haves reach. The repository must have required (ErrBranchNotFound).
+func (s *Service) download(ctx context.Context, auth RemoteAuthorization, repo RemoteRepository, required string, branches, haves []string, pack string) (domainvcs.FetchReport, error) {
+	logging.Trace(ctx, s.logger, "download", "repository", repo.Owner+"/"+repo.Name, "branches", branches)
+	report, err := withGit(ctx, s, auth, repo, func(r domainvcs.Remote) (domainvcs.FetchReport, error) {
+		return r.Fetch(ctx, branches, haves, pack, s.transferLimits())
 	})
 	if err != nil {
-		// A pack that does not install or verify is a failed fetch too: the
-		// status must not keep calling the previous verification current.
-		return s.recordFetchFailure(ctx, id, plan.binding, err)
-	}
-	return nil
-}
-
-// downloadPull confirms pull's repository identity and downloads its
-// branches into the packfile pack. The base branch missing from the base
-// repository is ErrBranchNotFound.
-func (s *Service) downloadPull(ctx context.Context, auth RemoteAuthorization, plan fetchPlan, pull fetchPull, pack string) (domainvcs.FetchReport, error) {
-	if err := s.confirmIdentity(ctx, auth, pull.repo); err != nil {
 		return domainvcs.FetchReport{}, err
 	}
-	report, err := withToken(ctx, auth, func(token string) (domainvcs.FetchReport, error) {
-		r, err := s.remoteOf(pull.repo.Owner, pull.repo.Name, token)
-		if err != nil {
-			return domainvcs.FetchReport{}, err
-		}
-		return r.Fetch(ctx, pull.branches, plan.haves, pack, s.transferLimits())
-	})
-	if err != nil {
-		return domainvcs.FetchReport{}, remoteFailure(ctx, auth, err)
-	}
-	b := plan.binding
-	if pull.repo.ID == b.Remote.Base.ID && slices.Contains(pull.branches, b.BaseBranch) {
-		if _, ok := report.Heads[b.BaseBranch]; !ok {
-			return domainvcs.FetchReport{}, fmt.Errorf("the base branch %q is gone from the remote: %w", b.BaseBranch, ErrBranchNotFound)
-		}
+	if _, ok := report.Heads[required]; !ok {
+		return domainvcs.FetchReport{}, fmt.Errorf("branch %q of %s/%s: %w", required, repo.Owner, repo.Name, ErrBranchNotFound)
 	}
 	return report, nil
 }
 
-// installPulls installs every pull's packfile, then moves the
-// remote-tracking references to the reported heads and records the
-// verification. The caller holds the scenario lock.
-func (s *Service) installPulls(ctx context.Context, id string, plan fetchPlan, packs []string, reports []domainvcs.FetchReport) error {
-	binding, store, err := s.bound(ctx, id)
+// FetchRemote downloads what GitHub has of every local branch and records it in
+// the remote-tracking references, never in the sources or a local branch. The
+// download runs without the scenario lock.
+func (s *Service) FetchRemote(ctx context.Context, auth RemoteAuthorization, id string) error {
+	var binding Binding
+	var branches, haves []string
+	var before map[string]string
+	err := s.withRemote(ctx, id, func(b Binding, store domainvcs.Store) error {
+		refs, err := store.Branches()
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			branches = append(branches, ref.Name)
+		}
+		binding = b
+		if before, err = store.RemoteRefs(); err != nil {
+			return err
+		}
+		haves, err = store.Tips()
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	defer func() { _ = store.Close() }()
-	if !sameRemote(binding, plan.binding) {
-		return ErrBindingChanged
+	pack, remove, err := s.repo().NewFetchPack(ctx, id)
+	if err != nil {
+		return err
 	}
-	for i := range plan.pulls {
-		if err := installFetched(store, packs[i], reports[i], plan.haves); err != nil {
-			return err
+	defer remove()
+	var report domainvcs.FetchReport
+	err = s.onGitHub(ctx, auth, func(ctx context.Context) error {
+		err := s.confirmIdentity(ctx, auth, binding.Remote)
+		if err == nil {
+			report, err = s.download(ctx, auth, binding.Remote, binding.BaseBranch, branches, haves, pack)
 		}
-	}
-	// The references move only once every pull's objects are in place.
-	for i, pull := range plan.pulls {
-		for _, b := range pull.branches {
-			head, ok := reports[i].Heads[b]
-			for _, name := range trackingRefs(binding, pull.repo, b) {
-				if !ok {
-					if err := store.RemoveRemoteRefs(name); err != nil {
-						return err
-					}
-					continue
-				}
-				if err := store.SetRemoteRef(name, head); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	now := s.now()
-	return s.updateRemoteState(ctx, id, binding, func(st *storage.RemoteState) {
-		st.VerifiedAt, st.AttemptedAt, st.Failure = now, now, ""
+		return err
 	})
+	if err == nil {
+		err = s.installFetch(ctx, id, binding, branches, before, haves, pack, report)
+	}
+	if err != nil {
+		s.noteFailedFetch(ctx, auth, id, binding, err)
+	}
+	return err
 }
 
-// recordFetchFailure notes a failed fetch in the remote state -- when, and
-// why -- and returns err. The note is best effort: the scenario may be gone,
-// and a failure to note it must not hide err.
-func (s *Service) recordFetchFailure(ctx context.Context, id string, binding Binding, err error) error {
-	code := failureCode(err)
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.VCS.OperationTimeout)
-	defer cancel()
-	rerr := s.withStore(recordCtx, id, func(current Binding, _ domainvcs.Store) error {
+// installFetch installs the packfile of a fetch, then moves the remote-tracking
+// references of branches to the reported heads, those of the branches GitHub
+// lacks removed, and records the verification. One that is not as in before, the
+// references when the fetch began, stays: a push recorded it since. A scenario linked elsewhere since
+// binding was read is ErrBindingChanged.
+func (s *Service) installFetch(ctx context.Context, id string, binding Binding, branches []string, before map[string]string, haves []string, pack string, report domainvcs.FetchReport) error {
+	return s.withStore(ctx, id, func(current Binding, store domainvcs.Store) error {
 		if !sameRemote(current, binding) {
 			return ErrBindingChanged
 		}
-		now := s.now()
-		return s.updateRemoteState(recordCtx, id, current, func(st *storage.RemoteState) {
-			st.AttemptedAt, st.Failure = now, code
-		})
+		if err := installFetched(store, pack, report, haves); err != nil {
+			return err
+		}
+		refs, err := store.RemoteRefs()
+		if err != nil {
+			return err
+		}
+		for _, branch := range branches {
+			name := domainvcs.RemoteRefName(branch)
+			if refs[name] != before[name] {
+				continue
+			}
+			if head, ok := report.Heads[branch]; ok {
+				err = store.SetRemoteRef(name, head)
+			} else {
+				err = store.RemoveRemoteRef(name)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return s.repo().WriteRemoteState(ctx, id, storage.RemoteState{VerifiedAt: s.now()})
 	})
-	if rerr != nil {
-		logging.FromContext(ctx, s.logger).Warn("could not record a failed fetch", "scenario_id", id, "failure", code, "error", rerr)
-		return err
+}
+
+// noteFailedFetch records when a fetch failed with err, unless err says nothing
+// of GitHub: the caller left, the authorization ended, or this host failed.
+func (s *Service) noteFailedFetch(ctx context.Context, auth RemoteAuthorization, id string, binding Binding, err error) {
+	var local *fs.PathError
+	if ctx.Err() != nil || auth.Err() != nil || errors.Is(err, ErrBindingChanged) || errors.As(err, &local) {
+		return
 	}
-	logging.FromContext(ctx, s.logger).Debug("fetch failure recorded", "scenario_id", id, "failure", code)
-	return err
+	noteErr := s.withStore(ctx, id, func(current Binding, _ domainvcs.Store) error {
+		if !sameRemote(current, binding) {
+			return nil
+		}
+		state, err := s.repo().ReadRemoteState(ctx, id)
+		if err != nil {
+			return err
+		}
+		state.FailedAt = s.now()
+		return s.repo().WriteRemoteState(ctx, id, state)
+	})
+	if noteErr != nil {
+		logging.FromContext(ctx, s.logger).Warn("could not record a failed fetch", "scenario_id", id, "failure", err, "error", noteErr)
+	}
 }

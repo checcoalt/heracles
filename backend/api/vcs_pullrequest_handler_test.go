@@ -32,11 +32,11 @@ func newVCSClientWithSession(t *testing.T, svc vcs.VersionControl) heraclesv1con
 }
 
 func TestPullRequestCallsResolveTheSessionByEffect(t *testing.T) {
-	fake := &fakeVersionControl{prResult: vcs.PullRequestResult{Outcome: vcs.PullRequestCreated, PullRequest: &vcs.PullRequestInfo{Number: 4}}}
+	fake := &fakeVersionControl{prResult: vcs.PullRequestResult{PullRequest: vcs.PullRequest{Number: 4}}}
 	s := newAuthServerWith(t, githubauth.IntegrationReady, fake)
 	ctx := context.Background()
 	preview := &heraclesv1.PreviewGitHubPullRequestRequest{ScenarioId: "plant"}
-	create := &heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: "plant", ExpectedBinding: "tok", HeadSha: "abc", BaseSha: "def", Title: "T", Body: "B"}
+	create := &heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: "plant", ExpectedBinding: "tok", HeadSha: "abc", Title: "T", Body: "B"}
 
 	anonymous := s.browser(s.url)
 	if _, err := anonymous.vcs.PreviewGitHubPullRequest(ctx, connect.NewRequest(preview)); githubReasonOf(t, err) != heraclesv1.GitHubErrorReason_GIT_HUB_ERROR_REASON_SESSION_REQUIRED {
@@ -60,8 +60,8 @@ func TestPullRequestCallsResolveTheSessionByEffect(t *testing.T) {
 	}
 	res, err := b.vcs.CreateGitHubPullRequest(ctx, withCSRF(b, create))
 	if err != nil || fake.gotMethod != "CreatePullRequest" || fake.gotToken != wireAccessToken ||
-		fake.gotPullRequest != (vcs.PullRequestRequest{ExpectedBinding: "tok", HeadSHA: "abc", BaseSHA: "def", Title: "T", Body: "B"}) ||
-		res.Msg.GetOutcome() != heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED || res.Msg.GetPullRequest().GetNumber() != 4 {
+		fake.gotPullRequest != (vcs.PullRequestRequest{ExpectedBinding: "tok", HeadSHA: "abc", Title: "T", Body: "B"}) ||
+		res.Msg.GetReused() || res.Msg.GetPullRequest().GetNumber() != 4 {
 		t.Fatalf("creation = %+v, %v (got %+v)", res, err, fake.gotPullRequest)
 	}
 	// A blank scenario id is refused before the session is even read.
@@ -80,51 +80,37 @@ func TestPullRequestCallsResolveTheSessionByEffect(t *testing.T) {
 
 func TestPullRequestPreviewAndResultsOverTheWire(t *testing.T) {
 	ctx := context.Background()
-	repo := vcs.RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}
-	fork := vcs.RemoteRepository{ID: 200, Owner: "me", Name: "repo"}
-	open := &vcs.PullRequestInfo{Number: 3, Draft: true, Title: "Open", URL: "https://github.com/owner/repo/pull/3", Author: "me", HeadSHA: "h", BaseSHA: "b", CreatedAt: when}
-	fake := &fakeVersionControl{prPreview: vcs.PullRequestPreview{
-		Account: "me", BindingState: "tok",
-		Head:    vcs.PullRequestSide{Repository: fork, Branch: "work", SHA: "h"},
-		Base:    vcs.PullRequestSide{Repository: repo, Branch: "trunk", SHA: "b"},
-		Commits: 2, Files: 3,
-		Open:           open,
-		Blocked:        fmt.Errorf("%w: too many files", vcs.ErrPreviewIncomplete),
-		SuggestedTitle: "Title", SuggestedBody: "- m\n",
-	}}
+	b := binding
+	b.Remote = vcs.RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}
+	fake := &fakeVersionControl{prPreview: vcs.PullRequestPreview{Account: "me", Binding: b, HeadSHA: "h", Commits: 2, Files: 3, SuggestedTitle: "Title", SuggestedBody: "- m\n"}}
 	client := newVCSClientWithSession(t, fake)
-	got, err := client.PreviewGitHubPullRequest(ctx, connect.NewRequest(&heraclesv1.PreviewGitHubPullRequestRequest{ScenarioId: "plant"}))
-	if err != nil {
-		t.Fatal(err)
+	preview := func() *heraclesv1.GitHubPullRequestPreview {
+		t.Helper()
+		got, err := client.PreviewGitHubPullRequest(ctx, connect.NewRequest(&heraclesv1.PreviewGitHubPullRequestRequest{ScenarioId: "plant"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Msg
 	}
-	p := got.Msg
-	if p.GetAccount() != "me" || p.GetBindingState() != "tok" || p.GetHead().GetRepository().GetId() != 200 || p.GetHead().GetBranch() != "work" || p.GetHead().GetSha() != "h" ||
-		p.GetBase().GetRepository().GetOwner() != "owner" || p.GetBase().GetBranch() != "trunk" || p.GetCommits() != 2 || p.GetFiles() != 3 ||
-		p.GetSuggestedTitle() != "Title" || p.GetSuggestedBody() != "- m\n" {
+	p := preview()
+	if p.GetAccount() != "me" || p.GetBinding().GetState() != b.State || p.GetBinding().GetRemote().GetOwner() != "owner" || p.GetHeadSha() != "h" ||
+		p.GetCommits() != 2 || p.GetFiles() != 3 || p.GetSuggestedTitle() != "Title" || p.GetSuggestedBody() != "- m\n" || p.GetBlocked() != "" || p.GetOpen() != nil {
 		t.Fatalf("preview = %+v", p)
 	}
-	if o := p.GetOpen(); o.GetNumber() != 3 || o.GetState() != heraclesv1.GitHubPullRequestState_GIT_HUB_PULL_REQUEST_STATE_OPEN || !o.GetDraft() ||
-		o.GetUrl() != "https://github.com/owner/repo/pull/3" || o.GetAuthor() != "me" || o.GetHeadSha() != "h" || o.GetBaseSha() != "b" || !o.GetCreatedAt().AsTime().Equal(when) {
-		t.Fatalf("open = %+v", o)
+	fake.prPreview = vcs.PullRequestPreview{Blocked: vcs.ErrHeadNotPublished}
+	if p := preview(); p.GetBlocked() != vcs.ErrHeadNotPublished.Error() {
+		t.Fatalf("blocked preview = %+v", p)
 	}
-	if p.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE || !strings.Contains(p.GetBlockedMessage(), "too many files") {
-		t.Fatalf("blocked = %v %q", p.GetBlocked(), p.GetBlockedMessage())
+	open := vcs.PullRequest{Number: 3, Title: "Open", HTMLURL: "https://github.com/owner/repo/pull/3"}
+	fake.prPreview = vcs.PullRequestPreview{Open: &open}
+	fake.prResult = vcs.PullRequestResult{PullRequest: open, Reused: true}
+	res, err := client.CreateGitHubPullRequest(ctx, connect.NewRequest(&heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: "plant"}))
+	if err != nil || !res.Msg.GetReused() {
+		t.Fatalf("creation = %+v, %v", res, err)
 	}
-	// An unblocked preview without an open pull request.
-	fake.prPreview = vcs.PullRequestPreview{Head: vcs.PullRequestSide{Repository: repo}, Base: vcs.PullRequestSide{Repository: repo}}
-	if got, err := client.PreviewGitHubPullRequest(ctx, connect.NewRequest(&heraclesv1.PreviewGitHubPullRequestRequest{ScenarioId: "plant"})); err != nil ||
-		got.Msg.GetBlocked() != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_UNSPECIFIED || got.Msg.GetOpen() != nil {
-		t.Fatalf("plain preview = %+v, %v", got, err)
-	}
-	for outcome, want := range map[vcs.PullRequestOutcome]heraclesv1.GitHubPullRequestOutcome{
-		vcs.PullRequestCreated: heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_CREATED,
-		vcs.PullRequestReused:  heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_REUSED,
-		0:                      heraclesv1.GitHubPullRequestOutcome_GIT_HUB_PULL_REQUEST_OUTCOME_UNSPECIFIED,
-	} {
-		fake.prResult = vcs.PullRequestResult{Outcome: outcome, HeadMoved: outcome == vcs.PullRequestCreated}
-		res, err := client.CreateGitHubPullRequest(ctx, connect.NewRequest(&heraclesv1.CreateGitHubPullRequestRequest{ScenarioId: "plant"}))
-		if err != nil || res.Msg.GetOutcome() != want || res.Msg.GetHeadMoved() != (outcome == vcs.PullRequestCreated) || res.Msg.GetPullRequest() != nil {
-			t.Fatalf("outcome %v = %+v, %v", outcome, res, err)
+	for where, o := range map[string]*heraclesv1.GitHubPullRequest{"preview": preview().GetOpen(), "creation": res.Msg.GetPullRequest()} {
+		if o.GetNumber() != 3 || o.GetTitle() != "Open" || o.GetUrl() != open.HTMLURL {
+			t.Fatalf("pull request of the %s = %+v", where, o)
 		}
 	}
 }
@@ -138,10 +124,7 @@ func TestPullRequestRefusalsCarryReasons(t *testing.T) {
 		code   connect.Code
 		reason heraclesv1.VersionControlReason
 	}{
-		{vcs.ErrHeadNotPublished, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HEAD_NOT_PUBLISHED},
 		{vcs.ErrPreviewStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_STALE},
-		{vcs.ErrNothingToPropose, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOTHING_TO_PROPOSE},
-		{vcs.ErrPreviewIncomplete, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_INCOMPLETE},
 		{vcs.ErrPullRequestUncertain, connect.CodeUnavailable, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN},
 		{vcs.ErrPullRequestRejected, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED},
 		{vcs.ErrPullRequestInvalid, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID},

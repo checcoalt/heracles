@@ -83,7 +83,6 @@ func TestNextPollInterval(t *testing.T) {
 		{"slow_down without an interval adds the increment", 5 * time.Second, &SlowDownError{}, 10 * time.Second},
 		{"a longer named interval wins", 5 * time.Second, &SlowDownError{Interval: 30 * time.Second}, 30 * time.Second},
 		{"a shorter named interval is ignored", 20 * time.Second, &SlowDownError{Interval: 10 * time.Second}, 25 * time.Second},
-		{"nil slow_down adds the increment", 5 * time.Second, nil, 10 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := NextPollInterval(tc.current, tc.slowDown); got != tc.want {
@@ -93,34 +92,30 @@ func TestNextPollInterval(t *testing.T) {
 	}
 }
 
-// TestTransientAndNotProcessed classifies failures as transient and as certainly unprocessed.
-func TestTransientAndNotProcessed(t *testing.T) {
+// TestTransient tells temporary failures from definitive ones.
+func TestTransient(t *testing.T) {
 	limited := &RateLimitError{RetryAfter: 40 * time.Second}
 	for _, tc := range []struct {
-		name                    string
-		err                     error
-		transient, notProcessed bool
+		name      string
+		err       error
+		transient bool
 	}{
-		{"unavailable", ErrUnavailable, true, false},
-		{"wrapped unavailable", fmt.Errorf("x: %w", ErrUnavailable), true, false},
-		{"timed out", fmt.Errorf("%w: request timed out", ErrUnavailable), true, false},
-		{"rate limited", limited, true, true},
-		{"wrapped rate limit", fmt.Errorf("x: %w", limited), true, true},
-		{"never sent", fmt.Errorf("%w: %w: connection failed", ErrUnavailable, ErrNotSent), true, true},
-		{"unauthorized", ErrUnauthorized, false, false},
-		{"forbidden", ErrForbidden, false, false},
-		{"bad refresh token", ErrBadRefreshToken, false, false},
-		{"invalid response", ErrInvalidResponse, false, false},
-		{"access denied", ErrAccessDenied, false, false},
-		{"an unrelated error", errors.New("other"), false, false},
-		{"nil", nil, false, false},
+		{"unavailable", ErrUnavailable, true},
+		{"wrapped unavailable", fmt.Errorf("x: %w", ErrUnavailable), true},
+		{"timed out", fmt.Errorf("%w: request timed out", ErrUnavailable), true},
+		{"rate limited", limited, true},
+		{"wrapped rate limit", fmt.Errorf("x: %w", limited), true},
+		{"unauthorized", ErrUnauthorized, false},
+		{"forbidden", ErrForbidden, false},
+		{"bad refresh token", ErrBadRefreshToken, false},
+		{"invalid response", ErrInvalidResponse, false},
+		{"access denied", ErrAccessDenied, false},
+		{"an unrelated error", errors.New("other"), false},
+		{"nil", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := Transient(tc.err); got != tc.transient {
 				t.Errorf("Transient = %v, want %v", got, tc.transient)
-			}
-			if got := NotProcessed(tc.err); got != tc.notProcessed {
-				t.Errorf("NotProcessed = %v, want %v", got, tc.notProcessed)
 			}
 		})
 	}
@@ -149,45 +144,8 @@ func TestRetryWait(t *testing.T) {
 	}
 }
 
-// TestCanPublishFor accepts base and the forks of its network only.
-func TestCanPublishFor(t *testing.T) {
-	base := Repository{RepositoryRef: RepositoryRef{ID: 5, Owner: "org", Name: "s"}}
-	fork := Repository{RepositoryRef: RepositoryRef{ID: 9, Owner: "me", Name: "s"}, Fork: true,
-		Parent: &RepositoryRef{ID: 5}, Source: &RepositoryRef{ID: 5}}
-	forkOfFork := Repository{RepositoryRef: RepositoryRef{ID: 10}, Fork: true, Parent: &RepositoryRef{ID: 9}, Source: &RepositoryRef{ID: 5}}
-	other := Repository{RepositoryRef: RepositoryRef{ID: 11}}
-	otherFork := Repository{RepositoryRef: RepositoryRef{ID: 12}, Fork: true, Parent: &RepositoryRef{ID: 11}, Source: &RepositoryRef{ID: 11}}
-	sourceless := Repository{RepositoryRef: RepositoryRef{ID: 13}, Fork: true}
-	for _, tc := range []struct {
-		name      string
-		base, pub Repository
-		want      bool
-	}{
-		{"base itself", base, base, true},
-		{"a fork of base", base, fork, true},
-		{"a fork of a fork of base", base, forkOfFork, true},
-		{"another fork of the network when base is a fork", fork, forkOfFork, true},
-		{"the network root when base is a fork", fork, base, false},
-		{"an unrelated repository", base, other, false},
-		{"a fork of another network", base, otherFork, false},
-		{"a fork with no known source", base, sourceless, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := CanPublishFor(tc.base, tc.pub); got != tc.want {
-				t.Fatalf("CanPublishFor = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestRepositoryNameAndURLs checks the re-exported name rule and the URLs built on it.
-func TestRepositoryNameAndURLs(t *testing.T) {
-	if err := ValidateRepositoryName("lab", "plant"); err != nil {
-		t.Fatalf("a valid name refused: %v", err)
-	}
-	if err := ValidateRepositoryName("lab", ".."); !errors.Is(err, ErrInvalidRepositoryName) {
-		t.Fatalf("ValidateRepositoryName(..) = %v, want ErrInvalidRepositoryName", err)
-	}
+// TestURLs checks the URLs of a repository and of an App's installation.
+func TestURLs(t *testing.T) {
 	if u, err := GitURL("lab", "plant"); err != nil || u != "https://github.com/lab/plant.git" {
 		t.Fatalf("GitURL = %q, %v", u, err)
 	}
@@ -202,54 +160,7 @@ func TestRepositoryNameAndURLs(t *testing.T) {
 	}
 }
 
-// TestPullRequestHead names the head as GitHub requires for each repository relation.
-func TestPullRequestHead(t *testing.T) {
-	base := RepositoryRef{ID: 7, Owner: "lab", Name: "plant"}
-	for _, tc := range []struct {
-		name           string
-		head           RepositoryRef
-		spec, headRepo string
-	}{
-		{"the same repository gives the bare branch", base, "work", ""},
-		{"a fork of another owner gives owner:branch", RepositoryRef{ID: 9, Owner: "me", Name: "plant"}, "me:work", ""},
-		{"a fork of the same owner adds the head repository", RepositoryRef{ID: 11, Owner: "lab", Name: "plant-fork"}, "lab:work", "plant-fork"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if spec, repo := PullRequestHead(base, tc.head, "work"); spec != tc.spec || repo != tc.headRepo {
-				t.Fatalf("PullRequestHead = %q, %q; want %q, %q", spec, repo, tc.spec, tc.headRepo)
-			}
-		})
-	}
-}
-
-// TestMatchesPullRequestPair matches a pull request only on its exact repository ids and branches.
-func TestMatchesPullRequestPair(t *testing.T) {
-	base := RepositoryRef{ID: 7, Owner: "lab", Name: "plant"}
-	fork := RepositoryRef{ID: 9, Owner: "me", Name: "plant"}
-	impostor := RepositoryRef{ID: 99, Owner: "me", Name: "plant"}
-	pr := PullRequest{Base: PullRequestRef{Repository: &base, Branch: "trunk"}, Head: PullRequestRef{Repository: &fork, Branch: "work"}}
-	for _, tc := range []struct {
-		name string
-		pr   PullRequest
-		want bool
-	}{
-		{"the exact pair", pr, true},
-		{"another head repository with the same name", PullRequest{Base: pr.Base, Head: PullRequestRef{Repository: &impostor, Branch: "work"}}, false},
-		{"another base repository", PullRequest{Base: PullRequestRef{Repository: &impostor, Branch: "trunk"}, Head: pr.Head}, false},
-		{"another head branch", PullRequest{Base: pr.Base, Head: PullRequestRef{Repository: &fork, Branch: "work-2"}}, false},
-		{"another base branch", PullRequest{Base: PullRequestRef{Repository: &base, Branch: "main"}, Head: pr.Head}, false},
-		{"a deleted fork", PullRequest{Base: pr.Base, Head: PullRequestRef{Branch: "work"}}, false},
-		{"a missing base repository", PullRequest{Base: PullRequestRef{Branch: "trunk"}, Head: pr.Head}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := MatchesPullRequestPair(tc.pr, base, fork, "work", "trunk"); got != tc.want {
-				t.Fatalf("MatchesPullRequestPair = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestProtectedBranchRefusal recognises only GitHub's protected-branch refusal, in any letter case.
+// TestProtectedBranchRefusal recognises only the refusals of GitHub's branch protection and rulesets, in any letter case.
 func TestProtectedBranchRefusal(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string
@@ -257,6 +168,7 @@ func TestProtectedBranchRefusal(t *testing.T) {
 	}{
 		{"the hook's lower-case refusal", "protected branch hook declined", true},
 		{"the GH006 refusal", "GH006: Protected branch update failed for refs/heads/main.", true},
+		{"a ruleset", "push declined due to repository rule violations", true},
 		{"an empty reason", "", false},
 		{"another hook's refusal", "pre-receive hook declined", false},
 		{"a non-fast-forward", "non-fast-forward", false},

@@ -114,6 +114,7 @@ export const AHEAD_WITH_CHANGES: VcsStatus = {
   changes: SAMPLE_CHANGES,
   history: SAMPLE_HISTORY,
   aheadOfBase: 2,
+  behindBase: 0,
   remote: {
     repository: 'octo-lab/swat-s1',
     freshness: 'current',
@@ -124,10 +125,9 @@ export const AHEAD_WITH_CHANGES: VcsStatus = {
   },
 };
 
-/** On main, two commits behind GitHub, nothing to commit. */
+/** On a work branch, two commits behind GitHub, nothing to commit. */
 export const BEHIND: VcsStatus = {
   ...AHEAD_WITH_CHANGES,
-  branch: 'main',
   branches: [
     { name: 'main', role: 'base', onGitHub: true, localOnly: 0 },
     { name: 'tune-valve', role: 'work', onGitHub: true, localOnly: 0 },
@@ -145,8 +145,8 @@ export const BEHIND: VcsStatus = {
   },
 };
 
-/** Both sides have new commits, and GitHub did not answer the last fetch. */
-export const DIVERGED_UNREACHABLE: VcsStatus = {
+/** Both sides have new commits, and the last check of GitHub failed. */
+export const DIVERGED_CHECK_FAILED: VcsStatus = {
   ...AHEAD_WITH_CHANGES,
   changes: SAMPLE_CHANGES.slice(0, 1),
   history: [
@@ -161,7 +161,7 @@ export const DIVERGED_UNREACHABLE: VcsStatus = {
   ],
   remote: {
     repository: 'octo-lab/swat-s1',
-    freshness: 'unreachable',
+    freshness: 'failed',
     checkedAt: new Date(new Date().setHours(14, 2, 0, 0)),
     relation: 'diverged',
     ahead: 2,
@@ -198,6 +198,7 @@ export const NOT_LINKED: VcsStatus = {
   changes: [],
   history: [],
   aheadOfBase: 0,
+  behindBase: 0,
 };
 
 /** Linked, but its Git storage on this machine cannot be read. */
@@ -217,6 +218,9 @@ export const ON_BASE: VcsStatus = {
   history: SAMPLE_HISTORY.slice(1).map((c) => ({ ...c, onGitHub: true })),
 };
 
+/** A work branch with nothing of its own yet, while main moved on GitHub. */
+export const BASE_MOVED: VcsStatus = { ...UP_TO_DATE, aheadOfBase: 0, behindBase: 2 };
+
 /** A repository on this machine only, with no GitHub link: nothing to publish or propose. */
 export const LOCAL_ONLY: VcsStatus = {
   linked: true,
@@ -227,6 +231,7 @@ export const LOCAL_ONLY: VcsStatus = {
   changes: AHEAD_WITH_CHANGES.changes,
   history: AHEAD_WITH_CHANGES.history,
   aheadOfBase: AHEAD_WITH_CHANGES.aheadOfBase,
+  behindBase: 0,
 };
 
 /** A pull request preview and creation that succeed, for stories and tests. */
@@ -241,7 +246,7 @@ export const SAMPLE_PULL_REQUESTS: PullRequestCalls = {
       files: 3,
       title: 'Tune the inlet valve model',
       body: 'Two commits from Heracles.',
-      confirm: { binding: 'b1', headSha: 'aaaa', baseSha: 'bbbb' },
+      confirm: { binding: 'b1', headSha: 'aaaa' },
     };
   },
   create: async () => {

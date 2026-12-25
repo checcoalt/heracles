@@ -233,7 +233,7 @@ export function sampleRepositoryBrowse(): RepositoryBrowse {
     inspectGitHub: async (owner, name) => {
       await pretend(400);
       missing(name);
-      return { owner, name, defaultBranch: 'main', branches: ['main', 'experiment-2'], canPush: true };
+      return { owner, name, defaultBranch: 'main', branches: ['main', 'experiment-2'] };
     },
     gitHubScenarios: async (_owner, name) => {
       await pretend(200);

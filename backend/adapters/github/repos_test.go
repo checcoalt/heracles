@@ -11,24 +11,18 @@ import (
 )
 
 const repoJSONBody = `{"id": 11, "name": "scenarios", "owner": {"login": "alice"}, "private": true,
- "archived": false, "disabled": false, "default_branch": "trunk", "fork": true,
- "html_url": "https://github.com/alice/scenarios",
- "permissions": {"admin": false, "push": true, "pull": true},
- "parent": {"id": 7, "name": "scenarios", "owner": {"login": "lab"}},
- "source": {"id": 5, "name": "scenarios-root", "owner": {"login": "org"}}}`
+ "default_branch": "trunk"}`
 
-// TestGetRepositoryReadsIdentityNetworkAndPermissions covers: get repository reads identity network and permissions.
-func TestGetRepositoryReadsIdentityNetworkAndPermissions(t *testing.T) {
+// TestGetRepositoryReadsIdentityAndDefaultBranch checks the one request sent and
+// what is read of its answer.
+func TestGetRepositoryReadsIdentityAndDefaultBranch(t *testing.T) {
 	cl, ft := newTestClient(t, http.StatusOK, repoJSONBody)
 	repo, err := cl.GetRepository(context.Background(), testAccessToken, "alice", "scenarios")
 	if err != nil {
 		t.Fatalf("GetRepository: %v", err)
 	}
-	if repo.ID != 11 || repo.Owner != "alice" || repo.DefaultBranch != "trunk" || !repo.Fork || !repo.Private || !repo.CanPush || !repo.CanPull {
+	if repo != (Repository{RepositoryRef: RepositoryRef{ID: 11, Owner: "alice", Name: "scenarios"}, DefaultBranch: "trunk"}) {
 		t.Fatalf("repository = %+v", repo)
-	}
-	if repo.Parent == nil || repo.Parent.ID != 7 || repo.Source == nil || repo.Source.Owner != "org" {
-		t.Fatalf("network = %+v / %+v", repo.Parent, repo.Source)
 	}
 	reqs := ft.seen()
 	if len(reqs) != 1 || reqs[0].url != "https://api.github.com/repos/alice/scenarios" {
@@ -60,12 +54,7 @@ func TestGetRepositoryRefusals(t *testing.T) {
 		{"moved", http.StatusMovedPermanently, ``, []string{"Location", "https://api.github.com/repositories/11"}, ErrMoved},
 		{"not json", http.StatusOK, `<html>`, nil, ErrInvalidResponse},
 		{"missing identity", http.StatusOK, `{"name": "x"}`, nil, ErrInvalidResponse},
-		{"missing branch", http.StatusOK, `{"id": 1, "name": "x", "owner": {"login": "a"}, "fork": false, "private": false}`, nil, ErrInvalidResponse},
-		{"fork without parent", http.StatusOK, `{"id": 1, "name": "x", "owner": {"login": "a"}, "fork": true, "private": false, "default_branch": "main"}`, nil, ErrInvalidResponse},
-		{"control in branch", http.StatusOK, `{"id": 1, "name": "x", "owner": {"login": "a"}, "fork": false, "private": false, "default_branch": "a\u0007"}`, nil, ErrInvalidResponse},
-		{"malformed identity", http.StatusOK, `{"id": 1, "name": "x", "owner": {"login": "a b"}, "fork": false, "private": false, "default_branch": "main"}`, nil, ErrInvalidResponse},
-		{"bad parent", http.StatusOK, `{"id": 1, "name": "x", "owner": {"login": "a"}, "fork": true, "private": false, "default_branch": "main", "parent": {"id": 0}}`, nil, ErrInvalidResponse},
-		{"bad source", http.StatusOK, `{"id": 1, "name": "x", "owner": {"login": "a"}, "fork": true, "private": false, "default_branch": "main", "parent": {"id": 2, "name": "x", "owner": {"login": "b"}}, "source": {"id": 0}}`, nil, ErrInvalidResponse},
+		{"malformed identity", http.StatusOK, `{"id": 1, "name": "x", "owner": {"login": "a b"}}`, nil, ErrInvalidResponse},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -94,39 +83,32 @@ func TestGetTreeListsRecursivelyWithinItsOwnLimit(t *testing.T) {
 	 {"path": "scenarios/a/src/scenario.yaml", "type": "blob"},
 	 {"path": "scenarios/a/src", "type": "tree"}]}`
 	cl, ft := newTestClient(t, http.StatusOK, body)
-	tree, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "feature/x", 1<<20)
-	if err != nil || len(tree.Entries) != 2 || tree.Entries[0].Type != "blob" || tree.Truncated {
+	tree, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "feature/x")
+	if err != nil || len(tree.Files) != 1 || tree.Files[0] != "scenarios/a/src/scenario.yaml" || tree.Truncated {
 		t.Fatalf("GetTree = %+v, %v", tree, err)
 	}
 	if got := ft.seen()[0].url; got != "https://api.github.com/repos/alice/scenarios/git/trees/feature%2Fx?recursive=1" {
 		t.Fatalf("tree URL = %q", got)
 	}
 	// The listing has its own byte limit, separate from the client's.
-	if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "main", 16); !errors.Is(err, ErrInvalidResponse) {
+	cl.listingMaxBytes = 16
+	if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "main"); !errors.Is(err, ErrInvalidResponse) {
 		t.Fatalf("GetTree over its limit = %v", err)
-	}
-	for _, bad := range []string{"", "a..b", "a\x00b", "a\x7fb", "\xff", strings.Repeat("b", 256)} {
-		if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", bad, 1<<20); !errors.Is(err, ErrInvalidBranchName) {
-			t.Fatalf("GetTree(%q) = %v", bad, err)
-		}
 	}
 	// Any branch Git accepts reaches GitHub, escaped as one path segment
 	cl, ft = newTestClient(t, http.StatusOK, body)
-	if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "fix+v2@é", 1<<20); err != nil {
-		t.Fatalf("GetTree(fix+v2@é) = %v", err)
+	if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "fix+v2@\u00e9"); err != nil {
+		t.Fatalf("GetTree(fix+v2@\u00e9) = %v", err)
 	}
 	if got := ft.seen()[0].url; got != "https://api.github.com/repos/alice/scenarios/git/trees/fix+v2@%C3%A9?recursive=1" {
 		t.Fatalf("tree URL = %q", got)
 	}
-	if _, err := cl.GetTree(context.Background(), testAccessToken, "x/y", "scenarios", "main", 1<<20); !errors.Is(err, ErrInvalidRepositoryName) {
+	if _, err := cl.GetTree(context.Background(), testAccessToken, "x/y", "scenarios", "main"); !errors.Is(err, ErrInvalidRepositoryName) {
 		t.Fatalf("GetTree with an invalid owner = %v", err)
-	}
-	if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "main", 0); err == nil {
-		t.Fatal("GetTree with a zero limit accepted")
 	}
 	for _, malformed := range []string{`{"tree": [{"path": "x"}]}`, `{"tree": [{"type": "blob"}]}`, `nope`} {
 		cl, _ := newTestClient(t, http.StatusOK, malformed)
-		if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "main", 1<<20); !errors.Is(err, ErrInvalidResponse) {
+		if _, err := cl.GetTree(context.Background(), testAccessToken, "alice", "scenarios", "main"); !errors.Is(err, ErrInvalidResponse) {
 			t.Fatalf("GetTree(%q) = %v", malformed, err)
 		}
 	}
@@ -215,21 +197,11 @@ type roundTrip func(*http.Request) (*http.Response, error)
 // RoundTrip records or answers req as the test configured.
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// TestGetRepositoryAcceptsAnyGitBranch keeps a default branch Git accepts
-// beyond plain ASCII.
-func TestGetRepositoryAcceptsAnyGitBranch(t *testing.T) {
-	body := strings.Replace(repoJSONBody, `"default_branch": "trunk"`, `"default_branch": "release+v2@é"`, 1)
-	cl, _ := newTestClient(t, http.StatusOK, body)
-	if repo, err := cl.GetRepository(context.Background(), testAccessToken, "alice", "scenarios"); err != nil || repo.DefaultBranch != "release+v2@é" {
-		t.Fatalf("repository = %+v, %v", repo, err)
-	}
-}
-
 // TestValidateRepositoryNameBoundaries pins the owner and name length and
 // suffix rules.
 func TestValidateRepositoryNameBoundaries(t *testing.T) {
-	ok := [][2]string{{strings.Repeat("a", 39), "x"}, {"a", strings.Repeat("n", 100)}, {"a", ".x"}, {"a-b", "x_y.z"}}
-	bad := [][2]string{{strings.Repeat("a", 40), "x"}, {"a", strings.Repeat("n", 101)}, {"a", "."}, {"a", "x.GIT"}, {"a--b", "x"}, {"a-", "x"}}
+	ok := [][2]string{{strings.Repeat("a", 39), "x"}, {"a", strings.Repeat("n", 100)}, {"a", ".x"}, {"a-b", "x_y.z"}, {"old-account-", "x"}}
+	bad := [][2]string{{strings.Repeat("a", 40), "x"}, {strings.Repeat("a-", 20), "x"}, {"a", strings.Repeat("n", 101)}, {"a", "."}, {"a", "x.GIT"}}
 	for _, c := range ok {
 		if err := ValidateRepositoryName(c[0], c[1]); err != nil {
 			t.Fatalf("ValidateRepositoryName(%q) = %v", c, err)

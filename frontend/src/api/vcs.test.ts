@@ -10,11 +10,12 @@ import {
   CommitSchema,
   GitHubPullRequestPreviewSchema,
   PreparationSchema,
-  RelationKind,
   RemoteFreshness,
   RemovalReportSchema,
+  PushResponseSchema,
   SwitchBranchResponseSchema,
   UnlinkScenarioResponseSchema,
+  UpdateBranchResponseSchema,
   VersionControlErrorSchema,
   VersionControlReason,
   VersionControlStatusSchema,
@@ -90,16 +91,15 @@ describe('vcsFromWire', () => {
         baseBranch: 'main',
         workBranch: 'tune',
         state: 'b3',
-        remote: { base: { owner: 'octo', name: 'labs' }, publication: { owner: 'me', name: 'labs' } },
+        remote: { owner: 'octo', name: 'labs' },
       },
       current: { hash: 'h2' },
       changes: [{ path: 'scenario.yaml', kind: ChangeKind.MODIFIED, fromSize: 5n, toSize: 5n }],
       remote: {
-        publicationHead: 'h1',
         freshness: RemoteFreshness.CURRENT,
         verifiedAt: timestampFromDate(AT),
-        publication: { known: true, kind: RelationKind.AHEAD, localOnly: 1 },
-        base: { known: true, kind: RelationKind.AHEAD, localOnly: 2 },
+        branch: { localOnly: 1 },
+        base: { localOnly: 2, remoteOnly: 3 },
       },
       branches: [{ name: 'main', onGithub: true }, { name: 'other', onGithub: true }, { name: 'tune' }],
       // A merge lists a published commit between two that are not.
@@ -111,14 +111,15 @@ describe('vcsFromWire', () => {
       historyMore: true,
     });
     const v = vcsFromWire('lab', status);
-    expect(v).toMatchObject({ revision: 'r7', binding: 'b3', head: 'h2', publicationHead: 'h1' });
+    expect(v).toMatchObject({ revision: 'r7', binding: 'b3', head: 'h2' });
     expect(v.status).toMatchObject({
       linked: true,
       branch: 'tune',
       base: 'main',
       aheadOfBase: 2,
+      behindBase: 3,
       remote: {
-        repository: 'me/labs',
+        repository: 'octo/labs',
         freshness: 'current',
         checkedAt: AT,
         relation: 'ahead',
@@ -143,9 +144,25 @@ describe('vcsFromWire', () => {
     expect(v.status.changes).toEqual([{ path: 'scenario.yaml', kind: 'modified', summary: 'changed' }]);
   });
 
+  it('tells how the branch and its copy on GitHub compare, by what each lacks', () => {
+    const relation = (remote: { branch?: { localOnly?: number; remoteOnly?: number } }) =>
+      vcsFromWire(
+        'lab',
+        create(VersionControlStatusSchema, {
+          binding: { baseBranch: 'main', workBranch: 'tune', remote: { owner: 'o', name: 'r' } },
+          remote: { ...remote, base: { localOnly: 4, remoteOnly: 9 } },
+        }),
+      ).status.remote;
+    expect(relation({ branch: {} })).toMatchObject({ relation: 'same', ahead: 0, behind: 0 });
+    expect(relation({ branch: { remoteOnly: 2 } })).toMatchObject({ relation: 'behind', behind: 2 });
+    expect(relation({ branch: { localOnly: 1, remoteOnly: 2 } })?.relation).toBe('diverged');
+    // GitHub has no copy: all that the base lacks is to publish, and nothing is to pull.
+    expect(relation({})).toMatchObject({ relation: 'ahead', ahead: 4, behind: 0 });
+  });
+
   it('keeps a remote never verified as unknown, and when GitHub failed, the time of the try', () => {
     const base = {
-      binding: { baseBranch: 'main', remote: { base: { owner: 'o', name: 'r' } } },
+      binding: { baseBranch: 'main', remote: { owner: 'o', name: 'r' } },
     };
     const never = vcsFromWire('lab', create(VersionControlStatusSchema, base));
     expect(never.status.remote).toMatchObject({ repository: 'o/r', freshness: 'unknown', relation: 'same' });
@@ -154,10 +171,10 @@ describe('vcsFromWire', () => {
       'lab',
       create(VersionControlStatusSchema, {
         ...base,
-        remote: { freshness: RemoteFreshness.UNVERIFIABLE, attemptedAt: timestampFromDate(AT) },
+        remote: { freshness: RemoteFreshness.UNVERIFIABLE, failedAt: timestampFromDate(AT) },
       }),
     );
-    expect(failed.status.remote).toMatchObject({ freshness: 'unreachable', checkedAt: AT });
+    expect(failed.status.remote).toMatchObject({ freshness: 'failed', checkedAt: AT });
   });
 
   it('has no remote and marks nothing as on GitHub for a local repository', () => {
@@ -191,36 +208,35 @@ describe('pullRequestFromWire', () => {
     const p = pullRequestFromWire(
       create(GitHubPullRequestPreviewSchema, {
         account: 'octo',
-        head: { repository: { owner: 'me', name: 'labs' }, branch: 'tune', sha: 'hs' },
-        base: { repository: { owner: 'octo', name: 'labs' }, branch: 'main', sha: 'bs' },
+        binding: {
+          baseBranch: 'main',
+          workBranch: 'tune',
+          state: 'b3',
+          remote: { owner: 'octo', name: 'labs' },
+        },
+        headSha: 'hs',
         commits: 2,
         files: 1,
         open: { number: 4, url: 'https://github.com/octo/labs/pull/4', title: 'Earlier' },
         suggestedTitle: 'Tune',
         suggestedBody: 'Body',
-        bindingState: 'b3',
       }),
     );
     expect(p).toEqual({
       account: 'octo',
-      head: 'me/labs:tune',
+      head: 'octo/labs:tune',
       base: 'octo/labs:main',
       commits: 2,
       files: 1,
       open: { number: 4, url: 'https://github.com/octo/labs/pull/4', title: 'Earlier' },
       title: 'Tune',
       body: 'Body',
-      confirm: { binding: 'b3', headSha: 'hs', baseSha: 'bs' },
+      confirm: { binding: 'b3', headSha: 'hs' },
     });
   });
 
   it('says why a pull request is blocked', () => {
-    const p = pullRequestFromWire(
-      create(GitHubPullRequestPreviewSchema, {
-        blocked: VersionControlReason.HEAD_NOT_PUBLISHED,
-        blockedMessage: 'Push first.',
-      }),
-    );
+    const p = pullRequestFromWire(create(GitHubPullRequestPreviewSchema, { blocked: 'Push first.' }));
     expect(p.blocked).toBe('Push first.');
   });
 });
@@ -341,6 +357,32 @@ describe('scenarioVcsApi', () => {
     const api = scenarioVcsApi('lab', new SourceRevisions(), standIn({ unlinkScenario }));
     await api.unlink('r5');
     expect(unlinkScenario).toHaveBeenCalledWith({ scenarioId: 'lab', expectedRevision: 'r5' });
+  });
+
+  it('pushes the head the user reviewed, not one read since', async () => {
+    const push = vi.fn(() => Promise.resolve(create(PushResponseSchema)));
+    const api = scenarioVcsApi('lab', new SourceRevisions(), standIn({ push }));
+    await api.push({ ...view, head: 'h1' });
+    expect(push).toHaveBeenCalledWith(
+      { scenarioId: 'lab', expectedBinding: 'b1', expectedHead: 'h1' },
+      expect.anything(),
+    );
+  });
+
+  it('updates from the branch asked for, and tells whether the sources changed', async () => {
+    const updateBranch = vi
+      .fn()
+      .mockResolvedValueOnce(create(UpdateBranchResponseSchema, { revision: 'r2', sourcesReplaced: true }))
+      .mockResolvedValueOnce(create(UpdateBranchResponseSchema, { revision: 'r2' }));
+    const api = scenarioVcsApi('lab', new SourceRevisions(), standIn({ updateBranch }));
+    await expect(api.update(view, 'main')).resolves.toEqual({ revision: 'r2', replaced: true });
+    expect(updateBranch).toHaveBeenCalledWith({
+      scenarioId: 'lab',
+      expectedRevision: 'r1',
+      expectedBinding: 'b1',
+      sourceBranch: 'main',
+    });
+    await expect(api.update(view, 'main')).resolves.toEqual({ revision: 'r2', replaced: false });
   });
 
   it('reports a branch switch that replaced the sources', async () => {

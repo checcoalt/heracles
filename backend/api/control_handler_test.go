@@ -634,7 +634,7 @@ func TestListOverWire(t *testing.T) {
 	if len(got[1].GetNodeTypes()) != 0 {
 		t.Errorf("bravo node types = %+v, want none", got[1].GetNodeTypes())
 	}
-	if r := got[0].GetGithubRepository(); r.GetId() != 7 || r.GetOwner() != "org" || r.GetName() != "plant" {
+	if r := got[0].GetGithubRepository(); r.GetOwner() != "org" || r.GetName() != "plant" {
 		t.Errorf("alpha GitHub repository = %+v", r)
 	}
 	// A scenario without a GitHub remote carries none on the wire.

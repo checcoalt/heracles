@@ -12,7 +12,7 @@ const LINKED = {
       stateVersion: '1',
       integration: { state: 'GIT_HUB_INTEGRATION_STATE_READY' },
       status: 'GIT_HUB_AUTH_STATUS_AUTHORIZED',
-      account: { id: '1', login: 'octo', profileUrl: 'https://github.com/octo' },
+      account: { login: 'octo', profileUrl: 'https://github.com/octo' },
       sessionPollIntervalMs: '60000',
     },
     csrfToken: 'csrf-1',
@@ -24,19 +24,15 @@ const LINKED = {
       baseBranch: 'main',
       workBranch: 'tune',
       state: 'b1',
-      remote: {
-        base: { id: '1', owner: 'octo', name: 'labs' },
-        publication: { id: '1', owner: 'octo', name: 'labs' },
-      },
+      remote: { owner: 'octo', name: 'labs' },
     },
     current: { hash: 'c2c2c2c2c2' },
     changes: [{ path: 'files/plc/plant.py', kind: 'CHANGE_KIND_MODIFIED', fromSize: '20', toSize: '21' }],
     remote: {
-      publicationHead: 'c2c2c2c2c2',
       freshness: 'REMOTE_FRESHNESS_CURRENT',
       verifiedAt: '2026-12-15T10:00:00Z',
-      publication: { known: true, kind: 'RELATION_KIND_SAME' },
-      base: { known: true, kind: 'RELATION_KIND_AHEAD', localOnly: 1 },
+      branch: {},
+      base: { localOnly: 1 },
     },
     branches: [
       { name: 'main', onGithub: true },
@@ -134,20 +130,16 @@ test('Version control opens a pull request with the title the preview suggests',
     'VersionControlService/GetStatus': { ...LINKED['VersionControlService/GetStatus'], changes: [] },
     'VersionControlService/PreviewGitHubPullRequest': {
       account: 'octo',
-      head: { repository: { owner: 'octo', name: 'labs' }, branch: 'tune', sha: 'hs' },
-      base: { repository: { owner: 'octo', name: 'labs' }, branch: 'main', sha: 'bs' },
+      binding: LINKED['VersionControlService/GetStatus'].binding,
+      headSha: 'hs',
       commits: 1,
       files: 1,
       suggestedTitle: 'Add the historian',
-      bindingState: 'b1',
     },
     'VersionControlService/CreateGitHubPullRequest': {
       fromBody: (body) => {
         created = body;
-        return {
-          outcome: 'GIT_HUB_PULL_REQUEST_OUTCOME_CREATED',
-          pullRequest: { number: 9, url: 'https://github.com/octo/labs/pull/9' },
-        };
+        return { pullRequest: { number: 9, url: 'https://github.com/octo/labs/pull/9' } };
       },
     },
   });
@@ -158,11 +150,47 @@ test('Version control opens a pull request with the title the preview suggests',
   await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Add the historian');
   await dialog.getByRole('button', { name: 'Open pull request' }).click();
   await expect(page.locator('.hs-toast__text', { hasText: 'Opened pull request #9' })).toBeVisible();
-  expect(created).toMatchObject({
+  expect(created).toMatchObject({ scenarioId: 'swat-stage1', expectedBinding: 'b1', headSha: 'hs' });
+});
+
+test('Version control pushes the commits reviewed, and brings in the base branch', async ({ page }) => {
+  const status = { ...LINKED['VersionControlService/GetStatus'], changes: [] };
+  let remote: object = { ...status.remote, branch: { localOnly: 1 } };
+  let pushed: unknown;
+  let updated: unknown;
+  await standInBackend(page, {
+    ...LINKED,
+    'VersionControlService/GetStatus': { fromBody: () => ({ ...status, remote }) },
+    'VersionControlService/Push': {
+      fromBody: (body) => {
+        pushed = body;
+        remote = { ...status.remote, base: { remoteOnly: 2 } };
+        return {};
+      },
+    },
+    'VersionControlService/UpdateBranch': {
+      fromBody: (body) => {
+        updated = body;
+        remote = { ...status.remote, base: {} };
+        return { revision: 'r2', sourcesReplaced: true };
+      },
+    },
+  });
+  await page.goto('/scenarios/swat-stage1');
+  await page.getByRole('button', { name: 'Version control: branch tune, No changes' }).click();
+  await page.getByRole('button', { name: 'Review and push' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Push/ }).click();
+  await page.getByRole('button', { name: 'Update from main' }).click();
+  await expect.poll(() => updated).toBeDefined();
+  // The sources were replaced: the editor opens again, with the panel closed.
+  await page.getByRole('button', { name: 'Version control: branch tune, No changes' }).click();
+  await expect(page.getByText('nothing new for main')).toBeVisible();
+  expect(pushed).toEqual({ scenarioId: 'swat-stage1', expectedBinding: 'b1', expectedHead: 'c2c2c2c2c2' });
+  expect(updated).toEqual({
     scenarioId: 'swat-stage1',
+    expectedRevision: 'r1',
     expectedBinding: 'b1',
-    headSha: 'hs',
-    baseSha: 'bs',
+    sourceBranch: 'main',
   });
 });
 

@@ -14,12 +14,10 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -51,9 +49,9 @@ const (
 	deviceGrantType  = "urn:ietf:params:oauth:grant-type:device_code"
 	refreshGrantType = "refresh_token"
 
-	// DefaultPollInterval is the polling interval GitHub specifies when a
+	// defaultPollInterval is the polling interval GitHub specifies when a
 	// device code response carries none.
-	DefaultPollInterval = 5 * time.Second
+	defaultPollInterval = 5 * time.Second
 	// SlowDownIncrement is what each slow_down adds to the polling
 	// interval.
 	SlowDownIncrement = 5 * time.Second
@@ -65,8 +63,7 @@ const (
 )
 
 // Errors a GitHub call can report. Each is matched with errors.Is; the
-// transient ones are ErrUnavailable and a *RateLimitError. An ErrUnavailable
-// that also matches ErrNotSent failed before the request left this process.
+// transient ones are ErrUnavailable and a *RateLimitError.
 var (
 	// ErrAuthorizationPending means the user has not entered the code yet.
 	ErrAuthorizationPending = errors.New("github: authorization pending")
@@ -90,9 +87,6 @@ var (
 	// ErrUnavailable covers network failures, timeouts, and server errors:
 	// the outcome of the request is unknown.
 	ErrUnavailable = errors.New("github: unavailable")
-	// ErrNotSent accompanies an ErrUnavailable raised before any connection
-	// existed: GitHub received nothing.
-	ErrNotSent = errors.New("github: request not sent")
 	// ErrInvalidResponse means the response does not follow the protocol
 	// (malformed, missing fields, too large, unexpected status).
 	ErrInvalidResponse = errors.New("github: invalid response")
@@ -160,7 +154,6 @@ type Token struct {
 // User is the public identity of the authenticated user: the stable id and
 // what a UI shows.
 type User struct {
-	ID    int64
 	Login string
 	// Name is the display name, reduced to printable characters.
 	Name string
@@ -176,8 +169,13 @@ type Options struct {
 	ClientID string
 	// RequestTimeout bounds one request, from dial to the last byte read.
 	RequestTimeout time.Duration
-	// MaxResponseBytes caps the bytes read from one response.
-	MaxResponseBytes int64
+	// MaxResponseBytes caps the bytes read from one response, ListingMaxBytes
+	// from a tree listing and PullRequestMaxBytes from a pull request response.
+	MaxResponseBytes    int64
+	ListingMaxBytes     int64
+	PullRequestMaxBytes int64
+	// MessageMaxBytes caps the text of a refusal kept in an error.
+	MessageMaxBytes int64
 	// UseEnvironmentProxy routes requests through the environment's
 	// HTTPS_PROXY; false connects directly whatever the environment says.
 	UseEnvironmentProxy bool
@@ -191,10 +189,13 @@ type Options struct {
 // Client calls GitHub's device flow, token, user, repository and pull
 // request endpoints.
 type Client struct {
-	clientID string
-	http     *http.Client
-	maxBytes int64
-	now      func() time.Time
+	clientID            string
+	http                *http.Client
+	maxBytes            int64
+	listingMaxBytes     int64
+	pullRequestMaxBytes int64
+	messageMaxBytes     int64
+	now                 func() time.Time
 }
 
 // New builds a Client. The production transport is a clone of Go's default
@@ -204,8 +205,8 @@ func New(opts Options) (*Client, error) {
 	if opts.ClientID == "" {
 		return nil, errors.New("github: a client ID is required")
 	}
-	if opts.RequestTimeout <= 0 || opts.MaxResponseBytes <= 0 {
-		return nil, errors.New("github: request timeout and response limit must be positive")
+	if opts.RequestTimeout <= 0 || min(opts.MaxResponseBytes, opts.ListingMaxBytes, opts.PullRequestMaxBytes, opts.MessageMaxBytes) <= 0 {
+		return nil, errors.New("github: request timeout and response limits must be positive")
 	}
 	transport := opts.Transport
 	if transport == nil {
@@ -223,8 +224,11 @@ func New(opts Options) (*Client, error) {
 			// Return a 3xx as is; do refuses it
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		maxBytes: opts.MaxResponseBytes,
-		now:      now,
+		maxBytes:            opts.MaxResponseBytes,
+		listingMaxBytes:     opts.ListingMaxBytes,
+		pullRequestMaxBytes: opts.PullRequestMaxBytes,
+		messageMaxBytes:     opts.MessageMaxBytes,
+		now:                 now,
 	}, nil
 }
 
@@ -296,15 +300,11 @@ func (c *Client) RefreshAccessToken(ctx context.Context, refreshToken string) (T
 // ErrInvalidResponse.
 func (c *Client) AuthenticatedUser(ctx context.Context, accessToken string) (User, error) {
 	body, err := c.restGet(ctx, accessToken, userURL, c.maxBytes)
-	if errors.Is(err, ErrNotFound) {
-		// The user endpoint always exists: a 404 is outside the protocol
-		return User{}, invalid("unexpected status 404")
-	}
 	if err != nil {
 		return User{}, err
 	}
 	user, err := parseUser(body)
-	logging.Trace(ctx, nil, "read authenticated user", "user_id", user.ID, "login", user.Login, "error", err)
+	logging.Trace(ctx, nil, "read authenticated user", "login", user.Login, "error", err)
 	return user, err
 }
 
@@ -342,7 +342,7 @@ func parseDeviceAuthorization(body []byte) (DeviceAuthorization, error) {
 	if !ok {
 		return DeviceAuthorization{}, invalid("device code expiry out of range")
 	}
-	interval := DefaultPollInterval
+	interval := defaultPollInterval
 	if r.Interval != nil && *r.Interval != 0 {
 		if interval, ok = seconds(*r.Interval); !ok {
 			return DeviceAuthorization{}, invalid("polling interval negative or out of range")
@@ -354,15 +354,11 @@ func parseDeviceAuthorization(body []byte) (DeviceAuthorization, error) {
 // parseUser decodes and validates the authenticated user response.
 func parseUser(body []byte) (User, error) {
 	var r struct {
-		ID    *int64  `json:"id"`
 		Login *string `json:"login"`
 		Name  *string `json:"name"`
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
 		return User{}, invalid("user response is not JSON")
-	}
-	if r.ID == nil || *r.ID <= 0 {
-		return User{}, invalid("user id missing or not positive")
 	}
 	if r.Login == nil || !loginPattern.MatchString(*r.Login) {
 		return User{}, invalid("user login missing or malformed")
@@ -371,7 +367,7 @@ func parseUser(body []byte) (User, error) {
 	if r.Name != nil {
 		name = printableText(*r.Name)
 	}
-	return User{ID: *r.ID, Login: *r.Login, Name: name, ProfileURL: profileBaseURL + *r.Login}, nil
+	return User{Login: *r.Login, Name: name, ProfileURL: profileBaseURL + *r.Login}, nil
 }
 
 // parseToken decodes a token endpoint response: a token, or the OAuth error
@@ -496,14 +492,11 @@ func hasOAuthError(body []byte) bool {
 	return json.Unmarshal(body, &r) == nil && r.Error != nil
 }
 
-// do sends req; a transport failure is ErrUnavailable (also ErrNotSent when
-// no connection was obtained), a cancelled context its own error, a 3xx
-// ErrInvalidResponse wrapping ErrMoved.
+// do sends req; a transport failure is ErrUnavailable, a cancelled context its
+// own error, a 3xx ErrInvalidResponse wrapping ErrMoved.
 func (c *Client) do(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
-	var connected atomic.Bool
-	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
-	resp, err := c.http.Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	resp, err := c.http.Do(req)
 	if err == nil {
 		logging.Trace(ctx, nil, "github request answered", "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
 		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
@@ -515,10 +508,7 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
 	}
-	logging.FromContext(ctx, nil).DebugContext(ctx, "github request failed", "method", req.Method, "path", req.URL.Path, "sent", connected.Load(), "cause", transportFailure(err))
-	if !connected.Load() {
-		return nil, fmt.Errorf("%w: %w: %s", ErrUnavailable, ErrNotSent, transportFailure(err))
-	}
+	logging.FromContext(ctx, nil).DebugContext(ctx, "github request failed", "method", req.Method, "path", req.URL.Path, "cause", transportFailure(err))
 	return nil, fmt.Errorf("%w: %s", ErrUnavailable, transportFailure(err))
 }
 
@@ -594,10 +584,10 @@ var (
 	// userCodePattern is a short code of capitals, digits, and hyphens
 	// (GitHub's is XXXX-XXXX).
 	userCodePattern = regexp.MustCompile(`^[A-Z0-9]{2,16}(-[A-Z0-9]{2,16}){0,3}$`)
-	// loginPattern is a GitHub login: letters, digits, and single inner
-	// hyphens, at most 39 characters. One managed by an enterprise ends in an
-	// underscore and the enterprise's short code.
-	loginPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9]|[-_][A-Za-z0-9]){0,38}$`)
+	// loginPattern is a GitHub login: letters, digits and hyphens, at most 39
+	// characters, with an underscore before the short code of the enterprise
+	// that manages the account.
+	loginPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$`)
 	// oauthCodePattern is a plain OAuth error identifier.
 	oauthCodePattern = regexp.MustCompile(`^[a-z_]{1,64}$`)
 	// opaquePattern is a device code or token: printable, no spaces.

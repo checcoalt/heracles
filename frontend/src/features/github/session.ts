@@ -8,23 +8,17 @@ export type AuthStatus = 'unauthenticated' | 'authorizing' | 'authorized' | 'rea
 export type AttemptStatus =
   'requesting' | 'awaiting' | 'verifying' | 'authorized' | 'denied' | 'expired' | 'cancelled' | 'failed';
 
-/** Why an attempt failed or a new authorization is required; a subset of `GitHubErrorReason`. */
-export type Failure =
-  | 'provider-unavailable'
-  | 'rate-limited'
-  | 'provider-configuration'
-  | 'identity-mismatch'
-  | 'credentials-lost';
+/** Why an attempt failed; a subset of `GitHubErrorReason`. */
+export type Failure = 'provider-unavailable' | 'rate-limited' | 'provider-configuration';
 
 export interface Account {
   login: string;
   name: string;
   profileUrl: string;
-  verifiedAt: Date;
 }
 
 export interface Attempt {
-  /** The backend's id of the attempt, which cancellations name. */
+  /** The backend's id of the attempt. */
   id?: string;
   status: AttemptStatus;
   userCode: string;
@@ -38,10 +32,10 @@ export interface Attempt {
 export interface Session {
   integration: Integration;
   status: AuthStatus;
+  /** The connected account, or the one to connect again. */
   account?: Account;
   attempt?: Attempt;
   authorizedAt?: Date;
-  reauthorizeReason?: Failure;
   sessionExpiresAt?: Date;
   /** GitHub's page where the user reviews and revokes app authorizations. */
   authorizationsUrl: string;
@@ -54,7 +48,7 @@ export function attemptActive(a: Attempt | undefined): boolean {
   return a !== undefined && ['requesting', 'awaiting', 'verifying'].includes(a.status);
 }
 
-/** One sentence on why an attempt ended or why GitHub needs a new authorization. */
+/** One sentence on why an attempt failed. */
 export function failureText(f: Failure | undefined, retryAfterSeconds?: number): string {
   switch (f) {
     case 'provider-unavailable':
@@ -63,10 +57,6 @@ export function failureText(f: Failure | undefined, retryAfterSeconds?: number):
       return `GitHub asks to wait before a new attempt${retryAfterSeconds ? `: try again in ${String(Math.ceil(retryAfterSeconds / 60))} min` : ''}.`;
     case 'provider-configuration':
       return "GitHub refused this installation's app: the device flow is off or the client ID is wrong. Check [github] in config.toml.";
-    case 'identity-mismatch':
-      return 'GitHub reported a different account than the connected one, so Heracles dropped the credentials.';
-    case 'credentials-lost':
-      return 'Heracles no longer has valid credentials for this account, for example after they were revoked on GitHub.';
     default:
       return 'The connection failed. Try again.';
   }
@@ -89,16 +79,14 @@ export interface GitHubCalls {
   /** Reads the session, creating one when the browser has none (GetSession). */
   read: () => Promise<SessionSnapshot>;
   /**
-   * Starts a device-flow attempt, or joins the one in progress (StartAuthorization); with an account
-   * already connected, only reads the session.
+   * Starts a device-flow attempt, or joins the one in progress (StartAuthorization), whose code comes
+   * with a later read; with an account already connected, only reads the session.
    */
   start: () => Promise<SessionSnapshot>;
-  /** Cancels an attempt (CancelAuthorization). */
-  cancel: (attemptId: string) => Promise<SessionSnapshot>;
+  /** Cancels the attempt in progress (CancelAuthorization). */
+  cancel: () => Promise<SessionSnapshot>;
   /** Forgets the account on this machine (Logout). */
   logout: () => Promise<SessionSnapshot>;
-  /** Asks GitHub to confirm the account again (VerifyAccount). */
-  verify: () => Promise<SessionSnapshot>;
 }
 
 /**
