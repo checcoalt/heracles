@@ -1,4 +1,4 @@
-import type { LogLine, Status } from '../../components';
+import type { Status } from '../../components';
 
 /** The lifecycle phase of a scenario: the backend's session phases, by the same names. */
 export type ScenarioPhase = Extract<
@@ -59,10 +59,4 @@ export interface ScenarioActions {
   onDuplicate: (id: string) => void;
   onExport: (id: string) => void;
   onDelete: (id: string) => void;
-}
-
-/** A scenario's deploy log: the file as the backend wrote it, and its records. */
-export interface DeployLog {
-  text: string;
-  lines: readonly LogLine[];
 }

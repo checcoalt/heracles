@@ -13,9 +13,10 @@ import {
   Progress,
   Textarea,
   TextField,
+  type LogLine,
 } from '../../../components';
 import { CopyIcon, DownloadIcon } from '../../../icons';
-import type { DeployLog, ScenarioDetails, ScenarioSummary } from '../types';
+import type { ScenarioDetails, ScenarioSummary } from '../types';
 import { useResource } from '../../../hooks/useResource';
 import { LoadFailed } from '../../loading/LoadFailed';
 import { RiskList, TypeToConfirm, type Removal } from './Confirm';
@@ -352,10 +353,10 @@ export function LogDrawer({
   onDownload,
 }: RowDialogProps & {
   scenario: ScenarioSummary;
-  /** Reads a scenario's log of its latest build or deploy; undefined before the first. */
-  load: (id: string) => Promise<DeployLog | undefined>;
-  /** Saves the log as the backend wrote it. */
-  onDownload: (log: DeployLog) => void;
+  /** Reads the log of a scenario's last deploy; undefined before the first. */
+  load: (id: string) => Promise<readonly LogLine[] | undefined>;
+  /** Saves the log as it reads here. */
+  onDownload: (log: readonly LogLine[]) => void;
 }) {
   const { id } = scenario;
   const copy = useCopy();
@@ -375,8 +376,7 @@ export function LogDrawer({
             icon={CopyIcon}
             {...(data ? {} : { disabledReason: 'There is no log to copy.' })}
             onClick={() => {
-              if (data)
-                copy(logText(data.lines), 'Copied the deploy log.', 'Select the lines and press Ctrl+C.');
+              if (data) copy(logText(data), 'Copied the deploy log.', 'Select the lines and press Ctrl+C.');
             }}
           />
           <Button
@@ -397,11 +397,11 @@ export function LogDrawer({
         <LoadFailed what="the deploy log" reason={log.failure} onRetry={log.reload} />
       ) : data ? (
         <div className="sc-log">
-          <LogView label="deploy.log" lines={data.lines} />
+          <LogView label="deploy.log" lines={data} />
         </div>
       ) : (
         <p className="sc-dialog-text">
-          {scenario.name} has no deploy log yet: it is written by the next build or deploy.
+          {scenario.name} has no deploy log yet: it is written by its next deploy.
         </p>
       )}
     </Drawer>

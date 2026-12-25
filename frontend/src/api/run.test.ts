@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import {
   Dependency,
   DependencyUnavailableSchema,
-  EventKind,
   EventLevel,
   EventSchema,
   NodeMetricsSchema,
@@ -18,7 +17,6 @@ import {
   lineFromEvent,
   logTime,
   nodeStateFromWire,
-  phaseFromWire,
   problemFromWire,
   runError,
   runtimeInfo,
@@ -26,14 +24,6 @@ import {
   startedNode,
   uptime,
 } from './run';
-
-describe('phaseFromWire', () => {
-  it('keeps a known phase and reads an unknown one as stopped', () => {
-    expect(phaseFromWire('paused')).toBe('paused');
-    expect(phaseFromWire('')).toBe('stopped');
-    expect(phaseFromWire('exploding')).toBe('stopped');
-  });
-});
 
 describe('logTime', () => {
   it('pads hours, minutes, seconds and milliseconds', () => {
@@ -47,8 +37,7 @@ describe('lineFromEvent', () => {
   it('keeps the level, component, message and attributes in order', () => {
     const line = lineFromEvent(
       create(EventSchema, {
-        kind: EventKind.INFO,
-        level: EventLevel.DEBUG,
+        level: EventLevel.WARN,
         component: 'orchestration',
         message: 'plan ready',
         time: timestampFromDate(at),
@@ -60,7 +49,7 @@ describe('lineFromEvent', () => {
     );
     expect(line).toEqual({
       time: '14:02:11.204',
-      level: 'debug',
+      level: 'warn',
       component: 'orchestration',
       message: 'plan ready',
       attrs: { networks: '1', nodes: '6' },
@@ -68,17 +57,9 @@ describe('lineFromEvent', () => {
     expect(Object.keys(line.attrs ?? {})).toEqual(['networks', 'nodes']);
   });
 
-  it('reads the severity from the kind when no log record produced the event', () => {
-    const of = (kind: EventKind) => lineFromEvent(create(EventSchema, { kind, message: 'm' })).level;
-    expect(of(EventKind.ERROR)).toBe('error');
-    expect(of(EventKind.WARNING)).toBe('warn');
-    expect(of(EventKind.INFO)).toBe('info');
-    expect(of(EventKind.UNSPECIFIED)).toBe('info');
-  });
-
   it('leaves out an empty component and an unset time', () => {
-    const line = lineFromEvent(create(EventSchema, { level: EventLevel.TRACE, message: 'm' }));
-    expect(line).toEqual({ time: '', level: 'trace', message: 'm', attrs: {} });
+    const line = lineFromEvent(create(EventSchema, { level: EventLevel.ERROR, message: 'm' }));
+    expect(line).toEqual({ time: '', level: 'error', message: 'm', attrs: {} });
   });
 });
 
@@ -190,7 +171,7 @@ describe('runtimeInfo', () => {
   });
 
   it('shows the state, the facts and the usage of a running node', () => {
-    expect(runtimeInfo(node, false, metrics)).toEqual({
+    expect(runtimeInfo(node, metrics)).toEqual({
       state: 'Running',
       since: 'Up 1 min',
       facts: [
@@ -204,20 +185,20 @@ describe('runtimeInfo', () => {
     });
   });
 
-  it('shows a paused scenario as paused, with no uptime', () => {
-    const info = runtimeInfo(node, true, metrics);
+  it('shows a paused node as paused, with no uptime', () => {
+    const info = runtimeInfo({ ...node, state: 'paused' }, metrics);
     expect(info.state).toBe('Paused');
     expect(info.since).toBeUndefined();
   });
 
   it('names the exit code of an exited node and leaves out what is not known', () => {
     const exited = { ...node, state: 'exited', exitCode: 137, ip: '', image: '', health: '' };
-    expect(runtimeInfo(exited, false)).toEqual({ state: 'Exited with code 137', facts: [] });
-    expect(runtimeInfo({ ...exited, state: '' }, false).state).toBe('Starting');
+    expect(runtimeInfo(exited)).toEqual({ state: 'Exited with code 137', facts: [] });
+    expect(runtimeInfo({ ...exited, state: '' }).state).toBe('Starting');
   });
 
   it('leaves out a memory limit the daemon does not report', () => {
-    const info = runtimeInfo(node, false, create(NodeMetricsSchema, { memBytes: 1024n * 1024n }));
+    const info = runtimeInfo(node, create(NodeMetricsSchema, { memBytes: 1024n * 1024n }));
     expect(info.memoryMib).toBe(1);
     expect(info.memoryLimitMib).toBeUndefined();
     expect(info.since).toBeUndefined();

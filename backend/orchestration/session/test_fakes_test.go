@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -15,11 +16,11 @@ import (
 	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/dot11"
 	"heracles/backend/adapters/netlink"
+	"heracles/backend/adapters/nftables"
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/canbus"
 	"heracles/backend/domain/medium/hardware"
-	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/domain/medium/wifi"
 	"heracles/backend/schema"
 )
@@ -38,7 +39,6 @@ type recordingDeployer struct {
 	unpauseErr     error
 	lifecycle      []string
 	built          []string
-	netnsErr       error
 	removeErr      error
 	stopErr        error
 	restartErr     error
@@ -145,7 +145,7 @@ func (d *recordingDeployer) Build(_ context.Context, spec docker.BuildSpec) erro
 
 func (d *recordingDeployer) EnsureImage(context.Context, string, bool) error { return nil }
 
-func (d *recordingDeployer) ImageID(context.Context, string) (string, error) { return "id", nil }
+func (d *recordingDeployer) ImageID(context.Context, string) (string, error) { return "", nil }
 
 func (d *recordingDeployer) Deploy(_ context.Context, spec docker.ContainerSpec) (string, error) {
 	d.mu.Lock()
@@ -164,22 +164,6 @@ func (d *recordingDeployer) EnsureNetwork(context.Context, string, map[string]st
 }
 
 func (d *recordingDeployer) RemoveNetwork(context.Context, string) error { return nil }
-
-func (d *recordingDeployer) Netns(_ context.Context, id string) (string, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.netnsErr != nil {
-		return "", d.netnsErr
-	}
-	if d.down[id] {
-		return "", fmt.Errorf("container %s is not running", id)
-	}
-	// Real Docker gives a restarted container a fresh network namespace
-	// without changing its container id, so the fake ties the path to a
-	// per-id epoch (bumped by Restart) rather than to id alone -- otherwise
-	// no fake test could ever tell an old namespace from the new one.
-	return fmt.Sprintf("/proc/1/ns/net-%s-e%d", id, d.netnsEpoch[id]), nil
-}
 
 func (d *recordingDeployer) Stop(_ context.Context, id string) error {
 	d.mu.Lock()
@@ -355,7 +339,12 @@ func (d *recordingDeployer) Inspect(_ context.Context, id string) (docker.Contai
 	if d.down[id] {
 		return docker.ContainerState{State: docker.StatusExited, ExitCode: d.exitCode[id]}, nil
 	}
-	return docker.ContainerState{State: docker.StatusRunning, IP: "172.30.0.2"}, nil
+	// Real Docker gives a restarted container a fresh network namespace
+	// without changing its container id, so the fake ties the path to a
+	// per-id epoch (bumped by Restart) rather than to id alone -- otherwise
+	// no fake test could ever tell an old namespace from the new one.
+	netns := fmt.Sprintf("/proc/1/ns/net-%s-e%d", id, d.netnsEpoch[id])
+	return docker.ContainerState{State: docker.StatusRunning, IP: "172.30.0.2", Image: "image of " + id, Netns: netns}, nil
 }
 
 func (d *recordingDeployer) OpenShell(_ context.Context, _ string, argv []string) (docker.ShellSession, error) {
@@ -412,6 +401,8 @@ type recordingLinker struct {
 	// conditioned records SetConditioning calls; conditionErr fails them.
 	conditioned  []conditionCall
 	conditionErr error
+	// onCreate, when set, runs at each Create.
+	onCreate func()
 	// plugged holds what stands at each interface: "cable" or "no cable". A
 	// name already taken in its namespace is refused, as the kernel does.
 	plugged map[netlink.IfaceRef]string
@@ -426,6 +417,9 @@ type conditionCall struct {
 func (l *recordingLinker) Create(_ context.Context, spec netlink.LinkSpec) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.onCreate != nil {
+		l.onCreate()
+	}
 	if l.createErr != nil {
 		return l.createErr
 	}
@@ -589,18 +583,6 @@ func (f *fakeRadio) snapshot() (loaded int, unloaded bool, moved, ap, sta, stopp
 		append([]string(nil), f.startedSta...), append([]string(nil), f.stopped...)
 }
 
-type fakeRunner struct {
-	err error
-}
-
-func (f *fakeRunner) Run(ctx context.Context) error {
-	if f.err != nil {
-		return f.err
-	}
-	<-ctx.Done()
-	return nil
-}
-
 // fakeAttacher records its Attach call and reports its progress line, if
 // any, before failing with err.
 type fakeAttacher struct {
@@ -619,17 +601,8 @@ func (f *fakeAttacher) Attach(_ context.Context, netnsByNode map[string]string, 
 	return f.err
 }
 
-// signallingRunner fails at once and closes done right after Run returns its
-// error, so a test can order another fake after the failure.
-type signallingRunner struct {
-	err  error
-	done chan struct{}
-}
-
-func (f *signallingRunner) Run(context.Context) error {
-	defer func() { go func() { time.Sleep(50 * time.Millisecond); close(f.done) }() }()
-	return f.err
-}
+// Teardown does nothing.
+func (f *fakeAttacher) Teardown(context.Context) error { return nil }
 
 // afterDeployer deploys like its embedded deployer once wait is closed.
 type afterDeployer struct {
@@ -641,14 +614,6 @@ type afterDeployer struct {
 func (d afterDeployer) Deploy(ctx context.Context, spec docker.ContainerSpec) (string, error) {
 	<-d.wait
 	return d.recordingDeployer.Deploy(ctx, spec)
-}
-
-// testMedia is the media a hand-built session starts with.
-func testMedia(wifiMgr *wifi.Manager) []mediumEntry {
-	return []mediumEntry{
-		{Name: "signal bus", Manager: signalloop.Build(&schema.Scenario{}, "", 64)},
-		{Name: "wifi", LeftBehind: "radios/daemons", Manager: wifiMgr},
-	}
 }
 
 // noWifi is a wifi medium with no radios.
@@ -726,7 +691,7 @@ func newDeploymentManagerForTest(t *testing.T, dep deployment.Deployer, nodes []
 	cfg := testDeployment()
 	cfg.Logging = deployment.LoggingConfig{Level: "info", Format: "text", IOSnapshotIntervalMs: 1000}
 	mgr := deployment.NewManager(dep, "demo", cfg)
-	if err := mgr.Deploy(context.Background(), nodes, links, nil, deployment.Layout{SpecDir: specDir, VMDir: "vm"}, nil); err != nil {
+	if err := mgr.Deploy(context.Background(), nodes, links, nil, deployment.Layout{SpecDir: specDir, VMDir: "vm"}, func(string) {}); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	return mgr
@@ -798,5 +763,29 @@ func testDeployment() deployment.ManagerConfig {
 		},
 		FailureLogLines:  20,
 		DefaultPidsLimit: 512,
+
+		Egress:                openBoundary{},
+		NetworkAttachTimeout:  time.Second,
+		NetworkAttachInterval: time.Millisecond,
+		CleanupTimeout:        time.Minute,
 	}
+}
+
+// openBoundary is a host boundary that programs nothing.
+type openBoundary struct{}
+
+// ApplyScenarioRules accepts every rule.
+func (openBoundary) ApplyScenarioRules(context.Context, string, nftables.ScenarioNetwork, []nftables.NodeEgress) error {
+	return nil
+}
+
+// Teardown has nothing to remove.
+func (openBoundary) Teardown(context.Context, string) error { return nil }
+
+// IsolatePort accepts every port.
+func (openBoundary) IsolatePort(context.Context, string) error { return nil }
+
+// HostVeth names one veth for every address.
+func (openBoundary) HostVeth(context.Context, string, netip.Addr) (string, error) {
+	return "veth0", nil
 }

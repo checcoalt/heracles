@@ -15,14 +15,19 @@ import (
 // bridgeDriver is the network driver of a scenario network.
 const bridgeDriver = "bridge"
 
+// noICC is the bridge driver's option by which the containers of a scenario
+// network exchange no packet from the moment each one starts; the isolation of
+// their ports (deployment.EgressRules) covers the frames below IP too.
+var noICC = map[string]string{"com.docker.network.bridge.enable_icc": "false"}
+
 // scenarioNetworkMarker is the value of NetworkLabel on every scenario
 // network; only the label's presence matters to the sweep.
 const scenarioNetworkMarker = "scenario"
 
 // EnsureNetwork returns the id and IPv4 subnet (CIDR) of the bridge network
-// name, creating it when missing with labels (the owner's HomeLabel and
-// ScenarioLabel) plus the NetworkLabel marker, so the startup sweep and the
-// host inventory can name its owner. An existing network is adopted as it
+// name, creating it when missing, closed between its containers (noICC), with
+// labels (the owner's HomeLabel and ScenarioLabel) plus the NetworkLabel marker,
+// so the startup sweep and the host inventory can name its owner. An existing network is adopted as it
 // is, and only when it is a bridge with an IPv4 subnet.
 func (c *Client) EnsureNetwork(ctx context.Context, name string, labels map[string]string) (id string, subnet string, err error) {
 	// Adopt an existing network of that name, if it is a usable bridge
@@ -41,8 +46,9 @@ func (c *Client) EnsureNetwork(ctx context.Context, name string, labels map[stri
 
 	// Create it, labelled for the startup sweep and with its owner
 	created, err := c.api.NetworkCreate(ctx, name, client.NetworkCreateOptions{
-		Driver: bridgeDriver,
-		Labels: networkLabels(labels),
+		Driver:  bridgeDriver,
+		Labels:  networkLabels(labels),
+		Options: noICC,
 	})
 	if err != nil {
 		return "", "", fmt.Errorf("create network %q: %w", name, err)

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func runSession(t *testing.T, s *Session) func() error {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	go func() { done <- runToEnd(ctx, s) }()
 	waitPhase(t, s)
 	return func() error {
 		cancel()
@@ -86,16 +87,14 @@ func TestNodeExitIsReportedAndRecorded(t *testing.T) {
 		t.Fatalf("observer.Open: %v", err)
 	}
 	dep := &recordingDeployer{}
-	s := newTestSession(exitScenario(), dir, dep, &recordingLinker{})
-	s.run = run
-	s.signalSampleInterval = time.Second
-	evs, _ := s.Events()
+	s := recordedSession(exitScenario(), dir, dep, run)
+	evs, _ := follow(t, s)
 	stop := runSession(t, s)
 
 	dep.exit(exitNodeID, 3)
 	e := waitEvent(t, evs, `node "n" exited with code 3`)
-	if e.Kind != events.EventWarning {
-		t.Fatalf("event kind = %v, want a warning", e.Kind)
+	if e.Level != slog.LevelWarn {
+		t.Fatalf("event kind = %v, want a warning", e.Level)
 	}
 	if s.Phase() != PhaseRunning {
 		t.Fatalf("phase = %v, want running: a node exit does not stop the scenario", s.Phase())
@@ -117,12 +116,12 @@ func TestNodeExitIsReportedAndRecorded(t *testing.T) {
 func TestCleanNodeExitIsInfo(t *testing.T) {
 	dep := &recordingDeployer{}
 	s := newTestSession(exitScenario(), t.TempDir(), dep, &recordingLinker{})
-	evs, _ := s.Events()
+	evs, _ := follow(t, s)
 	stop := runSession(t, s)
 
 	dep.exit(exitNodeID, 0)
-	if e := waitEvent(t, evs, `node "n" exited with code 0`); e.Kind != events.EventInfo {
-		t.Fatalf("event kind = %v, want info", e.Kind)
+	if e := waitEvent(t, evs, `node "n" exited with code 0`); e.Level != slog.LevelInfo {
+		t.Fatalf("event kind = %v, want info", e.Level)
 	}
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -133,7 +132,7 @@ func TestCleanNodeExitIsInfo(t *testing.T) {
 // raise no node exit.
 func TestTeardownStopsAreNotNodeExits(t *testing.T) {
 	s := newTestSession(exitScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	evs, _ := s.Events()
+	evs, _ := follow(t, s)
 	stop := runSession(t, s)
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -147,7 +146,7 @@ func TestTeardownStopsAreNotNodeExits(t *testing.T) {
 func TestPauseIsNotANodeExitAndResumeRearms(t *testing.T) {
 	dep := &recordingDeployer{}
 	s := newTestSession(exitScenario(), t.TempDir(), dep, &recordingLinker{})
-	evs, _ := s.Events()
+	evs, _ := follow(t, s)
 	stop := runSession(t, s)
 
 	if err := s.Pause(context.Background()); err != nil {
@@ -171,7 +170,7 @@ func TestPauseIsNotANodeExitAndResumeRearms(t *testing.T) {
 func TestNodeOperationsAreNotNodeExits(t *testing.T) {
 	dep := &recordingDeployer{}
 	s, mgr := deployedSession(t, dep, &recordingLinker{})
-	evs, _ := s.Events()
+	evs, _ := follow(t, s)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.watchCtx = ctx
@@ -214,8 +213,8 @@ func (exitingDeployer) Wait(context.Context, string) (int, error) { return 1, ni
 func TestNodeExitDuringStartupIsReported(t *testing.T) {
 	for range 10 {
 		s := newTestSession(exitScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-		s.deployer = exitingDeployer{&recordingDeployer{}}
-		evs, _ := s.Events()
+		s.cfg.Deployer = exitingDeployer{&recordingDeployer{}}
+		evs, _ := follow(t, s)
 		stop := runSession(t, s)
 		waitEvent(t, evs, `node "n" exited with code 1`)
 		if err := stop(); err != nil {
@@ -239,11 +238,11 @@ func (failingWaitDeployer) Wait(context.Context, string) (int, error) {
 // watched is a warning, not a node exit.
 func TestUnwatchableContainerIsAWarning(t *testing.T) {
 	s := newTestSession(exitScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
-	s.deployer = failingWaitDeployer{&recordingDeployer{}}
-	evs, _ := s.Events()
+	s.cfg.Deployer = failingWaitDeployer{&recordingDeployer{}}
+	evs, _ := follow(t, s)
 	stop := runSession(t, s)
-	if e := waitEvent(t, evs, `node "n": cannot watch its container: wait boom`); e.Kind != events.EventWarning {
-		t.Fatalf("event kind = %v, want a warning", e.Kind)
+	if e := waitEvent(t, evs, `node "n": cannot watch its container: wait boom`); e.Level != slog.LevelWarn {
+		t.Fatalf("event kind = %v, want a warning", e.Level)
 	}
 	if err := stop(); err != nil {
 		t.Fatalf("Run: %v", err)

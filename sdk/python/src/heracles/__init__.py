@@ -7,7 +7,7 @@ messages and gRPC stubs for anything the client's handles do not cover.
 from heracles.client import Heracles
 from heracles.conditioning import Conditioning, ConditioningChange
 from heracles.connection import CALL_TIMEOUT, LIFECYCLE_TIMEOUT
-from heracles.episode import Episode, Snapshot
+from heracles.episode import Episode, Phase, Snapshot
 from heracles.errors import (
     AlreadyRunningError,
     DeadlineExceededError,
@@ -43,6 +43,7 @@ __all__ = [
     "NodeExit",
     "NodeSignal",
     "NotFoundError",
+    "Phase",
     "Problem",
     "Pruned",
     "ResourceExhaustedError",

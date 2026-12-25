@@ -18,18 +18,20 @@ class ProblemTargetKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROBLEM_TARGET_KIND_NODE: _ClassVar[ProblemTargetKind]
     PROBLEM_TARGET_KIND_BUS: _ClassVar[ProblemTargetKind]
 
-class EventKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+class Phase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
-    EVENT_KIND_UNSPECIFIED: _ClassVar[EventKind]
-    EVENT_KIND_INFO: _ClassVar[EventKind]
-    EVENT_KIND_WARNING: _ClassVar[EventKind]
-    EVENT_KIND_ERROR: _ClassVar[EventKind]
+    PHASE_UNSPECIFIED: _ClassVar[Phase]
+    PHASE_STARTING: _ClassVar[Phase]
+    PHASE_RUNNING: _ClassVar[Phase]
+    PHASE_PAUSING: _ClassVar[Phase]
+    PHASE_PAUSED: _ClassVar[Phase]
+    PHASE_STOPPING: _ClassVar[Phase]
+    PHASE_STOPPED: _ClassVar[Phase]
+    PHASE_FAILED: _ClassVar[Phase]
 
 class EventLevel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     EVENT_LEVEL_UNSPECIFIED: _ClassVar[EventLevel]
-    EVENT_LEVEL_TRACE: _ClassVar[EventLevel]
-    EVENT_LEVEL_DEBUG: _ClassVar[EventLevel]
     EVENT_LEVEL_INFO: _ClassVar[EventLevel]
     EVENT_LEVEL_WARN: _ClassVar[EventLevel]
     EVENT_LEVEL_ERROR: _ClassVar[EventLevel]
@@ -50,13 +52,15 @@ class DockerResourceKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
 PROBLEM_TARGET_KIND_UNSPECIFIED: ProblemTargetKind
 PROBLEM_TARGET_KIND_NODE: ProblemTargetKind
 PROBLEM_TARGET_KIND_BUS: ProblemTargetKind
-EVENT_KIND_UNSPECIFIED: EventKind
-EVENT_KIND_INFO: EventKind
-EVENT_KIND_WARNING: EventKind
-EVENT_KIND_ERROR: EventKind
+PHASE_UNSPECIFIED: Phase
+PHASE_STARTING: Phase
+PHASE_RUNNING: Phase
+PHASE_PAUSING: Phase
+PHASE_PAUSED: Phase
+PHASE_STOPPING: Phase
+PHASE_STOPPED: Phase
+PHASE_FAILED: Phase
 EVENT_LEVEL_UNSPECIFIED: EventLevel
-EVENT_LEVEL_TRACE: EventLevel
-EVENT_LEVEL_DEBUG: EventLevel
 EVENT_LEVEL_INFO: EventLevel
 EVENT_LEVEL_WARN: EventLevel
 EVENT_LEVEL_ERROR: EventLevel
@@ -74,12 +78,10 @@ class ListRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class BuildRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_revision")
+    __slots__ = ("scenario_id",)
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
-    expected_revision: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
 class DeployRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision", "record")
@@ -349,11 +351,11 @@ class Summary(_message.Message):
     revision: str
     github_repository: _vcs_pb2.RemoteRepository
     node_types: _containers.RepeatedCompositeFieldContainer[NodeTypeCount]
-    phase: str
+    phase: Phase
     updated_at: _timestamp_pb2.Timestamp
     failure: str
     load_error: str
-    def __init__(self, id: _Optional[str] = ..., link_count: _Optional[int] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., revision: _Optional[str] = ..., github_repository: _Optional[_Union[_vcs_pb2.RemoteRepository, _Mapping]] = ..., node_types: _Optional[_Iterable[_Union[NodeTypeCount, _Mapping]]] = ..., phase: _Optional[str] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., link_count: _Optional[int] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., revision: _Optional[str] = ..., github_repository: _Optional[_Union[_vcs_pb2.RemoteRepository, _Mapping]] = ..., node_types: _Optional[_Iterable[_Union[NodeTypeCount, _Mapping]]] = ..., phase: _Optional[_Union[Phase, str]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., failure: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
 
 class NodeTypeCount(_message.Message):
     __slots__ = ("type", "category", "count")
@@ -366,20 +368,16 @@ class NodeTypeCount(_message.Message):
     def __init__(self, type: _Optional[str] = ..., category: _Optional[str] = ..., count: _Optional[int] = ...) -> None: ...
 
 class StatusResponse(_message.Message):
-    __slots__ = ("scenario_id", "phase", "nodes", "links", "run_id", "failure")
-    SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("phase", "failure", "run_id", "nodes")
     PHASE_FIELD_NUMBER: _ClassVar[int]
-    NODES_FIELD_NUMBER: _ClassVar[int]
-    LINKS_FIELD_NUMBER: _ClassVar[int]
-    RUN_ID_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
-    scenario_id: str
-    phase: str
-    nodes: _containers.RepeatedCompositeFieldContainer[NodeStatus]
-    links: _containers.RepeatedCompositeFieldContainer[LinkStatus]
-    run_id: str
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    NODES_FIELD_NUMBER: _ClassVar[int]
+    phase: Phase
     failure: str
-    def __init__(self, scenario_id: _Optional[str] = ..., phase: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ..., links: _Optional[_Iterable[_Union[LinkStatus, _Mapping]]] = ..., run_id: _Optional[str] = ..., failure: _Optional[str] = ...) -> None: ...
+    run_id: str
+    nodes: _containers.RepeatedCompositeFieldContainer[NodeStatus]
+    def __init__(self, phase: _Optional[_Union[Phase, str]] = ..., failure: _Optional[str] = ..., run_id: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[NodeStatus, _Mapping]]] = ...) -> None: ...
 
 class NodeStatus(_message.Message):
     __slots__ = ("name", "image", "state", "exit_code", "ip", "health")
@@ -397,31 +395,19 @@ class NodeStatus(_message.Message):
     health: str
     def __init__(self, name: _Optional[str] = ..., image: _Optional[str] = ..., state: _Optional[str] = ..., exit_code: _Optional[int] = ..., ip: _Optional[str] = ..., health: _Optional[str] = ...) -> None: ...
 
-class LinkStatus(_message.Message):
-    __slots__ = ("a", "b")
-    A_FIELD_NUMBER: _ClassVar[int]
-    B_FIELD_NUMBER: _ClassVar[int]
-    a: str
-    b: str
-    def __init__(self, a: _Optional[str] = ..., b: _Optional[str] = ...) -> None: ...
-
 class Event(_message.Message):
-    __slots__ = ("kind", "scenario", "message", "time", "level", "component", "attrs")
-    KIND_FIELD_NUMBER: _ClassVar[int]
-    SCENARIO_FIELD_NUMBER: _ClassVar[int]
-    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("time", "level", "component", "message", "attrs")
     TIME_FIELD_NUMBER: _ClassVar[int]
     LEVEL_FIELD_NUMBER: _ClassVar[int]
     COMPONENT_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
     ATTRS_FIELD_NUMBER: _ClassVar[int]
-    kind: EventKind
-    scenario: str
-    message: str
     time: _timestamp_pb2.Timestamp
     level: EventLevel
     component: str
+    message: str
     attrs: _containers.RepeatedCompositeFieldContainer[EventAttr]
-    def __init__(self, kind: _Optional[_Union[EventKind, str]] = ..., scenario: _Optional[str] = ..., message: _Optional[str] = ..., time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., level: _Optional[_Union[EventLevel, str]] = ..., component: _Optional[str] = ..., attrs: _Optional[_Iterable[_Union[EventAttr, _Mapping]]] = ...) -> None: ...
+    def __init__(self, time: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., level: _Optional[_Union[EventLevel, str]] = ..., component: _Optional[str] = ..., message: _Optional[str] = ..., attrs: _Optional[_Iterable[_Union[EventAttr, _Mapping]]] = ...) -> None: ...
 
 class EventAttr(_message.Message):
     __slots__ = ("key", "value")
@@ -744,12 +730,6 @@ class DownloadDeployLogRequest(_message.Message):
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
-
-class DownloadDeployLogResponse(_message.Message):
-    __slots__ = ("chunk",)
-    CHUNK_FIELD_NUMBER: _ClassVar[int]
-    chunk: bytes
-    def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
 
 class GetConfigRequest(_message.Message):
     __slots__ = ()

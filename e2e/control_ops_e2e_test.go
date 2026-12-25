@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func TestControlPruneDockerLeavesAScenarioAlone(t *testing.T) {
 	if _, err := srv.Control.RestartNode(context.Background(), connect.NewRequest(&heraclesv1.RestartNodeRequest{ScenarioId: id, Node: node})); err != nil {
 		t.Fatalf("RestartNode after the prune: %v", err)
 	}
-	if s := status(t, srv, id); s.GetPhase() != "running" || nodeState(s, node) != "running" {
+	if s := status(t, srv, id); s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING || nodeState(s, node) != "running" {
 		t.Errorf("Status after the restart = %+v, want the scenario and node running", s)
 	}
 }
@@ -109,8 +110,8 @@ func TestControlLogsStreamsContainerOutput(t *testing.T) {
 	}
 }
 
-// TestControlDownloadDeployLog checks a deployed scenario's deploy log
-// downloads, non-empty, and that a scenario never deployed has none.
+// TestControlDownloadDeployLog checks a deployed scenario's deploy log holds its
+// events from the first to "running", and that a scenario never deployed has none.
 func TestControlDownloadDeployLog(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -121,12 +122,12 @@ func TestControlDownloadDeployLog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DownloadDeployLog: %v", err)
 	}
-	var content []byte
+	var messages []string
 	for stream.Receive() {
-		content = append(content, stream.Msg().GetChunk()...)
+		messages = append(messages, stream.Msg().GetMessage())
 	}
-	if err := stream.Err(); err != nil || len(content) == 0 {
-		t.Errorf("DownloadDeployLog = %d bytes, %v; want the deploy log", len(content), err)
+	if err := stream.Err(); err != nil || len(messages) == 0 || messages[0] != "checking the scenario" || !slices.Contains(messages, "running") {
+		t.Errorf("DownloadDeployLog = %q, %v; want the deploy's events", messages, err)
 	}
 
 	const never = "e2e-ops-deploy-log-404"

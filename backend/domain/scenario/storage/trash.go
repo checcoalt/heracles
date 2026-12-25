@@ -62,7 +62,7 @@ func (r *Repository) trashDir() string {
 // name, refusing an id that does not name an existing scenario.
 func (r *Repository) Delete(ctx context.Context, id string) (string, error) {
 	logging.Trace(ctx, nil, "delete scenario", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return "", err
 	}
@@ -95,7 +95,7 @@ func (r *Repository) moveToTrash(dir, id string) (string, error) {
 // Git area. The caller holds the scenario lock.
 func (r *Repository) Unlink(ctx context.Context, id string) error {
 	logging.Trace(ctx, nil, "unlink scenario", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return err
 	}

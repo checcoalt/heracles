@@ -39,7 +39,7 @@ func (s *Session) Logs(ctx context.Context, node string, follow bool, tail int) 
 	if err != nil {
 		return nil, err
 	}
-	rc, err := s.deployer.Logs(ctx, id, follow, tail)
+	rc, err := s.cfg.Deployer.Logs(ctx, id, follow, tail)
 	if err != nil {
 		return nil, s.nodeErr(node, err)
 	}
@@ -55,7 +55,7 @@ func (s *Session) Shell(ctx context.Context, node string) (ShellSession, error) 
 		return nil, err
 	}
 	if s.isVM(node) {
-		served, err := deployment.ConsoleServed(ctx, s.deployer, id)
+		served, err := deployment.ConsoleServed(ctx, s.cfg.Deployer, id)
 		if err != nil {
 			return nil, s.nodeErr(node, err)
 		}
@@ -63,11 +63,11 @@ func (s *Session) Shell(ctx context.Context, node string) (ShellSession, error) 
 			return s.openBridge(ctx, node, id, deployment.ConsoleBridge)
 		}
 	}
-	shell, err := deployment.FindShell(ctx, s.deployer, id)
+	shell, err := deployment.FindShell(ctx, s.cfg.Deployer, id)
 	if err != nil {
 		return nil, s.nodeErr(node, err)
 	}
-	sess, err := s.deployer.OpenShell(ctx, id, []string{shell})
+	sess, err := s.cfg.Deployer.OpenShell(ctx, id, []string{shell})
 	if err != nil {
 		return nil, s.nodeErr(node, err)
 	}
@@ -86,7 +86,7 @@ func (s *Session) Display(ctx context.Context, node string) (ShellSession, error
 
 // isVM reports whether node is a vm.
 func (s *Session) isVM(node string) bool {
-	n, _ := schema.FindNode(s.sc.Nodes, node)
+	n, _ := schema.FindNode(s.cfg.Scenario.Nodes, node)
 	return n.Runtime == schema.RuntimeVM
 }
 
@@ -103,7 +103,7 @@ func (s *Session) vmContainerID(node string) (string, error) {
 // openBridge opens bridge in node's container id, without a TTY, so its
 // process exits when the session closes.
 func (s *Session) openBridge(ctx context.Context, node, id string, bridge deployment.Bridge) (ShellSession, error) {
-	sess, err := s.deployer.OpenBridge(ctx, id, bridge.User, bridge.Argv)
+	sess, err := s.cfg.Deployer.OpenBridge(ctx, id, bridge.User, bridge.Argv)
 	if err != nil {
 		return nil, s.nodeErr(node, err)
 	}
@@ -232,7 +232,7 @@ func monitorStarting(err error) bool {
 // QMP over it and runs command, closing the stream on return or as soon as
 // ctx ends.
 func (s *Session) runQMP(ctx context.Context, id string, bridge deployment.Bridge, command func(context.Context, *qmp.Client) error) error {
-	stream, err := s.deployer.OpenBridge(ctx, id, bridge.User, bridge.Argv)
+	stream, err := s.cfg.Deployer.OpenBridge(ctx, id, bridge.User, bridge.Argv)
 	if err != nil {
 		return err
 	}

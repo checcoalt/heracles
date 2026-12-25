@@ -1,65 +1,42 @@
 package session
 
 import (
-	"time"
-
-	"heracles/backend/orchestration/events"
+	"context"
+	"log/slog"
 )
 
-// transition moves the session to phase p and emits msg as an event of
-// kind; a move to PhaseFailed keeps msg for Failure. The first transition
-// out of PhaseStarting closes startupDone.
-func (s *Session) transition(p Phase, kind events.EventKind, msg string) {
+// transition moves the session to phase p and emits msg as an event at level.
+func (s *Session) transition(p Phase, level slog.Level, msg string) {
 	s.mu.Lock()
-	wasStarting := s.ph == PhaseStarting
 	s.ph = p
-	if p == PhaseFailed {
-		s.failure = msg
-	}
 	s.mu.Unlock()
-	s.Emit(kind, msg)
-	if wasStarting {
-		s.startupDoneOnce.Do(func() { close(s.startupDone) })
-	}
+	s.Emit(level, msg)
 }
 
-// fail moves the session to PhaseFailed with msg as its failure message
-// and error event, keeping err, the error behind it, for FailureErr.
-func (s *Session) fail(msg string, err error) {
+// fail moves the session to PhaseFailed because of err, which its error event and
+// Failure carry.
+func (s *Session) fail(err error) {
 	s.mu.Lock()
-	s.failureErr = err
+	s.failure = err
 	s.mu.Unlock()
-	s.transition(PhaseFailed, events.EventError, msg)
+	s.transition(PhaseFailed, slog.LevelError, err.Error())
 }
 
-// StartupDone returns a channel closed once the startup has ended, in
-// PhaseRunning or PhaseFailed, so a caller following only the deploy knows
-// when to stop reading the events.
-func (s *Session) StartupDone() <-chan struct{} {
-	return s.startupDone
+// Up returns a channel that closes when the startup ends with the scenario
+// running, after its "running" event; it never does for a startup that fails or is
+// stopped.
+func (s *Session) Up() <-chan struct{} {
+	return s.up
 }
 
 // progress emits msg as an info event: the report callback the deploy steps
 // announce their progress through.
 func (s *Session) progress(msg string) {
-	s.Emit(events.EventInfo, msg)
+	s.Emit(slog.LevelInfo, msg)
 }
 
-// Emit logs msg at kind's level through the session's logger, which
-// publishes it as a scenario event; a session without a logger publishes it
-// straight to its bus.
-func (s *Session) Emit(kind events.EventKind, msg string) {
-	if s.logger == nil {
-		s.bus.Publish(events.Event{Kind: kind, Scenario: s.id, Message: msg, Time: time.Now()})
-		return
-	}
-	// The message is the progress text the deploy shell shows, so it cannot be a constant.
-	switch kind {
-	case events.EventWarning:
-		s.logger.Warn(msg) //nolint:sloglint // progress text, see above
-	case events.EventError:
-		s.logger.Error(msg) //nolint:sloglint // progress text, see above
-	default:
-		s.logger.Info(msg) //nolint:sloglint // progress text, see above
-	}
+// Emit logs msg at level through the session's logger, which publishes it as a
+// scenario event.
+func (s *Session) Emit(level slog.Level, msg string) {
+	s.cfg.Logger.Log(context.Background(), level, msg) //nolint:sloglint // the message is the progress text the clients show
 }

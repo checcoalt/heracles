@@ -99,13 +99,16 @@ func waitClosed(t *testing.T, root, id string) runJSON {
 	}
 }
 
-// deployedRunID deploys demo and returns the run id Status reports.
+// deployedRunID deploys demo, waits for the end of its startup and returns the run
+// id Status reports.
 func deployedRunID(t *testing.T, o *Orchestrator) string {
 	t.Helper()
 	rev := revisionFor(o, "demo")
-	if _, err := o.Deploy(context.Background(), "demo", rev, true); err != nil {
+	progress, err := o.Deploy(context.Background(), "demo", rev, true)
+	if err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
+	drainUntilClosed(t, progress.Events)
 	st, err := o.Status(context.Background(), "demo")
 	if err != nil {
 		t.Fatalf("Status() = %v", err)
@@ -188,7 +191,7 @@ nodes:
 	cfg := testOrchConfig(root)
 	cfg.Observer.ModelProxy.Enabled = true
 	cfg.Observer.ModelProxy.Listen = "0.0.0.0:8090"
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
 	if err != nil {
 		t.Fatalf("Deploy() = %v", err)
@@ -210,15 +213,15 @@ type fakeProvenance struct {
 	seen bool
 }
 
-func (f *fakeProvenance) SnapshotProvenance(_ context.Context, _ string, snap *storage.Snapshot) (domainvcs.Provenance, error) {
+func (f *fakeProvenance) SnapshotProvenance(_ context.Context, _, _ string, snap *storage.Snapshot) (domainvcs.Provenance, error) {
 	_, err := os.Stat(filepath.Join(snap.SrcDir(), "scenario.yaml"))
 	f.seen = err == nil
 	return f.p, f.err
 }
 
 // TestDeployRecordsSourceProvenance checks a deploy records its snapshot's
-// provenance in run.json, and that a provenance that cannot be computed is a
-// note while the deploy goes on.
+// provenance in run.json, and that one that cannot be wholly computed is what was
+// found of it and a note, while the deploy goes on.
 func TestDeployRecordsSourceProvenance(t *testing.T) {
 	root := t.TempDir()
 	imageScenario(t, root)
@@ -234,12 +237,12 @@ func TestDeployRecordsSourceProvenance(t *testing.T) {
 		t.Fatalf("Destroy() = %v", err)
 	}
 
-	prov.err = errors.New("storage unavailable")
+	prov.p, prov.err = domainvcs.Provenance{Tree: "tree-2"}, errors.New("storage unavailable")
 	id = deployedRunID(t, o)
 	defer func() { _ = destroy(context.Background(), o) }()
 	r = readRun(t, root, id)
-	if r.Source != nil || !slices.Contains(r.Notes, "sources not identified: storage unavailable") {
-		t.Fatalf("run without provenance = %+v", r)
+	if r.Source == nil || *r.Source != (observer.Source{Tree: "tree-2"}) || !slices.Contains(r.Notes, "sources not identified: storage unavailable") {
+		t.Fatalf("run of sources half identified = %+v", r)
 	}
 }
 
@@ -252,7 +255,7 @@ func TestDestroyNotesSourcesChangedInPlace(t *testing.T) {
 	imageScenario(t, root)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	id := deployedRunID(t, o)
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 	f, err := os.OpenFile(filepath.Join(root, "demo", "src", "scenario.yaml"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +400,7 @@ links:
 `)
 	cfg := testOrchConfig(root)
 	opener := &recordingOpener{}
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
 
 	pcapPath := filepath.Join(root, "demo", observer.DirName, id, "pcap", "a", "eth1-000001.pcap")
@@ -450,12 +453,12 @@ links:
 `)
 	cfg := testOrchConfig(root)
 	opener := &recordingOpener{}
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, Capturer: opener}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	if err := o.RemoveNode(context.Background(), "demo", "sim1"); err != nil {
 		t.Fatalf("RemoveNode() = %v", err)
@@ -486,7 +489,7 @@ nodes:
 	before := monotonicNow(t)
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	id := deployedRunID(t, o)
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	path := filepath.Join(root, "demo", observer.DirName, id, "signals-000001.jsonl")
 	deadline := time.Now().Add(2 * time.Second)
@@ -575,9 +578,9 @@ nodes:
 	cfg.Observer.ModelProxy.Enabled = true
 	cfg.Observer.ModelProxy.Listen = "0.0.0.0:8090"
 	dep := &recordingDeployer{files: map[string]string{"/srv/notes.md": "changed by the node"}}
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	if err := destroy(context.Background(), o); err != nil {
 		t.Fatalf("Destroy() = %v", err)
@@ -618,9 +621,9 @@ nodes:
 		t.Fatal(err)
 	}
 	cfg := testOrchConfig(root)
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 	if err := destroy(context.Background(), o); err != nil {
 		t.Fatalf("Destroy() = %v", err)
 	}
@@ -646,9 +649,9 @@ nodes:
 	}
 	cfg := testOrchConfig(root)
 	cfg.Observer.MaxRunBytes = 4
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	id := deployedRunID(t, o)
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 	if err := destroy(context.Background(), o); err != nil {
 		t.Fatalf("Destroy() = %v", err)
 	}

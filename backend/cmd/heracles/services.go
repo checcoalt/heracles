@@ -107,7 +107,7 @@ func (s *services) Close() {
 // service, both node WebSockets and the built frontend on one mux, behind the
 // origin policy, which judges every request. Streams and WebSockets end with streams.
 func newServerHandler(cfg *config.AppConfig, svc *services, streams *streamScope, logger *slog.Logger) http.Handler {
-	chunk := cfg.Management.ExportChunkBytes
+	chunk := cfg.Management.DownloadChunkBytes
 	opts := append(api.HandlerOptions(cfg.Management, logger), connect.WithInterceptors(streams))
 	mux := http.NewServeMux()
 	mux.Handle(heraclesv1connect.NewControlServiceHandler(api.NewControlHandler(svc.orch, chunk, logger), opts...))

@@ -47,9 +47,6 @@ func (m *Manager) pinHosts(ctx context.Context, nodes []schema.Node) error {
 
 // lookupIPv4 resolves host to its first IPv4 address.
 func (m *Manager) lookupIPv4(ctx context.Context, host string) (string, error) {
-	if m.cfg.Resolver == nil {
-		return "", errors.New("no resolver configured")
-	}
 	addrs, err := m.cfg.Resolver.LookupIP(ctx, "ip4", host)
 	if err != nil {
 		return "", err

@@ -50,7 +50,7 @@ classDiagram
     }
     class Snapshot {
         +SrcDir() string
-        +WorkingFiles(ctx) WorkingFile list
+        +WorkingFiles(ctx, cache) WorkingFile list
         +Changed(ctx) paths
         +Remove(ctx)
     }

@@ -66,7 +66,7 @@ func (g *qmpGuest) commandLines() []string {
 func guestSession(t *testing.T, dep *recordingDeployer) *Session {
 	t.Helper()
 	s, _ := deployedSession(t, dep, &recordingLinker{})
-	s.sc.Nodes[0].Runtime = schema.RuntimeVM
+	s.cfg.Scenario.Nodes[0].Runtime = schema.RuntimeVM
 	return s
 }
 

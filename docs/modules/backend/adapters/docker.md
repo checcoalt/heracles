@@ -25,7 +25,7 @@ classDiagram
         +OpenShell(ctx, id, argv) ShellSession
         +OpenBridge(ctx, id, user, argv) ShellSession
         +Logs(ctx, id, follow, tail) stream
-        +Inspect, Stats, Netns(ctx, id)
+        +Inspect, Stats(ctx, id)
         +HostInventory(ctx)
         +Prune(ctx, kind)
         +RemoveResource(ctx, kind, id)
@@ -138,11 +138,11 @@ sequenceDiagram
 
 ### Logs, state and metrics
 
-`Logs` returns a plain stream of a container's stdout and stderr, stripped of the daemon's frame headers by a goroutine; closing the reader, the end of the copy or the end of `ctx` closes the daemon stream. `Stats` takes one daemon sample that includes the previous one, so CPU usage is a real delta. `Netns` returns `/proc/<pid>/ns/net` of a running container. `SelfMounts` finds the container this process runs in from the `/etc/hostname`, `/etc/hosts` or `/etc/resolv.conf` mounts in `/proc/self/mountinfo`, and maps that container's mount destinations to host paths.
+`Logs` returns a plain stream of a container's stdout and stderr, stripped of the daemon's frame headers by a goroutine; closing the reader, the end of the copy or the end of `ctx` closes the daemon stream. `Stats` takes one daemon sample that includes the previous one, so CPU usage is a real delta. `Inspect` gives a container's state, address, the image reference it was created from and, while it runs, its network namespace as `/proc/<pid>/ns/net`; for a container the daemon does not have it returns the SDK's not-found error, by which `deployment.ContainerGone` tells it from a daemon that cannot answer. `SelfMounts` finds the container this process runs in from the `/etc/hostname`, `/etc/hosts` or `/etc/resolv.conf` mounts in `/proc/self/mountinfo`, and maps that container's mount destinations to host paths.
 
 ### Networks and host resources
 
-`EnsureNetwork` adopts an existing network of the given name only when it is a bridge with an IPv4 subnet; otherwise it creates a bridge with the caller's labels plus the `heracles.network` marker, and reads back the subnet the daemon assigned. An adopted network keeps the labels it has. `RemoveByLabels` and `RemoveNetworksByLabels` remove every resource carrying all the given labels (an empty value matches any value: the daemon ANDs repeated `label` filter terms), continue past failures and return the count with the first error. `LiveHomes` lists the containers and networks carrying `heracles.home` and returns the homes they name. 
+`EnsureNetwork` adopts an existing network of the given name only when it is a bridge with an IPv4 subnet; otherwise it creates a bridge with the caller's labels plus the `heracles.network` marker, and reads back the subnet the daemon assigned. The bridge is created with `com.docker.network.bridge.enable_icc=false`, so Docker drops every packet between two of its containers from the moment each one starts; an adopted network keeps the options and the labels it has. `RemoveByLabels` and `RemoveNetworksByLabels` remove every resource carrying all the given labels (an empty value matches any value: the daemon ANDs repeated `label` filter terms), continue past failures and return the count with the first error. `LiveHomes` lists the containers and networks carrying `heracles.home` and returns the homes they name. 
 
 `HostInventory` combines one `DiskUsage` call with the network list. Each container and network names the home of its `heracles.home` label and the scenario of its `heracles.scenario` label, and a container the node of its `heracles.node` label, each empty without the label; an image is Heracles' when it carries `heracles.image`. A volume names no owner: Heracles creates none by name, only the anonymous ones its images declare. The totals are the daemon's, which counts a layer several images share once; only the containers' reclaimable space is summed here, because `Prune` keeps the stopped containers of scenarios.
 

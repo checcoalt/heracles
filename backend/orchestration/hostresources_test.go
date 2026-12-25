@@ -54,7 +54,7 @@ func TestDockerManagerMarksAnUnreachableDaemon(t *testing.T) {
 	root := t.TempDir()
 	cfg := testOrchConfig(root)
 	dep := daemonlessDeployer{recordingDeployer: &recordingDeployer{}, client: client}
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	for name, call := range dockerManagerCalls(context.Background(), o) {
 		err := call()
 		if !errors.Is(err, session.ErrDockerUnreachable) || !docker.DaemonUnreachable(err) {
@@ -70,7 +70,7 @@ func TestDockerManagerKeepsOtherFailures(t *testing.T) {
 	dep := &recordingDeployer{inventoryErr: boom, pruneErr: context.Canceled, removeResourceErr: boom}
 	root := t.TempDir()
 	cfg := testOrchConfig(root)
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	for name, call := range dockerManagerCalls(context.Background(), o) {
 		if err := call(); errors.Is(err, session.ErrDockerUnreachable) {
 			t.Errorf("%s = %v, want it not marked as an unreachable daemon", name, err)

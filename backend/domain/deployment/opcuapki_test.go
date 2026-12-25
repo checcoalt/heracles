@@ -147,6 +147,38 @@ func TestEnsureOpcuaPKIReissuesUnderANewCA(t *testing.T) {
 	}
 }
 
+// TestEnsureOpcuaPKIReissuesWhatCannotServe checks a certificate past its end and
+// one whose key is missing are issued again, the CA's with what it signed, and
+// that the CA's key is for its owner alone.
+func TestEnsureOpcuaPKIReissuesWhatCannotServe(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), OpcuaPKIDir)
+	issued := time.Now().Add(-48 * time.Hour)
+	files, err := ensureNodePKI(dir, "plc", testPKIConfig, issued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ensureNodePKI(dir, "plc", testPKIConfig, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{"ca": files.caCert, "node": files.cert} {
+		if cert, err := readCert(path); err != nil || time.Now().After(cert.NotAfter) {
+			t.Errorf("%s certificate ends at %v (%v), want one valid now", name, cert.NotAfter, err)
+		}
+	}
+	if err := os.Remove(files.key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ensureNodePKI(dir, "plc", testPKIConfig, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readKey(files.key); err != nil {
+		t.Errorf("the node's missing key was not issued again: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(dir, opcuaCAKey)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("CA key = %v, %v; want it readable by its owner alone", info.Mode(), err)
+	}
+}
+
 // TestEnsureOpcuaPKIRejectsACorruptCA checks an unreadable CA is reported,
 // never silently replaced, which would orphan every issued certificate.
 func TestEnsureOpcuaPKIRejectsACorruptCA(t *testing.T) {

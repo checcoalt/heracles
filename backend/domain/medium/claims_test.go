@@ -53,6 +53,9 @@ func TestClaimsConflicts(t *testing.T) {
 	if got, want := c.Conflicts("b", []Claim{shared, free, whole}), []Conflict{{whole, "a"}}; !slices.Equal(got, want) {
 		t.Errorf("Conflicts = %+v, want %+v", got, want)
 	}
+	if !c.Held(shared.Resource) || c.Held(free.Resource) {
+		t.Errorf("Held = %v for a shared port and %v for a free radio, want true and false", c.Held(shared.Resource), c.Held(free.Resource))
+	}
 	if got := c.Conflicts("a", []Claim{whole}); got != nil {
 		t.Errorf("Conflicts of the holder = %+v, want none", got)
 	}

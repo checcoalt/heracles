@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
 	"heracles/backend/domain/capture"
 	"heracles/backend/domain/deployment"
 	"heracles/backend/domain/medium/signalloop"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/orchestration/observer"
 	"heracles/backend/schema"
 )
@@ -23,8 +23,8 @@ func (s *Session) startObserving(ctx context.Context, links []schema.Link, netns
 	if s.captures != nil {
 		s.captures.Start(ctx, capture.Targets(links, netnsByNode))
 	}
-	if s.run != nil && len(s.sc.Signals) > 0 {
-		sampler := s.run.StartSignalSampler(s.signalSampleInterval, sampleClock, s.sampleSignals, s.observerWarning)
+	if s.run != nil && len(s.cfg.Scenario.Signals) > 0 {
+		sampler := s.run.StartSignalSampler(s.cfg.SignalSampleInterval, sampleClock, s.sampleSignals, s.observerWarning)
 		s.mu.Lock()
 		s.signals = sampler
 		s.mu.Unlock()
@@ -56,8 +56,8 @@ func sampleClock() (time.Time, time.Duration, error) {
 // sampleSignals reads every declared signal from the medium, keyed by id; a
 // signal the medium does not hold yet is left out of the tick.
 func (s *Session) sampleSignals() map[string]observer.SignalSample {
-	out := make(map[string]observer.SignalSample, len(s.sc.Signals))
-	for _, sig := range s.sc.Signals {
+	out := make(map[string]observer.SignalSample, len(s.cfg.Scenario.Signals))
+	for _, sig := range s.cfg.Scenario.Signals {
 		if value, seq, ok := s.sigMgr.Read(sig.ID); ok {
 			out[sig.ID] = observer.SignalSample{Value: value, Seq: seq}
 		}
@@ -87,11 +87,8 @@ func (s *Session) followLog(node, containerID string) {
 // the evidence timeout, so a wedged copy cannot hold the teardown that
 // removes them.
 func (s *Session) collectEvidence(ctx context.Context, mgr *deployment.Manager) {
-	if s.evidenceTimeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.evidenceTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.EvidenceTimeout)
+	defer cancel()
 	s.collectFiles(ctx, mgr)
 }
 
@@ -103,12 +100,12 @@ func (s *Session) collectFiles(ctx context.Context, mgr *deployment.Manager) {
 	if s.run == nil {
 		return
 	}
-	for _, n := range s.sc.Nodes {
+	for _, n := range s.cfg.Scenario.Nodes {
 		id, ok := mgr.ContainerID(n.Name)
 		if !ok {
 			continue
 		}
-		for _, p := range observedPaths(n, s.actorWorkspace) {
+		for _, p := range observedPaths(n, s.cfg.ActorWorkspace) {
 			if err := s.collectPath(ctx, n.Name, id, p); err != nil {
 				s.observerFailure(ctx, fmt.Sprintf("%s:%s not copied: %v", n.Name, p, err))
 			}
@@ -118,7 +115,7 @@ func (s *Session) collectFiles(ctx context.Context, mgr *deployment.Manager) {
 
 // collectPath copies one path out of container id into the run.
 func (s *Session) collectPath(ctx context.Context, node, id, p string) error {
-	rc, err := s.deployer.CopyFrom(ctx, id, p)
+	rc, err := s.cfg.Deployer.CopyFrom(ctx, id, p)
 	if err != nil {
 		return err
 	}
@@ -149,7 +146,7 @@ func (s *Session) closeMedia(ctx context.Context) {
 
 // openLog opens the followed log stream of a container, from its first line.
 func (s *Session) openLog(ctx context.Context, containerID string) (io.ReadCloser, error) {
-	return s.deployer.Logs(ctx, containerID, true, 0)
+	return s.cfg.Deployer.Logs(ctx, containerID, true, 0)
 }
 
 // stopLogs ends every log follower, once the containers are gone and their
@@ -201,10 +198,10 @@ type SourceChanges interface {
 // files rewritten in place since the deploy; when names the moment of the
 // check. Nothing changed is nothing to note.
 func (s *Session) noteSourceChanges(ctx context.Context, when string) {
-	if s.sources == nil || s.run == nil {
+	if s.run == nil {
 		return
 	}
-	changed, err := s.sources.Changed(ctx)
+	changed, err := s.cfg.Sources.Changed(ctx)
 	if err != nil {
 		s.observerFailure(ctx, fmt.Sprintf("sources not checked %s: %v", when, err))
 		return
@@ -235,5 +232,5 @@ func (s *Session) observerFailure(ctx context.Context, msg string) {
 // observerWarning reports an observer problem on the event stream: a
 // warning, since observation never stops the scenario.
 func (s *Session) observerWarning(msg string) {
-	s.Emit(events.EventWarning, msg)
+	s.Emit(slog.LevelWarn, msg)
 }

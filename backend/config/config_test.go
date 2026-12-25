@@ -33,7 +33,6 @@ protocol_types_dir = "protocols"
 vm_dir = "vm"
 tutorials_dir = "tutorials"
 [orchestration]
-event_buffer_size = 64
 teardown_timeout = "60s"
 evidence_timeout = "30s"
 source_lock_warn_after = "5s"
@@ -74,7 +73,7 @@ context = "runners"
 dockerfile = "openplc-runner/Dockerfile"
 [management]
 import_max_bytes = 67108864
-export_chunk_bytes = 65536
+download_chunk_bytes = 65536
 max_file_bytes = 1048576
 node_code_max_bytes = 67108864
 vm_image_max_bytes = 4294967296
@@ -171,7 +170,7 @@ func TestParseDecodesEveryValueKind(t *testing.T) {
 		got, want any
 	}{
 		{"string", cfg.Paths.ScenariosDir, "scenarios"},
-		{"int", cfg.Orchestration.EventBufferSize, 64},
+		{"int", cfg.Management.DownloadChunkBytes, 65536},
 		{"int64", cfg.Management.VMImageMaxBytes, int64(4294967296)},
 		{"duration", cfg.API.ReadHeaderTimeout, 5 * time.Second},
 		{"bool left out", cfg.Logging.Color, false},
@@ -258,7 +257,6 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		{"blank scenarios dir", `scenarios_dir = "scenarios"`, `scenarios_dir = ""`, "paths.scenarios_dir"},
 		{"custom types in the catalog", `custom_node_types_dir = "custom-nodes"`, `custom_node_types_dir = "nodes/../nodes/custom"`, "paths.custom_node_types_dir"},
 		{"custom types being the catalog", `custom_node_types_dir = "custom-nodes"`, `custom_node_types_dir = "nodes"`, "paths.custom_node_types_dir"},
-		{"zero event buffer", "event_buffer_size = 64", "event_buffer_size = 0", "orchestration.event_buffer_size"},
 		{"negative teardown", `teardown_timeout = "60s"`, `teardown_timeout = "-1s"`, "orchestration.teardown_timeout"},
 		{"zero evidence budget", `evidence_timeout = "30s"`, `evidence_timeout = "0s"`, "orchestration.evidence_timeout"},
 		{"zero source lock warning", `source_lock_warn_after = "5s"`, `source_lock_warn_after = "0s"`, "orchestration.source_lock_warn_after"},

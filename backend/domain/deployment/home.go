@@ -13,7 +13,7 @@ import (
 // bits, so a host with a handful of homes never sees two share one.
 const homeIDLen = 8
 
-// errNoHome refuses a deploy whose manager has no home id: its sweep would
+// errNoHome refuses the sweep of a manager with no home id: it would
 // match every home's containers.
 var errNoHome = errors.New("deployment: no home id configured (ManagerConfig.Home)")
 

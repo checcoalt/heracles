@@ -48,7 +48,7 @@ func TestDeploySeedsFiles(t *testing.T) {
 	dep := &fakeDeployer{}
 	m := testManager(dep)
 	node := seededNode("files/notebook.md:/home/agent/notebook.md", "run.sh:/opt/run.sh")
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{SrcDir: src, SpecDir: t.TempDir()}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{SrcDir: src, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	want := []docker.ContainerFile{
@@ -69,7 +69,7 @@ func TestRedeployReseedsAuthorFile(t *testing.T) {
 	m := testManager(dep)
 	nodes := []schema.Node{seededNode("notebook.md:/notebook.md")}
 	layout := Layout{SrcDir: src, SpecDir: t.TempDir()}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, layout, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	writeSrcFile(t, src, "notebook.md", "v2", 0o644)
@@ -183,7 +183,7 @@ func TestDeployRecordsSeeds(t *testing.T) {
 	m := NewManager(&fakeDeployer{}, testScenarioID, cfg)
 	nodes := []schema.Node{seededNode("files/policy.json:/home/agent/policy.json", "files/prompt.md:/home/agent/prompt.md")}
 	layout := Layout{SrcDir: src, SpecDir: t.TempDir()}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, layout, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	want := []seedCall{{"agent", "/home/agent/policy.json", "v1"}, {"agent", "/home/agent/prompt.md", "# go\n"}}
@@ -211,7 +211,7 @@ func TestFailedDeployRecordsNoSeeds(t *testing.T) {
 	cfg.Recorder = rec
 	m := NewManager(&fakeDeployer{failAt: 1}, testScenarioID, cfg)
 	nodes := []schema.Node{seededNode("policy.json:/policy.json")}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SrcDir: src, SpecDir: t.TempDir()}, nil); err == nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SrcDir: src, SpecDir: t.TempDir()}, quiet); err == nil {
 		t.Fatal("Deploy() succeeded, want the deploy failure")
 	}
 	if len(rec.calls) != 0 {

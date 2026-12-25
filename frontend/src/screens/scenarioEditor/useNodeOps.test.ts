@@ -131,8 +131,6 @@ describe('useNodeOps', () => {
     await waitFor(() => {
       expect(metrics.mock.calls.length).toBeGreaterThan(1);
     });
-    rerender({ phase: 'paused' });
-    expect(result.current.runtimeOf('plc-1')?.state).toBe('Paused');
     rerender({ phase: 'stopped' });
     expect(result.current.runtimeOf('plc-1')).toBeUndefined();
   });

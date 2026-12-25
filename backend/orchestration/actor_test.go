@@ -29,7 +29,7 @@ nodes:
 	cfg.Observer.ModelProxy.Enabled = true
 	cfg.Observer.ModelProxy.Listen = "0.0.0.0:8090"
 	dep := &recordingDeployer{}
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 	identities := o.ActorIdentities()
 	if identities == nil {
 		t.Fatal("ActorIdentities() = nil with the model proxy enabled")

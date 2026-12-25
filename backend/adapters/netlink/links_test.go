@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strings"
 	"testing"
 
 	nl "github.com/vishvananda/netlink"
@@ -106,17 +105,6 @@ func TestGatewayRoutes(t *testing.T) {
 	}
 }
 
-// linkAt returns a link of kind bridge or veth named name at index, enslaved
-// to master.
-func linkAt(bridge bool, name string, index, master int) nl.Link {
-	la := nl.NewLinkAttrs()
-	la.Name, la.Index, la.MasterIndex = name, index, master
-	if bridge {
-		return &nl.Bridge{LinkAttrs: la}
-	}
-	return &nl.Veth{LinkAttrs: la}
-}
-
 // addrOn returns the address cidr on the link at index.
 func addrOn(t *testing.T, index int, cidr string) nl.Addr {
 	t.Helper()
@@ -126,62 +114,6 @@ func addrOn(t *testing.T, index int, cidr string) nl.Addr {
 	}
 	a.LinkIndex = index
 	return *a
-}
-
-// TestBridgeOwning checks the one bridge holding an address in the subnet is
-// found, and that none or several are refused.
-func TestBridgeOwning(t *testing.T) {
-	_, subnet, _ := net.ParseCIDR("172.20.0.0/16")
-	links := []nl.Link{
-		linkAt(true, "docker0", 1, 0), linkAt(true, "br-scn", 2, 0),
-		linkAt(true, "virbr0", 3, 0), linkAt(false, "veth0", 9, 2),
-	}
-	cases := map[string]struct {
-		addrs   []nl.Addr
-		want    string
-		wantErr string
-	}{
-		"one owner among bridges and a veth": {
-			addrs: []nl.Addr{addrOn(t, 1, "172.17.0.1/16"), addrOn(t, 2, "172.20.0.1/16"), addrOn(t, 9, "172.20.0.9/16")},
-			want:  "br-scn",
-		},
-		"only a veth in the subnet": {addrs: []nl.Addr{addrOn(t, 9, "172.20.0.9/16")}, wantErr: "no host bridge"},
-		"no address at all":         {wantErr: "no host bridge"},
-		"two owners": {
-			addrs:   []nl.Addr{addrOn(t, 2, "172.20.0.1/16"), addrOn(t, 3, "172.20.5.1/24")},
-			wantErr: "both hold",
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			got, err := bridgeOwning(links, tc.addrs, subnet)
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("bridgeOwning() error = %v, want one containing %q", err, tc.wantErr)
-				}
-				return
-			}
-			if err != nil || got.Attrs().Name != tc.want {
-				t.Fatalf("bridgeOwning() = %v, %v; want %s", got, err, tc.want)
-			}
-		})
-	}
-}
-
-// TestPortsOf checks only the links enslaved to the given master are returned,
-// in order.
-func TestPortsOf(t *testing.T) {
-	links := []nl.Link{linkAt(true, "br0", 2, 0), linkAt(false, "veth1", 5, 2), linkAt(false, "veth2", 6, 3), linkAt(false, "veth3", 7, 2)}
-	var names []string
-	for _, l := range portsOf(links, 2) {
-		names = append(names, l.Attrs().Name)
-	}
-	if want := []string{"veth1", "veth3"}; !slices.Equal(names, want) {
-		t.Fatalf("portsOf() = %v, want %v", names, want)
-	}
-	if got := portsOf(links, 42); len(got) != 0 {
-		t.Fatalf("portsOf(no ports) = %v, want none", got)
-	}
 }
 
 // TestIndexHolding checks the interface holding the address is found by its

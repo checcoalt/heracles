@@ -152,7 +152,7 @@ func TestConditionLinkRefuses(t *testing.T) {
 		t.Errorf("recorded changes = %+v (%v), want none", info.ConditioningChanges, err)
 	}
 
-	idle := &Session{id: "demo"}
+	idle := newTestSession(linkedScenario(), t.TempDir(), &recordingDeployer{}, &recordingLinker{})
 	if err := idle.ConditionLink(ctx, "rtu", "eth1", schema.Conditioning{}, schema.Conditioning{}); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("no deployment: err = %v, want ErrNotRunning", err)
 	}
@@ -191,12 +191,11 @@ func TestConditionLinkWaitsForANodeOperation(t *testing.T) {
 // of its link, so the observer holds no socket in a namespace about to go.
 func TestStopNodeClosesItsCaptures(t *testing.T) {
 	s, _, opener, _ := conditioningSession(t, &recordingDeployer{})
-	_, ethernetMgr := s.deployed()
-	netns, err := s.mgr.Namespaces(t.Context(), []string{"rtu", "scada"})
+	netns, err := s.mgr.RunningNamespaces(t.Context(), []string{"rtu", "scada"})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
-	s.recapture(t.Context(), ethernetMgr.Links(), netns)
+	s.recapture(t.Context(), s.ethernetMgr.Links(), netns)
 	if len(opener.sources()) != 2 {
 		t.Fatalf("captures opened = %v, want one per endpoint", opener.snapshot())
 	}

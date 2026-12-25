@@ -5,6 +5,7 @@ import { create } from '@bufbuild/protobuf';
 import { NodeMetricsSchema } from '../../api/generated/heracles/v1/control_pb';
 import type { Snapshot } from './dialogs/snapshots';
 import { BUILD_TAB, SAMPLE_DEPLOY_NODES, sampleLogs } from './terminal/sampleTerminal';
+import { isDeployed } from './editorRun';
 import type { Problem, RunPhase } from './types';
 
 /** A record of the stand-in, stamped now, in the words the backend's deploy uses. */
@@ -20,6 +21,8 @@ export interface SampleRunState {
   stopped: Set<string>;
   snapshots: Map<string, Snapshot[]>;
   problems: Problem[];
+  /** The records of the current run, or of the last one. */
+  events: LogLine[];
 }
 
 /**
@@ -31,7 +34,19 @@ export function sampleRunCalls(
   stepMs = 0,
   nodes: readonly string[] = SAMPLE_DEPLOY_NODES,
 ): RunCalls & { held: SampleRunState } {
-  const s: SampleRunState = { phase: 'stopped', stopped: new Set(), snapshots: new Map(), problems: [] };
+  const s: SampleRunState = {
+    phase: 'stopped',
+    stopped: new Set(),
+    snapshots: new Map(),
+    problems: [],
+    events: [],
+  };
+  /** Adds one record to the run's, and gives it back. */
+  const say = (message: string): LogLine => {
+    const l = line('info', message);
+    s.events.push(l);
+    return l;
+  };
   /** The nodes as Status reports them. */
   const nodeStates = (): NodeState[] =>
     s.phase === 'stopped' || s.phase === 'failed'
@@ -39,7 +54,7 @@ export function sampleRunCalls(
       : nodes.map((name, i) => ({
           name,
           image: 'node-runner:3.14',
-          state: s.stopped.has(name) ? 'exited' : 'running',
+          state: s.stopped.has(name) ? 'exited' : s.phase === 'paused' ? 'paused' : 'running',
           exitCode: s.stopped.has(name) ? 137 : 0,
           ip: `10.10.0.${String(20 + i)}`,
           health: '',
@@ -59,22 +74,35 @@ export function sampleRunCalls(
     deploy: async function* (_scenario, _revision, _record, signal) {
       s.phase = 'starting';
       delete s.failure;
+      s.events = [];
       // Read through a call: a Stop meanwhile changes the phase behind this loop's back.
       const stopped = () => signal.aborted || s.phase !== 'starting';
-      yield line('info', 'deploying nodes');
+      yield say('deploying nodes');
       for (const n of nodes) {
         await pretend(stepMs);
-        if (stopped()) return;
-        yield line('info', `node ${n} started`);
+        if (stopped()) {
+          // The stream of a deploy that is stopped goes on to the end of the teardown
+          while (isDeployed(s.phase)) await pretend(stepMs);
+          yield* s.events.slice(-1);
+          return;
+        }
+        yield say(`node ${n} started`);
       }
       s.phase = 'running';
     },
-    destroy: async function* () {
+    destroy: async () => {
       s.phase = 'stopping';
       await pretend(stepMs);
-      yield line('info', 'scenario destroyed');
+      say('stopped');
       s.phase = 'stopped';
       s.stopped.clear();
+    },
+    events: async function* (_scenario, signal) {
+      for (let i = 0; !signal.aborted;) {
+        for (; i < s.events.length; i++) yield s.events[i] ?? line('info', '');
+        if (!isDeployed(s.phase)) return;
+        await pretend(stepMs);
+      }
     },
     pause: async () => {
       await pretend(stepMs);

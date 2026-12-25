@@ -77,7 +77,7 @@ func TestDeployWiresActorToModelProxy(t *testing.T) {
 		{Name: "plc1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img1"}},
 	}
 	m := actorManager(dep, creds, egress)
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
@@ -107,22 +107,22 @@ func TestDeployWiresActorToModelProxy(t *testing.T) {
 	}
 }
 
-// TestDeployRevokesActorIdentities checks a deploy clears the scenario's
-// stale identities before minting, and teardown revokes them again.
-func TestDeployRevokesActorIdentities(t *testing.T) {
+// TestTeardownRevokesActorIdentities checks a teardown revokes the identities the
+// deploy minted.
+func TestTeardownRevokesActorIdentities(t *testing.T) {
 	creds := &fakeCredentials{}
-	m := actorManager(&fakeDeployer{}, creds, nil)
-	if err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, nil); err != nil {
+	m := actorManager(&fakeDeployer{}, creds, &fakeEgressRules{})
+	if err := m.Deploy(t.Context(), []schema.Node{actorNode()}, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
-	if !reflect.DeepEqual(creds.revoked, []string{testScenarioID}) {
-		t.Fatalf("revoked after deploy = %v, want the stale sweep only", creds.revoked)
+	if len(creds.revoked) != 0 {
+		t.Fatalf("revoked after deploy = %v, want none", creds.revoked)
 	}
-	if err := m.Teardown(context.Background()); err != nil {
+	if err := m.Teardown(t.Context()); err != nil {
 		t.Fatalf("Teardown() = %v", err)
 	}
-	if !reflect.DeepEqual(creds.revoked, []string{testScenarioID, testScenarioID}) {
-		t.Fatalf("revoked after teardown = %v, want a second revocation", creds.revoked)
+	if !reflect.DeepEqual(creds.revoked, []string{testScenarioID}) {
+		t.Fatalf("revoked after teardown = %v, want the scenario's", creds.revoked)
 	}
 }
 
@@ -131,8 +131,8 @@ func TestDeployRevokesActorIdentities(t *testing.T) {
 func TestRedeployActorReissuesIdentity(t *testing.T) {
 	creds := &fakeCredentials{}
 	nodes := []schema.Node{actorNode()}
-	m := actorManager(&fakeDeployer{}, creds, nil)
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, nil); err != nil {
+	m := actorManager(&fakeDeployer{}, creds, &fakeEgressRules{})
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if _, err := m.RedeployNode(context.Background(), nodes[0], nodes, nil, nil, Layout{}); err != nil {
@@ -143,13 +143,13 @@ func TestRedeployActorReissuesIdentity(t *testing.T) {
 	}
 }
 
-// TestDeployActorFailures checks an actor fails its deploy, rolling back,
+// TestDeployActorFailures checks an actor fails its deploy
 // when the model proxy is disabled or no token can be minted.
 func TestDeployActorFailures(t *testing.T) {
 	t.Run("proxy disabled", func(t *testing.T) {
 		dep := &fakeDeployer{}
 		m := testManager(dep)
-		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, nil)
+		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, quiet)
 		if err == nil || !strings.Contains(err.Error(), "model proxy") {
 			t.Fatalf("Deploy() = %v, want a refusal naming the model proxy", err)
 		}
@@ -158,8 +158,8 @@ func TestDeployActorFailures(t *testing.T) {
 		}
 	})
 	t.Run("mint fails", func(t *testing.T) {
-		m := actorManager(&fakeDeployer{}, &fakeCredentials{issueErr: true}, nil)
-		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, nil)
+		m := actorManager(&fakeDeployer{}, &fakeCredentials{issueErr: true}, &fakeEgressRules{})
+		err := m.Deploy(context.Background(), []schema.Node{actorNode()}, nil, nil, Layout{}, quiet)
 		if err == nil || !strings.Contains(err.Error(), "actor identity") {
 			t.Fatalf("Deploy() = %v, want an identity failure", err)
 		}
@@ -169,7 +169,7 @@ func TestDeployActorFailures(t *testing.T) {
 // TestActorEgress checks an actor's derived egress is the proxy on the host
 // loopback when wired, and nothing when the proxy is disabled.
 func TestActorEgress(t *testing.T) {
-	wired := actorManager(&fakeDeployer{}, &fakeCredentials{}, nil)
+	wired := actorManager(&fakeDeployer{}, &fakeCredentials{}, &fakeEgressRules{})
 	got := wired.egressOf(actorNode())
 	if got == nil || got.Mode != schema.EgressAllowlist || !slices.Equal(got.Allow, []string{"127.0.0.1:8090"}) {
 		t.Fatalf("egressOf(actor) = %+v", got)

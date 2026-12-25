@@ -76,14 +76,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'orchestration.event_buffer_size',
-    label: 'Event buffer size',
-    description:
-      "Events a slow subscriber of a scenario's event stream may fall behind before newer events are dropped; the buffered ones are kept.",
-    kind: 'number',
-    advanced: true,
-  },
-  {
     key: 'orchestration.teardown_timeout',
     label: 'Teardown timeout',
     description: 'Budget for tearing down every running scenario at exit.',
@@ -373,9 +365,10 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'bytes',
   },
   {
-    key: 'management.export_chunk_bytes',
-    label: 'Export chunk size',
-    description: 'Size of each chunk of a streamed export.',
+    key: 'management.download_chunk_bytes',
+    label: 'Download chunk size',
+    description:
+      "Size of each chunk of a streamed download, and of the longest line of a node's log sent whole.",
     kind: 'bytes',
     advanced: true,
   },

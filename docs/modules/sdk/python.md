@@ -113,7 +113,7 @@ classDiagram
 | :--- | :--- |
 | `Heracles` | One connection; hands out scenario handles; lists and prunes every scenario's runs. `control` and `management` are the raw generated stubs. |
 | `Scenario` | A handle on one scenario id; reads nothing until asked. |
-| `Status` | A scenario's lifecycle phase and the run it writes; both empty when it is not running. |
+| `Status`, `Phase` | A scenario's lifecycle phase, one of seven (`starting`, `running`, `pausing`, `paused`, `stopping`, `stopped`, `failed`) that compare equal to their words, and the run it writes, empty when it is not deployed or does not record. |
 | `Problem` | One reason the scenario cannot deploy, from `Scenario.check`: rule code, target kind, name and field, section, message, remedy. |
 | `NodeSignal` | One signal a node's code declares, from `Scenario.node_signals`: name, direction (`input`, `output`, `memory`), address, type, source file. |
 | `Snapshot` | One saved state of a running vm node, from `Episode.snapshots`: name, time taken, size. |
@@ -134,13 +134,13 @@ flowchart TD
     B -->|"ALREADY_EXISTS"| R["EpisodeFailedError, the running scenario is left alone"]
     B -->|"another refusal or failure"| T["Destroy, then EpisodeFailedError"]
     B -->|"stream ends"| S["Status"]
-    S -->|"phase is not running"| T
+    S -->|"any other phase: another client acted"| T
     S -->|"running"| BODY["controller's block: signals, conditioning, waiting"]
     BODY --> X["exit: Destroy, NOT_FOUND tolerated"]
     B -->|"interrupt or other exception"| X2["Destroy, then re-raise"]
 ```
 
-Entering an episode deploys the scenario at the revision it reads first, so a deploy never runs sources other than the ones the controller saw. A failed deploy is torn down before `EpisodeFailedError` is raised; its message carries the gRPC error or, for a deploy that ended in another phase, the deploy's last event with its `key=value` attributes. A refusal because the scenario is already running leaves it alone, since another client owns it. Any exit from the block tears the scenario down, which closes the run. `stop()` tears down early and makes the exit a no-op; an episode can be entered again, and each entry is a new deploy.
+Entering an episode deploys the scenario at the revision it reads first, so a deploy never runs sources other than the ones the controller saw. The Deploy stream ends with the reason a startup failed for, once the backend has undone it, and `EpisodeFailedError` carries that reason. A refusal because the scenario is already running leaves it alone, since another client owns it. Any exit from the block tears the scenario down, which closes the run. A teardown that leaves something on the host, such as a container Docker did not remove, raises `HeraclesError` with what stayed; when the block itself raised, its exception goes on and the teardown's failure is a note on it. The next deploy of the scenario removes the containers left; a radio module or a host interface left is the operator's to clear. `stop()` tears down early and makes the exit a no-op; an episode can be entered again, and each entry is a new deploy.
 
 `condition_link` changes a running wired link seen from one endpoint (`outbound` leaves `node`'s `iface`, `inbound` arrives at it) until teardown, and the run records each change in `RunInfo.conditioning_changes`. Losses and jitter are random and unseeded, so their effect is measured over repeated runs.
 
@@ -174,7 +174,7 @@ Every failure the SDK raises is a `HeraclesError`. A gRPC status maps by code al
 
 | Code | Class |
 | :--- | :--- |
-| `NOT_FOUND` | `NotFoundError` (an unknown run, file, signal or link endpoint, or a scenario not running) |
+| `NOT_FOUND` | `NotFoundError` (an unknown run, file, signal, link endpoint or scenario, or one that is not running where the call needs it to be) |
 | `ALREADY_EXISTS` | `AlreadyRunningError` |
 | `ABORTED` | `SourceConflictError` (the sources changed since their revision was read) |
 | `FAILED_PRECONDITION` | `FailedPreconditionError` (for example deleting the run in progress); `node_signals` raises it too, with the reason, for a node whose code does not say its signals |

@@ -53,7 +53,7 @@ func (r *Repository) CreateSnapshot(ctx context.Context, id string, state Source
 	if err := state.Check(); err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return nil, err
 	}
@@ -190,9 +190,10 @@ func unchanged(f *os.File, want Stamp) error {
 }
 
 // WorkingFiles lists every file of the snapshot's src/ with its
-// blob id, sorted by path, hashing actual bytes. A file whose fingerprint
-// changed fails with ErrSourceUnstable; ctx cancellation stops it.
-func (s *Snapshot) WorkingFiles(ctx context.Context) ([]vcs.WorkingFile, error) {
+// blob id, sorted by path, as cache remembers it, when non-nil, or hashing actual
+// bytes. A file whose fingerprint changed fails with ErrSourceUnstable; ctx
+// cancellation stops it.
+func (s *Snapshot) WorkingFiles(ctx context.Context, cache *BlobCache) ([]vcs.WorkingFile, error) {
 	files := make([]vcs.WorkingFile, 0, len(s.entries))
 	for _, e := range s.entries {
 		if err := ctx.Err(); err != nil {
@@ -201,7 +202,7 @@ func (s *Snapshot) WorkingFiles(ctx context.Context) ([]vcs.WorkingFile, error) 
 		if e.Stamp.Mode.IsDir() {
 			continue
 		}
-		f, err := hashedFile(s.SrcDir(), e.Path, e.Stamp, nil)
+		f, err := hashedFile(s.SrcDir(), e.Path, e.Stamp, cache)
 		if err != nil {
 			return nil, err
 		}

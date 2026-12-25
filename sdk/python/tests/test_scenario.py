@@ -10,7 +10,8 @@ import pytest
 
 import heracles
 from conftest import Backend
-from heracles import ScenarioNotFoundError
+from heracles import NotFoundError, ScenarioNotFoundError
+from heracles.v1 import control_pb2 as pb
 
 
 def test_client_lists_scenarios_and_runs(backend: Backend) -> None:
@@ -54,10 +55,18 @@ def test_revision_and_unknown_scenario(backend: Backend) -> None:
         h.scenario("missing").revision()
 
 
-def test_status_of_a_stopped_scenario_is_empty(backend: Backend) -> None:
-    """A scenario that is not running has no phase and no run, not an error."""
-    status = heracles.Heracles(backend.target).scenario("demo").status()
-    assert (status.phase, status.run_id) == ("", "")
+def test_status_is_one_of_the_phases(backend: Backend) -> None:
+    """A scenario that is not deployed is stopped, with no run; an unknown one is an error."""
+    h = heracles.Heracles(backend.target)
+    assert h.scenario("demo").status() == heracles.Status(phase=heracles.Phase.STOPPED, run_id="")
+    with pytest.raises(NotFoundError):
+        h.scenario("missing").status()
+
+
+def test_every_phase_of_the_backend_has_its_name() -> None:
+    """The SDK's phases are the wire's, but for the one never sent."""
+    wire = {name.removeprefix("PHASE_").lower() for name in pb.Phase.keys()}  # noqa: SIM118
+    assert wire - {"unspecified"} == {str(phase) for phase in heracles.Phase}
 
 
 def test_put_file_names_the_current_revision(backend: Backend) -> None:

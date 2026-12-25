@@ -45,7 +45,7 @@ classDiagram
     }
     class RemovalGuard {
         <<interface>>
-        +GuardRemoval(id, remove)
+        +GuardRemoval(ctx, id, remove)
     }
     class OpenPLCCompiler {
         <<interface>>

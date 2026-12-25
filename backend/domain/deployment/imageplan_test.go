@@ -22,7 +22,7 @@ func TestImagePlanRunner(t *testing.T) {
 	m := testManager(&fakeDeployer{})
 	node := schema.Node{Name: "n", Runtime: schema.RuntimePlant}
 	ref, build, err := m.imagePlan(node)
-	if err != nil || ref != testRunnerImage || build == nil || build.ContextDir != testRunnerContext {
+	if err != nil || ref != testRunnerImage || build != nil {
 		t.Fatalf("runner plan wrong: ref=%q build=%+v err=%v", ref, build, err)
 	}
 }
@@ -222,7 +222,7 @@ func TestBuildImagesPullsRegistryImagesBeforeAnyNodeStarts(t *testing.T) {
 	f := &fakeDeployer{}
 	m := testManager(f)
 	m.cfg.PullAlways = true
-	if err := m.BuildImages(context.Background(), nodes, nil); err != nil {
+	if err := m.BuildImages(context.Background(), nodes, quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
 	want := []string{"mosquitto:2 always=true", "wireshark:1 always=true"}
@@ -235,7 +235,7 @@ func TestBuildImagesPullsRegistryImagesBeforeAnyNodeStarts(t *testing.T) {
 	}
 
 	f = &fakeDeployer{pullErr: true}
-	if err := testManager(f).BuildImages(context.Background(), nodes, nil); err == nil {
+	if err := testManager(f).BuildImages(context.Background(), nodes, quiet); err == nil {
 		t.Fatal("BuildImages = nil, want the pull failure")
 	}
 }
@@ -252,7 +252,7 @@ func TestBuildImagesFRRBeforeRoutingLayer(t *testing.T) {
 		{Name: "switch-1", Runtime: schema.RuntimeNetwork,
 			Image: &schema.ImageSource{Packages: &schema.ImagePackages{Base: "debian:12-slim", Apt: []string{"iproute2"}}}},
 	}
-	if err := m.BuildImages(context.Background(), nodes, nil); err != nil {
+	if err := m.BuildImages(context.Background(), nodes, quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
 	if len(f.built) != 3 || f.built[0] != testFRRImage {
@@ -266,7 +266,7 @@ func TestBuildImagesFRRBeforeRoutingLayer(t *testing.T) {
 
 	f = &fakeDeployer{}
 	m = testManager(f)
-	if err := m.BuildImages(context.Background(), nodes[1:], nil); err != nil {
+	if err := m.BuildImages(context.Background(), nodes[1:], quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
 	if len(f.built) != 1 || f.built[0] == testFRRImage {
@@ -274,18 +274,21 @@ func TestBuildImagesFRRBeforeRoutingLayer(t *testing.T) {
 	}
 }
 
-// TestBuildImagesNilReport checks a nil report is tolerated (Deploy's own call
-// TestBuildImagesNilReport checks a nil report is allowed and the images are
-// still made available.
-func TestBuildImagesNilReport(t *testing.T) {
-	f := &fakeDeployer{}
-	m := testManager(f)
+// TestBuildImagesSaysPullingOnlyWhenItPulls checks an image this host already has
+// is neither pulled nor reported, unless every one is to be pulled again.
+func TestBuildImagesSaysPullingOnlyWhenItPulls(t *testing.T) {
 	nodes := []schema.Node{{Name: "img", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine"}}}
-	if err := m.BuildImages(context.Background(), nodes, nil); err != nil {
-		t.Fatalf("BuildImages: %v", err)
-	}
-	if want := []string{"alpine always=false"}; !slices.Equal(f.pulled, want) {
-		t.Fatalf("pulled = %v, want %v", f.pulled, want)
+	for always, want := range map[bool][]string{false: nil, true: {"pulling alpine"}} {
+		f := &fakeDeployer{imageID: "sha256:here"}
+		m := testManager(f)
+		m.cfg.PullAlways = always
+		var reported []string
+		if err := m.BuildImages(t.Context(), nodes, func(msg string) { reported = append(reported, msg) }); err != nil {
+			t.Fatalf("BuildImages: %v", err)
+		}
+		if !slices.Equal(reported, want) || len(f.pulled) != len(want) {
+			t.Errorf("pull always %v: reported %q, pulled %v; want %q", always, reported, f.pulled, want)
+		}
 	}
 }
 
@@ -298,7 +301,7 @@ func TestBuildImagesPullsARegistryRunner(t *testing.T) {
 	cfg.Framework[FrameworkRunner] = FrameworkImage{Ref: "registry.example/runner:1"}
 	m := NewManager(f, testScenarioID, cfg)
 	nodes := []schema.Node{{Name: "plc", Runtime: schema.RuntimeController, Controller: &schema.Controller{Script: "c.py"}}}
-	if err := m.BuildImages(context.Background(), nodes, nil); err != nil {
+	if err := m.BuildImages(context.Background(), nodes, quiet); err != nil {
 		t.Fatalf("BuildImages: %v", err)
 	}
 	if len(f.built) != 0 {

@@ -13,10 +13,10 @@ import (
 // BuildImages makes every image nodes need available before any node starts,
 // reporting each step, and each line of build output, to report: the
 // framework images first, then each distinct image derived from them once,
-// then every registry image is pulled, so no download stalls a deploy
-// halfway. Each of the three groups runs imagesAtOnce together.
+// then every registry image this host lacks, or every one when PullAlways is
+// set, is pulled, so no download stalls a deploy halfway. Each of the three
+// groups runs imagesAtOnce together, reporting from several goroutines at once.
 func (m *Manager) BuildImages(ctx context.Context, nodes []schema.Node, report func(string)) error {
-	report = oneAtATime(report)
 	derived, pulls, framework, err := m.imageNeeds(nodes)
 	if err != nil {
 		return err
@@ -24,8 +24,6 @@ func (m *Manager) BuildImages(ctx context.Context, nodes []schema.Node, report f
 	bases := make(map[string]docker.BuildSpec)
 	for key := range framework {
 		img := m.cfg.Framework[key]
-		// A node with no image source runs the runner itself: no derived build
-		delete(derived, img.Ref)
 		if img.ContextDir == "" {
 			pulls[img.Ref] = true
 			continue
@@ -38,12 +36,17 @@ func (m *Manager) BuildImages(ctx context.Context, nodes []schema.Node, report f
 	}
 	for _, builds := range []map[string]docker.BuildSpec{bases, derived} {
 		tags := slices.Sorted(maps.Keys(builds))
-		if err := atOnce(ctx, imagesAtOnce, len(tags), func(i int) error { return m.build(ctx, builds[tags[i]], report) }); err != nil {
+		if err := atOnce(ctx, imagesAtOnce, len(tags), func(ctx context.Context, i int) error { return m.build(ctx, builds[tags[i]], report) }); err != nil {
 			return err
 		}
 	}
 	refs := slices.Sorted(maps.Keys(pulls))
-	return atOnce(ctx, imagesAtOnce, len(refs), func(i int) error {
+	return atOnce(ctx, imagesAtOnce, len(refs), func(ctx context.Context, i int) error {
+		if !m.cfg.PullAlways {
+			if id, err := m.dep.ImageID(ctx, refs[i]); err != nil || id != "" {
+				return err
+			}
+		}
 		report("pulling " + refs[i])
 		return m.dep.EnsureImage(ctx, refs[i], m.cfg.PullAlways)
 	})
@@ -75,7 +78,8 @@ func (m *Manager) imageNeeds(nodes []schema.Node) (map[string]docker.BuildSpec, 
 		if key := nodeFramework(node, p); key != "" {
 			framework[key] = true
 		}
-		if p.framework != "" {
+		// Both run a framework image as it is
+		if p.framework != "" || node.Image == nil {
 			continue
 		}
 		ref, build, err := m.imagePlan(node)

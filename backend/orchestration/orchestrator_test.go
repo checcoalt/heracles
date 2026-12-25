@@ -26,6 +26,7 @@ import (
 
 	"heracles/backend/adapters/docker"
 	"heracles/backend/adapters/netlink"
+	"heracles/backend/adapters/nftables"
 	"heracles/backend/adapters/socketcan"
 	"heracles/backend/config"
 	"heracles/backend/domain/scenario/storage"
@@ -50,7 +51,6 @@ type recordingDeployer struct {
 	pauseErr   error
 	unpauseErr error
 	built      []string
-	netnsErr   error
 	removeErr  error
 	stopErr    error
 	restartErr error
@@ -87,6 +87,10 @@ type recordingDeployer struct {
 	// removeResourceErr is its answer.
 	removedResources  []string
 	removeResourceErr error
+	// swept records the labels of each RemoveByLabels, which onSweep, when set,
+	// runs first and may fail.
+	swept   []map[string]string
+	onSweep func(context.Context) error
 	// down, when set, fails every call that reaches the daemon with it,
 	// as a daemon that went away does; set it with setDown.
 	down error
@@ -220,18 +224,6 @@ func (d *recordingDeployer) RemoveNetwork(context.Context, string) error {
 	return nil
 }
 
-func (d *recordingDeployer) Netns(_ context.Context, id string) (string, error) {
-	if err := d.daemon(); err != nil {
-		return "", err
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.netnsErr != nil {
-		return "", d.netnsErr
-	}
-	return "/proc/ns/" + id, nil
-}
-
 func (d *recordingDeployer) Stop(_ context.Context, id string) error {
 	if err := d.daemon(); err != nil {
 		return err
@@ -268,8 +260,15 @@ func (d *recordingDeployer) Remove(_ context.Context, id string) error {
 	return d.removeErr
 }
 
-func (d *recordingDeployer) RemoveByLabels(context.Context, map[string]string) (int, error) {
-	return 0, nil
+func (d *recordingDeployer) RemoveByLabels(ctx context.Context, labels map[string]string) (int, error) {
+	d.mu.Lock()
+	d.swept = append(d.swept, labels)
+	onSweep := d.onSweep
+	d.mu.Unlock()
+	if onSweep != nil {
+		return 0, onSweep(ctx)
+	}
+	return 0, d.daemon()
 }
 
 func (d *recordingDeployer) Exec(_ context.Context, _ string, argv []string) (int, string, error) {
@@ -347,8 +346,11 @@ func (d *recordingDeployer) Logs(_ context.Context, id string, _ bool, _ int) (i
 	return io.NopCloser(strings.NewReader("log " + id)), nil
 }
 
-func (d *recordingDeployer) Inspect(_ context.Context, _ string) (docker.ContainerState, error) {
-	return docker.ContainerState{State: docker.StatusRunning, ExitCode: 0, IP: "172.20.0.5"}, nil
+func (d *recordingDeployer) Inspect(_ context.Context, id string) (docker.ContainerState, error) {
+	if err := d.daemon(); err != nil {
+		return docker.ContainerState{}, err
+	}
+	return docker.ContainerState{State: docker.StatusRunning, IP: "172.20.0.5", Image: "img", Netns: "/proc/ns/" + id}, nil
 }
 
 func (d *recordingDeployer) Stats(_ context.Context, _ string) (docker.ContainerMetrics, error) {
@@ -496,24 +498,61 @@ func testConfigFile(root string) *config.File {
 	return &config.File{Path: filepath.Join(root, "config.toml"), Defaults: &config.AppConfig{}}
 }
 
-// newTestOrch builds an orchestrator over a scenarios root with the fakes and a
-// small event buffer.
+// newOrch is New with a harmless stand-in for each host port a leaves out, and a
+// provenance that identifies nothing.
+func newOrch(cfg *config.AppConfig, file *config.File, a Adapters, coord *sources.Coordinator, logger *slog.Logger) *Orchestrator {
+	a.Egress, a.Resolver = openBoundary{}, net.DefaultResolver
+	if a.PortProbe == nil {
+		a.PortProbe = &fakePortProbe{}
+	}
+	if a.Capturer == nil {
+		a.Capturer = &recordingOpener{}
+	}
+	o := New(cfg, file, a, coord, logger)
+	o.UseSourceProvenance(&fakeProvenance{})
+	return o
+}
+
+// openBoundary is a host boundary that programs nothing.
+type openBoundary struct{}
+
+// ApplyScenarioRules accepts every rule.
+func (openBoundary) ApplyScenarioRules(context.Context, string, nftables.ScenarioNetwork, []nftables.NodeEgress) error {
+	return nil
+}
+
+// Teardown has nothing to remove.
+func (openBoundary) Teardown(context.Context, string) error { return nil }
+
+// IsolatePort accepts every port.
+func (openBoundary) IsolatePort(context.Context, string) error { return nil }
+
+// HostVeth names one veth for every address.
+func (openBoundary) HostVeth(context.Context, string, netip.Addr) (string, error) {
+	return "veth0", nil
+}
+
+// newTestOrch builds an orchestrator over a scenarios root with the fakes.
 func newTestOrch(t *testing.T, root string, dep *recordingDeployer, lnk *recordingLinker) *Orchestrator {
 	t.Helper()
 	cfg := testOrchConfig(root)
-	return New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: lnk}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	return newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: lnk}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 }
 
 // testOrchConfig is the minimal configuration the orchestrator tests run on.
 func testOrchConfig(scenariosDir string) *config.AppConfig {
 	return &config.AppConfig{
 		Paths:         config.Paths{ScenariosDir: scenariosDir},
-		Orchestration: config.Orchestration{EventBufferSize: 8},
-		Deployment:    config.Deployment{Images: config.Images{Runner: config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"}}, OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour},
-		Management:    config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
-		Observer:      config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
-		Ethernet:      config.Ethernet{NetemLimit: 1000},
-		Signal:        config.Signal{MaxConnections: 64},
+		Orchestration: config.Orchestration{EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Minute},
+		Deployment: config.Deployment{
+			Images: config.Images{Runner: config.Image{Image: "heracles/node-runner:test", Context: "runners/node-runner"}}, OpcuaKeyBits: 1024, OpcuaCertificateValidity: time.Hour,
+			PublishedPortAddress: netip.MustParseAddr("127.0.0.1"), NetworkAttachTimeout: time.Second, NetworkAttachInterval: time.Millisecond,
+			CleanupTimeout: time.Minute, FailureLogLines: 20, ReadinessTimeout: time.Second, ReadinessInterval: time.Millisecond,
+		},
+		Management: config.Management{MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
+		Observer:   config.Observer{ChunkBytes: 1 << 20, MaxRunBytes: 1 << 30, SignalSampleInterval: 10 * time.Millisecond, MediaQueueRecords: 1024},
+		Ethernet:   config.Ethernet{NetemLimit: 1000},
+		Signal:     config.Signal{MaxConnections: 64},
 	}
 }
 
@@ -828,7 +867,7 @@ buses:
 `)
 	can := &recordingCanMedium{}
 	cfg := testOrchConfig(root)
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, CANMedium: can}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}, CANMedium: can}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
@@ -879,7 +918,7 @@ nodes:
 	}
 	dep := &recordingDeployer{}
 	cfg := testOrchConfig("scenarios")
-	o := New(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	o := newOrch(cfg, testConfigFile(root), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
 
 	if _, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), true); err != nil {
 		t.Fatalf("Deploy() = %v", err)
@@ -991,7 +1030,7 @@ nodes:
 				}
 				return
 			}
-			if e.Kind == events.EventInfo && e.Message == "running" {
+			if e.Level == slog.LevelInfo && e.Message == "running" {
 				sawRunning = true
 			}
 		case <-deadline:
@@ -1008,8 +1047,8 @@ func TestDeployStreamsWhetherItRecords(t *testing.T) {
 		record bool
 		want   string
 	}{
-		{name: "a recorded deploy names its run", record: true, want: "observing run "},
-		{name: "an unrecorded deploy says so", record: false, want: "not recording this run"},
+		{name: "recorded", record: true, want: "observing run "},
+		{name: "not", record: false, want: "not recording this run"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1062,8 +1101,8 @@ nodes:
 		if err != nil {
 			t.Fatalf("Status() = %v", err)
 		}
-		if st.Phase == "running" {
-			if st.ScenarioID != "demo" || len(st.Nodes) != 1 || st.Nodes[0].Name != "plc1" {
+		if st.Phase == session.PhaseRunning {
+			if len(st.Nodes) != 1 || st.Nodes[0].Name != "plc1" {
 				t.Fatalf("status topology wrong: %+v", st)
 			}
 			// Observed condition comes from inspecting the node's container.
@@ -1111,7 +1150,7 @@ nodes:
 	for {
 		a, _ := o.Status(context.Background(), "alpha")
 		b, _ := o.Status(context.Background(), "bravo")
-		if a.Phase == "running" && b.Phase == "running" {
+		if a.Phase == session.PhaseRunning && b.Phase == session.PhaseRunning {
 			break
 		}
 		select {
@@ -1127,7 +1166,7 @@ nodes:
 
 	// Both scenarios are gone from the registry...
 	for _, id := range []string{"alpha", "bravo"} {
-		if st, err := o.Status(context.Background(), id); err != nil || st.Phase != "" {
+		if st, err := o.Status(context.Background(), id); err != nil || st.Phase != session.PhaseStopped {
 			t.Errorf("Status(%s) after Shutdown = %+v, %v; want no phase", id, st, err)
 		}
 	}
@@ -1181,7 +1220,7 @@ func fullTestConfig(root string) *config.AppConfig {
 			VMDir:              filepath.Join(root, "vm"),
 			TutorialsDir:       filepath.Join(root, "tutorials"),
 		},
-		Orchestration: config.Orchestration{EventBufferSize: 8, TeardownTimeout: time.Second, EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Second},
+		Orchestration: config.Orchestration{TeardownTimeout: time.Second, EvidenceTimeout: time.Second, SourceLockWarnAfter: time.Second},
 		API:           config.API{Address: "127.0.0.1:0", ReadHeaderTimeout: time.Second, ShutdownTimeout: time.Second, IdleTimeout: time.Minute},
 		Deployment: config.Deployment{
 			Images: config.Images{
@@ -1196,7 +1235,7 @@ func fullTestConfig(root string) *config.AppConfig {
 			OpcuaKeyBits: 2048, OpcuaCertificateValidity: time.Hour,
 		},
 		Management: config.Management{
-			ImportMaxBytes: 1 << 20, ExportChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20, VMImageMaxBytes: 1 << 30,
+			ImportMaxBytes: 1 << 20, DownloadChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20, VMImageMaxBytes: 1 << 30,
 			UploadDir: filepath.Join(root, "uploads"), UploadChunkBytes: 1 << 20, UploadTTL: time.Hour, MaxUploadSessions: 8,
 		},
 		Wireless: config.Wireless{
@@ -1292,11 +1331,13 @@ func TestABuildSaysThatItWaitsForAnImagePrune(t *testing.T) {
 			root := t.TempDir()
 			writeScenario(t, root, "demo", "nodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
 			o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
-			o.buildsImages.Lock()
+			if !o.images.TryAcquire(allImages) {
+				t.Fatal("something holds the images")
+			}
 			var progress Progress
 			var err error
 			if name == "build" {
-				progress, err = o.Build(context.Background(), "demo", revisionFor(o, "demo"))
+				progress, err = o.Build(context.Background(), "demo")
 			} else {
 				progress, err = o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), false)
 			}
@@ -1312,7 +1353,7 @@ func TestABuildSaysThatItWaitsForAnImagePrune(t *testing.T) {
 					t.Fatal("no word of the wait while the prune goes on")
 				}
 			}
-			o.buildsImages.Unlock()
+			o.images.Release(allImages)
 			for range progress.Events {
 			}
 			if name == "deploy" {
@@ -1333,7 +1374,7 @@ func TestABuildSaysThatItWaitsForAnImagePrune(t *testing.T) {
 func TestPruneDockerSparesTheImagesOfADeploy(t *testing.T) {
 	start := map[string]func(o *Orchestrator, id string) (Progress, error){
 		"build": func(o *Orchestrator, id string) (Progress, error) {
-			return o.Build(context.Background(), id, revisionFor(o, id))
+			return o.Build(context.Background(), id)
 		},
 		"deploy": func(o *Orchestrator, id string) (Progress, error) {
 			return o.Deploy(context.Background(), id, revisionFor(o, id), false)
@@ -1422,7 +1463,7 @@ func TestListKeepsAScenarioThatDoesNotLoad(t *testing.T) {
 	if err != nil || len(list) != 3 {
 		t.Fatalf("List() = %+v, %v; want the three scenarios", list, err)
 	}
-	if s := list[0]; s.ID != "no-image" || !strings.Contains(s.LoadError, "requires an image") || s.Revision == "" || s.Phase != "stopped" {
+	if s := list[0]; s.ID != "no-image" || !strings.Contains(s.LoadError, "requires an image") || s.Revision == "" || s.Phase != session.PhaseStopped {
 		t.Errorf("invalid node = %+v, want the reason and a revision", s)
 	}
 	if s := list[1]; s.ID != "no-type" || s.LoadError == "" || s.Revision == "" {
@@ -1556,16 +1597,16 @@ func TestListCarriesPhaseAndUpdatedAt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Status(live) = %v", err)
 		}
-		if idle.Phase != "stopped" || !idle.UpdatedAt.Equal(edited) {
+		if idle.Phase != session.PhaseStopped || !idle.UpdatedAt.Equal(edited) {
 			t.Fatalf("idle summary = phase %q updated %v, want stopped at %v", idle.Phase, idle.UpdatedAt, edited)
 		}
 		if live.UpdatedAt.IsZero() {
 			t.Fatalf("live summary has no UpdatedAt: %+v", live)
 		}
-		if live.Phase == "running" && st.Phase == "running" {
+		if live.Phase == session.PhaseRunning && st.Phase == session.PhaseRunning {
 			return
 		}
-		if live.Phase != "starting" && live.Phase != "running" {
+		if live.Phase != session.PhaseStarting && live.Phase != session.PhaseRunning {
 			t.Fatalf("live summary phase = %q, want starting or running", live.Phase)
 		}
 		select {
@@ -1648,7 +1689,7 @@ nodes:
 	dep := &recordingDeployer{}
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
-	progress, err := o.Build(context.Background(), "demo", revisionFor(o, "demo"))
+	progress, err := o.Build(context.Background(), "demo")
 	events := progress.Events
 	if err != nil {
 		t.Fatalf("Build() = %v", err)
@@ -1664,7 +1705,7 @@ nodes:
 		t.Fatal("Build() built nothing, want the runner image and the packages node's derived image")
 	}
 	// Build never deploys or registers a running session.
-	if st, err := o.Status(context.Background(), "demo"); err != nil || st.Phase != "" {
+	if st, err := o.Status(context.Background(), "demo"); err != nil || st.Phase != session.PhaseStopped {
 		t.Errorf("Status after Build = %+v, %v; want no phase (nothing deployed)", st, err)
 	}
 }
@@ -1685,14 +1726,14 @@ nodes:
 	dep := &recordingDeployer{buildErr: errors.New("build boom")}
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 
-	progress, err := o.Build(context.Background(), "demo", revisionFor(o, "demo"))
+	progress, err := o.Build(context.Background(), "demo")
 	stream := progress.Events
 	if err != nil {
 		t.Fatalf("Build() = %v", err)
 	}
 	var sawError bool
 	for e := range stream {
-		if e.Kind == events.EventError {
+		if e.Level == slog.LevelError {
 			sawError = true
 		}
 	}
@@ -1706,7 +1747,7 @@ nodes:
 func TestBuildUnknownScenario(t *testing.T) {
 	root := t.TempDir()
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
-	if _, err := o.Build(context.Background(), "ghost", revisionFor(o, "ghost")); err == nil {
+	if _, err := o.Build(context.Background(), "ghost"); err == nil {
 		t.Fatal("Build(ghost) = nil, want an error")
 	}
 }
@@ -1789,7 +1830,7 @@ nodes:
 	deadline := time.After(2 * time.Second)
 	for {
 		st, _ := o.Status(context.Background(), "demo")
-		if st.Phase == "running" {
+		if st.Phase == session.PhaseRunning {
 			break
 		}
 		select {
@@ -1839,7 +1880,7 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	sess, err := o.Shell(context.Background(), "demo", "plc1")
 	if err != nil {
@@ -1896,7 +1937,7 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	if _, err := o.Shell(context.Background(), "demo", "plc1"); err == nil {
 		t.Fatal("Shell() = nil, want an error (no usable shell)")
@@ -1919,7 +1960,7 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	if _, err := o.Display(context.Background(), "demo", "plc1"); !errors.Is(err, session.ErrNotAVMNode) {
 		t.Fatalf("Display() = %v, want session.ErrNotAVMNode", err)
@@ -1941,7 +1982,7 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	if err := o.Snapshot(context.Background(), "demo", "plc1", "episode-1"); !errors.Is(err, session.ErrNotAVMNode) {
 		t.Fatalf("Snapshot() = %v, want session.ErrNotAVMNode", err)
@@ -1981,7 +2022,7 @@ nodes:
 	deadline := time.After(2 * time.Second)
 	for {
 		st, _ := o.Status(context.Background(), "demo")
-		if st.Phase == "running" {
+		if st.Phase == session.PhaseRunning {
 			break
 		}
 		select {
@@ -2029,7 +2070,7 @@ nodes:
 
 // waitPhase polls Status until the scenario reaches phase or the deadline
 // passes.
-func waitOrchPhase(t *testing.T, o *Orchestrator, phase string) {
+func waitOrchPhase(t *testing.T, o *Orchestrator, phase session.Phase) {
 	const id = "demo"
 	t.Helper()
 	deadline := time.After(2 * time.Second)
@@ -2074,7 +2115,7 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	// Resume rejects a scenario that is running, not paused.
 	if err := o.Resume(context.Background(), "demo"); !errors.Is(err, session.ErrNotPaused) {
@@ -2084,7 +2125,7 @@ nodes:
 	if err := o.Pause(context.Background(), "demo"); err != nil {
 		t.Fatalf("Pause() = %v", err)
 	}
-	waitOrchPhase(t, o, "paused")
+	waitOrchPhase(t, o, session.PhasePaused)
 	if paused, _ := dep.freezes(); len(paused) != 2 {
 		t.Fatalf("paused after Pause = %v, want both node containers frozen", paused)
 	}
@@ -2097,7 +2138,7 @@ nodes:
 	if err := o.Resume(context.Background(), "demo"); err != nil {
 		t.Fatalf("Resume() = %v", err)
 	}
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 	if _, unpaused := dep.freezes(); len(unpaused) != 2 {
 		t.Fatalf("unpaused after Resume = %v, want both node containers thawed", unpaused)
 	}
@@ -2123,7 +2164,7 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	dep.mu.Lock()
 	dep.pauseErr = errors.New("daemon unreachable")
@@ -2131,7 +2172,7 @@ nodes:
 	if err := o.Pause(context.Background(), "demo"); err == nil {
 		t.Fatal("Pause() = nil, want an error")
 	}
-	waitOrchPhase(t, o, "failed")
+	waitOrchPhase(t, o, session.PhaseFailed)
 }
 
 // TestResumeFailure checks a Resume that fails to thaw a node's container
@@ -2151,12 +2192,12 @@ nodes:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	if err := o.Pause(context.Background(), "demo"); err != nil {
 		t.Fatalf("Pause() = %v", err)
 	}
-	waitOrchPhase(t, o, "paused")
+	waitOrchPhase(t, o, session.PhasePaused)
 
 	dep.mu.Lock()
 	dep.unpauseErr = errors.New("daemon unreachable")
@@ -2164,7 +2205,7 @@ nodes:
 	if err := o.Resume(context.Background(), "demo"); err == nil {
 		t.Fatal("Resume() = nil, want an error")
 	}
-	waitOrchPhase(t, o, "failed")
+	waitOrchPhase(t, o, session.PhaseFailed)
 }
 
 // TestRemoveNode checks a running scenario's node can be rebuilt in place
@@ -2196,7 +2237,7 @@ links:
 		t.Fatalf("Deploy() = %v", err)
 	}
 	defer func() { _ = destroy(context.Background(), o) }()
-	waitOrchPhase(t, o, "running")
+	waitOrchPhase(t, o, session.PhaseRunning)
 
 	if err := o.RemoveNode(context.Background(), "demo", "sim1"); err != nil {
 		t.Fatalf("RemoveNode() = %v", err)

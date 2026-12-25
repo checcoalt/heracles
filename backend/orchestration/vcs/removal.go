@@ -103,16 +103,20 @@ func removalBranches(store domainvcs.Store) ([]RemovalBranch, error) {
 	return out, nil
 }
 
-// GuardRemoval runs remove, which moves scenario id to the trash, unless the
-// scenario is deployed (ErrDeployActive) or is sending a push or a pull request
-// (ErrRemoteOperationPending), then drops what the service keeps of it in
-// memory. It reads nothing of the scenario, so a damaged one can be removed. The caller holds the scenario lock.
-func (s *Service) GuardRemoval(id string, remove func() error) error {
+// GuardRemoval runs remove, which moves scenario id to the trash, unless the scenario
+// is deployed (ErrDeployActive), is sending a push or a pull request
+// (ErrRemoteOperationPending), or what its last run left on the host cannot be cleared
+// first, then drops what the service keeps of it in memory. It reads nothing of the
+// scenario, so a damaged one can be removed. The caller holds the scenario lock.
+func (s *Service) GuardRemoval(ctx context.Context, id string, remove func() error) error {
 	if err := s.checkNotRunning(id); err != nil {
 		return err
 	}
 	if s.isPublishing(id) {
 		return ErrRemoteOperationPending
+	}
+	if err := s.runtime.ClearLeftovers(ctx, id); err != nil {
+		return err
 	}
 	if err := remove(); err != nil {
 		return err

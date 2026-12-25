@@ -205,7 +205,7 @@ func TestSpecForVMNodeJoinsNoDeviceGroup(t *testing.T) {
 func TestDeployHILPlantJoinsDeviceGroup(t *testing.T) {
 	dep := hilProbeDeployer()
 	m := testManager(dep)
-	if err := m.Deploy(t.Context(), []schema.Node{hilPlant("tank")}, nil, nil, Layout{SpecDir: t.TempDir()}, nil); err != nil {
+	if err := m.Deploy(t.Context(), []schema.Node{hilPlant("tank")}, nil, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	if len(dep.deployed) != 2 {

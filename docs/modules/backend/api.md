@@ -140,25 +140,28 @@ included, is InvalidArgument, so a radio meant to be protected is never stored o
 
 ### Streams and downloads
 
-`relay` forwards a channel (build, deploy and destroy progress, runtime events)
+`relay` forwards a channel (the events of a build, a deploy, a teardown or a running scenario)
 until it closes or the client goes away. `Build`, `Deploy` and `Destroy` go through `relayProgress`,
-which relays the `orchestration.Progress`'s events and then ends the stream with the Progress's
-`Err`, mapped by `mapControlError`: Unavailable with the `DependencyUnavailable` detail when the
-operation ended because the Docker daemon could not be reached, after the events of that failure.
-Any other failed build, deploy or destroy still ends its stream cleanly, its error event being the
-report. `forwardLogs` sends a node's log line by line, splitting a
-line longer than the frame size. `sendChunks` sends a download (deploy log, observer file, observer run archive, export,
-scenario file) in frames of `management.export_chunk_bytes`, each full but the last, none for an empty file; a read failure is mapped like any error, a send failure ends the stream as it
+which relays the `orchestration.Progress`'s events and then ends the stream with the Progress's `Err`,
+whatever it is: Unavailable with the `DependencyUnavailable` detail when the Docker daemon could not be
+reached, the code of an error this API names (a deploy refused with `ErrNotDeployable` is
+FailedPrecondition), and Internal for any other. A file that is missing or a wait that is over in the
+background says nothing about the request, so it is never NotFound or DeadlineExceeded there. A stream
+that ends cleanly is an operation that succeeded, or a deploy that was stopped. One that its context ends,
+as when the backend stops, ends with that error. `DownloadDeployLog`
+sends the events of the last deploy as the other streams do.
+`forwardLogs` sends a node's log line by line, splitting a
+line longer than the frame size. `sendChunks` sends a download (observer file, observer run archive, export,
+scenario file) in frames of `management.download_chunk_bytes`, each full but the last, none for an empty file; a read failure is mapped like any error, a send failure ends the stream as it
 is.
 `DownloadObservedRun` identifies the run like `DownloadObservedFile` and streams the gzip-compressed
 tar `orchestration` builds; an unknown scenario or run is NotFound, and a failure while archiving
 reaches the client as the stream's error.
 
-`List` answers each `Summary` with the session `phase` (`stopped` for a scenario with no session,
-where `Status` answers an empty phase), `failure` and `updated_at`, left unset when the time is
-unknown. A scenario with no session whose last deploy failed is listed as `failed`, from the record
-`orchestration` keeps in its `var/`, until a new build or deploy of it starts; `Status` keeps the
-empty phase and carries the same reason in its own `failure`. A scenario that cannot be read stays
+`List` and `Status` answer a scenario's phase with one closed enum (`Phase`), never unspecified, and why
+it failed in `failure` while the phase is `PHASE_FAILED`, for a scenario with a session as for one
+without ([the failure record](orchestration.md#failure-record)). `List` leaves `updated_at` unset when
+the time is unknown. A scenario that cannot be read stays
 in the list, with the one-line reason in `load_error` and the fields of its descriptor empty.
 `ListDockerResources` marks a container or a network `is_heracles` when an instance made it, this one
 or another that shares the daemon, and names its `scenario_id` (and a container's `node`) only when it
@@ -169,7 +172,7 @@ Every Control RPC maps `session.ErrDockerUnreachable` to Unavailable with a
 `DependencyUnavailable` detail whose `dependency` is `DEPENDENCY_DOCKER` (`dependencyError`,
 attached as the `SourceConflict` detail is): the Docker RPCs (`ListDockerResources`, `PruneDocker`,
 `RemoveDockerResource`),
-`CheckScenario`, a `Deploy` refused before it starts, and the RPCs on a running scenario (`Pause`,
+`CheckScenario`, `Status`, and the RPCs on a running scenario (`Pause`,
 `Resume`, `Logs`, `Metrics`, `ConditionLink`, `RestartNode`, `StopNode`, `RemoveNode`, `Snapshot`,
 `RestoreSnapshot`, `ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see
 Streams and downloads). The Management RPCs that compile an OpenPLC project in a container map it the
@@ -196,7 +199,7 @@ fits the frame) and logged at `ERROR` only when the backend is at fault.
 ## Boundaries
 
 - **Configuration.** `HandlerOptions` reads `management.upload_chunk_bytes` and
-  `management.max_file_bytes`; the download frame size is `management.export_chunk_bytes`
+  `management.max_file_bytes`; the download frame size is `management.download_chunk_bytes`
   ([`[management]`](../../config-reference.md#management)). `OriginPolicy` takes
   `api.allowed_origins` ([`[api]`](../../config-reference.md#api)), and the node WebSockets the
   `[shell]` and `[display]` buffer sizes. The static site serves `paths.frontend_dist_dir`

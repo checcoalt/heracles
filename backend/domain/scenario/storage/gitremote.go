@@ -33,7 +33,7 @@ type RemoteState struct {
 // none was recorded.
 func (r *Repository) ReadRemoteState(ctx context.Context, id string) (RemoteState, error) {
 	logging.Trace(ctx, nil, "read remote state", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return RemoteState{}, err
 	}
@@ -81,7 +81,7 @@ func writeRemoteStateTo(gitDir string, st RemoteState) error {
 // both; recovery removes one left behind.
 func (r *Repository) NewFetchPack(ctx context.Context, id string) (pack string, remove func(), err error) {
 	logging.Trace(ctx, nil, "create fetch directory", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return "", nil, err
 	}

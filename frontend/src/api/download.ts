@@ -26,3 +26,10 @@ export function saveBlob(blob: Blob, name: string): void {
     URL.revokeObjectURL(url);
   }, 0);
 }
+
+/** Reads a server stream to its end; the stream's own error rejects. */
+export async function drain(stream: AsyncIterable<unknown>): Promise<void> {
+  const events = stream[Symbol.asyncIterator]();
+  let step = await events.next();
+  while (!step.done) step = await events.next();
+}

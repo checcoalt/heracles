@@ -123,7 +123,7 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 			t.Errorf("derived image cleanup: %v", err)
 		}
 	}()
-	if err := m.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, nil); err != nil {
+	if err := m.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -191,12 +191,12 @@ func TestNameResolutionFollowsEgressMode(t *testing.T) {
 		if os.Geteuid() != 0 {
 			t.Skip("wiring the link to the dns node needs root (netlink)")
 		}
-		netnsByNode, err := m.Namespaces(ctx, []string{"custom", dnsNode.Name})
+		netnsByNode, err := m.RunningNamespaces(ctx, []string{"custom", dnsNode.Name})
 		if err != nil {
-			t.Fatalf("Namespaces: %v", err)
+			t.Fatalf("RunningNamespaces: %v", err)
 		}
 		ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-		if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+		if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 			t.Fatalf("wire link: %v", err)
 		}
 		defer func() {

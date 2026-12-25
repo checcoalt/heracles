@@ -54,11 +54,18 @@ func NewClient(opts Options) *Client {
 }
 
 // Load loads the hwsim module with n radios; it fails if the module is
-// already resident or modprobe fails.
+// already resident or modprobe fails. A modprobe that fails or that ctx cuts short may
+// have loaded it, so it is then removed, whatever became of ctx.
 func (c *Client) Load(ctx context.Context, n int) error {
 	err := checkModuleNotLoaded(os.DirFS("/sys/module"), c.opts.HwsimModule)
 	if err == nil {
 		err = runHost(ctx, []uintptr{unix.CAP_SYS_MODULE}, "modprobe", c.opts.HwsimModule, "radios="+strconv.Itoa(n))
+		if err != nil {
+			left := c.Unload(context.WithoutCancel(ctx))
+			if left != nil && errors.Is(checkModuleNotLoaded(os.DirFS("/sys/module"), c.opts.HwsimModule), errModuleResident) {
+				err = fmt.Errorf("%s; it may be left loaded: %w", err.Error(), left)
+			}
+		}
 	}
 	logging.Trace(ctx, nil, "load radio module", "module", c.opts.HwsimModule, "radios", n, "failed", err != nil)
 	return err
@@ -172,9 +179,6 @@ type Stop func(ctx context.Context) error
 // netnsPath. node names the daemon in its work dir and in the logs.
 func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, cfg HostapdConfig) (Stop, error) {
 	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "hostapd.conf", func(dir string) ([]string, error) {
-		if err := cfg.validate(iface); err != nil {
-			return nil, err
-		}
 		files, err := writeMACACL(dir, cfg)
 		if err != nil {
 			return nil, err
@@ -197,9 +201,6 @@ func (c *Client) StartAP(ctx context.Context, node, netnsPath, iface string, cfg
 // config, then runs wpa_supplicant on iface in netnsPath.
 func (c *Client) StartStation(ctx context.Context, node, netnsPath, iface string, cfg StationConfig) (Stop, error) {
 	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant.conf", func(dir string) ([]string, error) {
-		if err := cfg.Security.validate(); err != nil {
-			return nil, err
-		}
 		files, err := writeEAPFiles(dir, cfg.Security)
 		if err != nil {
 			return nil, err
@@ -216,7 +217,7 @@ func (c *Client) StartStation(ctx context.Context, node, netnsPath, iface string
 }
 
 // JoinMesh writes a mode=5 config and runs wpa_supplicant on iface in
-// netnsPath; wpa_supplicant switches the interface to mesh point itself.
+// netnsPath, a mesh point already (SetMeshPoint).
 func (c *Client) JoinMesh(ctx context.Context, node, netnsPath, iface string, cfg MeshConfig) (Stop, error) {
 	stop, err := c.runDaemon(ctx, node, iface, netnsPath, "wpa_supplicant-mesh.conf", func(dir string) ([]string, error) {
 		conf, err := renderWpaSupplicantMeshConf(cfg)
@@ -340,7 +341,7 @@ func inRadioNetns(ctx context.Context, netnsPath, iface string, fn func(radioOps
 
 // runHost runs a host binary to completion with those of caps this process
 // holds raised into its ambient set, folding a failure and its output into
-// one error.
+// one error, which is ctx's when that ended the run.
 func runHost(ctx context.Context, caps []uintptr, name string, args ...string) error {
 	_, permitted, err := capset.Process()
 	if err != nil {
@@ -349,6 +350,9 @@ func runHost(ctx context.Context, caps []uintptr, name string, args ...string) e
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed binary name, framework-built arguments
 	cmd.SysProcAttr = &syscall.SysProcAttr{AmbientCaps: ambientWithin(permitted, caps)}
 	out, err := cmd.CombinedOutput()
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, out)
 	}

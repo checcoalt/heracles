@@ -2,12 +2,15 @@ package deployment
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
 	"time"
 
 	"heracles/backend/schema"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // checkReady runs the readiness probe in a vm node's container.
@@ -33,55 +36,36 @@ func (m *Manager) checkReady(ctx context.Context, node string) (bool, error) {
 // WaitReady polls a vm node's readiness every interval until its guest is up
 // or timeout expires.
 func (m *Manager) WaitReady(ctx context.Context, node string, timeout, interval time.Duration) error {
-	deadline, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		ready, err := m.checkReady(deadline, node)
-		if err != nil {
-			if deadline.Err() != nil {
-				return notReadyError(ctx, node, timeout)
-			}
-			return err
-		}
-		if ready {
-			return nil
-		}
-		select {
-		case <-deadline.Done():
-			return notReadyError(ctx, node, timeout)
-		case <-ticker.C:
-		}
-	}
-}
-
-// notReadyError reports why the wait for node's guest ended: the caller's
-// cancellation of ctx, or the timeout.
-func notReadyError(ctx context.Context, node string, timeout time.Duration) error {
-	if ctx.Err() != nil {
+	err := poll(ctx, timeout, interval, func(ctx context.Context) (bool, error) { return m.checkReady(ctx, node) })
+	switch {
+	case errors.Is(err, errTimedOut):
+		return fmt.Errorf("guest %q not ready within %s", node, timeout)
+	case err != nil && ctx.Err() != nil:
 		return fmt.Errorf("guest %q: %w", node, ctx.Err())
 	}
-	return fmt.Errorf("guest %q not ready within %s", node, timeout)
+	return err
 }
 
-// WaitVMsReady waits for every vm node's guest in turn, reporting progress
-// to report.
+// WaitVMsReady waits for the guests of every vm node, which boot side by side,
+// reporting progress to report from several goroutines at once. A node whose
+// container has exited is not waited for.
 func (m *Manager) WaitVMsReady(ctx context.Context, nodes []schema.Node, timeout, interval time.Duration, report func(string)) error {
-	if report == nil {
-		report = func(string) {}
-	}
+	g, waiting := errgroup.WithContext(ctx)
 	for _, node := range nodes {
 		if node.Runtime != schema.RuntimeVM {
 			continue
 		}
 		report(fmt.Sprintf("waiting for guest %q", node.Name))
-		if err := m.WaitReady(ctx, node.Name, timeout, interval); err != nil {
+		g.Go(func() error {
+			id, _ := m.ContainerID(node.Name)
+			up, err := m.ifRunning(waiting, id, func() error { return m.WaitReady(waiting, node.Name, timeout, interval) })
+			if up && err == nil {
+				report(fmt.Sprintf("guest %q ready", node.Name))
+			}
 			return err
-		}
-		report(fmt.Sprintf("guest %q ready", node.Name))
+		})
 	}
-	return nil
+	return g.Wait()
 }
 
 // uploadOpenPLC hands node's program to its runtime, which starts building it,
@@ -108,14 +92,11 @@ func (m *Manager) uploadOpenPLC(ctx context.Context, node schema.Node, programZi
 
 // ProvisionOpenPLCNodes hands every openplc node its program, compiling an
 // Editor project first, waits for the runtimes to build them, which they do
-// together, then starts them all.
+// together, then starts them all. A node whose container has exited is left out.
 func (m *Manager) ProvisionOpenPLCNodes(ctx context.Context, nodes []schema.Node, srcDir string, timeout, interval time.Duration, report func(string)) error {
-	if report == nil {
-		report = func(string) {}
-	}
 	type loadedNode struct {
-		name   string
-		loaded uploadedOpenPLC
+		name, id string
+		loaded   uploadedOpenPLC
 	}
 	var ready []loadedNode
 	for _, node := range nodes {
@@ -127,22 +108,32 @@ func (m *Manager) ProvisionOpenPLCNodes(ctx context.Context, nodes []schema.Node
 		if err != nil {
 			return err
 		}
-		loaded, err := m.uploadOpenPLC(ctx, node, programZip, timeout, interval)
+		n := loadedNode{name: node.Name}
+		n.id, _ = m.ContainerID(node.Name)
+		up, err := m.ifRunning(ctx, n.id, func() (err error) {
+			n.loaded, err = m.uploadOpenPLC(ctx, node, programZip, timeout, interval)
+			return err
+		})
 		if err != nil {
 			return err
 		}
-		ready = append(ready, loadedNode{name: node.Name, loaded: loaded})
+		if up {
+			ready = append(ready, n)
+		}
 	}
 	for _, n := range ready {
-		if err := n.loaded.wait(ctx, timeout, interval); err != nil {
+		if _, err := m.ifRunning(ctx, n.id, func() error { return n.loaded.wait(ctx, timeout, interval) }); err != nil {
 			return fmt.Errorf("provision openplc node %q: %w", n.name, err)
 		}
 	}
 	for _, n := range ready {
-		if err := n.loaded.start(ctx); err != nil {
+		up, err := m.ifRunning(ctx, n.id, func() error { return n.loaded.start(ctx) })
+		if err != nil {
 			return fmt.Errorf("provision openplc node %q: %w", n.name, err)
 		}
-		report(fmt.Sprintf("openplc node %q running", n.name))
+		if up {
+			report(fmt.Sprintf("openplc node %q running", n.name))
+		}
 	}
 	return nil
 }

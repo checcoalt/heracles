@@ -95,7 +95,7 @@ func writeSecrets(dir, rel string, secrets any) error {
 // scenario lock.
 func (r *Repository) KeepBranchSecrets(ctx context.Context, id, branch string) error {
 	logging.Trace(ctx, nil, "keep branch secrets", "scenario_id", id, "branch", branch)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return err
 	}
@@ -245,7 +245,7 @@ func writeSealed(dir string, descriptor []byte, store secretStore) error {
 // save does. The caller holds the scenario's lock.
 func (r *Repository) SealSource(ctx context.Context, id string) error {
 	logging.Trace(ctx, nil, "seal source", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
+	dir, err := r.ExistingDir(id)
 	if err != nil {
 		return err
 	}

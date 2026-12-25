@@ -19,18 +19,13 @@ const runnerUser = "runner"
 
 // imagePlan resolves node's image source to the reference it runs and, when
 // it must be built, the build spec. A ref is pulled; no source runs the
-// runner; a build or packages source is built and tagged by its content, a
+// runner image, a framework one; a build or packages source is built and tagged by its content, a
 // packages layer with no base building on frameworkBase's image.
 func (m *Manager) imagePlan(node schema.Node) (string, *docker.BuildSpec, error) {
 	src := node.Image
 	switch {
 	case src == nil:
-		runner := m.cfg.Framework[FrameworkRunner]
-		spec, err := runner.buildSpec()
-		if err != nil {
-			return "", nil, err
-		}
-		return runner.Ref, &spec, nil
+		return m.cfg.Framework[FrameworkRunner].Ref, nil, nil
 	case src.Ref != "":
 		return src.Ref, nil, nil
 	case src.Build != nil:

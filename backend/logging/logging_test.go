@@ -1,7 +1,6 @@
 package logging
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -28,10 +27,9 @@ func TestNewEncodesByFormat(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			New("info", tc.format, false, &buf).Info("hello")
-			if !strings.Contains(buf.String(), tc.want) {
-				t.Fatalf("output %q does not contain %q", buf.String(), tc.want)
+			out := captureStdout(t, func() { New("info", tc.format, false).Info("hello") })
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("output %q does not contain %q", out, tc.want)
 			}
 		})
 	}
@@ -54,18 +52,18 @@ func TestNewFiltersBelowConfiguredLevel(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.level, func(t *testing.T) {
-			var buf bytes.Buffer
-			logger := New(tc.level, "text", false, &buf)
-			ctx := context.Background()
-			logger.Log(ctx, LevelTrace, "m")
-			logger.Debug("m")
-			logger.Info("m")
-			logger.Warn("m")
-			logger.Error("m")
+			out := captureStdout(t, func() {
+				logger := New(tc.level, "text", false)
+				logger.Log(context.Background(), LevelTrace, "m")
+				logger.Debug("m")
+				logger.Info("m")
+				logger.Warn("m")
+				logger.Error("m")
+			})
 			for i, name := range all {
-				got := strings.Contains(buf.String(), "level="+name+" ")
+				got := strings.Contains(out, "level="+name+" ")
 				if got != (i >= tc.lowest) {
-					t.Fatalf("%s (%s): level=%s present=%v in %q", tc.level, tc.comment, name, got, buf.String())
+					t.Fatalf("%s (%s): level=%s present=%v in %q", tc.level, tc.comment, name, got, out)
 				}
 			}
 		})
@@ -75,11 +73,11 @@ func TestNewFiltersBelowConfiguredLevel(t *testing.T) {
 // TestNewUnknownLevelFallsBackToInfoWithWarning checks an unknown level keeps
 // info lines, drops debug ones and logs the substitution.
 func TestNewUnknownLevelFallsBackToInfoWithWarning(t *testing.T) {
-	var buf bytes.Buffer
-	logger := New("verbose", "text", false, &buf)
-	logger.Debug("dropped")
-	logger.Info("kept")
-	out := buf.String()
+	out := captureStdout(t, func() {
+		logger := New("verbose", "text", false)
+		logger.Debug("dropped")
+		logger.Info("kept")
+	})
 	if !strings.Contains(out, "msg=kept") || strings.Contains(out, "dropped") {
 		t.Fatalf("want info kept and debug dropped, got %q", out)
 	}
@@ -101,43 +99,11 @@ func TestNewRecordsSourceOnlyAtDebugAndBelow(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.level, func(t *testing.T) {
-			var buf bytes.Buffer
-			New(tc.level, "text", false, &buf).Error("m")
-			if got := strings.Contains(buf.String(), "source="); got != tc.want {
-				t.Fatalf("source present=%v, want %v in %q", got, tc.want, buf.String())
+			out := captureStdout(t, func() { New(tc.level, "text", false).Error("m") })
+			if got := strings.Contains(out, "source="); got != tc.want {
+				t.Fatalf("source present=%v, want %v in %q", got, tc.want, out)
 			}
 		})
-	}
-}
-
-// TestNewWritesEveryExtraWriter checks each extra writer receives the line.
-func TestNewWritesEveryExtraWriter(t *testing.T) {
-	var a, b bytes.Buffer
-	New("info", "text", false, &a, &b).Info("both")
-	if !strings.Contains(a.String(), "both") || !strings.Contains(b.String(), "both") {
-		t.Fatalf("want both extra writers to get the line: a=%q b=%q", a.String(), b.String())
-	}
-}
-
-// TestNewColorKeepsExtraWritersPlain checks that with color on, an extra
-// writer gets plain text at the configured level with the bound attributes.
-func TestNewColorKeepsExtraWritersPlain(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
-	var extra bytes.Buffer
-	captureStdout(t, func() {
-		logger := WithScenario(New("warn", "text", true, &extra), "demo")
-		logger.Info("below level")
-		logger.Warn("at level")
-	})
-	out := extra.String()
-	if strings.Contains(out, "\033[") {
-		t.Fatalf("extra writer received ANSI codes: %q", out)
-	}
-	if strings.Contains(out, "below level") {
-		t.Fatalf("info line reached the extra writer at warn level: %q", out)
-	}
-	if !strings.Contains(out, "at level") || !strings.Contains(out, "scenario_id=demo") {
-		t.Fatalf("want the warn line with scenario_id, got %q", out)
 	}
 }
 
@@ -169,19 +135,5 @@ func TestNewSelectsColorOnStdout(t *testing.T) {
 				t.Fatalf("ANSI present=%v, want %v in %q", got, tc.want, out)
 			}
 		})
-	}
-}
-
-// TestNewFailingExtraWriterKeepsStdout checks a failing extra writer does not
-// stop the line from reaching stdout, with or without color.
-func TestNewFailingExtraWriterKeepsStdout(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
-	for _, color := range []bool{false, true} {
-		out := captureStdout(t, func() {
-			New("info", "text", color, failingWriter{}).Info("kept")
-		})
-		if !strings.Contains(out, "kept") {
-			t.Fatalf("color=%v: stdout lost the line when the extra writer failed: %q", color, out)
-		}
 	}
 }

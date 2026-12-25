@@ -30,9 +30,9 @@ classDiagram
         +Push(ctx, auth, id, binding, head)
         +UpdateBranch(ctx, id, rev, binding, source) UpdateResult
         +InspectRemoval(ctx, id) RemovalReport
-        +GuardRemoval(id, remove)
+        +GuardRemoval(ctx, id, remove)
         +UnlinkScenario(ctx, id, rev)
-        +SnapshotProvenance(ctx, id, snap) Provenance
+        +SnapshotProvenance(ctx, id, revision, snap) Provenance
     }
     class preparation {
         -id string
@@ -178,10 +178,12 @@ flowchart TD
     R -- yes --> X1[ErrDeployActive]
     R -- no --> E{a push or a pull request being sent}
     E -- yes --> X4[ErrRemoteOperationPending]
-    E -- no --> OK["run remove, then forget the scenario's caches and preparations"]
+    E -- no --> L[clear what the last run left on the host]
+    L -- error --> X5[that error]
+    L --> OK["run remove, then forget the scenario's caches and preparations"]
 ```
 
-A delete and a replacing import remove through `GuardRemoval`, under the scenario's lock. It reads nothing of the scenario, so a damaged one can be deleted. Both ask for no more than a current revision, since the trash keeps everything: `InspectRemoval` is what their confirmation shows, and an unlink's.
+A delete and a replacing import remove through `GuardRemoval`, under the scenario's lock. It reads nothing of the scenario, so a damaged one can be deleted, but has the orchestrator clear the containers its last run left (`Runtime.ClearLeftovers`), and fails when it cannot. Both ask for no more than a current revision, since the trash keeps everything: `InspectRemoval` is what their confirmation shows, and an unlink's.
 
 `InspectRemoval` reports the uncommitted changes, the commits of each branch that have no other copy, and whether a push or a pull request is being sent. It answers for sources that hold a link or a special file too, so such a scenario can be deleted; the entry itself is not among the uncommitted changes. Its unpublished count per branch is the commits no remote-tracking reference reaches: those neither GitHub nor the local repository linked has. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history.
 

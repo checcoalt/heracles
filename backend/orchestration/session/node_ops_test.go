@@ -14,7 +14,6 @@ import (
 	"heracles/backend/domain/medium/ethernet"
 	"heracles/backend/domain/medium/signalloop"
 	"heracles/backend/domain/medium/wifi"
-	"heracles/backend/orchestration/events"
 	"heracles/backend/schema"
 )
 
@@ -49,32 +48,23 @@ func runningSession(t *testing.T, sc *schema.Scenario, dep deployment.Deployer, 
 	specDir := t.TempDir()
 	mgr := newDeploymentManagerForTest(t, dep, sc.Nodes, sc.Links, specDir)
 	ethernetMgr := ethernet.NewManager(lnk, sc.Links, sc.Nodes, deployment.GuestBridges(sc.Nodes))
-	netnsByNode, err := resolveNamespaces(t.Context(), mgr, sc)
-	if err != nil {
-		t.Fatalf("Namespaces: %v", err)
+	var names []string
+	for _, n := range sc.Nodes {
+		names = append(names, n.Name)
 	}
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	netnsByNode, err := mgr.RunningNamespaces(t.Context(), names)
+	if err != nil {
+		t.Fatalf("RunningNamespaces: %v", err)
+	}
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
 		t.Fatalf("Attach: %v", err)
 	}
-	wifiMgr := noWifi()
-	s := &Session{
-		id:            "demo",
-		sc:            sc,
-		wifiMgr:       wifiMgr,
-		media:         testMedia(wifiMgr),
-		bus:           events.NewEventBus(64),
-		readyTimeout:  time.Second,
-		readyInterval: time.Millisecond,
-		specDir:       specDir,
-		vmDir:         "vm",
-		ph:            PhaseRunning,
-		startupDone:   make(chan struct{}),
-		mgr:           mgr,
-		ethernetMgr:   ethernetMgr,
-		canMgr:        noCanBus(),
-		sigMgr:        signalloop.Build(sc, specDir, 1),
-		deployer:      dep,
-	}
+	c := testSessionConfig(sc, t.TempDir(), dep, lnk)
+	c.ReadyInterval = time.Millisecond
+	s := New(c)
+	s.specDir = specDir
+	s.ph, s.mgr, s.ethernetMgr = PhaseRunning, mgr, ethernetMgr
+	s.wifiMgr, s.canMgr, s.sigMgr = noWifi(), noCanBus(), signalloop.Build(sc, specDir, 1)
 	s.vmMonitorTimeout = time.Second
 	s.qmpGreetingTimeout = time.Second
 	s.qmpCallLimit = 10 * time.Second
@@ -193,15 +183,15 @@ func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
 	links := []schema.Link{{A: schema.Endpoint{Node: "ap1", Iface: "wlan0"}, B: schema.Endpoint{Node: "sta1", Iface: "wlan0"}, Wireless: true}}
 	for _, op := range rebuildOps {
 		t.Run(op.name, func(t *testing.T) {
-			plan := wifi.BuildPlan(nodes, links)
+			plan := wifi.BuildPlan(nodes)
 			radio := &fakeRadio{}
 			s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, &recordingDeployer{}, &recordingLinker{})
 			s.wifiMgr = wifi.NewManager(radio, radio, plan)
-			netnsByNode, err := resolveNamespaces(t.Context(), s.mgr, s.sc)
+			netnsByNode, err := s.mgr.RunningNamespaces(t.Context(), []string{"ap1", "sta1"})
 			if err != nil {
-				t.Fatalf("resolveNamespaces: %v", err)
+				t.Fatalf("RunningNamespaces: %v", err)
 			}
-			if err := s.wifiMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+			if err := s.wifiMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
 				t.Fatalf("Attach: %v", err)
 			}
 			radio.moved, radio.startedAPs, radio.startedSta = nil, nil, nil
@@ -214,21 +204,6 @@ func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
 				t.Fatalf("stopped %v, stations %v, APs %v, moved %v; want only sta1's radio moved and restarted", stopped, sta, ap, moved)
 			}
 		})
-	}
-}
-
-// TestResolveNamespacesReachesALoneRadio checks a node whose only interface is
-// an unlinked radio, as a monitor's, gets its namespace.
-func TestResolveNamespacesReachesALoneRadio(t *testing.T) {
-	sc := linkedScenario()
-	sc.Nodes = append(sc.Nodes, schema.Node{
-		Name: "sniffer", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"},
-		Interfaces: []schema.Interface{{Name: "wlan0", Radio: &schema.Radio{Role: schema.RadioRoleMonitor, FrequencyMHz: 2412}}},
-	})
-	mgr := newDeploymentManagerForTest(t, &recordingDeployer{}, sc.Nodes, sc.Links, t.TempDir())
-	netnsByNode, err := resolveNamespaces(t.Context(), mgr, sc)
-	if err != nil || netnsByNode["sniffer"] == "" || len(netnsByNode) != 3 {
-		t.Fatalf("resolveNamespaces = %v, %v; want all three nodes", netnsByNode, err)
 	}
 }
 
@@ -245,11 +220,11 @@ func TestRebuildingANodeRewiresItsCANBus(t *testing.T) {
 			canMedium := &recordingCanMedium{}
 			s, mgr := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Buses: buses}}, &recordingDeployer{}, &recordingLinker{})
 			s.canMgr = canbus.NewManager(canMedium, buses, 500_000, 16, 100*time.Millisecond, nil)
-			netnsByNode, err := mgr.Namespaces(t.Context(), []string{"ecu1", "ecu2"})
+			netnsByNode, err := mgr.RunningNamespaces(t.Context(), []string{"ecu1", "ecu2"})
 			if err != nil {
 				t.Fatalf("Namespaces: %v", err)
 			}
-			if err := s.canMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+			if err := s.canMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
 				t.Fatalf("Attach: %v", err)
 			}
 
@@ -271,7 +246,7 @@ func TestRebuildingANodeReportsARewireFailure(t *testing.T) {
 		t.Run(op.name, func(t *testing.T) {
 			lnk := &recordingLinker{}
 			s, mgr := deployedSession(t, &recordingDeployer{}, lnk)
-			evs, _ := s.Events()
+			evs, _ := follow(t, s)
 			lnk.mu.Lock()
 			lnk.createErr = errors.New("veth create failed")
 			lnk.mu.Unlock()
@@ -338,7 +313,7 @@ func TestRemoveNodeWaitsForAVMGuest(t *testing.T) {
 			nodes, links := vmNodeAndLink("workstation")
 			nodes = append(nodes, schema.Node{Name: "plc", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
 			s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, dep, &recordingLinker{})
-			s.readyTimeout = tc.timeout
+			s.cfg.ReadyTimeout = tc.timeout
 
 			err := s.RemoveNode(context.Background(), "workstation")
 			if (err != nil) != tc.wantErr {
@@ -357,7 +332,7 @@ func TestRemoveNodeNeedsNoOldNamespace(t *testing.T) {
 	dep, lnk := &recordingDeployer{}, &recordingLinker{}
 	s, _ := deployedSession(t, dep, lnk)
 	dep.mu.Lock()
-	dep.netnsErr = errors.New("container is not running")
+	dep.inspectErr = errors.New("the daemon does not answer")
 	dep.mu.Unlock()
 
 	// The rebuild runs; only the rewire, which needs the new namespaces, fails
@@ -369,7 +344,7 @@ func TestRemoveNodeNeedsNoOldNamespace(t *testing.T) {
 	}
 
 	dep.mu.Lock()
-	dep.netnsErr = nil
+	dep.inspectErr = nil
 	dep.mu.Unlock()
 	if err := s.RemoveNode(context.Background(), "sim1"); err != nil {
 		t.Fatalf("retried RemoveNode = %v", err)
@@ -424,8 +399,8 @@ func TestPauseAndResume(t *testing.T) {
 		// Watched from the deploy on, as Run does
 		s.watchCtx = t.Context()
 		s.containersStarted(mgr)
-		evs, _ := s.Events()
-		before, err := mgr.Namespaces(t.Context(), []string{"plc1", "sim1"})
+		evs, _ := follow(t, s)
+		before, err := mgr.RunningNamespaces(t.Context(), []string{"plc1", "sim1"})
 		if err != nil {
 			t.Fatalf("Namespaces: %v", err)
 		}
@@ -450,7 +425,7 @@ func TestPauseAndResume(t *testing.T) {
 		if len(paused) != 2 || !slices.Equal(unpaused, paused) || len(stopped) != 0 || len(restarted) != 0 {
 			t.Fatalf("paused %v, unpaused %v, stopped %v, restarted %v; want both frozen and thawed, none stopped", paused, unpaused, stopped, restarted)
 		}
-		after, err := mgr.Namespaces(t.Context(), []string{"plc1", "sim1"})
+		after, err := mgr.RunningNamespaces(t.Context(), []string{"plc1", "sim1"})
 		if err != nil || !maps.Equal(after, before) {
 			t.Fatalf("namespaces %v -> %v (%v), want unchanged", before, after, err)
 		}
@@ -501,32 +476,16 @@ func TestStoppingAPausedScenario(t *testing.T) {
 	}
 }
 
-// TestMemberNodes checks the nodes on links and CAN buses come once each, in
-// first-seen order, and that non-CAN buses are ignored.
-func TestMemberNodes(t *testing.T) {
+// TestLinkedNodes checks the nodes on links come once each, in first-seen order.
+func TestLinkedNodes(t *testing.T) {
 	links := []schema.Link{
 		{A: schema.Endpoint{Node: "a"}, B: schema.Endpoint{Node: "b"}},
 		{A: schema.Endpoint{Node: "b"}, B: schema.Endpoint{Node: "c"}},
 	}
-	buses := []schema.Bus{
-		{Kind: schema.BusKindCAN, Members: []string{"c", "d"}},
-		{Kind: schema.BusKind("serial"), Members: []string{"e"}},
+	if got, want := linkedNodes(links), []string{"a", "b", "c"}; !slices.Equal(got, want) {
+		t.Fatalf("linkedNodes = %v, want %v", got, want)
 	}
-	cases := []struct {
-		name  string
-		links []schema.Link
-		buses []schema.Bus
-		want  []string
-	}{
-		{"links and buses", links, buses, []string{"a", "b", "c", "d"}},
-		{"links only", links, nil, []string{"a", "b", "c"}},
-		{"nothing", nil, nil, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := memberNodes(tc.links, tc.buses); !slices.Equal(got, tc.want) {
-				t.Fatalf("memberNodes = %v, want %v", got, tc.want)
-			}
-		})
+	if got := linkedNodes(nil); got != nil {
+		t.Fatalf("linkedNodes(nil) = %v, want none", got)
 	}
 }

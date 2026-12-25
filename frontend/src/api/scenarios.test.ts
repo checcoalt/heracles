@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
-import { SummarySchema } from './generated/heracles/v1/control_pb';
+import { Phase, SummarySchema } from './generated/heracles/v1/control_pb';
 import { RemovalReportSchema } from './generated/heracles/v1/vcs_pb';
 import { isLive, removalFromWire, summaryFromWire } from './scenarios';
 
@@ -16,7 +16,7 @@ describe('summaryFromWire', () => {
         linkCount: 4,
         revision: 'abc',
         nodeTypes: [{ type: 'frr', category: 'network', count: 3 }],
-        phase: 'failed',
+        phase: Phase.FAILED,
         failure: 'Router r2 did not start.',
         updatedAt: timestampFromDate(new Date('2026-12-15T10:00:00Z')),
         githubRepository: { owner: 'heracles-cps', name: 'ospf-lab' },
@@ -38,7 +38,7 @@ describe('summaryFromWire', () => {
   });
 
   it('names a scenario by its id when it has no name, and leaves out what is absent', () => {
-    const s = summaryFromWire(create(SummarySchema, { id: 'bare', phase: 'stopped' }));
+    const s = summaryFromWire(create(SummarySchema, { id: 'bare', phase: Phase.STOPPED }));
     expect(s.name).toBe('bare');
     expect(s).not.toHaveProperty('description');
     expect(s).not.toHaveProperty('github');
@@ -51,15 +51,11 @@ describe('summaryFromWire', () => {
     const loadError = 'node "n": unknown type "gone"';
     expect(summaryFromWire(create(SummarySchema, { id: 'x', loadError })).loadError).toBe(loadError);
   });
-
-  it('shows a phase it does not know as stopped', () => {
-    expect(summaryFromWire(create(SummarySchema, { id: 'x', phase: 'hibernating' })).phase).toBe('stopped');
-  });
 });
 
 describe('isLive', () => {
   it('counts every phase that still holds containers, paused included', () => {
-    for (const phase of ['starting', 'running', 'pausing', 'paused', 'stopping'])
+    for (const phase of ['starting', 'running', 'pausing', 'paused', 'stopping'] as const)
       expect(isLive(phase)).toBe(true);
     expect(isLive('stopped')).toBe(false);
     expect(isLive('failed')).toBe(false);

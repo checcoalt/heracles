@@ -50,63 +50,39 @@ func boxContainer(t *testing.T, srv *harness.Server, scenarioID string) *heracle
 	return c
 }
 
-// TestControlEventsStreamsLiveScenarioEvents checks a separate Events
-// subscription receives the events Pause publishes, and that it lasts until
-// its context is cancelled rather than ending on its own.
+// TestControlEventsStreamsLiveScenarioEvents checks an Events stream opened on a
+// running scenario starts with its deploy's first event, goes on with what Pause
+// publishes, and ends with the teardown.
 func TestControlEventsStreamsLiveScenarioEvents(t *testing.T) {
 	srv := harness.Start(t)
 	const id = "e2e-events"
 	createAndDeploy(t, srv, id)
-	eventsCtx, cancelEvents := context.WithCancel(context.Background())
-	defer cancelEvents()
-
-	// The client returns from Events only at the server's first message, so
-	// the stream is opened while Pause produces one
-	received := make(chan *heraclesv1.Event, 16)
-	streamDone := make(chan error, 1)
-	openErr := make(chan error, 1)
-	go func() {
-		stream, err := srv.Control.Events(eventsCtx, connect.NewRequest(&heraclesv1.EventsRequest{ScenarioId: id}))
-		openErr <- err
-		if err != nil {
-			return
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	stream, err := srv.Control.Events(ctx, connect.NewRequest(&heraclesv1.EventsRequest{ScenarioId: id}))
+	if err != nil {
+		t.Fatalf("Events: %v", err)
+	}
+	// next reads the stream up to the event that says want
+	next := func(want string) {
+		t.Helper()
 		for stream.Receive() {
-			received <- stream.Msg()
+			if stream.Msg().GetMessage() == want {
+				return
+			}
 		}
-		streamDone <- stream.Err()
-	}()
-	if _, err := srv.Control.Pause(context.Background(), connect.NewRequest(&heraclesv1.PauseRequest{ScenarioId: id})); err != nil {
+		t.Fatalf("Events ended (%v) before %q", stream.Err(), want)
+	}
+	next("checking the scenario")
+	next("running")
+	if _, err := srv.Control.Pause(ctx, connect.NewRequest(&heraclesv1.PauseRequest{ScenarioId: id})); err != nil {
 		t.Fatalf("Pause: %v", err)
 	}
-	select {
-	case err := <-openErr:
-		if err != nil {
-			t.Fatalf("Events: %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("Events never opened after Pause produced an event")
-	}
-
-	// "pausing" may precede the subscription; "paused" comes after it
-	deadline := time.After(10 * time.Second)
-	for paused := false; !paused; {
-		select {
-		case ev := <-received:
-			paused = ev.GetMessage() == "paused"
-		case err := <-streamDone:
-			t.Fatalf("Events ended (%v) before Pause's paused event", err)
-		case <-deadline:
-			t.Fatal("no paused event on the Events stream within 10s")
-		}
-	}
-
-	cancelEvents()
-	select {
-	case err := <-streamDone:
-		_ = err // the stream ends with the cancellation it was given
-	case <-time.After(5 * time.Second):
-		t.Fatal("Events did not end after its context was cancelled")
+	next("paused")
+	destroy(t, srv, id)
+	next("stopped")
+	if stream.Receive() || stream.Err() != nil {
+		t.Errorf("Events after the teardown: %v, %v; want a clean end", stream.Msg(), stream.Err())
 	}
 }
 
@@ -121,8 +97,8 @@ func TestControlStopNodeStopsWithoutRemovingScenario(t *testing.T) {
 		t.Fatalf("StopNode: %v", err)
 	}
 	s := status(t, srv, id)
-	if s.GetPhase() != "running" {
-		t.Errorf("phase after StopNode = %q, want running", s.GetPhase())
+	if s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING {
+		t.Errorf("phase after StopNode = %v, want running", s.GetPhase())
 	}
 	if state := nodeState(s, node); state == "running" || state == "" {
 		t.Errorf("node %q state after StopNode = %q, want it listed and not running", node, state)
@@ -140,7 +116,7 @@ func TestControlRemoveNodeRebuildsContainer(t *testing.T) {
 	if _, err := srv.Control.RemoveNode(context.Background(), connect.NewRequest(&heraclesv1.RemoveNodeRequest{ScenarioId: id, Node: node})); err != nil {
 		t.Fatalf("RemoveNode: %v", err)
 	}
-	if s := status(t, srv, id); s.GetPhase() != "running" || nodeState(s, node) != "running" {
+	if s := status(t, srv, id); s.GetPhase() != heraclesv1.Phase_PHASE_RUNNING || nodeState(s, node) != "running" {
 		t.Errorf("Status after RemoveNode = %+v, want the scenario and node running", s)
 	}
 	if after := boxContainer(t, srv, id); after.GetId() == before.GetId() {

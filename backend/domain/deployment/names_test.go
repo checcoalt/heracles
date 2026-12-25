@@ -77,7 +77,7 @@ func TestDeployPinsOneAddressForFirewallAndHosts(t *testing.T) {
 	m := namesManager(dep, egress, resolver)
 	gw := imageNode("gw1", &schema.Egress{Mode: schema.EgressAllowlist,
 		Allow: []string{"api.example.com:443", "api.example.com:80", "10.1.2.3:22", "10.0.5.0/24:8883"}})
-	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if !reflect.DeepEqual(resolver.lookups, []string{"api.example.com"}) {
@@ -108,7 +108,7 @@ func TestDeployNameResolutionByEgressMode(t *testing.T) {
 		imageNode("none", &schema.Egress{Mode: schema.EgressNone}),
 		imageNode("internet", &schema.Egress{Mode: schema.EgressInternet}),
 	}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	for _, name := range []string{"unset", "none"} {
@@ -127,7 +127,7 @@ func TestDeployNameResolutionByEgressMode(t *testing.T) {
 func TestDeployWithoutBlackholeKeepsDockerDNS(t *testing.T) {
 	dep := &fakeDeployer{}
 	m := testManager(dep)
-	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), sampleNodes, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	for _, spec := range dep.deployed {
@@ -143,14 +143,13 @@ func TestDeployUnresolvableHostStartsNothing(t *testing.T) {
 	cases := map[string]HostResolver{
 		"lookup error": &fakeResolver{err: errors.New("no such host")},
 		"only ipv6":    &fakeResolver{answers: []string{"2001:db8::1"}},
-		"no resolver":  nil,
 	}
 	for name, resolver := range cases {
 		t.Run(name, func(t *testing.T) {
 			dep := &fakeDeployer{}
 			m := namesManager(dep, &fakeEgressRules{}, resolver)
 			node := imageNode("gw1", &schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"api.example.com:443"}})
-			if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, nil); err == nil {
+			if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{}, quiet); err == nil {
 				t.Fatal("expected an error for an unresolvable allow host")
 			}
 			if m.networkID != "" || len(dep.deployed) != 0 {
@@ -168,7 +167,7 @@ func TestRedeployNodeReusesPinnedAddress(t *testing.T) {
 	resolver := &fakeResolver{answers: []string{"203.0.113.1", "203.0.113.2"}}
 	m := namesManager(dep, egress, resolver)
 	gw := imageNode("gw1", &schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"api.example.com:443"}})
-	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	gw.Egress.Allow = []string{"api.example.com:443", "hub.example.com:443"}
@@ -191,7 +190,7 @@ func TestRedeployNodeUnresolvableHost(t *testing.T) {
 	resolver := &fakeResolver{answers: []string{"203.0.113.1"}}
 	m := namesManager(dep, &fakeEgressRules{}, resolver)
 	gw := imageNode("gw1", &schema.Egress{Mode: schema.EgressNone})
-	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	resolver.err = errors.New("no such host")
@@ -201,23 +200,6 @@ func TestRedeployNodeUnresolvableHost(t *testing.T) {
 	}
 	if len(dep.removed) != 0 {
 		t.Fatalf("removed = %v, want the running container left alone", dep.removed)
-	}
-}
-
-// TestTeardownForgetsPinnedAddresses checks a teardown drops the pins, so the
-// next deploy resolves afresh rather than reusing a stale answer.
-func TestTeardownForgetsPinnedAddresses(t *testing.T) {
-	dep := &fakeDeployer{}
-	m := namesManager(dep, &fakeEgressRules{}, &fakeResolver{answers: []string{"203.0.113.1"}})
-	gw := imageNode("gw1", &schema.Egress{Mode: schema.EgressAllowlist, Allow: []string{"api.example.com:443"}})
-	if err := m.Deploy(context.Background(), []schema.Node{gw}, nil, nil, Layout{}, nil); err != nil {
-		t.Fatalf("Deploy() = %v", err)
-	}
-	if err := m.Teardown(context.Background()); err != nil {
-		t.Fatalf("Teardown() = %v", err)
-	}
-	if m.pinned != nil {
-		t.Fatalf("pinned = %v, want cleared", m.pinned)
 	}
 }
 
@@ -258,7 +240,7 @@ func TestDeployMountsResolverResolvConf(t *testing.T) {
 	withResolver := imageNode("orchestrator", nil)
 	withResolver.Resolver = "1.1.1.1"
 	nodes := []schema.Node{withResolver, imageNode("plain", nil)}
-	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SpecDir: specDir}, nil); err != nil {
+	if err := m.Deploy(context.Background(), nodes, nil, nil, Layout{SpecDir: specDir}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	hostPath := filepath.Join(specDir, "orchestrator.resolv.conf")
@@ -290,7 +272,7 @@ func TestDeployResolverWriteFailure(t *testing.T) {
 	}
 	node := imageNode("orchestrator", nil)
 	node.Resolver = "1.1.1.1"
-	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{SpecDir: filepath.Join(blocker, "spec")}, nil); err == nil {
+	if err := m.Deploy(context.Background(), []schema.Node{node}, nil, nil, Layout{SpecDir: filepath.Join(blocker, "spec")}, quiet); err == nil {
 		t.Fatal("expected an error when resolv.conf cannot be written")
 	}
 	if len(dep.deployed) != 0 {
@@ -317,7 +299,7 @@ func TestDeployProxyToLoopbackReachesHostGateway(t *testing.T) {
 			dep, egress := &fakeDeployer{}, &fakeEgressRules{}
 			m := namesManager(dep, egress, &fakeResolver{answers: []string{"127.0.0.1"}})
 			specDir := t.TempDir()
-			if err := m.Deploy(context.Background(), []schema.Node{proxyNode("lo", upstream, 8080)}, nil, nil, Layout{SpecDir: specDir}, nil); err != nil {
+			if err := m.Deploy(context.Background(), []schema.Node{proxyNode("lo", upstream, 8080)}, nil, nil, Layout{SpecDir: specDir}, quiet); err != nil {
 				t.Fatalf("Deploy() = %v", err)
 			}
 			script, err := os.ReadFile(filepath.Join(specDir, "lo.proxy.sh"))
@@ -352,7 +334,7 @@ func TestDeployProxyForwardsToPinnedAddress(t *testing.T) {
 	resolver := &fakeResolver{answers: []string{"140.82.121.4", "140.82.121.5"}}
 	m := namesManager(dep, egress, resolver)
 	specDir := t.TempDir()
-	if err := m.Deploy(context.Background(), []schema.Node{proxyNode("gh", "github.com", 443, 22)}, nil, nil, Layout{SpecDir: specDir}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{proxyNode("gh", "github.com", 443, 22)}, nil, nil, Layout{SpecDir: specDir}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if !reflect.DeepEqual(resolver.lookups, []string{"github.com"}) {
@@ -391,7 +373,7 @@ func TestDeployProxyLiteralUpstream(t *testing.T) {
 	resolver := &fakeResolver{}
 	m := namesManager(dep, &fakeEgressRules{}, resolver)
 	specDir := t.TempDir()
-	if err := m.Deploy(context.Background(), []schema.Node{proxyNode("svc", "203.0.113.10", 80)}, nil, nil, Layout{SpecDir: specDir}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{proxyNode("svc", "203.0.113.10", 80)}, nil, nil, Layout{SpecDir: specDir}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	if len(resolver.lookups) != 0 {
@@ -447,7 +429,7 @@ func TestDeployDNSNodeServesResolvedRecords(t *testing.T) {
 	consumer := imageNode("hmi-1", nil)
 	consumer.Resolver = "dns-1"
 	consumer.Interfaces = []schema.Interface{{Name: "eth1", Address: "10.0.9.3/24"}}
-	if err := m.Deploy(context.Background(), []schema.Node{dns, consumer}, dnsLinks(), nil, Layout{SpecDir: specDir}, nil); err != nil {
+	if err := m.Deploy(context.Background(), []schema.Node{dns, consumer}, dnsLinks(), nil, Layout{SpecDir: specDir}, quiet); err != nil {
 		t.Fatalf("Deploy() = %v", err)
 	}
 	script, err := os.ReadFile(filepath.Join(specDir, "dns-1.dns.sh"))

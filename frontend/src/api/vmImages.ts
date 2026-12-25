@@ -14,6 +14,7 @@ import type {
 import { controlClient, managementClient } from './client';
 import { diagnosticsApi } from './diagnostics';
 import { call } from './errors';
+import { PHASES } from './run';
 import { beginUpload, type Send } from './upload';
 import { isLive } from './scenarios';
 import {
@@ -109,7 +110,7 @@ export function libraryFromWire(r: ListVMImagesResponse): VMLibrary {
 async function runningScenarios(): Promise<ReadonlySet<string>> {
   try {
     const { summaries } = await controlClient.list({});
-    return new Set(summaries.filter((s) => isLive(s.phase)).map((s) => s.id));
+    return new Set(summaries.filter((s) => isLive(PHASES[s.phase])).map((s) => s.id));
   } catch {
     // The users still show without it: only the "running now" mark is lost.
     return new Set();

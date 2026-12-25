@@ -2,14 +2,12 @@
 
 ## Purpose
 
-`domain/medium` is the contract shared by the scenario's media, in the domain layer. It defines
-the optional roles a medium's `Manager` can play (`Runner`, `Attacher`, `Teardowner`),
-the bind `Mount` one declares, the `Ledger` on which a `Manager` records the host resources it acquired,
-the `Claims` that keep an exclusive host resource to one scenario at a time, and one helper the media
-share: the conversion of an authored radio into the
+`domain/medium` holds what the scenario's media share, in the domain layer: the bind `Mount` one
+declares, the `Ledger` on which a `Manager` records the host resources it acquired,
+the `Claims` that keep an exclusive host resource to one scenario at a time, and the conversion of an authored radio into the
 [`dot11`](../adapters/dot11.md) adapter's configuration. It
 holds no logic of a single medium. The five medium packages under it (`signalloop`, `canbus`,
-`ethernet`, `wifi`, `hardware`) implement the roles; `orchestration/session` drives them. The
+`ethernet`, `wifi`, `hardware`) use it; `orchestration/session` drives them. The
 package imports only [`schema`](../schema.md) and `adapters/dot11`, does no I/O of its own and
 does not log.
 
@@ -17,18 +15,6 @@ does not log.
 
 ```mermaid
 classDiagram
-    class Runner {
-        <<interface>>
-        +Run(ctx) error
-    }
-    class Attacher {
-        <<interface>>
-        +Attach(ctx, netnsByNode, report) error
-    }
-    class Teardowner {
-        <<interface>>
-        +Teardown(ctx) error
-    }
     class Mount {
         +string HostPath
         +string ContainerPath
@@ -46,6 +32,7 @@ classDiagram
     class Claims {
         +Take(scenario, claims) Conflict[]
         +Conflicts(scenario, claims) Conflict[]
+        +Held(resource) bool
         +Release(scenario)
     }
     class Claim {
@@ -59,27 +46,20 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Runner` | A `Manager` with a front that lives as long as the scenario: `Run` blocks until its context is cancelled, or returns the front's own failure. |
-| `Attacher` | A `Manager` that wires nodes once they exist, given every node's network namespace path. After a failure the caller calls `Teardown`. |
-| `Teardowner` | A `Manager` holding host resources that outlive a cancelled context; `Teardown` releases them best-effort. |
 | `Mount` | One bind mount: the `Manager`'s host path and the fixed path the guest-side runner expects. |
 | `Resource` | One acquired host resource: the `Release` that undoes it, and an optional `Tag` for selective release. |
 | `Ledger` | The ordered record of a `Manager`'s `Resource`s, safe for concurrent use; the zero value is ready. |
-| `Claims`, `Claim`, `Conflict` | The host resources each scenario holds in this process: the simulated radios, real ports, real radios. A claim conflicts with another scenario's on the same resource when either side is exclusive. `Take` records a scenario's claims, or none and returns every `Conflict`, the claim with the scenario that holds the resource; `Conflicts` returns them without claiming anything, for the check before a deploy. Separate backend processes are not coordinated. |
+| `Claims`, `Claim`, `Conflict` | The host resources each scenario holds in this process: the simulated radios, real ports and radios, hardware-in-the-loop devices, published ports. A claim conflicts with another scenario's on the same resource when either side is exclusive. `Take` records a scenario's claims, or none and returns every `Conflict`, the claim with the scenario that holds the resource; `Conflicts` returns them without claiming anything, for the check before a deploy; `Held` tells whether any scenario holds a resource. Separate backend processes are not coordinated. |
 
-The roles are satisfied structurally. The media implement them as follows:
+Four media wire nodes: the `Manager`s of `canbus`, `ethernet`, `wifi` and `hardware` have an
+`Attach(ctx, netnsByNode, report)`, given the network namespace of every node that runs, and a
+`Teardown(ctx)` that releases what outlives a cancelled context. The session drives them through one
+interface of its own, in one order. `signalloop` has a `Run(ctx)` instead, a front that lives as long as
+the scenario. The `Prepare` steps of `wifi` and `hardware` run before the nodes are deployed.
 
-| Medium | `Runner` | `Attacher` | `Teardowner` |
-| :--- | :---: | :---: | :---: |
-| `signalloop` | yes | | |
-| `canbus` | | yes | yes |
-| `ethernet` | | yes | yes |
-| `wifi` | | yes | yes |
-| `hardware` | | yes | yes |
-
-`orchestration/session/media.go` pins this table with compile-time assertions, so a changed
-signature breaks the build instead of silently skipping a medium. The `Prepare` steps of `wifi`
-and `hardware` are not a role: the session calls them directly, before the nodes are deployed.
+A node that does not run is not in the map `Attach` gets, and each medium goes on without it: a link to
+it leaves its neighbour's interface up without a carrier, a CAN bus joins the members that run, a station
+whose access point does not run stays without an association.
 
 ## Data flows
 
@@ -102,13 +82,12 @@ sequenceDiagram
 ```
 
 The session asks `signalloop` for each node's mounts while it builds the node containers. Once
-the nodes exist it calls `Attach` on each `Attacher`, with a context that carries the session
+the nodes exist it calls `Attach` on each `Manager` that wires them, with a context that carries the session
 logger down to the adapters' TRACE lines and a `report` function: each Manager reports there every
 resource it wires (a link, a radio, a claimed host resource, a CAN bus), and the session publishes
-each line as an info event of the deploy. A nil `report` discards them. It starts `signalloop`'s `Run` before the nodes are
-deployed and `canbus`'s after its buses are attached. At teardown, or when a startup step fails,
-it calls `Teardown` on each `Teardowner` and reports, without stopping, every error it gets
-back.
+each line as an event of the deploy. It starts `signalloop`'s `Run` before the nodes are
+deployed. At teardown, that of a failed startup included, it calls `Teardown` on each and reports,
+without stopping, every error it gets back.
 
 ### Releasing resources
 
@@ -137,8 +116,9 @@ cancellation, so a cancelled operation still frees the host.
 
 ## Boundaries
 
-- **Callers:** the five media (`domain/medium/*`), which implement the roles and use the
-  `Ledger` and the radio helpers, and `orchestration/session`, which drives the roles.
+- **Callers:** the five media (`domain/medium/*`), which use the
+  `Ledger` and the radio helpers, `orchestration/session`, which drives them, and `orchestration`, which
+  owns the `Claims`.
 - **Callees:** [`schema`](../schema.md) for `Node`, `Radio` and `RadioSecurity`, and the
   [`dot11`](../adapters/dot11.md) adapter's configuration types.
 - **Configuration:** none. The package reads no key of
@@ -160,5 +140,5 @@ cancellation, so a cancelled operation still frees the host.
 
 T1 only, table-driven, next to the sources: `ledger_test.go` (order, best-effort errors,
 selective release and retry, cancellation dropped on release, concurrent `Add`, the panic),
-and `radio_test.go`. The roles are exercised through the media's own tests and
-the session's.
+and `radio_test.go`. `claims_test.go` covers a refusal that
+takes nothing, a scenario's own claims, sharing and release.

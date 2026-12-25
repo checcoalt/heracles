@@ -122,7 +122,7 @@ const SCENARIOS = [
     name: 'SWaT Stage 1',
     description: 'Raw water intake.',
     linkCount: 18,
-    phase: 'running',
+    phase: 'PHASE_RUNNING',
     updatedAt: '2026-12-15T10:00:00Z',
     nodeTypes: [{ type: 'openplc', category: 'control', count: 3 }],
   },
@@ -130,21 +130,21 @@ const SCENARIOS = [
     id: 'modbus-lab',
     name: 'Modbus lab',
     linkCount: 2,
-    phase: 'stopped',
+    phase: 'PHASE_STOPPED',
     updatedAt: '2026-12-12T10:00:00Z',
   },
   {
     id: 'dam-testbed',
     name: 'Dam testbed',
     linkCount: 52,
-    phase: 'paused',
+    phase: 'PHASE_PAUSED',
     updatedAt: '2026-12-13T10:00:00Z',
   },
   {
     id: 'ospf-lab',
     name: 'OSPF routing lab',
     linkCount: 4,
-    phase: 'failed',
+    phase: 'PHASE_FAILED',
     failure: 'Router r2 did not start.',
     updatedAt: '2026-12-14T10:00:00Z',
   },
@@ -258,11 +258,11 @@ const ANSWERS: Record<string, Stub> = {
   'DiagnosticsService/RunAll': { checks: CHECKS },
   'HostUsageService/Sample': USAGE,
   'ControlService/List': { summaries: SCENARIOS },
-  // As the list says it; the phase of a scenario that is not running is empty.
+  // As the list says it.
   'ControlService/Status': {
     fromBody: (body) => {
-      const phase = SCENARIOS.find((s) => s.id === (body as { scenarioId?: string }).scenarioId)?.phase;
-      return { phase: phase === 'stopped' ? '' : phase };
+      const s = SCENARIOS.find((x) => x.id === (body as { scenarioId?: string }).scenarioId);
+      return { phase: s?.phase, failure: s?.failure };
     },
   },
   'ControlService/ListDockerResources': DOCKER,

@@ -145,6 +145,7 @@ The frame measures its own width, in em of its text, so 200% text moves it to a 
 ## Data
 
 The header reads the scenario's name and id, the run (phase, deploy progress, failure, `record`,
-the actor node) and the branch; Deploy sends `record` with the request. The terminal reads events
-with level, component and attributes. Pending local edits and the connection state come from the
-client.
+the actor node) and the branch; Deploy sends `record` with the request. The Deploy
+tab holds the run's events from its deploy's first for as long as the scenario is deployed, whoever
+deployed it, while the page is visible; the Build tab holds a build's. Events have a level, a component
+and attributes. Pending local edits and the connection state come from the client.

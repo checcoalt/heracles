@@ -61,7 +61,7 @@ type LoggingConfig struct {
 type ManagerConfig struct {
 	// Home is the instance's home id (HomeID): it prefixes every container
 	// and network name and labels each one, so instances sharing a daemon
-	// never name, sweep or adopt each other's. A deploy refuses an empty one.
+	// never name, sweep or adopt each other's.
 	Home      string
 	Framework map[FrameworkImageKey]FrameworkImage
 	Hardware  HardwareConfig
@@ -79,10 +79,9 @@ type ManagerConfig struct {
 	// BindMountAllowlist lists the host path prefixes an authored absolute
 	// bind may target; empty denies every one.
 	BindMountAllowlist []string
-	// Egress programs the scenario's host boundary; nil skips it.
+	// Egress programs the scenario's host boundary.
 	Egress EgressRules
-	// Resolver pins the hostnames egress allowlists name; nil fails a
-	// deploy that names one.
+	// Resolver pins the hostnames egress allowlists name.
 	Resolver HostResolver
 	// DNSBlackhole is the DNS upstream of every node without internet
 	// egress; the zero value keeps Docker's.
@@ -95,9 +94,6 @@ type ManagerConfig struct {
 	Actor *ActorConfig
 	// Recorder receives the seeded and staged files; nil records nothing.
 	Recorder Recorder
-	// DeviceClaims is the host-wide record of held hardware devices; NewManager
-	// gives the manager one of its own when nil.
-	DeviceClaims *DeviceClaims
 	// NetworkAttachTimeout and NetworkAttachInterval bound the wait for a
 	// started container's address.
 	NetworkAttachTimeout  time.Duration

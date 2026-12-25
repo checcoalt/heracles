@@ -618,7 +618,7 @@ async function readScenario(id: string): Promise<TopologyAt & { scenario: Scenar
 /** A scenario open in the editor: what it shows, and how its canvas is kept in sync. */
 export interface OpenScenario {
   scenario: ScenarioDetails;
-  /** The scenario's phase, and why its last deploy failed, when it was opened. */
+  /** The scenario's phase, and why its last run failed, when it was opened. */
   run: Pick<ScenarioRun, 'phase' | 'failure'>;
   /** A new id each time the scenario is opened, so a reopened editor starts from what was read. */
   session: string;

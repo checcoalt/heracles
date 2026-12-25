@@ -16,7 +16,7 @@ func TestSendChunksSlicesTheSource(t *testing.T) {
 	for body, want := range map[string]string{"abcdefg": "abc|def|g|", "abcdef": "abc|def|", "": ""} {
 		var got strings.Builder
 		// A source that gives its bytes one at a time, as a pipe gives small writes.
-		err := sendChunks(io.NopCloser(iotest.OneByteReader(strings.NewReader(body))), 3, func(c []byte) error {
+		err := sendChunks(io.NopCloser(iotest.OneByteReader(strings.NewReader(body))), 3, asDataLoss, func(c []byte) error {
 			got.WriteString(string(c) + "|")
 			return nil
 		})
@@ -26,31 +26,22 @@ func TestSendChunksSlicesTheSource(t *testing.T) {
 	}
 }
 
-// TestSendChunksSeparatesReadAndSendFailures checks a read failure wraps
-// errChunkRead and a send failure comes back untouched.
-func TestSendChunksSeparatesReadAndSendFailures(t *testing.T) {
-	boom := errors.New("disk")
-	err := sendChunks(io.NopCloser(&errReader{err: boom}), 3, func([]byte) error { return nil })
-	if !errors.Is(err, errChunkRead) || !errors.Is(err, boom) {
-		t.Fatalf("read failure = %v", err)
+// TestSendChunksMapsOnlyReadFailures checks a failure to read goes through the
+// handler's mapper, one that cuts the source short included, while one to send comes
+// back untouched.
+func TestSendChunksMapsOnlyReadFailures(t *testing.T) {
+	for _, broken := range []error{errors.New("disk"), io.ErrUnexpectedEOF} {
+		err := sendChunks(io.NopCloser(&errReader{err: broken}), 3, asDataLoss, func([]byte) error { return nil })
+		if !errors.Is(err, broken) || connect.CodeOf(err) != connect.CodeDataLoss {
+			t.Fatalf("read failure = %v (%v), want it mapped", err, connect.CodeOf(err))
+		}
 	}
 	gone := errors.New("client gone")
-	err = sendChunks(io.NopCloser(strings.NewReader("abc")), 3, func([]byte) error { return gone })
-	if !errors.Is(err, gone) || errors.Is(err, errChunkRead) {
-		t.Fatalf("send failure = %v", err)
+	err := sendChunks(io.NopCloser(strings.NewReader("abc")), 3, asDataLoss, func([]byte) error { return gone })
+	if err != gone { //nolint:errorlint // the very error must come back
+		t.Fatalf("send failure = %v, want it unchanged", err)
 	}
 }
 
-// TestDownloadErrorMapsOnlyReadFailures checks a read failure goes through
-// the handler's mapper while a send failure is returned as it is.
-func TestDownloadErrorMapsOnlyReadFailures(t *testing.T) {
-	mapRead := func(err error) *connect.Error { return connect.NewError(connect.CodeDataLoss, err) }
-	gone := errors.New("client gone")
-	if err := downloadError(gone, mapRead); !errors.Is(err, gone) || connect.CodeOf(err) != connect.CodeUnknown {
-		t.Fatalf("send failure = %v (%v), want it unchanged", err, connect.CodeOf(err))
-	}
-	readErr := errors.Join(errChunkRead, errors.New("disk"))
-	if err := downloadError(readErr, mapRead); connect.CodeOf(err) != connect.CodeDataLoss {
-		t.Fatalf("read failure code = %v, want data_loss", connect.CodeOf(err))
-	}
-}
+// asDataLoss maps every read failure to one code.
+func asDataLoss(err error) *connect.Error { return connect.NewError(connect.CodeDataLoss, err) }

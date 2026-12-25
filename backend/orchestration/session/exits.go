@@ -4,16 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"heracles/backend/domain/deployment"
-	"heracles/backend/orchestration/events"
 )
 
 // containersStarted hands every container mgr runs to containerStarted, once
 // the scenario's containers have all started.
 func (s *Session) containersStarted(mgr *deployment.Manager) {
-	for _, n := range s.sc.Nodes {
+	for _, n := range s.cfg.Scenario.Nodes {
 		if id, ok := mgr.ContainerID(n.Name); ok {
 			s.containerStarted(n.Name, id)
 		}
@@ -40,7 +40,7 @@ func (s *Session) watchExit(node, containerID string) {
 		return
 	}
 	go func() {
-		code, err := s.deployer.Wait(ctx, containerID)
+		code, err := s.cfg.Deployer.Wait(ctx, containerID)
 		s.containerStopped(ctx, node, gen, code, err)
 	}()
 }
@@ -59,7 +59,7 @@ func (s *Session) quietExit(node string) {
 // quietExits marks every node's coming stop as the session's own doing: a
 // teardown or a rollback stops them all.
 func (s *Session) quietExits() {
-	for _, n := range s.sc.Nodes {
+	for _, n := range s.cfg.Scenario.Nodes {
 		s.quietExit(n.Name)
 	}
 }
@@ -81,7 +81,7 @@ func (s *Session) containerStopped(ctx context.Context, node string, gen uint64,
 	}
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
-			s.Emit(events.EventWarning, fmt.Sprintf("node %q: cannot watch its container: %v", node, err))
+			s.Emit(slog.LevelWarn, fmt.Sprintf("node %q: cannot watch its container: %v", node, err))
 		}
 		return
 	}
@@ -91,10 +91,8 @@ func (s *Session) containerStopped(ctx context.Context, node string, gen uint64,
 	if !s.exitIsCurrent(ctx, node, gen) {
 		return
 	}
-	if _, ethernetMgr := s.deployed(); ethernetMgr != nil {
-		if err := s.disconnectWired(ctx, node, ethernetMgr.NodeLinks(node)); err != nil {
-			s.Emit(events.EventWarning, fmt.Sprintf("node %q: disconnect after exit: %v", node, err))
-		}
+	if err := s.disconnectWired(ctx, node, s.ethernetMgr.NodeLinks(node)); err != nil {
+		s.Emit(slog.LevelWarn, fmt.Sprintf("node %q: disconnect after exit: %v", node, err))
 	}
 	// Recorded before it is announced, so a reader woken by the event finds it in the run
 	if s.run != nil {
@@ -102,9 +100,9 @@ func (s *Session) containerStopped(ctx context.Context, node string, gen uint64,
 			s.observerWarning(err.Error())
 		}
 	}
-	kind := events.EventWarning
+	level := slog.LevelWarn
 	if code == 0 {
-		kind = events.EventInfo
+		level = slog.LevelInfo
 	}
-	s.Emit(kind, fmt.Sprintf("node %q exited with code %d (scenario continues)", node, code))
+	s.Emit(level, fmt.Sprintf("node %q exited with code %d (scenario continues)", node, code))
 }

@@ -1,6 +1,7 @@
 // Package wifi is the Wi-Fi medium: BuildPlan derives a scenario's simulated
-// radios and their associations, and Manager realises the plan on
-// mac80211_hwsim radios through the Driver and Links ports.
+// radios, and Manager realises the plan on mac80211_hwsim radios through the
+// Driver and Links ports. Which station joins which access point is decided on
+// the air, by SSID and security.
 package wifi
 
 import (
@@ -29,30 +30,9 @@ type RadioSpec struct {
 	Routes           []string
 }
 
-// Association is one wireless link's pair of radios, each keyed by (node,
-// interface). An ap/station link has the access point in A and the station
-// in B; a mesh link keeps the link's own endpoint order.
-type Association struct {
-	NodeA, RadioA string
-	NodeB, RadioB string
-}
-
-// Plan is a scenario's derived wireless shape: every simulated radio, in
-// hwsim load order, and every wireless link's association.
+// Plan is a scenario's simulated radios, in hwsim load order.
 type Plan struct {
-	Radios       []RadioSpec
-	Associations []Association
-}
-
-// hasAccessPoint reports whether the station radio (node, radio) is the B
-// side of some association.
-func (p Plan) hasAccessPoint(node, radio string) bool {
-	for _, a := range p.Associations {
-		if a.NodeB == node && a.RadioB == radio {
-			return true
-		}
-	}
-	return false
+	Radios []RadioSpec
 }
 
 // radiosOf returns the radios of node, in plan order.
@@ -75,28 +55,19 @@ func hwsimMAC(idx int) string {
 	return fmt.Sprintf("%s%02x:00", hwsimMACPrefix, idx)
 }
 
-// radioKey identifies a radio by node and interface name.
-type radioKey struct{ node, radio string }
-
-// BuildPlan derives the wireless plan of nodes and links: one RadioSpec per
-// simulated wireless interface, in node-then-interface order, and one
-// Association per wireless link. A radio no link references still gets a
-// RadioSpec. A link whose radios cannot associate, which
-// scenario.DeployProblems reports, gets no Association.
-func BuildPlan(nodes []schema.Node, links []schema.Link) Plan {
+// BuildPlan derives the wireless plan of nodes: one RadioSpec per simulated
+// wireless interface, in node-then-interface order, whether or not a link names
+// it. A real radio belongs to the hardware medium.
+func BuildPlan(nodes []schema.Node) Plan {
 	plan := Plan{}
-	index := make(map[radioKey]int)
-
-	// Collect the simulated radios; a real radio belongs to the hardware medium
 	for _, n := range nodes {
 		for _, i := range n.Interfaces {
 			if !i.Wireless() || i.RealRadio() {
 				continue
 			}
-			idx := len(plan.Radios)
 			spec := RadioSpec{
 				Node:     n.Name,
-				MAC:      hwsimMAC(idx),
+				MAC:      hwsimMAC(len(plan.Radios)),
 				Name:     i.Name,
 				IfaceMAC: n.EffectiveMAC(i),
 				Radio:    *i.Radio,
@@ -108,35 +79,7 @@ func BuildPlan(nodes []schema.Node, links []schema.Link) Plan {
 				spec.Gateway, spec.Routes = n.Gateway, routes
 			}
 			plan.Radios = append(plan.Radios, spec)
-			index[radioKey{n.Name, i.Name}] = idx
-		}
-	}
-
-	// Pair the two radios of every wireless link
-	for _, l := range links {
-		if association, ok := associationOf(plan.Radios, index, l); ok {
-			plan.Associations = append(plan.Associations, association)
 		}
 	}
 	return plan
-}
-
-// associationOf returns the association of the wireless link l: (ap, station),
-// or (l.A, l.B) for two mesh radios. Any other pairing, or an endpoint naming no
-// collected radio, has none.
-func associationOf(radios []RadioSpec, index map[radioKey]int, l schema.Link) (Association, bool) {
-	ia, aOK := index[radioKey{l.A.Node, l.A.Iface}]
-	ib, bOK := index[radioKey{l.B.Node, l.B.Iface}]
-	if !aOK || !bOK {
-		return Association{}, false
-	}
-	a, b := radios[ia], radios[ib]
-	switch [2]schema.RadioRole{a.Radio.Role, b.Radio.Role} {
-	case [2]schema.RadioRole{schema.RadioRoleAP, schema.RadioRoleStation}, [2]schema.RadioRole{schema.RadioRoleMesh, schema.RadioRoleMesh}:
-	case [2]schema.RadioRole{schema.RadioRoleStation, schema.RadioRoleAP}:
-		a, b = b, a
-	default:
-		return Association{}, false
-	}
-	return Association{NodeA: a.Node, RadioA: a.Name, NodeB: b.Node, RadioB: b.Name}, true
 }

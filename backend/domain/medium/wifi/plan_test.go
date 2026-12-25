@@ -18,15 +18,6 @@ func node(name string, ifaces ...schema.Interface) schema.Node {
 	return schema.Node{Name: name, Interfaces: ifaces}
 }
 
-// wirelessLink returns a wireless link between the wlan0 radios of a and b.
-func wirelessLink(a, b string) schema.Link {
-	return schema.Link{
-		A:        schema.Endpoint{Node: a, Iface: "wlan0"},
-		B:        schema.Endpoint{Node: b, Iface: "wlan0"},
-		Wireless: true,
-	}
-}
-
 // radioSummary is the identity of one RadioSpec a test compares.
 type radioSummary struct {
 	node, name, mac string
@@ -90,96 +81,9 @@ func TestBuildPlanCollectsSimulatedRadios(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan := BuildPlan(tc.nodes, nil)
+			plan := BuildPlan(tc.nodes)
 			if got := summarize(plan); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("radios = %+v, want %+v", got, tc.want)
-			}
-			if len(plan.Associations) != 0 {
-				t.Fatalf("Associations = %+v, want none without links", plan.Associations)
-			}
-		})
-	}
-}
-
-// TestBuildPlanPairsWirelessLinks checks the associations derived from the
-// links, and their slot order.
-func TestBuildPlanPairsWirelessLinks(t *testing.T) {
-	apSta := []schema.Node{node("ap", radioIface("wlan0", schema.RadioRoleAP)), node("sta", radioIface("wlan0", schema.RadioRoleStation))}
-	cases := []struct {
-		name  string
-		nodes []schema.Node
-		links []schema.Link
-		want  []Association
-	}{
-		{
-			name:  "access point first",
-			nodes: apSta,
-			links: []schema.Link{wirelessLink("ap", "sta")},
-			want:  []Association{{NodeA: "ap", RadioA: "wlan0", NodeB: "sta", RadioB: "wlan0"}},
-		},
-		{
-			name:  "station as endpoint A still puts the access point in A",
-			nodes: apSta,
-			links: []schema.Link{wirelessLink("sta", "ap")},
-			want:  []Association{{NodeA: "ap", RadioA: "wlan0", NodeB: "sta", RadioB: "wlan0"}},
-		},
-		{
-			name:  "mesh pair keeps endpoint order",
-			nodes: []schema.Node{node("mp2", radioIface("wlan0", schema.RadioRoleMesh)), node("mp1", radioIface("wlan0", schema.RadioRoleMesh))},
-			links: []schema.Link{wirelessLink("mp1", "mp2")},
-			want:  []Association{{NodeA: "mp1", RadioA: "wlan0", NodeB: "mp2", RadioB: "wlan0"}},
-		},
-		{
-			name: "one access point serves two stations",
-			nodes: []schema.Node{
-				node("ap", radioIface("wlan0", schema.RadioRoleAP)),
-				node("sta1", radioIface("wlan0", schema.RadioRoleStation)),
-				node("sta2", radioIface("wlan0", schema.RadioRoleStation)),
-			},
-			links: []schema.Link{wirelessLink("ap", "sta1"), wirelessLink("ap", "sta2")},
-			want: []Association{
-				{NodeA: "ap", RadioA: "wlan0", NodeB: "sta1", RadioB: "wlan0"},
-				{NodeA: "ap", RadioA: "wlan0", NodeB: "sta2", RadioB: "wlan0"},
-			},
-		},
-		{
-			name:  "wired link is ignored",
-			nodes: apSta,
-			links: []schema.Link{{A: schema.Endpoint{Node: "ap", Iface: "eth1"}, B: schema.Endpoint{Node: "sta", Iface: "eth1"}}},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			plan := BuildPlan(tc.nodes, tc.links)
-			if !reflect.DeepEqual(plan.Associations, tc.want) {
-				t.Fatalf("Associations = %+v, want %+v", plan.Associations, tc.want)
-			}
-		})
-	}
-}
-
-// TestBuildPlanSkipsALinkThatCannotAssociate checks a wireless link that is
-// not one ap and one station, or two mesh radios, or that names an undeclared
-// radio, leaves the radios planned and gets no association.
-func TestBuildPlanSkipsALinkThatCannotAssociate(t *testing.T) {
-	cases := map[string]struct {
-		roleA, roleB schema.RadioRole
-		link         schema.Link
-	}{
-		"two stations":           {schema.RadioRoleStation, schema.RadioRoleStation, wirelessLink("a", "b")},
-		"two access points":      {schema.RadioRoleAP, schema.RadioRoleAP, wirelessLink("a", "b")},
-		"mesh with access point": {schema.RadioRoleAP, schema.RadioRoleMesh, wirelessLink("a", "b")},
-		"undeclared radio": {
-			schema.RadioRoleAP, schema.RadioRoleStation,
-			schema.Link{A: schema.Endpoint{Node: "a", Iface: "wlan1"}, B: schema.Endpoint{Node: "b", Iface: "wlan0"}, Wireless: true},
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			nodes := []schema.Node{node("a", radioIface("wlan0", tc.roleA)), node("b", radioIface("wlan0", tc.roleB))}
-			plan := BuildPlan(nodes, []schema.Link{tc.link})
-			if len(plan.Radios) != 2 || plan.Associations != nil {
-				t.Fatalf("plan = %+v, want two radios and no association", plan)
 			}
 		})
 	}
@@ -242,7 +146,7 @@ func TestBuildPlanAddressesTheRadios(t *testing.T) {
 			sta := node("sta", tc.iface)
 			sta.Gateway, sta.Egress = tc.gateway, tc.egress
 			other := node("ap", schema.Interface{Name: "eth1", Address: "10.9.0.1/24"})
-			plan := BuildPlan([]schema.Node{sta, other}, nil)
+			plan := BuildPlan([]schema.Node{sta, other})
 			got := plan.Radios[0]
 			if got.Address != tc.iface.Address || got.IfaceMAC != tc.wantMAC || got.Gateway != tc.wantGateway || !reflect.DeepEqual(got.Routes, tc.wantRoutes) {
 				t.Fatalf("radio = %+v, want address %q, MAC %q, gateway %q, routes %v",
@@ -264,24 +168,5 @@ func TestPlanRadiosOf(t *testing.T) {
 	}
 	if got := plan.radiosOf("missing"); got != nil {
 		t.Fatalf("radiosOf(missing) = %+v, want nil", got)
-	}
-}
-
-// TestPlanHasAccessPoint checks a station radio is matched by node and
-// interface on the B side of an association.
-func TestPlanHasAccessPoint(t *testing.T) {
-	plan := Plan{Associations: []Association{{NodeA: "ap", RadioA: "wlan0", NodeB: "sta", RadioB: "wlan1"}}}
-	cases := []struct {
-		node, radio string
-		want        bool
-	}{
-		{"sta", "wlan1", true},
-		{"sta", "wlan0", false},
-		{"ap", "wlan0", false},
-	}
-	for _, tc := range cases {
-		if got := plan.hasAccessPoint(tc.node, tc.radio); got != tc.want {
-			t.Errorf("hasAccessPoint(%s, %s) = %v, want %v", tc.node, tc.radio, got, tc.want)
-		}
 	}
 }

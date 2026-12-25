@@ -77,7 +77,8 @@ func TestProxyForwardsToUpstream(t *testing.T) {
 		},
 	}
 	layout := Layout{SpecDir: t.TempDir()}
-	if err := m.Deploy(ctx, nodes, nil, nil, layout, nil); err != nil {
+	openNetwork(t, m)
+	if err := m.Deploy(ctx, nodes, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -105,7 +106,7 @@ func TestProxyForwardsToUpstream(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	gatewayID, _ := m.ContainerID("gateway")
-	t.Fatalf("consumer read %q through the proxy, want %q\nproxy logs:\n%s", last, reply, m.lastLogs(ctx, gatewayID))
+	t.Fatalf("consumer read %q through the proxy, want %q\nproxy logs:\n%s", last, reply, logsOf(ctx, m, gatewayID))
 }
 
 // containerIP returns node's address on its scenario network.

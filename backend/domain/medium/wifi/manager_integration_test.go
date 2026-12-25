@@ -176,13 +176,7 @@ func TestManagerAssociationIntegration(t *testing.T) {
 				{Name: "ap-1", Interfaces: []schema.Interface{radio(schema.RadioRoleAP)}},
 				{Name: "sta-1", Interfaces: []schema.Interface{radio(schema.RadioRoleStation)}},
 			}
-			links := []schema.Link{{
-				A:        schema.Endpoint{Node: "ap-1", Iface: "wlan0"},
-				B:        schema.Endpoint{Node: "sta-1", Iface: "wlan0"},
-				Wireless: true,
-			}}
-
-			plan := BuildPlan(nodes, links)
+			plan := BuildPlan(nodes)
 
 			workDir := t.TempDir()
 			defer dumpDaemonLogsOnFailure(t, workDir)
@@ -207,7 +201,7 @@ func TestManagerAssociationIntegration(t *testing.T) {
 				"ap-1":  ns.apNetnsPath(),
 				"sta-1": ns.staNetnsPath(),
 			}
-			if err := mgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+			if err := mgr.Attach(t.Context(), netnsByNode, discard); err != nil {
 				t.Fatalf("Attach() = %v", err)
 			}
 

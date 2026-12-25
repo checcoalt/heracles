@@ -81,9 +81,9 @@ type FileListing struct {
 // RemovalGuard decides whether a scenario may be removed
 // (orchestration/vcs.Service).
 type RemovalGuard interface {
-	// GuardRemoval runs remove unless scenario id is deployed or is sending
-	// something to GitHub. The caller holds the scenario lock.
-	GuardRemoval(id string, remove func() error) error
+	// GuardRemoval runs remove, after clearing what the last run of scenario id left
+	// on the host, unless the scenario is deployed or is sending something to GitHub. The caller holds the scenario lock.
+	GuardRemoval(ctx context.Context, id string, remove func() error) error
 }
 
 // OpenPLCCompiler returns the program the OpenPLC runtime runs out of an

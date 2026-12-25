@@ -166,7 +166,7 @@ export function useNodeOps({
         queueMicrotask(() => {
           sample(node);
         });
-      return runtimeInfo(state, phase === 'paused' || phase === 'pausing', m);
+      return runtimeInfo(state, m);
     },
   };
 }

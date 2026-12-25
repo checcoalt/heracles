@@ -1,12 +1,17 @@
-import { phaseFromWire } from './run';
+import { lineFromEvent, PHASES } from './run';
 import { count } from '../format/plural';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
-import type { DeployLog, ScenarioDetails, ScenarioRef, ScenarioSummary } from '../features/scenarios/types';
+import { logText, type LogLine } from '../components';
+import type {
+  ScenarioDetails,
+  ScenarioPhase,
+  ScenarioRef,
+  ScenarioSummary,
+} from '../features/scenarios/types';
 import type { Removal, Risk } from '../features/scenarios/dialogs/Confirm';
 import { controlClient, managementClient, vcsClient } from './client';
-import { collect, saveBlob } from './download';
-import { parseDeployLog, readDeployLog } from './deployLog';
-import { call } from './errors';
+import { collect, drain, saveBlob } from './download';
+import { ApiError, call } from './errors';
 import { importsApi } from './imports';
 import type { Summary } from './generated/heracles/v1/control_pb';
 import type { RemovalReport } from './generated/heracles/v1/vcs_pb';
@@ -38,8 +43,7 @@ export function summaryFromWire(s: Summary): ScenarioSummary {
     })),
     links: s.linkCount,
     revision: s.revision,
-    // A phase this client does not know is shown as stopped: it offers Deploy, which the backend refuses if wrong.
-    phase: phaseFromWire(s.phase),
+    phase: PHASES[s.phase],
     updatedAt: (s.updatedAt ? timestampDate(s.updatedAt) : new Date(0)).toISOString(),
     ...(github && { github: `${github.owner}/${github.name}` }),
     ...(s.failure && { failure: s.failure }),
@@ -52,7 +56,7 @@ export function summaryFromWire(s: Summary): ScenarioSummary {
  * gone, and a scenario that is starting, pausing or stopping still holds its containers: only
  * stopped and failed have none.
  */
-export function isLive(phase: string): boolean {
+export function isLive(phase: ScenarioPhase): boolean {
   return phase !== 'stopped' && phase !== 'failed';
 }
 
@@ -82,13 +86,6 @@ export function removalFromWire(r: RemovalReport): Removal {
     }),
     revision: r.revision,
   };
-}
-
-/** Reads a server stream to its end; the stream's own error rejects. */
-async function drain(stream: AsyncIterable<unknown>): Promise<void> {
-  const events = stream[Symbol.asyncIterator]();
-  let step = await events.next();
-  while (!step.done) step = await events.next();
 }
 
 /** The calls of the Scenarios page, as its props name them. */
@@ -135,22 +132,29 @@ export const scenariosApi = {
       saveBlob(await collect(managementClient.export({ scenarioId: id, includeSecrets })), `${id}.tar.gz`);
     }),
   /**
-   * Deploys a scenario and resolves when its start is over. A failed start is not a rejection:
-   * the list shows it as failed, with the reason. Only a backend or Docker that cannot be reached
-   * rejects.
+   * Deploys a scenario and resolves when it is up, or when it was stopped meanwhile. A deploy that
+   * is refused or fails rejects with the reason.
    */
   deploy: (s: ScenarioRef): Promise<void> =>
     call(() => drain(controlClient.deploy({ scenarioId: s.id, expectedRevision: s.revision }))),
-  /** Stops a scenario and removes its nodes; also cancels a deploy that is starting. */
+  /**
+   * Stops a scenario and removes its nodes; also cancels a deploy that is starting. Rejects when
+   * something was left on the host.
+   */
   stop: (id: string): Promise<void> => call(() => drain(controlClient.destroy({ scenarioId: id }))),
-  /** The log of the latest build or deploy, read and parsed; undefined before the first. */
-  deployLog: async (id: string): Promise<DeployLog | undefined> => {
-    const text = await readDeployLog(id);
-    return text === undefined ? undefined : { text, lines: parseDeployLog(text) };
-  },
-  /** Saves a deploy log as the backend wrote it, as <id>-deploy.log. */
-  saveDeployLog: (id: string, log: DeployLog): void => {
-    saveBlob(new Blob([log.text], { type: 'text/plain' }), `${id}-deploy.log`);
+  /** The records of the last deploy; undefined before the first. */
+  deployLog: (id: string): Promise<LogLine[] | undefined> =>
+    call(async () => {
+      const log: LogLine[] = [];
+      for await (const e of controlClient.downloadDeployLog({ scenarioId: id })) log.push(lineFromEvent(e));
+      return log;
+    }).catch((e: unknown) => {
+      if (e instanceof ApiError && e.failure === 'not-found') return undefined;
+      throw e;
+    }),
+  /** Saves a deploy log as it reads on screen, as <id>-deploy.log. */
+  saveDeployLog: (id: string, log: readonly LogLine[]): void => {
+    saveBlob(new Blob([logText(log)], { type: 'text/plain' }), `${id}-deploy.log`);
   },
   /** Resumes a paused scenario. */
   resume: (id: string): Promise<void> =>

@@ -45,9 +45,8 @@ const (
 // session.ErrDockerUnreachable.
 func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]ScenarioProblem, error) {
 	var (
-		sc           *schema.Scenario
-		code         nodesignals.Code
-		fileProblems []ScenarioProblem
+		sc    *schema.Scenario
+		files nodeFiles
 	)
 	if _, err := o.sources.Read(ctx, id, func() error {
 		var err error
@@ -58,12 +57,12 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 		if err != nil {
 			return err
 		}
-		code, fileProblems, err = o.readNodeFiles(ctx, srcDir, sc.Nodes)
+		files, err = o.readNodeFiles(ctx, srcDir, sc.Nodes)
 		return err
 	}); err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
-	problems, err := o.deployProblems(ctx, id, sc, code, fileProblems)
+	_, problems, err := o.deployProblems(ctx, id, sc, files, o.claims.Conflicts)
 	if err != nil {
 		return nil, fmt.Errorf("scenario %q: %w", id, err)
 	}
@@ -71,51 +70,51 @@ func (o *Orchestrator) CheckScenario(ctx context.Context, id string) ([]Scenario
 	return problems, nil
 }
 
-// readNodeFiles reads what the deploy rules need of the files nodes name, some
-// of them under srcDir, a scenario's src/ or a deploy snapshot's: the nodes'
+// nodeFiles is what the deploy rules need of the files the nodes name: the nodes'
 // code, and the problems of their vm images, seed files and relative binds.
-func (o *Orchestrator) readNodeFiles(ctx context.Context, srcDir string, nodes []schema.Node) (nodesignals.Code, []ScenarioProblem, error) {
+type nodeFiles struct {
+	code     nodesignals.Code
+	problems []ScenarioProblem
+}
+
+// readNodeFiles reads the nodeFiles of nodes, some of them under srcDir, a
+// scenario's src/ or a deploy snapshot's.
+func (o *Orchestrator) readNodeFiles(ctx context.Context, srcDir string, nodes []schema.Node) (nodeFiles, error) {
 	code, err := nodesignals.ReadCode(ctx, srcDir, nodes, o.cfg.Management.NodeCodeMaxBytes, o.OpenPLCProgram)
 	if err != nil {
-		return nodesignals.Code{}, nil, err
+		return nodeFiles{}, err
 	}
-	imageProblems, err := o.vmImageProblems(ctx, srcDir, nodes)
-	return code, append(imageProblems, deployment.FileProblems(srcDir, nodes)...), err
+	problems, err := o.vmImageProblems(ctx, srcDir, nodes)
+	return nodeFiles{code: code, problems: append(problems, deployment.FileProblems(srcDir, nodes)...)}, err
 }
 
-// deployProblems returns every problem that keeps sc from deploying as scenario
-// id: its nodes' code's, whose signals it writes into sc (nodesignals.Resolve),
-// the descriptor's (scenario.DeployProblems), those readNodeFiles found, then
-// what this host refuses or other running scenarios hold
-// (deployment.HostProblems, ports and radios, published ports).
-func (o *Orchestrator) deployProblems(ctx context.Context, id string, sc *schema.Scenario, code nodesignals.Code, fileProblems []ScenarioProblem) ([]ScenarioProblem, error) {
-	codeProblems, err := nodesignals.Resolve(ctx, sc, code)
+// deployProblems returns what sc takes on this host and every problem that keeps it
+// from deploying as scenario id: its nodes' code's, whose signals it writes into sc
+// (nodesignals.Resolve), the descriptor's (scenario.DeployProblems), those of files,
+// then what this host refuses (deployment.HostProblems, the hardware inventory, the
+// ports open on it) or another running scenario holds. claim says which claims other
+// scenarios exclude: medium.Claims' Conflicts for a check, and its Take for a deploy,
+// which holds them all from that moment on when none is.
+func (o *Orchestrator) deployProblems(ctx context.Context, id string, sc *schema.Scenario, files nodeFiles, claim func(scenario string, claims []medium.Claim) []medium.Conflict) (hostPlan, []ScenarioProblem, error) {
+	codeProblems, err := nodesignals.Resolve(ctx, sc, files.code)
 	if err != nil {
-		return nil, err
+		return hostPlan{}, nil, err
 	}
-	media, hardwareProblems := o.planMedia(sc)
-	portProblems, err := o.hostPortProblems(ctx, id, sc.Nodes)
+	plan, hardwareProblems := o.planHost(sc)
+	// Asked first: once this deploy holds its ports, they no longer look free
+	portProblems, err := o.portProblems(ctx, plan.ports)
 	if err != nil {
-		return nil, err
+		return hostPlan{}, nil, err
 	}
-	return slices.Concat(
+	return plan, slices.Concat(
 		codeProblems,
 		scenario.DeployProblems(sc, o.sources.Repo().Protocols()),
-		fileProblems,
-		deployment.HostProblems(id, sc, o.deploymentConfig()),
+		files.problems,
+		deployment.HostProblems(sc, o.deploymentConfig()),
 		hardwareProblems,
-		conflictProblems(o.hostClaims.Conflicts(id, media.claims)),
+		plan.conflictProblems(claim(id, plan.claims)),
 		portProblems,
 	), nil
-}
-
-// conflictProblems reports each port or radio another scenario holds.
-func conflictProblems(conflicts []medium.Conflict) []ScenarioProblem {
-	var out []ScenarioProblem
-	for _, c := range conflicts {
-		out = append(out, scenario.HardwareTakenProblem(c.Node, c.Resource, fmt.Sprintf("scenario %q", c.Holder)))
-	}
-	return out
 }
 
 // notDeployable returns the refusal of a deploy with problems, each problem

@@ -2,26 +2,22 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 
 from heracles.connection import Connection
-from heracles.episode import Episode
-from heracles.errors import FailedPreconditionError, NotFoundError, ScenarioNotFoundError
+from heracles.episode import Episode, Phase
+from heracles.errors import FailedPreconditionError, ScenarioNotFoundError
 from heracles.run import Pruned, Run, delete_runs, list_runs
 from heracles.v1 import control_pb2, management_pb2
-
-_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class Status:
     """A scenario's lifecycle phase and the run it is writing."""
 
-    #: ``starting``, ``running``, ``pausing``, ``paused``, ``stopping``, ``stopped`` or
-    #: ``failed``; empty when it is not running.
-    phase: str
-    #: The run of the current deploy; empty when it is not running.
+    phase: Phase
+    #: The run of the current deploy; empty when the scenario is not deployed or the
+    #: deploy does not record.
     run_id: str
 
 
@@ -113,14 +109,15 @@ class Scenario:
         raise ScenarioNotFoundError(f"scenario {self.id!r} not found")
 
     def status(self) -> Status:
-        """Return the scenario's phase and run; both empty when it is not running."""
+        """Return the scenario's phase and run.
+
+        Raises:
+            NotFoundError: When the backend has no such scenario.
+        """
         request = control_pb2.StatusRequest(scenario_id=self.id)
-        try:
-            r = self._conn.call(self._conn.control.Status, request)
-        except NotFoundError:
-            _log.debug("scenario not running", extra={"scenario_id": self.id})
-            return Status(phase="", run_id="")
-        return Status(phase=r.phase, run_id=r.run_id)
+        r = self._conn.call(self._conn.control.Status, request)
+        phase = _enum_word(control_pb2.Phase.Name(r.phase), "PHASE_")
+        return Status(phase=Phase(phase), run_id=r.run_id)
 
     def check(self) -> list[Problem]:
         """Return what would stop the scenario from deploying; empty when nothing would."""

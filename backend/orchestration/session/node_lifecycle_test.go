@@ -165,7 +165,7 @@ func TestFailedNodeOperationKeepsWatching(t *testing.T) {
 			s, mgr := deployedSession(t, dep, &recordingLinker{})
 			s.watchCtx = t.Context()
 			s.containersStarted(mgr)
-			evs, _ := s.Events()
+			evs, _ := follow(t, s)
 			if err := op.call(s, "sim1"); err == nil {
 				t.Fatalf("%s = nil, want the daemon's error", op.name)
 			}
@@ -225,11 +225,11 @@ func TestCANBusRunsWithoutAStoppedMember(t *testing.T) {
 			medium := &recordingCanMedium{}
 			s, mgr := runningSession(t, sc, &recordingDeployer{}, &recordingLinker{})
 			s.canMgr = canbus.NewManager(medium, buses, 500_000, 16, 100*time.Millisecond, nil)
-			netnsByNode, err := mgr.Namespaces(t.Context(), buses[0].Members)
+			netnsByNode, err := mgr.RunningNamespaces(t.Context(), buses[0].Members)
 			if err != nil {
 				t.Fatalf("Namespaces: %v", err)
 			}
-			if err := s.canMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+			if err := s.canMgr.Attach(t.Context(), netnsByNode, func(string) {}); err != nil {
 				t.Fatalf("Attach: %v", err)
 			}
 			if err := s.StopNode(t.Context(), "ecu1"); err != nil {
@@ -299,14 +299,6 @@ func (d departingDeployer) Deploy(ctx context.Context, spec docker.ContainerSpec
 		return "", ctx.Err()
 	}
 	return d.recordingDeployer.Deploy(ctx, spec)
-}
-
-// Netns fails for a client that left.
-func (d departingDeployer) Netns(ctx context.Context, id string) (string, error) {
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	return d.recordingDeployer.Netns(ctx, id)
 }
 
 // Inspect fails for a client that left.
@@ -382,7 +374,7 @@ type openPLCDeployer struct {
 
 // Inspect reports a running container at ip.
 func (d openPLCDeployer) Inspect(context.Context, string) (docker.ContainerState, error) {
-	return docker.ContainerState{State: docker.StatusRunning, IP: d.ip}, nil
+	return docker.ContainerState{State: docker.StatusRunning, IP: d.ip, Netns: "/proc/1/ns/net-plc"}, nil
 }
 
 // openPLCRuntime serves the runtime's REST API on ip and returns the calls it
@@ -434,7 +426,7 @@ func TestRebuiltOpenPLCNodeRunsItsProgram(t *testing.T) {
 	writeCompiledProgram(t, src, "files/program.zip")
 	node := schema.Node{Name: "plc", Runtime: schema.RuntimeOpenPLC, OpenPLC: &schema.OpenPLCSource{Program: "files/program.zip"}}
 	s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{node}}}, openPLCDeployer{&recordingDeployer{}, ip}, &recordingLinker{})
-	s.srcDir = src
+	s.cfg.SrcDir = src
 
 	if err := s.RemoveNode(t.Context(), "plc"); err != nil {
 		t.Fatalf("RemoveNode: %v", err)

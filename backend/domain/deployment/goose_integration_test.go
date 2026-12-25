@@ -153,7 +153,7 @@ def scan(io, dt):
 	config.Logging.IOSnapshotIntervalMs = 100
 	mgr := NewManager(cli, testScenarioID, config)
 	layout := Layout{Mounts: startedSignalBus(t, nodes), SrcDir: srcDir, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, nodes, links, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -161,12 +161,12 @@ def scan(io, dt):
 			t.Logf("teardown: %v", err)
 		}
 	}()
-	netnsByNode, err := mgr.Namespaces(ctx, []string{pubName, subName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{pubName, subName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire link: %v", err)
 	}
 	defer func() {

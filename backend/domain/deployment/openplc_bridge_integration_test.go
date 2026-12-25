@@ -92,7 +92,7 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 	cfg.OpenPLCCompiler = NewOpenPLCCompiler(cli, cfg.Framework[FrameworkOpenPLC], 120*time.Second, 64<<20, 0, 20)
 	mgr := NewManager(cli, testScenarioID, cfg)
 	layout := Layout{Mounts: map[string][]medium.Mount{name: mounts}, SpecDir: t.TempDir()}
-	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{node}, nil, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -100,7 +100,7 @@ func TestOpenPLCBridgeRealImage(t *testing.T) {
 			t.Errorf("Teardown: %v", err)
 		}
 	}()
-	if err := mgr.ProvisionOpenPLCNodes(ctx, []schema.Node{node}, srcDir, 120*time.Second, time.Second, nil); err != nil {
+	if err := mgr.ProvisionOpenPLCNodes(ctx, []schema.Node{node}, srcDir, 120*time.Second, time.Second, quiet); err != nil {
 		t.Fatalf("ProvisionOpenPLCNodes: %v", err)
 	}
 	id, _ := mgr.ContainerID(name)

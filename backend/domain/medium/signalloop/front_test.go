@@ -338,17 +338,20 @@ func TestFrontHandleStopsOnWriteError(t *testing.T) {
 }
 
 // TestFrontReportsAnOverlongLine checks a request line over the scanner's
-// limit is answered with an error instead of dropped silently, and warned.
+// limit is answered with an error instead of dropped silently, and that only the
+// first is warned.
 func TestFrontReportsAnOverlongLine(t *testing.T) {
 	f := tempFront(t, nil, testMaxConns)
 	logs := &logBuffer{}
 	serveFront(t, f, logs)
-	c := dialFront(t, f.path)
-	if got := c.do(t, "SET_ALL "+strings.Repeat("a", 70*1024)); got != "ERR request line too long" {
-		t.Fatalf("overlong line = %q, want ERR request line too long", got)
+	for range 3 {
+		c := dialFront(t, f.path)
+		if got := c.do(t, "SET_ALL "+strings.Repeat("a", 70*1024)); got != "ERR request line too long" {
+			t.Fatalf("overlong line = %q, want ERR request line too long", got)
+		}
 	}
-	if !strings.Contains(logs.String(), "level=WARN msg=\"signal front request line too long\"") {
-		t.Fatalf("logs = %q, want the overlong line warned", logs.String())
+	if n := strings.Count(logs.String(), "level=WARN msg=\"signal front request line too long\""); n != 1 {
+		t.Fatalf("overlong lines warned %d times, want once; logs = %q", n, logs.String())
 	}
 }
 

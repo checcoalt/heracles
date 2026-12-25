@@ -25,7 +25,6 @@ The per-function reference is in the package's Go documentation
 classDiagram
     class Plan {
         +List~RadioSpec~ Radios
-        +List~Association~ Associations
     }
     class RadioSpec {
         +string Node
@@ -36,12 +35,6 @@ classDiagram
         +string Address
         +string Gateway
         +List~string~ Routes
-    }
-    class Association {
-        +string NodeA
-        +string RadioA
-        +string NodeB
-        +string RadioB
     }
     class Manager {
         +Active() bool
@@ -64,7 +57,6 @@ classDiagram
     }
     class Ledger
     Plan *-- RadioSpec
-    Plan *-- Association
     Manager *-- Plan
     Manager *-- Ledger
     Manager o-- Driver
@@ -73,9 +65,8 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Plan` | The derived wireless shape of a scenario: every simulated radio in hwsim load order, and every wireless link's `Association`. |
+| `Plan` | A scenario's simulated radios, in hwsim load order. |
 | `RadioSpec` | One simulated wireless interface: its node, its hwsim MAC (`02:00:00:00:<index>:00`, the identity that finds it on the host), the interface name and effective MAC, the authored `schema.Radio`, and its address, gateway and routes. |
-| `Association` | The two radios of one wireless link, keyed by node and interface. An ap/station link has the access point in A; a mesh link keeps the link's endpoint order. |
 | `Manager` | Applies a `Plan` to the host and records how to stop every daemon on a `medium.Ledger`, tagged with its node. |
 | `Driver`, `Links` | The ports to the 802.11 adapter (module, radios, daemons) and to the netlink adapter (address). |
 
@@ -85,22 +76,18 @@ classDiagram
 
 ```mermaid
 flowchart TD
-    A["nodes, links"] --> B["for each node, each interface"]
+    A["nodes"] --> B["for each node, each interface"]
     B --> C{"simulated radio?"}
     C -- "no: wired, or real card" --> B
     C -- yes --> D["RadioSpec with hwsimMAC of its index, address, gateway if in subnet"]
     D --> B
-    B --> E["for each wireless link"]
-    E --> F{"one ap and one station, or two mesh?"}
-    F -- yes --> G["Association, access point in A"]
-    F -- "no, or undeclared radio" --> H["no association"]
 ```
 
 `BuildPlan` is pure: it does no I/O and does not log. Every simulated radio gets a `RadioSpec`,
 whether or not a link references it, so an unlinked monitor radio is still placed. A radio takes
 the node's gateway and routes (`schema.Node.GatewayRoutes`) only when its address lies in the
-gateway's subnet and it is not a monitor. A link whose radios cannot associate gets no
-`Association`: `scenario.DeployProblems` reports it, so such a plan is never deployed.
+gateway's subnet and it is not a monitor. Which station joins which access point is decided on the air,
+by SSID and security; `scenario.DeployProblems` reports a link whose radios cannot associate.
 
 ### Deploying the radios
 
@@ -116,7 +103,7 @@ sequenceDiagram
     S->>M: Attach(ctx, netnsByNode, report)
     M->>D: DiscoverRadios
     loop each RadioSpec
-        M->>M: check station has an access point, host radio and namespace exist
+        M->>M: skip a node that does not run, find the host radio
         M->>D: PlaceRadio, under the authored name
         opt mesh radio
             M->>D: SetMeshPoint
@@ -130,7 +117,8 @@ sequenceDiagram
 `Prepare` loads hwsim with one radio per `RadioSpec`, before the nodes exist. `Attach` finds each
 host radio by its hwsim MAC, places it in its node's namespace under the authored name, addresses
 it, and starts the daemon of its
-role; it then reports the radio to the caller's `report` (`radio <node>:<iface> started as <role>`). A mesh radio becomes a mesh point while still down, so `wpa_supplicant` never cycles the link
+role; it then reports the radio to the caller's `report` (`radio <node>:<iface> started as <role>`). A node that is not in `netnsByNode` does not run: its radios
+stay on the host, and a station whose access point is one of them keeps looking for it. A mesh radio becomes a mesh point while still down, so `wpa_supplicant` never cycles the link
 and drops its routes. If a radio fails, the daemons already started are
 `Teardown`'s to stop, newest first.
 
@@ -143,8 +131,8 @@ radios is a no-op. A daemon that would not stop stays on the ledger for `Teardow
 
 ### Teardown
 
-`Teardown` releases the ledger, stopping every daemon newest first, then unloads hwsim, which
-destroys the radios. Both steps run even if the context is cancelled, every step is attempted, and
+`Teardown` releases the ledger, stopping every daemon newest first, then unloads hwsim if
+`Prepare` loaded it, which destroys the radios. Both steps run even if the context is cancelled, every step is attempted, and
 the first error is returned.
 
 ## Boundaries
@@ -162,9 +150,8 @@ the first error is returned.
 - The radios of a `Plan` are in hwsim load order, and `RadioSpec.MAC` is the MAC hwsim gives the
   radio at that index.
 - With an empty plan, `Active` is false and every `Manager` method is a no-op.
-- `Attach` checks a radio's preconditions (a station's access point in the plan, the host radio,
-  the node's namespace) before moving it; a failure is an `attach wifi:` error naming the node
-  and radio, and `Teardown` stops the daemons already started.
+- `Attach` finds a radio's host radio before moving it; a failure is an `attach wifi:` error naming the
+  node and radio, and `Teardown` stops the daemons already started.
 - `Reapply` leaves the node with all its radios running or none; its errors start with
   `reapply wifi:`. The error of a daemon it could not stop is joined to the returned one.
 - `Teardown` is best-effort and not cancelled by its context.

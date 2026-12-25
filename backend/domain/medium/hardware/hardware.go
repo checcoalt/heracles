@@ -348,7 +348,8 @@ func (m *Manager) lentIface(ctx context.Context, a Attachment, radios map[string
 
 // Attach claims every planned resource into its node's namespace, after the
 // ethernet medium created the links the bridges enslave. It re-runs the
-// lending guards, then attaches each node, reporting it. What it claimed before a failure is
+// lending guards, then attaches each node of netnsByNode, reporting it; a node
+// that is not there claims nothing. What it claimed before a failure is
 // Teardown's to release.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	if !m.Active() {
@@ -362,16 +363,14 @@ func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, rep
 		return err
 	}
 	for _, a := range m.plan.Attachments {
-		netns, ok := netnsByNode[a.Node]
-		if !ok {
-			return fmt.Errorf("attach hardware: no namespace for node %q", a.Node)
+		netns, running := netnsByNode[a.Node]
+		if !running {
+			continue
 		}
 		if err := m.attachOne(ctx, a, netns, radios); err != nil {
 			return err
 		}
-		if report != nil {
-			report(attachedMessage(a))
-		}
+		report(attachedMessage(a))
 	}
 	return nil
 }

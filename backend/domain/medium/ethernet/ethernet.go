@@ -164,14 +164,14 @@ func (m *Manager) wiredLinkAt(node, iface string) int {
 	return -1
 }
 
-// Attach wires every wired link with its current conditioning, resolving
-// nodes through netnsByNode, then gives each node there the interfaces no link
-// plugs into. It reports each one created. What it created before a failure is
-// Teardown's to remove.
+// Attach wires the links whose two nodes are in netnsByNode, those running, with
+// their current conditioning, then gives each node there its other interfaces,
+// without a cable. It reports each one created. What it created before a failure
+// is Teardown's to remove.
 func (m *Manager) Attach(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	m.wiring.Lock()
 	defer m.wiring.Unlock()
-	if err := m.wireLinks(ctx, m.Links(), netnsByNode, report); err != nil {
+	if err := m.wireLinks(ctx, linksBetween(m.Links(), netnsByNode), netnsByNode, report); err != nil {
 		return err
 	}
 	return m.fillUnplugged(ctx, netnsByNode, report)
@@ -187,7 +187,7 @@ func (m *Manager) AttachNode(ctx context.Context, node string, netnsByNode map[s
 	m.wiring.Lock()
 	defer m.wiring.Unlock()
 	if err := m.releaseNode(ctx, node); err != nil {
-		return errors.Join(fmt.Errorf("unwire node %q: %w", node, err), m.fillUnplugged(ctx, netnsByNode, nil))
+		return errors.Join(fmt.Errorf("unwire node %q: %w", node, err), m.fillUnplugged(ctx, netnsByNode, report))
 	}
 	err := m.wireLinks(ctx, linksBetween(m.NodeLinks(node), netnsByNode), netnsByNode, report)
 	if err != nil {
@@ -205,7 +205,7 @@ func (m *Manager) DetachNode(ctx context.Context, node string, netnsByNode map[s
 	defer m.wiring.Unlock()
 	neighbours := maps.Clone(netnsByNode)
 	delete(neighbours, node)
-	return errors.Join(m.releaseNode(ctx, node), m.fillUnplugged(context.WithoutCancel(ctx), neighbours, nil))
+	return errors.Join(m.releaseNode(ctx, node), m.fillUnplugged(context.WithoutCancel(ctx), neighbours, func(string) {}))
 }
 
 // Teardown removes every cable and unplugged interface in reverse order,
@@ -226,20 +226,18 @@ func linksBetween(links []schema.Link, netnsByNode map[string]string) []schema.L
 }
 
 // wireLinks wires the wired links among links, each in place of the unplugged
-// interfaces at its ends, reporting each to report (nil discards them). It
-// stops at the first failure, naming the failing link's index.
+// interfaces at its ends, reporting each to report. It stops at the first
+// failure, naming the link.
 func (m *Manager) wireLinks(ctx context.Context, links []schema.Link, netnsByNode map[string]string, report func(string)) error {
-	for i, l := range links {
+	for _, l := range links {
 		// Radio links belong to the wifi medium
 		if l.Kind() != schema.LinkKindEthernet {
 			continue
 		}
 		if err := m.wire(ctx, l, netnsByNode); err != nil {
-			return fmt.Errorf("link %d: %w", i, err)
+			return fmt.Errorf("link %s:%s - %s:%s: %w", l.A.Node, l.A.Iface, l.B.Node, l.B.Iface, err)
 		}
-		if report != nil {
-			report(fmt.Sprintf("link %s:%s - %s:%s created", l.A.Node, l.A.Iface, l.B.Node, l.B.Iface))
-		}
+		report(fmt.Sprintf("link %s:%s - %s:%s created", l.A.Node, l.A.Iface, l.B.Node, l.B.Iface))
 	}
 	return nil
 }
@@ -266,8 +264,7 @@ func (m *Manager) wire(ctx context.Context, l schema.Link, netnsByNode map[strin
 }
 
 // fillUnplugged creates, unplugged, every wired interface that nothing on the
-// ledger realises, on the nodes in netnsByNode, reporting each to report (nil
-// discards them). Every interface is tried and the errors are joined.
+// ledger realises, on the nodes in netnsByNode, reporting each to report. Every interface is tried and the errors are joined.
 func (m *Manager) fillUnplugged(ctx context.Context, netnsByNode map[string]string, report func(string)) error {
 	var errs []error
 	for _, e := range m.wired {
@@ -282,9 +279,7 @@ func (m *Manager) fillUnplugged(ctx context.Context, netnsByNode map[string]stri
 		}
 		release := func(ctx context.Context) error { return m.lnk.RemoveInNetns(ctx, spec.IfaceRef) }
 		m.ledger.Add(medium.Resource{Tag: plugs{e}, Release: release})
-		if report != nil {
-			report(fmt.Sprintf("interface %s:%s created, no cable", e.Node, e.Iface))
-		}
+		report(fmt.Sprintf("interface %s:%s created, no cable", e.Node, e.Iface))
 	}
 	return errors.Join(errs...)
 }

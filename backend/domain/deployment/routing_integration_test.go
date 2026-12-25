@@ -73,7 +73,7 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 			t.Errorf("final sweep: %v", err)
 		}
 	})
-	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	t.Cleanup(func() {
@@ -86,12 +86,12 @@ func deployRoutedLab(t *testing.T, nodes []schema.Node, w wiring) *routedLab {
 	for i, n := range nodes {
 		names[i] = n.Name
 	}
-	netns, err := mgr.Namespaces(ctx, names)
+	netns, err := mgr.RunningNamespaces(ctx, names)
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	wires := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if err := wires.Attach(t.Context(), netns, nil); err != nil {
+	if err := wires.Attach(t.Context(), netns, quiet); err != nil {
 		t.Fatalf("wire links: %v", err)
 	}
 	lab := &routedLab{t: t, cli: cli, mgr: mgr}

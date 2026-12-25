@@ -125,7 +125,7 @@ sequenceDiagram
     W->>D: StartAP, StartStation, JoinMesh or SetMonitor
 ```
 
-`Load` refuses a module that is already loaded, because `modprobe` would keep the resident radio count and succeed. `iw` addresses a namespace only by PID, so `PlaceRadio` accepts only a `/proc/<pid>/ns/net` path. When a wiphy moves, the kernel renames any of its interfaces whose name is already taken in the target namespace, so the interface is found by wiphy index, through an nl80211 dump issued from a thread inside that namespace; none found yet is retried until the wait runs out, more than one is refused.
+`Load` refuses a module that is already loaded, because `modprobe` would keep the resident radio count and succeed. When `modprobe` fails, or its context ends, `Load` removes the module, whatever became of the context. `iw` addresses a namespace only by PID, so `PlaceRadio` accepts only a `/proc/<pid>/ns/net` path. When a wiphy moves, the kernel renames any of its interfaces whose name is already taken in the target namespace, so the interface is found by wiphy index, through an nl80211 dump issued from a thread inside that namespace; none found yet is retried until the wait runs out, more than one is refused.
 
 ### Monitor and mesh point modes
 

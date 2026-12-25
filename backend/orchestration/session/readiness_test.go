@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"heracles/backend/orchestration/events"
 	"heracles/backend/schema"
 )
 
@@ -14,32 +13,19 @@ func vmSession(t *testing.T, dep *recordingDeployer, timeout, interval time.Dura
 	nodes, links := vmNodeAndLink("workstation")
 	nodes = append(nodes, schema.Node{Name: "plc", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
 	sc := &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}
-	return New(Config{
-		ID:             "demo",
-		Scenario:       sc,
-		Dir:            t.TempDir(),
-		SrcDir:         t.TempDir(),
-		Deployer:       dep,
-		Linker:         &recordingLinker{},
-		WifiMgr:        noWifi(),
-		HardwareMgr:    noHardware(),
-		Bus:            events.NewEventBus(16),
-		Deployment:     testDeployment(),
-		VMDir:          "vm",
-		ReadyTimeout:   timeout,
-		ReadyInterval:  interval,
-		SignalMaxConns: 64,
-	})
+	c := testSessionConfig(sc, t.TempDir(), dep, &recordingLinker{})
+	c.ReadyTimeout, c.ReadyInterval = timeout, interval
+	return New(c)
 }
 
 func TestSessionWaitsForVMGuestBeforeRunning(t *testing.T) {
 	dep := &recordingDeployer{execReadyAfter: 3}
 	s := vmSession(t, dep, time.Second, time.Millisecond)
-	evs, _ := s.Events()
+	evs, end := follow(t, s)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	go func() { done <- runToEnd(ctx, s) }()
 
 	waitPhase(t, s)
 	cancel()
@@ -50,6 +36,7 @@ func TestSessionWaitsForVMGuestBeforeRunning(t *testing.T) {
 		t.Fatalf("probed %d times, want 3 (two not-ready then ready)", dep.execCalls)
 	}
 
+	end()
 	var sawWaiting, sawReady bool
 	for e := range evs {
 		if e.Message == `waiting for guest "workstation"` {
@@ -71,7 +58,7 @@ func TestSessionVMGuestTimeoutFailsDeploy(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	go func() { done <- runToEnd(ctx, s) }()
 
 	if err := <-done; err == nil {
 		t.Fatal("run() = nil, want a guest-readiness timeout error")
@@ -88,7 +75,7 @@ func TestSessionVMGuestPermanentFailureFailsDeployImmediately(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	go func() { done <- runToEnd(ctx, s) }()
 
 	if err := <-done; err == nil {
 		t.Fatal("run() = nil, want a permanent-failure error")
@@ -101,26 +88,11 @@ func TestSessionVMGuestPermanentFailureFailsDeployImmediately(t *testing.T) {
 func TestSessionNoVMNodesSkipsWait(t *testing.T) {
 	dep := &recordingDeployer{}
 	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}}}
-	s := New(Config{
-		ID:             "demo",
-		Scenario:       sc,
-		Dir:            t.TempDir(),
-		SrcDir:         t.TempDir(),
-		Deployer:       dep,
-		Linker:         &recordingLinker{},
-		WifiMgr:        noWifi(),
-		HardwareMgr:    noHardware(),
-		Bus:            events.NewEventBus(16),
-		Deployment:     testDeployment(),
-		VMDir:          "vm",
-		ReadyTimeout:   time.Second,
-		ReadyInterval:  time.Millisecond,
-		SignalMaxConns: 64,
-	})
+	s := newTestSession(sc, t.TempDir(), dep, &recordingLinker{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- s.Run(ctx) }()
+	go func() { done <- runToEnd(ctx, s) }()
 
 	waitPhase(t, s)
 	cancel()

@@ -58,8 +58,8 @@ func TestControlCheckScenarioReportsWhatBlocksADeploy(t *testing.T) {
 	}
 	err := streamErr(srv.Control.Deploy(ctx, connect.NewRequest(&heraclesv1.DeployRequest{ScenarioId: id, ExpectedRevision: revision, Record: true})))
 	requireCode(t, "Deploy of a scenario CheckScenario faults", err, connect.CodeFailedPrecondition)
-	if phase := status(t, srv, id).GetPhase(); phase != "" {
-		t.Errorf("phase after the refused Deploy = %q, want nothing deployed", phase)
+	if phase := status(t, srv, id).GetPhase(); phase != heraclesv1.Phase_PHASE_FAILED {
+		t.Errorf("phase after the refused Deploy = %v, want its failure remembered", phase)
 	}
 
 	_, err = srv.Control.CheckScenario(ctx, connect.NewRequest(&heraclesv1.CheckScenarioRequest{ScenarioId: "e2e-never-created"}))

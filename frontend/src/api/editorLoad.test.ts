@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StatusResponseSchema } from './generated/heracles/v1/control_pb';
+import { Phase, StatusResponseSchema } from './generated/heracles/v1/control_pb';
 import {
   GetScenarioResponseSchema,
   ListNodeSignalsResponseSchema,
@@ -29,7 +29,7 @@ const { editorApi } = await import('./topology');
 
 describe('opening the editor', () => {
   beforeEach(() => {
-    backend.control.status.mockResolvedValue(create(StatusResponseSchema, { phase: 'running' }));
+    backend.control.status.mockResolvedValue(create(StatusResponseSchema, { phase: Phase.RUNNING }));
   });
 
   it('reads the scenario with its revision, and its phase from Status', async () => {

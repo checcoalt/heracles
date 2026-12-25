@@ -428,7 +428,7 @@ func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
 	defer snap.Remove(t.Context())
-	files, err := snap.WorkingFiles(context.Background())
+	files, err := snap.WorkingFiles(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("WorkingFiles: %v", err)
 	}
@@ -447,12 +447,12 @@ func TestSnapshotWorkingFilesListsWhatADeployRuns(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := snap.WorkingFiles(ctx); !errors.Is(err, context.Canceled) {
+	if _, err := snap.WorkingFiles(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("WorkingFiles after cancel = %v", err)
 	}
 	// The live file and the snapshot's share an inode
 	appendTo(t, filepath.Join(srcDir, "files", "run.py"))
-	if _, err := snap.WorkingFiles(context.Background()); !errors.Is(err, ErrSourceUnstable) {
+	if _, err := snap.WorkingFiles(context.Background(), nil); !errors.Is(err, ErrSourceUnstable) {
 		t.Fatalf("WorkingFiles after an in-place edit = %v, want ErrSourceUnstable", err)
 	}
 }

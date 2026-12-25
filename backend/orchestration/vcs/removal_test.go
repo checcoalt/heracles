@@ -390,8 +390,8 @@ func TestDamagedScenarioIsDeleted(t *testing.T) {
 	}
 }
 
-// TestGuardRemoval checks a deployed scenario and one that is sending a push are
-// not removed, that a failed removal keeps what the service remembers of the
+// TestGuardRemoval checks a deployed scenario, one that is sending a push and one whose
+// last run left something that cannot be cleared are not removed, that a failed removal keeps what the service remembers of the
 // scenario, and that one that succeeds drops it.
 func TestGuardRemoval(t *testing.T) {
 	f := newFixture(t)
@@ -402,20 +402,25 @@ func TestGuardRemoval(t *testing.T) {
 		return nil
 	}
 	f.running.running["a"] = true
-	if err := s.GuardRemoval("a", never); !errors.Is(err, ErrDeployActive) {
+	if err := s.GuardRemoval(t.Context(), "a", never); !errors.Is(err, ErrDeployActive) {
 		t.Errorf("GuardRemoval of a deployed scenario = %v, want ErrDeployActive", err)
 	}
 	delete(f.running.running, "a")
 	s.publishing["a"] = true
-	if err := s.GuardRemoval("a", never); !errors.Is(err, ErrRemoteOperationPending) {
+	if err := s.GuardRemoval(t.Context(), "a", never); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Errorf("GuardRemoval during a push = %v, want ErrRemoteOperationPending", err)
 	}
 	delete(s.publishing, "a")
 	boom := errors.New("boom")
-	if err := s.GuardRemoval("a", func() error { return boom }); !errors.Is(err, boom) || s.caches["a"] == nil {
+	f.running.clearErr = boom
+	if err := s.GuardRemoval(t.Context(), "a", never); !errors.Is(err, boom) {
+		t.Errorf("GuardRemoval with something left on the host = %v, want why it cannot be cleared", err)
+	}
+	f.running.clearErr = nil
+	if err := s.GuardRemoval(t.Context(), "a", func() error { return boom }); !errors.Is(err, boom) || s.caches["a"] == nil {
 		t.Errorf("a failed removal = %v, cache %v; want its error and the cache kept", err, s.caches["a"])
 	}
-	if err := s.GuardRemoval("a", func() error { return nil }); err != nil || s.caches["a"] != nil {
+	if err := s.GuardRemoval(t.Context(), "a", func() error { return nil }); err != nil || s.caches["a"] != nil {
 		t.Errorf("GuardRemoval = %v, cache %v; want the cache dropped", err, s.caches["a"])
 	}
 }

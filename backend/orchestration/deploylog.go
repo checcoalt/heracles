@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"heracles/backend/logging"
+	"heracles/backend/orchestration/events"
 )
 
 // The deploy log's place under a scenario's directory, and its modes.
@@ -20,28 +19,23 @@ const (
 	deployLogPerm = 0o600
 )
 
-// ErrDeployLogNotFound is returned by DownloadDeployLog when the scenario
-// has no deploy log: never built or deployed, or the file is not a plain
-// one.
+// ErrDeployLogNotFound is returned by DownloadDeployLog when the scenario was
+// never deployed.
 var ErrDeployLogNotFound = errors.New("deploy log not found")
 
-// DownloadDeployLog opens id's var/deploy.log, the log of its latest build
-// or deploy, whether or not it is running. The caller closes the reader.
-func (o *Orchestrator) DownloadDeployLog(ctx context.Context, id string) (io.ReadCloser, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+// DownloadDeployLog returns the events of id's last deploy, from its first to the
+// end of its run or, while it runs, to the latest, as var/deploy.log keeps them.
+func (o *Orchestrator) DownloadDeployLog(ctx context.Context, id string) ([]events.Event, error) {
 	dir, err := o.sources.Repo().Dir(id)
 	if err != nil {
 		return nil, err
 	}
-	return openDeployLog(ctx, dir)
+	return readDeployLog(ctx, dir)
 }
 
-// createDeployLog starts scenarioDir's var/deploy.log afresh for a build or
-// a deploy, creating var/ when missing. It never writes through a symlink,
-// and appends, so a log truncated by a later build while a deploy still
-// writes it gets no run of NUL bytes.
+// createDeployLog starts scenarioDir's var/deploy.log for a deploy, creating var/
+// when missing. It is a new file, so whoever still reads the last one reads it
+// whole.
 func createDeployLog(ctx context.Context, scenarioDir string) (*os.File, error) {
 	path := filepath.Join(scenarioDir, deployLogRel)
 	logging.Trace(ctx, nil, "create deploy log", "path", path)
@@ -49,32 +43,33 @@ func createDeployLog(ctx context.Context, scenarioDir string) (*os.File, error) 
 	if err := os.MkdirAll(filepath.Dir(path), varDirPerm); err != nil {
 		return nil, fmt.Errorf("create deploy log dir: %w", err)
 	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("remove the last deploy log: %w", err)
+	}
 	// #nosec G304 -- the path is the scenario's own var/deploy.log.
-	f, err := os.OpenFile(path, os.O_TRUNC|os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, deployLogPerm)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, deployLogPerm)
 	if err != nil {
 		return nil, fmt.Errorf("create deploy log: %w", err)
 	}
 	return f, nil
 }
 
-// openDeployLog opens scenarioDir's var/deploy.log for reading. A missing
-// log, or one replaced by a symlink or anything but a plain file, is
-// ErrDeployLogNotFound.
-func openDeployLog(ctx context.Context, scenarioDir string) (io.ReadCloser, error) {
+// readDeployLog returns the events of scenarioDir's var/deploy.log, or
+// ErrDeployLogNotFound without one.
+func readDeployLog(ctx context.Context, scenarioDir string) ([]events.Event, error) {
 	path := filepath.Join(scenarioDir, deployLogRel)
-	logging.Trace(ctx, nil, "open deploy log", "path", path)
-	// Open without following a symlink, then check the opened file itself
-	// #nosec G304 -- the path is the scenario's own var/deploy.log.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
-			return nil, ErrDeployLogNotFound
-		}
-		return nil, fmt.Errorf("open deploy log: %w", err)
-	}
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		_ = f.Close()
+	logging.Trace(ctx, nil, "read deploy log", "path", path)
+	f, err := os.Open(path) // #nosec G304 -- the path is the scenario's own var/deploy.log.
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrDeployLogNotFound
 	}
-	return f, nil
+	if err != nil {
+		return nil, fmt.Errorf("open deploy log: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	out, err := events.ReadLog(f)
+	if err != nil {
+		return nil, fmt.Errorf("read deploy log: %w", err)
+	}
+	return out, nil
 }

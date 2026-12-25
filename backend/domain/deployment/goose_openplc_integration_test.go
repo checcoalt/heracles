@@ -154,15 +154,15 @@ func deployGooseOpenPLC(t *testing.T) gooseOpenPLCEnv {
 			t.Errorf("Teardown: %v", err)
 		}
 	})
-	if err := mgr.Deploy(ctx, []schema.Node{plc, ctl}, links, nil, layout, nil); err != nil {
+	if err := mgr.Deploy(ctx, []schema.Node{plc, ctl}, links, nil, layout, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	netnsByNode, err := mgr.Namespaces(ctx, []string{plc.Name, ctl.Name})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{plc.Name, ctl.Name})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, []schema.Node{plc, ctl}, nil)
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire link: %v", err)
 	}
 	t.Cleanup(func() {
@@ -209,7 +209,7 @@ func waitPumpExchange(t *testing.T, env gooseOpenPLCEnv) {
 func TestGooseOpenPLCExchangesWithController(t *testing.T) {
 	ctx := context.Background()
 	env := deployGooseOpenPLC(t)
-	if err := env.mgr.ProvisionOpenPLCNodes(ctx, []schema.Node{env.plc}, env.srcDir, 120*time.Second, time.Second, nil); err != nil {
+	if err := env.mgr.ProvisionOpenPLCNodes(ctx, []schema.Node{env.plc}, env.srcDir, 120*time.Second, time.Second, quiet); err != nil {
 		t.Fatalf("ProvisionOpenPLCNodes: %v", err)
 	}
 	waitPumpExchange(t, env)
@@ -328,7 +328,7 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 	config := itestConfig(itestImage, runnerDir(t), "", "", "")
 	config.Logging.IOSnapshotIntervalMs = 100
 	mgr := NewManager(cli, testScenarioID, config)
-	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{Mounts: startedSignalBus(t, nodes), SrcDir: srcDir, SpecDir: t.TempDir()}, nil); err != nil {
+	if err := mgr.Deploy(ctx, nodes, links, nil, Layout{Mounts: startedSignalBus(t, nodes), SrcDir: srcDir, SpecDir: t.TempDir()}, quiet); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	defer func() {
@@ -336,12 +336,12 @@ func TestGooseSubscriberStopsUnderTraffic(t *testing.T) {
 			t.Errorf("Teardown: %v", err)
 		}
 	}()
-	netnsByNode, err := mgr.Namespaces(ctx, []string{pubName, subName})
+	netnsByNode, err := mgr.RunningNamespaces(ctx, []string{pubName, subName})
 	if err != nil {
 		t.Fatalf("Namespaces: %v", err)
 	}
 	ethernetMgr := ethernet.NewManager(netlink.New(1000), links, nodes, nil)
-	if err := ethernetMgr.Attach(t.Context(), netnsByNode, nil); err != nil {
+	if err := ethernetMgr.Attach(t.Context(), netnsByNode, quiet); err != nil {
 		t.Fatalf("wire link: %v", err)
 	}
 	defer func() {

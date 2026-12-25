@@ -8,13 +8,13 @@ import (
 	"heracles/backend/schema"
 )
 
-// HostProblems reports what keeps the nodes of sc from deploying as scenario id
-// under cfg: a bind of a host path the allowlist does not permit, an actor
-// without the model proxy, a hardware-in-the-loop device the inventory lacks or
-// another node holds, and a vm whose guest cannot get its network.
-func HostProblems(id string, sc *schema.Scenario, cfg ManagerConfig) []scenario.Problem {
+// HostProblems reports what keeps the nodes of sc from deploying under cfg: a bind
+// of a host path the allowlist does not permit, an actor without the model proxy, a
+// hardware-in-the-loop device the inventory lacks or another node of sc holds, and
+// a vm whose guest cannot get its network.
+func HostProblems(sc *schema.Scenario, cfg ManagerConfig) []scenario.Problem {
 	var out []scenario.Problem
-	devices := map[string]string{} // the node of sc each device goes to
+	devices := map[string]string{} // the node of sc each device path goes to
 	for _, n := range sc.Nodes {
 		for _, b := range n.Binds {
 			if !filepath.IsAbs(b) {
@@ -31,16 +31,14 @@ func HostProblems(id string, sc *schema.Scenario, cfg ManagerConfig) []scenario.
 				"Turn on observer.model_proxy.enabled in the settings and restart Heracles, or make the node no actor."))
 		}
 		if n.Plant != nil && n.Plant.Device != "" {
-			device := n.Plant.Device
-			holder, held := cfg.DeviceClaims.holder(device)
-			if _, ok := cfg.Hardware.Devices[device]; !ok {
-				out = append(out, scenario.HardwareMissingProblem(n.Name, device))
-			} else if other, ok := devices[device]; ok {
-				out = append(out, scenario.HardwareTakenProblem(n.Name, "device "+device, fmt.Sprintf("node %q", other)))
-			} else if held && holder.scenario != id {
-				out = append(out, scenario.HardwareTakenProblem(n.Name, "device "+device, fmt.Sprintf("scenario %q", holder.scenario)))
+			path, ok := cfg.Hardware.Devices[n.Plant.Device]
+			if !ok {
+				out = append(out, scenario.HardwareMissingProblem(n.Name, n.Plant.Device))
+			} else if other, taken := devices[path]; taken {
+				out = append(out, scenario.HardwareTakenProblem(n.Name, "device "+path, fmt.Sprintf("node %q", other)))
+			} else {
+				devices[path] = n.Name
 			}
-			devices[device] = n.Name
 		}
 		if n.VM != nil {
 			// scenario.DeployProblems reports an unknown resolver
