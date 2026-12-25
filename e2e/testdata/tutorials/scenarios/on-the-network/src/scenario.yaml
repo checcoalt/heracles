@@ -1,4 +1,3 @@
-id: on-the-network
 name: On the Network
 description: The PLC serves the tank over Modbus TCP to an operator HMI on the plant network.
 icon: Network

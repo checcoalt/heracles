@@ -192,8 +192,9 @@ service VersionControlService {
   rpc CreateGitHubPullRequest(CreateGitHubPullRequestRequest) returns (GitHubPullRequestResult);
   // InspectRemoval reports what deleting or unlinking a scenario would put
   // at risk -- uncommitted changes, local branches with the commits only
-  // this installation holds, remote operations being sent -- and the token
-  // that confirms exactly this state to ManagementService.Delete.
+  // this installation holds, remote operations being sent -- for the
+  // confirmation of ManagementService.Delete, a replacing import or
+  // UnlinkScenario.
   rpc InspectRemoval(InspectRemovalRequest) returns (RemovalReport);
   // UnlinkScenario takes a scenario's Git storage away and keeps its sources,
   // secrets and runs. The scenario as it was goes to the trash, its runs
@@ -549,16 +550,15 @@ message ImportRemoteScenarioRequest {
   string scenario_id = 5;
   // replacement is present only after explicit confirmation of an occupied
   // local id. The download and its checks come first, then the existing
-  // scenario goes to the trash; its revision and removal token must still
-  // match then. Absent means never replace.
+  // scenario goes to the trash; its revision must still match then. Absent
+  // means never replace.
   ImportReplacement replacement = 6;
 }
 
 // ImportReplacement confirms the existing local instance shown to the user.
 message ImportReplacement {
+  // expected_revision is the source revision the client last saw; required.
   string expected_revision = 1;
-  // removal_token is the RemovalReport's; empty for an unlinked scenario.
-  string removal_token = 2;
 }
 
 // LinkRemoteScenarioRequest names the GitHub repository a scenario is
@@ -672,56 +672,51 @@ enum VersionControlReason {
   // A file the repository's .gitignore excludes is where the target has
   // one: move or delete it (FAILED_PRECONDITION).
   VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY = 24;
-  // Deleting a linked scenario needs the token of an InspectRemoval of its
-  // state (FAILED_PRECONDITION; management.proto Delete).
-  VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED = 25;
   // The scenario has no GitHub remote (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_NOT_REMOTE = 26;
+  VERSION_CONTROL_REASON_NOT_REMOTE = 25;
   // The owner or repository name is not one GitHub accepts
   // (INVALID_ARGUMENT).
-  VERSION_CONTROL_REASON_INVALID_REMOTE_NAME = 27;
+  VERSION_CONTROL_REASON_INVALID_REMOTE_NAME = 26;
   // GitHub could not be reached, timed out, or failed (UNAVAILABLE).
-  VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE = 28;
+  VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE = 27;
   // The repository or branch is missing or not visible to the authorization
   // (NOT_FOUND).
-  VERSION_CONTROL_REASON_REMOTE_NOT_FOUND = 29;
+  VERSION_CONTROL_REASON_REMOTE_NOT_FOUND = 28;
   // The authorization may not do this on the repository, e.g. no write
   // access for the account or the GitHub App (PERMISSION_DENIED).
-  VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED = 30;
+  VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED = 29;
   // GitHub answered with a redirect, never followed: the repository moved
   // (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_REMOTE_MOVED = 31;
+  VERSION_CONTROL_REASON_REMOTE_MOVED = 30;
   // GitHub refused the push; certain (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_PUSH_REJECTED = 33;
+  VERSION_CONTROL_REASON_PUSH_REJECTED = 31;
   // The push may have been applied; push again (UNAVAILABLE).
-  VERSION_CONTROL_REASON_PUSH_UNCERTAIN = 34;
+  VERSION_CONTROL_REASON_PUSH_UNCERTAIN = 32;
   // The selected branch and the one of GitHub's to bring in each have commits
   // the other lacks; merge outside Heracles (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_DIVERGED = 36;
+  VERSION_CONTROL_REASON_DIVERGED = 33;
   // GitHub did not have the branch at the last fetch (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED = 38;
+  VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED = 34;
   // GitHub's branch has commits the local one lacks: FetchRemote, then
   // UpdateBranch (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_REMOTE_AHEAD = 42;
+  VERSION_CONTROL_REASON_REMOTE_AHEAD = 35;
   // GitHub's rate limit was reached (RESOURCE_EXHAUSTED).
-  VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED = 43;
+  VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED = 36;
   // The work branch moved since the pull request preview: preview again.
-  VERSION_CONTROL_REASON_PREVIEW_STALE = 45;
+  VERSION_CONTROL_REASON_PREVIEW_STALE = 37;
   // A creation may or may not have reached GitHub: create again.
-  VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN = 49;
+  VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN = 38;
   // GitHub refused the creation (its reasons in the message).
-  VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED = 50;
+  VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED = 39;
   // The pull request has no title.
-  VERSION_CONTROL_REASON_PULL_REQUEST_INVALID = 51;
+  VERSION_CONTROL_REASON_PULL_REQUEST_INVALID = 40;
   // A push or a pull request of the scenario is being sent: another one or a
   // removal waits for it (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 52;
-  // The scenario changed since its removal summary: inspect again.
-  VERSION_CONTROL_REASON_REMOVAL_STALE = 53;
+  VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 41;
   // GitHub refused the push because the branch is protected: certain, the
   // remote branch did not move; only GitHub's branch protection or rulesets
   // can change that (FAILED_PRECONDITION).
-  VERSION_CONTROL_REASON_BRANCH_PROTECTED = 58;
+  VERSION_CONTROL_REASON_BRANCH_PROTECTED = 42;
 }
 
 // VersionControlError is the error detail a refused version-control
@@ -800,21 +795,16 @@ message RemovalBranch {
 // RemovalReport is what a removal would put at risk.
 message RemovalReport {
   string revision = 1;
-  // linked is false for a scenario without Git storage: its removal needs
-  // no token.
+  // linked is false for a scenario without Git storage.
   bool linked = 2;
   repeated Change uncommitted = 3;
   repeated RemovalBranch branches = 4;
   // storage_damaged reports a linked scenario whose binding or Git repository
   // is missing or cannot be read: its branches are unknown, and it can only be
-  // unlinked.
+  // unlinked or deleted.
   bool storage_damaged = 5;
-  // remote_pending: a push or a pull request being sent
-  // refuses the removal.
+  // remote_pending: a push or a pull request being sent refuses the removal.
   bool remote_pending = 6;
-  // token confirms this state to a delete or a replacement; empty when
-  // linked is false.
-  string token = 7;
 }
 
 // UnlinkScenarioRequest names the scenario and the source revision the client

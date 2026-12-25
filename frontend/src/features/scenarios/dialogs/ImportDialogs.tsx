@@ -5,7 +5,7 @@ import {
   Dialog,
   FileDrop,
   focusFirstError,
-  formatRelative,
+  formatFull,
   RadioGroup,
   Skeleton,
   TextField,
@@ -29,13 +29,13 @@ export interface ImportProps {
   open: boolean;
   onClose: () => void;
   taken: ReadonlySet<string>;
-  onImported: (v: { id: string; name: string; replaced: boolean }) => void;
+  onImported: (v: { id: string; name: string; replaced: boolean; ignored?: readonly string[] }) => void;
   calls: ImportCalls;
 }
 
 /** An import that may replace an existing scenario reads what the replaced one would lose. */
 interface ReplaceProps {
-  /** Reads what replacing (deleting) a scenario would lose, and the token that confirms it. */
+  /** Reads what replacing (deleting) a scenario would lose. */
   inspect: (id: string) => Promise<Removal>;
 }
 
@@ -105,7 +105,7 @@ function useImportId(taken: ReadonlySet<string>, inspect?: (id: string) => Promi
     },
     /** The confirmation the import carries when it replaces the scenario. */
     replacement: (): Replacement | undefined =>
-      exists && replace && removal ? { token: removal.token, revision: removal.revision } : undefined,
+      exists && replace && removal ? { revision: removal.revision } : undefined,
   };
 }
 
@@ -235,17 +235,18 @@ export function ImportArchiveDialog({ open, onClose, taken, onImported, calls }:
       return;
     }
     const signal = nextSignal();
+    let ignored: readonly string[] = [];
     await importing.run(
       async () => {
         setProgress(0);
         try {
-          await calls.importArchive(file, imp.id, setProgress, signal);
+          ignored = await calls.importArchive(file, imp.id, setProgress, signal);
         } finally {
           setProgress(undefined);
         }
       },
       () => {
-        onImported({ id: imp.id, name: archiveName(file), replaced: false });
+        onImported({ id: imp.id, name: archiveName(file), replaced: false, ignored });
       },
     );
   };
@@ -450,14 +451,21 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
   };
   const purge = async (name: string) => {
     await importing.run(
-      () => calls.purge(name),
+      async () => {
+        try {
+          await calls.purge(name);
+        } catch (e) {
+          // What a failed deletion left is out of the trash.
+          list.reload();
+          throw e;
+        }
+      },
       () => {
         setPurging(false);
         list.setData((l) => l?.filter((t) => t.name !== name));
       },
     );
   };
-  const now = new Date();
   return (
     <Dialog
       open={open}
@@ -520,7 +528,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
             options={(list.data ?? []).map((t) => ({
               value: t.name,
               label: t.scenario,
-              description: `Deleted ${formatRelative(t.deletedAt, now).toLowerCase()}`,
+              description: `Deleted ${formatFull(t.deletedAt)}`,
             }))}
             value={chosen.name}
             onChange={setPicked}

@@ -22,7 +22,6 @@ import (
 
 // failureScenario is a one-node scenario for the deploy failure tests.
 const failureScenario = `
-id: demo
 signals:
   - id: s
 nodes:
@@ -328,7 +327,6 @@ func TestBuildDropsTheDeployFailure(t *testing.T) {
 func TestFailedBuildLeavesNoRecord(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:

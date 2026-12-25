@@ -99,16 +99,11 @@ func destroy(t *testing.T, srv *harness.Server, id string) {
 }
 
 // teardownScenario destroys and deletes scenario id, best effort, for a
-// cleanup: a scenario already gone, or never deployed, is no failure. The
-// delete confirms the removal token of the scenario's current state.
+// cleanup: a scenario already gone, or never deployed, is no failure.
 func teardownScenario(srv *harness.Server, id string) {
 	ctx := context.Background()
 	_ = streamErr(srv.Control.Destroy(ctx, connect.NewRequest(&heraclesv1.DestroyRequest{ScenarioId: id})))
-	token := ""
-	if report, err := srv.VersionControl.InspectRemoval(ctx, connect.NewRequest(&heraclesv1.InspectRemovalRequest{ScenarioId: id})); err == nil {
-		token = report.Msg.GetToken()
-	}
-	_, _ = srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: bestEffortRevision(srv, id), RemovalToken: token}))
+	_, _ = srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: bestEffortRevision(srv, id)}))
 }
 
 // drainEvents reads a Deploy, Destroy or Build stream to its end and fails

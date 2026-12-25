@@ -16,22 +16,22 @@ func TestParseRefusesWithReason(t *testing.T) {
     interfaces: [{name: eth1}]
 `
 	radio := func(r string) string {
-		return "id: s\nnodes:\n  - {name: a, image: img, interfaces: [{name: wlan0, radio: " + r + "}]}\n"
+		return "nodes:\n  - {name: a, image: img, interfaces: [{name: wlan0, radio: " + r + "}]}\n"
 	}
 	cases := []struct {
 		name, yaml, want string
 	}{
-		{"seed file without src", "id: s\nnodes:\n  - {name: a, image: img, seed_files: [{src: '', dst: /x}]}\n", "src and dst must both be set"},
-		{"unknown egress mode", "id: s\nnodes:\n  - {name: a, image: img, egress: {mode: bogus}}\n", "egress mode"},
-		{"resolver on hardware", "id: s\nnodes:\n  - {name: a, runtime: hardware, hardware: {kind: ethernet, port: p}, resolver: 1.1.1.1}\n", "must not set a resolver"},
-		{"image on a bus runtime", "id: s\nnodes:\n  - {name: b, runtime: bus, image: img}\n", "shared medium"},
-		{"openplc io without a name", "id: s\nnodes:\n  - {name: p, runtime: openplc, openplc: {io: {'': '%ID0'}}}\n", "io entry needs a signal name"},
-		{"openplc duplicate input", "id: s\nnodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%ID0'}, inputs: [a, a]}}\n", "duplicate input"},
-		{"openplc duplicate output", "id: s\nnodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%QD0'}, outputs: [a, a]}}\n", "duplicate output"},
-		{"openplc zero step", "id: s\nnodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%ID0'}, step: 0s}}\n", "step must be positive"},
-		{"rip auth mode", "id: s\nnodes:" + router + "    network_device: {routing: {rip: {interfaces: [{iface: eth1}], auth: {mode: bogus, key: k}}}}\n", "auth: mode must be"},
-		{"rip redistributes a protocol it does not run", "id: s\nnodes:" + router + "    network_device: {routing: {rip: {interfaces: [{iface: eth1}], redistribute: [bgp]}}}\n", "redistribute \"bgp\""},
-		{"isis key with a space", "id: s\nnodes:" + router + "    network_device: {routing: {isis: {net: 49.0001.0000.0000.0001.00, interfaces: [{iface: eth1}], auth: {mode: md5, key: 'a b'}}}}\n", "printable ASCII"},
+		{"seed file without src", "nodes:\n  - {name: a, image: img, seed_files: [{src: '', dst: /x}]}\n", "src and dst must both be set"},
+		{"unknown egress mode", "nodes:\n  - {name: a, image: img, egress: {mode: bogus}}\n", "egress mode"},
+		{"resolver on hardware", "nodes:\n  - {name: a, runtime: hardware, hardware: {kind: ethernet, port: p}, resolver: 1.1.1.1}\n", "must not set a resolver"},
+		{"image on a bus runtime", "nodes:\n  - {name: b, runtime: bus, image: img}\n", "shared medium"},
+		{"openplc io without a name", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {'': '%ID0'}}}\n", "io entry needs a signal name"},
+		{"openplc duplicate input", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%ID0'}, inputs: [a, a]}}\n", "duplicate input"},
+		{"openplc duplicate output", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%QD0'}, outputs: [a, a]}}\n", "duplicate output"},
+		{"openplc zero step", "nodes:\n  - {name: p, runtime: openplc, openplc: {io: {a: '%ID0'}, step: 0s}}\n", "step must be positive"},
+		{"rip auth mode", "nodes:" + router + "    network_device: {routing: {rip: {interfaces: [{iface: eth1}], auth: {mode: bogus, key: k}}}}\n", "auth: mode must be"},
+		{"rip redistributes a protocol it does not run", "nodes:" + router + "    network_device: {routing: {rip: {interfaces: [{iface: eth1}], redistribute: [bgp]}}}\n", "redistribute \"bgp\""},
+		{"isis key with a space", "nodes:" + router + "    network_device: {routing: {isis: {net: 49.0001.0000.0000.0001.00, interfaces: [{iface: eth1}], auth: {mode: md5, key: 'a b'}}}}\n", "printable ASCII"},
 		{"ssid with a quote", radio(`{role: station, ssid: 'a"b', frequency_mhz: 2412}`), "double quote"},
 		{"enterprise mesh", radio("{role: mesh, ssid: m, frequency_mhz: 2412, security: {mode: wpa3-enterprise}}"), "not valid for role mesh"},
 		{"open network with a passphrase", radio("{role: station, ssid: n, frequency_mhz: 2412, security: {mode: open, passphrase: secret12}}"), "must not set a passphrase"},
@@ -66,7 +66,7 @@ func TestNodeNameIsADockerName(t *testing.T) {
 		"naïve":    false,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Parse([]byte("id: s\nnodes:\n  - {name: '" + name + "', image: img}\n"))
+			_, err := Parse([]byte("nodes:\n  - {name: '" + name + "', image: img}\n"))
 			if ok && err != nil {
 				t.Fatalf("Parse = %v, want the name accepted", err)
 			}
@@ -81,7 +81,6 @@ func TestNodeNameIsADockerName(t *testing.T) {
 // wired to one CAN bus, each on it and the master polling the slave, deploy.
 func TestDeployProblemsAcceptsCanopenPair(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
   - name: plc
     runtime: controller

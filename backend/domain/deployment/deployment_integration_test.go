@@ -258,7 +258,6 @@ def scan(io, dt):
 	}
 
 	sc = &schema.Scenario{
-		ID: "closed-loop-itest",
 		Topology: schema.Topology{
 			Signals: []schema.Signal{
 				{ID: "level"},

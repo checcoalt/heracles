@@ -110,12 +110,14 @@ class ExportResponse(_message.Message):
     def __init__(self, chunk: _Optional[bytes] = ...) -> None: ...
 
 class BeginUploadRequest(_message.Message):
-    __slots__ = ("scenario_import", "vm_image")
+    __slots__ = ("scenario_import", "vm_image", "size_bytes")
     SCENARIO_IMPORT_FIELD_NUMBER: _ClassVar[int]
     VM_IMAGE_FIELD_NUMBER: _ClassVar[int]
+    SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
     scenario_import: ScenarioImportTarget
     vm_image: VMImageTarget
-    def __init__(self, scenario_import: _Optional[_Union[ScenarioImportTarget, _Mapping]] = ..., vm_image: _Optional[_Union[VMImageTarget, _Mapping]] = ...) -> None: ...
+    size_bytes: int
+    def __init__(self, scenario_import: _Optional[_Union[ScenarioImportTarget, _Mapping]] = ..., vm_image: _Optional[_Union[VMImageTarget, _Mapping]] = ..., size_bytes: _Optional[int] = ...) -> None: ...
 
 class ScenarioImportTarget(_message.Message):
     __slots__ = ("scenario_id",)
@@ -148,10 +150,8 @@ class AppendUploadRequest(_message.Message):
     def __init__(self, upload_id: _Optional[str] = ..., offset: _Optional[int] = ..., chunk: _Optional[bytes] = ...) -> None: ...
 
 class AppendUploadResponse(_message.Message):
-    __slots__ = ("received_bytes",)
-    RECEIVED_BYTES_FIELD_NUMBER: _ClassVar[int]
-    received_bytes: int
-    def __init__(self, received_bytes: _Optional[int] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class CommitUploadRequest(_message.Message):
     __slots__ = ("upload_id",)
@@ -160,8 +160,10 @@ class CommitUploadRequest(_message.Message):
     def __init__(self, upload_id: _Optional[str] = ...) -> None: ...
 
 class CommitUploadResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
+    __slots__ = ("ignored_files",)
+    IGNORED_FILES_FIELD_NUMBER: _ClassVar[int]
+    ignored_files: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, ignored_files: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class AbortUploadRequest(_message.Message):
     __slots__ = ("upload_id",)
@@ -188,28 +190,22 @@ class CreateScenarioRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., icon: _Optional[str] = ..., template: _Optional[str] = ...) -> None: ...
 
 class CreateScenarioResponse(_message.Message):
-    __slots__ = ("revision",)
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    revision: str
-    def __init__(self, revision: _Optional[str] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class DuplicateScenarioRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_revision", "id", "name")
+    __slots__ = ("scenario_id", "id", "name")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
-    EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
-    expected_revision: str
     id: str
     name: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., id: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ..., id: _Optional[str] = ..., name: _Optional[str] = ...) -> None: ...
 
 class DuplicateScenarioResponse(_message.Message):
-    __slots__ = ("revision",)
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    revision: str
-    def __init__(self, revision: _Optional[str] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class GetScenarioRequest(_message.Message):
     __slots__ = ("scenario_id",)
@@ -242,14 +238,12 @@ class PutTopologyResponse(_message.Message):
     def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
 class DeleteRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_revision", "removal_token")
+    __slots__ = ("scenario_id", "expected_revision")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
-    REMOVAL_TOKEN_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     expected_revision: str
-    removal_token: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ...) -> None: ...
 
 class DeleteResponse(_message.Message):
     __slots__ = ()
@@ -284,10 +278,8 @@ class RestoreFromTrashRequest(_message.Message):
     def __init__(self, name: _Optional[str] = ..., scenario_id: _Optional[str] = ...) -> None: ...
 
 class RestoreFromTrashResponse(_message.Message):
-    __slots__ = ("revision",)
-    REVISION_FIELD_NUMBER: _ClassVar[int]
-    revision: str
-    def __init__(self, revision: _Optional[str] = ...) -> None: ...
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class PurgeFromTrashRequest(_message.Message):
     __slots__ = ("name",)
@@ -650,14 +642,12 @@ class InspectVMImageRequest(_message.Message):
     def __init__(self, name: _Optional[str] = ..., header: _Optional[bytes] = ...) -> None: ...
 
 class InspectVMImageResponse(_message.Message):
-    __slots__ = ("image", "name_problem", "name_taken")
+    __slots__ = ("image", "name_problem")
     IMAGE_FIELD_NUMBER: _ClassVar[int]
     NAME_PROBLEM_FIELD_NUMBER: _ClassVar[int]
-    NAME_TAKEN_FIELD_NUMBER: _ClassVar[int]
     image: VMImage
     name_problem: str
-    name_taken: bool
-    def __init__(self, image: _Optional[_Union[VMImage, _Mapping]] = ..., name_problem: _Optional[str] = ..., name_taken: _Optional[bool] = ...) -> None: ...
+    def __init__(self, image: _Optional[_Union[VMImage, _Mapping]] = ..., name_problem: _Optional[str] = ...) -> None: ...
 
 class DeleteVMImageRequest(_message.Message):
     __slots__ = ("name",)

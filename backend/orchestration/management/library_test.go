@@ -19,16 +19,16 @@ func TestNewLibraryRefusesMissingCollaborators(t *testing.T) {
 		t.Fatalf("sources.New: %v", err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	if _, err := NewLibrary(cfg, logger, dummyRunningChecker{}, coord, nil, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{}, fakeKVM(true)); err == nil {
+	if _, err := NewLibrary(cfg, logger, coord, nil, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{}, fakeKVM(true)); err == nil {
 		t.Fatal("NewLibrary without a guard succeeded")
 	}
-	if _, err := NewLibrary(nil, logger, dummyRunningChecker{}, coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{}, fakeKVM(true)); err == nil {
+	if _, err := NewLibrary(nil, logger, coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{}, fakeKVM(true)); err == nil {
 		t.Fatal("NewLibrary without a config succeeded")
 	}
-	if _, err := NewLibrary(cfg, logger, dummyRunningChecker{}, coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, nil, fakeKVM(true)); err == nil {
+	if _, err := NewLibrary(cfg, logger, coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, nil, fakeKVM(true)); err == nil {
 		t.Fatal("NewLibrary without a disk probe succeeded")
 	}
-	if _, err := NewLibrary(cfg, logger, dummyRunningChecker{}, coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{}, nil); err == nil {
+	if _, err := NewLibrary(cfg, logger, coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{}, nil); err == nil {
 		t.Fatal("NewLibrary without a KVM probe succeeded")
 	}
 }

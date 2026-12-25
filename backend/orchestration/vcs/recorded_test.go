@@ -18,7 +18,7 @@ import (
 
 // clearYAML is the shared repository's descriptor with a password in clear,
 // written by hand: Heracles would lay it out differently.
-const clearYAML = "id: plant\n# written by hand\nnodes:\n  - {name: a, image: box:1, env: [\"PASSWORD=s3cret\"]}\n"
+const clearYAML = "# written by hand\nnodes:\n  - {name: a, image: box:1, env: [\"PASSWORD=s3cret\"]}\n"
 
 // importClear imports as plant a repository whose descriptor holds a password.
 func (f *fixture) importClear() {
@@ -416,7 +416,7 @@ func TestALinkComparesWhatACommitRecords(t *testing.T) {
 		t.Fatalf("status after the link = %+v", st)
 	}
 
-	writeFile(t, f.src("other", "scenario.yaml"), strings.Replace(clearYAML, "id: plant", "id: other", 1))
+	writeFile(t, f.src("other", "scenario.yaml"), clearYAML)
 	req.ScenarioPath = "scenarios/other"
 	res, err = f.svc.LinkScenario(t.Context(), "other", f.status("other").Revision, req)
 	if err != nil {
@@ -433,7 +433,7 @@ func TestALinkComparesWhatACommitRecords(t *testing.T) {
 func TestALinkRefusesAPathWhereAFileLies(t *testing.T) {
 	f := newFixture(t)
 	path, _ := f.bareSource("lab.git", map[string]string{"scenarios/x/src": "a file\n", "scenarios/y": "a file\n"})
-	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+	writeFile(t, f.src("local", "scenario.yaml"), "nodes: []\n")
 	for _, at := range []string{"scenarios/x", "scenarios/y"} {
 		_, err := f.svc.LinkScenario(t.Context(), "local", f.status("local").Revision, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: at})
 		if !errors.Is(err, ErrInvalidScenarioPath) {

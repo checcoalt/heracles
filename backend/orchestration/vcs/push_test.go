@@ -80,7 +80,7 @@ func TestPushPublishesTheReviewedCommit(t *testing.T) {
 	})
 	t.Run("not a scenario of GitHub's", func(t *testing.T) {
 		r := newRemoteFixture(t)
-		writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+		writeFile(t, r.src("local", "scenario.yaml"), "nodes: []\n")
 		if err := r.svc.Push(t.Context(), r.auth, "local", "x", "y"); !errors.Is(err, ErrNotLinked) {
 			t.Fatalf("Push of an unlinked scenario = %v", err)
 		}
@@ -195,13 +195,13 @@ func TestPushInterruptedByTheEndOfTheAuthorizationStaysUncertain(t *testing.T) {
 func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	r, local := pushFixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
+	// A failure below lets the push go too, or the server never closes.
+	letGo := sync.OnceFunc(func() { close(release) })
+	defer letGo()
 	r.srv.BeforeApply(func() {
 		close(entered)
 		<-release
 	})
-	// The server waits for its requests to end: a failure below must let go.
-	letGo := sync.OnceFunc(func() { close(release) })
-	defer letGo()
 	done := make(chan error, 1)
 	go func() { done <- r.tryPush("alpha", local) }()
 	<-entered

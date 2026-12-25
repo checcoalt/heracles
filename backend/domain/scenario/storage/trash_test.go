@@ -13,7 +13,7 @@ import (
 // private storage and identity.
 func TestTrashKeepsAScenarioWhole(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "scenarios")
-	const id = "lab.v2-20260101T000000Z"
+	const id = "lab-v2-20260101"
 	writeScenarioDir(t, root, id)
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	instance, err := r.EnsureInstance(t.Context(), id)

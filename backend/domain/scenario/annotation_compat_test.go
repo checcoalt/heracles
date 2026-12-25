@@ -9,8 +9,7 @@ import (
 // legacyAnnotations is a descriptor as the backend wrote it before arrow
 // anchors, locked and alt existed, with every annotation kind and every field
 // of that format.
-const legacyAnnotations = `id: legacy
-name: Legacy
+const legacyAnnotations = `name: Legacy
 annotations:
     - id: a1
       kind: arrow
@@ -94,7 +93,7 @@ func TestLegacyAnnotationsAreWrittenUnchanged(t *testing.T) {
 	if len(sc.Annotations) != 7 || sc.Annotations[0].Protocol != "Modbus" || !sc.Annotations[2].Dashed {
 		t.Fatalf("annotations = %+v, want the seven authored ones", sc.Annotations)
 	}
-	d := NewDescriptor(sc.ID, sc.Name, sc.Description, sc.Icon)
+	d := NewDescriptor(sc.Name)
 	d.SetTopology(schema.Topology{Annotations: sc.Annotations})
 	out, err := d.Marshal()
 	if err != nil {

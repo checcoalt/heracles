@@ -15,8 +15,7 @@ import (
 
 // signalsScenario has a plant, an openplc node, a controller whose script is
 // never uploaded and a node with no signals.
-const signalsScenario = `id: demo
-nodes:
+const signalsScenario = `nodes:
   - name: tank
     runtime: plant
     plant: {script: files/tank.py, step: 100ms}

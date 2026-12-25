@@ -37,7 +37,7 @@ func TestAPlacedNodeKeepsItsTypesValues(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
-		d := scenario.NewDescriptor("s", "", "", "")
+		d := scenario.NewDescriptor("")
 		d.SetTopology(schema.Topology{Types: sent.Types, Nodes: []schema.Node{{Name: "a", Type: id}}})
 		out, err := d.Marshal()
 		if err != nil {
@@ -122,7 +122,7 @@ func TestUnknownWireValuesAreRefused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: fromProtoTopology: %v", want, err)
 		}
-		d := scenario.NewDescriptor("s", "", "", "")
+		d := scenario.NewDescriptor("")
 		d.SetTopology(topology)
 		if _, err := d.Scenario(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want %q", err, want)

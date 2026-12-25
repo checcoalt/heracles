@@ -71,8 +71,8 @@ func TestOpenDeployLogMissingOrNotPlain(t *testing.T) {
 // after its teardown, and a scenario never deployed has none.
 func TestDeployLogThroughTheOrchestrator(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes: []\n")
-	writeScenario(t, root, "idle", "id: idle\nnodes: []\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
+	writeScenario(t, root, "idle", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	ctx := context.Background()
 	if _, err := o.Deploy(ctx, "demo", revisionFor(o, "demo"), true); err != nil {

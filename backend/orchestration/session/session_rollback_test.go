@@ -159,7 +159,7 @@ func TestStartupFailureIsAStartupError(t *testing.T) {
 func TestSocketPathTooLongStartsNothing(t *testing.T) {
 	dep := &recordingDeployer{}
 	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 100))
-	err := newTestSession(&schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage}}}}, dir, dep, &recordingLinker{}).Run(t.Context())
+	err := newTestSession(&schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage}}}}, dir, dep, &recordingLinker{}).Run(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "limit of a Unix socket") {
 		t.Fatalf("Run = %v, want the socket path refused", err)
 	}

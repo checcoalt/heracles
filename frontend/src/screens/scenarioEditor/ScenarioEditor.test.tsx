@@ -718,7 +718,7 @@ describe('ScenarioEditorScreen', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Duplicate' }));
     expect((await screen.findAllByText(/Duplicated Water treatment, stage 1 as/)).length).toBeGreaterThan(0);
     expect(duplicate).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'swat-s1', revision: 'r1' }),
+      'swat-s1',
       expect.objectContaining({ name: 'Water treatment, stage 1 copy' }),
     );
   });

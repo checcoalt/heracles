@@ -257,9 +257,9 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	}
 	confirmed, err := b.vcs.ImportRemoteScenario(ctx, withCSRF(b, &heraclesv1.ImportRemoteScenarioRequest{
 		Owner: "lab", Name: "plant", Branch: "trunk", ScenarioPath: ".", ScenarioId: "plant",
-		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token"},
+		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision"},
 	}))
-	if err != nil || fake.gotRemoteImport.Replacement == nil || *fake.gotRemoteImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token"}) {
+	if err != nil || fake.gotRemoteImport.Replacement == nil || *fake.gotRemoteImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision"}) {
 		t.Fatalf("replacement on the wire = %+v, %v; received %+v", confirmed, err, fake.gotRemoteImport)
 	}
 	linked, err := b.vcs.LinkRemoteScenario(ctx, withCSRF(b, &heraclesv1.LinkRemoteScenarioRequest{

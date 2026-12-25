@@ -33,7 +33,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file heracles/v1/management.proto.
  */
 export const file_heracles_v1_management: GenFile = /*@__PURE__*/
-  fileDesc("ChxoZXJhY2xlcy92MS9tYW5hZ2VtZW50LnByb3RvEgtoZXJhY2xlcy52MSI9Cg1FeHBvcnRSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEhcKD2luY2x1ZGVfc2VjcmV0cxgCIAEoCCIfCg5FeHBvcnRSZXNwb25zZRINCgVjaHVuaxgBIAEoDCKMAQoSQmVnaW5VcGxvYWRSZXF1ZXN0EjwKD3NjZW5hcmlvX2ltcG9ydBgBIAEoCzIhLmhlcmFjbGVzLnYxLlNjZW5hcmlvSW1wb3J0VGFyZ2V0SAASLgoIdm1faW1hZ2UYAiABKAsyGi5oZXJhY2xlcy52MS5WTUltYWdlVGFyZ2V0SABCCAoGdGFyZ2V0IisKFFNjZW5hcmlvSW1wb3J0VGFyZ2V0EhMKC3NjZW5hcmlvX2lkGAEgASgJIh0KDVZNSW1hZ2VUYXJnZXQSDAoEbmFtZRgBIAEoCSI9ChNCZWdpblVwbG9hZFJlc3BvbnNlEhEKCXVwbG9hZF9pZBgBIAEoCRITCgtjaHVua19ieXRlcxgCIAEoAyJHChNBcHBlbmRVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCRIOCgZvZmZzZXQYAiABKAMSDQoFY2h1bmsYAyABKAwiLgoUQXBwZW5kVXBsb2FkUmVzcG9uc2USFgoOcmVjZWl2ZWRfYnl0ZXMYASABKAMiKAoTQ29tbWl0VXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiFgoUQ29tbWl0VXBsb2FkUmVzcG9uc2UiJwoSQWJvcnRVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSIVChNBYm9ydFVwbG9hZFJlc3BvbnNlIm8KFUNyZWF0ZVNjZW5hcmlvUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEgwKBGljb24YBCABKAkSEAoIdGVtcGxhdGUYBSABKAkiKgoWQ3JlYXRlU2NlbmFyaW9SZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSJkChhEdXBsaWNhdGVTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKAkSCgoCaWQYAyABKAkSDAoEbmFtZRgEIAEoCSItChlEdXBsaWNhdGVTY2VuYXJpb1Jlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgJIikKEkdldFNjZW5hcmlvUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCSJQChNHZXRTY2VuYXJpb1Jlc3BvbnNlEicKCHNjZW5hcmlvGAEgASgLMhUuaGVyYWNsZXMudjEuU2NlbmFyaW8SEAoIcmV2aXNpb24YAiABKAkibQoSUHV0VG9wb2xvZ3lSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEicKCHRvcG9sb2d5GAIgASgLMhUuaGVyYWNsZXMudjEuVG9wb2xvZ3kSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAyABKAkiJwoTUHV0VG9wb2xvZ3lSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSJWCg1EZWxldGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgJEhUKDXJlbW92YWxfdG9rZW4YBCABKAkiEAoORGVsZXRlUmVzcG9uc2UiEgoQTGlzdFRyYXNoUmVxdWVzdCJkCg9UcmFzaGVkU2NlbmFyaW8SDAoEbmFtZRgBIAEoCRITCgtzY2VuYXJpb19pZBgCIAEoCRIuCgpkZWxldGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJEChFMaXN0VHJhc2hSZXNwb25zZRIvCglzY2VuYXJpb3MYASADKAsyHC5oZXJhY2xlcy52MS5UcmFzaGVkU2NlbmFyaW8iPAoXUmVzdG9yZUZyb21UcmFzaFJlcXVlc3QSDAoEbmFtZRgBIAEoCRITCgtzY2VuYXJpb19pZBgCIAEoCSIsChhSZXN0b3JlRnJvbVRyYXNoUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiJQoVUHVyZ2VGcm9tVHJhc2hSZXF1ZXN0EgwKBG5hbWUYASABKAkiGAoWUHVyZ2VGcm9tVHJhc2hSZXNwb25zZSJqChVVcGRhdGVNZXRhZGF0YVJlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDAoEaWNvbhgDIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgEIAEoCSIqChZVcGRhdGVNZXRhZGF0YVJlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgJIhYKFExpc3ROb2RlVHlwZXNSZXF1ZXN0IisKFFdhdGNoU2NlbmFyaW9SZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJIigKFFNjZW5hcmlvQ2hhbmdlZEV2ZW50EhAKCHJldmlzaW9uGAEgASgJIj0KFUxpc3ROb2RlVHlwZXNSZXNwb25zZRIkCgV0eXBlcxgBIAMoCzIVLmhlcmFjbGVzLnYxLk5vZGVUeXBlIkQKFUNyZWF0ZU5vZGVUeXBlUmVxdWVzdBIKCgJpZBgBIAEoCRIfCgRub2RlGAMgASgLMhEuaGVyYWNsZXMudjEuTm9kZSIYChZDcmVhdGVOb2RlVHlwZVJlc3BvbnNlIl8KFVVwZGF0ZU5vZGVUeXBlUmVxdWVzdBIKCgJpZBgBIAEoCRIfCgRub2RlGAMgASgLMhEuaGVyYWNsZXMudjEuTm9kZRIZChFleHBlY3RlZF9yZXZpc2lvbhgEIAEoCSIqChZVcGRhdGVOb2RlVHlwZVJlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgJIkQKFVJlbmRlck5vZGVUeXBlUmVxdWVzdBIKCgJpZBgBIAEoCRIfCgRub2RlGAIgASgLMhEuaGVyYWNsZXMudjEuTm9kZSImChZSZW5kZXJOb2RlVHlwZVJlc3BvbnNlEgwKBHlhbWwYASABKAkiPgoVRGVsZXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgJIhgKFkRlbGV0ZU5vZGVUeXBlUmVzcG9uc2UiGgoYTGlzdFByb3RvY29sVHlwZXNSZXF1ZXN0IkUKGUxpc3RQcm90b2NvbFR5cGVzUmVzcG9uc2USKAoFdHlwZXMYASADKAsyGS5oZXJhY2xlcy52MS5Qcm90b2NvbFR5cGUikwEKDFByb3RvY29sVHlwZRIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIoCgVyb2xlcxgEIAMoCzIZLmhlcmFjbGVzLnYxLlByb3RvY29sUm9sZRImCgZjb25maWcYBSADKAsyFi5oZXJhY2xlcy52MS5GaWVsZFNwZWMSFgoOYWRkcmVzc19mb3JtYXQYBiABKAkiKQoMUHJvdG9jb2xSb2xlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIvUBCglGaWVsZFNwZWMSCwoDa2V5GAEgASgJEg0KBWxhYmVsGAIgASgJEgwKBGtpbmQYAyABKAkSDAoEdW5pdBgEIAEoCRIPCgdkZWZhdWx0GAUgASgJEhAKCHJlcXVpcmVkGAYgASgIEg0KBXJvbGVzGAcgAygJEhAKA21pbhgIIAEoAUgAiAEBEhAKA21heBgJIAEoAUgBiAEBEikKB29wdGlvbnMYCyADKAsyGC5oZXJhY2xlcy52MS5GaWVsZE9wdGlvbhIPCgdwYXR0ZXJuGAwgASgJEg4KBnNlY3JldBgNIAEoCEIGCgRfbWluQgYKBF9tYXgiKwoLRmllbGRPcHRpb24SDQoFdmFsdWUYASABKAkSDQoFbGFiZWwYAiABKAkiOwoWR2V0U2NlbmFyaW9GaWxlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIMCgRwYXRoGAIgASgJIjwKF0dldFNjZW5hcmlvRmlsZVJlc3BvbnNlEg8KB2NvbnRlbnQYASABKAkSEAoIcmV2aXNpb24YAiABKAkiZwoWUHV0U2NlbmFyaW9GaWxlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIMCgRwYXRoGAIgASgJEg8KB2NvbnRlbnQYAyABKAwSGQoRZXhwZWN0ZWRfcmV2aXNpb24YBCABKAkiKwoXUHV0U2NlbmFyaW9GaWxlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiQAobRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkiLQocRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXNwb25zZRINCgVjaHVuaxgBIAEoDCIvChhMaXN0U2NlbmFyaW9GaWxlc1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkidgoZTGlzdFNjZW5hcmlvRmlsZXNSZXNwb25zZRIvCgdlbnRyaWVzGAEgAygLMh4uaGVyYWNsZXMudjEuU2NlbmFyaW9GaWxlRW50cnkSEAoIcmV2aXNpb24YAiABKAkSFgoObWF4X2ZpbGVfYnl0ZXMYAyABKAMiRQoRU2NlbmFyaW9GaWxlRW50cnkSDAoEcGF0aBgBIAEoCRIOCgZpc19kaXIYAiABKAgSEgoKc2l6ZV9ieXRlcxgDIAEoAyJZChlEZWxldGVTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAyABKAkiLgoaRGVsZXRlU2NlbmFyaW9GaWxlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiXAocTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIMCgRwYXRoGAIgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgJIjEKHU1ha2VTY2VuYXJpb0RpcmVjdG9yeVJlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgJIm8KGVJlbmFtZVNjZW5hcmlvRmlsZVJlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSEAoIb2xkX3BhdGgYAiABKAkSEAoIbmV3X3BhdGgYAyABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YBCABKAkiLgoaUmVuYW1lU2NlbmFyaW9GaWxlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiFQoTTGlzdFZNSW1hZ2VzUmVxdWVzdCKjAQoUTGlzdFZNSW1hZ2VzUmVzcG9uc2USJAoGaW1hZ2VzGAEgAygLMhQuaGVyYWNsZXMudjEuVk1JbWFnZRISCgpmcmVlX2J5dGVzGAIgASgDEhgKEG1heF91cGxvYWRfYnl0ZXMYAyABKAMSEwoLdG90YWxfYnl0ZXMYBCABKAMSDgoGZm9sZGVyGAUgASgJEhIKCmt2bV91c2FibGUYBiABKAgi3AIKB1ZNSW1hZ2USDAoEbmFtZRgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgDEi8KC21vZGlmaWVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgd1c2VkX2J5GAQgAygLMhguaGVyYWNsZXMudjEuVk1JbWFnZVVzZXISKgoGZm9ybWF0GAUgASgOMhouaGVyYWNsZXMudjEuVk1JbWFnZUZvcm1hdBITCgtmb3JtYXRfdGV4dBgGIAEoCRIaChJ2aXJ0dWFsX3NpemVfYnl0ZXMYByABKAMSKwoJdXNhYmxlX2FzGAggAygOMhguaGVyYWNsZXMudjEuVk1JbWFnZVJvbGUSDwoHcHJvYmxlbRgJIAEoCRIkCgNmaXgYCiABKA4yFy5oZXJhY2xlcy52MS5WTUltYWdlRml4EhIKCnVucmVhZGFibGUYCyABKAgiUwoLVk1JbWFnZVVzZXISKgoEa2luZBgBIAEoDjIcLmhlcmFjbGVzLnYxLlZNSW1hZ2VVc2VyS2luZBIKCgJpZBgCIAEoCRIMCgRuYW1lGAMgASgJIjUKFUluc3BlY3RWTUltYWdlUmVxdWVzdBIMCgRuYW1lGAEgASgJEg4KBmhlYWRlchgCIAEoDCJnChZJbnNwZWN0Vk1JbWFnZVJlc3BvbnNlEiMKBWltYWdlGAEgASgLMhQuaGVyYWNsZXMudjEuVk1JbWFnZRIUCgxuYW1lX3Byb2JsZW0YAiABKAkSEgoKbmFtZV90YWtlbhgDIAEoCCIkChREZWxldGVWTUltYWdlUmVxdWVzdBIMCgRuYW1lGAEgASgJIhcKFURlbGV0ZVZNSW1hZ2VSZXNwb25zZSJDCg5Tb3VyY2VDb25mbGljdBIxCgZyZWFzb24YASABKA4yIS5oZXJhY2xlcy52MS5Tb3VyY2VDb25mbGljdFJlYXNvbiI7ChZMaXN0Tm9kZVNpZ25hbHNSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBG5vZGUYAiABKAkiQgoXTGlzdE5vZGVTaWduYWxzUmVzcG9uc2USJwoFbm9kZXMYASADKAsyGC5oZXJhY2xlcy52MS5Ob2RlU2lnbmFscyJUCgtOb2RlU2lnbmFscxIMCgRub2RlGAEgASgJEigKB3NpZ25hbHMYAiADKAsyFy5oZXJhY2xlcy52MS5Ob2RlU2lnbmFsEg0KBWVycm9yGAMgASgJInoKCk5vZGVTaWduYWwSDAoEbmFtZRgBIAEoCRIvCglkaXJlY3Rpb24YAiABKA4yHC5oZXJhY2xlcy52MS5TaWduYWxEaXJlY3Rpb24SDwoHYWRkcmVzcxgDIAEoCRIMCgR0eXBlGAQgASgJEg4KBnNvdXJjZRgFIAEoCSruAgoNVk1JbWFnZUZvcm1hdBIfChtWTV9JTUFHRV9GT1JNQVRfVU5TUEVDSUZJRUQQABIbChdWTV9JTUFHRV9GT1JNQVRfVU5LTk9XThABEhkKFVZNX0lNQUdFX0ZPUk1BVF9RQ09XMhACEhcKE1ZNX0lNQUdFX0ZPUk1BVF9FTEYQAxIXChNWTV9JTUFHRV9GT1JNQVRfSVNPEAQSFwoTVk1fSU1BR0VfRk9STUFUX1JBVxAFEhgKFFZNX0lNQUdFX0ZPUk1BVF9WTURLEAYSFwoTVk1fSU1BR0VfRk9STUFUX1ZESRAHEhgKFFZNX0lNQUdFX0ZPUk1BVF9WSERYEAgSGAoUVk1fSU1BR0VfRk9STUFUX0daSVAQCRIWChJWTV9JTUFHRV9GT1JNQVRfWFoQChIYChRWTV9JTUFHRV9GT1JNQVRfWlNURBALEiAKHFZNX0lNQUdFX0ZPUk1BVF9MSU5VWF9LRVJORUwQDCp1CgtWTUltYWdlUm9sZRIdChlWTV9JTUFHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFgoSVk1fSU1BR0VfUk9MRV9ESVNLEAESGAoUVk1fSU1BR0VfUk9MRV9LRVJORUwQAhIVChFWTV9JTUFHRV9ST0xFX1VTQhADKnsKClZNSW1hZ2VGaXgSHAoYVk1fSU1BR0VfRklYX1VOU1BFQ0lGSUVEEAASGAoUVk1fSU1BR0VfRklYX0NPTlZFUlQQARIYChRWTV9JTUFHRV9GSVhfRkxBVFRFThACEhsKF1ZNX0lNQUdFX0ZJWF9ERUNPTVBSRVNTEAMqeAoPVk1JbWFnZVVzZXJLaW5kEiIKHlZNX0lNQUdFX1VTRVJfS0lORF9VTlNQRUNJRklFRBAAEiAKHFZNX0lNQUdFX1VTRVJfS0lORF9OT0RFX1RZUEUQARIfChtWTV9JTUFHRV9VU0VSX0tJTkRfU0NFTkFSSU8QAirvAQoUU291cmNlQ29uZmxpY3RSZWFzb24SJgoiU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiwKKFNPVVJDRV9DT05GTElDVF9SRUFTT05fUkVWSVNJT05fUkVRVUlSRUQQARIpCiVTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX1NUQUxFX1JFVklTSU9OEAISKgomU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9TT1VSQ0VfVU5TVEFCTEUQAxIqCiZTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX0VYVEVSTkFMX0NIQU5HRRAEKokBCg9TaWduYWxEaXJlY3Rpb24SIAocU0lHTkFMX0RJUkVDVElPTl9VTlNQRUNJRklFRBAAEhoKFlNJR05BTF9ESVJFQ1RJT05fSU5QVVQQARIbChdTSUdOQUxfRElSRUNUSU9OX09VVFBVVBACEhsKF1NJR05BTF9ESVJFQ1RJT05fTUVNT1JZEAMy4xYKEU1hbmFnZW1lbnRTZXJ2aWNlEkMKBkV4cG9ydBIaLmhlcmFjbGVzLnYxLkV4cG9ydFJlcXVlc3QaGy5oZXJhY2xlcy52MS5FeHBvcnRSZXNwb25zZTABElAKC0JlZ2luVXBsb2FkEh8uaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXNwb25zZRJTCgxBcHBlbmRVcGxvYWQSIC5oZXJhY2xlcy52MS5BcHBlbmRVcGxvYWRSZXF1ZXN0GiEuaGVyYWNsZXMudjEuQXBwZW5kVXBsb2FkUmVzcG9uc2USUwoMQ29tbWl0VXBsb2FkEiAuaGVyYWNsZXMudjEuQ29tbWl0VXBsb2FkUmVxdWVzdBohLmhlcmFjbGVzLnYxLkNvbW1pdFVwbG9hZFJlc3BvbnNlElAKC0Fib3J0VXBsb2FkEh8uaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXNwb25zZRJZCg5DcmVhdGVTY2VuYXJpbxIiLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVzcG9uc2USYgoRRHVwbGljYXRlU2NlbmFyaW8SJS5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1JlcXVlc3QaJi5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1Jlc3BvbnNlElAKC0dldFNjZW5hcmlvEh8uaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXF1ZXN0GiAuaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXNwb25zZRJQCgtQdXRUb3BvbG9neRIfLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVxdWVzdBogLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVzcG9uc2USQQoGRGVsZXRlEhouaGVyYWNsZXMudjEuRGVsZXRlUmVxdWVzdBobLmhlcmFjbGVzLnYxLkRlbGV0ZVJlc3BvbnNlEkoKCUxpc3RUcmFzaBIdLmhlcmFjbGVzLnYxLkxpc3RUcmFzaFJlcXVlc3QaHi5oZXJhY2xlcy52MS5MaXN0VHJhc2hSZXNwb25zZRJfChBSZXN0b3JlRnJvbVRyYXNoEiQuaGVyYWNsZXMudjEuUmVzdG9yZUZyb21UcmFzaFJlcXVlc3QaJS5oZXJhY2xlcy52MS5SZXN0b3JlRnJvbVRyYXNoUmVzcG9uc2USWQoOUHVyZ2VGcm9tVHJhc2gSIi5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlcXVlc3QaIy5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlc3BvbnNlElkKDlVwZGF0ZU1ldGFkYXRhEiIuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXF1ZXN0GiMuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXNwb25zZRJXCg1XYXRjaFNjZW5hcmlvEiEuaGVyYWNsZXMudjEuV2F0Y2hTY2VuYXJpb1JlcXVlc3QaIS5oZXJhY2xlcy52MS5TY2VuYXJpb0NoYW5nZWRFdmVudDABElYKDUxpc3ROb2RlVHlwZXMSIS5oZXJhY2xlcy52MS5MaXN0Tm9kZVR5cGVzUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkxpc3ROb2RlVHlwZXNSZXNwb25zZRJZCg5DcmVhdGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVzcG9uc2USWQoOVXBkYXRlTm9kZVR5cGUSIi5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlcXVlc3QaIy5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlc3BvbnNlElkKDlJlbmRlck5vZGVUeXBlEiIuaGVyYWNsZXMudjEuUmVuZGVyTm9kZVR5cGVSZXF1ZXN0GiMuaGVyYWNsZXMudjEuUmVuZGVyTm9kZVR5cGVSZXNwb25zZRJZCg5EZWxldGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVzcG9uc2USYgoRTGlzdFByb3RvY29sVHlwZXMSJS5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1JlcXVlc3QaJi5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1Jlc3BvbnNlElwKD0dldFNjZW5hcmlvRmlsZRIjLmhlcmFjbGVzLnYxLkdldFNjZW5hcmlvRmlsZVJlcXVlc3QaJC5oZXJhY2xlcy52MS5HZXRTY2VuYXJpb0ZpbGVSZXNwb25zZRJcCg9QdXRTY2VuYXJpb0ZpbGUSIy5oZXJhY2xlcy52MS5QdXRTY2VuYXJpb0ZpbGVSZXF1ZXN0GiQuaGVyYWNsZXMudjEuUHV0U2NlbmFyaW9GaWxlUmVzcG9uc2USXAoPTGlzdE5vZGVTaWduYWxzEiMuaGVyYWNsZXMudjEuTGlzdE5vZGVTaWduYWxzUmVxdWVzdBokLmhlcmFjbGVzLnYxLkxpc3ROb2RlU2lnbmFsc1Jlc3BvbnNlEm0KFERvd25sb2FkU2NlbmFyaW9GaWxlEiguaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXF1ZXN0GikuaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXNwb25zZTABEmIKEUxpc3RTY2VuYXJpb0ZpbGVzEiUuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXF1ZXN0GiYuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXNwb25zZRJlChJEZWxldGVTY2VuYXJpb0ZpbGUSJi5oZXJhY2xlcy52MS5EZWxldGVTY2VuYXJpb0ZpbGVSZXF1ZXN0GicuaGVyYWNsZXMudjEuRGVsZXRlU2NlbmFyaW9GaWxlUmVzcG9uc2USbgoVTWFrZVNjZW5hcmlvRGlyZWN0b3J5EikuaGVyYWNsZXMudjEuTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVxdWVzdBoqLmhlcmFjbGVzLnYxLk1ha2VTY2VuYXJpb0RpcmVjdG9yeVJlc3BvbnNlEmUKElJlbmFtZVNjZW5hcmlvRmlsZRImLmhlcmFjbGVzLnYxLlJlbmFtZVNjZW5hcmlvRmlsZVJlcXVlc3QaJy5oZXJhY2xlcy52MS5SZW5hbWVTY2VuYXJpb0ZpbGVSZXNwb25zZRJTCgxMaXN0Vk1JbWFnZXMSIC5oZXJhY2xlcy52MS5MaXN0Vk1JbWFnZXNSZXF1ZXN0GiEuaGVyYWNsZXMudjEuTGlzdFZNSW1hZ2VzUmVzcG9uc2USWQoOSW5zcGVjdFZNSW1hZ2USIi5oZXJhY2xlcy52MS5JbnNwZWN0Vk1JbWFnZVJlcXVlc3QaIy5oZXJhY2xlcy52MS5JbnNwZWN0Vk1JbWFnZVJlc3BvbnNlElYKDURlbGV0ZVZNSW1hZ2USIS5oZXJhY2xlcy52MS5EZWxldGVWTUltYWdlUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkRlbGV0ZVZNSW1hZ2VSZXNwb25zZUKaAQoPY29tLmhlcmFjbGVzLnYxQg9NYW5hZ2VtZW50UHJvdG9QAVopaGVyYWNsZXMvcHJvdG8vZ2VuL2hlcmFjbGVzL3YxO2hlcmFjbGVzdjGiAgNIWFiqAgtIZXJhY2xlcy5WMcoCC0hlcmFjbGVzXFYx4gIXSGVyYWNsZXNcVjFcR1BCTWV0YWRhdGHqAgxIZXJhY2xlczo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_heracles_v1_topology]);
+  fileDesc("ChxoZXJhY2xlcy92MS9tYW5hZ2VtZW50LnByb3RvEgtoZXJhY2xlcy52MSI9Cg1FeHBvcnRSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEhcKD2luY2x1ZGVfc2VjcmV0cxgCIAEoCCIfCg5FeHBvcnRSZXNwb25zZRINCgVjaHVuaxgBIAEoDCKgAQoSQmVnaW5VcGxvYWRSZXF1ZXN0EjwKD3NjZW5hcmlvX2ltcG9ydBgBIAEoCzIhLmhlcmFjbGVzLnYxLlNjZW5hcmlvSW1wb3J0VGFyZ2V0SAASLgoIdm1faW1hZ2UYAiABKAsyGi5oZXJhY2xlcy52MS5WTUltYWdlVGFyZ2V0SAASEgoKc2l6ZV9ieXRlcxgDIAEoA0IICgZ0YXJnZXQiKwoUU2NlbmFyaW9JbXBvcnRUYXJnZXQSEwoLc2NlbmFyaW9faWQYASABKAkiHQoNVk1JbWFnZVRhcmdldBIMCgRuYW1lGAEgASgJIj0KE0JlZ2luVXBsb2FkUmVzcG9uc2USEQoJdXBsb2FkX2lkGAEgASgJEhMKC2NodW5rX2J5dGVzGAIgASgDIkcKE0FwcGVuZFVwbG9hZFJlcXVlc3QSEQoJdXBsb2FkX2lkGAEgASgJEg4KBm9mZnNldBgCIAEoAxINCgVjaHVuaxgDIAEoDCIWChRBcHBlbmRVcGxvYWRSZXNwb25zZSIoChNDb21taXRVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSItChRDb21taXRVcGxvYWRSZXNwb25zZRIVCg1pZ25vcmVkX2ZpbGVzGAEgAygJIicKEkFib3J0VXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiFQoTQWJvcnRVcGxvYWRSZXNwb25zZSJvChVDcmVhdGVTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIMCgRpY29uGAQgASgJEhAKCHRlbXBsYXRlGAUgASgJIhgKFkNyZWF0ZVNjZW5hcmlvUmVzcG9uc2UiSQoYRHVwbGljYXRlU2NlbmFyaW9SZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkiGwoZRHVwbGljYXRlU2NlbmFyaW9SZXNwb25zZSIpChJHZXRTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkiUAoTR2V0U2NlbmFyaW9SZXNwb25zZRInCghzY2VuYXJpbxgBIAEoCzIVLmhlcmFjbGVzLnYxLlNjZW5hcmlvEhAKCHJldmlzaW9uGAIgASgJIm0KElB1dFRvcG9sb2d5UmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRInCgh0b3BvbG9neRgCIAEoCzIVLmhlcmFjbGVzLnYxLlRvcG9sb2d5EhkKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgJIicKE1B1dFRvcG9sb2d5UmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiPwoNRGVsZXRlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoCSIQCg5EZWxldGVSZXNwb25zZSISChBMaXN0VHJhc2hSZXF1ZXN0ImQKD1RyYXNoZWRTY2VuYXJpbxIMCgRuYW1lGAEgASgJEhMKC3NjZW5hcmlvX2lkGAIgASgJEi4KCmRlbGV0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkQKEUxpc3RUcmFzaFJlc3BvbnNlEi8KCXNjZW5hcmlvcxgBIAMoCzIcLmhlcmFjbGVzLnYxLlRyYXNoZWRTY2VuYXJpbyI8ChdSZXN0b3JlRnJvbVRyYXNoUmVxdWVzdBIMCgRuYW1lGAEgASgJEhMKC3NjZW5hcmlvX2lkGAIgASgJIhoKGFJlc3RvcmVGcm9tVHJhc2hSZXNwb25zZSIlChVQdXJnZUZyb21UcmFzaFJlcXVlc3QSDAoEbmFtZRgBIAEoCSIYChZQdXJnZUZyb21UcmFzaFJlc3BvbnNlImoKFVVwZGF0ZU1ldGFkYXRhUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIMCgRpY29uGAMgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAQgASgJIioKFlVwZGF0ZU1ldGFkYXRhUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiFgoUTGlzdE5vZGVUeXBlc1JlcXVlc3QiKwoUV2F0Y2hTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkiKAoUU2NlbmFyaW9DaGFuZ2VkRXZlbnQSEAoIcmV2aXNpb24YASABKAkiPQoVTGlzdE5vZGVUeXBlc1Jlc3BvbnNlEiQKBXR5cGVzGAEgAygLMhUuaGVyYWNsZXMudjEuTm9kZVR5cGUiRAoVQ3JlYXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAyABKAsyES5oZXJhY2xlcy52MS5Ob2RlIhgKFkNyZWF0ZU5vZGVUeXBlUmVzcG9uc2UiXwoVVXBkYXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAyABKAsyES5oZXJhY2xlcy52MS5Ob2RlEhkKEWV4cGVjdGVkX3JldmlzaW9uGAQgASgJIioKFlVwZGF0ZU5vZGVUeXBlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiRAoVUmVuZGVyTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAiABKAsyES5oZXJhY2xlcy52MS5Ob2RlIiYKFlJlbmRlck5vZGVUeXBlUmVzcG9uc2USDAoEeWFtbBgBIAEoCSI+ChVEZWxldGVOb2RlVHlwZVJlcXVlc3QSCgoCaWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKAkiGAoWRGVsZXRlTm9kZVR5cGVSZXNwb25zZSIaChhMaXN0UHJvdG9jb2xUeXBlc1JlcXVlc3QiRQoZTGlzdFByb3RvY29sVHlwZXNSZXNwb25zZRIoCgV0eXBlcxgBIAMoCzIZLmhlcmFjbGVzLnYxLlByb3RvY29sVHlwZSKTAQoMUHJvdG9jb2xUeXBlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEigKBXJvbGVzGAQgAygLMhkuaGVyYWNsZXMudjEuUHJvdG9jb2xSb2xlEiYKBmNvbmZpZxgFIAMoCzIWLmhlcmFjbGVzLnYxLkZpZWxkU3BlYxIWCg5hZGRyZXNzX2Zvcm1hdBgGIAEoCSIpCgxQcm90b2NvbFJvbGUSCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAki9QEKCUZpZWxkU3BlYxILCgNrZXkYASABKAkSDQoFbGFiZWwYAiABKAkSDAoEa2luZBgDIAEoCRIMCgR1bml0GAQgASgJEg8KB2RlZmF1bHQYBSABKAkSEAoIcmVxdWlyZWQYBiABKAgSDQoFcm9sZXMYByADKAkSEAoDbWluGAggASgBSACIAQESEAoDbWF4GAkgASgBSAGIAQESKQoHb3B0aW9ucxgLIAMoCzIYLmhlcmFjbGVzLnYxLkZpZWxkT3B0aW9uEg8KB3BhdHRlcm4YDCABKAkSDgoGc2VjcmV0GA0gASgIQgYKBF9taW5CBgoEX21heCIrCgtGaWVsZE9wdGlvbhINCgV2YWx1ZRgBIAEoCRINCgVsYWJlbBgCIAEoCSI7ChZHZXRTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkiPAoXR2V0U2NlbmFyaW9GaWxlUmVzcG9uc2USDwoHY29udGVudBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoCSJnChZQdXRTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkSDwoHY29udGVudBgDIAEoDBIZChFleHBlY3RlZF9yZXZpc2lvbhgEIAEoCSIrChdQdXRTY2VuYXJpb0ZpbGVSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSJAChtEb3dubG9hZFNjZW5hcmlvRmlsZVJlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSDAoEcGF0aBgCIAEoCSItChxEb3dubG9hZFNjZW5hcmlvRmlsZVJlc3BvbnNlEg0KBWNodW5rGAEgASgMIi8KGExpc3RTY2VuYXJpb0ZpbGVzUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCSJ2ChlMaXN0U2NlbmFyaW9GaWxlc1Jlc3BvbnNlEi8KB2VudHJpZXMYASADKAsyHi5oZXJhY2xlcy52MS5TY2VuYXJpb0ZpbGVFbnRyeRIQCghyZXZpc2lvbhgCIAEoCRIWCg5tYXhfZmlsZV9ieXRlcxgDIAEoAyJFChFTY2VuYXJpb0ZpbGVFbnRyeRIMCgRwYXRoGAEgASgJEg4KBmlzX2RpchgCIAEoCBISCgpzaXplX2J5dGVzGAMgASgDIlkKGURlbGV0ZVNjZW5hcmlvRmlsZVJlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSDAoEcGF0aBgCIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgDIAEoCSIuChpEZWxldGVTY2VuYXJpb0ZpbGVSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSJcChxNYWtlU2NlbmFyaW9EaXJlY3RvcnlSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAyABKAkiMQodTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkibwoZUmVuYW1lU2NlbmFyaW9GaWxlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIQCghvbGRfcGF0aBgCIAEoCRIQCghuZXdfcGF0aBgDIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgEIAEoCSIuChpSZW5hbWVTY2VuYXJpb0ZpbGVSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSIVChNMaXN0Vk1JbWFnZXNSZXF1ZXN0IqMBChRMaXN0Vk1JbWFnZXNSZXNwb25zZRIkCgZpbWFnZXMYASADKAsyFC5oZXJhY2xlcy52MS5WTUltYWdlEhIKCmZyZWVfYnl0ZXMYAiABKAMSGAoQbWF4X3VwbG9hZF9ieXRlcxgDIAEoAxITCgt0b3RhbF9ieXRlcxgEIAEoAxIOCgZmb2xkZXIYBSABKAkSEgoKa3ZtX3VzYWJsZRgGIAEoCCLcAgoHVk1JbWFnZRIMCgRuYW1lGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAMSLwoLbW9kaWZpZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKB3VzZWRfYnkYBCADKAsyGC5oZXJhY2xlcy52MS5WTUltYWdlVXNlchIqCgZmb3JtYXQYBSABKA4yGi5oZXJhY2xlcy52MS5WTUltYWdlRm9ybWF0EhMKC2Zvcm1hdF90ZXh0GAYgASgJEhoKEnZpcnR1YWxfc2l6ZV9ieXRlcxgHIAEoAxIrCgl1c2FibGVfYXMYCCADKA4yGC5oZXJhY2xlcy52MS5WTUltYWdlUm9sZRIPCgdwcm9ibGVtGAkgASgJEiQKA2ZpeBgKIAEoDjIXLmhlcmFjbGVzLnYxLlZNSW1hZ2VGaXgSEgoKdW5yZWFkYWJsZRgLIAEoCCJTCgtWTUltYWdlVXNlchIqCgRraW5kGAEgASgOMhwuaGVyYWNsZXMudjEuVk1JbWFnZVVzZXJLaW5kEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkiNQoVSW5zcGVjdFZNSW1hZ2VSZXF1ZXN0EgwKBG5hbWUYASABKAkSDgoGaGVhZGVyGAIgASgMIlMKFkluc3BlY3RWTUltYWdlUmVzcG9uc2USIwoFaW1hZ2UYASABKAsyFC5oZXJhY2xlcy52MS5WTUltYWdlEhQKDG5hbWVfcHJvYmxlbRgCIAEoCSIkChREZWxldGVWTUltYWdlUmVxdWVzdBIMCgRuYW1lGAEgASgJIhcKFURlbGV0ZVZNSW1hZ2VSZXNwb25zZSJDCg5Tb3VyY2VDb25mbGljdBIxCgZyZWFzb24YASABKA4yIS5oZXJhY2xlcy52MS5Tb3VyY2VDb25mbGljdFJlYXNvbiI7ChZMaXN0Tm9kZVNpZ25hbHNSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBG5vZGUYAiABKAkiQgoXTGlzdE5vZGVTaWduYWxzUmVzcG9uc2USJwoFbm9kZXMYASADKAsyGC5oZXJhY2xlcy52MS5Ob2RlU2lnbmFscyJUCgtOb2RlU2lnbmFscxIMCgRub2RlGAEgASgJEigKB3NpZ25hbHMYAiADKAsyFy5oZXJhY2xlcy52MS5Ob2RlU2lnbmFsEg0KBWVycm9yGAMgASgJInoKCk5vZGVTaWduYWwSDAoEbmFtZRgBIAEoCRIvCglkaXJlY3Rpb24YAiABKA4yHC5oZXJhY2xlcy52MS5TaWduYWxEaXJlY3Rpb24SDwoHYWRkcmVzcxgDIAEoCRIMCgR0eXBlGAQgASgJEg4KBnNvdXJjZRgFIAEoCSruAgoNVk1JbWFnZUZvcm1hdBIfChtWTV9JTUFHRV9GT1JNQVRfVU5TUEVDSUZJRUQQABIbChdWTV9JTUFHRV9GT1JNQVRfVU5LTk9XThABEhkKFVZNX0lNQUdFX0ZPUk1BVF9RQ09XMhACEhcKE1ZNX0lNQUdFX0ZPUk1BVF9FTEYQAxIXChNWTV9JTUFHRV9GT1JNQVRfSVNPEAQSFwoTVk1fSU1BR0VfRk9STUFUX1JBVxAFEhgKFFZNX0lNQUdFX0ZPUk1BVF9WTURLEAYSFwoTVk1fSU1BR0VfRk9STUFUX1ZESRAHEhgKFFZNX0lNQUdFX0ZPUk1BVF9WSERYEAgSGAoUVk1fSU1BR0VfRk9STUFUX0daSVAQCRIWChJWTV9JTUFHRV9GT1JNQVRfWFoQChIYChRWTV9JTUFHRV9GT1JNQVRfWlNURBALEiAKHFZNX0lNQUdFX0ZPUk1BVF9MSU5VWF9LRVJORUwQDCp1CgtWTUltYWdlUm9sZRIdChlWTV9JTUFHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFgoSVk1fSU1BR0VfUk9MRV9ESVNLEAESGAoUVk1fSU1BR0VfUk9MRV9LRVJORUwQAhIVChFWTV9JTUFHRV9ST0xFX1VTQhADKnsKClZNSW1hZ2VGaXgSHAoYVk1fSU1BR0VfRklYX1VOU1BFQ0lGSUVEEAASGAoUVk1fSU1BR0VfRklYX0NPTlZFUlQQARIYChRWTV9JTUFHRV9GSVhfRkxBVFRFThACEhsKF1ZNX0lNQUdFX0ZJWF9ERUNPTVBSRVNTEAMqeAoPVk1JbWFnZVVzZXJLaW5kEiIKHlZNX0lNQUdFX1VTRVJfS0lORF9VTlNQRUNJRklFRBAAEiAKHFZNX0lNQUdFX1VTRVJfS0lORF9OT0RFX1RZUEUQARIfChtWTV9JTUFHRV9VU0VSX0tJTkRfU0NFTkFSSU8QAirvAQoUU291cmNlQ29uZmxpY3RSZWFzb24SJgoiU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiwKKFNPVVJDRV9DT05GTElDVF9SRUFTT05fUkVWSVNJT05fUkVRVUlSRUQQARIpCiVTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX1NUQUxFX1JFVklTSU9OEAISKgomU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9TT1VSQ0VfVU5TVEFCTEUQAxIqCiZTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX0VYVEVSTkFMX0NIQU5HRRAEKokBCg9TaWduYWxEaXJlY3Rpb24SIAocU0lHTkFMX0RJUkVDVElPTl9VTlNQRUNJRklFRBAAEhoKFlNJR05BTF9ESVJFQ1RJT05fSU5QVVQQARIbChdTSUdOQUxfRElSRUNUSU9OX09VVFBVVBACEhsKF1NJR05BTF9ESVJFQ1RJT05fTUVNT1JZEAMy4xYKEU1hbmFnZW1lbnRTZXJ2aWNlEkMKBkV4cG9ydBIaLmhlcmFjbGVzLnYxLkV4cG9ydFJlcXVlc3QaGy5oZXJhY2xlcy52MS5FeHBvcnRSZXNwb25zZTABElAKC0JlZ2luVXBsb2FkEh8uaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXNwb25zZRJTCgxBcHBlbmRVcGxvYWQSIC5oZXJhY2xlcy52MS5BcHBlbmRVcGxvYWRSZXF1ZXN0GiEuaGVyYWNsZXMudjEuQXBwZW5kVXBsb2FkUmVzcG9uc2USUwoMQ29tbWl0VXBsb2FkEiAuaGVyYWNsZXMudjEuQ29tbWl0VXBsb2FkUmVxdWVzdBohLmhlcmFjbGVzLnYxLkNvbW1pdFVwbG9hZFJlc3BvbnNlElAKC0Fib3J0VXBsb2FkEh8uaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXNwb25zZRJZCg5DcmVhdGVTY2VuYXJpbxIiLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVzcG9uc2USYgoRRHVwbGljYXRlU2NlbmFyaW8SJS5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1JlcXVlc3QaJi5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1Jlc3BvbnNlElAKC0dldFNjZW5hcmlvEh8uaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXF1ZXN0GiAuaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXNwb25zZRJQCgtQdXRUb3BvbG9neRIfLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVxdWVzdBogLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVzcG9uc2USQQoGRGVsZXRlEhouaGVyYWNsZXMudjEuRGVsZXRlUmVxdWVzdBobLmhlcmFjbGVzLnYxLkRlbGV0ZVJlc3BvbnNlEkoKCUxpc3RUcmFzaBIdLmhlcmFjbGVzLnYxLkxpc3RUcmFzaFJlcXVlc3QaHi5oZXJhY2xlcy52MS5MaXN0VHJhc2hSZXNwb25zZRJfChBSZXN0b3JlRnJvbVRyYXNoEiQuaGVyYWNsZXMudjEuUmVzdG9yZUZyb21UcmFzaFJlcXVlc3QaJS5oZXJhY2xlcy52MS5SZXN0b3JlRnJvbVRyYXNoUmVzcG9uc2USWQoOUHVyZ2VGcm9tVHJhc2gSIi5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlcXVlc3QaIy5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlc3BvbnNlElkKDlVwZGF0ZU1ldGFkYXRhEiIuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXF1ZXN0GiMuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXNwb25zZRJXCg1XYXRjaFNjZW5hcmlvEiEuaGVyYWNsZXMudjEuV2F0Y2hTY2VuYXJpb1JlcXVlc3QaIS5oZXJhY2xlcy52MS5TY2VuYXJpb0NoYW5nZWRFdmVudDABElYKDUxpc3ROb2RlVHlwZXMSIS5oZXJhY2xlcy52MS5MaXN0Tm9kZVR5cGVzUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkxpc3ROb2RlVHlwZXNSZXNwb25zZRJZCg5DcmVhdGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVzcG9uc2USWQoOVXBkYXRlTm9kZVR5cGUSIi5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlcXVlc3QaIy5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlc3BvbnNlElkKDlJlbmRlck5vZGVUeXBlEiIuaGVyYWNsZXMudjEuUmVuZGVyTm9kZVR5cGVSZXF1ZXN0GiMuaGVyYWNsZXMudjEuUmVuZGVyTm9kZVR5cGVSZXNwb25zZRJZCg5EZWxldGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVzcG9uc2USYgoRTGlzdFByb3RvY29sVHlwZXMSJS5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1JlcXVlc3QaJi5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1Jlc3BvbnNlElwKD0dldFNjZW5hcmlvRmlsZRIjLmhlcmFjbGVzLnYxLkdldFNjZW5hcmlvRmlsZVJlcXVlc3QaJC5oZXJhY2xlcy52MS5HZXRTY2VuYXJpb0ZpbGVSZXNwb25zZRJcCg9QdXRTY2VuYXJpb0ZpbGUSIy5oZXJhY2xlcy52MS5QdXRTY2VuYXJpb0ZpbGVSZXF1ZXN0GiQuaGVyYWNsZXMudjEuUHV0U2NlbmFyaW9GaWxlUmVzcG9uc2USXAoPTGlzdE5vZGVTaWduYWxzEiMuaGVyYWNsZXMudjEuTGlzdE5vZGVTaWduYWxzUmVxdWVzdBokLmhlcmFjbGVzLnYxLkxpc3ROb2RlU2lnbmFsc1Jlc3BvbnNlEm0KFERvd25sb2FkU2NlbmFyaW9GaWxlEiguaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXF1ZXN0GikuaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXNwb25zZTABEmIKEUxpc3RTY2VuYXJpb0ZpbGVzEiUuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXF1ZXN0GiYuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXNwb25zZRJlChJEZWxldGVTY2VuYXJpb0ZpbGUSJi5oZXJhY2xlcy52MS5EZWxldGVTY2VuYXJpb0ZpbGVSZXF1ZXN0GicuaGVyYWNsZXMudjEuRGVsZXRlU2NlbmFyaW9GaWxlUmVzcG9uc2USbgoVTWFrZVNjZW5hcmlvRGlyZWN0b3J5EikuaGVyYWNsZXMudjEuTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVxdWVzdBoqLmhlcmFjbGVzLnYxLk1ha2VTY2VuYXJpb0RpcmVjdG9yeVJlc3BvbnNlEmUKElJlbmFtZVNjZW5hcmlvRmlsZRImLmhlcmFjbGVzLnYxLlJlbmFtZVNjZW5hcmlvRmlsZVJlcXVlc3QaJy5oZXJhY2xlcy52MS5SZW5hbWVTY2VuYXJpb0ZpbGVSZXNwb25zZRJTCgxMaXN0Vk1JbWFnZXMSIC5oZXJhY2xlcy52MS5MaXN0Vk1JbWFnZXNSZXF1ZXN0GiEuaGVyYWNsZXMudjEuTGlzdFZNSW1hZ2VzUmVzcG9uc2USWQoOSW5zcGVjdFZNSW1hZ2USIi5oZXJhY2xlcy52MS5JbnNwZWN0Vk1JbWFnZVJlcXVlc3QaIy5oZXJhY2xlcy52MS5JbnNwZWN0Vk1JbWFnZVJlc3BvbnNlElYKDURlbGV0ZVZNSW1hZ2USIS5oZXJhY2xlcy52MS5EZWxldGVWTUltYWdlUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkRlbGV0ZVZNSW1hZ2VSZXNwb25zZUKaAQoPY29tLmhlcmFjbGVzLnYxQg9NYW5hZ2VtZW50UHJvdG9QAVopaGVyYWNsZXMvcHJvdG8vZ2VuL2hlcmFjbGVzL3YxO2hlcmFjbGVzdjGiAgNIWFiqAgtIZXJhY2xlcy5WMcoCC0hlcmFjbGVzXFYx4gIXSGVyYWNsZXNcVjFcR1BCTWV0YWRhdGHqAgxIZXJhY2xlczo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_heracles_v1_topology]);
 
 /**
  * ExportRequest names the scenario to package.
@@ -118,6 +118,13 @@ export type BeginUploadRequest = Message<"heracles.v1.BeginUploadRequest"> & {
     value: VMImageTarget;
     case: "vmImage";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * size_bytes is the payload's exact size, at least 1.
+   *
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes: bigint;
 };
 
 /**
@@ -236,18 +243,12 @@ export const AppendUploadRequestSchema: GenMessage<AppendUploadRequest> = /*@__P
   messageDesc(file_heracles_v1_management, 6);
 
 /**
- * AppendUploadResponse reports how much of the payload the session holds.
+ * AppendUploadResponse is the (empty) reply for AppendUpload; success is the
+ * absence of an error.
  *
  * @generated from message heracles.v1.AppendUploadResponse
  */
 export type AppendUploadResponse = Message<"heracles.v1.AppendUploadResponse"> & {
-  /**
-   * received_bytes is the session's payload size after this chunk: the
-   * offset the next AppendUpload must carry.
-   *
-   * @generated from field: int64 received_bytes = 1;
-   */
-  receivedBytes: bigint;
 };
 
 /**
@@ -279,13 +280,19 @@ export const CommitUploadRequestSchema: GenMessage<CommitUploadRequest> = /*@__P
   messageDesc(file_heracles_v1_management, 8);
 
 /**
- * CommitUploadResponse is the (empty) reply for CommitUpload; success is the
- * absence of an error, and the new scenario or disk image is then visible
- * through ControlService.List or ListVMImages.
+ * CommitUploadResponse is the reply for CommitUpload; the new scenario or disk
+ * image is then visible through ControlService.List or ListVMImages.
  *
  * @generated from message heracles.v1.CommitUploadResponse
  */
 export type CommitUploadResponse = Message<"heracles.v1.CommitUploadResponse"> & {
+  /**
+   * ignored_files names the entries of the archive left out of the scenario:
+   * the "._" files macOS adds to an archive.
+   *
+   * @generated from field: repeated string ignored_files = 1;
+   */
+  ignoredFiles: string[];
 };
 
 /**
@@ -340,8 +347,9 @@ export const AbortUploadResponseSchema: GenMessage<AbortUploadResponse> = /*@__P
  */
 export type CreateScenarioRequest = Message<"heracles.v1.CreateScenarioRequest"> & {
   /**
-   * scenario_id is the new scenario's identifier; it becomes its directory
-   * name under the scenarios root.
+   * scenario_id is the new scenario's identifier, the name of its directory
+   * under the scenarios root: 1 to 48 lowercase letters, digits and hyphens,
+   * starting with a letter or a digit.
    *
    * @generated from field: string scenario_id = 1;
    */
@@ -356,15 +364,16 @@ export type CreateScenarioRequest = Message<"heracles.v1.CreateScenarioRequest">
   name: string;
 
   /**
-   * description is the scenario's human-readable summary; optional.
+   * description is an empty scenario's human-readable summary, at most 280
+   * characters; optional.
    *
    * @generated from field: string description = 3;
    */
   description: string;
 
   /**
-   * icon is a Lucide icon id the client renders for the scenario; empty
-   * means the client falls back to its default icon.
+   * icon is an empty scenario's icon, as in ControlService.List's Summary;
+   * empty means the client falls back to its default icon.
    *
    * @generated from field: string icon = 4;
    */
@@ -372,9 +381,10 @@ export type CreateScenarioRequest = Message<"heracles.v1.CreateScenarioRequest">
 
   /**
    * template, when set, is the id of a tutorial template
-   * (TutorialService.GetTemplate) the scenario starts as a copy of, under
-   * the name, description and icon above; empty creates an empty scenario.
-   * An id no tutorial chapter embeds is NOT_FOUND.
+   * (TutorialService.GetTemplate) the scenario starts as a copy of. The copy
+   * keeps the template's description and icon, so setting either here is
+   * INVALID_ARGUMENT. Empty creates an empty scenario. An id no tutorial
+   * chapter embeds is NOT_FOUND.
    *
    * @generated from field: string template = 5;
    */
@@ -389,18 +399,12 @@ export const CreateScenarioRequestSchema: GenMessage<CreateScenarioRequest> = /*
   messageDesc(file_heracles_v1_management, 12);
 
 /**
- * CreateScenarioResponse is the reply for CreateScenario; the new scenario is
- * then visible through ControlService.List.
+ * CreateScenarioResponse is the (empty) reply for CreateScenario; the new
+ * scenario is then visible through ControlService.List.
  *
  * @generated from message heracles.v1.CreateScenarioResponse
  */
 export type CreateScenarioResponse = Message<"heracles.v1.CreateScenarioResponse"> & {
-  /**
-   * revision is the new scenario's first source revision.
-   *
-   * @generated from field: string revision = 1;
-   */
-  revision: string;
 };
 
 /**
@@ -424,18 +428,10 @@ export type DuplicateScenarioRequest = Message<"heracles.v1.DuplicateScenarioReq
   scenarioId: string;
 
   /**
-   * expected_revision is the source revision of scenario_id the client last
-   * saw (for example a ControlService.List summary's); required.
-   *
-   * @generated from field: string expected_revision = 2;
-   */
-  expectedRevision: string;
-
-  /**
    * id is the copy's identifier, under CreateScenarioRequest.scenario_id's
    * rules.
    *
-   * @generated from field: string id = 3;
+   * @generated from field: string id = 2;
    */
   id: string;
 
@@ -443,7 +439,7 @@ export type DuplicateScenarioRequest = Message<"heracles.v1.DuplicateScenarioReq
    * name is the copy's human-readable display name; empty means a client
    * should fall back to id.
    *
-   * @generated from field: string name = 4;
+   * @generated from field: string name = 3;
    */
   name: string;
 };
@@ -456,18 +452,12 @@ export const DuplicateScenarioRequestSchema: GenMessage<DuplicateScenarioRequest
   messageDesc(file_heracles_v1_management, 14);
 
 /**
- * DuplicateScenarioResponse is the reply for DuplicateScenario; the copy is
- * then visible through ControlService.List.
+ * DuplicateScenarioResponse is the (empty) reply for DuplicateScenario; the
+ * copy is then visible through ControlService.List.
  *
  * @generated from message heracles.v1.DuplicateScenarioResponse
  */
 export type DuplicateScenarioResponse = Message<"heracles.v1.DuplicateScenarioResponse"> & {
-  /**
-   * revision is the copy's first source revision.
-   *
-   * @generated from field: string revision = 1;
-   */
-  revision: string;
 };
 
 /**
@@ -603,17 +593,6 @@ export type DeleteRequest = Message<"heracles.v1.DeleteRequest"> & {
    * @generated from field: string expected_revision = 2;
    */
   expectedRevision: string;
-
-  /**
-   * removal_token is the token of a VersionControlService.InspectRemoval of
-   * this very state; required for a scenario linked to a repository
-   * (HISTORY_LOSS_UNACKNOWLEDGED without it, REMOVAL_STALE when the state
-   * changed since) and ignored for any other. A push or pull request being
-   * sent refuses the delete (REMOTE_OPERATION_PENDING).
-   *
-   * @generated from field: string removal_token = 4;
-   */
-  removalToken: string;
 };
 
 /**
@@ -731,15 +710,11 @@ export const RestoreFromTrashRequestSchema: GenMessage<RestoreFromTrashRequest> 
   messageDesc(file_heracles_v1_management, 25);
 
 /**
- * RestoreFromTrashResponse is the restored scenario's source revision.
+ * RestoreFromTrashResponse is empty; success is the absence of an error.
  *
  * @generated from message heracles.v1.RestoreFromTrashResponse
  */
 export type RestoreFromTrashResponse = Message<"heracles.v1.RestoreFromTrashResponse"> & {
-  /**
-   * @generated from field: string revision = 1;
-   */
-  revision: string;
 };
 
 /**
@@ -799,14 +774,15 @@ export type UpdateMetadataRequest = Message<"heracles.v1.UpdateMetadataRequest">
   scenarioId: string;
 
   /**
-   * description is the scenario's human-readable summary; empty clears it.
+   * description is the scenario's human-readable summary, at most 280
+   * characters; empty clears it.
    *
    * @generated from field: string description = 2;
    */
   description: string;
 
   /**
-   * icon is a Lucide icon id the client renders for the scenario; empty
+   * icon is the scenario's icon, as in ControlService.List's Summary; empty
    * clears it.
    *
    * @generated from field: string icon = 3;
@@ -2040,20 +2016,13 @@ export type InspectVMImageResponse = Message<"heracles.v1.InspectVMImageResponse
 
   /**
    * name_problem is why BeginUpload would refuse the name, in the words of
-   * its error: empty, not a bare file name, starting with ".", or already
-   * an image's. Empty when the name is valid and free.
+   * its error: empty, not a bare file name, starting with ".", with spaces at
+   * its ends or control characters, or already an image's. Empty when the name
+   * is valid and free.
    *
    * @generated from field: string name_problem = 2;
    */
   nameProblem: string;
-
-  /**
-   * name_taken is set when name_problem is that an image of that name
-   * already exists.
-   *
-   * @generated from field: bool name_taken = 3;
-   */
-  nameTaken: boolean;
 };
 
 /**
@@ -2589,9 +2558,11 @@ export const ManagementService: GenService<{
    * BeginUpload opens an upload session for one large payload (a scenario
    * archive to import, or a disk image for the shared vm/ library) and
    * returns the session's id and the largest chunk AppendUpload accepts. It
-   * checks the target first (a valid id or file name not taken yet), so a
-   * doomed upload fails before any byte is sent. With
-   * management.max_upload_sessions sessions open it is RESOURCE_EXHAUSTED.
+   * checks the target (a valid id or file name not taken yet), the payload's
+   * size against the target's limit (INVALID_ARGUMENT) and the free space of
+   * the disk (RESOURCE_EXHAUSTED), so a doomed upload fails before any byte is
+   * sent. With management.max_upload_sessions sessions open it is
+   * RESOURCE_EXHAUSTED too.
    * Uploads are a session of unary calls because a browser cannot send a
    * client-streaming request.
    *
@@ -2604,9 +2575,11 @@ export const ManagementService: GenService<{
   },
   /**
    * AppendUpload adds the next slice of a session's payload. offset must
-   * equal the number of bytes the session already holds, so a retried or
-   * reordered call is refused instead of corrupting the payload. A session
-   * with no AppendUpload for management.upload_ttl is dropped.
+   * equal the number of bytes the session already holds, so a repeated or
+   * reordered call is refused instead of corrupting the payload. A slice that
+   * is refused or cannot be written ends the session: the upload starts again
+   * from BeginUpload. A session with no AppendUpload for
+   * management.upload_ttl is deleted with its bytes.
    *
    * @generated from rpc heracles.v1.ManagementService.AppendUpload
    */
@@ -2616,10 +2589,13 @@ export const ManagementService: GenService<{
     output: typeof AppendUploadResponseSchema;
   },
   /**
-   * CommitUpload closes a session and hands its whole payload to the target:
+   * CommitUpload closes a session and hands its payload, which must have the
+   * size BeginUpload was given, to the target:
    * an archive is unpacked as a new scenario (atomically -- the scenario
    * appears only once it has unpacked and validated whole), a disk image is
-   * stored in the vm/ library. Neither overwrites an existing target. The
+   * stored in the vm/ library. Neither overwrites an existing target. A
+   * corrupted archive, or one whose scenario is not valid, is INVALID_ARGUMENT;
+   * what only blocks a deploy is accepted, as in PutTopology. The
    * session is gone afterwards, whether or not the commit succeeded.
    *
    * @generated from rpc heracles.v1.ManagementService.CommitUpload
@@ -2641,10 +2617,10 @@ export const ManagementService: GenService<{
     output: typeof AbortUploadResponseSchema;
   },
   /**
-   * CreateScenario scaffolds a new scenario: an empty one, a minimal
+   * CreateScenario makes a new scenario: an empty one, a minimal
    * descriptor with no nodes, links or signals ready to be filled in from the
-   * topology editor, or a copy of a tutorial template. It refuses to
-   * overwrite an existing scenario.
+   * topology editor, or a copy of a tutorial template. It never overwrites an
+   * existing scenario (ALREADY_EXISTS).
    *
    * @generated from rpc heracles.v1.ManagementService.CreateScenario
    */
@@ -2654,13 +2630,12 @@ export const ManagementService: GenService<{
     output: typeof CreateScenarioResponseSchema;
   },
   /**
-   * DuplicateScenario copies a scenario's sources, as they are at
-   * expected_revision, under a new id and name; the source may be deployed.
-   * The copy is a scenario of its own: it has no link to a repository and no
-   * history, no runtime state (builds, observed runs, logs), and none of the
-   * source's stored secrets, each one being the "[REDACTED]" placeholder an
-   * Export without include_secrets writes. It appears only once it is
-   * complete, and never overwrites an existing scenario (ALREADY_EXISTS).
+   * DuplicateScenario copies a scenario as it is, its description, icon and
+   * stored secrets included, under a new id and name; the source may be
+   * deployed. The copy is a scenario of its own: it has no link to a repository
+   * and no history, and no runtime state (builds, observed runs, logs). It
+   * appears only once it is complete, and never overwrites an existing scenario
+   * (ALREADY_EXISTS).
    *
    * @generated from rpc heracles.v1.ManagementService.DuplicateScenario
    */
@@ -2704,19 +2679,14 @@ export const ManagementService: GenService<{
     output: typeof PutTopologyResponseSchema;
   },
   /**
-   * Delete removes a scenario's source from the backend entirely, provided
-   * expected_revision is current. It refuses to delete a scenario that is
-   * deployed in any phase -- starting, running, paused, or stopping
-   * (FAILED_PRECONDITION; destroy it first). A scenario linked to a
-   * repository (vcs.proto) holds a local history that goes with it: the
-   * request must carry the removal_token of a
-   * VersionControlService.InspectRemoval of that very state, or the delete
-   * is refused with FAILED_PRECONDITION and a VersionControlError
-   * HISTORY_LOSS_UNACKNOWLEDGED detail, so consenting to the delete and
-   * consenting to losing commits are two distinct acts.
-   *
-   * The scenario moves to the trash, whole: sources, stored secrets, local
-   * history and recorded runs.
+   * Delete moves a scenario to the trash, whole: sources, stored secrets, local
+   * history and recorded runs. It requires a current expected_revision and
+   * refuses, with FAILED_PRECONDITION and a VersionControlError detail, a
+   * scenario that is deployed in any phase -- starting, running, paused, or
+   * stopping (DEPLOY_ACTIVE; destroy it first) -- or that is sending a push or
+   * a pull request (REMOTE_OPERATION_PENDING). A scenario that does not load can
+   * be deleted. VersionControlService.InspectRemoval says what of it exists
+   * nowhere else.
    *
    * @generated from rpc heracles.v1.ManagementService.Delete
    */
@@ -2757,9 +2727,9 @@ export const ManagementService: GenService<{
     output: typeof PurgeFromTrashResponseSchema;
   },
   /**
-   * UpdateMetadata replaces a scenario's description and icon,
-   * leaving its id, name, and topology untouched. It is atomic: a scenario
-   * that fails validation is left as it was.
+   * UpdateMetadata replaces a scenario's description and icon and leaves
+   * everything else untouched. A description over 280 characters is
+   * INVALID_ARGUMENT.
    *
    * @generated from rpc heracles.v1.ManagementService.UpdateMetadata
    */

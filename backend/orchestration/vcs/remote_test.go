@@ -241,9 +241,9 @@ var base = domaingithub.Repository{RepositoryRef: domaingithub.RepositoryRef{ID:
 // content outside both.
 var baseFiles = map[string]string{
 	"README.md":                         "shared\n",
-	"scenarios/plant/src/scenario.yaml": "id: plant\nnodes: []\n",
+	"scenarios/plant/src/scenario.yaml": "nodes: []\n",
 	"scenarios/plant/src/files/run.py":  "print('v1')\n",
-	"scenarios/other/src/scenario.yaml": "id: other\nnodes: []\n",
+	"scenarios/other/src/scenario.yaml": "nodes: []\n",
 }
 
 func newRemoteFixture(t *testing.T) *remoteFixture {
@@ -275,7 +275,7 @@ func TestGitignoreRemoteUpdateAndPush(t *testing.T) {
 	writeFile(t, r.src("alpha", "cache/local.txt"), "local only\n")
 	writeFile(t, r.src("alpha", "files/output.log"), "private output\n")
 	r.advance("trunk", "scenarios/plant/src", map[string]string{
-		"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "remote update\n",
+		"scenario.yaml": "nodes: []\n", "files/run.py": "remote update\n",
 	})
 	st := r.fetch("alpha")
 	if len(st.Changes) != 0 {
@@ -426,8 +426,8 @@ func TestAnEmptyRepositoryHasNoBranches(t *testing.T) {
 func TestRemoteContentIsCheckedLikeLocalContent(t *testing.T) {
 	ctx := context.Background()
 	unsupported := map[string]map[string]string{
-		"an LFS pointer":   {"scenario.yaml": "id: plant\nnodes: []\n", "files/model.bin": "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n"},
-		"a case collision": {"scenario.yaml": "id: plant\nnodes: []\n", "files/Run.py": "a\n", "files/run.py": "b\n"},
+		"an LFS pointer":   {"scenario.yaml": "nodes: []\n", "files/model.bin": "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n"},
+		"a case collision": {"scenario.yaml": "nodes: []\n", "files/Run.py": "a\n", "files/run.py": "b\n"},
 	}
 	for name, files := range unsupported {
 		t.Run("import of "+name, func(t *testing.T) {
@@ -530,6 +530,6 @@ func TestLinksAndSubmodulesOutsideTheScenarioArePreserved(t *testing.T) {
 		t.Fatalf("published tree modes = %v", modes)
 	}
 	// A further fetch of a history with them works too.
-	r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+	r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 	r.fetch("alpha")
 }

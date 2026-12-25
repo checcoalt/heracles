@@ -18,7 +18,6 @@ import (
 
 // rawScenario mirrors the on-disk YAML shape before validation.
 type rawScenario struct {
-	ID          string       `yaml:"id,omitempty"`
 	Name        string       `yaml:"name,omitempty"`
 	Description string       `yaml:"description,omitempty"`
 	Icon        string       `yaml:"icon,omitempty"`

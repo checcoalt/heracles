@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -8,10 +9,10 @@ import (
 	"heracles/backend/schema"
 )
 
-// TestCheckBindings checks the shipped descriptors refuse, on a save, a role
-// the protocol lacks, a setting the role has not and a value out of its kind,
-// range, options or pattern, naming the setting, and accept what they allow.
-func TestCheckBindings(t *testing.T) {
+// TestBindingFaults checks the shipped descriptors find a role the protocol
+// lacks, a setting the role has not and a value out of its kind, range, options
+// or pattern, naming the setting, and nothing in what they allow.
+func TestBindingFaults(t *testing.T) {
 	protocols := libraryProtocolTypes(t)
 	cases := []struct {
 		protocol, role, key, value, wantErr string
@@ -70,32 +71,26 @@ func TestCheckBindings(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.protocol+" "+c.role+" "+c.key+"="+c.value, func(t *testing.T) {
-			nodes := []schema.Node{{Name: "plc", Protocols: []schema.ProtocolBinding{
-				{Protocol: c.protocol, Role: c.role, Config: map[string]string{c.key: c.value}},
-			}}}
-			err := CheckBindings(nodes, protocols)
+			err := errors.Join(bindingFaults(schema.ProtocolBinding{Protocol: c.protocol, Role: c.role, Config: map[string]string{c.key: c.value}}, protocols)...)
 			if c.wantErr == "" {
 				if err != nil {
-					t.Fatalf("CheckBindings() = %v, want nil", err)
+					t.Fatalf("bindingFaults() = %v, want none", err)
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.Contains(err.Error(), `"plc"`) {
-				t.Fatalf("CheckBindings() = %v, want it to name the node and %q", err, c.wantErr)
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("bindingFaults() = %v, want %q", err, c.wantErr)
 			}
 		})
 	}
 }
 
-// TestCheckBindingsKeepsSecretsOut checks the error of a malformed secret
-// names the setting and never quotes its value.
-func TestCheckBindingsKeepsSecretsOut(t *testing.T) {
-	nodes := []schema.Node{{Name: "broker", Protocols: []schema.ProtocolBinding{
-		{Protocol: "mqtt", Role: "broker", Config: map[string]string{"users": "hunter2"}},
-	}}}
-	err := CheckBindings(nodes, libraryProtocolTypes(t))
+// TestBindingFaultsKeepSecretsOut checks the fault of a malformed secret names
+// the setting and never quotes its value.
+func TestBindingFaultsKeepSecretsOut(t *testing.T) {
+	err := errors.Join(bindingFaults(schema.ProtocolBinding{Protocol: "mqtt", Role: "broker", Config: map[string]string{"users": "hunter2"}}, libraryProtocolTypes(t))...)
 	if err == nil || !strings.Contains(err.Error(), "users is malformed") || strings.Contains(err.Error(), "hunter2") {
-		t.Fatalf("CheckBindings() = %v, want the setting named without its value", err)
+		t.Fatalf("bindingFaults() = %v, want the setting named without its value", err)
 	}
 }
 

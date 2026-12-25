@@ -14,7 +14,6 @@ import (
 // carries the given conditioning block, indented under the link.
 func conditionedScenario(block string) string {
 	return `
-id: s
 nodes:
   - {name: h1, image: img, interfaces: [{name: eth1}]}
   - {name: h2, image: img, interfaces: [{name: eth1}]}
@@ -30,7 +29,7 @@ links:
 // returning the YAML too.
 func roundTrip(t *testing.T, sc *schema.Scenario) (*schema.Scenario, string) {
 	t.Helper()
-	out, err := yaml.Marshal(rawScenario{ID: sc.ID, Nodes: toRawNodes(sc.Nodes), Links: toRawLinks(sc.Links)})
+	out, err := yaml.Marshal(rawScenario{Nodes: toRawNodes(sc.Nodes), Links: toRawLinks(sc.Links)})
 	if err != nil {
 		t.Fatalf("marshal exported yaml: %v", err)
 	}

@@ -20,18 +20,6 @@ import (
 	"heracles/backend/schema"
 )
 
-// dummyRunningChecker is a RunningChecker with nothing running.
-type dummyRunningChecker struct{}
-
-// IsRunning reports no scenario as running.
-func (dummyRunningChecker) IsRunning(_ string) bool { return false }
-
-// staticRunningChecker is a RunningChecker over a fixed running set.
-type staticRunningChecker struct{ running map[string]bool }
-
-// IsRunning reports whether id is in the running set.
-func (s staticRunningChecker) IsRunning(id string) bool { return s.running[id] }
-
 // writeScenario writes yaml as scenario demo's descriptor under root.
 func writeScenario(t *testing.T, root, yaml string) {
 	const id = "demo"
@@ -55,21 +43,21 @@ func testMgmtConfig(scenariosDir, nodeTypesDir, customNodeTypesDir string) *conf
 			CustomNodeTypesDir: customNodeTypesDir,
 		},
 		Management: config.Management{ImportMaxBytes: 1 << 20, ExportChunkBytes: 4096, MaxFileBytes: 1 << 20, NodeCodeMaxBytes: 1 << 20},
-		VCS:        config.VCS{SubtreeMaxFiles: 1000},
+		VCS:        config.VCS{SubtreeMaxFiles: 1000, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 20, SubtreeMaxPathBytes: 1024},
 	}
 }
 
 // newTestMgmt builds a Library whose scenarios and shared node types live
-// under the given roots, with no scenario ever reported as running.
+// under the given roots.
 func newTestMgmt(t *testing.T, scenariosDir, nodeTypesDir, customNodeTypesDir string) *Library {
 	t.Helper()
-	return newLibrary(t, testMgmtConfig(scenariosDir, nodeTypesDir, customNodeTypesDir), dummyRunningChecker{})
+	return newLibrary(t, testMgmtConfig(scenariosDir, nodeTypesDir, customNodeTypesDir))
 }
 
-// newLibrary builds a Library over cfg and running with its own source
+// newLibrary builds a Library over cfg with its own source
 // coordinator and the shipped protocols, giving cfg a scenarios root and a node
 // type catalog when it has none.
-func newLibrary(t *testing.T, cfg *config.AppConfig, running RunningChecker) *Library {
+func newLibrary(t *testing.T, cfg *config.AppConfig) *Library {
 	t.Helper()
 	if cfg.Paths.ScenariosDir == "" {
 		cfg.Paths.ScenariosDir = t.TempDir()
@@ -86,7 +74,7 @@ func newLibrary(t *testing.T, cfg *config.AppConfig, running RunningChecker) *Li
 	if err != nil {
 		t.Fatalf("sources.New: %v", err)
 	}
-	lib, err := NewLibrary(cfg, slog.New(slog.DiscardHandler), running, coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{free: testFreeBytes}, fakeKVM(true))
+	lib, err := NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{free: testFreeBytes}, fakeKVM(true))
 	if err != nil {
 		t.Fatalf("NewLibrary: %v", err)
 	}
@@ -121,16 +109,20 @@ func (*fakeCompiler) OpenPLCProgram(_ context.Context, archive []byte) ([]byte, 
 	return archive, nil
 }
 
-// recordingGuard is a RemovalGuard that records its calls and answers err.
+// recordingGuard is a RemovalGuard that records its calls and refuses with err,
+// or runs the removal when it has none.
 type recordingGuard struct {
 	calls []string
 	err   error
 }
 
-// GuardRemoval records the call and answers err.
-func (g *recordingGuard) GuardRemoval(_ context.Context, id, token string) error {
-	g.calls = append(g.calls, id+" "+token)
-	return g.err
+// GuardRemoval records the call, then refuses it or runs remove.
+func (g *recordingGuard) GuardRemoval(id string, remove func() error) error {
+	g.calls = append(g.calls, id)
+	if g.err != nil {
+		return g.err
+	}
+	return remove()
 }
 
 // revisionOf returns scenario id's current source revision.
@@ -148,7 +140,7 @@ func revisionOf(t *testing.T, o *Library) string {
 // scenario under another id.
 func TestExportImportRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: n, image: box:1}\n")
+	writeScenario(t, scenarios, "nodes:\n  - {name: n, image: box:1}\n")
 
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	rc, err := o.Export(context.Background(), "demo", false)
@@ -161,7 +153,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 	_ = rc.Close()
 
-	if err := o.importArchive(context.Background(), "copy", &archive); err != nil {
+	if _, err := o.importArchive(context.Background(), "copy", &archive); err != nil {
 		t.Fatalf("importArchive: %v", err)
 	}
 	// Listing scenarios is Control's job, so the copy is checked on disk.
@@ -171,17 +163,13 @@ func TestExportImportRoundTrip(t *testing.T) {
 }
 
 // TestCreateScenario checks a new scenario carries its name, description and
-// icon, and its first revision is the current one.
+// icon.
 func TestCreateScenario(t *testing.T) {
 	scenarios := t.TempDir()
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 
-	rev, err := o.CreateScenario(context.Background(), "demo", "Demo Scenario", "A demo plant.", "Gauge", "")
-	if err != nil {
+	if err := o.CreateScenario(context.Background(), "demo", "Demo Scenario", "A demo plant.", "Gauge", ""); err != nil {
 		t.Fatalf("CreateScenario: %v", err)
-	}
-	if rev == "" || rev != revisionOf(t, o) {
-		t.Fatalf("CreateScenario revision = %q, want the scenario's current one", rev)
 	}
 	data, err := os.ReadFile(filepath.Join(scenarios, "demo", "src", "scenario.yaml"))
 	if err != nil {
@@ -197,10 +185,10 @@ func TestCreateScenario(t *testing.T) {
 // TestCreateScenarioRefusesExisting checks a taken id is ErrScenarioExists.
 func TestCreateScenarioRefusesExisting(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 
-	_, err := o.CreateScenario(context.Background(), "demo", "Demo Scenario", "", "", "")
+	err := o.CreateScenario(context.Background(), "demo", "Demo Scenario", "", "", "")
 	if !errors.Is(err, ErrScenarioExists) {
 		t.Fatalf("expected ErrScenarioExists, got %v", err)
 	}
@@ -211,7 +199,7 @@ func TestCreateScenarioRefusesExisting(t *testing.T) {
 func TestImportRejectsExisting(t *testing.T) {
 	scenarios := t.TempDir()
 	shared := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, shared, t.TempDir())
 
 	// Export demo, then try to import it back under the same id.
@@ -223,7 +211,7 @@ func TestImportRejectsExisting(t *testing.T) {
 	_, _ = io.Copy(&archive, rc)
 	_ = rc.Close()
 
-	err = o.importArchive(context.Background(), "demo", &archive)
+	_, err = o.importArchive(context.Background(), "demo", &archive)
 	if !errors.Is(err, ErrScenarioExists) {
 		t.Fatalf("expected ErrScenarioExists, got %v", err)
 	}
@@ -233,7 +221,7 @@ func TestImportRejectsExisting(t *testing.T) {
 // back every part of the topology at the revision the write returned.
 func TestGetPutTopologyRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\nlinks: []\n")
+	writeScenario(t, scenarios, "nodes: []\nlinks: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 
 	signals := []schema.Signal{{ID: "level"}}
@@ -271,27 +259,26 @@ func TestGetPutTopologyRoundTrip(t *testing.T) {
 }
 
 // TestDeleteGoesThroughTheRemovalGuard checks Delete asks the guard, under
-// the scenario lock, with the token it got: a refusal leaves the
-// scenario in place, an accepted removal moves it to the trash, from where
+// the scenario lock: a refusal leaves the scenario in place, an accepted removal moves it to the trash, from where
 // it is restored or purged.
 func TestDeleteGoesThroughTheRemovalGuard(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	guard := o.guard.(*recordingGuard)
 	rev := revisionOf(t, o)
 	guard.err = errors.New("refused by the guard")
-	if err := o.Delete(context.Background(), "demo", rev, "tok"); err == nil || err.Error() != "refused by the guard" {
+	if err := o.Delete(context.Background(), "demo", rev); err == nil || err.Error() != "refused by the guard" {
 		t.Fatalf("Delete refused by the guard = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(scenarios, "demo", "src", "scenario.yaml")); err != nil {
 		t.Fatalf("a refused delete removed the scenario: %v", err)
 	}
 	guard.err = nil
-	if err := o.Delete(context.Background(), "demo", rev, "tok"); err != nil {
+	if err := o.Delete(context.Background(), "demo", rev); err != nil {
 		t.Fatalf("Delete = %v", err)
 	}
-	if len(guard.calls) != 2 || guard.calls[1] != "demo tok" {
+	if len(guard.calls) != 2 || guard.calls[1] != "demo" {
 		t.Fatalf("guard calls = %v", guard.calls)
 	}
 	if _, err := os.Stat(filepath.Join(scenarios, "demo")); !os.IsNotExist(err) {
@@ -301,28 +288,14 @@ func TestDeleteGoesThroughTheRemovalGuard(t *testing.T) {
 	if err != nil || len(trash) != 1 || trash[0].Scenario != "demo" {
 		t.Fatalf("ListTrash = %+v, %v", trash, err)
 	}
-	if restored, err := o.RestoreFromTrash(t.Context(), trash[0].Name, "demo"); err != nil || restored != revisionOf(t, o) {
-		t.Fatalf("RestoreFromTrash = %q, %v", restored, err)
+	if err := o.RestoreFromTrash(t.Context(), trash[0].Name, "demo"); err != nil {
+		t.Fatalf("RestoreFromTrash = %v", err)
+	}
+	if revisionOf(t, o) == "" {
+		t.Fatal("the restored scenario has no revision")
 	}
 	if err := o.PurgeFromTrash(t.Context(), trash[0].Name); !errors.Is(err, ErrNotInTrash) {
 		t.Fatalf("PurgeFromTrash of a restored scenario = %v", err)
-	}
-}
-
-// TestDeleteRefusesRunning checks Delete refuses a scenario currently tracked
-// as running in the registry, without touching its files.
-func TestDeleteRefusesRunning(t *testing.T) {
-	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
-	reg := staticRunningChecker{running: map[string]bool{"demo": true}}
-	o := newLibrary(t, testMgmtConfig(scenarios, t.TempDir(), t.TempDir()), reg)
-
-	err := o.Delete(context.Background(), "demo", revisionOf(t, o), "")
-	if !errors.Is(err, ErrScenarioRunning) {
-		t.Fatalf("expected ErrScenarioRunning, got %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(scenarios, "demo")); err != nil {
-		t.Fatalf("scenario directory should still exist: %v", err)
 	}
 }
 
@@ -330,7 +303,7 @@ func TestDeleteRefusesRunning(t *testing.T) {
 // disk.
 func TestUpdateMetadata(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 
 	if _, err := o.UpdateMetadata(context.Background(), "demo", revisionOf(t, o), "a plant", "flask"); err != nil {
@@ -448,7 +421,7 @@ func TestUpdateDeleteNodeTypeMissing(t *testing.T) {
 // declared).
 func TestScenarioFileRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -472,7 +445,7 @@ func TestScenarioFileRoundTrip(t *testing.T) {
 // escaping src/files/.
 func TestScenarioFileRejectsUnsafePath(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -488,7 +461,7 @@ func TestScenarioFileRejectsUnsafePath(t *testing.T) {
 // listed at the revision of the last write, and a delete removes the file.
 func TestScenarioFileManagerRoundTrip(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -526,7 +499,7 @@ func TestScenarioFileManagerRoundTrip(t *testing.T) {
 // non-empty directory surface as this package's sentinels.
 func TestDeleteScenarioFileRefusals(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -548,7 +521,7 @@ func TestDeleteScenarioFileRefusals(t *testing.T) {
 // ErrScenarioFileExists.
 func TestMakeScenarioDirectoryRefusesATakenPath(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -565,7 +538,7 @@ func TestMakeScenarioDirectoryRefusesATakenPath(t *testing.T) {
 // taken target surface as this package's sentinels.
 func TestRenameScenarioFileRefusals(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -590,7 +563,7 @@ func TestRenameScenarioFileRefusals(t *testing.T) {
 // the entry, visible through ListScenarioFiles.
 func TestRenameScenarioFileMoves(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -624,7 +597,7 @@ func TestRenameScenarioFileMoves(t *testing.T) {
 // revision is the scenario's.
 func TestRenameScenarioFileMovesItsReferences(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: ctl, type: ctl}\n")
+	writeScenario(t, scenarios, "nodes:\n  - {name: ctl, type: ctl}\n")
 	types := filepath.Join(scenarios, "demo", "src", "nodes")
 	if err := os.MkdirAll(types, 0o750); err != nil {
 		t.Fatal(err)
@@ -648,7 +621,7 @@ func TestRenameScenarioFileMovesItsReferences(t *testing.T) {
 // neither written nor read as text.
 func TestScenarioFilesObeyMaxBytes(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	o.cfg.Management.MaxFileBytes = 4
 	if _, err := o.PutScenarioFile(t.Context(), "demo", revisionOf(t, o), "files/big.bin", []byte("too long")); !errors.Is(err, ErrInvalidContent) {
@@ -677,7 +650,7 @@ func TestScenarioFilesObeyMaxBytes(t *testing.T) {
 // by every file call, and a download does not follow it out of src/.
 func TestScenarioFileCallsRefuseALink(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := t.Context()
 	files := filepath.Join(scenarios, "demo", "src", "files")

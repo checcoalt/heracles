@@ -25,14 +25,14 @@ type VCS struct {
 	ImportMaxBytes int64 `toml:"import_max_bytes"`
 	// ImportMaxObjects caps the objects replicated the same way.
 	ImportMaxObjects int64 `toml:"import_max_objects"`
-	// SubtreeMaxFiles caps the files of a scenario subtree imported,
-	// applied to src/, or committed.
+	// SubtreeMaxFiles caps the files of a scenario imported, applied to src/, or
+	// committed, and the entries of an imported archive.
 	SubtreeMaxFiles int `toml:"subtree_max_files"`
-	// SubtreeMaxFileBytes caps one file of such a subtree.
+	// SubtreeMaxFileBytes caps one file of such a scenario.
 	SubtreeMaxFileBytes int64 `toml:"subtree_max_file_bytes"`
-	// SubtreeMaxBytes caps the sum of a subtree's file sizes.
+	// SubtreeMaxBytes caps the sum of the sizes of its files.
 	SubtreeMaxBytes int64 `toml:"subtree_max_bytes"`
-	// SubtreeMaxPathBytes caps one slash path within such a subtree.
+	// SubtreeMaxPathBytes caps one slash path in it, relative to src/.
 	SubtreeMaxPathBytes int `toml:"subtree_max_path_bytes"`
 	// BranchNameMaxBytes caps a branch name, which becomes a file path.
 	BranchNameMaxBytes int `toml:"branch_name_max_bytes"`

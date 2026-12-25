@@ -16,7 +16,7 @@ func (f *fixture) provenance(ctx context.Context, id string) (domainvcs.Provenan
 	f.t.Helper()
 	var p domainvcs.Provenance
 	_, err := f.coord.Snapshot(ctx, id, func(snap *storage.Snapshot) error {
-		defer func() { _ = snap.Remove(context.Background()) }()
+		defer snap.Remove(context.Background())
 		var err error
 		p, err = f.svc.SnapshotProvenance(ctx, id, snap)
 		return err
@@ -49,7 +49,7 @@ func treeOf(t *testing.T, files map[string]string) string {
 
 func TestSnapshotProvenanceOfAnUnlinkedScenario(t *testing.T) {
 	f := newFixture(t)
-	yaml := "id: local\nnodes:\n  - {name: a, image: box:1}\n"
+	yaml := "nodes:\n  - {name: a, image: box:1}\n"
 	writeFile(t, f.src("local", "scenario.yaml"), yaml)
 	p, err := f.provenance(context.Background(), "local")
 	if err != nil {

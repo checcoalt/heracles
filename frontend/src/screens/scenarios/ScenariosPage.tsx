@@ -109,11 +109,11 @@ export interface ScenariosPageProps {
   /** Saves a scenario's description and icon. */
   edit: (s: ScenarioSummary, v: { description: string; icon: string }) => Promise<unknown>;
   /** Copies a scenario under a new id and name. */
-  duplicate: (s: ScenarioSummary, copy: { id: string; name: string }) => Promise<void>;
+  duplicate: (id: string, copy: { id: string; name: string }) => Promise<void>;
   /** Reads what deleting a scenario would lose. */
   inspectRemoval: (id: string) => Promise<Removal>;
-  /** Deletes a scenario in the state inspected. */
-  remove: (id: string, confirmed: Removal) => Promise<void>;
+  /** Moves a scenario to the trash at the revision confirmed. */
+  remove: (id: string, revision: string) => Promise<void>;
   /** Downloads a scenario as an archive. */
   exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
   /** Deploys a scenario; resolves when its start is over, however it went. */
@@ -451,7 +451,7 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
             onClose: close,
             taken,
             calls: calls.imports,
-            onImported: (v: { id: string; name: string; replaced: boolean }) => {
+            onImported: (v: { id: string; name: string; replaced: boolean; ignored?: readonly string[] }) => {
               close();
               list.reload();
               if (!v.replaced) add(v.id, v.name);
@@ -460,6 +460,9 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
                 text: v.replaced
                   ? `Replaced ${v.id} with the imported scenario.`
                   : `Imported ${v.name} as ${v.id}.`,
+                ...(v.ignored?.length && {
+                  detail: `Left out ${count(v.ignored.length, 'file')} macOS added to the archive: ${v.ignored.join(', ')}.`,
+                }),
                 action: openScenario(v.id),
               });
             },
@@ -509,7 +512,7 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
           scenario={current}
           taken={taken}
           onDuplicated={async (v) => {
-            await calls.duplicate(current, v);
+            await calls.duplicate(current.id, v);
             close();
             list.reload();
             add(v.id, v.name, {
@@ -545,10 +548,10 @@ export function ScenariosPage({ load, pollMs = 5000, githubSignedIn = true, ...c
           onClose={close}
           scenario={current}
           inspect={calls.inspectRemoval}
-          onDeleted={async (confirmed) => {
+          onDeleted={async (revision) => {
             // The backend deletes only what is not deployed: a live scenario is stopped first.
             if (isLive(current.phase)) await calls.stop(current.id);
-            await calls.remove(current.id, confirmed);
+            await calls.remove(current.id, revision);
             close();
             setScenarios((list) => list.filter((s) => s.id !== current.id));
             toast({

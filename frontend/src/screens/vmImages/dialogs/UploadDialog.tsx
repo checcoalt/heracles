@@ -1,8 +1,9 @@
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Banner, Button, CodeBlock, Dialog, FileDrop, Tag, TextField } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
+import { useSubmit } from '../../../hooks/useSubmit';
 import { WarningIcon } from '../../../icons';
-import { nameProblem, ROLE_TEXT } from '../library';
+import { ROLE_TEXT } from '../library';
 import { convertCommand } from '../convert';
 import type { Verdict } from '../types';
 
@@ -11,13 +12,14 @@ export interface UploadDialogProps {
   onClose: () => void;
   /** A file dropped on the page, chosen already. */
   initialFile?: File | null;
-  /** The names in the library, so a taken one is caught before the upload. */
-  taken: readonly string[];
   maxBytes: number;
-  /** Asks the backend what the file is, from its first bytes. */
+  /** Asks the backend what the file is, from its first bytes, and whether the name can be used. */
   inspect: (file: File, name: string) => Promise<Verdict>;
-  /** Starts the upload; the dialog closes and the page shows its progress. */
-  onUpload: (file: File, name: string) => void;
+  /**
+   * Starts the upload; the dialog closes and the page shows its progress. The verdict is unset for a
+   * file that could not be checked.
+   */
+  onUpload: (file: File, name: string, verdict: Verdict | undefined) => void;
 }
 
 /** Upload one file: what it is, what a vm node can do with it, and the name it gets. */
@@ -25,7 +27,6 @@ export function UploadDialog({
   open,
   onClose,
   initialFile = null,
-  taken,
   maxBytes,
   inspect,
   onUpload,
@@ -33,36 +34,43 @@ export function UploadDialog({
   const nameId = useId();
   const [file, setFile] = useState<File | null>(initialFile);
   const [name, setName] = useState(initialFile?.name ?? '');
-  const [touched, setTouched] = useState(false);
-  // Kept with the file it describes, so a newer choice never shows an older file's result.
-  const [sniffed, setRead] = useState<{ file: File; result: Verdict | 'unreadable' } | null>(null);
-  const found = sniffed?.file === file ? sniffed.result : null;
+  // Kept with the file and the name it is about, so an answer never shows on a newer choice.
+  const [checked, setChecked] = useState<{ file: File; name: string; result: Verdict | 'unreadable' }>();
+  const found = checked?.file === file ? checked.result : null;
 
+  const newest = useRef(0);
+  const gone = useRef(false);
+  const { busy, run } = useSubmit();
+
+  /** Asks about the file under a name; what cannot be checked is left to the upload. */
+  const check = useCallback(
+    async (f: File, n: string) => {
+      const mine = ++newest.current;
+      const result = await inspect(f, n).catch(() => 'unreadable' as const);
+      if (mine === newest.current) setChecked({ file: f, name: n, result });
+      return result === 'unreadable' ? undefined : result;
+    },
+    [inspect],
+  );
   useEffect(() => {
-    if (!file) return;
-    let live = true;
-    // The name the file arrives with: the verdict is about its bytes, not the name typed later.
-    inspect(file, file.name).then(
-      (result) => {
-        if (live) setRead({ file, result });
-      },
-      () => {
-        if (live) setRead({ file, result: 'unreadable' });
-      },
-    );
+    if (file) void check(file, file.name);
+  }, [file, check]);
+  useEffect(() => {
+    gone.current = false;
     return () => {
-      live = false;
+      gone.current = true;
     };
-  }, [file, inspect]);
+  }, []);
 
-  const error = touched ? nameProblem(name, taken) : undefined;
+  const error = found && found !== 'unreadable' && checked?.name === name ? found.nameProblem : undefined;
   const usable = found !== null && found !== 'unreadable' && found.usableAs.length > 0;
 
-  const submit = () => {
-    setTouched(true);
-    if (!file || nameProblem(name, taken)) return;
-    onUpload(file, name);
-  };
+  const submit = () =>
+    run(async () => {
+      if (!file) return;
+      const verdict = await check(file, name);
+      if (!gone.current && !verdict?.nameProblem) onUpload(file, name, verdict);
+    });
 
   return (
     <Dialog
@@ -71,6 +79,8 @@ export function UploadDialog({
       title="Upload a VM image"
       dirty={file !== null}
       dirtyName="this upload"
+      busy={busy}
+      busyNote="Checking the file."
       footer={(close) => (
         <>
           <Button label="Cancel" variant="ghost" onClick={close} />
@@ -78,7 +88,8 @@ export function UploadDialog({
             <Button
               label={found === null || usable ? 'Upload' : 'Upload anyway'}
               variant="primary"
-              onClick={submit}
+              busy={busy}
+              onClick={() => void submit()}
             />
           )}
         </>
@@ -93,7 +104,6 @@ export function UploadDialog({
         onFile={(f) => {
           setFile(f);
           setName(f?.name ?? '');
-          setTouched(false);
         }}
       />
       {file && found === 'unreadable' && (
@@ -145,9 +155,7 @@ export function UploadDialog({
           onChange={(e) => {
             setName(e.target.value);
           }}
-          onBlur={() => {
-            setTouched(true);
-          }}
+          onBlur={() => void check(file, name)}
         />
       )}
     </Dialog>

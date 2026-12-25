@@ -605,7 +605,6 @@ func ask(t *testing.T, sock, req string) string {
 func TestDeployRunsAndServes(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -643,7 +642,6 @@ nodes:
 func TestDeployDeploysNodes(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -696,7 +694,6 @@ nodes:
 func TestDeployWiresLinks(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
     - id: s
 nodes:
@@ -816,7 +813,6 @@ func (m *recordingCanMedium) snapshot() (created, opened, removed []string) {
 func TestDeployWiresCANBus(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -867,7 +863,6 @@ func TestDeployBindIsAbsolute(t *testing.T) {
 	t.Chdir(root)
 	scenarios := filepath.Join(root, "scenarios")
 	writeScenario(t, scenarios, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -912,7 +907,7 @@ nodes:
 // could escape the root, and a malformed descriptor, before running anything.
 func TestDeployRejectsBadInput(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "broken", "id: broken\nsignals:\n  - {}\n")
+	writeScenario(t, root, "broken", "signals:\n  - {}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if _, err := o.Deploy(context.Background(), "absent", revisionFor(o, "absent"), true); err == nil {
@@ -933,7 +928,6 @@ func TestDeployRejectsBadInput(t *testing.T) {
 func TestDeployAlreadyRunning(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 `)
@@ -968,7 +962,6 @@ signals:
 func TestDeployEventStreamClosesOnceRunning(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -1017,7 +1010,7 @@ func TestDeployStreamsWhetherItRecords(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: plc1, image: img}\n")
+			writeScenario(t, root, "demo", "nodes:\n  - {name: plc1, image: img}\n")
 			o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 			progress, err := o.Deploy(context.Background(), "demo", revisionFor(o, "demo"), tt.record)
 			stream := progress.Events
@@ -1048,7 +1041,6 @@ func TestDeployStreamsWhetherItRecords(t *testing.T) {
 func TestStatusReportsRunning(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -1091,7 +1083,6 @@ func TestShutdownStopsEveryScenario(t *testing.T) {
 	root := t.TempDir()
 	for _, id := range []string{"alpha", "bravo"} {
 		writeScenario(t, root, id, `
-id: `+id+`
 signals:
   - id: s
 nodes:
@@ -1144,10 +1135,10 @@ nodes:
 
 // TestIsRunning checks IsRunning reflects the registry's own view: false
 // before a scenario deploys, true while it is registered, false again once it
-// stops -- the boolean management.RunningChecker gives Library.Delete.
+// stops -- the answer the guard of a removal acts on.
 func TestIsRunning(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes: []\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	if o.IsRunning("demo") {
@@ -1474,7 +1465,7 @@ func TestPutConfigScenariosDirDoesNotReachLibrary(t *testing.T) {
 	o := New(cfg, configPath, Adapters{Deployer: &recordingDeployer{}, Linker: &recordingLinker{}}, coord, slog.New(slog.DiscardHandler))
 	lib := newTestLibrary(t, cfg, o, coord)
 
-	writeScenario(t, root, "demo", "id: demo\nsignals: []\nnodes: []\n")
+	writeScenario(t, root, "demo", "signals: []\nnodes: []\n")
 	newRoot := t.TempDir()
 	if err := o.PutConfig(context.Background(), map[string]string{"paths.scenarios_dir": newRoot}, nil, nil); err != nil {
 		t.Fatalf("PutConfig: %v", err)
@@ -1543,7 +1534,7 @@ func TestABuildSaysThatItWaitsForAnImagePrune(t *testing.T) {
 	for _, name := range []string{"build", "deploy"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
+			writeScenario(t, root, "demo", "nodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
 			o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 			o.buildsImages.Lock()
 			var progress Progress
@@ -1595,7 +1586,7 @@ func TestPruneDockerSparesTheImagesOfADeploy(t *testing.T) {
 	for name, begin := range start {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
+			writeScenario(t, root, "demo", "nodes:\n  - {name: r1, runtime: network, image: {packages: {apt: [tcpdump]}}, interfaces: [{name: eth1}]}\n")
 			dep := &recordingDeployer{buildGate: make(chan struct{}), buildBegan: make(chan struct{}, 8)}
 			o := newTestOrch(t, root, dep, &recordingLinker{})
 			progress, err := begin(o, "demo")
@@ -1638,8 +1629,8 @@ func TestPruneDockerSparesTheImagesOfADeploy(t *testing.T) {
 // TestList checks List summarises every scenario under the root, sorted by id.
 func TestList(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "bravo", "id: bravo\nsignals:\n  - id: s\n")
-	writeScenario(t, root, "alpha", "id: alpha\nname: Alpha\ndescription: The alpha scenario.\nicon: Gauge\nsignals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
+	writeScenario(t, root, "bravo", "signals:\n  - id: s\n")
+	writeScenario(t, root, "alpha", "name: Alpha\ndescription: The alpha scenario.\nicon: Gauge\nsignals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	summaries, err := o.List(context.Background())
@@ -1666,10 +1657,10 @@ func TestList(t *testing.T) {
 // directory whose name is no id has no row.
 func TestListKeepsAScenarioThatDoesNotLoad(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "Bad Name", "id: bad\n")
-	writeScenario(t, root, "no-image", "id: no-image\nnodes:\n  - {name: n}\n")
-	writeScenario(t, root, "no-type", "id: no-type\nnodes:\n  - {name: n, type: ghost}\n")
-	writeScenario(t, root, "ok", "id: ok\nnodes:\n  - {name: n, image: img}\n")
+	writeScenario(t, root, "Bad Name", "nodes: []\n")
+	writeScenario(t, root, "no-image", "nodes:\n  - {name: n}\n")
+	writeScenario(t, root, "no-type", "nodes:\n  - {name: n, type: ghost}\n")
+	writeScenario(t, root, "ok", "nodes:\n  - {name: n, image: img}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	list, err := o.List(t.Context())
 	if err != nil || len(list) != 3 {
@@ -1727,7 +1718,7 @@ func TestListWhileAScenarioChanges(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			root := t.TempDir()
-			writeScenario(t, root, "demo", "id: demo\nname: Demo\n")
+			writeScenario(t, root, "demo", "name: Demo\n")
 			o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 			seen := 0
 			ctx := logging.IntoContext(t.Context(), slog.New(traceHook{slog.DiscardHandler, func(msg string) {
@@ -1772,7 +1763,7 @@ func addSourceFile(t *testing.T, dir string, n int) {
 func TestListCarriesPhaseAndUpdatedAt(t *testing.T) {
 	root := t.TempDir()
 	for _, id := range []string{"idle", "live"} {
-		writeScenario(t, root, id, "id: "+id+"\nsignals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
+		writeScenario(t, root, id, "signals:\n  - id: s\nnodes:\n  - {name: n, image: img}\n")
 	}
 	// Later than every file the fixture writes now, so it dates the scenario
 	edited := time.Date(2099, 3, 4, 5, 6, 7, 0, time.UTC)
@@ -1835,7 +1826,7 @@ func TestListCarriesPhaseAndUpdatedAt(t *testing.T) {
 func TestListCarriesTheGitHubRemote(t *testing.T) {
 	root := t.TempDir()
 	for _, id := range []string{"linked", "local", "broken"} {
-		writeScenario(t, root, id, "id: "+id+"\n")
+		writeScenario(t, root, id, "name: "+id+"\n")
 	}
 	repo := storage.NewRepository(root, "", "", nil)
 	link := func(id string, remote storage.RemoteRepository) {
@@ -1890,7 +1881,6 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 func TestBuild(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -1928,7 +1918,6 @@ nodes:
 func TestBuildFailure(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -1972,7 +1961,6 @@ func TestBuildUnknownScenario(t *testing.T) {
 func TestConditionLinkThroughOrchestrator(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
     - id: s
 nodes:
@@ -2030,7 +2018,6 @@ links:
 func TestLogs(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2080,7 +2067,6 @@ nodes:
 func TestShell(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2143,7 +2129,6 @@ nodes:
 func TestShellNoUsableShell(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2167,7 +2152,6 @@ nodes:
 func TestDisplayNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2190,7 +2174,6 @@ nodes:
 func TestSnapshotNotAVMNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2218,7 +2201,6 @@ nodes:
 func TestNodeActions(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2315,7 +2297,6 @@ func waitOrchPhase(t *testing.T, o *Orchestrator, phase string) {
 func TestPauseResume(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2375,7 +2356,6 @@ nodes:
 func TestPauseResumeFailure(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2404,7 +2384,6 @@ nodes:
 func TestResumeFailure(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -2438,7 +2417,6 @@ nodes:
 func TestRemoveNode(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
     - id: s
 nodes:
@@ -2478,7 +2456,6 @@ links:
 func TestEventsStreamsAndUnsubscribes(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 `)
@@ -2528,7 +2505,7 @@ func destroy(ctx context.Context, o *Orchestrator) error {
 // caller went away closes instead of blocking on an unread event.
 func TestAbandonedEventStreamsEnd(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes: []\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -2695,7 +2672,7 @@ func TestPutConfigRefusesAnUndeclaredBuildArg(t *testing.T) {
 // listed with the reason and the revision a deletion needs.
 func TestListNamesALinkInTheSources(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nname: Demo\n")
+	writeScenario(t, root, "demo", "name: Demo\n")
 	if err := os.Symlink("scenario.yaml", filepath.Join(root, "demo", "src", "link")); err != nil {
 		t.Fatal(err)
 	}

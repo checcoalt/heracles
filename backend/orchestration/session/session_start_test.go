@@ -170,7 +170,6 @@ func TestSessionStartsWithoutANodeNotReadyInTime(t *testing.T) {
 // the started nodes, then each wired link, before the scenario runs.
 func TestDeployStreamCarriesPerNodeProgress(t *testing.T) {
 	sc := &schema.Scenario{
-		ID: "demo",
 		Topology: schema.Topology{
 			Nodes: []schema.Node{
 				{Name: "a", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Interfaces: []schema.Interface{{Name: "eth1"}}},

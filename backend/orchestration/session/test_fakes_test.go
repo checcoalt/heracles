@@ -740,7 +740,6 @@ func noHardware() *hardware.Manager {
 // oneSignalScenario is a scenario with one signal and no nodes.
 func oneSignalScenario() *schema.Scenario {
 	return &schema.Scenario{
-		ID: "demo",
 		Topology: schema.Topology{
 			Signals: []schema.Signal{
 				{ID: "s"},

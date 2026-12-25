@@ -120,7 +120,7 @@ func TestDeployProblemsRefusesProtocolFedBusInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sc, err := Parse([]byte("id: s\nsignals: [{id: level}, {id: setpoint}]\nnodes:\n  - " + tc.node + "\n"))
+			sc, err := Parse([]byte("signals: [{id: level}, {id: setpoint}]\nnodes:\n  - " + tc.node + "\n"))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
@@ -151,7 +151,7 @@ func TestDeployProblemsRefusesTwoPublishers(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sc, err := Parse([]byte("id: s\nsignals: [{id: level}, {id: inflow}]\nnodes:\n  - " + tank + "\n  - " + tc.other + "\n"))
+			sc, err := Parse([]byte("signals: [{id: level}, {id: inflow}]\nnodes:\n  - " + tank + "\n  - " + tc.other + "\n"))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}

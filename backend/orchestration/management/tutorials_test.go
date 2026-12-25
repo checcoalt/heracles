@@ -25,7 +25,7 @@ func newTutorialsLibrary(t *testing.T) *Library {
 			"      - slug: first-process\n        title: First Process\n",
 		"chapters/basics/first-process.md": "## Steps\n![Tank](tank.svg)\n```heracles-scenario\ntemplate: tank\n```\n",
 		"chapters/basics/tank.svg":         "<svg/>",
-		"scenarios/tank/src/scenario.yaml": "id: tank\nname: Tank\ndescription: Drains.\nicon: Gauge\nsignals:\n  - id: level\nnodes:\n  - name: tank\n    runtime: plant\n    plant:\n      script: files/tank.py\n      step: 100ms\n",
+		"scenarios/tank/src/scenario.yaml": "name: Tank\ndescription: Drains.\nicon: Gauge\nsignals:\n  - id: level\nnodes:\n  - name: tank\n    runtime: plant\n    plant:\n      script: files/tank.py\n      step: 100ms\n",
 		"scenarios/tank/src/files/tank.py": "def initial():\n    return {'level': 0.8}\n",
 	} {
 		path := filepath.Join(dir, rel)
@@ -53,16 +53,15 @@ func newTutorialsLibrary(t *testing.T) *Library {
 func TestCreateScenarioFromTemplate(t *testing.T) {
 	lib := newTutorialsLibrary(t)
 	ctx := context.Background()
-	rev, err := lib.CreateScenario(ctx, "my-tank", "My Tank", "Mine.", "Droplet", "tank")
-	if err != nil || rev == "" {
-		t.Fatalf("CreateScenario = %q, %v", rev, err)
+	if err := lib.CreateScenario(ctx, "my-tank", "My Tank", "", "", "tank"); err != nil {
+		t.Fatalf("CreateScenario = %v", err)
 	}
 	topo, _, err := lib.GetScenario(ctx, "my-tank")
 	if err != nil {
 		t.Fatalf("GetScenario: %v", err)
 	}
-	if len(topo.Nodes) != 1 || topo.Nodes[0].Name != "tank" {
-		t.Errorf("nodes = %+v", topo.Nodes)
+	if len(topo.Nodes) != 1 || topo.Nodes[0].Name != "tank" || topo.Name != "My Tank" || topo.Description != "Drains." || topo.Icon != "Gauge" {
+		t.Errorf("scenario = %+v, want the template's under the new name", topo)
 	}
 	script, _, err := lib.GetScenarioFile(ctx, "my-tank", "files/tank.py")
 	if err != nil || !strings.Contains(script, "initial") {
@@ -74,7 +73,7 @@ func TestCreateScenarioFromTemplate(t *testing.T) {
 // ErrTemplateNotFound and creates nothing.
 func TestCreateScenarioFromUnknownTemplate(t *testing.T) {
 	lib := newTutorialsLibrary(t)
-	_, err := lib.CreateScenario(context.Background(), "my-tank", "My Tank", "", "", "absent")
+	err := lib.CreateScenario(context.Background(), "my-tank", "My Tank", "", "", "absent")
 	if !errors.Is(err, ErrTemplateNotFound) {
 		t.Fatalf("CreateScenario error = %v, want ErrTemplateNotFound", err)
 	}

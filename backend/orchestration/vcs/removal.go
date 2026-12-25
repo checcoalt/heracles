@@ -2,14 +2,9 @@ package vcs
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
-	"sort"
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
@@ -23,30 +18,25 @@ type RemovalBranch struct {
 	Unpublished int
 }
 
-// RemovalReport is what deleting or unlinking scenario id would put at
-// risk, and the token that confirms exactly this state.
+// RemovalReport is what of a scenario exists nowhere else, which a delete, a
+// replacement and an unlink leave in the trash alone.
 type RemovalReport struct {
 	Revision string
-	// Linked is false for a scenario without Git storage: its removal needs
-	// no token.
+	// Linked is false for a scenario without Git storage.
 	Linked      bool
 	Uncommitted []Change
 	Branches    []RemovalBranch
 	// StorageDamaged reports a linked scenario whose binding or repository is
 	// missing or cannot be read: nothing is known of its branches, and it can
-	// only be unlinked.
+	// only be unlinked or deleted.
 	StorageDamaged bool
 	// RemotePending reports a push or a pull request being sent now: the
 	// removal is refused until it ends.
 	RemotePending bool
-	// Token confirms this state to a delete or a replacement; empty when
-	// Linked is false.
-	Token string
 }
 
-// InspectRemoval reports what deleting or unlinking scenario id would put at
-// risk -- uncommitted changes, unpublished commits per branch and a pending
-// remote operation -- with the token that confirms exactly this state.
+// InspectRemoval reports what of scenario id exists nowhere else, uncommitted
+// changes and unpublished commits per branch, and a pending remote operation.
 func (s *Service) InspectRemoval(ctx context.Context, id string) (RemovalReport, error) {
 	var r RemovalReport
 	// Whatever src/ holds, since any scenario can be deleted
@@ -81,19 +71,10 @@ func (s *Service) inspectLinked(ctx context.Context, id string, r *RemovalReport
 	if err != nil {
 		return err
 	}
-	working, err := s.repo().ListWorkingFiles(ctx, id, s.cache(id))
-	if err != nil {
-		return err
-	}
 	if r.Uncommitted, err = s.uncommitted(ctx, id, store, binding, head); err != nil {
 		return err
 	}
-	if r.Branches, err = removalBranches(store); err != nil {
-		return err
-	}
-	// Computed from what this very section read: the summary and the token
-	// describe the same state.
-	r.Token, err = s.removalTokenOf(ctx, id, binding, store, working)
+	r.Branches, err = removalBranches(store)
 	return err
 }
 
@@ -122,83 +103,20 @@ func removalBranches(store domainvcs.Store) ([]RemovalBranch, error) {
 	return out, nil
 }
 
-// removalTokenOf hashes everything a removal summary shows: the sources'
-// content, the binding state, every branch and remote-tracking reference,
-// and the remote state. The caller holds the lock.
-func (s *Service) removalTokenOf(ctx context.Context, id string, binding Binding, store domainvcs.Store, working []domainvcs.WorkingFile) (string, error) {
-	branches, err := store.Branches()
-	if err != nil {
-		return "", repositoryError(err)
-	}
-	remote, err := store.RemoteRefs()
-	if err != nil {
-		return "", err
-	}
-	state, err := s.repo().ReadRemoteState(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	// A hash's Write never fails.
-	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "binding %s\n", binding.State)
-	files := append([]domainvcs.WorkingFile(nil), working...)
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	for _, f := range files {
-		_, _ = fmt.Fprintf(h, "file %s %s %d\n", f.Path, f.Hash, f.Mode)
-	}
-	for _, b := range branches {
-		_, _ = fmt.Fprintf(h, "branch %s %s\n", b.Name, b.Hash)
-	}
-	names := make([]string, 0, len(remote))
-	for name := range remote {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		_, _ = fmt.Fprintf(h, "remote %s %s\n", name, remote[name])
-	}
-	encoded, err := json.Marshal(state)
-	if err != nil {
-		return "", err
-	}
-	_, _ = fmt.Fprintf(h, "state %s\n", encoded)
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// GuardRemoval checks that scenario id may be removed: a linked one needs
-// the current InspectRemoval token and no remote operation in flight, any
-// other needs nothing. The caller holds the scenario lock.
-func (s *Service) GuardRemoval(ctx context.Context, id, token string) error {
-	binding, err := s.readBinding(ctx, id)
-	if errors.Is(err, ErrNotLinked) {
-		return nil
-	}
-	if err != nil {
+// GuardRemoval runs remove, which moves scenario id to the trash, unless the
+// scenario is deployed (ErrDeployActive) or is sending a push or a pull request
+// (ErrRemoteOperationPending), then drops what the service keeps of it in
+// memory. It reads nothing of the scenario, so a damaged one can be removed. The caller holds the scenario lock.
+func (s *Service) GuardRemoval(id string, remove func() error) error {
+	if err := s.checkNotRunning(id); err != nil {
 		return err
-	}
-	if token == "" {
-		return fmt.Errorf("scenario %q: %w", id, ErrHistoryLossUnacknowledged)
-	}
-	store, err := s.openStore(ctx, id)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = store.Close() }()
-	working, err := s.repo().ListWorkingFiles(ctx, id, s.cache(id))
-	if err != nil {
-		return err
-	}
-	current, err := s.removalTokenOf(ctx, id, binding, store, working)
-	if err != nil {
-		return err
-	}
-	if current != token {
-		return ErrRemovalStale
 	}
 	if s.isPublishing(id) {
 		return ErrRemoteOperationPending
 	}
-	// The storage these records belong to is about to go.
+	if err := remove(); err != nil {
+		return err
+	}
 	s.forget(id)
 	return nil
 }

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/vcs` is the version-control service of scenarios. It imports a scenario from a local Git repository or from GitHub, links an existing scenario to one, reports its status and history, creates and switches branches, prepares and records commits, fetches, fast-forwards, pushes, opens pull requests, guards the removal of a scenario, and computes the source provenance a deploy records. It belongs to the orchestration layer. `api` serves it through the `VersionControl` interface, [`orchestration/management`](management.md) calls `GuardRemoval` before a delete, and the orchestrator calls `SnapshotProvenance` during a deploy. Below it, every access to a scenario's sources and private Git storage goes through the scenario lock of [`orchestration/sources`](sources.md) and the files of [`domain/scenario/storage`](../domain/scenario/storage.md); Git operations go through the `Opener`, `Store` and `Remote` interfaces of [`domain/vcs`](../domain/vcs.md), which [`adapters/gitstore`](../adapters/gitstore.md) implements; GitHub's REST API goes through [`domain/github`](../domain/github.md).
+`backend/orchestration/vcs` is the version-control service of scenarios. It imports a scenario from a local Git repository or from GitHub, links an existing scenario to one, reports its status and history, creates and switches branches, prepares and records commits, fetches, fast-forwards, pushes, opens pull requests, guards the removal of a scenario, and computes the source provenance a deploy records. It belongs to the orchestration layer. `api` serves it through the `VersionControl` interface, [`orchestration/management`](management.md) deletes a scenario through `GuardRemoval`, and the orchestrator calls `SnapshotProvenance` during a deploy. Below it, every access to a scenario's sources and private Git storage goes through the scenario lock of [`orchestration/sources`](sources.md) and the files of [`domain/scenario/storage`](../domain/scenario/storage.md); Git operations go through the `Opener`, `Store` and `Remote` interfaces of [`domain/vcs`](../domain/vcs.md), which [`adapters/gitstore`](../adapters/gitstore.md) implements; GitHub's REST API goes through [`domain/github`](../domain/github.md).
 
 ## Data model
 
@@ -30,7 +30,7 @@ classDiagram
         +Push(ctx, auth, id, binding, head)
         +UpdateBranch(ctx, id, rev, binding, source) UpdateResult
         +InspectRemoval(ctx, id) RemovalReport
-        +GuardRemoval(ctx, id, token)
+        +GuardRemoval(id, remove)
         +UnlinkScenario(ctx, id, rev)
         +SnapshotProvenance(ctx, id, snap) Provenance
     }
@@ -84,7 +84,7 @@ classDiagram
 | `recorded` | The versioned files as a commit records them, beside the ones the head holds. `recordedFiles` is the one place that says it, for the status, `DiffFile`, `PrepareCommit`, the clean check of a switch or an update, a deploy's provenance and the comparison of a link. |
 | `preparation` | A prepared commit: the branch, its head, the files to record, and the commit once the branch moved. A scenario has one, which a new one replaces. It lives in memory only, so none survives a restart. |
 | `Status`, `RemoteStatus` | The state at one revision: heads, changes of the sources against the selected head, the branches, the selected one's newest commits, and what was last fetched from GitHub with its freshness: how many commits separate the selected branch from the base branch there and from its own copy, which is absent while GitHub does not have the branch. No network is involved. |
-| `RemovalReport` | What a delete would lose and an unlink would leave without another copy, with a token of that exact state for a delete. |
+| `RemovalReport` | What of a scenario exists nowhere else, for the confirmation of a delete, a replacement or an unlink. |
 | `RemoteAuthorization` | One browser session's GitHub authorization (`githubauth.Grant`): its context ends with the authorization, and a 401 gets one forced refresh. |
 | `Runtime` | The narrow view of the orchestrator: whether a scenario is deployed, for source replacements, and the commit author as last saved in the configuration. |
 
@@ -107,7 +107,7 @@ flowchart TD
     G -- refused --> X
 ```
 
-The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. The head becomes the tracking reference `origin/<branch>`, for a local repository too, so the commits made since are the ones no other copy has. A link to a path the branch already holds requires a subtree that passes the portability check and the scenario as a commit records it (`ErrLinkAmbiguous`); a path where a file lies is refused (`ErrInvalidScenarioPath`). Both take the clear secrets of the descriptor out into the store, the only change a link makes to the sources, and a link is allowed while the scenario is deployed: a deploy runs from its own snapshot. An import into an existing id needs an `ImportReplacement` with the reviewed revision and removal token; the previous instance passes `GuardRemoval` and moves to the trash first.
+The long work, replication or download, runs before the scenario lock, in a staging that recovery removes if the process stops. Import and link build the history the same way, from a `historySource`: `localHistory` replicates a local repository, `remoteHistory` fetches from GitHub. An import stages `src/` from the head it returned, so sources and history come from one commit. The head becomes the tracking reference `origin/<branch>`, for a local repository too, so the commits made since are the ones no other copy has. A link to a path the branch already holds requires a subtree that passes the portability check and the scenario as a commit records it (`ErrLinkAmbiguous`); a path where a file lies is refused (`ErrInvalidScenarioPath`). Both take the clear secrets of the descriptor out into the store, the only change a link makes to the sources, and a link is allowed while the scenario is deployed: a deploy runs from its own snapshot. An import into an existing id needs an `ImportReplacement` with the reviewed revision; the previous instance moves to the trash first, through `GuardRemoval`.
 
 ### What a commit records
 
@@ -174,20 +174,20 @@ A pull request proposes the work branch to the base branch of the same repositor
 
 ```mermaid
 flowchart TD
-    A["GuardRemoval(id, token)"] --> C{linked}
-    C -- no --> OK[the caller removes]
-    C -- yes --> D{token current}
-    D -- no --> X3[ErrHistoryLossUnacknowledged or ErrRemovalStale]
-    D -- yes --> E{a push or a pull request being sent}
+    A["GuardRemoval(id, remove)"] --> R{deployed}
+    R -- yes --> X1[ErrDeployActive]
+    R -- no --> E{a push or a pull request being sent}
     E -- yes --> X4[ErrRemoteOperationPending]
-    E -- no --> OK
+    E -- no --> OK["run remove, then forget the scenario's caches and preparations"]
 ```
 
-`InspectRemoval` computes the token from the sources' content, the binding state, every branch and remote-tracking reference and the remote state. A scenario without Git storage has no token and needs none. It answers for sources that hold a link or a special file too, so such a scenario can be deleted; the entry itself is not among the uncommitted changes. Its unpublished count per branch is the commits no remote-tracking reference reaches: those neither GitHub nor the local repository linked has. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history.
+A delete and a replacing import remove through `GuardRemoval`, under the scenario's lock. It reads nothing of the scenario, so a damaged one can be deleted. Both ask for no more than a current revision, since the trash keeps everything: `InspectRemoval` is what their confirmation shows, and an unlink's.
+
+`InspectRemoval` reports the uncommitted changes, the commits of each branch that have no other copy, and whether a push or a pull request is being sent. It answers for sources that hold a link or a special file too, so such a scenario can be deleted; the entry itself is not among the uncommitted changes. Its unpublished count per branch is the commits no remote-tracking reference reaches: those neither GitHub nor the local repository linked has. A deleted or replaced scenario goes to the [trash](../domain/scenario/storage.md#trash) with its history.
 
 ### Unlink
 
-`UnlinkScenario` needs the current revision and no token, since nothing is lost: the scenario keeps its sources, secrets and runs, and the trash gets it as it was, still linked. It is allowed while the scenario is deployed, and refused only while a push or a pull request is being sent. It opens neither the binding nor the repository, so it also works when they are damaged; a linked scenario whose repository is missing is `ErrRepositoryMissing` for every other operation, one whose binding or repository cannot be read is `ErrRecoveryNeeded`, and `InspectRemoval` reports both as `StorageDamaged`.
+`UnlinkScenario` needs the current revision and nothing more, since nothing is lost: the scenario keeps its sources, secrets and runs, and the trash gets it as it was, still linked. It is allowed while the scenario is deployed, and refused only while a push or a pull request is being sent. It opens neither the binding nor the repository, so it also works when they are damaged, or when a journal in them cannot be replayed; a linked scenario whose repository is missing is `ErrRepositoryMissing` for every other operation, one whose binding or repository cannot be read is `ErrRecoveryNeeded`, and `InspectRemoval` reports both as `StorageDamaged`.
 
 ## Boundaries
 
@@ -235,8 +235,7 @@ flowchart LR
 - A source replacement is all or nothing across `src/`, secrets, branches and binding; an interrupted one is completed at once, or by recovery.
 - An operation that wrote says so: what touches only the Git area runs under `Coordinator.Hold`, which reports its outcome whatever changed in `src/` meanwhile.
 - At most one push or pull request creation per scenario is on the wire; another one and a removal are refused meanwhile (`ErrRemoteOperationPending`).
-- A linked scenario is never deleted or replaced without the token of its current state.
-- Every refusal is a sentinel in `errors.go` that `api` maps to a structured reason (`ErrBindingChanged`, `ErrDirtySources`, `ErrPushUncertain`, `ErrRemovalStale`, and so on). Revision errors of `orchestration/sources` pass through unchanged.
+- Every refusal is a sentinel in `errors.go` that `api` maps to a structured reason (`ErrBindingChanged`, `ErrDirtySources`, `ErrPushUncertain`, `ErrRemoteOperationPending`, and so on). Revision errors of `orchestration/sources` pass through unchanged.
 
 ## Tests
 

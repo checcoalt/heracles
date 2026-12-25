@@ -45,7 +45,6 @@ func writeVMFile(t *testing.T, path string, content []byte) {
 // vmScenarioYAML is a scenario of vm nodes only, one per way of naming an
 // image: a disk, a kernel, a USB image, and files of the scenario itself.
 const vmScenarioYAML = `
-id: demo
 nodes:
   - name: good
     runtime: vm
@@ -145,7 +144,6 @@ func TestCheckScenarioVMImageUnreadable(t *testing.T) {
 	}
 	o, _, root := newVMCheckOrch(t)
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: locked
     runtime: vm
@@ -212,7 +210,6 @@ func TestDeployRefusesUnusableVMImages(t *testing.T) {
 func TestCheckScenarioVMInitrd(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 nodes:
   - name: packed
     runtime: vm

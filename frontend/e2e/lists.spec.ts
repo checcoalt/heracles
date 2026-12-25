@@ -37,12 +37,11 @@ test('Scenarios lists what the backend reports, with a failed deploy and its rea
   await expect(page.getByRole('link', { name: 'SWaT Stage 1' })).toBeHidden();
 });
 
-test('Scenarios deletes a scenario in the state the user confirmed', async ({ page }) => {
-  let sent: { scenarioId?: string; expectedRevision?: string; removalToken?: string } = {};
+test('Scenarios deletes a scenario at the revision the user confirmed', async ({ page }) => {
+  let sent: { scenarioId?: string; expectedRevision?: string } = {};
   await standInBackend(page, {
     'VersionControlService/InspectRemoval': {
       revision: 'r9',
-      token: 'tok-1',
       linked: true,
       uncommitted: [{ path: 'src/topology.yaml' }],
     },
@@ -59,8 +58,7 @@ test('Scenarios deletes a scenario in the state the user confirmed', async ({ pa
   await expect(dialog.getByText('1 file changed since the last commit.')).toBeVisible();
   await dialog.getByRole('textbox').fill('ospf-lab');
   await dialog.getByRole('button', { name: 'Delete scenario' }).click();
-  await expect.poll(() => sent.removalToken).toBe('tok-1');
-  expect(sent).toMatchObject({ scenarioId: 'ospf-lab', expectedRevision: 'r9' });
+  await expect.poll(() => sent).toEqual({ scenarioId: 'ospf-lab', expectedRevision: 'r9' });
 });
 
 test('Scenarios shows the deploy log the backend kept, quoted as the console writes it', async ({ page }) => {

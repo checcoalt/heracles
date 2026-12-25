@@ -295,56 +295,51 @@ const (
 	// A file the repository's .gitignore excludes is where the target has
 	// one: move or delete it (FAILED_PRECONDITION).
 	VersionControlReason_VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY VersionControlReason = 24
-	// Deleting a linked scenario needs the token of an InspectRemoval of its
-	// state (FAILED_PRECONDITION; management.proto Delete).
-	VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED VersionControlReason = 25
 	// The scenario has no GitHub remote (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_NOT_REMOTE VersionControlReason = 26
+	VersionControlReason_VERSION_CONTROL_REASON_NOT_REMOTE VersionControlReason = 25
 	// The owner or repository name is not one GitHub accepts
 	// (INVALID_ARGUMENT).
-	VersionControlReason_VERSION_CONTROL_REASON_INVALID_REMOTE_NAME VersionControlReason = 27
+	VersionControlReason_VERSION_CONTROL_REASON_INVALID_REMOTE_NAME VersionControlReason = 26
 	// GitHub could not be reached, timed out, or failed (UNAVAILABLE).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE VersionControlReason = 28
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE VersionControlReason = 27
 	// The repository or branch is missing or not visible to the authorization
 	// (NOT_FOUND).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FOUND VersionControlReason = 29
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FOUND VersionControlReason = 28
 	// The authorization may not do this on the repository, e.g. no write
 	// access for the account or the GitHub App (PERMISSION_DENIED).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED VersionControlReason = 30
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED VersionControlReason = 29
 	// GitHub answered with a redirect, never followed: the repository moved
 	// (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_MOVED VersionControlReason = 31
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_MOVED VersionControlReason = 30
 	// GitHub refused the push; certain (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_PUSH_REJECTED VersionControlReason = 33
+	VersionControlReason_VERSION_CONTROL_REASON_PUSH_REJECTED VersionControlReason = 31
 	// The push may have been applied; push again (UNAVAILABLE).
-	VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN VersionControlReason = 34
+	VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN VersionControlReason = 32
 	// The selected branch and the one of GitHub's to bring in each have commits
 	// the other lacks; merge outside Heracles (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_DIVERGED VersionControlReason = 36
+	VersionControlReason_VERSION_CONTROL_REASON_DIVERGED VersionControlReason = 33
 	// GitHub did not have the branch at the last fetch (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED VersionControlReason = 38
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED VersionControlReason = 34
 	// GitHub's branch has commits the local one lacks: FetchRemote, then
 	// UpdateBranch (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_AHEAD VersionControlReason = 42
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_AHEAD VersionControlReason = 35
 	// GitHub's rate limit was reached (RESOURCE_EXHAUSTED).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED VersionControlReason = 43
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED VersionControlReason = 36
 	// The work branch moved since the pull request preview: preview again.
-	VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_STALE VersionControlReason = 45
+	VersionControlReason_VERSION_CONTROL_REASON_PREVIEW_STALE VersionControlReason = 37
 	// A creation may or may not have reached GitHub: create again.
-	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN VersionControlReason = 49
+	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN VersionControlReason = 38
 	// GitHub refused the creation (its reasons in the message).
-	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED VersionControlReason = 50
+	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED VersionControlReason = 39
 	// The pull request has no title.
-	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID VersionControlReason = 51
+	VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID VersionControlReason = 40
 	// A push or a pull request of the scenario is being sent: another one or a
 	// removal waits for it (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING VersionControlReason = 52
-	// The scenario changed since its removal summary: inspect again.
-	VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE VersionControlReason = 53
+	VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING VersionControlReason = 41
 	// GitHub refused the push because the branch is protected: certain, the
 	// remote branch did not move; only GitHub's branch protection or rulesets
 	// can change that (FAILED_PRECONDITION).
-	VersionControlReason_VERSION_CONTROL_REASON_BRANCH_PROTECTED VersionControlReason = 58
+	VersionControlReason_VERSION_CONTROL_REASON_BRANCH_PROTECTED VersionControlReason = 42
 )
 
 // Enum value maps for VersionControlReason.
@@ -375,73 +370,69 @@ var (
 		22: "VERSION_CONTROL_REASON_HEAD_CHANGED",
 		23: "VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT",
 		24: "VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY",
-		25: "VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED",
-		26: "VERSION_CONTROL_REASON_NOT_REMOTE",
-		27: "VERSION_CONTROL_REASON_INVALID_REMOTE_NAME",
-		28: "VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE",
-		29: "VERSION_CONTROL_REASON_REMOTE_NOT_FOUND",
-		30: "VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED",
-		31: "VERSION_CONTROL_REASON_REMOTE_MOVED",
-		33: "VERSION_CONTROL_REASON_PUSH_REJECTED",
-		34: "VERSION_CONTROL_REASON_PUSH_UNCERTAIN",
-		36: "VERSION_CONTROL_REASON_DIVERGED",
-		38: "VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED",
-		42: "VERSION_CONTROL_REASON_REMOTE_AHEAD",
-		43: "VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED",
-		45: "VERSION_CONTROL_REASON_PREVIEW_STALE",
-		49: "VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN",
-		50: "VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED",
-		51: "VERSION_CONTROL_REASON_PULL_REQUEST_INVALID",
-		52: "VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING",
-		53: "VERSION_CONTROL_REASON_REMOVAL_STALE",
-		58: "VERSION_CONTROL_REASON_BRANCH_PROTECTED",
+		25: "VERSION_CONTROL_REASON_NOT_REMOTE",
+		26: "VERSION_CONTROL_REASON_INVALID_REMOTE_NAME",
+		27: "VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE",
+		28: "VERSION_CONTROL_REASON_REMOTE_NOT_FOUND",
+		29: "VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED",
+		30: "VERSION_CONTROL_REASON_REMOTE_MOVED",
+		31: "VERSION_CONTROL_REASON_PUSH_REJECTED",
+		32: "VERSION_CONTROL_REASON_PUSH_UNCERTAIN",
+		33: "VERSION_CONTROL_REASON_DIVERGED",
+		34: "VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED",
+		35: "VERSION_CONTROL_REASON_REMOTE_AHEAD",
+		36: "VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED",
+		37: "VERSION_CONTROL_REASON_PREVIEW_STALE",
+		38: "VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN",
+		39: "VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED",
+		40: "VERSION_CONTROL_REASON_PULL_REQUEST_INVALID",
+		41: "VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING",
+		42: "VERSION_CONTROL_REASON_BRANCH_PROTECTED",
 	}
 	VersionControlReason_value = map[string]int32{
-		"VERSION_CONTROL_REASON_UNSPECIFIED":                 0,
-		"VERSION_CONTROL_REASON_NOT_LINKED":                  1,
-		"VERSION_CONTROL_REASON_ALREADY_LINKED":              2,
-		"VERSION_CONTROL_REASON_LINK_AMBIGUOUS":              3,
-		"VERSION_CONTROL_REASON_BINDING_CHANGED":             4,
-		"VERSION_CONTROL_REASON_PREPARATION_EXPIRED":         5,
-		"VERSION_CONTROL_REASON_REPOSITORY_MISSING":          6,
-		"VERSION_CONTROL_REASON_DIRTY_SOURCES":               7,
-		"VERSION_CONTROL_REASON_DEPLOY_ACTIVE":               8,
-		"VERSION_CONTROL_REASON_REPOSITORY_UNSUPPORTED":      9,
-		"VERSION_CONTROL_REASON_REPOSITORY_ROOT_DENIED":      10,
-		"VERSION_CONTROL_REASON_LIMIT_EXCEEDED":              11,
-		"VERSION_CONTROL_REASON_RECOVERY_NEEDED":             12,
-		"VERSION_CONTROL_REASON_NO_WORK_BRANCH":              13,
-		"VERSION_CONTROL_REASON_NOTHING_TO_COMMIT":           14,
-		"VERSION_CONTROL_REASON_MESSAGE_REQUIRED":            15,
-		"VERSION_CONTROL_REASON_AUTHOR_REQUIRED":             16,
-		"VERSION_CONTROL_REASON_BRANCH_EXISTS":               17,
-		"VERSION_CONTROL_REASON_BRANCH_NOT_FOUND":            18,
-		"VERSION_CONTROL_REASON_INVALID_BRANCH_NAME":         19,
-		"VERSION_CONTROL_REASON_INVALID_SCENARIO_PATH":       20,
-		"VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET":      21,
-		"VERSION_CONTROL_REASON_HEAD_CHANGED":                22,
-		"VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT":         23,
-		"VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY":     24,
-		"VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED": 25,
-		"VERSION_CONTROL_REASON_NOT_REMOTE":                  26,
-		"VERSION_CONTROL_REASON_INVALID_REMOTE_NAME":         27,
-		"VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE":          28,
-		"VERSION_CONTROL_REASON_REMOTE_NOT_FOUND":            29,
-		"VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED":        30,
-		"VERSION_CONTROL_REASON_REMOTE_MOVED":                31,
-		"VERSION_CONTROL_REASON_PUSH_REJECTED":               33,
-		"VERSION_CONTROL_REASON_PUSH_UNCERTAIN":              34,
-		"VERSION_CONTROL_REASON_DIVERGED":                    36,
-		"VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED":          38,
-		"VERSION_CONTROL_REASON_REMOTE_AHEAD":                42,
-		"VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED":         43,
-		"VERSION_CONTROL_REASON_PREVIEW_STALE":               45,
-		"VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN":      49,
-		"VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED":       50,
-		"VERSION_CONTROL_REASON_PULL_REQUEST_INVALID":        51,
-		"VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING":    52,
-		"VERSION_CONTROL_REASON_REMOVAL_STALE":               53,
-		"VERSION_CONTROL_REASON_BRANCH_PROTECTED":            58,
+		"VERSION_CONTROL_REASON_UNSPECIFIED":              0,
+		"VERSION_CONTROL_REASON_NOT_LINKED":               1,
+		"VERSION_CONTROL_REASON_ALREADY_LINKED":           2,
+		"VERSION_CONTROL_REASON_LINK_AMBIGUOUS":           3,
+		"VERSION_CONTROL_REASON_BINDING_CHANGED":          4,
+		"VERSION_CONTROL_REASON_PREPARATION_EXPIRED":      5,
+		"VERSION_CONTROL_REASON_REPOSITORY_MISSING":       6,
+		"VERSION_CONTROL_REASON_DIRTY_SOURCES":            7,
+		"VERSION_CONTROL_REASON_DEPLOY_ACTIVE":            8,
+		"VERSION_CONTROL_REASON_REPOSITORY_UNSUPPORTED":   9,
+		"VERSION_CONTROL_REASON_REPOSITORY_ROOT_DENIED":   10,
+		"VERSION_CONTROL_REASON_LIMIT_EXCEEDED":           11,
+		"VERSION_CONTROL_REASON_RECOVERY_NEEDED":          12,
+		"VERSION_CONTROL_REASON_NO_WORK_BRANCH":           13,
+		"VERSION_CONTROL_REASON_NOTHING_TO_COMMIT":        14,
+		"VERSION_CONTROL_REASON_MESSAGE_REQUIRED":         15,
+		"VERSION_CONTROL_REASON_AUTHOR_REQUIRED":          16,
+		"VERSION_CONTROL_REASON_BRANCH_EXISTS":            17,
+		"VERSION_CONTROL_REASON_BRANCH_NOT_FOUND":         18,
+		"VERSION_CONTROL_REASON_INVALID_BRANCH_NAME":      19,
+		"VERSION_CONTROL_REASON_INVALID_SCENARIO_PATH":    20,
+		"VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET":   21,
+		"VERSION_CONTROL_REASON_HEAD_CHANGED":             22,
+		"VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT":      23,
+		"VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY":  24,
+		"VERSION_CONTROL_REASON_NOT_REMOTE":               25,
+		"VERSION_CONTROL_REASON_INVALID_REMOTE_NAME":      26,
+		"VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE":       27,
+		"VERSION_CONTROL_REASON_REMOTE_NOT_FOUND":         28,
+		"VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED":     29,
+		"VERSION_CONTROL_REASON_REMOTE_MOVED":             30,
+		"VERSION_CONTROL_REASON_PUSH_REJECTED":            31,
+		"VERSION_CONTROL_REASON_PUSH_UNCERTAIN":           32,
+		"VERSION_CONTROL_REASON_DIVERGED":                 33,
+		"VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED":       34,
+		"VERSION_CONTROL_REASON_REMOTE_AHEAD":             35,
+		"VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED":      36,
+		"VERSION_CONTROL_REASON_PREVIEW_STALE":            37,
+		"VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN":   38,
+		"VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED":    39,
+		"VERSION_CONTROL_REASON_PULL_REQUEST_INVALID":     40,
+		"VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING": 41,
+		"VERSION_CONTROL_REASON_BRANCH_PROTECTED":         42,
 	}
 )
 
@@ -2503,8 +2494,8 @@ type ImportRemoteScenarioRequest struct {
 	ScenarioId   string                 `protobuf:"bytes,5,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	// replacement is present only after explicit confirmation of an occupied
 	// local id. The download and its checks come first, then the existing
-	// scenario goes to the trash; its revision and removal token must still
-	// match then. Absent means never replace.
+	// scenario goes to the trash; its revision must still match then. Absent
+	// means never replace.
 	Replacement   *ImportReplacement `protobuf:"bytes,6,opt,name=replacement,proto3" json:"replacement,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2584,12 +2575,11 @@ func (x *ImportRemoteScenarioRequest) GetReplacement() *ImportReplacement {
 
 // ImportReplacement confirms the existing local instance shown to the user.
 type ImportReplacement struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ExpectedRevision string                 `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	// removal_token is the RemovalReport's; empty for an unlinked scenario.
-	RemovalToken  string `protobuf:"bytes,2,opt,name=removal_token,json=removalToken,proto3" json:"removal_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// expected_revision is the source revision the client last saw; required.
+	ExpectedRevision string `protobuf:"bytes,1,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ImportReplacement) Reset() {
@@ -2625,13 +2615,6 @@ func (*ImportReplacement) Descriptor() ([]byte, []int) {
 func (x *ImportReplacement) GetExpectedRevision() string {
 	if x != nil {
 		return x.ExpectedRevision
-	}
-	return ""
-}
-
-func (x *ImportReplacement) GetRemovalToken() string {
-	if x != nil {
-		return x.RemovalToken
 	}
 	return ""
 }
@@ -3538,21 +3521,16 @@ func (x *RemovalBranch) GetUnpublished() int32 {
 type RemovalReport struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Revision string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// linked is false for a scenario without Git storage: its removal needs
-	// no token.
+	// linked is false for a scenario without Git storage.
 	Linked      bool             `protobuf:"varint,2,opt,name=linked,proto3" json:"linked,omitempty"`
 	Uncommitted []*Change        `protobuf:"bytes,3,rep,name=uncommitted,proto3" json:"uncommitted,omitempty"`
 	Branches    []*RemovalBranch `protobuf:"bytes,4,rep,name=branches,proto3" json:"branches,omitempty"`
 	// storage_damaged reports a linked scenario whose binding or Git repository
 	// is missing or cannot be read: its branches are unknown, and it can only be
-	// unlinked.
+	// unlinked or deleted.
 	StorageDamaged bool `protobuf:"varint,5,opt,name=storage_damaged,json=storageDamaged,proto3" json:"storage_damaged,omitempty"`
-	// remote_pending: a push or a pull request being sent
-	// refuses the removal.
+	// remote_pending: a push or a pull request being sent refuses the removal.
 	RemotePending bool `protobuf:"varint,6,opt,name=remote_pending,json=remotePending,proto3" json:"remote_pending,omitempty"`
-	// token confirms this state to a delete or a replacement; empty when
-	// linked is false.
-	Token         string `protobuf:"bytes,7,opt,name=token,proto3" json:"token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3627,13 +3605,6 @@ func (x *RemovalReport) GetRemotePending() bool {
 		return x.RemotePending
 	}
 	return false
-}
-
-func (x *RemovalReport) GetToken() string {
-	if x != nil {
-		return x.Token
-	}
-	return ""
 }
 
 // UnlinkScenarioRequest names the scenario and the source revision the client
@@ -3885,10 +3856,9 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\rscenario_path\x18\x04 \x01(\tR\fscenarioPath\x12\x1f\n" +
 	"\vscenario_id\x18\x05 \x01(\tR\n" +
 	"scenarioId\x12@\n" +
-	"\vreplacement\x18\x06 \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"e\n" +
+	"\vreplacement\x18\x06 \x01(\v2\x1e.heracles.v1.ImportReplacementR\vreplacement\"@\n" +
 	"\x11ImportReplacement\x12+\n" +
-	"\x11expected_revision\x18\x01 \x01(\tR\x10expectedRevision\x12#\n" +
-	"\rremoval_token\x18\x02 \x01(\tR\fremovalToken\"\xd0\x01\n" +
+	"\x11expected_revision\x18\x01 \x01(\tR\x10expectedRevision\"\xd0\x01\n" +
 	"\x19LinkRemoteScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +
@@ -3950,15 +3920,14 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"scenarioId\"E\n" +
 	"\rRemovalBranch\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
-	"\vunpublished\x18\x02 \x01(\x05R\vunpublished\"\x98\x02\n" +
+	"\vunpublished\x18\x02 \x01(\x05R\vunpublished\"\x82\x02\n" +
 	"\rRemovalReport\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
 	"\x06linked\x18\x02 \x01(\bR\x06linked\x125\n" +
 	"\vuncommitted\x18\x03 \x03(\v2\x13.heracles.v1.ChangeR\vuncommitted\x126\n" +
 	"\bbranches\x18\x04 \x03(\v2\x1a.heracles.v1.RemovalBranchR\bbranches\x12'\n" +
 	"\x0fstorage_damaged\x18\x05 \x01(\bR\x0estorageDamaged\x12%\n" +
-	"\x0eremote_pending\x18\x06 \x01(\bR\rremotePending\x12\x14\n" +
-	"\x05token\x18\a \x01(\tR\x05token\"e\n" +
+	"\x0eremote_pending\x18\x06 \x01(\bR\rremotePending\"e\n" +
 	"\x15UnlinkScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +
@@ -3981,7 +3950,7 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"\x11FILE_MODE_REGULAR\x10\x01\x12\x18\n" +
 	"\x14FILE_MODE_EXECUTABLE\x10\x02\x12\x15\n" +
 	"\x11FILE_MODE_SYMLINK\x10\x03\x12\x17\n" +
-	"\x13FILE_MODE_SUBMODULE\x10\x04*\x95\x10\n" +
+	"\x13FILE_MODE_SUBMODULE\x10\x04*\xb3\x0f\n" +
 	"\x14VersionControlReason\x12&\n" +
 	"\"VERSION_CONTROL_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!VERSION_CONTROL_REASON_NOT_LINKED\x10\x01\x12)\n" +
@@ -4008,27 +3977,25 @@ const file_heracles_v1_vcs_proto_rawDesc = "" +
 	"-VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET\x10\x15\x12'\n" +
 	"#VERSION_CONTROL_REASON_HEAD_CHANGED\x10\x16\x12.\n" +
 	"*VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT\x10\x17\x122\n" +
-	".VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY\x10\x18\x126\n" +
-	"2VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED\x10\x19\x12%\n" +
-	"!VERSION_CONTROL_REASON_NOT_REMOTE\x10\x1a\x12.\n" +
-	"*VERSION_CONTROL_REASON_INVALID_REMOTE_NAME\x10\x1b\x12-\n" +
-	")VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE\x10\x1c\x12+\n" +
-	"'VERSION_CONTROL_REASON_REMOTE_NOT_FOUND\x10\x1d\x12/\n" +
-	"+VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED\x10\x1e\x12'\n" +
-	"#VERSION_CONTROL_REASON_REMOTE_MOVED\x10\x1f\x12(\n" +
-	"$VERSION_CONTROL_REASON_PUSH_REJECTED\x10!\x12)\n" +
-	"%VERSION_CONTROL_REASON_PUSH_UNCERTAIN\x10\"\x12#\n" +
-	"\x1fVERSION_CONTROL_REASON_DIVERGED\x10$\x12-\n" +
-	")VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED\x10&\x12'\n" +
-	"#VERSION_CONTROL_REASON_REMOTE_AHEAD\x10*\x12.\n" +
-	"*VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED\x10+\x12(\n" +
-	"$VERSION_CONTROL_REASON_PREVIEW_STALE\x10-\x121\n" +
-	"-VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN\x101\x120\n" +
-	",VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED\x102\x12/\n" +
-	"+VERSION_CONTROL_REASON_PULL_REQUEST_INVALID\x103\x123\n" +
-	"/VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING\x104\x12(\n" +
-	"$VERSION_CONTROL_REASON_REMOVAL_STALE\x105\x12+\n" +
-	"'VERSION_CONTROL_REASON_BRANCH_PROTECTED\x10:2\x8c\x0f\n" +
+	".VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY\x10\x18\x12%\n" +
+	"!VERSION_CONTROL_REASON_NOT_REMOTE\x10\x19\x12.\n" +
+	"*VERSION_CONTROL_REASON_INVALID_REMOTE_NAME\x10\x1a\x12-\n" +
+	")VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE\x10\x1b\x12+\n" +
+	"'VERSION_CONTROL_REASON_REMOTE_NOT_FOUND\x10\x1c\x12/\n" +
+	"+VERSION_CONTROL_REASON_REMOTE_ACCESS_DENIED\x10\x1d\x12'\n" +
+	"#VERSION_CONTROL_REASON_REMOTE_MOVED\x10\x1e\x12(\n" +
+	"$VERSION_CONTROL_REASON_PUSH_REJECTED\x10\x1f\x12)\n" +
+	"%VERSION_CONTROL_REASON_PUSH_UNCERTAIN\x10 \x12#\n" +
+	"\x1fVERSION_CONTROL_REASON_DIVERGED\x10!\x12-\n" +
+	")VERSION_CONTROL_REASON_REMOTE_NOT_FETCHED\x10\"\x12'\n" +
+	"#VERSION_CONTROL_REASON_REMOTE_AHEAD\x10#\x12.\n" +
+	"*VERSION_CONTROL_REASON_REMOTE_RATE_LIMITED\x10$\x12(\n" +
+	"$VERSION_CONTROL_REASON_PREVIEW_STALE\x10%\x121\n" +
+	"-VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN\x10&\x120\n" +
+	",VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED\x10'\x12/\n" +
+	"+VERSION_CONTROL_REASON_PULL_REQUEST_INVALID\x10(\x123\n" +
+	"/VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING\x10)\x12+\n" +
+	"'VERSION_CONTROL_REASON_BRANCH_PROTECTED\x10*2\x8c\x0f\n" +
 	"\x15VersionControlService\x12b\n" +
 	"\x11InspectRepository\x12%.heracles.v1.InspectRepositoryRequest\x1a&.heracles.v1.InspectRepositoryResponse\x12t\n" +
 	"\x17ListRepositoryScenarios\x12+.heracles.v1.ListRepositoryScenariosRequest\x1a,.heracles.v1.ListRepositoryScenariosResponse\x12Y\n" +

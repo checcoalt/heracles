@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -31,8 +32,9 @@ func vmImageTarget(name string) *heraclesv1.BeginUploadRequest {
 
 // upload sends payload through a whole upload session the way a client does:
 // BeginUpload, one AppendUpload per chunk of the server-announced size, then
-// CommitUpload. A failed append aborts the session before returning.
+// CommitUpload.
 func upload(ctx context.Context, client heraclesv1connect.ManagementServiceClient, target *heraclesv1.BeginUploadRequest, payload []byte) error {
+	target.SizeBytes = int64(len(payload))
 	begin, err := client.BeginUpload(ctx, connect.NewRequest(target))
 	if err != nil {
 		return err
@@ -44,7 +46,6 @@ func upload(ctx context.Context, client heraclesv1connect.ManagementServiceClien
 		if _, err := client.AppendUpload(ctx, connect.NewRequest(&heraclesv1.AppendUploadRequest{
 			UploadId: id, Offset: int64(offset), Chunk: payload[offset:end],
 		})); err != nil {
-			_, _ = client.AbortUpload(ctx, connect.NewRequest(&heraclesv1.AbortUploadRequest{UploadId: id}))
 			return err
 		}
 	}
@@ -53,67 +54,71 @@ func upload(ctx context.Context, client heraclesv1connect.ManagementServiceClien
 }
 
 // TestUploadSessionProtocol checks the session rules a client relies on
-// against the real binary: a chunk at the wrong offset is refused with
-// CodeFailedPrecondition without disturbing the session, a payload larger than
-// one chunk lands whole, and an aborted session can no longer be committed.
+// against the real binary: an image larger than one chunk lands whole, an upload
+// over the limit is refused before any byte, and a session ends with a chunk at
+// the wrong offset or an abort.
 func TestUploadSessionProtocol(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
 	const name = "e2e-session.img"
-
-	begin, err := srv.Management.BeginUpload(ctx, connect.NewRequest(vmImageTarget(name)))
-	if err != nil {
-		t.Fatalf("BeginUpload: %v", err)
+	stored := func() []*heraclesv1.VMImage {
+		list, err := srv.Management.ListVMImages(ctx, connect.NewRequest(&heraclesv1.ListVMImagesRequest{}))
+		if err != nil {
+			t.Fatalf("ListVMImages: %v", err)
+		}
+		return slices.DeleteFunc(list.Msg.GetImages(), func(i *heraclesv1.VMImage) bool { return i.GetName() != name })
 	}
-	id := begin.Msg.GetUploadId()
-	chunk := bytes.Repeat([]byte("a"), int(begin.Msg.GetChunkBytes()))
-	appendAt := func(offset int64, data []byte) error {
-		_, err := srv.Management.AppendUpload(ctx, connect.NewRequest(&heraclesv1.AppendUploadRequest{
-			UploadId: id, Offset: offset, Chunk: data,
-		}))
+	begin := func(size int64) (*heraclesv1.BeginUploadResponse, error) {
+		target := vmImageTarget(name)
+		target.SizeBytes = size
+		begun, err := srv.Management.BeginUpload(ctx, connect.NewRequest(target))
+		if err != nil {
+			return nil, err
+		}
+		return begun.Msg, nil
+	}
+	commit := func(id string) error {
+		_, err := srv.Management.CommitUpload(ctx, connect.NewRequest(&heraclesv1.CommitUploadRequest{UploadId: id}))
 		return err
 	}
 
-	if err := appendAt(0, chunk); err != nil {
-		t.Fatalf("AppendUpload (first chunk): %v", err)
+	if _, err := begin(1 << 50); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("BeginUpload of a petabyte = %v, want INVALID_ARGUMENT", err)
 	}
-	if err := appendAt(0, chunk); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("AppendUpload (stale offset) code = %v, want %v", connect.CodeOf(err), connect.CodeFailedPrecondition)
+	const size = 8
+	misplaced, err := begin(size)
+	if err != nil {
+		t.Fatalf("BeginUpload: %v", err)
 	}
-	if err := appendAt(int64(len(chunk)), []byte("tail")); err != nil {
-		t.Fatalf("AppendUpload (second chunk): %v", err)
+	_, err = srv.Management.AppendUpload(ctx, connect.NewRequest(&heraclesv1.AppendUploadRequest{UploadId: misplaced.GetUploadId(), Offset: 1, Chunk: []byte("a")}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("AppendUpload at the wrong offset = %v, want FAILED_PRECONDITION", err)
 	}
-	if _, err := srv.Management.CommitUpload(ctx, connect.NewRequest(&heraclesv1.CommitUploadRequest{UploadId: id})); err != nil {
-		t.Fatalf("CommitUpload: %v", err)
+	if err := commit(misplaced.GetUploadId()); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("CommitUpload after a refused chunk = %v, want NOT_FOUND", err)
+	}
+	aborted, err := begin(size)
+	if err != nil {
+		t.Fatalf("BeginUpload (to abort): %v", err)
+	}
+	if _, err := srv.Management.AbortUpload(ctx, connect.NewRequest(&heraclesv1.AbortUploadRequest{UploadId: aborted.GetUploadId()})); err != nil {
+		t.Fatalf("AbortUpload: %v", err)
+	}
+	if err := commit(aborted.GetUploadId()); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("CommitUpload after an abort = %v, want NOT_FOUND", err)
+	}
+	if got := stored(); len(got) != 0 {
+		t.Fatalf("images after the failed uploads = %v, want none", got)
+	}
+
+	payload := bytes.Repeat([]byte("a"), int(aborted.GetChunkBytes())+4)
+	if err := upload(ctx, srv.Management, vmImageTarget(name), payload); err != nil {
+		t.Fatalf("upload: %v", err)
 	}
 	t.Cleanup(func() {
 		_, _ = srv.Management.DeleteVMImage(context.Background(), connect.NewRequest(&heraclesv1.DeleteVMImageRequest{Name: name}))
 	})
-	list, err := srv.Management.ListVMImages(ctx, connect.NewRequest(&heraclesv1.ListVMImagesRequest{}))
-	if err != nil {
-		t.Fatalf("ListVMImages: %v", err)
-	}
-	want := int64(len(chunk) + len("tail"))
-	var got int64 = -1
-	for _, img := range list.Msg.GetImages() {
-		if img.GetName() == name {
-			got = img.GetSizeBytes()
-		}
-	}
-	if got != want {
-		t.Fatalf("stored image size = %d, want %d (the stale-offset chunk must not have been written)", got, want)
-	}
-
-	aborted, err := srv.Management.BeginUpload(ctx, connect.NewRequest(vmImageTarget("e2e-aborted.img")))
-	if err != nil {
-		t.Fatalf("BeginUpload (to abort): %v", err)
-	}
-	abortedID := aborted.Msg.GetUploadId()
-	if _, err := srv.Management.AbortUpload(ctx, connect.NewRequest(&heraclesv1.AbortUploadRequest{UploadId: abortedID})); err != nil {
-		t.Fatalf("AbortUpload: %v", err)
-	}
-	_, err = srv.Management.CommitUpload(ctx, connect.NewRequest(&heraclesv1.CommitUploadRequest{UploadId: abortedID}))
-	if connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("CommitUpload (after abort) code = %v, want %v", connect.CodeOf(err), connect.CodeNotFound)
+	if got := stored(); len(got) != 1 || got[0].GetSizeBytes() != int64(len(payload)) {
+		t.Fatalf("images = %v, want %s whole", got, name)
 	}
 }

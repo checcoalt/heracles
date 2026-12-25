@@ -20,12 +20,12 @@ func newVMImagesLibrary(t *testing.T) (*Library, string) {
 	cfg := &config.AppConfig{Paths: config.Paths{VMDir: vmDir}, Management: config.Management{
 		VMImageMaxBytes: 1 << 20, UploadDir: t.TempDir(), UploadChunkBytes: 8, UploadTTL: time.Hour, MaxUploadSessions: 16,
 	}}
-	return newLibrary(t, cfg, dummyRunningChecker{}), vmDir
+	return newLibrary(t, cfg), vmDir
 }
 
 // TestInspectVMImage checks a file not uploaded yet gets the verdict its
-// header would get in a listing, and its name the answer BeginUpload would
-// give, as a field: free, taken, or invalid in BeginUpload's own words.
+// header would get in a listing, and its name the answer BeginVMImageUpload would
+// give, as a field: free, taken, or invalid in BeginVMImageUpload's own words.
 func TestInspectVMImage(t *testing.T) {
 	o, vmDir := newVMImagesLibrary(t)
 	writeFile(t, filepath.Join(vmDir, "taken.qcow2"), qcow2Header(1<<30))
@@ -35,15 +35,18 @@ func TestInspectVMImage(t *testing.T) {
 		roles        []vmimage.Role
 		fix          vmimage.Fix
 		nameProblem  string // a fragment; empty for a name that can be used
-		taken        bool
 	}{
 		{name: "new.qcow2", header: qcow2Header(1 << 30), format: vmimage.FormatQcow2, roles: []vmimage.Role{vmimage.RoleDisk}},
 		{name: "new.vmdk", header: "KDMV", format: vmimage.FormatVMDK, fix: vmimage.FixConvert},
-		{name: "taken.qcow2", header: qcow2Header(1 << 30), format: vmimage.FormatQcow2, roles: []vmimage.Role{vmimage.RoleDisk}, nameProblem: "already exists", taken: true},
+		{name: "taken.qcow2", header: qcow2Header(1 << 30), format: vmimage.FormatQcow2, roles: []vmimage.Role{vmimage.RoleDisk}, nameProblem: "already has an image"},
 		{name: "", header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "must not be empty"},
-		{name: "sub/disk.qcow2", header: "", format: vmimage.FormatUnknown, nameProblem: "must be a bare file name"},
+		{name: "sub/disk.qcow2", header: "", format: vmimage.FormatUnknown, nameProblem: "without folders"},
 		{name: ".hidden", header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: `must not start with "."`},
 		{name: strings.Repeat("a", 256), header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "at most 255 bytes"},
+		{name: " disk.qcow2", header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "must not start or end with a space"},
+		{name: `vm\\disk.qcow2`, header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "without folders"},
+		{name: "/", header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "without folders"},
+		{name: "a\nb", header: "raw bytes", format: vmimage.FormatRaw, roles: []vmimage.Role{vmimage.RoleUSB}, nameProblem: "no control character"},
 	}
 	for _, c := range cases {
 		got, err := o.InspectVMImage(t.Context(), c.name, []byte(c.header))
@@ -54,16 +57,18 @@ func TestInspectVMImage(t *testing.T) {
 		if got.Format != c.format || !slices.Equal(got.UsableAs, c.roles) || got.Fix != c.fix || got.Problem != want.Problem || got.FormatText != want.FormatText || got.VirtualBytes != want.VirtualBytes {
 			t.Errorf("InspectVMImage(%q) = %+v, want the verdict of its header %+v", c.name, got.Info, want)
 		}
-		if (c.nameProblem == "") != (got.NameProblem == "") || !strings.Contains(got.NameProblem, c.nameProblem) || got.NameTaken != c.taken {
-			t.Errorf("InspectVMImage(%q) name = %q taken %v, want %q taken %v", c.name, got.NameProblem, got.NameTaken, c.nameProblem, c.taken)
+		if (c.nameProblem == "") != (got.NameProblem == "") || !strings.Contains(got.NameProblem, c.nameProblem) {
+			t.Errorf("InspectVMImage(%q) name = %q, want %q", c.name, got.NameProblem, c.nameProblem)
 		}
-		// The words are the ones BeginUpload refuses the name with
-		if _, _, beginErr := o.BeginUpload(t.Context(), UploadKindVMImage, c.name); (beginErr == nil) != (got.NameProblem == "") || (beginErr != nil && beginErr.Error() != got.NameProblem) {
-			t.Errorf("BeginUpload(%q) = %v, InspectVMImage says %q", c.name, beginErr, got.NameProblem)
+		// The words are the ones BeginVMImageUpload refuses the name with
+		if _, _, beginErr := o.BeginVMImageUpload(t.Context(), c.name, 1); (beginErr == nil) != (got.NameProblem == "") || (beginErr != nil && beginErr.Error() != got.NameProblem) {
+			t.Errorf("BeginVMImageUpload(%q) = %v, InspectVMImage says %q", c.name, beginErr, got.NameProblem)
 		}
 	}
 	// A preview stores nothing: the library holds what it held
-	if entries, err := os.ReadDir(vmDir); err != nil || len(entries) != 1 {
+	if entries, err := os.ReadDir(vmDir); err != nil || slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return e.Name() != "taken.qcow2" && !strings.HasPrefix(e.Name(), stagedPrefix)
+	}) {
 		t.Fatalf("library after the previews = %v, %v, want only taken.qcow2", entries, err)
 	}
 }
@@ -84,7 +89,7 @@ func TestInspectVMImageHeaderLimit(t *testing.T) {
 // into fails the preview instead of passing for a name problem.
 func TestInspectVMImageLibraryError(t *testing.T) {
 	file := stagedFile(t, "not a directory")
-	o := newLibrary(t, &config.AppConfig{Paths: config.Paths{VMDir: file}}, dummyRunningChecker{})
+	o := newLibrary(t, &config.AppConfig{Paths: config.Paths{VMDir: file}})
 	if got, err := o.InspectVMImage(t.Context(), "disk.qcow2", nil); err == nil {
 		t.Fatalf("InspectVMImage over a file = %+v, want an error", got)
 	}

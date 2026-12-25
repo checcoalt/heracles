@@ -97,7 +97,7 @@ test('Import an archive uploads it in slices and commits the upload', async ({ p
     'ManagementService/CommitUpload': {
       fromBody: () => {
         calls.push('commit');
-        return {};
+        return { ignoredFiles: ['src/files/._notes.txt'] };
       },
     },
   });
@@ -112,8 +112,9 @@ test('Import an archive uploads it in slices and commits the upload', async ({ p
   });
   await dialog.getByRole('button', { name: 'Import' }).click();
   await expect(toast(page, 'Imported water-plant as water-plant.')).toBeVisible();
+  await expect(page.getByText(/Left out 1 file .*src\/files\/\._notes\.txt/).first()).toBeVisible();
   expect(calls).toEqual([
-    'begin {"scenarioImport":{"scenarioId":"water-plant"}}',
+    'begin {"scenarioImport":{"scenarioId":"water-plant"},"sizeBytes":"10"}',
     'append 0 0123',
     'append 4 4567',
     'append 8 89',
@@ -132,7 +133,7 @@ test('Restore lists the deleted scenarios and restores one under a free id', asy
     'ManagementService/RestoreFromTrash': {
       fromBody: (body) => {
         sent = body;
-        return { revision: 'r1' };
+        return {};
       },
     },
   });

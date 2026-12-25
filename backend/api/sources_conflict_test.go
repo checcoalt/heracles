@@ -90,10 +90,6 @@ func TestRevisionsRoundTripOverWire(t *testing.T) {
 	if err != nil || list.Msg.GetRevision() != "rev-out" {
 		t.Fatalf("ListScenarioFiles revision = %q, %v", list.Msg.GetRevision(), err)
 	}
-	created, err := client.CreateScenario(ctx, connect.NewRequest(&heraclesv1.CreateScenarioRequest{ScenarioId: "fresh"}))
-	if err != nil || created.Msg.GetRevision() != "rev-out" {
-		t.Fatalf("CreateScenario revision = %q, %v", created.Msg.GetRevision(), err)
-	}
 
 	mutations := map[string]func() (string, error){
 		"PutTopology": func() (string, error) {

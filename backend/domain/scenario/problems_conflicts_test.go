@@ -66,7 +66,7 @@ func TestConflictsBetweenNodesAreSaved(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			sc, err := Parse([]byte("id: s\n" + tc.body))
+			sc, err := Parse([]byte(tc.body))
 			if err != nil {
 				t.Fatalf("Parse = %v, want the scenario read", err)
 			}

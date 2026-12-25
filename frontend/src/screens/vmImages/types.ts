@@ -65,4 +65,6 @@ export interface Verdict {
   /** What fixes it, when a command can. */
   fix?: Fix;
   virtualBytes?: number;
+  /** Why the library cannot take it under the name asked about: not a file name, or taken. */
+  nameProblem?: string;
 }

@@ -1,4 +1,3 @@
-id: coupled-processes
 name: Coupled Processes
 description: Two tanks in cascade, one draining into the other through a metered pipe, held by a cascade controller.
 icon: Layers

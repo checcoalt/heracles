@@ -392,8 +392,9 @@ class VersionControlServiceServicer:
     def InspectRemoval(self, request, context):
         """InspectRemoval reports what deleting or unlinking a scenario would put
         at risk -- uncommitted changes, local branches with the commits only
-        this installation holds, remote operations being sent -- and the token
-        that confirms exactly this state to ManagementService.Delete.
+        this installation holds, remote operations being sent -- for the
+        confirmation of ManagementService.Delete, a replacing import or
+        UnlinkScenario.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

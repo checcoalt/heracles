@@ -659,7 +659,7 @@ func parseGooseIcdAddress(addr string) error {
 }
 
 // validateBinding checks a binding's protocol, signal addresses and the rules
-// its descriptor cannot state (CheckBindings checks the rest).
+// its descriptor cannot state (bindingProblems reports the rest).
 func validateBinding(rb schema.ProtocolBinding) error {
 	meta, ok := knownProtocols[rb.Protocol]
 	if !ok {

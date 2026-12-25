@@ -204,7 +204,6 @@ test('Unlink names the commits that exist only here, and takes the scenario out 
       revision: 'r1',
       linked: true,
       branches: [{ name: 'main' }, { name: 'tune', unpublished: 2 }],
-      token: 'tok-1',
     },
     'VersionControlService/UnlinkScenario': {
       fromBody: (body) => {

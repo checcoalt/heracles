@@ -19,10 +19,10 @@ import (
 func TestErrorCodesOverTheRealStorage(t *testing.T) {
 	cfg := servicesConfig(t)
 	for id, descriptor := range map[string]string{
-		"demo":     "id: demo\nnodes: []\n",
-		"invalid":  "id: invalid\nnodes:\n  - {name: a, runtime: nonsense}\n",
-		"garbled":  "id: [garbled\n",
-		"readonly": "id: readonly\nnodes: []\n",
+		"demo":     "nodes: []\n",
+		"invalid":  "nodes:\n  - {name: a, runtime: nonsense}\n",
+		"garbled":  "nodes: [garbled\n",
+		"readonly": "nodes: []\n",
 	} {
 		files := filepath.Join(cfg.Paths.ScenariosDir, id, "src", "files")
 		if err := os.MkdirAll(files, 0o750); err != nil {
@@ -84,7 +84,7 @@ func TestErrorCodesOverTheRealStorage(t *testing.T) {
 			return err
 		}, connect.CodeFailedPrecondition},
 		{"copy of an invalid source", func() error {
-			_, err := mgmt.DuplicateScenario(ctx, connect.NewRequest(&heraclesv1.DuplicateScenarioRequest{ScenarioId: "invalid", ExpectedRevision: revision("invalid"), Id: "copy"}))
+			_, err := mgmt.DuplicateScenario(ctx, connect.NewRequest(&heraclesv1.DuplicateScenarioRequest{ScenarioId: "invalid", Id: "copy"}))
 			return err
 		}, connect.CodeFailedPrecondition},
 		{"save over a source that does not parse", func() error { return putTopology("garbled") }, connect.CodeFailedPrecondition},

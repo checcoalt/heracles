@@ -71,7 +71,6 @@ describe('removalFromWire', () => {
     const r = removalFromWire(
       create(RemovalReportSchema, {
         revision: 'r7',
-        token: 't',
         linked: true,
         branches: [{ name: 'main' }, { name: 'experiment', unpublished: 3 }],
         uncommitted: [{ path: 'a' }],
@@ -82,18 +81,20 @@ describe('removalFromWire', () => {
         { title: 'Unpublished branch', detail: 'experiment has 3 commits that are not published.' },
         { title: 'Uncommitted changes', detail: '1 file changed since the last commit.' },
       ],
-      token: 't',
       revision: 'r7',
     });
+  });
+
+  it('says when a damaged history cannot tell what would be lost, and refuses nothing for it', () => {
+    const r = removalFromWire(create(RemovalReportSchema, { linked: true, storageDamaged: true }));
+    expect(r.risks.map((x) => x.title)).toEqual(['Damaged Git storage']);
+    expect(r.refusal).toBeUndefined();
   });
 
   it('says why the backend would refuse', () => {
     expect(removalFromWire(create(RemovalReportSchema, { remotePending: true })).refusal).toMatch(
       /is being sent/,
     );
-    expect(
-      removalFromWire(create(RemovalReportSchema, { linked: true, storageDamaged: true })).refusal,
-    ).toMatch(/Unlink it/);
     expect(removalFromWire(create(RemovalReportSchema, { linked: true })).refusal).toBeUndefined();
   });
 });

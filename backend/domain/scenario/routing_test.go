@@ -14,7 +14,6 @@ import (
 func parseDevice(t *testing.T, device string) (*schema.NetworkDeviceConfig, error) {
 	t.Helper()
 	y := `
-id: s
 nodes:
   - name: r1
     runtime: network

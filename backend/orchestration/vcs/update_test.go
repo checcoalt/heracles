@@ -19,7 +19,7 @@ func (r *remoteFixture) update(id, source string) (UpdateResult, error) {
 }
 
 // plantV2 is a second version of the plant's sources.
-var plantV2 = map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "print('v2')\n"}
+var plantV2 = map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "print('v2')\n"}
 
 func TestUpdateFromTheBaseBranch(t *testing.T) {
 	t.Run("the base branch itself, then again", func(t *testing.T) {
@@ -51,7 +51,7 @@ func TestUpdateFromTheBaseBranch(t *testing.T) {
 		seed := r.seed()
 		r.importPlant("alpha")
 		r.workBranch("alpha", "work")
-		next := r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+		next := r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 		r.fetch("alpha")
 		if res, err := r.update("alpha", "trunk"); err != nil || !res.SourcesReplaced {
 			t.Fatalf("UpdateBranch = %+v, %v", res, err)
@@ -157,7 +157,7 @@ func TestUpdateToAScenarioThatDoesNotLoadChangesNothing(t *testing.T) {
 	r := newRemoteFixture(t)
 	r.seed()
 	r.importPlant("alpha")
-	r.advance("trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: [\n"})
+	r.advance("trunk", "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: [\n"})
 	st := r.fetch("alpha")
 	before := dirDigest(t, filepath.Join(r.root, "alpha", "src"))
 	if _, err := r.update("alpha", "trunk"); err == nil || !strings.Contains(err.Error(), "does not load") {

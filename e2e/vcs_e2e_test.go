@@ -45,7 +45,7 @@ func localRepository(t *testing.T, srv *harness.Server) (string, string) {
 	files := map[string]string{
 		".gitignore":                        "*.log\n",
 		"README.md":                         "shared scenarios\n",
-		"scenarios/plant/src/scenario.yaml": "id: plant\nname: Plant\nnodes: []\n",
+		"scenarios/plant/src/scenario.yaml": "name: Plant\nnodes: []\n",
 		"scenarios/plant/src/files/run.py":  "print('v1')\n",
 	}
 	for p, content := range files {
@@ -141,7 +141,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 		t.Fatalf("InspectRemoval before the replacement: %v", err)
 	}
 	replaced, err := srv.VersionControl.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: id,
-		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: review.Msg.GetRevision(), RemovalToken: review.Msg.GetToken()}}))
+		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: review.Msg.GetRevision()}}))
 	if err != nil || replaced.Msg.GetRevision() == review.Msg.GetRevision() {
 		t.Fatalf("confirmed replacement = %+v, %v", replaced, err)
 	}
@@ -312,9 +312,9 @@ func trashed(t *testing.T, srv *harness.Server) []*heraclesv1.TrashedScenario {
 }
 
 // removalFlow removes linked scenario id, whose status was before: the removal
-// confirms the state it inspected and moves the scenario to the trash; a
-// restore brings back every branch and the saved sources under a new id, a
-// purge is final, and an unlink keeps the sources and leaves the linked
+// is refused at a revision that is not current and moves the scenario to the
+// trash; a restore brings back every branch and the saved sources under a new id,
+// a purge is final, and an unlink keeps the sources and leaves the linked
 // scenario in the trash.
 func removalFlow(t *testing.T, srv *harness.Server, id string, before *heraclesv1.VersionControlStatus) {
 	t.Helper()
@@ -331,22 +331,17 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, before *heraclesv
 	// left one) is not this removal's.
 	existing := trashed(t, srv)
 	report := inspect(id)
-	if !report.GetLinked() || report.GetToken() == "" || len(report.GetBranches()) != 3 {
+	if !report.GetLinked() || len(report.GetBranches()) != 3 {
 		t.Fatalf("InspectRemoval = %+v", report)
 	}
-	// Never without a removal token.
-	_, err := srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: report.GetRevision()}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED {
-		t.Fatalf("Delete without a removal token = %v", err)
-	}
-	// A save after the inspection makes its token stale.
-	saved, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), Path: "files/draft.py", Content: []byte("draft\n")}))
+	// A save after the inspection makes its revision stale.
+	_, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), Path: "files/draft.py", Content: []byte("draft\n")}))
 	if err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
-	_, err = srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: saved.Msg.GetRevision(), RemovalToken: report.GetToken()}))
-	if connect.CodeOf(err) != connect.CodeAborted || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE {
-		t.Fatalf("Delete with a stale token = %v", err)
+	_, err = srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: report.GetRevision()}))
+	if connect.CodeOf(err) != connect.CodeAborted || sourceConflictReason(t, err) != heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION {
+		t.Fatalf("Delete at a stale revision = %v", err)
 	}
 	if trash := trashed(t, srv); len(trash) != len(existing) {
 		t.Fatalf("a refused delete reached the trash: %v", trash)
@@ -355,7 +350,7 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, before *heraclesv
 	if len(report.GetUncommitted()) != 1 {
 		t.Fatalf("uncommitted = %+v", report.GetUncommitted())
 	}
-	if _, err := srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: report.GetRevision(), RemovalToken: report.GetToken()})); err != nil {
+	if _, err := srv.Management.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: id, ExpectedRevision: report.GetRevision()})); err != nil {
 		t.Fatalf("Delete = %v", err)
 	}
 	known := map[string]bool{}
@@ -417,8 +412,8 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, before *heraclesv
 	if draft, err := srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: restoredID, Path: "files/draft.py"})); err != nil || draft.Msg.GetContent() != "draft\n" {
 		t.Fatalf("draft after the unlink = %+v, %v", draft, err)
 	}
-	// A scenario without Git storage has nothing to confirm.
-	if plain := inspect(restoredID); plain.GetLinked() || plain.GetToken() != "" {
+	// A scenario without Git storage has no history to report.
+	if plain := inspect(restoredID); plain.GetLinked() {
 		t.Fatalf("report after the unlink = %+v", plain)
 	}
 }

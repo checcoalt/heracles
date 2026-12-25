@@ -18,7 +18,6 @@ import (
 // linkedDemo is a two-node scenario with one wired link, so every operation
 // on a running scenario has something to act on.
 const linkedDemo = `
-id: demo
 signals:
     - id: s
 nodes:
@@ -234,7 +233,6 @@ func TestBuildEndsWithAnUnreachableDaemon(t *testing.T) {
 	for _, down := range []error{unreachable, errors.New("build boom")} {
 		root := t.TempDir()
 		writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:
@@ -298,7 +296,7 @@ func TestChecksAndCompilesMarkAnUnreachableDaemon(t *testing.T) {
 	unreachable := unreachableDaemonError(t)
 	for _, down := range []error{unreachable, errors.New("no such image")} {
 		root := t.TempDir()
-		writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: plc, runtime: openplc, openplc: {program: files/p.zip}}\n")
+		writeScenario(t, root, "demo", "nodes:\n  - {name: plc, runtime: openplc, openplc: {program: files/p.zip}}\n")
 		writeSource(t, root, "files/p.zip", openPLCProject(t))
 		o, _ := newOrchAndLibrary(t, root, &recordingDeployer{down: down})
 		calls := map[string]func() error{

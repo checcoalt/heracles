@@ -87,7 +87,7 @@ func conditioningSession(t *testing.T, dep deployment.Deployer) (*Session, *reco
 		t.Fatalf("observer.Open: %v", err)
 	}
 	opener := &openerLog{}
-	s, _ := runningSession(t, &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: nodes, Links: links}}, dep, lnk)
+	s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, dep, lnk)
 	s.run = run
 	s.captures = observer.NewCaptures(run, opener, s.observerWarning)
 	t.Cleanup(s.captures.Stop)

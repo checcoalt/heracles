@@ -8,7 +8,6 @@ import (
 
 // shutdownScenario is a one-node scenario for the shutdown tests.
 const shutdownScenario = `
-id: demo
 signals:
   - id: s
 nodes:

@@ -28,17 +28,6 @@ export function shows(i: VMImage, search: string, usable: UsableFilter, use: Use
   return !(use === 'unused' && i.usedBy.length > 0);
 }
 
-/** Why `name` cannot be an image's file name, or undefined when it can. */
-export function nameProblem(name: string, taken: readonly string[]): string | undefined {
-  if (name.trim() === '') return 'Enter a file name.';
-  if (name !== name.trim()) return 'Remove the spaces at the start or the end.';
-  if (name.includes('/') || name.includes('\\')) return 'Use a file name without folders.';
-  if (name.startsWith('.')) return 'A name cannot start with a dot.';
-  if (taken.includes(name))
-    return `${name} is already in the library. Choose another name or delete that one first.`;
-  return undefined;
-}
-
 /** "2 node types and 3 scenarios", what a delete breaks. */
 export function usersText(i: VMImage): string {
   const types = i.usedBy.filter((u) => u.kind === 'nodeType').length;

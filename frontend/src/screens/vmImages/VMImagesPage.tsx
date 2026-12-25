@@ -59,10 +59,15 @@ import { NoMatches } from '../../features/lists/NoMatches';
 export interface VMImagesPageProps {
   /** Lists the library and the disk it lives on. */
   load: () => Promise<VMLibrary>;
-  /** Asks the backend what a file is, from its first bytes, before it is uploaded. */
+  /** Asks the backend what a file is, from its first bytes, and whether its name can be used. */
   inspect: (file: File, name: string) => Promise<Verdict>;
   /** Uploads one file, reporting the share sent (0 to 1); the signal cancels it. */
-  upload: (file: File, name: string, progress: (share: number) => void, signal: AbortSignal) => Promise<void>;
+  upload: (
+    file: File,
+    name: string,
+    progress: (share: number) => void,
+    signal: AbortSignal,
+  ) => Promise<unknown>;
   /** Deletes one image. */
   remove: (name: string) => Promise<void>;
 }
@@ -166,13 +171,12 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
   };
 
   /** Sends one file; its row appears at once and the list is read again when it ends. */
-  const startUpload = async (file: File, name: string) => {
+  const startUpload = async (file: File, name: string, verdict: Verdict | undefined) => {
     setUploadFile(undefined);
     restore();
     const abort = new AbortController();
-    setJobs((all) => [...all, { row: placeholder(file, name, undefined), share: 0, abort }]);
-    const row = placeholder(file, name, await inspect(file, name).catch(() => undefined));
-    setJob(name, { row });
+    const row = placeholder(file, name, verdict);
+    setJobs((all) => [...all, { row, share: 0, abort }]);
     try {
       await upload(
         file,
@@ -622,10 +626,9 @@ export function VMImagesPage({ load, inspect, upload, remove }: VMImagesPageProp
             restore();
           }}
           initialFile={uploadFile}
-          taken={images.map((i) => i.name)}
           maxBytes={Math.min(max, free)}
           inspect={inspect}
-          onUpload={(f, n) => void startUpload(f, n)}
+          onUpload={(f, n, v) => void startUpload(f, n, v)}
         />
       )}
       {toDelete && (

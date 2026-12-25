@@ -39,7 +39,7 @@ func linkedScenario() *schema.Scenario {
 	links := []schema.Link{
 		{A: schema.Endpoint{Node: "plc1", Iface: "eth1"}, B: schema.Endpoint{Node: "sim1", Iface: "eth1"}},
 	}
-	return &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: nodes, Links: links}}
+	return &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}
 }
 
 // runningSession is a hand-built running session over sc's nodes deployed
@@ -151,7 +151,7 @@ func TestNodeOperationsRefuse(t *testing.T) {
 	linkedToHardware := schema.Node{Name: "plc1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"},
 		Interfaces: []schema.Interface{{Name: "eth1", Address: "10.0.0.1/24"}}}
 	hardwareLink := schema.Link{A: schema.Endpoint{Node: "plc1", Iface: "eth1"}, B: schema.Endpoint{Node: "plc-real", Iface: "eth1"}}
-	sc := &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: []schema.Node{hardwareNode, radioNode, linkedToHardware}, Links: []schema.Link{hardwareLink}}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{hardwareNode, radioNode, linkedToHardware}, Links: []schema.Link{hardwareLink}}}
 
 	ops := append(slices.Clone(rebuildOps), nodeOp{"stop", func(s *Session, n string) error { return s.StopNode(context.Background(), n) }})
 	cases := []struct {
@@ -195,7 +195,7 @@ func TestRebuildingANodeReappliesItsWifi(t *testing.T) {
 		t.Run(op.name, func(t *testing.T) {
 			plan := wifi.BuildPlan(nodes, links)
 			radio := &fakeRadio{}
-			s, _ := runningSession(t, &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: nodes, Links: links}}, &recordingDeployer{}, &recordingLinker{})
+			s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, &recordingDeployer{}, &recordingLinker{})
 			s.wifiMgr = wifi.NewManager(radio, radio, plan)
 			netnsByNode, err := resolveNamespaces(t.Context(), s.mgr, s.sc)
 			if err != nil {
@@ -243,7 +243,7 @@ func TestRebuildingANodeRewiresItsCANBus(t *testing.T) {
 	for _, op := range rebuildOps {
 		t.Run(op.name, func(t *testing.T) {
 			canMedium := &recordingCanMedium{}
-			s, mgr := runningSession(t, &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: nodes, Buses: buses}}, &recordingDeployer{}, &recordingLinker{})
+			s, mgr := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Buses: buses}}, &recordingDeployer{}, &recordingLinker{})
 			s.canMgr = canbus.NewManager(canMedium, buses, 500_000, 16, 100*time.Millisecond, nil)
 			netnsByNode, err := mgr.Namespaces(t.Context(), []string{"ecu1", "ecu2"})
 			if err != nil {
@@ -337,7 +337,7 @@ func TestRemoveNodeWaitsForAVMGuest(t *testing.T) {
 			dep := &recordingDeployer{execReadyAfter: tc.readyAfter}
 			nodes, links := vmNodeAndLink("workstation")
 			nodes = append(nodes, schema.Node{Name: "plc", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
-			s, _ := runningSession(t, &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: nodes, Links: links}}, dep, &recordingLinker{})
+			s, _ := runningSession(t, &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}, dep, &recordingLinker{})
 			s.readyTimeout = tc.timeout
 
 			err := s.RemoveNode(context.Background(), "workstation")

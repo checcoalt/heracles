@@ -70,9 +70,8 @@ export function scenarioName(scenarioPath: string, fallback: string): string {
   return last ?? fallback;
 }
 
-/** The existing scenario an import replaces, as its removal summary confirmed it. */
+/** The existing scenario an import replaces, at the revision its removal summary was read at. */
 export interface Replacement {
-  token: string;
   revision: string;
 }
 
@@ -88,13 +87,13 @@ export interface TrashedScenario {
 export interface ImportCalls {
   /** The largest archive the backend takes (management.import_max_bytes). */
   archiveLimit: () => Promise<number | undefined>;
-  /** Uploads an exported archive as a new scenario; the signal cancels it. */
+  /** Uploads an exported archive as a new scenario, and names the files left out of it; the signal cancels it. */
   importArchive: (
     file: File,
     id: string,
     progress: (share: number) => void,
     signal?: AbortSignal,
-  ) => Promise<void>;
+  ) => Promise<readonly string[]>;
   /** Imports a scenario from a local repository (ImportScenario). */
   importLocal: (from: LocalSource, id: string, replace?: Replacement) => Promise<void>;
   /** Imports a scenario from GitHub (ImportRemoteScenario). */

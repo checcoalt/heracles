@@ -34,17 +34,17 @@ type Repository struct {
 	protocols []schema.ProtocolType
 }
 
-// NewRepository returns a Repository over the scenarios root, the read-only
-// built-in node-type catalog (one level of category subfolders), the flat,
-// writable directory of user-authored types and the protocol library
+// NewRepository returns a Repository over the scenarios root, an absolute path,
+// the read-only built-in node-type catalog (one level of category subfolders),
+// the flat, writable directory of user-authored types and the protocol library
 // (ReadProtocols).
 func NewRepository(root, nodeTypesDir, customNodeTypesDir string, protocols []schema.ProtocolType) *Repository {
 	return &Repository{root: root, nodeTypesDir: nodeTypesDir, customNodeTypesDir: customNodeTypesDir, protocols: protocols}
 }
 
 // IDs returns the identifiers of every scenario under the root, each immediate
-// subdirectory with a valid id for a name that holds a descriptor, other than
-// a Create or Import staging directory, sorted for a stable listing.
+// subdirectory with a valid id for a name that holds a descriptor, sorted for a
+// stable listing.
 func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 	logging.Trace(ctx, nil, "list scenario ids", "root", r.root)
 	entries, err := os.ReadDir(r.root)
@@ -53,7 +53,7 @@ func (r *Repository) IDs(ctx context.Context) ([]string, error) {
 	}
 	var ids []string
 	for _, e := range entries {
-		if !e.IsDir() || !scenario.ValidID(e.Name()) || r.isOwnedStaging(e.Name()) {
+		if !e.IsDir() || !scenario.ValidID(e.Name()) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(r.root, e.Name(), descriptorRel)); err == nil {
@@ -80,7 +80,7 @@ func (r *Repository) Dir(id string) (string, error) {
 	if !scenario.ValidID(id) {
 		return "", fmt.Errorf("%w %q", ErrInvalidID, id)
 	}
-	return filepath.Abs(filepath.Join(r.root, id))
+	return filepath.Join(r.root, id), nil
 }
 
 // SrcDir returns scenario id's live source directory, the src/ edits land in
@@ -93,93 +93,134 @@ func (r *Repository) SrcDir(id string) (string, error) {
 	return filepath.Join(dir, srcRel), nil
 }
 
-// Create makes a new scenario id with the given name, description and icon
-// and a fresh instance identity, atomically through a staging directory.
-// With template empty the scenario is empty; otherwise it starts as a copy
-// of the source of the scenario directory template (a tutorial template),
-// which it no longer depends on afterwards. It returns ErrExists when id is
-// taken.
-func (r *Repository) Create(ctx context.Context, id, name, description, icon, template string) error {
-	logging.Trace(ctx, nil, "create scenario", "scenario_id", id, "template", template)
-	if err := r.CheckImportTarget(ctx, id); err != nil {
+// CheckFree returns an error unless id is valid and names no scenario
+// (ErrInvalidID, ErrExists).
+func (r *Repository) CheckFree(ctx context.Context, id string) error {
+	logging.Trace(ctx, nil, "check scenario id", "scenario_id", id)
+	dir, err := r.Dir(id)
+	if err != nil {
 		return err
 	}
-	st, err := r.newStaging(createStagingPrefix, id)
+	switch _, err := os.Lstat(dir); {
+	case err == nil:
+		return fmt.Errorf("scenario %q: %w", id, ErrExists)
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("stat scenario %q: %w", id, err)
+	}
+	return nil
+}
+
+// Create makes the new scenario id (assemble), named name. With template empty
+// it is an empty scenario with the given description and icon; otherwise it is
+// a copy of the scenario directory template (a tutorial template), which keeps
+// the template's description and icon.
+func (r *Repository) Create(ctx context.Context, id, name, description, icon, template string) error {
+	logging.Trace(ctx, nil, "create scenario", "scenario_id", id, "template", template)
+	return r.assemble(ctx, id, func(dir string) error {
+		if template != "" {
+			src := filepath.Join(template, srcRel)
+			entries, err := scanTree(src)
+			if err == nil {
+				err = SourceState{Entries: entries}.Check()
+			}
+			if err != nil {
+				return fmt.Errorf("from template: %w", err)
+			}
+			return copyRenamed(ctx, src, dir, name, entries)
+		}
+		d := scenario.NewDescriptor(name)
+		if err := d.SetMetadata(description, icon); err != nil {
+			return err
+		}
+		if err := os.Mkdir(filepath.Join(dir, srcRel), dirPerm); err != nil {
+			return err
+		}
+		return writeDescriptor(dir, d)
+	})
+}
+
+// assemble makes the new scenario id out of what fill writes into its
+// directory, src/ and, when it has them, stored secrets. The scenario appears
+// whole or not at all: it is validated, sealed and given a fresh instance
+// identity in a staging directory. A taken id is ErrExists. The caller holds
+// id's lock.
+func (r *Repository) assemble(ctx context.Context, id string, fill func(dir string) error) error {
+	if err := r.CheckFree(ctx, id); err != nil {
+		return err
+	}
+	st, err := r.newStaging(id)
 	if err != nil {
 		return fmt.Errorf("prepare scenario %q: %w", id, err)
 	}
 	defer st.discard()
-	tmp := st.path
-
-	// Start from the template's source, or from an empty descriptor.
-	d := scenario.NewDescriptor(id, name, description, icon)
-	if template == "" {
-		if err := os.Mkdir(filepath.Join(tmp, srcRel), dirPerm); err != nil {
-			return fmt.Errorf("prepare scenario %q: %w", id, err)
-		}
-	} else {
-		if err := copySource(filepath.Join(template, srcRel), filepath.Join(tmp, srcRel)); err != nil {
-			return fmt.Errorf("scenario %q from template: %w", id, err)
-		}
-		if d, err = readDescriptor(tmp, id); err != nil {
-			return fmt.Errorf("scenario %q from template: %w", id, err)
-		}
-		d.SetIdentity(id, name, description, icon)
-	}
-
-	// Validate as a load will read it back, then publish with an identity.
-	if _, err := validate(id, d); err != nil {
-		return err
-	}
-	out, err := d.Marshal()
-	if err != nil {
-		return err
-	}
-	// #nosec G306 -- a scenario's source is non-secret and kept world-readable.
-	if err := os.WriteFile(filepath.Join(tmp, descriptorRel), out, filePerm); err != nil {
-		return fmt.Errorf("write scenario %q: %w", id, err)
-	}
-	if _, err := writeInstance(tmp); err != nil {
+	if err := fill(st.path); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
-	if err := r.sealDir(tmp, id); err != nil {
+	if err := r.sealDir(st.path, id); err != nil {
+		return err
+	}
+	if _, err := writeInstance(st.path); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
-	return st.publish(ctx, r, id)
+	return st.publish(r, id)
 }
 
-// copySource copies the source tree src into dst, which must not exist. It
-// reads through an os.Root, so nothing outside src is ever reached, and refuses
-// what no source may hold (checkEntry).
-func copySource(src, dst string) error {
-	root, err := os.OpenRoot(src)
+// copyRenamed copies entries of the source tree src as the source of the
+// scenario rooted at dir, and names it name.
+func copyRenamed(ctx context.Context, src, dir, name string, entries []SourceEntry) error {
+	if err := copyTree(ctx, src, filepath.Join(dir, srcRel), entries); err != nil {
+		return err
+	}
+	d, err := readDescriptor(dir, name)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
-	return fs.WalkDir(root.FS(), ".", func(rel string, e fs.DirEntry, err error) error {
+	d.Rename(name)
+	return writeDescriptor(dir, d)
+}
+
+// copyTree copies entries of the source tree src, directories first, into dst,
+// which must not exist. A file keeps its permissions, and must still have its
+// fingerprint (ErrSourceUnstable). An entry no source may hold, which only an
+// unlink copies, is linked as it is.
+func copyTree(ctx context.Context, src, dst string, entries []SourceEntry) error {
+	if err := os.Mkdir(dst, dirPerm); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rel := filepath.FromSlash(e.Path)
+		from, to := filepath.Join(src, rel), filepath.Join(dst, rel)
+		var err error
+		switch mode := e.Stamp.Mode; {
+		case mode.IsDir():
+			err = os.Mkdir(to, dirPerm)
+		case mode.IsRegular():
+			_, err = copyVerified(from, to, e.Stamp)
+		default:
+			err = os.Link(from, to)
+		}
 		if err != nil {
-			return err
+			return wrapPath(e.Path, err)
 		}
-		if err := checkEntry(rel, e.Type()); err != nil {
-			return err
-		}
-		target := filepath.Join(dst, filepath.FromSlash(rel))
-		if e.IsDir() {
-			return os.Mkdir(target, dirPerm)
-		}
-		data, err := root.ReadFile(rel)
-		if err != nil {
-			return err
-		}
-		// #nosec G306 G703 -- target is a path inside src rebased under the staging directory, and a scenario's source is non-secret and kept world-readable.
-		return os.WriteFile(target, data, filePerm)
-	})
+	}
+	return nil
+}
+
+// wrapPath prefixes a non-nil err with the source path it concerns.
+func wrapPath(key string, err error) error {
+	if err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	return nil
 }
 
 // SaveTopology replaces scenario id's topology, keeping its id, name,
 // description and icon, or refuses it with scenario.ErrInvalidContent and
-// writes nothing (checkSave). Layout entries of absent nodes are dropped. Every
+// writes nothing: a topology that does not validate, or a node that loses a
+// value (scenario.CheckDefaults). Layout entries of absent nodes are dropped. Every
 // secret but a provider key marked export_key goes to the scenario's local
 // metadata, the descriptor holding schema.RedactedSecret in its place. Deploy
 // readiness is not required. Each file is replaced whole, in an order that a
@@ -197,7 +238,11 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	}
 	// Validated with the real values, written without them.
 	d.SetTopology(t)
-	if err := checkSave(d, t.Nodes, r.protocols); err != nil {
+	sc, err := d.Scenario()
+	if err == nil {
+		err = scenario.CheckDefaults(t.Nodes, sc.Types)
+	}
+	if err != nil {
 		return fmt.Errorf("topology for scenario %q: %w: %w", id, scenario.ErrInvalidContent, err)
 	}
 	secrets := d.ExtractSecrets(schema.SecretConfigKeysOf(r.protocols))
@@ -218,17 +263,6 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	return dropTypes(dir, d.Types())
 }
 
-// checkSave refuses the descriptor d of a topology whose nodes were sent when it
-// does not validate, a node loses a value (scenario.CheckDefaults) or a binding
-// does not fit its protocol (scenario.CheckBindings).
-func checkSave(d *scenario.Descriptor, sent []schema.Node, protocols []schema.ProtocolType) error {
-	sc, err := d.Scenario()
-	if err != nil {
-		return err
-	}
-	return errors.Join(scenario.CheckDefaults(sent, sc.Types), scenario.CheckBindings(sc.Nodes, protocols))
-}
-
 // readDescriptor decodes the descriptor of the scenario rooted at dir; id
 // names it in errors.
 func readDescriptor(dir, id string) (*scenario.Descriptor, error) {
@@ -239,16 +273,12 @@ func readDescriptor(dir, id string) (*scenario.Descriptor, error) {
 	return src.decode(id)
 }
 
-// SaveMetadata writes scenario id's description and icon, leaving everything
-// else untouched, atomically, provided its source is valid. A descriptor still
-// holding clear secrets is sealed on the way.
+// SaveMetadata writes scenario id's description and icon into its descriptor,
+// which must decode, and nothing else. A description too long is
+// scenario.ErrInvalidContent.
 func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon string) error {
 	logging.Trace(ctx, nil, "save metadata", "scenario_id", id)
 	dir, err := r.Dir(id)
-	if err != nil {
-		return err
-	}
-	store, err := readSecretStore(dir)
 	if err != nil {
 		return err
 	}
@@ -256,15 +286,19 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	d.SetMetadata(description, icon)
+	if err := d.SetMetadata(description, icon); err != nil {
+		return err
+	}
+	return writeDescriptor(dir, d)
+}
+
+// writeDescriptor writes d as the descriptor of the scenario rooted at dir.
+func writeDescriptor(dir string, d *scenario.Descriptor) error {
 	out, err := d.Marshal()
 	if err != nil {
 		return err
 	}
-	if out, err = seal(id, source{data: out, types: d.Types()}, store, schema.SecretConfigKeysOf(r.protocols)); err != nil {
-		return err
-	}
-	return writeSealed(dir, out, store)
+	return writeSourceFile(dir, DescriptorFile, out)
 }
 
 // writeSourceFile atomically writes data to path, relative to scenarioDir's
@@ -349,17 +383,16 @@ func (r *Repository) Load(ctx context.Context, id string) (*schema.Scenario, err
 	if err != nil {
 		return nil, err
 	}
-	return r.loadWithSecrets(dir, dir, id)
+	return loadWithSecrets(dir, id)
 }
 
-// loadWithSecrets loads the source under root/src with the secrets the
-// scenario rooted at dir stores.
-func (r *Repository) loadWithSecrets(root, dir, id string) (*schema.Scenario, error) {
+// loadWithSecrets loads the scenario rooted at dir with the secrets it stores.
+func loadWithSecrets(dir, id string) (*schema.Scenario, error) {
 	store, err := readSecretStore(dir)
 	if err != nil {
 		return nil, err
 	}
-	return loadDir(root, id, store)
+	return loadDir(dir, id, store)
 }
 
 // LoadScenarioDir loads and validates the scenario rooted at dir outside

@@ -166,7 +166,7 @@ func TestLinkNewPathAndRefusesAmbiguity(t *testing.T) {
 	ctx := context.Background()
 
 	// A local scenario linked at a new path.
-	writeFile(t, f.src("local", "scenario.yaml"), "id: local\nnodes:\n  - {name: n, image: box:1}\n")
+	writeFile(t, f.src("local", "scenario.yaml"), "nodes:\n  - {name: n, image: box:1}\n")
 	writeFile(t, f.src("local", "files/x.py"), "x\n")
 	st := f.status("local")
 	if st.Linked {
@@ -188,7 +188,7 @@ func TestLinkNewPathAndRefusesAmbiguity(t *testing.T) {
 	}
 
 	// A stale revision links nothing.
-	writeFile(t, f.src("other", "scenario.yaml"), "id: other\nnodes: []\n")
+	writeFile(t, f.src("other", "scenario.yaml"), "nodes: []\n")
 	stale := f.status("other").Revision
 	writeFile(t, f.src("other", "files/a.py"), "a\n")
 	if _, err := f.svc.LinkScenario(ctx, "other", stale, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/other"}); !errors.Is(err, sources.ErrStaleRevision) {
@@ -317,16 +317,16 @@ func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := commitTo(t, src, head, "scenarios/plant/src", map[string]string{"scenario.yaml": "id: plant\nnodes: []\n", "files/run.py": "print('v2')\n"}, "v2")
+	next := commitTo(t, src, head, "scenarios/plant/src", map[string]string{"scenario.yaml": "nodes: []\n", "files/run.py": "print('v2')\n"}, "v2")
 	if err := src.UpdateBranch("main", head, next); err != nil {
 		t.Fatal(err)
 	}
 	_ = src.Close()
-	req.Replacement = &ImportReplacement{ExpectedRevision: "stale", RemovalToken: report.Token}
+	req.Replacement = &ImportReplacement{ExpectedRevision: "stale"}
 	if _, err := f.svc.ImportScenario(ctx, req); !errors.Is(err, sources.ErrStaleRevision) {
 		t.Fatalf("replacement with a stale revision = %v", err)
 	}
-	req.Replacement = &ImportReplacement{ExpectedRevision: report.Revision, RemovalToken: report.Token}
+	req.Replacement = &ImportReplacement{ExpectedRevision: report.Revision}
 	res, err := f.svc.ImportScenario(ctx, req)
 	if err != nil || res.Binding.Instance == old.Binding.Instance {
 		t.Fatalf("confirmed replacement = %+v, %v", res, err)
@@ -341,7 +341,7 @@ func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	if _, err := os.Stat(f.src("plant", "files/local.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the replacement kept the old local file")
 	}
-	if _, err := f.library().RestoreFromTrash(ctx, f.trash()[0].Name, "plant-before"); err != nil {
+	if err := f.library().RestoreFromTrash(ctx, f.trash()[0].Name, "plant-before"); err != nil {
 		t.Fatalf("RestoreFromTrash: %v", err)
 	}
 	if data, _ := os.ReadFile(f.src("plant-before", "files/local.txt")); string(data) != "saved local work\n" {

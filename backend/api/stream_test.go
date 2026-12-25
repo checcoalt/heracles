@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"connectrpc.com/connect"
 )
@@ -12,9 +13,10 @@ import (
 // TestSendChunksSlicesTheSource checks the source arrives in size-byte slices,
 // and an empty one in none.
 func TestSendChunksSlicesTheSource(t *testing.T) {
-	for body, want := range map[string]string{"abcdefg": "abc|def|g|", "": ""} {
+	for body, want := range map[string]string{"abcdefg": "abc|def|g|", "abcdef": "abc|def|", "": ""} {
 		var got strings.Builder
-		err := sendChunks(io.NopCloser(strings.NewReader(body)), 3, func(c []byte) error {
+		// A source that gives its bytes one at a time, as a pipe gives small writes.
+		err := sendChunks(io.NopCloser(iotest.OneByteReader(strings.NewReader(body))), 3, func(c []byte) error {
 			got.WriteString(string(c) + "|")
 			return nil
 		})

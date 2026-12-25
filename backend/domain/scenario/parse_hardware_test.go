@@ -12,7 +12,6 @@ import (
 // that the attachment medium is wired into the deployment lifecycle.
 func TestParseWiredHardwareNode(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
   - name: plc-reale
     runtime: hardware
@@ -33,7 +32,6 @@ nodes:
 // device behind it.
 func TestHardwareLinkSideIsABridgePort(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
     - name: plc-reale
       runtime: hardware
@@ -56,7 +54,6 @@ links:
 // with security and the extra node fields substituted in.
 func realRadioScenario(security, extra string) string {
 	return `
-id: s
 nodes:
     - name: maint-router
       image: img
@@ -109,7 +106,6 @@ func TestParseRealRadioRejections(t *testing.T) {
 		{
 			name: "station role",
 			yaml: `
-id: s
 nodes:
     - {name: sta, image: img, interfaces: [{name: wlan0, radio: {role: station, port: lab-radio, ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
 `,
@@ -118,7 +114,6 @@ nodes:
 		{
 			name: "whitespace in port",
 			yaml: `
-id: s
 nodes:
     - {name: ap, image: img, interfaces: [{name: wlan0, radio: {role: ap, port: "lab radio", ssid: net, frequency_mhz: 2412, security: {mode: wpa2-psk, passphrase: labpass1}}}]}
 `,
@@ -139,7 +134,6 @@ nodes:
 // scenario still using it fails loudly instead of losing its access point.
 func TestParseRetiredWifiAPKind(t *testing.T) {
 	_, err := Parse([]byte(`
-id: s
 nodes:
   - name: ap-reale
     runtime: hardware
@@ -204,7 +198,7 @@ func TestHardwareNodeRules(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Parse([]byte("id: s\nnodes:\n  - " + tc.node + "\n"))
+			_, err := Parse([]byte("nodes:\n  - " + tc.node + "\n"))
 			if err == nil {
 				t.Fatalf("Parse accepted %s", tc.name)
 			}
@@ -221,7 +215,7 @@ func TestHardwareNodeRefusesHostAccess(t *testing.T) {
 	}
 	for name, field := range cases {
 		t.Run(name, func(t *testing.T) {
-			doc := "id: s\nnodes:\n  - {name: n, runtime: hardware, hardware: {kind: ethernet, port: uplink-a}, " + field + "}\n"
+			doc := "nodes:\n  - {name: n, runtime: hardware, hardware: {kind: ethernet, port: uplink-a}, " + field + "}\n"
 			if _, err := Parse([]byte(doc)); err == nil {
 				t.Fatalf("Parse accepted %s on a hardware node", name)
 			}

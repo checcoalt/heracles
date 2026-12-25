@@ -18,7 +18,7 @@ import (
 // copies it, and a topology repeating an id is refused naming it.
 func TestNodeIDsThroughTheLibrary(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, image: img}\n")
+	writeScenario(t, scenarios, "nodes:\n  - {name: a, image: img}\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
@@ -40,7 +40,7 @@ func TestNodeIDsThroughTheLibrary(t *testing.T) {
 		t.Fatalf("GetScenario after rename = %+v, %v; want ids a and k7", topology, err)
 	}
 
-	if _, err := o.DuplicateScenario(ctx, "demo", rev, "copy", "Copy"); err != nil {
+	if err := o.DuplicateScenario(ctx, "demo", "copy", "Copy"); err != nil {
 		t.Fatalf("DuplicateScenario: %v", err)
 	}
 	if copied, _, err := o.GetScenario(ctx, "copy"); err != nil || copied.Nodes[0].ID != "a" || copied.Nodes[1].ID != "k7" {
@@ -58,7 +58,7 @@ func TestNodeIDsThroughTheLibrary(t *testing.T) {
 // and a delete ends the stream.
 func TestWatchScenario(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -95,7 +95,7 @@ func TestWatchScenario(t *testing.T) {
 	}
 	expect(rev)
 
-	if err := o.Delete(ctx, "demo", rev, ""); err != nil {
+	if err := o.Delete(ctx, "demo", rev); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if err := <-ended; !errors.Is(err, sources.ErrScenarioRemoved) {
@@ -107,7 +107,7 @@ func TestWatchScenario(t *testing.T) {
 // with its error, and an unknown scenario is refused.
 func TestWatchScenarioPassesEmitErrors(t *testing.T) {
 	scenarios := t.TempDir()
-	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
+	writeScenario(t, scenarios, "nodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	gone := errors.New("client gone")
 	if err := o.WatchScenario(context.Background(), "demo", func(string) error { return gone }); !errors.Is(err, gone) {

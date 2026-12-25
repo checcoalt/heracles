@@ -19,7 +19,7 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 			prefix := domainvcs.SrcPrefix(scenarioPath)
 			files := map[string]string{
 				".gitignore":                  "*.log\n__pycache__/\n",
-				prefix + "/scenario.yaml":     "id: remote\nnodes: []\n",
+				prefix + "/scenario.yaml":     "nodes: []\n",
 				prefix + "/files/tracked.log": "tracked\n",
 				prefix + "/files/deleted.log": "tracked\n",
 				prefix + "/.gitignore":        "!keep.log\n",
@@ -89,7 +89,7 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 
 func TestGitignorePreservesLocalFilesOnBranchSwitchAndRefusesCollisions(t *testing.T) {
 	f := newFixture(t)
-	path, head := f.bareSource("source.git", map[string]string{".gitignore": "cache/\n", "src/scenario.yaml": "id: remote\nnodes: []\n", "src/files/run.py": "v1\n"})
+	path, head := f.bareSource("source.git", map[string]string{".gitignore": "cache/\n", "src/scenario.yaml": "nodes: []\n", "src/files/run.py": "v1\n"})
 	_, err := f.svc.ImportScenario(context.Background(), ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: ".", ScenarioID: "local"})
 	if err != nil {
 		t.Fatal(err)

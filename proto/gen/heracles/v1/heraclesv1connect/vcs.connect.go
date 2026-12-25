@@ -286,8 +286,9 @@ type VersionControlServiceClient interface {
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
-	// this installation holds, remote operations being sent -- and the token
-	// that confirms exactly this state to ManagementService.Delete.
+	// this installation holds, remote operations being sent -- for the
+	// confirmation of ManagementService.Delete, a replacing import or
+	// UnlinkScenario.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
 	// UnlinkScenario takes a scenario's Git storage away and keeps its sources,
 	// secrets and runs. The scenario as it was goes to the trash, its runs
@@ -719,8 +720,9 @@ type VersionControlServiceHandler interface {
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
-	// this installation holds, remote operations being sent -- and the token
-	// that confirms exactly this state to ManagementService.Delete.
+	// this installation holds, remote operations being sent -- for the
+	// confirmation of ManagementService.Delete, a replacing import or
+	// UnlinkScenario.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
 	// UnlinkScenario takes a scenario's Git storage away and keeps its sources,
 	// secrets and runs. The scenario as it was goes to the trash, its runs

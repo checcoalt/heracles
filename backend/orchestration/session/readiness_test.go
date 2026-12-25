@@ -13,7 +13,7 @@ func vmSession(t *testing.T, dep *recordingDeployer, timeout, interval time.Dura
 	t.Helper()
 	nodes, links := vmNodeAndLink("workstation")
 	nodes = append(nodes, schema.Node{Name: "plc", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
-	sc := &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: nodes, Links: links}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: nodes, Links: links}}
 	return New(Config{
 		ID:             "demo",
 		Scenario:       sc,
@@ -100,7 +100,7 @@ func TestSessionVMGuestPermanentFailureFailsDeployImmediately(t *testing.T) {
 
 func TestSessionNoVMNodesSkipsWait(t *testing.T) {
 	dep := &recordingDeployer{}
-	sc := &schema.Scenario{ID: "demo", Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}}}
+	sc := &schema.Scenario{Topology: schema.Topology{Nodes: []schema.Node{{Name: "n", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}}}}}
 	s := New(Config{
 		ID:             "demo",
 		Scenario:       sc,

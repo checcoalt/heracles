@@ -45,7 +45,7 @@ func (s *Service) recordedFiles(ctx context.Context, id string, store domainvcs.
 	if err != nil {
 		return recorded{}, err
 	}
-	files, err := s.repo().ListWorkingFilesIncluding(ctx, id, s.cache(id), include)
+	files, err := s.repo().ListWorkingFiles(ctx, id, s.cache(id), include)
 	if err != nil {
 		return recorded{}, err
 	}

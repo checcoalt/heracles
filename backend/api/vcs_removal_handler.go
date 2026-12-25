@@ -26,7 +26,6 @@ func (h *VersionControlHandler) InspectRemoval(ctx context.Context, req *connect
 		Uncommitted:    mapSlice(r.Uncommitted, toProtoChange),
 		StorageDamaged: r.StorageDamaged,
 		RemotePending:  r.RemotePending,
-		Token:          r.Token,
 	}
 	for _, b := range r.Branches {
 		out.Branches = append(out.Branches, &heraclesv1.RemovalBranch{Name: b.Name, Unpublished: clampInt32(b.Unpublished)})

@@ -244,8 +244,8 @@ func TestVersionControlRoundTrips(t *testing.T) {
 	}
 	// A confirmed replacement carries the reviewed state.
 	replaced, err := client.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "plant",
-		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token"}}))
-	if err != nil || svc.gotImport.Replacement == nil || *svc.gotImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision", RemovalToken: "reviewed-token"}) {
+		Replacement: &heraclesv1.ImportReplacement{ExpectedRevision: "old-revision"}}))
+	if err != nil || svc.gotImport.Replacement == nil || *svc.gotImport.Replacement != (vcs.ImportReplacement{ExpectedRevision: "old-revision"}) {
 		t.Fatalf("confirmed ImportScenario = %+v, %v; received %+v", replaced, err, svc.gotImport)
 	}
 	linked, err := client.LinkScenario(ctx, connect.NewRequest(&heraclesv1.LinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r0", RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant"}))
@@ -441,24 +441,16 @@ func TestVersionControlErrorsCarryCodeAndDetail(t *testing.T) {
 	}
 }
 
-// TestDeleteForwardsTheRemovalToken checks the management Delete forwards
-// the removal token, and maps each removal guard refusal to its code and
-// VersionControlError detail.
-func TestDeleteForwardsTheRemovalToken(t *testing.T) {
+// TestDeleteRefusals checks the management Delete maps each refusal of the
+// removal guard to its code and VersionControlError detail.
+func TestDeleteRefusals(t *testing.T) {
 	ctx := context.Background()
-	mgmt := &fakeManagement{}
-	client := newMgmtClient(t, mgmt)
-	resp, err := client.Delete(ctx, connect.NewRequest(&heraclesv1.DeleteRequest{ScenarioId: "demo", ExpectedRevision: "r1", RemovalToken: "tok"}))
-	if err != nil || mgmt.gotRemovalToken != "tok" {
-		t.Fatalf("Delete forwarded token %q, answered %v, err %v", mgmt.gotRemovalToken, resp, err)
-	}
 	for _, c := range []struct {
 		err    error
 		code   connect.Code
 		reason heraclesv1.VersionControlReason
 	}{
-		{vcs.ErrHistoryLossUnacknowledged, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED},
-		{vcs.ErrRemovalStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE},
+		{vcs.ErrDeployActive, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DEPLOY_ACTIVE},
 		{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
 	} {
 		mgmt := &fakeManagement{deleteErr: fmt.Errorf("scenario %q: %w", "demo", c.err)}

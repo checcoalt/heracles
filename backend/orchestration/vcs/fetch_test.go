@@ -30,7 +30,7 @@ func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	local := r.commitEdit("alpha", "print('local')\n")
 	before := r.status("alpha")
 	srcDigest := dirDigest(t, filepath.Join(r.root, "alpha", "src"))
-	remoteHead := r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+	remoteHead := r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 	r.clock = r.clock.Add(time.Minute)
 	st := r.fetch("alpha")
 	if st.Revision != before.Revision || st.Binding != before.Binding || st.Current.Hash != local || dirDigest(t, filepath.Join(r.root, "alpha", "src")) != srcDigest {
@@ -45,7 +45,7 @@ func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	// The remote later fails: the earlier data stays, never as current.
 	verified := r.clock
 	r.srv.FailRequests(1)
-	r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v3\n"})
+	r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v3\n"})
 	r.clock = r.clock.Add(time.Minute)
 	if err := r.svc.FetchRemote(context.Background(), r.auth, "alpha"); !errors.Is(err, ErrRemoteUnavailable) {
 		t.Fatalf("FetchRemote(unavailable) = %v", err)
@@ -130,7 +130,7 @@ func TestOnlyWhatGitHubDidIsAFailedCheck(t *testing.T) {
 			r := newRemoteFixture(t)
 			r.seed()
 			r.importPlant("alpha")
-			r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+			r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 			ctx, leave := context.WithCancel(context.Background())
 			defer leave()
 			c.arm(r, leave)
@@ -155,7 +155,7 @@ func TestFetchRechecksTheScenarioAfterTheNetwork(t *testing.T) {
 		r := newRemoteFixture(t)
 		r.seed()
 		r.importPlant("alpha")
-		r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "id: other\nnodes: []\n# v2\n"})
+		r.advance("trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 		return r
 	}
 	t.Run("linked elsewhere meanwhile", func(t *testing.T) {
@@ -217,7 +217,7 @@ func TestFetchRechecksTheScenarioAfterTheNetwork(t *testing.T) {
 	})
 	t.Run("an unlinked scenario", func(t *testing.T) {
 		r := newRemoteFixture(t)
-		writeFile(t, r.src("local", "scenario.yaml"), "id: local\nnodes: []\n")
+		writeFile(t, r.src("local", "scenario.yaml"), "nodes: []\n")
 		if err := r.svc.FetchRemote(ctx, r.auth, "local"); !errors.Is(err, ErrNotLinked) {
 			t.Fatalf("fetch of an unlinked scenario = %v", err)
 		}

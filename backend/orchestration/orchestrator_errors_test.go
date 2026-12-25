@@ -60,7 +60,7 @@ func TestOperationsOnAScenarioNotRunning(t *testing.T) {
 // I/O return the context's error, and do nothing, once it has ended.
 func TestOperationsRefuseAnEndedContext(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes: []\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
 	dep := &recordingDeployer{}
 	o := newTestOrch(t, root, dep, &recordingLinker{})
 	rev := revisionFor(o, "demo")
@@ -158,7 +158,7 @@ func TestListingsFailOnAnUnreadableScenariosRoot(t *testing.T) {
 // nothing it does not report.
 func TestObservedRunErrorsNameTheScenario(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes: []\n")
+	writeScenario(t, root, "demo", "nodes: []\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	ctx := context.Background()
 	if _, err := o.DownloadObservedFile(ctx, "demo", "missing-run", "run.json"); !errors.Is(err, observer.ErrRunNotFound) && !errors.Is(err, observer.ErrFileNotFound) {
@@ -213,12 +213,12 @@ func TestDeployRefusals(t *testing.T) {
 	}{
 		{
 			name: "a hardware port missing from the inventory",
-			yaml: "id: demo\nnodes:\n  - {name: hw, runtime: hardware, hardware: {kind: ethernet, port: lab, mode: macvlan}}\n",
+			yaml: "nodes:\n  - {name: hw, runtime: hardware, hardware: {kind: ethernet, port: lab, mode: macvlan}}\n",
 			want: "lab",
 		},
 		{
 			name: "an observer run that cannot be opened",
-			yaml: "id: demo\nnodes:\n  - {name: plc1, image: img}\n",
+			yaml: "nodes:\n  - {name: plc1, image: img}\n",
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
 				if err := os.WriteFile(filepath.Join(dir, "observed"), []byte("x"), 0o600); err != nil {
@@ -264,7 +264,7 @@ func (d *blockingDeployer) Remove(ctx context.Context, id string) error {
 // error when a teardown outlasts it, while the teardown still completes.
 func TestShutdownGivesUpAtItsDeadline(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: plc1, image: img}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - {name: plc1, image: img}\n")
 	dep := &blockingDeployer{recordingDeployer: &recordingDeployer{}, release: make(chan struct{})}
 	cfg := testOrchConfig(root)
 	o := New(cfg, filepath.Join(root, "config.toml"), Adapters{Deployer: dep, Linker: &recordingLinker{}}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
@@ -293,7 +293,7 @@ func TestShutdownGivesUpAtItsDeadline(t *testing.T) {
 // is what DownloadDeployLog serves.
 func TestDownloadDeployLogReadsTheLatestLog(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: plc1, image: img}\n")
+	writeScenario(t, root, "demo", "nodes:\n  - {name: plc1, image: img}\n")
 	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
 	progress, err := o.Build(context.Background(), "demo", revisionFor(o, "demo"))
 	stream := progress.Events
@@ -335,7 +335,6 @@ func TestRemoveDockerResource(t *testing.T) {
 func TestDiagnosticsOfARunningScenario(t *testing.T) {
 	root := t.TempDir()
 	writeScenario(t, root, "demo", `
-id: demo
 signals:
   - id: s
 nodes:

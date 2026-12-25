@@ -92,7 +92,7 @@ func TestSaveTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
-	defer func() { _ = snap.Remove(t.Context()) }()
+	defer snap.Remove(t.Context())
 	if sc, err = r.LoadSnapshot(t.Context(), snap); err != nil {
 		t.Fatalf("LoadSnapshot: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestSaveTopologyDropsStaleSecrets(t *testing.T) {
 // working one: the committed bytes while they are the same descriptor, sealed
 // or with the stored values, else the sealed one.
 func TestRecordedDescriptor(t *testing.T) {
-	const byHand = "id: demo\n# by hand\nnodes:\n  - {name: n, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n"
+	const byHand = "# by hand\nnodes:\n  - {name: n, image: \"alpine:3.20\", env: [\"TOKEN=t0k\", \"MODE=fast\"]}\n"
 	root := t.TempDir()
 	writeClearScenario(t, root)
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
@@ -214,25 +214,23 @@ var mqttLibrary = []schema.ProtocolType{{
 	},
 }}
 
-// TestSaveTopologyChecksBindings checks a save refuses a binding setting its
-// protocol's descriptor does not allow, leaving the source as it was, and
-// takes one still missing a required setting.
-func TestSaveTopologyChecksBindings(t *testing.T) {
+// TestABindingFaultStopsNoWayIn checks a binding setting its protocol does not
+// allow, which only blocks a deploy, is saved and imported.
+func TestABindingFaultStopsNoWayIn(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), mqttLibrary)
-	save := func(config map[string]string) error {
-		return r.SaveTopology(t.Context(), "demo", brokerTopology(config))
+	if err := r.SaveTopology(t.Context(), "demo", brokerTopology(map[string]string{"port": "abc"})); err != nil {
+		t.Fatalf("SaveTopology = %v", err)
 	}
-	before := readDescriptorFile(t, root)
-	if err := save(map[string]string{"port": "abc"}); err == nil || !strings.Contains(err.Error(), "port") {
-		t.Fatalf("SaveTopology = %v, want the port refused", err)
+	if _, err := r.Import(t.Context(), "copy", exportWith(t, r, false), testLimits); err != nil {
+		t.Fatalf("Import = %v", err)
 	}
-	if after := readDescriptorFile(t, root); after != before {
-		t.Fatalf("a refused save wrote %s", after)
-	}
-	if err := save(nil); err != nil {
-		t.Fatalf("SaveTopology without the port = %v, want an unfinished binding saved", err)
+	for _, id := range []string{"demo", "copy"} {
+		sc, err := r.Load(t.Context(), id)
+		if err != nil || sc.Nodes[0].Protocols[0].Config["port"] != "abc" {
+			t.Errorf("Load(%s) = %+v, %v; want the setting as sent", id, sc, err)
+		}
 	}
 }
 
@@ -241,7 +239,7 @@ func TestSaveTopologyChecksBindings(t *testing.T) {
 // placeholder, which deploy then refuses.
 func TestLoadLeavesUnheldSecretsAsPlaceholders(t *testing.T) {
 	root := t.TempDir()
-	writeDescriptor(t, root, "demo", "id: demo\nnodes:\n  - {name: n, runtime: image, image: {ref: \"alpine:3.20\"}, env: [\"TOKEN="+schema.RedactedSecret+"\"]}\n")
+	writeDescriptorFile(t, root, "demo", "nodes:\n  - {name: n, runtime: image, image: {ref: \"alpine:3.20\"}, env: [\"TOKEN="+schema.RedactedSecret+"\"]}\n")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	sc, err := r.Load(t.Context(), "demo")
 	if err != nil {
@@ -256,8 +254,7 @@ func TestLoadLeavesUnheldSecretsAsPlaceholders(t *testing.T) {
 // filled in, so a store edited by hand cannot inject what a save refuses.
 func TestLoadValidatesFilledSecrets(t *testing.T) {
 	root := t.TempDir()
-	writeDescriptor(t, root, "demo", `id: demo
-nodes:
+	writeDescriptorFile(t, root, "demo", `nodes:
   - name: fw
     runtime: network
     image: {packages: {apt: [wireguard-tools]}}
@@ -283,8 +280,8 @@ func TestLoadRejectsACorruptSecretStore(t *testing.T) {
 	}
 }
 
-// writeDescriptor writes body as scenario id's src/scenario.yaml under root.
-func writeDescriptor(t *testing.T, root, id, body string) {
+// writeDescriptorFile writes body as scenario id's src/scenario.yaml under root.
+func writeDescriptorFile(t *testing.T, root, id, body string) {
 	t.Helper()
 	dir := filepath.Join(root, id, "src")
 	if err := os.MkdirAll(dir, 0o750); err != nil {

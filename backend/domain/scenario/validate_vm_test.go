@@ -14,7 +14,7 @@ func vmScenario(extra string) string {
 	if extra != "" {
 		block += ", " + extra
 	}
-	return "id: vm\nnodes:\n  - name: box\n    runtime: vm\n    vm: {" + block + "}\n"
+	return "nodes:\n  - name: box\n    runtime: vm\n    vm: {" + block + "}\n"
 }
 
 // parseVM parses vmScenario(extra) and returns its vm source.

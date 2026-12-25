@@ -212,7 +212,7 @@ func TestImportStaging(t *testing.T) {
 		writeFile(t, is.PackPath(), "PACK")
 		return is
 	}
-	is := stage("fresh", "id: fresh\nnodes: []\n", true)
+	is := stage("fresh", "nodes: []\n", true)
 	remote := RemoteRepository{ID: 5, Owner: "org", Name: "s"}
 	published, err := is.Publish(t.Context(), r, "fresh", Binding{Path: "scenarios/fresh", BaseBranch: "main", Remote: remote}, RemoteState{VerifiedAt: time.Unix(1_700_000_000, 0).UTC()})
 	if err != nil {
@@ -236,8 +236,8 @@ func TestImportStaging(t *testing.T) {
 		t.Fatalf("staging a taken id = %v, want ErrExists", err)
 	}
 	// The id taken while the staging filled: publication refused, nothing left.
-	late := stage("late", "id: late\nnodes: []\n", true)
-	writeNested(t, filepath.Join(root, "late", srcRel, "scenario.yaml"), "id: late\nnodes: []\n")
+	late := stage("late", "nodes: []\n", true)
+	writeNested(t, filepath.Join(root, "late", srcRel, "scenario.yaml"), "nodes: []\n")
 	if _, err := late.Publish(t.Context(), r, "late", Binding{Path: "s/late", BaseBranch: "main"}, RemoteState{}); !errors.Is(err, ErrExists) {
 		t.Fatalf("publishing over a taken id = %v, want ErrExists", err)
 	}
@@ -248,12 +248,12 @@ func TestImportStaging(t *testing.T) {
 		t.Fatal("invalid scenario imported")
 	}
 	broken.Discard()
-	norepo := stage("norepo", "id: norepo\nnodes: []\n", false)
+	norepo := stage("norepo", "nodes: []\n", false)
 	if _, err := norepo.Publish(t.Context(), r, "norepo", Binding{Path: "s/n", BaseBranch: "main"}, RemoteState{}); err == nil {
 		t.Fatal("import without a repository accepted")
 	}
 	norepo.Discard()
-	partial := stage("partial", "id: partial\nnodes: []\n", true)
+	partial := stage("partial", "nodes: []\n", true)
 	if _, err := partial.Publish(t.Context(), r, "partial", Binding{Path: "s/p", BaseBranch: "main", Remote: RemoteRepository{ID: 1}}, RemoteState{}); err == nil {
 		t.Fatal("import with an incomplete remote accepted")
 	}
@@ -431,10 +431,7 @@ func TestUnlinkKeepsTheScenarioAndTrashesACopy(t *testing.T) {
 // moved to the trash stays linked, and the trash as it was.
 func TestAFailedUnlinkChangesNothing(t *testing.T) {
 	r, dir, b := linkedFixture(t)
-	trash, err := r.trashDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	trash := r.trashDir()
 	writeFile(t, trash, "a file in the way")
 	if err := r.Unlink(t.Context(), "demo"); err == nil {
 		t.Fatal("Unlink without a trash succeeded")

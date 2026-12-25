@@ -52,8 +52,8 @@ export interface ScenarioManageCalls {
   load: () => Promise<readonly ScenarioSummary[]>;
   /** Saves the description and the icon at `s.revision`; resolves to the revision it produced. */
   edit: (s: ScenarioRef, v: { description: string; icon: string }) => Promise<unknown>;
-  /** Copies the scenario under a new id and name. */
-  duplicate: (s: ScenarioRef, copy: { id: string; name: string }) => Promise<void>;
+  /** Copies the scenario as it is saved under a new id and name. */
+  duplicate: (id: string, copy: { id: string; name: string }) => Promise<void>;
   /** Downloads the scenario as an archive, with its secrets only when asked. */
   exportArchive: (id: string, includeSecrets: boolean) => Promise<void>;
 }
@@ -299,7 +299,7 @@ export function ScenarioEditorScreen({
         <EditorDuplicate
           scenario={scenario}
           manage={manage}
-          revision={opened.revision}
+          saved={saveCanvas}
           onClose={close}
           onDuplicated={(copy) => {
             close();
@@ -336,14 +336,14 @@ export function ScenarioEditorScreen({
 function EditorDuplicate({
   scenario,
   manage,
-  revision,
+  saved,
   onClose,
   onDuplicated,
 }: {
   scenario: ScenarioDetails;
   manage: ScenarioManageCalls;
-  /** The revision the canvas stands at, which the copy is taken from. */
-  revision: () => Promise<string>;
+  /** Saves what the canvas still holds, so the copy has it. */
+  saved: () => Promise<unknown>;
   onClose: () => void;
   onDuplicated: (copy: { id: string; name: string }) => void;
 }) {
@@ -356,7 +356,8 @@ function EditorDuplicate({
       scenario={scenario}
       taken={taken}
       onDuplicated={async (copy) => {
-        await manage.duplicate({ id: scenario.id, revision: await revision() }, copy);
+        await saved();
+        await manage.duplicate(scenario.id, copy);
         onDuplicated(copy);
       }}
     />

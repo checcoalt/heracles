@@ -45,7 +45,7 @@ export const NoKvmLowSpace: Story = {
 /** Uploads and deletions fail, to show how each reports it. */
 export const ActionsFail: Story = {
   args: {
-    upload: () => Promise.reject(new Error('The server refused: the disk is full.')),
+    upload: (): Promise<void> => Promise.reject(new Error('The server refused: the disk is full.')),
     remove: () => Promise.reject(new Error('The file is open by a running qemu-runner.')),
   },
 };

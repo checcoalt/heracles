@@ -8,8 +8,7 @@ import (
 // TestAuthoredSignalLists checks a device plant's signal lists and an openplc
 // node's io map are read and written back.
 func TestAuthoredSignalLists(t *testing.T) {
-	const y = `id: s
-nodes:
+	const y = `nodes:
   - name: mcu
     runtime: plant
     plant: {device: board, sensors: [level], actuators: [valve], step: 100ms}

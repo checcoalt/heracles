@@ -13,8 +13,7 @@ import (
 
 // clearDescriptor is a descriptor written by hand: a secret env entry in
 // clear.
-const clearDescriptor = `id: demo
-nodes:
+const clearDescriptor = `nodes:
   - {name: n, image: "alpine:3.20", env: ["TOKEN=t0k", "MODE=fast"]}
 `
 
@@ -108,7 +107,7 @@ func TestExportWithSecretsRestoresTheStoredValues(t *testing.T) {
 	assertSealed(t, "sealed descriptor", readSourceFile(t, root, "demo", "scenario.yaml"))
 
 	archive := readArchive(t, exportWith(t, r, true))
-	if err := r.Import(t.Context(), "copy", bytes.NewReader(makeArchive(t, archive)), 1<<20, 100); err != nil {
+	if _, err := r.Import(t.Context(), "copy", bytes.NewReader(makeArchive(t, archive)), testLimits); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 	assertSealed(t, "imported descriptor", readSourceFile(t, root, "copy", "scenario.yaml"))
@@ -129,34 +128,17 @@ func exportWith(t *testing.T, r *Repository, includeSecrets bool) io.ReadCloser 
 	return rc
 }
 
-// TestEveryWriteSealsTheSource checks Create from a template and
-// SaveMetadata leave no clear secret in src/, and the scenario still loads
-// with every value.
-func TestEveryWriteSealsTheSource(t *testing.T) {
-	t.Run("create from a template", func(t *testing.T) {
-		root, template := t.TempDir(), t.TempDir()
-		writeClearScenario(t, template)
-		r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-		if err := r.Create(t.Context(), "demo", "Demo", "", "", filepath.Join(template, "demo")); err != nil {
-			t.Fatalf("Create: %v", err)
-		}
-		assertSealed(t, "created descriptor", readSourceFile(t, root, "demo", "scenario.yaml"))
-		assertSecretsLoad(t, r, "demo")
-	})
-	t.Run("save metadata", func(t *testing.T) {
-		root := t.TempDir()
-		writeClearScenario(t, root)
-		r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-		if err := r.SaveMetadata(t.Context(), "demo", "about", "star"); err != nil {
-			t.Fatalf("SaveMetadata: %v", err)
-		}
-		descriptor := readSourceFile(t, root, "demo", "scenario.yaml")
-		assertSealed(t, "descriptor", descriptor)
-		if !strings.Contains(descriptor, "about") {
-			t.Fatalf("descriptor lost the metadata:\n%s", descriptor)
-		}
-		assertSecretsLoad(t, r, "demo")
-	})
+// TestATemplateIsSealed checks a copy of a template that holds a secret in clear
+// leaves none in src/, and loads with every value.
+func TestATemplateIsSealed(t *testing.T) {
+	root, template := t.TempDir(), t.TempDir()
+	writeClearScenario(t, template)
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
+	if err := r.Create(t.Context(), "demo", "Demo", "", "", filepath.Join(template, "demo")); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	assertSealed(t, "created descriptor", readSourceFile(t, root, "demo", "scenario.yaml"))
+	assertSecretsLoad(t, r, "demo")
 }
 
 // TestPublishedFilesWithoutSecrets checks a sealed source publishes as it
@@ -200,7 +182,7 @@ func TestPublishedFilesFailures(t *testing.T) {
 			writeSourceFileForTest(t, root, "scenario.yaml", "nodes: [\n")
 		}, "scenario"},
 		{"descriptor that does not validate", func(t *testing.T, root string) {
-			writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nnodes:\n  - {name: n, runtime: ghost}\n")
+			writeSourceFileForTest(t, root, "scenario.yaml", "nodes:\n  - {name: n, runtime: ghost}\n")
 		}, "ghost"},
 		{"no descriptor", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "files/x", "x")
@@ -212,6 +194,10 @@ func TestPublishedFilesFailures(t *testing.T) {
 			tc.setup(t, root)
 			r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 			for _, include := range []bool{false, true} {
+				if !include && tc.name == "corrupt store" {
+					// Nothing of the store is published.
+					continue
+				}
 				if _, err := r.PublishedFiles("demo", include); err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("PublishedFiles(include %v) = %v, want an error naming %q", include, err, tc.want)
 				}

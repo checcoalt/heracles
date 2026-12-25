@@ -26,7 +26,11 @@ var ErrNotInTrash = errors.New("no such scenario in the trash")
 const trashTimeFormat = "20060102T150405Z"
 
 // trashNamePattern is a trash entry's name: scenario id, time, random suffix.
-var trashNamePattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+)-([0-9]{8}T[0-9]{6}Z)-[0-9a-f]{8}$`)
+var trashNamePattern = regexp.MustCompile(`^([^/]+)-([0-9]{8}T[0-9]{6}Z)-[0-9a-f]{8}$`)
+
+// purgedPrefix starts the name an entry has while a purge removes it, which is
+// no trash entry's.
+const purgedPrefix = ".purged-"
 
 // TrashedScenario is a deleted scenario still in the trash.
 type TrashedScenario struct {
@@ -37,14 +41,21 @@ type TrashedScenario struct {
 	DeletedAt time.Time
 }
 
+// parseTrashName returns the entry a name of the trash describes; false for any
+// other name.
+func parseTrashName(name string) (TrashedScenario, bool) {
+	m := trashNamePattern.FindStringSubmatch(name)
+	if m == nil || strings.HasPrefix(name, purgedPrefix) {
+		return TrashedScenario{}, false
+	}
+	at, err := time.Parse(trashTimeFormat, m[2])
+	return TrashedScenario{Name: name, Scenario: m[1], DeletedAt: at}, err == nil
+}
+
 // trashDir is the trash: beside the scenarios root, so that a move there is
 // one rename.
-func (r *Repository) trashDir() (string, error) {
-	root, err := filepath.Abs(r.root)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(filepath.Dir(root), "trash"), nil
+func (r *Repository) trashDir() string {
+	return filepath.Join(filepath.Dir(r.root), "trash")
 }
 
 // Delete moves scenario id's directory to the trash and returns the entry's
@@ -65,10 +76,7 @@ func (r *Repository) Delete(ctx context.Context, id string) (string, error) {
 // moveToTrash renames dir, scenario id's or a copy of it, into the trash and
 // returns the entry's path.
 func (r *Repository) moveToTrash(dir, id string) (string, error) {
-	trash, err := r.trashDir()
-	if err != nil {
-		return "", err
-	}
+	trash := r.trashDir()
 	suffix, err := randomHex(4)
 	if err != nil {
 		return "", err
@@ -116,32 +124,15 @@ func (r *Repository) Unlink(ctx context.Context, id string) error {
 
 // copyWithoutRuns copies the sources, the secrets and the identity of the
 // scenario rooted at dir into the empty directory dst. The last two are linked,
-// since every write replaces those files, and so is an entry of the sources
-// that is no file or directory. It stops with ctx's error once ctx is done.
+// since every write replaces those files. It stops with ctx's error once ctx is
+// done.
 func copyWithoutRuns(ctx context.Context, dir, dst string) error {
 	src := filepath.Join(dir, srcRel)
-	if err := filepath.WalkDir(src, func(path string, e fs.DirEntry, err error) error {
-		if err = errors.Join(err, ctx.Err()); err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, srcRel, rel)
-		switch {
-		case e.IsDir():
-			return os.Mkdir(target, dirPerm)
-		case !e.Type().IsRegular():
-			return os.Link(path, target) // #nosec G122 -- the entry itself is linked, never followed, into a private directory
-		}
-		info, err := e.Info()
-		if err != nil {
-			return err
-		}
-		_, err = copyVerified(path, target, stampOf(info))
+	entries, err := scanTree(src)
+	if err != nil {
 		return err
-	}); err != nil {
+	}
+	if err := copyTree(ctx, src, filepath.Join(dst, srcRel), entries); err != nil {
 		return err
 	}
 	if err := os.Mkdir(filepath.Join(dst, localRel), dirPerm); err != nil {
@@ -158,32 +149,17 @@ func copyWithoutRuns(ctx context.Context, dir, dst string) error {
 // ListTrash lists the deleted scenarios, newest first.
 func (r *Repository) ListTrash(ctx context.Context) ([]TrashedScenario, error) {
 	logging.Trace(ctx, nil, "list trash")
-	trash, err := r.trashDir()
-	if err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(trash)
+	entries, err := os.ReadDir(r.trashDir())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("read trash: %w", err)
 	}
 	var out []TrashedScenario
 	for _, e := range entries {
-		m := trashNamePattern.FindStringSubmatch(e.Name())
-		if m == nil || !e.IsDir() {
-			continue
+		if t, ok := parseTrashName(e.Name()); ok && e.IsDir() {
+			out = append(out, t)
 		}
-		at, err := time.Parse(trashTimeFormat, m[2])
-		if err != nil {
-			continue
-		}
-		out = append(out, TrashedScenario{Name: e.Name(), Scenario: m[1], DeletedAt: at})
 	}
-	slices.SortFunc(out, func(a, b TrashedScenario) int {
-		if c := b.DeletedAt.Compare(a.DeletedAt); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
+	slices.SortStableFunc(out, func(a, b TrashedScenario) int { return b.DeletedAt.Compare(a.DeletedAt) })
 	return out, nil
 }
 
@@ -191,44 +167,39 @@ func (r *Repository) ListTrash(ctx context.Context) ([]TrashedScenario, error) {
 // which must be free (ErrExists). The caller holds id's lock.
 func (r *Repository) RestoreTrashed(ctx context.Context, name, id string) error {
 	logging.Trace(ctx, nil, "restore scenario from trash", "scenario_id", id, "name", name)
-	path, err := r.trashedPath(name)
-	if err != nil {
+	if err := r.CheckFree(ctx, id); err != nil {
 		return err
 	}
-	if err := r.CheckImportTarget(ctx, id); err != nil {
-		return err
-	}
-	if err := os.Rename(path, filepath.Join(r.root, id)); err != nil {
-		return fmt.Errorf("restore scenario %q: %w", id, err)
-	}
-	return nil
+	return r.takeFromTrash(name, filepath.Join(r.root, id))
 }
 
-// PurgeTrashed removes trash entry name for good.
+// PurgeTrashed removes trash entry name for good. It first takes the entry out
+// of the trash's names, so one half removed is never listed nor restored: what a
+// purge leaves behind goes at the next start (RecoverStaging).
 func (r *Repository) PurgeTrashed(ctx context.Context, name string) error {
 	logging.Trace(ctx, nil, "purge scenario from trash", "name", name)
-	path, err := r.trashedPath(name)
-	if err != nil {
+	doomed := filepath.Join(r.trashDir(), purgedPrefix+name)
+	if err := r.takeFromTrash(name, doomed); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(path); err != nil {
+	if err := os.RemoveAll(doomed); err != nil {
 		return fmt.Errorf("remove %q from the trash: %w", name, err)
 	}
 	return nil
 }
 
-// trashedPath returns the directory of trash entry name, or ErrNotInTrash.
-func (r *Repository) trashedPath(name string) (string, error) {
-	trash, err := r.trashDir()
+// takeFromTrash renames trash entry name to target, or fails with ErrNotInTrash
+// when there is none. Of two calls for one entry, one succeeds.
+func (r *Repository) takeFromTrash(name, target string) error {
+	if _, ok := parseTrashName(name); !ok {
+		return fmt.Errorf("%q: %w", name, ErrNotInTrash)
+	}
+	err := os.Rename(filepath.Join(r.trashDir(), name), target)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%q: %w", name, ErrNotInTrash)
+	}
 	if err != nil {
-		return "", err
+		return fmt.Errorf("take %q from the trash: %w", name, err)
 	}
-	path := filepath.Join(trash, name)
-	if !trashNamePattern.MatchString(name) {
-		return "", fmt.Errorf("%q: %w", name, ErrNotInTrash)
-	}
-	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
-		return "", fmt.Errorf("%q: %w", name, ErrNotInTrash)
-	}
-	return path, nil
+	return nil
 }

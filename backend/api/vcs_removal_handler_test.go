@@ -15,7 +15,7 @@ func TestRemovalOverTheWire(t *testing.T) {
 	ctx := context.Background()
 	fake := &fakeVersionControl{
 		removal: vcs.RemovalReport{
-			Revision: "r1", Linked: true, Token: "tok", RemotePending: true,
+			Revision: "r1", Linked: true, RemotePending: true,
 			Uncommitted: []vcs.Change{{Path: "files/draft.py", Kind: vcs.ChangeAdded}},
 			Branches: []vcs.RemovalBranch{
 				{Name: "side", Unpublished: 2},
@@ -30,7 +30,7 @@ func TestRemovalOverTheWire(t *testing.T) {
 		t.Fatalf("InspectRemoval = %v (method %q)", err, fake.gotMethod)
 	}
 	r := rep.Msg
-	if r.GetRevision() != "r1" || !r.GetLinked() || r.GetToken() != "tok" || !r.GetRemotePending() ||
+	if r.GetRevision() != "r1" || !r.GetLinked() || !r.GetRemotePending() ||
 		len(r.GetUncommitted()) != 1 || r.GetUncommitted()[0].GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_ADDED {
 		t.Fatalf("report = %+v", r)
 	}
@@ -74,8 +74,6 @@ func TestRemovalRefusalsCarryReasons(t *testing.T) {
 		code   connect.Code
 		reason heraclesv1.VersionControlReason
 	}{
-		{vcs.ErrHistoryLossUnacknowledged, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED},
-		{vcs.ErrRemovalStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE},
 		{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
 	} {
 		fake.err = fmt.Errorf("scenario %q: %w", "plant", c.err)

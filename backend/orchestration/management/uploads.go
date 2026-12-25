@@ -3,11 +3,11 @@ package management
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +20,7 @@ import (
 
 var (
 	// ErrUploadNotFound is returned for an upload session that does not exist:
-	// never begun, already committed or aborted, or expired.
+	// never begun, already ended, or expired.
 	ErrUploadNotFound = errors.New("upload session not found")
 	// ErrUploadOffset is returned when an AppendUpload chunk does not start
 	// where the session's payload currently ends.
@@ -28,133 +28,228 @@ var (
 	// ErrTooManyUploads is returned when management.max_upload_sessions
 	// sessions are already open.
 	ErrTooManyUploads = errors.New("too many upload sessions are open")
+	// ErrNoSpace is returned when the disk an upload is staged on has no room
+	// for its payload.
+	ErrNoSpace = errors.New("not enough free space on the disk")
 )
 
-// UploadKind names what an upload session's payload becomes on commit.
-type UploadKind int
+// stagedPrefix starts the name of a session's staged file. An archive is staged
+// in management.upload_dir, a disk image in the vm/ library, whose listing
+// leaves out the names that start with a dot.
+const stagedPrefix = ".upload-"
 
-const (
-	// UploadKindScenarioImport unpacks the payload, an exported archive, as a
-	// new scenario.
-	UploadKindScenarioImport UploadKind = iota + 1
-	// UploadKindVMImage stores the payload as a new disk image in the vm/
-	// library.
-	UploadKindVMImage
-)
+// commitFunc hands an upload's staged payload to its target. It returns the
+// names of what it left out of it.
+type commitFunc func(ctx context.Context, staged *os.File) ([]string, error)
 
-// stagedSuffix marks a file in the upload directory as a session's staged
-// payload, so the expiry sweep never touches anything else there.
-const stagedSuffix = ".part"
-
-// uploadIDBytes is the number of random bytes in an upload session id.
-const uploadIDBytes = 16
-
-// uploadSession is one open upload: its target and the file staging the bytes
-// received so far. mu serializes appends with each other and with the commit
-// or abort that ends the session.
+// uploadSession is one open upload: the file staging its payload, of size
+// bytes in the end and received so far, what its commit does, and the timer
+// that ends it when it stays idle.
 type uploadSession struct {
-	mu       sync.Mutex
-	kind     UploadKind
-	target   string
-	path     string
-	file     *os.File
-	size     int64
-	lastUsed time.Time
+	file           *os.File
+	size, received int64
+	commit         commitFunc
+	expiry         *time.Timer
 }
 
 // uploads is the registry of open upload sessions under the [management]
-// limits. A session lives only in memory: after a restart its staged file is
-// an orphan, which the expiry sweep removes once it has gone untouched for
-// the TTL.
+// limits. mu guards the sessions and their fields: chunks are written one at a
+// time. A session taken out of the registry belongs to who took it.
 type uploads struct {
 	mu       sync.Mutex
 	sessions map[string]*uploadSession
 	limits   config.Management
-	now      func() time.Time
 }
 
-// newUploads returns an empty session registry bound by limits.
-func newUploads(limits config.Management) *uploads {
-	return &uploads{sessions: map[string]*uploadSession{}, limits: limits, now: time.Now}
+// removeLeftoverUploads deletes the files an earlier run staged in dirs: a
+// session lives only in memory.
+func removeLeftoverUploads(logger *slog.Logger, dirs ...string) {
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			logger.Warn("cannot look for unfinished uploads", "dir", dir, "error", err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), stagedPrefix) {
+				removeStaged(logger, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
 }
 
-// BeginUpload opens an upload session whose payload becomes target on
-// commit: a new scenario's id for UploadKindScenarioImport, a new disk image's
-// file name for UploadKindVMImage. The target is checked now, so an upload
-// that could never commit fails before any byte is sent. It returns the
-// session id and the largest chunk AppendUpload accepts.
-func (o *Library) BeginUpload(ctx context.Context, kind UploadKind, target string) (string, int, error) {
+// removeStaged deletes the staged file at path, warning when it cannot: the
+// next start tries again.
+func removeStaged(logger *slog.Logger, path string) {
+	if err := os.Remove(path); err != nil {
+		logger.Warn("cannot remove a staged upload", "path", path, "error", err)
+	}
+}
+
+// BeginImport opens the upload of an exported archive of size bytes, which its
+// commit unpacks as the new scenario id. It returns the session id and the
+// largest chunk AppendUpload accepts.
+func (o *Library) BeginImport(ctx context.Context, id string, size int64) (string, int, error) {
 	if err := ctx.Err(); err != nil {
 		return "", 0, err
 	}
-	if err := o.checkUploadTarget(ctx, kind, target); err != nil {
+	if err := o.repo().CheckFree(ctx, id); err != nil {
 		return "", 0, err
 	}
-	id, f, err := createStagedUpload(ctx, o.uploads.limits.UploadDir)
+	dir := o.cfg.Management.UploadDir
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", 0, fmt.Errorf("create upload directory %q: %w", dir, err)
+	}
+	return o.beginUpload(ctx, dir, size, o.cfg.Management.ImportMaxBytes, func(ctx context.Context, staged *os.File) ([]string, error) {
+		return o.importArchive(ctx, id, staged)
+	})
+}
+
+// BeginVMImageUpload opens the upload of a disk image of size bytes, which its
+// commit adds to the vm/ library as name. It returns what BeginImport does.
+func (o *Library) BeginVMImageUpload(ctx context.Context, name string, size int64) (string, int, error) {
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
+	lib := o.vmImages()
+	if err := lib.checkNew(ctx, name); err != nil {
+		return "", 0, err
+	}
+	return o.beginUpload(ctx, lib.dir, size, lib.maxBytes, func(ctx context.Context, staged *os.File) ([]string, error) {
+		return nil, lib.publish(ctx, staged.Name(), name)
+	})
+}
+
+// beginUpload opens a session staging size bytes in dir for commit. A payload
+// that is empty or over limit is ErrInvalidContent, one the disk has no room for
+// ErrNoSpace: neither is asked for a byte.
+func (o *Library) beginUpload(ctx context.Context, dir string, size, limit int64, commit commitFunc) (string, int, error) {
+	if size < 1 || size > limit {
+		return "", 0, fmt.Errorf("%w: an upload of %d bytes: it must have at least 1 and at most %d", ErrInvalidContent, size, limit)
+	}
+	_, free, err := o.disk.DiskUsage(ctx, dir)
 	if err != nil {
-		return "", 0, err
+		return "", 0, fmt.Errorf("read the free space of %q: %w", dir, err)
 	}
-	session := &uploadSession{kind: kind, target: target, path: f.Name(), file: f}
-	if err := o.uploads.register(ctx, id, session); err != nil {
-		return "", 0, errors.Join(err, session.discard())
+	if uint64(size) > free {
+		return "", 0, fmt.Errorf("%w: %q has %d bytes free and the upload has %d", ErrNoSpace, dir, free, size)
 	}
-	return id, o.uploads.limits.UploadChunkBytes, nil
+	id, err := o.uploads.open(ctx, dir, size, commit)
+	return id, o.uploads.limits.UploadChunkBytes, err
+}
+
+// open registers a new session with its empty staged file in dir, and returns
+// its id.
+func (u *uploads) open(ctx context.Context, dir string, size int64, commit commitFunc) (string, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if limit := u.limits.MaxUploadSessions; len(u.sessions) >= limit {
+		return "", fmt.Errorf("%w (%d)", ErrTooManyUploads, limit)
+	}
+	id := rand.Text()
+	path := filepath.Join(dir, stagedPrefix+id)
+	logging.Trace(ctx, nil, "create staged upload", "upload_id", id, "path", path)
+	// #nosec G304 -- a generated name in a configured directory.
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("create staged upload: %w", err)
+	}
+	expired := context.WithoutCancel(ctx)
+	u.sessions[id] = &uploadSession{file: f, size: size, commit: commit, expiry: time.AfterFunc(u.limits.UploadTTL, func() {
+		logging.FromContext(expired, nil).Debug("upload session expired", "upload_id", id)
+		u.mu.Lock()
+		s := u.sessions[id]
+		delete(u.sessions, id)
+		u.mu.Unlock()
+		s.discard(expired)
+	})}
+	return id, nil
+}
+
+// find returns open session id with its expiry stopped. One whose expiry has
+// begun is gone. The caller holds u.mu.
+func (u *uploads) find(id string) (*uploadSession, error) {
+	if s, ok := u.sessions[id]; ok && s.expiry.Stop() {
+		return s, nil
+	}
+	return nil, fmt.Errorf("upload %q: %w", id, ErrUploadNotFound)
+}
+
+// take removes open session id from the registry and returns it.
+func (u *uploads) take(id string) (*uploadSession, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	s, err := u.find(id)
+	if err == nil {
+		delete(u.sessions, id)
+	}
+	return s, err
 }
 
 // AppendUpload adds chunk to session id's payload. offset must equal the bytes
 // the session already holds (ErrUploadOffset otherwise); a chunk over the chunk
-// limit, or past its target's size cap, is ErrInvalidContent. It returns the
-// payload's new size.
-func (o *Library) AppendUpload(ctx context.Context, id string, offset int64, chunk []byte) (int64, error) {
+// limit, or past the size the upload began with, is ErrInvalidContent. A chunk
+// that is refused or cannot be written ends the session.
+func (o *Library) AppendUpload(ctx context.Context, id string, offset int64, chunk []byte) error {
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return err
 	}
-	if limit := o.uploads.limits.UploadChunkBytes; len(chunk) > limit {
-		return 0, fmt.Errorf("%w: upload chunk of %d bytes exceeds the %d byte limit", ErrInvalidContent, len(chunk), limit)
-	}
-	s, err := o.uploads.get(ctx, id)
+	u := o.uploads
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	s, err := u.find(id)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	size, err := s.append(ctx, offset, chunk, o.uploads.payloadLimit(s.kind))
-	if err != nil {
-		return 0, fmt.Errorf("upload %q: %w", id, err)
+	logging.Trace(ctx, nil, "stage upload chunk", "upload_id", id, "offset", offset, "bytes", len(chunk))
+	if err := s.append(offset, chunk, u.limits.UploadChunkBytes); err != nil {
+		delete(u.sessions, id)
+		s.discard(ctx)
+		return fmt.Errorf("upload %q: %w", id, err)
 	}
-	s.lastUsed = o.uploads.now()
-	return size, nil
+	s.expiry.Reset(u.limits.UploadTTL)
+	return nil
 }
 
-// CommitUpload ends session id and hands its payload to the target: an
-// archive is imported as a new scenario, a disk image stored in the vm/
-// library. The session and its staged bytes are gone afterwards, whether or
-// not the commit succeeded.
-func (o *Library) CommitUpload(ctx context.Context, id string) error {
+// append writes chunk, at most limit bytes that start at offset, at the end of
+// the staged payload.
+func (s *uploadSession) append(offset int64, chunk []byte, limit int) error {
+	if len(chunk) > limit {
+		return fmt.Errorf("%w: upload chunk of %d bytes exceeds the %d byte limit", ErrInvalidContent, len(chunk), limit)
+	}
+	if offset != s.received {
+		return fmt.Errorf("chunk at offset %d, want %d: %w", offset, s.received, ErrUploadOffset)
+	}
+	if s.received+int64(len(chunk)) > s.size {
+		return fmt.Errorf("%w: more than the %d bytes the upload began with", ErrInvalidContent, s.size)
+	}
+	if _, err := s.file.Write(chunk); err != nil {
+		return fmt.Errorf("stage chunk: %w", err)
+	}
+	s.received += int64(len(chunk))
+	return nil
+}
+
+// CommitUpload ends session id and hands its payload, which must be whole
+// (ErrInvalidContent), to the target: an archive is imported as a new scenario, a
+// disk image added to the vm/ library. It returns the names of the archive's
+// entries the import left out. The session and its staged bytes are gone
+// afterwards, whether or not the commit succeeded.
+func (o *Library) CommitUpload(ctx context.Context, id string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	s, err := o.uploads.take(ctx, id)
+	s, err := o.uploads.take(id)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	defer removeStaged(ctx, s.path)
-	if err := s.close(); err != nil {
-		return fmt.Errorf("close staged upload %q: %w", id, err)
+	defer s.discard(ctx)
+	if s.received != s.size {
+		return nil, fmt.Errorf("upload %q: %w: it holds %d of the %d bytes it began with", id, ErrInvalidContent, s.received, s.size)
 	}
-	// A disk image is linked in place; an archive is read and imported
-	if s.kind == UploadKindVMImage {
-		return o.vmImages().storeStaged(ctx, s.path, s.target)
+	if _, err := s.file.Seek(0, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("read staged upload %q: %w", id, err)
 	}
-	// #nosec G304 -- s.path is the backend-generated staging path from BeginUpload.
-	payload, err := os.Open(s.path)
-	if err != nil {
-		return fmt.Errorf("open staged upload %q: %w", id, err)
-	}
-	defer func() { _ = payload.Close() }()
-	return o.importArchive(ctx, s.target, payload)
+	return s.commit(ctx, s.file)
 }
 
 // AbortUpload ends session id without committing it and deletes its staged
@@ -163,205 +258,16 @@ func (o *Library) AbortUpload(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s, err := o.uploads.take(ctx, id)
+	s, err := o.uploads.take(id)
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.discard()
-}
-
-// checkUploadTarget refuses a target its upload could never commit to.
-func (o *Library) checkUploadTarget(ctx context.Context, kind UploadKind, target string) error {
-	switch kind {
-	case UploadKindScenarioImport:
-		return o.repo().CheckImportTarget(ctx, target)
-	case UploadKindVMImage:
-		return o.vmImages().checkNew(ctx, target)
-	default:
-		return fmt.Errorf("unknown upload kind %d", kind)
-	}
-}
-
-// createStagedUpload creates a new session id and its empty staging file
-// under dir.
-func createStagedUpload(ctx context.Context, dir string) (string, *os.File, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", nil, fmt.Errorf("create upload directory %q: %w", dir, err)
-	}
-	raw := make([]byte, uploadIDBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", nil, fmt.Errorf("generate upload id: %w", err)
-	}
-	id := hex.EncodeToString(raw)
-	path := filepath.Join(dir, id+stagedSuffix)
-	logging.Trace(ctx, nil, "create staged upload", "upload_id", id, "path", path)
-	// #nosec G304 -- id is backend-generated hex, so path is confined to dir.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return "", nil, fmt.Errorf("create staged upload %q: %w", path, err)
-	}
-	return id, f, nil
-}
-
-// payloadLimit is the largest payload an upload of kind may carry.
-func (u *uploads) payloadLimit(kind UploadKind) int64 {
-	if kind == UploadKindVMImage {
-		return u.limits.VMImageMaxBytes
-	}
-	return u.limits.ImportMaxBytes
-}
-
-// register adds session id after sweeping expired ones, refusing it when
-// management.max_upload_sessions are already open.
-func (u *uploads) register(ctx context.Context, id string, s *uploadSession) error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.sweepLocked(ctx)
-	if limit := u.limits.MaxUploadSessions; len(u.sessions) >= limit {
-		return fmt.Errorf("%w (%d)", ErrTooManyUploads, limit)
-	}
-	s.lastUsed = u.now()
-	u.sessions[id] = s
+	s.discard(ctx)
 	return nil
 }
 
-// get returns open session id, sweeping expired sessions first.
-func (u *uploads) get(ctx context.Context, id string) (*uploadSession, error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.getLocked(ctx, id)
-}
-
-// take removes open session id from the registry and returns it, so no
-// further AppendUpload can reach it.
-func (u *uploads) take(ctx context.Context, id string) (*uploadSession, error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	s, err := u.getLocked(ctx, id)
-	delete(u.sessions, id)
-	return s, err
-}
-
-// getLocked is get for a caller that holds u.mu.
-func (u *uploads) getLocked(ctx context.Context, id string) (*uploadSession, error) {
-	u.sweepLocked(ctx)
-	if s, ok := u.sessions[id]; ok {
-		return s, nil
-	}
-	return nil, fmt.Errorf("upload %q: %w", id, ErrUploadNotFound)
-}
-
-// sweepLocked drops every session idle for longer than the TTL, then removes
-// the orphaned staged files. A session busy with an append is active by
-// definition and skipped. The caller holds u.mu.
-func (u *uploads) sweepLocked(ctx context.Context) {
-	now := u.now()
-	owned := make(map[string]bool, len(u.sessions))
-	for id, s := range u.sessions {
-		if !s.mu.TryLock() {
-			owned[s.path] = true
-			continue
-		}
-		if now.Sub(s.lastUsed) > u.limits.UploadTTL {
-			delete(u.sessions, id)
-			logging.FromContext(ctx, nil).Debug("upload session expired", "upload_id", id, "target", s.target)
-			if err := s.discard(); err != nil {
-				logging.FromContext(ctx, nil).Warn("discard expired upload failed", "upload_id", id, "error", err)
-			}
-		} else {
-			owned[s.path] = true
-		}
-		s.mu.Unlock()
-	}
-	u.removeOrphans(ctx, now, owned)
-}
-
-// removeOrphans deletes every staged file in the upload directory that no
-// session owns and that has gone untouched for longer than the TTL: one left
-// behind by a previous backend run.
-func (u *uploads) removeOrphans(ctx context.Context, now time.Time, owned map[string]bool) {
-	dir := u.limits.UploadDir
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		logging.FromContext(ctx, nil).Warn("read upload directory failed", "dir", dir, "error", err)
-		return
-	}
-	for _, e := range entries {
-		path := filepath.Join(dir, e.Name())
-		if e.IsDir() || !strings.HasSuffix(e.Name(), stagedSuffix) || owned[path] {
-			continue
-		}
-		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > u.limits.UploadTTL {
-			logging.FromContext(ctx, nil).Debug("orphaned staged upload removed", "path", path)
-			removeStaged(ctx, path)
-		}
-	}
-}
-
-// removeStaged deletes the staged file at path, warning when it cannot; the
-// expiry sweep retries an orphan it leaves.
-func removeStaged(ctx context.Context, path string) {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logging.FromContext(ctx, nil).Warn("remove staged upload failed", "path", path, "error", err)
-	}
-}
-
-// append writes chunk to the staged payload, which must end at offset and may
-// not grow past limit, and returns the payload's new size. A failed write is
-// rolled back, so the client retries the same offset. The caller holds s.mu.
-func (s *uploadSession) append(ctx context.Context, offset int64, chunk []byte, limit int64) (int64, error) {
-	if s.file == nil {
-		// Committed, aborted or expired since the registry handed it out.
-		return 0, ErrUploadNotFound
-	}
-	if offset != s.size {
-		return 0, fmt.Errorf("chunk at offset %d, want %d: %w", offset, s.size, ErrUploadOffset)
-	}
-	if s.size+int64(len(chunk)) > limit {
-		return 0, fmt.Errorf("%w: payload exceeds the %d byte limit", ErrInvalidContent, limit)
-	}
-	logging.Trace(ctx, nil, "stage upload chunk", "path", s.path, "offset", offset, "bytes", len(chunk))
-	if _, err := s.file.Write(chunk); err != nil {
-		return 0, errors.Join(fmt.Errorf("stage chunk: %w", err), s.rollback())
-	}
-	s.size += int64(len(chunk))
-	return s.size, nil
-}
-
-// rollback cuts the staged file back to the bytes acknowledged so far. The
-// caller holds s.mu.
-func (s *uploadSession) rollback() error {
-	if err := s.file.Truncate(s.size); err != nil {
-		return fmt.Errorf("roll back staged upload: %w", err)
-	}
-	if _, err := s.file.Seek(s.size, io.SeekStart); err != nil {
-		return fmt.Errorf("roll back staged upload: %w", err)
-	}
-	return nil
-}
-
-// close closes the session's staging file, marking the session ended. The
-// caller holds s.mu.
-func (s *uploadSession) close() error {
-	f := s.file
-	s.file = nil
-	if f == nil {
-		return nil
-	}
-	return f.Close()
-}
-
-// discard ends the session and deletes its staged bytes. The caller holds
-// s.mu.
-func (s *uploadSession) discard() error {
-	closeErr := s.close()
-	if err := os.Remove(s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return errors.Join(closeErr, fmt.Errorf("remove staged upload %q: %w", s.path, err))
-	}
-	return closeErr
+// discard deletes the staged bytes of a session out of the registry.
+func (s *uploadSession) discard(ctx context.Context) {
+	_ = s.file.Close()
+	removeStaged(logging.FromContext(ctx, nil), s.file.Name())
 }

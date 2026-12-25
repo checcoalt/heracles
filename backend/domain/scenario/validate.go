@@ -1,7 +1,6 @@
 package scenario
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -14,10 +13,7 @@ import (
 // annotations. It refuses what no scenario can hold; the conflicts between
 // nodes, links and buses are DeployProblems's.
 func (rs rawScenario) validate(types Types) (*schema.Scenario, error) {
-	if rs.ID == "" {
-		return nil, errors.New("scenario id is required")
-	}
-	sc := &schema.Scenario{ID: rs.ID, Name: rs.Name, Description: rs.Description, Icon: rs.Icon}
+	sc := &schema.Scenario{Name: rs.Name, Description: rs.Description, Icon: rs.Icon}
 	var err error
 	if sc.Types, err = types.validate(); err != nil {
 		return nil, err

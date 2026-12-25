@@ -60,7 +60,6 @@ class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VERSION_CONTROL_REASON_HEAD_CHANGED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_NOT_REMOTE: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_INVALID_REMOTE_NAME: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE: _ClassVar[VersionControlReason]
@@ -78,7 +77,6 @@ class VersionControlReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: _ClassVar[VersionControlReason]
-    VERSION_CONTROL_REASON_REMOVAL_STALE: _ClassVar[VersionControlReason]
     VERSION_CONTROL_REASON_BRANCH_PROTECTED: _ClassVar[VersionControlReason]
 REMOTE_FRESHNESS_UNSPECIFIED: RemoteFreshness
 REMOTE_FRESHNESS_UNKNOWN: RemoteFreshness
@@ -119,7 +117,6 @@ VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET: VersionControlReason
 VERSION_CONTROL_REASON_HEAD_CHANGED: VersionControlReason
 VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT: VersionControlReason
 VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY: VersionControlReason
-VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED: VersionControlReason
 VERSION_CONTROL_REASON_NOT_REMOTE: VersionControlReason
 VERSION_CONTROL_REASON_INVALID_REMOTE_NAME: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_UNAVAILABLE: VersionControlReason
@@ -137,7 +134,6 @@ VERSION_CONTROL_REASON_PULL_REQUEST_UNCERTAIN: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED: VersionControlReason
 VERSION_CONTROL_REASON_PULL_REQUEST_INVALID: VersionControlReason
 VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING: VersionControlReason
-VERSION_CONTROL_REASON_REMOVAL_STALE: VersionControlReason
 VERSION_CONTROL_REASON_BRANCH_PROTECTED: VersionControlReason
 
 class InspectRepositoryRequest(_message.Message):
@@ -479,12 +475,10 @@ class ImportRemoteScenarioRequest(_message.Message):
     def __init__(self, owner: _Optional[str] = ..., name: _Optional[str] = ..., branch: _Optional[str] = ..., scenario_path: _Optional[str] = ..., scenario_id: _Optional[str] = ..., replacement: _Optional[_Union[ImportReplacement, _Mapping]] = ...) -> None: ...
 
 class ImportReplacement(_message.Message):
-    __slots__ = ("expected_revision", "removal_token")
+    __slots__ = ("expected_revision",)
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
-    REMOVAL_TOKEN_FIELD_NUMBER: _ClassVar[int]
     expected_revision: str
-    removal_token: str
-    def __init__(self, expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ...) -> None: ...
+    def __init__(self, expected_revision: _Optional[str] = ...) -> None: ...
 
 class LinkRemoteScenarioRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision", "owner", "name", "branch", "scenario_path")
@@ -627,22 +621,20 @@ class RemovalBranch(_message.Message):
     def __init__(self, name: _Optional[str] = ..., unpublished: _Optional[int] = ...) -> None: ...
 
 class RemovalReport(_message.Message):
-    __slots__ = ("revision", "linked", "uncommitted", "branches", "storage_damaged", "remote_pending", "token")
+    __slots__ = ("revision", "linked", "uncommitted", "branches", "storage_damaged", "remote_pending")
     REVISION_FIELD_NUMBER: _ClassVar[int]
     LINKED_FIELD_NUMBER: _ClassVar[int]
     UNCOMMITTED_FIELD_NUMBER: _ClassVar[int]
     BRANCHES_FIELD_NUMBER: _ClassVar[int]
     STORAGE_DAMAGED_FIELD_NUMBER: _ClassVar[int]
     REMOTE_PENDING_FIELD_NUMBER: _ClassVar[int]
-    TOKEN_FIELD_NUMBER: _ClassVar[int]
     revision: str
     linked: bool
     uncommitted: _containers.RepeatedCompositeFieldContainer[Change]
     branches: _containers.RepeatedCompositeFieldContainer[RemovalBranch]
     storage_damaged: bool
     remote_pending: bool
-    token: str
-    def __init__(self, revision: _Optional[str] = ..., linked: _Optional[bool] = ..., uncommitted: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., branches: _Optional[_Iterable[_Union[RemovalBranch, _Mapping]]] = ..., storage_damaged: _Optional[bool] = ..., remote_pending: _Optional[bool] = ..., token: _Optional[str] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ..., linked: _Optional[bool] = ..., uncommitted: _Optional[_Iterable[_Union[Change, _Mapping]]] = ..., branches: _Optional[_Iterable[_Union[RemovalBranch, _Mapping]]] = ..., storage_damaged: _Optional[bool] = ..., remote_pending: _Optional[bool] = ...) -> None: ...
 
 class UnlinkScenarioRequest(_message.Message):
     __slots__ = ("scenario_id", "expected_revision")

@@ -30,14 +30,9 @@ const (
 	snapshotsRel = localRel + "/snapshots"
 )
 
-// Prefixes of the staging directories Create and Import assemble a scenario
-// in, and the marker file naming the directory that identifies one as ours
-// (a prefix alone could be a user's scenario id).
-const (
-	createStagingPrefix = ".create-"
-	importStagingPrefix = ".import-"
-	stagingMarker       = ".heracles-staging"
-)
+// stagingPrefix names the directories of the scenarios root a new scenario is
+// staged in: no scenario id starts with a dot.
+const stagingPrefix = ".staging-"
 
 // instanceIDBytes is the number of random bytes in an instance identity.
 const instanceIDBytes = 16
@@ -83,6 +78,9 @@ type SourceState struct {
 	Instance string
 	// Entries are src/'s entries, sorted by Path.
 	Entries []SourceEntry
+	// Damage is why the scenario's interrupted writes could not be recovered,
+	// nil when they were.
+	Damage error
 }
 
 // Revision returns the opaque revision of s within epoch (the observing
@@ -163,10 +161,13 @@ func checkEntry(rel string, mode fs.FileMode) error {
 	return fmt.Errorf("%w: %s", ErrInvalidSource, vcs.NotSource(path.Join(srcRel, rel)))
 }
 
-// Check refuses a source a hand-made change left with an entry no source may
-// hold (checkEntry). Such a source has a revision all the same, so its scenario
-// can be deleted.
+// Check refuses a source whose recovery failed (Damage), or that a hand-made
+// change left with an entry no source may hold (checkEntry). Such a source has a
+// revision all the same, so its scenario can be deleted.
 func (s SourceState) Check() error {
+	if s.Damage != nil {
+		return s.Damage
+	}
 	for _, e := range s.Entries {
 		if err := checkEntry(e.Path, e.Stamp.Mode); err != nil {
 			return fmt.Errorf("%w; remove it from the scenario's folder on the host", err)
@@ -193,9 +194,21 @@ func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, 
 	if err != nil {
 		return nil, err
 	}
-	srcDir := filepath.Join(dir, srcRel)
+	entries, err := scanTree(filepath.Join(dir, srcRel))
+	if errors.Is(err, fs.ErrNotExist) {
+		err = fmt.Errorf("%w: %w", ErrSourceUnstable, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("scan scenario %q: %w", id, err)
+	}
+	logging.Trace(ctx, nil, "sources scanned", "scenario_id", id, "entries", len(entries))
+	return entries, nil
+}
+
+// scanTree lists the source tree at srcDir as ScanSource does.
+func scanTree(srcDir string) ([]SourceEntry, error) {
 	var entries []SourceEntry
-	walkErr := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -213,15 +226,8 @@ func (r *Repository) ScanSource(ctx context.Context, id string) ([]SourceEntry, 
 		entries = append(entries, SourceEntry{Path: filepath.ToSlash(rel), Stamp: stampOf(info)})
 		return nil
 	})
-	if walkErr != nil {
-		if errors.Is(walkErr, fs.ErrNotExist) {
-			return nil, fmt.Errorf("scan scenario %q: %w: %w", id, ErrSourceUnstable, walkErr)
-		}
-		return nil, fmt.Errorf("scan scenario %q: %w", id, walkErr)
-	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	logging.Trace(ctx, nil, "sources scanned", "scenario_id", id, "entries", len(entries))
-	return entries, nil
+	return entries, err
 }
 
 // instanceFile is the on-disk shape of .heracles/instance.json.
@@ -332,82 +338,62 @@ func (r *Repository) RecoverTransactions(ctx context.Context, id string, stores 
 	return nil
 }
 
-// RecoverStaging removes the marked staging directories an interrupted
-// Create or Import left in the scenarios root, and warns of each scenario IDs
-// leaves out because its directory's name is no valid id. It runs at startup,
-// before any Create or Import; a missing root is a no-op.
+// RecoverStaging removes what an earlier run left half done, the stagings of new
+// scenarios and the purged entries of the trash, and warns of what it cannot
+// remove and of each scenario IDs leaves out because its directory's name is no
+// valid id. It runs at startup, before anything stages or purges; a missing root
+// is a no-op.
 func (r *Repository) RecoverStaging(ctx context.Context) error {
 	logging.Trace(ctx, nil, "recover staging directories", "root", r.root)
-	entries, err := os.ReadDir(r.root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read scenarios root %q: %w", r.root, err)
-	}
-	for _, e := range entries {
-		dir := filepath.Join(r.root, e.Name())
-		if e.IsDir() && r.isOwnedStaging(e.Name()) {
-			if err := os.RemoveAll(dir); err != nil {
-				return fmt.Errorf("remove staging directory %q: %w", e.Name(), err)
-			}
+	log := logging.FromContext(ctx, nil)
+	for dir, prefix := range map[string]string{r.root: stagingPrefix, r.trashDir(): purgedPrefix} {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("read %q: %w", dir, err)
 		}
-		if e.IsDir() && !scenario.ValidID(e.Name()) {
-			if _, err := os.Stat(filepath.Join(dir, descriptorRel)); err == nil {
-				logging.FromContext(ctx, nil).Warn("ignoring a scenario whose directory name is not a valid id: rename it", "path", dir)
+		for _, e := range entries {
+			path := filepath.Join(dir, e.Name())
+			if strings.HasPrefix(e.Name(), prefix) {
+				if err := os.RemoveAll(path); err != nil {
+					log.Warn("cannot remove what an interrupted operation left", "path", path, "error", err)
+				}
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(path, descriptorRel)); err == nil && dir == r.root && !scenario.ValidID(e.Name()) {
+				log.Warn("ignoring a scenario whose directory name is not a valid id: rename it", "path", path)
 			}
 		}
 	}
 	return nil
 }
 
-// isOwnedStaging reports whether the scenarios-root entry name is a staging
-// directory Heracles created: it has a staging prefix and carries a marker
-// that names it.
-func (r *Repository) isOwnedStaging(name string) bool {
-	if !strings.HasPrefix(name, createStagingPrefix) && !strings.HasPrefix(name, importStagingPrefix) {
-		return false
-	}
-	// #nosec G304 -- name is a scenarios-root entry and the marker name is fixed.
-	data, err := os.ReadFile(filepath.Join(r.root, name, stagingMarker))
-	return err == nil && string(data) == name
-}
-
-// staging is a new scenario being assembled under the scenarios root before
-// Create or Import publishes it under its id.
+// staging is a new scenario being assembled under the scenarios root before it
+// is published under its id.
 type staging struct {
 	path      string
 	published bool
 }
 
-// newStaging creates a marked staging directory for scenario id.
-func (r *Repository) newStaging(prefix, id string) (*staging, error) {
-	path, err := os.MkdirTemp(r.root, prefix+id+"-")
+// newStaging creates a staging directory for scenario id.
+func (r *Repository) newStaging(id string) (*staging, error) {
+	path, err := os.MkdirTemp(r.root, stagingPrefix+id+"-")
 	if err != nil {
 		return nil, err
 	}
-	st := &staging{path: path}
-	// #nosec G306 -- the marker holds only the directory's own name.
-	if err := os.WriteFile(filepath.Join(path, stagingMarker), []byte(filepath.Base(path)), 0o600); err != nil {
-		st.discard()
-		return nil, err
-	}
-	return st, nil
+	return &staging{path: path}, nil
 }
 
-// publish moves the staged scenario into place as id: it drops the marker,
-// re-checks that id is still free (CheckImportTarget), and renames.
-func (st *staging) publish(ctx context.Context, r *Repository, id string) error {
+// publish renames the staged scenario into place as id; an id taken meanwhile is
+// ErrExists.
+func (st *staging) publish(r *Repository, id string) error {
 	if err := os.Chmod(st.path, dirPerm); err != nil {
 		return fmt.Errorf("finalize scenario %q: %w", id, err)
 	}
-	if err := os.Remove(filepath.Join(st.path, stagingMarker)); err != nil {
-		return fmt.Errorf("finalize scenario %q: %w", id, err)
+	err := os.Rename(st.path, filepath.Join(r.root, id))
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("scenario %q: %w", id, ErrExists)
 	}
-	if err := r.CheckImportTarget(ctx, id); err != nil {
-		return err
-	}
-	if err := os.Rename(st.path, filepath.Join(r.root, id)); err != nil {
+	if err != nil {
 		return fmt.Errorf("commit scenario %q: %w", id, err)
 	}
 	st.published = true

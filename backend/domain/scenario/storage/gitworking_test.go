@@ -17,13 +17,13 @@ import (
 // refuses LFS pointers and size mismatches.
 func TestStageSubtree(t *testing.T) {
 	blobs := map[string]string{
-		"h1": "id: demo\n",
+		"h1": "nodes: []\n",
 		"h2": "#!/bin/sh\necho hi\n",
 		"h3": "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n",
 	}
 	dir := filepath.Join(t.TempDir(), "src")
 	entries := []vcs.TreeEntry{
-		{Path: "scenario.yaml", Mode: vcs.ModeRegular, Hash: "h1", Size: 9},
+		{Path: "scenario.yaml", Mode: vcs.ModeRegular, Hash: "h1", Size: 10},
 		{Path: "files/bin/run.sh", Mode: vcs.ModeExecutable, Hash: "h2", Size: 18},
 	}
 	if err := StageSubtree(context.Background(), dir, entries, openBytes(blobs)); err != nil {
@@ -33,7 +33,7 @@ func TestStageSubtree(t *testing.T) {
 	if err != nil || info.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("executable bit not applied: %v, %v", info, err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(dir, "scenario.yaml")); string(data) != "id: demo\n" {
+	if data, _ := os.ReadFile(filepath.Join(dir, "scenario.yaml")); string(data) != "nodes: []\n" {
 		t.Fatalf("content = %q", data)
 	}
 	cases := map[string][]vcs.TreeEntry{
@@ -53,7 +53,7 @@ func TestStageSubtree(t *testing.T) {
 	// A blob shorter than the listing says is detected.
 	short := map[string]string{"h1": "id"}
 	open := func(hash string) (io.ReadCloser, int64, error) {
-		return io.NopCloser(strings.NewReader(short[hash])), 9, nil
+		return io.NopCloser(strings.NewReader(short[hash])), 10, nil
 	}
 	if err := StageSubtree(context.Background(), filepath.Join(t.TempDir(), "src"), entries[:1], open); err == nil {
 		t.Fatal("short blob accepted")
@@ -68,7 +68,7 @@ func TestListWorkingFilesHashesAndCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := NewBlobCache()
-	files, err := r.ListWorkingFiles(context.Background(), "demo", cache)
+	files, err := r.ListWorkingFiles(context.Background(), "demo", cache, nil)
 	if err != nil {
 		t.Fatalf("ListWorkingFiles: %v", err)
 	}
@@ -96,16 +96,16 @@ func TestListWorkingFilesHashesAndCaches(t *testing.T) {
 	if err := os.Chtimes(runPy, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	cached, err := r.ListWorkingFiles(context.Background(), "demo", cache)
+	cached, err := r.ListWorkingFiles(context.Background(), "demo", cache, nil)
 	if err != nil || cached[0].Hash != want {
 		t.Fatalf("cached listing = %+v, %v; want the remembered hash %s", cached, err, want)
 	}
-	fresh, err := r.ListWorkingFiles(context.Background(), "demo", nil)
+	fresh, err := r.ListWorkingFiles(context.Background(), "demo", nil, nil)
 	rewritten, _ := vcs.HashBlob(strings.NewReader("print('v2')\n"), 12)
 	if err != nil || fresh[0].Hash != rewritten {
 		t.Fatalf("uncached listing = %+v, %v; want %s", fresh, err, rewritten)
 	}
-	if _, err := r.ListWorkingFiles(context.Background(), "ghost", nil); err == nil {
+	if _, err := r.ListWorkingFiles(context.Background(), "ghost", nil, nil); err == nil {
 		t.Fatal("missing scenario listed")
 	}
 }
@@ -144,8 +144,8 @@ func TestOpenWorkingFile(t *testing.T) {
 // TestStageSubtreeAndListWorkingFilesHonorCancellation checks both stop on a
 // cancelled context.
 func TestStageSubtreeAndListWorkingFilesHonorCancellation(t *testing.T) {
-	blobs := map[string]string{"h1": "id: demo\n"}
-	entries := []vcs.TreeEntry{{Path: "scenario.yaml", Mode: vcs.ModeRegular, Hash: "h1", Size: 9}}
+	blobs := map[string]string{"h1": "nodes: []\n"}
+	entries := []vcs.TreeEntry{{Path: "scenario.yaml", Mode: vcs.ModeRegular, Hash: "h1", Size: 10}}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	dir := filepath.Join(t.TempDir(), "src")
@@ -156,7 +156,7 @@ func TestStageSubtreeAndListWorkingFilesHonorCancellation(t *testing.T) {
 		t.Fatal("a cancelled staging wrote a file")
 	}
 	r, _ := sourceFixture(t)
-	if _, err := r.ListWorkingFiles(ctx, "demo", nil); !errors.Is(err, context.Canceled) {
+	if _, err := r.ListWorkingFiles(ctx, "demo", nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ListWorkingFiles(cancelled) = %v", err)
 	}
 }

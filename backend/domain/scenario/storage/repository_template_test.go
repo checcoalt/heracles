@@ -10,8 +10,7 @@ import (
 
 // templateDescriptor is a template's scenario.yaml: one plant node with its
 // script in files/ and an image node.
-const templateDescriptor = `id: tank-template
-name: Tank Template
+const templateDescriptor = `name: Tank Template
 description: A draining tank.
 icon: Gauge
 signals:
@@ -48,15 +47,15 @@ func writeTemplate(t *testing.T, descriptor string) string {
 func TestCreateFromTemplateCopiesSourceUnderNewIdentity(t *testing.T) {
 	tmpl := writeTemplate(t, templateDescriptor)
 	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
-	if err := r.Create(t.Context(), "my-tank", "My Tank", "Mine.", "Droplet", tmpl); err != nil {
+	if err := r.Create(t.Context(), "my-tank", "My Tank", "", "", tmpl); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	sc, err := r.Load(t.Context(), "my-tank")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if sc.ID != "my-tank" || sc.Name != "My Tank" || sc.Description != "Mine." || sc.Icon != "Droplet" {
-		t.Errorf("metadata = %q %q %q %q", sc.ID, sc.Name, sc.Description, sc.Icon)
+	if sc.Name != "My Tank" || sc.Description != "A draining tank." || sc.Icon != "Gauge" {
+		t.Errorf("metadata = %q %q %q", sc.Name, sc.Description, sc.Icon)
 	}
 	if len(sc.Nodes) != 2 || len(sc.Signals) != 1 {
 		t.Errorf("topology = %d nodes, %d signals", len(sc.Nodes), len(sc.Signals))

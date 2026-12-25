@@ -355,11 +355,10 @@ func TestSaveTopologyPrunesOrphanedLayout(t *testing.T) {
 	}
 }
 
-// TestSaveTopologyPreservesID checks that PutTopology replaces signals, nodes
-// and links wholesale but leaves the scenario's id untouched.
-func TestSaveTopologyPreservesID(t *testing.T) {
+// TestSaveTopologyReplacesTheSignals checks a save replaces the signals whole.
+func TestSaveTopologyReplacesTheSignals(t *testing.T) {
 	root := t.TempDir()
-	writeScenarioDir(t, root, "demo") // writes one signal "s" and id "demo"
+	writeScenarioDir(t, root, "demo") // writes one signal "s"
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	newSignals := []schema.Signal{{ID: "level"}}
@@ -370,9 +369,6 @@ func TestSaveTopologyPreservesID(t *testing.T) {
 	sc, err := r.Load(t.Context(), "demo")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
-	}
-	if sc.ID != "demo" {
-		t.Fatalf("ID = %q, want demo", sc.ID)
 	}
 	if len(sc.Signals) != 1 || sc.Signals[0].ID != "level" {
 		t.Fatalf("Signals = %+v, want the new signal to have replaced the original", sc.Signals)
@@ -451,9 +447,6 @@ func TestSaveMetadataPreservesTopologyAndID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if sc.ID != "demo" {
-		t.Fatalf("ID = %q, want demo", sc.ID)
-	}
 	if len(sc.Signals) != 1 || sc.Signals[0].ID != "s" {
 		t.Fatalf("Signals = %+v, want the original topology to survive", sc.Signals)
 	}
@@ -474,7 +467,7 @@ func TestSaveMetadataKeepsTheNodes(t *testing.T) {
 	root := t.TempDir()
 	srcDir := filepath.Join(root, "demo", "src")
 	mustMkdir(t, srcDir)
-	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box}\n")
+	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "nodes:\n  - {name: n, type: box}\n")
 	mustMkdir(t, filepath.Join(srcDir, "nodes"))
 	writeFile(t, filepath.Join(srcDir, "nodes", "box.yaml"), "image: box:1\n")
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)

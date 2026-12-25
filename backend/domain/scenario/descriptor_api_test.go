@@ -13,7 +13,6 @@ import (
 // everyBlockScenario authors at least one value for each block the encoder
 // converts, so a round trip through Descriptor exercises all of them.
 const everyBlockScenario = `
-id: rt
 name: Round trip
 description: every block
 icon: factory
@@ -89,7 +88,10 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	d := NewDescriptor(want.ID, want.Name, want.Description, want.Icon)
+	d := NewDescriptor(want.Name)
+	if err := d.SetMetadata(want.Description, want.Icon); err != nil {
+		t.Fatal(err)
+	}
 	d.SetTopology(schema.Topology{
 		Signals: want.Signals, Nodes: want.Nodes, Links: want.Links, Buses: want.Buses,
 		Layout: want.Layout, BusLayout: want.BusLayout, Annotations: want.Annotations,
@@ -115,7 +117,7 @@ func TestDescriptorRoundTripsEveryBlock(t *testing.T) {
 // node the topology no longer holds is written as a free point, like the
 // layout entry of such a node, while the other end keeps its anchor.
 func TestSetTopologyDropsAnchorsOfAbsentNodes(t *testing.T) {
-	d := NewDescriptor("s", "S", "", "")
+	d := NewDescriptor("S")
 	d.SetTopology(schema.Topology{
 		Nodes: []schema.Node{{Name: "kept", Image: &schema.ImageSource{Ref: "img"}}},
 		Annotations: []schema.Annotation{{
@@ -137,38 +139,30 @@ func TestSetTopologyDropsAnchorsOfAbsentNodes(t *testing.T) {
 	}
 }
 
-// TestDescriptorMetadata checks NewDescriptor, SetMetadata and SetIdentity
-// set exactly the fields they name.
+// TestDescriptorMetadata checks SetMetadata and Rename replace what they name
+// and keep the rest, and that a description too long leaves both as they were.
 func TestDescriptorMetadata(t *testing.T) {
-	cases := []struct {
-		name string
-		edit func(*Descriptor)
-		want [4]string
-	}{
-		{"new", func(*Descriptor) {}, [4]string{"s", "S", "d", "i"}},
-		{"set metadata keeps the identity", func(d *Descriptor) { d.SetMetadata("d2", "i2") }, [4]string{"s", "S", "d2", "i2"}},
-		{"set identity replaces all four", func(d *Descriptor) { d.SetIdentity("copy", "Copy", "d3", "i3") }, [4]string{"copy", "Copy", "d3", "i3"}},
-		{"rename keeps the metadata", func(d *Descriptor) { d.Rename("copy", "Copy") }, [4]string{"copy", "Copy", "d", "i"}},
+	d := NewDescriptor("S")
+	if err := d.SetMetadata("d", "i"); err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			d := NewDescriptor("s", "S", "d", "i")
-			c.edit(d)
-			sc, err := d.Scenario()
-			if err != nil {
-				t.Fatalf("Resolve: %v", err)
-			}
-			if got := [4]string{sc.ID, sc.Name, sc.Description, sc.Icon}; got != c.want {
-				t.Fatalf("id, name, description, icon = %q, want %q", got, c.want)
-			}
-		})
+	d.Rename("Copy")
+	if err := d.SetMetadata(strings.Repeat("x", maxDescription+1), "other"); !errors.Is(err, ErrInvalidContent) {
+		t.Errorf("SetMetadata past the limit = %v, want ErrInvalidContent", err)
+	}
+	sc, err := d.Scenario()
+	if err != nil {
+		t.Fatalf("Scenario: %v", err)
+	}
+	if got := [3]string{sc.Name, sc.Description, sc.Icon}; got != [3]string{"Copy", "d", "i"} {
+		t.Fatalf("name, description, icon = %q", got)
 	}
 }
 
 // TestDecodeDescriptorRefusesUnknownFields checks a typo in scenario.yaml is
 // an error, not a silently dropped key.
 func TestDecodeDescriptorRefusesUnknownFields(t *testing.T) {
-	if _, err := DecodeDescriptor([]byte("id: s\nnodez: []\n"), nil); err == nil || !strings.Contains(err.Error(), "nodez") {
+	if _, err := DecodeDescriptor([]byte("nodez: []\n"), nil); err == nil || !strings.Contains(err.Error(), "nodez") {
 		t.Fatalf("DecodeDescriptor = %v, want an error naming the unknown field", err)
 	}
 }
@@ -177,7 +171,7 @@ func TestDecodeDescriptorRefusesUnknownFields(t *testing.T) {
 // written and read back, and what it lacks is absent.
 func TestANodeWithoutATypeIsWrittenWhole(t *testing.T) {
 	node := schema.Node{ID: "a", Name: "a", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}, Env: []string{"A=1"}}
-	d := NewDescriptor("s", "", "", "")
+	d := NewDescriptor("")
 	d.SetTopology(schema.Topology{Nodes: []schema.Node{node}})
 	out, err := d.Marshal()
 	if err != nil {
@@ -198,7 +192,7 @@ func TestANodeWithoutATypeIsWrittenWhole(t *testing.T) {
 // TestSetTopologyDropsLayoutOfAbsentNodes checks the canvas position of a
 // node no longer in the topology is not written.
 func TestSetTopologyDropsLayoutOfAbsentNodes(t *testing.T) {
-	d := NewDescriptor("s", "", "", "")
+	d := NewDescriptor("")
 	d.SetTopology(schema.Topology{Layout: map[string]schema.NodeLayout{"gone": {X: 1}}})
 	out, err := d.Marshal()
 	if err != nil {

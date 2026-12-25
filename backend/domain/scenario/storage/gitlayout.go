@@ -325,7 +325,7 @@ func (ls *LinkStaging) Discard() {
 }
 
 // ImportStaging is a scenario being imported from a committed tree: a
-// marked staging directory the caller fills with src/ and the private
+// staging directory the caller fills with src/ and the private
 // storage outside any lock, then publishes under id.
 type ImportStaging struct {
 	GitArea
@@ -341,12 +341,12 @@ func (r *Repository) NewImportStaging(ctx context.Context, id string, replace bo
 	if replace {
 		_, err = r.existingScenarioDir(id)
 	} else {
-		err = r.CheckImportTarget(ctx, id)
+		err = r.CheckFree(ctx, id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	st, err := r.newStaging(importStagingPrefix, id)
+	st, err := r.newStaging(id)
 	if err != nil {
 		return nil, fmt.Errorf("prepare import: %w", err)
 	}
@@ -379,13 +379,13 @@ func (is *ImportStaging) Publish(ctx context.Context, r *Repository, id string, 
 		return Binding{}, fmt.Errorf("import %q: %w", id, err)
 	}
 	if !is.replace {
-		return binding, is.st.publish(ctx, r, id)
+		return binding, is.st.publish(r, id)
 	}
 	trashed, err := r.Delete(ctx, id)
 	if err != nil {
 		return Binding{}, err
 	}
-	if err := is.st.publish(ctx, r, id); err != nil {
+	if err := is.st.publish(r, id); err != nil {
 		return Binding{}, errors.Join(err, r.RestoreTrashed(ctx, trashed, id))
 	}
 	return binding, nil
@@ -492,16 +492,10 @@ func (c *BlobCache) remember(path string, stamp Stamp, hash string) {
 	}
 }
 
-// ListWorkingFiles lists every file under scenario id's src/ with its
-// content id, sorted by path; see ListWorkingFilesIncluding.
-func (r *Repository) ListWorkingFiles(ctx context.Context, id string, cache *BlobCache) ([]vcs.WorkingFile, error) {
-	return r.ListWorkingFilesIncluding(ctx, id, cache, nil)
-}
-
-// ListWorkingFilesIncluding lists and hashes the src/ files accepted by
+// ListWorkingFiles lists and hashes the src/ files accepted by
 // include (nil accepts all), sorted by path, using cache when non-nil.
 // Only regular files are listed; one changing mid-hash is ErrSourceUnstable.
-func (r *Repository) ListWorkingFilesIncluding(ctx context.Context, id string, cache *BlobCache, include func(SourceEntry) bool) ([]vcs.WorkingFile, error) {
+func (r *Repository) ListWorkingFiles(ctx context.Context, id string, cache *BlobCache, include func(SourceEntry) bool) ([]vcs.WorkingFile, error) {
 	logging.Trace(ctx, nil, "list working files", "scenario_id", id, "filtered", include != nil)
 	entries, err := r.ScanSource(ctx, id)
 	if err != nil {

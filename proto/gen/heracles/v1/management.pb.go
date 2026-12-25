@@ -541,7 +541,9 @@ type BeginUploadRequest struct {
 	//
 	//	*BeginUploadRequest_ScenarioImport
 	//	*BeginUploadRequest_VmImage
-	Target        isBeginUploadRequest_Target `protobuf_oneof:"target"`
+	Target isBeginUploadRequest_Target `protobuf_oneof:"target"`
+	// size_bytes is the payload's exact size, at least 1.
+	SizeBytes     int64 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -599,6 +601,13 @@ func (x *BeginUploadRequest) GetVmImage() *VMImageTarget {
 		}
 	}
 	return nil
+}
+
+func (x *BeginUploadRequest) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
 }
 
 type isBeginUploadRequest_Target interface {
@@ -834,12 +843,10 @@ func (x *AppendUploadRequest) GetChunk() []byte {
 	return nil
 }
 
-// AppendUploadResponse reports how much of the payload the session holds.
+// AppendUploadResponse is the (empty) reply for AppendUpload; success is the
+// absence of an error.
 type AppendUploadResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// received_bytes is the session's payload size after this chunk: the
-	// offset the next AppendUpload must carry.
-	ReceivedBytes int64 `protobuf:"varint,1,opt,name=received_bytes,json=receivedBytes,proto3" json:"received_bytes,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -872,13 +879,6 @@ func (x *AppendUploadResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AppendUploadResponse.ProtoReflect.Descriptor instead.
 func (*AppendUploadResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_management_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *AppendUploadResponse) GetReceivedBytes() int64 {
-	if x != nil {
-		return x.ReceivedBytes
-	}
-	return 0
 }
 
 // CommitUploadRequest names the session to commit.
@@ -927,11 +927,13 @@ func (x *CommitUploadRequest) GetUploadId() string {
 	return ""
 }
 
-// CommitUploadResponse is the (empty) reply for CommitUpload; success is the
-// absence of an error, and the new scenario or disk image is then visible
-// through ControlService.List or ListVMImages.
+// CommitUploadResponse is the reply for CommitUpload; the new scenario or disk
+// image is then visible through ControlService.List or ListVMImages.
 type CommitUploadResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ignored_files names the entries of the archive left out of the scenario:
+	// the "._" files macOS adds to an archive.
+	IgnoredFiles  []string `protobuf:"bytes,1,rep,name=ignored_files,json=ignoredFiles,proto3" json:"ignored_files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -964,6 +966,13 @@ func (x *CommitUploadResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CommitUploadResponse.ProtoReflect.Descriptor instead.
 func (*CommitUploadResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_management_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *CommitUploadResponse) GetIgnoredFiles() []string {
+	if x != nil {
+		return x.IgnoredFiles
+	}
+	return nil
 }
 
 // AbortUploadRequest names the session to drop.
@@ -1054,21 +1063,24 @@ func (*AbortUploadResponse) Descriptor() ([]byte, []int) {
 // metadata, the fields UpdateMetadata edits later.
 type CreateScenarioRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// scenario_id is the new scenario's identifier; it becomes its directory
-	// name under the scenarios root.
+	// scenario_id is the new scenario's identifier, the name of its directory
+	// under the scenarios root: 1 to 48 lowercase letters, digits and hyphens,
+	// starting with a letter or a digit.
 	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
 	// name is the scenario's human-readable display name; empty means a client
 	// should fall back to scenario_id.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// description is the scenario's human-readable summary; optional.
+	// description is an empty scenario's human-readable summary, at most 280
+	// characters; optional.
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	// icon is a Lucide icon id the client renders for the scenario; empty
-	// means the client falls back to its default icon.
+	// icon is an empty scenario's icon, as in ControlService.List's Summary;
+	// empty means the client falls back to its default icon.
 	Icon string `protobuf:"bytes,4,opt,name=icon,proto3" json:"icon,omitempty"`
 	// template, when set, is the id of a tutorial template
-	// (TutorialService.GetTemplate) the scenario starts as a copy of, under
-	// the name, description and icon above; empty creates an empty scenario.
-	// An id no tutorial chapter embeds is NOT_FOUND.
+	// (TutorialService.GetTemplate) the scenario starts as a copy of. The copy
+	// keeps the template's description and icon, so setting either here is
+	// INVALID_ARGUMENT. Empty creates an empty scenario. An id no tutorial
+	// chapter embeds is NOT_FOUND.
 	Template      string `protobuf:"bytes,5,opt,name=template,proto3" json:"template,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1139,12 +1151,10 @@ func (x *CreateScenarioRequest) GetTemplate() string {
 	return ""
 }
 
-// CreateScenarioResponse is the reply for CreateScenario; the new scenario is
-// then visible through ControlService.List.
+// CreateScenarioResponse is the (empty) reply for CreateScenario; the new
+// scenario is then visible through ControlService.List.
 type CreateScenarioResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// revision is the new scenario's first source revision.
-	Revision      string `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1179,27 +1189,17 @@ func (*CreateScenarioResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_management_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *CreateScenarioResponse) GetRevision() string {
-	if x != nil {
-		return x.Revision
-	}
-	return ""
-}
-
 // DuplicateScenarioRequest names the scenario to copy and the copy.
 type DuplicateScenarioRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// scenario_id is the identifier of the scenario to copy.
 	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	// expected_revision is the source revision of scenario_id the client last
-	// saw (for example a ControlService.List summary's); required.
-	ExpectedRevision string `protobuf:"bytes,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
 	// id is the copy's identifier, under CreateScenarioRequest.scenario_id's
 	// rules.
-	Id string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	// name is the copy's human-readable display name; empty means a client
 	// should fall back to id.
-	Name          string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1241,13 +1241,6 @@ func (x *DuplicateScenarioRequest) GetScenarioId() string {
 	return ""
 }
 
-func (x *DuplicateScenarioRequest) GetExpectedRevision() string {
-	if x != nil {
-		return x.ExpectedRevision
-	}
-	return ""
-}
-
 func (x *DuplicateScenarioRequest) GetId() string {
 	if x != nil {
 		return x.Id
@@ -1262,12 +1255,10 @@ func (x *DuplicateScenarioRequest) GetName() string {
 	return ""
 }
 
-// DuplicateScenarioResponse is the reply for DuplicateScenario; the copy is
-// then visible through ControlService.List.
+// DuplicateScenarioResponse is the (empty) reply for DuplicateScenario; the
+// copy is then visible through ControlService.List.
 type DuplicateScenarioResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// revision is the copy's first source revision.
-	Revision      string `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1300,13 +1291,6 @@ func (x *DuplicateScenarioResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DuplicateScenarioResponse.ProtoReflect.Descriptor instead.
 func (*DuplicateScenarioResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_management_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *DuplicateScenarioResponse) GetRevision() string {
-	if x != nil {
-		return x.Revision
-	}
-	return ""
 }
 
 // GetScenarioRequest names the scenario to read.
@@ -1530,14 +1514,8 @@ type DeleteRequest struct {
 	// expected_revision is the source revision the client last saw (for
 	// example a ControlService.List summary's); required.
 	ExpectedRevision string `protobuf:"bytes,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
-	// removal_token is the token of a VersionControlService.InspectRemoval of
-	// this very state; required for a scenario linked to a repository
-	// (HISTORY_LOSS_UNACKNOWLEDGED without it, REMOVAL_STALE when the state
-	// changed since) and ignored for any other. A push or pull request being
-	// sent refuses the delete (REMOTE_OPERATION_PENDING).
-	RemovalToken  string `protobuf:"bytes,4,opt,name=removal_token,json=removalToken,proto3" json:"removal_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DeleteRequest) Reset() {
@@ -1580,13 +1558,6 @@ func (x *DeleteRequest) GetScenarioId() string {
 func (x *DeleteRequest) GetExpectedRevision() string {
 	if x != nil {
 		return x.ExpectedRevision
-	}
-	return ""
-}
-
-func (x *DeleteRequest) GetRemovalToken() string {
-	if x != nil {
-		return x.RemovalToken
 	}
 	return ""
 }
@@ -1827,10 +1798,9 @@ func (x *RestoreFromTrashRequest) GetScenarioId() string {
 	return ""
 }
 
-// RestoreFromTrashResponse is the restored scenario's source revision.
+// RestoreFromTrashResponse is empty; success is the absence of an error.
 type RestoreFromTrashResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1863,13 +1833,6 @@ func (x *RestoreFromTrashResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RestoreFromTrashResponse.ProtoReflect.Descriptor instead.
 func (*RestoreFromTrashResponse) Descriptor() ([]byte, []int) {
 	return file_heracles_v1_management_proto_rawDescGZIP(), []int{26}
-}
-
-func (x *RestoreFromTrashResponse) GetRevision() string {
-	if x != nil {
-		return x.Revision
-	}
-	return ""
 }
 
 // PurgeFromTrashRequest names a deleted scenario.
@@ -1961,9 +1924,10 @@ type UpdateMetadataRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// scenario_id is the scenario's identifier.
 	ScenarioId string `protobuf:"bytes,1,opt,name=scenario_id,json=scenarioId,proto3" json:"scenario_id,omitempty"`
-	// description is the scenario's human-readable summary; empty clears it.
+	// description is the scenario's human-readable summary, at most 280
+	// characters; empty clears it.
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// icon is a Lucide icon id the client renders for the scenario; empty
+	// icon is the scenario's icon, as in ControlService.List's Summary; empty
 	// clears it.
 	Icon string `protobuf:"bytes,3,opt,name=icon,proto3" json:"icon,omitempty"`
 	// expected_revision is the source revision the client last saw; required.
@@ -4331,12 +4295,10 @@ type InspectVMImageResponse struct {
 	// and unreadable are not, since no file is stored.
 	Image *VMImage `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
 	// name_problem is why BeginUpload would refuse the name, in the words of
-	// its error: empty, not a bare file name, starting with ".", or already
-	// an image's. Empty when the name is valid and free.
-	NameProblem string `protobuf:"bytes,2,opt,name=name_problem,json=nameProblem,proto3" json:"name_problem,omitempty"`
-	// name_taken is set when name_problem is that an image of that name
-	// already exists.
-	NameTaken     bool `protobuf:"varint,3,opt,name=name_taken,json=nameTaken,proto3" json:"name_taken,omitempty"`
+	// its error: empty, not a bare file name, starting with ".", with spaces at
+	// its ends or control characters, or already an image's. Empty when the name
+	// is valid and free.
+	NameProblem   string `protobuf:"bytes,2,opt,name=name_problem,json=nameProblem,proto3" json:"name_problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4383,13 +4345,6 @@ func (x *InspectVMImageResponse) GetNameProblem() string {
 		return x.NameProblem
 	}
 	return ""
-}
-
-func (x *InspectVMImageResponse) GetNameTaken() bool {
-	if x != nil {
-		return x.NameTaken
-	}
-	return false
 }
 
 // DeleteVMImageRequest names the disk image to remove.
@@ -4782,10 +4737,12 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"scenarioId\x12'\n" +
 	"\x0finclude_secrets\x18\x02 \x01(\bR\x0eincludeSecrets\"&\n" +
 	"\x0eExportResponse\x12\x14\n" +
-	"\x05chunk\x18\x01 \x01(\fR\x05chunk\"\xa5\x01\n" +
+	"\x05chunk\x18\x01 \x01(\fR\x05chunk\"\xc4\x01\n" +
 	"\x12BeginUploadRequest\x12L\n" +
 	"\x0fscenario_import\x18\x01 \x01(\v2!.heracles.v1.ScenarioImportTargetH\x00R\x0escenarioImport\x127\n" +
-	"\bvm_image\x18\x02 \x01(\v2\x1a.heracles.v1.VMImageTargetH\x00R\avmImageB\b\n" +
+	"\bvm_image\x18\x02 \x01(\v2\x1a.heracles.v1.VMImageTargetH\x00R\avmImage\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytesB\b\n" +
 	"\x06target\"7\n" +
 	"\x14ScenarioImportTarget\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
@@ -4799,12 +4756,12 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x13AppendUploadRequest\x12\x1b\n" +
 	"\tupload_id\x18\x01 \x01(\tR\buploadId\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x14\n" +
-	"\x05chunk\x18\x03 \x01(\fR\x05chunk\"=\n" +
-	"\x14AppendUploadResponse\x12%\n" +
-	"\x0ereceived_bytes\x18\x01 \x01(\x03R\rreceivedBytes\"2\n" +
+	"\x05chunk\x18\x03 \x01(\fR\x05chunk\"\x16\n" +
+	"\x14AppendUploadResponse\"2\n" +
 	"\x13CommitUploadRequest\x12\x1b\n" +
-	"\tupload_id\x18\x01 \x01(\tR\buploadId\"\x16\n" +
-	"\x14CommitUploadResponse\"1\n" +
+	"\tupload_id\x18\x01 \x01(\tR\buploadId\";\n" +
+	"\x14CommitUploadResponse\x12#\n" +
+	"\rignored_files\x18\x01 \x03(\tR\fignoredFiles\"1\n" +
 	"\x12AbortUploadRequest\x12\x1b\n" +
 	"\tupload_id\x18\x01 \x01(\tR\buploadId\"\x15\n" +
 	"\x13AbortUploadResponse\"\x9e\x01\n" +
@@ -4814,17 +4771,14 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x12\n" +
 	"\x04icon\x18\x04 \x01(\tR\x04icon\x12\x1a\n" +
-	"\btemplate\x18\x05 \x01(\tR\btemplate\"4\n" +
-	"\x16CreateScenarioResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\"\x8c\x01\n" +
+	"\btemplate\x18\x05 \x01(\tR\btemplate\"\x18\n" +
+	"\x16CreateScenarioResponse\"_\n" +
 	"\x18DuplicateScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
-	"scenarioId\x12+\n" +
-	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\"7\n" +
-	"\x19DuplicateScenarioResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\"5\n" +
+	"scenarioId\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\x1b\n" +
+	"\x19DuplicateScenarioResponse\"5\n" +
 	"\x12GetScenarioRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\"d\n" +
@@ -4837,12 +4791,11 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\btopology\x18\x02 \x01(\v2\x15.heracles.v1.TopologyR\btopology\x12+\n" +
 	"\x11expected_revision\x18\x03 \x01(\tR\x10expectedRevision\"1\n" +
 	"\x13PutTopologyResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\"\x82\x01\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\"]\n" +
 	"\rDeleteRequest\x12\x1f\n" +
 	"\vscenario_id\x18\x01 \x01(\tR\n" +
 	"scenarioId\x12+\n" +
-	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12#\n" +
-	"\rremoval_token\x18\x04 \x01(\tR\fremovalToken\"\x10\n" +
+	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\"\x10\n" +
 	"\x0eDeleteResponse\"\x12\n" +
 	"\x10ListTrashRequest\"\x81\x01\n" +
 	"\x0fTrashedScenario\x12\x12\n" +
@@ -4856,9 +4809,8 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x17RestoreFromTrashRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vscenario_id\x18\x02 \x01(\tR\n" +
-	"scenarioId\"6\n" +
-	"\x18RestoreFromTrashResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\tR\brevision\"+\n" +
+	"scenarioId\"\x1a\n" +
+	"\x18RestoreFromTrashResponse\"+\n" +
 	"\x15PurgeFromTrashRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x18\n" +
 	"\x16PurgeFromTrashResponse\"\x9b\x01\n" +
@@ -5017,12 +4969,10 @@ const file_heracles_v1_management_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"C\n" +
 	"\x15InspectVMImageRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06header\x18\x02 \x01(\fR\x06header\"\x86\x01\n" +
+	"\x06header\x18\x02 \x01(\fR\x06header\"g\n" +
 	"\x16InspectVMImageResponse\x12*\n" +
 	"\x05image\x18\x01 \x01(\v2\x14.heracles.v1.VMImageR\x05image\x12!\n" +
-	"\fname_problem\x18\x02 \x01(\tR\vnameProblem\x12\x1d\n" +
-	"\n" +
-	"name_taken\x18\x03 \x01(\bR\tnameTaken\"*\n" +
+	"\fname_problem\x18\x02 \x01(\tR\vnameProblem\"*\n" +
 	"\x14DeleteVMImageRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x17\n" +
 	"\x15DeleteVMImageResponse\"K\n" +

@@ -12,7 +12,6 @@ import (
 // including hex-index SDO addresses.
 func TestParseCanopenBinding(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
   - name: plc
     runtime: controller
@@ -44,7 +43,6 @@ buses:
 // names the peer it polls ("target"), resolved the same way "bus" is.
 func TestParseCanopenMasterBinding(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
   - name: gateway
     runtime: controller
@@ -80,7 +78,6 @@ func TestCanopenBindingRejectedAtDeploy(t *testing.T) {
 		{
 			name: "no bus in config",
 			yaml: `
-id: s
 nodes:
   - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {}, signals: {level: "sdo:0x2000"}}]}
   - {name: hmi, image: img}
@@ -92,7 +89,6 @@ buses:
 		{
 			name: "bus does not exist",
 			yaml: `
-id: s
 nodes:
   - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: ghost}, signals: {level: "sdo:0x2000"}}]}
   - {name: hmi, image: img}
@@ -104,7 +100,6 @@ buses:
 		{
 			name: "node not a member of the named bus",
 			yaml: `
-id: s
 nodes:
   - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: slave, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
   - {name: hmi, image: img}
@@ -117,7 +112,6 @@ buses:
 		{
 			name: "master with no target",
 			yaml: `
-id: s
 nodes:
   - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}, signals: {level: "sdo:0x2000"}}]}
   - {name: plc, image: img}
@@ -129,7 +123,6 @@ buses:
 		{
 			name: "master targeting itself",
 			yaml: `
-id: s
 nodes:
   - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: gateway}, signals: {level: "sdo:0x2000"}}]}
   - {name: plc, image: img}
@@ -141,7 +134,6 @@ buses:
 		{
 			name: "master targeting a node outside the bus",
 			yaml: `
-id: s
 nodes:
   - {name: gateway, runtime: controller, controller: {script: c.py, step: 10ms}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: outsider}, signals: {level: "sdo:0x2000"}}]}
   - {name: plc, image: img}
@@ -174,7 +166,6 @@ buses:
 // so a declared CAN bus actually deploys instead of being silently dropped.
 func TestParseCANBusIsAccepted(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
   - {name: plc1, image: img}
   - {name: plc2, image: img}
@@ -194,7 +185,6 @@ buses:
 // scenario.Bus.CAN through Parse.
 func TestParseCANBusBitrate(t *testing.T) {
 	sc, err := Parse([]byte(`
-id: s
 nodes:
   - {name: plc1, image: img}
   - {name: plc2, image: img}
@@ -216,7 +206,6 @@ buses:
 // is refused rather than silently dropped.
 func TestParseRefusesUnknownBusKind(t *testing.T) {
 	_, err := Parse([]byte(`
-id: s
 nodes:
   - {name: hmi, image: img}
   - {name: plc1, image: img}
