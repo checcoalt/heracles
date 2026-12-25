@@ -270,7 +270,7 @@ func (r *Repository) ExportSnapshot(ctx context.Context, s *Snapshot, includeSec
 	dir, err := r.Dir(s.id)
 	var published map[string][]byte
 	if err == nil {
-		published, err = r.publishedFiles(ctx, s.root, dir, s.id, includeSecrets)
+		published, err = r.publishedFiles(s.root, dir, s.id, includeSecrets)
 	}
 	if err != nil {
 		_ = s.Remove(ctx)

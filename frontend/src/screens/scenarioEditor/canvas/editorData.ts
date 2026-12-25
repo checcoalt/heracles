@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
-import type { Category } from '../../../components';
+import { colorCategory, type Category } from '../../../components';
 import { boxOf } from '../drawings/drawGeometry';
 import type { AnnotationColor, Box } from '../drawings/types';
 import { GRID } from '../topology/geometry';
@@ -24,7 +24,7 @@ export function minimapData(model: CanvasModel): MinimapData | undefined {
   const boxes = model.nodes.map((n) => ({ name: n.node.name, ...nodeBox(n, 'card') }));
   return {
     world,
-    nodes: model.nodes.map((n) => ({ ...nodeBox(n, 'card'), category: n.node.category as Category })),
+    nodes: model.nodes.map((n) => ({ ...nodeBox(n, 'card'), category: colorCategory(n.node.category) })),
     areas: model.drawings.flatMap((d) => {
       if (d.kind !== 'area') return [];
       const b = boxOf(d, boxes);

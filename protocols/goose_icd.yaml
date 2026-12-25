@@ -8,22 +8,13 @@
 #
 # A signal's address is an IEC 61850 object reference; the backend only checks
 # its shape, full resolution happens against the loaded model at runtime.
-id: goose_icd
-ui:
-  icon: Zap
-  label: "GOOSE (ICD model)"
-
-runtime:
-  module: runner.protocols.goose
-  class: GooseIcdStack
+label: "GOOSE (ICD model)"
 
 roles:
   - id: publisher
     label: "Publisher"
-    description: "Serves the IEC 61850 model loaded from its config file and publishes this node's mapped signals into it."
   - id: subscriber
     label: "Subscriber"
-    description: "Receives a publisher's GOOSE control block, resolved from the publisher's model, mapping its data set members by object reference."
 
 config:
   - key: iface
@@ -67,13 +58,4 @@ config:
     kind: string
     roles: [publisher]
 
-signals:
-  label: "Object references"
-  address:
-    template: "goose_icd:{reference}"
-    pattern: "^goose_icd:\\S+$"
-  fields:
-    - key: reference
-      label: "Object reference"
-      kind: string
-      pattern: "^\\S+$"
+address_format: "goose_icd:{reference}"

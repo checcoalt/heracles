@@ -32,7 +32,7 @@ func symlinkFixture(t *testing.T) (*Repository, string) {
 			t.Fatal(err)
 		}
 	}
-	return NewRepository(root, t.TempDir(), t.TempDir()), outside
+	return NewRepository(root, t.TempDir(), t.TempDir(), nil), outside
 }
 
 // TestFileAPIStaysInsideTheScenario checks no file operation follows a

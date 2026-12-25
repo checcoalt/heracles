@@ -5,28 +5,19 @@
 # browse, and read/write it. Each tag has a CIP atomic type (default REAL) and
 # a direction: `input` (backend -> wire, advertised Read Only) or `output`
 # (wire -> backend, advertised Read/Write).
-id: ethernet_ip
-ui:
-  icon: Network
-  label: "EtherNet/IP"
-
-runtime:
-  module: runner.protocols.ethernet_ip
-  class: EthernetIpStack
+label: "EtherNet/IP"
 
 roles:
   - id: server
     label: "Server"
-    description: "Binds the endpoint and publishes this node's mapped tags to clients."
   - id: client
     label: "Client"
-    description: "Connects to a remote server and polls its mapped tags."
 
 config:
   - key: host
     # A server binds every interface unless overridden (see
-    # runner.node._DEFAULT_BIND_HOST) — its own address already comes from
-    # the node's network interfaces, not from this binding — so only a
+    # runner.node._DEFAULT_BIND_HOST) -- its own address already comes from
+    # the node's network interfaces, not from this binding -- so only a
     # client, which must dial a specific remote, needs this field.
     label: "Host"
     kind: string
@@ -41,7 +32,7 @@ config:
     max: 65535
   - key: interval
     # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
-    # string — runner.node parses it with float(), unlike the plant/controller
+    # string -- runner.node parses it with float(), unlike the plant/controller
     # step fields, which the Go side parses with time.ParseDuration.
     label: "Poll/publish interval"
     kind: float
@@ -160,39 +151,6 @@ config:
     kind: string
     roles: [server]
 
-signals:
-  label: "Tags"
-  address:
-    template: "{tag}:{cip_type}:{direction}"
-    pattern: "^(?:[Pp][Rr][Oo][Gg][Rr][Aa][Mm]:[A-Za-z_][A-Za-z0-9_]*\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?(?:\\.[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?)*:(REAL|DINT|INT|SINT|BOOL):(input|output)$"
-  fields:
-    - key: tag
-      label: "Tag name"
-      kind: string
-      # Logix tag-name syntax, as runner ethernet_ip._TAG_NAME and the Go
-      # parseTagAddress enforce it.
-      pattern: "^(?:[Pp][Rr][Oo][Gg][Rr][Aa][Mm]:[A-Za-z_][A-Za-z0-9_]*\\.)?[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?(?:\\.[A-Za-z_][A-Za-z0-9_]*(?:\\[\\d+(?:,\\d+)*\\])?)*$"
-    - key: cip_type
-      label: "CIP type"
-      kind: enum
-      default: REAL
-      options:
-        - value: REAL
-          label: "REAL (32-bit float)"
-        - value: DINT
-          label: "DINT (32-bit signed int)"
-        - value: INT
-          label: "INT (16-bit signed int)"
-        - value: SINT
-          label: "SINT (8-bit signed int)"
-        - value: BOOL
-          label: "BOOL"
-    - key: direction
-      label: "Direction"
-      kind: enum
-      default: input
-      options:
-        - value: input
-          label: "Input (sent on the wire, Read Only)"
-        - value: output
-          label: "Output (received from the wire, Read/Write)"
+# tag follows the Logix tag-name syntax; cip_type is REAL (the default), DINT,
+# INT, SINT or BOOL; direction is `input` (the default) or `output`.
+address_format: "{tag}:{cip_type}:{direction}"

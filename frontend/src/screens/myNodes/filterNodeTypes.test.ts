@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { filterNodeTypes } from './filterNodeTypes';
 import { SAMPLE_NODE_TYPES } from '../../features/nodeTypes/sampleNodeTypes';
 
-const all = { search: '', runtime: '' as const, category: '' };
+const all = { search: '', runtime: '' as const, category: 'any' };
 
 describe('filterNodeTypes', () => {
   it('sorts by name and filters by runtime and function', () => {
@@ -13,6 +13,18 @@ describe('filterNodeTypes', () => {
       'rtems',
       'zephyr',
     ]);
+  });
+  it('selects the types without a category', () => {
+    const [first] = SAMPLE_NODE_TYPES;
+    if (!first) throw new Error('no sample');
+    const own = { ...first, id: 'own', category: '' };
+    expect(filterNodeTypes([...SAMPLE_NODE_TYPES, own], { ...all, category: '' })).toEqual([own]);
+  });
+  it('keeps a type that cannot be used, whose runtime and function are unknown', () => {
+    const [first] = SAMPLE_NODE_TYPES;
+    if (!first) throw new Error('no sample');
+    const broken = { ...first, category: '', loadError: 'unknown runtime' };
+    expect(filterNodeTypes([broken], { search: '', runtime: 'vm', category: 'control' })).toEqual([broken]);
   });
   it('searches every word in names, ids and descriptions', () => {
     expect(filterNodeTypes(SAMPLE_NODE_TYPES, { ...all, search: 'ssh brute' }).map((t) => t.id)).toEqual([

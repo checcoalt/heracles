@@ -17,7 +17,7 @@ import (
 func TestSaveTopologyKeepsTheTypesItsNodesName(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	path := filepath.Join(root, "demo", "src", "nodes", "box.yaml")
 	box := schema.NodeType{ID: "box", Node: schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "box:1"}}}
 	with := schema.Topology{Types: []schema.NodeType{box}, Nodes: []schema.Node{{Name: "a", Type: "box"}}}
@@ -61,7 +61,7 @@ func TestLoadRefusesABadTypeFile(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			writeScenarioDir(t, root, "demo")
-			r := NewRepository(root, t.TempDir(), t.TempDir())
+			r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 			dir := filepath.Join(root, "demo", "src", "nodes")
 			if err := os.MkdirAll(dir, 0o750); err != nil {
 				t.Fatal(err)
@@ -88,7 +88,7 @@ func TestLoadRefusesABadTypeFile(t *testing.T) {
 func TestSaveTopologyRefusesAnUnsafeTypeID(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	bad := schema.NodeType{ID: "../x", Node: schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "box:1"}}}
 	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Types: []schema.NodeType{bad}, Nodes: []schema.Node{{Name: "a", Type: "../x"}}}); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("SaveTopology accepted a type id that leaves src/nodes")
@@ -109,8 +109,8 @@ func TestATypesPasswordIsNoSecretOfItsNodes(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(src, "nodes", "scada.yaml"), "image: scada:1\nenv: [ADMIN_PASSWORD=public]\n")
 	writeFile(t, filepath.Join(src, "scenario.yaml"), "# by hand\nid: demo\nnodes: [{name: a, type: scada}]\n")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if files, err := r.PublishedFiles(t.Context(), "demo", false); err != nil || files != nil {
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
+	if files, err := r.PublishedFiles("demo", false); err != nil || files != nil {
 		t.Fatalf("PublishedFiles = %v, %v, want the source as it is", files, err)
 	}
 	sc, err := r.Load(t.Context(), "demo")

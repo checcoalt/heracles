@@ -3,6 +3,9 @@ package scenario
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,13 +13,7 @@ import (
 )
 
 const _modbusFixture = `
-id: modbus_tcp
-ui:
-  icon: Network
-  label: "Modbus TCP"
-runtime:
-  module: runner.protocols.modbus
-  class: ModbusStack
+label: "Modbus TCP"
 roles:
   - id: server
     label: "Server"
@@ -27,150 +24,111 @@ config:
     label: "Host"
     kind: string
     required: true
+    pattern: "^[a-z]+$"
   - key: device_id
     label: "Unit id"
     kind: integer
+    unit: x
     default: "1"
     min: 0
     max: 247
     roles: [client]
-signals:
-  label: "Registers"
-  address:
-    template: "{space}:{offset}"
-    pattern: "^(hr|coil):\\d+$"
-  fields:
-    - key: space
-      label: "Space"
-      kind: enum
-      options:
-        - value: hr
-          label: "Holding register"
-        - value: coil
-          label: "Coil"
-    - key: offset
-      label: "Offset"
-      kind: integer
-      min: 0
+  - key: password
+    kind: string
+    secret: true
+  - key: order
+    kind: enum
+    default: ABCD
+    options:
+      - value: ABCD
+        label: "Big-endian"
+address_format: "{space}:{offset}"
 `
 
-// TestDecodeProtocolType checks a descriptor's full shape survives decoding:
-// UI, roles, a role-scoped config field with numeric bounds, and the signal
-// schema's address template and enum-typed column.
+// TestDecodeProtocolType checks a descriptor's full shape survives decoding,
+// under the id its file is named by.
 func TestDecodeProtocolType(t *testing.T) {
-	pt, err := DecodeProtocolType([]byte(_modbusFixture), "modbus_tcp")
+	got, err := DecodeProtocolType([]byte(_modbusFixture), "modbus_tcp")
 	if err != nil {
 		t.Fatalf("DecodeProtocolType() = %v", err)
 	}
-	if pt.ID != "modbus_tcp" || pt.UI.Icon != "Network" || pt.UI.Label != "Modbus TCP" {
-		t.Errorf("ProtocolType = %+v, want id modbus_tcp with UI {Network, Modbus TCP}", pt)
+	lowest, highest := 0.0, 247.0
+	want := schema.ProtocolType{
+		ID:    "modbus_tcp",
+		Label: "Modbus TCP",
+		Roles: []schema.ProtocolRole{{ID: "server", Label: "Server"}, {ID: "client", Label: "Client"}},
+		Config: []schema.FieldSpec{
+			{Key: "host", Label: "Host", Kind: schema.FieldKindString, Required: true, Pattern: regexp.MustCompile("^[a-z]+$")},
+			{Key: "device_id", Label: "Unit id", Kind: schema.FieldKindInteger, Unit: "x", Default: "1", Min: &lowest, Max: &highest, Roles: []string{"client"}},
+			{Key: "password", Kind: schema.FieldKindString, Secret: true},
+			{Key: "order", Kind: schema.FieldKindEnum, Default: "ABCD", Options: []schema.FieldOption{{Value: "ABCD", Label: "Big-endian"}}},
+		},
+		AddressFormat: "{space}:{offset}",
 	}
-	if pt.Runtime.Module != "runner.protocols.modbus" || pt.Runtime.Class != "ModbusStack" {
-		t.Errorf("Runtime = %+v", pt.Runtime)
-	}
-	if len(pt.Roles) != 2 || pt.Roles[0].ID != "server" || pt.Roles[1].ID != "client" {
-		t.Fatalf("Roles = %+v, want [server, client]", pt.Roles)
-	}
-	if len(pt.Config) != 2 {
-		t.Fatalf("Config = %+v, want 2 fields", pt.Config)
-	}
-	deviceID := pt.Config[1]
-	if deviceID.Key != "device_id" || deviceID.Kind != "integer" || deviceID.Default != "1" {
-		t.Errorf("Config[1] = %+v", deviceID)
-	}
-	if deviceID.Min == nil || *deviceID.Min != 0 || deviceID.Max == nil || *deviceID.Max != 247 {
-		t.Errorf("Config[1] min/max = %v/%v, want 0/247", deviceID.Min, deviceID.Max)
-	}
-	if len(deviceID.Roles) != 1 || deviceID.Roles[0] != "client" {
-		t.Errorf("Config[1].Roles = %v, want [client]", deviceID.Roles)
-	}
-	if pt.Signals.Label != "Registers" || pt.Signals.Address.Template != "{space}:{offset}" {
-		t.Errorf("Signals = %+v", pt.Signals)
-	}
-	if len(pt.Signals.Fields) != 2 || pt.Signals.Fields[0].Kind != "enum" {
-		t.Fatalf("Signals.Fields = %+v", pt.Signals.Fields)
-	}
-	if len(pt.Signals.Fields[0].Options) != 2 || pt.Signals.Fields[0].Options[0].Value != "hr" {
-		t.Errorf("Signals.Fields[0].Options = %+v", pt.Signals.Fields[0].Options)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("DecodeProtocolType() = %+v, want %+v", got, want)
 	}
 }
 
 // TestDecodeProtocolTypeRefuses checks each descriptor DecodeProtocolType
-// refuses, with the part of the error that names the cause.
+// refuses, naming the protocol and the cause.
 func TestDecodeProtocolTypeRefuses(t *testing.T) {
 	cases := []struct {
-		name, id, body, want string
+		name, body, want string
 	}{
-		{"an invalid id", "..", "id: ..\n", "invalid protocol type id"},
-		{"malformed YAML", "bad", "not: [valid", "parse protocol type"},
-		{"an unknown top-level field", "bad", "id: bad\nextra: 1\n", "parse protocol type"},
-		{"an id other than its own", "modbus_tcp", "id: something_else\n", `declares id "something_else"`},
-		{"an unknown field kind", "bad", "id: bad\nconfig:\n  - key: x\n    kind: not-a-kind\n", "not-a-kind"},
-		{"a field scoped to an undeclared role", "bad", "id: bad\nconfig:\n  - key: x\n    kind: string\n    roles: [ghost]\n", "ghost"},
-		{"a secret signal column", "bad", "id: bad\nsignals:\n  fields:\n    - key: x\n      kind: string\n      secret: true\n", "cannot be secret"},
+		{"malformed YAML", "not: [valid", "yaml"},
+		{"an unknown top-level field", "extra: 1\n", "extra"},
+		{"an id, which the file name gives", "id: bad\n", "id"},
+		{"a role without id", "roles: [{label: Server}]\n", "role id is required"},
+		{"a field without key", "config: [{kind: string}]\n", "key is required"},
+		{"a repeated key", "config: [{key: x, kind: string}, {key: x, kind: float}]\n", `"x" is declared twice`},
+		{"an unknown field kind", "config: [{key: x, kind: duration}]\n", `unknown kind "duration"`},
+		{"an enum without options", "config: [{key: x, kind: enum}]\n", "no options"},
+		{"an empty range", "config: [{key: x, kind: float, min: 2, max: 1}]\n", "min 2 above max 1"},
+		{"a field scoped to an undeclared role", "config: [{key: x, kind: string, roles: [ghost]}]\n", "ghost"},
+		{"a pattern that does not compile", "config: [{key: x, kind: string, pattern: \"(\"}]\n", "missing closing )"},
+		{"a default out of its kind", "config: [{key: x, kind: integer, default: \"1.5\"}]\n", "wrong default"},
+		{"a default out of its range", "config: [{key: x, kind: float, min: 1, default: \"0\"}]\n", "wrong default"},
+		{"a default that is no option", "config: [{key: x, kind: enum, default: b, options: [{value: a}]}]\n", "wrong default"},
+		{"a default off its pattern", "config: [{key: x, kind: string, default: b, pattern: \"^a$\"}]\n", "wrong default"},
+		{"two buses", "config: [{key: x, kind: can_bus}, {key: y, kind: can_bus}]\n", "at most one"},
+		{"a bus member without a bus", "config: [{key: x, kind: bus_member}]\n", "needs a can_bus field"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := DecodeProtocolType([]byte(c.body), c.id)
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("DecodeProtocolType() = %v, want an error containing %q", err, c.want)
+			_, err := DecodeProtocolType([]byte(c.body), "bad")
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), `protocol type "bad"`) {
+				t.Fatalf("DecodeProtocolType() = %v, want an error naming the protocol and %q", err, c.want)
 			}
 		})
 	}
 }
 
-// TestDecodeProtocolTypeSecretConfigField checks a config field may be
-// marked secret.
-func TestDecodeProtocolTypeSecretConfigField(t *testing.T) {
-	pt, err := DecodeProtocolType([]byte("id: ok\nconfig:\n  - key: password\n    kind: string\n    secret: true\n"), "ok")
-	if err != nil || len(pt.Config) != 1 || !pt.Config[0].Secret {
-		t.Fatalf("DecodeProtocolType() = %+v, %v, want a secret config field", pt, err)
-	}
-}
-
-// libraryProtocolTypes decodes every descriptor of the repository's
-// protocols/ library.
+// libraryProtocolTypes decodes the shipped descriptor of every known protocol.
 func libraryProtocolTypes(t *testing.T) []schema.ProtocolType {
 	t.Helper()
-	dir := filepath.Join("..", "..", "..", "protocols")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read protocol library: %v", err)
-	}
 	var types []schema.ProtocolType
-	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".yaml")
-		if !ok {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+	for _, id := range ProtocolIDs() {
+		data, err := os.ReadFile(filepath.Join(protocolLibrary, id+".yaml"))
 		if err != nil {
-			t.Fatalf("read %s: %v", e.Name(), err)
+			t.Fatal(err)
 		}
 		pt, err := DecodeProtocolType(data, id)
 		if err != nil {
-			t.Fatalf("decode %s: %v", e.Name(), err)
+			t.Fatal(err)
 		}
 		types = append(types, pt)
 	}
 	return types
 }
 
-// TestRealProtocolLibraryDecodes checks the repository's protocols/*.yaml
-// descriptors decode cleanly and keep their credential fields secret.
-func TestRealProtocolLibraryDecodes(t *testing.T) {
-	types := libraryProtocolTypes(t)
-	ids := make(map[string]bool, len(types))
-	for _, pt := range types {
-		ids[pt.ID] = true
-	}
-	for _, want := range []string{"modbus_tcp", "ethernet_ip"} {
-		if !ids[want] {
-			t.Errorf("real protocol library missing %q, got %+v", want, types)
-		}
-	}
-	// The credential fields are redacted on every read of the scenario.
-	secrets := schema.SecretConfigKeysOf(types)
+// protocolLibrary is the repository's own protocols/.
+var protocolLibrary = filepath.Join("..", "..", "..", "protocols")
+
+// TestShippedCredentialsAreSecret checks the shipped descriptors keep their
+// credential fields secret.
+func TestShippedCredentialsAreSecret(t *testing.T) {
+	secrets := schema.SecretConfigKeysOf(libraryProtocolTypes(t))
 	for _, id := range []string{"mqtt", "opcua"} {
 		if !secrets[id]["password"] || !secrets[id]["users"] {
 			t.Errorf("%s secret config keys = %v, want password and users", id, secrets[id])
@@ -178,16 +136,19 @@ func TestRealProtocolLibraryDecodes(t *testing.T) {
 	}
 }
 
-// TestKnownProtocolsMatchLibrary checks the protocols a binding may name are
-// exactly those protocols/*.yaml declares.
-func TestKnownProtocolsMatchLibrary(t *testing.T) {
-	types := libraryProtocolTypes(t)
-	if len(types) != len(knownProtocols) {
-		t.Fatalf("library has %d protocols, knownProtocols %d", len(types), len(knownProtocols))
+// TestProtocolIDsMatchLibrary checks the protocols a binding may name are, in
+// order, exactly those protocols/*.yaml describes.
+func TestProtocolIDsMatchLibrary(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(protocolLibrary, "*.yaml"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, pt := range types {
-		if _, ok := knownProtocols[pt.ID]; !ok {
-			t.Errorf("protocol %q is in the library but not in knownProtocols", pt.ID)
-		}
+	var shipped []string
+	for _, f := range files {
+		shipped = append(shipped, strings.TrimSuffix(filepath.Base(f), ".yaml"))
+	}
+	slices.Sort(shipped)
+	if got := ProtocolIDs(); !slices.Equal(got, shipped) {
+		t.Fatalf("ProtocolIDs() = %v, want the shipped %v", got, shipped)
 	}
 }

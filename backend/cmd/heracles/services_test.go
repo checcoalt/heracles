@@ -100,6 +100,9 @@ func TestBuildServices(t *testing.T) {
 		{name: "no tutorial catalog", mutate: func(c *config.AppConfig) {
 			c.Paths.TutorialsDir = t.TempDir()
 		}, wantErr: "tutorial"},
+		{name: "no protocol library", mutate: func(c *config.AppConfig) {
+			c.Paths.ProtocolTypesDir = t.TempDir()
+		}, wantErr: "protocol library"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

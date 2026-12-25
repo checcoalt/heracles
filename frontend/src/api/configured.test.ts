@@ -18,7 +18,6 @@ import { mergeTopology } from './topologyMerge';
 const icon = () => DEFAULT_ICON;
 const LINUX = create(NodeTypeSchema, {
   id: 'linux',
-  category: 'endpoints',
   node: {
     runtime: Runtime.IMAGE,
     category: 'endpoints',
@@ -121,15 +120,15 @@ describe('mergeTopology of configured fields', () => {
 
   it('keeps the types of both sides, theirs of the same id', () => {
     const own = create(NodeTypeSchema, { id: 'mine' });
-    const theirs = create(NodeTypeSchema, { id: 'linux', category: 'theirs' });
+    const theirs = create(NodeTypeSchema, { id: 'linux', node: { category: 'theirs' } });
     const out = mergeTopology(
       create(TopologySchema),
       create(TopologySchema, { types: [LINUX, own] }),
       create(TopologySchema, { types: [theirs] }),
     );
-    expect(out.types.map((t) => [t.id, t.category])).toEqual([
+    expect(out.types.map((t) => [t.id, t.node?.category])).toEqual([
       ['linux', 'theirs'],
-      ['mine', ''],
+      ['mine', undefined],
     ]);
   });
 });

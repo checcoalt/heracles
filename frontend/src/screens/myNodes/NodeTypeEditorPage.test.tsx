@@ -33,6 +33,15 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Id' }).readOnly).toBe(true);
   });
 
+  it('shows a category that is not one of the library as the file has it', () => {
+    const [first] = SAMPLE_NODE_TYPES;
+    if (!first) throw new Error('no sample');
+    renderMyNodes('/my-nodes/odd', { types: [{ ...first, id: 'odd', category: 'mystery' }] });
+    const field = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Function' });
+    expect(field.value).toBe('mystery');
+    expect(field.selectedOptions[0]?.textContent).toBe('Mystery');
+  });
+
   it('sets the environment of a type built from a Dockerfile, as of any other', async () => {
     const { store } = renderMyNodes('/my-nodes/weak-ssh-host?tab=execution');
     await userEvent.click(screen.getByRole('button', { name: /Add variable/ }));

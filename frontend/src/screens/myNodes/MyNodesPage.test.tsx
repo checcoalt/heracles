@@ -45,16 +45,37 @@ describe('MyNodesPage', { timeout: 20_000 }, () => {
     expect(within(screen.getByRole('list', { name: 'Node types' })).getAllByRole('link')).toHaveLength(10);
   });
 
-  it('says why a type cannot be read, offering only to delete it', async () => {
+  it('filters the types without a category, under the name their rows and the editor give it', async () => {
+    const [first] = SAMPLE_NODE_TYPES;
+    if (!first) throw new Error('no sample');
+    const own = { ...first, id: 'own', name: 'Own', category: '' };
+    const { router } = renderMyNodes('/my-nodes', { types: [...SAMPLE_NODE_TYPES, own] });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Function' }), 'Uncategorized');
+    const list = screen.getByRole('list', { name: 'Node types' });
+    expect(within(list).getAllByRole('link')).toEqual([within(list).getByRole('link', { name: 'Own' })]);
+    expect(within(list).getAllByText('Uncategorized').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Uncategorized/ })).toBeTruthy();
+    await router.navigate('/my-nodes/own');
+    const field = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Function' });
+    expect(field.selectedOptions[0]?.textContent).toBe('Uncategorized');
+  });
+
+  it('says why a type cannot be used, offering only to delete it', async () => {
     const [first] = SAMPLE_NODE_TYPES;
     if (!first) throw new Error('no sample');
     const broken = { ...first, id: 'old', name: 'old', loadError: 'unknown runtime "vmx"' };
-    const misnamed = { ...broken, id: 'Old VM', name: 'Old VM', loadError: 'invalid node type id' };
+    const misnamed = {
+      ...broken,
+      id: 'Old VM',
+      name: 'Old VM',
+      revision: '',
+      loadError: 'invalid node type id',
+    };
     const { router } = renderMyNodes('/my-nodes', { types: [...SAMPLE_NODE_TYPES, broken, misnamed] });
     expect(screen.getByText(/3 container images, 7 virtual machines/)).toBeTruthy();
     // Its file has a name the backend cannot delete either.
     expect(screen.queryByRole('button', { name: 'Actions for Old VM' })).toBeNull();
-    expect(screen.getByText('Cannot be read: unknown runtime "vmx"')).toBeTruthy();
+    expect(screen.getByText('Cannot be used: unknown runtime "vmx"')).toBeTruthy();
     const menu = await openMenu('old');
     expect(
       within(menu)

@@ -9,7 +9,7 @@ import type { ProtocolConfig } from './configTypes';
 
 /** The protocol's name for a person; an unnamed one goes by its id. */
 export function protocolLabel(id: string, library: readonly ProtocolType[]): string {
-  const label = library.find((t) => t.id === id)?.ui?.label;
+  const label = library.find((t) => t.id === id)?.label;
   return label === undefined || label === '' ? id : label;
 }
 

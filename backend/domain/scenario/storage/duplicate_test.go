@@ -26,7 +26,7 @@ func duplicateFixture(t *testing.T, root string) *Repository {
 		t.Fatal(err)
 	}
 	writeStoreFile(t, root, `{"scenario.yaml":{"nodes.n.env.OTHER":"st0red"}}`)
-	return NewRepository(root, t.TempDir(), t.TempDir())
+	return NewRepository(root, t.TempDir(), t.TempDir(), nil)
 }
 
 // duplicateForTest duplicates scenario demo as id through a fresh snapshot.

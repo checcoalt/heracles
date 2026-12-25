@@ -33,7 +33,7 @@ func typeIDs(root string) ([]string, error) {
 		if !ok {
 			continue
 		}
-		if !e.Type().IsRegular() || !scenario.ValidID(id) {
+		if !e.Type().IsRegular() || !scenario.ValidTypeID(id) {
 			return nil, fmt.Errorf("%w: %s/%s is not a node type descriptor", ErrInvalidSource, typesRel, e.Name())
 		}
 		ids = append(ids, id)
@@ -64,7 +64,7 @@ func readTypes(root string) (scenario.Types, error) {
 // writeTypes writes type descriptors in the scenario rooted at dir.
 func writeTypes(dir string, types map[string][]byte) error {
 	for id, data := range types {
-		if !scenario.ValidID(id) {
+		if !scenario.ValidTypeID(id) {
 			return fmt.Errorf("%w: invalid node type id %q", scenario.ErrInvalidContent, id)
 		}
 		if err := writeSourceFile(dir, typePath(dir, id), data); err != nil {

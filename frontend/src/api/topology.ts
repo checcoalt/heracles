@@ -85,7 +85,7 @@ function colorOf(c: string): AnnotationColor {
 
 /** The library as the editor offers it: every type, built in or from My nodes. */
 export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): LibraryType[] {
-  // A type whose file cannot be read places nothing: My nodes says why.
+  // A type that cannot be used places nothing: My nodes says why.
   const readable = types.filter((t) => t.loadError === '');
   return readable.map((t) => {
     const n = t.node ?? create(NodeSchema);
@@ -95,10 +95,10 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
       // An unset label reads as the id, as an empty one does.
       // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
       name: n.ui?.label || t.id,
-      category: t.category || n.category,
+      category: n.category,
       icon: icon(n.ui?.icon ?? ''),
       ...(n.ui?.description && { description: n.ui.description }),
-      origin: t.category === 'custom' ? 'custom' : 'builtin',
+      custom: t.custom,
       // A bus type places a shared medium, not a node.
       runtime: n.runtime === Runtime.BUS ? 'bus' : runtimeOf(n.runtime),
       ...(src?.case === 'ref' && { source: { label: 'Image', value: src.value } }),
@@ -396,7 +396,7 @@ export function modelFromWire(t: Topology, icon: IconFinder): CanvasModel {
       type: n.ui?.label || n.type || n.name,
       ...(n.type && { typeId: n.type }),
       ...(descriptor && { descriptor }),
-      category: n.category || 'custom',
+      category: n.category,
       icon: icon(n.ui?.icon ?? ''),
       interfaces: [...wired, ...can],
       id: nodeId(n),
@@ -691,8 +691,7 @@ export async function openScenario(id: string): Promise<OpenScenario> {
       managementClient.listNodeTypes({}),
       readScenario(id),
       runApi.state(id),
-      // Without the library the dialog still shows the protocols a node has, by id.
-      managementClient.listProtocolTypes({}).catch(() => ({ types: [] })),
+      managementClient.listProtocolTypes({}),
     ]);
     const icon: IconFinder = (name) => catalog.findIcon(name) ?? DEFAULT_ICON;
     const library = libraryFromWire(types, icon);
@@ -752,7 +751,7 @@ export async function openScenario(id: string): Promise<OpenScenario> {
       saveType: (type) =>
         call(async () => {
           await managementClient.createNodeType({ id: type.id, node: type.node });
-          return libraryFromWire([{ ...type, category: 'custom' }], icon)[0];
+          return libraryFromWire([{ ...type, custom: true }], icon)[0];
         }),
       protocols: protocolTypes.types,
       model: withSignals(modelFromWire(read.topology, icon), await declaredSignals(id)),

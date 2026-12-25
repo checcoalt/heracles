@@ -97,7 +97,7 @@ func TestIncomingDownloadsAreRemovedAtFirstAccess(t *testing.T) {
 	if _, err := os.Stat(other.PackPath()); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("Discard left the download")
 	}
-	plain := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	plain := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	writeNested(t, filepath.Join(plain.root, "solo", srcRel, "scenario.yaml"), "id: solo\nnodes: []\n")
 	if _, err := plain.NewIncoming(t.Context(), "solo"); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("NewIncoming(unlinked) = %v, want ErrNotLinked", err)

@@ -44,7 +44,7 @@ func newFixture(t *testing.T) *fixture {
 		Paths:   config.Paths{ScenariosDir: root, NodeTypesDir: t.TempDir(), CustomNodeTypesDir: t.TempDir()},
 		Editing: config.Editing{UnreachableAfter: time.Minute},
 	}
-	repo := storage.NewRepository(root, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir)
+	repo := storage.NewRepository(root, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, nil)
 	coord, err := sources.New(t.Context(), repo, nil, slog.New(slog.DiscardHandler), time.Hour)
 	if err != nil {
 		t.Fatal(err)

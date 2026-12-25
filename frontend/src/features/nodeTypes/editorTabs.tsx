@@ -1,7 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import {
   Button,
-  CATEGORIES,
   Checkbox,
   Combobox,
   EntryList,
@@ -16,7 +15,6 @@ import {
   Switch,
   TextField,
   Textarea,
-  categoryLabel,
   type EntryTableColumn,
   type EntryTableRow,
 } from '../../components';
@@ -31,7 +29,7 @@ import {
   splitMount,
   splitPort,
 } from '../../format/entryParts';
-import type { Draft, TabId } from './nodeTypeForm';
+import { functionOptions, type Draft, type TabId } from './nodeTypeForm';
 import { formatBytes } from '../../format/bytes';
 import { useVmImageChoices } from './vmImageChoices';
 import type { Egress, ImageSpec, VmSpec, VmTraits } from './types';
@@ -104,7 +102,6 @@ function entryErrors(p: PanelProps, key: string, n: number): (string | undefined
   return Array.from({ length: n }, (_, i) => p.errorOf(`${key}.${String(i)}`));
 }
 
-const FUNCTIONS = CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) }));
 const NICS = [
   { value: 'e1000', label: 'e1000' },
   { value: 'virtio', label: 'virtio' },
@@ -158,8 +155,8 @@ function General(p: PanelProps) {
         />
         <Select
           label="Function"
-          hint="Its color and its place in the canvas palette."
-          options={FUNCTIONS}
+          hint="Its color and its place in the canvas palette, where an uncategorized type is under My nodes."
+          options={functionOptions(d.category)}
           value={d.category}
           onChange={(e) => {
             p.set({ category: e.target.value });

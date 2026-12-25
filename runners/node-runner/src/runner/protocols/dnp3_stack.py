@@ -131,7 +131,7 @@ def parse_address(address: str) -> Dnp3Point:
         if scale is not None:
             raise ValueError(f"dnp3 address {address!r} sets the scale more than once")
         scale = value
-    # Any group takes the neutral 1, which the descriptor composes
+    # Any group takes the neutral 1
     if scale is not None and (
         (group not in _ANALOG and scale != 1) or scale == 0 or scale != scale
     ):

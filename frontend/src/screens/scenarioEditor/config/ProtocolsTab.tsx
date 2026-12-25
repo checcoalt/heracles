@@ -116,7 +116,7 @@ export function ProtocolsTab(p: SectionProps) {
     const required = fields.filter((f) => f.required);
     const others = fields.filter((f) => !f.required);
     const set = others.filter((f) => x.settings[f.key]).length;
-    const format = type?.signals?.address?.template ?? '';
+    const format = type?.addressFormat ?? '';
     return {
       id: x.id,
       title: label,

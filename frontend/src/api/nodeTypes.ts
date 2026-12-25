@@ -27,9 +27,6 @@ import {
   type Node,
 } from './generated/heracles/v1/topology_pb';
 
-/** The library folder the user's own types live in: only these can be edited. */
-export const CUSTOM_CATEGORY = 'custom';
-
 const EGRESS = {
   none: EgressMode.NONE,
   internet: EgressMode.INTERNET,
@@ -104,7 +101,7 @@ export function typeFromWire(t: NodeType): CustomNodeType {
     name: n.ui?.label || t.id,
     description: n.ui?.description ?? '',
     icon: n.ui?.icon ?? '',
-    category: t.node ? n.category : t.category,
+    category: n.category,
     runtime: vm ? 'vm' : 'image',
     url: n.url,
     resolver: n.resolver,
@@ -213,20 +210,19 @@ export const nodeTypesApi = {
       listed.clear();
       for (const t of types) if (t.node) listed.set(t.id, t.node);
       return {
-        types: types.filter((t) => t.category === CUSTOM_CATEGORY).map(typeFromWire),
-        builtIn: new Set(types.filter((t) => t.category !== CUSTOM_CATEGORY).map((t) => t.id)),
+        types: types.filter((t) => t.custom).map(typeFromWire),
+        builtIn: new Set(types.filter((t) => !t.custom).map((t) => t.id)),
       };
     }),
   /** Creates a type; `from` names the type it copies, for what the page does not edit. */
   create: (t: CustomNodeType, from?: string): Promise<CustomNodeType> =>
     call(async () => {
       const base = from === undefined ? undefined : listed.get(from);
-      // Duplicating a built-in type starts from its full wire definition and only changes name/category.
+      // Duplicating a built-in type starts from its full wire definition and only changes its name.
       const node =
         base && t.runtime === 'image' && t.image?.source === 'ref' && !t.image.ref
           ? (() => {
               const copy = clone(NodeSchema, base);
-              copy.category = CUSTOM_CATEGORY;
               copy.ui = {
                 $typeName: 'heracles.v1.NodeUI',
                 icon: copy.ui?.icon ?? t.icon,
@@ -257,7 +253,6 @@ export const nodeTypesApi = {
   remove: (t: Pick<CustomNodeType, 'id' | 'revision'>): Promise<void> =>
     call(async () => {
       await managementClient.deleteNodeType({ id: t.id, expectedRevision: t.revision });
-      listed.delete(t.id);
     }),
   /** The YAML the type would be saved as, as the backend writes it. */
   render: (t: CustomNodeType): Promise<string> =>

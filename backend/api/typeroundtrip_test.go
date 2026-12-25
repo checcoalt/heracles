@@ -25,14 +25,14 @@ func TestAPlacedNodeKeepsItsTypesValues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		nt, err := scenario.DecodeType(data, id, "")
+		node, err := scenario.DecodeType(data, id, "")
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
-		if nt.Node.Runtime == schema.RuntimeBus {
+		if node.Runtime == schema.RuntimeBus {
 			continue
 		}
-		sent, err := fromProtoTopology(toProtoTopology(schema.Topology{Types: []schema.NodeType{nt}}))
+		sent, err := fromProtoTopology(toProtoTopology(schema.Topology{Types: []schema.NodeType{{ID: id, Node: node}}}))
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
@@ -58,7 +58,7 @@ func TestAPlacedNodeKeepsItsTypesValues(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", id, err, out)
 		}
-		want := nt.Node
+		want := node
 		want.ID, want.Name, want.Type = "a", "a", id
 		if got := sc.Nodes[0]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s reads back as\n%+v\nwant\n%+v", id, got, want)

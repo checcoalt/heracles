@@ -548,7 +548,7 @@ var opcuaTypes = map[string]bool{
 
 // opcuaNodeID matches an OPC-UA NodeId string: an optional "ns=<index>;" or
 // "nsu=<uri>;" prefix, then a numeric, string, GUID or opaque identifier,
-// which may hold spaces and colons. Mirrors protocols/opcua.yaml's pattern.
+// which may hold spaces and colons.
 var opcuaNodeID = regexp.MustCompile(`^(ns=\d+;|nsu=[^;]+;)?[isgb]=.+$`)
 
 // parseOpcuaAddress checks an OPC-UA address of the form

@@ -482,9 +482,10 @@ message Node {
   // ui is presentational metadata (icon, display label) for a graphical
   // editor. It is the node type's: read-only on a scenario's node.
   NodeUI ui = 12;
-  // category is the library category of the node's type, for an editor to
-  // color it by. It is the node type's: read-only on a scenario's node, and
-  // without deployment or validation meaning.
+  // category is the function of the node's type (network, control...), for an
+  // editor to group and color it by; empty for a type without one. It is the
+  // node type's: read-only on a scenario's node, and without deployment or
+  // validation meaning.
   string category = 13;
   // script names a shell script, relative to the scenario's src/ directory
   // (e.g. "files/switch-01.sh"), that a RUNTIME_NETWORK node runs in place
@@ -1227,24 +1228,23 @@ message Bus {
   CanBus can = 5;
 }
 
-// NodeType is one reusable node body in the shared library, keyed by the id a
-// scenario's `type:` field references.
+// NodeType is one reusable node body, of the shared library or carried by a
+// scenario, keyed by the id a scenario's `type:` field references. custom,
+// revision and load_error are set only by ListNodeTypes.
 message NodeType {
   // id is the type's identifier, e.g. "kali" for nodes/attack/kali.yaml.
   string id = 1;
-  // category is the domain subfolder the type lives under ("" if it sits
-  // directly under the library root).
-  string category = 2;
+  // custom marks a type of the user's own, which can be edited and deleted.
+  bool custom = 2;
   // node is the type's node body: runtime, image/plant/controller/vm source,
-  // protocol bindings, and ui metadata. Its values are the defaults of the
-  // nodes that name the type. It carries no name, which each node supplies.
+  // protocol bindings, category and ui metadata. Its values are the defaults
+  // of the nodes that name the type. It carries no name, which each node
+  // supplies.
   Node node = 3;
   // revision is an opaque digest of the type file's content, the expected
-  // revision an UpdateNodeType of this type must carry. Empty on a type of
-  // a Topology.
+  // revision an UpdateNodeType or DeleteNodeType of this type must carry.
   string revision = 5;
-  // load_error says why the type's file cannot be read, on a type listed from
-  // the library; the type then has no node.
+  // load_error says why the type cannot be used; the type then has no node.
   string load_error = 6;
 }
 

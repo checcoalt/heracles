@@ -78,7 +78,6 @@ export function typesOf(nodes: readonly { descriptor?: NodeType }[]): NodeType[]
         descriptor.id,
         create(NodeTypeSchema, {
           id: descriptor.id,
-          category: descriptor.node?.category ?? '',
           ...(descriptor.node && { node: descriptor.node }),
         }),
       );

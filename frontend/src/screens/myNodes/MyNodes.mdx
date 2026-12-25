@@ -13,9 +13,15 @@ the frontend redesign brief.
 ## List
 
 - One ListRow per type, sorted by name: icon, name (the link), id, description; the function as a
-  dot in its category color; the runtime and its source (image, first `FROM` line, or disk);
-  "Used in N scenarios"; a menu with Edit, Duplicate, View YAML and Delete.
-- FilterBar: search over names, ids and descriptions; Runtime and Function filters.
+  dot in its category color ("Uncategorized" without one, which the palette puts under My nodes);
+  the runtime and its source (image, first `FROM` line, or disk); a menu with Edit, Duplicate, View
+  YAML and Delete.
+- A type that cannot be used (its file is not valid, or its id is a built-in type's) says why in
+  place of the description: "Cannot be used: ...". It shows no function and no runtime, neither
+  filter hides it, and its menu has Delete alone, or is absent when the file's name or mode must be
+  put right on disk. The palette does not offer it, and its editor page shows the reason.
+- FilterBar: search over names, ids and descriptions; Runtime and Function filters, the latter with
+  Uncategorized.
 - **New node type** is a menu, Container image or Virtual machine: the runtime is chosen before
   the form opens and never changes after.
 - States: rows skeleton after 1 s; first use; no results with Clear filters; load failed with
@@ -41,13 +47,6 @@ the frontend redesign brief.
 
 ## Dialogs
 
-- Delete: an unused type asks once; a used one lists the scenarios and their node counts and asks
-  for the id typed exactly. A VM's disk stays in VM images.
+- Delete: asks once. A VM's disk stays in VM images.
 - Duplicate: name and id (the id follows the name until edited); the copy opens in the editor.
 - View YAML: the file as saved, read-only, in a drawer.
-
-## Not yet wired
-
-The page runs on a sample library (`sampleNodeTypes.ts`) through a small store; the backend's
-ListNodeTypes, Create, Update (with `expected_revision`) and Delete replace it.
-Usage per type needs the planned `Summary.node_types`.

@@ -11,7 +11,7 @@ const ALL = [
   { category: 'attack', count: 3 },
   { category: 'defense', count: 4 },
   { category: 'debugging', count: 3 },
-  { category: 'custom', count: 1 },
+  { category: '', count: 1 },
 ];
 
 const meta = {

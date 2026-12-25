@@ -50,7 +50,7 @@ func (r *Repository) Import(ctx context.Context, id string, src io.Reader, maxBy
 	if _, err := writeInstance(tmp); err != nil {
 		return fmt.Errorf("import %q: %w", id, err)
 	}
-	if err := r.sealDir(ctx, tmp, id); err != nil {
+	if err := r.sealDir(tmp, id); err != nil {
 		return fmt.Errorf("import %q: %w", id, err)
 	}
 	return st.publish(ctx, r, id)

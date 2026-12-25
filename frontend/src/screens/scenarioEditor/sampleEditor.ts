@@ -19,11 +19,11 @@ import { SAMPLE_SCENARIOS } from '../../features/scenarios/sampleScenarios';
 import type { ScenarioSummary } from '../../features/scenarios/types';
 import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { SourceRevisions } from '../../api/sourceRevisions';
-import { SAMPLE_PROTOCOLS, sampleType } from './config/sampleConfig';
+import { SAMPLE_PROTOCOLS, sampleType, type SampleType } from './config/sampleConfig';
 
 const ETH0 = { name: 'eth0', medium: 'ethernet' } as const;
 
-const TYPES: readonly Omit<LibraryType, 'config' | 'descriptor'>[] = [
+const TYPES: readonly SampleType[] = [
   {
     id: 'level-sensor',
     name: 'Level sensor',
@@ -60,6 +60,7 @@ const TYPES: readonly Omit<LibraryType, 'config' | 'descriptor'>[] = [
     source: { label: 'Build', value: 'runners/node-runner' },
     interfaces: [ETH0, { name: 'wlan0', medium: 'wifi', role: 'ap' }],
   },
+  { id: 'lab-router', name: 'Lab router', category: 'network', icon: NetworkIcon, custom: true },
   { id: 'historian', name: 'Historian', category: 'services', icon: StorageIcon },
   { id: 'dns', name: 'DNS server', category: 'services', icon: ServerIcon },
   { id: 'hmi', name: 'HMI', category: 'engineering', icon: MonitorIcon },
@@ -78,16 +79,16 @@ const TYPES: readonly Omit<LibraryType, 'config' | 'descriptor'>[] = [
   {
     id: 'caldera',
     name: 'Caldera',
-    category: 'custom',
+    category: '',
     icon: BoxesIcon,
-    origin: 'custom',
+    custom: true,
     runtime: 'container',
     source: { label: 'Image', value: 'caldera:5.1' },
     interfaces: [ETH0],
   },
 ];
 
-/** A slice of the built-in library plus one type from My nodes, for stories and tests. */
+/** A slice of the built-in library plus two types of the user's own, for stories and tests. */
 export const SAMPLE_LIBRARY: readonly LibraryType[] = TYPES.map(sampleType);
 
 /** The nodes of the sample scenario per type, as the card's "In this scenario" reads them. */

@@ -6,22 +6,13 @@
 # suffixed with its type (default `double`) and direction (default `input`):
 # `input` is published by this node, `output` is received by it. A topic may
 # not hold a wildcard (+, #) nor start with $. A broker maps no points.
-id: mqtt
-ui:
-  icon: Radio
-  label: "MQTT"
-
-runtime:
-  module: runner.protocols.mqtt
-  class: MqttBrokerStack, MqttClientStack, SparkplugStack
+label: "MQTT"
 
 roles:
   - id: broker
     label: "Broker"
-    description: "Serves MQTT 3.1.1 and 5 to the scenario's clients (a mosquitto broker), as a gateway or a SCADA server with a built-in broker does."
   - id: client
     label: "Client"
-    description: "Connects to a broker and publishes this node's points, or receives them."
 
 config:
   - key: host
@@ -156,37 +147,5 @@ config:
     kind: string
     roles: [client]
 
-signals:
-  label: "Topics / metrics"
-  address:
-    template: "{topic}:{dtype}:{direction}"
-    pattern: "^[^$+#][^+#]*:(boolean|int32|int64|float|double):(input|output)$"
-  fields:
-    - key: topic
-      label: "Topic or metric"
-      kind: string
-      pattern: "^[^$+#][^+#]*$"
-    - key: dtype
-      label: "Type"
-      kind: enum
-      default: double
-      options:
-        - value: boolean
-          label: "Boolean"
-        - value: int32
-          label: "Int32"
-        - value: int64
-          label: "Int64"
-        - value: float
-          label: "Float"
-        - value: double
-          label: "Double"
-    - key: direction
-      label: "Direction"
-      kind: enum
-      default: input
-      options:
-        - value: input
-          label: "Input (published by this node)"
-        - value: output
-          label: "Output (received by this node)"
+# dtype is boolean, int32, int64, float or double.
+address_format: "{topic}:{dtype}:{direction}"

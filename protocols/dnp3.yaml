@@ -8,22 +8,13 @@
 # raw * scale, as many real outstations send them. On an outstation a bo/ao
 # `output` accepts the master's commands; on a master `input` points are
 # polled and bo/ao `output` points are commanded when their value changes.
-id: dnp3
-ui:
-  icon: Zap
-  label: "DNP3"
-
-runtime:
-  module: runner.protocols.dnp3_stack
-  class: Dnp3Stack
+label: "DNP3"
 
 roles:
   - id: outstation
     label: "Outstation"
-    description: "Serves this node's points to a master, with events in classes 1 (binary), 2 (analog) and 3 (counters), and takes its commands."
   - id: master
     label: "Master"
-    description: "Polls an outstation (integrity and event polls) and commands its binary and analog outputs."
 
 config:
   - key: host
@@ -85,42 +76,5 @@ config:
     min: 0.001
     roles: [master]
 
-signals:
-  label: "Points"
-  address:
-    template: "{group}:{index}:{direction}:{scale}"
-    pattern: "^(bi|bo|ai|ao|counter):\\d+(:(input|output|[-+0-9.eE]+))*$"
-  fields:
-    - key: group
-      label: "Group"
-      kind: enum
-      options:
-        - value: bi
-          label: "Binary input"
-        - value: bo
-          label: "Binary output"
-        - value: ai
-          label: "Analog input"
-        - value: ao
-          label: "Analog output"
-        - value: counter
-          label: "Counter"
-    - key: index
-      label: "Index"
-      kind: integer
-      min: 0
-      max: 65535
-    - key: direction
-      label: "Direction"
-      kind: enum
-      default: input
-      options:
-        - value: input
-          label: "Input (outstation: served; master: polled)"
-        - value: output
-          label: "Output (bo/ao: commanded)"
-    - key: scale
-      # Engineering value = raw * scale for ai/ao; 1 for the others.
-      label: "Scale"
-      kind: float
-      default: "1"
+# Engineering value = raw * scale for ai/ao; 1 for the others.
+address_format: "{group}:{index}:{direction}:{scale}"

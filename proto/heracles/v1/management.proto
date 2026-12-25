@@ -13,9 +13,9 @@
 // INVALID_ARGUMENT; one whose revision is no longer current (the sources
 // changed, or the backend restarted) fails with ABORTED and writes nothing.
 // Both carry a SourceConflict error detail naming the reason. A revision is
-// scenario-wide: a write to any of a scenario's sources, or a change to a
-// shared node type it uses, produces a new one. A conflict never returns the
-// current revision: a client resolves it by reloading what it shows.
+// scenario-wide: a write to any of a scenario's sources produces a new one. A
+// conflict never returns the current revision: a client resolves it by
+// reloading what it shows.
 syntax = "proto3";
 
 package heracles.v1;
@@ -110,50 +110,52 @@ service ManagementService {
   // that another client saved and can read the new state. The first event
   // carries the current revision and no parts. Then an event follows every
   // change made through the backend: a topology, metadata or file write, a
-  // version-control operation that moves the sources, a change to a shared
-  // node type the scenario uses. Events coalesce: a client that reads slowly
-  // gets one event with the latest revision and the union of the parts
-  // changed since its last event, never a stale revision and never a closed
-  // stream; two consecutive events never carry the same revision. A change
-  // made outside the backend is not streamed (a read or a write reports it).
+  // version-control operation that moves the sources. Events coalesce: a
+  // client that reads slowly gets one event with the latest revision and the
+  // union of the parts changed since its last event, never a stale revision
+  // and never a closed stream; two consecutive events never carry the same
+  // revision. A change made outside the backend is not streamed (a read or a
+  // write reports it).
   // A scenario takes at most 16 watchers, the backend 256
   // (RESOURCE_EXHAUSTED). An unknown scenario is NOT_FOUND. The stream ends
   // with NOT_FOUND when the scenario is deleted, and like every stream when
   // the client disconnects or the backend shuts down.
   rpc WatchScenario(WatchScenarioRequest) returns (stream ScenarioChangedEvent);
-  // ListNodeTypes returns every node type in the shared library (config's
-  // [paths] node_types_dir), grouped by the domain subfolder ("category") it
-  // lives under. A placed node starts as a copy of its type's node. A type is a shared template: its values are public.
+  // ListNodeTypes returns every node type in the shared library, sorted by
+  // id: the built-in ones (config's [paths] node_types_dir) and the user's own
+  // (custom_node_types_dir). One that cannot be used is listed with the reason
+  // (NodeType.load_error): its file is not valid, or it is the user's and its id
+  // is a built-in type's. A type is a shared template: its values are public.
   rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
-  // CreateNodeType adds a user-authored node type to the shared library's
-  // writable custom category, validated whole before anything is written.
-  // It refuses an id any library type already has, framework types
+  // CreateNodeType adds a node type of the user's own to the shared library,
+  // validated whole before anything is written.
+  // It refuses an id any library type already has, built-in types
   // included: types resolve by id alone.
   rpc CreateNodeType(CreateNodeTypeRequest) returns (CreateNodeTypeResponse);
   // UpdateNodeType validates and replaces a user-authored node type's body,
   // provided expected_revision is the type's current revision
   // (NodeType.revision): a request without one fails with INVALID_ARGUMENT,
   // and one whose revision is no longer current (the type changed since the
-  // client read it) fails with ABORTED and writes nothing. Only a type in the
-  // custom category can be updated; a framework type is reported as not
-  // found, never modified. Scenarios pick the new definition up on their
-  // next load.
+  // client read it) fails with ABORTED and writes nothing. Only a type of
+  // the user's own can be updated: a built-in type is reported as not found,
+  // never modified, and the user's file with a built-in type's id fails with
+  // ALREADY_EXISTS. Scenarios keep the definition they carry.
   rpc UpdateNodeType(UpdateNodeTypeRequest) returns (UpdateNodeTypeResponse);
   // RenderNodeType returns the YAML a CreateNodeType or UpdateNodeType of
   // the same id and node would store, and writes nothing. It refuses what
   // they refuse as invalid, with the same INVALID_ARGUMENT messages; it does
   // not check that the id is free or that a revision is current.
   rpc RenderNodeType(RenderNodeTypeRequest) returns (RenderNodeTypeResponse);
-  // DeleteNodeType removes a user-authored node type from the custom
-  // category, provided expected_revision is the type's current revision,
-  // with UpdateNodeType's errors and restriction. It does not chase
-  // references: a scenario still referencing the type fails its next load
-  // with a clear unknown-type error.
+  // DeleteNodeType removes a user-authored node type, provided
+  // expected_revision is the type's current revision, with UpdateNodeType's
+  // errors, except that the user's file with a built-in type's id is removed.
+  // Scenarios keep the definition they carry.
   rpc DeleteNodeType(DeleteNodeTypeRequest) returns (DeleteNodeTypeResponse);
   // ListProtocolTypes returns every protocol descriptor in the shared library
-  // (config's [paths] protocol_types_dir): the roles a protocol offers, its
-  // per-instance config fields, and its signal schema; what a config editor
-  // needs to render one widget per field, never the codec.
+  // (config's [paths] protocol_types_dir), as read at startup: the roles a
+  // protocol offers, its per-instance config fields and the form of its signal
+  // addresses; what a config editor needs to render one widget per field, never
+  // the codec.
   rpc ListProtocolTypes(ListProtocolTypesRequest) returns (ListProtocolTypesResponse);
   // GetScenarioFile reads one text file (a plant or controller script, or a
   // network device's shell script) at a path relative to the scenario's src/
@@ -521,7 +523,7 @@ message ListNodeTypesResponse {
 message CreateNodeTypeRequest {
   // id is the new type's identifier (a lowercase letter, then lowercase
   // letters, digits, '_' and '-', at most 63 characters); it becomes the id a scenario's `type:`
-  // field references and the file name under the library's custom category.
+  // field references and the name of its file in custom_node_types_dir.
   string id = 1;
   // node is the complete type definition: runtime, image source, runtime
   // blocks, ui metadata. Its name is ignored -- a type file carries none, the
@@ -531,14 +533,13 @@ message CreateNodeTypeRequest {
 }
 
 // CreateNodeTypeResponse is the (empty) reply for CreateNodeType; success is
-// the absence of an error, and the new type is then visible through
-// ListNodeTypes under the custom category.
+// the absence of an error, and ListNodeTypes then lists the new type.
 message CreateNodeTypeResponse {}
 
 // UpdateNodeTypeRequest names the user-authored type to replace and carries
 // its full new definition; this is a whole-document replace, not a patch.
 message UpdateNodeTypeRequest {
-  // id is the type's identifier under the custom category.
+  // id is the type's identifier.
   string id = 1;
   // node is the complete replacement definition; same rules as
   // CreateNodeTypeRequest.node.
@@ -572,7 +573,7 @@ message RenderNodeTypeResponse {
 
 // DeleteNodeTypeRequest names the user-authored type to remove.
 message DeleteNodeTypeRequest {
-  // id is the type's identifier under the custom category.
+  // id is the type's identifier.
   string id = 1;
   // expected_revision is the NodeType.revision the client last saw; required.
   string expected_revision = 2;
@@ -598,64 +599,47 @@ message ProtocolType {
   // id is the descriptor's identifier, e.g. "modbus_tcp" for
   // protocols/modbus_tcp.yaml.
   string id = 1;
-  // ui is the protocol's presentational metadata (icon, display label); the
-  // same shape a node type's ui block carries.
-  NodeUI ui = 2;
-  // runtime documents where the protocol's implementation lives in the
-  // runner; presentational only, never used to load code from this message.
-  ProtocolRuntime runtime = 3;
+  // label is the protocol's display name.
+  string label = 2;
   // roles are the roles this protocol offers a binding (e.g. "server",
   // "client").
   repeated ProtocolRole roles = 4;
-  // config is the per-instance scalar settings a binding's config map fills,
-  // rendered as a form.
+  // config is the settings a binding's config map fills, rendered as a form.
   repeated FieldSpec config = 5;
-  // signals is the schema for a binding's signals map: one row per signal, one
-  // column per field, rendered as a table.
-  ProtocolSignalSchema signals = 6;
-}
-
-// ProtocolRuntime documents where a protocol's implementation lives; it is
-// presentational only, never imported or executed from this message.
-message ProtocolRuntime {
-  string module = 1;
-  string class_name = 2;
+  // address_format is the form of the addresses in a binding's signals map,
+  // e.g. "{topic}:{dtype}:{direction}", for a person to read: the backend
+  // checks an address by the protocol's own rules.
+  string address_format = 6;
 }
 
 // ProtocolRole is one role a protocol offers.
 message ProtocolRole {
   string id = 1;
   string label = 2;
-  string description = 3;
 }
 
-// FieldSpec describes one config field or one signal-table column: the same
-// shape either place, so a UI's field-to-widget mapping has one
-// implementation.
+// FieldSpec describes one setting of a protocol binding.
 message FieldSpec {
-  // key is the key in the binding's config/signals map this field fills.
+  // key is the key in the binding's config map this field fills.
   string key = 1;
   string label = 2;
   // kind picks the editor widget: string, integer, float, boolean, enum,
-  // duration, can_bus (a CAN bus the node is a member of) or bus_member
-  // (another member of the bus the config's can_bus field names). The backend
-  // validates only that it is one of these, and that a bus_member sits beside
-  // exactly one can_bus; it never renders anything itself.
+  // can_bus (a CAN bus the node is a member of) or bus_member (another member
+  // of the bus the config's can_bus field names).
   string kind = 3;
   // unit, if set, renders as a fixed label beside the input (e.g. "ms"), not
   // part of the editable value.
   string unit = 4;
   // default is the default value as a string, whatever the kind, like the
-  // config and signals map values; a UI parses it per kind.
+  // config map values; a UI parses it per kind.
   string default = 5;
   bool required = 6;
   // roles scopes the field to a subset of the protocol's roles; empty means
   // every role.
   repeated string roles = 7;
-  // min, max, step apply to kind "integer"/"float"; absent means unbounded.
+  // min and max apply to kind "integer"/"float"; absent means unbounded.
   optional double min = 8;
   optional double max = 9;
-  optional double step = 10;
   // options apply to kind "enum".
   repeated FieldOption options = 11;
   // pattern, if set, is a regex the field's value must match (kind "string").
@@ -668,24 +652,6 @@ message FieldSpec {
 message FieldOption {
   string value = 1;
   string label = 2;
-}
-
-// ProtocolSignalSchema describes the per-signal table a protocol's config UI
-// renders: one row per signal, one column per fields entry, composed into the
-// address string a binding's signals map entry actually carries via
-// address.template.
-message ProtocolSignalSchema {
-  string label = 1;
-  AddressSchema address = 2;
-  repeated FieldSpec fields = 3;
-}
-
-// AddressSchema documents how a signal's field values compose into the
-// address string a binding's signals map entry carries. pattern is
-// advisory: the backend's per-protocol address parser validates.
-message AddressSchema {
-  string template = 1;
-  string pattern = 2;
 }
 
 // GetScenarioFileRequest names the scenario and the script path (relative to

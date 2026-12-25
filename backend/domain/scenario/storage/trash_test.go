@@ -15,7 +15,7 @@ func TestTrashKeepsAScenarioWhole(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "scenarios")
 	const id = "lab.v2-20260101T000000Z"
 	writeScenarioDir(t, root, id)
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	instance, err := r.EnsureInstance(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestTrashKeepsAScenarioWhole(t *testing.T) {
 func TestTrashRefusals(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "scenarios")
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if list, err := r.ListTrash(t.Context()); err != nil || len(list) != 0 {
 		t.Fatalf("ListTrash without a trash = %v, %v", list, err)
 	}

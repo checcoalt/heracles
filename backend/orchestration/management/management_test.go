@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -65,14 +66,21 @@ func newTestMgmt(t *testing.T, scenariosDir, nodeTypesDir, customNodeTypesDir st
 }
 
 // newLibrary builds a Library over cfg and running with its own source
-// coordinator, giving cfg a scenarios root when it has none.
+// coordinator and the shipped protocols, giving cfg a scenarios root and a node
+// type catalog when it has none.
 func newLibrary(t *testing.T, cfg *config.AppConfig, running RunningChecker) *Library {
 	t.Helper()
 	if cfg.Paths.ScenariosDir == "" {
 		cfg.Paths.ScenariosDir = t.TempDir()
 	}
-	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir,
-		storage.WithProtocols(ProtocolTypesIn(cfg.Paths.ProtocolTypesDir)))
+	if cfg.Paths.NodeTypesDir == "" {
+		cfg.Paths.NodeTypesDir = t.TempDir()
+	}
+	protocols, err := storage.ReadProtocols(t.Context(), filepath.Join("..", "..", "..", "protocols"))
+	if err != nil {
+		t.Fatalf("ReadProtocols: %v", err)
+	}
+	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, protocols)
 	coord, err := sources.New(t.Context(), repo, nil, slog.New(slog.DiscardHandler), time.Hour)
 	if err != nil {
 		t.Fatalf("sources.New: %v", err)
@@ -356,8 +364,8 @@ func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListNodeTypes: %v", err)
 	}
-	if len(types) != 1 || types[0].ID != "my_box" || types[0].Category != "custom" {
-		t.Fatalf("ListNodeTypes = %+v, want [my_box in custom]", types)
+	if len(types) != 1 || types[0].ID != "my_box" || !types[0].Custom {
+		t.Fatalf("ListNodeTypes = %+v, want [my_box, the user's]", types)
 	}
 
 	// A placed node's id is dropped: a type body has none.
@@ -393,18 +401,28 @@ func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	}
 }
 
-// TestCreateNodeTypeRefusesExisting checks an id the shared library already
-// has is ErrNodeTypeExists.
-func TestCreateNodeTypeRefusesExisting(t *testing.T) {
-	shared := t.TempDir()
-	if err := os.WriteFile(filepath.Join(shared, "box.yaml"), []byte("runtime: image\nimage: shared:latest\n"), 0o600); err != nil {
+// TestNodeTypeIDOfABuiltIn checks creating or updating a type with the id of a
+// built-in one is ErrNodeTypeExists.
+func TestNodeTypeIDOfABuiltIn(t *testing.T) {
+	shared, custom := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(shared, "endpoints"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	o := newTestMgmt(t, t.TempDir(), shared, t.TempDir())
+	writeFile(t, filepath.Join(shared, "endpoints", "box.yaml"), "runtime: image\nimage: shared:latest\n")
+	o := newTestMgmt(t, t.TempDir(), shared, custom)
 
-	err := o.CreateNodeType(context.Background(), "box", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "debian:12-slim"}})
-	if !errors.Is(err, ErrNodeTypeExists) {
-		t.Fatalf("expected ErrNodeTypeExists, got %v", err)
+	box := schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "debian:12-slim"}}
+	if err := o.CreateNodeType(t.Context(), "box", box); !errors.Is(err, ErrNodeTypeExists) {
+		t.Fatalf("CreateNodeType = %v, want ErrNodeTypeExists", err)
+	}
+	// A file copied into the user's directory by hand
+	writeFile(t, filepath.Join(custom, "box.yaml"), "runtime: image\nimage: mine:latest\n")
+	types, err := o.ListNodeTypes(t.Context())
+	if err != nil || len(types) != 2 {
+		t.Fatalf("ListNodeTypes = %+v, %v, want both", types, err)
+	}
+	if _, err := o.UpdateNodeType(t.Context(), "box", types[1].Revision, box); !errors.Is(err, ErrNodeTypeExists) {
+		t.Fatalf("UpdateNodeType = %v, want ErrNodeTypeExists", err)
 	}
 }
 
@@ -662,5 +680,14 @@ func TestScenarioFileReadsRefuseUnsafePaths(t *testing.T) {
 				t.Errorf("%s(%q) = %v, want ErrScenarioFileUnsafe", name, path, err)
 			}
 		}
+	}
+}
+
+// TestProtocolTypes checks the library serves the descriptors its repository
+// was built with.
+func TestProtocolTypes(t *testing.T) {
+	o := newTestMgmt(t, t.TempDir(), t.TempDir(), t.TempDir())
+	if got := o.ProtocolTypes(); len(got) == 0 || !reflect.DeepEqual(got, o.repo().Protocols()) {
+		t.Fatalf("ProtocolTypes = %+v, want the repository's", got)
 	}
 }

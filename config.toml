@@ -16,7 +16,7 @@
 [paths]
 scenarios_dir = "scenarios"
 node_types_dir = "nodes"
-custom_node_types_dir = "nodes/custom"
+custom_node_types_dir = "custom-nodes"
 protocol_types_dir = "protocols"
 vm_dir = "vm"
 frontend_dist_dir = "frontend/dist"

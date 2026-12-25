@@ -14,7 +14,7 @@ import (
 func TestSaveTopologyRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	signals := []schema.Signal{{ID: "level"}}
 	nodes := []schema.Node{
@@ -96,7 +96,7 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 func TestSaveTopologyRoundTripsAnnotations(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	bendX, bendY := 12.5, -4.0
 	annotations := []schema.Annotation{
@@ -142,7 +142,7 @@ func TestSaveTopologyRoundTripsAnnotations(t *testing.T) {
 func TestSaveTopologyRoundTripsEveryNodeField(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	nodes := []schema.Node{
 		{
@@ -210,7 +210,11 @@ func TestSaveTopologyRoundTripsEveryNodeField(t *testing.T) {
 func TestSaveTopologyRoundTripsVMBuildAndProtocols(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	protocols, err := ReadProtocols(t.Context(), shippedProtocols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRepository(root, t.TempDir(), t.TempDir(), protocols)
 
 	nodes := []schema.Node{
 		{
@@ -294,7 +298,7 @@ func TestSaveTopologyRoundTripsVMBuildAndProtocols(t *testing.T) {
 func TestSaveTopologyRoundTripsLayoutInterfaces(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	nodes := []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}
 	layout := map[string]schema.NodeLayout{
@@ -325,7 +329,7 @@ func TestSaveTopologyRoundTripsLayoutInterfaces(t *testing.T) {
 func TestSaveTopologyPrunesOrphanedLayout(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	nodes := []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}
 	layout := map[string]schema.NodeLayout{"n1": {X: 1, Y: 2}, "ghost": {X: 3, Y: 4}}
@@ -359,7 +363,7 @@ func TestSaveTopologyPrunesOrphanedLayout(t *testing.T) {
 func TestSaveTopologyPreservesID(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo") // writes one signal "s" and id "demo"
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	newSignals := []schema.Signal{{ID: "level"}}
 	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{Signals: newSignals, Nodes: []schema.Node{{Name: "n1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}}}); err != nil {
@@ -383,7 +387,7 @@ func TestSaveTopologyPreservesID(t *testing.T) {
 func TestSaveTopologyRejectsInvalid(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	before, err := r.Load(t.Context(), "demo")
 	if err != nil {
@@ -409,7 +413,7 @@ func TestSaveTopologyRejectsInvalid(t *testing.T) {
 // scenario surfaces an error rather than creating one: SaveTopology edits an
 // existing descriptor, it does not author a new one.
 func TestSaveTopologyMissingScenario(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveTopology(t.Context(), "absent", schema.Topology{}); err == nil {
 		t.Fatal("SaveTopology on a missing scenario should error")
 	}
@@ -420,7 +424,7 @@ func TestSaveTopologyMissingScenario(t *testing.T) {
 func TestSaveMetadataRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.SaveMetadata(t.Context(), "demo", "a two-PLC plant", "flask-conical"); err != nil {
 		t.Fatalf("SaveMetadata: %v", err)
@@ -440,7 +444,7 @@ func TestSaveMetadataRoundTrip(t *testing.T) {
 func TestSaveMetadataPreservesTopologyAndID(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo") // writes id "demo" and one signal "s"
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.SaveMetadata(t.Context(), "demo", "new description", ""); err != nil {
 		t.Fatalf("SaveMetadata: %v", err)
@@ -461,7 +465,7 @@ func TestSaveMetadataPreservesTopologyAndID(t *testing.T) {
 // TestSaveMetadataMissingScenario checks that saving metadata to a
 // non-existent scenario surfaces an error rather than creating one.
 func TestSaveMetadataMissingScenario(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveMetadata(t.Context(), "absent", "d", "i"); err == nil {
 		t.Fatal("SaveMetadata on a missing scenario should error")
 	}
@@ -476,7 +480,7 @@ func TestSaveMetadataKeepsTheNodes(t *testing.T) {
 	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, type: box}\n")
 	mustMkdir(t, filepath.Join(srcDir, "nodes"))
 	writeFile(t, filepath.Join(srcDir, "nodes", "box.yaml"), "image: box:1\n")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.SaveMetadata(t.Context(), "demo", "a two-PLC plant", "flask-conical"); err != nil {
 		t.Fatalf("SaveMetadata: %v", err)
@@ -500,7 +504,7 @@ func TestSaveMetadataKeepsTheNodes(t *testing.T) {
 func TestSaveTopologyWritesBuses(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	nodes := []schema.Node{{Name: "a", Image: &schema.ImageSource{Ref: "img"}}, {Name: "b", Image: &schema.ImageSource{Ref: "img"}}}
 
 	buses := []schema.Bus{

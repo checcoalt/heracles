@@ -45,7 +45,7 @@ func TestRefusedTellsTheHostFromTheContent(t *testing.T) {
 func TestFileNamesUpToTheFileSystemsLimit(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	for what, write := range map[string]func(name string) error{
 		"upload": func(name string) error {
 			return r.UploadFile(t.Context(), "demo", name, strings.NewReader("x"), 1)
@@ -70,7 +70,7 @@ func TestFileNamesUpToTheFileSystemsLimit(t *testing.T) {
 func TestMisfittingPathsAreRefusedContent(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	files := filepath.Join(root, "demo", "src", "files")
 	mustMkdir(t, filepath.Join(files, "dir", "sub"))
 	writeFile(t, filepath.Join(files, "file"), "x")

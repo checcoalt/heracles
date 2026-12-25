@@ -111,7 +111,7 @@ func (s *Service) buildPreparation(ctx context.Context, id, expectedBinding stri
 	if err != nil {
 		return nil, err
 	}
-	published, err := repo.PublishedFiles(ctx, id, includeSecrets)
+	published, err := repo.PublishedFiles(id, includeSecrets)
 	if err != nil {
 		return nil, err
 	}

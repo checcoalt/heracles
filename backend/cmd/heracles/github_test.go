@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,8 @@ import (
 // whose [api] meets the personal local model.
 func githubConfig() *config.AppConfig {
 	return &config.AppConfig{
-		API: config.API{Address: "127.0.0.1:8080", AllowedOrigins: []string{"http://127.0.0.1:8080", "http://localhost:5173"}},
+		Paths: config.Paths{ProtocolTypesDir: filepath.Join("..", "..", "..", "protocols")},
+		API:   config.API{Address: "127.0.0.1:8080", AllowedOrigins: []string{"http://127.0.0.1:8080", "http://localhost:5173"}},
 		GitHub: config.GitHub{
 			Enabled: true, ClientID: "Iv23liComposition1", RequestTimeout: 15 * time.Second, MaxResponseBytes: 65536,
 			RetryLimit: 3, RetryBackoff: 2 * time.Second, RefreshMargin: 5 * time.Minute, RefreshRetryLimit: 2,

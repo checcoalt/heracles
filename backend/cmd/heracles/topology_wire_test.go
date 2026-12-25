@@ -24,7 +24,10 @@ const wireLinuxType = "runtime: image\nimage: debian:12.15-slim\ncmd: [sleep, in
 // removed: the ports stay removed, and everything else is still inherited.
 func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	cfg := servicesConfig(t)
-	if err := os.WriteFile(filepath.Join(cfg.Paths.NodeTypesDir, "linux.yaml"), []byte(wireLinuxType), 0o600); err != nil {
+	if err := os.Mkdir(filepath.Join(cfg.Paths.NodeTypesDir, "endpoints"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Paths.NodeTypesDir, "endpoints", "linux.yaml"), []byte(wireLinuxType), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	src := filepath.Join(cfg.Paths.ScenariosDir, "demo", "src")

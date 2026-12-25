@@ -126,6 +126,13 @@ describe('ScenarioEditor library', () => {
     expect(groups[0]).toMatch(/^Field/);
     expect(groups[groups.length - 1]).toMatch(/^My nodes/);
     expect(within(library).getByRole('button', { name: 'OpenPLC' })).toBeTruthy();
+    // A type of the user's own with a category sits with its peers; one without, in My nodes.
+    const groupOf = (name: string) =>
+      within(library)
+        .getAllByRole('group')
+        .find((g) => within(g).queryByRole('button', { name }))?.textContent;
+    expect(groupOf('Lab router')).toMatch(/^Network/);
+    expect(groupOf('Caldera')).toMatch(/^My nodes/);
     // Closing Control hides its types and survives a remount.
     const control = within(library).getByText('Control').closest('summary');
     if (!control) throw new Error('no Control summary');

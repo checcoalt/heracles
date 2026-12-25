@@ -1201,18 +1201,18 @@ class Bus(_message.Message):
     def __init__(self, name: _Optional[str] = ..., kind: _Optional[_Union[BusKind, str]] = ..., members: _Optional[_Iterable[str]] = ..., can: _Optional[_Union[CanBus, _Mapping]] = ...) -> None: ...
 
 class NodeType(_message.Message):
-    __slots__ = ("id", "category", "node", "revision", "load_error")
+    __slots__ = ("id", "custom", "node", "revision", "load_error")
     ID_FIELD_NUMBER: _ClassVar[int]
-    CATEGORY_FIELD_NUMBER: _ClassVar[int]
+    CUSTOM_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     LOAD_ERROR_FIELD_NUMBER: _ClassVar[int]
     id: str
-    category: str
+    custom: bool
     node: Node
     revision: str
     load_error: str
-    def __init__(self, id: _Optional[str] = ..., category: _Optional[str] = ..., node: _Optional[_Union[Node, _Mapping]] = ..., revision: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., custom: _Optional[bool] = ..., node: _Optional[_Union[Node, _Mapping]] = ..., revision: _Optional[str] = ..., load_error: _Optional[str] = ...) -> None: ...
 
 class Scenario(_message.Message):
     __slots__ = ("name", "description", "icon", "topology")

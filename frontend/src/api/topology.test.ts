@@ -24,7 +24,6 @@ const icon = () => DEFAULT_ICON;
 
 const PLC = create(NodeTypeSchema, {
   id: 'openplc',
-  category: 'control',
   node: {
     runtime: Runtime.OPENPLC,
     category: 'control',
@@ -119,15 +118,35 @@ describe('libraryFromWire', () => {
         id: 'openplc',
         name: 'OpenPLC',
         category: 'control',
-        origin: 'builtin',
+        custom: false,
         runtime: 'container',
         interfaces: [{ name: 'eth0', medium: 'ethernet' }],
       }),
     ]);
   });
 
+  it('takes the category of a type of My nodes from its node, as the canvas does when it reads it back', () => {
+    for (const category of ['network', '']) {
+      const own = create(NodeTypeSchema, {
+        id: 'vyos',
+        custom: true,
+        node: { runtime: Runtime.VM, category },
+      });
+      const [type] = libraryFromWire([own], icon);
+      if (!type) throw new Error('no type');
+      expect(type).toMatchObject({ category, custom: true });
+      const placed = nodeFromType(type, 'r1', [0, 0]);
+      const sent = modelToWire(
+        { nodes: [placed], buses: [], links: [], drawings: [] },
+        create(TopologySchema),
+      );
+      expect(placed.node.category).toBe(category);
+      expect(modelFromWire(sent, icon).nodes[0]?.node.category).toBe(category);
+    }
+  });
+
   it('marks a bus type, which places a shared medium rather than a node', () => {
-    const bus = create(NodeTypeSchema, { id: 'can-bus', category: 'field', node: { runtime: Runtime.BUS } });
+    const bus = create(NodeTypeSchema, { id: 'can-bus', node: { runtime: Runtime.BUS } });
     expect(libraryFromWire([bus], icon)[0]?.runtime).toBe('bus');
   });
 });
@@ -297,7 +316,6 @@ describe('modelToWire', () => {
   it('saves a Wi-Fi node added from the library with the radio its type sets', () => {
     const AP = create(NodeTypeSchema, {
       id: 'access-point',
-      category: 'network',
       node: {
         runtime: Runtime.IMAGE,
         interfaces: [

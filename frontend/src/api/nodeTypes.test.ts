@@ -1,12 +1,23 @@
 import { create } from '@bufbuild/protobuf';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_IMAGE, EMPTY_VM } from '../features/nodeTypes/defaults';
 import type { CustomNodeType } from '../features/nodeTypes/types';
 import { NodeTypeSchema } from './generated/heracles/v1/topology_pb';
 import { Capability, EgressMode, Runtime, VmBoot } from './generated/heracles/v1/topology_pb';
 import { DEFAULT_ICON } from '../icons/namedIcon';
-import { nodeToWire, typeFromWire } from './nodeTypes';
-import { libraryFromWire } from './topology';
+
+const management = vi.hoisted(() => ({
+  listNodeTypes: vi.fn(),
+  createNodeType: vi.fn(() => Promise.resolve({})),
+  deleteNodeType: vi.fn(() => Promise.resolve({})),
+}));
+vi.mock('./client', async (real) => ({
+  ...(await real<typeof import('./client')>()),
+  managementClient: management,
+}));
+
+const { nodeToWire, nodeTypesApi, typeFromWire } = await import('./nodeTypes');
+const { libraryFromWire } = await import('./topology');
 
 const DVWA: CustomNodeType = {
   id: 'dvwa',
@@ -39,9 +50,7 @@ describe('nodeToWire and typeFromWire', () => {
     expect(node.egress?.mode).toBe(EgressMode.ALLOWLIST);
     expect(node.security?.capAdd).toEqual([Capability.NET_ADMIN]);
     expect(node.resources?.cpu).toBe(1.5);
-    const back = typeFromWire(
-      create(NodeTypeSchema, { id: 'dvwa', category: 'custom', node, revision: 'r1' }),
-    );
+    const back = typeFromWire(create(NodeTypeSchema, { id: 'dvwa', custom: true, node, revision: 'r1' }));
     expect(back).toEqual(DVWA);
   });
 
@@ -116,7 +125,7 @@ describe('nodeToWire and typeFromWire', () => {
   it('carries why a type cannot be read, which the editor then does not offer', () => {
     const broken = create(NodeTypeSchema, {
       id: 'old_vm',
-      category: 'custom',
+      custom: true,
       loadError: 'field kind not found',
     });
     expect(typeFromWire(broken)).toMatchObject({
@@ -125,5 +134,28 @@ describe('nodeToWire and typeFromWire', () => {
       loadError: 'field kind not found',
     });
     expect(libraryFromWire([broken], () => DEFAULT_ICON)).toEqual([]);
+  });
+});
+
+describe('nodeTypesApi', () => {
+  it('never takes a built-in type for the user type of the same id', async () => {
+    const node = { runtime: Runtime.IMAGE, category: 'attack', cmd: ['run'], ui: { icon: 'Bug' } };
+    management.listNodeTypes.mockResolvedValue({
+      types: [
+        create(NodeTypeSchema, { id: 'kali', node }),
+        create(NodeTypeSchema, { id: 'kali', custom: true, revision: 'r1', loadError: 'the id is taken' }),
+      ],
+    });
+    const { types, builtIn } = await nodeTypesApi.load();
+    expect(types).toMatchObject([{ id: 'kali', revision: 'r1', loadError: 'the id is taken' }]);
+    expect([...builtIn]).toEqual(['kali']);
+    await nodeTypesApi.remove({ id: 'kali', revision: 'r1' });
+    // A copy of the built-in type still starts from all it is, its category included.
+    const seed = { ...DVWA, id: 'mine', name: 'Mine', category: '', image: EMPTY_IMAGE };
+    await nodeTypesApi.create(seed, 'kali');
+    expect(management.createNodeType).toHaveBeenCalledWith({
+      id: 'mine',
+      node: expect.objectContaining({ category: 'attack', cmd: ['run'] }) as unknown,
+    });
   });
 });

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,19 +30,17 @@ type Repository struct {
 	root               string
 	nodeTypesDir       string
 	customNodeTypesDir string
-	// protocols reads the protocol library.
-	protocols func(context.Context) ([]schema.ProtocolType, error)
+	// protocols is the protocol library, whose descriptors say what a
+	// binding may hold and which settings are secrets.
+	protocols []schema.ProtocolType
 }
 
 // NewRepository returns a Repository over the scenarios root, the read-only
-// built-in node-type catalog (one level of category subfolders) and the flat,
-// writable directory of user-authored types, configured by opts.
-func NewRepository(root, nodeTypesDir, customNodeTypesDir string, opts ...Option) *Repository {
-	r := &Repository{root: root, nodeTypesDir: nodeTypesDir, customNodeTypesDir: customNodeTypesDir}
-	for _, opt := range opts {
-		opt(r)
-	}
-	return r
+// built-in node-type catalog (one level of category subfolders), the flat,
+// writable directory of user-authored types and the protocol library
+// (ReadProtocols).
+func NewRepository(root, nodeTypesDir, customNodeTypesDir string, protocols []schema.ProtocolType) *Repository {
+	return &Repository{root: root, nodeTypesDir: nodeTypesDir, customNodeTypesDir: customNodeTypesDir, protocols: protocols}
 }
 
 // IDs returns the identifiers of every scenario under the root, each immediate
@@ -144,7 +143,7 @@ func (r *Repository) Create(ctx context.Context, id, name, description, icon, te
 	if _, err := writeInstance(tmp); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
-	if err := r.sealDir(ctx, tmp, id); err != nil {
+	if err := r.sealDir(tmp, id); err != nil {
 		return fmt.Errorf("scenario %q: %w", id, err)
 	}
 	return st.publish(ctx, r, id)
@@ -194,10 +193,6 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	if err != nil {
 		return err
 	}
-	protocols, err := r.Protocols(ctx)
-	if err != nil {
-		return err
-	}
 	d, err := readDescriptor(dir, id)
 	if err != nil {
 		return err
@@ -206,13 +201,13 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	d.SetTopology(t)
 	_, err = d.Scenario()
 	if err == nil {
-		err = scenario.CheckBindings(t.Nodes, protocols)
+		err = scenario.CheckBindings(t.Nodes, r.protocols)
 	}
 	if err != nil {
 		return fmt.Errorf("topology for scenario %q: %w: %w", id, scenario.ErrInvalidContent, err)
 	}
 	t.Nodes = scenario.OwnFields(t.Nodes)
-	sealed, secrets, err := schema.ExtractSecrets(t, schema.SecretConfigKeysOf(protocols))
+	sealed, secrets, err := schema.ExtractSecrets(t, schema.SecretConfigKeysOf(r.protocols))
 	if err != nil {
 		return err
 	}
@@ -254,10 +249,6 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	keys, err := r.secretKeys(ctx)
-	if err != nil {
-		return err
-	}
 	store, err := readSecretStore(dir)
 	if err != nil {
 		return err
@@ -271,7 +262,7 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	if err != nil {
 		return err
 	}
-	if out, err = seal(id, source{data: out, types: d.Types()}, store, keys); err != nil {
+	if out, err = seal(id, source{data: out, types: d.Types()}, store, schema.SecretConfigKeysOf(r.protocols)); err != nil {
 		return err
 	}
 	return writeSealed(dir, out, store)
@@ -419,92 +410,106 @@ func readTypeFile(path, id string) ([]byte, error) {
 	return data, nil
 }
 
-// typeExists reports whether id names a type anywhere in the library: the
-// catalog's root and category subfolders, or the custom directory.
-func (r *Repository) typeExists(id string) (bool, error) {
-	for _, at := range []struct{ dir, pattern string }{
-		{r.nodeTypesDir, id + ".yaml"}, {r.nodeTypesDir, "*/" + id + ".yaml"}, {r.customNodeTypesDir, id + ".yaml"},
-	} {
-		found, err := fs.Glob(os.DirFS(at.dir), at.pattern)
-		if err != nil || len(found) > 0 {
-			return len(found) > 0, err
-		}
-	}
-	return false, nil
+// typeFile is one file of the node type library.
+type typeFile struct {
+	id, path string
+	// category is the catalog folder of a built-in type; a user's type has
+	// none.
+	category string
 }
 
-// ListTypes returns every node type of the built-in catalog (category = its
-// subfolder) and the custom directory (category "custom"), sorted by
-// category then id. One whose file cannot be read has a LoadError.
-func (r *Repository) ListTypes(ctx context.Context) ([]schema.NodeType, error) {
-	logging.Trace(ctx, nil, "list node types")
-	types, err := listTypesIn(r.nodeTypesDir, "")
+// typeFiles returns the files of the node type library: the built-in types,
+// <category>/<id>.yaml in the catalog, then the user's, <id>.yaml in the
+// custom directory, which may not exist.
+func (r *Repository) typeFiles() ([]typeFile, error) {
+	categories, err := os.ReadDir(r.nodeTypesDir)
 	if err != nil {
-		return nil, err
+		// Not wrapped: a missing catalog is not a missing scenario or type
+		return nil, errors.New("read the node type catalog: " + err.Error())
 	}
-	// The catalog's category subfolders; a "custom" one is skipped, the
-	// custom directory is listed below.
-	entries, err := os.ReadDir(r.nodeTypesDir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read node types dir %q: %w", r.nodeTypesDir, err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() || e.Name() == customCategory {
+	var files []typeFile
+	for _, e := range categories {
+		if !e.IsDir() {
 			continue
 		}
-		sub, err := listTypesIn(filepath.Join(r.nodeTypesDir, e.Name()), e.Name())
+		builtIn, err := typeFilesIn(filepath.Join(r.nodeTypesDir, e.Name()), e.Name())
 		if err != nil {
 			return nil, err
 		}
-		types = append(types, sub...)
+		files = append(files, builtIn...)
 	}
-	custom, err := listTypesIn(r.customNodeTypesDir, customCategory)
-	if err != nil {
+	custom, err := typeFilesIn(r.customNodeTypesDir, "")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	types = append(types, custom...)
-
-	sort.Slice(types, func(i, j int) bool {
-		if types[i].Category != types[j].Category {
-			return types[i].Category < types[j].Category
-		}
-		return types[i].ID < types[j].ID
-	})
-	return types, nil
+	return append(files, custom...), nil
 }
 
-// listTypesIn returns every node type directly under dir, tagged with
-// category; a missing directory holds none, and a file that cannot be read
-// gives its type a LoadError, so it does not hide the others.
-func listTypesIn(dir, category string) ([]schema.NodeType, error) {
+// typeFilesIn returns the type files directly under dir, of category.
+func typeFilesIn(dir, category string) ([]typeFile, error) {
 	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, fmt.Errorf("read node types dir %q: %w", dir, err)
 	}
-	var types []schema.NodeType
+	var files []typeFile
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		nt, ok, err := decodeTypeFile(dir, e.Name(), category)
-		if err != nil {
-			nt, ok = schema.NodeType{ID: strings.TrimSuffix(e.Name(), ".yaml"), Category: category, Revision: nt.Revision, LoadError: err.Error()}, true
-		}
-		if ok {
-			types = append(types, nt)
+		if id, ok := strings.CutSuffix(e.Name(), ".yaml"); ok && !e.IsDir() {
+			files = append(files, typeFile{id: id, path: filepath.Join(dir, e.Name()), category: category})
 		}
 	}
+	return files, nil
+}
+
+// ListTypes returns every node type of the library, sorted by id. One that
+// cannot be used has a LoadError: its file is not a valid type, or it is a
+// user's with the id of a built-in one.
+func (r *Repository) ListTypes(ctx context.Context) ([]schema.NodeType, error) {
+	logging.Trace(ctx, nil, "list node types")
+	files, err := r.typeFiles()
+	if err != nil {
+		return nil, err
+	}
+	types := make([]schema.NodeType, 0, len(files))
+	builtIn := map[string]bool{}
+	for _, f := range files {
+		nt, err := readType(f)
+		if errors.Is(err, fs.ErrNotExist) {
+			// Deleted since its folder was read
+			continue
+		}
+		if builtIn[f.id] {
+			nt.Node, err = schema.Node{}, errors.New("the id is taken by a built-in type")
+		}
+		if err != nil {
+			nt.LoadError = err.Error()
+		}
+		if !nt.Custom {
+			builtIn[f.id] = true
+		}
+		types = append(types, nt)
+	}
+	slices.SortStableFunc(types, func(a, b schema.NodeType) int { return strings.Compare(a.ID, b.ID) })
 	return types, nil
 }
 
-// customCategory labels the user-authored types of customNodeTypesDir.
-const customCategory = "custom"
+// readType reads the type in f. The type of a file that does not decode
+// still has its revision, which deleting it takes.
+func readType(f typeFile) (schema.NodeType, error) {
+	nt := schema.NodeType{ID: f.id, Custom: f.category == ""}
+	if !scenario.ValidTypeID(f.id) {
+		return nt, fmt.Errorf("invalid node type id %q", f.id)
+	}
+	data, err := readTypeFile(f.path, f.id)
+	if err != nil {
+		return nt, err
+	}
+	nt.Revision = typeRevision(data)
+	nt.Node, err = scenario.DecodeType(data, f.id, f.category)
+	return nt, err
+}
 
 // ErrTypeExists is returned by CreateType when the id already names a type
-// anywhere in the shared library.
+// anywhere in the shared library, by UpdateType when it names a built-in one.
 var ErrTypeExists = errors.New("node type already exists")
 
 // ErrTypeNotFound is returned by UpdateType and DeleteType when the id does
@@ -535,9 +540,11 @@ func (r *Repository) CreateType(ctx context.Context, id string, body []byte) err
 	if err := scenario.ValidateTypeBody(id, body); err != nil {
 		return err
 	}
-	if found, err := r.typeExists(id); err != nil {
+	files, err := r.typeFiles()
+	if err != nil {
 		return err
-	} else if found {
+	}
+	if slices.ContainsFunc(files, func(f typeFile) bool { return f.id == id }) {
 		return fmt.Errorf("node type %q: %w", id, ErrTypeExists)
 	}
 	if err := os.MkdirAll(r.customNodeTypesDir, dirPerm); err != nil {
@@ -548,7 +555,8 @@ func (r *Repository) CreateType(ctx context.Context, id string, body []byte) err
 
 // UpdateType validates body and atomically replaces the user-authored type
 // id when expectedRevision is current (ErrTypeRevisionRequired, ErrTypeStale
-// otherwise), returning the new revision. The caller serializes writes.
+// otherwise), returning the new revision. An id a built-in type has is
+// ErrTypeExists. The caller serializes writes.
 func (r *Repository) UpdateType(ctx context.Context, id, expectedRevision string, body []byte) (string, error) {
 	logging.Trace(ctx, nil, "update node type", "type_id", id)
 	if err := scenario.ValidateTypeBody(id, body); err != nil {
@@ -557,6 +565,13 @@ func (r *Repository) UpdateType(ctx context.Context, id, expectedRevision string
 	path, err := r.currentCustomType(id, expectedRevision)
 	if err != nil {
 		return "", err
+	}
+	files, err := r.typeFiles()
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(files, func(f typeFile) bool { return f.id == id && f.category != "" }) {
+		return "", fmt.Errorf("node type %q: %w", id, ErrTypeExists)
 	}
 	if err := writeFileAtomic(filepath.Dir(path), path, body); err != nil {
 		return "", err
@@ -581,17 +596,17 @@ func (r *Repository) DeleteType(ctx context.Context, id, expectedRevision string
 	return nil
 }
 
-// currentCustomType returns the path of the user-authored type
-// id, provided expectedRevision names its current content.
+// currentCustomType returns the path of the user-authored type id, provided
+// expectedRevision names its current content; ErrTypeNotFound when there is none.
 func (r *Repository) currentCustomType(id, expectedRevision string) (string, error) {
 	if expectedRevision == "" {
 		return "", ErrTypeRevisionRequired
 	}
-	path, err := r.customTypePath(id)
-	if err != nil {
-		return "", err
-	}
+	path := filepath.Join(r.customNodeTypesDir, id+".yaml")
 	current, err := readTypeFile(path, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("node type %q: %w", id, ErrTypeNotFound)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -599,44 +614,4 @@ func (r *Repository) currentCustomType(id, expectedRevision string) (string, err
 		return "", fmt.Errorf("node type %q: %w", id, ErrTypeStale)
 	}
 	return path, nil
-}
-
-// customTypePath resolves id to its existing file under customNodeTypesDir,
-// or ErrTypeNotFound.
-func (r *Repository) customTypePath(id string) (string, error) {
-	path := filepath.Join(r.customNodeTypesDir, id+".yaml")
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("node type %q: %w", id, ErrTypeNotFound)
-		}
-		return "", fmt.Errorf("stat node type %q: %w", id, err)
-	}
-	return path, nil
-}
-
-// decodeTypeFile decodes dir/name as a node type whose id is the file name;
-// a non-.yaml file is skipped (false).
-func decodeTypeFile(dir, name, category string) (schema.NodeType, bool, error) {
-	if filepath.Ext(name) != ".yaml" {
-		return schema.NodeType{}, false, nil
-	}
-	id := strings.TrimSuffix(name, ".yaml")
-	if !scenario.ValidID(id) {
-		return schema.NodeType{}, false, fmt.Errorf("invalid node type id %q", id)
-	}
-	// #nosec G304 -- dir is backend config and name is a validated directory entry.
-	data, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		return schema.NodeType{}, false, fmt.Errorf("read node type %q: %w", id, err)
-	}
-	nt, err := decodeTypeBytes(data, id, category)
-	return nt, true, err
-}
-
-// decodeTypeBytes decodes a type file as DecodeType does and stamps its
-// revision.
-func decodeTypeBytes(data []byte, id, category string) (schema.NodeType, error) {
-	nt, err := scenario.DecodeType(data, id, category)
-	nt.Revision = typeRevision(data)
-	return nt, err
 }

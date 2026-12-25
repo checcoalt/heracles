@@ -2,7 +2,6 @@ package storage
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,35 +22,9 @@ const secretsRel = localRel + "/secrets.json"
 // descriptorFile is the descriptor's path within src/.
 const descriptorFile = "scenario.yaml"
 
-// Option configures a Repository.
-type Option func(*Repository)
-
-// WithProtocols sets how the repository reads the protocol library, whose
-// descriptors say what a binding may hold and which settings are secrets;
-// without it, bindings are not checked and hold none.
-func WithProtocols(read func(context.Context) ([]schema.ProtocolType, error)) Option {
-	return func(r *Repository) { r.protocols = read }
-}
-
 // Protocols returns the descriptors of the protocol library.
-func (r *Repository) Protocols(ctx context.Context) ([]schema.ProtocolType, error) {
-	if r.protocols == nil {
-		return nil, nil
-	}
-	protocols, err := r.protocols(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read the protocol library: %w", err)
-	}
-	return protocols, nil
-}
-
-// secretKeys returns the protocol binding config keys that are secrets.
-func (r *Repository) secretKeys(ctx context.Context) (schema.SecretConfigKeys, error) {
-	protocols, err := r.Protocols(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return schema.SecretConfigKeysOf(protocols), nil
+func (r *Repository) Protocols() []schema.ProtocolType {
+	return r.protocols
 }
 
 // secretStore holds a scenario's secrets by their path within its topology.
@@ -190,11 +163,7 @@ func reveal(id string, src source, store secretStore) ([]byte, error) {
 
 // sealDir takes the clear secrets out of the descriptor of the scenario
 // rooted at dir into its store, rewriting the descriptor only if it held some.
-func (r *Repository) sealDir(ctx context.Context, dir, id string) error {
-	keys, err := r.secretKeys(ctx)
-	if err != nil {
-		return err
-	}
+func (r *Repository) sealDir(dir, id string) error {
 	src, err := readSource(dir)
 	if err != nil {
 		return err
@@ -203,7 +172,7 @@ func (r *Repository) sealDir(ctx context.Context, dir, id string) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal(id, src, store, keys)
+	sealed, err := seal(id, src, store, schema.SecretConfigKeysOf(r.protocols))
 	if err != nil {
 		return err
 	}
@@ -225,11 +194,7 @@ func writeSealed(dir string, descriptor []byte, store secretStore) error {
 // publishedFiles returns the files of the source under root/src, of the
 // scenario rooted at dir, whose published bytes differ from the source's: the
 // descriptor, sealed, or with every stored value in place when includeSecrets.
-func (r *Repository) publishedFiles(ctx context.Context, root, dir, id string, includeSecrets bool) (map[string][]byte, error) {
-	keys, err := r.secretKeys(ctx)
-	if err != nil {
-		return nil, err
-	}
+func (r *Repository) publishedFiles(root, dir, id string, includeSecrets bool) (map[string][]byte, error) {
 	src, err := readSource(root)
 	if err != nil {
 		return nil, err
@@ -240,7 +205,7 @@ func (r *Repository) publishedFiles(ctx context.Context, root, dir, id string, i
 	}
 	// Sealed first, so a source written before its secrets were stored never
 	// leaves in clear.
-	published, err := seal(id, src, store, keys)
+	published, err := seal(id, src, store, schema.SecretConfigKeysOf(r.protocols))
 	if err == nil && includeSecrets {
 		published, err = reveal(id, source{data: published, types: src.types}, store)
 	}
@@ -254,10 +219,10 @@ func (r *Repository) publishedFiles(ctx context.Context, root, dir, id string, i
 // source that a commit records with other bytes than the working copy's:
 // sealed, so no clear secret leaves, or, when includeSecrets, carrying every
 // stored value. It writes nothing; the caller holds the scenario's lock.
-func (r *Repository) PublishedFiles(ctx context.Context, id string, includeSecrets bool) (map[string][]byte, error) {
+func (r *Repository) PublishedFiles(id string, includeSecrets bool) (map[string][]byte, error) {
 	dir, err := r.Dir(id)
 	if err != nil {
 		return nil, err
 	}
-	return r.publishedFiles(ctx, dir, dir, id, includeSecrets)
+	return r.publishedFiles(dir, dir, id, includeSecrets)
 }

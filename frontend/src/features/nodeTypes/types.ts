@@ -72,7 +72,7 @@ export interface CustomNodeType {
   description: string;
   /** A Lucide icon name; empty for the default. */
   icon: string;
-  /** The library category that colors it and places it in the canvas palette. */
+  /** What it does (network, control...): its color and its place in the canvas palette; empty for none. */
   category: string;
   runtime: Runtime;
   url: string;
@@ -81,7 +81,7 @@ export interface CustomNodeType {
   vm?: VmSpec;
   /** Changes on every save; a save against an older one is refused. */
   revision: string;
-  /** Why its file cannot be read: the type can only be deleted, or its file corrected. */
+  /** Why it cannot be used: the type can only be deleted, or its file corrected. */
   loadError?: string;
 }
 

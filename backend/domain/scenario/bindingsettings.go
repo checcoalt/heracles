@@ -62,21 +62,20 @@ func bindingProblem(code, node, field, message, remedy string) Problem {
 	}
 }
 
-// findProtocol returns the descriptor of protocol id, and whether there is
-// one.
-func findProtocol(id string, protocols []schema.ProtocolType) (schema.ProtocolType, bool) {
+// findProtocol returns the descriptor of protocol id, empty for one that is
+// not in protocols.
+func findProtocol(id string, protocols []schema.ProtocolType) schema.ProtocolType {
 	i := slices.IndexFunc(protocols, func(p schema.ProtocolType) bool { return p.ID == id })
 	if i < 0 {
-		return schema.ProtocolType{}, false
+		return schema.ProtocolType{}
 	}
-	return protocols[i], true
+	return protocols[i]
 }
 
 // roleFields returns the settings the binding's protocol offers its role.
 func roleFields(b schema.ProtocolBinding, protocols []schema.ProtocolType) []schema.FieldSpec {
-	p, _ := findProtocol(b.Protocol, protocols)
 	var out []schema.FieldSpec
-	for _, f := range p.Config {
+	for _, f := range findProtocol(b.Protocol, protocols).Config {
 		if len(f.Roles) == 0 || slices.Contains(f.Roles, b.Role) {
 			out = append(out, f)
 		}
@@ -85,13 +84,9 @@ func roleFields(b schema.ProtocolBinding, protocols []schema.ProtocolType) []sch
 }
 
 // bindingFaults returns what is wrong in the binding's role and settings, in
-// key order; a protocol without a descriptor has nothing to be checked by.
+// key order; a protocol without a descriptor has no role.
 func bindingFaults(b schema.ProtocolBinding, protocols []schema.ProtocolType) []error {
-	p, ok := findProtocol(b.Protocol, protocols)
-	if !ok {
-		return nil
-	}
-	if !slices.ContainsFunc(p.Roles, func(r schema.ProtocolRole) bool { return r.ID == b.Role }) {
+	if !slices.ContainsFunc(findProtocol(b.Protocol, protocols).Roles, func(r schema.ProtocolRole) bool { return r.ID == b.Role }) {
 		return []error{fmt.Errorf("protocol %q has no role %q", b.Protocol, b.Role)}
 	}
 	fields := roleFields(b, protocols)
@@ -136,15 +131,8 @@ func checkFieldValue(f schema.FieldSpec, value string) error {
 			return fmt.Errorf("%q is unknown (want %s)", value, strings.Join(options, ", "))
 		}
 	}
-	if f.Pattern == "" {
-		return nil
-	}
-	pattern, err := regexp.Compile(f.Pattern)
-	if err != nil {
-		return fmt.Errorf("has an invalid pattern in its descriptor: %w", err)
-	}
 	switch {
-	case pattern.MatchString(value):
+	case f.Pattern == nil || f.Pattern.MatchString(value):
 		return nil
 	case f.Secret:
 		return errors.New("is malformed")

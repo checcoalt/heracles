@@ -17,7 +17,7 @@ import (
 // required.
 func TestNewLibraryRefusesMissingCollaborators(t *testing.T) {
 	cfg := testMgmtConfig(t.TempDir(), t.TempDir(), t.TempDir())
-	coord, err := sources.New(t.Context(), storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir), nil, slog.New(slog.DiscardHandler), time.Hour)
+	coord, err := sources.New(t.Context(), storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, nil), nil, slog.New(slog.DiscardHandler), time.Hour)
 	if err != nil {
 		t.Fatalf("sources.New: %v", err)
 	}

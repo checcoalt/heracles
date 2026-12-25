@@ -365,12 +365,12 @@ class ManagementServiceServicer:
         that another client saved and can read the new state. The first event
         carries the current revision and no parts. Then an event follows every
         change made through the backend: a topology, metadata or file write, a
-        version-control operation that moves the sources, a change to a shared
-        node type the scenario uses. Events coalesce: a client that reads slowly
-        gets one event with the latest revision and the union of the parts
-        changed since its last event, never a stale revision and never a closed
-        stream; two consecutive events never carry the same revision. A change
-        made outside the backend is not streamed (a read or a write reports it).
+        version-control operation that moves the sources. Events coalesce: a
+        client that reads slowly gets one event with the latest revision and the
+        union of the parts changed since its last event, never a stale revision
+        and never a closed stream; two consecutive events never carry the same
+        revision. A change made outside the backend is not streamed (a read or a
+        write reports it).
         A scenario takes at most 16 watchers, the backend 256
         (RESOURCE_EXHAUSTED). An unknown scenario is NOT_FOUND. The stream ends
         with NOT_FOUND when the scenario is deleted, and like every stream when
@@ -381,18 +381,20 @@ class ManagementServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ListNodeTypes(self, request, context):
-        """ListNodeTypes returns every node type in the shared library (config's
-        [paths] node_types_dir), grouped by the domain subfolder ("category") it
-        lives under. A placed node starts as a copy of its type's node. A type is a shared template: its values are public.
+        """ListNodeTypes returns every node type in the shared library, sorted by
+        id: the built-in ones (config's [paths] node_types_dir) and the user's own
+        (custom_node_types_dir). One that cannot be used is listed with the reason
+        (NodeType.load_error): its file is not valid, or it is the user's and its id
+        is a built-in type's. A type is a shared template: its values are public.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CreateNodeType(self, request, context):
-        """CreateNodeType adds a user-authored node type to the shared library's
-        writable custom category, validated whole before anything is written.
-        It refuses an id any library type already has, framework types
+        """CreateNodeType adds a node type of the user's own to the shared library,
+        validated whole before anything is written.
+        It refuses an id any library type already has, built-in types
         included: types resolve by id alone.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -404,10 +406,10 @@ class ManagementServiceServicer:
         provided expected_revision is the type's current revision
         (NodeType.revision): a request without one fails with INVALID_ARGUMENT,
         and one whose revision is no longer current (the type changed since the
-        client read it) fails with ABORTED and writes nothing. Only a type in the
-        custom category can be updated; a framework type is reported as not
-        found, never modified. Scenarios pick the new definition up on their
-        next load.
+        client read it) fails with ABORTED and writes nothing. Only a type of
+        the user's own can be updated: a built-in type is reported as not found,
+        never modified, and the user's file with a built-in type's id fails with
+        ALREADY_EXISTS. Scenarios keep the definition they carry.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -424,11 +426,10 @@ class ManagementServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def DeleteNodeType(self, request, context):
-        """DeleteNodeType removes a user-authored node type from the custom
-        category, provided expected_revision is the type's current revision,
-        with UpdateNodeType's errors and restriction. It does not chase
-        references: a scenario still referencing the type fails its next load
-        with a clear unknown-type error.
+        """DeleteNodeType removes a user-authored node type, provided
+        expected_revision is the type's current revision, with UpdateNodeType's
+        errors, except that the user's file with a built-in type's id is removed.
+        Scenarios keep the definition they carry.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -436,9 +437,10 @@ class ManagementServiceServicer:
 
     def ListProtocolTypes(self, request, context):
         """ListProtocolTypes returns every protocol descriptor in the shared library
-        (config's [paths] protocol_types_dir): the roles a protocol offers, its
-        per-instance config fields, and its signal schema; what a config editor
-        needs to render one widget per field, never the codec.
+        (config's [paths] protocol_types_dir), as read at startup: the roles a
+        protocol offers, its per-instance config fields and the form of its signal
+        addresses; what a config editor needs to render one widget per field, never
+        the codec.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

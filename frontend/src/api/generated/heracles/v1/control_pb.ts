@@ -1171,9 +1171,8 @@ export type NodeTypeCount = Message<"heracles.v1.NodeTypeCount"> & {
   type: string;
 
   /**
-   * category is the type's library category (its folder in the built-in
-   * library, "custom" for a user-authored type), as its first node in the
-   * scenario resolves it; empty for a type outside any category.
+   * category is the type's category (Node.category), as its first node in the
+   * scenario resolves it; empty for a type without one.
    *
    * @generated from field: string category = 2;
    */

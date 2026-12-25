@@ -1,3 +1,4 @@
+import { CATEGORIES, categoryLabel } from '../../components';
 import { EMPTY_IMAGE, EMPTY_VM } from './defaults';
 import type { CustomNodeType, ImageSpec, Runtime, VmSpec } from './types';
 import { isIpv4 } from '../../format/ip';
@@ -43,6 +44,11 @@ export function tabsOf(runtime: Runtime): readonly TabId[] {
   return runtime === 'image' ? IMAGE_TABS : VM_TABS;
 }
 
+/** The functions a type can have, none (empty) last, and `current` when it is not one of them. */
+export function functionOptions(current = ''): { value: string; label: string }[] {
+  return [...new Set([...CATEGORIES, '', current])].map((c) => ({ value: c, label: categoryLabel(c) }));
+}
+
 /** A blank draft for a new type of `runtime`. */
 export function newDraft(runtime: Runtime): Draft {
   return {
@@ -50,7 +56,7 @@ export function newDraft(runtime: Runtime): Draft {
     name: '',
     description: '',
     icon: runtime === 'image' ? 'Box' : 'Monitor',
-    category: 'custom',
+    category: '',
     runtime,
     url: '',
     resolver: '',
@@ -134,7 +140,7 @@ export function idFromName(name: string): string {
   return id.slice(0, 63).replace(/_+$/, '');
 }
 
-// The backend's rule for the id of an authored type.
+// The backend's rule for the id of a type.
 export const TYPE_ID = /^[a-z][a-z0-9_-]{0,62}$/;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // hostPath (absolute or relative), absolute containerPath, optional ":ro".

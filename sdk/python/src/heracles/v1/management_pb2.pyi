@@ -419,41 +419,29 @@ class ListProtocolTypesResponse(_message.Message):
     def __init__(self, types: _Optional[_Iterable[_Union[ProtocolType, _Mapping]]] = ...) -> None: ...
 
 class ProtocolType(_message.Message):
-    __slots__ = ("id", "ui", "runtime", "roles", "config", "signals")
-    ID_FIELD_NUMBER: _ClassVar[int]
-    UI_FIELD_NUMBER: _ClassVar[int]
-    RUNTIME_FIELD_NUMBER: _ClassVar[int]
-    ROLES_FIELD_NUMBER: _ClassVar[int]
-    CONFIG_FIELD_NUMBER: _ClassVar[int]
-    SIGNALS_FIELD_NUMBER: _ClassVar[int]
-    id: str
-    ui: _topology_pb2.NodeUI
-    runtime: ProtocolRuntime
-    roles: _containers.RepeatedCompositeFieldContainer[ProtocolRole]
-    config: _containers.RepeatedCompositeFieldContainer[FieldSpec]
-    signals: ProtocolSignalSchema
-    def __init__(self, id: _Optional[str] = ..., ui: _Optional[_Union[_topology_pb2.NodeUI, _Mapping]] = ..., runtime: _Optional[_Union[ProtocolRuntime, _Mapping]] = ..., roles: _Optional[_Iterable[_Union[ProtocolRole, _Mapping]]] = ..., config: _Optional[_Iterable[_Union[FieldSpec, _Mapping]]] = ..., signals: _Optional[_Union[ProtocolSignalSchema, _Mapping]] = ...) -> None: ...
-
-class ProtocolRuntime(_message.Message):
-    __slots__ = ("module", "class_name")
-    MODULE_FIELD_NUMBER: _ClassVar[int]
-    CLASS_NAME_FIELD_NUMBER: _ClassVar[int]
-    module: str
-    class_name: str
-    def __init__(self, module: _Optional[str] = ..., class_name: _Optional[str] = ...) -> None: ...
-
-class ProtocolRole(_message.Message):
-    __slots__ = ("id", "label", "description")
+    __slots__ = ("id", "label", "roles", "config", "address_format")
     ID_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
-    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    ROLES_FIELD_NUMBER: _ClassVar[int]
+    CONFIG_FIELD_NUMBER: _ClassVar[int]
+    ADDRESS_FORMAT_FIELD_NUMBER: _ClassVar[int]
     id: str
     label: str
-    description: str
-    def __init__(self, id: _Optional[str] = ..., label: _Optional[str] = ..., description: _Optional[str] = ...) -> None: ...
+    roles: _containers.RepeatedCompositeFieldContainer[ProtocolRole]
+    config: _containers.RepeatedCompositeFieldContainer[FieldSpec]
+    address_format: str
+    def __init__(self, id: _Optional[str] = ..., label: _Optional[str] = ..., roles: _Optional[_Iterable[_Union[ProtocolRole, _Mapping]]] = ..., config: _Optional[_Iterable[_Union[FieldSpec, _Mapping]]] = ..., address_format: _Optional[str] = ...) -> None: ...
+
+class ProtocolRole(_message.Message):
+    __slots__ = ("id", "label")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    label: str
+    def __init__(self, id: _Optional[str] = ..., label: _Optional[str] = ...) -> None: ...
 
 class FieldSpec(_message.Message):
-    __slots__ = ("key", "label", "kind", "unit", "default", "required", "roles", "min", "max", "step", "options", "pattern", "secret")
+    __slots__ = ("key", "label", "kind", "unit", "default", "required", "roles", "min", "max", "options", "pattern", "secret")
     KEY_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
@@ -463,7 +451,6 @@ class FieldSpec(_message.Message):
     ROLES_FIELD_NUMBER: _ClassVar[int]
     MIN_FIELD_NUMBER: _ClassVar[int]
     MAX_FIELD_NUMBER: _ClassVar[int]
-    STEP_FIELD_NUMBER: _ClassVar[int]
     OPTIONS_FIELD_NUMBER: _ClassVar[int]
     PATTERN_FIELD_NUMBER: _ClassVar[int]
     SECRET_FIELD_NUMBER: _ClassVar[int]
@@ -476,11 +463,10 @@ class FieldSpec(_message.Message):
     roles: _containers.RepeatedScalarFieldContainer[str]
     min: float
     max: float
-    step: float
     options: _containers.RepeatedCompositeFieldContainer[FieldOption]
     pattern: str
     secret: bool
-    def __init__(self, key: _Optional[str] = ..., label: _Optional[str] = ..., kind: _Optional[str] = ..., unit: _Optional[str] = ..., default: _Optional[str] = ..., required: _Optional[bool] = ..., roles: _Optional[_Iterable[str]] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., step: _Optional[float] = ..., options: _Optional[_Iterable[_Union[FieldOption, _Mapping]]] = ..., pattern: _Optional[str] = ..., secret: _Optional[bool] = ...) -> None: ...
+    def __init__(self, key: _Optional[str] = ..., label: _Optional[str] = ..., kind: _Optional[str] = ..., unit: _Optional[str] = ..., default: _Optional[str] = ..., required: _Optional[bool] = ..., roles: _Optional[_Iterable[str]] = ..., min: _Optional[float] = ..., max: _Optional[float] = ..., options: _Optional[_Iterable[_Union[FieldOption, _Mapping]]] = ..., pattern: _Optional[str] = ..., secret: _Optional[bool] = ...) -> None: ...
 
 class FieldOption(_message.Message):
     __slots__ = ("value", "label")
@@ -489,24 +475,6 @@ class FieldOption(_message.Message):
     value: str
     label: str
     def __init__(self, value: _Optional[str] = ..., label: _Optional[str] = ...) -> None: ...
-
-class ProtocolSignalSchema(_message.Message):
-    __slots__ = ("label", "address", "fields")
-    LABEL_FIELD_NUMBER: _ClassVar[int]
-    ADDRESS_FIELD_NUMBER: _ClassVar[int]
-    FIELDS_FIELD_NUMBER: _ClassVar[int]
-    label: str
-    address: AddressSchema
-    fields: _containers.RepeatedCompositeFieldContainer[FieldSpec]
-    def __init__(self, label: _Optional[str] = ..., address: _Optional[_Union[AddressSchema, _Mapping]] = ..., fields: _Optional[_Iterable[_Union[FieldSpec, _Mapping]]] = ...) -> None: ...
-
-class AddressSchema(_message.Message):
-    __slots__ = ("template", "pattern")
-    TEMPLATE_FIELD_NUMBER: _ClassVar[int]
-    PATTERN_FIELD_NUMBER: _ClassVar[int]
-    template: str
-    pattern: str
-    def __init__(self, template: _Optional[str] = ..., pattern: _Optional[str] = ...) -> None: ...
 
 class GetScenarioFileRequest(_message.Message):
     __slots__ = ("scenario_id", "path")

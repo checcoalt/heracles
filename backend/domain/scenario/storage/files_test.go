@@ -15,7 +15,7 @@ import (
 func TestReadWriteFileRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "files/level_pid.py", "print('hi')", 1<<20); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -42,7 +42,7 @@ func TestReadWriteFileRoundTrip(t *testing.T) {
 func TestWriteFileOverwrites(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "first", 1<<20); err != nil {
 		t.Fatalf("WriteFile first: %v", err)
@@ -63,7 +63,7 @@ func TestWriteFileOverwrites(t *testing.T) {
 func TestWriteFileRejectsOversized(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "0123456789", 5); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error writing content past the byte cap")
@@ -72,7 +72,7 @@ func TestWriteFileRejectsOversized(t *testing.T) {
 
 // TestWriteFileRejectsMissingScenario checks WriteFile refuses an absent scenario.
 func TestWriteFileRejectsMissingScenario(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.WriteFile(t.Context(), "ghost", "files/a.sh", "x", 1<<20); err == nil {
 		t.Fatal("expected an error writing to a missing scenario")
 	}
@@ -80,7 +80,7 @@ func TestWriteFileRejectsMissingScenario(t *testing.T) {
 
 // TestReadFileRejectsMissingScenario checks ReadFile refuses an absent scenario.
 func TestReadFileRejectsMissingScenario(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if _, err := r.ReadFile(t.Context(), "ghost", "files/a.sh"); err == nil {
 		t.Fatal("expected an error reading from a missing scenario")
 	}
@@ -90,7 +90,7 @@ func TestReadFileRejectsMissingScenario(t *testing.T) {
 func TestReadFileRejectsMissingFile(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if _, err := r.ReadFile(t.Context(), "demo", "files/absent.sh"); err == nil {
 		t.Fatal("expected an error reading a file that was never written")
@@ -99,7 +99,7 @@ func TestReadFileRejectsMissingFile(t *testing.T) {
 
 // TestWriteFileRejectsInvalidID checks WriteFile rejects a malformed id.
 func TestWriteFileRejectsInvalidID(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.WriteFile(t.Context(), "../escape", "files/a.sh", "x", 1<<20); err == nil {
 		t.Fatal("expected an error writing to an invalid scenario id")
 	}
@@ -110,7 +110,7 @@ func TestWriteFileRejectsInvalidID(t *testing.T) {
 func TestReadFileRejectsUnsafePath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if _, err := r.ReadFile(t.Context(), "demo", "../escape.sh"); err == nil {
 		t.Fatal("expected an error reading an unsafe path")
@@ -122,7 +122,7 @@ func TestReadFileRejectsUnsafePath(t *testing.T) {
 func TestWriteFileRejectsUnsafePath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "../escape.sh", "x", 1<<20); err == nil {
 		t.Fatal("expected an error writing an unsafe path")
@@ -135,7 +135,7 @@ func TestWriteFileRejectsUnsafePath(t *testing.T) {
 func TestWriteFileMkdirAllFails(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	// Occupy the files/ directory's own path with a regular file, so MkdirAll
 	// fails trying to create a directory there.
@@ -182,7 +182,7 @@ func TestSafeFilesPathRejectsOutsideFilesDir(t *testing.T) {
 func TestListFilesEmptyBeforeAnyFile(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	entries, err := r.ListFiles(t.Context(), "demo")
 	if err != nil {
@@ -198,7 +198,7 @@ func TestListFilesEmptyBeforeAnyFile(t *testing.T) {
 func TestListFilesPathIsDirectlyUsableByDeleteFile(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.UploadFile(t.Context(), "demo", "a.bin", strings.NewReader("x"), 1<<20); err != nil {
 		t.Fatalf("UploadFile: %v", err)
@@ -220,7 +220,7 @@ func TestListFilesPathIsDirectlyUsableByDeleteFile(t *testing.T) {
 func TestListFilesReflectsUploadsAndDirectories(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.MakeDirectory(t.Context(), "demo", "plc"); err != nil {
 		t.Fatalf("MakeDirectory: %v", err)
@@ -256,7 +256,7 @@ func TestListFilesReflectsUploadsAndDirectories(t *testing.T) {
 
 // TestListFilesRejectsMissingScenario checks ListFiles refuses an absent scenario.
 func TestListFilesRejectsMissingScenario(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if _, err := r.ListFiles(t.Context(), "ghost"); err == nil {
 		t.Fatal("expected an error listing a missing scenario")
 	}
@@ -266,7 +266,7 @@ func TestListFilesRejectsMissingScenario(t *testing.T) {
 func TestUploadFileOverwritesAndRoundTrips(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.UploadFile(t.Context(), "demo", "a.bin", strings.NewReader("first"), 1<<20); err != nil {
 		t.Fatalf("UploadFile first: %v", err)
@@ -287,7 +287,7 @@ func TestUploadFileOverwritesAndRoundTrips(t *testing.T) {
 func TestUploadFileRejectsOversized(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.UploadFile(t.Context(), "demo", "a.bin", strings.NewReader("0123456789"), 5); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error uploading content past the byte cap")
@@ -301,7 +301,7 @@ func TestUploadFileRejectsOversized(t *testing.T) {
 func TestUploadFileRejectsUnsafePath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.UploadFile(t.Context(), "demo", "../escape.bin", strings.NewReader("x"), 1<<20); err == nil {
 		t.Fatal("expected an error uploading an unsafe path")
@@ -313,7 +313,7 @@ func TestUploadFileRejectsUnsafePath(t *testing.T) {
 func TestDownloadFileRoundTripsUploadedContent(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.UploadFile(t.Context(), "demo", "images/a.png", strings.NewReader("binary-content"), 1<<20); err != nil {
 		t.Fatalf("UploadFile: %v", err)
@@ -336,7 +336,7 @@ func TestDownloadFileRoundTripsUploadedContent(t *testing.T) {
 func TestDownloadFileRejectsMissing(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if _, err := r.DownloadFile(t.Context(), "demo", "images/ghost.png"); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("err = %v, want ErrFileNotFound", err)
@@ -347,7 +347,7 @@ func TestDownloadFileRejectsMissing(t *testing.T) {
 func TestDownloadFileRejectsDirectory(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.MakeDirectory(t.Context(), "demo", "images"); err != nil {
 		t.Fatalf("MakeDirectory: %v", err)
@@ -361,7 +361,7 @@ func TestDownloadFileRejectsDirectory(t *testing.T) {
 func TestDownloadFileRejectsUnsafePath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if _, err := r.DownloadFile(t.Context(), "demo", "../escape.bin"); err == nil {
 		t.Fatal("expected an error downloading an unsafe path")
@@ -372,7 +372,7 @@ func TestDownloadFileRejectsUnsafePath(t *testing.T) {
 // scenario.
 func TestDownloadFileRejectsMissingScenario(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if _, err := r.DownloadFile(t.Context(), "ghost", "images/a.png"); err == nil {
 		t.Fatal("expected an error for a missing scenario")
@@ -383,7 +383,7 @@ func TestDownloadFileRejectsMissingScenario(t *testing.T) {
 func TestDeleteFileRemovesFile(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "x", 1<<20); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -400,7 +400,7 @@ func TestDeleteFileRemovesFile(t *testing.T) {
 func TestDeleteFileRemovesEmptyDirectory(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.MakeDirectory(t.Context(), "demo", "empty"); err != nil {
 		t.Fatalf("MakeDirectory: %v", err)
@@ -414,7 +414,7 @@ func TestDeleteFileRemovesEmptyDirectory(t *testing.T) {
 func TestDeleteFileRejectsNonEmptyDirectory(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.UploadFile(t.Context(), "demo", "dir/a.bin", strings.NewReader("x"), 1<<20); err != nil {
 		t.Fatalf("UploadFile: %v", err)
@@ -429,7 +429,7 @@ func TestDeleteFileRejectsNonEmptyDirectory(t *testing.T) {
 func TestDeleteFileRejectsMissing(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	err := r.DeleteFile(t.Context(), "demo", "absent.sh")
 	if !errors.Is(err, ErrFileNotFound) {
@@ -441,7 +441,7 @@ func TestDeleteFileRejectsMissing(t *testing.T) {
 func TestDeleteFileRejectsUnsafePath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.DeleteFile(t.Context(), "demo", "../escape.sh"); err == nil {
 		t.Fatal("expected an error deleting an unsafe path")
@@ -452,7 +452,7 @@ func TestDeleteFileRejectsUnsafePath(t *testing.T) {
 func TestMakeDirectoryCreatesNestedParents(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.MakeDirectory(t.Context(), "demo", "a/b/c"); err != nil {
 		t.Fatalf("MakeDirectory: %v", err)
@@ -467,7 +467,7 @@ func TestMakeDirectoryCreatesNestedParents(t *testing.T) {
 func TestMakeDirectoryRejectsExistingPath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.MakeDirectory(t.Context(), "demo", "a"); err != nil {
 		t.Fatalf("MakeDirectory first: %v", err)
@@ -482,7 +482,7 @@ func TestMakeDirectoryRejectsExistingPath(t *testing.T) {
 func TestMakeDirectoryRejectsUnsafePath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.MakeDirectory(t.Context(), "demo", "../escape"); err == nil {
 		t.Fatal("expected an error creating an unsafe directory")
@@ -493,7 +493,7 @@ func TestMakeDirectoryRejectsUnsafePath(t *testing.T) {
 func TestRenameFileMovesFile(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "x", 1<<20); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -517,7 +517,7 @@ func TestRenameFileMovesFile(t *testing.T) {
 func TestRenameFileMovesDirectoryWithContents(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.UploadFile(t.Context(), "demo", "plc/a.bin", strings.NewReader("x"), 1<<20); err != nil {
 		t.Fatalf("UploadFile: %v", err)
@@ -534,7 +534,7 @@ func TestRenameFileMovesDirectoryWithContents(t *testing.T) {
 func TestRenameFileRejectsMissingSource(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	err := r.RenameFile(t.Context(), "demo", "absent.sh", "b.sh")
 	if !errors.Is(err, ErrFileNotFound) {
@@ -546,7 +546,7 @@ func TestRenameFileRejectsMissingSource(t *testing.T) {
 func TestRenameFileRejectsExistingDestination(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "a", 1<<20); err != nil {
 		t.Fatalf("WriteFile a: %v", err)
@@ -565,7 +565,7 @@ func TestRenameFileRejectsExistingDestination(t *testing.T) {
 func TestRenameFileRejectsMovingDirectoryIntoItsOwnSubtree(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.MakeDirectory(t.Context(), "demo", "plc"); err != nil {
 		t.Fatalf("MakeDirectory: %v", err)
@@ -579,7 +579,7 @@ func TestRenameFileRejectsMovingDirectoryIntoItsOwnSubtree(t *testing.T) {
 func TestRenameFileRejectsUnsafeOldPath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.RenameFile(t.Context(), "demo", "../escape.sh", "b.sh"); err == nil {
 		t.Fatal("expected an error renaming from an unsafe path")
@@ -590,7 +590,7 @@ func TestRenameFileRejectsUnsafeOldPath(t *testing.T) {
 func TestRenameFileRejectsUnsafeNewPath(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.WriteFile(t.Context(), "demo", "files/a.sh", "x", 1<<20); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -621,7 +621,7 @@ func TestSafeFilesPathAcceptsNested(t *testing.T) {
 func TestOverwritingAScriptKeepsItExecutable(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	const rel = "files/run.sh"
 	path := filepath.Join(root, "demo", "src", rel)
 	mode := func() os.FileMode {
@@ -652,7 +652,7 @@ func TestReadFileRefusesWhatIsNotText(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	writeNested(t, filepath.Join(root, "demo", "src", "files", "latin.txt"), "citt\xe0")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if _, err := r.ReadFile(t.Context(), "demo", "files/latin.txt"); !errors.Is(err, ErrNotText) {
 		t.Fatalf("ReadFile = %v, want ErrNotText", err)
 	}

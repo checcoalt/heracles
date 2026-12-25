@@ -246,11 +246,7 @@ func (h *ManagementHandler) ListNodeTypes(ctx context.Context, _ *connect.Reques
 	if err != nil {
 		return nil, mapManagementError(err)
 	}
-	out := &heraclesv1.ListNodeTypesResponse{Types: make([]*heraclesv1.NodeType, len(types))}
-	for i, t := range types {
-		out.Types[i] = toProtoNodeType(t)
-	}
-	return connect.NewResponse(out), nil
+	return connect.NewResponse(&heraclesv1.ListNodeTypesResponse{Types: mapSlice(types, toProtoNodeType)}), nil
 }
 
 // WatchScenario streams a scenario's source revisions, the current one
@@ -304,8 +300,7 @@ func toProtoScenarioChange(change sources.Change) *heraclesv1.ScenarioChangedEve
 	return ev
 }
 
-// CreateNodeType adds a user-authored node type to the shared library's
-// custom category.
+// CreateNodeType adds a node type of the user's own to the shared library.
 func (h *ManagementHandler) CreateNodeType(ctx context.Context, req *connect.Request[heraclesv1.CreateNodeTypeRequest]) (*connect.Response[heraclesv1.CreateNodeTypeResponse], error) {
 	id, err := requiredField("id", req.Msg.GetId())
 	if err != nil {
@@ -359,8 +354,8 @@ func (h *ManagementHandler) RenderNodeType(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&heraclesv1.RenderNodeTypeResponse{Yaml: yaml}), nil
 }
 
-// DeleteNodeType removes a user-authored node type from the custom category,
-// provided the request's expected revision is the type's current one.
+// DeleteNodeType removes a user-authored node type, provided the request's
+// expected revision is the type's current one.
 func (h *ManagementHandler) DeleteNodeType(ctx context.Context, req *connect.Request[heraclesv1.DeleteNodeTypeRequest]) (*connect.Response[heraclesv1.DeleteNodeTypeResponse], error) {
 	id, expected, err := nodeTypeAndRevision(req.Msg.GetId(), req.Msg.GetExpectedRevision())
 	if err != nil {
@@ -374,12 +369,8 @@ func (h *ManagementHandler) DeleteNodeType(ctx context.Context, req *connect.Req
 }
 
 // ListProtocolTypes returns every protocol descriptor in the shared library.
-func (h *ManagementHandler) ListProtocolTypes(ctx context.Context, _ *connect.Request[heraclesv1.ListProtocolTypesRequest]) (*connect.Response[heraclesv1.ListProtocolTypesResponse], error) {
-	types, err := h.mgmt.ListProtocolTypes(ctx)
-	if err != nil {
-		return nil, mapManagementError(err)
-	}
-	return connect.NewResponse(&heraclesv1.ListProtocolTypesResponse{Types: mapSlice(types, toProtoProtocolType)}), nil
+func (h *ManagementHandler) ListProtocolTypes(_ context.Context, _ *connect.Request[heraclesv1.ListProtocolTypesRequest]) (*connect.Response[heraclesv1.ListProtocolTypesResponse], error) {
+	return connect.NewResponse(&heraclesv1.ListProtocolTypesResponse{Types: mapSlice(h.mgmt.ProtocolTypes(), toProtoProtocolType)}), nil
 }
 
 // GetScenarioFile reads one authored script file's content.

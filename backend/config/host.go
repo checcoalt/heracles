@@ -17,13 +17,14 @@ import (
 type Paths struct {
 	// ScenariosDir is the root of every scenario (scenarios/<id>/{src,dist,var}).
 	ScenariosDir string `toml:"scenarios_dir"`
-	// NodeTypesDir is the read-only catalog of built-in node types.
+	// NodeTypesDir is the read-only catalog of built-in node types
+	// (<category>/<id>.yaml).
 	NodeTypesDir string `toml:"node_types_dir"`
-	// CustomNodeTypesDir is the writable tree of user-authored node types
-	// (<id>.yaml), merged with NodeTypesDir when types are listed.
+	// CustomNodeTypesDir is the writable directory of user-authored node types
+	// (<id>.yaml), outside NodeTypesDir and listed with its types.
 	CustomNodeTypesDir string `toml:"custom_node_types_dir"`
-	// ProtocolTypesDir is the flat library of protocol descriptors a node's
-	// protocol binding references by id.
+	// ProtocolTypesDir holds the protocol descriptors (<id>.yaml) a node's
+	// protocol binding references by id, read at startup.
 	ProtocolTypesDir string `toml:"protocol_types_dir"`
 	// VMDir is the library of disk images a vm node's disk is mounted from.
 	VMDir string `toml:"vm_dir"`
@@ -35,7 +36,8 @@ type Paths struct {
 	TutorialsDir string `toml:"tutorials_dir"`
 }
 
-// validate checks every directory but FrontendDistDir is named.
+// validate checks every directory but FrontendDistDir is named, and that the
+// custom node types are not inside the built-in catalog.
 func (p Paths) validate() error {
 	return cmp.Or(
 		required("paths.scenarios_dir", p.ScenariosDir),
@@ -44,7 +46,22 @@ func (p Paths) validate() error {
 		required("paths.protocol_types_dir", p.ProtocolTypesDir),
 		required("paths.vm_dir", p.VMDir),
 		required("paths.tutorials_dir", p.TutorialsDir),
+		p.customTypesOutside(),
 	)
+}
+
+// customTypesOutside refuses a CustomNodeTypesDir that is NodeTypesDir or
+// inside it. A relative path is read from the working directory.
+func (p Paths) customTypesOutside() error {
+	custom, customErr := filepath.Abs(p.CustomNodeTypesDir)
+	catalog, catalogErr := filepath.Abs(p.NodeTypesDir)
+	if err := cmp.Or(customErr, catalogErr); err != nil {
+		return fmt.Errorf("config: paths.custom_node_types_dir: %w", err)
+	}
+	if rel, err := filepath.Rel(catalog, custom); err == nil && filepath.IsLocal(rel) {
+		return fmt.Errorf("config: paths.custom_node_types_dir %q must be outside paths.node_types_dir %q", p.CustomNodeTypesDir, p.NodeTypesDir)
+	}
+	return nil
 }
 
 // Orchestration holds settings for running scenarios.

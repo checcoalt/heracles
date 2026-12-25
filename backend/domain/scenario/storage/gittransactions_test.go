@@ -448,7 +448,7 @@ func TestPreserveIgnoredSeparatesCollisionsFromFailures(t *testing.T) {
 			root := t.TempDir()
 			writeScenarioDir(t, root, "demo")
 			writeNested(t, filepath.Join(root, "demo", srcRel, "cache", "local.txt"), "local")
-			r := NewRepository(root, t.TempDir(), t.TempDir())
+			r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 			dest := t.TempDir()
 			tc.prepare(t, dest)
 			include := func(e SourceEntry) bool { return e.Path != "cache" && !strings.HasPrefix(e.Path, "cache/") }

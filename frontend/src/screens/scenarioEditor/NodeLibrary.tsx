@@ -41,21 +41,17 @@ function savedClosed(): readonly string[] {
   }
 }
 
-/** The group a type sits in: its category, or My nodes for custom types. */
-function groupOf(type: LibraryType): string {
-  return colorCategory(type.category) === 'custom' ? 'custom' : type.category;
-}
-
-/** The heading of a group. */
+/** The heading of a group: its category, or My nodes for the types without one. */
 function groupTitle(group: string): string {
   return group === 'custom' ? 'My nodes' : categoryLabel(group);
 }
 
 /**
- * The node types to drag onto the canvas, grouped by category in the library's order with My
- * nodes last. Every group opens and closes, and the closed ones are remembered; a search shows its
- * matches in every group, closed ones included. A click or Enter on a type opens its card; a drag
- * carries the type id onto the canvas.
+ * The node types to drag onto the canvas, built in or the user's own, grouped by category in the
+ * library's order with My nodes, for the types without a category, last. Every group opens and
+ * closes, and the closed ones are remembered; a search shows its matches in every group, closed
+ * ones included. A click or Enter on a type opens its card; a drag carries the type id onto the
+ * canvas.
  */
 export function NodeLibrary({ types, locked, usage = {}, onClose, onPlace }: NodeLibraryProps) {
   const cardBase = useId();
@@ -69,7 +65,7 @@ export function NodeLibrary({ types, locked, usage = {}, onClose, onPlace }: Nod
     const byGroup = new Map<string, LibraryType[]>();
     for (const t of types) {
       if (q && !t.name.toLowerCase().includes(q) && !t.category.toLowerCase().includes(q)) continue;
-      const g = groupOf(t);
+      const g = colorCategory(t.category);
       byGroup.set(g, [...(byGroup.get(g) ?? []), t]);
     }
     return [...byGroup.entries()].sort(([a], [b]) => compareCategories(a, b));

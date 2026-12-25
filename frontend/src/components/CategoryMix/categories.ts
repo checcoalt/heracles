@@ -1,4 +1,4 @@
-/** The library categories, in display order: the plant first, then IT, attack, defense and tools. */
+/** The categories a node type can have, in display order: the plant first, then IT, attack, defense and tools. */
 export const CATEGORIES = [
   'field',
   'control',
@@ -9,10 +9,10 @@ export const CATEGORIES = [
   'attack',
   'defense',
   'debugging',
-  'custom',
 ] as const;
 
-export type Category = (typeof CATEGORIES)[number];
+/** A category as it is colored: "custom" is the color of a type without one, or with an unknown one. */
+export type Category = (typeof CATEGORIES)[number] | 'custom';
 
 const KNOWN: ReadonlySet<string> = new Set(CATEGORIES);
 
@@ -33,8 +33,9 @@ export function categoryLabel(category: string): string {
 
 /** Sorts categories in display order; unknown ones last, by name. */
 export function compareCategories(a: string, b: string): number {
-  const ia = CATEGORIES.indexOf(a as Category);
-  const ib = CATEGORIES.indexOf(b as Category);
+  const order: readonly string[] = CATEGORIES;
+  const ia = order.indexOf(a);
+  const ib = order.indexOf(b);
   if (ia < 0 || ib < 0) return ia < 0 && ib < 0 ? a.localeCompare(b) : ia < 0 ? 1 : -1;
   return ia - ib;
 }

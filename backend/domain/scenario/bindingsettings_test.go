@@ -66,7 +66,7 @@ func TestCheckBindings(t *testing.T) {
 		{"ethernet_ip", "client", "timeout_multiplier", "8", "timeout_multiplier"},
 		{"ethernet_ip", "server", "input_assembly", "0", "input_assembly"},
 		{"ethernet_ip", "server", "implicit_io", "on", "implicit_io"},
-		{"not_in_the_library", "x", "y", "z", ""},
+		{"not_in_the_library", "x", "y", "z", `has no role "x"`},
 	}
 	for _, c := range cases {
 		t.Run(c.protocol+" "+c.role+" "+c.key+"="+c.value, func(t *testing.T) {
@@ -96,15 +96,6 @@ func TestCheckBindingsKeepsSecretsOut(t *testing.T) {
 	err := CheckBindings(nodes, libraryProtocolTypes(t))
 	if err == nil || !strings.Contains(err.Error(), "users is malformed") || strings.Contains(err.Error(), "hunter2") {
 		t.Fatalf("CheckBindings() = %v, want the setting named without its value", err)
-	}
-}
-
-// TestCheckFieldValueBadPattern checks a descriptor's pattern that does not
-// compile is an error, not a pass.
-func TestCheckFieldValueBadPattern(t *testing.T) {
-	f := schema.FieldSpec{Key: "x", Kind: schema.FieldKindString, Pattern: "("}
-	if err := checkFieldValue(f, "v"); err == nil || !strings.Contains(err.Error(), "descriptor") {
-		t.Fatalf("checkFieldValue() = %v, want the descriptor blamed", err)
 	}
 }
 

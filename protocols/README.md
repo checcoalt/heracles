@@ -11,54 +11,43 @@ It is the single source of a protocol's roles and settings:
 - **The backend** checks a binding against it: a wrong role, an unknown setting or a wrong value is refused on a save,
   a missing required setting before a deploy (see [`domain/scenario`](../docs/modules/backend/domain/scenario.md)).
 
+The backend reads the descriptors once, at startup, and does not start when one is missing or invalid.
+
 What a descriptor cannot say stays in code: the syntax of signal addresses and the rules that tie settings together
 are in `backend/domain/scenario/protocol.go`, and the wire stack in `runners/node-runner/src/runner/protocols/`. A new
 setting needs its line here and its use in the runner. A new protocol also needs its entry in `knownProtocols` and in
-the runner's dispatch (`runners/node-runner/src/runner/node.py`). The `runtime` block only tells the reader which class
-implements the protocol.
+the runner's dispatch (`runners/node-runner/src/runner/node.py`).
 
 ### Shape
 
 ```yaml
-id: <string> # must match the filename
-ui:
-  icon: <string> # Lucide icon name or "si:" plus a brand slug, free string
-  label: <string> # display name
-
-runtime:
-  module: <string> # dotted path under runners/node-runner/src/runner/protocols, documentation only
-  class: <string> # class name, documentation only
+label: <string> # display name
 
 roles: # the roles this protocol offers a node
   - id: <string> # e.g. "client", "server"
     label: <string>
-    description: <string> # optional
 
 config: # the settings of a binding
   - <field spec> # see "Field spec" below
 
-signals: # how a signal is addressed
-  label: <string> # e.g. "Registers", "Tags"
-  address:
-    template: <string> # the form of an address, shown by the editor
-    pattern: <string> # regex the composed address must match
-  fields: # the parts of the address
-    - <field spec>
+address_format: <string> # the form of a signal's address, shown by the editor
 ```
+
+The file name is the protocol's id, which the file does not repeat.
 
 ### Field spec
 
-A field spec describes one setting, or one part of a signal's address:
+A field spec describes one setting:
 
 ```yaml
-key: <string>              # the key in the binding's config
+key: <string>              # the key in the binding's config, once per descriptor
 label: <string>
-kind: string | integer | float | boolean | enum | duration
+kind: string | integer | float | boolean | enum
       | can_bus            # a CAN bus the node is on
       | bus_member         # another node on the bus the can_bus setting names
 unit: <string>              # optional, such as "ms": shown beside the value
-default: <string>            # a quoted string, whatever the kind; the editor starts a
-                             #   required setting from it
+default: <string>            # a quoted string, whatever the kind, that the field itself
+                             #   accepts; the editor starts a required setting from it
 required: <bool>              # a deploy needs it
 secret: <bool>               # a credential: kept out of the source, never shown
 roles: [<role id>, ...]     # optional; omitted means the field applies to every role
@@ -66,7 +55,6 @@ roles: [<role id>, ...]     # optional; omitted means the field applies to every
 # numeric constraints (kind: integer | float)
 min: <number>
 max: <number>
-step: <number>
 
 # enum constraints (kind: enum)
 options:

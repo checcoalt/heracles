@@ -344,6 +344,7 @@ func serveConfig() *config.AppConfig {
 	cfg.API.ReadHeaderTimeout = time.Second
 	cfg.API.ShutdownTimeout = time.Second
 	cfg.Shell.ReadBufferBytes = 4096
+	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
 	return cfg
 }
 

@@ -67,7 +67,7 @@ func sourceFixture(t *testing.T) (*Repository, string) {
 	writeFile(t, filepath.Join(srcDir, "models", "tank.txt"), "tank")
 	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, image: box:1}\n")
 	writeFile(t, filepath.Join(srcDir, "files", "run.py"), "print('v1')\n")
-	return NewRepository(root, t.TempDir(), t.TempDir()), srcDir
+	return NewRepository(root, t.TempDir(), t.TempDir(), nil), srcDir
 }
 
 // TestScanSourceListsEveryEntry checks the scan reports files, directories,
@@ -136,7 +136,7 @@ func TestSourceStateModTime(t *testing.T) {
 // TestScanSourceMissingScenario checks a scan of an absent scenario is a
 // not-exist error, not an unstable source.
 func TestScanSourceMissingScenario(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	_, err := r.ScanSource(t.Context(), "ghost")
 	if !errors.Is(err, ErrScenarioNotFound) || !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrSourceUnstable) {
 		t.Fatalf("ScanSource(ghost) = %v, want ErrScenarioNotFound", err)
@@ -306,7 +306,7 @@ func mustScan(t *testing.T, r *Repository) []SourceEntry {
 // instance's revisions even with identical content.
 func TestRecreatedScenarioGetsNewInstance(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.Create(t.Context(), "demo", "Demo", "", "", ""); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -403,10 +403,10 @@ func TestRecoverLocalAndStaging(t *testing.T) {
 	if strings.Join(left, ",") != createStagingPrefix+"copied,demo" {
 		t.Fatalf("root after RecoverStaging = %v", left)
 	}
-	if err := NewRepository(filepath.Join(root, "absent"), "", "").RecoverStaging(t.Context()); err != nil {
+	if err := NewRepository(filepath.Join(root, "absent"), "", "", nil).RecoverStaging(t.Context()); err != nil {
 		t.Fatalf("RecoverStaging of a missing root = %v, want nothing to recover", err)
 	}
-	if err := NewRepository(filepath.Join(root, "demo", "src", "scenario.yaml"), "", "").RecoverStaging(t.Context()); err == nil {
+	if err := NewRepository(filepath.Join(root, "demo", "src", "scenario.yaml"), "", "", nil).RecoverStaging(t.Context()); err == nil {
 		t.Fatal("expected an error for a root that is not a directory")
 	}
 }
@@ -421,7 +421,7 @@ func TestRecoverStagingWarnsOfANameThatIsNoID(t *testing.T) {
 	mustMkdir(t, filepath.Join(root, "No Descriptor"))
 	var logged bytes.Buffer
 	ctx := logging.IntoContext(t.Context(), slog.New(slog.NewTextHandler(&logged, nil)))
-	if err := NewRepository(root, "", "").RecoverStaging(ctx); err != nil {
+	if err := NewRepository(root, "", "", nil).RecoverStaging(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if out := logged.String(); strings.Count(out, "\n") != 1 || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "Bad Name") {
@@ -457,7 +457,7 @@ func TestSnapshotIsolatedFromLaterWrites(t *testing.T) {
 	if err != nil || string(data) != "print('v1')\n" {
 		t.Fatalf("snapshot script = %q, %v; want the original", data, err)
 	}
-	sc, err := NewRepository(t.TempDir(), t.TempDir(), t.TempDir()).LoadSnapshot(t.Context(), snap)
+	sc, err := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil).LoadSnapshot(t.Context(), snap)
 	if err != nil {
 		t.Fatalf("LoadSnapshot: %v", err)
 	}
@@ -778,7 +778,7 @@ func writeNested(t *testing.T, path, body string) {
 // recovery: only marked directories are staging.
 func TestScenarioNamedLikeStagingIsKept(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	for _, id := range []string{".create-lab", ".import-lab"} {
 		if err := r.Create(t.Context(), id, "Lab", "", "", ""); err != nil {
 			t.Fatalf("Create(%q): %v", id, err)
@@ -800,7 +800,7 @@ func TestScenarioNamedLikeStagingIsKept(t *testing.T) {
 // publication removes its whole staging directory.
 func TestFailedPublicationLeavesNoStaging(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	st, err := r.newStaging(createStagingPrefix, "demo")
 	if err != nil {
 		t.Fatal(err)
@@ -817,7 +817,7 @@ func TestFailedPublicationLeavesNoStaging(t *testing.T) {
 	if len(entries) != 1 || entries[0].Name() != "demo" {
 		t.Fatalf("root after a refused publication = %v", entries)
 	}
-	if _, err := NewRepository(filepath.Join(root, "absent"), "", "").newStaging(createStagingPrefix, "x"); err == nil {
+	if _, err := NewRepository(filepath.Join(root, "absent"), "", "", nil).newStaging(createStagingPrefix, "x"); err == nil {
 		t.Fatal("expected an error staging under a missing root")
 	}
 }

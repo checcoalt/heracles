@@ -11,8 +11,8 @@ This page says how the library works; each type file documents itself. The node 
 A type file is a **node definition without `name` and `links`** - the same shape a
 scenario node has, minus the two things that are inherently per-instance. In domain
 terms it is a `rawNode`: `runtime`, `image`, `cmd`, `env`, `plant`, `controller`,
-`vm`, `protocols`, plus the optional `ui` block below. The filename (without
-`.yaml`) is the type id.
+`vm`, `protocols`, plus the optional `category` (see [Categories](#categories)) and `ui` below. The filename (without
+`.yaml`) is the type id: a lowercase letter, then lowercase letters, digits, `_` and `-`, at most 63 characters.
 
 The `ui` block is presentational metadata (icon, label, description) for the node library and the node's
 configuration. The backend validates its shape and never reads it for a deploy.
@@ -52,6 +52,8 @@ nodes:
 The library is organized one level deep by the node's function, not by Purdue level:
 the level depends on where a node is placed, not on its type. The subfolder is the
 type's **category**: the frontend groups the palette and colors the node by it.
+A type of the user's own, in the custom type directory, names its category in the file (`category: network`) and
+shows with the built-in types of that category; one without a category shows under *My nodes*.
 
 | Category | What goes there |
 | :--- | :--- |
@@ -68,6 +70,12 @@ type's **category**: the frontend groups the palette and colors the node by it.
 Image references are pinned to exact tags (a digest for Kali, which has none), so a
 seeded configuration keeps meeting the version it was written for.
 
+## The user's own types
+
+They are `<id>.yaml` files in the writable custom type directory (`$HERACLES_HOME/nodes/custom/`), written by the *My
+nodes* page or by hand. An id is unique in the library: a file with the id of a built-in type is listed in *My nodes*
+with the reason, cannot be placed, and can be renamed or deleted.
+
 ## Type files
 
 Each type is reusable and scenario-independent: a public image, or a skeleton the user completes with the one piece
@@ -77,6 +85,5 @@ why it is built as it is stands in the comment at the top of its file.
 ## VM appliances
 
 `windows`, `vyos`, `pfsense`, `opnsense`, `mikrotik_chr`, `zephyr` and `rtems` are in `custom-node-examples/`, not
-here. They need a disk of the user's own, so they are copied into the writable custom type directory
-(`$HERACLES_HOME/nodes/custom/`) when the backend first sets up a home, and from then on are ordinary entries of My
-nodes.
+here. They need a disk of the user's own, so they are copied into the custom type directory when the backend first sets
+up a home, and from then on are ordinary entries of My nodes.

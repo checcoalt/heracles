@@ -16,7 +16,7 @@ const validBase = `
 [paths]
 scenarios_dir = "scenarios"
 node_types_dir = "nodes"
-custom_node_types_dir = "nodes/custom"
+custom_node_types_dir = "custom-nodes"
 protocol_types_dir = "protocols"
 vm_dir = "vm"
 tutorials_dir = "tutorials"
@@ -233,6 +233,8 @@ func TestParseRefusesInvalidValues(t *testing.T) {
 		name, from, to, key string
 	}{
 		{"blank scenarios dir", `scenarios_dir = "scenarios"`, `scenarios_dir = ""`, "paths.scenarios_dir"},
+		{"custom types in the catalog", `custom_node_types_dir = "custom-nodes"`, `custom_node_types_dir = "nodes/../nodes/custom"`, "paths.custom_node_types_dir"},
+		{"custom types being the catalog", `custom_node_types_dir = "custom-nodes"`, `custom_node_types_dir = "nodes"`, "paths.custom_node_types_dir"},
 		{"zero event buffer", "event_buffer_size = 64", "event_buffer_size = 0", "orchestration.event_buffer_size"},
 		{"negative teardown", `teardown_timeout = "60s"`, `teardown_timeout = "-1s"`, "orchestration.teardown_timeout"},
 		{"zero evidence budget", `evidence_timeout = "30s"`, `evidence_timeout = "0s"`, "orchestration.evidence_timeout"},

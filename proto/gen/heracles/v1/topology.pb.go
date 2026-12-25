@@ -3246,9 +3246,10 @@ type Node struct {
 	// ui is presentational metadata (icon, display label) for a graphical
 	// editor. It is the node type's: read-only on a scenario's node.
 	Ui *NodeUI `protobuf:"bytes,12,opt,name=ui,proto3" json:"ui,omitempty"`
-	// category is the library category of the node's type, for an editor to
-	// color it by. It is the node type's: read-only on a scenario's node, and
-	// without deployment or validation meaning.
+	// category is the function of the node's type (network, control...), for an
+	// editor to group and color it by; empty for a type without one. It is the
+	// node type's: read-only on a scenario's node, and without deployment or
+	// validation meaning.
 	Category string `protobuf:"bytes,13,opt,name=category,proto3" json:"category,omitempty"`
 	// script names a shell script, relative to the scenario's src/ directory
 	// (e.g. "files/switch-01.sh"), that a RUNTIME_NETWORK node runs in place
@@ -6569,25 +6570,24 @@ func (x *Bus) GetCan() *CanBus {
 	return nil
 }
 
-// NodeType is one reusable node body in the shared library, keyed by the id a
-// scenario's `type:` field references.
+// NodeType is one reusable node body, of the shared library or carried by a
+// scenario, keyed by the id a scenario's `type:` field references. custom,
+// revision and load_error are set only by ListNodeTypes.
 type NodeType struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the type's identifier, e.g. "kali" for nodes/attack/kali.yaml.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// category is the domain subfolder the type lives under ("" if it sits
-	// directly under the library root).
-	Category string `protobuf:"bytes,2,opt,name=category,proto3" json:"category,omitempty"`
+	// custom marks a type of the user's own, which can be edited and deleted.
+	Custom bool `protobuf:"varint,2,opt,name=custom,proto3" json:"custom,omitempty"`
 	// node is the type's node body: runtime, image/plant/controller/vm source,
-	// protocol bindings, and ui metadata. Its values are the defaults of the
-	// nodes that name the type. It carries no name, which each node supplies.
+	// protocol bindings, category and ui metadata. Its values are the defaults
+	// of the nodes that name the type. It carries no name, which each node
+	// supplies.
 	Node *Node `protobuf:"bytes,3,opt,name=node,proto3" json:"node,omitempty"`
 	// revision is an opaque digest of the type file's content, the expected
-	// revision an UpdateNodeType of this type must carry. Empty on a type of
-	// a Topology.
+	// revision an UpdateNodeType or DeleteNodeType of this type must carry.
 	Revision string `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
-	// load_error says why the type's file cannot be read, on a type listed from
-	// the library; the type then has no node.
+	// load_error says why the type cannot be used; the type then has no node.
 	LoadError     string `protobuf:"bytes,6,opt,name=load_error,json=loadError,proto3" json:"load_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6630,11 +6630,11 @@ func (x *NodeType) GetId() string {
 	return ""
 }
 
-func (x *NodeType) GetCategory() string {
+func (x *NodeType) GetCustom() bool {
 	if x != nil {
-		return x.Category
+		return x.Custom
 	}
-	return ""
+	return false
 }
 
 func (x *NodeType) GetNode() *Node {
@@ -7311,10 +7311,10 @@ const file_heracles_v1_topology_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12(\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x14.heracles.v1.BusKindR\x04kind\x12\x18\n" +
 	"\amembers\x18\x03 \x03(\tR\amembers\x12%\n" +
-	"\x03can\x18\x05 \x01(\v2\x13.heracles.v1.CanBusR\x03can\"\x98\x01\n" +
+	"\x03can\x18\x05 \x01(\v2\x13.heracles.v1.CanBusR\x03can\"\x94\x01\n" +
 	"\bNodeType\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\bcategory\x18\x02 \x01(\tR\bcategory\x12%\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06custom\x18\x02 \x01(\bR\x06custom\x12%\n" +
 	"\x04node\x18\x03 \x01(\v2\x11.heracles.v1.NodeR\x04node\x12\x1a\n" +
 	"\brevision\x18\x05 \x01(\tR\brevision\x12\x1d\n" +
 	"\n" +

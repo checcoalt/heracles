@@ -37,7 +37,7 @@ func newFixture(t *testing.T) *fixture {
 	mkdir(t, filepath.Join(src, "files"))
 	write(t, filepath.Join(src, "scenario.yaml"), "id: demo\nnodes:\n  - {name: a, image: box:1}\n")
 	write(t, filepath.Join(src, "files", "run.py"), "print('v1')\n")
-	f.repo = storage.NewRepository(f.root, t.TempDir(), t.TempDir())
+	f.repo = storage.NewRepository(f.root, t.TempDir(), t.TempDir(), nil)
 	f.coord, f.logs = newCoordinator(t, f.repo, time.Hour)
 	return f
 }
@@ -783,7 +783,7 @@ func TestNewRecoversStaging(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := New(t.Context(), storage.NewRepository(tt.root, "", ""), nil, slog.New(slog.DiscardHandler), time.Hour)
+			_, err := New(t.Context(), storage.NewRepository(tt.root, "", "", nil), nil, slog.New(slog.DiscardHandler), time.Hour)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("New = %v, want error %v", err, tt.wantErr)
 			}

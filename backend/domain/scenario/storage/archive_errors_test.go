@@ -16,7 +16,7 @@ import (
 // TestExportInvalidID checks Export surfaces r.Dir's own rejection for an id
 // that cannot resolve to any directory.
 func TestExportInvalidID(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if _, err := exportForTest(r, "../escape"); err == nil {
 		t.Fatal("expected an error for an invalid scenario id")
 	}
@@ -25,7 +25,7 @@ func TestExportInvalidID(t *testing.T) {
 // TestExportMissingDescriptor checks Export surfaces a read failure for a
 // well-formed but absent scenario id.
 func TestExportMissingDescriptor(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if _, err := exportForTest(r, "ghost"); err == nil {
 		t.Fatal("expected an error for a scenario with no descriptor")
 	}
@@ -42,7 +42,7 @@ func TestExportMalformedDescriptor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "scenario.yaml"), []byte("not: [valid"), 0o600); err != nil {
 		t.Fatalf("write malformed descriptor: %v", err)
 	}
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if _, err := exportForTest(r, "demo"); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error for a malformed descriptor")
 	}
@@ -55,7 +55,7 @@ func TestImportStatError(t *testing.T) {
 	root := t.TempDir()
 	defer chmodRestore(t, root, 0o000)()
 
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.Import(t.Context(), "demo", bytes.NewReader(nil), testMaxBytes, testMaxEntries); err == nil {
 		t.Fatal("expected an error when the root cannot be statted into")
 	}
@@ -64,7 +64,7 @@ func TestImportStatError(t *testing.T) {
 // TestImportMkdirTempFails checks Import surfaces an os.MkdirTemp failure
 // (here: a root that does not exist) rather than panicking.
 func TestImportMkdirTempFails(t *testing.T) {
-	r := NewRepository(filepath.Join(t.TempDir(), "absent"), t.TempDir(), t.TempDir())
+	r := NewRepository(filepath.Join(t.TempDir(), "absent"), t.TempDir(), t.TempDir(), nil)
 	if err := r.Import(t.Context(), "demo", bytes.NewReader(nil), testMaxBytes, testMaxEntries); err == nil {
 		t.Fatal("expected an error when the scenarios root does not exist")
 	}
@@ -80,7 +80,7 @@ func TestExportRejectsEscapingSymlink(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	rc, err := exportForTest(r, "demo")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -107,7 +107,7 @@ func TestExportUnreadableSubdirectory(t *testing.T) {
 	}
 	defer chmodRestore(t, sub, 0o000)()
 
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if _, err := exportForTest(r, "demo"); err == nil {
 		t.Fatal("expected an error exporting past the unreadable subdirectory")
 	}
@@ -159,7 +159,7 @@ func TestExtractArchiveRejectsUnsupportedEntry(t *testing.T) {
 // TestImportRejectsNonGzip checks extractArchive surfaces a gzip.NewReader
 // failure for a stream that is not gzip at all.
 func TestImportRejectsNonGzip(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.Import(t.Context(), "demo", bytes.NewReader([]byte("not a gzip stream")), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error importing a non-gzip stream")
 	}
@@ -177,7 +177,7 @@ func TestImportRejectsCorruptTar(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.Import(t.Context(), "demo", &buf, testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error importing a corrupt tar stream")
 	}
@@ -204,7 +204,7 @@ func TestImportRejectsTruncatedEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.Import(t.Context(), "demo", &buf, testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an error importing an entry shorter than its declared size")
 	}

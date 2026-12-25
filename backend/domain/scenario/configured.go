@@ -152,11 +152,11 @@ func DecodeTypes(files map[string][]byte) (Types, error) {
 func (ts Types) validate() ([]schema.NodeType, error) {
 	var out []schema.NodeType
 	for _, id := range slices.Sorted(maps.Keys(ts)) {
-		nt, err := validateType(ts[id], id, ts[id].Category)
+		node, err := validateType(ts[id], id)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, nt)
+		out = append(out, schema.NodeType{ID: id, Node: node})
 	}
 	return out, nil
 }

@@ -12,7 +12,7 @@ import type { LibraryType, NodeRuntime } from '../types';
 export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
   create(ProtocolTypeSchema, {
     id: 'canopen',
-    ui: { label: 'CANopen' },
+    label: 'CANopen',
     roles: [
       { id: 'slave', label: 'Slave' },
       { id: 'master', label: 'Master' },
@@ -21,11 +21,11 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
       { key: 'bus', label: 'CAN bus', kind: 'can_bus', required: true },
       { key: 'target', label: 'Target node', kind: 'bus_member', required: true, roles: ['master'] },
     ],
-    signals: { address: { template: 'sdo:{index}:{direction}' } },
+    addressFormat: 'sdo:{index}:{direction}',
   }),
   create(ProtocolTypeSchema, {
     id: 'modbus_tcp',
-    ui: { label: 'Modbus TCP' },
+    label: 'Modbus TCP',
     roles: [
       { id: 'server', label: 'Server' },
       { id: 'client', label: 'Client' },
@@ -52,11 +52,11 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
         ],
       },
     ],
-    signals: { address: { template: '{space}:{offset}:{direction}:{dtype}:{scale}' } },
+    addressFormat: '{space}:{offset}:{direction}:{dtype}:{scale}',
   }),
   create(ProtocolTypeSchema, {
     id: 'mqtt',
-    ui: { label: 'MQTT' },
+    label: 'MQTT',
     roles: [
       { id: 'broker', label: 'Broker' },
       { id: 'client', label: 'Client' },
@@ -67,11 +67,11 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
       { key: 'password', label: 'Password', kind: 'string', secret: true, roles: ['client'] },
       { key: 'retain', label: 'Retain', kind: 'boolean', default: 'true', roles: ['client'] },
     ],
-    signals: { address: { template: '{topic}:{dtype}:{direction}' } },
+    addressFormat: '{topic}:{dtype}:{direction}',
   }),
   create(ProtocolTypeSchema, {
     id: 'opcua',
-    ui: { label: 'OPC-UA' },
+    label: 'OPC-UA',
     roles: [
       { id: 'server', label: 'Server' },
       { id: 'client', label: 'Client' },
@@ -89,7 +89,7 @@ export const SAMPLE_PROTOCOLS: readonly ProtocolType[] = [
         min: 0.001,
       },
     ],
-    signals: { address: { template: '{node_id}:{dtype}:{direction}' } },
+    addressFormat: '{node_id}:{dtype}:{direction}',
   }),
 ];
 
@@ -129,7 +129,14 @@ export function withWire<T extends Sample>(sample: T): T & { wire: Node } {
   return { ...sample, wire };
 }
 
+/** A library type as the samples write it: built in unless it says otherwise. */
+export type SampleType = Omit<LibraryType, 'descriptor' | 'custom'> & { custom?: boolean };
+
 /** A sample library type, over a backend type that has only its kind. */
-export function sampleType(type: Omit<LibraryType, 'descriptor'>): LibraryType {
-  return { ...type, descriptor: create(NodeTypeSchema, { id: type.id, node: withWire(type).wire }) };
+export function sampleType(type: SampleType): LibraryType {
+  return {
+    custom: false,
+    ...type,
+    descriptor: create(NodeTypeSchema, { id: type.id, node: withWire(type).wire }),
+  };
 }

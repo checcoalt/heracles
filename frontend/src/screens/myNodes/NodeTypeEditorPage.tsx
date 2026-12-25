@@ -155,7 +155,7 @@ function Missing({
       name: id,
       description: '',
       icon: '',
-      category: 'custom',
+      category: '',
       runtime: 'image',
       url: '',
       resolver: '',

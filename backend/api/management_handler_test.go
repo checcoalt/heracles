@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"heracles/proto/gen/heracles/v1/heraclesv1connect"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 )
 
 // fakeManagement is a scriptable orchestration.Management for handler tests.
@@ -99,8 +101,7 @@ type fakeManagement struct {
 	gotTypeNode                                 schema.Node
 	createTypeErr, updateTypeErr, deleteTypeErr error
 
-	protocolTypes        []schema.ProtocolType
-	listProtocolTypesErr error
+	protocolTypes []schema.ProtocolType
 
 	gotGetFilePath    string
 	getFileContent    string
@@ -307,11 +308,8 @@ func (f *fakeManagement) DeleteNodeType(_ context.Context, id, expectedRevision 
 	return f.deleteTypeErr
 }
 
-func (f *fakeManagement) ListProtocolTypes(_ context.Context) ([]schema.ProtocolType, error) {
-	if f.listProtocolTypesErr != nil {
-		return nil, f.listProtocolTypesErr
-	}
-	return f.protocolTypes, nil
+func (f *fakeManagement) ProtocolTypes() []schema.ProtocolType {
+	return f.protocolTypes
 }
 
 func (f *fakeManagement) GetScenarioFile(_ context.Context, id, path string) (string, string, error) {
@@ -875,15 +873,15 @@ func TestListNodeTypes(t *testing.T) {
 	mgmt := &fakeManagement{
 		nodeTypes: []schema.NodeType{
 			{
-				ID:       "kali",
-				Category: "attack",
+				ID: "kali",
 				Node: schema.Node{
-					Runtime: schema.RuntimeImage,
-					Image:   &schema.ImageSource{Ref: "kalilinux/kali-rolling:latest"},
-					UI:      &schema.NodeUI{Icon: "Terminal", Label: "Kali Attacker"},
+					Runtime:  schema.RuntimeImage,
+					Category: "attack",
+					Image:    &schema.ImageSource{Ref: "kalilinux/kali-rolling:latest"},
+					UI:       &schema.NodeUI{Icon: "Terminal", Label: "Kali Attacker"},
 				},
 			},
-			{ID: "linux", Category: "", Node: schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "debian:12-slim"}}},
+			{ID: "mine", Custom: true, Revision: "r1", LoadError: "unknown runtime"},
 		},
 	}
 	client := newMgmtClient(t, mgmt)
@@ -895,23 +893,23 @@ func TestListNodeTypes(t *testing.T) {
 	if len(types) != 2 {
 		t.Fatalf("types = %+v, want 2 entries", types)
 	}
-	if types[0].GetId() != "kali" || types[0].GetCategory() != "attack" {
-		t.Fatalf("types[0] = %+v, want id kali category attack", types[0])
+	if types[0].GetId() != "kali" || types[0].GetCustom() || types[0].GetNode().GetCategory() != "attack" {
+		t.Fatalf("types[0] = %+v, want the built-in kali of category attack", types[0])
 	}
 	if ui := types[0].GetNode().GetUi(); ui == nil || ui.GetIcon() != "Terminal" || ui.GetLabel() != "Kali Attacker" {
 		t.Fatalf("types[0].Node.Ui = %+v, want {Terminal, Kali Attacker}", ui)
 	}
-	if types[1].GetId() != "linux" || types[1].GetCategory() != "" {
-		t.Fatalf("types[1] = %+v, want id linux category \"\"", types[1])
+	if mine := types[1]; mine.GetId() != "mine" || !mine.GetCustom() || mine.GetRevision() != "r1" || mine.GetLoadError() != "unknown runtime" || mine.Node != nil {
+		t.Fatalf("types[1] = %+v, want the user's mine with its reason and no node", mine)
 	}
 }
 
 func TestListNodeTypesError(t *testing.T) {
-	mgmt := &fakeManagement{listTypesErr: fmt.Errorf("read node types dir: %w", fs.ErrNotExist)}
+	mgmt := &fakeManagement{listTypesErr: errors.New("read the node type catalog: gone")}
 	client := newMgmtClient(t, mgmt)
 	_, err := client.ListNodeTypes(context.Background(), connect.NewRequest(&heraclesv1.ListNodeTypesRequest{}))
-	if connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))
+	if connect.CodeOf(err) != connect.CodeInternal {
+		t.Fatalf("code = %v, want Internal", connect.CodeOf(err))
 	}
 }
 
@@ -1026,23 +1024,18 @@ func TestListProtocolTypes(t *testing.T) {
 	mgmt := &fakeManagement{
 		protocolTypes: []schema.ProtocolType{
 			{
-				ID:      "modbus_tcp",
-				UI:      schema.NodeUI{Icon: "Network", Label: "Modbus TCP"},
-				Runtime: schema.ProtocolRuntime{Module: "runner.protocols.modbus", Class: "ModbusStack"},
+				ID:    "modbus_tcp",
+				Label: "Modbus TCP",
 				Roles: []schema.ProtocolRole{
 					{ID: "server", Label: "Server"},
 					{ID: "client", Label: "Client"},
 				},
 				Config: []schema.FieldSpec{
 					{Key: "device_id", Kind: "integer", Default: "1", Roles: []string{"client"}, Min: &minVal, Max: &maxVal, Secret: true},
+					{Key: "path", Kind: "string", Pattern: regexp.MustCompile("^/")},
+					{Key: "order", Kind: "enum", Options: []schema.FieldOption{{Value: "ABCD", Label: "Big-endian"}}},
 				},
-				Signals: schema.SignalSchema{
-					Label:   "Registers",
-					Address: schema.AddressSchema{Template: "{space}:{offset}"},
-					Fields: []schema.FieldSpec{
-						{Key: "space", Kind: "enum", Options: []schema.FieldOption{{Value: "hr", Label: "Holding register"}}},
-					},
-				},
+				AddressFormat: "{space}:{offset}",
 			},
 		},
 	}
@@ -1051,37 +1044,19 @@ func TestListProtocolTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProtocolTypes: %v", err)
 	}
-	types := resp.Msg.GetTypes()
-	if len(types) != 1 {
-		t.Fatalf("types = %+v, want 1 entry", types)
-	}
-	pt := types[0]
-	if pt.GetId() != "modbus_tcp" || pt.GetUi().GetIcon() != "Network" {
-		t.Fatalf("types[0] = %+v, want id modbus_tcp with UI icon Network", pt)
-	}
-	if pt.GetRuntime().GetModule() != "runner.protocols.modbus" || pt.GetRuntime().GetClassName() != "ModbusStack" {
-		t.Fatalf("types[0].Runtime = %+v", pt.GetRuntime())
-	}
-	if len(pt.GetRoles()) != 2 || pt.GetRoles()[0].GetId() != "server" {
-		t.Fatalf("types[0].Roles = %+v", pt.GetRoles())
-	}
-	if len(pt.GetConfig()) != 1 || pt.GetConfig()[0].GetMin() != 1 || pt.GetConfig()[0].GetMax() != 247 || !pt.GetConfig()[0].GetSecret() {
-		t.Fatalf("types[0].Config = %+v", pt.GetConfig())
-	}
-	if pt.GetSignals().GetAddress().GetTemplate() != "{space}:{offset}" {
-		t.Fatalf("types[0].Signals.Address = %+v", pt.GetSignals().GetAddress())
-	}
-	if len(pt.GetSignals().GetFields()) != 1 || pt.GetSignals().GetFields()[0].GetOptions()[0].GetValue() != "hr" {
-		t.Fatalf("types[0].Signals.Fields = %+v", pt.GetSignals().GetFields())
-	}
-}
-
-func TestListProtocolTypesError(t *testing.T) {
-	mgmt := &fakeManagement{listProtocolTypesErr: fmt.Errorf("read protocol types dir: %w", fs.ErrNotExist)}
-	client := newMgmtClient(t, mgmt)
-	_, err := client.ListProtocolTypes(context.Background(), connect.NewRequest(&heraclesv1.ListProtocolTypesRequest{}))
-	if connect.CodeOf(err) != connect.CodeNotFound {
-		t.Fatalf("code = %v, want NotFound", connect.CodeOf(err))
+	want := &heraclesv1.ListProtocolTypesResponse{Types: []*heraclesv1.ProtocolType{{
+		Id:    "modbus_tcp",
+		Label: "Modbus TCP",
+		Roles: []*heraclesv1.ProtocolRole{{Id: "server", Label: "Server"}, {Id: "client", Label: "Client"}},
+		Config: []*heraclesv1.FieldSpec{
+			{Key: "device_id", Kind: "integer", Default: "1", Roles: []string{"client"}, Min: &minVal, Max: &maxVal, Secret: true},
+			{Key: "path", Kind: "string", Pattern: "^/"},
+			{Key: "order", Kind: "enum", Options: []*heraclesv1.FieldOption{{Value: "ABCD", Label: "Big-endian"}}},
+		},
+		AddressFormat: "{space}:{offset}",
+	}}}
+	if !proto.Equal(resp.Msg, want) {
+		t.Fatalf("ListProtocolTypes = %+v, want %+v", resp.Msg, want)
 	}
 }
 

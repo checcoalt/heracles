@@ -425,3 +425,20 @@ func TestAppendUploadReportsAFailedRollback(t *testing.T) {
 		t.Fatalf("session size = %d after a failed write, want 0", size)
 	}
 }
+
+// makeUnreadable removes every permission from path until the test ends; it
+// skips the test under root, whom permissions do not stop.
+func makeUnreadable(t *testing.T, path string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads regardless of permissions")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, info.Mode()) })
+}

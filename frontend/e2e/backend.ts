@@ -274,7 +274,7 @@ const ANSWERS: Record<string, Stub> = {
     types: [
       {
         id: 'modbus_tcp',
-        ui: { label: 'Modbus TCP' },
+        label: 'Modbus TCP',
         roles: [
           { id: 'server', label: 'Server' },
           { id: 'client', label: 'Client' },
@@ -283,7 +283,7 @@ const ANSWERS: Record<string, Stub> = {
           { key: 'host', label: 'Host', kind: 'string', required: true, roles: ['client'] },
           { key: 'port', label: 'Port', kind: 'integer', required: true, default: '502', min: 1, max: 65535 },
         ],
-        signals: { address: { template: '{space}:{offset}:{direction}:{dtype}:{scale}' } },
+        addressFormat: '{space}:{offset}:{direction}:{dtype}:{scale}',
       },
     ],
   },
@@ -291,10 +291,10 @@ const ANSWERS: Record<string, Stub> = {
   'ManagementService/PutTopology': { revision: 'r2' },
   'ManagementService/ListNodeTypes': {
     types: [
-      { id: 'kali', category: 'attack', node: { runtime: 'RUNTIME_IMAGE', ui: { label: 'Kali' } } },
+      { id: 'kali', node: { runtime: 'RUNTIME_IMAGE', category: 'attack', ui: { label: 'Kali' } } },
       {
         id: 'dvwa',
-        category: 'custom',
+        custom: true,
         revision: 'r1',
         node: {
           runtime: 'RUNTIME_IMAGE',

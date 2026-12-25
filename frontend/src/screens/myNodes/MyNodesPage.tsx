@@ -2,7 +2,6 @@ import { filterChip } from '../../features/lists/filterChip';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  CATEGORIES,
   EmptyState,
   FilterBar,
   List,
@@ -17,7 +16,8 @@ import {
 } from '../../components';
 import { BoxesIcon, MonitorIcon, PlusIcon } from '../../icons';
 import { DeleteNodeTypeDialog, DuplicateNodeTypeDialog, YamlDrawer } from './dialogs';
-import { filterNodeTypes } from './filterNodeTypes';
+import { functionOptions } from '../../features/nodeTypes/nodeTypeForm';
+import { ANY_FUNCTION, filterNodeTypes } from './filterNodeTypes';
 import { NodeTypeRow, type NodeTypeActions } from './NodeTypeRow';
 import { useNodeTypes } from './store';
 import type { Runtime } from '../../features/nodeTypes/types';
@@ -32,10 +32,7 @@ const RUNTIMES: readonly { value: '' | Runtime; label: string }[] = [
   { value: 'image', label: 'Container image' },
   { value: 'vm', label: 'Virtual machine' },
 ];
-const FUNCTIONS = [
-  { value: '', label: 'Any function' },
-  ...CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) })),
-];
+const FUNCTIONS = [{ value: ANY_FUNCTION, label: 'Any function' }, ...functionOptions()];
 
 /** Which dialog is open, and for which type. */
 interface Open {
@@ -74,7 +71,7 @@ export function NewTypeMenu() {
  * runtime and function filters. New node type asks for the runtime first.
  */
 /** The filters as the address holds them, and the runtimes the select accepts. */
-const NO_FILTERS = { q: '', runtime: '', function: '' };
+const NO_FILTERS = { q: '', runtime: '', function: ANY_FUNCTION };
 const ALLOWED = { runtime: ['', 'image', 'vm'] };
 
 export function MyNodesPage() {
@@ -126,14 +123,14 @@ export function MyNodesPage() {
     ...filterChip('runtime', 'Runtime', runtime, RUNTIMES, () => {
       setRuntime('');
     }),
-    ...(category
+    ...(category !== ANY_FUNCTION
       ? [
           {
             id: 'function',
             kind: 'Function',
             label: categoryLabel(category),
             onRemove: () => {
-              setCategory('');
+              setCategory(ANY_FUNCTION);
             },
           },
         ]

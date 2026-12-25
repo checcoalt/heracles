@@ -53,4 +53,10 @@ describe('opening the editor', () => {
     );
     await expect(editorApi.load('broken')).rejects.toMatchObject({ failure: 'refused' });
   });
+
+  it('fails when the protocol library cannot be read, rather than opening without it', async () => {
+    backend.management.getScenario.mockResolvedValue(create(GetScenarioResponseSchema, { scenario: {} }));
+    backend.management.listProtocolTypes.mockRejectedValueOnce(new ConnectError('gone', Code.Internal));
+    await expect(editorApi.load('lab')).rejects.toThrow('gone');
+  });
 });

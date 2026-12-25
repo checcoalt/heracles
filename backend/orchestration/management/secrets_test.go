@@ -68,9 +68,7 @@ func TestPutTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 func TestPutTopologyKeepsSecretConfigKeysOutOfTheSource(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes:\n  - {name: a, runtime: controller, controller: {script: c.py, step: 10ms}}\n")
-	cfg := testMgmtConfig(scenarios, t.TempDir(), t.TempDir())
-	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
-	o := newLibrary(t, cfg, dummyRunningChecker{})
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	ctx := context.Background()
 	current, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil {
@@ -120,9 +118,7 @@ nodes:
     actor: true
     model_providers: [{name: openai, base_url: "https://api.example.invalid/v1", model: m, api_key: k3y}]
 `)
-	cfg := testMgmtConfig(scenarios, t.TempDir(), t.TempDir())
-	cfg.Paths.ProtocolTypesDir = filepath.Join("..", "..", "..", "protocols")
-	o := newLibrary(t, cfg, dummyRunningChecker{})
+	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	topo, rev, err := o.GetScenario(t.Context(), "demo")
 	if err != nil {
 		t.Fatalf("GetScenario: %v", err)

@@ -66,9 +66,9 @@ Filesystem locations. All are required except `frontend_dist_dir`.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `scenarios_dir` | `"scenarios"` | Root of every scenario (`<id>/{src,dist,var}`). Its absolute path also gives the instance its home id (see [Several instances on one host](#several-instances-on-one-host)). |
-| `node_types_dir` | `"nodes"` | Read-only catalog of built-in node types. |
-| `custom_node_types_dir` | `"nodes/custom"` | Writable tree of user-authored node types (`<id>.yaml`), merged with the built-in catalog. |
-| `protocol_types_dir` | `"protocols"` | Flat library of protocol descriptors a node's protocol binding references by id. |
+| `node_types_dir` | `"nodes"` | Read-only catalog of built-in node types (`<category>/<id>.yaml`). It must exist. |
+| `custom_node_types_dir` | `"custom-nodes"` | Writable directory of user-authored node types (`<id>.yaml`), listed with the built-in ones. A directory inside `node_types_dir` is refused. An id a built-in type has cannot be used. |
+| `protocol_types_dir` | `"protocols"` | Protocol descriptors (`<id>.yaml`) a node's protocol binding references by id. Read at startup; a missing or invalid one stops the start. |
 | `vm_dir` | `"vm"` | Library of disk images `vm` nodes mount. |
 | `frontend_dist_dir` | `"frontend/dist"` | Built frontend served at `/`. Empty serves no site; the API and WebSockets still run. |
 | `tutorials_dir` | `"tutorials"` | Read-only tutorial catalog: chapters and the scenario templates they embed. Loaded at startup. |

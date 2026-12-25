@@ -169,10 +169,9 @@ func (o *Library) vmImageUsers(ctx context.Context) (map[string][]VMImageUser, e
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(types, func(a, b schema.NodeType) int { return strings.Compare(a.ID, b.ID) })
 	for _, t := range types {
 		if t.LoadError != "" {
-			logging.FromContext(ctx, o.logger).Warn("vm image users: skipping a node type that cannot be read", "type_id", t.ID, "error", t.LoadError)
+			logging.FromContext(ctx, o.logger).Warn("vm image users: skipping a node type that cannot be used", "type_id", t.ID, "error", t.LoadError)
 			continue
 		}
 		var label string

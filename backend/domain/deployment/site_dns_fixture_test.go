@@ -21,7 +21,7 @@ func TestSiteDNSDeploymentFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := storage.NewRepository(root+"/scenarios", root+"/nodes", root+"/nodes/custom")
+	repo := storage.NewRepository(root+"/scenarios", root+"/nodes", root+"/custom-nodes", nil)
 	sc, err := repo.LoadScenarioDir(t.Context(), root+"/scenarios/heracles-testbed", "heracles-testbed")
 	if err != nil {
 		t.Fatal(err)

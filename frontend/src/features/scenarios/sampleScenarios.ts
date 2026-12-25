@@ -163,7 +163,7 @@ export const SAMPLE_SCENARIOS: readonly ScenarioSummary[] = [
       { type: 'plant', label: 'Plant', category: 'field', count: 1 },
       { type: 'scadabr', label: 'ScadaBR', category: 'services', count: 1 },
       { type: 'fuzzer', label: 'Modbus fuzzer', category: 'attack', count: 1 },
-      { type: 'caldera', label: 'Caldera', category: 'custom', count: 1 },
+      { type: 'caldera', label: 'Caldera', category: '', count: 1 },
     ],
     links: 4,
     revision: 'r1',

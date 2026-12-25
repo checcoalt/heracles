@@ -242,7 +242,7 @@ func newFixture(t *testing.T) *fixture {
 			HistoryPageSize:       10,
 		},
 	}
-	f.repo = storage.NewRepository(f.root, f.cfg.Paths.NodeTypesDir, f.cfg.Paths.CustomNodeTypesDir)
+	f.repo = storage.NewRepository(f.root, f.cfg.Paths.NodeTypesDir, f.cfg.Paths.CustomNodeTypesDir, nil)
 	coord, err := sources.New(t.Context(), f.repo, gitOpener{}, slog.New(slog.DiscardHandler), time.Hour)
 	if err != nil {
 		t.Fatal(err)

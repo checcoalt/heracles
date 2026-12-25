@@ -61,7 +61,7 @@ func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 	}
 	var err error
 	for i, nt := range t.GetTypes() {
-		topo.Types[i] = schema.NodeType{ID: nt.GetId(), Category: nt.GetCategory()}
+		topo.Types[i] = schema.NodeType{ID: nt.GetId()}
 		if topo.Types[i].Node, err = fromProtoNode(nt.GetNode()); err != nil {
 			return schema.Topology{}, fmt.Errorf("node type %q: %w", nt.GetId(), err)
 		}
@@ -85,9 +85,9 @@ func fromProtoTopology(t *heraclesv1.Topology) (schema.Topology, error) {
 }
 
 // toProtoNodeType converts a node type to its wire shape; one that cannot be
-// read has no node.
+// used has no node.
 func toProtoNodeType(t schema.NodeType) *heraclesv1.NodeType {
-	out := &heraclesv1.NodeType{Id: t.ID, Category: t.Category, Revision: t.Revision, LoadError: t.LoadError}
+	out := &heraclesv1.NodeType{Id: t.ID, Custom: t.Custom, Revision: t.Revision, LoadError: t.LoadError}
 	if t.LoadError == "" {
 		out.Node = toProtoNode(t.Node)
 	}

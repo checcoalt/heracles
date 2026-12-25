@@ -32,7 +32,7 @@ func TestPurgeRemoveAllFails(t *testing.T) {
 	home := t.TempDir()
 	root := filepath.Join(home, "scenarios")
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	name, err := r.Delete(t.Context(), "demo")
 	if err != nil {
 		t.Fatal(err)
@@ -51,16 +51,16 @@ func TestCreateStatError(t *testing.T) {
 	root := t.TempDir()
 	defer chmodRestore(t, root, 0o000)()
 
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.Create(t.Context(), "demo", "Demo", "", "", ""); err == nil {
-		t.Fatal("expected an error when the root cannot be statted into")
+		t.Fatal("expected an error when the root cannot be read")
 	}
 }
 
 // TestCreateMkdirTempFails checks Create surfaces an os.MkdirTemp failure
 // (here: a root that does not exist) rather than panicking.
 func TestCreateMkdirTempFails(t *testing.T) {
-	r := NewRepository(filepath.Join(t.TempDir(), "absent"), t.TempDir(), t.TempDir())
+	r := NewRepository(filepath.Join(t.TempDir(), "absent"), t.TempDir(), t.TempDir(), nil)
 	if err := r.Create(t.Context(), "demo", "Demo", "", "", ""); err == nil {
 		t.Fatal("expected an error when the scenarios root does not exist")
 	}
@@ -71,7 +71,7 @@ func TestCreateMkdirTempFails(t *testing.T) {
 // Create test in this file exercises an error branch.
 func TestCreateSucceeds(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.Create(t.Context(), "demo", "Demo", "a description", "flask", ""); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestCreateSucceeds(t *testing.T) {
 // TestSaveTopologyInvalidID checks SaveTopology surfaces r.Dir's own
 // rejection for an id that cannot resolve to any directory.
 func TestSaveTopologyInvalidID(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveTopology(t.Context(), "../escape", schema.Topology{}); err == nil {
 		t.Fatal("expected an error for an invalid scenario id")
 	}
@@ -99,7 +99,7 @@ func TestSaveTopologyInvalidID(t *testing.T) {
 // TestSaveMetadataInvalidID is SaveMetadata's counterpart to
 // TestSaveTopologyInvalidID.
 func TestSaveMetadataInvalidID(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveMetadata(t.Context(), "../escape", "d", "icon"); err == nil {
 		t.Fatal("expected an error for an invalid scenario id")
 	}
@@ -117,7 +117,7 @@ func TestSaveTopologyMalformedExistingDescriptor(t *testing.T) {
 		t.Fatalf("write malformed descriptor: %v", err)
 	}
 
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveTopology(t.Context(), "demo", schema.Topology{}); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error when the existing descriptor is malformed")
 	}
@@ -135,7 +135,7 @@ func TestSaveMetadataMalformedExistingDescriptor(t *testing.T) {
 		t.Fatalf("write malformed descriptor: %v", err)
 	}
 
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error when the existing descriptor is malformed")
 	}
@@ -154,7 +154,7 @@ func TestSaveMetadataRejectsPreExistingInvalidTopology(t *testing.T) {
 		t.Fatalf("write descriptor: %v", err)
 	}
 
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveMetadata(t.Context(), "demo", "d", "icon"); !errors.Is(err, ErrInvalidSource) {
 		t.Fatal("expected an error when the pre-existing topology on disk is invalid")
 	}
@@ -166,7 +166,7 @@ func TestSaveMetadataRejectsPreExistingInvalidTopology(t *testing.T) {
 func TestSaveTopologyReadDescriptorFails(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	descriptor := filepath.Join(root, "demo", descriptorRel)
 	defer chmodRestore(t, descriptor, 0o000)()
@@ -181,7 +181,7 @@ func TestSaveTopologyReadDescriptorFails(t *testing.T) {
 func TestSaveMetadataReadDescriptorFails(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	descriptor := filepath.Join(root, "demo", descriptorRel)
 	defer chmodRestore(t, descriptor, 0o000)()
@@ -220,20 +220,22 @@ func TestWriteFileAtomicRenameFails(t *testing.T) {
 	}
 }
 
-// TestListTypesReadDirError checks ListTypes surfaces a root-listing failure
-// that is not "not exist" (here: EACCES), distinctly from
-// TestListTypesMissingDir's "the library was never created" case.
+// TestListTypesReadDirError checks a catalog that cannot be listed fails
+// ListTypes, and CreateType, which could not tell a free id.
 func TestListTypesReadDirError(t *testing.T) {
 	typesDir := t.TempDir()
 	defer chmodRestore(t, typesDir, 0o000)()
 
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
+	r := NewRepository(t.TempDir(), typesDir, t.TempDir(), nil)
 	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Fatal("expected an error when the node-types root cannot be listed")
 	}
+	if err := r.CreateType(t.Context(), "mine", []byte(minimalTypeBody)); err == nil {
+		t.Fatal("expected CreateType to fail when the node-types root cannot be listed")
+	}
 }
 
-// TestListTypesSubfolderReadDirError checks listTypesIn surfaces a subfolder
+// TestListTypesSubfolderReadDirError checks ListTypes surfaces a subfolder
 // listing failure rather than skipping it silently.
 func TestListTypesSubfolderReadDirError(t *testing.T) {
 	typesDir := t.TempDir()
@@ -243,7 +245,7 @@ func TestListTypesSubfolderReadDirError(t *testing.T) {
 	}
 	defer chmodRestore(t, sub, 0o000)()
 
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
+	r := NewRepository(t.TempDir(), typesDir, t.TempDir(), nil)
 	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Fatal("expected an error when a shared-library subfolder cannot be listed")
 	}
@@ -254,12 +256,12 @@ func TestListTypesSubfolderReadDirError(t *testing.T) {
 // file) rather than silently discarding the body.
 func TestCreateTypeMkdirAllFails(t *testing.T) {
 	typesDir := t.TempDir()
-	customDir := filepath.Join(t.TempDir(), customCategory)
+	customDir := filepath.Join(t.TempDir(), "custom")
 	if err := os.WriteFile(customDir, []byte("x"), 0o644); err != nil {
 		t.Fatalf("seed a colliding file: %v", err)
 	}
 
-	r := NewRepository(t.TempDir(), typesDir, customDir)
+	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
 	body := []byte("runtime: image\nimage: alpine:3.20\n")
 	if err := r.CreateType(t.Context(), "newtype", body); err == nil {
 		t.Fatal("expected an error when the custom node-types dir cannot be created")
@@ -272,7 +274,7 @@ func TestCreateTypeMkdirAllFails(t *testing.T) {
 func TestDeleteTypeRemoveFails(t *testing.T) {
 	typesDir := t.TempDir()
 	customDir := t.TempDir()
-	r := NewRepository(t.TempDir(), typesDir, customDir)
+	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
 	body := []byte("runtime: image\nimage: alpine:3.20\n")
 	if err := r.CreateType(t.Context(), "mytype", body); err != nil {
 		t.Fatalf("CreateType: %v", err)
@@ -285,31 +287,30 @@ func TestDeleteTypeRemoveFails(t *testing.T) {
 	}
 }
 
-// TestCustomTypePathStatError checks customTypePath (via UpdateType) surfaces
-// a Stat failure that is not "not exist" (here: EACCES on the custom
+// TestUpdateTypeReadError checks UpdateType surfaces a read failure that is not "not exist" (here: EACCES on the custom
 // node-types dir itself) distinctly from ErrTypeNotFound.
-func TestCustomTypePathStatError(t *testing.T) {
+func TestUpdateTypeReadError(t *testing.T) {
 	typesDir := t.TempDir()
 	customDir := t.TempDir()
 	defer chmodRestore(t, customDir, 0o000)()
 
-	r := NewRepository(t.TempDir(), typesDir, customDir)
+	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
 	body := []byte("runtime: image\nimage: alpine:3.20\n")
 	_, err := r.UpdateType(t.Context(), "sometype", "r1", body)
 	if err == nil {
-		t.Fatal("expected an error when the custom node-types dir cannot be statted into")
+		t.Fatal("expected an error when the custom node-types dir cannot be read")
 	}
 }
 
-// TestDecodeTypeFileReadError checks decodeTypeFile (via ListTypes) reports
-// a read failure on a present-but-unreadable type file rather than treating
-// it as absent.
-func TestDecodeTypeFileReadError(t *testing.T) {
+// TestListTypesReadError checks ListTypes reports a read failure on a
+// present-but-unreadable type file rather than treating it as absent.
+func TestListTypesReadError(t *testing.T) {
 	typesDir := t.TempDir()
-	writeNodeType(t, typesDir, "kali.yaml", "runtime: image\nimage: kalilinux/kali-rolling:latest\n")
-	defer chmodRestore(t, filepath.Join(typesDir, "kali.yaml"), 0o000)()
+	attack := filepath.Join(typesDir, "attack")
+	writeNodeType(t, attack, "kali.yaml", "runtime: image\nimage: kalilinux/kali-rolling:latest\n")
+	defer chmodRestore(t, filepath.Join(attack, "kali.yaml"), 0o000)()
 
-	r := NewRepository(t.TempDir(), typesDir, t.TempDir())
+	r := NewRepository(t.TempDir(), typesDir, t.TempDir(), nil)
 	types, err := r.ListTypes(t.Context())
 	if err != nil || len(types) != 1 || types[0].LoadError == "" {
 		t.Fatalf("ListTypes() = %+v, %v, want kali with why it cannot be read", types, err)

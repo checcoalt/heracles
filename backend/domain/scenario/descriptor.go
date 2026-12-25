@@ -105,7 +105,7 @@ func (d *Descriptor) setTypes(t schema.Topology) {
 		if !slices.ContainsFunc(t.Nodes, func(n schema.Node) bool { return n.Type == nt.ID }) {
 			continue
 		}
-		if was, err := validateType(held[nt.ID], nt.ID, ""); err == nil && sameType(was.Node, nt.Node) {
+		if was, err := validateType(held[nt.ID], nt.ID); err == nil && sameType(was, nt.Node) {
 			continue
 		}
 		d.types[nt.ID] = typeToRaw(nt.Node)
@@ -152,17 +152,16 @@ func (d *Descriptor) TypeFiles() (map[string][]byte, error) {
 	return files, nil
 }
 
-// maxIDLen bounds a scenario or node-type id well below Linux's 255-byte
-// filename limit so staging directories and Docker names never overflow.
+// maxIDLen bounds a scenario id well below Linux's 255-byte filename limit so
+// staging directories and Docker names never overflow.
 const maxIDLen = 128
 
 // idPattern is the Docker object-name charset: deploy derives container and
 // network names (heracles-<id>-<node>) from the id without sanitising it.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
-// ValidID reports whether id can name a scenario or a node type: a single
-// path element of at most maxIDLen bytes made only of characters a Docker
-// object name accepts.
+// ValidID reports whether id can name a scenario: a single path element of at
+// most maxIDLen bytes made only of characters a Docker object name accepts.
 func ValidID(id string) bool {
 	return len(id) <= maxIDLen && id != "." && id != ".." && idPattern.MatchString(id)
 }
@@ -191,10 +190,10 @@ func nodeID(n schema.Node) string {
 	return n.ID
 }
 
-// typeIDPattern is the id rule of a user-authored node type.
+// typeIDPattern is the id rule of a node type.
 var typeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
-// ValidateTypeBody checks id against the authored-type id rule and body
+// ValidateTypeBody checks id against the node type id rule and body
 // with the decode a read applies, so an accepted body always loads. A refusal
 // is ErrInvalidContent.
 func ValidateTypeBody(id string, body []byte) error {
@@ -207,37 +206,40 @@ func ValidateTypeBody(id string, body []byte) error {
 	return nil
 }
 
-// ValidTypeID reports whether id matches the authored-type id rule.
+// ValidTypeID reports whether id can name a node type.
 func ValidTypeID(id string) bool {
 	return typeIDPattern.MatchString(id)
 }
 
-// DecodeType turns a type file into a validated NodeType named id. Its node,
-// the defaults of the nodes that name it, takes category when the file
+// DecodeType turns the file of node type id into its validated node, the
+// defaults of the nodes that name the type, which takes category when the file
 // declares none. A type file must not carry a name or a node id, which each
 // node supplies, nor a provider's API key: a type is a shared template and
 // its values are public.
-func DecodeType(data []byte, id, category string) (schema.NodeType, error) {
+func DecodeType(data []byte, id, category string) (schema.Node, error) {
 	rn, err := decodeNodeType(data)
 	if err != nil {
-		return schema.NodeType{}, fmt.Errorf("node type %q: %w", id, err)
+		return schema.Node{}, fmt.Errorf("node type %q: %w", id, err)
 	}
-	return validateType(rn, id, category)
+	rn.Category = cmp.Or(rn.Category, category)
+	return validateType(rn, id)
 }
 
-// validateType turns a decoded type file into a NodeType, as DecodeType says.
-func validateType(rn rawNode, id, category string) (schema.NodeType, error) {
+// validateType turns the decoded file of type id into its node, as DecodeType
+// says.
+func validateType(rn rawNode, id string) (schema.Node, error) {
 	if rn.Name != "" || rn.ID != "" {
-		return schema.NodeType{}, fmt.Errorf("node type %q: a type must not set name or id; the referencing node supplies them", id)
+		return schema.Node{}, fmt.Errorf("node type %q: a type must not set name or id; the referencing node supplies them", id)
 	}
+	// Validated under the type's id, as a node must have a name
 	rn.Name = id
-	rn.Category = cmp.Or(rn.Category, category)
 	node, err := rn.validate()
 	if err != nil {
-		return schema.NodeType{}, fmt.Errorf("node type %q: %w", id, err)
+		return schema.Node{}, fmt.Errorf("node type %q: %w", id, err)
 	}
 	if slices.ContainsFunc(node.ModelProviders, func(p schema.ModelProvider) bool { return p.APIKey != "" }) {
-		return schema.NodeType{}, fmt.Errorf("node type %q: a type must not set a provider's api_key; set it on each node that uses the type", id)
+		return schema.Node{}, fmt.Errorf("node type %q: a type must not set a provider's api_key; set it on each node that uses the type", id)
 	}
-	return schema.NodeType{ID: id, Category: category, Node: node}, nil
+	node.Name = ""
+	return node, nil
 }

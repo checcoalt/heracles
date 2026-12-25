@@ -254,9 +254,8 @@ func TestValidateTypeBody(t *testing.T) {
 	}
 }
 
-// TestDecodeType checks a type file becomes a NodeType named by its id, with
-// its category, which its node takes when the file names none, and every
-// refusal.
+// TestDecodeType checks a type file becomes a node without name or id, of its
+// folder's category when the file names none, and every refusal.
 func TestDecodeType(t *testing.T) {
 	body := `
 runtime: image
@@ -266,14 +265,11 @@ image: {packages: {base: "debian:12", apt: [curl]}}
 	if err != nil {
 		t.Fatalf("DecodeType: %v", err)
 	}
-	if got.ID != "box" || got.Category != "tools" || got.Node.Name != "box" || got.Node.ID != "" || got.Node.Runtime != schema.RuntimeImage {
-		t.Fatalf("DecodeType = %+v, want box in tools", got)
+	if got.Name != "" || got.ID != "" || got.Category != "tools" || got.Runtime != schema.RuntimeImage {
+		t.Fatalf("DecodeType = %+v, want a nameless node in tools", got)
 	}
-	if got.Node.Category != "tools" {
-		t.Fatalf("node category = %q, want the folder's", got.Node.Category)
-	}
-	if own, err := DecodeType([]byte(body+"category: attack\n"), "box", "custom"); err != nil || own.Category != "custom" || own.Node.Category != "attack" {
-		t.Fatalf("DecodeType with a category = %+v, %v, want the file's on the node", own, err)
+	if own, err := DecodeType([]byte(body+"category: attack\n"), "box", "tools"); err != nil || own.Category != "attack" {
+		t.Fatalf("DecodeType with a category = %+v, %v, want the file's", own, err)
 	}
 	refusals := []struct {
 		name, body, want string
@@ -294,8 +290,8 @@ image: {packages: {base: "debian:12", apt: [curl]}}
 }
 
 // TestEncodeTypeRoundTrips checks a node encoded as a type body drops its
-// id, name and type reference and decodes back to the same node, without an
-// id.
+// id, name and type reference and decodes back to the same node, without id
+// and name.
 func TestEncodeTypeRoundTrips(t *testing.T) {
 	sc, err := Parse([]byte(everyBlockScenario))
 	if err != nil {
@@ -314,9 +310,9 @@ func TestEncodeTypeRoundTrips(t *testing.T) {
 			if err != nil {
 				t.Fatalf("DecodeType: %v\n%s", err, body)
 			}
-			n.ID = ""
-			if !reflect.DeepEqual(got.Node, n) {
-				t.Fatalf("round trip changed the node\ngot  %+v\nwant %+v", got.Node, n)
+			n.ID, n.Name = "", ""
+			if !reflect.DeepEqual(got, n) {
+				t.Fatalf("round trip changed the node\ngot  %+v\nwant %+v", got, n)
 			}
 		})
 	}

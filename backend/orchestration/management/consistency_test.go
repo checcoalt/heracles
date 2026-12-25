@@ -353,16 +353,12 @@ func TestEveryOperationRefusesACancelledContext(t *testing.T) {
 			_, err := o.PutTopology(ctx, "demo", "any", schema.Topology{})
 			return err
 		},
-		"Delete":         func() error { err := o.Delete(ctx, "demo", "any", "", ""); return err },
-		"UpdateMetadata": func() error { _, err := o.UpdateMetadata(ctx, "demo", "any", "d", "i"); return err },
-		"ListNodeTypes":  func() error { _, err := o.ListNodeTypes(ctx); return err },
-		"CreateNodeType": func() error { return o.CreateNodeType(ctx, "my_box", node) },
-		"UpdateNodeType": func() error { _, err := o.UpdateNodeType(ctx, "my_box", "r1", node); return err },
-		"DeleteNodeType": func() error { return o.DeleteNodeType(ctx, "my_box", "r1") },
-		"ListProtocolTypes": func() error {
-			_, err := o.ListProtocolTypes(ctx)
-			return err
-		},
+		"Delete":          func() error { err := o.Delete(ctx, "demo", "any", "", ""); return err },
+		"UpdateMetadata":  func() error { _, err := o.UpdateMetadata(ctx, "demo", "any", "d", "i"); return err },
+		"ListNodeTypes":   func() error { _, err := o.ListNodeTypes(ctx); return err },
+		"CreateNodeType":  func() error { return o.CreateNodeType(ctx, "my_box", node) },
+		"UpdateNodeType":  func() error { _, err := o.UpdateNodeType(ctx, "my_box", "r1", node); return err },
+		"DeleteNodeType":  func() error { return o.DeleteNodeType(ctx, "my_box", "r1") },
 		"GetScenarioFile": func() error { _, _, err := o.GetScenarioFile(ctx, "demo", "files/x.py"); return err },
 		"PutScenarioFile": func() error { _, err := o.PutScenarioFile(ctx, "demo", "any", "files/x.py", "x"); return err },
 		"ListScenarioFiles": func() error {

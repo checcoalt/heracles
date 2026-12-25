@@ -48,7 +48,7 @@ func writeTemplate(t *testing.T, descriptor string) string {
 
 func TestCreateFromTemplateCopiesSourceUnderNewIdentity(t *testing.T) {
 	tmpl := writeTemplate(t, templateDescriptor)
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.Create(t.Context(), "my-tank", "My Tank", "Mine.", "Droplet", tmpl); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestCreateFromTemplateRefusals(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			r := NewRepository(root, t.TempDir(), t.TempDir())
+			r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 			err := r.Create(t.Context(), "my-tank", "My Tank", "", "", tc.tmpl)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Create error = %v, want it to contain %q", err, tc.want)
@@ -105,7 +105,7 @@ func TestCreateFromTemplateRefusals(t *testing.T) {
 }
 
 func TestCreateFromTemplateRefusesTakenID(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	if err := r.Create(t.Context(), "my-tank", "My Tank", "", "", ""); err != nil {
 		t.Fatal(err)
 	}

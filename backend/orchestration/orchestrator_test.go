@@ -547,15 +547,37 @@ func revisionFor(o *Orchestrator, id string) string {
 	return rev
 }
 
+// protocolLibrary is the repository's own protocols/, absolute since a test may
+// change directory.
+var protocolLibrary, _ = filepath.Abs(filepath.Join("..", "..", "protocols"))
+
 // testCoordinator builds the source coordinator an orchestrator under test
-// shares with a Library built over the same configuration.
+// shares with a Library built over the same configuration, on the shipped
+// protocols.
 func testCoordinator(t *testing.T, cfg *config.AppConfig) *sources.Coordinator {
 	t.Helper()
+	cfg.Paths.ProtocolTypesDir = protocolLibrary
 	coord, err := NewSourceCoordinator(t.Context(), cfg, nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewSourceCoordinator: %v", err)
 	}
 	return coord
+}
+
+// TestNewSourceCoordinatorNeedsTheProtocolLibrary checks a missing protocol
+// library, or one with an invalid descriptor, stops the start with its cause.
+func TestNewSourceCoordinatorNeedsTheProtocolLibrary(t *testing.T) {
+	invalid := t.TempDir()
+	if err := os.WriteFile(filepath.Join(invalid, "canopen.yaml"), []byte("extra: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]string{filepath.Join(t.TempDir(), "absent"): "no such file", invalid: "field extra not found"} {
+		cfg := &config.AppConfig{Paths: config.Paths{ScenariosDir: t.TempDir(), ProtocolTypesDir: dir}}
+		_, err := NewSourceCoordinator(t.Context(), cfg, nil, slog.New(slog.DiscardHandler))
+		if err == nil || !strings.Contains(err.Error(), "paths.protocol_types_dir") || !strings.Contains(err.Error(), want) {
+			t.Errorf("NewSourceCoordinator over %s = %v, want the library named and %q", dir, err, want)
+		}
+	}
 }
 
 // writeScenario lays down scenarios/<id>/src/scenario.yaml under root.
@@ -1232,8 +1254,8 @@ func fullTestConfig(root string) *config.AppConfig {
 		Paths: config.Paths{
 			ScenariosDir:       root,
 			NodeTypesDir:       filepath.Join(root, "nodes"),
-			CustomNodeTypesDir: filepath.Join(root, "nodes", "custom"),
-			ProtocolTypesDir:   filepath.Join(root, "protocols"),
+			CustomNodeTypesDir: filepath.Join(root, "custom-nodes"),
+			ProtocolTypesDir:   protocolLibrary,
 			VMDir:              filepath.Join(root, "vm"),
 			TutorialsDir:       filepath.Join(root, "tutorials"),
 		},
@@ -1744,7 +1766,7 @@ func TestListCarriesTheGitHubRemote(t *testing.T) {
 	for _, id := range []string{"linked", "local", "broken"} {
 		writeScenario(t, root, id, "id: "+id+"\n")
 	}
-	repo := storage.NewRepository(root, "", "")
+	repo := storage.NewRepository(root, "", "", nil)
 	link := func(id string, remote storage.Remote) {
 		instance, err := repo.EnsureInstance(t.Context(), id)
 		if err != nil {

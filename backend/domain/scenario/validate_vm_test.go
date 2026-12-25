@@ -122,7 +122,7 @@ func TestVMTraitsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeType: %v", err)
 	}
-	out, err := EncodeType(typ.Node)
+	out, err := EncodeType(typ)
 	if err != nil {
 		t.Fatalf("EncodeType: %v", err)
 	}
@@ -136,8 +136,8 @@ func TestVMTraitsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeType(re-encoded): %v", err)
 	}
-	if *again.Node.VM != *typ.Node.VM {
-		t.Errorf("re-decoded vm = %+v, want %+v", *again.Node.VM, *typ.Node.VM)
+	if *again.VM != *typ.VM {
+		t.Errorf("re-decoded vm = %+v, want %+v", *again.VM, *typ.VM)
 	}
 }
 
@@ -178,8 +178,8 @@ func TestParseVMInitrd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("DecodeType(re-encoded): %v", err)
 			}
-			if again.Node.VM.Initrd != tc.want {
-				t.Errorf("re-decoded Initrd = %q, want %q", again.Node.VM.Initrd, tc.want)
+			if again.VM.Initrd != tc.want {
+				t.Errorf("re-decoded Initrd = %q, want %q", again.VM.Initrd, tc.want)
 			}
 		})
 	}

@@ -2497,9 +2497,8 @@ type NodeTypeCount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// type is the node type's id, built-in or custom.
 	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
-	// category is the type's library category (its folder in the built-in
-	// library, "custom" for a user-authored type), as its first node in the
-	// scenario resolves it; empty for a type outside any category.
+	// category is the type's category (Node.category), as its first node in the
+	// scenario resolves it; empty for a type without one.
 	Category string `protobuf:"bytes,2,opt,name=category,proto3" json:"category,omitempty"`
 	// count is how many of the scenario's nodes come from that type.
 	Count         int32 `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`

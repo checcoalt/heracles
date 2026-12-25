@@ -8,7 +8,6 @@ import {
   TrashIcon,
   useNamedIcon,
 } from '../../icons';
-import { TYPE_ID } from '../../features/nodeTypes/nodeTypeForm';
 import type { CustomNodeType } from '../../features/nodeTypes/types';
 
 /** What a row can ask the page to do. */
@@ -62,8 +61,8 @@ function RuntimeCell({ type }: { type: CustomNodeType }) {
 /** One custom node type in the list: opens the editor; the menu duplicates, shows YAML, deletes. */
 export function NodeTypeRow({ type: t, ...actions }: NodeTypeRowProps) {
   const broken = t.loadError !== undefined;
-  // A file with a name or a mode the backend cannot work with is put right on disk.
-  const deletable = !broken || (t.revision !== '' && TYPE_ID.test(t.id));
+  // One without a revision has a name or a mode to put right on disk.
+  const deletable = !broken || t.revision !== '';
   const icon = useNamedIcon(t.icon || (t.runtime === 'vm' ? 'Monitor' : 'Box'));
   const edits: MenuEntry[] = [
     {
@@ -101,16 +100,16 @@ export function NodeTypeRow({ type: t, ...actions }: NodeTypeRowProps) {
       }}
       icon={icon}
       meta={<Identifier value={t.id} copy={false} />}
-      description={broken ? `Cannot be read: ${t.loadError ?? ''}` : t.description || 'No description'}
+      description={broken ? `Cannot be used: ${t.loadError ?? ''}` : t.description || 'No description'}
       data={
         <span className="sc-mn-row-data">
-          <FunctionLabel category={t.category} />
+          {!broken && <FunctionLabel category={t.category} />}
           {!broken && <RuntimeCell type={t} />}
         </span>
       }
       dataCompact={
         <span className="sc-mn-row-data sc-mn-row-data--compact">
-          <FunctionLabel category={t.category} />
+          {!broken && <FunctionLabel category={t.category} />}
           {!broken && <span>{t.runtime === 'vm' ? 'VM' : 'Image'}</span>}
         </span>
       }

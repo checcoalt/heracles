@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/domain/scenario/storage` keeps scenarios on disk. It owns the scenario directory layout (`src/`, the exportable source, and `.heracles/`, the local metadata area that is never exported, versioned or deployed) and the node-type library directories. It sits in the domain layer. Its callers are the orchestration services: `orchestration/sources`, which holds the per-scenario lock and computes source revisions, `orchestration/management` (authoring, files, node types, import and export), `orchestration/vcs` (version control) and the orchestrator (deploys from a snapshot). It calls [`domain/scenario`](../scenario.md) for the descriptor grammar and validation, and [`domain/vcs`](../vcs.md) for blob ids, tree entries and journaled branch moves. It takes no locks: every caller serializes access through `orchestration/sources`.
+`backend/domain/scenario/storage` keeps scenarios on disk. It owns the scenario directory layout (`src/`, the exportable source, and `.heracles/`, the local metadata area that is never exported, versioned or deployed), the node-type library directories and the reading of the protocol library. It sits in the domain layer. Its callers are the orchestration services: `orchestration/sources`, which holds the per-scenario lock and computes source revisions, `orchestration/management` (authoring, files, node types, import and export), `orchestration/vcs` (version control) and the orchestrator (deploys from a snapshot). It calls [`domain/scenario`](../scenario.md) for the descriptor grammar and validation, and [`domain/vcs`](../vcs.md) for blob ids, tree entries and journaled branch moves. It takes no locks: every caller serializes access through `orchestration/sources`.
 
 
 ## Data model
@@ -13,6 +13,7 @@ classDiagram
         -root
         -nodeTypesDir
         -customNodeTypesDir
+        -protocols
         +Load(ctx, id) Scenario
         +SaveTopology(ctx, id, topology)
         +Create(ctx, id, name, description, icon, template)
@@ -76,7 +77,7 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Repository` | The scenarios root and the node-type library: ids, descriptors, files, types, snapshots, archives, the Git area. |
+| `Repository` | The scenarios root, the node-type library and the protocol descriptors: ids, descriptors, files, types, snapshots, archives, the Git area. |
 | `Stamp`, `SourceEntry` | Metadata fingerprints (inode, size, modification time, mode) of each `src/` entry. |
 | `SourceState` | Everything a source revision depends on; `Revision` digests it without reading any file, and `ModTime` dates it by the newest regular file of `src/` (the zero time for a tree with no file). |
 | `Snapshot` | A hard-link copy of `src/`, read by a deploy or an export. |
@@ -125,13 +126,17 @@ sequenceDiagram
 
 A save is validated exactly as a load will read it back, then written by staging and rename; a refused one leaves the file on disk as it was. Loading reads the scenario's own directory only: `scenario.yaml` and the descriptors of its node types in `src/nodes/`, one `<type id>.yaml` each; a file that is no `.yaml` is ignored. A save writes the descriptors that are new or differ from the client's before `scenario.yaml`, removes those no node names after it, and leaves the others as their author wrote them. The node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which sends the type of each node it places: changing the library leaves every scenario as it is.
 
+### The node-type library
+
+The built-in catalog holds `<category>/<id>.yaml`, the custom directory the user's `<id>.yaml`; any other file is no type. `typeFiles` lists both, for `ListTypes` and for the check of `CreateType` that an id is free. `ListTypes` returns every type sorted by id, `Custom` marking the user's. A type that cannot be used keeps its place in the list, with the reason in `LoadError` and no node, so it hides no other: its id is not a valid one, its file does not decode, or it is the user's and its id is a built-in type's, which stays the only type of that id. `UpdateType` refuses that id too (`ErrTypeExists`), and `DeleteType` removes the user's file, never a built-in one. A missing catalog is an error, a missing custom directory holds no type, and a file deleted while the library is listed is left out.
+
 ### Secrets out of the source
 
 No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the file (`scenario.yaml`) and then by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import` and `Duplicate` seal the descriptor.
 
 A node type is a shared template and its values are public, in the library as in a scenario's `src/nodes/`: a password that is a type's default is exported in clear. Only what a node configures is a secret of the node, sealed and stored.
 
-A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library comes from `WithProtocols`, set by the composition root, since `storage` does not read it: its descriptors say which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. When that reader fails, the write fails.
+A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library says which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. `ReadProtocols` reads the descriptor of every known protocol once, at startup, where a missing or invalid one is an error; the repository is built with the result and gives it to its callers (`Protocols`).
 
 `Load` and `LoadSnapshot` put the stored values back before they validate, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.ValidateDeployReady` refuses the deploy until it is entered again.
 
@@ -176,9 +181,9 @@ A staging directory carries a marker naming itself, so `RecoverStaging`, which r
 
 ## Boundaries
 
-- **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`) and the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`).
-- **Host resources**: the scenarios root, the trash beside it and the two node-type directories. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`.
-- **Logging**: every `Repository` method that does I/O takes a `ctx` first, and so do the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. `RecoverStaging` also warns, as above.
+- **Configuration**: the package reads no configuration itself. Its callers pass the [`[paths]`](../../../../config-reference.md#paths) directories (`scenarios_dir`, `node_types_dir`, `custom_node_types_dir`, `protocol_types_dir`), the [`[management]`](../../../../config-reference.md#management) limits (`import_max_bytes`, `max_file_bytes`) and the [`[vcs]`](../../../../config-reference.md#vcs) limits (`subtree_max_files`).
+- **Host resources**: the scenarios root, the trash beside it, the two node-type directories and the protocol descriptors. Sources are written world-readable (`0644`, directories `0750`); `secrets.json` is `0600`.
+- **Logging**: every public `Repository` method that does I/O, except `PublishedFiles`, takes a `ctx` first, and so do `ReadProtocols`, the I/O methods of `Snapshot`, `SourceReplacement.Commit` and the free function `UnchangedFile`. Each traces at TRACE through the logger that `ctx` carries (`logging.Trace`), with the scenario id and the principal values; the package has no logger of its own. `RecoverStaging` also warns, as above.
 
 ## Invariants and errors
 

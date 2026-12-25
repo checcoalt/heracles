@@ -4,7 +4,7 @@ import type { ConfigSnapshot } from './types';
 const SAVED: Record<string, string | string[]> = {
   'paths.scenarios_dir': 'scenarios',
   'paths.node_types_dir': 'nodes',
-  'paths.custom_node_types_dir': 'nodes/custom',
+  'paths.custom_node_types_dir': 'custom-nodes',
   'paths.protocol_types_dir': 'protocols',
   'paths.vm_dir': 'vm',
   'paths.frontend_dist_dir': 'frontend/dist',

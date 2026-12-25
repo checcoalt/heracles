@@ -522,9 +522,8 @@ message Summary {
 message NodeTypeCount {
   // type is the node type's id, built-in or custom.
   string type = 1;
-  // category is the type's library category (its folder in the built-in
-  // library, "custom" for a user-authored type), as its first node in the
-  // scenario resolves it; empty for a type outside any category.
+  // category is the type's category (Node.category), as its first node in the
+  // scenario resolves it; empty for a type without one.
   string category = 2;
   // count is how many of the scenario's nodes come from that type.
   int32 count = 3;

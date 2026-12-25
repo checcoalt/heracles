@@ -85,7 +85,7 @@ func TestExportArchivesTheSource(t *testing.T) {
 	mustMkdir(t, filepath.Join(srcDir, "files"))
 	writeFile(t, filepath.Join(srcDir, "files", "note.txt"), "hello")
 
-	rc, err := exportForTest(NewRepository(root, t.TempDir(), t.TempDir()), "demo")
+	rc, err := exportForTest(NewRepository(root, t.TempDir(), t.TempDir(), nil), "demo")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	mustMkdir(t, srcDir)
 	writeFile(t, filepath.Join(srcDir, "scenario.yaml"), "id: demo\nnodes:\n  - {name: n, image: box:1}\n")
 
-	repo := NewRepository(root, t.TempDir(), t.TempDir())
+	repo := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	rc, err := exportForTest(repo, "demo")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -121,7 +121,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	if err := repo.Import(t.Context(), "copy", &archive, testMaxBytes, testMaxEntries); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
-	sc, err := NewRepository(root, t.TempDir(), t.TempDir()).Load(t.Context(), "copy")
+	sc, err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Load(t.Context(), "copy")
 	if err != nil {
 		t.Fatalf("Load after import: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestImportRefusesExisting(t *testing.T) {
 	root := t.TempDir()
 	mustMkdir(t, filepath.Join(root, "demo", "src"))
 	archive := makeArchive(t, map[string]string{"src/scenario.yaml": "id: demo\nnodes: []\n"})
-	err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "demo", bytes.NewReader(archive), testMaxBytes, testMaxEntries)
+	err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "demo", bytes.NewReader(archive), testMaxBytes, testMaxEntries)
 	if !errors.Is(err, ErrExists) {
 		t.Fatalf("expected ErrExists, got %v", err)
 	}
@@ -145,7 +145,7 @@ func TestImportRefusesExisting(t *testing.T) {
 func TestImportRejectsTraversal(t *testing.T) {
 	root := t.TempDir()
 	archive := makeArchive(t, map[string]string{"../escape.yaml": "x"})
-	if err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "evil", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
+	if err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "evil", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected a traversal path to be rejected")
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(root), "escape.yaml")); err == nil {
@@ -157,7 +157,7 @@ func TestImportRejectsTraversal(t *testing.T) {
 func TestImportRejectsOutsideSrc(t *testing.T) {
 	root := t.TempDir()
 	archive := makeArchive(t, map[string]string{"var/leak.txt": "x", "src/scenario.yaml": "id: x\nnodes: []\n"})
-	if err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
+	if err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an entry outside src/ to be rejected")
 	}
 }
@@ -200,7 +200,7 @@ func TestImportAcceptsArchivePackedOnMacOS(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	if err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "mac", &buf, testMaxBytes, testMaxEntries); err != nil {
+	if err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "mac", &buf, testMaxBytes, testMaxEntries); err != nil {
 		t.Fatalf("Import of a macOS-packed archive: %v", err)
 	}
 	err := filepath.WalkDir(filepath.Join(root, "mac"), func(p string, d fs.DirEntry, err error) error {
@@ -222,7 +222,7 @@ func TestImportAcceptsArchivePackedOnMacOS(t *testing.T) {
 func TestImportRejectsMissingDescriptor(t *testing.T) {
 	root := t.TempDir()
 	archive := makeArchive(t, map[string]string{"src/files/only.txt": "x"})
-	if err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
+	if err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an archive without a descriptor to be rejected")
 	}
 }
@@ -232,7 +232,7 @@ func TestImportRejectsMissingDescriptor(t *testing.T) {
 func TestImportEnforcesByteBudget(t *testing.T) {
 	root := t.TempDir()
 	archive := makeArchive(t, map[string]string{"src/scenario.yaml": strings.Repeat("a", 64)})
-	err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "x", bytes.NewReader(archive), 8, testMaxEntries)
+	err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "x", bytes.NewReader(archive), 8, testMaxEntries)
 	if !errors.Is(err, scenario.ErrInvalidContent) || !strings.Contains(err.Error(), "8-byte limit") {
 		t.Fatalf("Import = %v, want the 8-byte limit refusal", err)
 	}
@@ -247,7 +247,7 @@ func TestImportRollsBackInvalidScenario(t *testing.T) {
 	root := t.TempDir()
 	// Valid tar, but the descriptor is not a valid scenario (unknown field).
 	archive := makeArchive(t, map[string]string{"src/scenario.yaml": "id: x\nbogus: true\n"})
-	if err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
+	if err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, testMaxEntries); !errors.Is(err, scenario.ErrInvalidContent) {
 		t.Fatal("expected an invalid scenario to be rejected")
 	}
 	if _, err := os.Stat(filepath.Join(root, "x")); !errors.Is(err, os.ErrNotExist) {
@@ -264,7 +264,7 @@ func TestImportRollsBackInvalidScenario(t *testing.T) {
 
 // TestImportRejectsInvalidID checks Import refuses a malformed id.
 func TestImportRejectsInvalidID(t *testing.T) {
-	if err := NewRepository(t.TempDir(), t.TempDir(), t.TempDir()).Import(t.Context(), "../x", bytes.NewReader(nil), testMaxBytes, testMaxEntries); !errors.Is(err, ErrInvalidID) {
+	if err := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil).Import(t.Context(), "../x", bytes.NewReader(nil), testMaxBytes, testMaxEntries); !errors.Is(err, ErrInvalidID) {
 		t.Fatal("expected an invalid id to be rejected")
 	}
 }
@@ -273,7 +273,7 @@ func TestImportRejectsInvalidID(t *testing.T) {
 // descriptor that Load can then read back.
 func TestCreateScaffoldsEmptyScenario(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	if err := r.Create(t.Context(), "demo", "Demo Scenario", "A demo plant.", "Gauge", ""); err != nil {
 		t.Fatalf("Create: %v", err)
@@ -298,7 +298,7 @@ func TestCreateScaffoldsEmptyScenario(t *testing.T) {
 // use.
 func TestCreateRefusesExisting(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.Create(t.Context(), "demo", "First", "", "", ""); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestCreateRefusesExisting(t *testing.T) {
 
 // TestCreateRejectsInvalidID checks Create refuses a malformed id.
 func TestCreateRejectsInvalidID(t *testing.T) {
-	if err := NewRepository(t.TempDir(), t.TempDir(), t.TempDir()).Create(t.Context(), "../x", "x", "", "", ""); err == nil {
+	if err := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil).Create(t.Context(), "../x", "x", "", "", ""); err == nil {
 		t.Fatal("expected an invalid id to be rejected")
 	}
 }
@@ -338,7 +338,7 @@ func keys(m map[string]string) []string {
 func TestImportEnforcesEntryLimit(t *testing.T) {
 	root := t.TempDir()
 	archive := makeArchive(t, map[string]string{"src/scenario.yaml": "id: x\n", "src/a": "", "src/b": ""})
-	err := NewRepository(root, t.TempDir(), t.TempDir()).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, 2)
+	err := NewRepository(root, t.TempDir(), t.TempDir(), nil).Import(t.Context(), "x", bytes.NewReader(archive), testMaxBytes, 2)
 	if !errors.Is(err, scenario.ErrInvalidContent) || !strings.Contains(err.Error(), "more than 2 entries") {
 		t.Fatalf("Import = %v, want the entry limit refusal", err)
 	}
@@ -358,7 +358,7 @@ func TestExportImportSymlink(t *testing.T) {
 	if err := os.Symlink("real.txt", filepath.Join(srcDir, "files", "alias.txt")); err != nil {
 		t.Fatal(err)
 	}
-	repo := NewRepository(root, t.TempDir(), t.TempDir())
+	repo := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	rc, err := exportForTest(repo, "demo")
 	if err != nil {
 		t.Fatalf("Export: %v", err)
@@ -437,7 +437,7 @@ func TestImportSymlinks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "scenarios")
 			mustMkdir(t, root)
-			repo := NewRepository(root, t.TempDir(), t.TempDir())
+			repo := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 			err := repo.Import(t.Context(), "x", bytes.NewReader(makeTar(t, tc.entries...)), testMaxBytes, testMaxEntries)
 			if (err == nil) != tc.ok || (err != nil && !errors.Is(err, scenario.ErrInvalidContent)) {
 				t.Fatalf("Import = %v, want ok %v or ErrInvalidContent", err, tc.ok)

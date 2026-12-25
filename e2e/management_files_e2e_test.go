@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -242,7 +243,7 @@ func TestManagementCustomNodeTypeLifecycle(t *testing.T) {
 
 // TestManagementUpdateNodeTypeRefusesFrameworkType checks UpdateNodeType
 // (and DeleteNodeType) refuse to touch a framework-shipped type -- only a
-// type in the custom category may be edited or removed -- reporting it as
+// type of the user's own may be edited or removed -- reporting it as
 // not found rather than modifying the shared catalog.
 func TestManagementUpdateNodeTypeRefusesFrameworkType(t *testing.T) {
 	srv := harness.Start(t)
@@ -252,10 +253,11 @@ func TestManagementUpdateNodeTypeRefusesFrameworkType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListNodeTypes: %v", err)
 	}
-	if len(list.Msg.GetTypes()) == 0 {
+	i := slices.IndexFunc(list.Msg.GetTypes(), func(nt *heraclesv1.NodeType) bool { return !nt.GetCustom() })
+	if i < 0 {
 		t.Fatal("ListNodeTypes: framework catalog is empty, cannot pick a framework type to test against")
 	}
-	framework := list.Msg.GetTypes()[0]
+	framework := list.Msg.GetTypes()[i]
 	frameworkID := framework.GetId()
 
 	_, err = srv.Management.UpdateNodeType(ctx, connect.NewRequest(&heraclesv1.UpdateNodeTypeRequest{

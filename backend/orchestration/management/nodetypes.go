@@ -29,12 +29,7 @@ func (o *Library) CreateNodeType(ctx context.Context, id string, node schema.Nod
 	}
 	o.types.Lock()
 	defer o.types.Unlock()
-	if err := o.repo().CreateType(ctx, id, body); errors.Is(err, storage.ErrTypeExists) {
-		return fmt.Errorf("node type %q: %w", id, ErrNodeTypeExists)
-	} else if err != nil {
-		return err
-	}
-	return nil
+	return o.repo().CreateType(ctx, id, body)
 }
 
 // UpdateNodeType replaces custom type id with node at expectedRevision and
@@ -85,4 +80,10 @@ func nodeTypeNotFoundError(id string, err error) error {
 		return fmt.Errorf("node type %q: %w", id, ErrNodeTypeNotFound)
 	}
 	return err
+}
+
+// ProtocolTypes returns every protocol descriptor of the shared library, sorted
+// by id.
+func (o *Library) ProtocolTypes() []schema.ProtocolType {
+	return o.repo().Protocols()
 }

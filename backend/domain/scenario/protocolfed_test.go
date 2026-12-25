@@ -107,8 +107,8 @@ func TestProtocolFed(t *testing.T) {
 // writers -- the field bus and the node's own binding -- is refused for
 // every input list, and that a published (served) input is fine.
 func TestValidateDeployReadyRefusesProtocolFedBusInput(t *testing.T) {
-	const served = `{protocol: modbus_tcp, role: server, signals: {level: "ir:0"}}`
-	const written = `{protocol: modbus_tcp, role: server, signals: {setpoint: "hr:0:output"}}`
+	const served = `{protocol: modbus_tcp, role: server, config: {port: "502"}, signals: {level: "ir:0"}}`
+	const written = `{protocol: modbus_tcp, role: server, config: {port: "502"}, signals: {setpoint: "hr:0:output"}}`
 	cases := []struct {
 		name, node string
 		refused    bool
@@ -124,7 +124,7 @@ func TestValidateDeployReadyRefusesProtocolFedBusInput(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = ValidateDeployReady(sc, nil)
+			err = ValidateDeployReady(sc, libraryProtocolTypes(t))
 			if tc.refused && (err == nil || !strings.Contains(err.Error(), "also written by the node's modbus_tcp binding")) {
 				t.Fatalf("ValidateDeployReady = %v, want the two-writer refusal", err)
 			}

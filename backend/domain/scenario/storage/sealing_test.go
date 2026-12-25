@@ -2,8 +2,6 @@ package storage
 
 import (
 	"bytes"
-	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -80,7 +78,7 @@ func assertSecretsLoad(t *testing.T, r *Repository, id string) {
 func TestExportNeverCarriesClearSecrets(t *testing.T) {
 	root := t.TempDir()
 	legacyScenario(t, root)
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	sealed := readArchive(t, exportWith(t, r, false))
 	assertSealed(t, "archived descriptor", sealed["src/scenario.yaml"])
@@ -103,8 +101,8 @@ func TestExportNeverCarriesClearSecrets(t *testing.T) {
 func TestExportWithSecretsRestoresTheStoredValues(t *testing.T) {
 	root := t.TempDir()
 	legacyScenario(t, root)
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if err := r.sealDir(t.Context(), filepath.Join(root, "demo"), "demo"); err != nil {
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
+	if err := r.sealDir(filepath.Join(root, "demo"), "demo"); err != nil {
 		t.Fatalf("sealDir: %v", err)
 	}
 	assertSealed(t, "sealed descriptor", readSourceFile(t, root, "demo", "scenario.yaml"))
@@ -138,7 +136,7 @@ func TestEveryWriteSealsTheSource(t *testing.T) {
 	t.Run("create from a template", func(t *testing.T) {
 		root, template := t.TempDir(), t.TempDir()
 		legacyScenario(t, template)
-		r := NewRepository(root, t.TempDir(), t.TempDir())
+		r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 		if err := r.Create(t.Context(), "demo", "Demo", "", "", filepath.Join(template, "demo")); err != nil {
 			t.Fatalf("Create: %v", err)
 		}
@@ -148,7 +146,7 @@ func TestEveryWriteSealsTheSource(t *testing.T) {
 	t.Run("save metadata", func(t *testing.T) {
 		root := t.TempDir()
 		legacyScenario(t, root)
-		r := NewRepository(root, t.TempDir(), t.TempDir())
+		r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 		if err := r.SaveMetadata(t.Context(), "demo", "about", "star"); err != nil {
 			t.Fatalf("SaveMetadata: %v", err)
 		}
@@ -166,98 +164,61 @@ func TestEveryWriteSealsTheSource(t *testing.T) {
 func TestPublishedFilesWithoutSecrets(t *testing.T) {
 	root := t.TempDir()
 	legacyScenario(t, root)
-	r := NewRepository(root, t.TempDir(), t.TempDir())
-	if err := r.sealDir(t.Context(), filepath.Join(root, "demo"), "demo"); err != nil {
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
+	if err := r.sealDir(filepath.Join(root, "demo"), "demo"); err != nil {
 		t.Fatalf("sealDir: %v", err)
 	}
-	published, err := r.PublishedFiles(t.Context(), "demo", false)
+	published, err := r.PublishedFiles("demo", false)
 	if err != nil || len(published) != 0 {
 		t.Fatalf("PublishedFiles = %v, %v; want the sealed source as it is", published, err)
 	}
-	published, err = r.PublishedFiles(t.Context(), "demo", true)
+	published, err = r.PublishedFiles("demo", true)
 	if err != nil {
 		t.Fatalf("PublishedFiles with secrets: %v", err)
 	}
 	if len(published) != 1 || !strings.Contains(string(published["scenario.yaml"]), "TOKEN=t0k") {
 		t.Fatalf("PublishedFiles with secrets = %q, want the descriptor alone, with its secret", published)
 	}
-	if _, err := r.PublishedFiles(t.Context(), "../escape", false); err == nil {
+	if _, err := r.PublishedFiles("../escape", false); err == nil {
 		t.Fatal("PublishedFiles accepted an invalid id")
-	}
-}
-
-// TestSecretKeysErrorFailsTheWrite checks a protocol library that cannot be
-// read fails a save instead of writing binding credentials in clear.
-func TestSecretKeysErrorFailsTheWrite(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	broken := func(context.Context) ([]schema.ProtocolType, error) { return nil, errors.New("unreadable") }
-	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(broken))
-	if err := r.SaveTopology(t.Context(), "demo", actorTopology()); err == nil || !strings.Contains(err.Error(), "unreadable") {
-		t.Fatalf("SaveTopology = %v, want the key error", err)
-	}
-	if err := r.SaveMetadata(t.Context(), "demo", "", ""); err == nil {
-		t.Fatal("SaveMetadata succeeded without the secret keys")
 	}
 }
 
 // TestPublishedFilesFailures checks every reason the published view cannot
 // be built is an error, so nothing leaves unsealed.
 func TestPublishedFilesFailures(t *testing.T) {
-	broken := func(context.Context) ([]schema.ProtocolType, error) { return nil, errors.New("unreadable") }
 	cases := []struct {
 		name  string
 		setup func(t *testing.T, root string)
-		opts  []Option
 		want  string
 	}{
-		{"secret keys unreadable", legacyScenario, []Option{WithProtocols(broken)}, "unreadable"},
 		{"corrupt store", func(t *testing.T, root string) {
 			legacyScenario(t, root)
 			writeStoreFile(t, root, "{")
-		}, nil, secretsRel},
+		}, secretsRel},
 		{"descriptor that does not decode", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "scenario.yaml", "nodes: [\n")
-		}, nil, "scenario"},
+		}, "scenario"},
 		{"descriptor that does not validate", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "scenario.yaml", "id: demo\nnodes:\n  - {name: n, runtime: ghost}\n")
-		}, nil, "ghost"},
+		}, "ghost"},
 		{"no descriptor", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "files/x", "x")
-		}, nil, descriptorFile},
+		}, descriptorFile},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			tc.setup(t, root)
-			r := NewRepository(root, t.TempDir(), t.TempDir(), tc.opts...)
+			r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 			for _, include := range []bool{false, true} {
-				if _, err := r.PublishedFiles(t.Context(), "demo", include); err == nil || !strings.Contains(err.Error(), tc.want) {
+				if _, err := r.PublishedFiles("demo", include); err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("PublishedFiles(include %v) = %v, want an error naming %q", include, err, tc.want)
 				}
 			}
-			if err := r.sealDir(t.Context(), filepath.Join(root, "demo"), "demo"); err == nil {
+			if err := r.sealDir(filepath.Join(root, "demo"), "demo"); err == nil {
 				t.Fatal("sealDir succeeded")
 			}
 		})
-	}
-}
-
-// TestCreateAndImportRefuseWhatCannotBeSealed checks a template or an
-// archive whose secrets cannot be taken out is not published.
-func TestCreateAndImportRefuseWhatCannotBeSealed(t *testing.T) {
-	broken := func(context.Context) ([]schema.ProtocolType, error) { return nil, errors.New("unreadable") }
-	root, template := t.TempDir(), t.TempDir()
-	legacyScenario(t, template)
-	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(broken))
-	if err := r.Create(t.Context(), "demo", "Demo", "", "", filepath.Join(template, "demo")); err == nil || !strings.Contains(err.Error(), "unreadable") {
-		t.Fatalf("Create = %v, want the key error", err)
-	}
-	archive := makeArchive(t, map[string]string{"src/scenario.yaml": legacyDescriptor})
-	if err := r.Import(t.Context(), "copy", bytes.NewReader(archive), 1<<20, 100); err == nil || !strings.Contains(err.Error(), "unreadable") {
-		t.Fatalf("Import = %v, want the key error", err)
-	}
-	if ids, err := r.IDs(t.Context()); err != nil || len(ids) != 0 {
-		t.Fatalf("IDs = %v, %v; want nothing published", ids, err)
 	}
 }

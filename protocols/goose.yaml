@@ -6,24 +6,15 @@
 # values, so a signal's address is its dataset position plus its value type.
 # A publisher's positions must be contiguous from 0 without duplicates; a
 # subscriber may map any members, each once (the backend and the runner check
-# this; a single address pattern cannot). `iface` must name a dedicated scenario link interface, never a
-# node's default Docker interface. A publisher tags every frame with 802.1Q.
-id: goose
-ui:
-  icon: Zap
-  label: "GOOSE"
-
-runtime:
-  module: runner.protocols.goose
-  class: GooseStack
+# this). `iface` must name a dedicated scenario link interface, never a node's
+# default Docker interface. A publisher tags every frame with 802.1Q.
+label: "GOOSE"
 
 roles:
   - id: publisher
     label: "Publisher"
-    description: "Multicasts this node's mapped signals as a GOOSE dataset (heartbeat plus burst on change)."
   - id: subscriber
     label: "Subscriber"
-    description: "Receives a GOOSE dataset and writes its values into this node's mapped signals."
 
 config:
   - key: iface
@@ -93,30 +84,7 @@ config:
     max: 4294967295
     roles: [publisher]
 
-signals:
-  label: "Dataset values"
-  address:
-    template: "goose:{position}:{type}"
-    pattern: "^goose:\\d+:(bool|real|int|dbpos|quality|timestamp)$"
-  fields:
-    - key: position
-      label: "Position"
-      kind: integer
-      min: 0
-    - key: type
-      label: "Type"
-      kind: enum
-      default: bool
-      options:
-        - value: bool
-          label: "Bool"
-        - value: real
-          label: "Real (float32)"
-        - value: int
-          label: "Int (int32)"
-        - value: dbpos
-          label: "Dbpos (double-point position: 0 intermediate, 1 off, 2 on, 3 bad)"
-        - value: quality
-          label: "Quality (13-bit bit-string)"
-        - value: timestamp
-          label: "Timestamp (UtcTime, seconds)"
+# type is bool, real (float32), int (int32), dbpos (double-point position:
+# 0 intermediate, 1 off, 2 on, 3 bad), quality (13-bit bit-string) or timestamp
+# (UtcTime, seconds).
+address_format: "goose:{position}:{type}"

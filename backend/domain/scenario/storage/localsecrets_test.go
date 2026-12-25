@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -53,7 +52,7 @@ func actorTopology() schema.Topology {
 func TestSaveTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	topology := secretTopology()
 
 	if err := r.SaveTopology(t.Context(), "demo", topology); err != nil {
@@ -108,7 +107,7 @@ func TestSaveTopologyKeepsSecretsOutOfTheSource(t *testing.T) {
 func TestSaveTopologyDropsStaleSecrets(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.SaveTopology(t.Context(), "demo", secretTopology()); err != nil {
 		t.Fatalf("SaveTopology: %v", err)
 	}
@@ -127,7 +126,7 @@ func TestSaveTopologyDropsStaleSecrets(t *testing.T) {
 func TestSaveTopologyKeepsSecretConfigKeysOut(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(mqttLibrary))
+	r := NewRepository(root, t.TempDir(), t.TempDir(), mqttLibrary)
 	topology := brokerTopology(map[string]string{"users": "op:cfg-pw", "port": "1883"})
 
 	if err := r.SaveTopology(t.Context(), "demo", topology); err != nil {
@@ -158,16 +157,14 @@ func brokerTopology(config map[string]string) schema.Topology {
 
 // mqttLibrary is a protocol library of one broker with a secret user list
 // and a required port.
-func mqttLibrary(context.Context) ([]schema.ProtocolType, error) {
-	return []schema.ProtocolType{{
-		ID:    "mqtt",
-		Roles: []schema.ProtocolRole{{ID: "broker"}},
-		Config: []schema.FieldSpec{
-			{Key: "users", Kind: schema.FieldKindString, Secret: true},
-			{Key: "port", Kind: schema.FieldKindInteger, Required: true},
-		},
-	}}, nil
-}
+var mqttLibrary = []schema.ProtocolType{{
+	ID:    "mqtt",
+	Roles: []schema.ProtocolRole{{ID: "broker"}},
+	Config: []schema.FieldSpec{
+		{Key: "users", Kind: schema.FieldKindString, Secret: true},
+		{Key: "port", Kind: schema.FieldKindInteger, Required: true},
+	},
+}}
 
 // TestSaveTopologyChecksBindings checks a save refuses a binding setting its
 // protocol's descriptor does not allow, leaving the source as it was, and
@@ -175,7 +172,7 @@ func mqttLibrary(context.Context) ([]schema.ProtocolType, error) {
 func TestSaveTopologyChecksBindings(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir(), WithProtocols(mqttLibrary))
+	r := NewRepository(root, t.TempDir(), t.TempDir(), mqttLibrary)
 	save := func(config map[string]string) error {
 		return r.SaveTopology(t.Context(), "demo", brokerTopology(config))
 	}
@@ -197,7 +194,7 @@ func TestSaveTopologyChecksBindings(t *testing.T) {
 func TestLoadLeavesUnheldSecretsAsPlaceholders(t *testing.T) {
 	root := t.TempDir()
 	writeDescriptor(t, root, "demo", "id: demo\nnodes:\n  - {name: n, runtime: image, image: {ref: \"alpine:3.20\"}, env: [\"TOKEN="+schema.RedactedSecret+"\"]}\n")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	sc, err := r.Load(t.Context(), "demo")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -220,7 +217,7 @@ nodes:
       vpn: {listen_port: 51820, address: 10.9.0.1/24, private_key: "`+schema.RedactedSecret+`"}
 `)
 	writeStoreFile(t, root, `{"scenario.yaml": {"Nodes[Name=fw].NetworkDevice.VPN.PrivateKey": "k\nEOF\ntouch /pwned"}}`)
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if _, err := r.Load(t.Context(), "demo"); !errors.Is(err, ErrInvalidSource) || !strings.Contains(err.Error(), "stored secrets") {
 		t.Fatalf("Load = %v, want the filled key refused", err)
 	}
@@ -232,7 +229,7 @@ func TestLoadRejectsACorruptSecretStore(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	writeStoreFile(t, root, "{")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if _, err := r.Load(t.Context(), "demo"); err == nil || !strings.Contains(err.Error(), secretsRel) {
 		t.Fatalf("Load = %v, want a decode error naming the store", err)
 	}

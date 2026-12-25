@@ -11,19 +11,22 @@ import (
 	"heracles/backend/domain/tutorial"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/domain/vmimage"
-	"heracles/backend/orchestration/management"
 	"heracles/backend/orchestration/sources"
 )
 
 // NewSourceCoordinator builds the process's single source coordinator over
-// cfg's scenario and node-type roots, removing leftover stagings under ctx,
-// recovering branch moves through stores, warning on logger about long
-// waits for its locks. The composition root hands it to New and
+// cfg's scenario and node-type roots and its protocol library, which it reads
+// here, once, refusing a missing or invalid one. It removes leftover stagings
+// under ctx, recovers branch moves through stores and warns on logger about
+// long waits for its locks. The composition root hands it to New and
 // management.NewLibrary, so deploys and management writes serialize on the
 // same per-scenario locks.
 func NewSourceCoordinator(ctx context.Context, cfg *config.AppConfig, stores domainvcs.StoreOpener, logger *slog.Logger) (*sources.Coordinator, error) {
-	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir,
-		storage.WithProtocols(management.ProtocolTypesIn(cfg.Paths.ProtocolTypesDir)))
+	protocols, err := storage.ReadProtocols(ctx, cfg.Paths.ProtocolTypesDir)
+	if err != nil {
+		return nil, err
+	}
+	repo := storage.NewRepository(cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir, protocols)
 	return sources.New(ctx, repo, stores, logger, cfg.Orchestration.SourceLockWarnAfter)
 }
 

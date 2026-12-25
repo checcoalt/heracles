@@ -196,7 +196,7 @@ test('A node whose type came with the scenario can add that type to My nodes', a
     image: { ref: 'probe:1' },
   };
   const shared = JSON.parse(JSON.stringify(TOPOLOGY)) as { nodes: { name: string }[]; types?: object[] };
-  shared.types = [{ id: 'field_probe', category: 'debugging', node: probe }];
+  shared.types = [{ id: 'field_probe', node: probe }];
   // On a node in view: the browser would scroll to one at the edge, which closes the menu.
   shared.nodes = shared.nodes.map((n) => (n.name === 'plc-1' ? { ...n, type: 'field_probe', ...probe } : n));
   await standInBackend(page, { 'ManagementService/GetScenario': scenarioAt(shared) });

@@ -195,7 +195,7 @@ func TestLinkStagingPublishAndRecovery(t *testing.T) {
 // missing repository and an incomplete remote, leaving nothing behind.
 func TestImportStaging(t *testing.T) {
 	root := t.TempDir()
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	// stage fills a staging the way an import does, outside any lock.
 	stage := func(id, descriptor string, withRepo bool) *ImportStaging {
 		t.Helper()
@@ -340,7 +340,7 @@ var testStores vcs.StoreOpener = gitStores{}
 func TestRemoveGitArea(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.RemoveGitArea(t.Context(), "demo"); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("unlinked RemoveGitArea = %v, want ErrNotLinked", err)
 	}
@@ -359,7 +359,7 @@ func TestRemoveGitArea(t *testing.T) {
 
 // TestImportStagingDir checks the staging's directory holds its src/.
 func TestImportStagingDir(t *testing.T) {
-	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir())
+	r := NewRepository(t.TempDir(), t.TempDir(), t.TempDir(), nil)
 	is, err := r.NewImportStaging(t.Context(), "demo", false)
 	if err != nil {
 		t.Fatalf("NewImportStaging: %v", err)
@@ -375,7 +375,7 @@ func TestRemoveGitAreaReportsOtherFailures(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
 	writeNested(t, filepath.Join(root, "demo", gitBindingRel), "{}")
-	r := NewRepository(root, t.TempDir(), t.TempDir())
+	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	defer chmodRestore(t, filepath.Join(root, "demo", localRel), 0o600)()
 	err := r.RemoveGitArea(t.Context(), "demo")
 	if errors.Is(err, ErrNotLinked) || !errors.Is(err, fs.ErrPermission) {

@@ -9,28 +9,19 @@
 # wire) or `output` (wire -> backend, a client-writable node). Only trailing
 # segments naming a type or direction are qualifiers, so an identifier may
 # itself contain ":" ("ns=6;s=::Program:var").
-id: opcua
-ui:
-  icon: Network
-  label: "OPC-UA"
-
-runtime:
-  module: runner.protocols.opcua
-  class: OpcuaStack
+label: "OPC-UA"
 
 roles:
   - id: server
     label: "Server"
-    description: "Binds the endpoint and publishes this node's mapped signals as address-space variable nodes."
   - id: client
     label: "Client"
-    description: "Connects to a remote server and polls its mapped nodes at the configured interval."
 
 config:
   - key: host
     # A server binds every interface unless overridden (see
-    # runner.node._DEFAULT_BIND_HOST) — its own address already comes from
-    # the node's network interfaces, not from this binding — so only a
+    # runner.node._DEFAULT_BIND_HOST) -- its own address already comes from
+    # the node's network interfaces, not from this binding -- so only a
     # client, which must dial a specific remote, needs this field.
     label: "Host"
     kind: string
@@ -131,7 +122,7 @@ config:
         label: "Poll (periodic Read)"
   - key: interval
     # Sent as a plain float-seconds string ("1.0"), not a Go/Python duration
-    # string — runner.node parses it with float(), unlike the plant/controller
+    # string -- runner.node parses it with float(), unlike the plant/controller
     # step fields, which the Go side parses with time.ParseDuration. A
     # subscription's publishing interval, or the poll period.
     label: "Publish/poll interval"
@@ -170,51 +161,7 @@ config:
     pattern: "^\\d{4}-\\d{2}-\\d{2}"
     roles: [server]
 
-signals:
-  label: "Nodes"
-  address:
-    template: "{node_id}:{dtype}:{direction}"
-    pattern: "^(ns=\\d+;|nsu=[^;]+;)?[isgb]=.+:(boolean|sbyte|byte|int16|uint16|int32|uint32|int64|uint64|float|double):(input|output)$"
-  fields:
-    - key: node_id
-      label: "Node ID"
-      kind: string
-      pattern: "^(ns=\\d+;|nsu=[^;]+;)?[isgb]=.+$"
-    - key: dtype
-      # The node's OPC UA built-in DataType; a dotted string identifier
-      # (Tank.Level) is served inside a folder per prefix.
-      label: "Type"
-      kind: enum
-      default: float
-      options:
-        - value: boolean
-          label: "Boolean"
-        - value: sbyte
-          label: "SByte"
-        - value: byte
-          label: "Byte"
-        - value: int16
-          label: "Int16"
-        - value: uint16
-          label: "UInt16"
-        - value: int32
-          label: "Int32"
-        - value: uint32
-          label: "UInt32"
-        - value: int64
-          label: "Int64"
-        - value: uint64
-          label: "UInt64"
-        - value: float
-          label: "Float"
-        - value: double
-          label: "Double"
-    - key: direction
-      label: "Direction"
-      kind: enum
-      default: input
-      options:
-        - value: input
-          label: "Input (sent on the wire)"
-        - value: output
-          label: "Output (received from the wire, writable)"
+# dtype is boolean, sbyte, byte, int16, uint16, int32, uint32, int64, uint64,
+# float or double. A dotted string identifier (Tank.Level) is served inside a
+# folder per prefix.
+address_format: "{node_id}:{dtype}:{direction}"

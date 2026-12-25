@@ -110,13 +110,13 @@ export interface LibraryInterface {
 export interface LibraryType {
   id: string;
   name: string;
-  /** The library category; "custom" for My nodes. */
+  /** What the type does (network, control...); empty for none. */
   category: string;
   icon: IconComponent;
   /** What the type is for, in a sentence or two. */
   description?: string;
-  /** Shipped with Heracles or made in My nodes; absent reads from the category. */
-  origin?: 'builtin' | 'custom';
+  /** The user's own, from My nodes, rather than shipped with Heracles. */
+  custom: boolean;
   runtime?: NodeRuntime;
   /** What the node is made from: its image, its build, or its disk image. */
   source?: { label: 'Image' | 'Build' | 'Disk image'; value: string };

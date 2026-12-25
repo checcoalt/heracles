@@ -98,7 +98,6 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
   }, [anchor, onClose]);
 
   const category = colorCategory(type.category);
-  const origin = type.origin ?? (category === 'custom' ? 'custom' : 'builtin');
   const runs: (readonly [string, ReactNode])[] = [];
   if (type.runtime) runs.push(['Runtime', RUNTIME[type.runtime]]);
   if (type.source) runs.push([type.source.label, <InlineCode key="source">{type.source.value}</InlineCode>]);
@@ -126,7 +125,7 @@ export function TypeCard({ id, type, usage, locked, anchor, onClose, onAdd }: Ty
             <span className="sc-ed-tcard__sep" aria-hidden>
               |
             </span>
-            {origin === 'custom' ? 'My nodes' : 'Built in'}
+            {type.custom ? 'My nodes' : 'Built in'}
           </p>
         </div>
         <Button

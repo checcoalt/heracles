@@ -30,8 +30,9 @@ var (
 	ErrInvalidContent = scenario.ErrInvalidContent
 	// ErrScenarioRunning is returned when a scenario is running.
 	ErrScenarioRunning = errors.New("scenario is running")
-	// ErrNodeTypeExists is returned when a node type already exists.
-	ErrNodeTypeExists = errors.New("node type already exists")
+	// ErrNodeTypeExists re-exports storage.ErrTypeExists: the node type id is
+	// taken.
+	ErrNodeTypeExists = storage.ErrTypeExists
 	// ErrNodeNotInScenario is returned when a scenario has no node of that name.
 	ErrNodeNotInScenario = errors.New("no such node in the scenario")
 	// ErrNodeSignals wraps why a node's signals cannot be read from its code.
@@ -129,7 +130,7 @@ type Management interface {
 	UpdateNodeType(ctx context.Context, id, expectedRevision string, node schema.Node) (string, error)
 	RenderNodeType(ctx context.Context, id string, node schema.Node) (string, error)
 	DeleteNodeType(ctx context.Context, id, expectedRevision string) error
-	ListProtocolTypes(ctx context.Context) ([]schema.ProtocolType, error)
+	ProtocolTypes() []schema.ProtocolType
 	GetScenarioFile(ctx context.Context, scenarioID, srcPath string) (string, string, error)
 	PutScenarioFile(ctx context.Context, scenarioID, expectedRevision, srcPath, content string) (string, error)
 	DownloadScenarioFile(ctx context.Context, scenarioID, filesPath string) (io.ReadCloser, string, error)

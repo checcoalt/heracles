@@ -77,7 +77,7 @@ an absent node (see [domain/scenario](domain/scenario.md)). A `CheckResult` carr
 The vm launch traits (`VmBoot`, `VmDiskBus`,
 `VmDisplay`, `VmAccel`, `VmArch`), the egress and hardware modes and the EAP method read UNSPECIFIED
 as the empty value, which validation defaults or refuses; an empty one goes out as UNSPECIFIED.
-A node type whose file cannot be read is listed with a `load_error` and no node.
+A node type that cannot be used is listed with a `load_error` and no node; `custom` marks the user's own.
 A node's empty repeated field (cmd, env, binds, published ports, seed files, protocols, interfaces,
 model providers) arrives as an unset list and an empty `url` as an unset url: the node has none. Whether that is its
 own choice or its type's default is in `configured`.

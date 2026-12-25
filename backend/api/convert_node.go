@@ -444,52 +444,39 @@ func fromProtoNodeUI(u *heraclesv1.NodeUI) *schema.NodeUI {
 
 // toProtoProtocolType converts a protocol descriptor to its wire form.
 func toProtoProtocolType(t schema.ProtocolType) *heraclesv1.ProtocolType {
-	roles := mapSlice(t.Roles, func(r schema.ProtocolRole) *heraclesv1.ProtocolRole {
-		return &heraclesv1.ProtocolRole{Id: r.ID, Label: r.Label, Description: r.Description}
-	})
 	return &heraclesv1.ProtocolType{
-		Id:      t.ID,
-		Ui:      &heraclesv1.NodeUI{Icon: t.UI.Icon, Label: t.UI.Label, Description: t.UI.Description},
-		Runtime: &heraclesv1.ProtocolRuntime{Module: t.Runtime.Module, ClassName: t.Runtime.Class},
-		Roles:   roles,
-		Config:  toProtoFieldSpecs(t.Config),
-		Signals: toProtoSignalSchema(t.Signals),
+		Id:    t.ID,
+		Label: t.Label,
+		Roles: mapSlice(t.Roles, func(r schema.ProtocolRole) *heraclesv1.ProtocolRole {
+			return &heraclesv1.ProtocolRole{Id: r.ID, Label: r.Label}
+		}),
+		Config:        mapSlice(t.Config, toProtoFieldSpec),
+		AddressFormat: t.AddressFormat,
 	}
 }
 
-// toProtoFieldSpecs converts a protocol descriptor's fields to their wire form.
-func toProtoFieldSpecs(fields []schema.FieldSpec) []*heraclesv1.FieldSpec {
-	out := make([]*heraclesv1.FieldSpec, len(fields))
-	for i, f := range fields {
-		options := mapSlice(f.Options, func(o schema.FieldOption) *heraclesv1.FieldOption {
+// toProtoFieldSpec converts a setting of a protocol descriptor to its wire
+// form.
+func toProtoFieldSpec(f schema.FieldSpec) *heraclesv1.FieldSpec {
+	out := &heraclesv1.FieldSpec{
+		Key:      f.Key,
+		Label:    f.Label,
+		Kind:     string(f.Kind),
+		Unit:     f.Unit,
+		Default:  f.Default,
+		Required: f.Required,
+		Roles:    f.Roles,
+		Min:      f.Min,
+		Max:      f.Max,
+		Options: mapSlice(f.Options, func(o schema.FieldOption) *heraclesv1.FieldOption {
 			return &heraclesv1.FieldOption{Value: o.Value, Label: o.Label}
-		})
-		out[i] = &heraclesv1.FieldSpec{
-			Key:      f.Key,
-			Label:    f.Label,
-			Kind:     string(f.Kind),
-			Unit:     f.Unit,
-			Default:  f.Default,
-			Required: f.Required,
-			Roles:    f.Roles,
-			Min:      f.Min,
-			Max:      f.Max,
-			Step:     f.Step,
-			Options:  options,
-			Pattern:  f.Pattern,
-			Secret:   f.Secret,
-		}
+		}),
+		Secret: f.Secret,
+	}
+	if f.Pattern != nil {
+		out.Pattern = f.Pattern.String()
 	}
 	return out
-}
-
-// toProtoSignalSchema converts a protocol's signal schema to its wire form.
-func toProtoSignalSchema(s schema.SignalSchema) *heraclesv1.ProtocolSignalSchema {
-	return &heraclesv1.ProtocolSignalSchema{
-		Label:   s.Label,
-		Address: &heraclesv1.AddressSchema{Template: s.Address.Template, Pattern: s.Address.Pattern},
-		Fields:  toProtoFieldSpecs(s.Fields),
-	}
 }
 
 // toProtoImageSource converts an image node's source to its wire form; nil stays nil.

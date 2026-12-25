@@ -11,7 +11,7 @@ import (
 // harness sets, plus keys a naive substring match would confuse with them.
 const template = `[paths]
 scenarios_dir = "scenarios"
-custom_node_types_dir = "nodes/custom"
+custom_node_types_dir = "custom-nodes"
 vm_dir = "vm"
 tutorials_dir = "tutorials"
 

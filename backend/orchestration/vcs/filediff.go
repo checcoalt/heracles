@@ -35,7 +35,7 @@ func (s *Service) DiffFile(ctx context.Context, id, path string) (FileDiff, erro
 		if err != nil {
 			return err
 		}
-		published, err := s.repo().PublishedFiles(ctx, id, false)
+		published, err := s.repo().PublishedFiles(id, false)
 		if err != nil {
 			return err
 		}

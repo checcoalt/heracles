@@ -19,7 +19,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'paths.custom_node_types_dir',
     label: 'Custom node types dir',
-    description: 'Writable tree of user-authored node types (<id>.yaml), merged with the built-in catalog.',
+    description: 'Writable directory of user-authored node types (<id>.yaml), listed with the built-in ones.',
     kind: 'text',
   },
   {
