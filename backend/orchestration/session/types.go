@@ -33,6 +33,9 @@ var (
 	// Docker daemon could not be reached at all, not because it refused a
 	// request.
 	ErrDockerUnreachable = errors.New("the docker daemon cannot be reached")
+	// ErrDockerRefused reports an operation the Docker daemon refused in the
+	// resource's present state, such as the removal of an image in use.
+	ErrDockerRefused = errors.New("the docker daemon refused")
 	// ErrVMNotReady reports a QMP operation on a vm whose monitor did not
 	// answer within vmMonitorTimeout, most likely because QEMU is still
 	// starting; the caller may try again later.
@@ -45,14 +48,20 @@ var (
 
 // DockerError marks err, the outcome of an operation that goes through the
 // deployment layer, with ErrDockerUnreachable when the Docker daemon could
-// not be reached at all (deployment.DaemonUnreachable), so its text names
+// not be reached at all (deployment.DaemonUnreachable) and ErrDockerRefused
+// when it refused the request (deployment.DaemonRefused), so its text names
 // Docker first. Any other error, one already marked, and nil pass
 // unchanged.
 func DockerError(err error) error {
-	if err == nil || errors.Is(err, ErrDockerUnreachable) || !deployment.DaemonUnreachable(err) {
+	switch {
+	case errors.Is(err, ErrDockerUnreachable), errors.Is(err, ErrDockerRefused):
 		return err
+	case deployment.DaemonUnreachable(err):
+		return fmt.Errorf("%w: %w", ErrDockerUnreachable, err)
+	case deployment.DaemonRefused(err):
+		return fmt.Errorf("%w: %w", ErrDockerRefused, err)
 	}
-	return fmt.Errorf("%w: %w", ErrDockerUnreachable, err)
+	return err
 }
 
 // StartupError is the failure Run returns when the scenario never came up:

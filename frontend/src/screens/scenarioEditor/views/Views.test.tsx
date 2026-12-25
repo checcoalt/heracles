@@ -20,6 +20,12 @@ describe('HostResources', () => {
     expect(screen.queryByText('High')).toBeNull();
   });
 
+  it('draws one bar per core and names the busiest by its own number', async () => {
+    render(<HostResources sampleHost={SAMPLE_HOST} onClose={vi.fn()} />);
+    expect(await screen.findByText('Busiest: core 5, 71%')).toBeTruthy();
+    expect(screen.getAllByTitle(/^Core /)).toHaveLength(4);
+  });
+
   it('warns in words past 90 percent of CPU', async () => {
     const busy = async () => ({ ...(await SAMPLE_HOST()), cpuPercent: 95 });
     render(<HostResources sampleHost={busy} onClose={vi.fn()} />);

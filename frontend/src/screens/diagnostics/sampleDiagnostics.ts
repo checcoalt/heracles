@@ -12,7 +12,6 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'ok',
     detail: 'Docker 28.3.1, daemon reachable.',
     fixHint: '',
-    group: 'core',
     scope: '',
   },
   {
@@ -21,17 +20,15 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'error',
     detail: 'Missing CAP_NET_ADMIN and CAP_NET_RAW: scenario links cannot be wired or captured.',
     fixHint:
-      '# Grant the binary its capabilities (make build-backend reapplies them after every build):\nsudo setcap cap_net_admin,cap_net_raw,cap_sys_admin,cap_sys_ptrace+ep "$(command -v heracles)"',
-    group: 'core',
+      '# Grant the binary its capabilities after every build, then start it again:\nsudo setcap cap_net_admin,cap_net_raw,cap_sys_ptrace,cap_sys_admin+eip ./heracles',
     scope: '',
   },
   {
     id: 'storage',
     label: 'Scenario storage',
     status: 'ok',
-    detail: '~/.heracles/scenarios and ~/.heracles/vm exist and are writable.',
+    detail: '~/.heracles/scenarios exists and is writable.',
     fixHint: '',
-    group: 'core',
     scope: '',
   },
   {
@@ -40,9 +37,7 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'warning',
     detail: '~/.heracles/scenarios has 7.8 GiB free, under the 10 GiB minimum.',
     fixHint: '# See what Docker can free first:\ndocker system df',
-    group: 'core',
     scope: '',
-    disk: { usedBytes: 929.2 * GIB, totalBytes: 937 * GIB, minFreeBytes: 10 * GIB },
   },
   {
     id: 'home_path',
@@ -50,7 +45,6 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'ok',
     detail: 'Running on the host: container and daemon paths coincide.',
     fixHint: '',
-    group: 'core',
     scope: '',
   },
   {
@@ -59,7 +53,6 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'ok',
     detail: 'veth, bridge, sch_netem available.',
     fixHint: '',
-    group: 'core',
     scope: '',
   },
   {
@@ -68,35 +61,47 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'ok',
     detail: 'System clock synchronized.',
     fixHint: '',
-    group: 'core',
     scope: '',
   },
   {
+    id: 'vm_storage',
+    label: 'VM image library',
+    status: 'ok',
+    detail: '~/.heracles/vm exists and is writable.',
+    fixHint: '',
+    scope: 'vm nodes',
+  },
+  {
+    id: 'tun',
+    label: 'Guest networking (/dev/net/tun)',
+    status: 'ok',
+    detail: '/dev/net/tun is present where the Docker daemon runs',
+    fixHint: '',
+    scope: 'vm nodes',
+  },
+  {
     id: 'kvm',
-    label: 'Virtualization (/dev/kvm, /dev/net/tun)',
+    label: 'Virtualization (/dev/kvm)',
     status: 'warning',
-    detail: '/dev/kvm not present; vm nodes cannot start.',
+    detail: 'probe device /dev/kvm: no such file or directory, so a vm node starts only with accel: emulated',
     fixHint:
       '# Enable VT-x or AMD-V in the BIOS (or nested virtualization in the hypervisor), then:\nsudo modprobe kvm_intel   # kvm_amd on AMD',
-    group: 'capabilities',
-    scope: 'vm nodes',
+    scope: 'KVM-accelerated vm nodes',
   },
   {
     id: 'can',
     label: 'CAN stack',
     status: 'ok',
-    detail: 'can, can_raw, vcan available.',
+    detail: 'vcan, can_raw available',
     fixHint: '',
-    group: 'capabilities',
     scope: 'can scenarios',
   },
   {
     id: 'wireless',
     label: 'Wireless stack',
     status: 'warning',
-    detail: 'Not in PATH: hostapd, wpa_supplicant.',
-    fixHint: 'bash scripts/installer.sh --profile=wireless',
-    group: 'capabilities',
+    detail: 'missing programs: hostapd, wpa_supplicant',
+    fixHint: 'sudo apt-get install iw hostapd wpasupplicant kmod',
     scope: 'wifi scenarios',
   },
   {
@@ -105,7 +110,6 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'info',
     detail: 'No host ports or devices declared: scenarios stay fully emulated.',
     fixHint: '',
-    group: 'capabilities',
     scope: 'hardware nodes',
   },
   {
@@ -114,16 +118,15 @@ export const SAMPLE_REPORT: readonly CheckResult[] = [
     status: 'info',
     detail: 'node-runner, frr present; qemu-runner absent: built on next deploy.',
     fixHint: '',
-    group: 'images',
-    scope: 'informational',
+    scope: '',
   },
 ];
 
-/** What each check says once fixed, for the sample re-run. */
+/** What each check says once fixed, in PASSING_REPORT. */
 const FIXED: Record<string, string> = {
   net_admin: 'CAP_NET_ADMIN, CAP_SYS_PTRACE, CAP_SYS_ADMIN and CAP_NET_RAW effective.',
   disk_space: '~/.heracles/scenarios has 412 GiB free.',
-  kvm: '/dev/kvm usable; /dev/net/tun present.',
+  kvm: '/dev/kvm is present where the Docker daemon runs',
   wireless: 'mac80211_hwsim available; hostapd, wpa_supplicant present.',
 };
 
@@ -135,30 +138,23 @@ export const PASSING_REPORT: readonly CheckResult[] = SAMPLE_REPORT.map((r) =>
         status: 'ok',
         detail: FIXED[r.id] ?? r.detail,
         fixHint: '',
-        ...(r.disk ? { disk: { ...r.disk, usedBytes: 525 * GIB } } : {}),
       }
     : r,
 );
 
-/** The sample re-run of one check: it passes, as if the user applied its fix. */
-export function sampleRerun(id: string): CheckResult {
-  const fixed = PASSING_REPORT.find((r) => r.id === id);
-  if (!fixed) throw new Error(`no check ${id}`);
-  return fixed;
-}
-
 /** A plausible busy host, moving a little at each sample. */
 export function sampleUsage(tick: number): HostUsage {
-  const corePercents = Array.from({ length: 16 }, (_, i) => {
-    const wave = Math.sin((tick + i * 3) / 4);
-    return Math.round(Math.max(2, Math.min(98, 18 + i * 1.5 + wave * 12 + (i === 4 ? 35 : 0))));
+  const cores = Array.from({ length: 16 }, (_, index) => {
+    const wave = Math.sin((tick + index * 3) / 4);
+    const percent = 18 + index * 1.5 + wave * 12 + (index === 4 ? 35 : 0);
+    return { index, percent: Math.round(Math.max(2, Math.min(98, percent))) };
   });
-  const cpuPercent = corePercents.reduce((a, b) => a + b, 0) / corePercents.length;
   return {
-    cpuPercent,
-    corePercents,
+    cpuPercent: cores.reduce((sum, c) => sum + c.percent, 0) / cores.length,
+    cores,
     memUsedBytes: (11.2 + Math.sin(tick / 6) * 0.3) * GIB,
     memTotalBytes: 31.3 * GIB,
+    disk: { totalBytes: 937 * GIB, freeBytes: 7.8 * GIB, minFreeBytes: 10 * GIB },
   };
 }
 
@@ -168,13 +164,11 @@ export function sampleUsage(tick: number): HostUsage {
  */
 export function sampleCalls(): {
   runAll: () => Promise<readonly CheckResult[]>;
-  runCheck: (id: string) => Promise<CheckResult>;
   sampleHost: () => Promise<HostUsage>;
 } {
   let tick = 0;
   return {
     runAll: () => pretend(900).then(() => SAMPLE_REPORT),
-    runCheck: (id) => pretend(700).then(() => sampleRerun(id)),
     sampleHost: () =>
       pretend(1000).then(() => {
         tick += 1;

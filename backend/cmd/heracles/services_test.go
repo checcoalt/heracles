@@ -54,7 +54,7 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 	}
 	orch := orchestration.New(cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, coord, logger)
 	vcsService := vcs.New(cfg, logger, orch, coord, opener, repos)
-	diag := diagnostics.New(diagnostics.Config{}, nil, host.New())
+	diag := diagnostics.New(diagnostics.Config{}, nil, nil, host.New())
 	lib, err := management.NewLibrary(cfg, logger, orch, coord, vcsService, orch, &tutorial.Catalog{}, host.New(), diag)
 	if err != nil {
 		t.Fatalf("NewLibrary: %v", err)
@@ -106,7 +106,7 @@ func TestBuildServices(t *testing.T) {
 			cfg := servicesConfig(t)
 			c.mutate(cfg)
 			ctx := logging.IntoContext(t.Context(), slog.New(slog.DiscardHandler))
-			svc, err := buildServices(ctx, cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil), host.New(), slog.New(slog.DiscardHandler))
+			svc, err := buildServices(ctx, cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), host.New(), slog.New(slog.DiscardHandler))
 			if c.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 					t.Fatalf("buildServices = %v, want an error naming %q", err, c.wantErr)
@@ -424,7 +424,7 @@ func readyServices(t *testing.T) *services {
 	gh := githubConfig()
 	cfg.API, cfg.GitHub = gh.API, gh.GitHub
 	cfg.API.ShutdownTimeout = time.Second
-	svc, err := buildServices(t.Context(), cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil), host.New(), slog.New(slog.DiscardHandler))
+	svc, err := buildServices(t.Context(), cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), host.New(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("buildServices = %v", err)
 	}
@@ -469,7 +469,7 @@ func TestBindControlPlane(t *testing.T) {
 			cfg := servicesConfig(t)
 			cfg.API.Address = c.address
 			var out bytes.Buffer
-			svc, bound, err := bindControlPlane(t.Context(), &out, cfg, filepath.Join(t.TempDir(), "config.toml"), hostAdapters{}, diagnostics.New(diagnostics.Config{}, nil, nil), newStreamScope(), slog.New(slog.DiscardHandler))
+			svc, bound, err := bindControlPlane(t.Context(), &out, cfg, filepath.Join(t.TempDir(), "config.toml"), hostAdapters{}, diagnostics.New(diagnostics.Config{}, nil, nil, nil), newStreamScope(), slog.New(slog.DiscardHandler))
 			if c.wantErr != (err != nil) || !strings.Contains(out.String(), c.want) || strings.Count(out.String(), "\n") != 2 {
 				t.Fatalf("bindControlPlane = %v, output %q; want error %v and %q", err, out.String(), c.wantErr, c.want)
 			}

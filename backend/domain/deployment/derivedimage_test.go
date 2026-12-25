@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+
+	"heracles/backend/adapters/docker"
 )
 
 // derivedImages is the slice of the Docker client an integration test needs
@@ -12,7 +14,7 @@ import (
 // satisfies it, and the unit tests below use a fake.
 type derivedImages interface {
 	ImageExists(ctx context.Context, ref string) (bool, error)
-	RemoveImage(ctx context.Context, id string, force bool) error
+	RemoveResource(ctx context.Context, kind docker.ResourceKind, id string) error
 }
 
 // claimDerivedImage prepares the cleanup of ref, the content-hashed image a
@@ -20,9 +22,8 @@ type derivedImages interface {
 // what the daemon already had is on record. The release it returns removes
 // ref only when the test created it: an image present beforehand belongs to
 // whoever built it and is left alone, and one never built (a deploy that
-// failed earlier) is nothing to remove. The removal is not forced, so a
-// reference the image shares with other tags is merely untagged and an image
-// a container still uses is refused -- an error release returns for the test
+// failed earlier) is nothing to remove. An image a container still uses is
+// refused -- an error release returns for the test
 // to report, never a silent no-op. Tests pair this with a per-run node name:
 // the tag carries the node name, so two runs of one test would otherwise
 // share the reference, and "absent before the run" would prove nothing.
@@ -44,7 +45,7 @@ func claimDerivedImage(ctx context.Context, images derivedImages, ref string) (r
 		if !present {
 			return nil
 		}
-		return images.RemoveImage(ctx, ref, false)
+		return images.RemoveResource(ctx, docker.KindImages, ref)
 	}, nil
 }
 
@@ -56,7 +57,6 @@ type fakeDerivedImages struct {
 	removeErr error
 	calls     int
 	removed   []string
-	forced    bool
 }
 
 func (f *fakeDerivedImages) ImageExists(context.Context, string) (bool, error) {
@@ -67,9 +67,8 @@ func (f *fakeDerivedImages) ImageExists(context.Context, string) (bool, error) {
 	return f.exists[min(f.calls, len(f.exists))-1], nil
 }
 
-func (f *fakeDerivedImages) RemoveImage(_ context.Context, ref string, force bool) error {
+func (f *fakeDerivedImages) RemoveResource(_ context.Context, _ docker.ResourceKind, ref string) error {
 	f.removed = append(f.removed, ref)
-	f.forced = f.forced || force
 	return f.removeErr
 }
 
@@ -92,7 +91,7 @@ func TestClaimDerivedImagePreservesPreexistingImage(t *testing.T) {
 }
 
 // TestClaimDerivedImageRemovesWhatTheTestBuilt checks an image absent before
-// the test and present after it is removed, by reference and without force.
+// the test and present after it is removed, by reference.
 func TestClaimDerivedImageRemovesWhatTheTestBuilt(t *testing.T) {
 	images := &fakeDerivedImages{exists: []bool{false, true}}
 	release, err := claimDerivedImage(context.Background(), images, derivedRef)
@@ -104,9 +103,6 @@ func TestClaimDerivedImageRemovesWhatTheTestBuilt(t *testing.T) {
 	}
 	if len(images.removed) != 1 || images.removed[0] != derivedRef {
 		t.Fatalf("removed %v, want exactly %s", images.removed, derivedRef)
-	}
-	if images.forced {
-		t.Fatal("the removal was forced; a test must not force past a shared tag or a container still using the image")
 	}
 }
 

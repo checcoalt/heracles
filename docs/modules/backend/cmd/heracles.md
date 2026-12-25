@@ -28,7 +28,6 @@ classDiagram
         orch Orchestrator
         library management.Library
         vcs vcs.Service
-        editing editing.Service
         diag diagnostics.Service
         hostUsage hostusage.Service
         modelProxy Handler
@@ -105,7 +104,7 @@ flowchart TD
     R -->|error| X
 ```
 
-`run` walks the stages in a fixed order; each one goes through `stage`, which opens it with the step marker and closes it with `[OK]` or `[FAIL]`. "Preparing configuration" resolves the file: `-config` is used as given, otherwise the home's `config.toml`, created from the framework root's on the first run. "Loading configuration" first applies the `.env` next to the file, then loads the file over the framework root's configuration and validates the result. "Wiring host adapters" ends with the nftables probe, so a host that cannot filter egress fails startup instead of deploying unfiltered. "Verifying environment" prints every diagnostics check and fails only on a `GroupCore` check in error; other warnings gate the node kinds that need them. "Starting control plane" builds the services (below) and binds every listener; its `[OK]` line names the bound address, so it prints only once the port is held, and a failure there closes the services it built. Before serving, the containers and scenario networks a previous run of this home labelled, and this home's firewall table, are removed: a container sweep that fails stops startup, the other two only warn.
+`run` walks the stages in a fixed order; each one goes through `stage`, which opens it with the step marker and closes it with `[OK]` or `[FAIL]`. "Preparing configuration" resolves the file: `-config` is used as given, otherwise the home's `config.toml`, created from the framework root's on the first run. "Loading configuration" first applies the `.env` next to the file, then loads the file over the framework root's configuration and validates the result; the scenarios and VM directories it names are then created when they are missing and their parent exists, with a `[WARN]` for one that cannot be. "Wiring host adapters" ends with the nftables probe, so a host that cannot filter egress fails startup instead of deploying unfiltered. "Verifying environment" prints every diagnostics check, with the remedy of each that found something, and fails on a check in error, without which no scenario could be deployed; a warning leaves the startup going. "Starting control plane" builds the services (below) and binds every listener; its `[OK]` line names the bound address, so it prints only once the port is held, and a failure there closes the services it built. Before serving, the containers and scenario networks a previous run of this home labelled, and this home's firewall table, are removed: a container sweep that fails stops startup, the other two only warn.
 
 ### Several instances on one host
 
@@ -166,7 +165,7 @@ flowchart LR
     end
     subgraph orchestration[orchestration]
         orch[Orchestrator]
-        svcs["management, vcs, editing, diagnostics, hostusage, githubauth, modelproxy"]
+        svcs["management, vcs, diagnostics, hostusage, githubauth, modelproxy"]
     end
     subgraph api[api]
         handlers["Connect and WebSocket handlers"]

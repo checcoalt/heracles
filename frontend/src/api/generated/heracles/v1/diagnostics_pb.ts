@@ -11,15 +11,15 @@
 // @generated from file heracles/v1/diagnostics.proto (package heracles.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file heracles/v1/diagnostics.proto.
  */
 export const file_heracles_v1_diagnostics: GenFile = /*@__PURE__*/
-  fileDesc("Ch1oZXJhY2xlcy92MS9kaWFnbm9zdGljcy5wcm90bxILaGVyYWNsZXMudjEiDwoNUnVuQWxsUmVxdWVzdCIdCg9SdW5DaGVja1JlcXVlc3QSCgoCaWQYASABKAkiPQoRRGlhZ25vc3RpY3NSZXBvcnQSKAoGY2hlY2tzGAEgAygLMhguaGVyYWNsZXMudjEuQ2hlY2tSZXN1bHQioAEKC0NoZWNrUmVzdWx0EgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIOCgZkZXRhaWwYBCABKAkSEAoIZml4X2hpbnQYBSABKAkSDQoFZ3JvdXAYBiABKAkSDQoFc2NvcGUYByABKAkSJgoEZGlzaxgIIAEoCzIYLmhlcmFjbGVzLnYxLkRpc2tGaWd1cmVzIk8KC0Rpc2tGaWd1cmVzEhIKCnVzZWRfYnl0ZXMYASABKAMSEwoLdG90YWxfYnl0ZXMYAiABKAMSFwoPdGhyZXNob2xkX2J5dGVzGAMgASgDMp4BChJEaWFnbm9zdGljc1NlcnZpY2USRAoGUnVuQWxsEhouaGVyYWNsZXMudjEuUnVuQWxsUmVxdWVzdBoeLmhlcmFjbGVzLnYxLkRpYWdub3N0aWNzUmVwb3J0EkIKCFJ1bkNoZWNrEhwuaGVyYWNsZXMudjEuUnVuQ2hlY2tSZXF1ZXN0GhguaGVyYWNsZXMudjEuQ2hlY2tSZXN1bHRCmwEKD2NvbS5oZXJhY2xlcy52MUIQRGlhZ25vc3RpY3NQcm90b1ABWiloZXJhY2xlcy9wcm90by9nZW4vaGVyYWNsZXMvdjE7aGVyYWNsZXN2MaICA0hYWKoCC0hlcmFjbGVzLlYxygILSGVyYWNsZXNcVjHiAhdIZXJhY2xlc1xWMVxHUEJNZXRhZGF0YeoCDEhlcmFjbGVzOjpWMWIGcHJvdG8z");
+  fileDesc("Ch1oZXJhY2xlcy92MS9kaWFnbm9zdGljcy5wcm90bxILaGVyYWNsZXMudjEiDwoNUnVuQWxsUmVxdWVzdCI9ChFEaWFnbm9zdGljc1JlcG9ydBIoCgZjaGVja3MYASADKAsyGC5oZXJhY2xlcy52MS5DaGVja1Jlc3VsdCKDAQoLQ2hlY2tSZXN1bHQSCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSKAoGc3RhdHVzGAMgASgOMhguaGVyYWNsZXMudjEuQ2hlY2tTdGF0dXMSDgoGZGV0YWlsGAQgASgJEhAKCGZpeF9oaW50GAUgASgJEg0KBXNjb3BlGAYgASgJKokBCgtDaGVja1N0YXR1cxIcChhDSEVDS19TVEFUVVNfVU5TUEVDSUZJRUQQABITCg9DSEVDS19TVEFUVVNfT0sQARIVChFDSEVDS19TVEFUVVNfSU5GTxACEhgKFENIRUNLX1NUQVRVU19XQVJOSU5HEAMSFgoSQ0hFQ0tfU1RBVFVTX0VSUk9SEAQyWgoSRGlhZ25vc3RpY3NTZXJ2aWNlEkQKBlJ1bkFsbBIaLmhlcmFjbGVzLnYxLlJ1bkFsbFJlcXVlc3QaHi5oZXJhY2xlcy52MS5EaWFnbm9zdGljc1JlcG9ydEKbAQoPY29tLmhlcmFjbGVzLnYxQhBEaWFnbm9zdGljc1Byb3RvUAFaKWhlcmFjbGVzL3Byb3RvL2dlbi9oZXJhY2xlcy92MTtoZXJhY2xlc3YxogIDSFhYqgILSGVyYWNsZXMuVjHKAgtIZXJhY2xlc1xWMeICF0hlcmFjbGVzXFYxXEdQQk1ldGFkYXRh6gIMSGVyYWNsZXM6OlYxYgZwcm90bzM");
 
 /**
  * RunAllRequest is the (empty) request for RunAll.
@@ -35,27 +35,6 @@ export type RunAllRequest = Message<"heracles.v1.RunAllRequest"> & {
  */
 export const RunAllRequestSchema: GenMessage<RunAllRequest> = /*@__PURE__*/
   messageDesc(file_heracles_v1_diagnostics, 0);
-
-/**
- * RunCheckRequest names a single check to re-run.
- *
- * @generated from message heracles.v1.RunCheckRequest
- */
-export type RunCheckRequest = Message<"heracles.v1.RunCheckRequest"> & {
-  /**
-   * id is the stable identifier of the check to run (e.g. "docker").
-   *
-   * @generated from field: string id = 1;
-   */
-  id: string;
-};
-
-/**
- * Describes the message heracles.v1.RunCheckRequest.
- * Use `create(RunCheckRequestSchema)` to create a new message.
- */
-export const RunCheckRequestSchema: GenMessage<RunCheckRequest> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_diagnostics, 1);
 
 /**
  * DiagnosticsReport is the full set of check results from RunAll.
@@ -76,7 +55,7 @@ export type DiagnosticsReport = Message<"heracles.v1.DiagnosticsReport"> & {
  * Use `create(DiagnosticsReportSchema)` to create a new message.
  */
 export const DiagnosticsReportSchema: GenMessage<DiagnosticsReport> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_diagnostics, 2);
+  messageDesc(file_heracles_v1_diagnostics, 1);
 
 /**
  * CheckResult is the outcome of one diagnostic check.
@@ -85,7 +64,7 @@ export const DiagnosticsReportSchema: GenMessage<DiagnosticsReport> = /*@__PURE_
  */
 export type CheckResult = Message<"heracles.v1.CheckResult"> & {
   /**
-   * id is the stable identifier callers use to re-run this check.
+   * id is the check's stable identifier ("docker").
    *
    * @generated from field: string id = 1;
    */
@@ -99,11 +78,11 @@ export type CheckResult = Message<"heracles.v1.CheckResult"> & {
   label: string;
 
   /**
-   * status is the outcome level: "ok", "warning", "error", or "info".
+   * status is the outcome level.
    *
-   * @generated from field: string status = 3;
+   * @generated from field: heracles.v1.CheckStatus status = 3;
    */
-  status: string;
+  status: CheckStatus;
 
   /**
    * detail is a short, human-readable explanation of the outcome.
@@ -113,35 +92,20 @@ export type CheckResult = Message<"heracles.v1.CheckResult"> & {
   detail: string;
 
   /**
-   * fix_hint is an optional remediation snippet, empty when none applies.
+   * fix_hint says how to fix it, shell commands included; empty when nothing
+   * needs fixing.
    *
    * @generated from field: string fix_hint = 5;
    */
   fixHint: string;
 
   /**
-   * group buckets the check for the UI: "core", "capabilities", or "images".
+   * scope names what needs the check ("vm nodes", "wifi scenarios"); empty when
+   * every scenario does.
    *
-   * @generated from field: string group = 6;
-   */
-  group: string;
-
-  /**
-   * scope names which node kinds need the check (e.g. "vm nodes"); empty for
-   * always-on checks.
-   *
-   * @generated from field: string scope = 7;
+   * @generated from field: string scope = 6;
    */
   scope: string;
-
-  /**
-   * disk holds the figures of the scenarios' filesystem, for a usage bar with
-   * its threshold. Only the "disk_space" check sets it, and only when the
-   * filesystem could be read; every other check leaves it unset.
-   *
-   * @generated from field: heracles.v1.DiskFigures disk = 8;
-   */
-  disk?: DiskFigures | undefined;
 };
 
 /**
@@ -149,57 +113,66 @@ export type CheckResult = Message<"heracles.v1.CheckResult"> & {
  * Use `create(CheckResultSchema)` to create a new message.
  */
 export const CheckResultSchema: GenMessage<CheckResult> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_diagnostics, 3);
+  messageDesc(file_heracles_v1_diagnostics, 2);
 
 /**
- * DiskFigures are the sizes behind the "disk_space" check, in bytes.
+ * CheckStatus is the outcome level of a check.
  *
- * @generated from message heracles.v1.DiskFigures
+ * @generated from enum heracles.v1.CheckStatus
  */
-export type DiskFigures = Message<"heracles.v1.DiskFigures"> & {
+export enum CheckStatus {
   /**
-   * used_bytes is the space an unprivileged writer cannot use: total_bytes
-   * minus the free space the check compares with threshold_bytes.
-   *
-   * @generated from field: int64 used_bytes = 1;
+   * @generated from enum value: CHECK_STATUS_UNSPECIFIED = 0;
    */
-  usedBytes: bigint;
+  UNSPECIFIED = 0,
 
   /**
-   * total_bytes is the size of the filesystem.
+   * The prerequisite is satisfied.
    *
-   * @generated from field: int64 total_bytes = 2;
+   * @generated from enum value: CHECK_STATUS_OK = 1;
    */
-  totalBytes: bigint;
+  OK = 1,
 
   /**
-   * threshold_bytes is the configured minimum free space
-   * (diagnostics.min_free_bytes): the check warns when total_bytes minus
-   * used_bytes falls below it.
+   * An observation that blocks nothing, such as a fact the check could not
+   * verify.
    *
-   * @generated from field: int64 threshold_bytes = 3;
+   * @generated from enum value: CHECK_STATUS_INFO = 2;
    */
-  thresholdBytes: bigint;
-};
+  INFO = 2,
+
+  /**
+   * The scenarios scope names cannot run or, with no scope, every scenario runs
+   * but something is wrong.
+   *
+   * @generated from enum value: CHECK_STATUS_WARNING = 3;
+   */
+  WARNING = 3,
+
+  /**
+   * No scenario can be deployed.
+   *
+   * @generated from enum value: CHECK_STATUS_ERROR = 4;
+   */
+  ERROR = 4,
+}
 
 /**
- * Describes the message heracles.v1.DiskFigures.
- * Use `create(DiskFiguresSchema)` to create a new message.
+ * Describes the enum heracles.v1.CheckStatus.
  */
-export const DiskFiguresSchema: GenMessage<DiskFigures> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_diagnostics, 4);
+export const CheckStatusSchema: GenEnum<CheckStatus> = /*@__PURE__*/
+  enumDesc(file_heracles_v1_diagnostics, 0);
 
 /**
  * DiagnosticsService reports whether the host satisfies the framework's
- * prerequisites. Its methods are read-only probes with no side effects on any
- * scenario.
+ * prerequisites. It changes nothing on the host.
  *
  * @generated from service heracles.v1.DiagnosticsService
  */
 export const DiagnosticsService: GenService<{
   /**
-   * RunAll runs every registered check and returns their results in a stable,
-   * UI-friendly order.
+   * RunAll runs every registered check and returns their results in a stable
+   * order.
    *
    * @generated from rpc heracles.v1.DiagnosticsService.RunAll
    */
@@ -207,17 +180,6 @@ export const DiagnosticsService: GenService<{
     methodKind: "unary";
     input: typeof RunAllRequestSchema;
     output: typeof DiagnosticsReportSchema;
-  },
-  /**
-   * RunCheck re-runs a single check by id, for a per-row refresh. It fails with
-   * NotFound when no check carries that id.
-   *
-   * @generated from rpc heracles.v1.DiagnosticsService.RunCheck
-   */
-  runCheck: {
-    methodKind: "unary";
-    input: typeof RunCheckRequestSchema;
-    output: typeof CheckResultSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_heracles_v1_diagnostics, 0);

@@ -11,28 +11,25 @@ const CHECKS = [
   {
     id: 'docker_daemon',
     label: 'Docker daemon',
-    status: 'ok',
+    status: 'CHECK_STATUS_OK',
     detail: 'Docker 27.3 answers.',
-    group: 'core',
   },
   {
     id: 'wireless_stack',
     label: 'Wireless stack',
-    status: 'error',
+    status: 'CHECK_STATUS_ERROR',
     detail: 'mac80211_hwsim is not loaded.',
     fixHint: 'sudo modprobe mac80211_hwsim',
-    group: 'core',
   },
   {
     id: 'kvm',
     label: 'KVM',
-    status: 'warning',
-    detail: '/dev/kvm is not readable.',
-    fixHint: 'sudo usermod -aG kvm $USER',
-    group: 'capabilities',
+    status: 'CHECK_STATUS_WARNING',
+    detail: '/dev/kvm: no such file or directory.',
+    fixHint: 'sudo modprobe kvm_intel',
     scope: 'vm nodes',
   },
-  { id: 'disk_space', label: 'Disk space', status: 'ok', detail: '120 GiB free.', group: 'core' },
+  { id: 'disk_space', label: 'Disk space', status: 'CHECK_STATUS_OK', detail: '120 GiB free.' },
 ];
 
 const USAGE = {
@@ -40,6 +37,7 @@ const USAGE = {
   cpuCores: [0, 1, 2, 3].map((index) => ({ index, percent: 15 + index * 4 })),
   memUsedBytes: '12000000000',
   memTotalBytes: '33000000000',
+  disk: { totalBytes: '500000000000', freeBytes: '120000000000', minFreeBytes: '20000000000' },
 };
 
 const DOCKER = {
@@ -81,8 +79,7 @@ const DOCKER = {
   images: [
     {
       id: 'sha256:aa',
-      repository: 'heracles/openplc',
-      tag: 'latest',
+      tags: ['heracles/openplc:latest'],
       sizeBytes: '900000000',
       createdAt: '1797000000',
       isHeracles: true,
@@ -91,7 +88,11 @@ const DOCKER = {
   ],
   volumes: [{ name: 'pgdata', driver: 'local', sizeBytes: '50000000' }],
   networks: [{ id: 'n1', name: 'bridge', driver: 'bridge', builtin: true }],
-  buildCache: { records: 12, sizeBytes: '300000000', reclaimableBytes: '120000000' },
+  buildCacheRecords: 12,
+  containerSpace: { sizeBytes: '8192', reclaimableBytes: '4096' },
+  imageSpace: { sizeBytes: '900000000' },
+  volumeSpace: { sizeBytes: '50000000', reclaimableBytes: '50000000' },
+  buildCacheSpace: { sizeBytes: '300000000', reclaimableBytes: '120000000' },
 };
 
 const RUNS = [
@@ -243,12 +244,6 @@ const NODE_SIGNALS = [
 /** What each call answers by default, by "Service/Method". */
 const ANSWERS: Record<string, Stub> = {
   'DiagnosticsService/RunAll': { checks: CHECKS },
-  'DiagnosticsService/RunCheck': {
-    ...CHECKS[1],
-    status: 'ok',
-    detail: 'mac80211_hwsim is loaded.',
-    fixHint: '',
-  },
   'HostUsageService/Sample': USAGE,
   'ControlService/List': { summaries: SCENARIOS },
   // As the list says it; the phase of a scenario that is not running is empty.
@@ -339,7 +334,7 @@ const ANSWERS: Record<string, Stub> = {
     spaceReclaimedBytes: '52428800',
   },
   'ControlService/PruneDocker': { deleted: 1, spaceReclaimedBytes: '120000000' },
-  'ControlService/RemoveDockerContainer': {},
+  'ControlService/RemoveDockerResource': {},
 };
 
 /** A Connect server stream in JSON: each message enveloped, then the end-of-stream envelope. */

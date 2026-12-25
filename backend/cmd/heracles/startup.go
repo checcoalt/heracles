@@ -5,10 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
 	"heracles/backend/config"
+	"heracles/backend/logging"
 )
 
 // errUsage reports arguments the command does not accept.
@@ -55,7 +57,8 @@ func printUsage(w io.Writer, fs *flag.FlagSet) {
 }
 
 // prepareConfig resolves, then loads and validates the configuration, in
-// two stages; the second first loads the .env next to the file. The
+// two stages; the second first loads the .env next to the file. It then creates
+// the storage directories the configuration names, warning when it cannot. The
 // framework root is the working directory: the checkout, or the
 // container's WORKDIR.
 func prepareConfig(w io.Writer, opts options) (*config.AppConfig, string, error) {
@@ -84,7 +87,28 @@ func prepareConfig(w io.Writer, opts options) (*config.AppConfig, string, error)
 		}
 		return "Configuration loaded from " + configPath, nil
 	})
-	return cfg, configPath, err
+	if err != nil {
+		return nil, configPath, err
+	}
+	// The host checks say what a directory that is still missing blocks
+	if err := createStorage(cfg.Paths.ScenariosDir, cfg.Paths.VMDir); err != nil {
+		printTagged(w, "[WARN]", logging.ColorYellow, err.Error())
+	}
+	return cfg, configPath, nil
+}
+
+// createStorage creates each directory of dirs that is missing, for a path set
+// by hand, but not its parents: a missing one is more likely a disk that is not
+// mounted. It goes on past a failure and returns them all.
+func createStorage(dirs ...string) error {
+	var failed error
+	for _, dir := range dirs {
+		// #nosec G301 -- node containers, running as other users, read the directory's content through bind mounts.
+		if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			failed = errors.Join(failed, fmt.Errorf("create storage directory: %w", err))
+		}
+	}
+	return failed
 }
 
 // resolveConfig returns the config.toml to load and the defaults of the keys

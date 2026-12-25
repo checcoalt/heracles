@@ -22,7 +22,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A running scenario, the leftovers of a stopped one, and other tools' resources. */
+/** A running scenario, the leftovers of a crashed one, and other tools' resources. */
 export const Default: Story = {};
 
 /** The first listing has not come back yet: placeholders after a second. */

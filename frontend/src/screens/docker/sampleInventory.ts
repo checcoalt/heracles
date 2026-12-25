@@ -18,7 +18,10 @@ export const SAMPLE_SCENARIOS: readonly ScenarioRef[] = [
   { id: 'swat-stage1', name: 'SWaT Stage 1', running: false },
 ];
 
-/** A host with a running scenario, the leftovers of a stopped one, and other tools' resources. */
+/**
+ * A host with a running scenario, one of its nodes stopped, the leftovers of a crashed one, a
+ * network of another Heracles, and other tools' resources.
+ */
 export const SAMPLE_INVENTORY: DockerInventory = {
   containers: [
     {
@@ -103,7 +106,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'c8b2d0c70a94',
-      name: 'heracles-dam-testbed-device-probe-3f9a',
+      name: 'heracles-dam-testbed-attacker',
       image: 'heracles/node-runner:latest',
       state: 'exited',
       status: 'Exited (0) 2 hours ago',
@@ -111,13 +114,13 @@ export const SAMPLE_INVENTORY: DockerInventory = {
       isHeracles: true,
       sizeBytes: 0,
       scenarioId: 'dam-testbed',
+      node: 'attacker',
     },
   ],
   images: [
     {
       id: 'sha256:a41f0c92e7b1d3',
-      repository: 'heracles/qemu-runner',
-      tag: 'latest',
+      tags: ['heracles/qemu-runner:latest'],
       sizeBytes: 3.9 * GIB,
       createdAt: ago(4 * DAY),
       isHeracles: true,
@@ -125,8 +128,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:7c2d19ab03ee5f',
-      repository: 'heracles/openplc-runner',
-      tag: 'latest',
+      tags: ['heracles/openplc-runner:latest'],
       sizeBytes: 2.2 * GIB,
       createdAt: ago(4 * DAY),
       isHeracles: true,
@@ -134,8 +136,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:0be3a87f51c4a2',
-      repository: '<none>',
-      tag: '<none>',
+      tags: [],
       sizeBytes: 2.1 * GIB,
       createdAt: ago(4 * DAY),
       isHeracles: true,
@@ -143,8 +144,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:e19a6d07c2b8c1',
-      repository: 'heracles/frr',
-      tag: '10.7.1',
+      tags: ['heracles/frr:10.7.1'],
       sizeBytes: 1.4 * GIB,
       createdAt: ago(4 * DAY),
       isHeracles: true,
@@ -152,8 +152,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:5d8e2f4a9c31b7',
-      repository: 'heracles/node-runner',
-      tag: 'latest',
+      tags: ['heracles/node-runner:latest'],
       sizeBytes: 1.2 * GIB,
       createdAt: ago(4 * DAY),
       isHeracles: true,
@@ -161,8 +160,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:f3c901bd7e22d8',
-      repository: 'nvidia/cuda',
-      tag: '12.6.2-base',
+      tags: ['nvidia/cuda:12.6.2-base'],
       sizeBytes: 1.1 * GIB,
       createdAt: ago(60 * DAY),
       isHeracles: false,
@@ -170,8 +168,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:9a17e0c3b5d4e6',
-      repository: 'postgres',
-      tag: '16',
+      tags: ['postgres:16'],
       sizeBytes: 438 * MIB,
       createdAt: ago(21 * DAY),
       isHeracles: false,
@@ -179,8 +176,7 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'sha256:2e4c6a8b0d1f39',
-      repository: 'portainer/portainer-ce',
-      tag: '2.21',
+      tags: ['portainer/portainer-ce:2.21'],
       sizeBytes: 312 * MIB,
       createdAt: ago(30 * DAY),
       isHeracles: false,
@@ -188,33 +184,12 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
   ],
   volumes: [
-    {
-      name: 'heracles-dam-testbed-historian-data',
-      driver: 'local',
-      sizeBytes: 2.9 * GIB,
-      inUse: true,
-      isHeracles: true,
-      scenarioId: 'dam-testbed',
-    },
-    { name: 'postgres-dev-data', driver: 'local', sizeBytes: 410 * MIB, inUse: true, isHeracles: false },
-    {
-      name: 'heracles-dam-testbed-plc1-captures',
-      driver: 'local',
-      sizeBytes: 120 * MIB,
-      inUse: true,
-      isHeracles: true,
-      scenarioId: 'dam-testbed',
-    },
-    {
-      name: 'heracles-swat-stage1-captures',
-      driver: 'local',
-      sizeBytes: 96 * MIB,
-      inUse: false,
-      isHeracles: true,
-      scenarioId: 'swat-stage1',
-    },
-    { name: '4f1d9a7c2e8b6035a1c7', driver: 'local', sizeBytes: 8 * MIB, inUse: true, isHeracles: false },
-    { name: 'lab-share', driver: 'nfs', sizeBytes: -1, inUse: false, isHeracles: false },
+    { name: 'postgres-dev-data', driver: 'local', sizeBytes: 2.9 * GIB, inUse: true },
+    { name: 'grafana-data', driver: 'local', sizeBytes: 410 * MIB, inUse: true },
+    { name: '4f1d9a7c2e8b6035a1c7', driver: 'local', sizeBytes: 120 * MIB, inUse: true },
+    { name: 'portainer-data', driver: 'local', sizeBytes: 96 * MIB, inUse: false },
+    { name: '9b20c7e4d1f8a35c6e02', driver: 'local', sizeBytes: 8 * MIB, inUse: true },
+    { name: 'lab-share', driver: 'nfs', sizeBytes: -1, inUse: false },
   ],
   networks: [
     { id: 'n01', name: 'bridge', driver: 'bridge', builtin: true, isHeracles: false, inUse: true },
@@ -258,12 +233,11 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     {
       id: 'n08',
-      name: 'heracles-swat-stage1-l2',
+      name: 'heracles-9f3c21aa-dam-testbed-net',
       driver: 'bridge',
       builtin: false,
       isHeracles: true,
       inUse: false,
-      scenarioId: 'swat-stage1',
     },
     { id: 'n09', name: 'dev_default', driver: 'bridge', builtin: false, isHeracles: false, inUse: true },
     {
@@ -276,8 +250,14 @@ export const SAMPLE_INVENTORY: DockerInventory = {
     },
     { id: 'n11', name: 'kind', driver: 'bridge', builtin: false, isHeracles: false, inUse: false },
   ],
-  buildCache: { records: 412, sizeBytes: 14.9 * GIB, reclaimableBytes: 11.1 * GIB },
+  buildCacheRecords: 412,
+  containerSpace: { sizeBytes: 1.42 * GIB, reclaimableBytes: 2.3 * MIB },
+  imageSpace: { sizeBytes: 9.8 * GIB, reclaimableBytes: 5.6 * GIB },
+  volumeSpace: { sizeBytes: 3.5 * GIB, reclaimableBytes: 96 * MIB },
+  buildCacheSpace: { sizeBytes: 14.9 * GIB, reclaimableBytes: 11.1 * GIB },
 };
+
+const NO_SPACE = { sizeBytes: 0, reclaimableBytes: 0 };
 
 /** A host where Docker holds nothing yet but its own networks. */
 export const EMPTY_INVENTORY: DockerInventory = {
@@ -285,27 +265,43 @@ export const EMPTY_INVENTORY: DockerInventory = {
   images: [],
   volumes: [],
   networks: SAMPLE_INVENTORY.networks.filter((n) => n.builtin),
-  buildCache: { records: 0, sizeBytes: 0, reclaimableBytes: 0 },
+  buildCacheRecords: 0,
+  containerSpace: NO_SPACE,
+  imageSpace: NO_SPACE,
+  volumeSpace: NO_SPACE,
+  buildCacheSpace: NO_SPACE,
 };
 
 /**
  * Stand-in calls for stories, tests and demos: `inventory` after no wait, a prune that reports
- * what that inventory could free, and a removal that takes a moment.
+ * what that inventory could free, and a removal that takes a moment and shows in the next listing.
  */
 export function sampleDockerCalls(inventory: DockerInventory = SAMPLE_INVENTORY): {
   load: () => Promise<DockerInventory>;
   scenarios: readonly ScenarioRef[];
   prune: (kind: DockerKind) => Promise<PruneResult>;
-  remove: () => Promise<void>;
+  remove: (kind: DockerKind, id: string) => Promise<void>;
 } {
+  const removed = new Set<string>();
+  const left = <T extends { id: string }>(rows: readonly T[]) => rows.filter((r) => !removed.has(r.id));
   return {
-    load: () => Promise.resolve(inventory),
+    load: () =>
+      Promise.resolve({
+        ...inventory,
+        containers: left(inventory.containers),
+        images: left(inventory.images),
+        volumes: inventory.volumes.filter((v) => !removed.has(v.name)),
+        networks: left(inventory.networks),
+      }),
     scenarios: SAMPLE_SCENARIOS,
     prune: async (kind) => {
       await pretend(1200);
       const s = summarize(inventory)[kind];
       return { deleted: s.prunable ?? 0, reclaimedBytes: s.reclaimableBytes ?? 0 };
     },
-    remove: () => pretend(900),
+    remove: async (_kind, id) => {
+      await pretend(900);
+      removed.add(id);
+    },
   };
 }

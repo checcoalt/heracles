@@ -37,7 +37,7 @@ export function BulkRemoveDialog({ open, onClose, targets, onConfirm }: BulkRemo
   const running = [
     ...new Map(live.flatMap((t) => (t.scenario ? [[t.scenario.id, t.scenario]] : []))).values(),
   ];
-  const others = removable.filter((t) => !t.isHeracles).length;
+  const others = removable.filter((t) => t.isHeracles === false).length;
   const bytes = removable.reduce((s, t) => s + Math.max(0, t.sizeBytes ?? 0), 0);
   const kind = first.kind;
 
@@ -70,7 +70,7 @@ export function BulkRemoveDialog({ open, onClose, targets, onConfirm }: BulkRemo
     >
       {running.map((sc) => (
         <Banner key={sc.id} tone="warning" title={`${sc.name} is running.`}>
-          {`${count(live.filter((t) => t.scenario?.id === sc.id).length, first)} of it would stop, and the scenario turns Degraded. `}
+          {`The scenario goes on without ${count(live.filter((t) => t.scenario?.id === sc.id).length, first)}, which cannot be started again. `}
           <Link to={`/scenarios/${sc.id}`}>Open {sc.name}</Link> to stop it cleanly instead.
         </Banner>
       ))}

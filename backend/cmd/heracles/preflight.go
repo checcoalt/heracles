@@ -14,33 +14,30 @@ import (
 // diagnosticsConfig maps the configuration onto the diagnostics service's.
 func diagnosticsConfig(cfg *config.AppConfig) diagnostics.Config {
 	return diagnostics.Config{
-		RunnerImage:      cfg.Deployment.RunnerImage,
-		QEMUImage:        cfg.Deployment.QEMUImage,
-		FRRImage:         cfg.Deployment.FRRImage,
-		OpenPLCImage:     cfg.Deployment.OpenPLCImage,
-		APIAddress:       cfg.API.Address,
-		ScenariosDir:     cfg.Paths.ScenariosDir,
-		VMDir:            cfg.Paths.VMDir,
-		WirelessBinaries: cfg.Diagnostics.WirelessBinaries,
-		HwsimModule:      cfg.Diagnostics.HwsimModule,
-		NetworkModules:   cfg.Diagnostics.NetworkModules,
-		CANModules:       cfg.Diagnostics.CANModules,
-		KVMModules:       cfg.Diagnostics.KVMModules,
+		RunnerImage:  cfg.Deployment.RunnerImage,
+		QEMUImage:    cfg.Deployment.QEMUImage,
+		FRRImage:     cfg.Deployment.FRRImage,
+		OpenPLCImage: cfg.Deployment.OpenPLCImage,
+		APIAddress:   cfg.API.Address,
+		ScenariosDir: cfg.Paths.ScenariosDir,
+		VMDir:        cfg.Paths.VMDir,
+		HwsimModule:  cfg.Diagnostics.HwsimModule,
 		// #nosec G115 -- validated positive.
 		MinFreeBytes:    uint64(cfg.Diagnostics.MinFreeBytes),
 		HardwarePorts:   cfg.Hardware.Ports,
 		HardwareDevices: cfg.Hardware.Devices,
+		CheckTimeout:    cfg.Diagnostics.CheckTimeout,
 	}
 }
 
 // verifyEnvironment prints every diagnostics result to w and fails when a
-// GroupCore check reports StatusError; other warnings only gate node kinds.
+// check reports StatusError: no scenario could be deployed.
 func verifyEnvironment(ctx context.Context, diag *diagnostics.Service, w io.Writer) error {
 	return stage(w, "Verifying environment", func() (string, error) {
 		var failed []string
 		for _, result := range diag.RunAll(ctx) {
 			printCheckResult(w, result)
-			if result.Status == diagnostics.StatusError && result.Group == diagnostics.GroupCore {
+			if result.Status == diagnostics.StatusError {
 				failed = append(failed, result.Label)
 			}
 		}
@@ -58,5 +55,5 @@ func warnIfRoot(w io.Writer, euid int) {
 		return
 	}
 	printTagged(w, "[WARN]", logging.ColorYellow, "running as root - scenario files this process writes will be owned by root")
-	printMore(w, "fix: sudo setcap cap_net_admin,cap_net_raw,cap_sys_ptrace,cap_sys_admin+eip on the binary, then run it without sudo")
+	printMore(w, "fix: sudo setcap "+diagnostics.FileGrant+" on the binary, then run it without sudo")
 }

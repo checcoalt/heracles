@@ -100,9 +100,6 @@ service ControlService {
   // so the snapshots live only as long as the node's QEMU process: a node
   // restart or a redeploy starts with none. Errors map as Snapshot's.
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
-  // Health reports the backend's readiness as a set of named checks (container
-  // daemon reachable, scenarios directory readable).
-  rpc Health(HealthRequest) returns (HealthResponse);
   // Metrics reports one node's observed resource usage (CPU, memory, network,
   // uptime). It blocks briefly while the daemon samples CPU.
   rpc Metrics(MetricsRequest) returns (NodeMetrics);
@@ -116,18 +113,20 @@ service ControlService {
   // running scenario.
   rpc SignalDiagnostics(SignalDiagnosticsRequest) returns (SignalDiagnosticsResponse);
   // ListDockerResources lists every host Docker container, image, volume and
-  // network, with their sizes, and sums up the build cache.
+  // network, with their sizes and the space each kind takes.
   rpc ListDockerResources(ListDockerResourcesRequest) returns (ListDockerResourcesResponse);
-  // PruneDocker removes the unused host resources of one kind.
+  // PruneDocker removes the unused host resources of one kind. It fails with
+  // FAILED_PRECONDITION while another prune of the kind runs and, for images,
+  // while this instance builds or deploys a scenario, whose images may have no
+  // container yet.
   rpc PruneDocker(PruneDockerRequest) returns (PruneDockerResponse);
-  // RemoveDockerContainer force-removes one host container by id.
-  rpc RemoveDockerContainer(RemoveDockerContainerRequest) returns (RemoveDockerContainerResponse);
-  // RemoveDockerImage removes one host image by id.
-  rpc RemoveDockerImage(RemoveDockerImageRequest) returns (RemoveDockerImageResponse);
-  // RemoveDockerVolume removes one host volume by name; one in use is refused.
-  rpc RemoveDockerVolume(RemoveDockerVolumeRequest) returns (RemoveDockerVolumeResponse);
-  // RemoveDockerNetwork removes one host network by id; one in use is refused.
-  rpc RemoveDockerNetwork(RemoveDockerNetworkRequest) returns (RemoveDockerNetworkResponse);
+  // RemoveDockerResource removes one host resource, whoever made it; one
+  // already gone counts as removed. A container goes in any state, with its
+  // anonymous volumes, and an image with all its tags. An image or a volume
+  // that a container uses, running or stopped, a network a live container is
+  // attached to and the daemon's own networks are refused with
+  // FAILED_PRECONDITION.
+  rpc RemoveDockerResource(RemoveDockerResourceRequest) returns (RemoveDockerResourceResponse);
   // DownloadDeployLog streams the scenario's var/deploy.log, the log of its
   // latest build or deploy (kept until the next one), in the same chunked
   // shape as ManagementService.Export. NotFound before any build or deploy.
@@ -441,26 +440,6 @@ message LogsRequest {
   int32 tail = 4;
 }
 
-// HealthRequest is the (empty) request for Health.
-message HealthRequest {}
-
-// HealthResponse carries the backend's readiness checks.
-message HealthResponse {
-  // checks is one entry per probe, in the backend's check order.
-  repeated Check checks = 1;
-}
-
-// Check is one named readiness probe. Mirrors orchestration.Check.
-message Check {
-  // id is the stable probe name ("docker", "scenarios").
-  string id = 1;
-  // ok is whether the dependency is usable.
-  bool ok = 2;
-  // detail is a short human-readable explanation (a count, or the failure
-  // reason).
-  string detail = 3;
-}
-
 // ListResponse carries the summaries of every available scenario.
 message ListResponse {
   // summaries is one entry per scenario, in the backend's listing order.
@@ -665,13 +644,27 @@ message ListDockerResourcesResponse {
   repeated DockerImageInfo images = 2;
   repeated DockerVolumeInfo volumes = 3;
   repeated DockerNetworkInfo networks = 4;
-  DockerBuildCacheInfo build_cache = 5;
+  // build_cache_records is how many records the builder's cache holds.
+  int32 build_cache_records = 5;
+  // The space each kind takes, as the daemon measures it; networks take none.
+  DockerSpace container_space = 6;
+  DockerSpace image_space = 7;
+  DockerSpace volume_space = 8;
+  DockerSpace build_cache_space = 9;
+}
+
+// DockerSpace is the disk space one kind of resource takes.
+message DockerSpace {
+  // size_bytes is the kind's total; a layer several images share counts once.
+  int64 size_bytes = 1;
+  // reclaimable_bytes is what a prune of the kind would free.
+  int64 reclaimable_bytes = 2;
 }
 
 // DockerResourceKind names one kind of host Docker resource.
 enum DockerResourceKind {
   DOCKER_RESOURCE_KIND_UNSPECIFIED = 0;
-  // Containers; a prune removes the stopped ones.
+  // Containers; a prune removes the stopped ones no scenario owns.
   DOCKER_RESOURCE_KIND_CONTAINERS = 1;
   // Images; a prune removes every one no container uses.
   DOCKER_RESOURCE_KIND_IMAGES = 2;
@@ -679,53 +672,9 @@ enum DockerResourceKind {
   DOCKER_RESOURCE_KIND_BUILD_CACHE = 3;
   // Volumes; a prune removes every one no container uses.
   DOCKER_RESOURCE_KIND_VOLUMES = 4;
-  // Networks; a prune removes every one no container uses.
+  // Networks; a prune removes every one no live container is attached to and
+  // no scenario owns.
   DOCKER_RESOURCE_KIND_NETWORKS = 5;
-}
-
-// DockerVolumeInfo describes one volume on the host Docker daemon.
-message DockerVolumeInfo {
-  string name = 1;
-  string driver = 2;
-  // size_bytes is -1 when the volume driver does not report it.
-  int64 size_bytes = 3;
-  bool in_use = 4;
-  bool is_heracles = 5;
-  // scenario_id is the scenario the volume's Heracles label names; empty
-  // for a volume without that label.
-  string scenario_id = 6;
-  // home_id is the home id of the Heracles instance that created the
-  // volume (its heracles.home label); empty for a volume without that label.
-  string home_id = 7;
-}
-
-// DockerNetworkInfo describes one network on the host Docker daemon.
-message DockerNetworkInfo {
-  string id = 1;
-  string name = 2;
-  string driver = 3;
-  // builtin marks the daemon's own networks (bridge, host, none), which no
-  // prune or removal touches.
-  bool builtin = 4;
-  bool is_heracles = 5;
-  // scenario_id is the scenario the network's Heracles label names; empty
-  // for a network without that label.
-  string scenario_id = 6;
-  // in_use reports whether at least one container, running or stopped, is
-  // attached to the network.
-  bool in_use = 7;
-  // home_id is the home id of the Heracles instance that created the
-  // network (its heracles.home label); empty for a network without that
-  // label.
-  string home_id = 8;
-}
-
-// DockerBuildCacheInfo sums up the host's build cache.
-message DockerBuildCacheInfo {
-  int32 records = 1;
-  int64 size_bytes = 2;
-  // reclaimable_bytes is what a prune would free.
-  int64 reclaimable_bytes = 3;
 }
 
 // DockerContainerInfo describes one container on the host Docker daemon.
@@ -736,79 +685,86 @@ message DockerContainerInfo {
   string state = 4;
   string status = 5;
   int64 created_at = 6;
+  // is_heracles reports whether a Heracles instance made the container: this
+  // one, or another one that shares the daemon.
   bool is_heracles = 7;
   // size_bytes is what the container wrote over its image.
   int64 size_bytes = 8;
-  // scenario_id is the scenario the container's Heracles label names; empty
-  // for a container without that label.
+  // scenario_id is the scenario of this instance the container belongs to;
+  // empty for any other container, another instance's included.
   string scenario_id = 9;
-  // node is the scenario node the container's Heracles label names; empty
-  // for a container without that label.
+  // node is the node of scenario_id the container runs.
   string node = 10;
-  // home_id is the home id of the Heracles instance that created the
-  // container (its heracles.home label); empty for a container without that
-  // label. Instances of other homes share the daemon: their containers are theirs to sweep.
-  string home_id = 11;
 }
 
 // DockerImageInfo describes one Docker image on the host.
 message DockerImageInfo {
   string id = 1;
-  string repository = 2;
-  string tag = 3;
-  int64 size_bytes = 4;
-  int64 created_at = 5;
-  bool is_heracles = 6;
+  // tags are the image's "repository:tag" references; empty when untagged.
+  repeated string tags = 2;
+  // size_bytes is the image's size, the layers it shares with others included.
+  int64 size_bytes = 3;
+  int64 created_at = 4;
+  // is_heracles reports whether Heracles built the image.
+  bool is_heracles = 5;
   // in_use reports whether a container, running or stopped, uses the image.
+  bool in_use = 6;
+}
+
+// DockerVolumeInfo describes one volume on the host Docker daemon.
+message DockerVolumeInfo {
+  string name = 1;
+  string driver = 2;
+  // size_bytes is -1 when the volume driver does not report it.
+  int64 size_bytes = 3;
+  // in_use reports whether a container, running or stopped, mounts the volume.
+  bool in_use = 4;
+}
+
+// DockerNetworkInfo describes one network on the host Docker daemon.
+message DockerNetworkInfo {
+  string id = 1;
+  string name = 2;
+  string driver = 3;
+  // builtin marks the daemon's own networks (bridge, host, none), which no
+  // prune or removal touches.
+  bool builtin = 4;
+  // is_heracles reports whether a Heracles instance made the network: this
+  // one, or another one that shares the daemon.
+  bool is_heracles = 5;
+  // scenario_id is the scenario of this instance the network belongs to;
+  // empty for any other network, another instance's included.
+  string scenario_id = 6;
+  // in_use reports whether a live container (running, paused or restarting) is
+  // attached to the network. A stopped one does not hold its network.
   bool in_use = 7;
 }
 
-// PruneDockerRequest names the kind of host resource to prune; a prune
-// reaches the whole host, whoever made the resources, other Heracles
-// instances included, but never removes a running container nor a network
-// or volume a container uses.
+// PruneDockerRequest names the kind of host resource to prune. A prune
+// reaches the whole host, whoever made the resources, but keeps the
+// containers and the networks of scenarios, this instance's and any other's:
+// a stopped node keeps its container.
 message PruneDockerRequest {
-  DockerResourceKind kind = 3;
+  DockerResourceKind kind = 1;
 }
-
-// RemoveDockerContainerRequest identifies the host container to remove.
-message RemoveDockerContainerRequest {
-  string id = 1;
-}
-
-// RemoveDockerContainerResponse is empty; success is the absence of an error.
-message RemoveDockerContainerResponse {}
-
-// RemoveDockerImageRequest identifies the host image to remove.
-message RemoveDockerImageRequest {
-  string id = 1;
-}
-
-// RemoveDockerImageResponse is empty; success is the absence of an error.
-message RemoveDockerImageResponse {}
-
-// RemoveDockerVolumeRequest names the host volume to remove.
-message RemoveDockerVolumeRequest {
-  string name = 1;
-}
-
-// RemoveDockerVolumeResponse is empty; success is the absence of an error.
-message RemoveDockerVolumeResponse {}
-
-// RemoveDockerNetworkRequest identifies the host network to remove.
-message RemoveDockerNetworkRequest {
-  string id = 1;
-}
-
-// RemoveDockerNetworkResponse is empty; success is the absence of an error.
-message RemoveDockerNetworkResponse {}
 
 // PruneDockerResponse reports what a prune reclaimed.
 message PruneDockerResponse {
-  int64 space_reclaimed_bytes = 3;
-  // deleted is how many resources were removed; the build cache counts none.
-  int32 deleted = 4;
+  int64 space_reclaimed_bytes = 1;
+  // deleted is how many resources were removed.
+  int32 deleted = 2;
 }
+
+// RemoveDockerResourceRequest identifies the host resource to remove.
+message RemoveDockerResourceRequest {
+  // kind is any kind but the build cache, which holds no resource to name.
+  DockerResourceKind kind = 1;
+  // id is the resource's id; a volume's is its name.
+  string id = 2;
+}
+
+// RemoveDockerResourceResponse is empty; success is the absence of an error.
+message RemoveDockerResourceResponse {}
 
 // ListObservedRunsRequest selects whose observer runs to list.
 message ListObservedRunsRequest {

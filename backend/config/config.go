@@ -207,14 +207,6 @@ func required(key, value string) error {
 	return nil
 }
 
-// nonEmpty refuses an empty list of key.
-func nonEmpty[T any](key string, list []T) error {
-	if len(list) == 0 {
-		return fmt.Errorf("config: %s is required", key)
-	}
-	return nil
-}
-
 // positive refuses a value of key that is not above zero.
 func positive[T number](key string, value T) error {
 	if value <= 0 {

@@ -21,8 +21,8 @@ var ownMountPoints = map[string]bool{"/etc/hostname": true, "/etc/hosts": true, 
 
 // containerIDFromMountinfo returns the ID of the container owning the mount
 // table in r, read from its /etc/hostname, /etc/hosts or /etc/resolv.conf
-// mount; false means the process does not run in a Docker container.
-func containerIDFromMountinfo(r io.Reader) (string, bool) {
+// mount; empty means the process does not run in a Docker container.
+func containerIDFromMountinfo(r io.Reader) (string, error) {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		// Fields: id parent major:minor root mountpoint ...
@@ -31,8 +31,8 @@ func containerIDFromMountinfo(r io.Reader) (string, bool) {
 			continue
 		}
 		if m := containerIDPattern.FindStringSubmatch(fields[3]); m != nil {
-			return m[1], true
+			return m[1], nil
 		}
 	}
-	return "", false
+	return "", scanner.Err()
 }

@@ -124,7 +124,7 @@ func TestDeployControllerOverRunnerImage(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -328,7 +328,7 @@ func TestDeployDemoClosedLoopConverges(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -409,7 +409,7 @@ func TestDeployBuildsRunnerImageWhenMissing(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -458,7 +458,7 @@ func TestDeployPackageVariantBuildsAndRuns(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -558,7 +558,7 @@ func TestBootVMReachable(t *testing.T) {
 	}
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -663,7 +663,7 @@ func TestBridgeConnectsTwoPeersThroughSwitch(t *testing.T) {
 	}
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -779,7 +779,7 @@ func TestRedeployAfterCrashSweepsLeftovers(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -827,7 +827,7 @@ func TestTwoHomesShareADaemonIntegration(t *testing.T) {
 	}
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -887,7 +887,7 @@ func TestDeployOpenPLCNodeRealImage(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -974,7 +974,7 @@ func TestProvisionOpenPLCRealImageSurfacesCompileFailure(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -1028,7 +1028,7 @@ func TestProvisionOpenPLCRealImageWithRealProgram(t *testing.T) {
 	defer func() { _ = cli.Close() }()
 
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -1077,7 +1077,7 @@ func TestBootOpenPLCReachableThroughLink(t *testing.T) {
 	}
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -1173,7 +1173,7 @@ func TestRouterConnectsTwoSeparateSubnetsWithoutVlan(t *testing.T) {
 	}
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 
@@ -1336,7 +1336,7 @@ func TestStaticRouteAcrossTwoRouters(t *testing.T) {
 	}
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
-	if err := cli.Ping(ctx); err != nil {
+	if _, _, err := cli.ServerInfo(ctx); err != nil {
 		t.Skipf("docker daemon unreachable: %v", err)
 	}
 

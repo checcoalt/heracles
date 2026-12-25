@@ -13,9 +13,9 @@ import (
 	"heracles/e2e/harness"
 )
 
-// TestDiagnosticsRunAllReportsCoreChecksOK checks RunAll reports every check
-// id, and the core checks ok on a host that passed the startup preflight.
-func TestDiagnosticsRunAllReportsCoreChecksOK(t *testing.T) {
+// TestDiagnosticsRunAllAfterStartup checks RunAll reports every check id, each
+// with a level, and no error on a host that passed the startup preflight.
+func TestDiagnosticsRunAllAfterStartup(t *testing.T) {
 	srv := harness.Start(t)
 
 	resp, err := srv.Diagnostics.RunAll(context.Background(), connect.NewRequest(&heraclesv1.RunAllRequest{}))
@@ -29,63 +29,21 @@ func TestDiagnosticsRunAllReportsCoreChecksOK(t *testing.T) {
 		byID[c.GetId()] = c
 	}
 
-	for _, id := range []string{"docker", "net_admin", "storage", "disk_space", "home_path", "network_modules", "clock", "kvm", "can", "wireless", "hardware", "images"} {
+	for _, id := range []string{"docker", "net_admin", "storage", "disk_space", "home_path", "network_modules", "clock", "vm_storage", "tun", "kvm", "can", "wireless", "hardware", "images"} {
 		if _, ok := byID[id]; !ok {
 			t.Errorf("RunAll: missing check %q, got %d checks", id, len(checks))
 		}
 	}
 
-	// A core check that fails stops the backend at startup
+	// A check in error stops the backend at startup
+	for _, c := range checks {
+		if s := c.GetStatus(); s == heraclesv1.CheckStatus_CHECK_STATUS_ERROR || s == heraclesv1.CheckStatus_CHECK_STATUS_UNSPECIFIED {
+			t.Errorf("RunAll: check %q = %v on a server that started (detail: %s)", c.GetId(), s, c.GetDetail())
+		}
+	}
 	for _, id := range []string{"docker", "net_admin", "storage", "home_path"} {
-		c, ok := byID[id]
-		if !ok {
-			continue
-		}
-		if c.GetStatus() != "ok" {
-			t.Errorf("RunAll: core check %q = %q, want %q (detail: %s)", id, c.GetStatus(), "ok", c.GetDetail())
+		if c := byID[id]; c.GetStatus() != heraclesv1.CheckStatus_CHECK_STATUS_OK {
+			t.Errorf("RunAll: check %q = %v, want ok (detail: %s)", id, c.GetStatus(), c.GetDetail())
 		}
 	}
-	// network_modules fails startup only on a missing module, not on a warning
-	if c := byID["network_modules"]; c.GetStatus() == "error" {
-		t.Errorf("RunAll: network_modules = error on a server that started (detail: %s)", c.GetDetail())
-	}
-}
-
-// TestDiagnosticsRunCheckMatchesRunAll checks RunCheck's single-row refresh
-// returns the same result RunAll reports for that id.
-func TestDiagnosticsRunCheckMatchesRunAll(t *testing.T) {
-	srv := harness.Start(t)
-	ctx := context.Background()
-
-	all, err := srv.Diagnostics.RunAll(ctx, connect.NewRequest(&heraclesv1.RunAllRequest{}))
-	if err != nil {
-		t.Fatalf("RunAll: %v", err)
-	}
-	var want *heraclesv1.CheckResult
-	for _, c := range all.Msg.GetChecks() {
-		if c.GetId() == "docker" {
-			want = c
-			break
-		}
-	}
-	if want == nil {
-		t.Fatal("RunAll: no \"docker\" check in report")
-	}
-
-	got, err := srv.Diagnostics.RunCheck(ctx, connect.NewRequest(&heraclesv1.RunCheckRequest{Id: "docker"}))
-	if err != nil {
-		t.Fatalf("RunCheck(docker): %v", err)
-	}
-	if got.Msg.GetStatus() != want.GetStatus() || got.Msg.GetLabel() != want.GetLabel() {
-		t.Errorf("RunCheck(docker) = %+v, want status/label matching RunAll's %+v", got.Msg, want)
-	}
-}
-
-// TestDiagnosticsRunCheckUnknownIDIsNotFound checks an unknown check id is
-// NotFound, not an empty result.
-func TestDiagnosticsRunCheckUnknownIDIsNotFound(t *testing.T) {
-	srv := harness.Start(t)
-
-	_, err := srv.Diagnostics.RunCheck(context.Background(), connect.NewRequest(&heraclesv1.RunCheckRequest{Id: "not-a-real-check"}))
-	requireCode(t, "RunCheck of an unknown id", err, connect.CodeNotFound)
 }

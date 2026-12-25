@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/adapters/docker` is the backend's only handle to the host's Docker daemon, through the official Go SDK (`github.com/moby/moby/client`). It sits in the adapters layer and holds no domain logic: it builds images, deploys, stops, restarts and removes node containers, manages a scenario's bridge network, runs one-shot commands and interactive shells inside a container, streams logs and metrics, and lists and prunes the host's Docker resources. `domain/deployment` drives it through its `Deployer` port and builds every `ContainerSpec`; `orchestration` reaches it through narrow ports for diagnostics and the Docker Manager; `cmd/heracles` constructs the `Client` and uses it to sweep the containers and networks a crashed run of its home left behind, and to count every home's. Besides the SDK it imports only [`backend/logging`](../logging.md).
+`backend/adapters/docker` is the backend's only handle to the host's Docker daemon, through the official Go SDK (`github.com/moby/moby/client`). It sits in the adapters layer and holds no domain logic: it builds images, deploys, stops, restarts and removes node containers, manages a scenario's bridge network, runs one-shot commands and interactive shells inside a container, streams logs and metrics, and lists, prunes and removes the host's Docker resources. `domain/deployment` drives it through its `Deployer` port and builds every `ContainerSpec`; `orchestration` reaches it through narrow ports for diagnostics and the Docker Manager; `cmd/heracles` constructs the `Client` and uses it to sweep the containers and networks a crashed run of its home left behind, and to count every home's. Besides the SDK it imports only [`backend/logging`](../logging.md).
 
 
 ## Data model
@@ -28,6 +28,7 @@ classDiagram
         +Inspect, Stats, Netns(ctx, id)
         +HostInventory(ctx)
         +Prune(ctx, kind)
+        +RemoveResource(ctx, kind, id)
     }
     class ContainerSpec {
         Name, Hostname, Labels, Image
@@ -66,7 +67,8 @@ classDiagram
     class HostInventory {
         Containers, Images
         Volumes, Networks
-        BuildCache
+        BuildCacheRecords
+        a DiskSpace per kind
     }
     Client ..> ContainerSpec : Deploy
     ContainerSpec *-- ContainerFile
@@ -84,7 +86,8 @@ classDiagram
 | `BuildSpec` | One image build: either an on-disk context directory or an inline Dockerfile with extra files, never both, the build arguments passed to the daemon (`Args`, by `ARG` name), and an optional `Output` that receives each line of build output. |
 | `ShellSession` | An open TTY exec: reads give terminal output, writes go to stdin. |
 | `ContainerState`, `ContainerMetrics` | Observed snapshots of one container: lifecycle, health, exit code and IP; CPU, memory, network bytes and uptime. |
-| `HostInventory`, `PruneResult` | Every container, image, volume and network on the host, with its size, whether Heracles owns it and whether it is in use, plus the home, the scenario (and, for a container, the node) its labels name; what a prune reclaimed. |
+| `HostInventory`, `DiskSpace`, `PruneResult` | Every container, image, volume and network on the host, with its size and whether it is in use, plus the home and the scenario (and, for a container, the node) its labels name; the total and the reclaimable space of each kind; what a prune reclaimed. |
+| `ResourceKind` | The kind of host resource `Prune` and `RemoveResource` act on: containers, images, build cache, volumes or networks. |
 
 The labels `heracles.home`, `heracles.scenario`, `heracles.node`, `heracles.network` and `heracles.image` (`HomeLabel`, `ScenarioLabel`, `NodeLabel`, `NetworkLabel`, `ImageLabel`) mark what Heracles creates, so a later process can recognise and sweep it. A container carries `heracles.home`, `heracles.scenario` and `heracles.node`; a scenario network carries `heracles.network`, `heracles.home` and `heracles.scenario`. `heracles.home` holds the id of the Heracles instance (one per home, `deployment.HomeID`) that created the resource: several instances may share one daemon, and each sweeps only its own. Images carry only `heracles.image`: every home shares the framework images. The callers set every label but `heracles.network`, which `EnsureNetwork` adds.
 
@@ -139,7 +142,15 @@ sequenceDiagram
 
 ### Networks and host resources
 
-`EnsureNetwork` adopts an existing network of the given name only when it is a bridge with an IPv4 subnet; otherwise it creates a bridge with the caller's labels plus the `heracles.network` marker, and reads back the subnet the daemon assigned. An adopted network keeps the labels it has. `RemoveByLabels` and `RemoveNetworksByLabels` remove every resource carrying all the given labels (an empty value matches any value: the daemon ANDs repeated `label` filter terms), continue past failures and return the count with the first error. `LiveHomes` lists the containers and networks carrying `heracles.home` and returns the homes they name. `HostInventory` combines one `DiskUsage` call with the network list. Each container, volume and network names the home of its `heracles.home` label and the scenario of its `heracles.scenario` label, and a container the node of its `heracles.node` label, each empty without the label. The network list names no container, so a network is in use when a listed container, running or stopped, is attached to it. `Prune` removes, across the whole host and whoever made them (another Heracles instance included), the stopped containers, or the images, volumes or networks no container uses, or the unused build cache; it never removes a running container.
+`EnsureNetwork` adopts an existing network of the given name only when it is a bridge with an IPv4 subnet; otherwise it creates a bridge with the caller's labels plus the `heracles.network` marker, and reads back the subnet the daemon assigned. An adopted network keeps the labels it has. `RemoveByLabels` and `RemoveNetworksByLabels` remove every resource carrying all the given labels (an empty value matches any value: the daemon ANDs repeated `label` filter terms), continue past failures and return the count with the first error. `LiveHomes` lists the containers and networks carrying `heracles.home` and returns the homes they name. 
+
+`HostInventory` combines one `DiskUsage` call with the network list. Each container and network names the home of its `heracles.home` label and the scenario of its `heracles.scenario` label, and a container the node of its `heracles.node` label, each empty without the label; an image is Heracles' when it carries `heracles.image`. A volume names no owner: Heracles creates none by name, only the anonymous ones its images declare. The totals are the daemon's, which counts a layer several images share once; only the containers' reclaimable space is summed here, because `Prune` keeps the stopped containers of scenarios.
+
+"In use" is what makes the daemon refuse a removal, and the same on the listing, in a removal and in a prune: an image or a volume is in use when a container, running or stopped, has it; a network only when a live container (running, paused or restarting) is attached, since a stopped one holds no endpoint. The network list names no container, so its use is read from the containers' side.
+
+`Prune` removes, across the whole host and whoever made them, the stopped containers, the networks no live container is attached to, the images or volumes no container uses, or the unused build cache. It leaves out every container and network that carries `heracles.home`, with the daemon's own `label!` filter, so there is no moment between a look and a removal: a scenario keeps the containers of its stopped nodes, which a restart starts again, and its network from the moment it is created, before any container joins it. What a crashed run left is the startup sweep's to remove, not a prune's.
+
+`RemoveResource` removes one resource, and one already gone counts as removed for every kind. A container goes in any state. Any removal of a container takes its anonymous volumes along, since nothing would ever mount them again; named volumes stay. An image goes with all its tags and with the untagged parents only it needs. The daemon removes an image with several tags only when forced, and force would also take one a stopped container uses, so `RemoveResource` forces only when it finds no container of that image.
 
 ### Telling an unreachable daemon from a refusal
 
@@ -155,7 +166,9 @@ sequenceDiagram
 | The daemon answered with an error (not found, conflict, a 500) | no |
 | The daemon accepted the request and never answered: the call ends with the caller's context error | no |
 
-The adapter sets no deadline of its own, so a daemon that hangs behind a connected socket shows up as the caller's cancellation or deadline, never as unreachable.
+Apart from the rollback of a failed `Deploy`, the adapter sets no deadline of its own, so a daemon that hangs behind a connected socket shows up as the caller's cancellation or deadline, never as unreachable.
+
+`Refused(err)` reports whether the daemon answered that it will not do what was asked in the resource's present state: a conflict (an image or a volume in use, a prune while another one runs) or a forbidden request (a network in use, one of the daemon's own networks).
 
 ## Boundaries
 
@@ -189,8 +202,8 @@ flowchart LR
 ## Invariants and errors
 
 - An invalid `ContainerSpec` or `BuildSpec` never reaches the daemon.
-- `Deploy` leaves no container behind on failure, unless the rollback removal itself fails, which is reported with the original error.
-- `Stop`, `Remove` and `RemoveNetwork` treat a resource already gone as done, so a repeated teardown converges.
+- `Deploy` leaves no container behind on failure, unless the rollback removal itself fails, which is reported with the original error. The removal goes on after the caller's context has ended, for at most the stop grace period, so a daemon that hangs does not hold the caller.
+- `Stop`, `Remove`, `RemoveNetwork` and `RemoveResource` treat a resource already gone as done, so a repeated teardown converges.
 - A `Wait` cancelled by its caller returns the context's cause, not a daemon error.
 - `Pause` freezes a container through its cgroup freezer and `Unpause` thaws it. A frozen container keeps its network namespace and still counts as running, so a `Wait` on it does not return.
 - An existing network is adopted only if it is a bridge with an IPv4 subnet.
@@ -200,4 +213,4 @@ flowchart LR
 
 ## Tests
 
-T1 tests cover the pure helpers (`spec_test.go`, `buildcontext_test.go`, `files_test.go`, `state_test.go`, `stats_test.go`, `network_test.go`, `host_test.go`, `selfmounts_test.go`). T2 tests in `client_fake_test.go` run every `Client` method against `fakeAPI`, the scripted daemon in `fake_test.go`. `unreachable_test.go` (T2) checks `DaemonUnreachable` on the errors the real SDK client returns with no daemon behind it (a missing socket, a socket nobody listens on, a refused TCP connection, a socket this process may not open), on a server that answers 500 and on one that never answers, and through each Docker Manager call. A T4 test against a real daemon, `client_integration_test.go`, sits behind the `integration` build tag and removes its container in a `defer`.
+T1 tests cover the pure helpers (`spec_test.go`, `buildcontext_test.go`, `files_test.go`, `state_test.go`, `stats_test.go`, `network_test.go`, `host_test.go`, `selfmounts_test.go`). T2 tests in `client_fake_test.go` run every `Client` method against `fakeAPI`, the scripted daemon in `fake_test.go`. `unreachable_test.go` (T2) checks `DaemonUnreachable` on the errors the real SDK client returns with no daemon behind it (a missing socket, a socket nobody listens on, a refused TCP connection, a socket this process may not open), on a server that answers 500 and on one that never answers, and through each Docker Manager call, and `Refused` on the statuses 409 and 403 the daemon answers. A T4 test against a real daemon, `client_integration_test.go`, sits behind the `integration` build tag and removes its container in a `defer`.

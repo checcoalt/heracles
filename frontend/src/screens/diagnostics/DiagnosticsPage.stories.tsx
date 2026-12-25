@@ -7,19 +7,12 @@ import { PASSING_REPORT, SAMPLE_REPORT, sampleCalls, sampleUsage } from './sampl
 import type { CheckResult } from './types';
 import type { HostUsage } from '../../hooks/useHostUsage';
 
-/** A result without the planned disk figures. */
-function withoutDisk(r: CheckResult): CheckResult {
-  const copy = { ...r };
-  delete copy.disk;
-  return copy;
-}
-
 const never = <T,>() => new Promise<T>(() => undefined);
 const busyHost = (): Promise<HostUsage> => {
   const base = sampleUsage(3);
-  const corePercents = base.corePercents.map((p) => Math.min(99, p + 60));
-  const cpuPercent = corePercents.reduce((a, b) => a + b, 0) / corePercents.length;
-  return Promise.resolve({ ...base, corePercents, cpuPercent });
+  const cores = base.cores.map((c) => ({ ...c, percent: Math.min(99, c.percent + 60) }));
+  const cpuPercent = cores.reduce((sum, c) => sum + c.percent, 0) / cores.length;
+  return Promise.resolve({ ...base, cores, cpuPercent });
 };
 
 const meta = {
@@ -82,9 +75,9 @@ export const OnlyWarnings: Story = {
   },
 };
 
-/** The backend sends no disk figures yet: the disk meter says Not measured, with the check's detail. */
+/** The backend cannot read the scenarios' filesystem: the disk meter says Not measured. */
 export const NoDiskFigures: Story = {
-  args: { runAll: () => Promise.resolve(SAMPLE_REPORT.map((r) => withoutDisk(r))) },
+  args: { sampleHost: () => Promise.resolve({ ...sampleUsage(1), disk: undefined }) },
 };
 
 /** The first call answers with `first`, every later one with `later`: a fresh pair per mount. */

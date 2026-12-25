@@ -3970,8 +3970,8 @@ type ListVMImagesResponse struct {
 	// names it ([paths] vm_dir), for the commands a client shows.
 	Folder string `protobuf:"bytes,5,opt,name=folder,proto3" json:"folder,omitempty"`
 	// kvm_usable reports whether this host can run a vm node under KVM, as the
-	// diagnostics' kvm check judges the KVM device. When false, a vm node
-	// starts only with `accel: emulated`.
+	// last run of the diagnostics' kvm check found the KVM device; true before a
+	// run could tell. When false, a vm node starts only with `accel: emulated`.
 	KvmUsable     bool `protobuf:"varint,6,opt,name=kvm_usable,json=kvmUsable,proto3" json:"kvm_usable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

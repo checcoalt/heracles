@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -125,6 +126,34 @@ func TestDeviceGroupErrors(t *testing.T) {
 	}
 }
 
+// TestDeviceProbePresent checks a device is looked at and never opened, in a
+// container of the home's own that no scenario's sweep would take, whoever
+// owns it, and that what the container printed says why it is not there.
+func TestDeviceProbePresent(t *testing.T) {
+	zero, two := 0, 2
+	dep := &fakeDeployer{waitCode: &zero, logsOut: "0\n"}
+	if err := NewDeviceProbe(dep, testHomeID, 64, time.Second).Present(t.Context(), "qemu", "/dev/kvm"); err != nil {
+		t.Fatalf("Present = %v", err)
+	}
+	probe := dep.deployed[0]
+	if err := probe.Validate(); err != nil {
+		t.Fatalf("probe spec is invalid: %v", err)
+	}
+	if !slices.Equal(probe.Entrypoint, []string{"stat", "-L", "-c", "%g", deviceProbeMount}) || !slices.Equal(probe.Devices, []string{"/dev/kvm:" + deviceProbeMount}) || probe.PidsLimit != 64 {
+		t.Errorf("probe = %+v, want stat of the mapped device, never an open", probe)
+	}
+	if want := map[string]string{docker.HomeLabel: testHomeID}; !maps.Equal(probe.Labels, want) || !strings.HasPrefix(probe.Name, "heracles-"+testHomeID+"-device-probe-") {
+		t.Errorf("probe %s labels = %v, want %v and the home's prefix", probe.Name, probe.Labels, want)
+	}
+	if !slices.Equal(dep.removed, []string{"id-" + probe.Name}) {
+		t.Errorf("removed = %v, want the probe removed", dep.removed)
+	}
+	refused := &fakeDeployer{waitCode: &two, logsOut: "stat: cannot statx: No such file"}
+	if err := NewDeviceProbe(refused, testHomeID, 64, time.Second).Present(t.Context(), "qemu", "/dev/kvm"); err == nil || !strings.Contains(err.Error(), "No such file") {
+		t.Errorf("Present of an absent device = %v, want what stat said", err)
+	}
+}
+
 // TestDeviceGroupRefusesRootGroup checks a device owned by group 0 is refused
 // with the sentinel, rather than handing an untrusted node the root group.
 func TestDeviceGroupRefusesRootGroup(t *testing.T) {
@@ -194,17 +223,47 @@ func TestDeployHILPlantJoinsDeviceGroup(t *testing.T) {
 	}
 }
 
+// TestRemoveOneShotOutlivesTheRequestWithinItsLimit checks the removal goes on
+// when the request was cancelled, and carries a deadline of its own, so a
+// daemon that hangs does not hold the caller.
+func TestRemoveOneShotOutlivesTheRequestWithinItsLimit(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	dep := &fakeDeployer{honorCtx: true}
+	removeOneShot(ctx, dep, "probe-1", time.Second)
+	if !slices.Equal(dep.removed, []string{"probe-1"}) {
+		t.Errorf("removed = %v, want the container gone though the request was cancelled", dep.removed)
+	}
+	hung := hungRemoval{&fakeDeployer{}}
+	done := make(chan struct{})
+	go func() { removeOneShot(ctx, hung, "probe-2", 20*time.Millisecond); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("removeOneShot did not return at its limit")
+	}
+}
+
+// hungRemoval is a daemon whose removals last until their context ends.
+type hungRemoval struct{ *fakeDeployer }
+
+// Remove waits for ctx.
+func (hungRemoval) Remove(ctx context.Context, _ string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 // TestRemoveOneShotWarnsOnFailure checks a one-shot container that cannot be
 // removed is logged at WARN with its id.
 func TestRemoveOneShotWarnsOnFailure(t *testing.T) {
 	var buf bytes.Buffer
 	ctx := logging.IntoContext(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)))
-	removeOneShot(ctx, &fakeDeployer{removeErr: true}, "probe-1")
+	removeOneShot(ctx, &fakeDeployer{removeErr: true}, "probe-1", time.Second)
 	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "container=probe-1") {
 		t.Fatalf("log = %q, want a WARN line naming the container", out)
 	}
 	buf.Reset()
-	removeOneShot(ctx, &fakeDeployer{}, "probe-2")
+	removeOneShot(ctx, &fakeDeployer{}, "probe-2", time.Second)
 	if buf.Len() != 0 {
 		t.Fatalf("log = %q, want nothing for a removed container", buf.String())
 	}

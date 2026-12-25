@@ -81,7 +81,7 @@ func (noDisk) DiskUsage(context.Context, string) (total, free uint64, err error)
 
 // KVMUsable reports a host without KVM; noDisk is also the management.KVMProbe
 // the removal tests never reach.
-func (noDisk) KVMUsable(context.Context) bool { return false }
+func (noDisk) KVMUsable() bool { return false }
 
 // noCompiler is an OpenPLCCompiler the removal tests never reach.
 type noCompiler struct{}

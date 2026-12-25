@@ -111,7 +111,7 @@ func (f fakeDisk) DiskUsage(context.Context, string) (total, free uint64, err er
 type fakeKVM bool
 
 // KVMUsable answers f.
-func (f fakeKVM) KVMUsable(context.Context) bool { return bool(f) }
+func (f fakeKVM) KVMUsable() bool { return bool(f) }
 
 // fakeCompiler is an OpenPLCCompiler taking every archive for a compiled one.
 type fakeCompiler struct{}

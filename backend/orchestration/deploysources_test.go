@@ -62,7 +62,7 @@ func (noDisk) DiskUsage(context.Context, string) (total, free uint64, err error)
 
 // KVMUsable reports a host without KVM; noDisk is also the management.KVMProbe
 // these tests never reach.
-func (noDisk) KVMUsable(context.Context) bool { return false }
+func (noDisk) KVMUsable() bool { return false }
 
 // noGuard is a RemovalGuard for scenarios without Git storage.
 type noGuard struct{}

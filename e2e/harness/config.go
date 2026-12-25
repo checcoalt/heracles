@@ -2,8 +2,6 @@ package harness
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -199,11 +197,4 @@ func (s *Server) RepositoriesDir() string {
 // ConfigPath is the config.toml the server was started with.
 func (s *Server) ConfigPath() string {
 	return filepath.Join(s.home, "config.toml")
-}
-
-// HomeID is the id the server labels its Docker resources with: the first 8
-// hex digits of the SHA-256 of its scenarios directory.
-func (s *Server) HomeID() string {
-	sum := sha256.Sum256([]byte(filepath.Join(s.home, "scenarios")))
-	return hex.EncodeToString(sum[:4])
 }

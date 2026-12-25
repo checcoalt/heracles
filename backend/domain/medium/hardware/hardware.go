@@ -219,7 +219,7 @@ type Manager struct {
 	radio Radio
 	plan  Plan
 	// apiAddress is the control plane's host:port, whose interface is never
-	// lent; empty disables that guard.
+	// lent.
 	apiAddress string
 	ledger     medium.Ledger
 }
@@ -250,14 +250,49 @@ func (m *Manager) Prepare(ctx context.Context) error {
 	return m.checkLendable(ctx, "prepare", radios)
 }
 
+// Reserved names the host interfaces no node may take.
+type Reserved struct {
+	defaultRoutes []string
+	controlPlane  string
+}
+
+// ReadReserved reads which interfaces the host keeps: those carrying a default
+// route, and the one holding apiAddress, the control plane's host:port, when a
+// single interface does.
+func ReadReserved(ctx context.Context, host Host, apiAddress string) (Reserved, error) {
+	defaultRoutes, err := host.DefaultRouteInterfaces(ctx)
+	if err != nil {
+		return Reserved{}, fmt.Errorf("read the host's default route: %w", err)
+	}
+	ip, _, err := net.SplitHostPort(apiAddress)
+	if err != nil {
+		return Reserved{}, fmt.Errorf("read the control plane's address: %w", err)
+	}
+	controlPlane, err := host.InterfaceForAddress(ctx, ip)
+	if err != nil {
+		return Reserved{}, fmt.Errorf("resolve the control plane's interface: %w", err)
+	}
+	return Reserved{defaultRoutes: defaultRoutes, controlPlane: controlPlane}, nil
+}
+
+// Reason returns why the host keeps iface, or "" when it can lend it; a radio
+// that carries no interface has an empty one.
+func (r Reserved) Reason(iface string) string {
+	switch {
+	case iface == "":
+		return ""
+	case slices.Contains(r.defaultRoutes, iface):
+		return "carries this host's default route"
+	case iface == r.controlPlane:
+		return "holds the control plane's address"
+	}
+	return ""
+}
+
 // checkLendable applies the lending guards to the host as it is now, naming
 // stage in its errors. A guard that cannot read the host fails.
 func (m *Manager) checkLendable(ctx context.Context, stage string, radios map[string]dot11.Radio) error {
-	defaultRoutes, err := m.host.DefaultRouteInterfaces(ctx)
-	if err != nil {
-		return fmt.Errorf("%s hardware: read the host's default route: %w", stage, err)
-	}
-	controlPlane, err := m.controlPlaneIface(ctx)
+	reserved, err := ReadReserved(ctx, m.host, m.apiAddress)
 	if err != nil {
 		return fmt.Errorf("%s hardware: %w", stage, err)
 	}
@@ -266,11 +301,8 @@ func (m *Manager) checkLendable(ctx context.Context, stage string, radios map[st
 		if err != nil {
 			return fmt.Errorf("%s hardware: %w", stage, err)
 		}
-		if slices.Contains(defaultRoutes, iface) {
-			return fmt.Errorf("%s hardware: node %q claims %q, which carries this host's default route", stage, a.Node, a.Port)
-		}
-		if controlPlane != "" && iface == controlPlane {
-			return fmt.Errorf("%s hardware: node %q claims %q, which the control plane listens on", stage, a.Node, a.Port)
+		if reason := reserved.Reason(iface); reason != "" {
+			return fmt.Errorf("%s hardware: node %q claims %q, which %s", stage, a.Node, a.Port, reason)
 		}
 	}
 	return nil
@@ -312,24 +344,6 @@ func (m *Manager) lentIface(ctx context.Context, a Attachment, radios map[string
 		return "", fmt.Errorf("node %q claims %q, which this host does not have", a.Node, a.Port)
 	}
 	return a.Port, nil
-}
-
-// controlPlaneIface returns the interface the control plane's listen address
-// sits on, or "" when no single one does: an empty or malformed address, a
-// wildcard or a loopback bind.
-func (m *Manager) controlPlaneIface(ctx context.Context) (string, error) {
-	if m.apiAddress == "" {
-		return "", nil
-	}
-	host, _, err := net.SplitHostPort(m.apiAddress)
-	if err != nil {
-		return "", nil
-	}
-	iface, err := m.host.InterfaceForAddress(ctx, host)
-	if err != nil {
-		return "", fmt.Errorf("resolve the control plane's interface: %w", err)
-	}
-	return iface, nil
 }
 
 // Attach claims every planned resource into its node's namespace, after the

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/adapters/host` reads facts about the machine the backend runs on: process capabilities, directory writability, filesystem size and free space, executables on `PATH`, kernel modules, network interfaces, 802.11 radios, character devices, KVM, CPU virtualization flags, clock synchronization, default routes, and CPU and memory usage. It sits in the adapter layer and holds no domain logic. `orchestration/diagnostics` calls it through its `HostProbe` port for the host readiness checks, `domain/medium/hardware` through its `Host` port for the guards that refuse to lend the host's uplink or control-plane interface, and `orchestration/hostusage` through `domain/hostprobe` for the usage panel; `cmd/heracles` builds the one `Probe`. It calls only the standard library, `golang.org/x/sys/unix` and `backend/logging`. Every probe takes a `ctx` and traces its answer at `TRACE` through the logger that `ctx` carries (see [logging](../logging.md)); errors are returned wrapped, and callers log the outcome.
+`backend/adapters/host` reads facts about the machine the backend runs on: process capabilities, directory writability, filesystem size and free space, executables on `PATH`, kernel modules, network interfaces, 802.11 radios, clock synchronization, default routes, and CPU and memory usage. It sits in the adapter layer and holds no domain logic. `orchestration/diagnostics` calls it through its `HostProbe` port for the host readiness checks, `domain/medium/hardware` through its `Host` port for the guards that refuse to lend the host's uplink or control-plane interface, and `orchestration/hostusage` through its `Probe` port for the usage panels; `cmd/heracles` builds the one `Probe`. It calls only the standard library, `golang.org/x/sys/unix` and `backend/logging`. Every probe takes a `ctx` and traces its answer at `TRACE` through the logger that `ctx` carries (see [logging](../logging.md)); errors are returned wrapped, and callers log the outcome.
 
 
 ## Data model
@@ -13,48 +13,34 @@ classDiagram
         -paths paths
         -addrs func
         +Capabilities(ctx) effective, permitted, error
-        +EnsureWritable(ctx, path) error
+        +Writable(ctx, path) error
         +DiskUsage(ctx, path) total, free, error
         +LookPath(ctx, name) string, bool
+        +ModuleLoaded(ctx, name) bool
         +ModuleAvailable(ctx, name) bool, error
         +InterfaceExists(ctx, name) bool, error
-        +RadioExists(ctx, name) bool, error
-        +DeviceExists(ctx, path) bool, error
+        +RadioInterface(ctx, name) iface, bool, error
         +InterfaceForAddress(ctx, ip) string, error
         +DefaultRouteInterfaces(ctx) list, error
-        +OpenKVM(ctx, path) error
-        +VirtualizationExtensions(ctx) bool, error
         +ClockSynchronized(ctx) bool, error
-        +Usage(ctx, window) Usage, error
+        +CPU(ctx, window) percent, cores, error
+        +Memory(ctx) used, total, error
     }
     class paths {
         kernel files and directories read
-    }
-    class Usage {
-        +CPUPercent float64
-        +CPUCores list of CPUCore
-        +MemUsedBytes uint64
-        +MemTotalBytes uint64
-    }
-    class CPUCore {
-        +Index int
-        +Percent float64
     }
     class cpuSample {
         -busy uint64
         -idle uint64
     }
     Probe *-- paths
-    Probe ..> Usage : returns
-    Usage *-- CPUCore
     Probe ..> cpuSample : reads twice
 ```
 
 | Type | Role |
 | :--- | :--- |
 | `Probe` | The adapter. Stateless apart from where it reads: `New` points it at the real kernel files, tests point it at fixtures. |
-| `paths` | The kernel interfaces read: `/proc/sys/kernel/osrelease`, `/lib/modules`, `/sys/module`, `/proc/cpuinfo`, `/sys/class/net`, `/sys/class/ieee80211`, `/proc/stat`, `/proc/meminfo`. |
-| `Usage`, `CPUCore` | A host-wide CPU and memory snapshot; `domain/hostprobe` aliases both, so the adapter owns the type. |
+| `paths` | The kernel interfaces read: `/proc/sys/kernel/osrelease`, `/lib/modules`, `/sys/module`, `/sys/class/net`, `/sys/class/ieee80211`, `/proc/stat`, `/proc/meminfo`. |
 | `cpuSample` | One core's cumulative busy and idle ticks from `/proc/stat`. |
 
 Every file-backed probe has the same shape: open the kernel file, hand it to a pure parser that reads an `io.Reader`, close it. The parsers hold the format knowledge, and the tests drive them with strings.
@@ -91,20 +77,18 @@ sequenceDiagram
     participant C as hostusage
     participant P as Probe
     participant K as proc files
-    C->>P: Usage(ctx, window)
+    C->>P: CPU(ctx, window)
     P->>K: read /proc/stat
     P->>P: wait window or ctx end
     P->>K: read /proc/stat
     P->>P: per-core busy share of the tick delta
+    P-->>C: percent, percent by core number
+    C->>P: Memory(ctx)
     P->>K: read /proc/meminfo
-    P-->>C: Usage
+    P-->>C: used, total
 ```
 
-Each core's ticks split into busy (user, nice, system, irq, softirq, steal) and idle (idle, iowait). A core missing from one read, or whose busy counter went back, is skipped; a decreasing idle counter counts as no idle time. Used memory is `MemTotal - MemAvailable`. Parsing stops after the per-core block, so the long `intr` line that follows never fails the read.
-
-### KVM
-
-`OpenKVM` opens the device read-write, checks that `KVM_GET_API_VERSION` returns 12, then creates and closes an empty VM with `KVM_CREATE_VM`. A `/dev/kvm` node can exist with no hypervisor behind it, and only this sequence tells. An open failure is returned as an `*fs.PathError` carrying the errno, so diagnostics can tell an absent node, a node with no hypervisor and a node this process may not open apart.
+Each core's ticks split into busy (user, nice, system, irq, softirq, steal) and idle (idle, iowait). A core missing from one read, or with a counter that went back, is skipped. Used memory is `MemTotal - MemAvailable`. Parsing stops after the per-core block, so the long `intr` line that follows never fails the read.
 
 ### Host ports
 
@@ -112,21 +96,22 @@ Each core's ticks split into busy (user, nice, system, irq, softirq, steal) and 
 
 ## Boundaries
 
-- **Configuration keys:** none read directly. The callers pass values from `config.toml`: module names and binaries in [`[diagnostics]`](../../../config-reference.md#diagnostics) and the window in [`[host_usage]`](../../../config-reference.md#host_usage).
-- **Host resources:** read-only access to the files in `paths`, `statfs`, `adjtimex(2)` with no modes set, and the interface list. Three probes have side effects: `EnsureWritable` creates the directory it checks and a probe file it removes at once, `OpenKVM` creates and drops an empty VM, and `PortInUse` binds the port it checks and closes it at once.
-- **Privileges:** none required. A process that may not open `/dev/kvm` gets the open's `EACCES` or `EPERM` back.
+- **Configuration keys:** none read directly. The callers pass values from `config.toml`: the simulated-radio module in [`[diagnostics]`](../../../config-reference.md#diagnostics) and the window in [`[host_usage]`](../../../config-reference.md#host_usage).
+- **Host resources:** read-only access to the files in `paths`, `statfs`, `adjtimex(2)` with no modes set, and the interface list. One probe has a side effect: `PortInUse` binds the port it checks and closes it at once.
+- **Privileges:** none required.
 
 ## Invariants and errors
 
 - Interface, radio and module names must be a single path component (no `/`, not `.` or `..`); anything else is an error before any file is touched.
 - "Cannot tell" is never folded into "absent": a stat or read failure other than not-exist is returned as an error, so the guards fail closed.
 - `InterfaceForAddress` resolves an unspecified, loopback or malformed address to no interface, and errors when the interface addresses cannot be read.
-- `Usage` rejects a non-positive window and returns the context's error when it ends during the window.
+- `CPU` returns the context's error when it ends during the window.
+- `Writable` asks the kernel with `access(2)`, so it creates nothing; a missing directory is `fs.ErrNotExist`.
 - Errors wrap the underlying one with the path involved, so `errors.Is(err, fs.ErrNotExist)` and errno checks work on them.
 
 ## Tests
 
 - T1, next to each source file: table-driven tests of every parser over strings and failing readers, and of every probe over fixture files and directories, including the stat, open and read error branches.
 - `ports_test.go` binds real loopback sockets: a held TCP or UDP port reads as in use through its address, `0.0.0.0` and its IPv4-mapped form, the other protocol stays free, a free port is not held after two probes, and an unknown network or an address the host lacks is an error.
-- Real-host checks in the same files: capability masks (effective within permitted), the loopback address, default-route interfaces that exist, the usage shape, the `adjtimex` state, and `/dev/kvm` when this process can open it (skipped otherwise).
-- No T4 test: the package needs no root. The statements left unmeasured are the KVM branches past a successful open, `adjtimex` and interface-listing failures, and the second `/proc/stat` read failing.
+- Real-host checks in the same files: capability masks (effective within permitted), the loopback address, default-route interfaces that exist, the usage shape and the `adjtimex` state.
+- No T4 test: the package needs no root. The statements left unmeasured are `adjtimex` and interface-listing failures, and the second `/proc/stat` read failing.

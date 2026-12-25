@@ -1,8 +1,8 @@
 // Package host reads host facts for diagnostics, hardware lending and the
 // usage panel: capabilities, directory writability and free space, PATH
-// executables, loadable modules, interfaces, radios, devices, KVM, CPU
-// virtualization, clock synchronization, default routes, CPU and memory. It
-// holds no domain logic.
+// executables, kernel modules, interfaces, radios, clock synchronization,
+// default routes, CPU and memory. It changes nothing and holds no domain
+// logic.
 package host
 
 import (
@@ -24,9 +24,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// dirPerm is the permission applied when ensuring a probed directory exists.
-const dirPerm = 0o750
-
 // paths names the kernel interfaces a Probe reads.
 type paths struct {
 	// kernelRelease holds the running kernel's release string.
@@ -35,8 +32,6 @@ type paths struct {
 	modulesRoot string
 	// sysModule lists the modules the running kernel has loaded.
 	sysModule string
-	// cpuinfo holds the CPU feature flags.
-	cpuinfo string
 	// netDir lists the network interfaces.
 	netDir string
 	// radioDir lists the 802.11 radios (wiphys).
@@ -53,7 +48,6 @@ func kernelPaths() paths {
 		kernelRelease: "/proc/sys/kernel/osrelease",
 		modulesRoot:   "/lib/modules",
 		sysModule:     "/sys/module",
-		cpuinfo:       "/proc/cpuinfo",
 		netDir:        "/sys/class/net",
 		radioDir:      "/sys/class/ieee80211",
 		procStat:      "/proc/stat",
@@ -109,23 +103,14 @@ func (p *Probe) Capabilities(ctx context.Context) (effective, permitted uint64, 
 	return effective, permitted, nil
 }
 
-// EnsureWritable creates path if missing (a side effect) and confirms it is
-// writable with a create-and-remove probe file; it errors if either step fails.
-func (p *Probe) EnsureWritable(ctx context.Context, path string) error {
-	// Create the directory if missing
-	if err := os.MkdirAll(path, dirPerm); err != nil {
-		return fmt.Errorf("create %s: %w", path, err)
+// Writable returns why this process cannot create entries in the directory
+// path, a missing one included, or nil when it can.
+func (p *Probe) Writable(ctx context.Context, path string) error {
+	// The trailing "/." makes anything but a directory an error
+	if err := unix.Access(path+"/.", unix.W_OK|unix.X_OK); err != nil {
+		return &fs.PathError{Op: "write to", Path: path, Err: err}
 	}
-
-	// Prove write access with a probe file, then remove it
-	probe, err := os.CreateTemp(path, ".heracles-write-probe-*")
-	if err != nil {
-		return fmt.Errorf("write to %s: %w", path, err)
-	}
-	name := probe.Name()
-	_ = probe.Close()
-	_ = os.Remove(name)
-	logging.Trace(ctx, nil, "confirmed directory writable", "path", path)
+	logging.Trace(ctx, nil, "directory writable", "path", path)
 	return nil
 }
 
@@ -156,6 +141,14 @@ func (p *Probe) LookPath(ctx context.Context, name string) (string, bool) {
 	return path, true
 }
 
+// ModuleLoaded reports whether the running kernel holds the named module.
+func (p *Probe) ModuleLoaded(ctx context.Context, name string) bool {
+	// sysfs spells '-' as '_'
+	_, err := os.Stat(filepath.Join(p.paths.sysModule, strings.ReplaceAll(name, "-", "_")))
+	logging.Trace(ctx, nil, "looked for a loaded module", "module", name, "loaded", err == nil)
+	return err == nil
+}
+
 // ModuleAvailable reports whether the running kernel has the named module or
 // can load it: loaded under /sys/module, or listed in modules.dep or
 // modules.builtin under /lib/modules/<release>. A name that is not a single
@@ -165,9 +158,8 @@ func (p *Probe) ModuleAvailable(ctx context.Context, name string) (bool, error) 
 		return false, fmt.Errorf("invalid module name %q", name)
 	}
 
-	// A loaded module answers without the index; sysfs spells '-' as '_'
-	if _, err := os.Stat(filepath.Join(p.paths.sysModule, strings.ReplaceAll(name, "-", "_"))); err == nil {
-		logging.Trace(ctx, nil, "module loaded", "module", name)
+	// A loaded module answers without the index
+	if p.ModuleLoaded(ctx, name) {
 		return true, nil
 	}
 

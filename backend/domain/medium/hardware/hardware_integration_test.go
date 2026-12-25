@@ -74,7 +74,7 @@ func TestLendARealPortReal(t *testing.T) {
 	if problems != nil {
 		t.Fatalf("BuildPlan problems = %+v, want none", problems)
 	}
-	m := NewManager(client, host.New(), nil, plan, "")
+	m := NewManager(client, host.New(), nil, plan, "127.0.0.1:8080")
 	t.Cleanup(func() {
 		if err := m.Teardown(context.Background()); err != nil {
 			t.Errorf("Teardown: %v", err)

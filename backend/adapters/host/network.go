@@ -23,11 +23,24 @@ func (p *Probe) InterfaceExists(ctx context.Context, name string) (bool, error) 
 	return sysfsEntryExists(ctx, p.paths.netDir, name, "interface")
 }
 
-// RadioExists reports whether the host has an 802.11 radio (a wiphy, "phy0")
-// by this name under /sys/class/ieee80211. A name that is not a single path
-// component is an error.
-func (p *Probe) RadioExists(ctx context.Context, name string) (bool, error) {
-	return sysfsEntryExists(ctx, p.paths.radioDir, name, "radio")
+// RadioInterface returns the first interface of the 802.11 radio (a wiphy,
+// "phy0") by this name under /sys/class/ieee80211, empty when it carries none;
+// exists is false when the host has no such radio. A name that is not a single
+// path component is an error.
+func (p *Probe) RadioInterface(ctx context.Context, name string) (iface string, exists bool, err error) {
+	if exists, err = sysfsEntryExists(ctx, p.paths.radioDir, name, "radio"); err != nil || !exists {
+		return "", false, err
+	}
+	entries, err := os.ReadDir(filepath.Join(p.paths.radioDir, name, "device", "net"))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", true, nil
+	case err != nil:
+		return "", false, fmt.Errorf("read the interfaces of radio %s: %w", name, err)
+	case len(entries) == 0:
+		return "", true, nil
+	}
+	return entries[0].Name(), true, nil
 }
 
 // sysfsEntryExists reports whether dir holds an entry called name, refusing a
@@ -45,25 +58,6 @@ func sysfsEntryExists(ctx context.Context, dir, name, kind string) (bool, error)
 		return false, fmt.Errorf("stat %s: %w", path, err)
 	}
 	logging.Trace(ctx, nil, "sysfs entry present", "kind", kind, "name", name)
-	return true, nil
-}
-
-// DeviceExists reports whether path exists and is a character device;
-// anything else at that path is reported absent.
-func (p *Probe) DeviceExists(ctx context.Context, path string) (bool, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			logging.Trace(ctx, nil, "device absent", "path", path)
-			return false, nil
-		}
-		return false, fmt.Errorf("stat %s: %w", path, err)
-	}
-	if info.Mode()&os.ModeCharDevice == 0 {
-		logging.Trace(ctx, nil, "path is not a character device", "path", path, "mode", info.Mode().String())
-		return false, nil
-	}
-	logging.Trace(ctx, nil, "device present", "path", path)
 	return true, nil
 }
 

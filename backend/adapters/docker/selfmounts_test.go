@@ -19,18 +19,17 @@ func TestContainerIDFromMountinfo(t *testing.T) {
 		name   string
 		table  string
 		wantID string
-		wantOK bool
 	}{
-		{"docker container", inContainer, testContainerID, true},
-		{"host", host, "", false},
-		{"host with another container's shm", hostWithShm, "", false},
-		{"empty", "", "", false},
+		{"docker container", inContainer, testContainerID},
+		{"host", host, ""},
+		{"host with another container's shm", hostWithShm, ""},
+		{"empty", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			id, ok := containerIDFromMountinfo(strings.NewReader(tt.table))
-			if id != tt.wantID || ok != tt.wantOK {
-				t.Fatalf("containerIDFromMountinfo() = (%q, %v), want (%q, %v)", id, ok, tt.wantID, tt.wantOK)
+			id, err := containerIDFromMountinfo(strings.NewReader(tt.table))
+			if id != tt.wantID || err != nil {
+				t.Fatalf("containerIDFromMountinfo() = (%q, %v), want %q", id, err, tt.wantID)
 			}
 		})
 	}

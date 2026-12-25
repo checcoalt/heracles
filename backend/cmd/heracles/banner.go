@@ -101,7 +101,8 @@ func printMore(w io.Writer, text string) {
 }
 
 // printCheckResult renders one diagnostics.Result as "label - detail"
-// tagged [OK], [WARN], [FAIL] or [INFO].
+// tagged [OK], [WARN], [FAIL] or [INFO], with its remedy on the lines below: a
+// failed check stops the startup, so nothing else will show it.
 func printCheckResult(w io.Writer, r diagnostics.Result) {
 	tag, color := "[INFO]", logging.ColorDim
 	switch r.Status {
@@ -112,7 +113,7 @@ func printCheckResult(w io.Writer, r diagnostics.Result) {
 	case diagnostics.StatusError:
 		tag, color = "[FAIL]", logging.ColorRed
 	}
-	printTagged(w, tag, color, r.Label+" - "+r.Detail)
+	printTagged(w, tag, color, r.Label+" - "+r.Detail+"\n"+r.FixHint)
 }
 
 // printStageResult closes a stage: [OK] and okMsg on success, [FAIL] and

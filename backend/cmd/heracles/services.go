@@ -11,7 +11,6 @@ import (
 	"heracles/backend/adapters/docker"
 	"heracles/backend/api"
 	"heracles/backend/config"
-	"heracles/backend/domain/hostprobe"
 	"heracles/backend/domain/tutorial"
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
@@ -40,22 +39,21 @@ type services struct {
 	stopGrace time.Duration
 }
 
-// hostProbe is what the services read from the host: usage samples and the
-// vm library's free space. The host adapter's Probe satisfies it.
-type hostProbe interface {
-	hostprobe.Prober
-	management.DiskProbe
-}
-
 // buildServices wires the orchestration services over the host adapters:
 // one source coordinator shared by every surface, so per-scenario work
 // never interleaves.
-func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string, ports orchestration.Adapters, diag *diagnostics.Service, probe hostProbe, logger *slog.Logger) (_ *services, err error) {
+func buildServices(ctx context.Context, cfg *config.AppConfig, configPath string, ports orchestration.Adapters, diag *diagnostics.Service, probe hostusage.Probe, logger *slog.Logger) (_ *services, err error) {
 	coord, err := orchestration.NewSourceCoordinator(ctx, cfg, gitOpener{}, logger)
 	if err != nil {
 		return nil, fmt.Errorf("source coordinator: %w", err)
 	}
-	svc := &services{diag: diag, hostUsage: hostusage.New(hostusage.Config{SampleWindow: cfg.HostUsage.SampleWindow}, probe), stopGrace: cfg.API.ShutdownTimeout}
+	usage := hostusage.New(hostusage.Config{
+		SampleWindow: cfg.HostUsage.SampleWindow,
+		ScenariosDir: cfg.Paths.ScenariosDir,
+		// #nosec G115 -- validated positive.
+		MinFreeBytes: uint64(cfg.Diagnostics.MinFreeBytes),
+	}, probe)
+	svc := &services{diag: diag, hostUsage: usage, stopGrace: cfg.API.ShutdownTimeout}
 	// A failure stops what was already started
 	defer func() {
 		if err != nil {

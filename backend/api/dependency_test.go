@@ -48,20 +48,8 @@ func dockerRPCs(client heraclesv1connect.ControlServiceClient) map[string]func()
 			_, err := client.PruneDocker(ctx, connect.NewRequest(&heraclesv1.PruneDockerRequest{Kind: heraclesv1.DockerResourceKind_DOCKER_RESOURCE_KIND_IMAGES}))
 			return err
 		},
-		"RemoveDockerContainer": func() error {
-			_, err := client.RemoveDockerContainer(ctx, connect.NewRequest(&heraclesv1.RemoveDockerContainerRequest{Id: "abc"}))
-			return err
-		},
-		"RemoveDockerImage": func() error {
-			_, err := client.RemoveDockerImage(ctx, connect.NewRequest(&heraclesv1.RemoveDockerImageRequest{Id: "abc"}))
-			return err
-		},
-		"RemoveDockerVolume": func() error {
-			_, err := client.RemoveDockerVolume(ctx, connect.NewRequest(&heraclesv1.RemoveDockerVolumeRequest{Name: "data"}))
-			return err
-		},
-		"RemoveDockerNetwork": func() error {
-			_, err := client.RemoveDockerNetwork(ctx, connect.NewRequest(&heraclesv1.RemoveDockerNetworkRequest{Id: "n1"}))
+		"RemoveDockerResource": func() error {
+			_, err := client.RemoveDockerResource(ctx, connect.NewRequest(&heraclesv1.RemoveDockerResourceRequest{Kind: heraclesv1.DockerResourceKind_DOCKER_RESOURCE_KIND_IMAGES, Id: "abc"}))
 			return err
 		},
 	}
@@ -77,9 +65,7 @@ func failingDocker(err error) *fakeControl {
 		pruneFn: func(context.Context, orchestration.DockerResourceKind) (orchestration.PruneResult, error) {
 			return orchestration.PruneResult{}, err
 		},
-		removeContainerFn: func(context.Context, string) error { return err },
-		removeImageFn:     func(context.Context, string) error { return err },
-		removeDockerErr:   err,
+		removeDockerFn: func(context.Context, orchestration.DockerResourceKind, string) error { return err },
 	}
 }
 
@@ -108,7 +94,7 @@ func TestOtherDockerFailuresKeepTheirCode(t *testing.T) {
 		err  error
 		want connect.Code
 	}{
-		{errors.New("conflict: volume is in use"), connect.CodeInternal},
+		{errors.New("driver failure"), connect.CodeInternal},
 		{context.Canceled, connect.CodeCanceled},
 		{context.DeadlineExceeded, connect.CodeDeadlineExceeded},
 		{orchestration.ErrShuttingDown, connect.CodeUnavailable},

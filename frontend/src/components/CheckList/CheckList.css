@@ -109,19 +109,15 @@
   line-height: var(--type-label-line);
 }
 
-.hs-checklist__action {
-  flex: none;
-}
-
 /* The remedy lines up with the text, past the status icon. */
 .hs-checklist__remedy {
   padding: 0 var(--space-4) var(--space-4) calc(var(--space-4) + var(--size-icon-sm) + var(--space-3));
 }
 
-/* Compact: one row per check, status, label, detail and action in fixed columns. */
+/* Compact: one row per check, status, label and detail in fixed columns. */
 .hs-checklist__item--compact {
   display: grid;
-  grid-template-columns: 7em minmax(0, 14em) minmax(0, 1fr) auto;
+  grid-template-columns: 7em minmax(0, 14em) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-3);
   min-height: var(--size-control-lg);
@@ -158,29 +154,9 @@
   }
 
   .hs-checklist__item--compact {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
     padding-block: var(--space-2);
-  }
-
-  .hs-checklist__item--compact .hs-checklist__status {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .hs-checklist__item--compact .hs-checklist__label {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .hs-checklist__item--compact .hs-checklist__detail {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-
-  .hs-checklist__item--compact .hs-checklist__action {
-    grid-column: 2;
-    grid-row: 1 / 3;
   }
 }
 

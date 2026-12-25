@@ -1,6 +1,7 @@
 import {
   DockerUnreachableError,
   type ContainerState,
+  type DiskSpace,
   type DockerInventory,
   type DockerKind,
   type PruneResult,
@@ -12,6 +13,7 @@ import {
   Dependency,
   DependencyUnavailableSchema,
   DockerResourceKind,
+  type DockerSpace,
   type ListDockerResourcesResponse,
 } from './generated/heracles/v1/control_pb';
 
@@ -38,9 +40,14 @@ function isoSeconds(seconds: bigint): string {
   return new Date(Number(seconds) * 1000).toISOString();
 }
 
+/** The space one kind takes; an absent message is no space. */
+function spaceFromWire(s: DockerSpace | undefined): DiskSpace {
+  return { sizeBytes: Number(s?.sizeBytes ?? 0n), reclaimableBytes: Number(s?.reclaimableBytes ?? 0n) };
+}
+
 /**
  * The host's Docker resources as the page reads them. A resource names its scenario, and a
- * container its node, only when Heracles labelled it: an empty name stays absent.
+ * container its node, only when it belongs to one of this Heracles: an empty name stays absent.
  */
 export function inventoryFromWire(r: ListDockerResourcesResponse): DockerInventory {
   return {
@@ -59,8 +66,7 @@ export function inventoryFromWire(r: ListDockerResourcesResponse): DockerInvento
     })),
     images: r.images.map((i) => ({
       id: i.id,
-      repository: i.repository,
-      tag: i.tag,
+      tags: i.tags,
       sizeBytes: Number(i.sizeBytes),
       createdAt: isoSeconds(i.createdAt),
       isHeracles: i.isHeracles,
@@ -71,8 +77,6 @@ export function inventoryFromWire(r: ListDockerResourcesResponse): DockerInvento
       driver: v.driver,
       sizeBytes: Number(v.sizeBytes),
       inUse: v.inUse,
-      isHeracles: v.isHeracles,
-      ...(v.scenarioId && { scenarioId: v.scenarioId }),
     })),
     networks: r.networks.map((n) => ({
       id: n.id,
@@ -83,11 +87,11 @@ export function inventoryFromWire(r: ListDockerResourcesResponse): DockerInvento
       inUse: n.inUse,
       ...(n.scenarioId && { scenarioId: n.scenarioId }),
     })),
-    buildCache: {
-      records: r.buildCache?.records ?? 0,
-      sizeBytes: Number(r.buildCache?.sizeBytes ?? 0n),
-      reclaimableBytes: Number(r.buildCache?.reclaimableBytes ?? 0n),
-    },
+    buildCacheRecords: r.buildCacheRecords,
+    containerSpace: spaceFromWire(r.containerSpace),
+    imageSpace: spaceFromWire(r.imageSpace),
+    volumeSpace: spaceFromWire(r.volumeSpace),
+    buildCacheSpace: spaceFromWire(r.buildCacheSpace),
   };
 }
 
@@ -123,9 +127,6 @@ export const dockerApi = {
   /** Removes one resource; a volume goes by its name, the others by their id. */
   remove: (kind: Exclude<DockerKind, 'buildCache'>, id: string): Promise<void> =>
     call(async () => {
-      if (kind === 'containers') await controlClient.removeDockerContainer({ id });
-      else if (kind === 'images') await controlClient.removeDockerImage({ id });
-      else if (kind === 'volumes') await controlClient.removeDockerVolume({ name: id });
-      else await controlClient.removeDockerNetwork({ id });
+      await controlClient.removeDockerResource({ kind: KIND[kind], id });
     }),
 };

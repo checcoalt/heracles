@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,31 +13,11 @@ import (
 	"heracles/backend/logging"
 )
 
-// CPUCore is one logical core's busy percentage over the sampled window.
-type CPUCore struct {
-	// Index is the core's number, as in /proc/stat ("cpu0" -> 0).
-	Index int
-	// Percent is the core's busy time as a percentage of the window.
-	Percent float64
-}
-
-// Usage is a snapshot of host-wide CPU and memory usage.
-type Usage struct {
-	// CPUPercent is the aggregate busy percentage across all cores.
-	CPUPercent float64
-	// CPUCores is the per-core breakdown, ordered by Index.
-	CPUCores []CPUCore
-	// MemUsedBytes is MemTotal minus MemAvailable.
-	MemUsedBytes uint64
-	// MemTotalBytes is MemTotal.
-	MemTotalBytes uint64
-}
-
 // cpuSample is one core's cumulative tick counters at a point in time.
 type cpuSample struct {
-	// busy is user+nice+system+irq+softirq+steal, which never decreases.
+	// busy is user+nice+system+irq+softirq+steal.
 	busy uint64
-	// idle is idle+iowait; iowait may decrease.
+	// idle is idle+iowait.
 	idle uint64
 }
 
@@ -51,29 +29,10 @@ type memUsage struct {
 	total uint64
 }
 
-// Usage samples host CPU over sampleWindow and memory at its end; a
-// non-positive window, a cancelled ctx or an unreadable file is an error.
-func (p *Probe) Usage(ctx context.Context, sampleWindow time.Duration) (Usage, error) {
-	if sampleWindow <= 0 {
-		return Usage{}, fmt.Errorf("sample window must be positive, got %s", sampleWindow)
-	}
-	cpuPercent, cores, err := p.sampleCPU(ctx, sampleWindow)
-	if err != nil {
-		return Usage{}, err
-	}
-	mem, err := parseFile(p.paths.procMeminfo, parseMemUsage)
-	if err != nil {
-		return Usage{}, err
-	}
-	logging.Trace(ctx, nil, "sampled host resource usage",
-		"cpu_percent", cpuPercent, "cores", len(cores),
-		"mem_used_bytes", mem.used, "mem_total_bytes", mem.total)
-	return Usage{CPUPercent: cpuPercent, CPUCores: cores, MemUsedBytes: mem.used, MemTotalBytes: mem.total}, nil
-}
-
-// sampleCPU reads /proc/stat twice, window apart, and returns the aggregate
-// and per-core busy percentage between the two reads.
-func (p *Probe) sampleCPU(ctx context.Context, window time.Duration) (float64, []CPUCore, error) {
+// CPU samples the host's CPU over window: the busy percentage of all cores
+// together and of each core by its number, as in /proc/stat ("cpu0" -> 0). A
+// cancelled ctx or an unreadable file is an error.
+func (p *Probe) CPU(ctx context.Context, window time.Duration) (percent float64, cores map[int]float64, err error) {
 	before, err := parseFile(p.paths.procStat, parseCPUSamples)
 	if err != nil {
 		return 0, nil, err
@@ -85,7 +44,20 @@ func (p *Probe) sampleCPU(ctx context.Context, window time.Duration) (float64, [
 	if err != nil {
 		return 0, nil, err
 	}
-	return cpuUsageFromSamples(ctx, before, after)
+	percent, cores, err = cpuUsageFromSamples(before, after)
+	logging.Trace(ctx, nil, "sampled cpu usage", "cpu_percent", percent, "cores", len(cores))
+	return percent, cores, err
+}
+
+// Memory returns the host's used (MemTotal minus MemAvailable) and total
+// memory in bytes.
+func (p *Probe) Memory(ctx context.Context) (used, total uint64, err error) {
+	mem, err := parseFile(p.paths.procMeminfo, parseMemUsage)
+	if err != nil {
+		return 0, 0, err
+	}
+	logging.Trace(ctx, nil, "read memory usage", "used_bytes", mem.used, "total_bytes", mem.total)
+	return mem.used, mem.total, nil
 }
 
 // waitWindow waits d, or returns ctx's error if it ends first.
@@ -164,29 +136,23 @@ func parseCPUFields(fields []string) (cpuSample, error) {
 }
 
 // cpuUsageFromSamples returns the aggregate and per-core busy percentage
-// between two samples. A core missing from either sample, or whose busy
-// counter decreased, is skipped; a decreasing idle counter counts as no idle
-// time. None left is an error.
-func cpuUsageFromSamples(ctx context.Context, before, after map[int]cpuSample) (aggregatePercent float64, cores []CPUCore, err error) {
+// between two samples. A core missing from either sample, or with a counter
+// that went back, is skipped; none left is an error.
+func cpuUsageFromSamples(before, after map[int]cpuSample) (percent float64, cores map[int]float64, err error) {
 	var busyTotal, idleTotal uint64
-	for _, idx := range slices.Sorted(maps.Keys(after)) {
+	cores = make(map[int]float64)
+	for idx, a := range after {
 		b, ok := before[idx]
-		a := after[idx]
-		if !ok || a.busy < b.busy {
-			logging.Trace(ctx, nil, "skipped core without a usable delta", "core", idx)
+		if !ok || a.busy < b.busy || a.idle < b.idle {
 			continue
 		}
-		busy := a.busy - b.busy
-		var idle uint64
-		if a.idle > b.idle {
-			idle = a.idle - b.idle
-		}
+		busy, idle := a.busy-b.busy, a.idle-b.idle
 		busyTotal += busy
 		idleTotal += idle
-		cores = append(cores, CPUCore{Index: idx, Percent: percentBusy(busy, idle)})
+		cores[idx] = percentBusy(busy, idle)
 	}
 	if len(cores) == 0 {
-		return 0, nil, errors.New("no CPU core present in both samples with a non-decreasing counter")
+		return 0, nil, errors.New("no CPU core present in both samples with non-decreasing counters")
 	}
 	return percentBusy(busyTotal, idleTotal), cores, nil
 }

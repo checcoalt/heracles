@@ -773,8 +773,8 @@ message ListVMImagesResponse {
   // names it ([paths] vm_dir), for the commands a client shows.
   string folder = 5;
   // kvm_usable reports whether this host can run a vm node under KVM, as the
-  // diagnostics' kvm check judges the KVM device. When false, a vm node
-  // starts only with `accel: emulated`.
+  // last run of the diagnostics' kvm check found the KVM device; true before a
+  // run could tell. When false, a vm node starts only with `accel: emulated`.
   bool kvm_usable = 6;
 }
 

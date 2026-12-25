@@ -31,7 +31,8 @@ func TestPrintStagePlain(t *testing.T) {
 }
 
 // TestPrintCheckResultRendersEveryStatus checks each diagnostics.Status gets
-// its tag, padded so "label - detail" starts in the same column.
+// its tag, padded so "label - detail" starts in the same column, and that a
+// remedy follows on its own lines.
 func TestPrintCheckResultRendersEveryStatus(t *testing.T) {
 	cases := []struct {
 		status diagnostics.Status
@@ -48,6 +49,11 @@ func TestPrintCheckResultRendersEveryStatus(t *testing.T) {
 		if out.String() != c.want {
 			t.Fatalf("printCheckResult(%s) = %q, want %q", c.status, out.String(), c.want)
 		}
+	}
+	var out bytes.Buffer
+	printCheckResult(&out, diagnostics.Result{Label: "Test check", Detail: "detail", Status: diagnostics.StatusError, FixHint: "first\n\nsecond"})
+	if want := "  [FAIL] Test check - detail\n         first\n         second\n"; out.String() != want {
+		t.Fatalf("printCheckResult with a remedy = %q, want %q", out.String(), want)
 	}
 }
 

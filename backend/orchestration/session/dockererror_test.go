@@ -9,10 +9,13 @@ import (
 	"time"
 
 	"heracles/backend/adapters/docker"
+
+	cerrdefs "github.com/containerd/errdefs"
 )
 
-// TestDockerError checks only a daemon that could not be reached is marked,
-// once, over its own error; nil and any other error pass unchanged.
+// TestDockerError checks a daemon that could not be reached and one that
+// refused are marked, once, over their own error; nil and any other error pass
+// unchanged.
 func TestDockerError(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "absent.sock"))
 	client, err := docker.New(time.Second)
@@ -20,14 +23,23 @@ func TestDockerError(t *testing.T) {
 		t.Fatalf("docker.New: %v", err)
 	}
 	defer func() { _ = client.Close() }()
-	unreachable := fmt.Errorf("deploy nodes: %w", client.Ping(context.Background()))
+	_, _, down := client.ServerInfo(context.Background())
+	unreachable := fmt.Errorf("deploy nodes: %w", down)
 
 	if got := DockerError(nil); got != nil {
 		t.Errorf("DockerError(nil) = %v, want nil", got)
 	}
-	refused := errors.New("conflict: container name in use")
-	if got := DockerError(refused); got != refused { //nolint:errorlint // the same value must pass through
-		t.Errorf("DockerError(refusal) = %v, want it unchanged", got)
+	other := errors.New("no space left on device")
+	if got := DockerError(other); got != other { //nolint:errorlint // the same value must pass through
+		t.Errorf("DockerError(other) = %v, want it unchanged", got)
+	}
+	inUse := fmt.Errorf("remove image x: %w", cerrdefs.ErrConflict)
+	refused := DockerError(inUse)
+	if !errors.Is(refused, ErrDockerRefused) || !errors.Is(refused, inUse) || errors.Is(refused, ErrDockerUnreachable) {
+		t.Errorf("DockerError(conflict) = %v, want ErrDockerRefused over it", refused)
+	}
+	if again := DockerError(refused); again != refused { //nolint:errorlint // the same value must pass through
+		t.Errorf("DockerError(refused) = %q, want it marked once", again)
 	}
 	if got := DockerError(context.Canceled); errors.Is(got, ErrDockerUnreachable) {
 		t.Errorf("DockerError(context.Canceled) = %v, want it unmarked", got)

@@ -6,7 +6,19 @@ import { Minimap } from './Minimap';
 const GiB = 1024 ** 3;
 /** A host at that CPU and memory use, always the same. */
 const host = (cpuPercent: number, memUsed: number) => () =>
-  Promise.resolve({ cpuPercent, corePercents: [], memUsedBytes: memUsed * GiB, memTotalBytes: 32 * GiB });
+  Promise.resolve({
+    cpuPercent,
+    // Shares around the host's own, the fourth core the busiest.
+    cores: Array.from({ length: 16 }, (_, index) => ({
+      index,
+      percent: Math.min(
+        99,
+        Math.round(cpuPercent * (0.6 + ((index * 7) % 10) / 12) + (index === 3 ? 30 : 0)),
+      ),
+    })),
+    memUsedBytes: memUsed * GiB,
+    memTotalBytes: 32 * GiB,
+  });
 
 const meta = {
   title: 'Screens/Scenario editor/Views',
@@ -25,7 +37,7 @@ type Story = StoryObj<typeof meta>;
 
 const noop = () => undefined;
 
-/** CPU and memory, sampled while the card is open. */
+/** CPU, with a bar per core, and memory, sampled while the card is open. */
 export const Resources: Story = { render: () => <HostResources sampleHost={host(23, 11)} onClose={noop} /> };
 
 /** Past 90 percent: the meters warn in words too. */

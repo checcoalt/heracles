@@ -127,10 +127,10 @@ func TestLoadOverDefaults(t *testing.T) {
 stop_timeout = "9s"
 [deployment.build_args.runner]
 PYTHON = "mine"
-[diagnostics]
-wireless_binaries = ["iw"]
 [vcs]
 local_repository_roots = []
+[hardware]
+idle_cmd = ["tail"]
 [hardware.ports]
 mine = "eth1"
 [ui]
@@ -147,7 +147,7 @@ toast_duration = "4s"
 	want := *canonicalConfig(t)
 	want.Deployment.StopTimeout = 9 * time.Second
 	want.Deployment.BuildArgs = BuildArgs{Runner: map[string]string{"PYTHON": "mine"}}
-	want.Diagnostics.WirelessBinaries = []string{"iw"}
+	want.Hardware.IdleCmd = []string{"tail"}
 	want.VCS.LocalRepositoryRoots = []string{}
 	want.Hardware.Ports, want.Hardware.Devices = map[string]string{"mine": "eth1"}, nil
 	if !reflect.DeepEqual(*cfg, want) {

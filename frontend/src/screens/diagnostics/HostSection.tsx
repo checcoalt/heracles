@@ -1,8 +1,8 @@
 import { Meter } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { CpuIcon, WarningIcon } from '../../icons';
-import { busiestCore, HIGH_PERCENT } from './diagnosis';
-import type { CheckResult } from './types';
+import { CoreBars } from '../../features/hostUsage/CoreBars';
+import { HIGH_PERCENT } from './diagnosis';
 import type { HostUsage } from '../../hooks/useHostUsage';
 import { clock } from '../../format/clock';
 
@@ -11,10 +11,6 @@ export interface HostSectionProps {
   usage: HostUsage | null;
   /** CPU has stayed above the threshold long enough to warn. */
   cpuHigh: boolean;
-  /** The disk_space check, whose figures draw the disk meter. */
-  disk: CheckResult | undefined;
-  /** The checks have not reported yet, so the disk figures are not known either. */
-  checking: boolean;
   /** The last sample failed: the figures are from this time. */
   staleSince?: Date | undefined;
 }
@@ -22,12 +18,10 @@ export interface HostSectionProps {
 const pct = (n: number) => `${String(Math.round(n))}%`;
 
 /** Host load: CPU with its per-core bars, memory, and the free space of the scenarios folder. */
-export function HostSection({ usage, cpuHigh, disk, checking, staleSince }: HostSectionProps) {
+export function HostSection({ usage, cpuHigh, staleSince }: HostSectionProps) {
   const stale = staleSince !== undefined;
   const loading = usage === null;
-  const busiest = usage ? busiestCore(usage.corePercents) : undefined;
-  const figures = disk?.disk;
-  const free = figures ? figures.totalBytes - figures.usedBytes : 0;
+  const disk = usage?.disk;
   return (
     <section className="sc-diag-host" aria-labelledby="sc-diag-host-title">
       <div className="sc-diag-section-head">
@@ -54,24 +48,9 @@ export function HostSection({ usage, cpuHigh, disk, checking, staleSince }: Host
           warnAt={HIGH_PERCENT}
           warning={cpuHigh}
           valueText={usage ? pct(usage.cpuPercent) : ''}
-          detail={usage ? `of ${String(usage.corePercents.length)} cores` : undefined}
+          detail={usage ? `of ${String(usage.cores.length)} cores` : undefined}
         >
-          {usage && usage.corePercents.length > 0 && (
-            <div className="sc-diag-cores">
-              <div className="sc-diag-cores__bars" aria-hidden>
-                {usage.corePercents.map((p, i) => (
-                  <span key={i} className="sc-diag-cores__bar">
-                    <span className="sc-diag-cores__fill" style={{ height: pct(p) }} />
-                  </span>
-                ))}
-              </div>
-              {busiest && (
-                <p className="sc-diag-cores__caption">
-                  Busiest: core {busiest.index}, {pct(busiest.percent)}
-                </p>
-              )}
-            </div>
-          )}
+          {usage && <CoreBars cores={usage.cores} />}
         </Meter>
         <Meter
           label="Memory"
@@ -89,16 +68,17 @@ export function HostSection({ usage, cpuHigh, disk, checking, staleSince }: Host
         />
         <Meter
           label="Disk, scenarios folder"
-          loading={checking}
-          value={figures ? figures.usedBytes : null}
-          max={figures?.totalBytes ?? 0}
-          warnAt={figures ? figures.totalBytes - figures.minFreeBytes : undefined}
+          loading={loading}
+          stale={stale}
+          value={disk ? disk.totalBytes - disk.freeBytes : null}
+          max={disk?.totalBytes ?? 0}
+          warnAt={disk ? disk.totalBytes - disk.minFreeBytes : undefined}
           warningLabel="Low space"
-          valueText={figures ? `${formatBytes(free)} free` : 'Not measured'}
+          valueText={disk ? `${formatBytes(disk.freeBytes)} free` : 'Not measured'}
           detail={
-            figures
-              ? `of ${formatBytes(figures.totalBytes)}; warns under ${formatBytes(figures.minFreeBytes)}`
-              : (disk?.detail ?? 'The backend sent no disk figures.')
+            disk
+              ? `of ${formatBytes(disk.totalBytes)}; warns under ${formatBytes(disk.minFreeBytes)}`
+              : 'The Free disk space check says why.'
           }
         />
       </div>

@@ -1,5 +1,6 @@
 import { Meter, formatBytes } from '../../../components';
 import { clock } from '../../../format/clock';
+import { CoreBars } from '../../../features/hostUsage/CoreBars';
 import { useHostUsage, type HostUsage } from '../../../hooks/useHostUsage';
 import { CpuIcon, MemoryIcon } from '../../../icons';
 import { ViewCard } from './ViewCard';
@@ -14,9 +15,9 @@ export interface HostResourcesProps {
 const WARN_SHARE = 0.9;
 
 /**
- * The host's CPU and memory while editing or running, sampled as long as the card is open, in the
- * canvas's top-right corner. A meter warns past 90 percent; a failed reading keeps the last values
- * and says since when.
+ * The host's CPU, with a bar per core, and memory while editing or running, sampled as long as the
+ * card is open, in the canvas's top-right corner. A meter warns past 90 percent; a failed reading
+ * keeps the last values and says since when.
  */
 export function HostResources({ sampleHost, onClose }: HostResourcesProps) {
   const { usage, staleSince } = useHostUsage(sampleHost);
@@ -38,7 +39,9 @@ export function HostResources({ sampleHost, onClose }: HostResourcesProps) {
           valueText={usage ? `${String(Math.round(usage.cpuPercent))}%` : ''}
           warnAt={100 * WARN_SHARE}
           {...common}
-        />
+        >
+          {usage && <CoreBars cores={usage.cores} />}
+        </Meter>
         <Meter
           label="Memory"
           icon={MemoryIcon}

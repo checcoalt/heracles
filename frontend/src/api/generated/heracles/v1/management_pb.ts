@@ -1836,8 +1836,8 @@ export type ListVMImagesResponse = Message<"heracles.v1.ListVMImagesResponse"> &
 
   /**
    * kvm_usable reports whether this host can run a vm node under KVM, as the
-   * diagnostics' kvm check judges the KVM device. When false, a vm node
-   * starts only with `accel: emulated`.
+   * last run of the diagnostics' kvm check found the KVM device; true before a
+   * run could tell. When false, a vm node starts only with `accel: emulated`.
    *
    * @generated from field: bool kvm_usable = 6;
    */

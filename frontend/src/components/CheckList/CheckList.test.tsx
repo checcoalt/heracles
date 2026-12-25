@@ -1,6 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CheckList, type CheckItem } from './CheckList';
 
 const FAILED: CheckItem = {
@@ -33,18 +32,10 @@ describe('CheckList', () => {
     expect(screen.getByText('Missing CAP_NET_ADMIN.')).toBeTruthy();
   });
 
-  it('reports which check to run again', async () => {
-    const onRerun = vi.fn();
-    render(<CheckList items={[FAILED]} onRerun={onRerun} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Re-run Host network privilege' }));
-    expect(onRerun).toHaveBeenCalledWith('net_admin');
-  });
-
-  it('drops Re-run and hides the remedy while checking, saying Checking once', () => {
-    render(<CheckList items={[{ ...FAILED, status: 'checking' }]} onRerun={vi.fn()} />);
+  it('hides the remedy while checking, saying Checking once', () => {
+    render(<CheckList items={[{ ...FAILED, status: 'checking' }]} />);
     const item = screen.getByRole('listitem');
     expect(item.getAttribute('aria-busy')).toBe('true');
-    expect(within(item).queryByRole('button', { name: /Re-run/ })).toBeNull();
     expect(within(item).getAllByText('Checking')).toHaveLength(1);
     expect(within(item).queryByText('Run on the host')).toBeNull();
   });

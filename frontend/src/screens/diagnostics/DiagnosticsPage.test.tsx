@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components';
 import { DiagnosticsPage, type DiagnosticsPageProps } from './DiagnosticsPage';
-import { PASSING_REPORT, SAMPLE_REPORT, sampleRerun, sampleUsage } from './sampleDiagnostics';
+import { PASSING_REPORT, SAMPLE_REPORT, sampleUsage } from './sampleDiagnostics';
 import type { CheckResult } from './types';
 import type { HostUsage } from '../../hooks/useHostUsage';
 
@@ -16,7 +16,6 @@ function renderPage(props: Partial<DiagnosticsPageProps> = {}, path = '/diagnost
       <ToastProvider>
         <DiagnosticsPage
           runAll={() => Promise.resolve(SAMPLE_REPORT)}
-          runCheck={(id) => Promise.resolve(sampleRerun(id))}
           sampleHost={() => Promise.resolve(sampleUsage(1))}
           {...props}
         />
@@ -39,29 +38,38 @@ describe('DiagnosticsPage', { timeout: 20_000 }, () => {
     expect(headings).toEqual([
       'Host network privilege',
       'Free disk space',
-      'Virtualization (/dev/kvm, /dev/net/tun)',
+      'Virtualization (/dev/kvm)',
       'Wireless stack',
     ]);
     expect(within(attention()).getAllByText('Run on the host')).toHaveLength(4);
-    expect(screen.getByText('8 checks')).toBeTruthy();
+    expect(screen.getByText('10 checks')).toBeTruthy();
   });
 
   it('shows the host figures and warns about low disk space in words', async () => {
     renderPage();
     expect(await screen.findByText(/of 16 cores/)).toBeTruthy();
-    // The disk figures come with the report, which resolves apart from the host sample.
-    expect(await screen.findByText('7.8 GiB free')).toBeTruthy();
+    expect(screen.getByText('7.8 GiB free')).toBeTruthy();
     expect(screen.getByText('Low space')).toBeTruthy();
   });
 
-  it('re-runs one check, announces the outcome and moves it to passing', async () => {
+  it('says the disk is not measured when the sample carries none', async () => {
+    renderPage({ sampleHost: () => Promise.resolve({ ...sampleUsage(1), disk: undefined }) });
+    expect(await screen.findByText('Not measured')).toBeTruthy();
+  });
+
+  it('re-runs every check at once and announces the new verdict', async () => {
     const user = userEvent.setup();
-    renderPage();
+    const runAll = vi
+      .fn<() => Promise<readonly CheckResult[]>>()
+      .mockResolvedValueOnce(SAMPLE_REPORT)
+      .mockResolvedValue(PASSING_REPORT);
+    renderPage({ runAll });
     await verdict('1 problem blocks every deploy');
-    await user.click(screen.getByRole('button', { name: 'Re-run Wireless stack' }));
-    expect(await screen.findByText('Wireless stack: passed')).toBeTruthy();
-    expect(within(attention()).queryByText('Wireless stack')).toBeNull();
-    expect(screen.getByText('9 checks')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Re-run (?!all)/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Re-run all' }));
+    expect(await verdict('Ready to deploy')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Needs attention/ })).toBeNull();
+    expect(screen.getByText('14 checks')).toBeTruthy();
   });
 
   it('keeps the results and says so when Re-run all fails', async () => {

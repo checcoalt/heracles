@@ -79,8 +79,6 @@ const (
 	// ControlServiceListSnapshotsProcedure is the fully-qualified name of the ControlService's
 	// ListSnapshots RPC.
 	ControlServiceListSnapshotsProcedure = "/heracles.v1.ControlService/ListSnapshots"
-	// ControlServiceHealthProcedure is the fully-qualified name of the ControlService's Health RPC.
-	ControlServiceHealthProcedure = "/heracles.v1.ControlService/Health"
 	// ControlServiceMetricsProcedure is the fully-qualified name of the ControlService's Metrics RPC.
 	ControlServiceMetricsProcedure = "/heracles.v1.ControlService/Metrics"
 	// ControlServiceConditionLinkProcedure is the fully-qualified name of the ControlService's
@@ -95,18 +93,9 @@ const (
 	// ControlServicePruneDockerProcedure is the fully-qualified name of the ControlService's
 	// PruneDocker RPC.
 	ControlServicePruneDockerProcedure = "/heracles.v1.ControlService/PruneDocker"
-	// ControlServiceRemoveDockerContainerProcedure is the fully-qualified name of the ControlService's
-	// RemoveDockerContainer RPC.
-	ControlServiceRemoveDockerContainerProcedure = "/heracles.v1.ControlService/RemoveDockerContainer"
-	// ControlServiceRemoveDockerImageProcedure is the fully-qualified name of the ControlService's
-	// RemoveDockerImage RPC.
-	ControlServiceRemoveDockerImageProcedure = "/heracles.v1.ControlService/RemoveDockerImage"
-	// ControlServiceRemoveDockerVolumeProcedure is the fully-qualified name of the ControlService's
-	// RemoveDockerVolume RPC.
-	ControlServiceRemoveDockerVolumeProcedure = "/heracles.v1.ControlService/RemoveDockerVolume"
-	// ControlServiceRemoveDockerNetworkProcedure is the fully-qualified name of the ControlService's
-	// RemoveDockerNetwork RPC.
-	ControlServiceRemoveDockerNetworkProcedure = "/heracles.v1.ControlService/RemoveDockerNetwork"
+	// ControlServiceRemoveDockerResourceProcedure is the fully-qualified name of the ControlService's
+	// RemoveDockerResource RPC.
+	ControlServiceRemoveDockerResourceProcedure = "/heracles.v1.ControlService/RemoveDockerResource"
 	// ControlServiceDownloadDeployLogProcedure is the fully-qualified name of the ControlService's
 	// DownloadDeployLog RPC.
 	ControlServiceDownloadDeployLogProcedure = "/heracles.v1.ControlService/DownloadDeployLog"
@@ -209,9 +198,6 @@ type ControlServiceClient interface {
 	// so the snapshots live only as long as the node's QEMU process: a node
 	// restart or a redeploy starts with none. Errors map as Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
-	// Health reports the backend's readiness as a set of named checks (container
-	// daemon reachable, scenarios directory readable).
-	Health(context.Context, *connect.Request[v1.HealthRequest]) (*connect.Response[v1.HealthResponse], error)
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
@@ -225,18 +211,20 @@ type ControlServiceClient interface {
 	// running scenario.
 	SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error)
 	// ListDockerResources lists every host Docker container, image, volume and
-	// network, with their sizes, and sums up the build cache.
+	// network, with their sizes and the space each kind takes.
 	ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error)
-	// PruneDocker removes the unused host resources of one kind.
+	// PruneDocker removes the unused host resources of one kind. It fails with
+	// FAILED_PRECONDITION while another prune of the kind runs and, for images,
+	// while this instance builds or deploys a scenario, whose images may have no
+	// container yet.
 	PruneDocker(context.Context, *connect.Request[v1.PruneDockerRequest]) (*connect.Response[v1.PruneDockerResponse], error)
-	// RemoveDockerContainer force-removes one host container by id.
-	RemoveDockerContainer(context.Context, *connect.Request[v1.RemoveDockerContainerRequest]) (*connect.Response[v1.RemoveDockerContainerResponse], error)
-	// RemoveDockerImage removes one host image by id.
-	RemoveDockerImage(context.Context, *connect.Request[v1.RemoveDockerImageRequest]) (*connect.Response[v1.RemoveDockerImageResponse], error)
-	// RemoveDockerVolume removes one host volume by name; one in use is refused.
-	RemoveDockerVolume(context.Context, *connect.Request[v1.RemoveDockerVolumeRequest]) (*connect.Response[v1.RemoveDockerVolumeResponse], error)
-	// RemoveDockerNetwork removes one host network by id; one in use is refused.
-	RemoveDockerNetwork(context.Context, *connect.Request[v1.RemoveDockerNetworkRequest]) (*connect.Response[v1.RemoveDockerNetworkResponse], error)
+	// RemoveDockerResource removes one host resource, whoever made it; one
+	// already gone counts as removed. A container goes in any state, with its
+	// anonymous volumes, and an image with all its tags. An image or a volume
+	// that a container uses, running or stopped, a network a live container is
+	// attached to and the daemon's own networks are refused with
+	// FAILED_PRECONDITION.
+	RemoveDockerResource(context.Context, *connect.Request[v1.RemoveDockerResourceRequest]) (*connect.Response[v1.RemoveDockerResourceResponse], error)
 	// DownloadDeployLog streams the scenario's var/deploy.log, the log of its
 	// latest build or deploy (kept until the next one), in the same chunked
 	// shape as ManagementService.Export. NotFound before any build or deploy.
@@ -377,12 +365,6 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("ListSnapshots")),
 			connect.WithClientOptions(opts...),
 		),
-		health: connect.NewClient[v1.HealthRequest, v1.HealthResponse](
-			httpClient,
-			baseURL+ControlServiceHealthProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("Health")),
-			connect.WithClientOptions(opts...),
-		),
 		metrics: connect.NewClient[v1.MetricsRequest, v1.NodeMetrics](
 			httpClient,
 			baseURL+ControlServiceMetricsProcedure,
@@ -413,28 +395,10 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(controlServiceMethods.ByName("PruneDocker")),
 			connect.WithClientOptions(opts...),
 		),
-		removeDockerContainer: connect.NewClient[v1.RemoveDockerContainerRequest, v1.RemoveDockerContainerResponse](
+		removeDockerResource: connect.NewClient[v1.RemoveDockerResourceRequest, v1.RemoveDockerResourceResponse](
 			httpClient,
-			baseURL+ControlServiceRemoveDockerContainerProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("RemoveDockerContainer")),
-			connect.WithClientOptions(opts...),
-		),
-		removeDockerImage: connect.NewClient[v1.RemoveDockerImageRequest, v1.RemoveDockerImageResponse](
-			httpClient,
-			baseURL+ControlServiceRemoveDockerImageProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("RemoveDockerImage")),
-			connect.WithClientOptions(opts...),
-		),
-		removeDockerVolume: connect.NewClient[v1.RemoveDockerVolumeRequest, v1.RemoveDockerVolumeResponse](
-			httpClient,
-			baseURL+ControlServiceRemoveDockerVolumeProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("RemoveDockerVolume")),
-			connect.WithClientOptions(opts...),
-		),
-		removeDockerNetwork: connect.NewClient[v1.RemoveDockerNetworkRequest, v1.RemoveDockerNetworkResponse](
-			httpClient,
-			baseURL+ControlServiceRemoveDockerNetworkProcedure,
-			connect.WithSchema(controlServiceMethods.ByName("RemoveDockerNetwork")),
+			baseURL+ControlServiceRemoveDockerResourceProcedure,
+			connect.WithSchema(controlServiceMethods.ByName("RemoveDockerResource")),
 			connect.WithClientOptions(opts...),
 		),
 		downloadDeployLog: connect.NewClient[v1.DownloadDeployLogRequest, v1.DownloadDeployLogResponse](
@@ -490,40 +454,36 @@ func NewControlServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // controlServiceClient implements ControlServiceClient.
 type controlServiceClient struct {
-	list                  *connect.Client[v1.ListRequest, v1.ListResponse]
-	build                 *connect.Client[v1.BuildRequest, v1.Event]
-	deploy                *connect.Client[v1.DeployRequest, v1.Event]
-	checkScenario         *connect.Client[v1.CheckScenarioRequest, v1.CheckScenarioResponse]
-	destroy               *connect.Client[v1.DestroyRequest, v1.Event]
-	pause                 *connect.Client[v1.PauseRequest, v1.PauseResponse]
-	resume                *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
-	status                *connect.Client[v1.StatusRequest, v1.StatusResponse]
-	events                *connect.Client[v1.EventsRequest, v1.Event]
-	logs                  *connect.Client[v1.LogsRequest, v1.LogLine]
-	restartNode           *connect.Client[v1.RestartNodeRequest, v1.RestartNodeResponse]
-	stopNode              *connect.Client[v1.StopNodeRequest, v1.StopNodeResponse]
-	removeNode            *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
-	snapshot              *connect.Client[v1.SnapshotRequest, v1.SnapshotResponse]
-	restoreSnapshot       *connect.Client[v1.RestoreSnapshotRequest, v1.RestoreSnapshotResponse]
-	listSnapshots         *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
-	health                *connect.Client[v1.HealthRequest, v1.HealthResponse]
-	metrics               *connect.Client[v1.MetricsRequest, v1.NodeMetrics]
-	conditionLink         *connect.Client[v1.ConditionLinkRequest, v1.ConditionLinkResponse]
-	signalDiagnostics     *connect.Client[v1.SignalDiagnosticsRequest, v1.SignalDiagnosticsResponse]
-	listDockerResources   *connect.Client[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse]
-	pruneDocker           *connect.Client[v1.PruneDockerRequest, v1.PruneDockerResponse]
-	removeDockerContainer *connect.Client[v1.RemoveDockerContainerRequest, v1.RemoveDockerContainerResponse]
-	removeDockerImage     *connect.Client[v1.RemoveDockerImageRequest, v1.RemoveDockerImageResponse]
-	removeDockerVolume    *connect.Client[v1.RemoveDockerVolumeRequest, v1.RemoveDockerVolumeResponse]
-	removeDockerNetwork   *connect.Client[v1.RemoveDockerNetworkRequest, v1.RemoveDockerNetworkResponse]
-	downloadDeployLog     *connect.Client[v1.DownloadDeployLogRequest, v1.DownloadDeployLogResponse]
-	listObservedRuns      *connect.Client[v1.ListObservedRunsRequest, v1.ListObservedRunsResponse]
-	listObservedFiles     *connect.Client[v1.ListObservedFilesRequest, v1.ListObservedFilesResponse]
-	downloadObservedFile  *connect.Client[v1.DownloadObservedFileRequest, v1.DownloadObservedFileResponse]
-	downloadObservedRun   *connect.Client[v1.DownloadObservedRunRequest, v1.DownloadObservedRunResponse]
-	deleteObservedRuns    *connect.Client[v1.DeleteObservedRunsRequest, v1.DeleteObservedRunsResponse]
-	getConfig             *connect.Client[v1.GetConfigRequest, v1.GetConfigResponse]
-	putConfig             *connect.Client[v1.PutConfigRequest, v1.PutConfigResponse]
+	list                 *connect.Client[v1.ListRequest, v1.ListResponse]
+	build                *connect.Client[v1.BuildRequest, v1.Event]
+	deploy               *connect.Client[v1.DeployRequest, v1.Event]
+	checkScenario        *connect.Client[v1.CheckScenarioRequest, v1.CheckScenarioResponse]
+	destroy              *connect.Client[v1.DestroyRequest, v1.Event]
+	pause                *connect.Client[v1.PauseRequest, v1.PauseResponse]
+	resume               *connect.Client[v1.ResumeRequest, v1.ResumeResponse]
+	status               *connect.Client[v1.StatusRequest, v1.StatusResponse]
+	events               *connect.Client[v1.EventsRequest, v1.Event]
+	logs                 *connect.Client[v1.LogsRequest, v1.LogLine]
+	restartNode          *connect.Client[v1.RestartNodeRequest, v1.RestartNodeResponse]
+	stopNode             *connect.Client[v1.StopNodeRequest, v1.StopNodeResponse]
+	removeNode           *connect.Client[v1.RemoveNodeRequest, v1.RemoveNodeResponse]
+	snapshot             *connect.Client[v1.SnapshotRequest, v1.SnapshotResponse]
+	restoreSnapshot      *connect.Client[v1.RestoreSnapshotRequest, v1.RestoreSnapshotResponse]
+	listSnapshots        *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
+	metrics              *connect.Client[v1.MetricsRequest, v1.NodeMetrics]
+	conditionLink        *connect.Client[v1.ConditionLinkRequest, v1.ConditionLinkResponse]
+	signalDiagnostics    *connect.Client[v1.SignalDiagnosticsRequest, v1.SignalDiagnosticsResponse]
+	listDockerResources  *connect.Client[v1.ListDockerResourcesRequest, v1.ListDockerResourcesResponse]
+	pruneDocker          *connect.Client[v1.PruneDockerRequest, v1.PruneDockerResponse]
+	removeDockerResource *connect.Client[v1.RemoveDockerResourceRequest, v1.RemoveDockerResourceResponse]
+	downloadDeployLog    *connect.Client[v1.DownloadDeployLogRequest, v1.DownloadDeployLogResponse]
+	listObservedRuns     *connect.Client[v1.ListObservedRunsRequest, v1.ListObservedRunsResponse]
+	listObservedFiles    *connect.Client[v1.ListObservedFilesRequest, v1.ListObservedFilesResponse]
+	downloadObservedFile *connect.Client[v1.DownloadObservedFileRequest, v1.DownloadObservedFileResponse]
+	downloadObservedRun  *connect.Client[v1.DownloadObservedRunRequest, v1.DownloadObservedRunResponse]
+	deleteObservedRuns   *connect.Client[v1.DeleteObservedRunsRequest, v1.DeleteObservedRunsResponse]
+	getConfig            *connect.Client[v1.GetConfigRequest, v1.GetConfigResponse]
+	putConfig            *connect.Client[v1.PutConfigRequest, v1.PutConfigResponse]
 }
 
 // List calls heracles.v1.ControlService.List.
@@ -606,11 +566,6 @@ func (c *controlServiceClient) ListSnapshots(ctx context.Context, req *connect.R
 	return c.listSnapshots.CallUnary(ctx, req)
 }
 
-// Health calls heracles.v1.ControlService.Health.
-func (c *controlServiceClient) Health(ctx context.Context, req *connect.Request[v1.HealthRequest]) (*connect.Response[v1.HealthResponse], error) {
-	return c.health.CallUnary(ctx, req)
-}
-
 // Metrics calls heracles.v1.ControlService.Metrics.
 func (c *controlServiceClient) Metrics(ctx context.Context, req *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error) {
 	return c.metrics.CallUnary(ctx, req)
@@ -636,24 +591,9 @@ func (c *controlServiceClient) PruneDocker(ctx context.Context, req *connect.Req
 	return c.pruneDocker.CallUnary(ctx, req)
 }
 
-// RemoveDockerContainer calls heracles.v1.ControlService.RemoveDockerContainer.
-func (c *controlServiceClient) RemoveDockerContainer(ctx context.Context, req *connect.Request[v1.RemoveDockerContainerRequest]) (*connect.Response[v1.RemoveDockerContainerResponse], error) {
-	return c.removeDockerContainer.CallUnary(ctx, req)
-}
-
-// RemoveDockerImage calls heracles.v1.ControlService.RemoveDockerImage.
-func (c *controlServiceClient) RemoveDockerImage(ctx context.Context, req *connect.Request[v1.RemoveDockerImageRequest]) (*connect.Response[v1.RemoveDockerImageResponse], error) {
-	return c.removeDockerImage.CallUnary(ctx, req)
-}
-
-// RemoveDockerVolume calls heracles.v1.ControlService.RemoveDockerVolume.
-func (c *controlServiceClient) RemoveDockerVolume(ctx context.Context, req *connect.Request[v1.RemoveDockerVolumeRequest]) (*connect.Response[v1.RemoveDockerVolumeResponse], error) {
-	return c.removeDockerVolume.CallUnary(ctx, req)
-}
-
-// RemoveDockerNetwork calls heracles.v1.ControlService.RemoveDockerNetwork.
-func (c *controlServiceClient) RemoveDockerNetwork(ctx context.Context, req *connect.Request[v1.RemoveDockerNetworkRequest]) (*connect.Response[v1.RemoveDockerNetworkResponse], error) {
-	return c.removeDockerNetwork.CallUnary(ctx, req)
+// RemoveDockerResource calls heracles.v1.ControlService.RemoveDockerResource.
+func (c *controlServiceClient) RemoveDockerResource(ctx context.Context, req *connect.Request[v1.RemoveDockerResourceRequest]) (*connect.Response[v1.RemoveDockerResourceResponse], error) {
+	return c.removeDockerResource.CallUnary(ctx, req)
 }
 
 // DownloadDeployLog calls heracles.v1.ControlService.DownloadDeployLog.
@@ -772,9 +712,6 @@ type ControlServiceHandler interface {
 	// so the snapshots live only as long as the node's QEMU process: a node
 	// restart or a redeploy starts with none. Errors map as Snapshot's.
 	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
-	// Health reports the backend's readiness as a set of named checks (container
-	// daemon reachable, scenarios directory readable).
-	Health(context.Context, *connect.Request[v1.HealthRequest]) (*connect.Response[v1.HealthResponse], error)
 	// Metrics reports one node's observed resource usage (CPU, memory, network,
 	// uptime). It blocks briefly while the daemon samples CPU.
 	Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error)
@@ -788,18 +725,20 @@ type ControlServiceHandler interface {
 	// running scenario.
 	SignalDiagnostics(context.Context, *connect.Request[v1.SignalDiagnosticsRequest]) (*connect.Response[v1.SignalDiagnosticsResponse], error)
 	// ListDockerResources lists every host Docker container, image, volume and
-	// network, with their sizes, and sums up the build cache.
+	// network, with their sizes and the space each kind takes.
 	ListDockerResources(context.Context, *connect.Request[v1.ListDockerResourcesRequest]) (*connect.Response[v1.ListDockerResourcesResponse], error)
-	// PruneDocker removes the unused host resources of one kind.
+	// PruneDocker removes the unused host resources of one kind. It fails with
+	// FAILED_PRECONDITION while another prune of the kind runs and, for images,
+	// while this instance builds or deploys a scenario, whose images may have no
+	// container yet.
 	PruneDocker(context.Context, *connect.Request[v1.PruneDockerRequest]) (*connect.Response[v1.PruneDockerResponse], error)
-	// RemoveDockerContainer force-removes one host container by id.
-	RemoveDockerContainer(context.Context, *connect.Request[v1.RemoveDockerContainerRequest]) (*connect.Response[v1.RemoveDockerContainerResponse], error)
-	// RemoveDockerImage removes one host image by id.
-	RemoveDockerImage(context.Context, *connect.Request[v1.RemoveDockerImageRequest]) (*connect.Response[v1.RemoveDockerImageResponse], error)
-	// RemoveDockerVolume removes one host volume by name; one in use is refused.
-	RemoveDockerVolume(context.Context, *connect.Request[v1.RemoveDockerVolumeRequest]) (*connect.Response[v1.RemoveDockerVolumeResponse], error)
-	// RemoveDockerNetwork removes one host network by id; one in use is refused.
-	RemoveDockerNetwork(context.Context, *connect.Request[v1.RemoveDockerNetworkRequest]) (*connect.Response[v1.RemoveDockerNetworkResponse], error)
+	// RemoveDockerResource removes one host resource, whoever made it; one
+	// already gone counts as removed. A container goes in any state, with its
+	// anonymous volumes, and an image with all its tags. An image or a volume
+	// that a container uses, running or stopped, a network a live container is
+	// attached to and the daemon's own networks are refused with
+	// FAILED_PRECONDITION.
+	RemoveDockerResource(context.Context, *connect.Request[v1.RemoveDockerResourceRequest]) (*connect.Response[v1.RemoveDockerResourceResponse], error)
 	// DownloadDeployLog streams the scenario's var/deploy.log, the log of its
 	// latest build or deploy (kept until the next one), in the same chunked
 	// shape as ManagementService.Export. NotFound before any build or deploy.
@@ -936,12 +875,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("ListSnapshots")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceHealthHandler := connect.NewUnaryHandler(
-		ControlServiceHealthProcedure,
-		svc.Health,
-		connect.WithSchema(controlServiceMethods.ByName("Health")),
-		connect.WithHandlerOptions(opts...),
-	)
 	controlServiceMetricsHandler := connect.NewUnaryHandler(
 		ControlServiceMetricsProcedure,
 		svc.Metrics,
@@ -972,28 +905,10 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 		connect.WithSchema(controlServiceMethods.ByName("PruneDocker")),
 		connect.WithHandlerOptions(opts...),
 	)
-	controlServiceRemoveDockerContainerHandler := connect.NewUnaryHandler(
-		ControlServiceRemoveDockerContainerProcedure,
-		svc.RemoveDockerContainer,
-		connect.WithSchema(controlServiceMethods.ByName("RemoveDockerContainer")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlServiceRemoveDockerImageHandler := connect.NewUnaryHandler(
-		ControlServiceRemoveDockerImageProcedure,
-		svc.RemoveDockerImage,
-		connect.WithSchema(controlServiceMethods.ByName("RemoveDockerImage")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlServiceRemoveDockerVolumeHandler := connect.NewUnaryHandler(
-		ControlServiceRemoveDockerVolumeProcedure,
-		svc.RemoveDockerVolume,
-		connect.WithSchema(controlServiceMethods.ByName("RemoveDockerVolume")),
-		connect.WithHandlerOptions(opts...),
-	)
-	controlServiceRemoveDockerNetworkHandler := connect.NewUnaryHandler(
-		ControlServiceRemoveDockerNetworkProcedure,
-		svc.RemoveDockerNetwork,
-		connect.WithSchema(controlServiceMethods.ByName("RemoveDockerNetwork")),
+	controlServiceRemoveDockerResourceHandler := connect.NewUnaryHandler(
+		ControlServiceRemoveDockerResourceProcedure,
+		svc.RemoveDockerResource,
+		connect.WithSchema(controlServiceMethods.ByName("RemoveDockerResource")),
 		connect.WithHandlerOptions(opts...),
 	)
 	controlServiceDownloadDeployLogHandler := connect.NewServerStreamHandler(
@@ -1078,8 +993,6 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceRestoreSnapshotHandler.ServeHTTP(w, r)
 		case ControlServiceListSnapshotsProcedure:
 			controlServiceListSnapshotsHandler.ServeHTTP(w, r)
-		case ControlServiceHealthProcedure:
-			controlServiceHealthHandler.ServeHTTP(w, r)
 		case ControlServiceMetricsProcedure:
 			controlServiceMetricsHandler.ServeHTTP(w, r)
 		case ControlServiceConditionLinkProcedure:
@@ -1090,14 +1003,8 @@ func NewControlServiceHandler(svc ControlServiceHandler, opts ...connect.Handler
 			controlServiceListDockerResourcesHandler.ServeHTTP(w, r)
 		case ControlServicePruneDockerProcedure:
 			controlServicePruneDockerHandler.ServeHTTP(w, r)
-		case ControlServiceRemoveDockerContainerProcedure:
-			controlServiceRemoveDockerContainerHandler.ServeHTTP(w, r)
-		case ControlServiceRemoveDockerImageProcedure:
-			controlServiceRemoveDockerImageHandler.ServeHTTP(w, r)
-		case ControlServiceRemoveDockerVolumeProcedure:
-			controlServiceRemoveDockerVolumeHandler.ServeHTTP(w, r)
-		case ControlServiceRemoveDockerNetworkProcedure:
-			controlServiceRemoveDockerNetworkHandler.ServeHTTP(w, r)
+		case ControlServiceRemoveDockerResourceProcedure:
+			controlServiceRemoveDockerResourceHandler.ServeHTTP(w, r)
 		case ControlServiceDownloadDeployLogProcedure:
 			controlServiceDownloadDeployLogHandler.ServeHTTP(w, r)
 		case ControlServiceListObservedRunsProcedure:
@@ -1187,10 +1094,6 @@ func (UnimplementedControlServiceHandler) ListSnapshots(context.Context, *connec
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.ListSnapshots is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) Health(context.Context, *connect.Request[v1.HealthRequest]) (*connect.Response[v1.HealthResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Health is not implemented"))
-}
-
 func (UnimplementedControlServiceHandler) Metrics(context.Context, *connect.Request[v1.MetricsRequest]) (*connect.Response[v1.NodeMetrics], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.Metrics is not implemented"))
 }
@@ -1211,20 +1114,8 @@ func (UnimplementedControlServiceHandler) PruneDocker(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.PruneDocker is not implemented"))
 }
 
-func (UnimplementedControlServiceHandler) RemoveDockerContainer(context.Context, *connect.Request[v1.RemoveDockerContainerRequest]) (*connect.Response[v1.RemoveDockerContainerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RemoveDockerContainer is not implemented"))
-}
-
-func (UnimplementedControlServiceHandler) RemoveDockerImage(context.Context, *connect.Request[v1.RemoveDockerImageRequest]) (*connect.Response[v1.RemoveDockerImageResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RemoveDockerImage is not implemented"))
-}
-
-func (UnimplementedControlServiceHandler) RemoveDockerVolume(context.Context, *connect.Request[v1.RemoveDockerVolumeRequest]) (*connect.Response[v1.RemoveDockerVolumeResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RemoveDockerVolume is not implemented"))
-}
-
-func (UnimplementedControlServiceHandler) RemoveDockerNetwork(context.Context, *connect.Request[v1.RemoveDockerNetworkRequest]) (*connect.Response[v1.RemoveDockerNetworkResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RemoveDockerNetwork is not implemented"))
+func (UnimplementedControlServiceHandler) RemoveDockerResource(context.Context, *connect.Request[v1.RemoveDockerResourceRequest]) (*connect.Response[v1.RemoveDockerResourceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.ControlService.RemoveDockerResource is not implemented"))
 }
 
 func (UnimplementedControlServiceHandler) DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest], *connect.ServerStream[v1.DownloadDeployLogResponse]) error {

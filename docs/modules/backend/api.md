@@ -62,7 +62,7 @@ classDiagram
 | `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: the revision after each change; a deletion NotFound), node and protocol types, the YAML preview of a node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix, its users; the library's folder, disk size, free space and KVM answer), export. |
 | `TutorialHandler` | `TutorialService`: the tutorial catalog, the images a chapter's Markdown cites (`GetChapterImages`: the handler passes the slug and copies what the library read; an unknown chapter is NotFound) and its scenario templates. |
 | `VersionControlHandler`, `GitHubHandler` | Version control and the GitHub session; a remote operation resolves the caller's GitHub authorization from the session cookie and CSRF header. |
-| `DiagnosticsHandler`, `HostUsageHandler` | Host readiness checks and CPU and memory samples. |
+| `DiagnosticsHandler`, `HostUsageHandler` | Host readiness checks and samples of CPU, memory and the scenarios' disk, whose figures stay unset when it could not be read. |
 | `requestLogging` | The interceptor `HandlerOptions` installs: a request logger in the context, one outcome line per failure. |
 | `OriginPolicy` | The provenance policy in force on every route while the GitHub integration is active. |
 | shell and display handlers | The node WebSockets (`/ws/scenarios/{scenario_id}/nodes/{node}/shell` and `.../display`). |
@@ -73,8 +73,7 @@ Each handler depends on an interface (`orchestration.Control`, `orchestration.Ma
 set in the scenario model (a runtime, a firmware, a radio role) crosses as the string `scenario.yaml`
 writes, and [domain/scenario](domain/scenario.md) refuses an unknown one, so the conversion of a
 topology fails only on what the model cannot hold: a malformed published port or an annotation without
-a shape. A `PutTopology` without a `topology` is InvalidArgument; an empty one is saved. A `CheckResult` carries `disk`
-(`DiskFigures`) only when the diagnostics result has figures, each saturated at the wire's int64.
+a shape. A `PutTopology` without a `topology` is InvalidArgument; an empty one is saved.
 A node type that cannot be used is listed with a `load_error` and no node; `custom` marks the user's own.
 A node's empty repeated field (cmd, env, binds, published ports, seed files, protocols, interfaces,
 model providers) arrives as an unset list and an empty `url` as an unset url: the node has none. Whether that is its
@@ -162,13 +161,15 @@ unknown. A scenario with no session whose last deploy failed is listed as `faile
 `orchestration` keeps in its `var/`, until a new build or deploy of it starts; `Status` keeps the
 empty phase and carries the same reason in its own `failure`. A scenario that cannot be read stays
 in the list, with the one-line reason in `load_error` and the fields of its descriptor empty.
-`ListDockerResources` carries, next to each resource's flags, the `scenario_id` (and for a container
-the `node`) its Heracles labels name, empty without them, and for a container, a volume and a
-network the `home_id` of its `heracles.home` label: several instances can share one host.
-Every Control RPC maps `orchestration.ErrDockerUnreachable` to Unavailable with a
+`ListDockerResources` marks a container or a network `is_heracles` when an instance made it, this one
+or another that shares the daemon, and names its `scenario_id` (and a container's `node`) only when it
+is this instance's: ids are unique within a home, so `orchestration` clears another's.
+`RemoveDockerResource` takes the kind and the id (a volume's name) and refuses the build cache with
+InvalidArgument.
+Every Control RPC maps `session.ErrDockerUnreachable` to Unavailable with a
 `DependencyUnavailable` detail whose `dependency` is `DEPENDENCY_DOCKER` (`dependencyError`,
 attached as the `SourceConflict` detail is): the Docker RPCs (`ListDockerResources`, `PruneDocker`,
-`RemoveDockerContainer`, `RemoveDockerImage`, `RemoveDockerVolume`, `RemoveDockerNetwork`),
+`RemoveDockerResource`),
 `CheckScenario`, a `Deploy` refused before it starts, and the RPCs on a running scenario (`Pause`,
 `Resume`, `Logs`, `Metrics`, `ConditionLink`, `RestartNode`, `StopNode`, `RemoveNode`, `Snapshot`,
 `RestoreSnapshot`, `ListSnapshots`); the `Build`, `Deploy` and `Destroy` streams end with it (see
@@ -176,8 +177,10 @@ Streams and downloads). The Management RPCs that compile an OpenPLC project in a
 same way. The node WebSockets (shell, display) carry no Connect detail: their `error` frame holds the
 error's text, which starts with "the docker daemon cannot be reached". The detail is what tells "the
 backend is up, its Docker daemon is not" from an Unavailable that carries none: a proxy in front of a
-backend that is down, or a backend shutting down. Every other Docker failure keeps its code: Internal
-for a daemon's refusal, Canceled and DeadlineExceeded for the request's context.
+backend that is down, or a backend shutting down. A daemon's refusal
+(`session.ErrDockerRefused`), such as the removal of an image in use, is FailedPrecondition, and so is a
+prune of the images during a deploy (`orchestration.ErrDeployInProgress`). Every other
+Docker failure keeps its code: Internal, or Canceled and DeadlineExceeded for the request's context.
 `InspectVMImage` passes the name and the header to Management and answers with a `VMImage` holding
 the verdict (name, format, format text, virtual size, uses, problem, fix; no size, modification
 time, users or unreadable flag, since no file is stored), next to `name_problem` and `name_taken`.

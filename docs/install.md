@@ -39,7 +39,6 @@ A registry image is pulled when missing. The published image is `linux/amd64`; o
 | Option | Effect |
 | :--- | :--- |
 | `--build` | Rebuild the image from the checkout before starting. |
-| `--vms` | Pass `/dev/kvm` and `/dev/net/tun` through, for vm nodes. The script first checks, on the daemon's host, that both devices exist. |
 | `--wireless` | Let the binary load the host kernel's `mac80211_hwsim`, for wifi scenarios. The script first checks that the module is in the host's module tree. |
 | `--stop` | Stop the container and remove it. |
 
@@ -66,7 +65,6 @@ The control plane wires links into node containers and programs the host's packe
 | `-v /var/run/docker.sock` | The binary drives the daemon: containers, networks, image builds. |
 | `-v <home>:<home>`, `-e HERACLES_HOME=<home>` | The home at the same path inside and outside: node bind sources are paths the host daemon resolves. The startup `home_path` check refuses to start when they differ. |
 | `--mount /lib/modules`, read-only | The kernel module checks read the host's module tree; with `--wireless`, `modprobe` loads from it. |
-| `--device /dev/kvm`, `--device /dev/net/tun` and `--group-add` with `/dev/kvm`'s group (`--vms`) | The virtualization check opens `/dev/kvm`, which only its group may; vm nodes get both devices from the daemon. |
 | `--cap-add SYS_MODULE`, entrypoint `heracles-wireless` (`--wireless`) | A copy of the binary whose grant adds `cap_sys_module`, raised into `modprobe` to load and unload `mac80211_hwsim` per wifi scenario. It can load any module, so it is opt-in. |
 | `--tty` | The startup banner and checks are colored only on a terminal, so `docker logs` shows them like the log lines. |
 | `--restart unless-stopped`, `--stop-timeout 90` | Restarts with the daemon; leaves time for the teardown. |
@@ -79,14 +77,14 @@ On macOS, the image can run on OrbStack's own engine: run the script from the Ma
 
 ## First start
 
-The binary prints a banner and its startup stages ([CLI output conventions](cli-output.md)). On first start it creates the home from the framework's `config.toml`, then checks the host: Docker, the capabilities, the kernel modules, the KVM device, the wireless stack, free disk space. Only a core check stops startup; the others disable the node kinds that need them. The same checks, with their remedies, are on the GUI's Diagnostics page ([diagnostics](modules/backend/orchestration/diagnostics.md)).
+The binary prints a banner and its startup stages ([CLI output conventions](cli-output.md)). On first start it creates the home from the framework's `config.toml`, then checks the host: Docker, the capabilities, the kernel modules, the devices of vm nodes, the wireless stack, free disk space. A check that fails stops the startup, since no scenario could be deployed, and prints its remedy; a warning concerns only the node kinds the check names. The same checks are on the GUI's Diagnostics page ([diagnostics](modules/backend/orchestration/diagnostics.md)).
 
 | Node kind | Host needs |
 | :--- | :--- |
-| every scenario | the modules in `[diagnostics] network_modules`: `veth`, `bridge`, `macvlan`, `dummy`, `sch_netem`, `sch_ingress`, `cls_matchall`, `act_mirred`, `nf_tables`, `nft_ct` |
+| every scenario | the kernel modules `veth`, `bridge`, `macvlan`, `dummy`, `sch_netem`, `sch_ingress`, `cls_matchall`, `act_mirred`, `nf_tables`, `nft_ct` |
 | CAN | `vcan`, `can_raw` |
 | wifi | `mac80211_hwsim`; natively also `iw`, `hostapd`, `wpa_supplicant` on `PATH` |
-| vm | a working `/dev/kvm` (VT-x or AMD-V, nested virtualization inside a VM) and `/dev/net/tun` |
+| vm | `/dev/net/tun`, and a working `/dev/kvm` (VT-x or AMD-V, nested virtualization inside a VM) unless the node sets `accel: emulated`, which is much slower. Docker hands both to the node, so the control plane's container needs neither. |
 
 Modules need only be available: the kernel or the binary loads them when a scenario uses them. On Ubuntu, `mac80211_hwsim` and `vcan` come with `linux-modules-extra-$(uname -r)`.
 

@@ -24,15 +24,14 @@ describe('inventoryFromWire', () => {
         images: [
           {
             id: 'sha256:aa',
-            repository: 'heracles/openplc',
-            tag: 'latest',
+            tags: ['heracles/openplc:latest', 'mine:1'],
             sizeBytes: 900n,
             createdAt: 1_797_000_000n,
             isHeracles: true,
             inUse: true,
           },
         ],
-        volumes: [{ name: 'data', driver: 'local', sizeBytes: 10n, inUse: false, isHeracles: false }],
+        volumes: [{ name: 'data', driver: 'local', sizeBytes: 10n, inUse: false }],
         networks: [
           {
             id: 'n1',
@@ -43,7 +42,9 @@ describe('inventoryFromWire', () => {
             scenarioId: 'swat-stage1',
           },
         ],
-        buildCache: { records: 3, sizeBytes: 500n, reclaimableBytes: 200n },
+        buildCacheRecords: 3,
+        imageSpace: { sizeBytes: 900n, reclaimableBytes: 100n },
+        buildCacheSpace: { sizeBytes: 500n, reclaimableBytes: 200n },
       }),
     );
     expect(inv.containers[0]).toMatchObject({
@@ -52,27 +53,27 @@ describe('inventoryFromWire', () => {
       createdAt: new Date(1_797_000_000_000).toISOString(),
       sizeBytes: 2048,
     });
-    expect(inv.images[0]?.inUse).toBe(true);
+    expect(inv.images[0]).toMatchObject({ inUse: true, tags: ['heracles/openplc:latest', 'mine:1'] });
     expect(inv.volumes[0]).toEqual({
       name: 'data',
       driver: 'local',
       sizeBytes: 10,
       inUse: false,
-      isHeracles: false,
     });
     expect(inv.networks[0]).toMatchObject({ name: 'swat', inUse: true, scenarioId: 'swat-stage1' });
-    // A resource Heracles did not label names no scenario and no node.
+    // A resource of no scenario of this instance names none, and no node.
     expect(inv.containers[0]).not.toHaveProperty('scenarioId');
-    expect(inv.volumes[0]).not.toHaveProperty('scenarioId');
-    expect(inv.buildCache).toEqual({ records: 3, sizeBytes: 500, reclaimableBytes: 200 });
+    expect(inv.buildCacheRecords).toBe(3);
+    expect(inv.imageSpace).toEqual({ sizeBytes: 900, reclaimableBytes: 100 });
+    expect(inv.buildCacheSpace).toEqual({ sizeBytes: 500, reclaimableBytes: 200 });
   });
 
-  it('shows a container state it does not know as stopped, and an absent build cache as empty', () => {
+  it('shows a container state it does not know as stopped, and an absent total as zero', () => {
     const inv = inventoryFromWire(
       create(ListDockerResourcesResponseSchema, { containers: [{ id: 'c', state: 'hibernating' }] }),
     );
     expect(inv.containers[0]?.state).toBe('exited');
-    expect(inv.buildCache).toEqual({ records: 0, sizeBytes: 0, reclaimableBytes: 0 });
+    expect(inv.volumeSpace).toEqual({ sizeBytes: 0, reclaimableBytes: 0 });
   });
 });
 

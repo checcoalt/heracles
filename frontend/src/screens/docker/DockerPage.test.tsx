@@ -56,18 +56,23 @@ describe('DockerPage', { timeout: 20_000 }, () => {
   });
 
   it('warns before removing a container of a running scenario, then removes it', async () => {
-    const remove = vi.fn(() => Promise.resolve());
-    renderPage({ remove });
+    const calls = sampleDockerCalls();
+    const remove = vi.fn(calls.remove);
+    renderPage({ ...calls, remove });
     await screen.findByRole('table');
     const menu = await openMenu('heracles-dam-testbed-plc1');
     await userEvent.click(menu.getByRole('menuitem', { name: /Remove container/, hidden: true }));
     const dialog = screen.getByRole('dialog', { name: 'Remove heracles-dam-testbed-plc1?' });
     expect(within(dialog).getByText('Dam testbed is running.')).toBeTruthy();
+    expect(dialog.textContent).toContain('cannot be started again');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove container' }));
     expect(remove).toHaveBeenCalledWith('containers', 'c4d6f6a34e58');
-    await waitFor(() => {
-      expect(within(table()).queryByText('heracles-dam-testbed-plc1')).toBeNull();
-    });
+    await waitFor(
+      () => {
+        expect(within(table()).queryByText('heracles-dam-testbed-plc1')).toBeNull();
+      },
+      { timeout: 3000 },
+    );
     expect((await screen.findAllByText('Removed heracles-dam-testbed-plc1.')).length).toBeGreaterThan(0);
   });
 
@@ -106,6 +111,47 @@ describe('DockerPage', { timeout: 20_000 }, () => {
     expect(within(dialog).getByRole('button', { name: 'Retry failed' })).toBeTruthy();
   });
 
+  it('lists again after a clean up, rather than guessing what went', async () => {
+    const load = vi
+      .fn<DockerPageProps['load']>()
+      .mockResolvedValueOnce(SAMPLE_INVENTORY)
+      .mockResolvedValue({ ...SAMPLE_INVENTORY, containers: SAMPLE_INVENTORY.containers.slice(0, 1) });
+    renderPage({ load, prune: () => Promise.resolve({ deleted: 7, reclaimedBytes: 1 }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clean up' }));
+    const dialog = screen.getByRole('dialog', { name: 'Clean up Docker' });
+    expect(within(dialog).getByText(/1 container, frees 2.3 MiB/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Remove/ }));
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /Containers/ }).textContent).toContain('1');
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getAllByText('7 removed, 1 B freed')).toHaveLength(3);
+  });
+
+  it("never links another Heracles' resource to a scenario of this one", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: /Networks/ }));
+    const row = screen.getByRole('row', { name: /heracles-9f3c21aa-dam-testbed-net/ });
+    expect(within(row).getByText('Heracles')).toBeTruthy();
+    expect(within(row).queryByRole('link')).toBeNull();
+  });
+
+  it('keeps the network of a running scenario even when no live container holds it', async () => {
+    const load = () =>
+      Promise.resolve({
+        ...SAMPLE_INVENTORY,
+        networks: SAMPLE_INVENTORY.networks.map((n) => ({ ...n, inUse: false })),
+      });
+    renderPage({ load });
+    await userEvent.click(await screen.findByRole('tab', { name: /Networks/ }));
+    const item = (await openMenu('heracles-dam-testbed-ot')).getByRole('menuitem', {
+      name: /Remove network/,
+      hidden: true,
+    });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.textContent).toContain('Dam testbed is running');
+  });
+
   it('asks for a kind when none is chosen', async () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Clean up' }));
@@ -139,8 +185,9 @@ describe('DockerPage', { timeout: 20_000 }, () => {
   });
 
   it('removes a selection, keeping what is in use and saying why', async () => {
-    const remove = vi.fn(() => Promise.resolve());
-    renderPage({ remove });
+    const calls = sampleDockerCalls();
+    const remove = vi.fn(calls.remove);
+    renderPage({ ...calls, remove });
     await userEvent.click(await screen.findByRole('tab', { name: /Images/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /heracles\/qemu-runner:latest/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /heracles\/frr:10.7.1/ }));
@@ -154,9 +201,12 @@ describe('DockerPage', { timeout: 20_000 }, () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove 1 image' }));
     expect(remove).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalledWith('images', 'sha256:a41f0c92e7b1d3');
-    await waitFor(() => {
-      expect(within(table()).queryByText('heracles/qemu-runner:latest')).toBeNull();
-    });
+    await waitFor(
+      () => {
+        expect(within(table()).queryByText('heracles/qemu-runner:latest')).toBeNull();
+      },
+      { timeout: 3000 },
+    );
   });
 
   it('counts the rows in the table bar, next to the prune', async () => {

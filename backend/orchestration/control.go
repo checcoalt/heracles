@@ -80,8 +80,6 @@ type Control interface {
 	Shell(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
 	// Display opens an interactive bridge onto a vm node's guest framebuffer.
 	Display(ctx context.Context, scenarioID, node string) (session.ShellSession, error)
-	// Health reports the backend's readiness as a set of named checks.
-	Health(ctx context.Context) ([]Check, error)
 	// Metrics reports one node's observed resource usage.
 	Metrics(ctx context.Context, scenarioID, node string) (session.NodeMetrics, error)
 	// SignalDiagnostics reports an electrical signal's current value.
@@ -90,14 +88,8 @@ type Control interface {
 	ListDockerResources(ctx context.Context) (DockerInventory, error)
 	// PruneDocker removes the host's unused resources of kind.
 	PruneDocker(ctx context.Context, kind DockerResourceKind) (PruneResult, error)
-	// RemoveDockerContainer force-removes one host container by id.
-	RemoveDockerContainer(ctx context.Context, id string) error
-	// RemoveDockerImage removes one host image by id.
-	RemoveDockerImage(ctx context.Context, id string) error
-	// RemoveDockerVolume removes one host volume by name.
-	RemoveDockerVolume(ctx context.Context, name string) error
-	// RemoveDockerNetwork removes one host network by id.
-	RemoveDockerNetwork(ctx context.Context, id string) error
+	// RemoveDockerResource removes one host resource of kind by id.
+	RemoveDockerResource(ctx context.Context, kind DockerResourceKind, id string) error
 	// DownloadDeployLog opens a scenario's var/deploy.log: the log of its
 	// latest build or deploy, kept until the next one.
 	DownloadDeployLog(ctx context.Context, scenarioID string) (io.ReadCloser, error)

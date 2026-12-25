@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Accordion, Banner, Button, CheckList, PageHeader, Skeleton, useToast } from '../../components';
+import { Accordion, Banner, Button, CheckList, PageHeader, Skeleton } from '../../components';
 import { RerunIcon } from '../../icons';
 import { cpuStreak, HIGH_CPU_SAMPLES, split, toItem, verdictOf } from './diagnosis';
 import { HostSection } from './HostSection';
-import type { CheckLevel, CheckResult } from './types';
+import type { CheckResult } from './types';
 import { useHostUsage, type HostUsage } from '../../hooks/useHostUsage';
 import './DiagnosticsPage.css';
 import { errorMessage } from '../../format/errorMessage';
@@ -15,8 +15,6 @@ import { LoadFailed } from '../../features/loading/LoadFailed';
 export interface DiagnosticsPageProps {
   /** Runs every host check (DiagnosticsService.RunAll). */
   runAll: () => Promise<readonly CheckResult[]>;
-  /** Runs one check again (DiagnosticsService.RunCheck). */
-  runCheck: (id: string) => Promise<CheckResult>;
   /** Takes one host usage sample (HostUsageService.Sample); it blocks for the sample window. */
   sampleHost: () => Promise<HostUsage>;
 }
@@ -25,7 +23,6 @@ export interface DiagnosticsPageProps {
 const SKELETON_AFTER_MS = 1000;
 const ANCHOR = 'check-';
 const PASSING = 'passing';
-const WORD: Record<CheckLevel, string> = { ok: 'passed', warning: 'warning', error: 'failed', info: 'info' };
 
 type Phase = 'loading' | 'ready' | 'backend';
 
@@ -33,8 +30,7 @@ type Phase = 'loading' | 'ready' | 'backend';
  * The Diagnostics page: whether this host can run scenarios, what blocks a deploy and the commands
  * that fix it, the host's CPU, memory and disk, and every check that passed.
  */
-export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPageProps) {
-  const toast = useToast();
+export function DiagnosticsPage({ runAll, sampleHost }: DiagnosticsPageProps) {
   const { hash } = useLocation();
   const [results, setResults] = useState<readonly CheckResult[] | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -42,7 +38,6 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [runFailed, setRunFailed] = useState<{ reason: string; asOf: Date }>();
   const [runningAll, setRunningAll] = useState(true);
-  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [announce, setAnnounce] = useState('');
   const [skeleton, setSkeleton] = useState(false);
   const [cpuHighFor, setCpuHighFor] = useState(0);
@@ -54,9 +49,6 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
     resultsRef.current = results;
     checkedAtRef.current = checkedAt;
   }, [results, checkedAt]);
-  const verdictRef = useRef<HTMLDivElement>(null);
-  const attentionRef = useRef<HTMLHeadingElement>(null);
-  const refocus = useRef(false);
   const linked = useRef(false);
 
   /**
@@ -114,13 +106,6 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
     };
   }, [results]);
 
-  // A check that passed on its re-run leaves Needs attention: focus goes to what replaces it.
-  useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
-    (attentionRef.current ?? verdictRef.current)?.focus();
-  }, [results]);
-
   // A link to one check (#check-kvm) brings it into view once the results are in.
   useEffect(() => {
     if (linked.current || results === null || !hash.startsWith(`#${ANCHOR}`)) return;
@@ -137,33 +122,8 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
     setCpuHighFor(cpuStreak(cpuHighFor, usage));
   }
 
-  /** Runs one check again and puts its new outcome in place. */
-  const rerun = async (id: string) => {
-    const label = resultsRef.current?.find((r) => r.id === id)?.label ?? id;
-    const wasFocused = document.activeElement?.closest(`#${ANCHOR}${id}`) != null;
-    setRunning((s) => new Set([...s, id]));
-    try {
-      const r = await runCheck(id);
-      if (wasFocused && (r.status === 'ok' || r.status === 'info')) refocus.current = true;
-      setResults((cur) => cur?.map((x) => (x.id === id ? r : x)) ?? cur);
-      setAnnounce(`${r.label}: ${WORD[r.status]}`);
-    } catch (e) {
-      toast({ tone: 'danger', text: `Could not run ${label} again.`, detail: errorMessage(e) });
-    } finally {
-      setRunning((s) => {
-        const n = new Set(s);
-        n.delete(id);
-        return n;
-      });
-    }
-  };
-  const onRerun = (id: string) => {
-    void rerun(id);
-  };
-
   const groups = useMemo(() => (results ? split(results) : null), [results]);
   const verdict = useMemo(() => (results ? verdictOf(results) : null), [results]);
-  const busy = (id: string) => runningAll || running.has(id);
 
   const header = (
     <PageHeader
@@ -204,22 +164,14 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
           {`${runFailed.reason} The results below are from ${clock(runFailed.asOf)}.`}
         </Banner>
       )}
-      <div ref={verdictRef} tabIndex={-1} className="sc-diag-verdict">
-        {verdict ? (
-          <Banner tone={verdict.tone} title={verdict.title}>
-            {verdict.text}
-          </Banner>
-        ) : (
-          <Banner title="Checking the host.">It takes about a second. Nothing here changes the host.</Banner>
-        )}
-      </div>
-      <HostSection
-        usage={usage}
-        cpuHigh={cpuHighFor >= HIGH_CPU_SAMPLES}
-        disk={results?.find((r) => r.id === 'disk_space')}
-        checking={results === null}
-        staleSince={staleSince}
-      />
+      {verdict ? (
+        <Banner tone={verdict.tone} title={verdict.title}>
+          {verdict.text}
+        </Banner>
+      ) : (
+        <Banner title="Checking the host.">It takes a few seconds. Nothing here changes the host.</Banner>
+      )}
+      <HostSection usage={usage} cpuHigh={cpuHighFor >= HIGH_CPU_SAMPLES} staleSince={staleSince} />
       {groups === null ? (
         skeleton && (
           <section className="sc-diag-group" aria-label="Checks" aria-busy="true">
@@ -238,14 +190,10 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
         <>
           {groups.attention.length > 0 && (
             <section className="sc-diag-group" aria-labelledby="sc-diag-attention">
-              <h2 id="sc-diag-attention" ref={attentionRef} tabIndex={-1} className="sc-diag-h2">
+              <h2 id="sc-diag-attention" className="sc-diag-h2">
                 Needs attention <span className="sc-diag-count">{groups.attention.length}</span>
               </h2>
-              <CheckList
-                items={groups.attention.map((r) => toItem(r, busy(r.id)))}
-                onRerun={onRerun}
-                idPrefix={ANCHOR}
-              />
+              <CheckList items={groups.attention.map((r) => toItem(r, runningAll))} idPrefix={ANCHOR} />
             </section>
           )}
           {groups.passing.length > 0 && (
@@ -258,9 +206,8 @@ export function DiagnosticsPage({ runAll, runCheck, sampleHost }: DiagnosticsPag
                   aside: `${String(groups.passing.length)} checks`,
                   children: (
                     <CheckList
-                      items={groups.passing.map((r) => toItem(r, busy(r.id)))}
+                      items={groups.passing.map((r) => toItem(r, runningAll))}
                       density="compact"
-                      onRerun={onRerun}
                       idPrefix={ANCHOR}
                     />
                   ),

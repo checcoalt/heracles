@@ -84,6 +84,10 @@ type Orchestrator struct {
 	// compiler compiles OpenPLC Editor projects, for checks and deploys alike.
 	compiler *deployment.OpenPLCCompiler
 
+	// buildsImages is read-locked by each build and each startup of a deploy,
+	// whose images have no container yet, and locked by a prune of the images.
+	buildsImages sync.RWMutex
+
 	// radioLinks addresses radio interfaces in node namespaces.
 	radioLinks wifi.Links
 
@@ -443,6 +447,8 @@ func (o *Orchestrator) runBuild(ctx context.Context, id, dir string, sc *schema.
 	report := func(msg string) {
 		logger.Info(msg) //nolint:sloglint // report text, not a constant
 	}
+	o.holdImages(report)
+	defer o.buildsImages.RUnlock()
 	if err := session.DockerError(mgr.BuildImages(logging.IntoContext(ctx, logger), sc.Nodes, report)); err != nil {
 		failure.set(err)
 		logger.Error("build failed", "error", err)
@@ -735,10 +741,25 @@ func (o *Orchestrator) sessionConfig(ctx context.Context, id, dir, pkiDir string
 	}
 }
 
+// holdImages read-locks buildsImages, first reporting that it waits when a
+// prune of the images is under way. The caller unlocks it.
+func (o *Orchestrator) holdImages(report func(string)) {
+	if o.buildsImages.TryRLock() {
+		return
+	}
+	report("waiting for the clean-up of the images to end")
+	o.buildsImages.RLock()
+}
+
 // runUntilTeardown runs the session until it ends, then records a deploy
 // that failed in dir, closes its run and frees every claim before the
 // registry admits a redeploy of id.
 func (o *Orchestrator) runUntilTeardown(runCtx context.Context, id, dir string, rs *registry.RunningScenario[*session.Session], snap *storage.Snapshot) {
+	o.holdImages(func(msg string) { rs.Session.Emit(events.EventInfo, msg) })
+	go func() {
+		<-rs.Session.StartupDone()
+		o.buildsImages.RUnlock()
+	}()
 	// The session publishes its own failure as an event
 	runErr := rs.Session.Run(runCtx)
 

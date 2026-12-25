@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -13,18 +12,18 @@ import (
 	"connectrpc.com/connect"
 )
 
-// TestContextErrorKeepsCancelAndDeadlineApart checks a client hang-up is
-// Canceled, a deadline DeadlineExceeded, and anything else not a context
-// error, also when wrapped.
-func TestContextErrorKeepsCancelAndDeadlineApart(t *testing.T) {
-	if got := contextError(fmt.Errorf("op: %w", context.Canceled)); got == nil || got.Code() != connect.CodeCanceled {
+// TestInternalErrorKeepsCancelAndDeadlineApart checks a client hang-up is
+// Canceled, a deadline DeadlineExceeded, and anything else Internal, a missing
+// host file included, also when wrapped.
+func TestInternalErrorKeepsCancelAndDeadlineApart(t *testing.T) {
+	if got := internalError(fmt.Errorf("op: %w", context.Canceled)); got.Code() != connect.CodeCanceled {
 		t.Fatalf("canceled = %v, want Canceled", got)
 	}
-	if got := contextError(context.DeadlineExceeded); got == nil || got.Code() != connect.CodeDeadlineExceeded {
+	if got := internalError(context.DeadlineExceeded); got.Code() != connect.CodeDeadlineExceeded {
 		t.Fatalf("deadline = %v, want DeadlineExceeded", got)
 	}
-	if got := contextError(errors.New("boom")); got != nil {
-		t.Fatalf("other = %v, want nil", got)
+	if got := internalError(fmt.Errorf("open /proc/stat: %w", fs.ErrNotExist)); got.Code() != connect.CodeInternal {
+		t.Fatalf("other = %v, want Internal", got)
 	}
 }
 

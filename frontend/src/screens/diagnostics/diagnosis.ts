@@ -25,17 +25,11 @@ function scopeTarget(scope: string): string {
   return scope.endsWith('nodes') ? `scenarios with ${scope}` : scope;
 }
 
-/** The scope as a Tag, left out where it says nothing the outcome does not ("informational"). */
-function scopeTag(scope: string): string | undefined {
-  return scope === '' || scope === 'informational' ? undefined : scope;
-}
-
 /** What an outcome blocks, from the backend's levels: error blocks all, warning its scope only. */
 export function impactOf(r: CheckResult): string | undefined {
   if (r.status === 'error') return 'Blocks every deploy.';
   if (r.status !== 'warning') return undefined;
-  if (r.scope === '' || r.scope === 'informational')
-    return 'Deploys still run; fix it before it causes trouble.';
+  if (r.scope === '') return 'Deploys still run; fix it before it causes trouble.';
   return `Blocks only ${scopeTarget(r.scope)}.`;
 }
 
@@ -46,7 +40,7 @@ export function toItem(r: CheckResult, running: boolean): CheckItem {
     label: r.label,
     status: running ? 'checking' : STATUS[r.status],
     detail: r.detail,
-    scope: scopeTag(r.scope),
+    scope: r.scope === '' ? undefined : r.scope,
     impact: impactOf(r),
     remedy: r.fixHint === '' ? undefined : r.fixHint,
   };
@@ -76,8 +70,8 @@ export interface Verdict {
 export function verdictOf(results: readonly CheckResult[]): Verdict {
   const errors = results.filter((r) => r.status === 'error');
   const warnings = results.filter((r) => r.status === 'warning');
-  const scoped = warnings.filter((r) => scopeTag(r.scope) !== undefined).map((r) => scopeTarget(r.scope));
-  const general = warnings.filter((r) => scopeTag(r.scope) === undefined).map((r) => r.label);
+  const scoped = warnings.filter((r) => r.scope !== '').map((r) => scopeTarget(r.scope));
+  const general = warnings.filter((r) => r.scope === '').map((r) => r.label);
   const others: string[] = [];
   if (scoped.length > 0) others.push(`${joinWords(scoped)} also need attention`);
   if (general.length > 0) others.push(`${joinWords(general)} ${general.length === 1 ? 'warns' : 'warn'}`);
@@ -104,7 +98,7 @@ export function verdictOf(results: readonly CheckResult[]): Verdict {
   return {
     tone: 'success',
     title: 'Ready to deploy',
-    text: `Every node kind can run on this host. ${count(passed, 'check', 'checks')} passed${
+    text: `No check found a problem on this host. ${count(passed, 'check', 'checks')} passed${
       info > 0 ? `, ${String(info)} informational` : ''
     }.`,
   };
@@ -117,13 +111,4 @@ function capitalize(s: string): string {
 /** The new CPU streak: samples in a row above HIGH_PERCENT. */
 export function cpuStreak(previous: number, usage: HostUsage): number {
   return usage.cpuPercent > HIGH_PERCENT ? previous + 1 : 0;
-}
-
-/** The busiest core, for the CPU breakdown's caption; undefined with no cores. */
-export function busiestCore(cores: readonly number[]): { index: number; percent: number } | undefined {
-  let best: { index: number; percent: number } | undefined;
-  cores.forEach((percent, index) => {
-    if (!best || percent > best.percent) best = { index, percent };
-  });
-  return best;
 }

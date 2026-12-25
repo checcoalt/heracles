@@ -115,9 +115,9 @@ func TestDaemonUnreachableSocketPermission(t *testing.T) {
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
-	err = clientAt(t, "unix://"+path).Ping(context.Background())
+	_, _, err = clientAt(t, "unix://"+path).ServerInfo(context.Background())
 	if !DaemonUnreachable(err) || !strings.Contains(err.Error(), "permission denied") {
-		t.Fatalf("Ping = %v, want the daemon unreachable for a permission", err)
+		t.Fatalf("ServerInfo = %v, want the daemon unreachable for a permission", err)
 	}
 }
 
@@ -129,12 +129,12 @@ func TestDaemonUnreachableThroughEveryManagerCall(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func() error{
 		"HostInventory": func() error { _, err := c.HostInventory(ctx); return err },
-		"Prune":         func() error { _, err := c.Prune(ctx, string(KindImages)); return err },
-		"Remove":        func() error { return c.Remove(ctx, "abc") },
-		"RemoveImage":   func() error { return c.RemoveImage(ctx, "abc", true) },
-		"RemoveVolume":  func() error { return c.RemoveVolume(ctx, "data") },
-		"RemoveNetwork": func() error { return c.RemoveNetwork(ctx, "n1") },
-		"Ping":          func() error { return c.Ping(ctx) },
+		"Prune":         func() error { _, err := c.Prune(ctx, KindImages); return err },
+		"ServerInfo":    func() error { _, _, err := c.ServerInfo(ctx); return err },
+		"containers":    func() error { return c.RemoveResource(ctx, KindContainers, "abc") },
+		"images":        func() error { return c.RemoveResource(ctx, KindImages, "abc") },
+		"volumes":       func() error { return c.RemoveResource(ctx, KindVolumes, "data") },
+		"networks":      func() error { return c.RemoveResource(ctx, KindNetworks, "n1") },
 	}
 	for name, call := range calls {
 		if err := call(); !DaemonUnreachable(err) {
@@ -151,5 +151,26 @@ func TestNotFound(t *testing.T) {
 	}
 	if NotFound(nil) || NotFound(errors.New("boom")) {
 		t.Error("NotFound accepts another error")
+	}
+}
+
+// TestRefused checks the statuses the daemon answers for a resource in use,
+// 409 for images and volumes and 403 for networks, are a refusal as the SDK
+// reports them, and other failures are not.
+func TestRefused(t *testing.T) {
+	for status, want := range map[int]bool{
+		http.StatusConflict: true, http.StatusForbidden: true, http.StatusNotFound: false, http.StatusInternalServerError: false,
+	} {
+		daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `{"message":"no"}`, status)
+		}))
+		_, err := clientAt(t, "tcp://"+strings.TrimPrefix(daemon.URL, "http://")).Prune(t.Context(), KindNetworks)
+		daemon.Close()
+		if err == nil || Refused(err) != want {
+			t.Errorf("Refused(%v) = %v for status %d, want %v", err, Refused(err), status, want)
+		}
+	}
+	if Refused(nil) {
+		t.Error("Refused holds for no error")
 	}
 }

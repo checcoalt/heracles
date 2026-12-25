@@ -58,9 +58,8 @@ const (
 )
 
 // deployVMScenario deploys vmScenario: vmNode booting a blank qcow2 disk,
-// linked to a plain node. The guest runs under KVM when the host has it,
-// emulated otherwise; the test skips only without qemu-img to create the
-// disk.
+// linked to a plain node. The guest is emulated, or runs under KVM with
+// HERACLES_E2E_KVM=1; the test skips only without qemu-img to create the disk.
 func deployVMScenario(t *testing.T, srv *harness.Server) {
 	t.Helper()
 	if _, err := exec.LookPath("qemu-img"); err != nil {
@@ -86,13 +85,10 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 	t.Cleanup(func() {
 		_, _ = srv.Management.DeleteVMImage(context.Background(), connect.NewRequest(&heraclesv1.DeleteVMImageRequest{Name: diskName}))
 	})
-	images, err := srv.Management.ListVMImages(ctx, connect.NewRequest(&heraclesv1.ListVMImagesRequest{}))
-	if err != nil {
-		t.Fatalf("ListVMImages: %v", err)
-	}
-	accel := "kvm"
-	if !images.Msg.GetKvmUsable() {
-		accel = "emulated"
+	// Emulated unless asked: on a host that is itself a virtual machine, KVM can harm it
+	accel := "emulated"
+	if os.Getenv("HERACLES_E2E_KVM") == "1" {
+		accel = "kvm"
 	}
 
 	// The library ships no vm type: the node comes from a custom one

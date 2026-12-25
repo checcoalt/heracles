@@ -117,7 +117,7 @@ const GiB = 1024 ** 3;
 export const SAMPLE_HOST = (): Promise<HostUsage> =>
   Promise.resolve({
     cpuPercent: 23,
-    corePercents: [23],
+    cores: [4, 11, 6, 71].map((percent, i) => ({ index: i + 2, percent })),
     memUsedBytes: 11 * GiB,
     memTotalBytes: 32 * GiB,
   });

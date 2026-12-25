@@ -168,7 +168,7 @@ func (c *OpenPLCCompiler) run(ctx context.Context, project []byte) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	defer removeOneShot(ctx, c.dep, id)
+	defer removeOneShot(ctx, c.dep, id, c.timeout)
 
 	waitCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

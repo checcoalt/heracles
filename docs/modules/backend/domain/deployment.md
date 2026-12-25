@@ -169,8 +169,8 @@ covers the seed files and relative binds that are missing or no regular file (`n
 through `srcFile`, which the deploy reads them by.
 
 `DaemonUnreachable(err)` passes on the Docker adapter's answer to whether an error of a `Deployer`
-means the daemon could not be reached at all, so the orchestration can tell it from a request the
-daemon refused. `VMFilesPrefix` (`files/`) marks a vm disk, USB image or initrd kept under the scenario's
+means the daemon could not be reached at all, and `DaemonRefused(err)` on whether it refused the
+request in the resource's present state, so the orchestration can tell the two from any other failure. `VMFilesPrefix` (`files/`) marks a vm disk, USB image or initrd kept under the scenario's
 `src/files/` rather than in the shared library; the check before a deploy resolves a name by it as a
 deploy does. `stageVM` resolves the three names the same way (`diskHostPath`: the vm library, or
 the deploy's source snapshot for a `files/` name, refusing a symlink that leads out of that root)
@@ -199,7 +199,10 @@ model resolved, and `kernel_args` and `initrd` only when set; its interfaces are
 interfaces with an address, cabled or not, in declaration order, and `GuestBridges` names the bridge
 the launcher gives each), the generated script of network, proxy and dns nodes. A device the node's own
 unprivileged process opens (a hardware-in-the-loop serial line) has its owning gid read by a
-one-shot probe container, since the daemon's `/dev` may differ from the backend's. Last,
+one-shot probe container (`DeviceProbe.Group`), since the daemon's `/dev` may differ from the backend's.
+`DeviceProbe.Present` only tells whether such a container can be given a device; neither opens it. The [diagnostics](../orchestration/diagnostics.md#devices)
+ask both, with a probe that carries the home label only. A one-shot container is removed even when the request
+was cancelled, within `cleanup_timeout` for a probe. Last,
 `applySecurity` drops every capability, sets `no-new-privileges` unless allowed, and applies the
 process limit.
 
@@ -330,7 +333,8 @@ The id goes into every name and label the `Manager` creates:
 | :--- | :--- | :--- |
 | Node container | `heracles-<home>-<scenario>-<node>` | `heracles.home`, `heracles.scenario`, `heracles.node` |
 | Scenario network | `heracles-<home>-<scenario>-net` | `heracles.home`, `heracles.scenario` (and `heracles.network`, set by the adapter) |
-| Device probe | `heracles-<home>-<scenario>-device-probe-<random>` | `heracles.home`, `heracles.scenario` |
+| Device probe of a deploy | `heracles-<home>-<scenario>-device-probe-<random>` | `heracles.home`, `heracles.scenario` |
+| Device probe of the diagnostics | `heracles-<home>-device-probe-<random>` | `heracles.home` |
 
 The sweep at the start of `Deploy` removes only the containers carrying both this home's and this
 scenario's labels, so a deploy never removes another home's scenario of the same id; a `Manager`

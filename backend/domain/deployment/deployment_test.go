@@ -113,8 +113,6 @@ type fakeDeployer struct {
 	imageErr error
 }
 
-func (f *fakeDeployer) Ping(context.Context) error { return nil }
-
 func (f *fakeDeployer) Build(_ context.Context, spec docker.BuildSpec) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -350,16 +348,12 @@ func (f *fakeDeployer) HostInventory(context.Context) (docker.HostInventory, err
 	return docker.HostInventory{}, nil
 }
 
-func (f *fakeDeployer) RemoveVolume(context.Context, string) error {
+func (f *fakeDeployer) RemoveResource(context.Context, docker.ResourceKind, string) error {
 	return nil
 }
 
-func (f *fakeDeployer) Prune(context.Context, string) (docker.PruneResult, error) {
+func (f *fakeDeployer) Prune(context.Context, docker.ResourceKind) (docker.PruneResult, error) {
 	return docker.PruneResult{}, nil
-}
-
-func (f *fakeDeployer) RemoveImage(context.Context, string, bool) error {
-	return nil
 }
 
 const testScenarioID = "demo"
@@ -2489,10 +2483,18 @@ func TestDaemonUnreachable(t *testing.T) {
 		t.Fatalf("docker.New: %v", err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	if err := client.Ping(context.Background()); !DaemonUnreachable(err) {
+	if _, _, err := client.ServerInfo(context.Background()); !DaemonUnreachable(err) {
 		t.Fatalf("DaemonUnreachable(%v) = false, want true without a daemon", err)
 	}
 	if DaemonUnreachable(nil) || DaemonUnreachable(errors.New("no such image")) {
 		t.Fatal("DaemonUnreachable holds for no error or for a daemon's answer")
+	}
+}
+
+// TestDaemonRefused checks the adapter's classification of a refusal is the
+// one a Deployer's callers get.
+func TestDaemonRefused(t *testing.T) {
+	if !DaemonRefused(fmt.Errorf("remove image x: %w", cerrdefs.ErrConflict)) || DaemonRefused(errors.New("boom")) {
+		t.Fatal("DaemonRefused does not follow docker.Refused")
 	}
 }

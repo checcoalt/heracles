@@ -22,12 +22,14 @@ import (
 type Client struct {
 	// api is the daemon's SDK client; tests substitute a fake.
 	api client.APIClient
-	// stopSecs is the SIGTERM grace period, in seconds, of Stop and Restart.
+	// stopSecs is the SIGTERM grace period, in seconds, of Stop and Restart, and
+	// the limit of a rollback.
 	stopSecs int
 }
 
 // New builds a client from the standard environment (DOCKER_HOST, ...)
-// without contacting the daemon; stopTimeout is the Stop/Restart grace period.
+// without contacting the daemon; stopTimeout is the Stop/Restart grace period
+// and the limit of a rollback.
 // Every method logs on the logger its ctx carries.
 func New(stopTimeout time.Duration) (*Client, error) {
 	api, err := client.New(client.FromEnv)
@@ -45,15 +47,6 @@ func newClient(api client.APIClient, stopTimeout time.Duration) *Client {
 // Close releases the SDK's HTTP transport.
 func (c *Client) Close() error {
 	return c.api.Close()
-}
-
-// Ping checks the daemon is reachable.
-func (c *Client) Ping(ctx context.Context) error {
-	if _, err := c.api.Ping(ctx, client.PingOptions{}); err != nil {
-		return fmt.Errorf("docker daemon unreachable: %w", err)
-	}
-	logging.Trace(ctx, nil, "pinged docker daemon")
-	return nil
 }
 
 // ServerInfo returns the daemon's engine version and its security options
@@ -81,8 +74,11 @@ func (c *Client) SelfMounts(ctx context.Context) (mounts map[string]string, inCo
 
 // selfMounts is SelfMounts over the mount table read from mountinfo.
 func (c *Client) selfMounts(ctx context.Context, mountinfo io.Reader) (map[string]string, bool, error) {
-	id, ok := containerIDFromMountinfo(mountinfo)
-	if !ok {
+	id, err := containerIDFromMountinfo(mountinfo)
+	if err != nil {
+		return nil, false, fmt.Errorf("read %s: %w", mountinfoPath, err)
+	}
+	if id == "" {
 		logging.Trace(ctx, nil, "not running in a container")
 		return nil, false, nil
 	}
@@ -140,10 +136,13 @@ func (c *Client) seedAndStart(ctx context.Context, id string, files []ContainerF
 	return nil
 }
 
-// rollback removes a created container that never started, freeing its name;
-// it runs even when ctx is already done.
+// rollback removes a created container that never started, freeing its name.
+// It runs even when ctx is already done, for as long as a stop may take, so a
+// daemon that hangs does not hold the caller for ever.
 func (c *Client) rollback(ctx context.Context, id string) error {
-	return c.Remove(context.WithoutCancel(ctx), id)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(c.stopSecs)*time.Second)
+	defer cancel()
+	return c.Remove(ctx, id)
 }
 
 // copyFiles extracts files into container id at its root, owned by the
@@ -238,10 +237,10 @@ func (c *Client) Restart(ctx context.Context, id string) error {
 	return nil
 }
 
-// Remove force-removes a container in any state; one already gone counts as
-// removed.
+// Remove force-removes a container in any state, with its anonymous volumes;
+// one already gone counts as removed.
 func (c *Client) Remove(ctx context.Context, id string) error {
-	if _, err := c.api.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
+	if _, err := c.api.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("remove container %s: %w", id, err)
 	}
 	logging.Trace(ctx, nil, "removed container", "container_id", id)

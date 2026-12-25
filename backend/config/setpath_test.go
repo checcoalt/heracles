@@ -70,17 +70,17 @@ func TestSetPathScalarKinds(t *testing.T) {
 func TestSetListPath(t *testing.T) {
 	cfg := baseSetPathConfig(t)
 	// Each entry is taken whole: a comma inside one does not split it.
-	if err := SetListPath(cfg, "diagnostics.wireless_binaries", []string{"iw", "a,b"}); err != nil {
+	if err := SetListPath(cfg, "hardware.idle_cmd", []string{"iw", "a,b"}); err != nil {
 		t.Fatalf("SetListPath(strings): %v", err)
 	}
-	if got := cfg.Diagnostics.WirelessBinaries; len(got) != 2 || got[0] != "iw" || got[1] != "a,b" {
-		t.Fatalf("Diagnostics.WirelessBinaries = %q, want [iw a,b]", got)
+	if got := cfg.Hardware.IdleCmd; len(got) != 2 || got[0] != "iw" || got[1] != "a,b" {
+		t.Fatalf("Hardware.IdleCmd = %q, want [iw a,b]", got)
 	}
-	if err := SetListPath(cfg, "diagnostics.wireless_binaries", nil); err != nil {
+	if err := SetListPath(cfg, "hardware.idle_cmd", nil); err != nil {
 		t.Fatalf("SetListPath(empty): %v", err)
 	}
-	if len(cfg.Diagnostics.WirelessBinaries) != 0 {
-		t.Fatalf("Diagnostics.WirelessBinaries = %v, want empty", cfg.Diagnostics.WirelessBinaries)
+	if len(cfg.Hardware.IdleCmd) != 0 {
+		t.Fatalf("Hardware.IdleCmd = %v, want empty", cfg.Hardware.IdleCmd)
 	}
 }
 
@@ -92,7 +92,7 @@ func TestSetListPathInvalid(t *testing.T) {
 		items []string
 	}{
 		{"scalar field", "logging.level", []string{"debug"}},
-		{"empty entry", "diagnostics.wireless_binaries", []string{"iw", " "}},
+		{"empty entry", "hardware.idle_cmd", []string{"iw", " "}},
 		{"unknown field", "logging.nope", []string{"x"}},
 		{"map field", "hardware.ports", []string{"x"}},
 	}
@@ -122,7 +122,7 @@ func TestSetPathInvalid(t *testing.T) {
 		{"blank map key", "hardware.ports.", "x"},
 		{"invalid duration in a section", "host_usage.sample_window", "soon"},
 		{"empty path", "", "x"},
-		{"list field takes a list", "diagnostics.wireless_binaries", "iw"},
+		{"list field takes a list", "hardware.idle_cmd", "iw"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -374,32 +374,23 @@ func validateInventory(section string, inventory map[string]string) error {
 	return nil
 }
 
-// Diagnostics holds the host prerequisites the readiness checks look for.
+// Diagnostics holds the settings of the host-readiness checks.
 type Diagnostics struct {
-	// WirelessBinaries are the host executables a wifi scenario needs on PATH.
-	WirelessBinaries []string `toml:"wireless_binaries"`
 	// HwsimModule is the kernel module a wifi scenario needs loaded.
 	HwsimModule string `toml:"hwsim_module"`
-	// NetworkModules are the kernel modules every wired scenario needs.
-	NetworkModules []string `toml:"network_modules"`
-	// CANModules are the kernel modules a CAN scenario needs.
-	CANModules []string `toml:"can_modules"`
-	// KVMModules are the vendor KVM modules, one of which a vm node needs.
-	KVMModules []string `toml:"kvm_modules"`
 	// MinFreeBytes is the free space on the scenarios' filesystem below
 	// which the disk_space check warns.
 	MinFreeBytes int64 `toml:"min_free_bytes"`
+	// CheckTimeout bounds each check.
+	CheckTimeout time.Duration `toml:"check_timeout"`
 }
 
-// validate checks every prerequisite list and name is set.
+// validate checks the module is named and the bounds are positive.
 func (d Diagnostics) validate() error {
 	return cmp.Or(
-		nonEmpty("diagnostics.wireless_binaries", d.WirelessBinaries),
-		nonEmpty("diagnostics.network_modules", d.NetworkModules),
-		nonEmpty("diagnostics.can_modules", d.CANModules),
-		nonEmpty("diagnostics.kvm_modules", d.KVMModules),
 		required("diagnostics.hwsim_module", d.HwsimModule),
 		positive("diagnostics.min_free_bytes", d.MinFreeBytes),
+		positive("diagnostics.check_timeout", d.CheckTimeout),
 	)
 }
 

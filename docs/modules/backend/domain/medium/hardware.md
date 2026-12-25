@@ -109,7 +109,7 @@ sequenceDiagram
     M-->>S: on failure, the error; the session calls Teardown
 ```
 
-The guards refuse a resource the host does not have, one carrying a default route, and the interface the control plane's listen address sits on; for a radio the guarded name is the interface its wiphy carries. A guard that cannot read the host fails the stage. The guards query `Host` with the stage's `ctx`, so the host probes trace through the logger it carries. `Attach` re-runs them because the host may have changed since `Prepare`, and reports each attachment once claimed: the host port and its mode, or the host radio and the access point it serves.
+The guards refuse a resource the host does not have, one carrying a default route, and the interface the control plane's listen address sits on (`Reserved`, the one rule, which the [diagnostics](../../orchestration/diagnostics.md#the-hardware-check) apply too); for a radio the guarded name is the interface its wiphy carries. A guard that cannot read the host fails the stage. The guards query `Host` with the stage's `ctx`, so the host probes trace through the logger it carries. `Attach` re-runs them because the host may have changed since `Prepare`, and reports each attachment once claimed: the host port and its mode, or the host radio and the access point it serves.
 
 ### Teardown
 

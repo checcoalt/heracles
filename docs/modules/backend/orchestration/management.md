@@ -217,7 +217,7 @@ For each image the listing says what the file is, as [`vmimage.Read`](../domain/
 
 A file the backend cannot judge never fails the listing. A link that dangles or leaves `vm_dir`, a pipe or another special file, and a file this process may not open are listed with `Unreadable` set, the format `Unknown` and a sentence saying what to do; an empty file and a header cut short come back from `Detect` as `Unknown` with their own sentence. A directory is not an image.
 
-The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: the judgment of the `kvm` readiness check on the KVM device, without the tun device. It runs on every listing and is not cached: it opens `/dev/kvm`, checks the API version and creates and drops an empty VM, or reads the CPU flags and the module list when the device cannot be opened.
+The KVM answer comes from `KVMProbe`, the diagnostics service's `KVMUsable`: what the last run of the `kvm` readiness [check](diagnostics.md#devices) found, at startup or from the Diagnostics page, and true before a run could tell. A listing probes nothing.
 
 ### Judging a file before its upload
 
