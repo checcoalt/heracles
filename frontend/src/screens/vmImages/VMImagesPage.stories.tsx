@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, userEvent, within } from 'storybook/test';
-import { EMPTY_LIBRARY, SAMPLE_LIBRARY, sampleImageCalls } from './sampleImages';
+import { EMPTY_LIBRARY, KVM_FOUND, SAMPLE_LIBRARY, SAMPLE_USERS, sampleImageCalls } from './sampleImages';
 import type { VMLibrary } from './types';
 import { VMImagesPage } from './VMImagesPage';
 
@@ -39,13 +39,38 @@ export const Unreachable: Story = {
 
 /** A host without /dev/kvm, and a disk nearly full. */
 export const NoKvmLowSpace: Story = {
-  args: { load: () => Promise.resolve({ ...SAMPLE_LIBRARY, kvm: false, diskFreeBytes: 9 * 1024 ** 3 }) },
+  args: {
+    load: () => Promise.resolve({ ...SAMPLE_LIBRARY, diskFreeBytes: 9 * 1024 ** 3 }),
+    checkKvm: () =>
+      Promise.resolve({
+        ...KVM_FOUND,
+        status: 'warning',
+        detail: '/dev/kvm: no such file or directory, so a vm node starts only with accel: emulated',
+      }),
+  },
+};
+
+/** A scenario that does not load may use any image: none is said to be unused. KVM is not verified. */
+export const UseNotKnown: Story = {
+  args: {
+    loadUsers: () =>
+      Promise.resolve([
+        ...SAMPLE_USERS,
+        { kind: 'scenario', id: 'old', name: 'old', images: [], loadError: 'parse scenario: line 4' },
+      ]),
+    checkKvm: () =>
+      Promise.resolve({
+        ...KVM_FOUND,
+        status: 'info',
+        detail: '/dev/kvm not verified: the image is not built',
+      }),
+  },
 };
 
 /** Uploads and deletions fail, to show how each reports it. */
 export const ActionsFail: Story = {
   args: {
-    upload: (): Promise<void> => Promise.reject(new Error('The server refused: the disk is full.')),
+    upload: (): Promise<never> => Promise.reject(new Error('The server refused: the disk is full.')),
     remove: () => Promise.reject(new Error('The file is open by a running qemu-runner.')),
   },
 };

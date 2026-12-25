@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`backend/orchestration/diagnostics` answers whether this host can run Heracles scenarios, and which node kinds it can run. It is an orchestration service that acts on the host, not on a scenario. It runs fourteen readiness checks and returns one `Result` per check. Two callers use it: `cmd/heracles` runs every check at startup and refuses to start on an error, and the API's `DiagnosticsService` (`api/diagnostics_handler.go`) serves `RunAll` to the GUI. The service does no host I/O itself. It reads the host through three ports that `cmd/heracles` injects: `DockerProbe`, implemented by the [docker adapter](../adapters/docker.md); `DeviceProbe`, implemented by [domain/deployment](../domain/deployment.md), which asks the Docker daemon about a device; and `HostProbe`, implemented by the [host adapter](../adapters/host.md). It takes the KVM and tun device paths from `domain/deployment`, and the rule on which ports the host keeps from the [hardware medium](../domain/medium/hardware.md).
+`backend/orchestration/diagnostics` answers whether this host can run Heracles scenarios, and which node kinds it can run. It is an orchestration service that acts on the host, not on a scenario. It runs fourteen readiness checks and returns one `Result` per check. Two callers use it: `cmd/heracles` runs every check at startup and refuses to start on an error, and the API's `DiagnosticsService` (`api/diagnostics_handler.go`) serves `RunAll` to the GUI, whose Diagnostics page shows every check and whose VM images page shows the one on KVM. The service does no host I/O itself. It reads the host through three ports that `cmd/heracles` injects: `DockerProbe`, implemented by the [docker adapter](../adapters/docker.md); `DeviceProbe`, implemented by [domain/deployment](../domain/deployment.md), which asks the Docker daemon about a device; and `HostProbe`, implemented by the [host adapter](../adapters/host.md). It takes the KVM and tun device paths from `domain/deployment`, and the rule on which ports the host keeps from the [hardware medium](../domain/medium/hardware.md).
 
 ## Data model
 
@@ -11,9 +11,7 @@ classDiagram
     class Service {
         -cfg Config
         -checks list of check
-        -kvmMissing
         +RunAll(ctx) list of Result
-        +KVMUsable() bool
     }
     class check {
         id
@@ -56,7 +54,7 @@ classDiagram
 
 | Type | Role |
 | :--- | :--- |
-| `Service` | Holds the `Config`, the probes, the checks in a fixed order and the last verdict of the `kvm` check. |
+| `Service` | Holds the `Config`, the probes and the checks in a fixed order. |
 | `check` | One registered check: the fixed part of its `Result` (`id`, `label`, `scope`) and the function that decides the rest. |
 | `outcome` | What a check decides: status, detail and fix hint. `failed` builds one from a list of `problem`s, each a text with a remedy of its own. |
 | `Result` | What callers see: the registered fields joined with the outcome. |
@@ -105,7 +103,7 @@ sequenceDiagram
     S-->>C: results in registration order
 ```
 
-`RunAll` starts every check in its own goroutine and waits for all of them. Each goroutine writes its own slot, so the results come back in registration order whatever the completion order. Each check runs within `check_timeout`: a daemon that accepts a request and never answers costs its own check that budget, and the check reports it. `KVMUsable` answers from the last run of the `kvm` check that could tell, at startup or from the GUI, and starts no container; before there is one it is true, so a device not verified yet is not denied. The management library reports it with the VM image listing. A probe error never fails a call: it becomes the `Result`'s status and detail.
+`RunAll` starts every check in its own goroutine and waits for all of them. Each goroutine writes its own slot, so the results come back in registration order whatever the completion order. Each check runs within `check_timeout`: a daemon that accepts a request and never answers costs its own check that budget, and the check reports it. A probe error never fails a call: it becomes the `Result`'s status and detail.
 
 ### Check texts
 

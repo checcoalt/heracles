@@ -191,7 +191,7 @@ func TestListTypesReadDirError(t *testing.T) {
 	if _, err := r.ListTypes(t.Context()); err == nil {
 		t.Fatal("expected an error when the node-types root cannot be listed")
 	}
-	if err := r.CreateType(t.Context(), "mine", []byte(minimalTypeBody)); err == nil {
+	if _, err := r.CreateType(t.Context(), "mine", []byte(minimalTypeBody)); err == nil {
 		t.Fatal("expected CreateType to fail when the node-types root cannot be listed")
 	}
 }
@@ -224,7 +224,7 @@ func TestCreateTypeMkdirAllFails(t *testing.T) {
 
 	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
 	body := []byte("runtime: image\nimage: alpine:3.20\n")
-	if err := r.CreateType(t.Context(), "newtype", body); err == nil {
+	if _, err := r.CreateType(t.Context(), "newtype", body); err == nil {
 		t.Fatal("expected an error when the custom node-types dir cannot be created")
 	}
 }
@@ -237,7 +237,7 @@ func TestDeleteTypeRemoveFails(t *testing.T) {
 	customDir := t.TempDir()
 	r := NewRepository(t.TempDir(), typesDir, customDir, nil)
 	body := []byte("runtime: image\nimage: alpine:3.20\n")
-	if err := r.CreateType(t.Context(), "mytype", body); err != nil {
+	if _, err := r.CreateType(t.Context(), "mytype", body); err != nil {
 		t.Fatalf("CreateType: %v", err)
 	}
 

@@ -31,7 +31,7 @@ classDiagram
         chunkBytes int
         GetScenario / PutTopology
         WatchScenario (stream)
-        ListNodeTypes / CreateNodeType / RenderNodeType
+        ListNodeTypes / CreateNodeType / GetNodeTypeFile
         Export / BeginUpload / AppendUpload
         CreateScenario / DuplicateScenario
     }
@@ -58,7 +58,7 @@ classDiagram
 | Type | Role |
 | :--- | :--- |
 | `ControlHandler` | `ControlService`: lifecycle, observation, node actions, VM snapshots, Docker resources, observer runs, configuration. |
-| `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: the revision after each change; a deletion NotFound), node and protocol types, the YAML preview of a node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix, its users; the library's folder, disk size, free space and KVM answer), export. |
+| `ManagementHandler` | `ManagementService`: scenarios (create, duplicate, delete), topology (a node's `id` crosses both ways as it is), the stream of a scenario's saves (`WatchScenario`: the revision after each change; a deletion NotFound), node and protocol types, the file of a user's node type, scenario files, chunked import and VM image uploads, the VM image listing (each image's format, usable roles, problem and fix; the library's folder, disk size and free space) and who uses the images, export. |
 | `TutorialHandler` | `TutorialService`: the tutorial catalog, one chapter's Markdown with the images it cites (`GetChapter`; an unknown chapter is NotFound) and its scenario templates. |
 | `VersionControlHandler`, `GitHubHandler` | Version control and the GitHub session; a remote operation resolves the caller's GitHub authorization from the session cookie and CSRF header. |
 | `DiagnosticsHandler`, `HostUsageHandler` | Host readiness checks and samples of CPU, memory and the scenarios' disk, whose figures stay unset when it could not be read. |
@@ -180,11 +180,10 @@ backend that is down, or a backend shutting down. A daemon's refusal
 (`session.ErrDockerRefused`), such as the removal of an image in use, is FailedPrecondition, and so is a
 prune of the images during a deploy (`orchestration.ErrDeployInProgress`). Every other
 Docker failure keeps its code: Internal, or Canceled and DeadlineExceeded for the request's context.
-`InspectVMImage` passes the name and the header to Management and answers with a `VMImage` holding
-the verdict (name, format, format text, virtual size, uses, problem, fix; no size, modification
-time, users or unreadable flag, since no file is stored), next to `name_problem`.
-A header longer than a verdict reads is InvalidArgument; a library that cannot be looked into is
-Internal.
+`InspectVMImage` answers with the `VMImageVerdict` of the request's header, which it hands to
+`orchestration.DetectVMImage`; it reads nothing from the host and has no error of its own.
+`DeleteVMImage` passes the name on untouched, since a space is part of a file's name. A node of
+`CreateNodeType` or `UpdateNodeType` that does not convert is InvalidArgument naming the type.
 
 ### Node WebSockets
 

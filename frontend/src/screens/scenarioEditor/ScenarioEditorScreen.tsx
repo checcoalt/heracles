@@ -77,12 +77,20 @@ export function ScenarioEditorScreen({
   const toast = useToast();
   const [scenario, setScenario] = useState(opened.scenario);
   const [library, setLibrary] = useState<readonly LibraryType[]>(opened.library);
-  /** Saves a type that came with the scenario to My nodes, and offers it in the library. */
+  /**
+   * Saves a type that came with the scenario to My nodes, and offers it in the library. The files it
+   * names stay in this scenario.
+   */
   const saveType = async (type: NodeType) => {
     try {
       const saved = await opened.saveType(type);
       if (saved) setLibrary((l) => [...l, saved]);
-      toast({ tone: 'success', text: `Saved ${saved?.name ?? type.id} to My nodes` });
+      const files = [...fileUsers(type.node ? [type.node] : [], []).keys()];
+      toast({
+        tone: 'success',
+        text: `Saved ${saved?.name ?? type.id} to My nodes`,
+        ...(files.length > 0 && { detail: `A scenario that uses it needs ${files.join(', ')}.` }),
+      });
     } catch (e) {
       toast({ tone: 'danger', text: `Could not save ${type.id} to My nodes.`, detail: errorMessage(e) });
     }

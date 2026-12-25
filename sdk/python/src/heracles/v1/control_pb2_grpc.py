@@ -433,8 +433,8 @@ class ControlServiceServicer:
 
     def ListObservedRuns(self, request, context):
         """ListObservedRuns lists the observer runs (one per deploy) recorded for
-        one scenario, or for every scenario when scenario_id is empty, newest
-        first.
+        one scenario, or for every scenario the backend may read when scenario_id
+        is empty, newest first.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

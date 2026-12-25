@@ -3174,8 +3174,8 @@ export const ControlService: GenService<{
   },
   /**
    * ListObservedRuns lists the observer runs (one per deploy) recorded for
-   * one scenario, or for every scenario when scenario_id is empty, newest
-   * first.
+   * one scenario, or for every scenario the backend may read when scenario_id
+   * is empty, newest first.
    *
    * @generated from rpc heracles.v1.ControlService.ListObservedRuns
    */

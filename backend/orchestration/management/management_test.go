@@ -74,7 +74,7 @@ func newLibrary(t *testing.T, cfg *config.AppConfig) *Library {
 	if err != nil {
 		t.Fatalf("sources.New: %v", err)
 	}
-	return NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{free: testFreeBytes}, fakeKVM(true))
+	return NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, &recordingGuard{}, &fakeCompiler{}, &tutorial.Catalog{}, fakeDisk{free: testFreeBytes})
 }
 
 // testFreeBytes is the free space the test libraries' disk probe reports.
@@ -90,12 +90,6 @@ type fakeDisk struct {
 func (f fakeDisk) DiskUsage(context.Context, string) (total, free uint64, err error) {
 	return 2 * f.free, f.free, f.err
 }
-
-// fakeKVM is a KVMProbe that always answers its own value.
-type fakeKVM bool
-
-// KVMUsable answers f.
-func (f fakeKVM) KVMUsable() bool { return bool(f) }
 
 // fakeCompiler is an OpenPLCCompiler taking every archive for a compiled one.
 type fakeCompiler struct{}
@@ -319,7 +313,8 @@ func TestUpdateMetadata(t *testing.T) {
 }
 
 // TestNodeTypeAuthoringRoundTrip checks create, list, update (refusing a
-// stale revision) and delete of a custom type, and the YAML it stores.
+// stale revision) and delete of a custom type, each at the revision the call
+// before it answered, and the YAML it stores.
 func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	shared := t.TempDir()
 	custom := t.TempDir()
@@ -327,25 +322,26 @@ func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	box := schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "debian:12-slim"}}
 
-	if err := o.CreateNodeType(ctx, "my_box", box); err != nil {
+	created, err := o.CreateNodeType(ctx, "my_box", box)
+	if err != nil {
 		t.Fatalf("CreateNodeType: %v", err)
 	}
 	types, err := o.ListNodeTypes(ctx)
 	if err != nil {
 		t.Fatalf("ListNodeTypes: %v", err)
 	}
-	if len(types) != 1 || types[0].ID != "my_box" || !types[0].Custom {
-		t.Fatalf("ListNodeTypes = %+v, want [my_box, the user's]", types)
+	if len(types) != 1 || types[0].ID != "my_box" || !types[0].Custom || types[0].Revision != created {
+		t.Fatalf("ListNodeTypes = %+v, want [my_box, the user's, at %q]", types, created)
 	}
 
 	// A placed node's id is dropped: a type body has none.
 	updated := schema.Node{ID: "placed-1", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "alpine:3.20"}}
-	rev, err := o.UpdateNodeType(ctx, "my_box", types[0].Revision, updated)
+	rev, err := o.UpdateNodeType(ctx, "my_box", created, updated)
 	if err != nil {
 		t.Fatalf("UpdateNodeType: %v", err)
 	}
 	// A second writer still holding the first revision is refused, not merged.
-	if _, err := o.UpdateNodeType(ctx, "my_box", types[0].Revision, box); !errors.Is(err, ErrNodeTypeStale) {
+	if _, err := o.UpdateNodeType(ctx, "my_box", created, box); !errors.Is(err, ErrNodeTypeStale) {
 		t.Fatalf("UpdateNodeType(stale revision) = %v, want ErrNodeTypeStale", err)
 	}
 	if relisted, err := o.ListNodeTypes(ctx); err != nil || relisted[0].Revision != rev {
@@ -357,6 +353,10 @@ func TestNodeTypeAuthoringRoundTrip(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(custom, "my_box.yaml"))
 	if err != nil || string(data) != want {
 		t.Fatalf("stored body = %q (err %v), want %q", data, err, want)
+	}
+	path, text, err := o.NodeTypeFile(ctx, "my_box")
+	if err != nil || string(text) != want || path != filepath.Join(custom, "my_box.yaml") {
+		t.Fatalf("NodeTypeFile = %q, %q, %v; want the stored file", path, text, err)
 	}
 
 	if err := o.DeleteNodeType(ctx, "my_box", rev); err != nil {
@@ -382,7 +382,7 @@ func TestNodeTypeIDOfABuiltIn(t *testing.T) {
 	o := newTestMgmt(t, t.TempDir(), shared, custom)
 
 	box := schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "debian:12-slim"}}
-	if err := o.CreateNodeType(t.Context(), "box", box); !errors.Is(err, ErrNodeTypeExists) {
+	if _, err := o.CreateNodeType(t.Context(), "box", box); !errors.Is(err, ErrNodeTypeExists) {
 		t.Fatalf("CreateNodeType = %v, want ErrNodeTypeExists", err)
 	}
 	// A file copied into the user's directory by hand
@@ -396,14 +396,17 @@ func TestNodeTypeIDOfABuiltIn(t *testing.T) {
 	}
 }
 
-// TestUpdateDeleteNodeTypeMissing checks an edit of a type that does not
-// exist is ErrNodeTypeNotFound.
-func TestUpdateDeleteNodeTypeMissing(t *testing.T) {
+// TestNodeTypeMissing checks every call on a type that does not exist is
+// ErrNodeTypeNotFound.
+func TestNodeTypeMissing(t *testing.T) {
 	o := newTestMgmt(t, t.TempDir(), t.TempDir(), t.TempDir())
 	ctx := context.Background()
 
 	if _, err := o.UpdateNodeType(ctx, "absent", "r1", schema.Node{Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "x:1"}}); !errors.Is(err, ErrNodeTypeNotFound) {
 		t.Fatalf("UpdateNodeType = %v, want ErrNodeTypeNotFound", err)
+	}
+	if _, _, err := o.NodeTypeFile(ctx, "absent"); !errors.Is(err, ErrNodeTypeNotFound) {
+		t.Fatalf("NodeTypeFile = %v, want ErrNodeTypeNotFound", err)
 	}
 	if err := o.DeleteNodeType(ctx, "absent", "r1"); !errors.Is(err, ErrNodeTypeNotFound) {
 		t.Fatalf("DeleteNodeType = %v, want ErrNodeTypeNotFound", err)

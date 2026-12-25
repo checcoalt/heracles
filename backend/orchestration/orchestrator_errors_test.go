@@ -153,6 +153,50 @@ func TestListingsFailOnAnUnreadableScenariosRoot(t *testing.T) {
 	}
 }
 
+// TestListingsKeepAnUnreadableScenario checks a scenario directory that cannot be
+// opened is listed with the reason, and does not hide the runs of the others.
+func TestListingsKeepAnUnreadableScenario(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a directory of any mode")
+	}
+	root := t.TempDir()
+	imageScenario(t, root)
+	writeScenario(t, root, "locked", "nodes: []\n")
+	o := newTestOrch(t, root, &recordingDeployer{}, &recordingLinker{})
+	run := deployedRunID(t, o)
+	if err := destroy(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(root, "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G302 -- a directory needs its execute bit.
+	defer func() { _ = os.Chmod(locked, 0o750) }()
+
+	list, err := o.List(t.Context())
+	if err != nil || len(list) != 2 || list[1].ID != "locked" || !strings.Contains(list[1].LoadError, "permission denied") {
+		t.Errorf("List() = %+v, %v; want locked with the reason", list, err)
+	}
+	runs, err := o.ListObservedRuns(t.Context(), "", "")
+	if err != nil || len(runs) != 1 || runs[0].ID != run {
+		t.Errorf("ListObservedRuns() = %+v, %v; want the run of the other scenario", runs, err)
+	}
+	if _, err := o.ListObservedRuns(t.Context(), "locked", ""); err == nil {
+		t.Error("ListObservedRuns(locked) = nil error, want the reason")
+	}
+	// Runs that cannot be read in a scenario that can are no scenario left out
+	observed := filepath.Join(root, "demo", observer.DirName)
+	if err := os.Chmod(observed, 0); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G302 -- a directory needs its execute bit.
+	defer func() { _ = os.Chmod(observed, 0o750) }()
+	if _, err := o.ListObservedRuns(t.Context(), "", ""); err == nil {
+		t.Error("ListObservedRuns() = nil error, want the runs that cannot be read")
+	}
+}
+
 // TestObservedRunErrorsNameTheScenario checks a missing run or run file is
 // reported with the observer's sentinel, and a failed deletion deletes
 // nothing it does not report.

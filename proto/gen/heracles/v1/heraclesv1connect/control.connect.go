@@ -230,8 +230,8 @@ type ControlServiceClient interface {
 	// shape as ManagementService.Export. NotFound before any build or deploy.
 	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest]) (*connect.ServerStreamForClient[v1.DownloadDeployLogResponse], error)
 	// ListObservedRuns lists the observer runs (one per deploy) recorded for
-	// one scenario, or for every scenario when scenario_id is empty, newest
-	// first.
+	// one scenario, or for every scenario the backend may read when scenario_id
+	// is empty, newest first.
 	ListObservedRuns(context.Context, *connect.Request[v1.ListObservedRunsRequest]) (*connect.Response[v1.ListObservedRunsResponse], error)
 	// ListObservedFiles lists every file of one observer run.
 	ListObservedFiles(context.Context, *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error)
@@ -747,8 +747,8 @@ type ControlServiceHandler interface {
 	// shape as ManagementService.Export. NotFound before any build or deploy.
 	DownloadDeployLog(context.Context, *connect.Request[v1.DownloadDeployLogRequest], *connect.ServerStream[v1.DownloadDeployLogResponse]) error
 	// ListObservedRuns lists the observer runs (one per deploy) recorded for
-	// one scenario, or for every scenario when scenario_id is empty, newest
-	// first.
+	// one scenario, or for every scenario the backend may read when scenario_id
+	// is empty, newest first.
 	ListObservedRuns(context.Context, *connect.Request[v1.ListObservedRunsRequest]) (*connect.Response[v1.ListObservedRunsResponse], error)
 	// ListObservedFiles lists every file of one observer run.
 	ListObservedFiles(context.Context, *connect.Request[v1.ListObservedFilesRequest]) (*connect.Response[v1.ListObservedFilesResponse], error)

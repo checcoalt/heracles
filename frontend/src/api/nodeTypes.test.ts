@@ -7,7 +7,9 @@ import { DEFAULT_ICON } from '../icons/namedIcon';
 
 const management = vi.hoisted(() => ({
   listNodeTypes: vi.fn(),
-  createNodeType: vi.fn(() => Promise.resolve({})),
+  createNodeType: vi.fn(() => Promise.resolve({ revision: 'n1' })),
+  updateNodeType: vi.fn(() => Promise.resolve({ revision: 'n2' })),
+  getNodeTypeFile: vi.fn(() => Promise.resolve({ yaml: '# by hand\n', path: '/custom/mine.yaml' })),
   deleteNodeType: vi.fn(() => Promise.resolve({})),
 }));
 vi.mock('./client', async (real) => ({
@@ -151,10 +153,43 @@ describe('nodeTypesApi', () => {
     await nodeTypesApi.remove({ id: 'kali', revision: 'r1' });
     // A copy of the built-in type still starts from all it is, its category included.
     const seed = { ...DVWA, id: 'mine', name: 'Mine', category: '', image: EMPTY_IMAGE };
-    await nodeTypesApi.create(seed, 'kali');
+    management.listNodeTypes.mockClear();
+    const created = await nodeTypesApi.create(seed, 'kali');
     expect(management.createNodeType).toHaveBeenCalledWith({
       id: 'mine',
       node: expect.objectContaining({ category: 'attack', cmd: ['run'] }) as unknown,
     });
+    // The answer is the type as it was written, at its revision: the library is not read again.
+    expect(created).toMatchObject({ id: 'mine', name: 'Mine', category: 'attack', revision: 'n1' });
+    expect(created.image?.cmd).toEqual(['run']);
+    expect(management.listNodeTypes).not.toHaveBeenCalled();
+    // The next save starts from it, with what the form does not show.
+    await nodeTypesApi.update({ ...created, name: 'Mine 2' });
+    expect(management.updateNodeType).toHaveBeenCalledWith({
+      id: 'mine',
+      expectedRevision: 'n1',
+      node: expect.objectContaining({ category: 'attack', cmd: ['run'] }) as unknown,
+    });
+  });
+
+  it('adds a type a scenario carries as it is', async () => {
+    const node = {
+      runtime: 'proxy',
+      category: 'attack',
+      ui: { label: 'Probe' },
+      seedFiles: [{ src: 'files/a' }],
+    };
+    const type = create(NodeTypeSchema, { id: 'probe', node });
+    expect(await nodeTypesApi.adopt(type)).toMatchObject({ id: 'probe', name: 'Probe', revision: 'n1' });
+    expect(management.createNodeType).toHaveBeenLastCalledWith({ id: 'probe', node: type.node });
+    // An edit in My nodes keeps what the form does not show.
+    await nodeTypesApi.update({ ...typeFromWire(type), name: 'Probe 2', revision: 'n1' });
+    const calls = management.updateNodeType.mock.calls as unknown as [{ node: typeof type.node }][];
+    expect(calls.at(-1)?.[0].node).toMatchObject({ runtime: 'proxy', seedFiles: [{ src: 'files/a' }] });
+  });
+
+  it('reads the file of a type by its id', async () => {
+    expect(await nodeTypesApi.file('mine')).toEqual({ yaml: '# by hand\n', path: '/custom/mine.yaml' });
+    expect(management.getNodeTypeFile).toHaveBeenCalledWith({ id: 'mine' });
   });
 });

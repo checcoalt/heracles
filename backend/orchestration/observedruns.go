@@ -5,9 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
+	"heracles/backend/logging"
 	"heracles/backend/orchestration/observer"
 )
 
@@ -35,7 +39,8 @@ type ObservedRunRef struct {
 }
 
 // ListObservedRuns lists the runs of scenarioID, or of every scenario when
-// it is empty, newest first; with a runID, only the run of that id, if any.
+// it is empty, newest first; with a runID, only the run of that id, if any. A
+// listing of every scenario leaves out, with a warning, one it may not read.
 func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID, runID string) ([]ObservedRun, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -52,6 +57,10 @@ func (o *Orchestrator) ListObservedRuns(ctx context.Context, scenarioID, runID s
 		dir, err := o.sources.Repo().Dir(id)
 		if err != nil {
 			return nil, err
+		}
+		if _, err := os.Stat(filepath.Join(dir, observer.DirName)); scenarioID == "" && errors.Is(err, fs.ErrPermission) {
+			logging.FromContext(ctx, o.logger).Warn("observed runs: skipping a scenario that cannot be read", "scenario_id", id, "error", err)
+			continue
 		}
 		runs, err := listRuns(ctx, dir, runID)
 		if err != nil {

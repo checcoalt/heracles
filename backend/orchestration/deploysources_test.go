@@ -47,7 +47,7 @@ func newOrchAndLibrary(t *testing.T, root string, dep deployment.Deployer) (*Orc
 // next to o, with no Git storage to guard.
 func newTestLibrary(t *testing.T, cfg *config.AppConfig, o *Orchestrator, coord *sources.Coordinator) *management.Library {
 	t.Helper()
-	return management.NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, runningGuard{o}, o, &tutorial.Catalog{}, noDisk{}, noDisk{})
+	return management.NewLibrary(cfg, slog.New(slog.DiscardHandler), coord, runningGuard{o}, o, &tutorial.Catalog{}, noDisk{})
 }
 
 // noDisk is a management.DiskProbe these tests never reach.
@@ -55,10 +55,6 @@ type noDisk struct{}
 
 // DiskUsage reports an empty filesystem.
 func (noDisk) DiskUsage(context.Context, string) (total, free uint64, err error) { return 0, 0, nil }
-
-// KVMUsable reports a host without KVM; noDisk is also the management.KVMProbe
-// these tests never reach.
-func (noDisk) KVMUsable() bool { return false }
 
 // errRunning is runningGuard's refusal.
 var errRunning = errors.New("the scenario is running")

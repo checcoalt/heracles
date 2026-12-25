@@ -42,7 +42,7 @@ async function watching(...streams: (readonly string[] | Error)[]) {
     await new Promise(() => undefined);
     yield { revision: '' };
   });
-  const opened = await openScenario('lab');
+  const opened = await openScenario('lab', vi.fn());
   const changed = vi.fn();
   const deleted = vi.fn();
   return { changed, deleted, stop: opened.watch(changed, deleted) };
@@ -91,7 +91,7 @@ describe('the scenario watch', () => {
       await foreign.promise;
       yield { revision: 'r3' };
     });
-    const opened = await openScenario('lab');
+    const opened = await openScenario('lab', vi.fn());
     const changed = vi.fn();
     opened.watch(changed, vi.fn());
     const saving = opened.save(opened.model);
@@ -120,7 +120,7 @@ describe('the merge of a newer topology', () => {
     backend.getScenario.mockResolvedValue(
       create(GetScenarioResponseSchema, { scenario: { topology }, revision }),
     );
-    const opened = await openScenario('lab');
+    const opened = await openScenario('lab', vi.fn());
     expect(opened.rebase(opened.model, at('r2', ['a'])).changed).toBe(false);
     expect(opened.rebase(opened.model, at('r3', ['a', 'b'])).changed).toBe(true);
   });

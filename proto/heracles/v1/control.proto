@@ -132,8 +132,8 @@ service ControlService {
   // shape as ManagementService.Export. NotFound before any build or deploy.
   rpc DownloadDeployLog(DownloadDeployLogRequest) returns (stream DownloadDeployLogResponse);
   // ListObservedRuns lists the observer runs (one per deploy) recorded for
-  // one scenario, or for every scenario when scenario_id is empty, newest
-  // first.
+  // one scenario, or for every scenario the backend may read when scenario_id
+  // is empty, newest first.
   rpc ListObservedRuns(ListObservedRunsRequest) returns (ListObservedRunsResponse);
   // ListObservedFiles lists every file of one observer run.
   rpc ListObservedFiles(ListObservedFilesRequest) returns (ListObservedFilesResponse);

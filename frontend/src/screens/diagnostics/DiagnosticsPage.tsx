@@ -4,7 +4,7 @@ import { Accordion, Banner, Button, CheckList, PageHeader, Skeleton } from '../.
 import { RerunIcon } from '../../icons';
 import { cpuStreak, HIGH_CPU_SAMPLES, split, toItem, verdictOf } from './diagnosis';
 import { HostSection } from './HostSection';
-import type { CheckResult } from './types';
+import type { CheckResult } from '../../features/diagnostics/types';
 import { useHostUsage, type HostUsage } from '../../hooks/useHostUsage';
 import './DiagnosticsPage.css';
 import { errorMessage } from '../../format/errorMessage';

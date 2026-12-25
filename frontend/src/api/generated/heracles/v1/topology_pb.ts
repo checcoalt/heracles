@@ -1464,7 +1464,7 @@ export type Node = Message<"heracles.v1.Node"> & {
    * id, and a PutTopology writes that id, so a rename keeps it. Links,
    * buses, layout, annotations and signal bindings still name the node, not
    * its id. A node type's body has none: NodeType.node leaves it empty, and
-   * CreateNodeType, UpdateNodeType and RenderNodeType ignore it.
+   * CreateNodeType and UpdateNodeType ignore it.
    *
    * @generated from field: string id = 38;
    */

@@ -65,7 +65,7 @@ func (f *fixture) trash() []storage.TrashedScenario {
 // service as the composition root wires it.
 func (f *fixture) library() *management.Library {
 	f.t.Helper()
-	return management.NewLibrary(f.cfg, slog.New(slog.DiscardHandler), f.coord, f.svc, noCompiler{}, &tutorial.Catalog{}, noDisk{}, noDisk{})
+	return management.NewLibrary(f.cfg, slog.New(slog.DiscardHandler), f.coord, f.svc, noCompiler{}, &tutorial.Catalog{}, noDisk{})
 }
 
 // noDisk is a management.DiskProbe the removal tests never reach.
@@ -73,10 +73,6 @@ type noDisk struct{}
 
 // DiskUsage reports an empty filesystem.
 func (noDisk) DiskUsage(context.Context, string) (total, free uint64, err error) { return 0, 0, nil }
-
-// KVMUsable reports a host without KVM; noDisk is also the management.KVMProbe
-// the removal tests never reach.
-func (noDisk) KVMUsable() bool { return false }
 
 // noCompiler is an OpenPLCCompiler the removal tests never reach.
 type noCompiler struct{}

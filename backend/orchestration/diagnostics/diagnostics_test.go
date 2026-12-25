@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"math"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -55,13 +54,10 @@ type fakeDevices struct {
 	bad map[string]error
 	// wait makes every probe last until its context ends.
 	wait bool
-	// probes counts the calls.
-	probes atomic.Int32
 }
 
 // Present answers from bad, for the image vm nodes run.
 func (f *fakeDevices) Present(ctx context.Context, image, path string) error {
-	f.probes.Add(1)
 	if f.wait {
 		<-ctx.Done()
 		return ctx.Err()
@@ -542,33 +538,6 @@ func TestCheckClock(t *testing.T) {
 		{name: "unsynchronized warns", host: func(h *fakeHost) { h.synced = false }, wantStatus: StatusWarning, wantHint: "timedatectl"},
 		{name: "unreadable warns", host: func(h *fakeHost) { h.clockErr = errors.New("adjtimex failed") }, wantStatus: StatusWarning, wantDetail: []string{"adjtimex failed"}},
 	})
-}
-
-// TestKVMUsable checks the answer is the last verdict of the kvm check, true
-// before there is one, that it starts no probe of its own, and that a run which
-// could not verify the device changes nothing.
-func TestKVMUsable(t *testing.T) {
-	docker, devices := healthyDocker(), &fakeDevices{bad: map[string]error{deployment.KVMDevice: errors.New("no such file or directory")}}
-	s := New(healthyConfig(), docker, devices, healthyHost())
-	usable := func(when string, want bool) {
-		t.Helper()
-		before := devices.probes.Load()
-		if got := s.KVMUsable(); got != want {
-			t.Errorf("%s: KVMUsable = %v, want %v", when, got, want)
-		}
-		if devices.probes.Load() != before {
-			t.Errorf("%s: KVMUsable started a probe", when)
-		}
-	}
-	usable("before any check", true)
-	runCheck(t, s, "kvm")
-	usable("missing", false)
-	docker.exists[qemuImage] = false
-	runCheck(t, s, "kvm")
-	usable("missing, then not verified", false)
-	docker.exists[qemuImage], devices.bad = true, nil
-	runCheck(t, s, "kvm")
-	usable("present", true)
 }
 
 // TestCheckVMDevices looks for each device from a vm node's image and says what a

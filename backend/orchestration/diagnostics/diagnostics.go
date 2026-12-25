@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"heracles/backend/domain/deployment"
@@ -169,8 +168,6 @@ type Service struct {
 	devices DeviceProbe
 	host    HostProbe
 	checks  []check
-	// kvmMissing is the last verdict of the kvm check.
-	kvmMissing atomic.Bool
 }
 
 // check is one registered diagnostic: the fixed fields of its Result and the
@@ -248,13 +245,6 @@ func (s *Service) RunAll(ctx context.Context) []Result {
 	}
 	wg.Wait()
 	return results
-}
-
-// KVMUsable reports whether vm nodes can run under KVM, as the last run of the
-// kvm check that could tell found it; true before there is one. It probes
-// nothing.
-func (s *Service) KVMUsable() bool {
-	return !s.kvmMissing.Load()
 }
 
 // checkDocker verifies the Docker daemon answers, telling a permission
@@ -546,17 +536,12 @@ func (s *Service) checkTun(ctx context.Context) outcome {
 	return s.checkVMDevice(ctx, deployment.TunDevice, "no vm node can start", "Load the tun module: sudo modprobe tun")
 }
 
-// checkKVM warns when no vm node could be given the KVM device, and keeps the
-// verdict for KVMUsable.
+// checkKVM warns when no vm node could be given the KVM device.
 func (s *Service) checkKVM(ctx context.Context) outcome {
-	o := s.checkVMDevice(ctx, deployment.KVMDevice, "a vm node starts only with accel: emulated",
+	return s.checkVMDevice(ctx, deployment.KVMDevice, "a vm node starts only with accel: emulated",
 		"Enable hardware virtualization (VT-x/AMD-V in the BIOS, or nested virtualization in the\n"+
 			"hypervisor: nestedVirtualization=true under [wsl2] in .wslconfig on WSL2) and load the module of\n"+
 			"the CPU's vendor: sudo modprobe kvm_intel, or sudo modprobe kvm_amd")
-	if o.status != StatusInfo {
-		s.kvmMissing.Store(o.status == StatusWarning)
-	}
-	return o
 }
 
 // checkVMDevice looks for a device from a container of the image vm nodes run,

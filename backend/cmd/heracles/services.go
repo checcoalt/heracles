@@ -68,7 +68,7 @@ func buildServices(ctx context.Context, cfg *config.AppConfig, file *config.File
 	if err != nil {
 		return nil, err
 	}
-	svc.library = management.NewLibrary(cfg, logger, coord, svc.vcs, svc.orch, tutorials, probe, diag)
+	svc.library = management.NewLibrary(cfg, logger, coord, svc.vcs, svc.orch, tutorials, probe)
 	// Each actor brings its own provider chain, bound to its identity token at deploy
 	if identities := svc.orch.ActorIdentities(); identities != nil {
 		mp := cfg.Observer.ModelProxy

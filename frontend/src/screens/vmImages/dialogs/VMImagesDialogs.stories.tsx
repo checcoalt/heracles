@@ -1,12 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { MemoryRouter } from 'react-router-dom';
-import { SAMPLE_IMAGES, sampleImageCalls } from '../sampleImages';
+import { usageOf } from '../library';
+import { SAMPLE_IMAGES, SAMPLE_USERS, sampleImageCalls } from '../sampleImages';
 import type { VMImage } from '../types';
 import { DeleteImageDialog } from './DeleteImageDialog';
 import { FixDialog } from './FixDialog';
 import { UploadDialog } from './UploadDialog';
 
 const noop = () => undefined;
+const started = () => Promise.resolve();
 const { inspect } = sampleImageCalls();
 const GIB = 1024 ** 3;
 
@@ -51,7 +53,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Upload, opened from the header: no file yet. */
 export const UploadEmpty: Story = {
-  render: () => <UploadDialog open onClose={noop} maxBytes={16 * GIB} inspect={inspect} onUpload={noop} />,
+  render: () => <UploadDialog open onClose={noop} maxBytes={16 * GIB} inspect={inspect} onUpload={started} />,
 };
 
 /** A qcow2 disk: its format, virtual size and role, and the name it gets. */
@@ -63,7 +65,7 @@ export const UploadUsable: Story = {
       initialFile={file('windows11-eng.qcow2', qcow2Head())}
       maxBytes={16 * GIB}
       inspect={inspect}
-      onUpload={noop}
+      onUpload={started}
     />
   ),
 };
@@ -77,12 +79,12 @@ export const UploadNotUsable: Story = {
       initialFile={file('opnsense-25.1.vmdk', [0x4b, 0x44, 0x4d, 0x56])}
       maxBytes={16 * GIB}
       inspect={inspect}
-      onUpload={noop}
+      onUpload={started}
     />
   ),
 };
 
-/** A file whose name is in the library already: the error shows on Upload or on leaving the field. */
+/** A file whose name is in the library already: Upload says why the backend refuses it. */
 export const UploadNameTaken: Story = {
   render: () => (
     <UploadDialog
@@ -91,7 +93,7 @@ export const UploadNameTaken: Story = {
       initialFile={file('vyos-1.4.qcow2', qcow2Head())}
       maxBytes={16 * GIB}
       inspect={inspect}
-      onUpload={noop}
+      onUpload={() => Promise.reject(new Error('The library already has an image of this name.'))}
     />
   ),
 };
@@ -99,13 +101,40 @@ export const UploadNameTaken: Story = {
 /** Deleting an image that node types and a running scenario use: the list, and its name to type. */
 export const DeleteUsed: Story = {
   render: () => (
-    <DeleteImageDialog open onClose={noop} image={image('windows10-hmi.qcow2')} onConfirm={noop} />
+    <DeleteImageDialog
+      open
+      onClose={noop}
+      image={image('windows10-hmi.qcow2')}
+      use={usageOf('windows10-hmi.qcow2', SAMPLE_USERS)}
+      onConfirm={noop}
+    />
   ),
 };
 
 /** Deleting an unused image: one sentence and the button. */
 export const DeleteUnused: Story = {
-  render: () => <DeleteImageDialog open onClose={noop} image={image('pfsense-2.7.qcow2')} onConfirm={noop} />,
+  render: () => (
+    <DeleteImageDialog
+      open
+      onClose={noop}
+      image={image('pfsense-2.7.qcow2')}
+      use={{ users: [], known: true }}
+      onConfirm={noop}
+    />
+  ),
+};
+
+/** Deleting an image that something not read may use: the warning, and its name to type. */
+export const DeleteNotKnown: Story = {
+  render: () => (
+    <DeleteImageDialog
+      open
+      onClose={noop}
+      image={image('pfsense-2.7.qcow2')}
+      use={{ users: [], known: false }}
+      onConfirm={noop}
+    />
+  ),
 };
 
 /** The fix: the command to run on the host. */

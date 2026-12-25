@@ -655,11 +655,15 @@ export interface OpenScenario {
   watch: (changed: () => void, deleted: () => void) => () => void;
 }
 
+/** Adds a type a scenario carries to My nodes. */
+type Adopt = (type: NodeType) => Promise<unknown>;
+
 /**
  * Opens a scenario: its canvas and the node library. The result keeps what it needs to save: the
- * topology last read or written, its revision, and each node's backend body.
+ * topology last read or written, its revision, and each node's backend body. `adopt` adds a type to
+ * My nodes.
  */
-export async function openScenario(id: string): Promise<OpenScenario> {
+export async function openScenario(id: string, adopt: Adopt): Promise<OpenScenario> {
   return call(async () => {
     const [catalog, { types }, read, run, protocolTypes] = await Promise.all([
       loadIconCatalog(),
@@ -733,11 +737,10 @@ export async function openScenario(id: string): Promise<OpenScenario> {
       revisions,
       revision: () => revisions.settled(revision),
       library,
-      saveType: (type) =>
-        call(async () => {
-          await managementClient.createNodeType({ id: type.id, node: type.node });
-          return libraryFromWire([{ ...type, custom: true }], icon)[0];
-        }),
+      saveType: async (type) => {
+        await adopt(type);
+        return libraryFromWire([{ ...type, custom: true }], icon)[0];
+      },
       protocols: protocolTypes.types,
       model: modelFromWire(read.topology, icon),
       signals: () => call(() => declaredSignals(id, base)),
@@ -752,8 +755,8 @@ export async function openScenario(id: string): Promise<OpenScenario> {
 /** The calls of the scenario editor page. */
 export const editorApi = {
   /** Opens a scenario; undefined when no scenario has that id, or none can. */
-  load: (id: string): Promise<OpenScenario | undefined> =>
-    openScenario(id).catch((e: unknown) => {
+  load: (id: string, adopt: Adopt): Promise<OpenScenario | undefined> =>
+    openScenario(id, adopt).catch((e: unknown) => {
       if (e instanceof ApiError && (e.failure === 'not-found' || e.failure === 'invalid')) return undefined;
       throw e;
     }),

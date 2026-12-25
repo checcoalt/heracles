@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -99,6 +100,12 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 			Disk: diskName, Cpu: 1, MemoryMib: 256, Firmware: "bios", Nic: "e1000", Accel: accel,
 		},
 	})
+	users, err := srv.Management.ListVMImageUsers(ctx, connect.NewRequest(&heraclesv1.ListVMImageUsersRequest{}))
+	if err != nil || !slices.ContainsFunc(users.Msg.GetUsers(), func(u *heraclesv1.VMImageUser) bool {
+		return u.GetId() == vmType && slices.Contains(u.GetImages(), diskName)
+	}) {
+		t.Fatalf("ListVMImageUsers = %v, %v; want %s with its disk", users, err, vmType)
+	}
 	vm := &heraclesv1.Node{
 		Name: node, Type: vmType, Runtime: "vm", Configured: []string{"interfaces"},
 		Interfaces: []*heraclesv1.Interface{{Name: "eth1", Address: "10.55.0.5/24"}},

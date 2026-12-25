@@ -9,7 +9,10 @@ import {
   ListScenarioFilesResponseSchema,
   PutScenarioFileResponseSchema,
 } from '../../api/generated/heracles/v1/management_pb';
-import type { DeclaredSignals, OpenScenario } from '../../api/topology';
+import { NodeTypeSchema, type NodeType } from '../../api/generated/heracles/v1/topology_pb';
+import { libraryFromWire, type DeclaredSignals, type OpenScenario } from '../../api/topology';
+import { DEFAULT_ICON } from '../../icons/namedIcon';
+import { SAMPLE_MODEL } from './canvas/sampleModel';
 import { ToastProvider } from '../../components';
 import { FAILED_TABS, NO_ACTIONS, RUNNING_TABS } from './sampleEditor';
 import { SampleEditor, type SampleEditorProps } from './SampleEditor';
@@ -436,6 +439,28 @@ describe('ScenarioEditorScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
     await userEvent.click(screen.getByRole('menuitem', { name: new RegExp(entry), hidden: true }));
   };
+
+  it('saves a type of the scenario to My nodes, with the files it needs, and offers it at once', async () => {
+    const type = create(NodeTypeSchema, {
+      id: 'field_probe',
+      node: { runtime: 'image', script: 'files/probe.py', ui: { label: 'Field probe' } },
+    });
+    const nodes = SAMPLE_MODEL.nodes.map((n) =>
+      n.node.name === 'plc-1' ? { ...n, node: { ...n.node, descriptor: type } } : n,
+    );
+    const saveType = vi.fn((t: NodeType) => Promise.resolve(libraryFromWire([t], () => DEFAULT_ICON)[0]));
+    renderScreen(undefined, undefined, { model: { ...SAMPLE_MODEL, nodes }, saveType });
+    const body = document.querySelector('[data-node="plc-1"] .sc-topo-node__body');
+    if (!body) throw new Error('no plc-1');
+    fireEvent.contextMenu(body, { clientX: 320, clientY: 300 });
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Save to My nodes' }));
+    expect(saveType).toHaveBeenCalledWith(type);
+    expect((await screen.findAllByText('Saved Field probe to My nodes')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('A scenario that uses it needs files/probe.py.').length).toBeGreaterThan(0);
+    // The library has it, so there is nothing left to save.
+    fireEvent.contextMenu(body, { clientX: 320, clientY: 300 });
+    expect(screen.queryByRole('menuitem', { name: 'Save to My nodes' })).toBeNull();
+  });
 
   it('saves the canvas before it leaves for another page', async () => {
     const save = vi.fn(() => Promise.resolve());

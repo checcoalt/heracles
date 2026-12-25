@@ -49,8 +49,9 @@ export function TutorialChapterRoute() {
   return <TutorialChapterPage {...calls} loadCatalog={loadCatalog} taken={taken} />;
 }
 
-// One library for the list and the editor, read on first use and kept while the app is open.
-const nodeTypeStore = createNodeTypeStore(nodeTypesApi);
+// One library for the My nodes pages and the scenario editor's saves to it, read on first use and kept
+// while the app is open.
+export const nodeTypeStore = createNodeTypeStore(nodeTypesApi);
 
 /** The My nodes pages on the backend's library. */
 export function NodeTypesRoute({ children }: { children: ReactNode }) {

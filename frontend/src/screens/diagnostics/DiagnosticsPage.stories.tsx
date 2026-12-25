@@ -4,7 +4,7 @@ import { userEvent, within } from 'storybook/test';
 import { MemoryRouter } from 'react-router-dom';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { PASSING_REPORT, SAMPLE_REPORT, sampleCalls, sampleUsage } from './sampleDiagnostics';
-import type { CheckResult } from './types';
+import type { CheckResult } from '../../features/diagnostics/types';
 import type { HostUsage } from '../../hooks/useHostUsage';
 
 const never = <T,>() => new Promise<T>(() => undefined);

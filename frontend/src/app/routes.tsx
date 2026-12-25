@@ -15,7 +15,14 @@ import { SettingsPage } from '../screens/settings/SettingsPage';
 import { TutorialsPage } from '../screens/tutorials/TutorialsPage';
 import { VMImagesPage } from '../screens/vmImages/VMImagesPage';
 import { AppShell } from './AppShell/AppShell';
-import { DockerRoute, ObservedRunsRoute, RunRoute, TutorialChapterRoute, NodeTypesRoute } from './wired';
+import {
+  DockerRoute,
+  nodeTypeStore,
+  NodeTypesRoute,
+  ObservedRunsRoute,
+  RunRoute,
+  TutorialChapterRoute,
+} from './wired';
 
 /**
  * The pages of the app. The editor and the guide load on first visit, so the other pages do not pay
@@ -34,12 +41,13 @@ export const pages: RouteObject[] = [
         import('../api/run'),
         import('../api/shell'),
       ]);
+      const load = (id: string) => editorApi.load(id, nodeTypeStore.adopt);
       return {
         Component: function ScenarioEditorRoute() {
           return (
             <VmImageChoices value={vmImagesApi.choices}>
               <ScenarioEditorPage
-                load={editorApi.load}
+                load={load}
                 runCalls={runApi}
                 shells={shellConnector}
                 manage={scenariosApi}

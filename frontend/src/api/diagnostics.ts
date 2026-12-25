@@ -1,4 +1,4 @@
-import type { CheckResult } from '../screens/diagnostics/types';
+import type { CheckResult } from '../features/diagnostics/types';
 import type { HostUsage } from '../hooks/useHostUsage';
 import { diagnosticsClient, hostUsageClient } from './client';
 import { call } from './errors';

@@ -179,11 +179,12 @@ func nodeType(t *testing.T, srv *harness.Server, id string) *heraclesv1.NodeType
 	return nil
 }
 
-// createNodeType creates the custom node type id from node and registers
-// its removal at its revision then.
-func createNodeType(t *testing.T, srv *harness.Server, id string, node *heraclesv1.Node) {
+// createNodeType creates the custom node type id from node, registers its
+// removal at its revision then and returns the revision it was created at.
+func createNodeType(t *testing.T, srv *harness.Server, id string, node *heraclesv1.Node) string {
 	t.Helper()
-	if _, err := srv.Management.CreateNodeType(context.Background(), connect.NewRequest(&heraclesv1.CreateNodeTypeRequest{Id: id, Node: node})); err != nil {
+	resp, err := srv.Management.CreateNodeType(context.Background(), connect.NewRequest(&heraclesv1.CreateNodeTypeRequest{Id: id, Node: node}))
+	if err != nil {
 		t.Fatalf("CreateNodeType(%s): %v", id, err)
 	}
 	t.Cleanup(func() {
@@ -191,12 +192,13 @@ func createNodeType(t *testing.T, srv *harness.Server, id string, node *heracles
 			_, _ = srv.Management.DeleteNodeType(context.Background(), connect.NewRequest(&heraclesv1.DeleteNodeTypeRequest{Id: id, ExpectedRevision: nt.GetRevision()}))
 		}
 	})
+	return resp.Msg.GetRevision()
 }
 
 // TestManagementCustomNodeTypeLifecycle checks a custom node type created
-// with CreateNodeType is listed, UpdateNodeType replaces its body at the
-// listed revision and refuses a stale one, and DeleteNodeType removes it at
-// its revision only.
+// with CreateNodeType is listed at the revision it answered and its file can be
+// read, UpdateNodeType replaces its body at that revision and refuses a stale
+// one, and DeleteNodeType removes it at its revision only.
 func TestManagementCustomNodeTypeLifecycle(t *testing.T) {
 	srv := harness.Start(t)
 	ctx := context.Background()
@@ -209,10 +211,14 @@ func TestManagementCustomNodeTypeLifecycle(t *testing.T) {
 		}
 	}
 
-	createNodeType(t, srv, typeID, withImage("alpine:3.20"))
+	revision := createNodeType(t, srv, typeID, withImage("alpine:3.20"))
 	created := nodeType(t, srv, typeID)
-	if created == nil || created.GetNode().GetImage().GetRef() != "alpine:3.20" {
-		t.Fatalf("listed type after CreateNodeType = %+v, want image alpine:3.20", created)
+	if created == nil || created.GetNode().GetImage().GetRef() != "alpine:3.20" || created.GetRevision() != revision {
+		t.Fatalf("listed type after CreateNodeType = %+v, want image alpine:3.20 at %q", created, revision)
+	}
+	file, err := srv.Management.GetNodeTypeFile(ctx, connect.NewRequest(&heraclesv1.GetNodeTypeFileRequest{Id: typeID}))
+	if err != nil || !strings.Contains(file.Msg.GetYaml(), "ref: alpine:3.20") || !strings.HasSuffix(file.Msg.GetPath(), "/"+typeID+".yaml") {
+		t.Fatalf("GetNodeTypeFile = %v, %v; want the file with image alpine:3.20", file, err)
 	}
 
 	if _, err := srv.Management.UpdateNodeType(ctx, connect.NewRequest(&heraclesv1.UpdateNodeTypeRequest{
@@ -220,7 +226,7 @@ func TestManagementCustomNodeTypeLifecycle(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("UpdateNodeType: %v", err)
 	}
-	_, err := srv.Management.UpdateNodeType(ctx, connect.NewRequest(&heraclesv1.UpdateNodeTypeRequest{
+	_, err = srv.Management.UpdateNodeType(ctx, connect.NewRequest(&heraclesv1.UpdateNodeTypeRequest{
 		Id: typeID, Node: withImage("alpine:3.19"), ExpectedRevision: created.GetRevision(),
 	}))
 	requireCode(t, "UpdateNodeType at a stale revision", err, connect.CodeAborted)

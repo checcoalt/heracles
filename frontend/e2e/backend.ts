@@ -155,20 +155,23 @@ const VM_LIBRARY = {
     {
       name: 'debian12.qcow2',
       sizeBytes: '2000000000',
-      format: 'VM_IMAGE_FORMAT_QCOW2',
-      formatText: 'qcow2 v3',
-      virtualSizeBytes: '20000000000',
-      usableAs: ['VM_IMAGE_ROLE_DISK'],
+      verdict: {
+        format: 'VM_IMAGE_FORMAT_QCOW2',
+        formatText: 'qcow2 v3',
+        virtualSizeBytes: '20000000000',
+        usableAs: ['VM_IMAGE_ROLE_DISK'],
+      },
       modifiedAt: '2026-12-10T08:00:00Z',
-      usedBy: [{ kind: 'VM_IMAGE_USER_KIND_SCENARIO', id: 'swat-stage1', name: 'SWaT Stage 1' }],
     },
     {
       name: 'windows.vmdk',
       sizeBytes: '9000000000',
-      format: 'VM_IMAGE_FORMAT_VMDK',
-      formatText: 'VMware disk (vmdk)',
-      problem: 'VMware disk (vmdk) is not a format QEMU boots here: convert it to qcow2.',
-      fix: 'VM_IMAGE_FIX_CONVERT',
+      verdict: {
+        format: 'VM_IMAGE_FORMAT_VMDK',
+        formatText: 'VMware disk (vmdk)',
+        problem: 'VMware disk (vmdk) is not a format QEMU boots here: convert it to qcow2.',
+        fix: 'VM_IMAGE_FIX_CONVERT',
+      },
       modifiedAt: '2026-12-11T08:00:00Z',
     },
   ],
@@ -176,7 +179,17 @@ const VM_LIBRARY = {
   totalBytes: '500000000000',
   folder: '/home/op/.heracles/vm',
   maxUploadBytes: '4294967296',
-  kvmUsable: true,
+};
+
+const VM_IMAGE_USERS = {
+  users: [
+    {
+      kind: 'VM_IMAGE_USER_KIND_SCENARIO',
+      id: 'swat-stage1',
+      name: 'SWaT Stage 1',
+      images: ['debian12.qcow2'],
+    },
+  ],
 };
 
 const TUTORIALS = {
@@ -299,6 +312,10 @@ const ANSWERS: Record<string, Stub> = {
       },
     ],
   },
+  'ManagementService/GetNodeTypeFile': {
+    yaml: '# Written by hand\nruntime: image\nimage: {ref: vulnerables/web-dvwa:latest}\n',
+    path: '/home/op/.heracles/nodes/custom/dvwa.yaml',
+  },
   'ControlService/GetConfig': {
     config: {
       saved: {
@@ -318,7 +335,7 @@ const ANSWERS: Record<string, Stub> = {
     },
   },
   'ManagementService/InspectVMImage': {
-    image: { format: 'VM_IMAGE_FORMAT_QCOW2', formatText: 'qcow2 v3', usableAs: ['VM_IMAGE_ROLE_DISK'] },
+    verdict: { format: 'VM_IMAGE_FORMAT_QCOW2', formatText: 'qcow2 v3', usableAs: ['VM_IMAGE_ROLE_DISK'] },
   },
   'TutorialService/ListTutorials': TUTORIALS,
   'TutorialService/GetChapter': {
@@ -327,6 +344,7 @@ const ANSWERS: Record<string, Stub> = {
     images: { 'tour.svg': TOUR_SVG },
   },
   'ManagementService/ListVMImages': VM_LIBRARY,
+  'ManagementService/ListVMImageUsers': VM_IMAGE_USERS,
   'ManagementService/DeleteVMImage': {},
   'ControlService/ListObservedRuns': {
     fromBody: (body) => {

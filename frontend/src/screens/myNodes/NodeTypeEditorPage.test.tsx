@@ -188,6 +188,53 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     });
   });
 
+  it('saves twice in a row, each at the revision the one before made', async () => {
+    const { store } = renderMyNodes('/my-nodes/dvwa');
+    for (const text of [' 2', ' 3']) {
+      await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), text);
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => {
+        expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.name).toMatch(new RegExp(`${text}$`));
+      });
+    }
+    expect(screen.queryByText('This type changed since you opened it.')).toBeNull();
+  });
+
+  it('says before a save that comments in the file are lost', async () => {
+    renderMyNodes('/my-nodes/dvwa');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+    expect(screen.getByText(/dvwa\.yaml.*comments/)).toBeTruthy();
+  });
+
+  it('keeps refusing a save of what was read, after a delete refused as stale read the library again', async () => {
+    const backend = await changedElsewhere();
+    const { store } = renderMyNodes('/my-nodes/dvwa', { backend });
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete', hidden: true }));
+    const dialog = within(screen.getByRole('dialog', { name: /^Delete / }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete type' }));
+    await dialog.findByText('The node type changed.');
+    expect(store.snapshot().types.find((t) => t.id === 'dvwa')?.name).toBe('Theirs');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('This type changed since you opened it.')).toBeTruthy();
+  });
+
+  it('deletes the type as it is now, once a refused delete read it again', async () => {
+    const backend = await changedElsewhere();
+    const { router } = renderMyNodes('/my-nodes/dvwa', { backend });
+    await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete', hidden: true }));
+    const confirm = within(screen.getByRole('dialog', { name: /^Delete / }));
+    await userEvent.click(confirm.getByRole('button', { name: 'Delete type' }));
+    await confirm.findByText('The node type changed.');
+    await userEvent.click(confirm.getByRole('button', { name: 'Delete type' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/my-nodes');
+    });
+  });
+
   it('refuses a stale save and offers to reload or overwrite', async () => {
     const backend = await changedElsewhere();
     renderMyNodes('/my-nodes/dvwa', { backend });
@@ -222,7 +269,8 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     const reload = await screen.findByRole('button', { name: 'Reload theirs' });
-    await backend.remove({ id: 'dvwa' });
+    const theirs = (await backend.load()).types.find((t) => t.id === 'dvwa');
+    if (theirs) await backend.remove(theirs);
     await userEvent.click(reload);
     expect(await screen.findByText('No custom type "dvwa"')).toBeTruthy();
   });
@@ -238,11 +286,11 @@ describe('NodeTypeEditorPage', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  it('shows a package-list image read-only, as the file the backend writes', async () => {
+  it('shows a package-list image read-only, as its file', async () => {
     renderMyNodes('/my-nodes/snort_sensor', { types: [...SAMPLE_NODE_TYPES, SAMPLE_PACKAGES_TYPE] });
     expect(screen.getByText('Read-only here.')).toBeTruthy();
     expect(await screen.findByText('snort_sensor.yaml', { exact: false })).toBeTruthy();
-    expect(document.querySelector('pre')?.textContent).toContain('name: snort_sensor');
+    expect(document.querySelector('pre')?.textContent).toContain('label: "Snort sensor"');
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 });

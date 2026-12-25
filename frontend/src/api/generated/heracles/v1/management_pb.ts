@@ -33,7 +33,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file heracles/v1/management.proto.
  */
 export const file_heracles_v1_management: GenFile = /*@__PURE__*/
-  fileDesc("ChxoZXJhY2xlcy92MS9tYW5hZ2VtZW50LnByb3RvEgtoZXJhY2xlcy52MSI9Cg1FeHBvcnRSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEhcKD2luY2x1ZGVfc2VjcmV0cxgCIAEoCCIfCg5FeHBvcnRSZXNwb25zZRINCgVjaHVuaxgBIAEoDCKgAQoSQmVnaW5VcGxvYWRSZXF1ZXN0EjwKD3NjZW5hcmlvX2ltcG9ydBgBIAEoCzIhLmhlcmFjbGVzLnYxLlNjZW5hcmlvSW1wb3J0VGFyZ2V0SAASLgoIdm1faW1hZ2UYAiABKAsyGi5oZXJhY2xlcy52MS5WTUltYWdlVGFyZ2V0SAASEgoKc2l6ZV9ieXRlcxgDIAEoA0IICgZ0YXJnZXQiKwoUU2NlbmFyaW9JbXBvcnRUYXJnZXQSEwoLc2NlbmFyaW9faWQYASABKAkiHQoNVk1JbWFnZVRhcmdldBIMCgRuYW1lGAEgASgJIj0KE0JlZ2luVXBsb2FkUmVzcG9uc2USEQoJdXBsb2FkX2lkGAEgASgJEhMKC2NodW5rX2J5dGVzGAIgASgDIkcKE0FwcGVuZFVwbG9hZFJlcXVlc3QSEQoJdXBsb2FkX2lkGAEgASgJEg4KBm9mZnNldBgCIAEoAxINCgVjaHVuaxgDIAEoDCIWChRBcHBlbmRVcGxvYWRSZXNwb25zZSIoChNDb21taXRVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSItChRDb21taXRVcGxvYWRSZXNwb25zZRIVCg1pZ25vcmVkX2ZpbGVzGAEgAygJIicKEkFib3J0VXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiFQoTQWJvcnRVcGxvYWRSZXNwb25zZSJvChVDcmVhdGVTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIMCgRpY29uGAQgASgJEhAKCHRlbXBsYXRlGAUgASgJIhgKFkNyZWF0ZVNjZW5hcmlvUmVzcG9uc2UiSQoYRHVwbGljYXRlU2NlbmFyaW9SZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkiGwoZRHVwbGljYXRlU2NlbmFyaW9SZXNwb25zZSIpChJHZXRTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkiUAoTR2V0U2NlbmFyaW9SZXNwb25zZRInCghzY2VuYXJpbxgBIAEoCzIVLmhlcmFjbGVzLnYxLlNjZW5hcmlvEhAKCHJldmlzaW9uGAIgASgJIm0KElB1dFRvcG9sb2d5UmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRInCgh0b3BvbG9neRgCIAEoCzIVLmhlcmFjbGVzLnYxLlRvcG9sb2d5EhkKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgJIicKE1B1dFRvcG9sb2d5UmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiPwoNRGVsZXRlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoCSIQCg5EZWxldGVSZXNwb25zZSISChBMaXN0VHJhc2hSZXF1ZXN0ImQKD1RyYXNoZWRTY2VuYXJpbxIMCgRuYW1lGAEgASgJEhMKC3NjZW5hcmlvX2lkGAIgASgJEi4KCmRlbGV0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkQKEUxpc3RUcmFzaFJlc3BvbnNlEi8KCXNjZW5hcmlvcxgBIAMoCzIcLmhlcmFjbGVzLnYxLlRyYXNoZWRTY2VuYXJpbyI8ChdSZXN0b3JlRnJvbVRyYXNoUmVxdWVzdBIMCgRuYW1lGAEgASgJEhMKC3NjZW5hcmlvX2lkGAIgASgJIhoKGFJlc3RvcmVGcm9tVHJhc2hSZXNwb25zZSIlChVQdXJnZUZyb21UcmFzaFJlcXVlc3QSDAoEbmFtZRgBIAEoCSIYChZQdXJnZUZyb21UcmFzaFJlc3BvbnNlImoKFVVwZGF0ZU1ldGFkYXRhUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIMCgRpY29uGAMgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAQgASgJIioKFlVwZGF0ZU1ldGFkYXRhUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiFgoUTGlzdE5vZGVUeXBlc1JlcXVlc3QiKwoUV2F0Y2hTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkiKAoUU2NlbmFyaW9DaGFuZ2VkRXZlbnQSEAoIcmV2aXNpb24YASABKAkiPQoVTGlzdE5vZGVUeXBlc1Jlc3BvbnNlEiQKBXR5cGVzGAEgAygLMhUuaGVyYWNsZXMudjEuTm9kZVR5cGUiRAoVQ3JlYXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAyABKAsyES5oZXJhY2xlcy52MS5Ob2RlIhgKFkNyZWF0ZU5vZGVUeXBlUmVzcG9uc2UiXwoVVXBkYXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAyABKAsyES5oZXJhY2xlcy52MS5Ob2RlEhkKEWV4cGVjdGVkX3JldmlzaW9uGAQgASgJIioKFlVwZGF0ZU5vZGVUeXBlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiRAoVUmVuZGVyTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAiABKAsyES5oZXJhY2xlcy52MS5Ob2RlIiYKFlJlbmRlck5vZGVUeXBlUmVzcG9uc2USDAoEeWFtbBgBIAEoCSI+ChVEZWxldGVOb2RlVHlwZVJlcXVlc3QSCgoCaWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKAkiGAoWRGVsZXRlTm9kZVR5cGVSZXNwb25zZSIaChhMaXN0UHJvdG9jb2xUeXBlc1JlcXVlc3QiRQoZTGlzdFByb3RvY29sVHlwZXNSZXNwb25zZRIoCgV0eXBlcxgBIAMoCzIZLmhlcmFjbGVzLnYxLlByb3RvY29sVHlwZSKTAQoMUHJvdG9jb2xUeXBlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEigKBXJvbGVzGAQgAygLMhkuaGVyYWNsZXMudjEuUHJvdG9jb2xSb2xlEiYKBmNvbmZpZxgFIAMoCzIWLmhlcmFjbGVzLnYxLkZpZWxkU3BlYxIWCg5hZGRyZXNzX2Zvcm1hdBgGIAEoCSIpCgxQcm90b2NvbFJvbGUSCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAki9QEKCUZpZWxkU3BlYxILCgNrZXkYASABKAkSDQoFbGFiZWwYAiABKAkSDAoEa2luZBgDIAEoCRIMCgR1bml0GAQgASgJEg8KB2RlZmF1bHQYBSABKAkSEAoIcmVxdWlyZWQYBiABKAgSDQoFcm9sZXMYByADKAkSEAoDbWluGAggASgBSACIAQESEAoDbWF4GAkgASgBSAGIAQESKQoHb3B0aW9ucxgLIAMoCzIYLmhlcmFjbGVzLnYxLkZpZWxkT3B0aW9uEg8KB3BhdHRlcm4YDCABKAkSDgoGc2VjcmV0GA0gASgIQgYKBF9taW5CBgoEX21heCIrCgtGaWVsZE9wdGlvbhINCgV2YWx1ZRgBIAEoCRINCgVsYWJlbBgCIAEoCSI7ChZHZXRTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkiPAoXR2V0U2NlbmFyaW9GaWxlUmVzcG9uc2USDwoHY29udGVudBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoCSJnChZQdXRTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkSDwoHY29udGVudBgDIAEoDBIZChFleHBlY3RlZF9yZXZpc2lvbhgEIAEoCSIrChdQdXRTY2VuYXJpb0ZpbGVSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSJAChtEb3dubG9hZFNjZW5hcmlvRmlsZVJlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSDAoEcGF0aBgCIAEoCSItChxEb3dubG9hZFNjZW5hcmlvRmlsZVJlc3BvbnNlEg0KBWNodW5rGAEgASgMIi8KGExpc3RTY2VuYXJpb0ZpbGVzUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCSJ2ChlMaXN0U2NlbmFyaW9GaWxlc1Jlc3BvbnNlEi8KB2VudHJpZXMYASADKAsyHi5oZXJhY2xlcy52MS5TY2VuYXJpb0ZpbGVFbnRyeRIQCghyZXZpc2lvbhgCIAEoCRIWCg5tYXhfZmlsZV9ieXRlcxgDIAEoAyJFChFTY2VuYXJpb0ZpbGVFbnRyeRIMCgRwYXRoGAEgASgJEg4KBmlzX2RpchgCIAEoCBISCgpzaXplX2J5dGVzGAMgASgDIlkKGURlbGV0ZVNjZW5hcmlvRmlsZVJlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSDAoEcGF0aBgCIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgDIAEoCSIuChpEZWxldGVTY2VuYXJpb0ZpbGVSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSJcChxNYWtlU2NlbmFyaW9EaXJlY3RvcnlSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAyABKAkiMQodTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkibwoZUmVuYW1lU2NlbmFyaW9GaWxlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIQCghvbGRfcGF0aBgCIAEoCRIQCghuZXdfcGF0aBgDIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgEIAEoCSIuChpSZW5hbWVTY2VuYXJpb0ZpbGVSZXNwb25zZRIQCghyZXZpc2lvbhgBIAEoCSIVChNMaXN0Vk1JbWFnZXNSZXF1ZXN0IqMBChRMaXN0Vk1JbWFnZXNSZXNwb25zZRIkCgZpbWFnZXMYASADKAsyFC5oZXJhY2xlcy52MS5WTUltYWdlEhIKCmZyZWVfYnl0ZXMYAiABKAMSGAoQbWF4X3VwbG9hZF9ieXRlcxgDIAEoAxITCgt0b3RhbF9ieXRlcxgEIAEoAxIOCgZmb2xkZXIYBSABKAkSEgoKa3ZtX3VzYWJsZRgGIAEoCCLcAgoHVk1JbWFnZRIMCgRuYW1lGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAMSLwoLbW9kaWZpZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKB3VzZWRfYnkYBCADKAsyGC5oZXJhY2xlcy52MS5WTUltYWdlVXNlchIqCgZmb3JtYXQYBSABKA4yGi5oZXJhY2xlcy52MS5WTUltYWdlRm9ybWF0EhMKC2Zvcm1hdF90ZXh0GAYgASgJEhoKEnZpcnR1YWxfc2l6ZV9ieXRlcxgHIAEoAxIrCgl1c2FibGVfYXMYCCADKA4yGC5oZXJhY2xlcy52MS5WTUltYWdlUm9sZRIPCgdwcm9ibGVtGAkgASgJEiQKA2ZpeBgKIAEoDjIXLmhlcmFjbGVzLnYxLlZNSW1hZ2VGaXgSEgoKdW5yZWFkYWJsZRgLIAEoCCJTCgtWTUltYWdlVXNlchIqCgRraW5kGAEgASgOMhwuaGVyYWNsZXMudjEuVk1JbWFnZVVzZXJLaW5kEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkiNQoVSW5zcGVjdFZNSW1hZ2VSZXF1ZXN0EgwKBG5hbWUYASABKAkSDgoGaGVhZGVyGAIgASgMIlMKFkluc3BlY3RWTUltYWdlUmVzcG9uc2USIwoFaW1hZ2UYASABKAsyFC5oZXJhY2xlcy52MS5WTUltYWdlEhQKDG5hbWVfcHJvYmxlbRgCIAEoCSIkChREZWxldGVWTUltYWdlUmVxdWVzdBIMCgRuYW1lGAEgASgJIhcKFURlbGV0ZVZNSW1hZ2VSZXNwb25zZSJDCg5Tb3VyY2VDb25mbGljdBIxCgZyZWFzb24YASABKA4yIS5oZXJhY2xlcy52MS5Tb3VyY2VDb25mbGljdFJlYXNvbiI7ChZMaXN0Tm9kZVNpZ25hbHNSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBG5vZGUYAiABKAkiQgoXTGlzdE5vZGVTaWduYWxzUmVzcG9uc2USJwoFbm9kZXMYASADKAsyGC5oZXJhY2xlcy52MS5Ob2RlU2lnbmFscyJUCgtOb2RlU2lnbmFscxIMCgRub2RlGAEgASgJEigKB3NpZ25hbHMYAiADKAsyFy5oZXJhY2xlcy52MS5Ob2RlU2lnbmFsEg0KBWVycm9yGAMgASgJInoKCk5vZGVTaWduYWwSDAoEbmFtZRgBIAEoCRIvCglkaXJlY3Rpb24YAiABKA4yHC5oZXJhY2xlcy52MS5TaWduYWxEaXJlY3Rpb24SDwoHYWRkcmVzcxgDIAEoCRIMCgR0eXBlGAQgASgJEg4KBnNvdXJjZRgFIAEoCSruAgoNVk1JbWFnZUZvcm1hdBIfChtWTV9JTUFHRV9GT1JNQVRfVU5TUEVDSUZJRUQQABIbChdWTV9JTUFHRV9GT1JNQVRfVU5LTk9XThABEhkKFVZNX0lNQUdFX0ZPUk1BVF9RQ09XMhACEhcKE1ZNX0lNQUdFX0ZPUk1BVF9FTEYQAxIXChNWTV9JTUFHRV9GT1JNQVRfSVNPEAQSFwoTVk1fSU1BR0VfRk9STUFUX1JBVxAFEhgKFFZNX0lNQUdFX0ZPUk1BVF9WTURLEAYSFwoTVk1fSU1BR0VfRk9STUFUX1ZESRAHEhgKFFZNX0lNQUdFX0ZPUk1BVF9WSERYEAgSGAoUVk1fSU1BR0VfRk9STUFUX0daSVAQCRIWChJWTV9JTUFHRV9GT1JNQVRfWFoQChIYChRWTV9JTUFHRV9GT1JNQVRfWlNURBALEiAKHFZNX0lNQUdFX0ZPUk1BVF9MSU5VWF9LRVJORUwQDCp1CgtWTUltYWdlUm9sZRIdChlWTV9JTUFHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFgoSVk1fSU1BR0VfUk9MRV9ESVNLEAESGAoUVk1fSU1BR0VfUk9MRV9LRVJORUwQAhIVChFWTV9JTUFHRV9ST0xFX1VTQhADKnsKClZNSW1hZ2VGaXgSHAoYVk1fSU1BR0VfRklYX1VOU1BFQ0lGSUVEEAASGAoUVk1fSU1BR0VfRklYX0NPTlZFUlQQARIYChRWTV9JTUFHRV9GSVhfRkxBVFRFThACEhsKF1ZNX0lNQUdFX0ZJWF9ERUNPTVBSRVNTEAMqeAoPVk1JbWFnZVVzZXJLaW5kEiIKHlZNX0lNQUdFX1VTRVJfS0lORF9VTlNQRUNJRklFRBAAEiAKHFZNX0lNQUdFX1VTRVJfS0lORF9OT0RFX1RZUEUQARIfChtWTV9JTUFHRV9VU0VSX0tJTkRfU0NFTkFSSU8QAirvAQoUU291cmNlQ29uZmxpY3RSZWFzb24SJgoiU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiwKKFNPVVJDRV9DT05GTElDVF9SRUFTT05fUkVWSVNJT05fUkVRVUlSRUQQARIpCiVTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX1NUQUxFX1JFVklTSU9OEAISKgomU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9TT1VSQ0VfVU5TVEFCTEUQAxIqCiZTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX0VYVEVSTkFMX0NIQU5HRRAEKokBCg9TaWduYWxEaXJlY3Rpb24SIAocU0lHTkFMX0RJUkVDVElPTl9VTlNQRUNJRklFRBAAEhoKFlNJR05BTF9ESVJFQ1RJT05fSU5QVVQQARIbChdTSUdOQUxfRElSRUNUSU9OX09VVFBVVBACEhsKF1NJR05BTF9ESVJFQ1RJT05fTUVNT1JZEAMy4xYKEU1hbmFnZW1lbnRTZXJ2aWNlEkMKBkV4cG9ydBIaLmhlcmFjbGVzLnYxLkV4cG9ydFJlcXVlc3QaGy5oZXJhY2xlcy52MS5FeHBvcnRSZXNwb25zZTABElAKC0JlZ2luVXBsb2FkEh8uaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXNwb25zZRJTCgxBcHBlbmRVcGxvYWQSIC5oZXJhY2xlcy52MS5BcHBlbmRVcGxvYWRSZXF1ZXN0GiEuaGVyYWNsZXMudjEuQXBwZW5kVXBsb2FkUmVzcG9uc2USUwoMQ29tbWl0VXBsb2FkEiAuaGVyYWNsZXMudjEuQ29tbWl0VXBsb2FkUmVxdWVzdBohLmhlcmFjbGVzLnYxLkNvbW1pdFVwbG9hZFJlc3BvbnNlElAKC0Fib3J0VXBsb2FkEh8uaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXNwb25zZRJZCg5DcmVhdGVTY2VuYXJpbxIiLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVzcG9uc2USYgoRRHVwbGljYXRlU2NlbmFyaW8SJS5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1JlcXVlc3QaJi5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1Jlc3BvbnNlElAKC0dldFNjZW5hcmlvEh8uaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXF1ZXN0GiAuaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXNwb25zZRJQCgtQdXRUb3BvbG9neRIfLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVxdWVzdBogLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVzcG9uc2USQQoGRGVsZXRlEhouaGVyYWNsZXMudjEuRGVsZXRlUmVxdWVzdBobLmhlcmFjbGVzLnYxLkRlbGV0ZVJlc3BvbnNlEkoKCUxpc3RUcmFzaBIdLmhlcmFjbGVzLnYxLkxpc3RUcmFzaFJlcXVlc3QaHi5oZXJhY2xlcy52MS5MaXN0VHJhc2hSZXNwb25zZRJfChBSZXN0b3JlRnJvbVRyYXNoEiQuaGVyYWNsZXMudjEuUmVzdG9yZUZyb21UcmFzaFJlcXVlc3QaJS5oZXJhY2xlcy52MS5SZXN0b3JlRnJvbVRyYXNoUmVzcG9uc2USWQoOUHVyZ2VGcm9tVHJhc2gSIi5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlcXVlc3QaIy5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlc3BvbnNlElkKDlVwZGF0ZU1ldGFkYXRhEiIuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXF1ZXN0GiMuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXNwb25zZRJXCg1XYXRjaFNjZW5hcmlvEiEuaGVyYWNsZXMudjEuV2F0Y2hTY2VuYXJpb1JlcXVlc3QaIS5oZXJhY2xlcy52MS5TY2VuYXJpb0NoYW5nZWRFdmVudDABElYKDUxpc3ROb2RlVHlwZXMSIS5oZXJhY2xlcy52MS5MaXN0Tm9kZVR5cGVzUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkxpc3ROb2RlVHlwZXNSZXNwb25zZRJZCg5DcmVhdGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVzcG9uc2USWQoOVXBkYXRlTm9kZVR5cGUSIi5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlcXVlc3QaIy5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlc3BvbnNlElkKDlJlbmRlck5vZGVUeXBlEiIuaGVyYWNsZXMudjEuUmVuZGVyTm9kZVR5cGVSZXF1ZXN0GiMuaGVyYWNsZXMudjEuUmVuZGVyTm9kZVR5cGVSZXNwb25zZRJZCg5EZWxldGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVzcG9uc2USYgoRTGlzdFByb3RvY29sVHlwZXMSJS5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1JlcXVlc3QaJi5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1Jlc3BvbnNlElwKD0dldFNjZW5hcmlvRmlsZRIjLmhlcmFjbGVzLnYxLkdldFNjZW5hcmlvRmlsZVJlcXVlc3QaJC5oZXJhY2xlcy52MS5HZXRTY2VuYXJpb0ZpbGVSZXNwb25zZRJcCg9QdXRTY2VuYXJpb0ZpbGUSIy5oZXJhY2xlcy52MS5QdXRTY2VuYXJpb0ZpbGVSZXF1ZXN0GiQuaGVyYWNsZXMudjEuUHV0U2NlbmFyaW9GaWxlUmVzcG9uc2USXAoPTGlzdE5vZGVTaWduYWxzEiMuaGVyYWNsZXMudjEuTGlzdE5vZGVTaWduYWxzUmVxdWVzdBokLmhlcmFjbGVzLnYxLkxpc3ROb2RlU2lnbmFsc1Jlc3BvbnNlEm0KFERvd25sb2FkU2NlbmFyaW9GaWxlEiguaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXF1ZXN0GikuaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXNwb25zZTABEmIKEUxpc3RTY2VuYXJpb0ZpbGVzEiUuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXF1ZXN0GiYuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXNwb25zZRJlChJEZWxldGVTY2VuYXJpb0ZpbGUSJi5oZXJhY2xlcy52MS5EZWxldGVTY2VuYXJpb0ZpbGVSZXF1ZXN0GicuaGVyYWNsZXMudjEuRGVsZXRlU2NlbmFyaW9GaWxlUmVzcG9uc2USbgoVTWFrZVNjZW5hcmlvRGlyZWN0b3J5EikuaGVyYWNsZXMudjEuTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVxdWVzdBoqLmhlcmFjbGVzLnYxLk1ha2VTY2VuYXJpb0RpcmVjdG9yeVJlc3BvbnNlEmUKElJlbmFtZVNjZW5hcmlvRmlsZRImLmhlcmFjbGVzLnYxLlJlbmFtZVNjZW5hcmlvRmlsZVJlcXVlc3QaJy5oZXJhY2xlcy52MS5SZW5hbWVTY2VuYXJpb0ZpbGVSZXNwb25zZRJTCgxMaXN0Vk1JbWFnZXMSIC5oZXJhY2xlcy52MS5MaXN0Vk1JbWFnZXNSZXF1ZXN0GiEuaGVyYWNsZXMudjEuTGlzdFZNSW1hZ2VzUmVzcG9uc2USWQoOSW5zcGVjdFZNSW1hZ2USIi5oZXJhY2xlcy52MS5JbnNwZWN0Vk1JbWFnZVJlcXVlc3QaIy5oZXJhY2xlcy52MS5JbnNwZWN0Vk1JbWFnZVJlc3BvbnNlElYKDURlbGV0ZVZNSW1hZ2USIS5oZXJhY2xlcy52MS5EZWxldGVWTUltYWdlUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkRlbGV0ZVZNSW1hZ2VSZXNwb25zZUKaAQoPY29tLmhlcmFjbGVzLnYxQg9NYW5hZ2VtZW50UHJvdG9QAVopaGVyYWNsZXMvcHJvdG8vZ2VuL2hlcmFjbGVzL3YxO2hlcmFjbGVzdjGiAgNIWFiqAgtIZXJhY2xlcy5WMcoCC0hlcmFjbGVzXFYx4gIXSGVyYWNsZXNcVjFcR1BCTWV0YWRhdGHqAgxIZXJhY2xlczo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_heracles_v1_topology]);
+  fileDesc("ChxoZXJhY2xlcy92MS9tYW5hZ2VtZW50LnByb3RvEgtoZXJhY2xlcy52MSI9Cg1FeHBvcnRSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEhcKD2luY2x1ZGVfc2VjcmV0cxgCIAEoCCIfCg5FeHBvcnRSZXNwb25zZRINCgVjaHVuaxgBIAEoDCKgAQoSQmVnaW5VcGxvYWRSZXF1ZXN0EjwKD3NjZW5hcmlvX2ltcG9ydBgBIAEoCzIhLmhlcmFjbGVzLnYxLlNjZW5hcmlvSW1wb3J0VGFyZ2V0SAASLgoIdm1faW1hZ2UYAiABKAsyGi5oZXJhY2xlcy52MS5WTUltYWdlVGFyZ2V0SAASEgoKc2l6ZV9ieXRlcxgDIAEoA0IICgZ0YXJnZXQiKwoUU2NlbmFyaW9JbXBvcnRUYXJnZXQSEwoLc2NlbmFyaW9faWQYASABKAkiHQoNVk1JbWFnZVRhcmdldBIMCgRuYW1lGAEgASgJIj0KE0JlZ2luVXBsb2FkUmVzcG9uc2USEQoJdXBsb2FkX2lkGAEgASgJEhMKC2NodW5rX2J5dGVzGAIgASgDIkcKE0FwcGVuZFVwbG9hZFJlcXVlc3QSEQoJdXBsb2FkX2lkGAEgASgJEg4KBm9mZnNldBgCIAEoAxINCgVjaHVuaxgDIAEoDCIWChRBcHBlbmRVcGxvYWRSZXNwb25zZSIoChNDb21taXRVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSItChRDb21taXRVcGxvYWRSZXNwb25zZRIVCg1pZ25vcmVkX2ZpbGVzGAEgAygJIicKEkFib3J0VXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiFQoTQWJvcnRVcGxvYWRSZXNwb25zZSJvChVDcmVhdGVTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIMCgRpY29uGAQgASgJEhAKCHRlbXBsYXRlGAUgASgJIhgKFkNyZWF0ZVNjZW5hcmlvUmVzcG9uc2UiSQoYRHVwbGljYXRlU2NlbmFyaW9SZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkiGwoZRHVwbGljYXRlU2NlbmFyaW9SZXNwb25zZSIpChJHZXRTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkiUAoTR2V0U2NlbmFyaW9SZXNwb25zZRInCghzY2VuYXJpbxgBIAEoCzIVLmhlcmFjbGVzLnYxLlNjZW5hcmlvEhAKCHJldmlzaW9uGAIgASgJIm0KElB1dFRvcG9sb2d5UmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRInCgh0b3BvbG9neRgCIAEoCzIVLmhlcmFjbGVzLnYxLlRvcG9sb2d5EhkKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgJIicKE1B1dFRvcG9sb2d5UmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiPwoNRGVsZXRlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIZChFleHBlY3RlZF9yZXZpc2lvbhgCIAEoCSIQCg5EZWxldGVSZXNwb25zZSISChBMaXN0VHJhc2hSZXF1ZXN0ImQKD1RyYXNoZWRTY2VuYXJpbxIMCgRuYW1lGAEgASgJEhMKC3NjZW5hcmlvX2lkGAIgASgJEi4KCmRlbGV0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkQKEUxpc3RUcmFzaFJlc3BvbnNlEi8KCXNjZW5hcmlvcxgBIAMoCzIcLmhlcmFjbGVzLnYxLlRyYXNoZWRTY2VuYXJpbyI8ChdSZXN0b3JlRnJvbVRyYXNoUmVxdWVzdBIMCgRuYW1lGAEgASgJEhMKC3NjZW5hcmlvX2lkGAIgASgJIhoKGFJlc3RvcmVGcm9tVHJhc2hSZXNwb25zZSIlChVQdXJnZUZyb21UcmFzaFJlcXVlc3QSDAoEbmFtZRgBIAEoCSIYChZQdXJnZUZyb21UcmFzaFJlc3BvbnNlImoKFVVwZGF0ZU1ldGFkYXRhUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIMCgRpY29uGAMgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAQgASgJIioKFlVwZGF0ZU1ldGFkYXRhUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiFgoUTGlzdE5vZGVUeXBlc1JlcXVlc3QiKwoUV2F0Y2hTY2VuYXJpb1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkiKAoUU2NlbmFyaW9DaGFuZ2VkRXZlbnQSEAoIcmV2aXNpb24YASABKAkiPQoVTGlzdE5vZGVUeXBlc1Jlc3BvbnNlEiQKBXR5cGVzGAEgAygLMhUuaGVyYWNsZXMudjEuTm9kZVR5cGUiRAoVQ3JlYXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAiABKAsyES5oZXJhY2xlcy52MS5Ob2RlIioKFkNyZWF0ZU5vZGVUeXBlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiXwoVVXBkYXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEh8KBG5vZGUYAiABKAsyES5oZXJhY2xlcy52MS5Ob2RlEhkKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgJIioKFlVwZGF0ZU5vZGVUeXBlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiJAoWR2V0Tm9kZVR5cGVGaWxlUmVxdWVzdBIKCgJpZBgBIAEoCSI1ChdHZXROb2RlVHlwZUZpbGVSZXNwb25zZRIMCgR5YW1sGAEgASgJEgwKBHBhdGgYAiABKAkiPgoVRGVsZXRlTm9kZVR5cGVSZXF1ZXN0EgoKAmlkGAEgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAIgASgJIhgKFkRlbGV0ZU5vZGVUeXBlUmVzcG9uc2UiGgoYTGlzdFByb3RvY29sVHlwZXNSZXF1ZXN0IkUKGUxpc3RQcm90b2NvbFR5cGVzUmVzcG9uc2USKAoFdHlwZXMYASADKAsyGS5oZXJhY2xlcy52MS5Qcm90b2NvbFR5cGUikwEKDFByb3RvY29sVHlwZRIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIoCgVyb2xlcxgEIAMoCzIZLmhlcmFjbGVzLnYxLlByb3RvY29sUm9sZRImCgZjb25maWcYBSADKAsyFi5oZXJhY2xlcy52MS5GaWVsZFNwZWMSFgoOYWRkcmVzc19mb3JtYXQYBiABKAkiKQoMUHJvdG9jb2xSb2xlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIvUBCglGaWVsZFNwZWMSCwoDa2V5GAEgASgJEg0KBWxhYmVsGAIgASgJEgwKBGtpbmQYAyABKAkSDAoEdW5pdBgEIAEoCRIPCgdkZWZhdWx0GAUgASgJEhAKCHJlcXVpcmVkGAYgASgIEg0KBXJvbGVzGAcgAygJEhAKA21pbhgIIAEoAUgAiAEBEhAKA21heBgJIAEoAUgBiAEBEikKB29wdGlvbnMYCyADKAsyGC5oZXJhY2xlcy52MS5GaWVsZE9wdGlvbhIPCgdwYXR0ZXJuGAwgASgJEg4KBnNlY3JldBgNIAEoCEIGCgRfbWluQgYKBF9tYXgiKwoLRmllbGRPcHRpb24SDQoFdmFsdWUYASABKAkSDQoFbGFiZWwYAiABKAkiOwoWR2V0U2NlbmFyaW9GaWxlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIMCgRwYXRoGAIgASgJIjwKF0dldFNjZW5hcmlvRmlsZVJlc3BvbnNlEg8KB2NvbnRlbnQYASABKAkSEAoIcmV2aXNpb24YAiABKAkiZwoWUHV0U2NlbmFyaW9GaWxlUmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIMCgRwYXRoGAIgASgJEg8KB2NvbnRlbnQYAyABKAwSGQoRZXhwZWN0ZWRfcmV2aXNpb24YBCABKAkiKwoXUHV0U2NlbmFyaW9GaWxlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiQAobRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkiLQocRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXNwb25zZRINCgVjaHVuaxgBIAEoDCIvChhMaXN0U2NlbmFyaW9GaWxlc1JlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkidgoZTGlzdFNjZW5hcmlvRmlsZXNSZXNwb25zZRIvCgdlbnRyaWVzGAEgAygLMh4uaGVyYWNsZXMudjEuU2NlbmFyaW9GaWxlRW50cnkSEAoIcmV2aXNpb24YAiABKAkSFgoObWF4X2ZpbGVfYnl0ZXMYAyABKAMiRQoRU2NlbmFyaW9GaWxlRW50cnkSDAoEcGF0aBgBIAEoCRIOCgZpc19kaXIYAiABKAgSEgoKc2l6ZV9ieXRlcxgDIAEoAyJZChlEZWxldGVTY2VuYXJpb0ZpbGVSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBHBhdGgYAiABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAyABKAkiLgoaRGVsZXRlU2NlbmFyaW9GaWxlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiXAocTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVxdWVzdBITCgtzY2VuYXJpb19pZBgBIAEoCRIMCgRwYXRoGAIgASgJEhkKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgJIjEKHU1ha2VTY2VuYXJpb0RpcmVjdG9yeVJlc3BvbnNlEhAKCHJldmlzaW9uGAEgASgJIm8KGVJlbmFtZVNjZW5hcmlvRmlsZVJlcXVlc3QSEwoLc2NlbmFyaW9faWQYASABKAkSEAoIb2xkX3BhdGgYAiABKAkSEAoIbmV3X3BhdGgYAyABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YBCABKAkiLgoaUmVuYW1lU2NlbmFyaW9GaWxlUmVzcG9uc2USEAoIcmV2aXNpb24YASABKAkiFQoTTGlzdFZNSW1hZ2VzUmVxdWVzdCKPAQoUTGlzdFZNSW1hZ2VzUmVzcG9uc2USJAoGaW1hZ2VzGAEgAygLMhQuaGVyYWNsZXMudjEuVk1JbWFnZRISCgpmcmVlX2J5dGVzGAIgASgDEhgKEG1heF91cGxvYWRfYnl0ZXMYAyABKAMSEwoLdG90YWxfYnl0ZXMYBCABKAMSDgoGZm9sZGVyGAUgASgJIp4BCgdWTUltYWdlEgwKBG5hbWUYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoAxIvCgttb2RpZmllZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoHdmVyZGljdBgEIAEoCzIbLmhlcmFjbGVzLnYxLlZNSW1hZ2VWZXJkaWN0EhIKCnVucmVhZGFibGUYBSABKAgi0QEKDlZNSW1hZ2VWZXJkaWN0EioKBmZvcm1hdBgBIAEoDjIaLmhlcmFjbGVzLnYxLlZNSW1hZ2VGb3JtYXQSEwoLZm9ybWF0X3RleHQYAiABKAkSGgoSdmlydHVhbF9zaXplX2J5dGVzGAMgASgDEisKCXVzYWJsZV9hcxgEIAMoDjIYLmhlcmFjbGVzLnYxLlZNSW1hZ2VSb2xlEg8KB3Byb2JsZW0YBSABKAkSJAoDZml4GAYgASgOMhcuaGVyYWNsZXMudjEuVk1JbWFnZUZpeCIZChdMaXN0Vk1JbWFnZVVzZXJzUmVxdWVzdCJDChhMaXN0Vk1JbWFnZVVzZXJzUmVzcG9uc2USJwoFdXNlcnMYASADKAsyGC5oZXJhY2xlcy52MS5WTUltYWdlVXNlciJ3CgtWTUltYWdlVXNlchIqCgRraW5kGAEgASgOMhwuaGVyYWNsZXMudjEuVk1JbWFnZVVzZXJLaW5kEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkSDgoGaW1hZ2VzGAQgAygJEhIKCmxvYWRfZXJyb3IYBSABKAkiJwoVSW5zcGVjdFZNSW1hZ2VSZXF1ZXN0Eg4KBmhlYWRlchgBIAEoDCJGChZJbnNwZWN0Vk1JbWFnZVJlc3BvbnNlEiwKB3ZlcmRpY3QYASABKAsyGy5oZXJhY2xlcy52MS5WTUltYWdlVmVyZGljdCIkChREZWxldGVWTUltYWdlUmVxdWVzdBIMCgRuYW1lGAEgASgJIhcKFURlbGV0ZVZNSW1hZ2VSZXNwb25zZSJDCg5Tb3VyY2VDb25mbGljdBIxCgZyZWFzb24YASABKA4yIS5oZXJhY2xlcy52MS5Tb3VyY2VDb25mbGljdFJlYXNvbiI7ChZMaXN0Tm9kZVNpZ25hbHNSZXF1ZXN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEgwKBG5vZGUYAiABKAkiQgoXTGlzdE5vZGVTaWduYWxzUmVzcG9uc2USJwoFbm9kZXMYASADKAsyGC5oZXJhY2xlcy52MS5Ob2RlU2lnbmFscyJUCgtOb2RlU2lnbmFscxIMCgRub2RlGAEgASgJEigKB3NpZ25hbHMYAiADKAsyFy5oZXJhY2xlcy52MS5Ob2RlU2lnbmFsEg0KBWVycm9yGAMgASgJInoKCk5vZGVTaWduYWwSDAoEbmFtZRgBIAEoCRIvCglkaXJlY3Rpb24YAiABKA4yHC5oZXJhY2xlcy52MS5TaWduYWxEaXJlY3Rpb24SDwoHYWRkcmVzcxgDIAEoCRIMCgR0eXBlGAQgASgJEg4KBnNvdXJjZRgFIAEoCSruAgoNVk1JbWFnZUZvcm1hdBIfChtWTV9JTUFHRV9GT1JNQVRfVU5TUEVDSUZJRUQQABIbChdWTV9JTUFHRV9GT1JNQVRfVU5LTk9XThABEhkKFVZNX0lNQUdFX0ZPUk1BVF9RQ09XMhACEhcKE1ZNX0lNQUdFX0ZPUk1BVF9FTEYQAxIXChNWTV9JTUFHRV9GT1JNQVRfSVNPEAQSFwoTVk1fSU1BR0VfRk9STUFUX1JBVxAFEhgKFFZNX0lNQUdFX0ZPUk1BVF9WTURLEAYSFwoTVk1fSU1BR0VfRk9STUFUX1ZESRAHEhgKFFZNX0lNQUdFX0ZPUk1BVF9WSERYEAgSGAoUVk1fSU1BR0VfRk9STUFUX0daSVAQCRIWChJWTV9JTUFHRV9GT1JNQVRfWFoQChIYChRWTV9JTUFHRV9GT1JNQVRfWlNURBALEiAKHFZNX0lNQUdFX0ZPUk1BVF9MSU5VWF9LRVJORUwQDCp1CgtWTUltYWdlUm9sZRIdChlWTV9JTUFHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFgoSVk1fSU1BR0VfUk9MRV9ESVNLEAESGAoUVk1fSU1BR0VfUk9MRV9LRVJORUwQAhIVChFWTV9JTUFHRV9ST0xFX1VTQhADKnsKClZNSW1hZ2VGaXgSHAoYVk1fSU1BR0VfRklYX1VOU1BFQ0lGSUVEEAASGAoUVk1fSU1BR0VfRklYX0NPTlZFUlQQARIYChRWTV9JTUFHRV9GSVhfRkxBVFRFThACEhsKF1ZNX0lNQUdFX0ZJWF9ERUNPTVBSRVNTEAMqeAoPVk1JbWFnZVVzZXJLaW5kEiIKHlZNX0lNQUdFX1VTRVJfS0lORF9VTlNQRUNJRklFRBAAEiAKHFZNX0lNQUdFX1VTRVJfS0lORF9OT0RFX1RZUEUQARIfChtWTV9JTUFHRV9VU0VSX0tJTkRfU0NFTkFSSU8QAirvAQoUU291cmNlQ29uZmxpY3RSZWFzb24SJgoiU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiwKKFNPVVJDRV9DT05GTElDVF9SRUFTT05fUkVWSVNJT05fUkVRVUlSRUQQARIpCiVTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX1NUQUxFX1JFVklTSU9OEAISKgomU09VUkNFX0NPTkZMSUNUX1JFQVNPTl9TT1VSQ0VfVU5TVEFCTEUQAxIqCiZTT1VSQ0VfQ09ORkxJQ1RfUkVBU09OX0VYVEVSTkFMX0NIQU5HRRAEKokBCg9TaWduYWxEaXJlY3Rpb24SIAocU0lHTkFMX0RJUkVDVElPTl9VTlNQRUNJRklFRBAAEhoKFlNJR05BTF9ESVJFQ1RJT05fSU5QVVQQARIbChdTSUdOQUxfRElSRUNUSU9OX09VVFBVVBACEhsKF1NJR05BTF9ESVJFQ1RJT05fTUVNT1JZEAMyxxcKEU1hbmFnZW1lbnRTZXJ2aWNlEkMKBkV4cG9ydBIaLmhlcmFjbGVzLnYxLkV4cG9ydFJlcXVlc3QaGy5oZXJhY2xlcy52MS5FeHBvcnRSZXNwb25zZTABElAKC0JlZ2luVXBsb2FkEh8uaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQmVnaW5VcGxvYWRSZXNwb25zZRJTCgxBcHBlbmRVcGxvYWQSIC5oZXJhY2xlcy52MS5BcHBlbmRVcGxvYWRSZXF1ZXN0GiEuaGVyYWNsZXMudjEuQXBwZW5kVXBsb2FkUmVzcG9uc2USUwoMQ29tbWl0VXBsb2FkEiAuaGVyYWNsZXMudjEuQ29tbWl0VXBsb2FkUmVxdWVzdBohLmhlcmFjbGVzLnYxLkNvbW1pdFVwbG9hZFJlc3BvbnNlElAKC0Fib3J0VXBsb2FkEh8uaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXF1ZXN0GiAuaGVyYWNsZXMudjEuQWJvcnRVcGxvYWRSZXNwb25zZRJZCg5DcmVhdGVTY2VuYXJpbxIiLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZVNjZW5hcmlvUmVzcG9uc2USYgoRRHVwbGljYXRlU2NlbmFyaW8SJS5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1JlcXVlc3QaJi5oZXJhY2xlcy52MS5EdXBsaWNhdGVTY2VuYXJpb1Jlc3BvbnNlElAKC0dldFNjZW5hcmlvEh8uaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXF1ZXN0GiAuaGVyYWNsZXMudjEuR2V0U2NlbmFyaW9SZXNwb25zZRJQCgtQdXRUb3BvbG9neRIfLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVxdWVzdBogLmhlcmFjbGVzLnYxLlB1dFRvcG9sb2d5UmVzcG9uc2USQQoGRGVsZXRlEhouaGVyYWNsZXMudjEuRGVsZXRlUmVxdWVzdBobLmhlcmFjbGVzLnYxLkRlbGV0ZVJlc3BvbnNlEkoKCUxpc3RUcmFzaBIdLmhlcmFjbGVzLnYxLkxpc3RUcmFzaFJlcXVlc3QaHi5oZXJhY2xlcy52MS5MaXN0VHJhc2hSZXNwb25zZRJfChBSZXN0b3JlRnJvbVRyYXNoEiQuaGVyYWNsZXMudjEuUmVzdG9yZUZyb21UcmFzaFJlcXVlc3QaJS5oZXJhY2xlcy52MS5SZXN0b3JlRnJvbVRyYXNoUmVzcG9uc2USWQoOUHVyZ2VGcm9tVHJhc2gSIi5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlcXVlc3QaIy5oZXJhY2xlcy52MS5QdXJnZUZyb21UcmFzaFJlc3BvbnNlElkKDlVwZGF0ZU1ldGFkYXRhEiIuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXF1ZXN0GiMuaGVyYWNsZXMudjEuVXBkYXRlTWV0YWRhdGFSZXNwb25zZRJXCg1XYXRjaFNjZW5hcmlvEiEuaGVyYWNsZXMudjEuV2F0Y2hTY2VuYXJpb1JlcXVlc3QaIS5oZXJhY2xlcy52MS5TY2VuYXJpb0NoYW5nZWRFdmVudDABElYKDUxpc3ROb2RlVHlwZXMSIS5oZXJhY2xlcy52MS5MaXN0Tm9kZVR5cGVzUmVxdWVzdBoiLmhlcmFjbGVzLnYxLkxpc3ROb2RlVHlwZXNSZXNwb25zZRJZCg5DcmVhdGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkNyZWF0ZU5vZGVUeXBlUmVzcG9uc2USWQoOVXBkYXRlTm9kZVR5cGUSIi5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlcXVlc3QaIy5oZXJhY2xlcy52MS5VcGRhdGVOb2RlVHlwZVJlc3BvbnNlElwKD0dldE5vZGVUeXBlRmlsZRIjLmhlcmFjbGVzLnYxLkdldE5vZGVUeXBlRmlsZVJlcXVlc3QaJC5oZXJhY2xlcy52MS5HZXROb2RlVHlwZUZpbGVSZXNwb25zZRJZCg5EZWxldGVOb2RlVHlwZRIiLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVxdWVzdBojLmhlcmFjbGVzLnYxLkRlbGV0ZU5vZGVUeXBlUmVzcG9uc2USYgoRTGlzdFByb3RvY29sVHlwZXMSJS5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1JlcXVlc3QaJi5oZXJhY2xlcy52MS5MaXN0UHJvdG9jb2xUeXBlc1Jlc3BvbnNlElwKD0dldFNjZW5hcmlvRmlsZRIjLmhlcmFjbGVzLnYxLkdldFNjZW5hcmlvRmlsZVJlcXVlc3QaJC5oZXJhY2xlcy52MS5HZXRTY2VuYXJpb0ZpbGVSZXNwb25zZRJcCg9QdXRTY2VuYXJpb0ZpbGUSIy5oZXJhY2xlcy52MS5QdXRTY2VuYXJpb0ZpbGVSZXF1ZXN0GiQuaGVyYWNsZXMudjEuUHV0U2NlbmFyaW9GaWxlUmVzcG9uc2USXAoPTGlzdE5vZGVTaWduYWxzEiMuaGVyYWNsZXMudjEuTGlzdE5vZGVTaWduYWxzUmVxdWVzdBokLmhlcmFjbGVzLnYxLkxpc3ROb2RlU2lnbmFsc1Jlc3BvbnNlEm0KFERvd25sb2FkU2NlbmFyaW9GaWxlEiguaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXF1ZXN0GikuaGVyYWNsZXMudjEuRG93bmxvYWRTY2VuYXJpb0ZpbGVSZXNwb25zZTABEmIKEUxpc3RTY2VuYXJpb0ZpbGVzEiUuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXF1ZXN0GiYuaGVyYWNsZXMudjEuTGlzdFNjZW5hcmlvRmlsZXNSZXNwb25zZRJlChJEZWxldGVTY2VuYXJpb0ZpbGUSJi5oZXJhY2xlcy52MS5EZWxldGVTY2VuYXJpb0ZpbGVSZXF1ZXN0GicuaGVyYWNsZXMudjEuRGVsZXRlU2NlbmFyaW9GaWxlUmVzcG9uc2USbgoVTWFrZVNjZW5hcmlvRGlyZWN0b3J5EikuaGVyYWNsZXMudjEuTWFrZVNjZW5hcmlvRGlyZWN0b3J5UmVxdWVzdBoqLmhlcmFjbGVzLnYxLk1ha2VTY2VuYXJpb0RpcmVjdG9yeVJlc3BvbnNlEmUKElJlbmFtZVNjZW5hcmlvRmlsZRImLmhlcmFjbGVzLnYxLlJlbmFtZVNjZW5hcmlvRmlsZVJlcXVlc3QaJy5oZXJhY2xlcy52MS5SZW5hbWVTY2VuYXJpb0ZpbGVSZXNwb25zZRJTCgxMaXN0Vk1JbWFnZXMSIC5oZXJhY2xlcy52MS5MaXN0Vk1JbWFnZXNSZXF1ZXN0GiEuaGVyYWNsZXMudjEuTGlzdFZNSW1hZ2VzUmVzcG9uc2USXwoQTGlzdFZNSW1hZ2VVc2VycxIkLmhlcmFjbGVzLnYxLkxpc3RWTUltYWdlVXNlcnNSZXF1ZXN0GiUuaGVyYWNsZXMudjEuTGlzdFZNSW1hZ2VVc2Vyc1Jlc3BvbnNlElkKDkluc3BlY3RWTUltYWdlEiIuaGVyYWNsZXMudjEuSW5zcGVjdFZNSW1hZ2VSZXF1ZXN0GiMuaGVyYWNsZXMudjEuSW5zcGVjdFZNSW1hZ2VSZXNwb25zZRJWCg1EZWxldGVWTUltYWdlEiEuaGVyYWNsZXMudjEuRGVsZXRlVk1JbWFnZVJlcXVlc3QaIi5oZXJhY2xlcy52MS5EZWxldGVWTUltYWdlUmVzcG9uc2VCmgEKD2NvbS5oZXJhY2xlcy52MUIPTWFuYWdlbWVudFByb3RvUAFaKWhlcmFjbGVzL3Byb3RvL2dlbi9oZXJhY2xlcy92MTtoZXJhY2xlc3YxogIDSFhYqgILSGVyYWNsZXMuVjHKAgtIZXJhY2xlc1xWMeICF0hlcmFjbGVzXFYxXEdQQk1ldGFkYXRh6gIMSGVyYWNsZXM6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_heracles_v1_topology]);
 
 /**
  * ExportRequest names the scenario to package.
@@ -917,11 +917,11 @@ export type CreateNodeTypeRequest = Message<"heracles.v1.CreateNodeTypeRequest">
 
   /**
    * node is the complete type definition: runtime, image source, runtime
-   * blocks, ui metadata. Its name is ignored -- a type file carries none, the
-   * referencing scenario node supplies it -- and the server renders the stored
-   * YAML, so the on-disk format has one author.
+   * blocks, ui metadata. Its id, name, type and configured are ignored: they
+   * belong to a placed node. A path under files/ is one of the scenario that
+   * uses the type, which must have the file.
    *
-   * @generated from field: heracles.v1.Node node = 3;
+   * @generated from field: heracles.v1.Node node = 2;
    */
   node?: Node | undefined;
 };
@@ -934,12 +934,17 @@ export const CreateNodeTypeRequestSchema: GenMessage<CreateNodeTypeRequest> = /*
   messageDesc(file_heracles_v1_management, 35);
 
 /**
- * CreateNodeTypeResponse is the (empty) reply for CreateNodeType; success is
- * the absence of an error, and ListNodeTypes then lists the new type.
+ * CreateNodeTypeResponse is the reply for CreateNodeType.
  *
  * @generated from message heracles.v1.CreateNodeTypeResponse
  */
 export type CreateNodeTypeResponse = Message<"heracles.v1.CreateNodeTypeResponse"> & {
+  /**
+   * revision is the new type's revision.
+   *
+   * @generated from field: string revision = 1;
+   */
+  revision: string;
 };
 
 /**
@@ -967,14 +972,14 @@ export type UpdateNodeTypeRequest = Message<"heracles.v1.UpdateNodeTypeRequest">
    * node is the complete replacement definition; same rules as
    * CreateNodeTypeRequest.node.
    *
-   * @generated from field: heracles.v1.Node node = 3;
+   * @generated from field: heracles.v1.Node node = 2;
    */
   node?: Node | undefined;
 
   /**
    * expected_revision is the NodeType.revision the client last saw; required.
    *
-   * @generated from field: string expected_revision = 4;
+   * @generated from field: string expected_revision = 3;
    */
   expectedRevision: string;
 };
@@ -1008,55 +1013,53 @@ export const UpdateNodeTypeResponseSchema: GenMessage<UpdateNodeTypeResponse> = 
   messageDesc(file_heracles_v1_management, 38);
 
 /**
- * RenderNodeTypeRequest carries the type definition to render.
+ * GetNodeTypeFileRequest names the user-authored type whose file to read.
  *
- * @generated from message heracles.v1.RenderNodeTypeRequest
+ * @generated from message heracles.v1.GetNodeTypeFileRequest
  */
-export type RenderNodeTypeRequest = Message<"heracles.v1.RenderNodeTypeRequest"> & {
+export type GetNodeTypeFileRequest = Message<"heracles.v1.GetNodeTypeFileRequest"> & {
   /**
-   * id is the type's identifier, under CreateNodeTypeRequest.id's rules. When
-   * it names an existing user-authored type the answer is what an
-   * UpdateNodeType of it would store, otherwise what a CreateNodeType would.
+   * id is the type's identifier.
    *
    * @generated from field: string id = 1;
    */
   id: string;
-
-  /**
-   * node is the complete type definition; same rules as
-   * CreateNodeTypeRequest.node.
-   *
-   * @generated from field: heracles.v1.Node node = 2;
-   */
-  node?: Node | undefined;
 };
 
 /**
- * Describes the message heracles.v1.RenderNodeTypeRequest.
- * Use `create(RenderNodeTypeRequestSchema)` to create a new message.
+ * Describes the message heracles.v1.GetNodeTypeFileRequest.
+ * Use `create(GetNodeTypeFileRequestSchema)` to create a new message.
  */
-export const RenderNodeTypeRequestSchema: GenMessage<RenderNodeTypeRequest> = /*@__PURE__*/
+export const GetNodeTypeFileRequestSchema: GenMessage<GetNodeTypeFileRequest> = /*@__PURE__*/
   messageDesc(file_heracles_v1_management, 39);
 
 /**
- * RenderNodeTypeResponse carries the rendered type file.
+ * GetNodeTypeFileResponse is a node type's file as it is on disk.
  *
- * @generated from message heracles.v1.RenderNodeTypeResponse
+ * @generated from message heracles.v1.GetNodeTypeFileResponse
  */
-export type RenderNodeTypeResponse = Message<"heracles.v1.RenderNodeTypeResponse"> & {
+export type GetNodeTypeFileResponse = Message<"heracles.v1.GetNodeTypeFileResponse"> & {
   /**
-   * yaml is the text of the type's <id>.yaml file as a save would write it.
+   * yaml is the file's text, comments included.
    *
    * @generated from field: string yaml = 1;
    */
   yaml: string;
+
+  /**
+   * path is where the file is, under custom_node_types_dir as the
+   * configuration names it.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
 };
 
 /**
- * Describes the message heracles.v1.RenderNodeTypeResponse.
- * Use `create(RenderNodeTypeResponseSchema)` to create a new message.
+ * Describes the message heracles.v1.GetNodeTypeFileResponse.
+ * Use `create(GetNodeTypeFileResponseSchema)` to create a new message.
  */
-export const RenderNodeTypeResponseSchema: GenMessage<RenderNodeTypeResponse> = /*@__PURE__*/
+export const GetNodeTypeFileResponseSchema: GenMessage<GetNodeTypeFileResponse> = /*@__PURE__*/
   messageDesc(file_heracles_v1_management, 40);
 
 /**
@@ -1809,15 +1812,6 @@ export type ListVMImagesResponse = Message<"heracles.v1.ListVMImagesResponse"> &
    * @generated from field: string folder = 5;
    */
   folder: string;
-
-  /**
-   * kvm_usable reports whether this host can run a vm node under KVM, as the
-   * last run of the diagnostics' kvm check found the KVM device; true before a
-   * run could tell. When false, a vm node starts only with `accel: emulated`.
-   *
-   * @generated from field: bool kvm_usable = 6;
-   */
-  kvmUsable: boolean;
 };
 
 /**
@@ -1842,7 +1836,7 @@ export type VMImage = Message<"heracles.v1.VMImage"> & {
   name: string;
 
   /**
-   * size_bytes is the file's size on disk.
+   * size_bytes is the file's length.
    *
    * @generated from field: int64 size_bytes = 2;
    */
@@ -1856,73 +1850,18 @@ export type VMImage = Message<"heracles.v1.VMImage"> & {
   modifiedAt?: Timestamp | undefined;
 
   /**
-   * used_by lists what names this image as a vm disk, usb image or initrd: the node
-   * types of the shared library first, then the scenarios, each sorted by
-   * id. A scenario is listed when one of its nodes, as it resolves against
-   * its type, names the image.
+   * verdict is what the file is and what a vm node can use it as.
    *
-   * @generated from field: repeated heracles.v1.VMImageUser used_by = 4;
+   * @generated from field: heracles.v1.VMImageVerdict verdict = 4;
    */
-  usedBy: VMImageUser[];
-
-  /**
-   * format is what the file is, read from its first bytes and never from
-   * its name; VM_IMAGE_FORMAT_UNKNOWN when it is too short to tell or could
-   * not be read.
-   *
-   * @generated from field: heracles.v1.VMImageFormat format = 5;
-   */
-  format: VMImageFormat;
-
-  /**
-   * format_text names the format for a person, e.g. "qcow2 v3",
-   * "ELF 32-bit i386, multiboot" or
-   * "Linux kernel (bzImage, boot protocol 2.15)".
-   *
-   * @generated from field: string format_text = 6;
-   */
-  formatText: string;
-
-  /**
-   * virtual_size_bytes is the guest's disk size, for a qcow2; 0 when the
-   * format has none.
-   *
-   * @generated from field: int64 virtual_size_bytes = 7;
-   */
-  virtualSizeBytes: bigint;
-
-  /**
-   * usable_as lists what a vm node can use the file as; empty when nothing.
-   *
-   * @generated from field: repeated heracles.v1.VMImageRole usable_as = 8;
-   */
-  usableAs: VMImageRole[];
-
-  /**
-   * problem is one English sentence on why a use is missing, with the
-   * remedy, or on what a use the file has still needs from the node; empty
-   * when nothing needs saying. It can be set next to a non-empty usable_as
-   * (an ISO is a USB stick, never a disk; a Linux kernel needs its own
-   * initramfs).
-   *
-   * @generated from field: string problem = 9;
-   */
-  problem: string;
-
-  /**
-   * fix is the operation that repairs problem; unspecified when there is no
-   * problem or no single command repairs it.
-   *
-   * @generated from field: heracles.v1.VMImageFix fix = 10;
-   */
-  fix: VMImageFix;
+  verdict?: VMImageVerdict | undefined;
 
   /**
    * unreadable is set when the backend could not read the file at all
-   * (permissions, a link that leaves the library, not a regular file);
-   * problem then says which.
+   * (permissions, a link that leaves the library, not a regular file); the
+   * verdict's problem then says which.
    *
-   * @generated from field: bool unreadable = 11;
+   * @generated from field: bool unreadable = 5;
    */
   unreadable: boolean;
 };
@@ -1935,7 +1874,109 @@ export const VMImageSchema: GenMessage<VMImage> = /*@__PURE__*/
   messageDesc(file_heracles_v1_management, 66);
 
 /**
- * VMImageUser is one node type or scenario that uses a disk image.
+ * VMImageVerdict is what a file's first bytes say it is, never its name.
+ *
+ * @generated from message heracles.v1.VMImageVerdict
+ */
+export type VMImageVerdict = Message<"heracles.v1.VMImageVerdict"> & {
+  /**
+   * format is VM_IMAGE_FORMAT_UNKNOWN when the file is too short to tell or
+   * could not be read.
+   *
+   * @generated from field: heracles.v1.VMImageFormat format = 1;
+   */
+  format: VMImageFormat;
+
+  /**
+   * format_text names the format for a person, e.g. "qcow2 v3",
+   * "ELF 32-bit i386, multiboot" or
+   * "Linux kernel (bzImage, boot protocol 2.15)".
+   *
+   * @generated from field: string format_text = 2;
+   */
+  formatText: string;
+
+  /**
+   * virtual_size_bytes is the guest's disk size, for a qcow2; 0 when the
+   * format has none.
+   *
+   * @generated from field: int64 virtual_size_bytes = 3;
+   */
+  virtualSizeBytes: bigint;
+
+  /**
+   * usable_as lists what a vm node can use the file as; empty when nothing.
+   *
+   * @generated from field: repeated heracles.v1.VMImageRole usable_as = 4;
+   */
+  usableAs: VMImageRole[];
+
+  /**
+   * problem is one English sentence on why a use is missing, with the
+   * remedy, or on what a use the file has still needs from the node; empty
+   * when nothing needs saying. It can be set next to a non-empty usable_as
+   * (an ISO is a USB stick, never a disk; a Linux kernel needs its own
+   * initramfs).
+   *
+   * @generated from field: string problem = 5;
+   */
+  problem: string;
+
+  /**
+   * fix is the operation that repairs problem; unspecified when there is no
+   * problem or no single command repairs it.
+   *
+   * @generated from field: heracles.v1.VMImageFix fix = 6;
+   */
+  fix: VMImageFix;
+};
+
+/**
+ * Describes the message heracles.v1.VMImageVerdict.
+ * Use `create(VMImageVerdictSchema)` to create a new message.
+ */
+export const VMImageVerdictSchema: GenMessage<VMImageVerdict> = /*@__PURE__*/
+  messageDesc(file_heracles_v1_management, 67);
+
+/**
+ * ListVMImageUsersRequest takes no parameters: the answer covers every image.
+ *
+ * @generated from message heracles.v1.ListVMImageUsersRequest
+ */
+export type ListVMImageUsersRequest = Message<"heracles.v1.ListVMImageUsersRequest"> & {
+};
+
+/**
+ * Describes the message heracles.v1.ListVMImageUsersRequest.
+ * Use `create(ListVMImageUsersRequestSchema)` to create a new message.
+ */
+export const ListVMImageUsersRequestSchema: GenMessage<ListVMImageUsersRequest> = /*@__PURE__*/
+  messageDesc(file_heracles_v1_management, 68);
+
+/**
+ * ListVMImageUsersResponse is who uses the images of the vm/ library.
+ *
+ * @generated from message heracles.v1.ListVMImageUsersResponse
+ */
+export type ListVMImageUsersResponse = Message<"heracles.v1.ListVMImageUsersResponse"> & {
+  /**
+   * users are the node types, then the scenarios, each sorted by id.
+   *
+   * @generated from field: repeated heracles.v1.VMImageUser users = 1;
+   */
+  users: VMImageUser[];
+};
+
+/**
+ * Describes the message heracles.v1.ListVMImageUsersResponse.
+ * Use `create(ListVMImageUsersResponseSchema)` to create a new message.
+ */
+export const ListVMImageUsersResponseSchema: GenMessage<ListVMImageUsersResponse> = /*@__PURE__*/
+  messageDesc(file_heracles_v1_management, 69);
+
+/**
+ * VMImageUser is one node type or scenario that uses disk images, or that
+ * could not be read.
  *
  * @generated from message heracles.v1.VMImageUser
  */
@@ -1959,6 +2000,22 @@ export type VMImageUser = Message<"heracles.v1.VMImageUser"> & {
    * @generated from field: string name = 3;
    */
   name: string;
+
+  /**
+   * images are the names it gives as a vm disk, usb image or initrd, once
+   * each; a scenario's are those of its nodes, as they resolve against their
+   * types. A path under files/ is not one: it is the scenario's own file.
+   *
+   * @generated from field: repeated string images = 4;
+   */
+  images: string[];
+
+  /**
+   * load_error says why it could not be read; it then has no images.
+   *
+   * @generated from field: string load_error = 5;
+   */
+  loadError: string;
 };
 
 /**
@@ -1966,7 +2023,7 @@ export type VMImageUser = Message<"heracles.v1.VMImageUser"> & {
  * Use `create(VMImageUserSchema)` to create a new message.
  */
 export const VMImageUserSchema: GenMessage<VMImageUser> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 67);
+  messageDesc(file_heracles_v1_management, 70);
 
 /**
  * InspectVMImageRequest carries what an upload preview knows of a file.
@@ -1975,18 +2032,10 @@ export const VMImageUserSchema: GenMessage<VMImageUser> = /*@__PURE__*/
  */
 export type InspectVMImageRequest = Message<"heracles.v1.InspectVMImageRequest"> & {
   /**
-   * name is the file name the upload would store the image under; it may
-   * be empty or invalid, which the response then says.
-   *
-   * @generated from field: string name = 1;
-   */
-  name: string;
-
-  /**
    * header is the file's first bytes: its first 65536 (64 KiB), or the
-   * whole file when it is shorter. More is INVALID_ARGUMENT.
+   * whole file when it is shorter. Bytes after those are not looked at.
    *
-   * @generated from field: bytes header = 2;
+   * @generated from field: bytes header = 1;
    */
   header: Uint8Array;
 };
@@ -1996,7 +2045,7 @@ export type InspectVMImageRequest = Message<"heracles.v1.InspectVMImageRequest">
  * Use `create(InspectVMImageRequestSchema)` to create a new message.
  */
 export const InspectVMImageRequestSchema: GenMessage<InspectVMImageRequest> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 68);
+  messageDesc(file_heracles_v1_management, 71);
 
 /**
  * InspectVMImageResponse is the verdict on a file not uploaded yet.
@@ -2005,24 +2054,9 @@ export const InspectVMImageRequestSchema: GenMessage<InspectVMImageRequest> = /*
  */
 export type InspectVMImageResponse = Message<"heracles.v1.InspectVMImageResponse"> & {
   /**
-   * image is the verdict, as ListVMImages would give it once the file is
-   * stored: name (the request's), format, format_text, virtual_size_bytes,
-   * usable_as, problem and fix are set; size_bytes, modified_at, used_by
-   * and unreadable are not, since no file is stored.
-   *
-   * @generated from field: heracles.v1.VMImage image = 1;
+   * @generated from field: heracles.v1.VMImageVerdict verdict = 1;
    */
-  image?: VMImage | undefined;
-
-  /**
-   * name_problem is why BeginUpload would refuse the name, in the words of
-   * its error: empty, not a bare file name, starting with ".", with spaces at
-   * its ends or control characters, or already an image's. Empty when the name
-   * is valid and free.
-   *
-   * @generated from field: string name_problem = 2;
-   */
-  nameProblem: string;
+  verdict?: VMImageVerdict | undefined;
 };
 
 /**
@@ -2030,7 +2064,7 @@ export type InspectVMImageResponse = Message<"heracles.v1.InspectVMImageResponse
  * Use `create(InspectVMImageResponseSchema)` to create a new message.
  */
 export const InspectVMImageResponseSchema: GenMessage<InspectVMImageResponse> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 69);
+  messageDesc(file_heracles_v1_management, 72);
 
 /**
  * DeleteVMImageRequest names the disk image to remove.
@@ -2051,7 +2085,7 @@ export type DeleteVMImageRequest = Message<"heracles.v1.DeleteVMImageRequest"> &
  * Use `create(DeleteVMImageRequestSchema)` to create a new message.
  */
 export const DeleteVMImageRequestSchema: GenMessage<DeleteVMImageRequest> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 70);
+  messageDesc(file_heracles_v1_management, 73);
 
 /**
  * DeleteVMImageResponse is the (empty) reply for DeleteVMImage; success is the
@@ -2067,7 +2101,7 @@ export type DeleteVMImageResponse = Message<"heracles.v1.DeleteVMImageResponse">
  * Use `create(DeleteVMImageResponseSchema)` to create a new message.
  */
 export const DeleteVMImageResponseSchema: GenMessage<DeleteVMImageResponse> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 71);
+  messageDesc(file_heracles_v1_management, 74);
 
 /**
  * SourceConflict is the error detail a refused scenario source operation
@@ -2088,7 +2122,7 @@ export type SourceConflict = Message<"heracles.v1.SourceConflict"> & {
  * Use `create(SourceConflictSchema)` to create a new message.
  */
 export const SourceConflictSchema: GenMessage<SourceConflict> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 72);
+  messageDesc(file_heracles_v1_management, 75);
 
 /**
  * ListNodeSignalsRequest names a node of a scenario, or all of them.
@@ -2114,7 +2148,7 @@ export type ListNodeSignalsRequest = Message<"heracles.v1.ListNodeSignalsRequest
  * Use `create(ListNodeSignalsRequestSchema)` to create a new message.
  */
 export const ListNodeSignalsRequestSchema: GenMessage<ListNodeSignalsRequest> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 73);
+  messageDesc(file_heracles_v1_management, 76);
 
 /**
  * ListNodeSignalsResponse lists the signals of the nodes the request asks for.
@@ -2135,7 +2169,7 @@ export type ListNodeSignalsResponse = Message<"heracles.v1.ListNodeSignalsRespon
  * Use `create(ListNodeSignalsResponseSchema)` to create a new message.
  */
 export const ListNodeSignalsResponseSchema: GenMessage<ListNodeSignalsResponse> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 74);
+  messageDesc(file_heracles_v1_management, 77);
 
 /**
  * NodeSignals is the signals of one node of a scenario.
@@ -2170,7 +2204,7 @@ export type NodeSignals = Message<"heracles.v1.NodeSignals"> & {
  * Use `create(NodeSignalsSchema)` to create a new message.
  */
 export const NodeSignalsSchema: GenMessage<NodeSignals> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 75);
+  messageDesc(file_heracles_v1_management, 78);
 
 /**
  * NodeSignal is one signal a node's code declares.
@@ -2220,7 +2254,7 @@ export type NodeSignal = Message<"heracles.v1.NodeSignal"> & {
  * Use `create(NodeSignalSchema)` to create a new message.
  */
 export const NodeSignalSchema: GenMessage<NodeSignal> = /*@__PURE__*/
-  messageDesc(file_heracles_v1_management, 76);
+  messageDesc(file_heracles_v1_management, 79);
 
 /**
  * VMImageFormat is the format of a vm/ library file.
@@ -2774,7 +2808,7 @@ export const ManagementService: GenService<{
   },
   /**
    * CreateNodeType adds a node type of the user's own to the shared library,
-   * validated whole before anything is written.
+   * validated whole before anything is written, and returns its revision.
    * It refuses an id any library type already has, built-in types
    * included: types resolve by id alone.
    *
@@ -2793,7 +2827,8 @@ export const ManagementService: GenService<{
    * client read it) fails with ABORTED and writes nothing. Only a type of
    * the user's own can be updated: a built-in type is reported as not found,
    * never modified, and the user's file with a built-in type's id fails with
-   * ALREADY_EXISTS. Scenarios keep the definition they carry.
+   * ALREADY_EXISTS. Scenarios keep the definition they carry. The file is
+   * written whole: comments and key order put in it by hand are lost.
    *
    * @generated from rpc heracles.v1.ManagementService.UpdateNodeType
    */
@@ -2803,17 +2838,15 @@ export const ManagementService: GenService<{
     output: typeof UpdateNodeTypeResponseSchema;
   },
   /**
-   * RenderNodeType returns the YAML a CreateNodeType or UpdateNodeType of
-   * the same id and node would store, and writes nothing. It refuses what
-   * they refuse as invalid, with the same INVALID_ARGUMENT messages; it does
-   * not check that the id is free or that a revision is current.
+   * GetNodeTypeFile returns the file of a node type of the user's own as it is
+   * on disk, valid or not. A built-in type is reported as not found.
    *
-   * @generated from rpc heracles.v1.ManagementService.RenderNodeType
+   * @generated from rpc heracles.v1.ManagementService.GetNodeTypeFile
    */
-  renderNodeType: {
+  getNodeTypeFile: {
     methodKind: "unary";
-    input: typeof RenderNodeTypeRequestSchema;
-    output: typeof RenderNodeTypeResponseSchema;
+    input: typeof GetNodeTypeFileRequestSchema;
+    output: typeof GetNodeTypeFileResponseSchema;
   },
   /**
    * DeleteNodeType removes a user-authored node type, provided
@@ -2956,11 +2989,10 @@ export const ManagementService: GenService<{
    * [paths] vm_dir): the flat, global directory a vm node's `disk` field
    * names by file name. Each image says what it is (its format, read from
    * its first bytes), what a vm node can use it as and, when a use is
-   * missing, why and what fixes it, then the node types and scenarios that
-   * use it. An image that cannot be read is listed as unreadable and never
-   * fails the listing. The response also carries the library's folder, its
-   * filesystem's size and free space, the largest image an upload may store
-   * and whether the host can run vm nodes under KVM.
+   * missing, why and what fixes it. An image that cannot be read is listed as
+   * unreadable and never fails the listing. The response also carries the
+   * library's folder, its filesystem's size and free space and the largest
+   * image an upload may store.
    *
    * @generated from rpc heracles.v1.ManagementService.ListVMImages
    */
@@ -2970,15 +3002,23 @@ export const ManagementService: GenService<{
     output: typeof ListVMImagesResponseSchema;
   },
   /**
-   * InspectVMImage judges a file before it is uploaded to the vm/ library:
-   * from its first bytes it returns the verdict ListVMImages gives a stored
-   * image (format, virtual size, uses, problem, fix), and from the name the
-   * upload would get, whether BeginUpload would accept it. A name that is
-   * invalid or taken is reported in the response, never as an error, so a
-   * client shows the verdict and the name's problem together. The header
-   * is at most 65536 bytes (64 KiB), all a verdict reads: the first 64 KiB
-   * of the file, or the whole file when it is shorter; a longer one fails
-   * with INVALID_ARGUMENT. Nothing is stored.
+   * ListVMImageUsers returns every node type of the shared library and every
+   * scenario whose vm nodes name images of the vm/ library. One that does not
+   * load is listed with the reason: whether it uses an image is not known. It
+   * reads every scenario as it is saved, without the trash: an image that a
+   * running scenario mounts and its saved sources do not name has no user.
+   *
+   * @generated from rpc heracles.v1.ManagementService.ListVMImageUsers
+   */
+  listVMImageUsers: {
+    methodKind: "unary";
+    input: typeof ListVMImageUsersRequestSchema;
+    output: typeof ListVMImageUsersResponseSchema;
+  },
+  /**
+   * InspectVMImage judges a file before it is uploaded to the vm/ library: from
+   * its first bytes it returns the verdict ListVMImages gives a stored image.
+   * Nothing is stored; BeginUpload is what accepts or refuses the image's name.
    *
    * @generated from rpc heracles.v1.ManagementService.InspectVMImage
    */
@@ -2988,10 +3028,10 @@ export const ManagementService: GenService<{
     output: typeof InspectVMImageResponseSchema;
   },
   /**
-   * DeleteVMImage removes a disk image from the shared vm/ library. It does
-   * not chase references: a scenario with a node still naming the image is
-   * refused its next deploy, and ControlService.CheckScenario reports it
-   * (vm_image_missing).
+   * DeleteVMImage removes a disk image ListVMImages lists; any other name is
+   * NOT_FOUND. It does not chase references: a scenario with a node still
+   * naming the image is refused its next deploy, and
+   * ControlService.CheckScenario reports it (vm_image_missing).
    *
    * @generated from rpc heracles.v1.ManagementService.DeleteVMImage
    */

@@ -1,8 +1,10 @@
 package management
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,7 @@ import (
 
 	"heracles/backend/config"
 	"heracles/backend/domain/vmimage"
+	"heracles/backend/logging"
 	"heracles/backend/schema"
 )
 
@@ -238,59 +241,70 @@ func TestListVMImagesConcurrent(t *testing.T) {
 }
 
 // TestListVMImagesLibraryFacts checks the listing carries the library's
-// folder as configured, its filesystem's size and free space, the upload
-// limit and the KVM probe's answer.
+// folder as configured, its filesystem's size and free space and the upload
+// limit, and reads no scenario and no node type.
 func TestListVMImagesLibraryFacts(t *testing.T) {
 	vmDir := t.TempDir()
 	writeFile(t, filepath.Join(vmDir, "disk.qcow2"), qcow2Header(1<<30))
-	cfg := &config.AppConfig{Paths: config.Paths{VMDir: vmDir}, Management: config.Management{VMImageMaxBytes: 777}}
-	o := newLibrary(t, cfg)
-	for _, kvm := range []bool{true, false} {
-		o.kvm = fakeKVM(kvm)
-		listing, err := o.ListVMImages(t.Context())
-		if err != nil {
-			t.Fatalf("ListVMImages: %v", err)
-		}
-		if listing.Folder != vmDir || listing.TotalBytes != 2*testFreeBytes || listing.FreeBytes != testFreeBytes ||
-			listing.MaxUploadBytes != 777 || listing.KVMUsable != kvm {
-			t.Fatalf("listing = %+v, want folder %q, %d of %d bytes free, a 777 byte limit and kvm %v", listing, vmDir, testFreeBytes, 2*testFreeBytes, kvm)
-		}
-		if len(listing.Images) != 1 || listing.Images[0].Format != vmimage.FormatQcow2 {
-			t.Fatalf("images = %+v, want the qcow2", listing.Images)
-		}
+	cfg := testMgmtConfig(t.TempDir(), filepath.Join(t.TempDir(), "no-types"), "")
+	cfg.Paths.VMDir, cfg.Management.VMImageMaxBytes = vmDir, 777
+	listing, err := newLibrary(t, cfg).ListVMImages(t.Context())
+	if err != nil {
+		t.Fatalf("ListVMImages: %v", err)
+	}
+	if listing.Folder != vmDir || listing.TotalBytes != 2*testFreeBytes || listing.FreeBytes != testFreeBytes || listing.MaxUploadBytes != 777 {
+		t.Fatalf("listing = %+v, want folder %q, %d of %d bytes free and a 777 byte limit", listing, vmDir, testFreeBytes, 2*testFreeBytes)
+	}
+	if len(listing.Images) != 1 || listing.Images[0].Format != vmimage.FormatQcow2 {
+		t.Fatalf("images = %+v, want the qcow2", listing.Images)
 	}
 }
 
 // TestListVMImagesMissingDir checks a library directory that does not exist
-// is an error, not an empty library.
+// is a fault of the host: neither an empty library nor something the caller
+// named and is not there.
 func TestListVMImagesMissingDir(t *testing.T) {
 	l := vmLibrary{dir: filepath.Join(t.TempDir(), "missing")}
-	if _, err := l.list(t.Context()); err == nil {
-		t.Fatal("list of a missing vm directory succeeded")
+	if _, err := l.list(t.Context()); err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("list of a missing vm directory = %v, want an error that is not a missing file", err)
 	}
 }
 
-// TestValidateVMImageName checks only a bare, visible file name is an image
-// name.
+// TestValidateVMImageName checks only a bare, visible file name can be a new
+// image's, in the words BeginVMImageUpload refuses it with.
 func TestValidateVMImageName(t *testing.T) {
 	cases := []struct {
-		name string
-		ok   bool
+		name    string
+		problem string // a fragment; empty for a name that can be used
 	}{
-		{"debian12.qcow2", true},
-		{"", false},
-		{"../evil.qcow2", false},
-		{"sub/dir.qcow2", false},
-		{"/abs.qcow2", false},
-		{".hidden", false},
-		{"..", false},
-		{strings.Repeat("a", 255), true},
-		{strings.Repeat("a", 256), false},
-		{"a\x00b", false},
+		{"debian12.qcow2", ""},
+		{"", "must not be empty"},
+		{"../evil.qcow2", "without folders"},
+		{"sub/dir.qcow2", "without folders"},
+		{"/", "without folders"},
+		{`vm\disk.qcow2`, "without folders"},
+		{" disk.qcow2", "must not start or end with a space"},
+		{".hidden", `must not start with "."`},
+		{"..", `must not start with "."`},
+		{strings.Repeat("a", 255), ""},
+		{strings.Repeat("a", 256), "at most 255 bytes"},
+		{"a\x00b", "no control character"},
 	}
+	o := newLibrary(t, &config.AppConfig{Paths: config.Paths{VMDir: t.TempDir()}})
 	for _, c := range cases {
-		if err := validateVMImageName(c.name); (err == nil) != c.ok {
-			t.Errorf("validateVMImageName(%q) = %v, want ok %v", c.name, err, c.ok)
+		err := validateVMImageName(c.name)
+		if c.problem == "" {
+			if err != nil {
+				t.Errorf("validateVMImageName(%q) = %v, want nil", c.name, err)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrInvalidContent) || !strings.Contains(err.Error(), c.problem) {
+			t.Errorf("validateVMImageName(%q) = %v, want %q", c.name, err, c.problem)
+			continue
+		}
+		if _, _, begin := o.BeginVMImageUpload(t.Context(), c.name, 1); begin == nil || begin.Error() != err.Error() {
+			t.Errorf("BeginVMImageUpload(%q) = %v, want %v", c.name, begin, err)
 		}
 	}
 }
@@ -311,40 +325,47 @@ func TestPublishVMImage(t *testing.T) {
 	}
 }
 
-// TestRemoveVMImage checks remove deletes an image and refuses, without
-// deleting anything, a name the listing never shows.
+// TestRemoveVMImage checks remove deletes any image the listing shows, by its
+// exact name, a new one could not have included, and nothing else.
 func TestRemoveVMImage(t *testing.T) {
 	cases := []struct {
-		name  string
-		setup func(dir string)
-		want  error
-		gone  bool
+		name, image string
+		want        error
 	}{
-		{"an image", func(dir string) { writeFile(t, filepath.Join(dir, "disk.qcow2"), "x") }, nil, true},
-		{"a missing image", func(string) {}, ErrVMImageNotFound, true},
-		{"a directory", func(dir string) { _ = os.Mkdir(filepath.Join(dir, "disk.qcow2"), 0o750) }, ErrVMImageNotFound, false},
+		{"an image", "disk.qcow2", nil},
+		{"an image whose name starts with a space", " disk.qcow2", nil},
+		{"an image with a backslash in its name", `vm\disk.qcow2`, nil},
+		{"a missing image", "absent.qcow2", ErrVMImageNotFound},
+		{"a directory", "folder", ErrVMImageNotFound},
+		{"a file in a directory", "folder/disk.qcow2", ErrVMImageNotFound},
+		{"a file out of the library", "../outside.qcow2", ErrVMImageNotFound},
+		{"a staged upload", ".upload-1", ErrVMImageNotFound},
+		{"the library itself", "/", ErrVMImageNotFound},
+		{"no name", "", ErrVMImageNotFound},
+		{"a name with a NUL", "a\x00b", ErrVMImageNotFound},
+		{"a name no file can have", strings.Repeat("a", 256), ErrVMImageNotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			l := newVMLibrary(t)
-			c.setup(l.dir)
-			if err := l.remove(t.Context(), "disk.qcow2"); !errors.Is(err, c.want) || (c.want == nil && err != nil) {
+			root := t.TempDir()
+			l := vmLibrary{dir: filepath.Join(root, "vm")}
+			if err := os.MkdirAll(filepath.Join(l.dir, "folder"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			files := []string{"disk.qcow2", " disk.qcow2", `vm\disk.qcow2`, "folder/disk.qcow2", "../outside.qcow2", ".upload-1"}
+			for _, f := range files {
+				writeFile(t, filepath.Join(l.dir, f), "x")
+			}
+			if err := l.remove(t.Context(), c.image); !errors.Is(err, c.want) {
 				t.Fatalf("remove = %v, want %v", err, c.want)
 			}
-			_, statErr := os.Lstat(filepath.Join(l.dir, "disk.qcow2"))
-			if gone := errors.Is(statErr, os.ErrNotExist); gone != c.gone {
-				t.Fatalf("entry gone = %v, want %v", gone, c.gone)
+			for _, f := range files {
+				_, err := os.Lstat(filepath.Join(l.dir, f))
+				if gone := errors.Is(err, os.ErrNotExist); gone != (c.want == nil && f == c.image) {
+					t.Errorf("%q gone = %v", f, gone)
+				}
 			}
 		})
-	}
-}
-
-// TestRemoveVMImageRejectsInvalidName checks an escaping name is refused
-// before anything is touched.
-func TestRemoveVMImageRejectsInvalidName(t *testing.T) {
-	l := newVMLibrary(t)
-	if err := l.remove(t.Context(), "../escape.qcow2"); !errors.Is(err, ErrInvalidContent) {
-		t.Fatalf("remove(escaping name) = %v, want a name error", err)
 	}
 }
 
@@ -411,23 +432,22 @@ func writeVMScenario(t *testing.T, root, id, name, nodes string) {
 	writeFile(t, filepath.Join(dir, "scenario.yaml"), "name: "+name+"\nnodes:\n"+nodes)
 }
 
-// TestListVMImagesUsedBy checks each image lists the shared node types that
-// name it as disk or usb image, then the scenarios whose vm nodes do, once
-// each, sorted by id; that the node decides, not its type; and that a scenario that does not load is left out.
-func TestListVMImagesUsedBy(t *testing.T) {
-	scenarios, shared, custom, vmDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+// TestListVMImageUsers checks who names images of the library is listed with
+// them, the shared node types and then the scenarios, each sorted by id: that the
+// node decides, not its type; that who names none is left out; and that a type
+// or a scenario that does not load is listed with why.
+func TestListVMImageUsers(t *testing.T) {
+	scenarios, shared, custom := t.TempDir(), t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(shared, "it"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(shared, "it", "win_vm.yaml"), vmType("stick.img", "Windows"))
+	writeFile(t, filepath.Join(shared, "it", "box.yaml"), "image: \"debian:12-slim\"\n")
 	writeFile(t, filepath.Join(custom, "my_vm.yaml"), vmType("", "Mine"))
 	writeFile(t, filepath.Join(custom, "broken_vm.yaml"), "runtime: vmx\n")
-	for _, image := range []string{"win.qcow2", "stick.img", "other.qcow2", "unused.qcow2"} {
-		writeFile(t, filepath.Join(vmDir, image), "x")
-	}
 	// plant holds two nodes with the type's disk; lab's node configures its
-	// own; broken does not load.
-	for id, body := range map[string]string{"plant": vmType("stick.img", "Windows"), "lab": vmType("", "Mine")} {
+	// own; own boots a file of the scenario; broken does not load.
+	for id, body := range map[string]string{"plant": vmType("stick.img", "Windows"), "lab": vmType("", "Mine"), "own": vmType("", "Mine")} {
 		dir := filepath.Join(scenarios, id, "src", "nodes")
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			t.Fatal(err)
@@ -437,28 +457,93 @@ func TestListVMImagesUsedBy(t *testing.T) {
 	const win = "type: win_vm"
 	writeVMScenario(t, scenarios, "plant", "Plant", "  - {name: a, "+win+"}\n  - {name: b, "+win+"}\n")
 	writeVMScenario(t, scenarios, "lab", "", "  - {name: a, type: win_vm, vm: {disk: other.qcow2, usb_image: files/own.img, cpu: 1, memory_mib: 128, firmware: bios}}\n")
+	writeVMScenario(t, scenarios, "own", "", "  - {name: a, type: win_vm, vm: {disk: files/own.qcow2, cpu: 1, memory_mib: 128, firmware: bios}}\n")
 	writeVMScenario(t, scenarios, "broken", "", "  - {name: a, type: absent}\n")
 
-	cfg := testMgmtConfig(scenarios, shared, custom)
-	cfg.Paths.VMDir = vmDir
-	listing, err := newLibrary(t, cfg).ListVMImages(t.Context())
+	users, err := newLibrary(t, testMgmtConfig(scenarios, shared, custom)).ListVMImageUsers(t.Context())
 	if err != nil {
-		t.Fatalf("ListVMImages: %v", err)
+		t.Fatalf("ListVMImageUsers: %v", err)
 	}
-	nodeType, scenario := VMImageUserNodeType, VMImageUserScenario
-	want := map[string][]VMImageUser{
-		"other.qcow2":  {{scenario, "lab", ""}},
-		"stick.img":    {{nodeType, "win_vm", "Windows"}, {scenario, "plant", "Plant"}},
-		"unused.qcow2": nil,
-		"win.qcow2":    {{nodeType, "my_vm", "Mine"}, {nodeType, "win_vm", "Windows"}, {scenario, "plant", "Plant"}},
+	want := []VMImageUser{
+		{Kind: VMImageUserNodeType, ID: "broken_vm", LoadError: "vmx"},
+		{Kind: VMImageUserNodeType, ID: "my_vm", Name: "Mine", Images: []string{"win.qcow2"}},
+		{Kind: VMImageUserNodeType, ID: "win_vm", Name: "Windows", Images: []string{"win.qcow2", "stick.img"}},
+		{Kind: VMImageUserScenario, ID: "broken", LoadError: "absent"},
+		{Kind: VMImageUserScenario, ID: "lab", Images: []string{"other.qcow2"}},
+		{Kind: VMImageUserScenario, ID: "plant", Name: "Plant", Images: []string{"win.qcow2", "stick.img"}},
 	}
-	if len(listing.Images) != len(want) {
-		t.Fatalf("images = %+v, want %d of them", listing.Images, len(want))
+	if len(users) != len(want) {
+		t.Fatalf("users = %+v, want %d of them", users, len(want))
 	}
-	for _, img := range listing.Images {
-		if !slices.Equal(img.UsedBy, want[img.Name]) {
-			t.Errorf("%s used by %+v, want %+v", img.Name, img.UsedBy, want[img.Name])
+	for i, u := range users {
+		w := want[i]
+		if u.Kind != w.Kind || u.ID != w.ID || u.Name != w.Name || !slices.Equal(u.Images, w.Images) {
+			t.Errorf("user %d = %+v, want %+v", i, u, w)
 		}
+		if (w.LoadError == "") != (u.LoadError == "") || !strings.Contains(u.LoadError, w.LoadError) {
+			t.Errorf("%s load error = %q, want one naming %q", u.ID, u.LoadError, w.LoadError)
+		}
+	}
+}
+
+// onLoad is a log handler that runs do when scenario id starts loading.
+type onLoad struct {
+	slog.Handler
+	id string
+	do func()
+}
+
+// Enabled takes every level: the load is traced.
+func (onLoad) Enabled(context.Context, slog.Level) bool { return true }
+
+// Handle runs do on the trace of the load, and writes nothing.
+func (h onLoad) Handle(_ context.Context, r slog.Record) error {
+	r.Attrs(func(a slog.Attr) bool {
+		if r.Message == "load scenario" && a.Key == "scenario_id" && a.Value.String() == h.id {
+			h.do()
+		}
+		return true
+	})
+	return nil
+}
+
+// TestListVMImageUsersDuringAChange checks a scenario deleted after the ids were
+// read is no user, while one with a file that vanished during its read is listed
+// as not read: what it uses is not known.
+func TestListVMImageUsersDuringAChange(t *testing.T) {
+	cases := []struct {
+		name, loading, remove string
+		want                  []string
+	}{
+		{"a scenario deleted before its read", "first", "second", []string{"first"}},
+		{"a descriptor that vanishes during the read", "second", "second/src/scenario.yaml", []string{"first", "second"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			scenarios := t.TempDir()
+			for _, id := range []string{"first", "second"} {
+				writeVMScenario(t, scenarios, id, "", "  - {name: a, runtime: vm, vm: {disk: win.qcow2, cpu: 1, memory_mib: 128, firmware: bios}}\n")
+			}
+			ctx := logging.IntoContext(t.Context(), slog.New(onLoad{Handler: slog.DiscardHandler, id: c.loading, do: func() {
+				if err := os.RemoveAll(filepath.Join(scenarios, c.remove)); err != nil {
+					t.Error(err)
+				}
+			}}))
+			users, err := newLibrary(t, testMgmtConfig(scenarios, t.TempDir(), t.TempDir())).ListVMImageUsers(ctx)
+			if err != nil {
+				t.Fatalf("ListVMImageUsers: %v", err)
+			}
+			var ids []string
+			for _, u := range users {
+				ids = append(ids, u.ID)
+				if vanished := u.ID == "second"; vanished != (u.LoadError != "") || vanished != (len(u.Images) == 0) {
+					t.Errorf("user = %+v", u)
+				}
+			}
+			if !slices.Equal(ids, c.want) {
+				t.Fatalf("users = %v, want %v", ids, c.want)
+			}
+		})
 	}
 }
 
@@ -473,22 +558,28 @@ func TestListVMImagesFreeSpaceError(t *testing.T) {
 	}
 }
 
-// TestVMImagesOf checks a node's disk, usb image and initrd are returned once each
-// and a node that is no vm names none.
+// TestVMImagesOf checks the disk, usb image and initrd of the nodes are returned
+// once each, without the scenario's own files, and that a node that is no vm
+// names none.
 func TestVMImagesOf(t *testing.T) {
 	cases := []struct {
 		name string
-		vm   *schema.VMSource
+		vms  []*schema.VMSource
 		want []string
 	}{
-		{"not a vm", nil, nil},
-		{"disk only", &schema.VMSource{Disk: "a.qcow2"}, []string{"a.qcow2"}},
-		{"disk and usb", &schema.VMSource{Disk: "a.qcow2", USBImage: "b.img"}, []string{"a.qcow2", "b.img"}},
-		{"same image twice", &schema.VMSource{Disk: "a.img", USBImage: "a.img"}, []string{"a.img"}},
-		{"kernel and initrd", &schema.VMSource{Disk: "bzImage", Boot: schema.VMBootKernel, Initrd: "initrd.img"}, []string{"bzImage", "initrd.img"}},
+		{"no node", nil, nil},
+		{"not a vm", []*schema.VMSource{nil}, nil},
+		{"disk and usb", []*schema.VMSource{{Disk: "a.qcow2", USBImage: "b.img"}}, []string{"a.qcow2", "b.img"}},
+		{"same image twice", []*schema.VMSource{{Disk: "a.img", USBImage: "a.img"}, {Disk: "a.img"}}, []string{"a.img"}},
+		{"kernel and initrd", []*schema.VMSource{{Disk: "bzImage", Boot: schema.VMBootKernel, Initrd: "initrd.img"}}, []string{"bzImage", "initrd.img"}},
+		{"the scenario's own disk", []*schema.VMSource{{Disk: "files/a.qcow2", USBImage: "b.img"}}, []string{"b.img"}},
 	}
 	for _, c := range cases {
-		if got := vmImagesOf(schema.Node{VM: c.vm}); !slices.Equal(got, c.want) {
+		nodes := make([]schema.Node, len(c.vms))
+		for i, vm := range c.vms {
+			nodes[i].VM = vm
+		}
+		if got := vmImagesOf(nodes...); !slices.Equal(got, c.want) {
 			t.Errorf("%s: vmImagesOf = %v, want %v", c.name, got, c.want)
 		}
 	}

@@ -214,9 +214,7 @@ export function MyNodesPage() {
     <div className="hs-page sc-mn-page">
       <PageHeader title="My nodes" summary={summary} actions={<NewTypeMenu />} />
       {body()}
-      {current && open?.kind === 'yaml' && (
-        <YamlDrawer type={current} render={store.render} onClose={close} />
-      )}
+      {current && open?.kind === 'yaml' && <YamlDrawer id={current.id} read={store.file} onClose={close} />}
       {current && open?.kind === 'duplicate' && (
         <DuplicateNodeTypeDialog
           type={current}

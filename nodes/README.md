@@ -73,8 +73,9 @@ seeded configuration keeps meeting the version it was written for.
 ## The user's own types
 
 They are `<id>.yaml` files in the writable custom type directory (`$HERACLES_HOME/nodes/custom/`), written by the *My
-nodes* page or by hand. An id is unique in the library: a file with the id of a built-in type is listed in *My nodes*
-with the reason, cannot be placed, and can be renamed or deleted.
+nodes* page or by hand. The page writes a file whole, so a save there loses the comments put in it by hand. An id is
+unique in the library: a file with the id of a built-in type is listed in *My nodes* with the reason, cannot be placed,
+and can be renamed or deleted.
 
 ## Type files
 
