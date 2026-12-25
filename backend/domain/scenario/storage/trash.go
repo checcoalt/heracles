@@ -16,7 +16,8 @@ import (
 )
 
 // A deleted scenario's directory moves, whole, to the trash beside the
-// scenarios root, under a name that says which scenario it was and when.
+// scenarios root, under a name that says which scenario it was and when. An
+// unlinked one leaves a copy there, with its Git area.
 
 // ErrNotInTrash reports a name that names no scenario in the trash.
 var ErrNotInTrash = errors.New("no such scenario in the trash")
@@ -65,19 +66,84 @@ func (r *Repository) Delete(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	entry, err := r.moveToTrash(dir, id)
+	if err != nil {
+		return "", fmt.Errorf("delete scenario %q: %w", id, err)
+	}
+	return filepath.Base(entry), nil
+}
+
+// moveToTrash renames dir, scenario id's or a copy of it, into the trash and
+// returns the entry's path.
+func (r *Repository) moveToTrash(dir, id string) (string, error) {
 	trash := r.trashDir()
 	suffix, err := randomHex(4)
 	if err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(trash, dirPerm); err != nil {
-		return "", fmt.Errorf("delete scenario %q: %w", id, err)
+		return "", err
 	}
-	name := fmt.Sprintf("%s-%s-%s", id, time.Now().UTC().Format(trashTimeFormat), suffix)
-	if err := os.Rename(dir, filepath.Join(trash, name)); err != nil {
-		return "", fmt.Errorf("delete scenario %q: %w", id, err)
+	entry := filepath.Join(trash, fmt.Sprintf("%s-%s-%s", id, time.Now().UTC().Format(trashTimeFormat), suffix))
+	return entry, os.Rename(dir, entry)
+}
+
+// Unlink takes scenario id's Git area away and keeps everything else. The
+// trash gets the scenario as it was, its recorded runs apart: a copy of its
+// sources, secrets and identity, with the Git area itself. A process killed
+// before the last step leaves the scenario linked, and that copy without a
+// Git area. The caller holds the scenario lock.
+func (r *Repository) Unlink(ctx context.Context, id string) error {
+	logging.Trace(ctx, nil, "unlink scenario", "scenario_id", id)
+	dir, err := r.existingScenarioDir(id)
+	if err != nil {
+		return err
 	}
-	return name, nil
+	if err := requireUnlinked(id, dir); err == nil {
+		return fmt.Errorf("scenario %q: %w", id, ErrNotLinked)
+	} else if !errors.Is(err, ErrAlreadyLinked) {
+		return err
+	}
+	copied, err := newLocalTmpDir(dir, "unlinked-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(copied) }()
+	if err := copyWithoutRuns(ctx, dir, copied); err != nil {
+		return fmt.Errorf("unlink scenario %q: %w", id, err)
+	}
+	entry, err := r.moveToTrash(copied, id)
+	if err != nil {
+		return fmt.Errorf("unlink scenario %q: %w", id, err)
+	}
+	if err := os.Rename(filepath.Join(dir, gitRel), filepath.Join(entry, gitRel)); err != nil {
+		return errors.Join(fmt.Errorf("unlink scenario %q: %w", id, err), os.RemoveAll(entry))
+	}
+	return nil
+}
+
+// copyWithoutRuns copies the sources, the secrets and the identity of the
+// scenario rooted at dir into the empty directory dst. The last two are linked,
+// since every write replaces those files. It stops with ctx's error once ctx is
+// done.
+func copyWithoutRuns(ctx context.Context, dir, dst string) error {
+	src := filepath.Join(dir, srcRel)
+	entries, err := scanTree(src)
+	if err != nil {
+		return err
+	}
+	if err := copyTree(ctx, src, filepath.Join(dst, srcRel), entries); err != nil {
+		return err
+	}
+	if err := os.Mkdir(filepath.Join(dst, localRel), dirPerm); err != nil {
+		return err
+	}
+	for _, rel := range []string{instanceRel, secretsRel} {
+		if err := os.Link(filepath.Join(dir, rel), filepath.Join(dst, rel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return os.Chmod(dst, dirPerm)
 }
 
 // ListTrash lists the deleted scenarios, newest first.

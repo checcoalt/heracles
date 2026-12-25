@@ -4,35 +4,48 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
-	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 )
 
+// cachedHistory is a history as read from head, with the remote-tracking
+// references that said what is published.
+type cachedHistory struct {
+	head    string
+	refs    map[string]string
+	commits []CommitInfo
+	more    bool
+}
+
 // Status reports scenario id's version-control state at the returned
 // revision: the binding, the base and selected heads, the changes of the
-// sources against the selected head, and the last known remote state (no
-// network). An unlinked scenario reports Linked false.
+// sources against the selected head, the branches, the selected one's history
+// and the last known remote state (no network). An unlinked scenario reports
+// Linked false.
 func (s *Service) Status(ctx context.Context, id string) (Status, error) {
 	var st Status
 	rev, err := s.sources.Read(ctx, id, func() error {
-		binding, err := s.readBinding(ctx, id)
+		binding, store, err := s.bound(ctx, id)
 		if errors.Is(err, ErrNotLinked) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		store, err := s.openStore(ctx, id)
-		if err != nil {
-			return err
-		}
 		defer func() { _ = store.Close() }()
 		st.Linked, st.Binding = true, binding
-		if st.Base, st.Current, err = heads(store, binding); err != nil {
+		if st.Base, err = headOf(store, binding.BaseBranch); err != nil {
 			return err
 		}
-		if st.Changes, err = s.uncommitted(ctx, id, store, binding, st.Current.Hash, s.cache(id)); err != nil {
+		if st.Current, err = headOf(store, binding.SelectedBranch()); err != nil {
+			return err
+		}
+		if st.Changes, err = s.uncommitted(ctx, id, store, binding, st.Current.Hash); err != nil {
+			return err
+		}
+		if err := s.readHistory(id, store, &st); err != nil {
 			return err
 		}
 		if binding.Remote.IsSet() {
@@ -49,80 +62,46 @@ func (s *Service) Status(ctx context.Context, id string) (Status, error) {
 	return st, nil
 }
 
-// heads returns the base branch's head and the selected branch's head (the
-// base again when no work branch is selected).
-func heads(store domainvcs.Reader, b Binding) (CommitInfo, CommitInfo, error) {
-	baseHash, err := store.Branch(b.BaseBranch)
+// headOf describes branch's last commit.
+func headOf(store domainvcs.Store, branch string) (CommitInfo, error) {
+	hash, err := store.Branch(branch)
 	if err != nil {
-		return CommitInfo{}, CommitInfo{}, fmt.Errorf("base branch: %w", repositoryError(err))
+		return CommitInfo{}, err
 	}
-	base, err := store.Commit(baseHash)
-	if err != nil {
-		return CommitInfo{}, CommitInfo{}, err
-	}
-	if b.SelectedBranch() == b.BaseBranch {
-		return base, base, nil
-	}
-	workHash, err := store.Branch(b.SelectedBranch())
-	if err != nil {
-		return CommitInfo{}, CommitInfo{}, fmt.Errorf("work branch: %w", repositoryError(err))
-	}
-	work, err := store.Commit(workHash)
-	if err != nil {
-		return CommitInfo{}, CommitInfo{}, err
-	}
-	return base, work, nil
+	return store.Commit(hash)
 }
 
-// subtreeOrEmpty lists the subtree at prefix of commit hash, empty when the
-// commit holds nothing there.
-func subtreeOrEmpty(store domainvcs.Reader, hash, prefix string) ([]domainvcs.TreeEntry, error) {
-	entries, err := store.ListTree(hash, prefix)
-	if errors.Is(err, domainvcs.ErrPathNotFound) {
-		return nil, nil
-	}
-	return entries, err
-}
-
-// ListBranches lists scenario id's local branches with the binding's base
-// and selected work branch.
-func (s *Service) ListBranches(ctx context.Context, id string) (BranchList, error) {
-	var list BranchList
-	_, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
-		refs, err := store.Branches()
-		if err != nil {
-			return err
-		}
-		list = BranchList{Branches: refs, BaseBranch: binding.BaseBranch, WorkBranch: binding.WorkBranch}
-		return nil
-	})
-	return list, err
-}
-
-// History lists up to limit commits of scenario id's branch, newest first,
-// bounded by the configured page size; an empty branch means the selected
-// one.
-func (s *Service) History(ctx context.Context, id, branch string, limit int) ([]CommitInfo, error) {
-	pageSize := s.cfg.VCS.HistoryPageSize
-	if limit <= 0 || limit > pageSize {
-		limit = pageSize
-	}
-	var log []CommitInfo
-	_, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
-		if branch == "" {
-			branch = binding.SelectedBranch()
-		}
-		if err := s.validateBranch(branch); err != nil {
-			return err
-		}
-		head, err := store.Branch(branch)
-		if err != nil {
-			return repositoryError(err)
-		}
-		log, err = store.Log(head, limit)
+// readHistory fills st's branches, and its history from the last read while no
+// reference moved: a status read after every save must not walk the history.
+// The caller holds the scenario lock.
+func (s *Service) readHistory(id string, store domainvcs.Store, st *Status) error {
+	refs, err := store.RemoteRefs()
+	if err != nil {
 		return err
-	})
-	return log, err
+	}
+	branches, err := store.Branches()
+	if err != nil {
+		return err
+	}
+	b := st.Binding
+	for _, ref := range branches {
+		_, published := refs[domainvcs.RemoteRefName(domainvcs.PublicationRemote, ref.Name)]
+		st.Branches = append(st.Branches, Branch{Name: ref.Name, OnGitHub: published || b.Remote.IsSet() && ref.Name == b.BaseBranch})
+	}
+	s.mu.Lock()
+	h, ok := s.histories[id]
+	s.mu.Unlock()
+	if !ok || h.head != st.Current.Hash || !maps.Equal(h.refs, refs) {
+		h = cachedHistory{head: st.Current.Hash, refs: refs}
+		if h.commits, h.more, err = store.Log(h.head, slices.Collect(maps.Values(refs)), s.cfg.VCS.HistoryPageSize); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.histories[id] = h
+		s.mu.Unlock()
+	}
+	st.History, st.HistoryMore = h.commits, h.more
+	return nil
 }
 
 // readBinding reads scenario id's binding. Without one the error is
@@ -138,21 +117,32 @@ func (s *Service) readBinding(ctx context.Context, id string) (Binding, error) {
 	return binding, err
 }
 
-// bound reads scenario id's binding and opens its storage. The caller holds
-// the scenario lock and closes the store.
+// bound reads scenario id's binding and opens its storage, ErrRecoveryNeeded
+// when the commit of the selected branch cannot be read. The caller holds the
+// scenario lock and closes the store.
 func (s *Service) bound(ctx context.Context, id string) (Binding, domainvcs.Store, error) {
 	binding, err := s.readBinding(ctx, id)
 	if err != nil {
 		return Binding{}, nil, err
 	}
 	store, err := s.openStore(ctx, id)
-	return binding, store, err
+	if err != nil {
+		return Binding{}, nil, err
+	}
+	head, err := store.Branch(binding.SelectedBranch())
+	if err == nil {
+		_, err = store.TreeOf(head)
+	}
+	if err != nil {
+		return Binding{}, nil, errors.Join(fmt.Errorf("scenario %q: %w: %w", id, ErrRecoveryNeeded, err), store.Close())
+	}
+	return binding, store, nil
 }
 
-// readStore runs fn on scenario id's binding and storage, under the scenario
-// lock, and returns the source revision it ran at.
-func (s *Service) readStore(ctx context.Context, id string, fn func(Binding, domainvcs.Store) error) (string, error) {
-	return s.sources.Read(ctx, id, func() error {
+// withStore runs fn on scenario id's binding and storage, under the scenario
+// lock.
+func (s *Service) withStore(ctx context.Context, id string, fn func(Binding, domainvcs.Store) error) error {
+	return s.sources.Hold(ctx, id, func() error {
 		binding, store, err := s.bound(ctx, id)
 		if err != nil {
 			return err
@@ -160,21 +150,6 @@ func (s *Service) readStore(ctx context.Context, id string, fn func(Binding, dom
 		defer func() { _ = store.Close() }()
 		return fn(binding, store)
 	})
-}
-
-// uncommitted lists how scenario id's sources differ from commit head, reading
-// the files' ids through cache when there is one. The caller holds the
-// scenario lock.
-func (s *Service) uncommitted(ctx context.Context, id string, store domainvcs.Reader, binding Binding, head string, cache *storage.BlobCache) ([]Change, error) {
-	committed, err := subtreeOrEmpty(store, head, srcPrefix(binding))
-	if err != nil {
-		return nil, err
-	}
-	working, err := s.workingFiles(ctx, id, store, binding, head, cache)
-	if err != nil {
-		return nil, err
-	}
-	return domainvcs.Compare(working, committed), nil
 }
 
 // sameRemote reports whether two reads of a binding name the same scenario

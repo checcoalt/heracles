@@ -40,7 +40,7 @@ func TestSourceStateRefusesLinksAndSpecialFiles(t *testing.T) {
 				}
 			}
 			// Not versioned either
-			files, err := r.ListWorkingFiles(t.Context(), "demo", nil)
+			files, err := r.ListWorkingFiles(t.Context(), "demo", nil, nil)
 			if err != nil || len(files) != 3 {
 				t.Errorf("ListWorkingFiles = %+v, %v; want the three files", files, err)
 			}

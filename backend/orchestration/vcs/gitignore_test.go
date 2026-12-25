@@ -45,7 +45,7 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, err := f.svc.Commit(context.Background(), "local", prep.ID, "versioned only", author)
+			res, err := f.svc.Commit(context.Background(), "local", prep.ID, "versioned only")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,7 +54,7 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = store.Close() }()
-			entries, err := store.ListTree(res.Commit.Hash, prefix)
+			entries, err := store.ListTree(res.Hash, prefix)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestGitignoreFiltersNewFilesButKeepsTrackedChanges(t *testing.T) {
 			if st := f.status("local"); len(st.Changes) != 1 || st.Changes[0].Path != ".gitignore" {
 				t.Fatalf("deleted ignore still applied: %+v", st.Changes)
 			}
-			if head == res.Commit.Hash {
+			if head == res.Hash {
 				t.Fatal("commit did not advance")
 			}
 		})
@@ -95,7 +95,7 @@ func TestGitignorePreservesLocalFilesOnBranchSwitchAndRefusesCollisions(t *testi
 		t.Fatal(err)
 	}
 	st := f.status("local")
-	if _, err := f.svc.CreateBranch(context.Background(), "local", st.Revision, st.Binding.State, "work", FromCurrent); err != nil {
+	if _, err := f.svc.CreateBranch(context.Background(), "local", st.Binding.State, "work"); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, f.src("local", "files/run.py"), "work\n")
@@ -103,7 +103,7 @@ func TestGitignorePreservesLocalFilesOnBranchSwitchAndRefusesCollisions(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Commit(context.Background(), "local", prep.ID, "work", author); err != nil {
+	if _, err := f.svc.Commit(context.Background(), "local", prep.ID, "work"); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, f.src("local", "cache/local.txt"), "keep me\n")
@@ -130,11 +130,11 @@ func TestGitignorePreservesLocalFilesOnBranchSwitchAndRefusesCollisions(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := store.ReplaceSubtree(base, "src/cache", []domainvcs.FileSpec{{Path: "local.txt", Mode: domainvcs.ModeRegular, Hash: hash}})
+	tree, err := store.ReplaceSubtree(base, "src/cache", []domainvcs.TreeEntry{{Path: "local.txt", Mode: domainvcs.ModeRegular, Hash: hash}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit, err := store.WriteCommit(tree, []string{head}, domainvcs.Signature{Name: author.Name, Email: author.Email, When: f.clock}, "collision")
+	commit, err := store.WriteCommit(tree, []string{head}, domainvcs.Signature{Name: "x", Email: "x@example.org", When: f.clock}, "collision")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestGitignorePreservesLocalFilesOnBranchSwitchAndRefusesCollisions(t *testi
 	}
 	st = f.status("local")
 	_, err = f.svc.SwitchBranch(context.Background(), "local", st.Revision, st.Binding.State, "collision")
-	if !errors.Is(err, ErrDirtySources) {
+	if !errors.Is(err, ErrIgnoredCollision) || errors.Is(err, ErrDirtySources) {
 		t.Fatalf("collision accepted: %v", err)
 	}
 	if now := f.status("local"); now.Binding.State != st.Binding.State || now.Current.Hash != head {

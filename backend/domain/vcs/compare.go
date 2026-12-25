@@ -35,13 +35,3 @@ func Compare(working []WorkingFile, committed []TreeEntry) []Change {
 	slices.SortFunc(out, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	return out
 }
-
-// ToFileSpecs converts a working listing to the specs the tree builder
-// takes.
-func ToFileSpecs(working []WorkingFile) []FileSpec {
-	out := make([]FileSpec, len(working))
-	for i, w := range working {
-		out[i] = FileSpec{Path: w.Path, Mode: w.Mode, Hash: w.Hash}
-	}
-	return out
-}

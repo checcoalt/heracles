@@ -14,8 +14,27 @@ export interface VcsChange {
   kind: ChangeKind;
   /** "+4 -2", "new", "topology". */
   summary: string;
-  /** The unified diff of a text change; absent for a binary file. */
+  /** The unified diff, in a review or a file's change. */
   patch?: string;
+  /** Why there is no diff: a side is not text, or it is over the limits. */
+  noPatch?: 'binary' | 'too-large';
+}
+
+/** Who a commit is by: the settings vcs.author_name and vcs.author_email. */
+export interface CommitAuthor {
+  name: string;
+  email: string;
+}
+
+/** What unlinking a scenario would leave without another copy; read from `heracles.v1.RemovalReport`. */
+export interface UnlinkCheck {
+  revision: string;
+  /** Each branch with commits that exist only here: "tune-valve: 2 commits". */
+  onlyHere: readonly string[];
+  /** The scenario's Git storage cannot be read, so nothing is known of its commits. */
+  damaged?: boolean;
+  /** Why the backend would refuse the unlink now; shown in place of the button. */
+  refusal?: string;
 }
 
 /** A commit of the branch's history. */
@@ -24,7 +43,7 @@ export interface VcsCommit {
   message: string;
   author: string;
   at: Date;
-  /** The publication repository on GitHub has it. */
+  /** A branch on GitHub has it. */
   onGitHub: boolean;
 }
 
@@ -34,7 +53,7 @@ export interface VcsBranch {
   role: 'base' | 'work';
   /** The branch exists on GitHub. */
   onGitHub: boolean;
-  /** Commits only this machine has. */
+  /** Commits only this machine has, known for the branch shown. */
   localOnly: number;
 }
 
@@ -65,6 +84,8 @@ export interface VcsRemote {
 export interface VcsStatus {
   /** The scenario is linked to a Git repository. */
   linked: boolean;
+  /** Why its Git storage cannot be read: it is linked, though `linked` is false, and can be unlinked. */
+  damaged?: string;
   /** The scenario's id, as the history names it. */
   scenario: string;
   /** The branch the scenario shows. */
@@ -75,22 +96,26 @@ export interface VcsStatus {
   changes: readonly VcsChange[];
   /** The current branch's commits, newest first. */
   history: readonly VcsCommit[];
+  /** The history has older commits than the ones listed. */
+  historyMore?: boolean;
   /** Commits of the current branch that its base lacks; a pull request can merge them. */
   aheadOfBase: number;
   /** Absent for a local repository with no GitHub link. */
   remote?: VcsRemote;
 }
 
-/** A commit ready for confirmation: exactly the changes it records; mirrors `Preparation`. */
+/** A commit ready for confirmation: exactly the changes it records; `heracles.v1.Preparation`. */
 export interface Preparation {
   id: string;
   branch: string;
   changes: readonly VcsChange[];
+  /** The author the settings name; the review asks for what is empty. */
+  author: CommitAuthor;
   /** The commit records the secrets this host stores in clear, not the placeholder. */
   includeSecrets?: boolean;
 }
 
-/** How a commit ended: recorded, or refused because the scenario changed since the review. */
+/** How a commit ended: recorded, or refused because the branch or the review changed since. */
 export type CommitResult = 'committed' | 'stale';
 
 /**
@@ -146,11 +171,11 @@ export interface PullRequestResult {
  * on, so a state that moved since is refused instead of acted on.
  */
 export interface VcsCalls {
-  /** The status, branches and history (GetStatus, ListBranches, GetHistory). */
+  /** The status, with the branches and the history (GetStatus). */
   load: () => Promise<VcsView>;
   switchBranch: (view: VcsView, name: string) => Promise<SourcesChange>;
   /** Creates a branch from the current head and selects it. */
-  createBranch: (view: VcsView, name: string) => Promise<SourcesChange>;
+  createBranch: (view: VcsView, name: string) => Promise<void>;
   /** Reads GitHub again (FetchRemote). */
   fetch: () => Promise<void>;
   /** Fast-forwards to the publication repository's copy as last fetched (Pull). */
@@ -158,8 +183,12 @@ export interface VcsCalls {
   /** Re-reads what a push sends, then pushes exactly that (PreviewPush, Push). */
   push: (view: VcsView) => Promise<void>;
   /** Stages a commit of the saved sources (PrepareCommit), with the secrets in clear when asked. */
-  prepare: (view: VcsView, includeSecrets: boolean) => Promise<Preparation & SourcesChange>;
-  commit: (preparationId: string, message: string) => Promise<CommitResult>;
+  prepare: (view: VcsView, includeSecrets: boolean) => Promise<Preparation>;
+  /** Records it (Commit), after saving `author` in the settings (PutConfig) when given. */
+  commit: (preparationId: string, message: string, author?: CommitAuthor) => Promise<CommitResult>;
+  /** What an unlink would leave without another copy (InspectRemoval). */
+  inspectUnlink: () => Promise<UnlinkCheck>;
+  unlink: (revision: string) => Promise<void>;
   linkLocal: (view: VcsView, to: LocalSource) => Promise<SourcesChange>;
   linkGitHub: (view: VcsView, to: RemoteSource) => Promise<SourcesChange>;
   previewPullRequest: () => Promise<PullRequestPreview>;

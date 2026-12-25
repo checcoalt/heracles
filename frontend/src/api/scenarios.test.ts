@@ -85,6 +85,12 @@ describe('removalFromWire', () => {
     });
   });
 
+  it('says when a damaged history cannot tell what would be lost, and refuses nothing for it', () => {
+    const r = removalFromWire(create(RemovalReportSchema, { linked: true, storageDamaged: true }));
+    expect(r.risks.map((x) => x.title)).toEqual(['Damaged Git storage']);
+    expect(r.refusal).toBeUndefined();
+  });
+
   it('says why the backend would refuse', () => {
     expect(removalFromWire(create(RemovalReportSchema, { remotePending: true })).refusal).toMatch(
       /is being sent/,

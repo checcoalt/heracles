@@ -68,17 +68,14 @@ func (s *Service) fastForward(ctx context.Context, id string, req UpdateRequest,
 			// At most the local base branch moves: no source changes.
 			return store.ApplyRefMoves(plan.moves)
 		}
-		if result.Binding, err = s.swapSources(ctx, id, store, binding, req.ExpectedHead, binding, plan.target, plan.moves); err != nil {
-			return err
-		}
 		result.SourcesReplaced = true
-		return nil
+		result.Binding, err = s.swapSources(ctx, id, store, binding, req.ExpectedHead, binding, plan.target, plan.moves)
+		return err
 	})
 	if err != nil {
 		return UpdateResult{}, err
 	}
 	result.Revision = rev
-	s.dropCache(id)
 	return result, nil
 }
 
@@ -124,8 +121,7 @@ func (s *Service) planFastForward(ctx context.Context, id string, store domainvc
 	if err := s.requireClean(ctx, id, store, binding, head); err != nil {
 		return fastForwardPlan{}, err
 	}
-	limit := s.cfg.VCS.HistoryPageSize
-	rel, err := store.Relation(head, target, limit)
+	rel, err := store.Relation(head, target)
 	if err != nil {
 		return fastForwardPlan{}, err
 	}
@@ -146,7 +142,7 @@ func (s *Service) planFastForward(ctx context.Context, id string, store domainvc
 		if err != nil {
 			return fastForwardPlan{}, repositoryError(err)
 		}
-		baseRel, err := store.Relation(baseHead, target, limit)
+		baseRel, err := store.Relation(baseHead, target)
 		if err != nil {
 			return fastForwardPlan{}, err
 		}
@@ -165,7 +161,7 @@ func (s *Service) planFastForward(ctx context.Context, id string, store domainvc
 
 // requireClean refuses sources that differ from head's tree.
 func (s *Service) requireClean(ctx context.Context, id string, store domainvcs.Store, binding Binding, head string) error {
-	changes, err := s.uncommitted(ctx, id, store, binding, head, nil)
+	changes, err := s.uncommitted(ctx, id, store, binding, head)
 	if err != nil {
 		return err
 	}
@@ -202,8 +198,10 @@ const (
 
 // UpdateResult is a fast-forward's outcome.
 type UpdateResult struct {
-	BranchResult
-	Outcome UpdateOutcome
+	BindingResult
+	// SourcesReplaced reports that src/ was replaced by the target tree.
+	SourcesReplaced bool
+	Outcome         UpdateOutcome
 	// BaseAdvanced reports that the local base branch advanced to the
 	// remote base (UpdateFromBase with a work branch selected).
 	BaseAdvanced bool

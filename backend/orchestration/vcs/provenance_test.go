@@ -28,7 +28,7 @@ func (f *fixture) provenance(ctx context.Context, id string) (domainvcs.Provenan
 // executable as commitTo records it.
 func treeOf(t *testing.T, files map[string]string) string {
 	t.Helper()
-	specs := make([]domainvcs.FileSpec, 0, len(files))
+	specs := make([]domainvcs.TreeEntry, 0, len(files))
 	for p, content := range files {
 		h, err := domainvcs.HashBlob(strings.NewReader(content), int64(len(content)))
 		if err != nil {
@@ -38,7 +38,7 @@ func treeOf(t *testing.T, files map[string]string) string {
 		if strings.HasSuffix(p, ".sh") {
 			mode = domainvcs.ModeExecutable
 		}
-		specs = append(specs, domainvcs.FileSpec{Path: p, Mode: mode, Hash: h})
+		specs = append(specs, domainvcs.TreeEntry{Path: p, Mode: mode, Hash: h})
 	}
 	tree, err := domainvcs.HashTree(specs)
 	if err != nil {

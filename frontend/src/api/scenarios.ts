@@ -56,14 +56,19 @@ export function isLive(phase: string): boolean {
   return phase !== 'stopped' && phase !== 'failed';
 }
 
-/** A removal report as the delete dialog reads it. */
+/** A removal report as the delete and replace dialogs read it. */
 export function removalFromWire(r: RemovalReport): Removal {
   const risks: Risk[] = [];
+  if (r.storageDamaged)
+    risks.push({
+      title: 'Damaged Git storage',
+      detail: 'Its history cannot be read, so commits that exist only here may go with it.',
+    });
   for (const b of r.branches)
     if (b.unpublished > 0)
       risks.push({
         title: 'Unpublished branch',
-        detail: `${b.name} has ${b.capped ? 'at least ' : ''}${count(b.unpublished, 'commit')} that ${b.unpublished === 1 ? 'is' : 'are'} not published.`,
+        detail: `${b.name} has ${count(b.unpublished, 'commit')} that ${b.unpublished === 1 ? 'is' : 'are'} not published.`,
       });
   if (r.uncommitted.length > 0)
     risks.push({

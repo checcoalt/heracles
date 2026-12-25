@@ -19,12 +19,12 @@ func TestImportFromBareRepository(t *testing.T) {
 	path, head := f.bareSource("lab.git", repoFiles)
 	before := dirDigest(t, path)
 
-	info, err := f.svc.InspectRepository(context.Background(), "lab.git")
-	if err != nil || !info.Bare || info.Head != "main" || len(info.Branches) != 1 || info.Path != path || len(info.Roots) != 1 {
+	info, err := f.svc.InspectRepository(context.Background(), path)
+	if err != nil || info.Head != "main" || len(info.Branches) != 1 || info.Path != path {
 		t.Fatalf("InspectRepository = %+v, %v", info, err)
 	}
 	roots, err := f.svc.InspectRepository(context.Background(), "")
-	if err != nil || len(roots.Repositories) != 1 || roots.Repositories[0] != path {
+	if err != nil || len(roots.Roots) != 1 || len(roots.Repositories) != 1 || roots.Repositories[0] != path {
 		t.Fatalf("InspectRepository(roots) = %+v, %v", roots, err)
 	}
 	entries, err := f.svc.ListRepositoryScenarios(context.Background(), path, "main")
@@ -59,9 +59,8 @@ func TestImportFromBareRepository(t *testing.T) {
 	if st := f.status("plant"); st.Current.Hash != head {
 		t.Fatalf("status without the source = %+v", st)
 	}
-	log, err := f.svc.History(context.Background(), "plant", "", 0)
-	if err != nil || len(log) != 1 || log[0].Hash != head || log[0].Message != "initial\n" {
-		t.Fatalf("History = %+v, %v", log, err)
+	if log := f.status("plant").History; len(log) != 1 || log[0].Hash != head || log[0].Message != "initial\n" {
+		t.Fatalf("history = %+v", log)
 	}
 	// No storage, journal, or binding under src/, dist/, or var/.
 	for _, rel := range []string{".heracles", ".git", "binding.json"} {
@@ -89,7 +88,7 @@ func TestImportFromWorktreeReadsCommittedStateOnly(t *testing.T) {
 	writeFile(t, filepath.Join(wt, "scenarios", "plant", "src", "files", "run.py"), "print('uncommitted')\n")
 
 	info, err := f.svc.InspectRepository(context.Background(), wt)
-	if err != nil || info.Bare {
+	if err != nil || len(info.Branches) != 1 {
 		t.Fatalf("InspectRepository(worktree) = %+v, %v", info, err)
 	}
 	res := f.importPlant("plant", wt)
@@ -114,14 +113,14 @@ func TestImportRefusals(t *testing.T) {
 		req  ImportRequest
 		want error
 	}{
-		"outside roots":   {ImportRequest{RepositoryPath: t.TempDir(), Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x1"}, ErrRepositoryRootDenied},
-		"relative escape": {ImportRequest{RepositoryPath: "../etc", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x2"}, ErrRepositoryRootDenied},
-		"missing repo":    {ImportRequest{RepositoryPath: "nope.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x3"}, ErrRepositoryUnsupported},
-		"missing branch":  {ImportRequest{RepositoryPath: path, Branch: "dev", ScenarioPath: "scenarios/plant", ScenarioID: "x4"}, ErrBranchNotFound},
-		"invalid branch":  {ImportRequest{RepositoryPath: path, Branch: "bad name", ScenarioPath: "scenarios/plant", ScenarioID: "x5"}, ErrInvalidBranchName},
-		"invalid path":    {ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "../plant", ScenarioID: "x6"}, ErrInvalidScenarioPath},
-		"no scenario":     {ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "other", ScenarioID: "x7"}, ErrScenarioNotInTarget},
-		"invalid id":      {ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "../x"}, nil},
+		"outside roots":  {ImportRequest{RepositoryPath: t.TempDir(), Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x1"}, ErrRepositoryRootDenied},
+		"relative path":  {ImportRequest{RepositoryPath: "lab.git", Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x2"}, ErrRepositoryRootDenied},
+		"missing repo":   {ImportRequest{RepositoryPath: filepath.Join(f.repos, "nope.git"), Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "x3"}, ErrRepositoryUnsupported},
+		"missing branch": {ImportRequest{RepositoryPath: path, Branch: "dev", ScenarioPath: "scenarios/plant", ScenarioID: "x4"}, ErrBranchNotFound},
+		"invalid branch": {ImportRequest{RepositoryPath: path, Branch: "bad name", ScenarioPath: "scenarios/plant", ScenarioID: "x5"}, ErrInvalidBranchName},
+		"invalid path":   {ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "../plant", ScenarioID: "x6"}, ErrInvalidScenarioPath},
+		"no scenario":    {ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "other", ScenarioID: "x7"}, ErrScenarioNotInTarget},
+		"invalid id":     {ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: "../x"}, nil},
 	}
 	for name, c := range cases {
 		_, err := f.svc.ImportScenario(ctx, c.req)
@@ -211,12 +210,11 @@ func TestLinkNewPathAndRefusesAmbiguity(t *testing.T) {
 			t.Fatalf("link staging left behind: %s", e.Name())
 		}
 	}
-	// A deployed scenario cannot be linked.
+	// A deployed scenario can be linked: its sources stay.
 	f.running.running["other"] = true
-	if _, err := f.svc.LinkScenario(ctx, "other", f.status("other").Revision, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/other"}); !errors.Is(err, ErrDeployActive) {
+	if _, err := f.svc.LinkScenario(ctx, "other", f.status("other").Revision, LinkRequest{RepositoryPath: path, Branch: "main", ScenarioPath: "scenarios/other"}); err != nil {
 		t.Fatalf("link while deployed = %v", err)
 	}
-	f.running.running["other"] = false
 
 	// Identical content at an existing path links cleanly.
 	for rel, content := range repoFiles {
@@ -243,12 +241,10 @@ func TestTwoInstancesOfOneRepositoryAreIndependent(t *testing.T) {
 	f.importPlant("one", path)
 	f.importPlant("two", path)
 	f.workBranch("one", "feature")
-	oneBranches, _ := f.svc.ListBranches(context.Background(), "one")
-	twoBranches, _ := f.svc.ListBranches(context.Background(), "two")
-	if len(oneBranches.Branches) != 2 || oneBranches.WorkBranch != "feature" || len(twoBranches.Branches) != 1 || twoBranches.WorkBranch != "" {
-		t.Fatalf("branches: one=%+v two=%+v", oneBranches, twoBranches)
-	}
 	one, two := f.status("one"), f.status("two")
+	if len(one.Branches) != 2 || one.Binding.WorkBranch != "feature" || len(two.Branches) != 1 || two.Binding.WorkBranch != "" {
+		t.Fatalf("branches: one=%+v two=%+v", one, two)
+	}
 	if one.Binding.State == two.Binding.State || one.Current.Hash != head || two.Current.Hash != head {
 		t.Fatalf("instances share state: %+v / %+v", one.Binding, two.Binding)
 	}
@@ -332,7 +328,7 @@ func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	}
 	req.Replacement = &ImportReplacement{ExpectedRevision: report.Revision}
 	res, err := f.svc.ImportScenario(ctx, req)
-	if err != nil || res.Binding.Instance == old.Binding.Instance || res.Binding.SourceRepository != path {
+	if err != nil || res.Binding.Instance == old.Binding.Instance {
 		t.Fatalf("confirmed replacement = %+v, %v", res, err)
 	}
 	st := f.status("plant")

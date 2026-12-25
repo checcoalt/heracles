@@ -42,7 +42,7 @@ classDiagram
     }
     class gitOpener {
         http http.Client
-        +Open, Init, Inspect, OpenSource, Replicate
+        +Open, Init, Inspect, ListPaths, Replicate
         +Remote(url, token) Remote
     }
     class streamScope {

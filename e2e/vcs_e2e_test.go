@@ -97,7 +97,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	t.Cleanup(func() { teardownScenario(srv, id) })
 
 	// Inspect and scan the repository.
-	info, err := srv.VersionControl.InspectRepository(ctx, connect.NewRequest(&heraclesv1.InspectRepositoryRequest{Path: "lab"}))
+	info, err := srv.VersionControl.InspectRepository(ctx, connect.NewRequest(&heraclesv1.InspectRepositoryRequest{Path: repoDir}))
 	if err != nil || info.Msg.GetPath() != repoDir || info.Msg.GetHead() != "main" || len(info.Msg.GetBranches()) != 1 {
 		t.Fatalf("InspectRepository = %+v, %v", info, err)
 	}
@@ -127,7 +127,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 		t.Fatalf("imported file = %+v, %v (the working-tree edit must not be imported)", file, err)
 	}
 	status, err := srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
-	if err != nil || !status.Msg.GetLinked() || status.Msg.GetCurrent().GetHash() != head || len(status.Msg.GetChanges()) != 0 || status.Msg.GetRevision() != imported.Msg.GetRevision() {
+	if err != nil || status.Msg.GetBinding() == nil || status.Msg.GetCurrent().GetHash() != head || len(status.Msg.GetChanges()) != 0 || status.Msg.GetRevision() != imported.Msg.GetRevision() {
 		t.Fatalf("status after import = %+v, %v", status, err)
 	}
 	_, err = srv.VersionControl.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: id}))
@@ -170,15 +170,15 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	}
 
 	// A work branch from the current head, then an edit and a commit.
-	created, err := srv.VersionControl.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "feature/one", Origin: heraclesv1.BranchOrigin_BRANCH_ORIGIN_CURRENT}))
-	if err != nil || created.Msg.GetSourcesReplaced() || created.Msg.GetBinding().GetWorkBranch() != "feature/one" {
+	created, err := srv.VersionControl.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: id, ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "feature/one"}))
+	if err != nil || created.Msg.GetBinding().GetWorkBranch() != "feature/one" {
 		t.Fatalf("CreateBranch = %+v, %v", created, err)
 	}
-	_, err = srv.VersionControl.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: id, ExpectedRevision: created.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "x", Origin: heraclesv1.BranchOrigin_BRANCH_ORIGIN_CURRENT}))
+	_, err = srv.VersionControl.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: id, ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "x"}))
 	if connect.CodeOf(err) != connect.CodeAborted || vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_BINDING_CHANGED {
 		t.Fatalf("CreateBranch with the old binding = %v, want ABORTED / BINDING_CHANGED", err)
 	}
-	written, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: created.Msg.GetRevision(), Path: "files/run.py", Content: []byte("print('v2')\n")}))
+	written, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), Path: "files/run.py", Content: []byte("print('v2')\n")}))
 	if err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
@@ -187,7 +187,7 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 		t.Fatalf("status after the edit = %+v, %v", status, err)
 	}
 	prep, err := srv.VersionControl.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState()}))
-	if err != nil || prep.Msg.GetParentCommit() != head || len(prep.Msg.GetChanges()) != 1 || !strings.Contains(prep.Msg.GetPatch(), "+print('v2')") {
+	if err != nil || prep.Msg.GetBranch() != "feature/one" || len(prep.Msg.GetChanges()) != 1 || !strings.Contains(prep.Msg.GetChanges()[0].GetPatch(), "+print('v2')") {
 		t.Fatalf("PrepareCommit = %+v, %v", prep, err)
 	}
 	_, err = srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "   "}))
@@ -198,12 +198,17 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	if vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_AUTHOR_REQUIRED {
 		t.Fatalf("Commit without an author = %v (the root config.toml configures none)", err)
 	}
-	first, err := srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "Edit run.py", AuthorName: "E2E", AuthorEmail: "e2e@example.org"}))
-	if err != nil || first.Msg.GetCommit().GetParents()[0] != head || first.Msg.GetCommit().GetMessage() != "Edit run.py\n" {
+	// The author saved now serves this very commit, without a restart.
+	author := map[string]string{"vcs.author_name": "E2E", "vcs.author_email": "e2e@example.org"}
+	if _, err := srv.Control.PutConfig(ctx, connect.NewRequest(&heraclesv1.PutConfigRequest{Updates: author})); err != nil {
+		t.Fatalf("PutConfig(author) = %v", err)
+	}
+	first, err := srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "Edit run.py"}))
+	if err != nil || first.Msg.GetCommit().GetParents()[0] != head || first.Msg.GetCommit().GetMessage() != "Edit run.py\n" || first.Msg.GetCommit().GetAuthorEmail() != "e2e@example.org" {
 		t.Fatalf("Commit = %+v, %v", first, err)
 	}
 	// A retry returns the same commit.
-	again, err := srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "Edit run.py", AuthorName: "E2E", AuthorEmail: "e2e@example.org"}))
+	again, err := srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "Edit run.py"}))
 	if err != nil || again.Msg.GetCommit().GetHash() != first.Msg.GetCommit().GetHash() {
 		t.Fatalf("retried Commit = %+v, %v", again, err)
 	}
@@ -211,19 +216,23 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	if err != nil || status.Msg.GetCurrent().GetHash() != first.Msg.GetCommit().GetHash() || len(status.Msg.GetChanges()) != 0 || status.Msg.GetBase().GetHash() != head {
 		t.Fatalf("status after commit = %+v, %v", status, err)
 	}
-	history, err := srv.VersionControl.GetHistory(ctx, connect.NewRequest(&heraclesv1.GetHistoryRequest{ScenarioId: id}))
-	if err != nil || len(history.Msg.GetCommits()) != 2 || history.Msg.GetCommits()[1].GetHash() != head {
-		t.Fatalf("GetHistory = %+v, %v", history, err)
+	if history := status.Msg.GetHistory(); len(history) != 2 || history[1].GetHash() != head || !history[1].GetPublished() || history[0].GetPublished() {
+		t.Fatalf("history = %+v", history)
 	}
 
-	// A second branch from the base replaces the sources with the base tree.
-	second, err := srv.VersionControl.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "feature/two", Origin: heraclesv1.BranchOrigin_BRANCH_ORIGIN_BASE}))
-	if err != nil || !second.Msg.GetSourcesReplaced() || second.Msg.GetBinding().GetWorkBranch() != "feature/two" {
-		t.Fatalf("CreateBranch from base = %+v, %v", second, err)
+	// The switch to the base replaces the sources with its tree; a second
+	// branch starts there.
+	second, err := srv.VersionControl.SwitchBranch(ctx, connect.NewRequest(&heraclesv1.SwitchBranchRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "main"}))
+	if err != nil || second.Msg.GetBinding().GetWorkBranch() != "" {
+		t.Fatalf("SwitchBranch to the base = %+v, %v", second, err)
+	}
+	two, err := srv.VersionControl.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: id, ExpectedBinding: second.Msg.GetBinding().GetState(), Name: "feature/two"}))
+	if err != nil || two.Msg.GetBinding().GetWorkBranch() != "feature/two" {
+		t.Fatalf("CreateBranch on the base = %+v, %v", two, err)
 	}
 	file, err = srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: id, Path: "files/run.py"}))
 	if err != nil || file.Msg.GetContent() != "print('v1')\n" || file.Msg.GetRevision() != second.Msg.GetRevision() {
-		t.Fatalf("sources after creating from base = %+v, %v", file, err)
+		t.Fatalf("sources after the switch to the base = %+v, %v", file, err)
 	}
 	file, err = srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: id, Path: "files/private.log"}))
 	if err != nil || file.Msg.GetContent() != "local output\n" {
@@ -235,50 +244,40 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	if err != nil {
 		t.Fatalf("PutScenarioFile on the second branch: %v", err)
 	}
-	_, err = srv.VersionControl.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: id, ExpectedRevision: second.Msg.GetRevision(), ExpectedBinding: second.Msg.GetBinding().GetState()}))
+	_, err = srv.VersionControl.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: id, ExpectedRevision: second.Msg.GetRevision(), ExpectedBinding: two.Msg.GetBinding().GetState()}))
 	if connect.CodeOf(err) != connect.CodeAborted || sourceConflictReason(t, err) != heraclesv1.SourceConflictReason_SOURCE_CONFLICT_REASON_STALE_REVISION {
 		t.Fatalf("PrepareCommit with a stale revision = %v", err)
 	}
-	prep, err = srv.VersionControl.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: id, ExpectedRevision: written.Msg.GetRevision(), ExpectedBinding: second.Msg.GetBinding().GetState()}))
+	prep, err = srv.VersionControl.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: id, ExpectedRevision: written.Msg.GetRevision(), ExpectedBinding: two.Msg.GetBinding().GetState()}))
 	if err != nil || len(prep.Msg.GetChanges()) != 1 || prep.Msg.GetChanges()[0].GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_ADDED {
 		t.Fatalf("PrepareCommit on the second branch = %+v, %v", prep, err)
 	}
-	// The sources changed after the preparation: the commit is refused and
-	// the branch does not move.
-	moved, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: prep.Msg.GetRevision(), Path: "files/two.py", Content: []byte("two, edited later\n")}))
-	if err != nil {
+	// The sources change after the preparation: the commit records what was
+	// reviewed, and the later edit is an uncommitted change.
+	if _, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: written.Msg.GetRevision(), Path: "files/two.py", Content: []byte("two, edited later\n")})); err != nil {
 		t.Fatal(err)
 	}
-	_, err = srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "late", AuthorName: "E2E", AuthorEmail: "e2e@example.org"}))
-	if connect.CodeOf(err) != connect.CodeAborted {
-		t.Fatalf("Commit after a later edit = %v, want ABORTED", err)
-	}
-	prep, err = srv.VersionControl.PrepareCommit(ctx, connect.NewRequest(&heraclesv1.PrepareCommitRequest{ScenarioId: id, ExpectedRevision: moved.Msg.GetRevision(), ExpectedBinding: second.Msg.GetBinding().GetState()}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	committed, err := srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "Add two.py", AuthorName: "E2E", AuthorEmail: "e2e@example.org"}))
+	committed, err := srv.VersionControl.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: id, PreparationId: prep.Msg.GetPreparationId(), Message: "Add two.py"}))
 	if err != nil || committed.Msg.GetCommit().GetParents()[0] != head {
 		t.Fatalf("Commit on the second branch = %+v, %v", committed, err)
 	}
 
 	// Switching with dirty sources is refused; after cleaning, the switch
 	// installs the first branch's tree and a new binding state.
-	status, _ = srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
-	dirtied, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), Path: "files/two.py", Content: []byte("dirty\n")}))
-	if err != nil {
-		t.Fatal(err)
+	status, err = srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
+	if err != nil || len(status.Msg.GetChanges()) != 1 {
+		t.Fatalf("status after the later edit = %+v, %v", status, err)
 	}
-	_, err = srv.VersionControl.SwitchBranch(ctx, connect.NewRequest(&heraclesv1.SwitchBranchRequest{ScenarioId: id, ExpectedRevision: dirtied.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "feature/one"}))
+	_, err = srv.VersionControl.SwitchBranch(ctx, connect.NewRequest(&heraclesv1.SwitchBranchRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "feature/one"}))
 	if vcsReason(t, err) != heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DIRTY_SOURCES {
 		t.Fatalf("SwitchBranch with dirty sources = %v", err)
 	}
-	cleaned, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: dirtied.Msg.GetRevision(), Path: "files/two.py", Content: []byte("two, edited later\n")}))
+	cleaned, err := srv.Management.PutScenarioFile(ctx, connect.NewRequest(&heraclesv1.PutScenarioFileRequest{ScenarioId: id, ExpectedRevision: status.Msg.GetRevision(), Path: "files/two.py", Content: []byte("two\n")}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	switched, err := srv.VersionControl.SwitchBranch(ctx, connect.NewRequest(&heraclesv1.SwitchBranchRequest{ScenarioId: id, ExpectedRevision: cleaned.Msg.GetRevision(), ExpectedBinding: status.Msg.GetBinding().GetState(), Name: "feature/one"}))
-	if err != nil || !switched.Msg.GetSourcesReplaced() || switched.Msg.GetBinding().GetWorkBranch() != "feature/one" || switched.Msg.GetBinding().GetState() == status.Msg.GetBinding().GetState() {
+	if err != nil || switched.Msg.GetBinding().GetWorkBranch() != "feature/one" || switched.Msg.GetBinding().GetState() == status.Msg.GetBinding().GetState() {
 		t.Fatalf("SwitchBranch = %+v, %v", switched, err)
 	}
 	file, err = srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: id, Path: "files/run.py"}))
@@ -289,12 +288,12 @@ func versionControlLocalFlow(t *testing.T, srv *harness.Server) {
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("two.py survived the switch: %v", err)
 	}
-	branches, err := srv.VersionControl.ListBranches(ctx, connect.NewRequest(&heraclesv1.ListBranchesRequest{ScenarioId: id}))
-	if err != nil || len(branches.Msg.GetBranches()) != 3 || branches.Msg.GetBaseBranch() != "main" || branches.Msg.GetWorkBranch() != "feature/one" {
-		t.Fatalf("ListBranches = %+v, %v", branches, err)
+	status, err = srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
+	if err != nil || len(status.Msg.GetBranches()) != 3 || status.Msg.GetBinding().GetWorkBranch() != "feature/one" {
+		t.Fatalf("status on the first branch = %+v, %v", status, err)
 	}
 
-	removalFlow(t, srv, id, branches.Msg)
+	removalFlow(t, srv, id, status.Msg)
 	// The source repository is untouched: its working-tree edit is still there.
 	data, _ := os.ReadFile(filepath.Join(repoDir, "scenarios", "plant", "src", "files", "run.py"))
 	if string(data) != "print('dirty')\n" {
@@ -312,11 +311,12 @@ func trashed(t *testing.T, srv *harness.Server) []*heraclesv1.TrashedScenario {
 	return list.Msg.GetScenarios()
 }
 
-// removalFlow removes linked scenario id, whose branches are branches: the
-// removal is refused at a revision that is not current and moves the scenario
-// to the trash; a restore brings back every branch and the saved sources under a
-// new id, a purge is final, and an unlink keeps the sources.
-func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heraclesv1.ListBranchesResponse) {
+// removalFlow removes linked scenario id, whose status was before: the removal
+// is refused at a revision that is not current and moves the scenario to the
+// trash; a restore brings back every branch and the saved sources under a new id,
+// a purge is final, and an unlink keeps the sources and leaves the linked
+// scenario in the trash.
+func removalFlow(t *testing.T, srv *harness.Server, id string, before *heraclesv1.VersionControlStatus) {
 	t.Helper()
 	ctx := context.Background()
 	inspect := func(id string) *heraclesv1.RemovalReport {
@@ -331,7 +331,7 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 	// left one) is not this removal's.
 	existing := trashed(t, srv)
 	report := inspect(id)
-	if !report.GetLinked() || report.GetToken() == "" || len(report.GetBranches()) != 3 || report.GetRemote() != nil {
+	if !report.GetLinked() || len(report.GetBranches()) != 3 {
 		t.Fatalf("InspectRemoval = %+v", report)
 	}
 	// A save after the inspection makes its revision stale.
@@ -370,18 +370,15 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 	if _, err := srv.Management.RestoreFromTrash(ctx, connect.NewRequest(&heraclesv1.RestoreFromTrashRequest{Name: name, ScenarioId: restoredID})); err != nil {
 		t.Fatalf("RestoreFromTrash = %v", err)
 	}
-	after, err := srv.VersionControl.ListBranches(ctx, connect.NewRequest(&heraclesv1.ListBranchesRequest{ScenarioId: restoredID}))
-	if err != nil || len(after.Msg.GetBranches()) != len(branches.GetBranches()) {
-		t.Fatalf("restored branches = %+v, %v", after, err)
-	}
-	if after.Msg.GetWorkBranch() != branches.GetWorkBranch() {
-		t.Fatalf("restored work branch = %q, want %q", after.Msg.GetWorkBranch(), branches.GetWorkBranch())
-	}
-	for i, b := range branches.GetBranches() {
-		if got := after.Msg.GetBranches()[i]; got.GetName() != b.GetName() || got.GetCommit() != b.GetCommit() {
-			t.Fatalf("restored branch %s = %s, want %s", b.GetName(), got.GetCommit(), b.GetCommit())
+	restored := func(id string) {
+		t.Helper()
+		after, err := srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: id}))
+		if err != nil || after.Msg.GetBinding().GetWorkBranch() != before.GetBinding().GetWorkBranch() || after.Msg.GetCurrent().GetHash() != before.GetCurrent().GetHash() ||
+			len(after.Msg.GetBranches()) != len(before.GetBranches()) || len(after.Msg.GetChanges()) != 1 {
+			t.Fatalf("restored %s = %+v, %v; want %+v", id, after, err, before)
 		}
 	}
+	restored(restoredID)
 	draft, err := srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: restoredID, Path: "files/draft.py"}))
 	if err != nil || draft.Msg.GetContent() != "draft\n" {
 		t.Fatalf("restored draft = %+v, %v", draft, err)
@@ -397,21 +394,26 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 		t.Fatalf("trash after the purge = %+v", trash)
 	}
 
-	// Unlinking keeps the sources and leaves a scenario without Git storage.
+	// Unlinking keeps the sources, and the trash gives the linked scenario back.
 	report = inspect(restoredID)
-	unlinked, err := srv.VersionControl.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: restoredID, ExpectedRevision: report.GetRevision(), RemovalToken: report.GetToken()}))
-	if err != nil || unlinked.Msg.GetRevision() == "" {
-		t.Fatalf("UnlinkScenario = %+v, %v", unlinked, err)
+	if _, err := srv.VersionControl.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: restoredID, ExpectedRevision: report.GetRevision()})); err != nil {
+		t.Fatalf("UnlinkScenario = %v", err)
 	}
 	status, err := srv.VersionControl.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: restoredID}))
-	if err != nil || status.Msg.GetLinked() {
+	if err != nil || status.Msg.GetBinding() != nil || status.Msg.GetRevision() != report.GetRevision() {
 		t.Fatalf("status after the unlink = %+v, %v", status, err)
 	}
+	const relinkedID = "e2e-vcs-relinked"
+	t.Cleanup(func() { teardownScenario(srv, relinkedID) })
+	if _, err := srv.Management.RestoreFromTrash(ctx, connect.NewRequest(&heraclesv1.RestoreFromTrashRequest{Name: trashed(t, srv)[0].GetName(), ScenarioId: relinkedID})); err != nil {
+		t.Fatalf("RestoreFromTrash after the unlink = %v", err)
+	}
+	restored(relinkedID)
 	if draft, err := srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: restoredID, Path: "files/draft.py"})); err != nil || draft.Msg.GetContent() != "draft\n" {
 		t.Fatalf("draft after the unlink = %+v, %v", draft, err)
 	}
 	// A scenario without Git storage has no history to report.
-	if plain := inspect(restoredID); plain.GetLinked() || plain.GetToken() != "" {
+	if plain := inspect(restoredID); plain.GetLinked() {
 		t.Fatalf("report after the unlink = %+v", plain)
 	}
 }

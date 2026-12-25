@@ -39,13 +39,11 @@ type RemoteStatus struct {
 // Comparison is how a local branch's history relates to a remote one's.
 // Known is false when there is nothing to compare with.
 type Comparison struct {
-	Known        bool
-	Kind         RelationKind
-	LocalOnly    int
-	RemoteOnly   int
-	LocalCapped  bool
-	RemoteCapped bool
-	MergeBase    string
+	Known      bool
+	Kind       RelationKind
+	LocalOnly  int
+	RemoteOnly int
+	MergeBase  string
 }
 
 // relationKey names one of a scenario's two comparisons: the selected
@@ -122,7 +120,7 @@ func (s *Service) compare(key relationKey, store domainvcs.Store, local, remote 
 	rel := cached.rel
 	if !ok || cached.local != local || cached.remote != remote {
 		var err error
-		if rel, err = store.Relation(local, remote, s.cfg.VCS.HistoryPageSize); err != nil {
+		if rel, err = store.Relation(local, remote); err != nil {
 			return Comparison{}, err
 		}
 		s.mu.Lock()
@@ -130,13 +128,11 @@ func (s *Service) compare(key relationKey, store domainvcs.Store, local, remote 
 		s.mu.Unlock()
 	}
 	return Comparison{
-		Known:        true,
-		Kind:         domainvcs.Classify(rel),
-		LocalOnly:    rel.AOnly,
-		RemoteOnly:   rel.BOnly,
-		LocalCapped:  rel.AOnlyCapped,
-		RemoteCapped: rel.BOnlyCapped,
-		MergeBase:    rel.MergeBase,
+		Known:      true,
+		Kind:       domainvcs.Classify(rel),
+		LocalOnly:  rel.AOnly,
+		RemoteOnly: rel.BOnly,
+		MergeBase:  rel.MergeBase,
 	}, nil
 }
 

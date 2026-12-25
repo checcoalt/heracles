@@ -472,6 +472,20 @@ export const SETTINGS: readonly SettingDef[] = [
     kind: 'list',
   },
   {
+    key: 'vcs.author_name',
+    label: 'Commit author name',
+    description:
+      'The name every commit carries. The commit review asks for it while it is empty. The next commit uses it, without a restart.',
+    kind: 'text',
+  },
+  {
+    key: 'vcs.author_email',
+    label: 'Commit author email',
+    description:
+      'The email every commit carries. The commit review asks for it while it is empty. The next commit uses it, without a restart.',
+    kind: 'text',
+  },
+  {
     key: 'vcs.import_max_bytes',
     label: 'Import max size',
     description: 'Object bytes replicated from a source repository.',
@@ -523,7 +537,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'vcs.diff_max_bytes',
     label: 'Diff max size',
-    description: 'Text of the diff a commit preparation shows.',
+    description: 'Text of the diffs a commit review shows, or of one file.',
     kind: 'bytes',
     advanced: true,
   },
@@ -532,6 +546,13 @@ export const SETTINGS: readonly SettingDef[] = [
     label: 'Diff max file size',
     description: 'Largest file that gets a textual diff.',
     kind: 'bytes',
+    advanced: true,
+  },
+  {
+    key: 'vcs.diff_timeout',
+    label: 'Diff timeout',
+    description: 'Time spent computing that text; past it a diff is coarser, or left out.',
+    kind: 'duration',
     advanced: true,
   },
   {
@@ -549,13 +570,6 @@ export const SETTINGS: readonly SettingDef[] = [
     advanced: true,
   },
   {
-    key: 'vcs.preparation_max',
-    label: 'Preparation max',
-    description: 'Live preparations per scenario.',
-    kind: 'number',
-    advanced: true,
-  },
-  {
     key: 'vcs.commit_message_max_bytes',
     label: 'Commit message max size',
     description: 'Length of a commit message.',
@@ -565,7 +579,7 @@ export const SETTINGS: readonly SettingDef[] = [
   {
     key: 'vcs.history_page_size',
     label: 'History page size',
-    description: 'Commits one history read returns.',
+    description: 'Commits the history of a branch lists.',
     kind: 'number',
     advanced: true,
   },

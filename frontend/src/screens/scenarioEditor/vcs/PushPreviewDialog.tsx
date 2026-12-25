@@ -8,7 +8,7 @@ export interface PushPreviewDialogProps {
   /** "owner/name". */
   repository: string;
   branch: string;
-  /** The commits GitHub lacks, newest first. */
+  /** The commits GitHub lacks, newest first; none when it has them all on another branch. */
   commits: readonly VcsCommit[];
   onCancel: () => void;
   /** Sends them (Push); the dialog closes when it resolves. */
@@ -18,7 +18,7 @@ export interface PushPreviewDialogProps {
 /** What a push will send, before it sends it: the destination and every commit, newest first. */
 export function PushPreviewDialog({ repository, branch, commits, onCancel, onPush }: PushPreviewDialogProps) {
   const { busy, failure, run } = useSubmit();
-  const label = `Push ${count(commits.length, 'commit')}`;
+  const label = `Push ${commits.length > 0 ? count(commits.length, 'commit') : branch}`;
   return (
     <Dialog
       open

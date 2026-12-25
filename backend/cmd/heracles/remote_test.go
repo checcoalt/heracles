@@ -173,7 +173,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	cfg.API.Address, cfg.API.AllowedOrigins = addr, []string{origin}
 	cfg.Paths.ScenariosDir, cfg.Paths.NodeTypesDir, cfg.Paths.CustomNodeTypesDir = t.TempDir(), t.TempDir(), t.TempDir()
 	cfg.VCS = config.VCS{ImportMaxBytes: 1 << 30, ImportMaxObjects: 100_000, SubtreeMaxFiles: 500, SubtreeMaxFileBytes: 1 << 20, SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200,
-		DiffMaxBytes: 1 << 20, DiffMaxFileBytes: 1 << 20, OperationTimeout: 30 * time.Second, PreparationTTL: time.Hour, PreparationMax: 2, CommitMessageMaxBytes: 4096, HistoryPageSize: 10}
+		DiffMaxBytes: 1 << 20, DiffMaxFileBytes: 1 << 20, DiffTimeout: time.Second, AuthorName: "Tester", AuthorEmail: "tester@example.org", OperationTimeout: 30 * time.Second, PreparationTTL: time.Hour, CommitMessageMaxBytes: 4096, HistoryPageSize: 10}
 	logs := &syncLog{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	provider := githubauthtest.NewProvider()
@@ -248,7 +248,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	if st.GetRemote().GetFreshness() != heraclesv1.RemoteFreshness_REMOTE_FRESHNESS_CURRENT || st.GetRemote().GetBaseHead() != seed || st.GetBinding().GetRemote().GetPublication().GetId() != 100 {
 		t.Fatalf("status after import = %+v", st)
 	}
-	if _, err := vc.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: "plant", ExpectedRevision: st.GetRevision(), ExpectedBinding: st.GetBinding().GetState(), Name: "work", Origin: heraclesv1.BranchOrigin_BRANCH_ORIGIN_CURRENT})); err != nil {
+	if _, err := vc.CreateBranch(ctx, connect.NewRequest(&heraclesv1.CreateBranchRequest{ScenarioId: "plant", ExpectedBinding: st.GetBinding().GetState(), Name: "work"})); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(cfg.Paths.ScenariosDir, "plant", "src", "files", "run.py"), []byte("print('v2')\n"), 0o600); err != nil {
@@ -259,7 +259,7 @@ func TestRemoteFlowThroughTheServedHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	committed, err := vc.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: "plant", PreparationId: prep.Msg.GetPreparationId(), Message: "v2", AuthorName: "Tester", AuthorEmail: "tester@example.org"}))
+	committed, err := vc.Commit(ctx, connect.NewRequest(&heraclesv1.CommitRequest{ScenarioId: "plant", PreparationId: prep.Msg.GetPreparationId(), Message: "v2"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +382,7 @@ type roundTrip func(*http.Request) (*http.Response, error)
 // RoundTrip calls f.
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// TestGitOpenerReadsALocalSource checks Inspect, OpenSource and Replicate
+// TestGitOpenerReadsALocalSource checks Inspect, ListPaths and Replicate
 // reach the adapter: a bare source's branch is described, read and copied,
 // and a directory that is no repository is refused by all three.
 func TestGitOpenerReadsALocalSource(t *testing.T) {
@@ -405,14 +405,9 @@ func TestGitOpenerReadsALocalSource(t *testing.T) {
 	if info, err := opener.Inspect(t.Context(), src); err != nil || len(info.Branches) != 1 {
 		t.Fatalf("Inspect = %+v, %v; want one branch", info, err)
 	}
-	reader, err := opener.OpenSource(t.Context(), src)
-	if err != nil {
-		t.Fatalf("OpenSource = %v", err)
+	if paths, err := opener.ListPaths(t.Context(), src, "main"); err != nil || len(paths) != 1 || paths[0] != "scenario.yaml" {
+		t.Fatalf("ListPaths = %v, %v", paths, err)
 	}
-	if got, err := reader.Branch("main"); err != nil || got != head {
-		t.Fatalf("Branch(main) = %q, %v; want %q", got, err, head)
-	}
-	_ = reader.Close()
 	limits := domainvcs.ReplicationLimits{MaxObjects: 100, MaxBytes: 1 << 20}
 	if got, err := opener.Replicate(t.Context(), src, filepath.Join(t.TempDir(), "copy.git"), "main", limits); err != nil || got != head {
 		t.Fatalf("Replicate = %q, %v; want %q", got, err, head)
@@ -422,8 +417,8 @@ func TestGitOpenerReadsALocalSource(t *testing.T) {
 	if _, err := opener.Inspect(t.Context(), empty); err == nil {
 		t.Error("Inspect accepted a directory that is no repository")
 	}
-	if _, err := opener.OpenSource(t.Context(), empty); err == nil {
-		t.Error("OpenSource accepted a directory that is no repository")
+	if _, err := opener.ListPaths(t.Context(), empty, "main"); err == nil {
+		t.Error("ListPaths accepted a directory that is no repository")
 	}
 	if _, err := opener.Open(t.Context(), empty); err == nil {
 		t.Error("Open accepted a directory that is no repository")

@@ -102,7 +102,7 @@ type prTarget struct {
 // branch to another.
 func (s *Service) readPullRequestTarget(ctx context.Context, id string) (prTarget, error) {
 	var t prTarget
-	_, err := s.readStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
+	err := s.withStore(ctx, id, func(binding Binding, store domainvcs.Store) error {
 		var err error
 		if err := requirePublication(id, binding); err != nil {
 			return err
@@ -220,7 +220,7 @@ func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorizati
 	if err := rctx.Err(); err != nil {
 		return PullRequestPreview{}, remoteFailure(rctx, auth, err)
 	}
-	_, err = s.readStore(ctx, id, func(current Binding, store domainvcs.Store) error {
+	err = s.withStore(ctx, id, func(current Binding, store domainvcs.Store) error {
 		if current.State != b.State {
 			return ErrBindingChanged
 		}
@@ -236,7 +236,6 @@ func (s *Service) PreviewPullRequest(ctx context.Context, auth RemoteAuthorizati
 // branch's localHead, and its counts and suggested text from the store. The
 // caller holds the scenario lock.
 func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, localHead string, p *PullRequestPreview) error {
-	limit := s.cfg.VCS.HistoryPageSize
 	block := func(err error) {
 		if p.Blocked == nil {
 			p.Blocked = err
@@ -257,7 +256,7 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, l
 		}
 	}
 	if p.Head.SHA != localHead {
-		rel, err := store.Relation(localHead, p.Head.SHA, limit)
+		rel, err := store.Relation(localHead, p.Head.SHA)
 		if err != nil {
 			return err
 		}
@@ -267,7 +266,7 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, l
 			block(fmt.Errorf("%w: the published work branch is not the local one; fetch and pull first", ErrRemoteChanged))
 		}
 	}
-	rel, err := store.Relation(p.Head.SHA, p.Base.SHA, limit)
+	rel, err := store.Relation(p.Head.SHA, p.Base.SHA)
 	if err != nil {
 		return err
 	}
@@ -281,7 +280,7 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, l
 	case rel.MergeBases > 1:
 		block(fmt.Errorf("%w: the histories have several merge bases; GitHub's view may differ, open the pull request there", ErrPreviewIncomplete))
 	}
-	commits, capped, err := store.Unique(p.Head.SHA, p.Base.SHA, limit)
+	commits, capped, err := store.Unique(p.Head.SHA, p.Base.SHA, s.cfg.VCS.HistoryPageSize)
 	if err != nil {
 		return err
 	}
@@ -293,11 +292,10 @@ func (s *Service) describeProposal(ctx context.Context, store domainvcs.Store, l
 	if err != nil {
 		return err
 	}
-	diff, err := store.DiffTrees(ctx, fromTree, toTree, "", domainvcs.DiffOptions{})
-	if err != nil {
+	if p.Files, err = store.ChangedFiles(ctx, fromTree, toTree); err != nil {
 		return err
 	}
-	p.Commits, p.Files = len(commits), len(diff.Changes)
+	p.Commits = len(commits)
 	if limit := s.cfg.GitHub.PullRequestMaxFiles; p.Files > limit {
 		block(fmt.Errorf("%w: the proposal changes more than %d files; review it on GitHub", ErrPreviewIncomplete, limit))
 	}
@@ -363,7 +361,7 @@ func (s *Service) CreatePullRequest(ctx context.Context, auth RemoteAuthorizatio
 	}
 	defer s.endPublish(id)
 	var binding Binding
-	_, err := s.readStore(ctx, id, func(b Binding, store domainvcs.Store) error {
+	err := s.withStore(ctx, id, func(b Binding, store domainvcs.Store) error {
 		if err := checkBinding(b, req.ExpectedBinding); err != nil {
 			return err
 		}

@@ -54,10 +54,10 @@ Next to the chosen `config.toml`, the backend reads an optional `.env` file of `
 
 ### Reading and editing at run time
 
-- `GetConfig` returns the saved configuration and the one the process runs with, fixed at startup, each as dotted keys and their values, and the build arguments the framework images' Dockerfiles declare.
+- `GetConfig` returns the saved configuration and the one the process runs with, fixed at startup but for the commit author, each as dotted keys and their values, and the build arguments the framework images' Dockerfiles declare.
 - `PutConfig` takes scalar edits by dotted path (`logging.level`), list edits and entry removals. A map entry is addressed by the rest of the path (`hardware.ports.uplink-a`, dots included), and added when missing; a removal names a map entry. The result is validated, then saved atomically.
 - Every key is editable this way, including those that decide what the host exposes (`api.address`, `api.cors_origin`, `api.allowed_origins`, `deployment.bind_mount_allowlist`, `deployment.dns_blackhole`, `deployment.published_port_address`, `observer.model_proxy.listen`, `vcs.local_repository_roots`, ...). The API has no authentication: whoever reaches it can widen the host's exposure.
-- An edit changes the file only. Every value is fixed at startup, so it takes effect at the next start.
+- An edit changes the file only. Every value is fixed at startup, so it takes effect at the next start. The commit author (`vcs.author_name`, `vcs.author_email`) alone is read as saved: the next commit uses it.
 
 ## `[paths]`
 
@@ -211,7 +211,7 @@ A scenario's local version control. All limits positive.
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `local_repository_roots` | `["repositories"]` | Directories a local Git repository may be imported or linked from; a path outside every root is refused. Empty disables local import and link. No blank entry. Relative entries move into the home on first run. |
-| `author_name`, `author_email` | `""` | Commit author used when a request names none; both empty requires every commit to name one. |
+| `author_name`, `author_email` | `""` | Author of every commit, without line breaks, control characters, `<` or `>`. While either is empty no commit is recorded: the commit review asks for it and saves it here. The next commit uses a saved value, without a restart. |
 | `import_max_bytes` | `268435456` | Object bytes replicated from a source repository. |
 | `import_max_objects` | `200000` | Objects replicated from a source repository. |
 | `subtree_max_files` | `5000` | Files of a scenario imported from a repository or an archive, applied or committed. In an archive, folders count too. |
@@ -219,13 +219,13 @@ A scenario's local version control. All limits positive.
 | `subtree_max_bytes` | `268435456` | Total size of its files. |
 | `subtree_max_path_bytes` | `1024` | Length of one path in it, relative to `src/`. |
 | `branch_name_max_bytes` | `200` | Length of a branch name. |
-| `diff_max_bytes` | `262144` | Text of the diff a commit preparation shows. |
+| `diff_max_bytes` | `262144` | Text of the diff shown for one file, and for all the files of a commit review together. A file that does not fit is shown without its diff; the commit records it whole. |
 | `diff_max_file_bytes` | `1048576` | Largest file that gets a textual diff. |
+| `diff_timeout` | `"2s"` | Time spent computing that text. Past it a file rewritten from top to bottom shows as removed and added whole, and the remaining files of a review show no diff. |
 | `operation_timeout` | `"120s"` | Budget of one local version-control operation. |
-| `preparation_ttl` | `"15m"` | Validity of an uncommitted commit preparation. |
-| `preparation_max` | `8` | Live preparations per scenario. |
+| `preparation_ttl` | `"15m"` | Validity of a commit preparation. A scenario has one: a new one replaces it. |
 | `commit_message_max_bytes` | `65536` | Length of a commit message. |
-| `history_page_size` | `50` | Commits one history read returns. |
+| `history_page_size` | `50` | Commits the history of a branch lists. |
 
 ## `[github]`
 

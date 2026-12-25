@@ -28,7 +28,7 @@ func TestImportReplacementPublishesACompleteFreshInstance(t *testing.T) {
 	if err := os.MkdirAll(st.RepositoryDir(), dirPerm); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Publish(t.Context(), r, "demo", b, RemoteState{}); err != nil {
+	if _, err := st.Publish(t.Context(), r, "demo", b, RemoteState{}); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, srcRel, "scenario.yaml")); !strings.Contains(string(data), "replacement") {
@@ -63,7 +63,7 @@ func TestImportReplacementValidationFailureKeepsTheExistingScenario(t *testing.T
 	}
 	defer st.Discard()
 	writeNested(t, filepath.Join(st.SrcDir(), "scenario.yaml"), "invalid: [")
-	if err := st.Publish(t.Context(), r, "demo", b, RemoteState{}); err == nil {
+	if _, err := st.Publish(t.Context(), r, "demo", b, RemoteState{}); err == nil {
 		t.Fatal("invalid replacement published")
 	}
 	if instance, _ := r.EnsureInstance(t.Context(), "demo"); instance != b.Instance {
@@ -89,7 +89,7 @@ func TestIgnoredFilesSurviveSourceReplacementRecovery(t *testing.T) {
 	if err := r.PreserveIgnored(context.Background(), "demo", sr.SrcDir(), include); err != nil {
 		t.Fatal(err)
 	}
-	if err := sr.tx.markPublishing(); err != nil {
+	if err := sr.tx.writeJournal(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(src, filepath.Join(sr.tx.path, txSrcOldRel)); err != nil {
@@ -153,7 +153,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 	// rename -> rolled forward; after the second rename -> binding completed.
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
 	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: never\nnodes: []\n")
-	_ = sr.tx.markPublishing()
+	_ = sr.tx.writeJournal()
 	if err := r.RecoverLocal(t.Context(), "demo", testStores); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
 	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: forward\nnodes: []\n")
-	_ = sr.tx.markPublishing()
+	_ = sr.tx.writeJournal()
 	if err := os.Rename(srcDir, filepath.Join(sr.tx.path, txSrcOldRel)); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
 	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: binding-only\nnodes: []\n")
-	_ = sr.tx.markPublishing()
+	_ = sr.tx.writeJournal()
 	if err := os.Rename(srcDir, filepath.Join(sr.tx.path, txSrcOldRel)); err != nil {
 		t.Fatal(err)
 	}
@@ -196,16 +196,16 @@ func TestSourceReplacementCommitAndRecovery(t *testing.T) {
 	// Both the live and the staged sources present is unresolvable.
 	sr, _ = r.BeginSourceReplacement(t.Context(), "demo", target, nil, testStores)
 	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "nodes: []\n")
-	_ = sr.tx.markPublishing()
+	_ = sr.tx.writeJournal()
 	mustMkdir(t, filepath.Join(sr.tx.path, txSrcOldRel))
 	if err := r.RecoverLocal(t.Context(), "demo", testStores); !errors.Is(err, ErrRecoveryNeeded) {
 		t.Fatalf("ambiguous replay = %v, want ErrRecoveryNeeded", err)
 	}
 	_ = os.RemoveAll(sr.tx.path)
 
-	// A journal that is malformed, in an unknown state, or of an unknown
-	// operation is never guessed at.
-	for _, body := range []string{"{broken", `{"format":1,"op":"replace-sources","state":"weird"}`, `{"format":1,"op":"unknown","state":"publishing"}`} {
+	// A journal that is malformed, of an unknown format, or without a binding is
+	// never guessed at.
+	for _, body := range []string{"{broken", `{"format":2,"binding":{"format":1}}`, `{"format":1}`} {
 		txDir := filepath.Join(dir, gitTransactionsRel, "crafted")
 		writeNested(t, filepath.Join(txDir, journalFile), body)
 		if err := r.RecoverLocal(t.Context(), "demo", testStores); !errors.Is(err, ErrRecoveryNeeded) {
@@ -240,7 +240,7 @@ func TestSourceReplacementFailuresLeaveNoHalfState(t *testing.T) {
 	if err := os.Rename(srcDir, srcDir+".away"); err != nil {
 		t.Fatal(err)
 	}
-	if err := sr.Commit(t.Context()); err == nil || errors.Is(err, ErrRecoveryNeeded) {
+	if err := sr.Commit(t.Context()); err == nil || errors.Is(err, ErrHalfApplied) {
 		t.Fatalf("Commit without live sources = %v, want a plain error", err)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, gitTransactionsRel)); len(entries) != 0 {
@@ -262,8 +262,8 @@ func TestSourceReplacementFailuresLeaveNoHalfState(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeNested(t, filepath.Join(sr.SrcDir(), "scenario.yaml"), "name: blocked\nnodes: []\n")
-	if err := sr.Commit(t.Context()); !errors.Is(err, ErrRecoveryNeeded) {
-		t.Fatalf("Commit with an unwritable binding = %v, want ErrRecoveryNeeded", err)
+	if err := sr.Commit(t.Context()); !errors.Is(err, ErrHalfApplied) {
+		t.Fatalf("Commit with an unwritable binding = %v, want ErrHalfApplied", err)
 	}
 	sr.Abort()
 	if _, err := os.Stat(sr.tx.path); err != nil {
@@ -325,7 +325,7 @@ func TestSourceReplacementMovesBranchesTransactionally(t *testing.T) {
 			r, dir, b := linkedFixture(t)
 			c1, c2 := realStore(t, dir)
 			sr := stageNew(t, r, b, []vcs.RefMove{{Branch: "work", From: c1, To: c2}})
-			if err := sr.tx.markPublishing(); err != nil {
+			if err := sr.tx.writeJournal(); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Rename(filepath.Join(dir, srcRel), filepath.Join(sr.tx.path, txSrcOldRel)); err != nil {
@@ -360,9 +360,9 @@ func TestSourceReplacementMovesBranchesTransactionally(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = s.Close()
-		moves := []vcs.RefMove{{Branch: "work", From: c1, To: c2}, {Branch: "base", From: c1, To: c2}, {Branch: "fresh", To: c2}}
+		moves := []vcs.RefMove{{Branch: "work", From: c1, To: c2}, {Branch: "base", From: c1, To: c2}}
 		sr := stageNew(t, r, b, moves)
-		if err := sr.tx.markPublishing(); err != nil {
+		if err := sr.tx.writeJournal(); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Rename(filepath.Join(dir, srcRel), filepath.Join(sr.tx.path, txSrcOldRel)); err != nil {
@@ -375,7 +375,7 @@ func TestSourceReplacementMovesBranchesTransactionally(t *testing.T) {
 		if err := r.RecoverLocal(t.Context(), "demo", testStores); err != nil {
 			t.Fatalf("RecoverLocal: %v", err)
 		}
-		for _, branch := range []string{"work", "base", "fresh"} {
+		for _, branch := range []string{"work", "base"} {
 			if got := branchAt(t, dir, branch); got != c2 {
 				t.Fatalf("%s = %s after recovery, want %s", branch, got, c2)
 			}
@@ -389,7 +389,7 @@ func TestSourceReplacementMovesBranchesTransactionally(t *testing.T) {
 		r, dir, b := linkedFixture(t)
 		c1, c2 := realStore(t, dir)
 		sr := stageNew(t, r, b, []vcs.RefMove{{Branch: "work", From: c1, To: c2}})
-		if err := sr.tx.markPublishing(); err != nil {
+		if err := sr.tx.writeJournal(); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.RecoverLocal(t.Context(), "demo", testStores); err != nil {
@@ -406,7 +406,7 @@ func TestSourceReplacementMovesBranchesTransactionally(t *testing.T) {
 		// work is at c1: neither the journaled From (c2) nor To.
 		sr := stageNew(t, r, b, []vcs.RefMove{{Branch: "work", From: c2, To: strings.Repeat("1", 40)}})
 		err := sr.Commit(t.Context())
-		if !errors.Is(err, ErrRecoveryNeeded) {
+		if !errors.Is(err, ErrHalfApplied) || !errors.Is(err, ErrRecoveryNeeded) {
 			t.Fatalf("Commit over a moved branch = %v, want ErrRecoveryNeeded", err)
 		}
 		if branchAt(t, dir, "work") != c1 {

@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -83,7 +85,7 @@ func TestBindingRoundTrip(t *testing.T) {
 	if _, err := other.ReadBinding(t.Context(), "demo", "x"); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("unlinked ReadBinding = %v", err)
 	}
-	if _, err := other.WriteBinding(t.Context(), "demo", Binding{}); !errors.Is(err, ErrNotLinked) {
+	if _, err := other.WriteBinding(t.Context(), "demo", Binding{}); err == nil {
 		t.Fatalf("unlinked WriteBinding = %v", err)
 	}
 	if p, err := other.GitRepositoryDir(t.Context(), "demo"); err != nil || !strings.HasSuffix(p, gitRepositoryRel) {
@@ -212,7 +214,8 @@ func TestImportStaging(t *testing.T) {
 	}
 	is := stage("fresh", "nodes: []\n", true)
 	remote := Remote{Provider: RemoteProvider, Base: RemoteRepository{ID: 5, Owner: "org", Name: "s"}}
-	if err := is.Publish(t.Context(), r, "fresh", Binding{Path: "scenarios/fresh", BaseBranch: "main", Remote: remote}, RemoteState{VerifiedAt: time.Unix(1_700_000_000, 0).UTC()}); err != nil {
+	published, err := is.Publish(t.Context(), r, "fresh", Binding{Path: "scenarios/fresh", BaseBranch: "main", Remote: remote}, RemoteState{VerifiedAt: time.Unix(1_700_000_000, 0).UTC()})
+	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
 	instance, err := r.EnsureInstance(t.Context(), "fresh")
@@ -220,7 +223,7 @@ func TestImportStaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := r.ReadBinding(t.Context(), "fresh", instance)
-	if err != nil || b.Path != "scenarios/fresh" || b.Remote != remote || b.Instance != instance {
+	if err != nil || b.Path != "scenarios/fresh" || b.Remote != remote || b.Instance != instance || b != published {
 		t.Fatalf("binding after import = %+v, %v", b, err)
 	}
 	if st, err := r.ReadRemoteState(t.Context(), "fresh", instance, remote); err != nil || st.VerifiedAt.IsZero() {
@@ -235,23 +238,23 @@ func TestImportStaging(t *testing.T) {
 	// The id taken while the staging filled: publication refused, nothing left.
 	late := stage("late", "nodes: []\n", true)
 	writeNested(t, filepath.Join(root, "late", srcRel, "scenario.yaml"), "nodes: []\n")
-	if err := late.Publish(t.Context(), r, "late", Binding{Path: "s/late", BaseBranch: "main"}, RemoteState{}); !errors.Is(err, ErrExists) {
+	if _, err := late.Publish(t.Context(), r, "late", Binding{Path: "s/late", BaseBranch: "main"}, RemoteState{}); !errors.Is(err, ErrExists) {
 		t.Fatalf("publishing over a taken id = %v, want ErrExists", err)
 	}
 	late.Discard()
 	// An invalid tree, a missing repository, an incomplete remote: refused.
 	broken := stage("broken", "not: [valid", true)
-	if err := broken.Publish(t.Context(), r, "broken", Binding{Path: "s/b", BaseBranch: "main"}, RemoteState{}); err == nil {
+	if _, err := broken.Publish(t.Context(), r, "broken", Binding{Path: "s/b", BaseBranch: "main"}, RemoteState{}); err == nil {
 		t.Fatal("invalid scenario imported")
 	}
 	broken.Discard()
 	norepo := stage("norepo", "nodes: []\n", false)
-	if err := norepo.Publish(t.Context(), r, "norepo", Binding{Path: "s/n", BaseBranch: "main"}, RemoteState{}); err == nil {
+	if _, err := norepo.Publish(t.Context(), r, "norepo", Binding{Path: "s/n", BaseBranch: "main"}, RemoteState{}); err == nil {
 		t.Fatal("import without a repository accepted")
 	}
 	norepo.Discard()
 	partial := stage("partial", "nodes: []\n", true)
-	if err := partial.Publish(t.Context(), r, "partial", Binding{Path: "s/p", BaseBranch: "main", Remote: Remote{Base: RemoteRepository{ID: 1}}}, RemoteState{}); err == nil {
+	if _, err := partial.Publish(t.Context(), r, "partial", Binding{Path: "s/p", BaseBranch: "main", Remote: Remote{Base: RemoteRepository{ID: 1}}}, RemoteState{}); err == nil {
 		t.Fatal("import with an incomplete remote accepted")
 	}
 	partial.Discard()
@@ -335,25 +338,141 @@ func (gitStores) Open(ctx context.Context, path string) (vcs.Store, error) {
 // through.
 var testStores vcs.StoreOpener = gitStores{}
 
-// TestRemoveGitArea checks an unlinked scenario reports ErrNotLinked and a
-// linked one loses its Git area but keeps its sources.
-func TestRemoveGitArea(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
+// TestUnlinkKeepsTheScenarioAndTrashesACopy checks an unlink leaves the
+// sources, the secrets, the identity and the runs, and that the trash gives the
+// scenario back linked, without its runs.
+func TestUnlinkKeepsTheScenarioAndTrashesACopy(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scenarios")
+	writeClearScenario(t, root)
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	if err := r.RemoveGitArea(t.Context(), "demo"); !errors.Is(err, ErrNotLinked) {
-		t.Fatalf("unlinked RemoveGitArea = %v, want ErrNotLinked", err)
+	dir := filepath.Join(root, "demo")
+	if err := r.SealSource(t.Context(), "demo"); err != nil {
+		t.Fatal(err)
 	}
-	gitDir := filepath.Join(root, "demo", gitRel)
-	writeNested(t, filepath.Join(gitDir, "binding.json"), "{}")
-	if err := r.RemoveGitArea(t.Context(), "demo"); err != nil {
-		t.Fatalf("RemoveGitArea: %v", err)
+	instance, err := r.EnsureInstance(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(gitDir); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("git area survived: %v", err)
+	if err := r.Unlink(t.Context(), "demo"); !errors.Is(err, ErrNotLinked) {
+		t.Fatalf("Unlink of an unlinked scenario = %v, want ErrNotLinked", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "demo", "src", "scenario.yaml")); err != nil {
-		t.Fatalf("sources lost: %v", err)
+	st, err := r.NewLinkStaging(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustMkdir(t, st.RepositoryDir())
+	binding, err := st.Publish(t.Context(), r, "demo", Binding{Instance: instance, Path: "p", BaseBranch: "main"}, RemoteState{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := filepath.Join(dir, srcRel, "files", "tool.sh")
+	writeNested(t, tool, "#!/bin/sh\n")
+	if err := os.Chmod(tool, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeNested(t, filepath.Join(dir, "var", "runs", "r1", "log"), "run")
+	if err := syscall.Mkfifo(filepath.Join(dir, srcRel, "files", "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.ScanSource(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Unlink(t.Context(), "demo"); err != nil {
+		t.Fatalf("Unlink: %v", err)
+	}
+	if after, err := r.ScanSource(t.Context(), "demo"); err != nil || !slices.Equal(after, before) {
+		t.Fatalf("sources after the unlink = %+v, %v; want %+v", after, err, before)
+	}
+	if _, err := r.ReadBinding(t.Context(), "demo", instance); !errors.Is(err, ErrNotLinked) {
+		t.Fatalf("binding after the unlink = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "var", "runs", "r1", "log")); err != nil {
+		t.Fatalf("the runs went: %v", err)
+	}
+	assertSecretsLoad(t, r, "demo")
+	if left, _ := os.ReadDir(filepath.Join(dir, localTmpRel)); len(left) != 0 {
+		t.Fatalf("the unlink left %v", left)
+	}
+
+	list, err := r.ListTrash(t.Context())
+	if err != nil || len(list) != 1 || list[0].Scenario != "demo" {
+		t.Fatalf("trash = %+v, %v", list, err)
+	}
+	if err := r.RestoreTrashed(t.Context(), list[0].Name, "back"); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := r.EnsureInstance(t.Context(), "back"); err != nil || again != instance {
+		t.Fatalf("restored identity = %q, %v", again, err)
+	}
+	if read, err := r.ReadBinding(t.Context(), "back", instance); err != nil || read != binding {
+		t.Fatalf("restored binding = %+v, %v; want %+v", read, err, binding)
+	}
+	assertSecretsLoad(t, r, "back")
+	if info, err := os.Stat(filepath.Join(root, "back", secretsRel)); err != nil || info.Mode().Perm() != secretPerm {
+		t.Fatalf("restored secrets = %v, %v; want the owner alone to read them", info, err)
+	}
+	if info, err := os.Stat(filepath.Join(root, "back", srcRel, "files", "tool.sh")); err != nil || info.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("restored script = %v, %v; want it executable", info, err)
+	}
+	if info, err := os.Lstat(filepath.Join(root, "back", srcRel, "files", "pipe")); err != nil || info.Mode().Type() != fs.ModeNamedPipe {
+		t.Fatalf("restored pipe = %v, %v", info, err)
+	}
+	if info, err := os.Stat(filepath.Join(root, "back")); err != nil || info.Mode().Perm() != dirPerm {
+		t.Fatalf("restored directory = %v, %v; want the permissions of a scenario's", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "back", "var")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the restored scenario has runs: %v", err)
+	}
+}
+
+// TestAFailedUnlinkChangesNothing checks a scenario that cannot be copied or
+// moved to the trash stays linked, and the trash as it was.
+func TestAFailedUnlinkChangesNothing(t *testing.T) {
+	r, dir, b := linkedFixture(t)
+	trash := r.trashDir()
+	writeFile(t, trash, "a file in the way")
+	if err := r.Unlink(t.Context(), "demo"); err == nil {
+		t.Fatal("Unlink without a trash succeeded")
+	}
+	if err := os.Remove(trash); err != nil {
+		t.Fatal(err)
+	}
+	restore := chmodRestore(t, filepath.Join(dir, srcRel, "files"), 0)
+	if err := r.Unlink(t.Context(), "demo"); err == nil {
+		t.Fatal("Unlink with unreadable sources succeeded")
+	}
+	restore()
+	// The Git area cannot leave the scenario: the last step fails.
+	restore = chmodRestore(t, filepath.Join(dir, localRel), 0o500)
+	if err := r.Unlink(t.Context(), "demo"); err == nil {
+		t.Fatal("Unlink of a Git area that cannot move succeeded")
+	}
+	restore()
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := r.Unlink(cancelled, "demo"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled Unlink = %v", err)
+	}
+	if left, err := os.ReadDir(filepath.Join(dir, localTmpRel)); err != nil || len(left) != 0 {
+		t.Fatalf("the failed unlinks left %v, %v", left, err)
+	}
+	if read, err := r.ReadBinding(t.Context(), "demo", b.Instance); err != nil || read != b {
+		t.Fatalf("binding = %+v, %v; want it unchanged", read, err)
+	}
+	if list, err := r.ListTrash(t.Context()); err != nil || len(list) != 0 {
+		t.Fatalf("trash = %+v, %v", list, err)
+	}
+}
+
+// TestUnlinkReportsOtherFailures checks Unlink reports ErrNotLinked only for a
+// missing Git area, and any other failure as itself.
+func TestUnlinkReportsOtherFailures(t *testing.T) {
+	r, dir, _ := linkedFixture(t)
+	defer chmodRestore(t, filepath.Join(dir, localRel), 0o600)()
+	if err := r.Unlink(t.Context(), "demo"); errors.Is(err, ErrNotLinked) || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Unlink = %v, want the permission error", err)
 	}
 }
 
@@ -366,19 +485,5 @@ func TestImportStagingDir(t *testing.T) {
 	}
 	if filepath.Dir(is.SrcDir()) != is.Dir() {
 		t.Fatalf("SrcDir %q is not under Dir %q", is.SrcDir(), is.Dir())
-	}
-}
-
-// TestRemoveGitAreaReportsOtherFailures checks RemoveGitArea reports
-// ErrNotLinked only for a missing Git area, and any other failure as itself.
-func TestRemoveGitAreaReportsOtherFailures(t *testing.T) {
-	root := t.TempDir()
-	writeScenarioDir(t, root, "demo")
-	writeNested(t, filepath.Join(root, "demo", gitBindingRel), "{}")
-	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
-	defer chmodRestore(t, filepath.Join(root, "demo", localRel), 0o600)()
-	err := r.RemoveGitArea(t.Context(), "demo")
-	if errors.Is(err, ErrNotLinked) || !errors.Is(err, fs.ErrPermission) {
-		t.Fatalf("RemoveGitArea = %v, want the permission error", err)
 	}
 }

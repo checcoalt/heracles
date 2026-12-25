@@ -28,11 +28,8 @@ func TestFetchLeavesSourcesAndLocalBranchesAndRecordsFailures(t *testing.T) {
 	if st.Revision != before.Revision || st.Binding != before.Binding || st.Current.Hash != local || dirDigest(t, filepath.Join(r.root, "alpha", "src")) != srcDigest {
 		t.Fatalf("fetch changed the scenario: %+v", st)
 	}
-	branches, _ := r.svc.ListBranches(context.Background(), "alpha")
-	for _, b := range branches.Branches {
-		if b.Name == "trunk" && b.Hash == remoteHead {
-			t.Fatal("fetch moved the local base branch")
-		}
+	if r.branches("alpha")["trunk"] == remoteHead {
+		t.Fatal("fetch moved the local base branch")
 	}
 	rs := st.Remote
 	if rs.BaseHead != remoteHead || !rs.VerifiedAt.Equal(r.clock) || rs.Freshness != FreshnessCurrent || rs.Base.Kind != RelationDiverged || rs.Base.RemoteOnly != 1 || rs.Base.LocalOnly != 1 {

@@ -1163,7 +1163,7 @@ func TestIsRunning(t *testing.T) {
 	}
 }
 
-// TestGetConfig checks GetConfig reports the exact *config.AppConfig the
+// TestGetConfig checks GetConfig reports the configuration the
 // Orchestrator was constructed with as the running configuration, and (before
 // any edit) as the saved one too.
 func TestGetConfig(t *testing.T) {
@@ -1174,7 +1174,7 @@ func TestGetConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	if got.Running != cfg {
+	if !reflect.DeepEqual(got.Running, cfg) {
 		t.Fatalf("GetConfig reported a running config other than the one Orchestrator was built with")
 	}
 	if got.Saved.Paths.ScenariosDir != root {
@@ -1230,8 +1230,8 @@ func fullTestConfig(root string) *config.AppConfig {
 		Logging:  config.Logging{Level: "info", Format: "text", IOSnapshotInterval: 500 * time.Millisecond},
 		VCS: config.VCS{
 			ImportMaxBytes: 1 << 20, ImportMaxObjects: 1000, SubtreeMaxFiles: 100, SubtreeMaxFileBytes: 1 << 20,
-			SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200, DiffMaxBytes: 1 << 16, DiffMaxFileBytes: 1 << 16, OperationTimeout: time.Second,
-			PreparationTTL: time.Minute, PreparationMax: 2, CommitMessageMaxBytes: 4096, HistoryPageSize: 10,
+			SubtreeMaxBytes: 1 << 24, SubtreeMaxPathBytes: 1024, BranchNameMaxBytes: 200, DiffMaxBytes: 1 << 16, DiffMaxFileBytes: 1 << 16, DiffTimeout: time.Second, OperationTimeout: time.Second,
+			PreparationTTL: time.Minute, CommitMessageMaxBytes: 4096, HistoryPageSize: 10,
 		},
 	}
 }
@@ -1268,6 +1268,29 @@ func TestPutConfigPersistsAndUpdatesSavedConfig(t *testing.T) {
 	}
 	if onDisk.Logging.Level != "debug" {
 		t.Fatalf("config.toml after PutConfig: Logging.Level = %q, want debug", onDisk.Logging.Level)
+	}
+}
+
+// TestTheCommitAuthorIsUsedAsSaved checks the author, alone among the settings,
+// is read as saved, by the commits and as the running value.
+func TestTheCommitAuthorIsUsedAsSaved(t *testing.T) {
+	root := t.TempDir()
+	configPath := filepath.Join(root, "config.toml")
+	cfg := fullTestConfig(root)
+	o := New(cfg, configPath, Adapters{}, testCoordinator(t, cfg), slog.New(slog.DiscardHandler))
+	if name, email := o.CommitAuthor(); name != "" || email != "" {
+		t.Fatalf("CommitAuthor = %q, %q before any is saved", name, email)
+	}
+	updates := map[string]string{"vcs.author_name": " Ada ", "vcs.author_email": "ada@example.org", "vcs.history_page_size": "7"}
+	if err := o.PutConfig(t.Context(), updates, nil, nil); err != nil {
+		t.Fatalf("PutConfig: %v", err)
+	}
+	if name, email := o.CommitAuthor(); name != "Ada" || email != "ada@example.org" {
+		t.Fatalf("CommitAuthor = %q, %q; want the saved author, trimmed", name, email)
+	}
+	view, err := o.GetConfig(t.Context())
+	if err != nil || view.Running.VCS.AuthorEmail != "ada@example.org" || view.Running.VCS.HistoryPageSize != 10 || cfg.VCS.AuthorEmail != "" {
+		t.Fatalf("running = %+v, %v; want the author alone as saved", view.Running.VCS, err)
 	}
 }
 

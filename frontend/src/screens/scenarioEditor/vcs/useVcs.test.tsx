@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { sampleRepositoryBrowse } from '../../../features/scenarios/sampleScenarios';
-import { AHEAD_WITH_CHANGES, NOT_LINKED, SAMPLE_PULL_REQUESTS } from './sampleVcs';
+import { AHEAD_WITH_CHANGES, NOT_LINKED, SAMPLE_AUTHOR, SAMPLE_PULL_REQUESTS } from './sampleVcs';
 import type { VcsCalls, VcsView } from './types';
 import { gitMarksOf, useVcs } from './useVcs';
 
@@ -19,16 +19,18 @@ function calls(view: VcsView = VIEW): VcsCalls {
   return {
     load: vi.fn(() => Promise.resolve(view)),
     switchBranch: vi.fn(() => Promise.resolve({ revision: 'r2', replaced: true })),
-    createBranch: vi.fn(() => Promise.resolve(change)),
+    createBranch: vi.fn(() => Promise.resolve()),
     fetch: vi.fn(() => Promise.resolve()),
     pull: vi.fn(() => Promise.resolve(change)),
     push: vi.fn(() => Promise.resolve()),
     prepare: vi.fn(() =>
-      Promise.resolve({ id: 'p1', branch: 'tune-valve', changes: [], revision: 'r3', replaced: false }),
+      Promise.resolve({ id: 'p1', branch: 'tune-valve', changes: [], author: SAMPLE_AUTHOR }),
     ),
     commit: vi.fn(() => Promise.resolve('committed' as const)),
     linkLocal: vi.fn(() => Promise.resolve(change)),
     linkGitHub: vi.fn(() => Promise.resolve(change)),
+    inspectUnlink: vi.fn(() => Promise.resolve({ revision: 'r1', onlyHere: [] })),
+    unlink: vi.fn(() => Promise.resolve()),
     previewPullRequest: SAMPLE_PULL_REQUESTS.preview,
     createPullRequest: SAMPLE_PULL_REQUESTS.create,
     diffFile: vi.fn(() => Promise.resolve(undefined)),
@@ -98,16 +100,37 @@ describe('useVcs', () => {
     });
   });
 
-  it('adopts the revision a preparation produced and gives the panel the preparation', async () => {
+  it('reads the status again after a commit whose answer was lost', async () => {
+    const c = calls();
+    c.commit = vi.fn(() => Promise.reject(new Error('The connection was lost.')));
+    const { result } = renderHook(() => useVcs(c));
+    await waitFor(() => {
+      expect(result.current.panel.status).toBeDefined();
+    });
+    await act(async () => {
+      await expect(result.current.panel.onCommit('p1', 'msg', SAMPLE_AUTHOR)).rejects.toThrow('lost');
+    });
+    expect(c.commit).toHaveBeenCalledWith('p1', 'msg', SAMPLE_AUTHOR);
+    await waitFor(() => {
+      expect(c.load).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('creates a branch and unlinks without touching the sources, then reads the status again', async () => {
     const c = calls();
     const onSourcesChange = vi.fn();
     const { result } = renderHook(() => useVcs(c, { onSourcesChange }));
     await waitFor(() => {
       expect(result.current.panel.status).toBeDefined();
     });
-    const prepared = await act(() => Promise.resolve(result.current.panel.onPrepareCommit(false)));
-    expect(prepared).toEqual({ id: 'p1', branch: 'tune-valve', changes: [] });
-    expect(onSourcesChange).toHaveBeenCalledWith({ revision: 'r3', replaced: false });
+    await act(() => result.current.panel.onCreateBranch('try'));
+    expect(c.createBranch).toHaveBeenCalledWith(VIEW, 'try');
+    await act(() => result.current.panel.onUnlink('r1'));
+    expect(c.unlink).toHaveBeenCalledWith('r1');
+    expect(onSourcesChange).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(c.load).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('says why the state could not be read', async () => {

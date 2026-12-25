@@ -8,11 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"heracles/backend/adapters/gitstore"
+	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/orchestration/sources"
 	"heracles/backend/schema"
 )
@@ -24,7 +24,7 @@ func TestPrepareAndCommitRecordExactContent(t *testing.T) {
 	ctx := context.Background()
 
 	f.workBranch("plant", "feature")
-	head := f.commitNote("plant")
+	head := f.commitNote()
 	if _, err := f.prepare("plant"); !errors.Is(err, ErrNothingToCommit) {
 		t.Fatalf("prepare with clean sources = %v", err)
 	}
@@ -48,7 +48,7 @@ func TestPrepareAndCommitRecordExactContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareCommit: %v", err)
 	}
-	if prep.Branch != "feature" || prep.ParentCommit != head || prep.Revision != st.Revision {
+	if prep.Branch != "feature" || prep.ID == "" {
 		t.Fatalf("preparation = %+v", prep)
 	}
 	kinds := map[string]string{}
@@ -64,45 +64,44 @@ func TestPrepareAndCommitRecordExactContent(t *testing.T) {
 			t.Fatalf("change %s = %q, want %q (all: %v)", p, kinds[p], k, kinds)
 		}
 	}
-	if !strings.Contains(prep.Patch, "-print('v1')") || !strings.Contains(prep.Patch, "+print('v2')") || prep.Truncated {
-		t.Fatalf("patch = %q", prep.Patch)
-	}
-	if f.status("plant").Revision != prep.Revision {
-		t.Fatal("status revision differs from the prepared one")
+	if patch := patchOf(prep, "files/run.py"); !strings.Contains(patch, "-print('v1')") || !strings.Contains(patch, "+print('v2')") {
+		t.Fatalf("patch = %q", patch)
 	}
 
 	// Refusals before the commit.
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "  ", author); !errors.Is(err, ErrMessageRequired) {
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "  "); !errors.Is(err, ErrMessageRequired) {
 		t.Fatalf("empty message = %v", err)
 	}
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "msg", Author{}); !errors.Is(err, ErrAuthorRequired) {
+	f.running.email = ""
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "msg"); !errors.Is(err, ErrAuthorRequired) {
 		t.Fatalf("no author = %v", err)
 	}
-	if _, err := f.svc.Commit(ctx, "plant", "unknown", "msg", author); !errors.Is(err, ErrPreparationExpired) {
+	f.running.email = "tester@example.org"
+	if _, err := f.svc.Commit(ctx, "plant", "unknown", "msg"); !errors.Is(err, ErrPreparationExpired) {
 		t.Fatalf("unknown preparation = %v", err)
 	}
 
 	// Commit, also while deployed: a commit records saved content only.
 	f.running.running["plant"] = true
-	res, err := f.svc.Commit(ctx, "plant", prep.ID, "Edit the plant", author)
+	res, err := f.svc.Commit(ctx, "plant", prep.ID, "Edit the plant")
 	f.running.running["plant"] = false
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
-	if res.Commit.Message != "Edit the plant\n" || res.Commit.Author.Name != "Tester" || len(res.Commit.Parents) != 1 || res.Commit.Parents[0] != head {
-		t.Fatalf("commit = %+v", res.Commit)
+	if res.Message != "Edit the plant\n" || res.Author.Name != "Tester" || len(res.Parents) != 1 || res.Parents[0] != head {
+		t.Fatalf("commit = %+v", res)
 	}
 	// A retry returns the same commit instead of recording another.
-	again, err := f.svc.Commit(ctx, "plant", prep.ID, "Edit the plant", author)
-	if err != nil || again.Commit.Hash != res.Commit.Hash {
+	again, err := f.svc.Commit(ctx, "plant", prep.ID, "Edit the plant")
+	if err != nil || again.Hash != res.Hash {
 		t.Fatalf("retry = %+v, %v", again, err)
 	}
 	after := f.status("plant")
-	if after.Current.Hash != res.Commit.Hash || after.Base.Hash == head || len(after.Changes) != 0 || after.Revision != prep.Revision {
+	if after.Current.Hash != res.Hash || after.Base.Hash == head || len(after.Changes) != 0 || after.Revision != st.Revision {
 		t.Fatalf("status after commit = %+v", after)
 	}
-	log, _ := f.svc.History(ctx, "plant", "feature", 10)
-	if len(log) != 3 || log[0].Hash != res.Commit.Hash || log[1].Hash != head || log[2].Hash != after.Base.Hash {
+	log := after.History
+	if len(log) != 3 || log[0].Hash != res.Hash || log[1].Hash != head || log[2].Hash != after.Base.Hash {
 		t.Fatalf("history = %+v", log)
 	}
 	// Content outside the scenario is preserved and the recorded bytes are
@@ -112,7 +111,7 @@ func TestPrepareAndCommitRecordExactContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = store.Close() }()
-	entries, err := store.ListTree(res.Commit.Hash, "")
+	entries, err := store.ListTree(res.Hash, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,108 +143,82 @@ func TestPrepareAndCommitRecordExactContent(t *testing.T) {
 	}
 }
 
+// TestCommitRecordsWhatWasReviewed checks a file edited after the review stays
+// an uncommitted change, and the commit holds the reviewed content.
+func TestCommitRecordsWhatWasReviewed(t *testing.T) {
+	f := newFixture(t)
+	path, _ := f.bareSource("lab.git", repoFiles)
+	f.importPlant("plant", path)
+	writeFile(t, f.src("plant", "files/run.py"), "print('reviewed')\n")
+	prep, err := f.prepare("plant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, f.src("plant", "files/run.py"), "print('edited later')\n")
+	if _, err := f.svc.Commit(t.Context(), "plant", prep.ID, "msg"); err != nil {
+		t.Fatalf("Commit after an edit = %v", err)
+	}
+	change, err := f.svc.DiffFile(t.Context(), "plant", "files/run.py")
+	if err != nil || change == nil || !strings.Contains(change.Patch, "-print('reviewed')") || !strings.Contains(change.Patch, "+print('edited later')") {
+		t.Fatalf("change after the commit = %+v, %v", change, err)
+	}
+}
+
 func TestCommitPreconditions(t *testing.T) {
 	f := newFixture(t)
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
 	ctx := context.Background()
-	head := f.commitNote("plant")
-
-	// Sources edited after the preparation: the revision is stale, and the
-	// preparation is dropped.
+	// A branch that moved since the review is refused, and stays where it is.
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
 	prep, err := f.prepare("plant")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, f.src("plant", "files/run.py"), "print('v3 after prepare')\n")
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "msg", author); !errors.Is(err, sources.ErrStaleRevision) {
-		t.Fatalf("commit after an edit = %v, want ErrStaleRevision", err)
-	}
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "msg", author); !errors.Is(err, ErrPreparationExpired) {
-		t.Fatalf("a preparation refused for a stale revision must be dropped: %v", err)
-	}
-	if st := f.status("plant"); st.Current.Hash != head {
-		t.Fatal("a refused commit advanced the branch")
-	}
-
-	// An in-place rewrite that keeps size and mtime slips past the revision
-	// but not past the content comparison the commit makes.
-	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
-	prep, err = f.prepare("plant")
+	store := f.openStore("plant")
+	head := f.branches("plant")["feature"]
+	tree, err := store.TreeOf(head)
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, _ := os.Stat(f.src("plant", "files/run.py"))
-	if err := os.WriteFile(f.src("plant", "files/run.py"), []byte("print('vX')\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(f.src("plant", "files/run.py"), info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "msg", author); !errors.Is(err, ErrPreparationStale) {
-		t.Fatalf("commit after an in-place rewrite = %v, want ErrPreparationStale", err)
-	}
-
-	// Two preparations on the same head: the second loses once the first
-	// commits. Preparations are capped per scenario.
-	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
-	first, err := f.prepare("plant")
+	other, err := store.WriteCommit(tree, []string{head}, domainvcs.Signature{Name: "x", Email: "x@example.org", When: f.clock}, "elsewhere")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.prepare("plant")
-	if err != nil {
+	if err := store.UpdateBranch("feature", head, other); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.prepare("plant"); !errors.Is(err, ErrTooManyPreparations) {
-		t.Fatalf("third preparation = %v, want ErrTooManyPreparations", err)
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "msg"); !errors.Is(err, ErrHeadChanged) {
+		t.Fatalf("commit on the moved head = %v, want ErrHeadChanged", err)
 	}
-	if _, err := f.svc.Commit(ctx, "plant", first.ID, "first", author); err != nil {
-		t.Fatalf("first commit: %v", err)
-	}
-	if _, err := f.svc.Commit(ctx, "plant", second.ID, "second", author); !errors.Is(err, ErrHeadChanged) {
-		t.Fatalf("second commit on the moved head = %v, want ErrHeadChanged", err)
+	if got := f.branches("plant")["feature"]; got != other {
+		t.Fatal("a refused commit moved the branch")
 	}
 	// A preparation of another scenario, and an expired one.
 	f.importPlant("plant2", path)
-	f.workBranch("plant2", "feature")
-	f.commitNote("plant2")
 	writeFile(t, f.src("plant2", "files/run.py"), "print('v2')\n")
-	other, err := f.prepare("plant2")
+	prep, err = f.prepare("plant2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Commit(ctx, "plant", other.ID, "msg", author); !errors.Is(err, ErrPreparationExpired) {
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "msg"); !errors.Is(err, ErrPreparationExpired) {
 		t.Fatalf("preparation of another scenario = %v", err)
 	}
 	f.clock = f.clock.Add(2 * time.Hour)
-	if _, err := f.svc.Commit(ctx, "plant2", other.ID, "msg", author); !errors.Is(err, ErrPreparationExpired) {
+	if _, err := f.svc.Commit(ctx, "plant2", prep.ID, "msg"); !errors.Is(err, ErrPreparationExpired) {
 		t.Fatalf("expired preparation = %v", err)
 	}
-	// The configured author is the fallback.
-	f.cfg.VCS.AuthorName, f.cfg.VCS.AuthorEmail = "Cfg", "cfg@example.org"
-	p, err := f.prepare("plant2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := f.svc.Commit(ctx, "plant2", p.ID, "configured author", Author{})
-	if err != nil || res.Commit.Author.Email != "cfg@example.org" {
-		t.Fatalf("commit with the configured author = %+v, %v", res, err)
-	}
 	// A binding change between preparation and commit is refused.
-	writeFile(t, f.src("plant2", "files/run.py"), "print('v4')\n")
-	p, err = f.prepare("plant2")
-	if err != nil {
+	if prep, err = f.prepare("plant2"); err != nil {
 		t.Fatal(err)
 	}
 	st := f.status("plant2")
-	if _, err := f.svc.CreateBranch(ctx, "plant2", st.Revision, st.Binding.State, "side", FromCurrent); err != nil {
+	if _, err := f.svc.CreateBranch(ctx, "plant2", st.Binding.State, "side"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Commit(ctx, "plant2", p.ID, "msg", author); !errors.Is(err, ErrBindingChanged) {
-		t.Fatalf("commit after a branch switch = %v, want ErrBindingChanged", err)
+	if _, err := f.svc.Commit(ctx, "plant2", prep.ID, "msg"); !errors.Is(err, ErrBindingChanged) {
+		t.Fatalf("commit after a new branch = %v, want ErrBindingChanged", err)
 	}
 	// A stale binding token is refused by the preparation too.
 	if _, err := f.svc.PrepareCommit(ctx, "plant2", f.status("plant2").Revision, st.Binding.State, false); !errors.Is(err, ErrBindingChanged) {
@@ -253,6 +226,42 @@ func TestCommitPreconditions(t *testing.T) {
 	}
 	if _, err := f.svc.PrepareCommit(ctx, "plant2", "", st.Binding.State, false); !errors.Is(err, sources.ErrRevisionRequired) {
 		t.Fatalf("prepare without a revision = %v", err)
+	}
+	if _, err := f.svc.PrepareCommit(ctx, "plant2", "stale", st.Binding.State, false); !errors.Is(err, sources.ErrStaleRevision) {
+		t.Fatalf("prepare at a stale revision = %v", err)
+	}
+	long := strings.Repeat("m", f.cfg.VCS.CommitMessageMaxBytes+1)
+	if _, err := f.svc.Commit(ctx, "plant2", prep.ID, long); !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("commit with a long message = %v", err)
+	}
+}
+
+// TestAReviewLeavesOutOnlyThePatchesThatDoNotFit checks a file over the limits
+// says so and hides no other one, and that the commit goes through.
+func TestAReviewLeavesOutOnlyThePatchesThatDoNotFit(t *testing.T) {
+	f := newFixture(t)
+	path, _ := f.bareSource("lab.git", repoFiles)
+	f.importPlant("plant", path)
+	f.cfg.VCS.DiffMaxBytes = 400
+	f.cfg.VCS.DiffMaxFileBytes = 1000
+	writeFile(t, f.src("plant", "files/a-long.txt"), strings.Repeat("a line of text\n", 60))
+	writeFile(t, f.src("plant", "files/b-huge.txt"), strings.Repeat("a line of text\n", 100))
+	writeFile(t, f.src("plant", "files/data.bin"), "\x00\x09")
+	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
+	prep, err := f.prepare("plant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := map[string]string{}
+	for _, c := range prep.Changes {
+		reasons[c.Path] = c.NoPatch
+	}
+	want := map[string]string{"files/a-long.txt": domainvcs.PatchTooLarge, "files/b-huge.txt": domainvcs.PatchTooLarge, "files/data.bin": domainvcs.PatchBinary, "files/run.py": ""}
+	if !maps.Equal(reasons, want) {
+		t.Fatalf("reasons = %v, want %v", reasons, want)
+	}
+	if _, err := f.svc.Commit(t.Context(), "plant", prep.ID, "msg"); err != nil {
+		t.Fatalf("Commit = %v", err)
 	}
 }
 
@@ -269,7 +278,7 @@ func TestDraftNotDeployReadyIsCommittable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prepare a draft: %v", err)
 	}
-	if _, err := f.svc.Commit(context.Background(), "plant", prep.ID, "draft", author); err != nil {
+	if _, err := f.svc.Commit(context.Background(), "plant", prep.ID, "draft"); err != nil {
 		t.Fatalf("commit a draft: %v", err)
 	}
 }
@@ -279,7 +288,7 @@ func TestCommitOutcomeSurvivesFailuresAfterTheBranchMoved(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	head := f.commitNote("plant")
+	head := f.commitNote()
 	ctx := context.Background()
 	hooks := f.hook()
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
@@ -294,94 +303,20 @@ func TestCommitOutcomeSurvivesFailuresAfterTheBranchMoved(t *testing.T) {
 		hooks.afterUpdateBranch = nil
 		writeFile(t, f.src("plant", "files/run.py"), "print('external edit')\n")
 	}
-	res, err := f.svc.Commit(ctx, "plant", prep.ID, "edit", author)
-	if err != nil || len(res.Commit.Parents) != 1 || res.Commit.Parents[0] != head {
+	res, err := f.svc.Commit(ctx, "plant", prep.ID, "edit")
+	if err != nil || len(res.Parents) != 1 || res.Parents[0] != head {
 		t.Fatalf("Commit = %+v, %v", res, err)
 	}
-	again, err := f.svc.Commit(ctx, "plant", prep.ID, "edit", author)
-	if err != nil || again.Commit.Hash != res.Commit.Hash {
+	again, err := f.svc.Commit(ctx, "plant", prep.ID, "edit")
+	if err != nil || again.Hash != res.Hash {
 		t.Fatalf("retry = %+v, %v", again, err)
 	}
 	st := f.status("plant")
-	if st.Current.Hash != res.Commit.Hash || len(st.Changes) != 1 || st.Changes[0].Path != "files/run.py" {
+	if st.Current.Hash != res.Hash || len(st.Changes) != 1 || st.Changes[0].Path != "files/run.py" {
 		t.Fatalf("status = %+v", st)
 	}
-	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 3 {
+	if log := st.History; len(log) != 3 {
 		t.Fatalf("history has %d commits, want 3", len(log))
-	}
-}
-
-func TestPreparationSlotsAreReservedAtomically(t *testing.T) {
-	f := newFixture(t)
-	path, _ := f.bareSource("lab.git", repoFiles)
-	f.importPlant("plant", path)
-	f.workBranch("plant", "feature")
-	f.commitNote("plant")
-	ctx := context.Background()
-	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
-	st := f.status("plant")
-	const requests = 6
-	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		ok, full int
-		others   []error
-	)
-	for i := 0; i < requests; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, err := f.svc.PrepareCommit(ctx, "plant", st.Revision, st.Binding.State, false)
-			mu.Lock()
-			defer mu.Unlock()
-			switch {
-			case err == nil:
-				ok++
-			case errors.Is(err, ErrTooManyPreparations):
-				full++
-			default:
-				others = append(others, err)
-			}
-		}()
-	}
-	wg.Wait()
-	if ok != f.cfg.VCS.PreparationMax || full != requests-ok || len(others) != 0 {
-		t.Fatalf("%d concurrent preparations: %d built, %d refused as too many, other errors %v (max %d)", requests, ok, full, others, f.cfg.VCS.PreparationMax)
-	}
-	live := 0
-	f.svc.mu.Lock()
-	for _, p := range f.svc.preparations {
-		if p.committed == nil {
-			live++
-		}
-	}
-	f.svc.mu.Unlock()
-	if live != f.cfg.VCS.PreparationMax {
-		t.Fatalf("%d live preparations indexed, want %d", live, f.cfg.VCS.PreparationMax)
-	}
-
-	// A preparation that is not built -- nothing to commit, or a cancelled
-	// request -- holds no slot afterwards.
-	f.importPlant("plant2", path)
-	f.workBranch("plant2", "feature")
-	f.commitNote("plant2")
-	if _, err := f.prepare("plant2"); !errors.Is(err, ErrNothingToCommit) {
-		t.Fatalf("prepare with clean sources = %v", err)
-	}
-	writeFile(t, f.src("plant2", "files/run.py"), "print('v2')\n")
-	st2 := f.status("plant2")
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := f.svc.PrepareCommit(cancelled, "plant2", st2.Revision, st2.Binding.State, false); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled preparation = %v", err)
-	}
-	for i := 0; i < f.cfg.VCS.PreparationMax; i++ {
-		if _, err := f.svc.PrepareCommit(ctx, "plant2", st2.Revision, st2.Binding.State, false); err != nil {
-			t.Fatalf("preparation %d after released slots: %v", i+1, err)
-		}
-	}
-	if _, err := f.prepare("plant2"); !errors.Is(err, ErrTooManyPreparations) {
-		t.Fatalf("preparation over the maximum = %v", err)
 	}
 }
 
@@ -390,32 +325,8 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	typesHead := f.commitNote("plant")
+	f.commitNote()
 	ctx := context.Background()
-	alice := Author{Name: "Alice", Email: "alice@example.org"}
-	bob := Author{Name: "Bob", Email: "bob@example.org"}
-	// Two preparations of the same content: Alice commits hers; Bob's
-	// confirmation of his, with the same message, is a conflict -- never
-	// Alice's commit handed to him as his own.
-	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
-	a, err := f.prepare("plant")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := f.prepare("plant")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resA, err := f.svc.Commit(ctx, "plant", a.ID, "same message", alice)
-	if err != nil || resA.Commit.Author.Name != "Alice" || resA.Commit.Parents[0] != typesHead {
-		t.Fatalf("Alice's commit = %+v, %v", resA, err)
-	}
-	if _, err := f.svc.Commit(ctx, "plant", b.ID, "same message", bob); !errors.Is(err, ErrHeadChanged) {
-		t.Fatalf("Bob's commit of the same content = %v, want ErrHeadChanged", err)
-	}
-	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 3 || log[0].Hash != resA.Commit.Hash {
-		t.Fatalf("history = %+v", log)
-	}
 
 	// An attempt whose branch update moved the branch but reported an error.
 	// The retry finds a head it did not prepare for and is a conflict: the
@@ -431,14 +342,14 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 		hooks.failAfterUpdateBranch = nil
 		return unknown
 	}
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v3", alice); !errors.Is(err, unknown) {
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v3"); !errors.Is(err, unknown) {
 		t.Fatalf("commit with an uncertain outcome = %v", err)
 	}
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v3", alice); !errors.Is(err, ErrHeadChanged) {
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v3"); !errors.Is(err, ErrHeadChanged) {
 		t.Fatalf("retry after an uncertain outcome = %v, want ErrHeadChanged", err)
 	}
 	st := f.status("plant")
-	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(st.Changes) != 0 || len(log) != 4 || log[0].Message != "v3\n" {
+	if log := st.History; len(st.Changes) != 0 || len(log) != 3 || log[0].Message != "v3\n" {
 		t.Fatalf("after the retry: changes %+v, history %+v", st.Changes, log)
 	}
 	c1 := st.Current.Hash
@@ -455,19 +366,29 @@ func TestCommitRetryRecognizesOnlyItsOwnCommit(t *testing.T) {
 		hooks.failBeforeUpdateBranch = nil
 		return unknown
 	}
-	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v4", alice); !errors.Is(err, unknown) {
+	if _, err := f.svc.Commit(ctx, "plant", prep.ID, "v4"); !errors.Is(err, unknown) {
 		t.Fatalf("commit failing before the update = %v", err)
 	}
 	if st := f.status("plant"); st.Current.Hash != c1 {
 		t.Fatal("a failed update moved the branch")
 	}
-	res, err := f.svc.Commit(ctx, "plant", prep.ID, "v4", alice)
-	if err != nil || res.Commit.Parents[0] != c1 || res.Commit.Message != "v4\n" {
+	res, err := f.svc.Commit(ctx, "plant", prep.ID, "v4")
+	if err != nil || res.Parents[0] != c1 || res.Message != "v4\n" {
 		t.Fatalf("retry after a failed update = %+v, %v", res, err)
 	}
-	if log, _ := f.svc.History(ctx, "plant", "feature", 10); len(log) != 5 || log[0].Hash != res.Commit.Hash {
-		t.Fatalf("history after the republished attempt = %d commits (want 5)", len(log))
+	if log := f.status("plant").History; len(log) != 4 || log[0].Hash != res.Hash {
+		t.Fatalf("history after the republished attempt = %d commits (want 4)", len(log))
 	}
+}
+
+// patchOf is the patch of path in prep.
+func patchOf(prep Preparation, path string) string {
+	for _, c := range prep.Changes {
+		if c.Path == path {
+			return c.Patch
+		}
+	}
+	return ""
 }
 
 // TestCommitRecordsNoClearSecretUnlessAsked checks a commit records the
@@ -486,10 +407,10 @@ func TestCommitRecordsNoClearSecretUnlessAsked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareCommit: %v", err)
 	}
-	if !addsLine(sealed.Patch, "TOKEN="+schema.RedactedSecret) || addsLine(sealed.Patch, "t0k") {
-		t.Fatalf("patch without secrets = %q, want the placeholder added and no value", sealed.Patch)
+	if patch := patchOf(sealed, "scenario.yaml"); !addsLine(patch, "TOKEN="+schema.RedactedSecret) || addsLine(patch, "t0k") {
+		t.Fatalf("patch without secrets = %q, want the placeholder added and no value", patch)
 	}
-	if _, err := f.svc.Commit(ctx, "plant", sealed.ID, "Seal", author); err != nil {
+	if _, err := f.svc.Commit(ctx, "plant", sealed.ID, "Seal"); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
 
@@ -499,10 +420,10 @@ func TestCommitRecordsNoClearSecretUnlessAsked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareCommit with secrets: %v", err)
 	}
-	if !addsLine(withSecrets.Patch, "TOKEN=t0k") {
-		t.Fatalf("patch with secrets = %q, want the value added", withSecrets.Patch)
+	if patch := patchOf(withSecrets, "scenario.yaml"); !addsLine(patch, "TOKEN=t0k") {
+		t.Fatalf("patch with secrets = %q, want the value added", patch)
 	}
-	if _, err := f.svc.Commit(ctx, "plant", withSecrets.ID, "With secrets", author); err != nil {
+	if _, err := f.svc.Commit(ctx, "plant", withSecrets.ID, "With secrets"); err != nil {
 		t.Fatalf("Commit with secrets: %v", err)
 	}
 }

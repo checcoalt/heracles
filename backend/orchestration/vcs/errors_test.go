@@ -78,12 +78,3 @@ func TestStoreErrorMapping(t *testing.T) {
 		t.Errorf("repository mapping of nil = %v", err)
 	}
 }
-
-// TestBranchOriginValid checks the two origins and the zero value.
-func TestBranchOriginValid(t *testing.T) {
-	for origin, want := range map[BranchOrigin]bool{FromCurrent: true, FromBase: true, 0: false, FromBase + 1: false} {
-		if origin.Valid() != want {
-			t.Errorf("BranchOrigin(%d).Valid() = %v, want %v", origin, !want, want)
-		}
-	}
-}

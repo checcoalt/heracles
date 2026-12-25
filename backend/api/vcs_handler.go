@@ -34,8 +34,8 @@ func NewVersionControlHandler(svc vcs.VersionControl, auth *githubauth.Service, 
 // VersionControlHandler implements the generated Connect server interface.
 var _ heraclesv1connect.VersionControlServiceHandler = (*VersionControlHandler)(nil)
 
-// InspectRepository describes a local repository, or only the configured
-// roots when the request names none.
+// InspectRepository describes a local repository, or the configured roots when
+// the request names none.
 func (h *VersionControlHandler) InspectRepository(ctx context.Context, req *connect.Request[heraclesv1.InspectRepositoryRequest]) (*connect.Response[heraclesv1.InspectRepositoryResponse], error) {
 	info, err := h.svc.InspectRepository(ctx, req.Msg.GetPath())
 	if err != nil {
@@ -45,7 +45,6 @@ func (h *VersionControlHandler) InspectRepository(ctx context.Context, req *conn
 		Roots:        info.Roots,
 		Repositories: info.Repositories,
 		Path:         info.Path,
-		Bare:         info.Bare,
 		Head:         info.Head,
 		Branches:     toProtoBranches(info.Branches),
 	}), nil
@@ -78,7 +77,7 @@ func (h *VersionControlHandler) ImportScenario(ctx context.Context, req *connect
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("scenario imported from repository", "scenario_id", id, "repository", res.Binding.SourceRepository, "branch", res.Binding.BaseBranch)
+	logging.FromContext(ctx, h.logger).Info("scenario imported from repository", "scenario_id", id, "repository", req.Msg.GetRepositoryPath(), "branch", res.Binding.BaseBranch)
 	return connect.NewResponse(&heraclesv1.ImportScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
 }
 
@@ -105,7 +104,7 @@ func (h *VersionControlHandler) LinkScenario(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("scenario linked to repository", "scenario_id", id, "repository", res.Binding.SourceRepository, "branch", res.Binding.BaseBranch)
+	logging.FromContext(ctx, h.logger).Info("scenario linked to repository", "scenario_id", id, "repository", req.Msg.GetRepositoryPath(), "branch", res.Binding.BaseBranch)
 	return connect.NewResponse(&heraclesv1.LinkScenarioResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
 }
 
@@ -123,7 +122,7 @@ func (h *VersionControlHandler) GetStatus(ctx context.Context, req *connect.Requ
 }
 
 // DiffFile reports one source file's change against the selected head,
-// with its unified diff when textual.
+// with its unified diff.
 func (h *VersionControlHandler) DiffFile(ctx context.Context, req *connect.Request[heraclesv1.DiffFileRequest]) (*connect.Response[heraclesv1.DiffFileResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
@@ -132,69 +131,33 @@ func (h *VersionControlHandler) DiffFile(ctx context.Context, req *connect.Reque
 	if req.Msg.GetPath() == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("path is required"))
 	}
-	d, err := h.svc.DiffFile(ctx, id, req.Msg.GetPath())
+	change, err := h.svc.DiffFile(ctx, id, req.Msg.GetPath())
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	out := &heraclesv1.DiffFileResponse{Revision: d.Revision}
-	if d.Change != nil {
-		out.Change = toProtoChanges([]vcs.Change{*d.Change})[0]
-		out.Change.Patch = d.Change.Patch
+	out := &heraclesv1.DiffFileResponse{}
+	if change != nil {
+		out.Change = toProtoChange(*change)
 	}
 	return connect.NewResponse(out), nil
 }
 
-// ListBranches lists a scenario's branches.
-func (h *VersionControlHandler) ListBranches(ctx context.Context, req *connect.Request[heraclesv1.ListBranchesRequest]) (*connect.Response[heraclesv1.ListBranchesResponse], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	list, err := h.svc.ListBranches(ctx, id)
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	return connect.NewResponse(&heraclesv1.ListBranchesResponse{Branches: toProtoBranches(list.Branches), BaseBranch: list.BaseBranch, WorkBranch: list.WorkBranch}), nil
-}
-
-// GetHistory lists a branch's commits.
-func (h *VersionControlHandler) GetHistory(ctx context.Context, req *connect.Request[heraclesv1.GetHistoryRequest]) (*connect.Response[heraclesv1.GetHistoryResponse], error) {
-	id, err := scenarioID(req.Msg.GetScenarioId())
-	if err != nil {
-		return nil, err
-	}
-	log, err := h.svc.History(ctx, id, req.Msg.GetBranch(), int(req.Msg.GetLimit()))
-	if err != nil {
-		return nil, mapVCSError(err)
-	}
-	return connect.NewResponse(&heraclesv1.GetHistoryResponse{Commits: mapSlice(log, toProtoCommit)}), nil
-}
-
 // CreateBranch creates and selects a branch.
-func (h *VersionControlHandler) CreateBranch(ctx context.Context, req *connect.Request[heraclesv1.CreateBranchRequest]) (*connect.Response[heraclesv1.BranchResponse], error) {
+func (h *VersionControlHandler) CreateBranch(ctx context.Context, req *connect.Request[heraclesv1.CreateBranchRequest]) (*connect.Response[heraclesv1.CreateBranchResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	var origin vcs.BranchOrigin
-	switch req.Msg.GetOrigin() {
-	case heraclesv1.BranchOrigin_BRANCH_ORIGIN_CURRENT:
-		origin = vcs.FromCurrent
-	case heraclesv1.BranchOrigin_BRANCH_ORIGIN_BASE:
-		origin = vcs.FromBase
-	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a branch origin is required"))
-	}
-	res, err := h.svc.CreateBranch(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetExpectedBinding(), req.Msg.GetName(), origin)
+	binding, err := h.svc.CreateBranch(ctx, id, req.Msg.GetExpectedBinding(), req.Msg.GetName())
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("branch created", "scenario_id", id, "branch", req.Msg.GetName(), "sources_replaced", res.SourcesReplaced)
-	return connect.NewResponse(toProtoBranchResult(res)), nil
+	logging.FromContext(ctx, h.logger).Info("branch created", "scenario_id", id, "branch", req.Msg.GetName())
+	return connect.NewResponse(&heraclesv1.CreateBranchResponse{Binding: toProtoBinding(binding)}), nil
 }
 
 // SwitchBranch selects a branch and installs its tree.
-func (h *VersionControlHandler) SwitchBranch(ctx context.Context, req *connect.Request[heraclesv1.SwitchBranchRequest]) (*connect.Response[heraclesv1.BranchResponse], error) {
+func (h *VersionControlHandler) SwitchBranch(ctx context.Context, req *connect.Request[heraclesv1.SwitchBranchRequest]) (*connect.Response[heraclesv1.SwitchBranchResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
@@ -204,7 +167,7 @@ func (h *VersionControlHandler) SwitchBranch(ctx context.Context, req *connect.R
 		return nil, mapVCSError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("branch switched", "scenario_id", id, "branch", req.Msg.GetName())
-	return connect.NewResponse(toProtoBranchResult(res)), nil
+	return connect.NewResponse(&heraclesv1.SwitchBranchResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding)}), nil
 }
 
 // PrepareCommit stages a commit for confirmation, with the stored secrets in
@@ -218,17 +181,7 @@ func (h *VersionControlHandler) PrepareCommit(ctx context.Context, req *connect.
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	return connect.NewResponse(&heraclesv1.Preparation{
-		PreparationId:  prep.ID,
-		Revision:       prep.Revision,
-		Binding:        toProtoBinding(prep.Binding),
-		Branch:         prep.Branch,
-		ParentCommit:   prep.ParentCommit,
-		Changes:        toProtoChanges(prep.Changes),
-		Patch:          prep.Patch,
-		PatchTruncated: prep.Truncated,
-		ExpiresAt:      timestamppb.New(prep.ExpiresAt),
-	}), nil
+	return connect.NewResponse(&heraclesv1.Preparation{PreparationId: prep.ID, Branch: prep.Branch, Changes: mapSlice(prep.Changes, toProtoChange)}), nil
 }
 
 // Commit records a prepared commit.
@@ -237,12 +190,12 @@ func (h *VersionControlHandler) Commit(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, err
 	}
-	res, err := h.svc.Commit(ctx, id, req.Msg.GetPreparationId(), req.Msg.GetMessage(), vcs.Author{Name: req.Msg.GetAuthorName(), Email: req.Msg.GetAuthorEmail()})
+	commit, err := h.svc.Commit(ctx, id, req.Msg.GetPreparationId(), req.Msg.GetMessage())
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
-	logging.FromContext(ctx, h.logger).Info("commit recorded", "scenario_id", id, "branch", res.Binding.SelectedBranch(), "commit", res.Commit.Hash)
-	return connect.NewResponse(&heraclesv1.CommitResponse{Commit: toProtoCommit(res.Commit), Binding: toProtoBinding(res.Binding)}), nil
+	logging.FromContext(ctx, h.logger).Info("commit recorded", "scenario_id", id, "commit", commit.Hash)
+	return connect.NewResponse(&heraclesv1.CommitResponse{Commit: toProtoCommit(commit)}), nil
 }
 
 // mapVCSError maps a version-control error to its Connect error: a refusal
@@ -262,19 +215,18 @@ var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 	{vcs.ErrLinkAmbiguous, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_LINK_AMBIGUOUS},
 	{vcs.ErrBindingChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_BINDING_CHANGED},
 	{vcs.ErrPreparationExpired, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREPARATION_EXPIRED},
-	{vcs.ErrPreparationStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PREPARATION_STALE},
+	{vcs.ErrRepositoryMissing, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REPOSITORY_MISSING},
 	{vcs.ErrDirtySources, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DIRTY_SOURCES},
 	{vcs.ErrDeployActive, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_DEPLOY_ACTIVE},
 	{vcs.ErrRepositoryRootDenied, connect.CodePermissionDenied, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REPOSITORY_ROOT_DENIED},
 	{vcs.ErrRepositoryUnsupported, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REPOSITORY_UNSUPPORTED},
 	{vcs.ErrLimitExceeded, connect.CodeResourceExhausted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_LIMIT_EXCEEDED},
-	{vcs.ErrTooManyPreparations, connect.CodeResourceExhausted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_TOO_MANY_PREPARATIONS},
+	{vcs.ErrIgnoredCollision, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_IGNORED_FILE_IN_THE_WAY},
 	{vcs.ErrRecoveryNeeded, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_RECOVERY_NEEDED},
 	{vcs.ErrNoWorkBranch, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NO_WORK_BRANCH},
 	{vcs.ErrNothingToCommit, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOTHING_TO_COMMIT},
 	{vcs.ErrMessageRequired, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_MESSAGE_REQUIRED},
-	{vcs.ErrAuthorRequired, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_AUTHOR_REQUIRED},
-	{vcs.ErrInvalidAuthor, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_AUTHOR_INVALID},
+	{vcs.ErrAuthorRequired, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_AUTHOR_REQUIRED},
 	{vcs.ErrBranchExists, connect.CodeAlreadyExists, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_BRANCH_EXISTS},
 	{vcs.ErrBranchNotFound, connect.CodeNotFound, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_BRANCH_NOT_FOUND},
 	{vcs.ErrInvalidBranchName, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_INVALID_BRANCH_NAME},
@@ -282,7 +234,6 @@ var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 	{vcs.ErrScenarioNotInTarget, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_SCENARIO_NOT_IN_TARGET},
 	{vcs.ErrHeadChanged, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HEAD_CHANGED},
 	{vcs.ErrUnsupportedContent, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_UNSUPPORTED_CONTENT},
-	{vcs.ErrHistoryLossUnacknowledged, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED},
 	{vcs.ErrNotRemote, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_NOT_REMOTE},
 	{vcs.ErrInvalidRemoteName, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_INVALID_REMOTE_NAME},
 	{vcs.ErrPushUncertain, connect.CodeUnavailable, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PUSH_UNCERTAIN},
@@ -308,7 +259,6 @@ var versionControlErrors = refusals[heraclesv1.VersionControlReason]{
 	{vcs.ErrPullRequestRejected, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_REJECTED},
 	{vcs.ErrPullRequestInvalid, connect.CodeInvalidArgument, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_PULL_REQUEST_INVALID},
 	{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
-	{vcs.ErrRemovalStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE},
 }
 
 // versionControlError returns the Connect error for a version-control
@@ -343,11 +293,10 @@ func versionControlReason(err error) heraclesv1.VersionControlReason {
 // toProtoBinding maps a binding; the instance identity stays local.
 func toProtoBinding(b vcs.Binding) *heraclesv1.Binding {
 	out := &heraclesv1.Binding{
-		ScenarioPath:     b.Path,
-		BaseBranch:       b.BaseBranch,
-		WorkBranch:       b.WorkBranch,
-		State:            b.State,
-		SourceRepository: b.SourceRepository,
+		ScenarioPath: b.Path,
+		BaseBranch:   b.BaseBranch,
+		WorkBranch:   b.WorkBranch,
+		State:        b.State,
 	}
 	if b.Remote.IsSet() {
 		out.Remote = &heraclesv1.RemoteBinding{Base: toProtoRemoteRepository(b.Remote.Base), Publication: toProtoRemoteRepository(b.Remote.Publication)}
@@ -364,6 +313,7 @@ func toProtoCommit(c vcs.CommitInfo) *heraclesv1.Commit {
 		AuthorEmail: c.Author.Email,
 		AuthoredAt:  timestamppb.New(c.Author.When),
 		Message:     c.Message,
+		Published:   c.Published,
 	}
 }
 
@@ -373,11 +323,6 @@ func toProtoBranches(refs []vcs.Ref) []*heraclesv1.Branch {
 		return &heraclesv1.Branch{Name: r.Name, Commit: r.Hash}
 	})
 	return out
-}
-
-// toProtoBranchResult maps a branch creation or switch result.
-func toProtoBranchResult(res vcs.BranchResult) *heraclesv1.BranchResponse {
-	return &heraclesv1.BranchResponse{Revision: res.Revision, Binding: toProtoBinding(res.Binding), SourcesReplaced: res.SourcesReplaced}
 }
 
 // changeKindToProto maps change kinds; an unknown kind reads as unspecified.
@@ -396,19 +341,16 @@ var fileModeToProto = map[vcs.Mode]heraclesv1.FileMode{
 	vcs.ModeSubmodule:  heraclesv1.FileMode_FILE_MODE_SUBMODULE,
 }
 
-// toProtoChanges maps a change summary; per-path patches stay out (only a
-// pull request preview carries them, see toProtoPullRequestPreview).
-func toProtoChanges(changes []vcs.Change) []*heraclesv1.Change {
-	out := mapSlice(changes, func(c vcs.Change) *heraclesv1.Change {
-		return &heraclesv1.Change{
-			Path:     c.Path,
-			Kind:     changeKindToProto[c.Kind],
-			FromMode: fileModeToProto[c.FromMode],
-			ToMode:   fileModeToProto[c.ToMode],
-			FromSize: c.FromSize,
-			ToSize:   c.ToSize,
-			Textual:  c.Textual,
-		}
-	})
-	return out
+// toProtoChange maps one change.
+func toProtoChange(c vcs.Change) *heraclesv1.Change {
+	return &heraclesv1.Change{
+		Path:     c.Path,
+		Kind:     changeKindToProto[c.Kind],
+		FromMode: fileModeToProto[c.FromMode],
+		ToMode:   fileModeToProto[c.ToMode],
+		FromSize: c.FromSize,
+		ToSize:   c.ToSize,
+		Patch:    c.Patch,
+		NoPatch:  c.NoPatch,
+	}
 }

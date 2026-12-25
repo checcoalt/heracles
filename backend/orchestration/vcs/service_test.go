@@ -90,22 +90,23 @@ func (gitOpener) Inspect(ctx context.Context, path string) (domainvcs.SourceInfo
 	return gitstore.Inspect(ctx, path)
 }
 
-func (gitOpener) OpenSource(ctx context.Context, path string) (domainvcs.Reader, error) {
-	s, err := gitstore.OpenSource(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return s, nil
+func (gitOpener) ListPaths(ctx context.Context, path, branch string) ([]string, error) {
+	return gitstore.ListPaths(ctx, path, branch)
 }
 
 func (gitOpener) Replicate(ctx context.Context, src, dest, branch string, limits domainvcs.ReplicationLimits) (string, error) {
 	return gitstore.Replicate(ctx, src, dest, branch, limits)
 }
 
-// fakeRunning is a settable runtime registry view.
-type fakeRunning struct{ running map[string]bool }
+// fakeRuntime is a settable view of the orchestrator.
+type fakeRuntime struct {
+	running     map[string]bool
+	name, email string
+}
 
-func (f *fakeRunning) IsRunning(id string) bool { return f.running[id] }
+func (f *fakeRuntime) IsRunning(id string) bool { return f.running[id] }
+
+func (f *fakeRuntime) CommitAuthor() (string, string) { return f.name, f.email }
 
 // hookedOpener wraps the real opener so a test can act at chosen points of
 // an operation: when a branch is resolved, when a blob is opened for
@@ -209,16 +210,13 @@ type fixture struct {
 	svc     *Service
 	repo    *storage.Repository
 	coord   *sources.Coordinator
-	running *fakeRunning
+	running *fakeRuntime
 	clock   time.Time
 }
 
-// author is the explicit author tests commit with.
-var author = Author{Name: "Tester", Email: "tester@example.org"}
-
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, root: t.TempDir(), repos: t.TempDir(), running: &fakeRunning{running: map[string]bool{}}}
+	f := &fixture{t: t, root: t.TempDir(), repos: t.TempDir(), running: &fakeRuntime{running: map[string]bool{}, name: "Tester", email: "tester@example.org"}}
 	f.cfg = &config.AppConfig{
 		Paths: config.Paths{ScenariosDir: f.root, NodeTypesDir: t.TempDir(), CustomNodeTypesDir: t.TempDir()},
 		VCS: config.VCS{
@@ -232,9 +230,9 @@ func newFixture(t *testing.T) *fixture {
 			BranchNameMaxBytes:    200,
 			DiffMaxBytes:          1 << 20,
 			DiffMaxFileBytes:      1 << 20,
+			DiffTimeout:           time.Second,
 			OperationTimeout:      30 * time.Second,
 			PreparationTTL:        time.Hour,
-			PreparationMax:        2,
 			CommitMessageMaxBytes: 4096,
 			HistoryPageSize:       10,
 		},
@@ -287,7 +285,7 @@ func (f *fixture) bareSource(name string, files map[string]string) (string, stri
 // s and returns the new commit.
 func commitTo(t *testing.T, s *gitstore.Store, parent, prefix string, files map[string]string, message string) string {
 	t.Helper()
-	specs := make([]gitstore.FileSpec, 0, len(files))
+	specs := make([]gitstore.TreeEntry, 0, len(files))
 	for p, content := range files {
 		h, err := s.WriteBlob(strings.NewReader(content), int64(len(content)))
 		if err != nil {
@@ -297,7 +295,7 @@ func commitTo(t *testing.T, s *gitstore.Store, parent, prefix string, files map[
 		if strings.HasSuffix(p, ".sh") {
 			mode = gitstore.ModeExecutable
 		}
-		specs = append(specs, gitstore.FileSpec{Path: p, Mode: mode, Hash: h})
+		specs = append(specs, gitstore.TreeEntry{Path: p, Mode: mode, Hash: h})
 	}
 	base := ""
 	var parents []string
@@ -332,7 +330,7 @@ var repoFiles = map[string]string{
 
 // importPlant imports the shared repository's scenario as id and returns
 // the result.
-func (f *fixture) importPlant(id, repoPath string) LinkResult {
+func (f *fixture) importPlant(id, repoPath string) BindingResult {
 	f.t.Helper()
 	res, err := f.svc.ImportScenario(context.Background(), ImportRequest{RepositoryPath: repoPath, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioID: id})
 	if err != nil {
@@ -379,7 +377,7 @@ func (f *fixture) src(id, rel string) string {
 func (f *fixture) workBranch(id, name string) Status {
 	f.t.Helper()
 	st := f.status(id)
-	if _, err := f.svc.CreateBranch(context.Background(), id, st.Revision, st.Binding.State, name, FromCurrent); err != nil {
+	if _, err := f.svc.CreateBranch(context.Background(), id, st.Binding.State, name); err != nil {
 		f.t.Fatalf("CreateBranch(%s): %v", name, err)
 	}
 	return f.status(id)
@@ -391,20 +389,35 @@ func (f *fixture) prepare(id string) (Preparation, error) {
 	return f.svc.PrepareCommit(context.Background(), id, st.Revision, st.Binding.State, false)
 }
 
-// commitNote commits a new file of scenario id on the work branch and returns
+// commitNote commits a new file of scenario plant on its branch and returns
 // the new head.
-func (f *fixture) commitNote(id string) string {
+func (f *fixture) commitNote() string {
 	f.t.Helper()
+	const id = "plant"
 	writeFile(f.t, f.src(id, "files/note.txt"), "note\n")
 	prep, err := f.prepare(id)
 	if err != nil {
 		f.t.Fatalf("prepare the note of %s: %v", id, err)
 	}
-	res, err := f.svc.Commit(context.Background(), id, prep.ID, "Add a note", author)
+	res, err := f.svc.Commit(context.Background(), id, prep.ID, "Add a note")
 	if err != nil {
 		f.t.Fatalf("commit the note of %s: %v", id, err)
 	}
-	return res.Commit.Hash
+	return res.Hash
+}
+
+// branches maps scenario id's local branches to their heads.
+func (f *fixture) branches(id string) map[string]string {
+	f.t.Helper()
+	refs, err := f.openStore(id).Branches()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	heads := map[string]string{}
+	for _, r := range refs {
+		heads[r.Name] = r.Hash
+	}
+	return heads
 }
 
 // dirDigest fingerprints every file under root.
@@ -440,16 +453,10 @@ func TestUnlinkedScenarioOperations(t *testing.T) {
 	if st.Linked {
 		t.Fatal("unlinked scenario reports linked")
 	}
-	if _, err := f.svc.ListBranches(ctx, "local"); !errors.Is(err, ErrNotLinked) {
-		t.Fatalf("ListBranches = %v", err)
-	}
-	if _, err := f.svc.History(ctx, "local", "", 0); !errors.Is(err, ErrNotLinked) {
-		t.Fatalf("History = %v", err)
-	}
 	if _, err := f.svc.PrepareCommit(ctx, "local", st.Revision, "x", false); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("PrepareCommit = %v", err)
 	}
-	if _, err := f.svc.CreateBranch(ctx, "local", st.Revision, "x", "b", FromCurrent); !errors.Is(err, ErrNotLinked) {
+	if _, err := f.svc.CreateBranch(ctx, "local", "x", "b"); !errors.Is(err, ErrNotLinked) {
 		t.Fatalf("CreateBranch = %v", err)
 	}
 	if _, err := f.svc.SwitchBranch(ctx, "local", st.Revision, "x", "b"); !errors.Is(err, ErrNotLinked) {
@@ -477,7 +484,7 @@ func TestRecoveryRunsBeforeFirstAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	txDir := filepath.Join(gitDir, "transactions", "replace-sources-crash")
-	writeFile(t, filepath.Join(txDir, "journal.json"), `{"format":1,"op":"replace-sources","state":"publishing","binding":`+string(binding)+`}`)
+	writeFile(t, filepath.Join(txDir, "journal.json"), `{"format":1,"binding":`+string(binding)+`}`)
 	if err := os.Rename(f.src("plant", ""), filepath.Join(txDir, "src.old")); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +506,7 @@ func TestRecoveryRunsBeforeFirstAccess(t *testing.T) {
 		t.Fatal("replayed transaction kept")
 	}
 	// Preparations of the previous run are gone.
-	if _, err := svc.Commit(context.Background(), "plant", "old", "msg", author); !errors.Is(err, ErrPreparationExpired) {
+	if _, err := svc.Commit(context.Background(), "plant", "old", "msg"); !errors.Is(err, ErrPreparationExpired) {
 		t.Fatalf("old preparation = %v", err)
 	}
 }
@@ -509,11 +516,11 @@ func TestOperationsStopWhenOutOfTime(t *testing.T) {
 	path, _ := f.bareSource("lab.git", repoFiles)
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	f.commitNote("plant")
+	f.commitNote()
 	ctx := context.Background()
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
 	// With no time at all, a preparation is refused before it builds
-	// anything and holds no slot.
+	// anything.
 	f.cfg.VCS.OperationTimeout = 0
 	st := f.status("plant")
 	if _, err := f.svc.PrepareCommit(ctx, "plant", st.Revision, st.Binding.State, false); !errors.Is(err, context.DeadlineExceeded) {
@@ -528,10 +535,10 @@ func TestOperationsStopWhenOutOfTime(t *testing.T) {
 	// out of time is not a definitive refusal.
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := f.svc.Commit(cancelled, "plant", prep.ID, "msg", author); !errors.Is(err, context.Canceled) {
+	if _, err := f.svc.Commit(cancelled, "plant", prep.ID, "msg"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("commit with a cancelled context = %v", err)
 	}
-	res, err := f.svc.Commit(ctx, "plant", prep.ID, "msg", author)
+	res, err := f.svc.Commit(ctx, "plant", prep.ID, "msg")
 	if err != nil {
 		t.Fatalf("commit after a cancelled attempt: %v", err)
 	}
@@ -561,7 +568,7 @@ func TestOperationsStopWhenOutOfTime(t *testing.T) {
 		t.Fatal("a cancelled switch changed src/")
 	}
 	after := f.status("plant")
-	if after.Binding.State != st.Binding.State || after.Binding.WorkBranch != "feature" || after.Current.Hash != res.Commit.Hash {
+	if after.Binding.State != st.Binding.State || after.Binding.WorkBranch != "feature" || after.Current.Hash != res.Hash {
 		t.Fatalf("a cancelled switch changed the binding: %+v", after.Binding)
 	}
 	if left := f.transactions("plant"); len(left) != 0 {
@@ -597,10 +604,10 @@ func TestCancellationBeforePublication(t *testing.T) {
 	hooks.onOpenBlob = nil
 
 	// A preparation cancelled as its last blob, the only file that changed, is
-	// written: no preparation exists afterwards, and the slot is free.
+	// written: no preparation exists afterwards.
 	f.importPlant("plant", path)
 	f.workBranch("plant", "feature")
-	f.commitNote("plant")
+	f.commitNote()
 	writeFile(t, f.src("plant", "files/run.py"), "print('v2')\n")
 	st := f.status("plant")
 	prepCtx, cancelPrep := context.WithCancel(context.Background())
@@ -615,16 +622,11 @@ func TestCancellationBeforePublication(t *testing.T) {
 		t.Fatalf("preparation cancelled at the last blob = %v (written %d)", err, written)
 	}
 	hooks.onWriteBlob = nil
-	live := 0
 	f.svc.mu.Lock()
-	for _, p := range f.svc.preparations {
-		if p.committed == nil {
-			live++
-		}
-	}
+	live := len(f.svc.preparations)
 	f.svc.mu.Unlock()
-	if live != 0 {
-		t.Fatalf("%d live preparations after a cancelled one", live)
+	if live != 1 {
+		t.Fatalf("%d preparations after a cancelled one, want the note's", live)
 	}
 	if _, err := f.svc.PrepareCommit(context.Background(), "plant", st.Revision, st.Binding.State, false); err != nil {
 		t.Fatalf("preparation after the cancelled one: %v", err)

@@ -848,12 +848,12 @@ func TestSnapshotRemovalFailureIsLogged(t *testing.T) {
 	}
 }
 
-// TestRecoveryNeededIsRecoveredUnderTheLock checks that an operation which
-// leaves a journaled transaction half-way (reporting ErrRecoveryNeeded) has
-// the scenario recovered before its lock is released, without touching a
-// snapshot in use, and that a recovery which cannot complete keeps the
+// TestAHalfAppliedOperationIsCompletedUnderTheLock checks that an operation
+// which leaves a journaled transaction half-way (reporting ErrHalfApplied) is
+// completed before the scenario's lock is released, and succeeds, without
+// touching a snapshot in use, and that a recovery which cannot complete keeps the
 // scenario refused until it can.
-func TestRecoveryNeededIsRecoveredUnderTheLock(t *testing.T) {
+func TestAHalfAppliedOperationIsCompletedUnderTheLock(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	var kept *storage.Snapshot
@@ -867,7 +867,7 @@ func TestRecoveryNeededIsRecoveredUnderTheLock(t *testing.T) {
 	txDir := f.local("git/transactions/replace-sources-x")
 	_, err := f.coord.Mutate(ctx, "demo", f.read(t), All(), func() error {
 		mkdir(t, txDir)
-		write(t, filepath.Join(txDir, "journal.json"), `{"format":1,"op":"replace-sources","state":"publishing","binding":{"format":1}}`)
+		write(t, filepath.Join(txDir, "journal.json"), `{"format":1,"binding":{"format":1}}`)
 		if err := os.Rename(f.path(""), filepath.Join(txDir, "src.old")); err != nil {
 			t.Fatal(err)
 		}
@@ -875,10 +875,10 @@ func TestRecoveryNeededIsRecoveredUnderTheLock(t *testing.T) {
 			t.Fatal(err)
 		}
 		write(t, filepath.Join(txDir, "src", "files", "run.py"), "print('journaled')\n")
-		return storage.ErrRecoveryNeeded
+		return storage.ErrHalfApplied
 	})
-	if !errors.Is(err, storage.ErrRecoveryNeeded) {
-		t.Fatalf("Mutate = %v, want ErrRecoveryNeeded", err)
+	if err != nil {
+		t.Fatalf("Mutate = %v, want the completed operation", err)
 	}
 	// Rolled forward at once: the new sources are in place and the journal gone.
 	if data, err := os.ReadFile(f.path("files/run.py")); err != nil || !strings.Contains(string(data), "journaled") {
@@ -898,10 +898,10 @@ func TestRecoveryNeededIsRecoveredUnderTheLock(t *testing.T) {
 	crafted := f.local("git/transactions/crafted")
 	_, err = f.coord.Mutate(ctx, "demo", f.read(t), Paths("files/run.py"), func() error {
 		mkdir(t, crafted)
-		write(t, filepath.Join(crafted, "journal.json"), `{"format":1,"op":"replace-sources","state":"weird"}`)
-		return storage.ErrRecoveryNeeded
+		write(t, filepath.Join(crafted, "journal.json"), `{"format":1}`)
+		return storage.ErrHalfApplied
 	})
-	if !errors.Is(err, storage.ErrRecoveryNeeded) || !strings.Contains(err.Error(), "recovery failed") {
+	if !errors.Is(err, storage.ErrRecoveryNeeded) {
 		t.Fatalf("Mutate with an unresolvable journal = %v", err)
 	}
 	if _, err := f.coord.Read(ctx, "demo", never(t)); !errors.Is(err, storage.ErrRecoveryNeeded) {
@@ -1145,7 +1145,7 @@ func TestAccessRecoversFirst(t *testing.T) {
 
 // TestDamagedScenarioIsStillRemoved checks a scenario whose recovery fails, here
 // on a journal that does not decode, has a revision, is refused to every other
-// operation and is removed at that revision.
+// operation and is held and removed at that revision.
 func TestDamagedScenarioIsStillRemoved(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
@@ -1167,6 +1167,13 @@ func TestDamagedScenarioIsStillRemoved(t *testing.T) {
 	}
 	if _, err := f.coord.Snapshot(ctx, "demo", func(*storage.Snapshot) error { return never(t)() }); !errors.Is(err, storage.ErrRecoveryNeeded) {
 		t.Errorf("Snapshot = %v, want ErrRecoveryNeeded", err)
+	}
+	if err := f.coord.Hold(ctx, "demo", never(t)); !errors.Is(err, storage.ErrRecoveryNeeded) {
+		t.Errorf("Hold = %v, want ErrRecoveryNeeded", err)
+	}
+	ran := false
+	if err := f.coord.HoldAt(ctx, "demo", rev, func() error { ran = true; return nil }); err != nil || !ran {
+		t.Errorf("HoldAt = %v, ran %v; want fn run", err, ran)
 	}
 	if err := f.coord.Remove(ctx, "demo", rev, func() error { _, err := f.repo.Delete(ctx, "demo"); return err }); err != nil {
 		t.Errorf("Remove = %v", err)

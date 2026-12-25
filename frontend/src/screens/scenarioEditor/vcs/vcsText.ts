@@ -1,4 +1,4 @@
-import type { ChangeKind, VcsBranch } from './types';
+import type { ChangeKind, VcsBranch, VcsChange } from './types';
 import { count } from '../../../format/plural';
 
 /** The letter and the word of each kind of change. */
@@ -7,6 +7,13 @@ export const CHANGE_KIND: Record<ChangeKind, { letter: string; word: string }> =
   added: { letter: 'A', word: 'Added' },
   deleted: { letter: 'D', word: 'Deleted' },
 };
+
+/** What a change without a diff says in its place. */
+export function noPatchText(c: VcsChange): string {
+  return c.noPatch === 'too-large'
+    ? 'Too large to show. The commit records the whole file.'
+    : 'No text to compare: the file is binary.';
+}
 
 /** Where a branch lives, as the branch menu says it. */
 export function branchWhere(b: VcsBranch, hasRemote: boolean): string {

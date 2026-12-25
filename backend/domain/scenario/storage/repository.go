@@ -181,7 +181,8 @@ func copyRenamed(ctx context.Context, src, dir, name string, entries []SourceEnt
 
 // copyTree copies entries of the source tree src, directories first, into dst,
 // which must not exist. A file keeps its permissions, and must still have its
-// fingerprint (ErrSourceUnstable).
+// fingerprint (ErrSourceUnstable). An entry no source may hold, which only an
+// unlink copies, is linked as it is.
 func copyTree(ctx context.Context, src, dst string, entries []SourceEntry) error {
 	if err := os.Mkdir(dst, dirPerm); err != nil {
 		return err
@@ -191,11 +192,15 @@ func copyTree(ctx context.Context, src, dst string, entries []SourceEntry) error
 			return err
 		}
 		rel := filepath.FromSlash(e.Path)
+		from, to := filepath.Join(src, rel), filepath.Join(dst, rel)
 		var err error
-		if e.Stamp.Mode.IsDir() {
-			err = os.Mkdir(filepath.Join(dst, rel), dirPerm)
-		} else {
-			_, err = copyVerified(filepath.Join(src, rel), filepath.Join(dst, rel), e.Stamp)
+		switch mode := e.Stamp.Mode; {
+		case mode.IsDir():
+			err = os.Mkdir(to, dirPerm)
+		case mode.IsRegular():
+			_, err = copyVerified(from, to, e.Stamp)
+		default:
+			err = os.Link(from, to)
 		}
 		if err != nil {
 			return wrapPath(e.Path, err)

@@ -375,7 +375,7 @@ func (r *remoteFixture) advance(owner, branch, prefix string, files map[string]s
 }
 
 // importPlant imports scenarios/plant from trunk as id.
-func (r *remoteFixture) importPlant(id string) LinkResult {
+func (r *remoteFixture) importPlant(id string) BindingResult {
 	r.t.Helper()
 	res, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: "scenarios/plant", ScenarioID: id})
 	if err != nil {
@@ -393,11 +393,11 @@ func (r *remoteFixture) commitEdit(id, content string) string {
 	if err != nil {
 		r.t.Fatalf("prepare: %v", err)
 	}
-	res, err := r.svc.Commit(context.Background(), id, prep.ID, "edit", author)
+	res, err := r.svc.Commit(context.Background(), id, prep.ID, "edit")
 	if err != nil {
 		r.t.Fatalf("commit: %v", err)
 	}
-	return res.Commit.Hash
+	return res.Hash
 }
 
 // fetch fetches id and fails the test on error.
@@ -522,7 +522,7 @@ func TestALinkInsideTheScenarioIsRefused(t *testing.T) {
 		r := newRemoteFixture(t)
 		r.seed()
 		r.importPlant("alpha")
-		if _, err := r.svc.UnlinkScenario(ctx, "alpha", r.status("alpha").Revision, r.inspect("alpha").Token); err != nil {
+		if err := r.svc.UnlinkScenario(ctx, "alpha", r.status("alpha").Revision); err != nil {
 			t.Fatal(err)
 		}
 		r.srv.AddLinks("owner", "repo", "trunk", files)
@@ -574,34 +574,4 @@ func TestLinksAndSubmodulesOutsideTheScenarioArePreserved(t *testing.T) {
 	// A further fetch of a history with them works too.
 	r.advance("owner", "trunk", "scenarios/other/src", map[string]string{"scenario.yaml": "nodes: []\n# v2\n"})
 	r.fetch("alpha")
-}
-
-func TestCreatingFromTheBaseUnderATakenNameChangesNothing(t *testing.T) {
-	r := newRemoteFixture(t)
-	r.seed()
-	r.importPlant("alpha")
-	r.workBranch("alpha", "work")
-	mine := r.commitEdit("alpha", "print('mine')\n")
-	// "other" selects the work commit; "work" also points at it, away from
-	// the base head.
-	r.workBranch("alpha", "other")
-	st := r.status("alpha")
-	before := dirDigest(t, filepath.Join(r.root, "alpha", "src"))
-	_, err := r.svc.CreateBranch(context.Background(), "alpha", st.Revision, st.Binding.State, "work", FromBase)
-	if !errors.Is(err, ErrBranchExists) {
-		t.Fatalf("CreateBranch(work, from base) = %v, want ErrBranchExists", err)
-	}
-	after := r.status("alpha")
-	if after.Revision != st.Revision || after.Binding.WorkBranch != "other" || after.Current.Hash != mine || dirDigest(t, filepath.Join(r.root, "alpha", "src")) != before {
-		t.Fatalf("a refused creation changed the scenario: %+v", after)
-	}
-	branches, err := r.svc.ListBranches(context.Background(), "alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, b := range branches.Branches {
-		if b.Name == "work" && b.Hash != mine {
-			t.Fatalf("work moved to %s", b.Hash)
-		}
-	}
 }

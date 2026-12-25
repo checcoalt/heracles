@@ -30,7 +30,7 @@
 //     switch or link changes it even when the sources' content does not,
 //     refused with ABORTED and a VersionControlError BINDING_CHANGED;
 //   - for Commit, the preparation id, which ties the commit to exactly the
-//     content and diff the client confirmed.
+//     content the client confirmed.
 //
 // Every other refusal carries a VersionControlError detail naming its
 // reason, so a client distinguishes dirty sources from a deployed scenario
@@ -89,12 +89,6 @@ const (
 	// VersionControlServiceDiffFileProcedure is the fully-qualified name of the VersionControlService's
 	// DiffFile RPC.
 	VersionControlServiceDiffFileProcedure = "/heracles.v1.VersionControlService/DiffFile"
-	// VersionControlServiceListBranchesProcedure is the fully-qualified name of the
-	// VersionControlService's ListBranches RPC.
-	VersionControlServiceListBranchesProcedure = "/heracles.v1.VersionControlService/ListBranches"
-	// VersionControlServiceGetHistoryProcedure is the fully-qualified name of the
-	// VersionControlService's GetHistory RPC.
-	VersionControlServiceGetHistoryProcedure = "/heracles.v1.VersionControlService/GetHistory"
 	// VersionControlServiceCreateBranchProcedure is the fully-qualified name of the
 	// VersionControlService's CreateBranch RPC.
 	VersionControlServiceCreateBranchProcedure = "/heracles.v1.VersionControlService/CreateBranch"
@@ -156,14 +150,16 @@ type VersionControlServiceClient interface {
 	// InspectRepository describes a local repository on the backend's own
 	// filesystem -- its branches and HEAD -- resolved against the configured
 	// vcs.local_repository_roots; nothing outside them is opened. With an
-	// empty path it returns only the roots and the repositories found under
-	// them. The path is the backend's filesystem, not the browser's: on a
+	// empty path it returns instead the roots and the repositories they hold.
+	// The path is the backend's filesystem, not the browser's: on a
 	// Mac that runs the backend in a Linux machine, it is a path inside that
 	// machine.
 	InspectRepository(context.Context, *connect.Request[v1.InspectRepositoryRequest]) (*connect.Response[v1.InspectRepositoryResponse], error)
 	// ListRepositoryScenarios lists the scenarios committed on one branch of
 	// a local repository: "." when src/scenario.yaml lies at the repository
-	// root, and every directory holding one at <dir>/src/scenario.yaml.
+	// root, and every directory holding one at <dir>/src/scenario.yaml, but for
+	// a directory whose name a scenario path may not have and for a scenario
+	// inside another one's src/. Only trees are read, never a file.
 	ListRepositoryScenarios(context.Context, *connect.Request[v1.ListRepositoryScenariosRequest]) (*connect.Response[v1.ListRepositoryScenariosResponse], error)
 	// ImportScenario creates a new local scenario from the committed content
 	// of a local repository: the subtree at scenario_path on branch becomes
@@ -179,62 +175,65 @@ type VersionControlServiceClient interface {
 	// the branch's history is replicated into the scenario's private storage
 	// and the scenario is bound to scenario_path on it. A path the branch does
 	// not hold makes the scenario a new one to commit; a path it holds must
-	// carry the same sources byte for byte, or the link is refused as
-	// ambiguous (LINK_AMBIGUOUS: import that scenario, or pick another path).
-	// The sources do not change. Requires expected_revision and a scenario that is not deployed.
+	// hold the scenario as a commit would record it, its secrets kept out or in
+	// clear, or the link is refused as ambiguous (LINK_AMBIGUOUS: import that
+	// scenario, or pick another path). The sources stay as they are, except that
+	// a secret still in clear in scenario.yaml is taken out, as a save does.
+	// Requires expected_revision; the scenario may be deployed.
 	LinkScenario(context.Context, *connect.Request[v1.LinkScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
 	// GetStatus reports the binding, the heads of the base and selected
-	// branches, and how the saved sources differ from the selected branch's
-	// tree, at one source revision. An unlinked scenario reports linked false.
+	// branches, how the saved sources differ from the selected branch's tree,
+	// the branches, and the selected one's newest commits, at one source
+	// revision. An unlinked scenario has no binding. scenario.yaml counts as
+	// committed when the branch holds it with its secrets kept out, or in clear
+	// with the values this host stores.
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.VersionControlStatus], error)
 	// DiffFile reports how one source file differs from the selected branch's
-	// head, with its unified diff when textual: the file as a commit would
-	// record it (sealed, for the descriptor and node types). It writes
-	// nothing. A file as committed reports no change.
+	// head, with its unified diff: the file as a commit would record it. It
+	// writes nothing. A file as committed reports no change.
 	DiffFile(context.Context, *connect.Request[v1.DiffFileRequest]) (*connect.Response[v1.DiffFileResponse], error)
-	// ListBranches lists the private storage's branches with their roles.
-	ListBranches(context.Context, *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error)
-	// GetHistory lists a branch's commits, newest first, bounded by
-	// vcs.history_page_size; an empty branch means the selected one.
-	GetHistory(context.Context, *connect.Request[v1.GetHistoryRequest]) (*connect.Response[v1.GetHistoryResponse], error)
-	// CreateBranch creates a branch and selects it as the work branch. From
-	// the current head the sources stay as they are, uncommitted changes
-	// included. From the base, when the base's head differs from the current
-	// one, the sources are replaced by the base's tree, which requires them
-	// clean (DIRTY_SOURCES), the scenario not deployed (DEPLOY_ACTIVE), and
-	// current expected_revision and expected_binding. An existing name is
-	// refused (BRANCH_EXISTS); names follow git's reference rules
+	// CreateBranch creates a branch at the selected branch's head and selects
+	// it as the work branch. The sources stay as they are, uncommitted changes
+	// included, and the new branch starts with the passwords of the one it
+	// leaves. Requires expected_binding. An existing name is refused
+	// (BRANCH_EXISTS); names follow git's reference rules
 	// (INVALID_BRANCH_NAME).
-	CreateBranch(context.Context, *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.BranchResponse], error)
-	// SwitchBranch selects a branch and replaces the sources with its tree,
-	// under the same preconditions as a creation from the base; the target
-	// must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
+	CreateBranch(context.Context, *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.CreateBranchResponse], error)
+	// SwitchBranch selects a branch and replaces the sources with its tree. It
+	// requires clean sources (DIRTY_SOURCES), a scenario that is not deployed
+	// (DEPLOY_ACTIVE), and current expected_revision and expected_binding. A
+	// file the repository's .gitignore excludes is carried over, unless the
+	// target has one in its place (IGNORED_FILE_IN_THE_WAY); an empty folder is
+	// not. Each branch keeps its own passwords on this host: the switch puts
+	// aside those of the branch it leaves and brings back those of the target,
+	// which gets a copy of the first while it has none. Passwords the target's
+	// commit holds in clear are taken out of scenario.yaml, as by a save. The
+	// target must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
 	// load as a scenario, or nothing changes. Every switch writes a new
 	// binding state, so a view of the previous branch is invalidated even
 	// when the two trees are identical. Switching to the base selects no work
 	// branch: the base branch itself is then the selected branch commits and
 	// pushes go to.
-	SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.BranchResponse], error)
+	SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.SwitchBranchResponse], error)
 	// PrepareCommit stages a commit of the saved sources on the selected
 	// branch -- the work branch, or the base branch itself while none is
-	// chosen: it hashes every file's bytes into the private storage, builds the repository tree
-	// with the scenario's src/ subtree replaced and everything else preserved
-	// (the rest of the repository for a scenario at its root included), and
-	// renders a bounded diff against the branch's head. The preparation id
-	// must be presented to Commit within vcs.preparation_ttl; a backend
-	// restart invalidates every preparation. Requires something to commit
+	// chosen: it writes the changed files into the private storage, builds the
+	// repository tree with the scenario's src/ subtree replaced and everything
+	// else preserved (the rest of the repository for a scenario at its root
+	// included), and renders a bounded diff against the branch's head. The
+	// preparation id must be presented to Commit within vcs.preparation_ttl; a
+	// newer preparation of the scenario, or a backend restart, invalidates it.
+	// Requires something to commit
 	// (NOTHING_TO_COMMIT). A client saves every editor buffer before calling:
 	// the canvas autosave does not cover file editors.
 	PrepareCommit(context.Context, *connect.Request[v1.PrepareCommitRequest]) (*connect.Response[v1.Preparation], error)
-	// Commit records the prepared content with message and author (explicit,
-	// or the configured vcs.author_*; AUTHOR_REQUIRED when neither names
-	// both, AUTHOR_INVALID when one could break the commit header) and
-	// advances the branch it was prepared for. Every precondition of the
-	// preparation must still hold: the revision, the binding, the branch's
-	// head (HEAD_CHANGED), and the sources' actual bytes (PREPARATION_STALE,
-	// caught even for an in-place rewrite that kept size and time). A retry
-	// of a commit whose outcome was lost returns the commit the first call
-	// recorded rather than recording a second one.
+	// Commit records the prepared content with message and the configured
+	// author (vcs.author_name and vcs.author_email as last saved;
+	// AUTHOR_REQUIRED while either is empty) and advances the branch it was
+	// prepared for. The binding (BINDING_CHANGED) and the branch's head
+	// (HEAD_CHANGED) must be as they were prepared; a source edited since is an
+	// uncommitted change. A retry of a commit whose outcome was lost returns the
+	// commit the first call recorded rather than recording a second one.
 	Commit(context.Context, *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error)
 	// InspectRemoteRepository reads a GitHub repository -- identity, fork
 	// network, state, the account's role permissions -- and its branches.
@@ -255,8 +254,8 @@ type VersionControlServiceClient interface {
 	ImportRemoteScenario(context.Context, *connect.Request[v1.ImportRemoteScenarioRequest]) (*connect.Response[v1.ImportScenarioResponse], error)
 	// LinkRemoteScenario links an existing, unlinked local scenario to a
 	// GitHub repository under the rule of LinkScenario: a path the branch does
-	// not hold, or one holding exactly the local sources; anything else is
-	// LINK_AMBIGUOUS and nothing is written. Session and CSRF.
+	// not hold, or one holding the scenario as a commit would record it;
+	// anything else is LINK_AMBIGUOUS and nothing is written. Session and CSRF.
 	LinkRemoteScenario(context.Context, *connect.Request[v1.LinkRemoteScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
 	// SetPublication chooses where the selected branch is pushed: the base
 	// repository or an existing fork in its network, verified on GitHub. It
@@ -319,13 +318,16 @@ type VersionControlServiceClient interface {
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
-	// this installation holds, the remote state and its reliability, remote
-	// operations being sent -- and the token that confirms exactly this
-	// state to UnlinkScenario. ManagementService.Delete and a replacing import
-	// need no token: the trash keeps everything.
+	// this installation holds, remote operations being sent -- for the
+	// confirmation of ManagementService.Delete, a replacing import or
+	// UnlinkScenario.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
-	// UnlinkScenario removes a scenario's Git storage for good, keeping its
-	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
+	// UnlinkScenario takes a scenario's Git storage away and keeps its sources,
+	// secrets and runs. The scenario as it was goes to the trash, its runs
+	// apart: ManagementService.RestoreFromTrash brings it back linked, with
+	// every branch. Requires expected_revision; the scenario may be deployed,
+	// and its storage damaged. Refused while a push or a pull request is being
+	// sent (REMOTE_OPERATION_PENDING). Nothing on GitHub is touched.
 	UnlinkScenario(context.Context, *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error)
 }
 
@@ -376,25 +378,13 @@ func NewVersionControlServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(versionControlServiceMethods.ByName("DiffFile")),
 			connect.WithClientOptions(opts...),
 		),
-		listBranches: connect.NewClient[v1.ListBranchesRequest, v1.ListBranchesResponse](
-			httpClient,
-			baseURL+VersionControlServiceListBranchesProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("ListBranches")),
-			connect.WithClientOptions(opts...),
-		),
-		getHistory: connect.NewClient[v1.GetHistoryRequest, v1.GetHistoryResponse](
-			httpClient,
-			baseURL+VersionControlServiceGetHistoryProcedure,
-			connect.WithSchema(versionControlServiceMethods.ByName("GetHistory")),
-			connect.WithClientOptions(opts...),
-		),
-		createBranch: connect.NewClient[v1.CreateBranchRequest, v1.BranchResponse](
+		createBranch: connect.NewClient[v1.CreateBranchRequest, v1.CreateBranchResponse](
 			httpClient,
 			baseURL+VersionControlServiceCreateBranchProcedure,
 			connect.WithSchema(versionControlServiceMethods.ByName("CreateBranch")),
 			connect.WithClientOptions(opts...),
 		),
-		switchBranch: connect.NewClient[v1.SwitchBranchRequest, v1.BranchResponse](
+		switchBranch: connect.NewClient[v1.SwitchBranchRequest, v1.SwitchBranchResponse](
 			httpClient,
 			baseURL+VersionControlServiceSwitchBranchProcedure,
 			connect.WithSchema(versionControlServiceMethods.ByName("SwitchBranch")),
@@ -507,10 +497,8 @@ type versionControlServiceClient struct {
 	linkScenario             *connect.Client[v1.LinkScenarioRequest, v1.LinkScenarioResponse]
 	getStatus                *connect.Client[v1.GetStatusRequest, v1.VersionControlStatus]
 	diffFile                 *connect.Client[v1.DiffFileRequest, v1.DiffFileResponse]
-	listBranches             *connect.Client[v1.ListBranchesRequest, v1.ListBranchesResponse]
-	getHistory               *connect.Client[v1.GetHistoryRequest, v1.GetHistoryResponse]
-	createBranch             *connect.Client[v1.CreateBranchRequest, v1.BranchResponse]
-	switchBranch             *connect.Client[v1.SwitchBranchRequest, v1.BranchResponse]
+	createBranch             *connect.Client[v1.CreateBranchRequest, v1.CreateBranchResponse]
+	switchBranch             *connect.Client[v1.SwitchBranchRequest, v1.SwitchBranchResponse]
 	prepareCommit            *connect.Client[v1.PrepareCommitRequest, v1.Preparation]
 	commit                   *connect.Client[v1.CommitRequest, v1.CommitResponse]
 	inspectRemoteRepository  *connect.Client[v1.InspectRemoteRepositoryRequest, v1.RemoteRepositoryInfo]
@@ -559,23 +547,13 @@ func (c *versionControlServiceClient) DiffFile(ctx context.Context, req *connect
 	return c.diffFile.CallUnary(ctx, req)
 }
 
-// ListBranches calls heracles.v1.VersionControlService.ListBranches.
-func (c *versionControlServiceClient) ListBranches(ctx context.Context, req *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error) {
-	return c.listBranches.CallUnary(ctx, req)
-}
-
-// GetHistory calls heracles.v1.VersionControlService.GetHistory.
-func (c *versionControlServiceClient) GetHistory(ctx context.Context, req *connect.Request[v1.GetHistoryRequest]) (*connect.Response[v1.GetHistoryResponse], error) {
-	return c.getHistory.CallUnary(ctx, req)
-}
-
 // CreateBranch calls heracles.v1.VersionControlService.CreateBranch.
-func (c *versionControlServiceClient) CreateBranch(ctx context.Context, req *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.BranchResponse], error) {
+func (c *versionControlServiceClient) CreateBranch(ctx context.Context, req *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.CreateBranchResponse], error) {
 	return c.createBranch.CallUnary(ctx, req)
 }
 
 // SwitchBranch calls heracles.v1.VersionControlService.SwitchBranch.
-func (c *versionControlServiceClient) SwitchBranch(ctx context.Context, req *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.BranchResponse], error) {
+func (c *versionControlServiceClient) SwitchBranch(ctx context.Context, req *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.SwitchBranchResponse], error) {
 	return c.switchBranch.CallUnary(ctx, req)
 }
 
@@ -665,14 +643,16 @@ type VersionControlServiceHandler interface {
 	// InspectRepository describes a local repository on the backend's own
 	// filesystem -- its branches and HEAD -- resolved against the configured
 	// vcs.local_repository_roots; nothing outside them is opened. With an
-	// empty path it returns only the roots and the repositories found under
-	// them. The path is the backend's filesystem, not the browser's: on a
+	// empty path it returns instead the roots and the repositories they hold.
+	// The path is the backend's filesystem, not the browser's: on a
 	// Mac that runs the backend in a Linux machine, it is a path inside that
 	// machine.
 	InspectRepository(context.Context, *connect.Request[v1.InspectRepositoryRequest]) (*connect.Response[v1.InspectRepositoryResponse], error)
 	// ListRepositoryScenarios lists the scenarios committed on one branch of
 	// a local repository: "." when src/scenario.yaml lies at the repository
-	// root, and every directory holding one at <dir>/src/scenario.yaml.
+	// root, and every directory holding one at <dir>/src/scenario.yaml, but for
+	// a directory whose name a scenario path may not have and for a scenario
+	// inside another one's src/. Only trees are read, never a file.
 	ListRepositoryScenarios(context.Context, *connect.Request[v1.ListRepositoryScenariosRequest]) (*connect.Response[v1.ListRepositoryScenariosResponse], error)
 	// ImportScenario creates a new local scenario from the committed content
 	// of a local repository: the subtree at scenario_path on branch becomes
@@ -688,62 +668,65 @@ type VersionControlServiceHandler interface {
 	// the branch's history is replicated into the scenario's private storage
 	// and the scenario is bound to scenario_path on it. A path the branch does
 	// not hold makes the scenario a new one to commit; a path it holds must
-	// carry the same sources byte for byte, or the link is refused as
-	// ambiguous (LINK_AMBIGUOUS: import that scenario, or pick another path).
-	// The sources do not change. Requires expected_revision and a scenario that is not deployed.
+	// hold the scenario as a commit would record it, its secrets kept out or in
+	// clear, or the link is refused as ambiguous (LINK_AMBIGUOUS: import that
+	// scenario, or pick another path). The sources stay as they are, except that
+	// a secret still in clear in scenario.yaml is taken out, as a save does.
+	// Requires expected_revision; the scenario may be deployed.
 	LinkScenario(context.Context, *connect.Request[v1.LinkScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
 	// GetStatus reports the binding, the heads of the base and selected
-	// branches, and how the saved sources differ from the selected branch's
-	// tree, at one source revision. An unlinked scenario reports linked false.
+	// branches, how the saved sources differ from the selected branch's tree,
+	// the branches, and the selected one's newest commits, at one source
+	// revision. An unlinked scenario has no binding. scenario.yaml counts as
+	// committed when the branch holds it with its secrets kept out, or in clear
+	// with the values this host stores.
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.VersionControlStatus], error)
 	// DiffFile reports how one source file differs from the selected branch's
-	// head, with its unified diff when textual: the file as a commit would
-	// record it (sealed, for the descriptor and node types). It writes
-	// nothing. A file as committed reports no change.
+	// head, with its unified diff: the file as a commit would record it. It
+	// writes nothing. A file as committed reports no change.
 	DiffFile(context.Context, *connect.Request[v1.DiffFileRequest]) (*connect.Response[v1.DiffFileResponse], error)
-	// ListBranches lists the private storage's branches with their roles.
-	ListBranches(context.Context, *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error)
-	// GetHistory lists a branch's commits, newest first, bounded by
-	// vcs.history_page_size; an empty branch means the selected one.
-	GetHistory(context.Context, *connect.Request[v1.GetHistoryRequest]) (*connect.Response[v1.GetHistoryResponse], error)
-	// CreateBranch creates a branch and selects it as the work branch. From
-	// the current head the sources stay as they are, uncommitted changes
-	// included. From the base, when the base's head differs from the current
-	// one, the sources are replaced by the base's tree, which requires them
-	// clean (DIRTY_SOURCES), the scenario not deployed (DEPLOY_ACTIVE), and
-	// current expected_revision and expected_binding. An existing name is
-	// refused (BRANCH_EXISTS); names follow git's reference rules
+	// CreateBranch creates a branch at the selected branch's head and selects
+	// it as the work branch. The sources stay as they are, uncommitted changes
+	// included, and the new branch starts with the passwords of the one it
+	// leaves. Requires expected_binding. An existing name is refused
+	// (BRANCH_EXISTS); names follow git's reference rules
 	// (INVALID_BRANCH_NAME).
-	CreateBranch(context.Context, *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.BranchResponse], error)
-	// SwitchBranch selects a branch and replaces the sources with its tree,
-	// under the same preconditions as a creation from the base; the target
-	// must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
+	CreateBranch(context.Context, *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.CreateBranchResponse], error)
+	// SwitchBranch selects a branch and replaces the sources with its tree. It
+	// requires clean sources (DIRTY_SOURCES), a scenario that is not deployed
+	// (DEPLOY_ACTIVE), and current expected_revision and expected_binding. A
+	// file the repository's .gitignore excludes is carried over, unless the
+	// target has one in its place (IGNORED_FILE_IN_THE_WAY); an empty folder is
+	// not. Each branch keeps its own passwords on this host: the switch puts
+	// aside those of the branch it leaves and brings back those of the target,
+	// which gets a copy of the first while it has none. Passwords the target's
+	// commit holds in clear are taken out of scenario.yaml, as by a save. The
+	// target must hold the scenario at the bound path (SCENARIO_NOT_IN_TARGET) and
 	// load as a scenario, or nothing changes. Every switch writes a new
 	// binding state, so a view of the previous branch is invalidated even
 	// when the two trees are identical. Switching to the base selects no work
 	// branch: the base branch itself is then the selected branch commits and
 	// pushes go to.
-	SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.BranchResponse], error)
+	SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.SwitchBranchResponse], error)
 	// PrepareCommit stages a commit of the saved sources on the selected
 	// branch -- the work branch, or the base branch itself while none is
-	// chosen: it hashes every file's bytes into the private storage, builds the repository tree
-	// with the scenario's src/ subtree replaced and everything else preserved
-	// (the rest of the repository for a scenario at its root included), and
-	// renders a bounded diff against the branch's head. The preparation id
-	// must be presented to Commit within vcs.preparation_ttl; a backend
-	// restart invalidates every preparation. Requires something to commit
+	// chosen: it writes the changed files into the private storage, builds the
+	// repository tree with the scenario's src/ subtree replaced and everything
+	// else preserved (the rest of the repository for a scenario at its root
+	// included), and renders a bounded diff against the branch's head. The
+	// preparation id must be presented to Commit within vcs.preparation_ttl; a
+	// newer preparation of the scenario, or a backend restart, invalidates it.
+	// Requires something to commit
 	// (NOTHING_TO_COMMIT). A client saves every editor buffer before calling:
 	// the canvas autosave does not cover file editors.
 	PrepareCommit(context.Context, *connect.Request[v1.PrepareCommitRequest]) (*connect.Response[v1.Preparation], error)
-	// Commit records the prepared content with message and author (explicit,
-	// or the configured vcs.author_*; AUTHOR_REQUIRED when neither names
-	// both, AUTHOR_INVALID when one could break the commit header) and
-	// advances the branch it was prepared for. Every precondition of the
-	// preparation must still hold: the revision, the binding, the branch's
-	// head (HEAD_CHANGED), and the sources' actual bytes (PREPARATION_STALE,
-	// caught even for an in-place rewrite that kept size and time). A retry
-	// of a commit whose outcome was lost returns the commit the first call
-	// recorded rather than recording a second one.
+	// Commit records the prepared content with message and the configured
+	// author (vcs.author_name and vcs.author_email as last saved;
+	// AUTHOR_REQUIRED while either is empty) and advances the branch it was
+	// prepared for. The binding (BINDING_CHANGED) and the branch's head
+	// (HEAD_CHANGED) must be as they were prepared; a source edited since is an
+	// uncommitted change. A retry of a commit whose outcome was lost returns the
+	// commit the first call recorded rather than recording a second one.
 	Commit(context.Context, *connect.Request[v1.CommitRequest]) (*connect.Response[v1.CommitResponse], error)
 	// InspectRemoteRepository reads a GitHub repository -- identity, fork
 	// network, state, the account's role permissions -- and its branches.
@@ -764,8 +747,8 @@ type VersionControlServiceHandler interface {
 	ImportRemoteScenario(context.Context, *connect.Request[v1.ImportRemoteScenarioRequest]) (*connect.Response[v1.ImportScenarioResponse], error)
 	// LinkRemoteScenario links an existing, unlinked local scenario to a
 	// GitHub repository under the rule of LinkScenario: a path the branch does
-	// not hold, or one holding exactly the local sources; anything else is
-	// LINK_AMBIGUOUS and nothing is written. Session and CSRF.
+	// not hold, or one holding the scenario as a commit would record it;
+	// anything else is LINK_AMBIGUOUS and nothing is written. Session and CSRF.
 	LinkRemoteScenario(context.Context, *connect.Request[v1.LinkRemoteScenarioRequest]) (*connect.Response[v1.LinkScenarioResponse], error)
 	// SetPublication chooses where the selected branch is pushed: the base
 	// repository or an existing fork in its network, verified on GitHub. It
@@ -828,13 +811,16 @@ type VersionControlServiceHandler interface {
 	CreateGitHubPullRequest(context.Context, *connect.Request[v1.CreateGitHubPullRequestRequest]) (*connect.Response[v1.GitHubPullRequestResult], error)
 	// InspectRemoval reports what deleting or unlinking a scenario would put
 	// at risk -- uncommitted changes, local branches with the commits only
-	// this installation holds, the remote state and its reliability, remote
-	// operations being sent -- and the token that confirms exactly this
-	// state to UnlinkScenario. ManagementService.Delete and a replacing import
-	// need no token: the trash keeps everything.
+	// this installation holds, remote operations being sent -- for the
+	// confirmation of ManagementService.Delete, a replacing import or
+	// UnlinkScenario.
 	InspectRemoval(context.Context, *connect.Request[v1.InspectRemovalRequest]) (*connect.Response[v1.RemovalReport], error)
-	// UnlinkScenario removes a scenario's Git storage for good, keeping its
-	// sources; it requires the token of an InspectRemoval of this state. Nothing on GitHub is touched.
+	// UnlinkScenario takes a scenario's Git storage away and keeps its sources,
+	// secrets and runs. The scenario as it was goes to the trash, its runs
+	// apart: ManagementService.RestoreFromTrash brings it back linked, with
+	// every branch. Requires expected_revision; the scenario may be deployed,
+	// and its storage damaged. Refused while a push or a pull request is being
+	// sent (REMOTE_OPERATION_PENDING). Nothing on GitHub is touched.
 	UnlinkScenario(context.Context, *connect.Request[v1.UnlinkScenarioRequest]) (*connect.Response[v1.UnlinkScenarioResponse], error)
 }
 
@@ -879,18 +865,6 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 		VersionControlServiceDiffFileProcedure,
 		svc.DiffFile,
 		connect.WithSchema(versionControlServiceMethods.ByName("DiffFile")),
-		connect.WithHandlerOptions(opts...),
-	)
-	versionControlServiceListBranchesHandler := connect.NewUnaryHandler(
-		VersionControlServiceListBranchesProcedure,
-		svc.ListBranches,
-		connect.WithSchema(versionControlServiceMethods.ByName("ListBranches")),
-		connect.WithHandlerOptions(opts...),
-	)
-	versionControlServiceGetHistoryHandler := connect.NewUnaryHandler(
-		VersionControlServiceGetHistoryProcedure,
-		svc.GetHistory,
-		connect.WithSchema(versionControlServiceMethods.ByName("GetHistory")),
 		connect.WithHandlerOptions(opts...),
 	)
 	versionControlServiceCreateBranchHandler := connect.NewUnaryHandler(
@@ -1015,10 +989,6 @@ func NewVersionControlServiceHandler(svc VersionControlServiceHandler, opts ...c
 			versionControlServiceGetStatusHandler.ServeHTTP(w, r)
 		case VersionControlServiceDiffFileProcedure:
 			versionControlServiceDiffFileHandler.ServeHTTP(w, r)
-		case VersionControlServiceListBranchesProcedure:
-			versionControlServiceListBranchesHandler.ServeHTTP(w, r)
-		case VersionControlServiceGetHistoryProcedure:
-			versionControlServiceGetHistoryHandler.ServeHTTP(w, r)
 		case VersionControlServiceCreateBranchProcedure:
 			versionControlServiceCreateBranchHandler.ServeHTTP(w, r)
 		case VersionControlServiceSwitchBranchProcedure:
@@ -1088,19 +1058,11 @@ func (UnimplementedVersionControlServiceHandler) DiffFile(context.Context, *conn
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.DiffFile is not implemented"))
 }
 
-func (UnimplementedVersionControlServiceHandler) ListBranches(context.Context, *connect.Request[v1.ListBranchesRequest]) (*connect.Response[v1.ListBranchesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.ListBranches is not implemented"))
-}
-
-func (UnimplementedVersionControlServiceHandler) GetHistory(context.Context, *connect.Request[v1.GetHistoryRequest]) (*connect.Response[v1.GetHistoryResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.GetHistory is not implemented"))
-}
-
-func (UnimplementedVersionControlServiceHandler) CreateBranch(context.Context, *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.BranchResponse], error) {
+func (UnimplementedVersionControlServiceHandler) CreateBranch(context.Context, *connect.Request[v1.CreateBranchRequest]) (*connect.Response[v1.CreateBranchResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.CreateBranch is not implemented"))
 }
 
-func (UnimplementedVersionControlServiceHandler) SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.BranchResponse], error) {
+func (UnimplementedVersionControlServiceHandler) SwitchBranch(context.Context, *connect.Request[v1.SwitchBranchRequest]) (*connect.Response[v1.SwitchBranchResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("heracles.v1.VersionControlService.SwitchBranch is not implemented"))
 }
 

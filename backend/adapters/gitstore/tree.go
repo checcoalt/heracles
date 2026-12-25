@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -14,8 +15,8 @@ import (
 
 // ListTree lists every non-directory entry under prefix in the root tree of
 // commit hash, sorted by path, with paths relative to prefix. An empty
-// prefix lists the whole tree. A prefix that names no directory, absent or a
-// file, fails with ErrPathNotFound.
+// prefix lists the whole tree. An absent prefix is ErrPathNotFound, one where a
+// file lies ErrNotDirectory.
 func (s *Store) ListTree(hash, prefix string) ([]TreeEntry, error) {
 	tree, err := s.subtree(hash, prefix)
 	if err != nil {
@@ -68,7 +69,7 @@ func (s *Store) listTree(tree *object.Tree) ([]TreeEntry, error) {
 }
 
 // subtree returns the tree at prefix within commit hash's root tree, or nil
-// when the prefix names nothing. A prefix that names a file is ErrPathNotFound.
+// when the prefix names nothing.
 func (s *Store) subtree(hash, prefix string) (*object.Tree, error) {
 	c, err := s.commitObject(hash)
 	if err != nil {
@@ -78,25 +79,31 @@ func (s *Store) subtree(hash, prefix string) (*object.Tree, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read tree of %s: %w", hash, err)
 	}
-	return subtreeOf(root, prefix)
+	return s.subtreeOf(root, prefix)
 }
 
-// subtreeOf descends from root to prefix; nil when absent.
-func subtreeOf(root *object.Tree, prefix string) (*object.Tree, error) {
+// subtreeOf descends from tree to prefix; nil when absent, ErrNotDirectory
+// when a file lies on the way.
+func (s *Store) subtreeOf(tree *object.Tree, prefix string) (*object.Tree, error) {
 	if prefix == "" {
-		return root, nil
+		return tree, nil
 	}
-	tree, err := root.Tree(prefix)
-	switch {
-	case errors.Is(err, object.ErrDirectoryNotFound), errors.Is(err, object.ErrEntryNotFound):
+	name, rest, _ := strings.Cut(prefix, "/")
+	i := slices.IndexFunc(tree.Entries, func(e object.TreeEntry) bool { return e.Name == name })
+	if i < 0 {
 		return nil, nil
-	case errors.Is(err, object.ErrFileNotFound):
-		// go-git reports a non-directory entry on the path this way
-		return nil, fmt.Errorf("%q is not a directory: %w", prefix, ErrPathNotFound)
-	case err != nil:
-		return nil, fmt.Errorf("read subtree %q: %w", prefix, err)
 	}
-	return tree, nil
+	if tree.Entries[i].Mode != filemode.Dir {
+		return nil, fmt.Errorf("%q: %w", name, ErrNotDirectory)
+	}
+	sub, err := s.treeObject(tree.Entries[i].Hash.String())
+	if errors.Is(err, ErrObjectNotFound) {
+		return nil, fmt.Errorf("%w: %w", ErrIncompleteHistory, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.subtreeOf(sub, rest)
 }
 
 // ReplaceSubtree builds and stores the tree obtained from base (a root tree
@@ -105,7 +112,7 @@ func subtreeOf(root *object.Tree, prefix string) (*object.Tree, error) {
 // removes the subtree; an empty prefix replaces the whole tree. Each file's
 // blob must already be in the store; an unclean prefix, or a non-directory
 // on it, is refused. It returns the new root tree hash.
-func (s *Store) ReplaceSubtree(base, prefix string, files []FileSpec) (string, error) {
+func (s *Store) ReplaceSubtree(base, prefix string, files []TreeEntry) (string, error) {
 	var comps []string
 	if prefix != "" {
 		var err error
@@ -203,15 +210,15 @@ func (s *Store) rebuild(tree *object.Tree, comps []string, sub plumbing.Hash, ro
 
 // dirNode is a directory of a tree under construction.
 type dirNode struct {
-	files map[string]FileSpec
+	files map[string]TreeEntry
 	dirs  map[string]*dirNode
 }
 
 // buildDirNode arranges files into nested directories, refusing an unclean
 // path, a .git component in any spelling, a duplicate, or a path used both as
 // a file and as a directory.
-func buildDirNode(files []FileSpec) (*dirNode, error) {
-	root := &dirNode{files: map[string]FileSpec{}, dirs: map[string]*dirNode{}}
+func buildDirNode(files []TreeEntry) (*dirNode, error) {
+	root := &dirNode{files: map[string]TreeEntry{}, dirs: map[string]*dirNode{}}
 	for _, f := range files {
 		comps, err := splitTreePath(f.Path)
 		if err != nil {
@@ -232,7 +239,7 @@ func buildDirNode(files []FileSpec) (*dirNode, error) {
 			}
 			child, ok := node.dirs[comp]
 			if !ok {
-				child = &dirNode{files: map[string]FileSpec{}, dirs: map[string]*dirNode{}}
+				child = &dirNode{files: map[string]TreeEntry{}, dirs: map[string]*dirNode{}}
 				node.dirs[comp] = child
 			}
 			node = child
@@ -263,7 +270,7 @@ func isGitDirName(comp string) bool {
 // A stored tree holds only regular and executable files, each blob already
 // in the store.
 func (s *Store) writeDirNode(node *dirNode) (plumbing.Hash, error) {
-	check := func(f FileSpec, h plumbing.Hash) error {
+	check := func(f TreeEntry, h plumbing.Hash) error {
 		if f.Mode != ModeRegular && f.Mode != ModeExecutable {
 			return fmt.Errorf("unsupported file mode %s in a built tree", f.Mode)
 		}
@@ -283,7 +290,7 @@ func (s *Store) writeDirNode(node *dirNode) (plumbing.Hash, error) {
 // encode turns node and its subdirectories into trees, deepest first: check
 // vets each file and its blob id, and put receives each tree's entries and
 // returns the tree's id.
-func (node *dirNode) encode(check func(FileSpec, plumbing.Hash) error, put func([]object.TreeEntry) (plumbing.Hash, error)) (plumbing.Hash, error) {
+func (node *dirNode) encode(check func(TreeEntry, plumbing.Hash) error, put func([]object.TreeEntry) (plumbing.Hash, error)) (plumbing.Hash, error) {
 	entries := make([]object.TreeEntry, 0, len(node.files)+len(node.dirs))
 	for name, f := range node.files {
 		mode, err := fromMode(f.Mode)

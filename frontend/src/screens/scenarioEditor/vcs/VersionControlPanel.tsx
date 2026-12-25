@@ -37,7 +37,8 @@ import { CommitReviewDialog } from './CommitReviewDialog';
 import { LinkDialog } from './LinkDialog';
 import { PullRequestDialog, type PullRequestCalls } from './PullRequestDialog';
 import { PushPreviewDialog } from './PushPreviewDialog';
-import type { CommitResult, Preparation, VcsStatus } from './types';
+import { UnlinkDialog } from './UnlinkDialog';
+import type { CommitAuthor, CommitResult, Preparation, UnlinkCheck, VcsStatus } from './types';
 import type {
   LocalSource,
   RemoteSource,
@@ -73,11 +74,19 @@ export interface VersionControlPanelProps {
    * clear when asked.
    */
   onPrepareCommit: (includeSecrets: boolean) => Promise<Preparation> | Preparation;
-  /** Records the prepared changes (Commit); 'stale' when the scenario changed since. */
-  onCommit: (preparationId: string, message: string) => Promise<CommitResult> | CommitResult;
+  /** Records the prepared changes (Commit); 'stale' when the branch changed since. */
+  onCommit: (
+    preparationId: string,
+    message: string,
+    author?: CommitAuthor,
+  ) => Promise<CommitResult> | CommitResult;
   /** Links the scenario to a GitHub repository; offered once signed in. */
   onLinkGitHub: (to: RemoteSource) => Promise<void> | void;
   onLinkLocal: (to: LocalSource) => Promise<void> | void;
+  /** What an unlink would leave without another copy, read when its dialog opens. */
+  onInspectUnlink: () => Promise<UnlinkCheck>;
+  /** Takes the scenario out of its repository (UnlinkScenario), at the revision checked. */
+  onUnlink: (revision: string) => Promise<void> | void;
   /** The reads of the link dialogs. */
   browse: RepositoryBrowse;
   /** How the panel starts, for stories: a commit message already typed. */
@@ -105,6 +114,8 @@ export function VersionControlPanel({
   onCommit,
   onLinkGitHub,
   onLinkLocal,
+  onInspectUnlink,
+  onUnlink,
   browse,
   initial = {},
 }: VersionControlPanelProps) {
@@ -121,6 +132,7 @@ export function VersionControlPanel({
   const [pushing, setPushing] = useState(false);
   const [view, setView] = useState<'steps' | 'history'>('steps');
   const [linking, setLinking] = useState<'local' | 'github'>();
+  const [unlinking, setUnlinking] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [preparing, setPreparing] = useState(false);
   // Off by default: a commit records each secret as the placeholder unless asked.
@@ -179,6 +191,41 @@ export function VersionControlPanel({
         : { to: 'github', onLink: onLinkGitHub })}
     />
   );
+
+  const unlink = (
+    <>
+      <Button
+        label="Unlink from the repository"
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          setUnlinking(true);
+        }}
+      />
+      {unlinking && (
+        <UnlinkDialog
+          inspect={onInspectUnlink}
+          onCancel={() => {
+            setUnlinking(false);
+          }}
+          onUnlink={async (revision) => {
+            await onUnlink(revision);
+            setUnlinking(false);
+            toast({ tone: 'success', text: 'Unlinked. The linked scenario is in the trash.' });
+          }}
+        />
+      )}
+    </>
+  );
+
+  if (status.damaged)
+    return (
+      <div className="sc-vcs">
+        <LoadFailedNotice what="version control" reason={status.damaged} onRetry={onRetry} />
+        <p>If Retry does not help, unlink the scenario, then link it again.</p>
+        {unlink}
+      </div>
+    );
 
   if (!status.linked)
     return (
@@ -435,13 +482,15 @@ export function VersionControlPanel({
         time: count(remote.ahead, 'commit'),
         actions: (
           <div className="sc-vcs__work">
-            <ul className="sc-vcs__outgoing" aria-label="Commits to send">
-              {unpushed.map((c) => (
-                <li key={c.hash}>
-                  {c.message} <span className="sc-vcs__mono">{c.hash}</span>
-                </li>
-              ))}
-            </ul>
+            {unpushed.length > 0 && (
+              <ul className="sc-vcs__outgoing" aria-label="Commits to send">
+                {unpushed.map((c) => (
+                  <li key={c.hash}>
+                    {c.message} <span className="sc-vcs__mono">{c.hash}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div>
               <Button
                 label="Review and push"
@@ -578,9 +627,15 @@ export function VersionControlPanel({
               />
             ),
           },
-          { id: 'history', label: 'History', count: status.history.length, panel: history },
+          {
+            id: 'history',
+            label: 'History',
+            ...(!status.historyMore && { count: status.history.length }),
+            panel: history,
+          },
         ]}
       />
+      <div>{unlink}</div>
 
       {newBranch && (
         <Dialog
@@ -670,7 +725,7 @@ export function VersionControlPanel({
             await onPush();
             toast({
               tone: 'success',
-              text: `Pushed ${count(unpushed.length, 'commit')} to ${remote.repository}`,
+              text: `Pushed ${unpushed.length > 0 ? count(unpushed.length, 'commit') : status.branch} to ${remote.repository}`,
             });
             setPushing(false);
           }}

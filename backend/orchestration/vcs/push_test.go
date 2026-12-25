@@ -319,7 +319,7 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	if err != nil || !rep.RemotePending {
 		t.Fatalf("removal report during a push = %+v, %v", rep, err)
 	}
-	if _, err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision, rep.Token); !errors.Is(err, ErrRemoteOperationPending) {
+	if err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("UnlinkScenario during a push = %v, want ErrRemoteOperationPending", err)
 	}
 	letGo()

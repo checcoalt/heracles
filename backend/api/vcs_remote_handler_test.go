@@ -136,7 +136,7 @@ func TestRemoteOperationsResolveTheSessionByEffect(t *testing.T) {
 		t.Fatalf("hostile origin = %v", err)
 	}
 	// Pull and UpdateFromBase use no credential and need no session.
-	fake.update = vcs.UpdateResult{BranchResult: vcs.BranchResult{Revision: "r2", Binding: binding}, Outcome: vcs.UpdateUnchanged}
+	fake.update = vcs.UpdateResult{BindingResult: vcs.BindingResult{Revision: "r2", Binding: binding}, Outcome: vcs.UpdateUnchanged}
 	if _, err := anonymous.vcs.Pull(ctx, connect.NewRequest(&heraclesv1.PullRequest{ScenarioId: "plant"})); err != nil || fake.gotMethod != "Pull" {
 		t.Fatalf("Pull without a session = %v", err)
 	}
@@ -178,7 +178,7 @@ func TestRemoteRoundTripsOverTheWire(t *testing.T) {
 			Base:        vcs.Comparison{Known: true, Kind: vcs.RelationBehind, RemoteOnly: 2, MergeBase: "abc"},
 			Publication: vcs.Comparison{Known: true, Kind: vcs.RelationAhead, LocalOnly: 1},
 		}},
-		update: vcs.UpdateResult{BranchResult: vcs.BranchResult{Revision: "r2", Binding: b, SourcesReplaced: true}, Outcome: vcs.UpdateFastForwarded, BaseAdvanced: true},
+		update: vcs.UpdateResult{BindingResult: vcs.BindingResult{Revision: "r2", Binding: b}, SourcesReplaced: true, Outcome: vcs.UpdateFastForwarded, BaseAdvanced: true},
 	}
 	client := newVCSClient(t, fake)
 	st, err := client.GetStatus(ctx, connect.NewRequest(&heraclesv1.GetStatusRequest{ScenarioId: "plant"}))
@@ -286,7 +286,7 @@ func TestRemoteReadsAndWritesCarryTheirArguments(t *testing.T) {
 	repo.Parent, repo.Source = &parent, &parent
 	fake.remoteInfo.Branches = []vcs.Ref{{Name: "trunk", Hash: "abc"}, {Name: "dev", Hash: "def"}}
 	fake.remoteList = vcs.RemoteScenarioList{Paths: []string{"scenarios/plant", "scenarios/grid"}, Truncated: true}
-	fake.link = vcs.LinkResult{Revision: "r2", Binding: binding}
+	fake.link = vcs.BindingResult{Revision: "r2", Binding: binding}
 	fake.push = vcs.PushResult{Commit: "abc"}
 	s := newAuthServerWith(t, githubauth.IntegrationReady, fake)
 	ctx := context.Background()

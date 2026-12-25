@@ -156,7 +156,9 @@ service ControlService {
   rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
   // PutConfig edits the backend's configuration and persists it to
   // config.toml (see PutConfigRequest). The running process keeps the
-  // configuration it booted with: an edit takes effect at the next restart.
+  // configuration it booted with: an edit takes effect at the next restart,
+  // except the commit author (vcs.author_name, vcs.author_email), which the
+  // next commit uses.
   rpc PutConfig(PutConfigRequest) returns (PutConfigResponse);
 }
 
@@ -954,9 +956,11 @@ message GetConfigRequest {}
 // GetConfigResponse returns the backend configuration.
 message GetConfigResponse {
   // config is the saved configuration: config.toml's current content, as
-  // last written by PutConfig. It takes effect on the next restart.
+  // last written by PutConfig. It takes effect on the next restart, the commit
+  // author at once.
   AppConfig config = 1;
-  // running is the configuration the running process uses, fixed at boot.
+  // running is the configuration the running process uses: fixed at boot, but
+  // for the commit author, which is the saved one.
   AppConfig running = 2;
   // build_args are the build arguments the Dockerfile of each framework image
   // declares, for the images the saved configuration builds. PutConfig sets an

@@ -201,20 +201,21 @@ func SrcPrefix(scenarioPath string) string {
 	return scenarioPath + "/src"
 }
 
-// ScenarioPaths returns every directory of a flattened whole-tree listing
-// that holds a descriptor at <dir>/src/scenario.yaml, the root first, then
-// the others in listing order. A scenario lying inside another one's src/
-// is left out: their sources would overlap.
-func ScenarioPaths(entries []TreeEntry) []string {
+// ScenarioPaths returns every directory that holds a descriptor at
+// <dir>/src/scenario.yaml among files, the paths of a whole repository, the
+// root first, then the others in listing order. A directory
+// ValidateScenarioPath refuses is left out, and so is a scenario inside
+// another one's src/: their sources would overlap.
+func ScenarioPaths(files []string) []string {
 	const descriptor = "src/scenario.yaml"
 	// Collect every directory holding a descriptor
 	var found []string
-	for _, e := range entries {
-		if e.Path == descriptor {
+	for _, file := range files {
+		if file == descriptor {
 			found = append([]string{RootScenarioPath}, found...)
 			continue
 		}
-		if dir, ok := strings.CutSuffix(e.Path, "/"+descriptor); ok && ValidateScenarioPath(dir) == nil {
+		if dir, ok := strings.CutSuffix(file, "/"+descriptor); ok && ValidateScenarioPath(dir) == nil {
 			found = append(found, dir)
 		}
 	}

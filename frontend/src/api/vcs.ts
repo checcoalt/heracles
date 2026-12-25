@@ -5,21 +5,21 @@ import type {
   ChangeKind as UiChangeKind,
   CommitResult,
   Freshness,
-  Preparation,
   PullRequestPreview,
   Relation,
   SourcesChange,
+  UnlinkCheck,
   VcsCalls,
   VcsChange,
   VcsCommit,
   VcsStatus,
   VcsView,
 } from '../screens/scenarioEditor/vcs/types';
-import { vcsClient } from './client';
+import { controlClient, vcsClient } from './client';
 import { call, toApiError } from './errors';
+import { count } from '../format/plural';
 import { withSession } from './github';
 import {
-  BranchOrigin,
   ChangeKind,
   GitHubPullRequestOutcome,
   RelationKind,
@@ -30,9 +30,9 @@ import {
   type Commit,
   type GitHubPullRequestPreview,
   type GitHubPullRequestSide,
-  type ListBranchesResponse,
   type Preparation as WirePreparation,
   type RemoteRepository,
+  type RemovalReport,
   type VersionControlService,
   type VersionControlStatus,
 } from './generated/heracles/v1/vcs_pb';
@@ -74,19 +74,6 @@ export function lineCounts(patch: string): string {
   return `+${String(added)} -${String(removed)}`;
 }
 
-/**
- * The unified diff of each textual change, from a preparation's patch: the backend writes one
- * "diff --git" section per textual change, in the order of the changes.
- */
-export function splitPatch(
-  patch: string,
-  changes: readonly Pick<Change, 'textual'>[],
-): (string | undefined)[] {
-  const sections = patch.split(/^(?=diff --git )/m).filter((s) => s.startsWith('diff --git '));
-  let next = 0;
-  return changes.map((c) => (c.textual ? sections[next++] : undefined));
-}
-
 /** A change's short summary when no patch says more: what happened to the file and its size. */
 function sizeSummary(c: Change, kind: UiChangeKind): string {
   if (kind === 'added') return 'new';
@@ -96,18 +83,19 @@ function sizeSummary(c: Change, kind: UiChangeKind): string {
 }
 
 /** One changed path as the panel lists it; a kind this client does not know shows as modified. */
-export function changeFromWire(c: Change, patch?: string): VcsChange {
+export function changeFromWire(c: Change): VcsChange {
   const kind = KIND[c.kind] ?? 'modified';
   return {
     path: c.path,
     kind,
-    summary: patch ? lineCounts(patch) : sizeSummary(c, kind),
-    ...(patch && { patch }),
+    summary: c.patch ? lineCounts(c.patch) : sizeSummary(c, kind),
+    ...(c.patch && { patch: c.patch }),
+    ...((c.noPatch === 'binary' || c.noPatch === 'too-large') && { noPatch: c.noPatch }),
   };
 }
 
 /** One commit as the history lists it, with its first line and short id. */
-export function commitFromWire(c: Commit, onGitHub: boolean): VcsCommit {
+function commitFromWire(c: Commit, onGitHub: boolean): VcsCommit {
   return {
     hash: c.hash.slice(0, SHORT_HASH),
     message: c.message.split('\n')[0] ?? '',
@@ -122,35 +110,33 @@ function repoName(r: RemoteRepository | undefined): string {
   return r ? `${r.owner}/${r.name}` : '';
 }
 
+/** The panel's view of a scenario without a repository to show, at `revision`. */
+function notLinked(scenario: string, revision: string): VcsView {
+  return {
+    status: {
+      linked: false,
+      scenario,
+      branch: '',
+      base: '',
+      branches: [],
+      changes: [],
+      history: [],
+      aheadOfBase: 0,
+    },
+    revision,
+    binding: '',
+    head: '',
+    publicationHead: '',
+  };
+}
+
 /**
- * The panel's view of a scenario's version control: the status, the branches and the selected
- * branch's history read together. The newest commits the publication lacks are marked "only
- * here"; a remote never verified keeps the freshness "unknown", which the panel says.
+ * The panel's view of a scenario's version control. A commit no branch of GitHub has is marked
+ * "only here"; a remote never verified keeps the freshness "unknown", which the panel says.
  */
-export function vcsFromWire(
-  scenario: string,
-  s: VersionControlStatus,
-  list: ListBranchesResponse | undefined,
-  history: readonly Commit[],
-): VcsView {
+export function vcsFromWire(scenario: string, s: VersionControlStatus): VcsView {
   const b = s.binding;
-  if (!s.linked || !b)
-    return {
-      status: {
-        linked: false,
-        scenario,
-        branch: '',
-        base: '',
-        branches: [],
-        changes: [],
-        history: [],
-        aheadOfBase: 0,
-      },
-      revision: s.revision,
-      binding: '',
-      head: '',
-      publicationHead: '',
-    };
+  if (!b) return notLinked(scenario, s.revision);
   const branch = b.workBranch || b.baseBranch;
   const r = s.remote;
   const github = b.remote;
@@ -165,15 +151,15 @@ export function vcsFromWire(
     scenario,
     branch,
     base: b.baseBranch,
-    branches: (list?.branches ?? [{ name: branch }]).map((x) => ({
+    branches: s.branches.map((x) => ({
       name: x.name,
       role: x.name === b.baseBranch ? 'base' : 'work',
-      // Only the selected branch's place on GitHub is known; the others read as local.
-      onGitHub: x.name === branch && (r?.publicationHead ?? '') !== '',
+      onGitHub: x.onGithub,
       localOnly: x.name === branch && github ? unpublished : 0,
     })),
-    changes: s.changes.map((c) => changeFromWire(c)),
-    history: history.map((c, i) => commitFromWire(c, github !== undefined && i >= unpublished)),
+    changes: s.changes.map(changeFromWire),
+    history: s.history.map((c) => commitFromWire(c, github !== undefined && c.published)),
+    ...(s.historyMore && { historyMore: true }),
     aheadOfBase: r?.base?.known ? r.base.localOnly : 0,
     ...(github && {
       remote: {
@@ -195,15 +181,17 @@ export function vcsFromWire(
   };
 }
 
-/** A prepared commit as the review dialog shows it: each change with its own diff. */
-export function preparationFromWire(p: WirePreparation): Preparation & SourcesChange {
-  const patches = splitPatch(p.patch, p.changes);
+/** What an unlink would leave without another copy, from a removal report. */
+export function unlinkFromWire(r: RemovalReport): UnlinkCheck {
   return {
-    id: p.preparationId,
-    branch: p.branch,
-    changes: p.changes.map((c, i) => changeFromWire(c, patches[i])),
-    revision: p.revision,
-    replaced: false,
+    revision: r.revision,
+    onlyHere: r.branches
+      .filter((b) => b.unpublished > 0)
+      .map((b) => `${b.name}: ${count(b.unpublished, 'commit')}`),
+    ...(r.storageDamaged && { damaged: true }),
+    ...(r.remotePending && {
+      refusal: 'A push or a pull request is being sent. Wait for it to end, then unlink.',
+    }),
   };
 }
 
@@ -236,17 +224,15 @@ export function vcsReason(e: unknown): VersionControlReason {
   return e.findDetails(VersionControlErrorSchema)[0]?.reason ?? VersionControlReason.UNSPECIFIED;
 }
 
-/** Refusals that mean the reviewed commit no longer matches the scenario: review it again. */
-const STALE = new Set([
-  VersionControlReason.PREPARATION_STALE,
-  VersionControlReason.PREPARATION_EXPIRED,
-  VersionControlReason.HEAD_CHANGED,
-  VersionControlReason.BINDING_CHANGED,
-]);
+/** Refusals that mean the scenario is linked, but its Git storage cannot be used. */
+const DAMAGED = new Set([VersionControlReason.REPOSITORY_MISSING, VersionControlReason.RECOVERY_NEEDED]);
 
-/** Whether a refused commit is stale rather than wrong. */
+/** Whether a refused commit is stale rather than wrong: it has to be reviewed again. */
 export function commitIsStale(e: unknown): boolean {
-  return (e instanceof ConnectError && e.code === Code.Aborted) || STALE.has(vcsReason(e));
+  return (
+    (e instanceof ConnectError && e.code === Code.Aborted) ||
+    vcsReason(e) === VersionControlReason.PREPARATION_EXPIRED
+  );
 }
 
 /** The client the calls use; tests pass a stand-in. */
@@ -254,8 +240,6 @@ export type VcsClient = Pick<
   Client<typeof VersionControlService>,
   | 'getStatus'
   | 'diffFile'
-  | 'listBranches'
-  | 'getHistory'
   | 'switchBranch'
   | 'createBranch'
   | 'fetchRemote'
@@ -266,6 +250,8 @@ export type VcsClient = Pick<
   | 'commit'
   | 'linkScenario'
   | 'linkRemoteScenario'
+  | 'inspectRemoval'
+  | 'unlinkScenario'
   | 'previewGitHubPullRequest'
   | 'createGitHubPullRequest'
   | 'inspectRepository'
@@ -273,6 +259,12 @@ export type VcsClient = Pick<
   | 'inspectRemoteRepository'
   | 'listRemoteScenarios'
 >;
+
+/** The settings calls a commit's author goes through; tests pass a stand-in. */
+export type AuthorClient = Pick<typeof controlClient, 'getConfig' | 'putConfig'>;
+
+/** The settings a commit's author is in. */
+const AUTHOR = { name: 'vcs.author_name', email: 'vcs.author_email' };
 
 /** The reads that find a repository and its scenarios, for imports and links. */
 export function repositoryBrowse(client: VcsClient = vcsClient): RepositoryBrowse {
@@ -325,6 +317,7 @@ export function scenarioVcsApi(
   scenarioId: string,
   revisions: SourceRevisions,
   client: VcsClient = vcsClient,
+  settings: AuthorClient = controlClient,
 ): VcsCalls {
   /** Runs a write at the newest revision of the view's, with the change it made to the sources. */
   const write = async (
@@ -347,30 +340,28 @@ export function scenarioVcsApi(
   return {
     load: () =>
       call(async () => {
-        const status = await client.getStatus(head);
-        if (!status.linked) return vcsFromWire(scenarioId, status, undefined, []);
-        const [list, history] = await Promise.all([client.listBranches(head), client.getHistory(head)]);
-        return vcsFromWire(scenarioId, status, list, history.commits);
+        try {
+          return vcsFromWire(scenarioId, await client.getStatus(head));
+        } catch (e) {
+          if (!DAMAGED.has(vcsReason(e))) throw e;
+          const view = notLinked(scenarioId, '');
+          return { ...view, status: { ...view.status, damaged: toApiError(e).message } };
+        }
       }),
     diffFile: (path) =>
       call(async () => {
         const { change } = await client.diffFile({ ...head, path });
-        return change && changeFromWire(change, change.patch || undefined);
+        return change && changeFromWire(change);
       }),
     switchBranch: (view, name) =>
-      write(view, (expectedRevision) =>
-        client.switchBranch({ ...head, expectedRevision, expectedBinding: view.binding, name }),
-      ),
+      write(view, async (expectedRevision) => ({
+        ...(await client.switchBranch({ ...head, expectedRevision, expectedBinding: view.binding, name })),
+        sourcesReplaced: true,
+      })),
     createBranch: (view, name) =>
-      write(view, (expectedRevision) =>
-        client.createBranch({
-          ...head,
-          expectedRevision,
-          expectedBinding: view.binding,
-          name,
-          origin: BranchOrigin.CURRENT,
-        }),
-      ),
+      call(async () => {
+        await client.createBranch({ ...head, expectedBinding: view.binding, name });
+      }),
     fetch: () =>
       call(() =>
         withSession(async (headers) => {
@@ -407,20 +398,32 @@ export function scenarioVcsApi(
       ),
     prepare: async (view, includeSecrets) => {
       let prepared: WirePreparation | undefined;
-      await write(view, async (expectedRevision) => {
+      // In line with the writes of the sources, which it reads.
+      await write(view, async (revision) => {
         prepared = await client.prepareCommit({
           ...head,
-          expectedRevision,
+          expectedRevision: revision,
           expectedBinding: view.binding,
           includeSecrets,
         });
-        return prepared;
+        return { revision };
       });
       if (!prepared) throw new Error('The backend prepared no commit.');
-      return { ...preparationFromWire(prepared), ...(includeSecrets && { includeSecrets }) };
+      const saved = (await call(() => settings.getConfig({}))).config?.values ?? {};
+      return {
+        id: prepared.preparationId,
+        branch: prepared.branch,
+        changes: prepared.changes.map(changeFromWire),
+        author: { name: (saved[AUTHOR.name] ?? '').trim(), email: (saved[AUTHOR.email] ?? '').trim() },
+        ...(includeSecrets && { includeSecrets }),
+      };
     },
-    commit: async (preparationId, message): Promise<CommitResult> => {
+    commit: async (preparationId, message, author): Promise<CommitResult> => {
       try {
+        if (author)
+          await settings.putConfig({
+            updates: { [AUTHOR.name]: author.name, [AUTHOR.email]: author.email },
+          });
         await client.commit({ ...head, preparationId, message });
         return 'committed';
       } catch (e) {
@@ -428,6 +431,11 @@ export function scenarioVcsApi(
         throw toApiError(e);
       }
     },
+    inspectUnlink: () => call(async () => unlinkFromWire(await client.inspectRemoval(head))),
+    unlink: (expectedRevision) =>
+      call(async () => {
+        await client.unlinkScenario({ ...head, expectedRevision });
+      }),
     linkLocal: (view, to: LocalSource) =>
       write(view, (expectedRevision) =>
         client.linkScenario({

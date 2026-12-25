@@ -10,7 +10,7 @@ import (
 )
 
 // gitOpener adapts the gitstore adapter to the domain's vcs.Opener: the
-// one place the adapter's *Store becomes the domain's Store and Reader, so
+// one place the adapter's *Store becomes the domain's Store, so
 // neither layer names the other. A store logs on the logger its opening
 // ctx carries. http is the client of Git requests to GitHub
 // (github.NewGitHTTPClient); nil while the integration is not ready, when
@@ -33,16 +33,12 @@ func (o gitOpener) Inspect(ctx context.Context, path string) (domainvcs.SourceIn
 	return gitstore.Inspect(ctx, path)
 }
 
-// OpenSource opens a local source repository read-only.
-func (o gitOpener) OpenSource(ctx context.Context, path string) (domainvcs.Reader, error) {
-	s, err := gitstore.OpenSource(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return s, nil
+// ListPaths lists the files committed on a branch of a local repository.
+func (o gitOpener) ListPaths(ctx context.Context, path, branch string) ([]string, error) {
+	return gitstore.ListPaths(ctx, path, branch)
 }
 
-// Replicate copies branches of a local repository into a new bare store.
+// Replicate copies a branch of a local repository into a new bare store.
 func (o gitOpener) Replicate(ctx context.Context, src, dest, branch string, limits domainvcs.ReplicationLimits) (string, error) {
 	return gitstore.Replicate(ctx, src, dest, branch, limits)
 }

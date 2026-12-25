@@ -62,7 +62,11 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
       ...(resource.status === 'failed' && { error: resource.failure }),
       onRetry: reload,
       onSwitchBranch: (name) => write((v) => calls.switchBranch(v, name)),
-      onCreateBranch: (name) => write((v) => calls.createBranch(v, name)),
+      onCreateBranch: (name) =>
+        write(async (v) => {
+          await calls.createBranch(v, name);
+          return undefined;
+        }),
       onFetch: () =>
         write(async () => {
           await calls.fetch();
@@ -76,15 +80,21 @@ export function useVcs(calls: VcsCalls, { onSourcesChange }: UseVcsOptions = {})
         }),
       onPrepareCommit: async (includeSecrets) => {
         if (!view) throw new Error('The version control state is not read yet.');
-        const { revision, replaced, ...preparation } = await calls.prepare(view, includeSecrets);
-        onSourcesChange?.({ revision, replaced });
-        return preparation;
+        return calls.prepare(view, includeSecrets);
       },
-      onCommit: async (id, message) => {
-        const result = await calls.commit(id, message);
-        reload();
-        return result;
+      onCommit: async (id, message, author) => {
+        try {
+          return await calls.commit(id, message, author);
+        } finally {
+          reload();
+        }
       },
+      onInspectUnlink: calls.inspectUnlink,
+      onUnlink: (revision) =>
+        write(async () => {
+          await calls.unlink(revision);
+          return undefined;
+        }),
       onLinkLocal: (to) => write((v) => calls.linkLocal(v, to)),
       onLinkGitHub: (to) => write((v) => calls.linkGitHub(v, to)),
       browse: calls.browse,

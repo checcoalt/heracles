@@ -601,7 +601,7 @@ func (s *Server) encode(repo *git.Repository, o interface {
 // of parent ("" for a root commit) in st and returns the new commit.
 func Commit(t testing.TB, st *gitstore.Store, parent, prefix string, files map[string]string, message string) string {
 	t.Helper()
-	specs := make([]gitstore.FileSpec, 0, len(files))
+	specs := make([]gitstore.TreeEntry, 0, len(files))
 	for p, content := range files {
 		h, err := st.WriteBlob(strings.NewReader(content), int64(len(content)))
 		if err != nil {
@@ -611,7 +611,7 @@ func Commit(t testing.TB, st *gitstore.Store, parent, prefix string, files map[s
 		if strings.HasSuffix(p, ".sh") {
 			mode = gitstore.ModeExecutable
 		}
-		specs = append(specs, gitstore.FileSpec{Path: p, Mode: mode, Hash: h})
+		specs = append(specs, gitstore.TreeEntry{Path: p, Mode: mode, Hash: h})
 	}
 	base := ""
 	var parents []string

@@ -39,7 +39,7 @@ func (r *remoteFixture) seedRoot() string {
 
 // importRoot imports the scenario at the repository root from trunk as id:
 // the local id is the destination's name, never the repository's.
-func (r *remoteFixture) importRoot(id string) LinkResult {
+func (r *remoteFixture) importRoot(id string) BindingResult {
 	r.t.Helper()
 	res, err := r.svc.ImportRemoteScenario(context.Background(), r.auth, RemoteImportRequest{Owner: "owner", Name: "repo", Branch: "trunk", ScenarioPath: domainvcs.RootScenarioPath, ScenarioID: id})
 	if err != nil {
@@ -63,7 +63,7 @@ func (f *fixture) openStore(id string) domainvcs.Store {
 
 // outsideSrc maps every path of commit hash that is not under src/ to its
 // blob: what a commit of a root scenario must leave untouched.
-func outsideSrc(t *testing.T, store domainvcs.Reader, hash string) map[string]string {
+func outsideSrc(t *testing.T, store domainvcs.Store, hash string) map[string]string {
 	t.Helper()
 	entries, err := store.ListTree(hash, "")
 	if err != nil {
@@ -178,14 +178,14 @@ func TestRemoteImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 	// configuration and the nested scenario.
 	writeFile(t, r.src("genesis", "files/run.py"), "print('edited locally')\n")
 	prep, err := r.prepare("genesis")
-	if err != nil || prep.Branch != "trunk" || prep.ParentCommit != next || len(prep.Changes) != 1 || prep.Changes[0].Path != "files/run.py" {
+	if err != nil || prep.Branch != "trunk" || len(prep.Changes) != 1 || prep.Changes[0].Path != "files/run.py" {
 		t.Fatalf("prepare on the root scenario = %+v, %v", prep, err)
 	}
-	committed, err := r.svc.Commit(ctx, "genesis", prep.ID, "edit the root scenario", author)
+	committed, err := r.svc.Commit(ctx, "genesis", prep.ID, "edit the root scenario")
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
-	c := committed.Commit.Hash
+	c := committed.Hash
 	store := r.openStore("genesis")
 	if !maps.Equal(outsideSrc(t, store, c), outsideSrc(t, store, next)) {
 		t.Fatalf("the commit changed files outside src/: %v vs %v", outsideSrc(t, store, c), outsideSrc(t, store, next))
@@ -198,8 +198,8 @@ func TestRemoteImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 	if final.Current.Hash != c || final.Base.Hash != c || len(final.Changes) != 0 {
 		t.Fatalf("status after the commit on the base = %+v", final)
 	}
-	if log, err := r.svc.History(ctx, "genesis", "", 0); err != nil || len(log) != 3 || log[0].Hash != c || log[2].Hash != head {
-		t.Fatalf("history = %+v, %v", log, err)
+	if log := final.History; len(log) != 3 || log[0].Hash != c || log[2].Hash != head {
+		t.Fatalf("history = %+v", log)
 	}
 }
 
@@ -254,7 +254,7 @@ func TestLocalImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 		t.Fatalf("ListRepositoryScenarios = %+v, %v", entries, err)
 	}
 	res, err := f.svc.ImportScenario(ctx, ImportRequest{RepositoryPath: path, Branch: "main", ScenarioPath: domainvcs.RootScenarioPath, ScenarioID: "genesis"})
-	if err != nil || res.Binding.Path != domainvcs.RootScenarioPath || res.Binding.SourceRepository != path {
+	if err != nil || res.Binding.Path != domainvcs.RootScenarioPath {
 		t.Fatalf("ImportScenario(root) = %+v, %v", res, err)
 	}
 	st := f.status("genesis")
@@ -270,12 +270,12 @@ func TestLocalImportOfAScenarioAtTheRepositoryRoot(t *testing.T) {
 	if err != nil || prep.Branch != "main" {
 		t.Fatalf("prepare = %+v, %v", prep, err)
 	}
-	committed, err := f.svc.Commit(ctx, "genesis", prep.ID, "edit", author)
+	committed, err := f.svc.Commit(ctx, "genesis", prep.ID, "edit")
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
 	store := f.openStore("genesis")
-	if !maps.Equal(outsideSrc(t, store, committed.Commit.Hash), outsideSrc(t, store, head)) {
+	if !maps.Equal(outsideSrc(t, store, committed.Hash), outsideSrc(t, store, head)) {
 		t.Fatal("the commit changed files outside src/")
 	}
 	// The link of a local scenario to the root follows the same rule as

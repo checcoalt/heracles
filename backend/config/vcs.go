@@ -3,19 +3,21 @@ package config
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // VCS holds settings for a scenario's local version control: where local
-// repositories may be read from, the fallback commit author, and the limits
+// repositories may be read from, the commit author, and the limits
 // of every import, branch switch, commit preparation and diff.
 type VCS struct {
 	// LocalRepositoryRoots are the directories a local repository may be
 	// imported or linked from; empty disables local import and link.
 	LocalRepositoryRoots []string `toml:"local_repository_roots"`
-	// AuthorName and AuthorEmail are the commit author used when a request
-	// names none; both empty requires every commit to name one.
+	// AuthorName and AuthorEmail are the author of every commit; while either
+	// is empty no commit is recorded.
 	AuthorName  string `toml:"author_name"`
 	AuthorEmail string `toml:"author_email"`
 	// ImportMaxBytes caps the object bytes replicated from a source
@@ -34,28 +36,36 @@ type VCS struct {
 	SubtreeMaxPathBytes int `toml:"subtree_max_path_bytes"`
 	// BranchNameMaxBytes caps a branch name, which becomes a file path.
 	BranchNameMaxBytes int `toml:"branch_name_max_bytes"`
-	// DiffMaxBytes caps the unified diff text a commit preparation shows.
+	// DiffMaxBytes caps the unified diff text shown for one file, and for all
+	// those of a commit preparation together.
 	DiffMaxBytes int64 `toml:"diff_max_bytes"`
 	// DiffMaxFileBytes is the largest file that gets a textual diff.
 	DiffMaxFileBytes int64 `toml:"diff_max_file_bytes"`
+	// DiffTimeout caps the time spent computing that text.
+	DiffTimeout time.Duration `toml:"diff_timeout"`
 	// OperationTimeout bounds one local version-control operation.
 	OperationTimeout time.Duration `toml:"operation_timeout"`
 	// PreparationTTL is how long a commit preparation stays valid without
 	// being committed.
 	PreparationTTL time.Duration `toml:"preparation_ttl"`
-	// PreparationMax caps the live preparations per scenario.
-	PreparationMax int `toml:"preparation_max"`
 	// CommitMessageMaxBytes caps a commit message.
 	CommitMessageMaxBytes int `toml:"commit_message_max_bytes"`
-	// HistoryPageSize caps the commits one history read returns.
+	// HistoryPageSize caps the commits a history lists.
 	HistoryPageSize int `toml:"history_page_size"`
 }
 
-// validate checks every root is not blank and every limit is positive.
+// validate checks every root is not blank, the author fits a commit and every
+// limit is positive.
 func (v VCS) validate() error {
 	for _, root := range v.LocalRepositoryRoots {
 		if strings.TrimSpace(root) == "" {
 			return errors.New("config: vcs.local_repository_roots must not contain a blank entry")
+		}
+	}
+	// Either would add or break a line of the commit's header
+	for key, value := range map[string]string{"vcs.author_name": v.AuthorName, "vcs.author_email": v.AuthorEmail} {
+		if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsControl(r) || r == '<' || r == '>' }) {
+			return fmt.Errorf("config: %s must not contain a line break, a control character, '<' or '>'", key)
 		}
 	}
 	return cmp.Or(
@@ -68,9 +78,9 @@ func (v VCS) validate() error {
 		positive("vcs.branch_name_max_bytes", v.BranchNameMaxBytes),
 		positive("vcs.diff_max_bytes", v.DiffMaxBytes),
 		positive("vcs.diff_max_file_bytes", v.DiffMaxFileBytes),
+		positive("vcs.diff_timeout", v.DiffTimeout),
 		positive("vcs.operation_timeout", v.OperationTimeout),
 		positive("vcs.preparation_ttl", v.PreparationTTL),
-		positive("vcs.preparation_max", v.PreparationMax),
 		positive("vcs.commit_message_max_bytes", v.CommitMessageMaxBytes),
 		positive("vcs.history_page_size", v.HistoryPageSize),
 	)

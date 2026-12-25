@@ -213,18 +213,7 @@ func TestPullFastForwardsTheWorkBranchFromThePublication(t *testing.T) {
 	if rs := r.fetch("alpha").Remote; rs.PublicationHead != theirs || rs.Publication.Kind != RelationBehind {
 		t.Fatalf("publication after the fetch = %+v", rs)
 	}
-	trunk := func() string {
-		branches, err := r.svc.ListBranches(ctx, "alpha")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, b := range branches.Branches {
-			if b.Name == "trunk" {
-				return b.Hash
-			}
-		}
-		return ""
-	}
+	trunk := func() string { return r.branches("alpha")["trunk"] }
 	before := trunk()
 	res, err := pull(theirs)
 	if err != nil || res.Outcome != UpdateFastForwarded || !res.SourcesReplaced {
@@ -268,18 +257,7 @@ func TestUpdateFromBaseMovesTheLocalBaseOnlyForward(t *testing.T) {
 		st := r.fetch("alpha")
 		return r.svc.UpdateFromBase(ctx, "alpha", UpdateRequest{ExpectedRevision: st.Revision, ExpectedBinding: st.Binding.State, ExpectedHead: st.Current.Hash, ExpectedTarget: st.Remote.BaseHead})
 	}
-	branchHead := func(r *remoteFixture, name string) string {
-		branches, err := r.svc.ListBranches(ctx, "alpha")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, b := range branches.Branches {
-			if b.Name == name {
-				return b.Hash
-			}
-		}
-		return ""
-	}
+	branchHead := func(r *remoteFixture, name string) string { return r.branches("alpha")[name] }
 	moveRemoteTrunk := func(r *remoteFixture, from, to string) {
 		st := r.srv.Repo("owner", "repo")
 		defer func() { _ = st.Close() }()

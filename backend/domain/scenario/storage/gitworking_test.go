@@ -68,7 +68,7 @@ func TestListWorkingFilesHashesAndCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := NewBlobCache()
-	files, err := r.ListWorkingFiles(context.Background(), "demo", cache)
+	files, err := r.ListWorkingFiles(context.Background(), "demo", cache, nil)
 	if err != nil {
 		t.Fatalf("ListWorkingFiles: %v", err)
 	}
@@ -96,16 +96,16 @@ func TestListWorkingFilesHashesAndCaches(t *testing.T) {
 	if err := os.Chtimes(runPy, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	cached, err := r.ListWorkingFiles(context.Background(), "demo", cache)
+	cached, err := r.ListWorkingFiles(context.Background(), "demo", cache, nil)
 	if err != nil || cached[0].Hash != want {
 		t.Fatalf("cached listing = %+v, %v; want the remembered hash %s", cached, err, want)
 	}
-	fresh, err := r.ListWorkingFiles(context.Background(), "demo", nil)
+	fresh, err := r.ListWorkingFiles(context.Background(), "demo", nil, nil)
 	rewritten, _ := vcs.HashBlob(strings.NewReader("print('v2')\n"), 12)
 	if err != nil || fresh[0].Hash != rewritten {
 		t.Fatalf("uncached listing = %+v, %v; want %s", fresh, err, rewritten)
 	}
-	if _, err := r.ListWorkingFiles(context.Background(), "ghost", nil); err == nil {
+	if _, err := r.ListWorkingFiles(context.Background(), "ghost", nil, nil); err == nil {
 		t.Fatal("missing scenario listed")
 	}
 }
@@ -156,7 +156,7 @@ func TestStageSubtreeAndListWorkingFilesHonorCancellation(t *testing.T) {
 		t.Fatal("a cancelled staging wrote a file")
 	}
 	r, _ := sourceFixture(t)
-	if _, err := r.ListWorkingFiles(ctx, "demo", nil); !errors.Is(err, context.Canceled) {
+	if _, err := r.ListWorkingFiles(ctx, "demo", nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ListWorkingFiles(cancelled) = %v", err)
 	}
 }

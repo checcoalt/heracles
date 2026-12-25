@@ -49,7 +49,7 @@ func TestConfirmedRemoteImportReplacesTheExistingScenarioAndTrashesIt(t *testing
 	if _, err := os.Stat(r.src("alpha", "files/local.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("replacement retained old source files")
 	}
-	if _, err := r.svc.Commit(context.Background(), "alpha", prepared.ID, "stale preparation", author); !errors.Is(err, ErrPreparationExpired) {
+	if _, err := r.svc.Commit(context.Background(), "alpha", prepared.ID, "stale preparation"); !errors.Is(err, ErrPreparationExpired) {
 		t.Fatalf("old preparation survived replacement: %v", err)
 	}
 	writeFile(t, r.src("alpha", "files/new.txt"), "new local work\n")
@@ -153,7 +153,7 @@ func TestRemoteImportBringsTheChosenScenarioWithItsHistory(t *testing.T) {
 	}
 	res := r.importPlant("alpha")
 	want := Remote{Provider: "github.com", Base: RemoteRepository{ID: 100, Owner: "owner", Name: "repo"}}
-	if res.Binding.Remote != want || res.Binding.BaseBranch != "trunk" || res.Binding.SourceRepository != "" || res.Revision == "" {
+	if res.Binding.Remote != want || res.Binding.BaseBranch != "trunk" || res.Revision == "" {
 		t.Fatalf("binding = %+v", res.Binding)
 	}
 	if data, _ := os.ReadFile(r.src("alpha", "files/run.py")); string(data) != "print('v1')\n" {
@@ -175,8 +175,8 @@ func TestRemoteImportBringsTheChosenScenarioWithItsHistory(t *testing.T) {
 			t.Fatalf("ListTree(%q) = %v, %v", prefix, entries, err)
 		}
 	}
-	if log, err := r.svc.History(ctx, "alpha", "", 0); err != nil || len(log) != 1 || log[0].Hash != head {
-		t.Fatalf("history = %+v, %v", log, err)
+	if log := r.status("alpha").History; len(log) != 1 || log[0].Hash != head {
+		t.Fatalf("history = %+v", log)
 	}
 	// A commit on a work branch replaces only the scenario's subtree.
 	r.workBranch("alpha", "work")
