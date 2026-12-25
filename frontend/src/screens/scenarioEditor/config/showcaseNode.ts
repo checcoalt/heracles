@@ -1,15 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { durationFromMs } from '@bufbuild/protobuf/wkt';
-import {
-  Capability,
-  EgressMode,
-  Firmware,
-  HardwareMode,
-  NodeSchema,
-  Runtime,
-  VmDiskBus,
-  VmDisplay,
-} from '../../../api/generated/heracles/v1/topology_pb';
+import { NodeSchema } from '../../../api/generated/heracles/v1/topology_pb';
 import { CpuIcon } from '../../../icons';
 import type { TopologyNodeData } from '../topology/types';
 import type { TabId } from './nodeConfig';
@@ -67,7 +58,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
   // Every part a node can have, though no runtime has them all.
   wire: create(NodeSchema, {
     // OpenPLC, so Signals shows the located variables; Container then lists only additions.
-    runtime: Runtime.OPENPLC,
+    runtime: 'openplc',
     category: 'control',
     url: 'http://10.10.0.11:8080',
     gateway: '10.10.0.1',
@@ -76,13 +67,13 @@ export const SHOWCASE_NODE: TopologyNodeData = {
     publishedPorts: ['8080:80/tcp'],
     binds: ['data/:/var/lib/historian'],
     actor: true,
-    egress: { mode: EgressMode.ALLOWLIST, allow: ['pypi.org:443', '10.0.0.0/8:502'] },
+    egress: { mode: 'allowlist', allow: ['pypi.org:443', '10.0.0.0/8:502'] },
     resources: { cpu: 1.5, memoryMib: 512, cpuset: '0-1' },
     security: {
       user: '1000:1000',
       readonlyRootfs: true,
       pidsLimit: 256n,
-      capAdd: [Capability.NET_ADMIN, Capability.NET_RAW],
+      capAdd: ['NET_ADMIN', 'NET_RAW'],
       usernsMode: 'host',
       securityOpt: ['seccomp=default.json'],
     },
@@ -92,9 +83,9 @@ export const SHOWCASE_NODE: TopologyNodeData = {
     // A Windows guest: SATA disk and graphical console.
     vm: {
       disk: 'win10-eng.qcow2',
-      diskBus: VmDiskBus.SATA,
-      display: VmDisplay.GRAPHICAL,
-      firmware: Firmware.UEFI,
+      diskBus: 'sata',
+      display: 'graphical',
+      firmware: 'uefi',
       nic: 'e1000',
       cpu: 2,
       memoryMib: 4096,
@@ -162,7 +153,7 @@ export const SHOWCASE_NODE: TopologyNodeData = {
         peers: [{ publicKey: 'Zm9vYmFyYmF6cXV4', allowedIps: '10.99.0.2/32', endpoint: '203.0.113.5:51820' }],
       },
     },
-    hardware: { port: 'enp3s0', mode: HardwareMode.MACVLAN },
+    hardware: { port: 'enp3s0', mode: 'macvlan' },
     protocols: [
       {
         protocol: 'modbus_tcp',

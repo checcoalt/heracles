@@ -40,7 +40,7 @@ class DeadlineExceededError(HeraclesError):
 
 
 class ResourceExhaustedError(HeraclesError):
-    """The backend refused a call over one of its limits, e.g. a model watcher's."""
+    """The backend refused a call over one of its limits, e.g. the uploads open at once."""
 
 
 class ScenarioNotFoundError(NotFoundError):

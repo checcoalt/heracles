@@ -427,7 +427,7 @@ func TestHostProblemsVMNetwork(t *testing.T) {
 			n.Gateway = "10.1.0.1"
 			n.Interfaces = append(n.Interfaces, schema.Interface{Name: "wlan0", Address: "10.1.0.2/24", Radio: &schema.Radio{}})
 		}, "gateway 10.1.0.1"},
-		{"unknown resolver", sound, func(n *schema.Node) { n.Resolver = "ghost" }, "resolver"},
+		{"unknown resolver, the descriptor's own problem", sound, func(n *schema.Node) { n.Resolver = "ghost" }, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

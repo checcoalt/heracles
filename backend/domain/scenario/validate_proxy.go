@@ -3,7 +3,6 @@ package scenario
 import (
 	"errors"
 	"fmt"
-	"net/netip"
 	"regexp"
 	"strings"
 
@@ -27,8 +26,11 @@ func isHostname(s string) bool {
 // a hostname or an IPv4 address (the deployer pins a name to IPv4 once per
 // deploy), and at least one distinct TCP port.
 func validateProxy(rp schema.ProxyConfig) (schema.ProxyConfig, error) {
-	if err := validateUpstream(rp.Upstream); err != nil {
-		return schema.ProxyConfig{}, err
+	if rp.Upstream == "" {
+		return schema.ProxyConfig{}, errors.New("upstream is required")
+	}
+	if !isHost(rp.Upstream) {
+		return schema.ProxyConfig{}, fmt.Errorf("upstream %q must be a hostname or an IPv4 address", rp.Upstream)
 	}
 	if len(rp.Ports) == 0 {
 		return schema.ProxyConfig{}, errors.New("ports must list at least one port")
@@ -46,19 +48,7 @@ func validateProxy(rp schema.ProxyConfig) (schema.ProxyConfig, error) {
 	return rp, nil
 }
 
-// validateUpstream checks a proxy upstream is a hostname or an IPv4 address.
-func validateUpstream(upstream string) error {
-	if upstream == "" {
-		return errors.New("upstream is required")
-	}
-	if addr, err := netip.ParseAddr(upstream); err == nil {
-		if !addr.Is4() {
-			return fmt.Errorf("upstream %q must be a hostname or an IPv4 address", upstream)
-		}
-		return nil
-	}
-	if !isHostname(upstream) {
-		return fmt.Errorf("upstream %q must be a hostname or an IPv4 address", upstream)
-	}
-	return nil
+// isHost reports whether s is a hostname or an IPv4 address.
+func isHost(s string) bool {
+	return checkIPv4(s) == nil || isHostname(s)
 }

@@ -12,24 +12,17 @@ func toProtoNetworkDevice(c *schema.NetworkDeviceConfig) *heraclesv1.NetworkDevi
 	if c == nil {
 		return nil
 	}
-	vlans := make([]*heraclesv1.VlanRule, len(c.Vlans))
-	for i, v := range c.Vlans {
+	vlans := mapSlice(c.Vlans, func(v schema.VlanRule) *heraclesv1.VlanRule {
 		ids := mapSlice(v.VlanIDs, func(id int) int32 {
 			// #nosec G115 -- vlan ids are validated in [1, 4094]
 			return int32(id)
 		})
-		// nil, not make([], 0): an untouched Addresses must stay nil through
-		// the round trip (see TestNodeRoundTripIsLossless), the same way an
-		// untouched VlanIDs already relies on never being empty in practice.
-		var addresses []*heraclesv1.VlanAddress
-		if len(v.Addresses) > 0 {
-			addresses = mapSlice(v.Addresses, func(a schema.VlanAddress) *heraclesv1.VlanAddress {
-				// #nosec G115 -- vlan ids are validated in [1, 4094]
-				return &heraclesv1.VlanAddress{VlanId: int32(a.VlanID), Address: a.Address}
-			})
-		}
-		vlans[i] = &heraclesv1.VlanRule{Iface: v.Iface, Mode: string(v.Mode), VlanIds: ids, Addresses: addresses}
-	}
+		addresses := mapSlice(v.Addresses, func(a schema.VlanAddress) *heraclesv1.VlanAddress {
+			// #nosec G115 -- vlan ids are validated in [1, 4094]
+			return &heraclesv1.VlanAddress{VlanId: int32(a.VlanID), Address: a.Address}
+		})
+		return &heraclesv1.VlanRule{Iface: v.Iface, Mode: string(v.Mode), VlanIds: ids, Addresses: addresses}
+	})
 	mirrors := mapSlice(c.Mirrors, func(m schema.MirrorRule) *heraclesv1.MirrorRule {
 		return &heraclesv1.MirrorRule{From: m.From, To: m.To, Direction: string(m.Direction)}
 	})
@@ -96,19 +89,15 @@ func fromProtoNetworkDevice(c *heraclesv1.NetworkDeviceConfig) *schema.NetworkDe
 	if c == nil {
 		return nil
 	}
-	vlans := make([]schema.VlanRule, len(c.GetVlans()))
-	for i, v := range c.GetVlans() {
+	vlans := mapSlice(c.GetVlans(), func(v *heraclesv1.VlanRule) schema.VlanRule {
 		ids := mapSlice(v.GetVlanIds(), func(id int32) int {
 			return int(id)
 		})
-		var addresses []schema.VlanAddress
-		if len(v.GetAddresses()) > 0 {
-			addresses = mapSlice(v.GetAddresses(), func(a *heraclesv1.VlanAddress) schema.VlanAddress {
-				return schema.VlanAddress{VlanID: int(a.GetVlanId()), Address: a.GetAddress()}
-			})
-		}
-		vlans[i] = schema.VlanRule{Iface: v.GetIface(), Mode: schema.VlanMode(v.GetMode()), VlanIDs: ids, Addresses: addresses}
-	}
+		addresses := mapSlice(v.GetAddresses(), func(a *heraclesv1.VlanAddress) schema.VlanAddress {
+			return schema.VlanAddress{VlanID: int(a.GetVlanId()), Address: a.GetAddress()}
+		})
+		return schema.VlanRule{Iface: v.GetIface(), Mode: schema.VlanMode(v.GetMode()), VlanIDs: ids, Addresses: addresses}
+	})
 	mirrors := mapSlice(c.GetMirrors(), func(m *heraclesv1.MirrorRule) schema.MirrorRule {
 		return schema.MirrorRule{From: m.GetFrom(), To: m.GetTo(), Direction: schema.MirrorDirection(m.GetDirection())}
 	})

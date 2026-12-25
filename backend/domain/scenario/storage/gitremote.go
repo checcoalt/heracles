@@ -86,7 +86,7 @@ func writeRemoteStateTo(gitDir, instance string, remote Remote, st RemoteState) 
 	if err != nil {
 		return fmt.Errorf("encode remote state: %w", err)
 	}
-	if err := writeFileAtomic(gitDir, filepath.Join(gitDir, filepath.Base(gitRemoteStateRel)), data); err != nil {
+	if err := writeFileAtomic(gitDir, filepath.Join(gitDir, filepath.Base(gitRemoteStateRel)), data, filePerm); err != nil {
 		return fmt.Errorf("write remote state: %w", err)
 	}
 	return nil

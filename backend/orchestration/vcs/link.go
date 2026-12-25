@@ -92,11 +92,11 @@ func checkScenarioTree(entries []domainvcs.TreeEntry, limits domainvcs.SubtreeLi
 		return err
 	}
 	for _, e := range entries {
-		if e.Path == "scenario.yaml" {
+		if e.Path == storage.DescriptorFile {
 			return nil
 		}
 	}
-	return fmt.Errorf("the subtree has no scenario.yaml: %w", ErrScenarioNotInTarget)
+	return fmt.Errorf("the subtree has no %s: %w", storage.DescriptorFile, ErrScenarioNotInTarget)
 }
 
 // ImportScenario creates scenario ScenarioID from Branch of a local
@@ -223,16 +223,9 @@ func (s *Service) importScenario(ctx context.Context, id, path, branch string, r
 	return LinkResult{Revision: rev, Binding: written}, nil
 }
 
-// checkReplacement refuses, before anything is downloaded, a replacement
-// without a revision or a removal token, of a deployed scenario, or of a
-// revision that is no longer current.
+// checkReplacement refuses, before anything is downloaded, a replacement of
+// a deployed scenario or of a revision that is not the current one.
 func (s *Service) checkReplacement(ctx context.Context, id string, replacement *ImportReplacement) error {
-	switch {
-	case replacement.ExpectedRevision == "":
-		return sources.ErrRevisionRequired
-	case replacement.RemovalToken == "":
-		return ErrHistoryLossUnacknowledged
-	}
 	if err := s.checkNotRunning(id); err != nil {
 		return err
 	}
@@ -252,7 +245,7 @@ func (s *Service) publishReplacement(ctx context.Context, id string, replacement
 	if _, err := repo.LoadScenarioDir(ctx, staging.Dir(), id); err != nil {
 		return err
 	}
-	if err := s.GuardRemoval(ctx, id, replacement.RemovalToken, replacement.EditingSession); err != nil {
+	if err := s.GuardRemoval(ctx, id, replacement.RemovalToken); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

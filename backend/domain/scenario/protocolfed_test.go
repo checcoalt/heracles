@@ -110,13 +110,13 @@ func TestDeployProblemsRefusesProtocolFedBusInput(t *testing.T) {
 	const served = `{protocol: modbus_tcp, role: server, config: {port: "502"}, signals: {level: "ir:0"}}`
 	const written = `{protocol: modbus_tcp, role: server, config: {port: "502"}, signals: {setpoint: "hr:0:output"}}`
 	cases := []struct {
-		name, node string
-		refused    bool
+		name, node, signals string
+		refused             bool
 	}{
-		{"controller input written by its server", `{name: plc, runtime: controller, controller: {script: x.py, inputs: [setpoint], step: 10ms}, protocols: [` + written + `]}`, true},
-		{"plant actuator written by its server", `{name: tank, runtime: plant, plant: {script: x.py, actuators: [setpoint], step: 10ms}, protocols: [` + written + `]}`, true},
-		{"controller input only served", `{name: plc, runtime: controller, controller: {script: x.py, inputs: [level], step: 10ms}, protocols: [` + served + `]}`, false},
-		{"controller output written by its server", `{name: plc, runtime: controller, controller: {script: x.py, outputs: [setpoint], step: 10ms}, protocols: [` + written + `]}`, false},
+		{"controller input written by its server", `{name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [` + written + `]}`, "plc reads setpoint", true},
+		{"plant actuator written by its server", `{name: tank, runtime: plant, plant: {script: x.py, step: 10ms}, protocols: [` + written + `]}`, "tank reads setpoint", true},
+		{"controller input only served", `{name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [` + served + `]}`, "plc reads level", false},
+		{"controller output written by its server", `{name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [` + written + `]}`, "plc writes setpoint", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,7 +124,7 @@ func TestDeployProblemsRefusesProtocolFedBusInput(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = refusal(DeployProblems(sc, libraryProtocolTypes(t)))
+			err = refusal(DeployProblems(withSignals(t, sc, tc.signals), libraryProtocolTypes(t)))
 			if tc.refused && (err == nil || !strings.Contains(err.Error(), "also written by the node's modbus_tcp binding")) {
 				t.Fatalf("DeployProblems = %v, want the two-writer refusal", err)
 			}
@@ -139,14 +139,15 @@ func TestDeployProblemsRefusesProtocolFedBusInput(t *testing.T) {
 // publish -- a sensor and an output, or two sensors -- is refused, while one
 // publisher with several readers is fine.
 func TestDeployProblemsRefusesTwoPublishers(t *testing.T) {
-	const tank = `{name: tank, runtime: plant, plant: {script: t.py, sensors: [level], actuators: [inflow], step: 10ms}}`
+	const tank = `{name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}`
 	cases := []struct {
 		name, other string
+		signals     []string
 		refused     bool
 	}{
-		{"controller output", `{name: plc, runtime: controller, controller: {script: c.py, outputs: [level], step: 10ms}}`, true},
-		{"second plant sensor", `{name: twin, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}`, true},
-		{"one publisher, two readers", `{name: plc, runtime: controller, controller: {script: c.py, inputs: [level], outputs: [inflow], step: 10ms}}`, false},
+		{"controller output", `{name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}`, []string{"plc writes level"}, true},
+		{"second plant sensor", `{name: twin, runtime: plant, plant: {script: t.py, step: 10ms}}`, []string{"twin writes level"}, true},
+		{"one publisher, two readers", `{name: plc, runtime: controller, controller: {script: c.py, step: 10ms}}`, []string{"plc reads level", "plc writes inflow"}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -154,7 +155,7 @@ func TestDeployProblemsRefusesTwoPublishers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			err = refusal(DeployProblems(sc, nil))
+			err = refusal(DeployProblems(withSignals(t, sc, append(tc.signals, "tank writes level", "tank reads inflow")...), nil))
 			if tc.refused && (err == nil || !strings.Contains(err.Error(), `Signal "level" is published by both node "tank"`)) {
 				t.Fatalf("DeployProblems = %v, want the two-publisher refusal", err)
 			}

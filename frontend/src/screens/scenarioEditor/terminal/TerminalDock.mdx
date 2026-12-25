@@ -53,6 +53,8 @@ attributes). The dock hides LogView's own bar: its tool row replaces it.
 - **Follow** is on while the log is at its end; scrolling up turns it off, pressing it goes back to
   the end. **Wrap** toggles line wrapping. **Download** saves the lines shown, as console text.
 - **Container logs** are plain text: search, Follow, Wrap and Download, no level or component filter.
+  A node's log is read while its tab is on screen and the page visible; shown again, its last lines
+  are read anew.
 - Each tab keeps its own search, filters, Follow and Wrap while switching and moving tabs.
 
 ## Deploy steps (`StepsColumn`, `deploySteps.ts`)

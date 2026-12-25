@@ -150,7 +150,6 @@ func TestWriteFileMkdirAllFails(t *testing.T) {
 
 // TestSafeFilesPathRejectsTraversal checks safeFilesPath refuses ".." escapes.
 func TestSafeFilesPathRejectsTraversal(t *testing.T) {
-	srcDir := filepath.Join(t.TempDir(), "src")
 	cases := []string{
 		"../outside.sh",
 		"files/../../outside.sh",
@@ -158,7 +157,7 @@ func TestSafeFilesPathRejectsTraversal(t *testing.T) {
 		"..",
 	}
 	for _, rel := range cases {
-		if _, err := safeFilesPath(srcDir, rel); err == nil {
+		if _, err := safeFilesPath(rel); err == nil {
 			t.Errorf("safeFilesPath(%q) should have been rejected", rel)
 		}
 	}
@@ -167,12 +166,11 @@ func TestSafeFilesPathRejectsTraversal(t *testing.T) {
 // TestSafeFilesPathRejectsOutsideFilesDir checks safeFilesPath refuses a path
 // under src/ but outside src/files/.
 func TestSafeFilesPathRejectsOutsideFilesDir(t *testing.T) {
-	srcDir := filepath.Join(t.TempDir(), "src")
-	// A path that stays within srcDir but not under srcDir/files/ must still
+	// A path that stays within src/ but not under src/files/ must still
 	// be refused: this API may only ever touch the author's own script
 	// files, never the descriptor or the node library.
 	for _, rel := range []string{"scenario.yaml", "nodes/box.yaml"} {
-		if _, err := safeFilesPath(srcDir, rel); err == nil {
+		if _, err := safeFilesPath(rel); err == nil {
 			t.Errorf("safeFilesPath(%q) should have been rejected (outside files/)", rel)
 		}
 	}
@@ -602,17 +600,8 @@ func TestRenameFileRejectsUnsafeNewPath(t *testing.T) {
 
 // TestSafeFilesPathAcceptsNested checks safeFilesPath accepts a nested path.
 func TestSafeFilesPathAcceptsNested(t *testing.T) {
-	srcDir := filepath.Join(t.TempDir(), "src")
-	got, err := safeFilesPath(srcDir, "files/sub/dir/a.sh")
-	if err != nil {
-		t.Fatalf("safeFilesPath: %v", err)
-	}
-	want := filepath.Join(srcDir, "files", "sub", "dir", "a.sh")
-	if got != want {
-		t.Fatalf("safeFilesPath = %q, want %q", got, want)
-	}
-	if !strings.HasPrefix(got, filepath.Join(srcDir, "files")) {
-		t.Fatalf("result %q escaped files/", got)
+	if got, err := safeFilesPath("files/sub/dir/a.sh"); err != nil || got != filepath.Join("files", "sub", "dir", "a.sh") {
+		t.Fatalf("safeFilesPath = %q, %v, want the path under src/", got, err)
 	}
 }
 

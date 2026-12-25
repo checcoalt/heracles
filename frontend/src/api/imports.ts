@@ -8,7 +8,7 @@ import { repositoryBrowse } from './vcs';
 
 /** The confirmation of an occupied id, as the wire names it; none means never overwrite. */
 function replacement(r: Replacement | undefined) {
-  return r && { replacement: { expectedRevision: r.revision, removalToken: r.token, editingSession: '' } };
+  return r && { replacement: { expectedRevision: r.revision, removalToken: r.token } };
 }
 
 /** The calls of the Scenarios page's import dialogs. */

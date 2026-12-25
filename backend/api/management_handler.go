@@ -155,12 +155,16 @@ func (h *ManagementHandler) GetScenario(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&heraclesv1.GetScenarioResponse{Scenario: toProtoScenario(sc), Revision: rev}), nil
 }
 
-// PutTopology validates and replaces a scenario's topology, provided the
+// PutTopology replaces a scenario's topology, provided the
 // request's expected revision is current.
 func (h *ManagementHandler) PutTopology(ctx context.Context, req *connect.Request[heraclesv1.PutTopologyRequest]) (*connect.Response[heraclesv1.PutTopologyResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
+	}
+	// Unset is a malformed request, not the empty topology it would read as
+	if req.Msg.GetTopology() == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("topology is required"))
 	}
 	topo, err := fromProtoTopology(req.Msg.GetTopology())
 	if err != nil {
@@ -174,15 +178,14 @@ func (h *ManagementHandler) PutTopology(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&heraclesv1.PutTopologyResponse{Revision: rev}), nil
 }
 
-// Delete moves a scenario to the trash; the request names the caller's own
-// editing session, if any, and for a linked scenario confirms an
-// InspectRemoval token.
+// Delete moves a scenario to the trash; for a linked scenario the request
+// confirms an InspectRemoval token.
 func (h *ManagementHandler) Delete(ctx context.Context, req *connect.Request[heraclesv1.DeleteRequest]) (*connect.Response[heraclesv1.DeleteResponse], error) {
 	id, err := scenarioID(req.Msg.GetScenarioId())
 	if err != nil {
 		return nil, err
 	}
-	if err := h.mgmt.Delete(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken(), req.Msg.GetEditingSession()); err != nil {
+	if err := h.mgmt.Delete(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken()); err != nil {
 		return nil, mapManagementError(err)
 	}
 	logging.FromContext(ctx, h.logger).Info("scenario deleted", "scenario_id", id)
@@ -256,48 +259,9 @@ func (h *ManagementHandler) WatchScenario(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return err
 	}
-	return h.watchScenario(ctx, id, stream)
-}
-
-// watchScenario relays the scenario's source changes onto stream. A send
-// failure or the client's own cancellation ends the call unmapped; any other
-// failure, a deletion included, is mapped.
-func (h *ManagementHandler) watchScenario(ctx context.Context, id string, stream streamSender[heraclesv1.ScenarioChangedEvent]) error {
-	var sendErr error
-	err := h.mgmt.WatchScenario(ctx, id, func(change sources.Change) error {
-		sendErr = stream.Send(toProtoScenarioChange(change))
-		return sendErr
-	})
-	switch {
-	case err == nil:
-		return nil
-	case sendErr != nil && errors.Is(err, sendErr):
-		return err
-	case ctx.Err() != nil:
-		return ctx.Err()
-	}
-	return mapManagementError(err)
-}
-
-// sourcePartsToProto lists the source areas in wire enum order.
-var sourcePartsToProto = []struct {
-	part  sources.Part
-	proto heraclesv1.ScenarioSourcePart
-}{
-	{sources.PartDescriptor, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_DESCRIPTOR},
-	{sources.PartFiles, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_FILES},
-	{sources.PartOther, heraclesv1.ScenarioSourcePart_SCENARIO_SOURCE_PART_OTHER},
-}
-
-// toProtoScenarioChange maps a source change onto its proto event.
-func toProtoScenarioChange(change sources.Change) *heraclesv1.ScenarioChangedEvent {
-	ev := &heraclesv1.ScenarioChangedEvent{Revision: change.Revision}
-	for _, p := range sourcePartsToProto {
-		if change.Parts&p.part != 0 {
-			ev.Parts = append(ev.Parts, p.proto)
-		}
-	}
-	return ev
+	return mapManagementError(h.mgmt.WatchScenario(ctx, id, func(revision string) error {
+		return stream.Send(&heraclesv1.ScenarioChangedEvent{Revision: revision})
+	}))
 }
 
 // CreateNodeType adds a node type of the user's own to the shared library.
@@ -671,7 +635,6 @@ var managementErrors = refusals[struct{}]{
 	{err: management.ErrInvalidScenarioID, code: connect.CodeInvalidArgument},
 	{err: management.ErrScenarioFileUnsafe, code: connect.CodeInvalidArgument},
 	{err: management.ErrTooManyUploads, code: connect.CodeResourceExhausted},
-	{err: sources.ErrTooManyWatchers, code: connect.CodeResourceExhausted},
 	{err: management.ErrScenarioRunning, code: connect.CodeFailedPrecondition},
 	{err: management.ErrScenarioFileNotEmpty, code: connect.CodeFailedPrecondition},
 	{err: management.ErrScenarioFileNotText, code: connect.CodeFailedPrecondition},

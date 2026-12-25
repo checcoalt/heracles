@@ -25,7 +25,7 @@ func duplicateFixture(t *testing.T, root string) *Repository {
 	if err := os.Symlink("plc/pid.py", filepath.Join(dir, "src", "files", "link.py")); err != nil {
 		t.Fatal(err)
 	}
-	writeStoreFile(t, root, `{"scenario.yaml":{"nodes.n.env.OTHER":"st0red"}}`)
+	writeStoreFile(t, root, `{"nodes.n.env.OTHER":"st0red"}`)
 	return NewRepository(root, t.TempDir(), t.TempDir(), nil)
 }
 
@@ -97,11 +97,11 @@ func TestDuplicateIsIndependentOfItsSource(t *testing.T) {
 	if os.SameFile(src, dst) {
 		t.Fatal("the copy's file is a hard link to the source's")
 	}
-	own, err := r.Instance(t.Context(), "copy")
-	if err != nil || own == "" {
-		t.Fatalf("Instance(copy) = %q, %v; want an identity", own, err)
+	own, ok := readInstance(filepath.Join(root, "copy", instanceRel))
+	if !ok {
+		t.Fatal("the copy has no identity")
 	}
-	if from, _ := r.Instance(t.Context(), "demo"); from == own {
+	if from, _ := readInstance(filepath.Join(root, "demo", instanceRel)); from == own {
 		t.Fatal("the copy shares the source's instance identity")
 	}
 }

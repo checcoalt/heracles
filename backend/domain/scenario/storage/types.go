@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -12,7 +13,7 @@ import (
 
 // typesRel is the directory, within a scenario's, of the descriptors of the
 // node types its nodes name, one <type id>.yaml each.
-const typesRel = "src/nodes"
+const typesRel = srcRel + "/" + TypesDir
 
 // typePath is the descriptor file of type id in the scenario rooted at dir.
 func typePath(dir, id string) string {
@@ -21,10 +22,22 @@ func typePath(dir, id string) string {
 
 // typeIDs lists the types the source under root/src holds a descriptor of.
 // A file that is no .yaml is not Heracles's and is left alone; one that is but
-// cannot be a descriptor is ErrInvalidSource.
+// cannot be a descriptor, and a src/nodes that is a link to files that are not
+// types, is ErrInvalidSource.
 func typeIDs(root string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(root, typesRel))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	dir := filepath.Join(root, typesRel)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", typesRel, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%w: %s is not a directory", ErrInvalidSource, typesRel)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", typesRel, err)
 	}
 	var ids []string
@@ -61,13 +74,14 @@ func readTypes(root string) (scenario.Types, error) {
 	return types, nil
 }
 
-// writeTypes writes type descriptors in the scenario rooted at dir.
+// writeTypes writes the type descriptors that are not what the scenario rooted
+// at dir holds.
 func writeTypes(dir string, types map[string][]byte) error {
 	for id, data := range types {
-		if !scenario.ValidTypeID(id) {
-			return fmt.Errorf("%w: invalid node type id %q", scenario.ErrInvalidContent, id)
+		if held, err := readTypeFile(typePath(dir, id), id); err == nil && bytes.Equal(held, data) {
+			continue
 		}
-		if err := writeSourceFile(dir, typePath(dir, id), data); err != nil {
+		if err := writeSourceFile(dir, filepath.Join(TypesDir, id+".yaml"), data); err != nil {
 			return err
 		}
 	}

@@ -388,6 +388,27 @@ func TestRadioSecurityRoundTrip(t *testing.T) {
 	}
 }
 
+// TestPmfWithoutWPA2IsRefusedWhenWritten checks a radio sent with management-frame
+// protection on an open network is refused, not written as a plain open one.
+func TestPmfWithoutWPA2IsRefusedWhenWritten(t *testing.T) {
+	for _, mode := range []schema.SecurityMode{"", schema.SecurityOpen} {
+		d, err := DecodeDescriptor([]byte("id: s\n"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.SetTopology(schema.Topology{Nodes: []schema.Node{{
+			Name: "ap", Image: &schema.ImageSource{Ref: "img"},
+			Interfaces: []schema.Interface{{Name: "wlan0", Radio: &schema.Radio{
+				Role: schema.RadioRoleAP, SSID: "net", FrequencyMHz: 2412,
+				Security: schema.RadioSecurity{Mode: mode, Pmf: true},
+			}}},
+		}}})
+		if _, err := d.Scenario(); err == nil || !strings.Contains(err.Error(), "pmf") {
+			t.Errorf("mode %q: Scenario = %v, want pmf refused", mode, err)
+		}
+	}
+}
+
 // radiosOf returns the radios of n's wireless interfaces, in order.
 func radiosOf(n schema.Node) []schema.Radio {
 	var out []schema.Radio

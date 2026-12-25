@@ -7,7 +7,6 @@ import (
 
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
-	"heracles/backend/orchestration/editing"
 )
 
 // Errors a caller can act on. Each maps to one structured reason on the
@@ -166,9 +165,6 @@ var (
 	// be deleted or unlinked without the token of an inspection of its
 	// state: its local Git history would go unseen.
 	ErrHistoryLossUnacknowledged = errors.New("removing this scenario's Git storage requires inspecting and confirming it first")
-	// ErrEditingInProgress is editing.ErrEditingInProgress: an editing
-	// session holds the scenario, so it cannot be deleted or unlinked.
-	ErrEditingInProgress = editing.ErrEditingInProgress
 	// ErrRemovalStale is returned when the scenario changed since the
 	// removal summary the client confirms.
 	ErrRemovalStale = errors.New("the scenario changed since its removal summary was read")

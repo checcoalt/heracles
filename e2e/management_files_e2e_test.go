@@ -205,7 +205,7 @@ func TestManagementCustomNodeTypeLifecycle(t *testing.T) {
 	const typeID = "e2e_custom_type"
 	withImage := func(ref string) *heraclesv1.Node {
 		return &heraclesv1.Node{
-			Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
+			Runtime: "image",
 			Image:   &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Ref{Ref: ref}},
 			Cmd:     []string{"sleep", "infinity"},
 		}
@@ -264,7 +264,7 @@ func TestManagementUpdateNodeTypeRefusesFrameworkType(t *testing.T) {
 		Id:               frameworkID,
 		ExpectedRevision: framework.GetRevision(),
 		Node: &heraclesv1.Node{
-			Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
+			Runtime: "image",
 			Image:   &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Ref{Ref: "alpine:3.20"}},
 		},
 	}))

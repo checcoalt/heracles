@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+
+	"heracles/backend/logging"
 )
 
 // Attribute keys the event carries in fields of its own rather than in Attrs.
@@ -84,7 +86,7 @@ func (h *eventHandler) event(r slog.Record) Event {
 		Kind:      kindFromLevel(r.Level),
 		Message:   r.Message,
 		Time:      r.Time,
-		Level:     levelName(r.Level),
+		Level:     logging.LevelName(r.Level),
 		Component: component,
 		Attrs:     attrs,
 	}
@@ -140,13 +142,4 @@ func kindFromLevel(level slog.Level) EventKind {
 	default:
 		return EventInfo
 	}
-}
-
-// levelName returns the name an event carries for level: TRACE below debug,
-// slog's own name otherwise.
-func levelName(level slog.Level) string {
-	if level < slog.LevelDebug {
-		return "TRACE"
-	}
-	return level.String()
 }

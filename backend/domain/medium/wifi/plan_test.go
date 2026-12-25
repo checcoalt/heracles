@@ -2,7 +2,6 @@ package wifi
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	"heracles/backend/schema"
@@ -91,10 +90,7 @@ func TestBuildPlanCollectsSimulatedRadios(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := BuildPlan(tc.nodes, nil)
-			if err != nil {
-				t.Fatalf("BuildPlan: %v", err)
-			}
+			plan := BuildPlan(tc.nodes, nil)
 			if got := summarize(plan); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("radios = %+v, want %+v", got, tc.want)
 			}
@@ -154,10 +150,7 @@ func TestBuildPlanPairsWirelessLinks(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := BuildPlan(tc.nodes, tc.links)
-			if err != nil {
-				t.Fatalf("BuildPlan: %v", err)
-			}
+			plan := BuildPlan(tc.nodes, tc.links)
 			if !reflect.DeepEqual(plan.Associations, tc.want) {
 				t.Fatalf("Associations = %+v, want %+v", plan.Associations, tc.want)
 			}
@@ -165,34 +158,28 @@ func TestBuildPlanPairsWirelessLinks(t *testing.T) {
 	}
 }
 
-// TestBuildPlanRejectsInvalidLinks checks a wireless link that is not one
-// ap and one station, or two mesh radios, or that names an undeclared radio.
-func TestBuildPlanRejectsInvalidLinks(t *testing.T) {
-	cases := []struct {
-		name    string
-		roleA   schema.RadioRole
-		roleB   schema.RadioRole
-		link    schema.Link
-		wantErr string
+// TestBuildPlanSkipsALinkThatCannotAssociate checks a wireless link that is
+// not one ap and one station, or two mesh radios, or that names an undeclared
+// radio, leaves the radios planned and gets no association.
+func TestBuildPlanSkipsALinkThatCannotAssociate(t *testing.T) {
+	cases := map[string]struct {
+		roleA, roleB schema.RadioRole
+		link         schema.Link
 	}{
-		{"two stations", schema.RadioRoleStation, schema.RadioRoleStation, wirelessLink("a", "b"), "not a valid pairing"},
-		{"two access points", schema.RadioRoleAP, schema.RadioRoleAP, wirelessLink("a", "b"), "not a valid pairing"},
-		{"mesh with access point", schema.RadioRoleAP, schema.RadioRoleMesh, wirelessLink("a", "b"), "not a valid pairing"},
-		{
-			"undeclared radio", schema.RadioRoleAP, schema.RadioRoleStation,
+		"two stations":           {schema.RadioRoleStation, schema.RadioRoleStation, wirelessLink("a", "b")},
+		"two access points":      {schema.RadioRoleAP, schema.RadioRoleAP, wirelessLink("a", "b")},
+		"mesh with access point": {schema.RadioRoleAP, schema.RadioRoleMesh, wirelessLink("a", "b")},
+		"undeclared radio": {
+			schema.RadioRoleAP, schema.RadioRoleStation,
 			schema.Link{A: schema.Endpoint{Node: "a", Iface: "wlan1"}, B: schema.Endpoint{Node: "b", Iface: "wlan0"}, Wireless: true},
-			"undeclared radio",
 		},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
 			nodes := []schema.Node{node("a", radioIface("wlan0", tc.roleA)), node("b", radioIface("wlan0", tc.roleB))}
-			plan, err := BuildPlan(nodes, []schema.Link{tc.link})
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("BuildPlan = %v, want an error containing %q", err, tc.wantErr)
-			}
-			if !reflect.DeepEqual(plan, Plan{}) {
-				t.Fatalf("plan = %+v, want the zero Plan on error", plan)
+			plan := BuildPlan(nodes, []schema.Link{tc.link})
+			if len(plan.Radios) != 2 || plan.Associations != nil {
+				t.Fatalf("plan = %+v, want two radios and no association", plan)
 			}
 		})
 	}
@@ -255,10 +242,7 @@ func TestBuildPlanAddressesTheRadios(t *testing.T) {
 			sta := node("sta", tc.iface)
 			sta.Gateway, sta.Egress = tc.gateway, tc.egress
 			other := node("ap", schema.Interface{Name: "eth1", Address: "10.9.0.1/24"})
-			plan, err := BuildPlan([]schema.Node{sta, other}, nil)
-			if err != nil {
-				t.Fatalf("BuildPlan: %v", err)
-			}
+			plan := BuildPlan([]schema.Node{sta, other}, nil)
 			got := plan.Radios[0]
 			if got.Address != tc.iface.Address || got.IfaceMAC != tc.wantMAC || got.Gateway != tc.wantGateway || !reflect.DeepEqual(got.Routes, tc.wantRoutes) {
 				t.Fatalf("radio = %+v, want address %q, MAC %q, gateway %q, routes %v",

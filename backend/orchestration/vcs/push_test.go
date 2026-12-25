@@ -311,11 +311,11 @@ func TestOnlyOnePushPerScenarioIsInFlight(t *testing.T) {
 	if _, err := r.svc.SetPublication(context.Background(), r.auth, "alpha", st.Binding.State, "me", "repo"); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("SetPublication during a push = %v, want ErrRemoteOperationPending", err)
 	}
-	rep, err := r.svc.InspectRemoval(context.Background(), "alpha", "")
+	rep, err := r.svc.InspectRemoval(context.Background(), "alpha")
 	if err != nil || !rep.RemotePending {
 		t.Fatalf("removal report during a push = %+v, %v", rep, err)
 	}
-	if _, err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision, rep.Token, ""); !errors.Is(err, ErrRemoteOperationPending) {
+	if _, err := r.svc.UnlinkScenario(context.Background(), "alpha", rep.Revision, rep.Token); !errors.Is(err, ErrRemoteOperationPending) {
 		t.Fatalf("UnlinkScenario during a push = %v, want ErrRemoteOperationPending", err)
 	}
 	close(release)

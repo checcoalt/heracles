@@ -68,17 +68,14 @@ func TestRawEnterpriseSecurityValidateRejects(t *testing.T) {
 		{"ap with a station credential", with(ap, func(r *rawEnterpriseSecurity) { r.Identity = "id" }), schema.SecurityWPA2Enterprise, schema.RadioRoleAP, "only relays EAP"},
 		{"station with radius", with(peap, func(r *rawEnterpriseSecurity) { r.RadiusServerAddr = "10.0.0.2:1812" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "belong to the access point"},
 		{"no identity", with(tls, func(r *rawEnterpriseSecurity) { r.Identity = "" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "identity is required"},
-		{"no method", with(peap, func(r *rawEnterpriseSecurity) { r.EAPMethod = "" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "eap_method is required"},
+		{"no method", with(peap, func(r *rawEnterpriseSecurity) { r.EAPMethod = "" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "unknown eap_method"},
 		{"tls with password", with(tls, func(r *rawEnterpriseSecurity) { r.Password = "p" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "password is not valid"},
 		{"tls without cert", with(tls, func(r *rawEnterpriseSecurity) { r.ClientCert = "" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "client_cert is required"},
 		{"tls without key", with(tls, func(r *rawEnterpriseSecurity) { r.ClientKey = "" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "client_key is required"},
 		{"tls without ca", with(tls, func(r *rawEnterpriseSecurity) { r.CACert = "" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "ca_cert is required"},
 		{"peap without password", with(peap, func(r *rawEnterpriseSecurity) { r.Password = "" }), schema.SecurityWPA3Enterprise, schema.RadioRoleStation, "password is required"},
 		{"peap with cert", with(peap, func(r *rawEnterpriseSecurity) { r.ClientCert = "c" }), schema.SecurityWPA3Enterprise, schema.RadioRoleStation, "not valid for eap_method"},
-		{"md5", with(peap, func(r *rawEnterpriseSecurity) { r.EAPMethod = "md5" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "derives no key"},
-		{"leap", with(peap, func(r *rawEnterpriseSecurity) { r.EAPMethod = "leap" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "never implemented a LEAP"},
-		{"sim", with(peap, func(r *rawEnterpriseSecurity) { r.EAPMethod = "eap-sim" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "no OT relevance"},
-		{"unknown", with(peap, func(r *rawEnterpriseSecurity) { r.EAPMethod = "pwd" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "unknown eap_method"},
+		{"md5", with(peap, func(r *rawEnterpriseSecurity) { r.EAPMethod = "md5" }), schema.SecurityWPA2Enterprise, schema.RadioRoleStation, "unknown eap_method"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,24 +104,5 @@ func TestPasswordEAPAllowsServerCA(t *testing.T) {
 		if err != nil || security.CACert != raw.CACert {
 			t.Fatalf("%s server trust was lost: %+v, %v", method, security, err)
 		}
-	}
-}
-
-// TestSameScheme checks a link's two ends must share the mode and PMF, and
-// nothing else: credentials are each end's own.
-func TestSameScheme(t *testing.T) {
-	ap := schema.RadioSecurity{Mode: schema.SecurityWPA2Enterprise, Enterprise: &schema.EnterpriseSecurity{RadiusServerAddr: "r:1", RadiusSharedSecret: "s"}}
-	sta := schema.RadioSecurity{Mode: schema.SecurityWPA2Enterprise, Enterprise: &schema.EnterpriseSecurity{EAPMethod: schema.EAPMethodTLS, Identity: "id"}}
-	if !sameScheme(ap, sta) {
-		t.Error("an access point and its station differ")
-	}
-	if !sameScheme(schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Passphrase: "labpass1"}, schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Passphrase: "wrongpass"}) {
-		t.Error("two passphrases under one mode differ")
-	}
-	if sameScheme(schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Pmf: true}, schema.RadioSecurity{Mode: schema.SecurityWPA2PSK}) {
-		t.Error("pmf on one end only matches")
-	}
-	if sameScheme(ap, schema.RadioSecurity{Mode: schema.SecurityWPA2PSK}) {
-		t.Error("different modes match")
 	}
 }

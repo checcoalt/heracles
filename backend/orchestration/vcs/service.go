@@ -27,7 +27,6 @@ import (
 	"heracles/backend/domain/scenario/storage"
 	domainvcs "heracles/backend/domain/vcs"
 	"heracles/backend/logging"
-	"heracles/backend/orchestration/editing"
 	"heracles/backend/orchestration/sources"
 )
 
@@ -114,8 +113,8 @@ type ImportRequest struct {
 // occupied id.
 type ImportReplacement struct {
 	ExpectedRevision string
-	RemovalToken     string
-	EditingSession   string
+	// RemovalToken is the RemovalReport's, empty for an unlinked scenario.
+	RemovalToken string
 }
 
 // LinkRequest names the repository a local scenario is linked to.
@@ -224,18 +223,12 @@ type VersionControl interface {
 	SwitchBranch(ctx context.Context, id, expectedRevision, expectedBinding, name string) (BranchResult, error)
 	PrepareCommit(ctx context.Context, id, expectedRevision, expectedBinding string, includeSecrets bool) (Preparation, error)
 	Commit(ctx context.Context, id, prepID, message string, author Author) (CommitResult, error)
-	InspectRemoval(ctx context.Context, id, requester string) (RemovalReport, error)
-	UnlinkScenario(ctx context.Context, id, expectedRevision, token, requester string) (string, error)
+	InspectRemoval(ctx context.Context, id string) (RemovalReport, error)
+	UnlinkScenario(ctx context.Context, id, expectedRevision, token string) (string, error)
 }
 
 // Service implements VersionControl.
 var _ VersionControl = (*Service)(nil)
-
-// EditingSessions is the view of the editing sessions a removal needs
-// (orchestration/editing): read under the scenario lock the caller holds.
-type EditingSessions interface {
-	Sessions(ctx context.Context, id, instance, requester string) ([]editing.Session, error)
-}
 
 // RunningChecker is the narrow view of the runtime registry.
 type RunningChecker interface {
@@ -252,10 +245,7 @@ type Service struct {
 	// repos reads GitHub repositories; nil when the GitHub integration is
 	// not ready, in which case no remote operation is ever granted.
 	repos domaingithub.Repositories
-	// editing reports the editing sessions open on a scenario, which a
-	// removal must respect.
-	editing EditingSessions
-	now     func() time.Time
+	now   func() time.Time
 
 	// mu guards preparations, caches, relations, and publishing; it is never
 	// held while a scenario lock is acquired.
@@ -271,10 +261,9 @@ type Service struct {
 }
 
 // New builds a Service over the configuration, a logger, the runtime view,
-// the source coordinator, the Git adapter opener, the GitHub repository
-// reader (nil when the GitHub integration is not ready), and the editing
-// sessions a removal respects.
-func New(cfg *config.AppConfig, logger *slog.Logger, running RunningChecker, coord *sources.Coordinator, opener domainvcs.Opener, repos domaingithub.Repositories, editing EditingSessions) *Service {
+// the source coordinator, the Git adapter opener and the GitHub repository
+// reader (nil when the GitHub integration is not ready).
+func New(cfg *config.AppConfig, logger *slog.Logger, running RunningChecker, coord *sources.Coordinator, opener domainvcs.Opener, repos domaingithub.Repositories) *Service {
 	return &Service{
 		cfg:          cfg,
 		logger:       logging.WithComponent(logger, "orchestration/vcs"),
@@ -282,7 +271,6 @@ func New(cfg *config.AppConfig, logger *slog.Logger, running RunningChecker, coo
 		sources:      coord,
 		opener:       opener,
 		repos:        repos,
-		editing:      editing,
 		now:          time.Now,
 		preparations: map[string]*preparation{},
 		caches:       map[string]*storage.BlobCache{},

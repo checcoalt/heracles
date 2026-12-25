@@ -36,7 +36,6 @@ func TestHandlersMapCancellationToCanceled(t *testing.T) {
 		"control":    mapControlError(err),
 		"management": mapManagementError(err),
 		"vcs":        mapVCSError(err),
-		"editing":    mapEditingError(err),
 	} {
 		if cerr.Code() != connect.CodeCanceled {
 			t.Errorf("%s = %v, want Canceled", name, cerr.Code())
@@ -53,7 +52,6 @@ func TestHandlersMapAMissingScenarioToNotFound(t *testing.T) {
 		"control":    mapControlError(err),
 		"management": mapManagementError(err),
 		"vcs":        mapVCSError(err),
-		"editing":    mapEditingError(err),
 	} {
 		if cerr.Code() != connect.CodeNotFound || !strings.Contains(cerr.Message(), "/srv/scenarios/ghost") {
 			t.Errorf("%s = %v, want NotFound with the path", name, cerr)
@@ -70,7 +68,6 @@ func TestHandlersMapAnInvalidSourceToFailedPrecondition(t *testing.T) {
 		"control":    mapControlError(err),
 		"management": mapManagementError(err),
 		"vcs":        mapVCSError(err),
-		"editing":    mapEditingError(err),
 	} {
 		if cerr.Code() != connect.CodeFailedPrecondition {
 			t.Errorf("%s = %v, want FailedPrecondition", name, cerr)

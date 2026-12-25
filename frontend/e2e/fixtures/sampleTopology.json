@@ -2,7 +2,7 @@
   "nodes": [
     {
       "name": "sw-1",
-      "runtime": "RUNTIME_NETWORK",
+      "runtime": "network",
       "category": "network",
       "networkDevice": {},
       "interfaces": [
@@ -25,7 +25,7 @@
     },
     {
       "name": "plc-1",
-      "runtime": "RUNTIME_OPENPLC",
+      "runtime": "openplc",
       "category": "control",
       "openplc": {
         "program": "swat.st"
@@ -46,7 +46,7 @@
     },
     {
       "name": "hmi-1",
-      "runtime": "RUNTIME_VM",
+      "runtime": "vm",
       "category": "engineering",
       "interfaces": [
         {
@@ -60,7 +60,7 @@
     },
     {
       "name": "ap-1",
-      "runtime": "RUNTIME_IMAGE",
+      "runtime": "image",
       "category": "network",
       "interfaces": [
         {
@@ -69,11 +69,11 @@
         {
           "name": "wlan0",
           "radio": {
-            "role": "RADIO_ROLE_AP",
+            "role": "ap",
             "ssid": "plant-wifi",
             "frequencyMhz": 2437,
             "security": {
-              "mode": "SECURITY_MODE_WPA2_PSK",
+              "mode": "wpa2-psk",
               "passphrase": "plant-secret"
             }
           }
@@ -85,23 +85,23 @@
     },
     {
       "name": "ecu-1",
-      "runtime": "RUNTIME_IMAGE",
+      "runtime": "image",
       "category": "control"
     },
     {
       "name": "flow-3",
-      "runtime": "RUNTIME_PLANT",
+      "runtime": "plant",
       "plant": {},
       "category": "field",
       "interfaces": [
         {
           "name": "wlan0",
           "radio": {
-            "role": "RADIO_ROLE_STATION",
+            "role": "station",
             "ssid": "plant-wifi",
             "frequencyMhz": 2437,
             "security": {
-              "mode": "SECURITY_MODE_WPA2_PSK",
+              "mode": "wpa2-psk",
               "passphrase": "plant-secret"
             }
           }
@@ -245,7 +245,7 @@
   "buses": [
     {
       "name": "can-a",
-      "kind": "BUS_KIND_CAN",
+      "kind": "can",
       "members": [
         "plc-1",
         "ecu-1"
@@ -300,7 +300,7 @@
         "protocol": "Modbus/TCP writes",
         "endAnchor": {
           "node": "sw-1",
-          "side": "ANCHOR_SIDE_RIGHT"
+          "side": "right"
         }
       }
     },

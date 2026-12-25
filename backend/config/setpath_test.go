@@ -120,7 +120,7 @@ func TestSetPathInvalid(t *testing.T) {
 		{"invalid duration", "deployment.stop_timeout", "not-a-duration"},
 		{"map field is not editable", "hardware.ports", "x=y"},
 		{"blank map key", "hardware.ports.", "x"},
-		{"invalid duration in a section", "editing.unreachable_after", "soon"},
+		{"invalid duration in a section", "host_usage.sample_window", "soon"},
 		{"empty path", "", "x"},
 		{"list field takes a list", "diagnostics.wireless_binaries", "iw"},
 	}

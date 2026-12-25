@@ -40,7 +40,6 @@ syntax = "proto3";
 package heracles.v1;
 
 import "google/protobuf/timestamp.proto";
-import "heracles/v1/editing.proto";
 
 // VersionControlService is the client-facing surface of a scenario's local
 // version control.
@@ -675,7 +674,7 @@ message ImportRemoteScenarioRequest {
   string publication_name = 7;
   // replacement is present only after explicit confirmation of an occupied
   // local id. Download and validation finish before the existing instance
-  // is exchanged atomically; its revision, removal token and editing guards
+  // is exchanged atomically; its revision and removal token
   // must still match at publication. Absent means never overwrite.
   ImportReplacement replacement = 8;
 }
@@ -683,8 +682,8 @@ message ImportRemoteScenarioRequest {
 // ImportReplacement confirms the existing local instance shown to the user.
 message ImportReplacement {
   string expected_revision = 1;
+  // removal_token is the RemovalReport's; empty for an unlinked scenario.
   string removal_token = 2;
-  string editing_session = 3;
 }
 
 // LinkRemoteScenarioRequest names the GitHub repository a scenario is
@@ -930,11 +929,6 @@ enum VersionControlReason {
   VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING = 52;
   // The scenario changed since its removal summary: inspect again.
   VERSION_CONTROL_REASON_REMOVAL_STALE = 53;
-  // An editing session other than the caller's is open on the scenario, or
-  // the caller's own reports unsaved work (editing.proto): nothing is
-  // removed until that work is saved, its session closed, or -- for a
-  // session that cannot be reached -- released explicitly.
-  VERSION_CONTROL_REASON_EDITING_IN_PROGRESS = 57;
   // GitHub refused the push because the branch is protected: certain, the
   // remote branch did not move; only GitHub's branch protection or rulesets
   // can change that (FAILED_PRECONDITION).
@@ -1050,9 +1044,6 @@ message GitHubPullRequestResult {
 // InspectRemovalRequest names the scenario.
 message InspectRemovalRequest {
   string scenario_id = 1;
-  // editing_session is the caller's own editing session on the scenario,
-  // when the removal is asked from the editor; empty from the scenario list.
-  string editing_session = 2;
 }
 
 // RemovalBranch is a local branch in a removal summary.
@@ -1070,7 +1061,8 @@ message RemovalBranch {
 // RemovalReport is what a removal would put at risk.
 message RemovalReport {
   string revision = 1;
-  // linked is false for a scenario without Git storage: no token.
+  // linked is false for a scenario without Git storage: its removal needs
+  // no token.
   bool linked = 2;
   repeated Change uncommitted = 3;
   repeated RemovalBranch branches = 4;
@@ -1081,13 +1073,8 @@ message RemovalReport {
   // remote_pending: a push or a pull request being sent
   // refuses the removal.
   bool remote_pending = 6;
-  // token confirms this state to the removal; present for every scenario,
-  // linked or not, since it covers the editing sessions too.
+  // token confirms this state to the removal; empty when linked is false.
   string token = 8;
-  // editing_sessions are the sessions open on the scenario, the caller's
-  // own marked as requester. Any other one refuses the removal; the
-  // caller's own does when its reported work is not clean.
-  repeated EditingSession editing_sessions = 9;
 }
 
 // UnlinkScenarioRequest confirms an unlink.
@@ -1095,8 +1082,6 @@ message UnlinkScenarioRequest {
   string scenario_id = 1;
   string expected_revision = 2;
   string removal_token = 3;
-  // editing_session is the caller's own editing session (editing.proto).
-  string editing_session = 4;
 }
 
 // UnlinkScenarioResponse is an unlink's outcome.

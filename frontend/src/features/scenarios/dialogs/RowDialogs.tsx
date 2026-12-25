@@ -209,15 +209,12 @@ export function DeleteDialog({
   scenario,
   inspect,
   onDeleted,
-  onRelease,
 }: RowDialogProps & {
   scenario: ScenarioSummary;
   /** Reads what the delete would lose, with the token that confirms that state. */
   inspect: (id: string) => Promise<Removal>;
   /** Deletes the scenario in the state inspected; a rejection is shown in the dialog. */
   onDeleted: (confirmed: Removal) => Promise<void>;
-  /** Releases the editing sessions that no longer answer; the dialog then checks again. */
-  onRelease?: (sessions: NonNullable<Removal['release']>) => Promise<void>;
 }) {
   // The page mounts this dialog only while it is open, so each opening checks afresh.
   const check = useResource(useCallback(() => inspect(scenario.id), [inspect, scenario.id]));
@@ -226,20 +223,7 @@ export function DeleteDialog({
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState<string>();
   const { busy, failure: refused, run } = useSubmit();
-  const releasing = useSubmit();
-  const failure = refused ?? releasing.failure ?? check.stale?.reason ?? check.failure;
-
-  const release = async (sessions: NonNullable<Removal['release']>) => {
-    if (!onRelease) return;
-    await releasing.run(
-      () => onRelease(sessions),
-      () => {
-        // What was inspected no longer holds: nothing can be deleted until the new check answers.
-        check.setData(undefined);
-        check.reload();
-      },
-    );
-  };
+  const failure = refused ?? check.stale?.reason ?? check.failure;
 
   const running = ['starting', 'running', 'pausing', 'paused'].includes(scenario.phase);
   const submit = async () => {
@@ -285,23 +269,7 @@ export function DeleteDialog({
         </Banner>
       )}
       {removal?.refusal && (
-        <Banner
-          tone="danger"
-          title="This scenario cannot be deleted now"
-          {...(removal.release &&
-            onRelease && {
-              actions: (
-                <Button
-                  label="Release"
-                  size="sm"
-                  busy={releasing.busy}
-                  onClick={() => {
-                    if (removal.release) void release(removal.release);
-                  }}
-                />
-              ),
-            })}
-        >
+        <Banner tone="danger" title="This scenario cannot be deleted now">
           {removal.refusal}
         </Banner>
       )}

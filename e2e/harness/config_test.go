@@ -36,9 +36,6 @@ local_repository_roots = ["repositories"]
 enabled = true
 client_id = "Iv23liRealAppId"
 
-[editing]
-unreachable_after = "60s"
-
 [observer.model_proxy]
 enabled = true
 `
@@ -55,7 +52,7 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 		notWant []string
 	}{
 		{
-			name: "default turns GitHub off and keeps the editing policy",
+			name: "default turns GitHub off and keeps the rest",
 			want: []string{
 				`scenarios_dir = "/tmp/heracles-e2e-x/scenarios"`,
 				`custom_node_types_dir = "/tmp/heracles-e2e-x/nodes/custom"`,
@@ -68,7 +65,6 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 				"[github]\nenabled = false\nclient_id = \"Iv23liRealAppId\"",
 				"[observer.model_proxy]\nenabled = true",
 				`tutorials_dir = "tutorials"`,
-				`unreachable_after = "60s"`,
 				`cors_origin = "*"`,
 			},
 		},
@@ -83,20 +79,15 @@ func TestPatchConfigSetsTheTestKeys(t *testing.T) {
 			notWant: []string{"Iv23liRealAppId"},
 		},
 		{
-			name: "WithUnreachableAfter sets the silence",
-			opts: options{values: [][2]string{{"unreachable_after", "16s"}}},
-			want: []string{`unreachable_after = "16s"`},
-		},
-		{
 			name: "WithTutorials points the catalog at a directory of the checkout",
 			opts: options{values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}},
 			want: []string{`tutorials_dir = "e2e/testdata/tutorials"`},
 		},
 		{
 			name:    "FromHome's edit runs last",
-			opts:    options{editConfig: func(text string) string { return strings.ReplaceAll(text, "[editing]\n", "") }},
+			opts:    options{editConfig: func(text string) string { return strings.ReplaceAll(text, "[wireless]\n", "") }},
 			want:    []string{`vm_dir = "/tmp/heracles-e2e-x/vm"`},
-			notWant: []string{"[editing]"},
+			notWant: []string{"[wireless]"},
 		},
 	}
 	for _, c := range cases {
@@ -137,7 +128,6 @@ func TestPatchConfigRefusesAMissingKey(t *testing.T) {
 		{"github enabled without allowed_origins", strings.Replace(template, "allowed_origins = [\"http://localhost:8080\"]\n", "", 1), `"allowed_origins" not found`, options{github: true}},
 		{"github enabled without cors_origin", strings.Replace(template, "cors_origin = \"*\"\n", "", 1), `"cors_origin" not found`, options{github: true}},
 		{"tutorials key absent", strings.Replace(template, "tutorials_dir = \"tutorials\"\n", "", 1), `"tutorials_dir" not found`, options{values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}}},
-		{"editing key absent", strings.Replace(template, "unreachable_after = \"60s\"\n", "", 1), `"unreachable_after" not found`, options{values: [][2]string{{"unreachable_after", "16s"}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -190,7 +180,7 @@ func TestLineValueMatchesOnlyALineStart(t *testing.T) {
 // directories exist under home and the address is the one written.
 func TestWriteConfigPatchesTheCheckoutTemplate(t *testing.T) {
 	home := t.TempDir()
-	path, address, err := writeConfig(RepoRoot(t), home, options{github: true, values: [][2]string{{"unreachable_after", "16s"}}})
+	path, address, err := writeConfig(RepoRoot(t), home, options{github: true, values: [][2]string{{"tutorials_dir", "e2e/testdata/tutorials"}}})
 	if err != nil {
 		t.Fatalf("writeConfig: %v", err)
 	}

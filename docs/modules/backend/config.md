@@ -146,7 +146,6 @@ flowchart LR
 
 - A configuration `Parse`, `Load`, `LoadOver` or `Save` accepts has passed `Validate`; a file `Save` writes is replaced atomically, never left half written.
 - Nothing but `Save` writes an existing file. `PutConfig` serializes the saves of one process; between processes the last one wins.
-- An open editor reports itself every 15 seconds, a constant of the web client: `editing.unreachable_after` must be longer.
 - A new file is created `0600`; an existing file keeps its mode.
 - `SetPath` and its siblings change nothing on a malformed value; `PutConfig` discards its copy on any error.
 - `GitHubExposureProblems` returns an empty list exactly when `api.address` binds a loopback IP literal, `api.allowed_origins` is a non-empty list of loopback origins, and `api.cors_origin` is empty or one of them.

@@ -2,24 +2,18 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { radioErrors } from '../screens/scenarioEditor/topology/radio';
 import type { NodeInterface } from '../screens/scenarioEditor/topology/types';
-import {
-  EAPMethod,
-  EnterpriseSecuritySchema,
-  RadioRole,
-  RadioSchema,
-  SecurityMode,
-} from './generated/heracles/v1/topology_pb';
+import { EnterpriseSecuritySchema, RadioSchema } from './generated/heracles/v1/topology_pb';
 import { radioFields, radioToWire } from './radio';
 
 const AP = create(RadioSchema, {
-  role: RadioRole.AP,
+  role: 'ap',
   ssid: 'plant',
   frequencyMhz: 2437,
   bridge: 'eth1',
   hiddenSsid: true,
   macAllowlist: ['02:00:00:00:00:01'],
   security: {
-    mode: SecurityMode.WPA2_ENTERPRISE,
+    mode: 'wpa2-enterprise',
     enterprise: { radiusServerAddr: '10.0.0.5:1812', radiusSharedSecret: 'stored' },
   },
 });
@@ -27,20 +21,20 @@ const AP = create(RadioSchema, {
 /** A station of an Enterprise network with these credentials. */
 const station = (enterprise: MessageInitShape<typeof EnterpriseSecuritySchema>) =>
   create(RadioSchema, {
-    role: RadioRole.STATION,
+    role: 'station',
     ssid: 'plant',
     frequencyMhz: 2437,
-    security: { mode: SecurityMode.WPA3_ENTERPRISE, enterprise },
+    security: { mode: 'wpa3-enterprise', enterprise },
   });
 const TLS = station({
-  eapMethod: EAPMethod.EAP_METHOD_TLS,
+  eapMethod: 'tls',
   identity: 'plc',
   clientCert: 'cert',
   clientKey: 'key',
   caCert: 'ca',
 });
 const PEAP = station({
-  eapMethod: EAPMethod.EAP_METHOD_PEAP_MSCHAPV2,
+  eapMethod: 'peap-mschapv2',
   identity: 'plc',
   password: 'pw',
   caCert: 'ca',
@@ -84,17 +78,17 @@ describe('radio', () => {
     expect(radioToWire(PSK).security).toMatchObject({ pmf: true, passphrase: 'plant-secret' });
     expect(radioToWire(PSK).security?.enterprise).toBeUndefined();
     const open = radioToWire({ ...PSK, security: 'open' }).security;
-    expect(open).toMatchObject({ mode: SecurityMode.OPEN, pmf: false, passphrase: '' });
+    expect(open).toMatchObject({ mode: 'open', pmf: false, passphrase: '' });
     expect(radioToWire({ ...PSK, security: 'wpa3-sae' }).security?.pmf).toBe(false);
     expect(radioToWire({ ...PSK, security: 'wpa2-enterprise' }).security?.passphrase).toBe('');
   });
 
   it('sends only what the role admits', () => {
     const monitor = radioToWire({ ...PSK, role: 'monitor' });
-    expect(monitor).toEqual(create(RadioSchema, { role: RadioRole.MONITOR, frequencyMhz: 2437 }));
+    expect(monitor).toEqual(create(RadioSchema, { role: 'monitor', frequencyMhz: 2437 }));
     const joined = radioToWire({ ...PSK, role: 'station', hostRadio: 'wlp2s0' });
     expect(joined).toMatchObject({ bridge: '', hiddenSsid: false, port: '', macAllowlist: [] });
-    expect(radioToWire({ ...PSK, role: 'mesh', security: 'wep' }).security?.mode).toBe(SecurityMode.OPEN);
+    expect(radioToWire({ ...PSK, role: 'mesh', security: 'wep' }).security?.mode).toBe('open');
     // Changing the EAP method leaves the other one's credentials behind.
     const both = iface(TLS);
     const peap = { radius: '', identity: '', ...both.enterprise, eap: 'peap-mschapv2', password: 'pw' };
@@ -122,8 +116,8 @@ describe('radio', () => {
 
   it('reads no RADIUS secret when the backend holds none', () => {
     const bare = create(RadioSchema, {
-      role: RadioRole.AP,
-      security: { mode: SecurityMode.WPA2_ENTERPRISE, enterprise: { radiusServerAddr: '10.0.0.5:1812' } },
+      role: 'ap',
+      security: { mode: 'wpa2-enterprise', enterprise: { radiusServerAddr: '10.0.0.5:1812' } },
     });
     expect(iface(bare).radiusSecret).toBeUndefined();
   });

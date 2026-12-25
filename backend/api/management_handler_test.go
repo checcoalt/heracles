@@ -82,11 +82,10 @@ type fakeManagement struct {
 	gotPutBusLayout   map[string]schema.BusLayout
 	gotPutAnnotations []schema.Annotation
 
-	deleteErr         error
-	gotRemovalToken   string
-	gotEditingSession string
-	trash             []management.TrashedScenario
-	gotTrashName      string
+	deleteErr       error
+	gotRemovalToken string
+	trash           []management.TrashedScenario
+	gotTrashName    string
 
 	gotUpdateDesc, gotUpdateIcon string
 	updateMetadataErr            error
@@ -95,7 +94,7 @@ type fakeManagement struct {
 	listTypesErr error
 
 	// watchScenarioFn scripts WatchScenario; nil ends the stream at once.
-	watchScenarioFn func(ctx context.Context, scenarioID string, emit func(sources.Change) error) error
+	watchScenarioFn func(ctx context.Context, scenarioID string, emit func(revision string) error) error
 
 	gotTypeID                                   string
 	gotTypeNode                                 schema.Node
@@ -238,9 +237,9 @@ func (f *fakeManagement) AbortUpload(_ context.Context, id string) error {
 	return f.abortErr
 }
 
-func (f *fakeManagement) Delete(_ context.Context, id, expected, removalToken, editingSession string) error {
+func (f *fakeManagement) Delete(_ context.Context, id, expected, removalToken string) error {
 	f.gotID = id
-	f.gotRemovalToken, f.gotEditingSession = removalToken, editingSession
+	f.gotRemovalToken = removalToken
 	_, err := f.mutated(expected, f.deleteErr)
 	return err
 }
@@ -273,7 +272,7 @@ func (f *fakeManagement) ListNodeTypes(_ context.Context) ([]schema.NodeType, er
 	return f.nodeTypes, nil
 }
 
-func (f *fakeManagement) WatchScenario(ctx context.Context, scenarioID string, emit func(sources.Change) error) error {
+func (f *fakeManagement) WatchScenario(ctx context.Context, scenarioID string, emit func(revision string) error) error {
 	if f.watchScenarioFn != nil {
 		return f.watchScenarioFn(ctx, scenarioID, emit)
 	}
@@ -715,7 +714,7 @@ func TestPutTopology(t *testing.T) {
 		ScenarioId: "demo",
 		Topology: &heraclesv1.Topology{
 			Signals:   []*heraclesv1.Signal{{Id: "level"}},
-			Nodes:     []*heraclesv1.Node{{Name: "plc1", Runtime: heraclesv1.Runtime_RUNTIME_IMAGE}},
+			Nodes:     []*heraclesv1.Node{{Name: "plc1", Runtime: "image"}},
 			Layout:    map[string]*heraclesv1.NodeLayout{"plc1": {X: 10, Y: 20}},
 			BusLayout: map[string]*heraclesv1.BusLayout{"can0": {X: 30, Y: 40}},
 		},
@@ -740,41 +739,17 @@ func TestPutTopology(t *testing.T) {
 	}
 }
 
-func TestPutTopologyUnknownRuntimeIsInvalid(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	req := &heraclesv1.PutTopologyRequest{
-		ScenarioId: "demo",
-		Topology:   &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{Name: "plc1", Runtime: heraclesv1.Runtime(99)}}},
+// TestPutTopologyRequiresATopology checks a request without a topology is
+// refused before it reaches the service, and an empty one is saved.
+func TestPutTopologyRequiresATopology(t *testing.T) {
+	mgmt := &fakeManagement{}
+	client := newMgmtClient(t, mgmt)
+	_, err := client.PutTopology(t.Context(), connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: "demo", ExpectedRevision: "r"}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument || mgmt.gotID != "" {
+		t.Fatalf("PutTopology without a topology = %v (service got %q), want InvalidArgument", err, mgmt.gotID)
 	}
-	_, err := client.PutTopology(context.Background(), connect.NewRequest(req))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
-	}
-}
-
-// TestPutTopologyRefusesAnUnknownSecurityMode checks a radio whose security
-// mode is unspecified or unknown is InvalidArgument, never an open network.
-func TestPutTopologyRefusesAnUnknownSecurityMode(t *testing.T) {
-	for name, mode := range map[string]heraclesv1.SecurityMode{
-		"unspecified": heraclesv1.SecurityMode_SECURITY_MODE_UNSPECIFIED,
-		"unknown":     heraclesv1.SecurityMode(99),
-	} {
-		t.Run(name, func(t *testing.T) {
-			mgmt := &fakeManagement{}
-			client := newMgmtClient(t, mgmt)
-			radio := &heraclesv1.Radio{Role: heraclesv1.RadioRole_RADIO_ROLE_AP, Ssid: "plant", Security: &heraclesv1.RadioSecurity{Mode: mode, Passphrase: "labpass1"}}
-			req := &heraclesv1.PutTopologyRequest{
-				ScenarioId: "demo",
-				Topology:   &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{Name: "ap1", Runtime: heraclesv1.Runtime_RUNTIME_IMAGE, Interfaces: []*heraclesv1.Interface{{Name: "wlan0", Radio: radio}}}}},
-			}
-			_, err := client.PutTopology(context.Background(), connect.NewRequest(req))
-			if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "security mode") {
-				t.Fatalf("err = %v, want InvalidArgument naming the security mode", err)
-			}
-			if mgmt.gotPutNodes != nil {
-				t.Fatalf("topology reached the service: %+v", mgmt.gotPutNodes)
-			}
-		})
+	if _, err := client.PutTopology(t.Context(), connect.NewRequest(&heraclesv1.PutTopologyRequest{ScenarioId: "demo", ExpectedRevision: "r", Topology: &heraclesv1.Topology{}})); err != nil || mgmt.gotID != "demo" {
+		t.Fatalf("PutTopology of an empty topology = %v", err)
 	}
 }
 
@@ -787,13 +762,13 @@ func TestRadioWithoutSecurityRoundTrips(t *testing.T) {
 	if wire.GetSecurity() != nil {
 		t.Fatalf("open radio reads with a security block: %+v", wire.GetSecurity())
 	}
-	back, err := fromProtoRadio(wire)
-	if err != nil || back.Security != (schema.RadioSecurity{}) {
-		t.Fatalf("open radio sent back = %+v, %v", back, err)
+	back := fromProtoRadio(wire)
+	if back.Security != (schema.RadioSecurity{}) {
+		t.Fatalf("open radio sent back = %+v", back)
 	}
 	psk := schema.Radio{Role: schema.RadioRoleAP, SSID: "plant", Security: schema.RadioSecurity{Mode: schema.SecurityWPA2PSK, Passphrase: "labpass1"}}
-	if back, err := fromProtoRadio(toProtoRadio(psk)); err != nil || back.Security.Mode != schema.SecurityWPA2PSK {
-		t.Fatalf("wpa2 radio sent back = %+v, %v", back, err)
+	if back := fromProtoRadio(toProtoRadio(psk)); back.Security.Mode != schema.SecurityWPA2PSK {
+		t.Fatalf("wpa2 radio sent back = %+v", back)
 	}
 }
 
@@ -907,23 +882,13 @@ func TestListNodeTypesError(t *testing.T) {
 	}
 }
 
-// TestWatchScenarioStreamsChanges checks the scenario id reaches the
-// service and each change goes out with its revision and its parts in enum
-// order, the first with none.
-func TestWatchScenarioStreamsChanges(t *testing.T) {
+// TestWatchScenarioStreamsRevisions checks the scenario id reaches the service
+// and each revision goes out in order.
+func TestWatchScenarioStreamsRevisions(t *testing.T) {
 	var gotScenario string
-	mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, scenarioID string, emit func(sources.Change) error) error {
+	mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, scenarioID string, emit func(revision string) error) error {
 		gotScenario = scenarioID
-		for _, c := range []sources.Change{
-			{Revision: "r1"},
-			{Revision: "r2", Parts: sources.PartOther | sources.PartDescriptor},
-			{Revision: "r3", Parts: sources.PartFiles},
-		} {
-			if err := emit(c); err != nil {
-				return err
-			}
-		}
-		return nil
+		return errors.Join(emit("r1"), emit("r2"), sources.ErrScenarioRemoved)
 	}}
 	stream, err := newMgmtClient(t, mgmt).WatchScenario(context.Background(), connect.NewRequest(&heraclesv1.WatchScenarioRequest{ScenarioId: "demo"}))
 	if err != nil {
@@ -931,23 +896,15 @@ func TestWatchScenarioStreamsChanges(t *testing.T) {
 	}
 	var got []string
 	for stream.Receive() {
-		got = append(got, fmt.Sprintf("%s %v", stream.Msg().GetRevision(), stream.Msg().GetParts()))
+		got = append(got, stream.Msg().GetRevision())
 	}
-	if err := stream.Err(); err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
-	want := []string{
-		"r1 []",
-		"r2 [SCENARIO_SOURCE_PART_DESCRIPTOR SCENARIO_SOURCE_PART_OTHER]",
-		"r3 [SCENARIO_SOURCE_PART_FILES]",
-	}
-	if gotScenario != "demo" || !slices.Equal(got, want) {
-		t.Fatalf("scenario %q, events %q; want demo and %q", gotScenario, got, want)
+	if want := []string{"r1", "r2"}; gotScenario != "demo" || !slices.Equal(got, want) {
+		t.Fatalf("scenario %q, revisions %q; want demo and %q", gotScenario, got, want)
 	}
 }
 
 // TestWatchScenarioErrors checks how a watch ends: a missing id, a
-// deletion, an unknown scenario, too many watchers and an unexpected
+// deletion, an unknown scenario, a cancelled request and an unexpected
 // failure each get their code.
 func TestWatchScenarioErrors(t *testing.T) {
 	cases := []struct {
@@ -959,13 +916,13 @@ func TestWatchScenarioErrors(t *testing.T) {
 		{"missing id", "", nil, connect.CodeInvalidArgument},
 		{"deleted", "demo", fmt.Errorf("scenario %q: %w", "demo", sources.ErrScenarioRemoved), connect.CodeNotFound},
 		{"unknown scenario", "demo", fmt.Errorf("read: %w", fs.ErrNotExist), connect.CodeNotFound},
-		{"too many watchers", "demo", fmt.Errorf("scenario %q: %w", "demo", sources.ErrTooManyWatchers), connect.CodeResourceExhausted},
+		{"cancelled", "demo", context.Canceled, connect.CodeCanceled},
 		{"unexpected", "demo", errors.New("boom"), connect.CodeInternal},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, _ string, emit func(sources.Change) error) error {
-				if err := emit(sources.Change{Revision: "r1"}); err != nil {
+			mgmt := &fakeManagement{watchScenarioFn: func(_ context.Context, _ string, emit func(revision string) error) error {
+				if err := emit("r1"); err != nil {
 					return err
 				}
 				return c.err
@@ -980,36 +937,6 @@ func TestWatchScenarioErrors(t *testing.T) {
 				t.Fatalf("code = %v (%v), want %v", connect.CodeOf(stream.Err()), stream.Err(), c.want)
 			}
 		})
-	}
-}
-
-// failingChangeSender is a stream whose every send fails with err.
-type failingChangeSender struct{ err error }
-
-// Send fails with s.err.
-func (s failingChangeSender) Send(*heraclesv1.ScenarioChangedEvent) error { return s.err }
-
-// TestWatchScenarioUnmappedEnds checks a failed send and the client's own
-// cancellation end the watch with their own error, not a mapped one.
-func TestWatchScenarioUnmappedEnds(t *testing.T) {
-	sendErr := errors.New("client gone")
-	relay := func(ctx context.Context, emit func(sources.Change) error) error {
-		if err := emit(sources.Change{Revision: "r1"}); err != nil {
-			return fmt.Errorf("watch: %w", err)
-		}
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	h := NewManagementHandler(&fakeManagement{watchScenarioFn: func(ctx context.Context, _ string, emit func(sources.Change) error) error {
-		return relay(ctx, emit)
-	}}, 1024, slog.New(slog.DiscardHandler))
-	if err := h.watchScenario(context.Background(), "demo", failingChangeSender{err: sendErr}); !errors.Is(err, sendErr) {
-		t.Fatalf("watch with a failing send = %v, want the send error", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := h.watchScenario(ctx, "demo", failingChangeSender{}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("watch with a cancelled context = %v, want Canceled", err)
 	}
 }
 
@@ -1222,7 +1149,7 @@ func TestPutScenarioFileInvalid(t *testing.T) {
 // image runtime pulling a prebuilt ref.
 func refImageNode(ref string) *heraclesv1.Node {
 	return &heraclesv1.Node{
-		Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
+		Runtime: "image",
 		Image:   &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Ref{Ref: ref}},
 	}
 }
@@ -1769,7 +1696,7 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 	if got[5].GetImage().GetPath() != "files/photo.png" {
 		t.Fatalf("image = %+v", got[5].GetImage())
 	}
-	if s := got[6].GetBasicShape(); s.GetGeometry() != heraclesv1.ShapeGeometry_SHAPE_GEOMETRY_ELLIPSE || !s.GetFilled() || !s.GetDashed() || s.GetLabel() != "cell" {
+	if s := got[6].GetBasicShape(); s.GetGeometry() != "ellipse" || !s.GetFilled() || !s.GetDashed() || s.GetLabel() != "cell" {
 		t.Fatalf("shape = %+v", s)
 	}
 
@@ -1782,36 +1709,6 @@ func TestGetPutTopologyAnnotations(t *testing.T) {
 	}
 	if mgmt.gotPutAnnotations[6] != annotations[6] {
 		t.Fatalf("shape = %+v, want %+v", mgmt.gotPutAnnotations[6], annotations[6])
-	}
-}
-
-// TestPutTopologyUnspecifiedShapeGeometryIsInvalid checks a shape annotation
-// without a geometry is refused as a client mistake.
-func TestPutTopologyUnspecifiedShapeGeometryIsInvalid(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	req := &heraclesv1.PutTopologyRequest{
-		ScenarioId: "demo",
-		Topology: &heraclesv1.Topology{Annotations: []*heraclesv1.Annotation{{
-			Shape: &heraclesv1.Annotation_BasicShape{BasicShape: &heraclesv1.ShapeAnnotation{Id: "s1"}},
-		}}},
-	}
-	_, err := client.PutTopology(context.Background(), connect.NewRequest(req))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
-	}
-}
-
-// TestPutTopologyUnknownBusKindIsInvalid checks a bus with an unknown kind
-// is refused as a client mistake before reaching the management layer.
-func TestPutTopologyUnknownBusKindIsInvalid(t *testing.T) {
-	client := newMgmtClient(t, &fakeManagement{})
-	req := &heraclesv1.PutTopologyRequest{
-		ScenarioId: "demo",
-		Topology:   &heraclesv1.Topology{Buses: []*heraclesv1.Bus{{Name: "b", Kind: heraclesv1.BusKind(99)}}},
-	}
-	_, err := client.PutTopology(context.Background(), connect.NewRequest(req))
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
 }
 

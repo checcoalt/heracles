@@ -21,7 +21,7 @@ import (
 )
 
 // descriptorRel is a scenario's descriptor path within its directory.
-const descriptorRel = "src/scenario.yaml"
+const descriptorRel = srcRel + "/" + DescriptorFile
 
 // Repository owns the on-disk scenarios root and node-type library: it maps
 // ids to directories, loads and writes descriptors, and lists and writes node
@@ -181,12 +181,13 @@ func copySource(src, dst string) error {
 }
 
 // SaveTopology replaces scenario id's topology, keeping its id, name,
-// description and icon, and writes the descriptor atomically once it
-// validates and its bindings fit their protocols (scenario.CheckBindings), or
-// refuses it with scenario.ErrInvalidContent. Layout entries of absent nodes
-// are dropped. Every secret but a provider key marked export_key goes to the
-// scenario's local metadata, the descriptor holding schema.RedactedSecret in its
-// place. Deploy readiness is not required.
+// description and icon, or refuses it with scenario.ErrInvalidContent and
+// writes nothing (checkSave). Layout entries of absent nodes are dropped. Every
+// secret but a provider key marked export_key goes to the scenario's local
+// metadata, the descriptor holding schema.RedactedSecret in its place. Deploy
+// readiness is not required. Each file is replaced whole, in an order that a
+// failure leaves readable: the types, then the secrets and the descriptor
+// (writeSealed), then the removal of the types no node names.
 func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topology) error {
 	logging.Trace(ctx, nil, "save topology", "scenario_id", id, "nodes", len(t.Nodes))
 	dir, err := r.Dir(id)
@@ -199,24 +200,14 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 	}
 	// Validated with the real values, written without them.
 	d.SetTopology(t)
-	_, err = d.Scenario()
-	if err == nil {
-		err = scenario.CheckBindings(t.Nodes, r.protocols)
-	}
-	if err != nil {
+	if err := checkSave(d, t.Nodes, r.protocols); err != nil {
 		return fmt.Errorf("topology for scenario %q: %w: %w", id, scenario.ErrInvalidContent, err)
 	}
-	t.Nodes = scenario.OwnFields(t.Nodes)
-	sealed, secrets, err := schema.ExtractSecrets(t, schema.SecretConfigKeysOf(r.protocols))
-	if err != nil {
-		return err
-	}
-	d.SetTopology(sealed)
+	secrets := d.ExtractSecrets(schema.SecretConfigKeysOf(r.protocols))
 	out, err := d.Marshal()
 	if err != nil {
 		return err
 	}
-	// The descriptor never names a type the source does not hold.
 	types, err := d.TypeFiles()
 	if err != nil {
 		return err
@@ -228,6 +219,17 @@ func (r *Repository) SaveTopology(ctx context.Context, id string, t schema.Topol
 		return err
 	}
 	return dropTypes(dir, d.Types())
+}
+
+// checkSave refuses the descriptor d of a topology whose nodes were sent when it
+// does not validate, a node loses a value (scenario.CheckDefaults) or a binding
+// does not fit its protocol (scenario.CheckBindings).
+func checkSave(d *scenario.Descriptor, sent []schema.Node, protocols []schema.ProtocolType) error {
+	sc, err := d.Scenario()
+	if err != nil {
+		return err
+	}
+	return errors.Join(scenario.CheckDefaults(sent, sc.Types), scenario.CheckBindings(sc.Nodes, protocols))
 }
 
 // readDescriptor decodes the descriptor of the scenario rooted at dir; id
@@ -268,14 +270,10 @@ func (r *Repository) SaveMetadata(ctx context.Context, id, description, icon str
 	return writeSealed(dir, out, store)
 }
 
-// writeSourceFile atomically writes data to path under scenarioDir's src/,
-// staging it in the local metadata area and creating missing parents, all
+// writeSourceFile atomically writes data to path, relative to scenarioDir's
+// src/, staging it in the local metadata area and creating missing parents, all
 // resolved inside src/.
 func writeSourceFile(scenarioDir, path string, data []byte) error {
-	rel, err := srcRelativeOf(filepath.Join(scenarioDir, srcRel), path)
-	if err != nil {
-		return err
-	}
 	root, err := openSrcRoot(scenarioDir)
 	if err != nil {
 		return fmt.Errorf("write %q: %w", path, err)
@@ -285,21 +283,21 @@ func writeSourceFile(scenarioDir, path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmpName, err := stageFile(tmpDir, data)
+	tmpName, err := stageFile(tmpDir, data, filePerm)
 	if err != nil {
 		return fmt.Errorf("write %q: %w", path, err)
 	}
-	if err := publishStaged(root, tmpName, rel); err != nil {
+	if err := publishStaged(root, tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("write %q: %w", path, err)
 	}
 	return nil
 }
 
-// writeFileAtomic stages data in a new file under tmpDir, on path's
-// filesystem, and renames it onto path, whose directory must exist.
-func writeFileAtomic(tmpDir, path string, data []byte) error {
-	tmpName, err := stageFile(tmpDir, data)
+// writeFileAtomic stages data in a new file of mode perm under tmpDir, on
+// path's filesystem, and renames it onto path, whose directory must exist.
+func writeFileAtomic(tmpDir, path string, data []byte, perm os.FileMode) error {
+	tmpName, err := stageFile(tmpDir, data, perm)
 	if err != nil {
 		return fmt.Errorf("write %q: %w", path, err)
 	}
@@ -310,20 +308,20 @@ func writeFileAtomic(tmpDir, path string, data []byte) error {
 	return nil
 }
 
-// stageFile writes data to a new world-readable temporary file in dir and
-// returns its path.
-func stageFile(dir string, data []byte) (string, error) {
-	return stageReader(dir, bytes.NewReader(data), int64(len(data)))
+// stageFile writes data to a new temporary file of mode perm in dir and returns
+// its path.
+func stageFile(dir string, data []byte, perm os.FileMode) (string, error) {
+	return stageReader(dir, bytes.NewReader(data), int64(len(data)), perm)
 }
 
 // errTooLarge reports staged content over its limit.
 var errTooLarge = errors.New("content exceeds its limit")
 
-// stageReader copies at most maxBytes of src to a new world-readable
-// temporary file in dir and returns its path; more content is errTooLarge and
-// leaves no file. The file's name owes nothing to its target's, which may be as
+// stageReader copies at most maxBytes of src to a new temporary file of mode
+// perm in dir and returns its path; more content is errTooLarge and leaves no
+// file, and until it is whole its owner alone reads it. The file's name owes nothing to its target's, which may be as
 // long as the file system allows.
-func stageReader(dir string, src io.Reader, maxBytes int64) (string, error) {
+func stageReader(dir string, src io.Reader, maxBytes int64, perm os.FileMode) (string, error) {
 	tmp, err := os.CreateTemp(dir, ".tmp-")
 	if err != nil {
 		return "", err
@@ -346,8 +344,7 @@ func stageReader(dir string, src io.Reader, maxBytes int64) (string, error) {
 	case n > maxBytes:
 		return "", errTooLarge
 	}
-	// #nosec G302 -- a scenario's source is non-secret and kept world-readable.
-	if err := os.Chmod(tmpName, filePerm); err != nil {
+	if err := os.Chmod(tmpName, perm); err != nil {
 		return "", err
 	}
 	committed = true
@@ -550,7 +547,7 @@ func (r *Repository) CreateType(ctx context.Context, id string, body []byte) err
 	if err := os.MkdirAll(r.customNodeTypesDir, dirPerm); err != nil {
 		return fmt.Errorf("prepare node types dir %q: %w", r.customNodeTypesDir, err)
 	}
-	return writeFileAtomic(r.customNodeTypesDir, filepath.Join(r.customNodeTypesDir, id+".yaml"), body)
+	return writeFileAtomic(r.customNodeTypesDir, filepath.Join(r.customNodeTypesDir, id+".yaml"), body, filePerm)
 }
 
 // UpdateType validates body and atomically replaces the user-authored type
@@ -573,7 +570,7 @@ func (r *Repository) UpdateType(ctx context.Context, id, expectedRevision string
 	if slices.ContainsFunc(files, func(f typeFile) bool { return f.id == id && f.category != "" }) {
 		return "", fmt.Errorf("node type %q: %w", id, ErrTypeExists)
 	}
-	if err := writeFileAtomic(filepath.Dir(path), path, body); err != nil {
+	if err := writeFileAtomic(filepath.Dir(path), path, body, filePerm); err != nil {
 		return "", err
 	}
 	return typeRevision(body), nil

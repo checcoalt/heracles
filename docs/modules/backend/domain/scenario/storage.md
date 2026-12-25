@@ -85,17 +85,15 @@ classDiagram
 | `LinkStaging`, `ImportStaging`, `Incoming` | Directories assembled outside the lock: the first two are published in one rename, the last holds a download until it is installed. |
 | `SourceReplacement` | A journaled swap of `src/` with a committed tree, together with the binding and branch moves. |
 | `TrashedScenario` | A deleted scenario still in the trash: the entry's name, the id it had and when it was deleted. |
-| `EditingSession` | One browser tab's recorded editing session, in `.heracles/editing.json`. |
 
 A scenario directory holds:
 
 ```text
 <id>/
-  src/                 scenario.yaml, files/
+  src/                 scenario.yaml, nodes/, files/
   .heracles/
     instance.json      the instance identity
-    secrets.json       secrets kept out of src/, by file and path, mode 0600
-    editing.json       editing sessions
+    secrets.json       secrets kept out of src/, by path, mode 0600
     tmp/               staged atomic writes
     snapshots/         snapshots for deploys and exports
     git/               repository.git/, binding.json, remote.json,
@@ -113,18 +111,20 @@ sequenceDiagram
     participant D as scenario.Descriptor
     C->>R: SaveTopology(ctx, id, topology)
     R->>D: read descriptor, SetTopology(real values)
-    R->>D: Scenario()
+    R->>D: Scenario(), CheckDefaults, CheckBindings
     D-->>R: validated or error
-    R->>R: ExtractSecrets
-    R->>R: write secrets.json (0600)
-    R->>R: stage in .heracles/tmp, rename onto src/scenario.yaml
+    R->>D: ExtractSecrets
+    R->>R: write the changed src/nodes/*.yaml
+    R->>R: write secrets.json (0600), the secrets on disk included
+    R->>R: write src/scenario.yaml (on failure, put secrets.json back)
+    R->>R: write secrets.json without what is not used, remove the unnamed types
     C->>R: Load(ctx, id)
     R->>D: read descriptor, FillSecrets from secrets.json
     R->>D: Scenario()
     R-->>C: schema.Scenario
 ```
 
-A save is validated exactly as a load will read it back, then written by staging and rename; a refused one leaves the file on disk as it was. Loading reads the scenario's own directory only: `scenario.yaml` and the descriptors of its node types in `src/nodes/`, one `<type id>.yaml` each; a file that is no `.yaml` is ignored. A save writes the descriptors that are new or differ from the client's before `scenario.yaml`, removes those no node names after it, and leaves the others as their author wrote them. The node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which sends the type of each node it places: changing the library leaves every scenario as it is.
+A save is validated exactly as a load will read it back, then written; a refused one leaves every file as it was. Each file is replaced whole, by staging and rename, but the set is not: a save that fails halfway may leave new types beside the old descriptor, or types no node names, which the next save settles. `secrets.json` is written before `scenario.yaml`, with the secrets of both descriptors, and is put back as it was when `scenario.yaml` cannot be written, so the old descriptor keeps its own secrets. A process killed between the two writes, or a store that cannot be put back, leaves the old descriptor beside the secrets of both: a secret whose path both descriptors use, as when its value changes or two nodes swap names, then has the new value, and the old one is lost. Loading reads the scenario's own directory only: `scenario.yaml` and the descriptors of its node types in `src/nodes/`, one `<type id>.yaml` each; a file that is no `.yaml` is ignored, and a `src/nodes` that is a symlink is refused, so no save writes or removes a file through it. A save writes the types whose file would change before `scenario.yaml`, and removes those no node names after it. The node-type library (`ListTypes`, `CreateType`, `UpdateType`, `DeleteType`) serves the editor, which sends the type of each node it places: changing the library leaves every scenario as it is.
 
 ### The node-type library
 
@@ -132,17 +132,17 @@ The built-in catalog holds `<category>/<id>.yaml`, the custom directory the user
 
 ### Secrets out of the source
 
-No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the file (`scenario.yaml`) and then by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import` and `Duplicate` seal the descriptor.
+No write leaves a node's secret in `src/`: `scenario.yaml` carries `schema.RedactedSecret` in its place and `.heracles/secrets.json` the value, keyed by the secret's path in the topology. `SaveTopology`, `SaveMetadata`, `Create`, `Import` and `Duplicate` seal the descriptor.
 
 A node type is a shared template and its values are public, in the library as in a scenario's `src/nodes/`: a password that is a type's default is exported in clear. Only what a node configures is a secret of the node, sealed and stored.
 
-A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library says which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings`. `ReadProtocols` reads the descriptor of every known protocol once, at startup, where a missing or invalid one is an error; the repository is built with the result and gives it to its callers (`Protocols`).
+A provider key marked `export_key: true` is the one secret of a node kept in `src/`. The protocol library says which binding settings are secrets and what a binding may hold, which `SaveTopology` checks with `scenario.CheckBindings` on the nodes over their types. `ReadProtocols` reads the descriptor of every known protocol once, at startup, where a missing or invalid one is an error; the repository is built with the result and gives it to its callers (`Protocols`).
 
 `Load` and `LoadSnapshot` put the stored values back before they validate, so a hand-edited store cannot inject what a save refuses. A secret this host does not hold, as in an imported or cloned scenario, stays the placeholder, and `scenario.DeployProblems` keeps the scenario from deploying until it is entered again.
 
-What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written before the store, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead.
+What leaves the host is sealed on the fly, whatever `src/` holds. `ExportSnapshot` and `PublishedFiles`, which a commit preparation records, seal a copy of the descriptor, so a source still holding clear secrets (written by hand, or checked out from a repository that held them) never leaves in clear. When the caller asks for the secrets, they put every stored value back in that copy instead.
 
-A scenario from before the store keeps working: its clear values load as they are, and the first save moves them to the store. Earlier commits keep what they held.
+A descriptor holding clear values, written by hand or checked out from a repository, loads as it is, and the first save moves them to the store.
 
 ### Revisions and snapshots
 
@@ -192,7 +192,7 @@ A staging directory carries a marker naming itself, so `RecoverStaging`, which r
 - An export or a commit carries no node's secret in clear unless its caller asks for the stored values.
 - A scenario id must pass `scenario.ValidID`. The file API accepts only paths under `src/files/`, and resolves each one through an `os.Root` on `src/`, so no symlink leads it outside `src/`. Both refusals, a path that leaves `src/files/` lexically and one that `os.Root` finds escaping through a symlink, fail with `ErrUnsafePath`.
 - Import, templates, duplicates and checkouts never place a symlink whose target resolves outside `src/`.
-- `EnsureInstance` writes a fresh `instance.json` over a missing or malformed one, under the scenario lock; `Instance` only reads it, and reports a missing or malformed identity as none, so a caller that must not write (the editing heartbeat) can use it without the scenario lock.
+- `EnsureInstance` writes a fresh `instance.json` over a missing or malformed one, under the scenario lock.
 - Typed errors: `ErrExists`, `ErrScenarioNotFound` (the scenario's directory or descriptor does not exist; a missing type file is not one), `ErrSourceUnstable` (the source changed while it was read), `ErrInvalidSource` (the source on disk does not decode or validate, with the stored secrets in place, or holds an entry that cannot be copied), `ErrRecoveryNeeded`, `ErrNotLinked`, `ErrAlreadyLinked`, `ErrIgnoredCollision`, `ErrNotInTrash`, the file errors (`ErrFileNotFound`, `ErrNotText` for a read of a file that is not UTF-8, `ErrDirNotEmpty`, `ErrFileExists`, `ErrUnsafePath`) and the node-type errors (`ErrTypeExists`, `ErrTypeNotFound`, `ErrTypeRevisionRequired`, `ErrTypeStale`). What a caller asked to store and is refused (a topology, a type body or an archive that does not validate, a size over its limit, a path that does not fit the tree) is `scenario.ErrInvalidContent`; a failure of the host keeps its own error.
 
 ## Tests

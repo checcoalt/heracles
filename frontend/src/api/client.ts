@@ -6,7 +6,6 @@ import { HostUsageService } from './generated/heracles/v1/hostusage_pb';
 import { ManagementService } from './generated/heracles/v1/management_pb';
 import { TutorialService } from './generated/heracles/v1/tutorial_pb';
 import { VersionControlService } from './generated/heracles/v1/vcs_pb';
-import { EditingService } from './generated/heracles/v1/editing_pb';
 import { GitHubService } from './generated/heracles/v1/github_pb';
 
 /**
@@ -27,5 +26,4 @@ export const uploadClient = createClient(
 );
 export const tutorialClient = createClient(TutorialService, transport);
 export const vcsClient = createClient(VersionControlService, transport);
-export const editingClient = createClient(EditingService, transport);
 export const githubClient = createClient(GitHubService, transport);

@@ -1,4 +1,3 @@
-import { keyOf } from './enums';
 import { clone, create } from '@bufbuild/protobuf';
 import { durationOf, msOf } from './duration';
 import { nodeBox, type CanvasModel } from '../screens/scenarioEditor/canvas/useCanvas';
@@ -16,36 +15,31 @@ import type {
   Edge,
   NodeInterface,
   TopologyNodeData,
+  WifiRole,
 } from '../screens/scenarioEditor/topology/types';
 import type { LibraryType, NodeRuntime } from '../screens/scenarioEditor/types';
 import type { IconComponent } from '../icons';
 import { DEFAULT_ICON, loadIconCatalog } from '../icons/namedIcon';
 import type { ScenarioDetails } from '../features/scenarios/types';
 import { managementClient } from './client';
-import { ApiError, call } from './errors';
+import { ApiError, call, toApiError } from './errors';
+import { follow } from './follow';
 import { configuredFields, typesOf } from './configured';
-import {
-  ScenarioSourcePart,
-  SignalDirection,
-  type ProtocolType,
-} from './generated/heracles/v1/management_pb';
+import { SignalDirection, type ProtocolType } from './generated/heracles/v1/management_pb';
 import { type NodeType } from './generated/heracles/v1/topology_pb';
 import { runApi, type ScenarioRun } from './run';
 import { detailsFromWire } from './scenarios';
-import { ROLES, radioFields, radioToWire } from './radio';
+import { radioFields, radioToWire } from './radio';
 import { SourceRevisions } from './sourceRevisions';
 import { mergeTopology, nodeId } from './topologyMerge';
 import { same } from './same';
 import {
-  AnchorSide,
   AnnotationSchema,
-  BusKind,
   BusSchema,
   CanBusSchema,
   InterfaceSchema,
   LinkSchema,
   NodeSchema,
-  Runtime,
   ScenarioSchema,
   TopologySchema,
   type Annotation,
@@ -64,18 +58,9 @@ function edgeFromWire(placement: string | undefined): Edge {
   return placement && PIN_EDGES.has(placement) ? (placement as Edge) : 'top';
 }
 
-const SIDES: Readonly<Record<Side, AnchorSide>> = {
-  top: AnchorSide.TOP,
-  right: AnchorSide.RIGHT,
-  bottom: AnchorSide.BOTTOM,
-  left: AnchorSide.LEFT,
-};
-
 /** Where a node runs, as the canvas draws it. */
-function runtimeOf(r: Runtime): Exclude<NodeRuntime, 'bus'> {
-  if (r === Runtime.VM) return 'vm';
-  if (r === Runtime.HARDWARE) return 'hardware';
-  return 'container';
+function runtimeOf(r: string): Exclude<NodeRuntime, 'bus'> {
+  return r === 'vm' || r === 'hardware' ? r : 'container';
 }
 
 /** A known annotation color; one this editor does not offer reads as neutral. */
@@ -100,7 +85,7 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
       ...(n.ui?.description && { description: n.ui.description }),
       custom: t.custom,
       // A bus type places a shared medium, not a node.
-      runtime: n.runtime === Runtime.BUS ? 'bus' : runtimeOf(n.runtime),
+      runtime: n.runtime === 'bus' ? 'bus' : runtimeOf(n.runtime),
       ...(src?.case === 'ref' && { source: { label: 'Image', value: src.value } }),
       ...(src?.case === 'build' && { source: { label: 'Build', value: 'Dockerfile' } }),
       ...(n.vm?.disk && { source: { label: 'Disk image', value: n.vm.disk } }),
@@ -109,7 +94,7 @@ export function libraryFromWire(types: readonly NodeType[], icon: IconFinder): L
           ? {
               name: i.name,
               medium: 'wifi' as const,
-              role: keyOf(ROLES, i.radio.role, 'station'),
+              role: i.radio.role as WifiRole,
               radio: radioFields(i.radio),
             }
           : { name: i.name, medium: 'ethernet' as const },
@@ -184,10 +169,10 @@ function drawingFromWire(
     case 'arrow': {
       const v = s.value;
       const from: FlowEnd = v.startAnchor
-        ? { node: v.startAnchor.node, side: keyOf(SIDES, v.startAnchor.side, 'right') }
+        ? { node: v.startAnchor.node, side: v.startAnchor.side as Side }
         : { x: v.x1, y: v.y1 };
       const to: FlowEnd = v.endAnchor
-        ? { node: v.endAnchor.node, side: keyOf(SIDES, v.endAnchor.side, 'left') }
+        ? { node: v.endAnchor.node, side: v.endAnchor.side as Side }
         : { x: v.x2, y: v.y2 };
       const horizontal = horizontalOf(from, v.x2 - v.x1, v.y2 - v.y1);
       return {
@@ -287,7 +272,7 @@ function drawingToWire(d: Drawing, at: (end: FlowEnd) => readonly [number, numbe
           : horizontal
             ? { x: d.mid, y: (y1 + y2) / 2 }
             : { x: (x1 + x2) / 2, y: d.mid };
-      const anchor = (e: FlowEnd) => ('x' in e ? undefined : { node: e.node, side: SIDES[e.side] });
+      const anchor = (e: FlowEnd) => ('x' in e ? undefined : { node: e.node, side: e.side });
       const start = anchor(d.from);
       const end = anchor(d.to);
       return create(AnnotationSchema, {
@@ -501,7 +486,7 @@ export function modelToWire(model: CanvasModel, base: Topology): Topology {
     const members = [...new Set([...(kept?.members.filter((m) => on.has(m)) ?? []), ...on])];
     const out = kept
       ? create(BusSchema, { ...clone(BusSchema, kept), members })
-      : create(BusSchema, { name: b.name, kind: BusKind.CAN, members });
+      : create(BusSchema, { name: b.name, kind: 'can', members });
     // The canvas's bitrate wins; without one the bus keeps what it had (the host default if unset).
     if (b.bitrate) out.can = create(CanBusSchema, { bitrate: b.bitrate });
     return out;
@@ -664,10 +649,10 @@ export interface OpenScenario {
     theirs: TopologyAt,
   ) => { model: CanvasModel; pending: boolean; changed: boolean };
   /**
-   * Follows the scenario's saves: `changed` hears each revision this tab did not make, with the
-   * parts that changed. Returns the way to stop.
+   * Follows the scenario while the page is visible: `changed` hears that its sources are not as
+   * this tab left them, `deleted` that it is gone. Returns the way to stop.
    */
-  watch: (changed: (revision: string, parts: readonly ScenarioSourcePart[]) => void) => () => void;
+  watch: (changed: () => void, deleted: () => void) => () => void;
 }
 
 /**
@@ -716,17 +701,25 @@ export async function openScenario(id: string): Promise<OpenScenario> {
         changed,
       };
     };
-    const watch = (changed: (revision: string, parts: readonly ScenarioSourcePart[]) => void) => {
+    const watch = (changed: () => void, deleted: () => void) => {
       const stop = new AbortController();
-      void (async () => {
+      // Whether the last revision heard was made elsewhere: one of this tab's after it undoes that change.
+      let foreign = false;
+      follow(async (signal) => {
         try {
-          for await (const e of managementClient.watchScenario({ scenarioId: id }, { signal: stop.signal }))
+          for await (const e of managementClient.watchScenario({ scenarioId: id }, { signal })) {
             // The event of this tab's own save can arrive before the save's answer: wait for it.
-            if (e.revision !== (await revisions.settled(revision))) changed(e.revision, e.parts);
-        } catch {
-          // A watch that ends (the backend restarted, the scenario went) is read again on the next save.
+            const own = e.revision === (await revisions.settled(revision));
+            if (!own || foreign) changed();
+            foreign = !own;
+          }
+        } catch (e) {
+          // Any other end is a stream cut, which is opened again.
+          if (toApiError(e).failure !== 'not-found') return;
+          stop.abort();
+          deleted();
         }
-      })();
+      }, stop.signal);
       return () => {
         stop.abort();
       };

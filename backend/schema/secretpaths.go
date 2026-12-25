@@ -25,16 +25,11 @@ type secretWalker struct {
 	visit        func(secretSlot)
 }
 
-// ExtractSecrets returns a deep copy of v with every non-empty secret that
-// leaves the source replaced by RedactedSecret, and the values it replaced
-// by path. keys names the secrets of protocol binding configs. A provider
-// key marked ExportKey, and a secret that already is the placeholder, stay
-// as they are. It fails when JSON cannot copy v.
-func ExtractSecrets[T any](v T, keys SecretConfigKeys) (T, map[string]string, error) {
-	out, err := deepCopy(v)
-	if err != nil {
-		return out, nil, fmt.Errorf("copy for secret extraction: %w", err)
-	}
+// ExtractSecrets replaces each non-empty secret of v that leaves the source by
+// RedactedSecret, and returns the values it replaced by path. keys names the
+// secrets of protocol binding configs. A provider key marked ExportKey, and a
+// secret that already is the placeholder, stay as they are.
+func ExtractSecrets[T any](v *T, keys SecretConfigKeys) map[string]string {
 	secrets := map[string]string{}
 	w := secretWalker{
 		configSecret: func(protocol, key string) bool { return keys[protocol][key] },
@@ -45,11 +40,11 @@ func ExtractSecrets[T any](v T, keys SecretConfigKeys) (T, map[string]string, er
 			}
 		},
 	}
-	w.walk(reflect.ValueOf(&out).Elem(), "")
-	return out, secrets, nil
+	w.walk(reflect.ValueOf(v).Elem(), "")
+	return secrets
 }
 
-// FillSecrets replaces, in place, each RedactedSecret of v whose path has a
+// FillSecrets replaces each RedactedSecret of v whose path has a
 // value in secrets, and returns how many it replaced. Any binding config
 // key may be filled.
 func FillSecrets[T any](v *T, secrets map[string]string) int {
@@ -87,12 +82,13 @@ func UnsetSecrets[T any](v T) []string {
 // walk visits every secret reachable from v, an addressable value at path. An
 // embedded struct's fields are its parent's, in the path too.
 func (w secretWalker) walk(v reflect.Value, path string) {
+	unshare(v)
 	switch v.Kind() {
 	case reflect.Pointer:
 		if !v.IsNil() {
 			w.walk(v.Elem(), path)
 		}
-	case reflect.Slice, reflect.Array:
+	case reflect.Slice:
 		for i := range v.Len() {
 			w.walk(v.Index(i), path+entryKey(v, i))
 		}
@@ -116,6 +112,27 @@ func (w secretWalker) walk(v reflect.Value, path string) {
 	}
 }
 
+// unshare gives v, a pointer, slice or map, storage of its own, so a secret set
+// through it changes no other value that shares it.
+func unshare(v reflect.Value) {
+	switch {
+	case v.Kind() == reflect.Pointer && !v.IsNil():
+		own := reflect.New(v.Type().Elem())
+		own.Elem().Set(v.Elem())
+		v.Set(own)
+	case v.Kind() == reflect.Slice && !v.IsNil():
+		own := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		reflect.Copy(own, v)
+		v.Set(own)
+	case v.Kind() == reflect.Map && !v.IsNil():
+		own := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for _, k := range v.MapKeys() {
+			own.SetMapIndex(k, v.MapIndex(k))
+		}
+		v.Set(own)
+	}
+}
+
 // walkField visits the secrets of field f of the struct parent by its
 // secret tag, and walks into an untagged field.
 func (w secretWalker) walkField(f reflect.StructField, parent reflect.Value, path string) {
@@ -132,7 +149,6 @@ func (w secretWalker) walkField(f reflect.StructField, parent reflect.Value, pat
 		})
 	case secretEnv:
 		w.walkEnv(field, path)
-	case secretNone:
 	case secretConfig:
 		w.walkConfig(field, parent.FieldByName("Protocol").String(), path)
 	default:
@@ -143,6 +159,7 @@ func (w secretWalker) walkField(f reflect.StructField, parent reflect.Value, pat
 // walkEnv visits the value of each KEY=VALUE entry of env whose key
 // SecretEnvName accepts, at path[KEY#n] for the n-th entry of that key.
 func (w secretWalker) walkEnv(env reflect.Value, path string) {
+	unshare(env)
 	seen := map[string]int{}
 	for i := range env.Len() {
 		entry := env.Index(i)
@@ -165,6 +182,7 @@ func (w secretWalker) walkEnv(env reflect.Value, path string) {
 
 // walkConfig visits the secret keys of the binding config of protocol.
 func (w secretWalker) walkConfig(config reflect.Value, protocol, path string) {
+	unshare(config)
 	for _, k := range config.MapKeys() {
 		if !w.configSecret(protocol, k.String()) {
 			continue

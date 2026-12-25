@@ -7,7 +7,6 @@ import {
   ContainerSecuritySchema,
   ControllerSchema,
   DnsConfigSchema,
-  HardwareMode,
   HardwareSpecSchema,
   ModelProviderSchema,
   NodeSchema,
@@ -15,7 +14,6 @@ import {
   PlantSchema,
   ProtocolBindingSchema,
   ProxyConfigSchema,
-  Runtime,
   SeedFileSchema,
   type Node,
 } from './generated/heracles/v1/topology_pb';
@@ -41,19 +39,19 @@ function setStep(runner: { step?: Duration | undefined }, ms: number | null): vo
   else runner.step = durationOf(ms);
 }
 
-const RUNNERS: Partial<Record<Runtime, RunnerKind>> = {
-  [Runtime.OPENPLC]: 'openplc',
-  [Runtime.PLANT]: 'plant',
-  [Runtime.CONTROLLER]: 'controller',
-  [Runtime.PROXY]: 'proxy',
-  [Runtime.DNS]: 'dns',
-  [Runtime.NETWORK]: 'network',
-};
+const RUNNERS: ReadonlySet<string> = new Set<RunnerKind>([
+  'openplc',
+  'plant',
+  'controller',
+  'proxy',
+  'dns',
+  'network',
+]);
 
 /** A node's configuration as the dialog edits it. */
 export function configFromWire(n: Node): NodeConfig {
-  const runtime = n.runtime === Runtime.VM ? 'vm' : n.runtime === Runtime.HARDWARE ? 'hardware' : 'container';
-  const runner = RUNNERS[n.runtime];
+  const runtime = n.runtime === 'vm' || n.runtime === 'hardware' ? n.runtime : 'container';
+  const runner = RUNNERS.has(n.runtime) ? (n.runtime as RunnerKind) : undefined;
   const sec = n.security;
   const plant = n.plant?.source;
   const io = n.openplc?.io ?? {};
@@ -64,12 +62,8 @@ export function configFromWire(n: Node): NodeConfig {
   });
   const sides = n.openplc
     ? signals(n.openplc.inputs, n.openplc.outputs)
-    : n.controller
-      ? signals(n.controller.inputs, n.controller.outputs)
-      : n.plant
-        ? // A plant reads its actuators and writes its sensors.
-          signals(n.plant.actuators, n.plant.sensors)
-        : { inputs: [], outputs: [] };
+    : // A plant reads its actuators and writes its sensors.
+      signals(n.plant?.actuators ?? [], n.plant?.sensors ?? []);
   return {
     runtime,
     ...(runner && { runner }),
@@ -94,7 +88,7 @@ export function configFromWire(n: Node): NodeConfig {
     ownProgram: n.script !== '' || (n.cmd.length > 0 && !n.networkDevice),
     hardware: {
       port: n.hardware?.port ?? '',
-      mode: n.hardware?.mode === HardwareMode.PASSTHROUGH ? 'passthrough' : 'macvlan',
+      mode: n.hardware?.mode === 'passthrough' ? 'passthrough' : 'macvlan',
     },
     ...sides,
     protocols: n.protocols.map((b, i) => ({
@@ -152,8 +146,7 @@ function applyConfig(node: Node, cfg: NodeConfig): void {
   if (cfg.runtime === 'hardware' && edited('hardware')) {
     node.hardware ??= create(HardwareSpecSchema);
     node.hardware.port = cfg.hardware.port;
-    node.hardware.mode =
-      cfg.hardware.mode === 'passthrough' ? HardwareMode.PASSTHROUGH : HardwareMode.MACVLAN;
+    node.hardware.mode = cfg.hardware.mode;
   }
 
   if (edited('protocols'))

@@ -16,17 +16,16 @@ func (h *VersionControlHandler) InspectRemoval(ctx context.Context, req *connect
 	if err != nil {
 		return nil, err
 	}
-	r, err := h.svc.InspectRemoval(ctx, id, req.Msg.GetEditingSession())
+	r, err := h.svc.InspectRemoval(ctx, id)
 	if err != nil {
 		return nil, mapVCSError(err)
 	}
 	out := &heraclesv1.RemovalReport{
-		Revision:        r.Revision,
-		Linked:          r.Linked,
-		Uncommitted:     toProtoChanges(r.Uncommitted),
-		RemotePending:   r.RemotePending,
-		Token:           r.Token,
-		EditingSessions: toProtoEditingSessions(r.Sessions),
+		Revision:      r.Revision,
+		Linked:        r.Linked,
+		Uncommitted:   toProtoChanges(r.Uncommitted),
+		RemotePending: r.RemotePending,
+		Token:         r.Token,
 	}
 	for _, b := range r.Branches {
 		out.Branches = append(out.Branches, &heraclesv1.RemovalBranch{
@@ -45,7 +44,7 @@ func (h *VersionControlHandler) UnlinkScenario(ctx context.Context, req *connect
 	if err != nil {
 		return nil, err
 	}
-	revision, err := h.svc.UnlinkScenario(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken(), req.Msg.GetEditingSession())
+	revision, err := h.svc.UnlinkScenario(ctx, id, req.Msg.GetExpectedRevision(), req.Msg.GetRemovalToken())
 	if err != nil {
 		return nil, mapVCSError(err)
 	}

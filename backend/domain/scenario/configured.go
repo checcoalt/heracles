@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"reflect"
@@ -38,40 +39,57 @@ var nodeKeys = func() []string {
 	return keys
 }()
 
-// placeNode returns n as a scenario.yaml holds it. A node without a type has
-// no defaults, so every field it sets is configured.
+// configurable reports whether key is a field a node sets for itself.
+func configurable(key string) bool {
+	return !slices.Contains(identityKeys, key) && !slices.Contains(typeKeys, key)
+}
+
+// placeNode returns n as a scenario.yaml holds it: without the values it takes
+// from its type. A node without a type has no defaults, so every field it sets is
+// configured.
 func placeNode(n schema.Node) placedNode {
 	p := placedNode{rawNode: nodeToRaw(n), configured: n.Configured}
-	if n.Type != "" {
-		return p
+	if n.Type == "" {
+		p.configured = nil
 	}
-	p.configured = nil
-	v := reflect.ValueOf(p.rawNode)
+	v := reflect.ValueOf(&p.rawNode).Elem()
 	for i, key := range nodeKeys {
-		if !v.Field(i).IsZero() && !slices.Contains(identityKeys, key) && !slices.Contains(typeKeys, key) {
+		switch {
+		case n.Type == "" && configurable(key) && !v.Field(i).IsZero():
 			p.configured = append(p.configured, key)
+		case n.Type != "" && !slices.Contains(identityKeys, key) && !slices.Contains(n.Configured, key):
+			v.Field(i).SetZero()
 		}
 	}
 	return p
 }
 
-// OwnFields returns the nodes without the values they take from their types:
-// those a scenario.yaml does not hold.
-func OwnFields(nodes []schema.Node) []schema.Node {
-	out := slices.Clone(nodes)
-	fields := reflect.TypeFor[rawNode]()
-	for i := range out {
-		if out[i].Type == "" {
+// CheckDefaults refuses a node of one of types that carries, in a field it does
+// not configure, another value than its type's: the node could not hold it. An
+// unset field reads as the type's.
+func CheckDefaults(nodes []schema.Node, types []schema.NodeType) error {
+	defaults := make(map[string]reflect.Value, len(types))
+	for _, t := range types {
+		defaults[t.ID] = reflect.ValueOf(typeToRaw(t.Node))
+	}
+	for _, n := range nodes {
+		if n.Type == "" {
 			continue
 		}
-		v := reflect.ValueOf(&out[i]).Elem()
-		for f, key := range nodeKeys {
-			if !slices.Contains(identityKeys, key) && !slices.Contains(out[i].Configured, key) {
-				v.FieldByName(fields.Field(f).Name).SetZero()
+		sent := reflect.ValueOf(nodeToRaw(n))
+		for i, key := range nodeKeys {
+			if sent.Field(i).IsZero() || !configurable(key) || slices.Contains(n.Configured, key) {
+				continue
+			}
+			// As YAML, where an empty list and an absent one are the same
+			got, errGot := yaml.Marshal(sent.Field(i).Interface())
+			want, errWant := yaml.Marshal(defaults[n.Type].Field(i).Interface())
+			if errGot != nil || errWant != nil || !bytes.Equal(got, want) {
+				return fmt.Errorf("node %q: %s is not the default of type %q, and the node does not configure it", n.Name, key, n.Type)
 			}
 		}
 	}
-	return out
+	return nil
 }
 
 // MarshalYAML writes the node's identity and its configured fields, empty
@@ -124,7 +142,7 @@ func (p placedNode) resolve(types Types) (rawNode, error) {
 	from, to := reflect.ValueOf(p.rawNode), reflect.ValueOf(&out).Elem()
 	for _, key := range p.configured {
 		i := slices.Index(nodeKeys, key)
-		if i < 0 || slices.Contains(identityKeys, key) || slices.Contains(typeKeys, key) {
+		if i < 0 || !configurable(key) {
 			return rawNode{}, fmt.Errorf("%q is not a field a node configures", key)
 		}
 		to.Field(i).Set(from.Field(i))

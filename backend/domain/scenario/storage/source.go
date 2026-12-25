@@ -243,19 +243,6 @@ func (r *Repository) EnsureInstance(ctx context.Context, id string) (string, err
 	return fresh, nil
 }
 
-// Instance returns scenario id's instance identity without writing
-// anything: "" when it is missing or malformed, which no record can belong
-// to. It fails when the scenario does not exist.
-func (r *Repository) Instance(ctx context.Context, id string) (string, error) {
-	logging.Trace(ctx, nil, "read instance identity", "scenario_id", id)
-	dir, err := r.existingScenarioDir(id)
-	if err != nil {
-		return "", err
-	}
-	current, _ := readInstance(filepath.Join(dir, instanceRel))
-	return current, nil
-}
-
 // readInstance returns the instance identity at path and whether the file
 // was readable and well-formed.
 func readInstance(path string) (string, bool) {
@@ -286,7 +273,7 @@ func writeInstance(scenarioDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := writeFileAtomic(tmpDir, filepath.Join(scenarioDir, instanceRel), data); err != nil {
+	if err := writeFileAtomic(tmpDir, filepath.Join(scenarioDir, instanceRel), data, filePerm); err != nil {
 		return "", fmt.Errorf("write instance id: %w", err)
 	}
 	return id, nil

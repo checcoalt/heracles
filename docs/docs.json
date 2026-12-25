@@ -182,10 +182,6 @@
               "label": "orchestration/diagnostics"
             },
             {
-              "file": "modules/backend/orchestration/editing.md",
-              "label": "orchestration/editing"
-            },
-            {
               "file": "modules/backend/orchestration/events.md",
               "label": "orchestration/events"
             },

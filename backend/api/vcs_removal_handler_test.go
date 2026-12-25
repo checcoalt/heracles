@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"testing"
 
-	"heracles/backend/orchestration/editing"
 	"heracles/backend/orchestration/vcs"
 	heraclesv1 "heracles/proto/gen/heracles/v1"
 
@@ -23,29 +22,16 @@ func TestRemovalOverTheWire(t *testing.T) {
 				{Name: "trunk", Head: "t", Base: true},
 			},
 			Remote: &vcs.RemoteStatus{BaseHead: "t", Freshness: vcs.FreshnessStale},
-			Sessions: []editing.Session{
-				{EditingSession: editing.SessionRecord{ID: "tab-aaaaaaaa", ClientID: "browser-1", OpenedAt: when, Generation: 3,
-					Work: editing.Work{Canvas: editing.CanvasUnsaved, Buffers: []editing.Buffer{{Path: "files/run.py", State: editing.Dirty}}}},
-					Reachable: true, LastSeen: when, Requester: true},
-				{EditingSession: editing.SessionRecord{ID: "tab-bbbbbbbb", OpenedAt: when, Generation: 1, Work: editing.Work{Canvas: editing.CanvasSaved}}},
-			},
 		},
 		unlinked: "r2",
 	}
 	client := newVCSClient(t, fake)
 
-	rep, err := client.InspectRemoval(ctx, connect.NewRequest(&heraclesv1.InspectRemovalRequest{ScenarioId: "plant", EditingSession: "tab-aaaaaaaa"}))
-	if err != nil || fake.gotMethod != "InspectRemoval" || fake.gotID != "plant" || fake.gotEditingSession != "tab-aaaaaaaa" {
-		t.Fatalf("InspectRemoval = %v (method %q, session %q)", err, fake.gotMethod, fake.gotEditingSession)
+	rep, err := client.InspectRemoval(ctx, connect.NewRequest(&heraclesv1.InspectRemovalRequest{ScenarioId: "plant"}))
+	if err != nil || fake.gotMethod != "InspectRemoval" || fake.gotID != "plant" {
+		t.Fatalf("InspectRemoval = %v (method %q)", err, fake.gotMethod)
 	}
 	r := rep.Msg
-	if s := r.GetEditingSessions(); len(s) != 2 || s[0].GetSessionId() != "tab-aaaaaaaa" || s[0].GetClientId() != "browser-1" || !s[0].GetReachable() ||
-		!s[0].GetRequester() || s[0].GetGeneration() != 3 || !s[0].GetOpenedAt().AsTime().Equal(when) || !s[0].GetLastSeen().AsTime().Equal(when) ||
-		s[0].GetWork().GetCanvas() != heraclesv1.EditingCanvasState_EDITING_CANVAS_STATE_UNSAVED || len(s[0].GetWork().GetBuffers()) != 1 ||
-		s[0].GetWork().GetBuffers()[0].GetPath() != "files/run.py" || s[0].GetWork().GetBuffers()[0].GetState() != heraclesv1.EditingBufferState_EDITING_BUFFER_STATE_DIRTY ||
-		s[1].GetReachable() || s[1].GetLastSeen() != nil || s[1].GetRequester() || s[1].GetWork().GetCanvas() != heraclesv1.EditingCanvasState_EDITING_CANVAS_STATE_SAVED {
-		t.Fatalf("editing sessions = %+v", s)
-	}
 	if r.GetRevision() != "r1" || !r.GetLinked() || r.GetToken() != "tok" || !r.GetRemotePending() ||
 		len(r.GetUncommitted()) != 1 || r.GetUncommitted()[0].GetKind() != heraclesv1.ChangeKind_CHANGE_KIND_ADDED {
 		t.Fatalf("report = %+v", r)
@@ -63,8 +49,8 @@ func TestRemovalOverTheWire(t *testing.T) {
 		t.Fatalf("report of a local link = %+v, %v", rep, err)
 	}
 
-	unlinked, err := client.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r1", RemovalToken: "tok", EditingSession: "tab-aaaaaaaa"}))
-	if err != nil || fake.gotRevision != "r1" || fake.gotRemovalToken != "tok" || fake.gotEditingSession != "tab-aaaaaaaa" || unlinked.Msg.GetRevision() != "r2" {
+	unlinked, err := client.UnlinkScenario(ctx, connect.NewRequest(&heraclesv1.UnlinkScenarioRequest{ScenarioId: "plant", ExpectedRevision: "r1", RemovalToken: "tok"}))
+	if err != nil || fake.gotRevision != "r1" || fake.gotRemovalToken != "tok" || unlinked.Msg.GetRevision() != "r2" {
 		t.Fatalf("UnlinkScenario = %+v, %v (revision %q, token %q)", unlinked, err, fake.gotRevision, fake.gotRemovalToken)
 	}
 
@@ -98,7 +84,6 @@ func TestRemovalRefusalsCarryReasons(t *testing.T) {
 		{vcs.ErrHistoryLossUnacknowledged, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_HISTORY_LOSS_UNACKNOWLEDGED},
 		{vcs.ErrRemovalStale, connect.CodeAborted, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOVAL_STALE},
 		{vcs.ErrRemoteOperationPending, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_REMOTE_OPERATION_PENDING},
-		{vcs.ErrEditingInProgress, connect.CodeFailedPrecondition, heraclesv1.VersionControlReason_VERSION_CONTROL_REASON_EDITING_IN_PROGRESS},
 	} {
 		fake.err = fmt.Errorf("scenario %q: %w", "plant", c.err)
 		calls := map[string]func() error{

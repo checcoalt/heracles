@@ -69,9 +69,9 @@ type TrashedScenario = storage.TrashedScenario
 // RemovalGuard checks, under the scenario lock the caller holds, that a
 // scenario may be removed (orchestration/vcs.Service).
 type RemovalGuard interface {
-	// GuardRemoval refuses while another editing session or unsaved work is
-	// open on scenario id, and checks token against the inspected state.
-	GuardRemoval(ctx context.Context, id, token, requester string) error
+	// GuardRemoval checks, for a scenario id with Git storage, token against
+	// the inspected state.
+	GuardRemoval(ctx context.Context, id, token string) error
 }
 
 // RunningChecker reports whether a scenario is registered in the runtime.
@@ -117,12 +117,12 @@ type Management interface {
 	TutorialChapterImages(slug string) ([]tutorial.Image, error)
 	GetScenario(ctx context.Context, scenarioID string) (*schema.Scenario, string, error)
 	PutTopology(ctx context.Context, scenarioID, expectedRevision string, topology schema.Topology) (string, error)
-	Delete(ctx context.Context, scenarioID, expectedRevision, removalToken, editingSession string) error
+	Delete(ctx context.Context, scenarioID, expectedRevision, removalToken string) error
 	ListTrash(ctx context.Context) ([]TrashedScenario, error)
 	RestoreFromTrash(ctx context.Context, name, scenarioID string) (string, error)
 	PurgeFromTrash(ctx context.Context, name string) error
 	UpdateMetadata(ctx context.Context, scenarioID, expectedRevision, description, icon string) (string, error)
-	WatchScenario(ctx context.Context, scenarioID string, emit func(sources.Change) error) error
+	WatchScenario(ctx context.Context, scenarioID string, emit func(revision string) error) error
 	ListNodeTypes(ctx context.Context) ([]schema.NodeType, error)
 	CreateNodeType(ctx context.Context, id string, node schema.Node) error
 	UpdateNodeType(ctx context.Context, id, expectedRevision string, node schema.Node) (string, error)

@@ -6,7 +6,7 @@ import type {
 } from '../screens/tutorials/types';
 import { managementClient, tutorialClient } from './client';
 import { call } from './errors';
-import { Runtime, type Topology } from './generated/heracles/v1/topology_pb';
+import type { Topology } from './generated/heracles/v1/topology_pb';
 import type { ListTutorialsResponse } from './generated/heracles/v1/tutorial_pb';
 
 /** The words a reader gets through in a minute, for the time a chapter takes. */
@@ -40,14 +40,14 @@ export function catalogFromWire(r: ListTutorialsResponse): TutorialSectionMeta[]
  */
 export function requirementsOf(t: Topology | undefined): TemplateRequirement[] {
   if (!t) return [];
-  const has = (runtime: Runtime) => t.nodes.some((n) => n.runtime === runtime);
+  const has = (runtime: string) => t.nodes.some((n) => n.runtime === runtime);
   const found: [TemplateRequirement, boolean][] = [
     ['wireless', t.nodes.some((n) => n.interfaces.some((i) => i.radio !== undefined))],
     ['can', t.buses.length > 0],
-    ['vms', has(Runtime.VM)],
-    ['hardware', has(Runtime.HARDWARE) || t.nodes.some((n) => n.hardware !== undefined)],
-    ['openplc', has(Runtime.OPENPLC)],
-    ['model-proxy', has(Runtime.PROXY) || t.nodes.some((n) => n.actor)],
+    ['vms', has('vm')],
+    ['hardware', has('hardware') || t.nodes.some((n) => n.hardware !== undefined)],
+    ['openplc', has('openplc')],
+    ['model-proxy', has('proxy') || t.nodes.some((n) => n.actor)],
   ];
   return found.filter(([, needed]) => needed).map(([name]) => name);
 }

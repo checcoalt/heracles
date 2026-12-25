@@ -25,7 +25,7 @@ import (
 func TestStartupLeavesAnOlderHomeAlone(t *testing.T) {
 	var older string
 	srv := harness.Start(t, harness.FromHome(func(text string) string {
-		older = regexp.MustCompile(`(?m)^(local_repository_roots|unreachable_after)\s*=.*\n`).ReplaceAllString(text, "") +
+		older = regexp.MustCompile(`(?m)^(local_repository_roots|sample_window)\s*=.*\n`).ReplaceAllString(text, "") +
 			"\n[ui]\nediting_heartbeat = \"5s\"\n"
 		return older
 	}))
@@ -42,9 +42,9 @@ func TestStartupLeavesAnOlderHomeAlone(t *testing.T) {
 		t.Fatalf("GetConfig: %v", err)
 	}
 	cfg := got.Msg.GetConfig()
-	roots, after := cfg.GetLists()["vcs.local_repository_roots"].GetItems(), cfg.GetValues()["editing.unreachable_after"]
-	if len(roots) != 1 || roots[0] != filepath.Join(home, "repositories") || after == "" {
-		t.Fatalf("defaults = roots %v, unreachable_after %q", roots, after)
+	roots, window := cfg.GetLists()["vcs.local_repository_roots"].GetItems(), cfg.GetValues()["host_usage.sample_window"]
+	if len(roots) != 1 || roots[0] != filepath.Join(home, "repositories") || window == "" {
+		t.Fatalf("defaults = roots %v, sample_window %q", roots, window)
 	}
 	repoDir, _ := localRepository(t, srv)
 	if _, err := srv.VersionControl.ImportScenario(ctx, connect.NewRequest(&heraclesv1.ImportScenarioRequest{RepositoryPath: repoDir, Branch: "main", ScenarioPath: "scenarios/plant", ScenarioId: "e2e-older-home"})); err != nil {
@@ -58,7 +58,7 @@ func TestStartupLeavesAnOlderHomeAlone(t *testing.T) {
 		t.Fatalf("PutConfig: %v", err)
 	}
 	saved, err := os.ReadFile(srv.ConfigPath())
-	if err != nil || !bytes.Contains(saved, []byte("unreachable_after")) || bytes.Contains(saved, []byte("[ui]")) {
+	if err != nil || !bytes.Contains(saved, []byte("sample_window")) || bytes.Contains(saved, []byte("[ui]")) {
 		t.Fatalf("the saved file is not the whole configuration (%v):\n%s", err, saved)
 	}
 }

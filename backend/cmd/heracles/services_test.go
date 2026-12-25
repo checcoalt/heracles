@@ -24,7 +24,6 @@ import (
 	"heracles/backend/logging"
 	"heracles/backend/orchestration"
 	"heracles/backend/orchestration/diagnostics"
-	"heracles/backend/orchestration/editing"
 	"heracles/backend/orchestration/githubauth"
 	"heracles/backend/orchestration/hostusage"
 	"heracles/backend/orchestration/management"
@@ -54,8 +53,7 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 		t.Fatalf("NewSourceCoordinator: %v", err)
 	}
 	orch := orchestration.New(cfg, filepath.Join(t.TempDir(), "config.toml"), orchestration.Adapters{}, coord, logger)
-	editingSessions := editing.New(cfg, coord, time.Now)
-	vcsService := vcs.New(cfg, logger, orch, coord, opener, repos, editingSessions)
+	vcsService := vcs.New(cfg, logger, orch, coord, opener, repos)
 	diag := diagnostics.New(diagnostics.Config{}, nil, host.New())
 	lib, err := management.NewLibrary(cfg, logger, orch, coord, vcsService, orch, &tutorial.Catalog{}, host.New(), diag)
 	if err != nil {
@@ -65,7 +63,6 @@ func buildServerHandler(t *testing.T, cfg *config.AppConfig, githubAuth *githuba
 		orch:      orch,
 		library:   lib,
 		vcs:       vcsService,
-		editing:   editingSessions,
 		diag:      diag,
 		hostUsage: hostusage.New(hostusage.Config{SampleWindow: time.Second}, nil),
 		github:    gitHubIntegration{auth: githubAuth, policy: policy},
@@ -121,7 +118,7 @@ func TestBuildServices(t *testing.T) {
 			}
 			defer svc.Close()
 			t.Cleanup(func() { _ = svc.github.auth.Shutdown(context.Background()) })
-			if svc.orch == nil || svc.library == nil || svc.vcs == nil || svc.editing == nil || svc.hostUsage == nil {
+			if svc.orch == nil || svc.library == nil || svc.vcs == nil || svc.hostUsage == nil {
 				t.Fatalf("buildServices left a service nil: %+v", svc)
 			}
 			if svc.modelProxy != nil || svc.github.auth.Integration().State != githubauth.IntegrationDisabled {

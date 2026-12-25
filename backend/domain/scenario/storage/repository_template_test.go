@@ -21,7 +21,6 @@ nodes:
     runtime: plant
     plant:
       script: files/tank.py
-      sensors: [level]
       step: 100ms
   - name: probe
     image: busybox

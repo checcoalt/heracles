@@ -165,7 +165,7 @@ func TestCheckScenarioReady(t *testing.T) {
 // problem alone: the field bus rules do not judge signals nobody could read.
 func TestCheckScenarioUnreadPlant(t *testing.T) {
 	root := t.TempDir()
-	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: tank, runtime: plant, plant: {script: files/t.py, sensors: [level], step: 10ms}}\n")
+	writeScenario(t, root, "demo", "id: demo\nnodes:\n  - {name: tank, runtime: plant, plant: {script: files/t.py, step: 10ms}}\n")
 	o, _ := newOrchAndLibrary(t, root, &recordingDeployer{})
 	if got, want := problemsOf(t, o), []string{"script_signals_missing tank"}; !slices.Equal(got, want) {
 		t.Fatalf("problems = %q, want %q", got, want)

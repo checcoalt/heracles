@@ -294,14 +294,6 @@ Host prerequisites the readiness checks look for. Every list must be non-empty. 
 | :--- | :--- | :--- |
 | `sample_window` | `"500ms"` | Interval between the two `/proc/stat` reads a CPU percentage is derived from. Positive. |
 
-## `[editing]`
-
-Editing sessions: each browser tab registers one on the scenario it opens, and deleting or unlinking the scenario is refused while another session is open or holds unsaved work.
-
-| Key | Default | Description |
-| :--- | :--- | :--- |
-| `unreachable_after` | `"60s"` | Silence after which a session is reported as not reachable. Nothing is released on this timeout. Longer than `15s`, the period of an open editor's reports. |
-
 ## `[hardware]`
 
 The host's inventory of real network ports and devices a scenario may attach by logical name. It never travels with an exported scenario. Both maps are optional.

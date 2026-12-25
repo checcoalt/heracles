@@ -24,7 +24,7 @@ func TestNodeIDsThroughTheLibrary(t *testing.T) {
 
 	topology, rev, err := o.GetScenario(ctx, "demo")
 	if err != nil || topology.Nodes[0].ID != "a" {
-		t.Fatalf("GetScenario = %+v, %v; want the legacy node's id to be its name", topology, err)
+		t.Fatalf("GetScenario = %+v, %v; want the id of a node without one to be its name", topology, err)
 	}
 	topology.Nodes[0].Name = "renamed"
 	topology.Nodes = append(topology.Nodes, schema.Node{ID: "k7", Name: "fresh", Runtime: schema.RuntimeImage, Image: &schema.ImageSource{Ref: "img"}})
@@ -53,9 +53,9 @@ func TestNodeIDsThroughTheLibrary(t *testing.T) {
 	}
 }
 
-// TestWatchScenario checks the stream's first change is the current
-// revision, each write through the Library follows with the revision it
-// returned and the area it touched, and a delete ends the stream.
+// TestWatchScenario checks the stream starts with the current
+// revision, each write through the Library follows with the one it returned,
+// and a delete ends the stream.
 func TestWatchScenario(t *testing.T) {
 	scenarios := t.TempDir()
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
@@ -63,39 +63,39 @@ func TestWatchScenario(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	changes := make(chan sources.Change)
+	changes := make(chan string)
 	ended := make(chan error, 1)
 	go func() {
-		ended <- o.WatchScenario(ctx, "demo", func(c sources.Change) error {
-			changes <- c
+		ended <- o.WatchScenario(ctx, "demo", func(revision string) error {
+			changes <- revision
 			return nil
 		})
 	}()
-	expect := func(want sources.Change) {
+	expect := func(want string) {
 		t.Helper()
 		select {
 		case got := <-changes:
 			if got != want {
-				t.Fatalf("change = %+v, want %+v", got, want)
+				t.Fatalf("revision = %s, want %s", got, want)
 			}
 		case err := <-ended:
 			t.Fatalf("watch ended early: %v", err)
 		}
 	}
 	rev := revisionOf(t, o)
-	expect(sources.Change{Revision: rev})
+	expect(rev)
 
 	rev, err := o.UpdateMetadata(ctx, "demo", rev, "a plant", "flask")
 	if err != nil {
 		t.Fatalf("UpdateMetadata: %v", err)
 	}
-	expect(sources.Change{Revision: rev, Parts: sources.PartDescriptor})
+	expect(rev)
 	if rev, err = o.PutScenarioFile(ctx, "demo", rev, "files/run.py", "print(1)\n"); err != nil {
 		t.Fatalf("PutScenarioFile: %v", err)
 	}
-	expect(sources.Change{Revision: rev, Parts: sources.PartFiles})
+	expect(rev)
 
-	if err := o.Delete(ctx, "demo", rev, "", ""); err != nil {
+	if err := o.Delete(ctx, "demo", rev, ""); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if err := <-ended; !errors.Is(err, sources.ErrScenarioRemoved) {
@@ -110,10 +110,10 @@ func TestWatchScenarioPassesEmitErrors(t *testing.T) {
 	writeScenario(t, scenarios, "id: demo\nnodes: []\n")
 	o := newTestMgmt(t, scenarios, t.TempDir(), t.TempDir())
 	gone := errors.New("client gone")
-	if err := o.WatchScenario(context.Background(), "demo", func(sources.Change) error { return gone }); !errors.Is(err, gone) {
+	if err := o.WatchScenario(context.Background(), "demo", func(string) error { return gone }); !errors.Is(err, gone) {
 		t.Fatalf("WatchScenario = %v, want the emit error", err)
 	}
-	if err := o.WatchScenario(context.Background(), "absent", func(sources.Change) error { return nil }); err == nil {
+	if err := o.WatchScenario(context.Background(), "absent", func(string) error { return nil }); err == nil {
 		t.Fatal("WatchScenario of an unknown scenario succeeded")
 	}
 }

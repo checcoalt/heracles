@@ -163,7 +163,8 @@ cfg)` covers what does not need the files: an absolute bind outside `bind_mount_
 denylist (`bind_refused`), an actor while the model proxy is off (`actor_without_model_proxy`), a
 hardware-in-the-loop device the inventory lacks or another node holds (`hardware_missing`,
 `hardware_taken`), and a vm whose guest cannot get its network (`vm_network_unusable`): the text is the
-error of `vmInterfaces`, the one rule the vm's spec is compiled by too. `FileProblems(srcDir, nodes)`
+error of `vmInterfaces`, the one rule the vm's spec is compiled by too, but for an unknown resolver,
+which `scenario.DeployProblems` reports for every node. `FileProblems(srcDir, nodes)`
 covers the seed files and relative binds that are missing or no regular file (`node_file_unusable`),
 through `srcFile`, which the deploy reads them by.
 

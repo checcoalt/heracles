@@ -312,7 +312,7 @@ func TestConfirmedLocalImportReplacesTheExistingScenario(t *testing.T) {
 	if data, _ := os.ReadFile(f.src("plant", "files/local.txt")); string(data) != "saved local work\n" {
 		t.Fatal("a refused import touched the existing scenario")
 	}
-	report, err := f.svc.InspectRemoval(ctx, "plant", "")
+	report, err := f.svc.InspectRemoval(ctx, "plant")
 	if err != nil {
 		t.Fatal(err)
 	}

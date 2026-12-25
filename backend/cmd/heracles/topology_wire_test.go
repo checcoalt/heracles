@@ -58,7 +58,7 @@ func TestPutTopologyKeepsWhatTheNodeEmptied(t *testing.T) {
 	if len(linux.GetNode().GetPublishedPorts()) != 1 {
 		t.Fatalf("the linux type = %+v, want its published port", linux)
 	}
-	box := &heraclesv1.Node{Name: "box", Type: "linux", Runtime: linux.GetNode().GetRuntime(), Configured: []string{"published_ports"}}
+	box := &heraclesv1.Node{Name: "box", Type: "linux", Configured: []string{"published_ports"}}
 	put := &heraclesv1.PutTopologyRequest{
 		ScenarioId:       "demo",
 		Topology:         &heraclesv1.Topology{Types: []*heraclesv1.NodeType{linux}, Nodes: []*heraclesv1.Node{box}},

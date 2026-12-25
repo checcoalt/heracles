@@ -13,7 +13,6 @@ import {
 import type { EditorActions, LibraryType } from './types';
 import type { HostUsage } from '../../hooks/useHostUsage';
 import { pretend } from '../../api/pretend';
-import type { EditingCalls } from '../../api/editing';
 import type { OpenScenario } from '../../api/topology';
 import { SAMPLE_SCENARIOS } from '../../features/scenarios/sampleScenarios';
 import type { ScenarioSummary } from '../../features/scenarios/types';
@@ -155,11 +154,3 @@ export function sampleOpened(
     watch: () => () => undefined,
   };
 }
-
-/** Editing-session calls that answer and record nothing, for stories and tests. */
-export const SAMPLE_EDITING: EditingCalls = {
-  open: () => Promise.resolve(),
-  update: () => Promise.resolve(),
-  touch: () => Promise.resolve(),
-  close: () => Promise.resolve(),
-};

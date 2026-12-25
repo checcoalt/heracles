@@ -10,9 +10,8 @@ import { useNodeOps } from './useNodeOps';
 import { useNodeTerminal } from './terminal/useNodeTerminal';
 import type { RunCalls } from '../../api/run';
 import type { ShellConnector } from './terminal/types';
-import type { Autosave } from './useAutosave';
 import { useScenarioSync } from './useScenarioSync';
-import { useCanvas, type CanvasModel } from './canvas/useCanvas';
+import { useCanvas } from './canvas/useCanvas';
 import { withSignals, type OpenScenario } from '../../api/topology';
 import { oneAtATime } from '../../api/oneAtATime';
 import { SignalsNotice } from './SignalsNotice';
@@ -23,11 +22,9 @@ import { FilesPanel } from './files/FilesPanel';
 import { usePictures } from './files/usePictures';
 import { useScenarioFiles } from './files/useScenarioFiles';
 import { diagnosticsApi } from '../../api/diagnostics';
-import { buffersToWire, scenarioFilesApi } from '../../api/scenarioFiles';
-import { isClean, type EditingCalls } from '../../api/editing';
+import { scenarioFilesApi } from '../../api/scenarioFiles';
 import { LeaveDialog } from '../../features/leave/LeaveDialog';
 import { useUnloadWarning } from '../../features/leave/useUnloadWarning';
-import { useEditingSession } from './useEditingSession';
 import { scenarioVcsApi } from '../../api/vcs';
 import { useVcs } from './vcs/useVcs';
 import { VersionControlPanel } from './vcs/VersionControlPanel';
@@ -44,8 +41,6 @@ export interface ScenarioEditorScreenProps {
   connectShell: ShellConnector;
   /** Reads the scenario again: a branch switch, a pull or a link replaced its sources. */
   onReload: () => void;
-  /** The editing-session calls: editingApi, or a stand-in in stories and tests. */
-  editing: EditingCalls;
   /** The More menu's scenario calls: scenariosApi, or sampleScenarioCalls() in stories and tests. */
   manage: ScenarioManageCalls;
 }
@@ -72,7 +67,6 @@ export function ScenarioEditorScreen({
   runCalls,
   connectShell,
   onReload,
-  editing,
   manage,
 }: ScenarioEditorScreenProps) {
   const navigate = useNavigate();
@@ -137,14 +131,9 @@ export function ScenarioEditorScreen({
   // The file whose change is open, from its Git letter in the Files panel.
   const [changeOf, setChangeOf] = useState<string>();
   const readChange = useCallback(() => vcsCalls.diffFile(`files/${changeOf ?? ''}`), [vcsCalls, changeOf]);
-  // What this tab holds unsaved, so a delete or unlink made elsewhere waits for it.
-  const work = useMemo(
-    () => ({ canvasSaved, buffers: buffersToWire(scenarioFiles.buffers) }),
-    [canvasSaved, scenarioFiles.buffers],
-  );
-  useEditingSession(editing, scenario.id, work);
   // Moving to another page saves the canvas first, and asks only about what cannot be saved.
-  const unsaved = !isClean(work);
+  const unsavedFiles = Object.keys(scenarioFiles.buffers).length > 0;
+  const unsaved = !canvasSaved || unsavedFiles;
   useUnloadWarning(unsaved);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname,
@@ -249,7 +238,7 @@ export function ScenarioEditorScreen({
         {...(startPanel && { initial: { panel: startPanel } })}
       />
       <LeaveDialog
-        open={leaving && (autosave.problem !== undefined || work.buffers.length > 0)}
+        open={leaving && (autosave.problem !== undefined || unsavedFiles)}
         subject={scenario.name || scenario.id}
         onStay={() => {
           blocker.reset?.();
@@ -355,7 +344,13 @@ function EditorDuplicate({
 }
 
 /** Why the canvas is not being saved, with the way out; nothing while saves go through. */
-function SaveNotice({ autosave }: { autosave: Autosave<CanvasModel> }) {
+function SaveNotice({ autosave }: { autosave: ReturnType<typeof useScenarioSync> }) {
+  if (autosave.deleted)
+    return (
+      <Banner tone="danger" live title="This scenario was deleted">
+        What is on screen stays until you leave, and cannot be saved.
+      </Banner>
+    );
   const p = autosave.problem;
   if (p?.kind !== 'refused') return null;
   return (

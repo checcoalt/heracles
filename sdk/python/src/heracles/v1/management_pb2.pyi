@@ -11,13 +11,6 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
-class ScenarioSourcePart(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    SCENARIO_SOURCE_PART_UNSPECIFIED: _ClassVar[ScenarioSourcePart]
-    SCENARIO_SOURCE_PART_DESCRIPTOR: _ClassVar[ScenarioSourcePart]
-    SCENARIO_SOURCE_PART_FILES: _ClassVar[ScenarioSourcePart]
-    SCENARIO_SOURCE_PART_OTHER: _ClassVar[ScenarioSourcePart]
-
 class VMImageFormat(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     VM_IMAGE_FORMAT_UNSPECIFIED: _ClassVar[VMImageFormat]
@@ -68,10 +61,6 @@ class SignalDirection(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SIGNAL_DIRECTION_INPUT: _ClassVar[SignalDirection]
     SIGNAL_DIRECTION_OUTPUT: _ClassVar[SignalDirection]
     SIGNAL_DIRECTION_MEMORY: _ClassVar[SignalDirection]
-SCENARIO_SOURCE_PART_UNSPECIFIED: ScenarioSourcePart
-SCENARIO_SOURCE_PART_DESCRIPTOR: ScenarioSourcePart
-SCENARIO_SOURCE_PART_FILES: ScenarioSourcePart
-SCENARIO_SOURCE_PART_OTHER: ScenarioSourcePart
 VM_IMAGE_FORMAT_UNSPECIFIED: VMImageFormat
 VM_IMAGE_FORMAT_UNKNOWN: VMImageFormat
 VM_IMAGE_FORMAT_QCOW2: VMImageFormat
@@ -253,16 +242,14 @@ class PutTopologyResponse(_message.Message):
     def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
 class DeleteRequest(_message.Message):
-    __slots__ = ("scenario_id", "expected_revision", "removal_token", "editing_session")
+    __slots__ = ("scenario_id", "expected_revision", "removal_token")
     SCENARIO_ID_FIELD_NUMBER: _ClassVar[int]
     EXPECTED_REVISION_FIELD_NUMBER: _ClassVar[int]
     REMOVAL_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    EDITING_SESSION_FIELD_NUMBER: _ClassVar[int]
     scenario_id: str
     expected_revision: str
     removal_token: str
-    editing_session: str
-    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ..., editing_session: _Optional[str] = ...) -> None: ...
+    def __init__(self, scenario_id: _Optional[str] = ..., expected_revision: _Optional[str] = ..., removal_token: _Optional[str] = ...) -> None: ...
 
 class DeleteResponse(_message.Message):
     __slots__ = ()
@@ -341,12 +328,10 @@ class WatchScenarioRequest(_message.Message):
     def __init__(self, scenario_id: _Optional[str] = ...) -> None: ...
 
 class ScenarioChangedEvent(_message.Message):
-    __slots__ = ("revision", "parts")
+    __slots__ = ("revision",)
     REVISION_FIELD_NUMBER: _ClassVar[int]
-    PARTS_FIELD_NUMBER: _ClassVar[int]
     revision: str
-    parts: _containers.RepeatedScalarFieldContainer[ScenarioSourcePart]
-    def __init__(self, revision: _Optional[str] = ..., parts: _Optional[_Iterable[_Union[ScenarioSourcePart, str]]] = ...) -> None: ...
+    def __init__(self, revision: _Optional[str] = ...) -> None: ...
 
 class ListNodeTypesResponse(_message.Message):
     __slots__ = ("types",)

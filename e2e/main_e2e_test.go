@@ -39,7 +39,7 @@ var alpineImage = &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Ref{Re
 func alpineNode(name string, ifaces ...*heraclesv1.Interface) *heraclesv1.Node {
 	return &heraclesv1.Node{
 		Name:       name,
-		Runtime:    heraclesv1.Runtime_RUNTIME_IMAGE,
+		Runtime:    "image",
 		Image:      alpineImage,
 		Cmd:        []string{"sleep", "infinity"},
 		Interfaces: ifaces,

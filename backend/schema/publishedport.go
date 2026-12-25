@@ -76,21 +76,20 @@ func ParsePublishedPort(rule string) (PublishedPort, error) {
 		return PublishedPort{}, fmt.Errorf("published port %q: proto must be \"tcp\" or \"udp\"", rule)
 	}
 	var err error
-	if p.HostPort, err = parsePortNumber(rule, hostPart); err != nil {
-		return PublishedPort{}, err
+	if p.HostPort, err = ParsePort(hostPart); err != nil {
+		return PublishedPort{}, fmt.Errorf("published port %q: %w", rule, err)
 	}
-	if p.ContainerPort, err = parsePortNumber(rule, containerText); err != nil {
-		return PublishedPort{}, err
+	if p.ContainerPort, err = ParsePort(containerText); err != nil {
+		return PublishedPort{}, fmt.Errorf("published port %q: %w", rule, err)
 	}
 	return p, nil
 }
 
-// parsePortNumber parses port, one port of the published port rule, as a
-// decimal number in 1..65535.
-func parsePortNumber(rule, port string) (uint16, error) {
+// ParsePort parses a TCP or UDP port, a decimal number in 1..65535.
+func ParsePort(port string) (uint16, error) {
 	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || n == 0 {
-		return 0, fmt.Errorf("published port %q: port %q must be between 1 and 65535", rule, port)
+		return 0, fmt.Errorf("port %q must be between 1 and 65535", port)
 	}
 	return uint16(n), nil
 }

@@ -1,5 +1,4 @@
 import { useCallback, useMemo } from 'react';
-import type { EditingCalls } from '../../api/editing';
 import type { RunCalls } from '../../api/run';
 import type { ShellConnector } from './terminal/types';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -17,14 +16,12 @@ export interface ScenarioEditorPageProps {
   runCalls: RunCalls;
   /** Opens node shells of a scenario. */
   shells: (scenario: string) => ShellConnector;
-  /** The editing-session calls. */
-  editing: EditingCalls;
   /** The scenario calls of the More menu: details, duplicate, export. */
   manage: ScenarioManageCalls;
 }
 
 /** Where a scenario row leads: the editor, or a way back when no scenario has that id. */
-export function ScenarioEditorPage({ load, runCalls, shells, editing, manage }: ScenarioEditorPageProps) {
+export function ScenarioEditorPage({ load, runCalls, shells, manage }: ScenarioEditorPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const read = useCallback(() => load(id), [load, id]);
@@ -73,7 +70,6 @@ export function ScenarioEditorPage({ load, runCalls, shells, editing, manage }: 
       runCalls={runCalls}
       connectShell={shell}
       onReload={opened.reload}
-      editing={editing}
       manage={manage}
     />
   );

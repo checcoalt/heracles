@@ -1,4 +1,3 @@
-import { Runtime } from '../../../api/generated/heracles/v1/topology_pb';
 import { isEnterprise, joined, radioErrors, roleOf, sameNetwork, securityOf } from '../topology/radio';
 import type { PlacedNode, SceneLink } from '../topology/TopologyScene';
 import type { Medium, NodeInterface } from '../topology/types';
@@ -87,8 +86,8 @@ export function linkTarget(
       (!mesh || !linkAt(links, name, i.name) || sameNetwork(start, i)),
   );
   const runtime = to.node.wire.runtime;
-  if (!port && runtime === Runtime.HARDWARE) return no('no free port');
-  if (!port && wifi && runtime === Runtime.VM) return no(`no ${WORD.wifi}`);
+  if (!port && runtime === 'hardware') return no('no free port');
+  if (!port && wifi && runtime === 'vm') return no(`no ${WORD.wifi}`);
   if (!port && wifi && isEnterprise(securityOf(start)))
     return no('a new radio needs its own credentials: add it in the node, then link it');
   const end: NodeInterface = port ?? {

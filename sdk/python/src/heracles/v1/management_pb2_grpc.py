@@ -299,12 +299,18 @@ class ManagementServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def PutTopology(self, request, context):
-        """PutTopology validates and replaces a scenario's topology, leaving its id,
-        name, description and icon untouched, provided expected_revision is
-        current. A topology that fails validation is INVALID_ARGUMENT. It is
-        atomic: a scenario that fails validation is left as it was. Validation is
-        the editing contract, not deploy readiness: a draft that Deploy would
-        still refuse is saved.
+        """PutTopology replaces a scenario's whole topology (node types, nodes,
+        links, signals, buses, layout and annotations), leaving its id, name,
+        description and icon untouched, provided expected_revision is current. It
+        refuses, with INVALID_ARGUMENT and nothing written, only what could not be
+        read back: an invalid name, an unknown type, enum value or reference, a
+        field out of its shape. Everything else is saved, conflicts between nodes
+        included: ControlService.CheckScenario lists what blocks a deploy. The
+        files are replaced one by one, each whole: a save that fails while writing
+        may leave new node types beside the old descriptor, which keeps its
+        secrets. If the backend is killed while writing, or cannot put the secrets
+        back, the old descriptor may be left with the new value of a secret that
+        both topologies hold in the same field of a node of the same name.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -363,16 +369,13 @@ class ManagementServiceServicer:
     def WatchScenario(self, request, context):
         """WatchScenario streams a scenario's source revisions, so a client learns
         that another client saved and can read the new state. The first event
-        carries the current revision and no parts. Then an event follows every
-        change made through the backend: a topology, metadata or file write, a
+        carries the current revision. Then an event follows every change made
+        through the backend: a topology, metadata or file write, a
         version-control operation that moves the sources. Events coalesce: a
-        client that reads slowly gets one event with the latest revision and the
-        union of the parts changed since its last event, never a stale revision
-        and never a closed stream; two consecutive events never carry the same
-        revision. A change made outside the backend is not streamed (a read or a
-        write reports it).
-        A scenario takes at most 16 watchers, the backend 256
-        (RESOURCE_EXHAUSTED). An unknown scenario is NOT_FOUND. The stream ends
+        client that reads slowly gets one event with the latest revision, never a
+        stale one and never a closed stream; two consecutive events never carry
+        the same revision. A change made outside the backend sends no event of
+        its own. An unknown scenario is NOT_FOUND. The stream ends
         with NOT_FOUND when the scenario is deleted, and like every stream when
         the client disconnects or the backend shuts down.
         """

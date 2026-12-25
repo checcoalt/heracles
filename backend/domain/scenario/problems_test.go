@@ -47,6 +47,29 @@ func parseScenario(t *testing.T, y string) *schema.Scenario {
 	return sc
 }
 
+// withSignals gives sc's plants and controllers the signals their code would
+// declare, as domain/nodesignals does before a deploy is checked: each use is
+// "<node> reads|writes <signal>...".
+func withSignals(t *testing.T, sc *schema.Scenario, uses ...string) *schema.Scenario {
+	t.Helper()
+	for _, use := range uses {
+		f := strings.Fields(use)
+		i := slices.IndexFunc(sc.Nodes, func(n schema.Node) bool { return n.Name == f[0] })
+		var reads, writes *[]string
+		if plant := sc.Nodes[i].Plant; plant != nil {
+			reads, writes = &plant.Actuators, &plant.Sensors
+		} else {
+			reads, writes = &sc.Nodes[i].Controller.Inputs, &sc.Nodes[i].Controller.Outputs
+		}
+		if f[1] == "reads" {
+			*reads = f[2:]
+		} else {
+			*writes = f[2:]
+		}
+	}
+	return sc
+}
+
 // TestDeployProblemsOnePerRule checks each rule yields its code, target and
 // section, and a message naming the target with a remedy.
 func TestDeployProblemsOnePerRule(t *testing.T) {
@@ -54,7 +77,9 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 	cases := []struct {
 		name string
 		yaml string
-		want problemKey
+		// signals are what withSignals gives the nodes.
+		signals []string
+		want    problemKey
 	}{
 		{
 			name: "interface named like the management interface",
@@ -72,19 +97,22 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 			want: problemKey{CodeSecretUnset, ProblemTarget{TargetNode, "n", "Env[TOKEN#0]"}, SectionSecrets},
 		},
 		{
-			name: "signal undeclared",
-			yaml: "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, inputs: [level], step: 10ms}}\n",
-			want: problemKey{CodeSignalUndeclared, ProblemTarget{TargetNode, "plc", "level"}, SectionSignals},
+			name:    "signal undeclared",
+			yaml:    "id: s\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}}\n",
+			signals: []string{"plc reads level"},
+			want:    problemKey{CodeSignalUndeclared, ProblemTarget{TargetNode, "plc", "level"}, SectionSignals},
 		},
 		{
-			name: "input also protocol fed",
-			yaml: "id: s\nsignals: [{id: setpoint}]\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, inputs: [setpoint], step: 10ms}, protocols: [{protocol: modbus_tcp, role: server, config: {port: \"502\"}, signals: {setpoint: \"hr:0:output\"}}]}\n",
-			want: problemKey{CodeInputAlsoProtocolFed, ProblemTarget{TargetNode, "plc", "setpoint"}, SectionSignals},
+			name:    "input also protocol fed",
+			yaml:    "id: s\nsignals: [{id: setpoint}]\nnodes:\n  - {name: plc, runtime: controller, controller: {script: x.py, step: 10ms}, protocols: [{protocol: modbus_tcp, role: server, config: {port: \"502\"}, signals: {setpoint: \"hr:0:output\"}}]}\n",
+			signals: []string{"plc reads setpoint"},
+			want:    problemKey{CodeInputAlsoProtocolFed, ProblemTarget{TargetNode, "plc", "setpoint"}, SectionSignals},
 		},
 		{
-			name: "signal two writers",
-			yaml: "id: s\nsignals: [{id: level}]\nnodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}\n  - {name: twin, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}\n",
-			want: problemKey{CodeSignalTwoWriters, ProblemTarget{TargetNode, "twin", "level"}, SectionSignals},
+			name:    "signal two writers",
+			yaml:    "id: s\nsignals: [{id: level}]\nnodes:\n  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}\n  - {name: twin, runtime: plant, plant: {script: t.py, step: 10ms}}\n",
+			signals: []string{"tank writes level", "twin writes level"},
+			want:    problemKey{CodeSignalTwoWriters, ProblemTarget{TargetNode, "twin", "level"}, SectionSignals},
 		},
 		{
 			name: "bus too few members",
@@ -124,7 +152,7 @@ func TestDeployProblemsOnePerRule(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := DeployProblems(parseScenario(t, tc.yaml), libraryProtocolTypes(t))
+			got := DeployProblems(withSignals(t, parseScenario(t, tc.yaml), tc.signals...), libraryProtocolTypes(t))
 			if want := []problemKey{tc.want}; !reflect.DeepEqual(keysOf(got), want) {
 				t.Fatalf("DeployProblems = %+v, want %+v", keysOf(got), want)
 			}
@@ -177,13 +205,13 @@ func TestDeployProblemsAllAtOnce(t *testing.T) {
 id: s
 signals: [{id: level}]
 nodes:
-  - {name: plc, runtime: controller, controller: {script: c.py, inputs: [flow], step: 10ms}, env: ["API_KEY=` + schema.RedactedSecret + `"], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}
-  - {name: a, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}
-  - {name: b, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, env: ["API_KEY=` + schema.RedactedSecret + `"], protocols: [{protocol: canopen, role: master, config: {bus: canbus-01}}]}
+  - {name: a, runtime: plant, plant: {script: t.py, step: 10ms}}
+  - {name: b, runtime: plant, plant: {script: t.py, step: 10ms}}
 buses:
   - {name: canbus-01, kind: can, members: [plc]}
 `
-	sc := parseScenario(t, y)
+	sc := withSignals(t, parseScenario(t, y), "plc reads flow", "a writes level", "b writes level")
 	want := []problemKey{
 		{CodeSecretUnset, ProblemTarget{TargetNode, "plc", "Env[API_KEY#0]"}, SectionSecrets},
 		{CodeSignalUndeclared, ProblemTarget{TargetNode, "plc", "flow"}, SectionSignals},
@@ -204,12 +232,12 @@ func TestDeployProblemsNoneOnAReadyScenario(t *testing.T) {
 id: s
 signals: [{id: level}]
 nodes:
-  - {name: tank, runtime: plant, plant: {script: t.py, sensors: [level], step: 10ms}}
-  - {name: plc, runtime: controller, controller: {script: c.py, inputs: [level], step: 10ms}, security: {cap_add: [NET_RAW]}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}
+  - {name: tank, runtime: plant, plant: {script: t.py, step: 10ms}}
+  - {name: plc, runtime: controller, controller: {script: c.py, step: 10ms}, security: {cap_add: [NET_RAW]}, protocols: [{protocol: canopen, role: master, config: {bus: canbus-01, target: tank}}, {protocol: goose, role: publisher, config: {iface: eth1, dst_mac: "01:0c:cd:01:00:01", appid: "0x1000", gocbref: g, dataset_ref: d}, signals: {level: "goose:0:real"}}]}
 buses:
   - {name: canbus-01, kind: can, members: [tank, plc]}
 `
-	sc := parseScenario(t, y)
+	sc := withSignals(t, parseScenario(t, y), "tank writes level", "plc reads level")
 	if got := DeployProblems(sc, libraryProtocolTypes(t)); len(got) != 0 {
 		t.Fatalf("DeployProblems = %+v, want none", got)
 	}

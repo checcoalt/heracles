@@ -2,278 +2,12 @@ import datetime
 
 from google.protobuf import duration_pb2 as _duration_pb2
 from google.protobuf.internal import containers as _containers
-from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
 from collections.abc import Iterable as _Iterable, Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
-
-class Runtime(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    RUNTIME_UNSPECIFIED: _ClassVar[Runtime]
-    RUNTIME_IMAGE: _ClassVar[Runtime]
-    RUNTIME_PLANT: _ClassVar[Runtime]
-    RUNTIME_CONTROLLER: _ClassVar[Runtime]
-    RUNTIME_NETWORK: _ClassVar[Runtime]
-    RUNTIME_VM: _ClassVar[Runtime]
-    RUNTIME_OPENPLC: _ClassVar[Runtime]
-    RUNTIME_HARDWARE: _ClassVar[Runtime]
-    RUNTIME_BUS: _ClassVar[Runtime]
-    RUNTIME_PROXY: _ClassVar[Runtime]
-    RUNTIME_DNS: _ClassVar[Runtime]
-
-class VmBoot(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    VM_BOOT_UNSPECIFIED: _ClassVar[VmBoot]
-    VM_BOOT_DISK: _ClassVar[VmBoot]
-    VM_BOOT_KERNEL: _ClassVar[VmBoot]
-
-class VmDiskBus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    VM_DISK_BUS_UNSPECIFIED: _ClassVar[VmDiskBus]
-    VM_DISK_BUS_VIRTIO: _ClassVar[VmDiskBus]
-    VM_DISK_BUS_SATA: _ClassVar[VmDiskBus]
-
-class VmDisplay(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    VM_DISPLAY_UNSPECIFIED: _ClassVar[VmDisplay]
-    VM_DISPLAY_SERIAL: _ClassVar[VmDisplay]
-    VM_DISPLAY_GRAPHICAL: _ClassVar[VmDisplay]
-
-class VmAccel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    VM_ACCEL_UNSPECIFIED: _ClassVar[VmAccel]
-    VM_ACCEL_KVM: _ClassVar[VmAccel]
-    VM_ACCEL_EMULATED: _ClassVar[VmAccel]
-
-class VmArch(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    VM_ARCH_UNSPECIFIED: _ClassVar[VmArch]
-    VM_ARCH_X86_64: _ClassVar[VmArch]
-    VM_ARCH_I386: _ClassVar[VmArch]
-
-class Firmware(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    FIRMWARE_UNSPECIFIED: _ClassVar[Firmware]
-    FIRMWARE_UEFI: _ClassVar[Firmware]
-    FIRMWARE_BIOS: _ClassVar[Firmware]
-
-class AnchorSide(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    ANCHOR_SIDE_UNSPECIFIED: _ClassVar[AnchorSide]
-    ANCHOR_SIDE_TOP: _ClassVar[AnchorSide]
-    ANCHOR_SIDE_RIGHT: _ClassVar[AnchorSide]
-    ANCHOR_SIDE_BOTTOM: _ClassVar[AnchorSide]
-    ANCHOR_SIDE_LEFT: _ClassVar[AnchorSide]
-
-class ShapeGeometry(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    SHAPE_GEOMETRY_UNSPECIFIED: _ClassVar[ShapeGeometry]
-    SHAPE_GEOMETRY_RECTANGLE: _ClassVar[ShapeGeometry]
-    SHAPE_GEOMETRY_ELLIPSE: _ClassVar[ShapeGeometry]
-    SHAPE_GEOMETRY_TRIANGLE: _ClassVar[ShapeGeometry]
-
-class HardwareKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    HARDWARE_KIND_UNSPECIFIED: _ClassVar[HardwareKind]
-    HARDWARE_KIND_ETHERNET: _ClassVar[HardwareKind]
-
-class HardwareMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    HARDWARE_MODE_UNSPECIFIED: _ClassVar[HardwareMode]
-    HARDWARE_MODE_MACVLAN: _ClassVar[HardwareMode]
-    HARDWARE_MODE_PASSTHROUGH: _ClassVar[HardwareMode]
-
-class Capability(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    CAPABILITY_UNSPECIFIED: _ClassVar[Capability]
-    CAPABILITY_CHOWN: _ClassVar[Capability]
-    CAPABILITY_DAC_OVERRIDE: _ClassVar[Capability]
-    CAPABILITY_DAC_READ_SEARCH: _ClassVar[Capability]
-    CAPABILITY_FOWNER: _ClassVar[Capability]
-    CAPABILITY_FSETID: _ClassVar[Capability]
-    CAPABILITY_KILL: _ClassVar[Capability]
-    CAPABILITY_SETGID: _ClassVar[Capability]
-    CAPABILITY_SETUID: _ClassVar[Capability]
-    CAPABILITY_SETPCAP: _ClassVar[Capability]
-    CAPABILITY_LINUX_IMMUTABLE: _ClassVar[Capability]
-    CAPABILITY_NET_BIND_SERVICE: _ClassVar[Capability]
-    CAPABILITY_NET_BROADCAST: _ClassVar[Capability]
-    CAPABILITY_NET_ADMIN: _ClassVar[Capability]
-    CAPABILITY_NET_RAW: _ClassVar[Capability]
-    CAPABILITY_IPC_LOCK: _ClassVar[Capability]
-    CAPABILITY_IPC_OWNER: _ClassVar[Capability]
-    CAPABILITY_SYS_MODULE: _ClassVar[Capability]
-    CAPABILITY_SYS_RAWIO: _ClassVar[Capability]
-    CAPABILITY_SYS_CHROOT: _ClassVar[Capability]
-    CAPABILITY_SYS_PTRACE: _ClassVar[Capability]
-    CAPABILITY_SYS_PACCT: _ClassVar[Capability]
-    CAPABILITY_SYS_ADMIN: _ClassVar[Capability]
-    CAPABILITY_SYS_BOOT: _ClassVar[Capability]
-    CAPABILITY_SYS_NICE: _ClassVar[Capability]
-    CAPABILITY_SYS_RESOURCE: _ClassVar[Capability]
-    CAPABILITY_SYS_TIME: _ClassVar[Capability]
-    CAPABILITY_SYS_TTY_CONFIG: _ClassVar[Capability]
-    CAPABILITY_MKNOD: _ClassVar[Capability]
-    CAPABILITY_LEASE: _ClassVar[Capability]
-    CAPABILITY_AUDIT_WRITE: _ClassVar[Capability]
-    CAPABILITY_AUDIT_CONTROL: _ClassVar[Capability]
-    CAPABILITY_SETFCAP: _ClassVar[Capability]
-    CAPABILITY_MAC_OVERRIDE: _ClassVar[Capability]
-    CAPABILITY_MAC_ADMIN: _ClassVar[Capability]
-    CAPABILITY_SYSLOG: _ClassVar[Capability]
-    CAPABILITY_WAKE_ALARM: _ClassVar[Capability]
-    CAPABILITY_BLOCK_SUSPEND: _ClassVar[Capability]
-    CAPABILITY_AUDIT_READ: _ClassVar[Capability]
-    CAPABILITY_PERFMON: _ClassVar[Capability]
-    CAPABILITY_BPF: _ClassVar[Capability]
-    CAPABILITY_CHECKPOINT_RESTORE: _ClassVar[Capability]
-
-class EgressMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    EGRESS_MODE_UNSPECIFIED: _ClassVar[EgressMode]
-    EGRESS_MODE_NONE: _ClassVar[EgressMode]
-    EGRESS_MODE_INTERNET: _ClassVar[EgressMode]
-    EGRESS_MODE_ALLOWLIST: _ClassVar[EgressMode]
-
-class RadioRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    RADIO_ROLE_UNSPECIFIED: _ClassVar[RadioRole]
-    RADIO_ROLE_AP: _ClassVar[RadioRole]
-    RADIO_ROLE_STATION: _ClassVar[RadioRole]
-    RADIO_ROLE_MONITOR: _ClassVar[RadioRole]
-    RADIO_ROLE_MESH: _ClassVar[RadioRole]
-
-class SecurityMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    SECURITY_MODE_UNSPECIFIED: _ClassVar[SecurityMode]
-    SECURITY_MODE_OPEN: _ClassVar[SecurityMode]
-    SECURITY_MODE_WEP: _ClassVar[SecurityMode]
-    SECURITY_MODE_WPA2_PSK: _ClassVar[SecurityMode]
-    SECURITY_MODE_WPA3_SAE: _ClassVar[SecurityMode]
-    SECURITY_MODE_WPA2_ENTERPRISE: _ClassVar[SecurityMode]
-    SECURITY_MODE_WPA3_ENTERPRISE: _ClassVar[SecurityMode]
-
-class EAPMethod(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    EAP_METHOD_UNSPECIFIED: _ClassVar[EAPMethod]
-    EAP_METHOD_TLS: _ClassVar[EAPMethod]
-    EAP_METHOD_PEAP_MSCHAPV2: _ClassVar[EAPMethod]
-    EAP_METHOD_TTLS_MSCHAPV2: _ClassVar[EAPMethod]
-
-class BusKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    BUS_KIND_UNSPECIFIED: _ClassVar[BusKind]
-    BUS_KIND_CAN: _ClassVar[BusKind]
-RUNTIME_UNSPECIFIED: Runtime
-RUNTIME_IMAGE: Runtime
-RUNTIME_PLANT: Runtime
-RUNTIME_CONTROLLER: Runtime
-RUNTIME_NETWORK: Runtime
-RUNTIME_VM: Runtime
-RUNTIME_OPENPLC: Runtime
-RUNTIME_HARDWARE: Runtime
-RUNTIME_BUS: Runtime
-RUNTIME_PROXY: Runtime
-RUNTIME_DNS: Runtime
-VM_BOOT_UNSPECIFIED: VmBoot
-VM_BOOT_DISK: VmBoot
-VM_BOOT_KERNEL: VmBoot
-VM_DISK_BUS_UNSPECIFIED: VmDiskBus
-VM_DISK_BUS_VIRTIO: VmDiskBus
-VM_DISK_BUS_SATA: VmDiskBus
-VM_DISPLAY_UNSPECIFIED: VmDisplay
-VM_DISPLAY_SERIAL: VmDisplay
-VM_DISPLAY_GRAPHICAL: VmDisplay
-VM_ACCEL_UNSPECIFIED: VmAccel
-VM_ACCEL_KVM: VmAccel
-VM_ACCEL_EMULATED: VmAccel
-VM_ARCH_UNSPECIFIED: VmArch
-VM_ARCH_X86_64: VmArch
-VM_ARCH_I386: VmArch
-FIRMWARE_UNSPECIFIED: Firmware
-FIRMWARE_UEFI: Firmware
-FIRMWARE_BIOS: Firmware
-ANCHOR_SIDE_UNSPECIFIED: AnchorSide
-ANCHOR_SIDE_TOP: AnchorSide
-ANCHOR_SIDE_RIGHT: AnchorSide
-ANCHOR_SIDE_BOTTOM: AnchorSide
-ANCHOR_SIDE_LEFT: AnchorSide
-SHAPE_GEOMETRY_UNSPECIFIED: ShapeGeometry
-SHAPE_GEOMETRY_RECTANGLE: ShapeGeometry
-SHAPE_GEOMETRY_ELLIPSE: ShapeGeometry
-SHAPE_GEOMETRY_TRIANGLE: ShapeGeometry
-HARDWARE_KIND_UNSPECIFIED: HardwareKind
-HARDWARE_KIND_ETHERNET: HardwareKind
-HARDWARE_MODE_UNSPECIFIED: HardwareMode
-HARDWARE_MODE_MACVLAN: HardwareMode
-HARDWARE_MODE_PASSTHROUGH: HardwareMode
-CAPABILITY_UNSPECIFIED: Capability
-CAPABILITY_CHOWN: Capability
-CAPABILITY_DAC_OVERRIDE: Capability
-CAPABILITY_DAC_READ_SEARCH: Capability
-CAPABILITY_FOWNER: Capability
-CAPABILITY_FSETID: Capability
-CAPABILITY_KILL: Capability
-CAPABILITY_SETGID: Capability
-CAPABILITY_SETUID: Capability
-CAPABILITY_SETPCAP: Capability
-CAPABILITY_LINUX_IMMUTABLE: Capability
-CAPABILITY_NET_BIND_SERVICE: Capability
-CAPABILITY_NET_BROADCAST: Capability
-CAPABILITY_NET_ADMIN: Capability
-CAPABILITY_NET_RAW: Capability
-CAPABILITY_IPC_LOCK: Capability
-CAPABILITY_IPC_OWNER: Capability
-CAPABILITY_SYS_MODULE: Capability
-CAPABILITY_SYS_RAWIO: Capability
-CAPABILITY_SYS_CHROOT: Capability
-CAPABILITY_SYS_PTRACE: Capability
-CAPABILITY_SYS_PACCT: Capability
-CAPABILITY_SYS_ADMIN: Capability
-CAPABILITY_SYS_BOOT: Capability
-CAPABILITY_SYS_NICE: Capability
-CAPABILITY_SYS_RESOURCE: Capability
-CAPABILITY_SYS_TIME: Capability
-CAPABILITY_SYS_TTY_CONFIG: Capability
-CAPABILITY_MKNOD: Capability
-CAPABILITY_LEASE: Capability
-CAPABILITY_AUDIT_WRITE: Capability
-CAPABILITY_AUDIT_CONTROL: Capability
-CAPABILITY_SETFCAP: Capability
-CAPABILITY_MAC_OVERRIDE: Capability
-CAPABILITY_MAC_ADMIN: Capability
-CAPABILITY_SYSLOG: Capability
-CAPABILITY_WAKE_ALARM: Capability
-CAPABILITY_BLOCK_SUSPEND: Capability
-CAPABILITY_AUDIT_READ: Capability
-CAPABILITY_PERFMON: Capability
-CAPABILITY_BPF: Capability
-CAPABILITY_CHECKPOINT_RESTORE: Capability
-EGRESS_MODE_UNSPECIFIED: EgressMode
-EGRESS_MODE_NONE: EgressMode
-EGRESS_MODE_INTERNET: EgressMode
-EGRESS_MODE_ALLOWLIST: EgressMode
-RADIO_ROLE_UNSPECIFIED: RadioRole
-RADIO_ROLE_AP: RadioRole
-RADIO_ROLE_STATION: RadioRole
-RADIO_ROLE_MONITOR: RadioRole
-RADIO_ROLE_MESH: RadioRole
-SECURITY_MODE_UNSPECIFIED: SecurityMode
-SECURITY_MODE_OPEN: SecurityMode
-SECURITY_MODE_WEP: SecurityMode
-SECURITY_MODE_WPA2_PSK: SecurityMode
-SECURITY_MODE_WPA3_SAE: SecurityMode
-SECURITY_MODE_WPA2_ENTERPRISE: SecurityMode
-SECURITY_MODE_WPA3_ENTERPRISE: SecurityMode
-EAP_METHOD_UNSPECIFIED: EAPMethod
-EAP_METHOD_TLS: EAPMethod
-EAP_METHOD_PEAP_MSCHAPV2: EAPMethod
-EAP_METHOD_TTLS_MSCHAPV2: EAPMethod
-BUS_KIND_UNSPECIFIED: BusKind
-BUS_KIND_CAN: BusKind
 
 class ImageSource(_message.Message):
     __slots__ = ("ref", "build", "packages")
@@ -318,16 +52,12 @@ class Plant(_message.Message):
     def __init__(self, script: _Optional[str] = ..., fmu: _Optional[str] = ..., device: _Optional[str] = ..., sensors: _Optional[_Iterable[str]] = ..., actuators: _Optional[_Iterable[str]] = ..., step: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ...) -> None: ...
 
 class Controller(_message.Message):
-    __slots__ = ("script", "inputs", "outputs", "step")
+    __slots__ = ("script", "step")
     SCRIPT_FIELD_NUMBER: _ClassVar[int]
-    INPUTS_FIELD_NUMBER: _ClassVar[int]
-    OUTPUTS_FIELD_NUMBER: _ClassVar[int]
     STEP_FIELD_NUMBER: _ClassVar[int]
     script: str
-    inputs: _containers.RepeatedScalarFieldContainer[str]
-    outputs: _containers.RepeatedScalarFieldContainer[str]
     step: _duration_pb2.Duration
-    def __init__(self, script: _Optional[str] = ..., inputs: _Optional[_Iterable[str]] = ..., outputs: _Optional[_Iterable[str]] = ..., step: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ...) -> None: ...
+    def __init__(self, script: _Optional[str] = ..., step: _Optional[_Union[datetime.timedelta, _duration_pb2.Duration, _Mapping]] = ...) -> None: ...
 
 class VmSource(_message.Message):
     __slots__ = ("disk", "cpu", "memory_mib", "firmware", "nic", "ready_port", "usb_image", "boot", "kernel_args", "disk_bus", "display", "accel", "cpu_model", "arch", "initrd")
@@ -349,19 +79,19 @@ class VmSource(_message.Message):
     disk: str
     cpu: int
     memory_mib: int
-    firmware: Firmware
+    firmware: str
     nic: str
     ready_port: int
     usb_image: str
-    boot: VmBoot
+    boot: str
     kernel_args: str
-    disk_bus: VmDiskBus
-    display: VmDisplay
-    accel: VmAccel
+    disk_bus: str
+    display: str
+    accel: str
     cpu_model: str
-    arch: VmArch
+    arch: str
     initrd: str
-    def __init__(self, disk: _Optional[str] = ..., cpu: _Optional[int] = ..., memory_mib: _Optional[int] = ..., firmware: _Optional[_Union[Firmware, str]] = ..., nic: _Optional[str] = ..., ready_port: _Optional[int] = ..., usb_image: _Optional[str] = ..., boot: _Optional[_Union[VmBoot, str]] = ..., kernel_args: _Optional[str] = ..., disk_bus: _Optional[_Union[VmDiskBus, str]] = ..., display: _Optional[_Union[VmDisplay, str]] = ..., accel: _Optional[_Union[VmAccel, str]] = ..., cpu_model: _Optional[str] = ..., arch: _Optional[_Union[VmArch, str]] = ..., initrd: _Optional[str] = ...) -> None: ...
+    def __init__(self, disk: _Optional[str] = ..., cpu: _Optional[int] = ..., memory_mib: _Optional[int] = ..., firmware: _Optional[str] = ..., nic: _Optional[str] = ..., ready_port: _Optional[int] = ..., usb_image: _Optional[str] = ..., boot: _Optional[str] = ..., kernel_args: _Optional[str] = ..., disk_bus: _Optional[str] = ..., display: _Optional[str] = ..., accel: _Optional[str] = ..., cpu_model: _Optional[str] = ..., arch: _Optional[str] = ..., initrd: _Optional[str] = ...) -> None: ...
 
 class OpenPlcSource(_message.Message):
     __slots__ = ("program", "io", "inputs", "outputs", "step")
@@ -451,8 +181,8 @@ class AnnotationAnchor(_message.Message):
     NODE_FIELD_NUMBER: _ClassVar[int]
     SIDE_FIELD_NUMBER: _ClassVar[int]
     node: str
-    side: AnchorSide
-    def __init__(self, node: _Optional[str] = ..., side: _Optional[_Union[AnchorSide, str]] = ...) -> None: ...
+    side: str
+    def __init__(self, node: _Optional[str] = ..., side: _Optional[str] = ...) -> None: ...
 
 class ArrowAnnotation(_message.Message):
     __slots__ = ("id", "x1", "y1", "x2", "y2", "color", "dashed", "double_headed", "protocol", "bend", "start_anchor", "end_anchor", "locked")
@@ -609,12 +339,12 @@ class ShapeAnnotation(_message.Message):
     w: float
     h: float
     color: str
-    geometry: ShapeGeometry
+    geometry: str
     filled: bool
     dashed: bool
     label: str
     locked: bool
-    def __init__(self, id: _Optional[str] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., w: _Optional[float] = ..., h: _Optional[float] = ..., color: _Optional[str] = ..., geometry: _Optional[_Union[ShapeGeometry, str]] = ..., filled: _Optional[bool] = ..., dashed: _Optional[bool] = ..., label: _Optional[str] = ..., locked: _Optional[bool] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., x: _Optional[float] = ..., y: _Optional[float] = ..., w: _Optional[float] = ..., h: _Optional[float] = ..., color: _Optional[str] = ..., geometry: _Optional[str] = ..., filled: _Optional[bool] = ..., dashed: _Optional[bool] = ..., label: _Optional[str] = ..., locked: _Optional[bool] = ...) -> None: ...
 
 class Annotation(_message.Message):
     __slots__ = ("arrow", "boundary", "zone", "subnet_label", "text", "image", "basic_shape")
@@ -679,7 +409,7 @@ class Node(_message.Message):
     GATEWAY_FIELD_NUMBER: _ClassVar[int]
     ID_FIELD_NUMBER: _ClassVar[int]
     name: str
-    runtime: Runtime
+    runtime: str
     type: str
     configured: _containers.RepeatedScalarFieldContainer[str]
     image: ImageSource
@@ -710,7 +440,7 @@ class Node(_message.Message):
     interfaces: _containers.RepeatedCompositeFieldContainer[Interface]
     gateway: str
     id: str
-    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[_Union[Runtime, str]] = ..., type: _Optional[str] = ..., configured: _Optional[_Iterable[str]] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., script: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., url: _Optional[str] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., seed_files: _Optional[_Iterable[_Union[SeedFile, _Mapping]]] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., runtime: _Optional[str] = ..., type: _Optional[str] = ..., configured: _Optional[_Iterable[str]] = ..., image: _Optional[_Union[ImageSource, _Mapping]] = ..., cmd: _Optional[_Iterable[str]] = ..., env: _Optional[_Iterable[str]] = ..., plant: _Optional[_Union[Plant, _Mapping]] = ..., controller: _Optional[_Union[Controller, _Mapping]] = ..., vm: _Optional[_Union[VmSource, _Mapping]] = ..., protocols: _Optional[_Iterable[_Union[ProtocolBinding, _Mapping]]] = ..., ui: _Optional[_Union[NodeUI, _Mapping]] = ..., category: _Optional[str] = ..., script: _Optional[str] = ..., binds: _Optional[_Iterable[str]] = ..., published_ports: _Optional[_Iterable[str]] = ..., openplc: _Optional[_Union[OpenPlcSource, _Mapping]] = ..., resources: _Optional[_Union[Resources, _Mapping]] = ..., url: _Optional[str] = ..., hardware: _Optional[_Union[HardwareSpec, _Mapping]] = ..., network_device: _Optional[_Union[NetworkDeviceConfig, _Mapping]] = ..., security: _Optional[_Union[ContainerSecurity, _Mapping]] = ..., egress: _Optional[_Union[Egress, _Mapping]] = ..., resolver: _Optional[str] = ..., proxy: _Optional[_Union[ProxyConfig, _Mapping]] = ..., dns: _Optional[_Union[DnsConfig, _Mapping]] = ..., actor: _Optional[bool] = ..., seed_files: _Optional[_Iterable[_Union[SeedFile, _Mapping]]] = ..., model_providers: _Optional[_Iterable[_Union[ModelProvider, _Mapping]]] = ..., interfaces: _Optional[_Iterable[_Union[Interface, _Mapping]]] = ..., gateway: _Optional[str] = ..., id: _Optional[str] = ...) -> None: ...
 
 class SeedFile(_message.Message):
     __slots__ = ("src", "dst")
@@ -725,10 +455,10 @@ class HardwareSpec(_message.Message):
     KIND_FIELD_NUMBER: _ClassVar[int]
     PORT_FIELD_NUMBER: _ClassVar[int]
     MODE_FIELD_NUMBER: _ClassVar[int]
-    kind: HardwareKind
+    kind: str
     port: str
-    mode: HardwareMode
-    def __init__(self, kind: _Optional[_Union[HardwareKind, str]] = ..., port: _Optional[str] = ..., mode: _Optional[_Union[HardwareMode, str]] = ...) -> None: ...
+    mode: str
+    def __init__(self, kind: _Optional[str] = ..., port: _Optional[str] = ..., mode: _Optional[str] = ...) -> None: ...
 
 class Resources(_message.Message):
     __slots__ = ("cpu", "memory_mib", "cpuset")
@@ -754,17 +484,17 @@ class ContainerSecurity(_message.Message):
     security_opt: _containers.RepeatedScalarFieldContainer[str]
     pids_limit: int
     userns_mode: str
-    cap_add: _containers.RepeatedScalarFieldContainer[Capability]
+    cap_add: _containers.RepeatedScalarFieldContainer[str]
     allow_new_privileges: bool
-    def __init__(self, user: _Optional[str] = ..., readonly_rootfs: _Optional[bool] = ..., security_opt: _Optional[_Iterable[str]] = ..., pids_limit: _Optional[int] = ..., userns_mode: _Optional[str] = ..., cap_add: _Optional[_Iterable[_Union[Capability, str]]] = ..., allow_new_privileges: _Optional[bool] = ...) -> None: ...
+    def __init__(self, user: _Optional[str] = ..., readonly_rootfs: _Optional[bool] = ..., security_opt: _Optional[_Iterable[str]] = ..., pids_limit: _Optional[int] = ..., userns_mode: _Optional[str] = ..., cap_add: _Optional[_Iterable[str]] = ..., allow_new_privileges: _Optional[bool] = ...) -> None: ...
 
 class Egress(_message.Message):
     __slots__ = ("mode", "allow")
     MODE_FIELD_NUMBER: _ClassVar[int]
     ALLOW_FIELD_NUMBER: _ClassVar[int]
-    mode: EgressMode
+    mode: str
     allow: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, mode: _Optional[_Union[EgressMode, str]] = ..., allow: _Optional[_Iterable[str]] = ...) -> None: ...
+    def __init__(self, mode: _Optional[str] = ..., allow: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ProxyConfig(_message.Message):
     __slots__ = ("upstream", "ports")
@@ -1107,7 +837,7 @@ class Radio(_message.Message):
     MAC_ALLOWLIST_FIELD_NUMBER: _ClassVar[int]
     MAC_DENYLIST_FIELD_NUMBER: _ClassVar[int]
     PORT_FIELD_NUMBER: _ClassVar[int]
-    role: RadioRole
+    role: str
     ssid: str
     frequency_mhz: float
     security: RadioSecurity
@@ -1116,7 +846,7 @@ class Radio(_message.Message):
     mac_allowlist: _containers.RepeatedScalarFieldContainer[str]
     mac_denylist: _containers.RepeatedScalarFieldContainer[str]
     port: str
-    def __init__(self, role: _Optional[_Union[RadioRole, str]] = ..., ssid: _Optional[str] = ..., frequency_mhz: _Optional[float] = ..., security: _Optional[_Union[RadioSecurity, _Mapping]] = ..., bridge: _Optional[str] = ..., hidden_ssid: _Optional[bool] = ..., mac_allowlist: _Optional[_Iterable[str]] = ..., mac_denylist: _Optional[_Iterable[str]] = ..., port: _Optional[str] = ...) -> None: ...
+    def __init__(self, role: _Optional[str] = ..., ssid: _Optional[str] = ..., frequency_mhz: _Optional[float] = ..., security: _Optional[_Union[RadioSecurity, _Mapping]] = ..., bridge: _Optional[str] = ..., hidden_ssid: _Optional[bool] = ..., mac_allowlist: _Optional[_Iterable[str]] = ..., mac_denylist: _Optional[_Iterable[str]] = ..., port: _Optional[str] = ...) -> None: ...
 
 class RadioSecurity(_message.Message):
     __slots__ = ("mode", "passphrase", "pmf", "enterprise")
@@ -1124,11 +854,11 @@ class RadioSecurity(_message.Message):
     PASSPHRASE_FIELD_NUMBER: _ClassVar[int]
     PMF_FIELD_NUMBER: _ClassVar[int]
     ENTERPRISE_FIELD_NUMBER: _ClassVar[int]
-    mode: SecurityMode
+    mode: str
     passphrase: str
     pmf: bool
     enterprise: EnterpriseSecurity
-    def __init__(self, mode: _Optional[_Union[SecurityMode, str]] = ..., passphrase: _Optional[str] = ..., pmf: _Optional[bool] = ..., enterprise: _Optional[_Union[EnterpriseSecurity, _Mapping]] = ...) -> None: ...
+    def __init__(self, mode: _Optional[str] = ..., passphrase: _Optional[str] = ..., pmf: _Optional[bool] = ..., enterprise: _Optional[_Union[EnterpriseSecurity, _Mapping]] = ...) -> None: ...
 
 class EnterpriseSecurity(_message.Message):
     __slots__ = ("radius_server_addr", "radius_shared_secret", "eap_method", "identity", "password", "client_cert", "client_key", "ca_cert")
@@ -1142,13 +872,13 @@ class EnterpriseSecurity(_message.Message):
     CA_CERT_FIELD_NUMBER: _ClassVar[int]
     radius_server_addr: str
     radius_shared_secret: str
-    eap_method: EAPMethod
+    eap_method: str
     identity: str
     password: str
     client_cert: str
     client_key: str
     ca_cert: str
-    def __init__(self, radius_server_addr: _Optional[str] = ..., radius_shared_secret: _Optional[str] = ..., eap_method: _Optional[_Union[EAPMethod, str]] = ..., identity: _Optional[str] = ..., password: _Optional[str] = ..., client_cert: _Optional[str] = ..., client_key: _Optional[str] = ..., ca_cert: _Optional[str] = ...) -> None: ...
+    def __init__(self, radius_server_addr: _Optional[str] = ..., radius_shared_secret: _Optional[str] = ..., eap_method: _Optional[str] = ..., identity: _Optional[str] = ..., password: _Optional[str] = ..., client_cert: _Optional[str] = ..., client_key: _Optional[str] = ..., ca_cert: _Optional[str] = ...) -> None: ...
 
 class Link(_message.Message):
     __slots__ = ("a", "b", "a_to_b", "b_to_a")
@@ -1195,10 +925,10 @@ class Bus(_message.Message):
     MEMBERS_FIELD_NUMBER: _ClassVar[int]
     CAN_FIELD_NUMBER: _ClassVar[int]
     name: str
-    kind: BusKind
+    kind: str
     members: _containers.RepeatedScalarFieldContainer[str]
     can: CanBus
-    def __init__(self, name: _Optional[str] = ..., kind: _Optional[_Union[BusKind, str]] = ..., members: _Optional[_Iterable[str]] = ..., can: _Optional[_Union[CanBus, _Mapping]] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., kind: _Optional[str] = ..., members: _Optional[_Iterable[str]] = ..., can: _Optional[_Union[CanBus, _Mapping]] = ...) -> None: ...
 
 class NodeType(_message.Message):
     __slots__ = ("id", "custom", "node", "revision", "load_error")

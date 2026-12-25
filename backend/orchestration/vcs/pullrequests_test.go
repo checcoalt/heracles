@@ -11,7 +11,6 @@ import (
 	"time"
 
 	domaingithub "heracles/backend/domain/github"
-	"heracles/backend/orchestration/editing"
 	"heracles/backend/orchestration/sources"
 )
 
@@ -74,8 +73,7 @@ func (r *remoteFixture) restart() {
 		r.t.Fatal(err)
 	}
 	r.coord = coord
-	r.editing = editing.New(r.cfg, coord, func() time.Time { return r.clock })
-	r.svc = New(r.cfg, discardLogger, r.running, coord, gitOpener{srv: r.srv}, r.gh, r.editing)
+	r.svc = New(r.cfg, discardLogger, r.running, coord, gitOpener{srv: r.srv}, r.gh)
 	r.svc.now = func() time.Time { return r.clock }
 }
 

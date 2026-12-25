@@ -76,28 +76,15 @@ func TestValidateTargetSyntax(t *testing.T) {
 	}
 }
 
-// TestValidateNameTargets checks the scenario-wide rules: records must
-// resolve, and a resolver naming a node must name a dns node.
-func TestValidateNameTargets(t *testing.T) {
+// TestNameTargetProblems checks a record and a resolver that designate an
+// address are no problem: each that does not is one of
+// TestConflictsBetweenNodesAreSaved.
+func TestNameTargetProblems(t *testing.T) {
 	nodes := targetNodes()
 	nodes[0].DNS = &schema.DNSConfig{Records: map[string]string{"github.com": "proxy-github"}}
 	nodes[2].Resolver = "dns-1"
-	if err := validateNameTargets(nodes); err != nil {
-		t.Fatalf("valid scenario: %v", err)
-	}
-	literal := schema.Node{Name: "plc", Runtime: schema.RuntimeImage, Resolver: "1.1.1.1"}
-	if err := validateNameTargets([]schema.Node{literal}); err != nil {
-		t.Fatalf("literal resolver: %v", err)
-	}
-	for name, edit := range map[string]func([]schema.Node){
-		"resolver names a non-dns node": func(n []schema.Node) { n[2].Resolver = "proxy-github" },
-		"resolver names nothing":        func(n []schema.Node) { n[2].Resolver = "ghost" },
-		"record names nothing":          func(n []schema.Node) { n[0].DNS = &schema.DNSConfig{Records: map[string]string{"x.local": "ghost"}} },
-	} {
-		bad := targetNodes()
-		edit(bad)
-		if err := validateNameTargets(bad); err == nil {
-			t.Errorf("%s: expected an error", name)
-		}
+	nodes = append(nodes, schema.Node{Name: "plc-9", Runtime: schema.RuntimeImage, Resolver: "1.1.1.1"})
+	if got := nameTargetProblems(nodes); got != nil {
+		t.Fatalf("problems = %+v, want none", got)
 	}
 }

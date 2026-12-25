@@ -415,9 +415,8 @@ func removalFlow(t *testing.T, srv *harness.Server, id string, branches *heracle
 	if draft, err := srv.Management.GetScenarioFile(ctx, connect.NewRequest(&heraclesv1.GetScenarioFileRequest{ScenarioId: restoredID, Path: "files/draft.py"})); err != nil || draft.Msg.GetContent() != "draft\n" {
 		t.Fatalf("draft after the unlink = %+v, %v", draft, err)
 	}
-	// A scenario without Git storage still gets a token: it names the editing sessions the
-	// summary showed, so a session opened after it refuses the removal.
-	if plain := inspect(restoredID); plain.GetLinked() || plain.GetToken() == "" || len(plain.GetEditingSessions()) != 0 {
+	// A scenario without Git storage has nothing to confirm.
+	if plain := inspect(restoredID); plain.GetLinked() || plain.GetToken() != "" {
 		t.Fatalf("report after the unlink = %+v", plain)
 	}
 }

@@ -2,11 +2,9 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './errors';
-import { EditingBufferState } from './generated/heracles/v1/editing_pb';
 import { ListScenarioFilesResponseSchema } from './generated/heracles/v1/management_pb';
 import {
   StaleRevisionError,
-  buffersToWire,
   isImagePath,
   isTextPath,
   listingFromWire,
@@ -60,17 +58,6 @@ describe('file kinds', () => {
     expect(isImagePath('hmi/logo.PNG')).toBe(true);
     expect(isImagePath('a.svg')).toBe(true);
     expect(isImagePath('plant.py')).toBe(false);
-  });
-});
-
-describe('buffersToWire', () => {
-  it('reports each unsaved buffer by the path a person reads, with its state', () => {
-    expect(buffersToWire({ 'plc/plant.py': 'dirty', 'a.st': 'saving', 'b.st': 'error' })).toEqual([
-      { path: 'src/files/plc/plant.py', state: EditingBufferState.DIRTY },
-      { path: 'src/files/a.st', state: EditingBufferState.SAVING },
-      { path: 'src/files/b.st', state: EditingBufferState.ERROR },
-    ]);
-    expect(buffersToWire({})).toEqual([]);
   });
 });
 

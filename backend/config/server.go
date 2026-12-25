@@ -130,24 +130,3 @@ type Display struct {
 func (d Display) validate() error {
 	return positive("display.read_buffer_bytes", d.ReadBufferBytes)
 }
-
-// Editing holds the policy for the editing sessions browser tabs open on a
-// scenario.
-type Editing struct {
-	// UnreachableAfter is the silence after which a session is reported as
-	// not reachable; it must exceed editorHeartbeat.
-	UnreachableAfter time.Duration `toml:"unreachable_after"`
-}
-
-// editorHeartbeat is how often an open editor reports its session, HEARTBEAT_MS
-// in the web client's useEditingSession.ts.
-const editorHeartbeat = 15 * time.Second
-
-// validate checks unreachable_after outlasts the editor's heartbeat, so an
-// open editor is never reported as unreachable between two of them.
-func (e Editing) validate() error {
-	if e.UnreachableAfter <= editorHeartbeat {
-		return fmt.Errorf("config: editing.unreachable_after must be longer than %s, the period of an editor's reports", editorHeartbeat)
-	}
-	return nil
-}

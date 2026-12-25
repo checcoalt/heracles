@@ -3,8 +3,7 @@ import { count } from '../format/plural';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import type { DeployLog, ScenarioDetails, ScenarioRef, ScenarioSummary } from '../features/scenarios/types';
 import type { Removal, Risk } from '../features/scenarios/dialogs/Confirm';
-import { controlClient, editingClient, managementClient, vcsClient } from './client';
-import { isClean, workFromWire } from './editing';
+import { controlClient, managementClient, vcsClient } from './client';
 import { collect, saveBlob } from './download';
 import { parseDeployLog, readDeployLog } from './deployLog';
 import { call } from './errors';
@@ -71,23 +70,11 @@ export function removalFromWire(r: RemovalReport): Removal {
       title: 'Uncommitted changes',
       detail: `${count(r.uncommitted.length, 'file')} changed since the last commit.`,
     });
-  const others = r.editingSessions.filter((e) => !e.requester);
-  const live = others.filter((e) => e.reachable).length;
-  const gone = others.length - live;
-  const unsaved = others.some((e) => !e.reachable && !isClean(workFromWire(e.work)));
-  const refusal =
-    live > 0
-      ? `${count(live, 'editing session')} on another device or tab ${live === 1 ? 'is' : 'are'} open on it. Close ${live === 1 ? 'it' : 'them'}, then delete.`
-      : gone > 0
-        ? `${count(gone, 'editing session')} on another device or tab ${gone === 1 ? 'no longer answers' : 'no longer answer'}.${unsaved ? ' Releasing gives up the changes not saved there.' : ''} Release, then delete.`
-        : r.remotePending
-          ? 'A push or a pull request is being sent. Wait for it to end, then delete.'
-          : undefined;
-  const release = live === 0 ? others.map((e) => ({ session: e.sessionId, generation: e.generation })) : [];
   return {
     risks,
-    ...(refusal && { refusal }),
-    ...(release.length > 0 && { release }),
+    ...(r.remotePending && {
+      refusal: 'A push or a pull request is being sent. Wait for it to end, then delete.',
+    }),
     token: r.token,
     revision: r.revision,
   };
@@ -133,16 +120,6 @@ export const scenariosApi = {
   /** What a delete would lose, read before the user confirms it. */
   inspectRemoval: (id: string): Promise<Removal> =>
     call(async () => removalFromWire(await vcsClient.inspectRemoval({ scenarioId: id }))),
-  /** Releases the unreachable editing sessions a removal report named, at the generations it saw. */
-  releaseSessions: (id: string, sessions: NonNullable<Removal['release']>): Promise<void> =>
-    call(async () => {
-      for (const s of sessions)
-        await editingClient.releaseEditingSession({
-          scenarioId: id,
-          sessionId: s.session,
-          generation: s.generation,
-        });
-    }),
   /** Deletes a scenario in the state the user confirmed; a state that changed since is refused. */
   remove: (id: string, confirmed: Pick<Removal, 'token' | 'revision'>): Promise<void> =>
     call(async () => {

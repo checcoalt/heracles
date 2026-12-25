@@ -22,10 +22,8 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 			Name:    "plc1",
 			Runtime: schema.RuntimeController,
 			Controller: &schema.Controller{
-				Script:  "logic.py",
-				Inputs:  []string{"level"},
-				Outputs: []string{"valve"},
-				Step:    100 * time.Millisecond,
+				Script: "logic.py",
+				Step:   100 * time.Millisecond,
 			},
 			Interfaces: []schema.Interface{{Name: "eth0", Address: "10.0.0.1/24"}},
 		},
@@ -33,7 +31,7 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 			Name:    "tank",
 			Runtime: schema.RuntimePlant,
 			Plant: &schema.Plant{
-				Script:    "tank.py",
+				Device:    "mcu-a",
 				Sensors:   []string{"level"},
 				Actuators: []string{"valve"},
 				Step:      10 * time.Millisecond,
@@ -51,7 +49,6 @@ func TestSaveTopologyRoundTrip(t *testing.T) {
 		{
 			A: schema.Endpoint{Node: "plc1", Iface: "eth0"},
 			B: schema.Endpoint{Node: "tank", Iface: "eth0"},
-			// Canvas-only route offset: saved and reloaded like Layout.
 			// One conditioned direction, the other left clean.
 			AToB: schema.Conditioning{Delay: 20 * time.Millisecond, Jitter: time.Millisecond, LossPercent: 2, RateBitsPerSec: 512_000},
 		},

@@ -11,9 +11,9 @@ import (
 	"heracles/backend/schema"
 )
 
-// legacyDescriptor is a descriptor written before the secret store: a
-// secret env entry in clear.
-const legacyDescriptor = `id: demo
+// clearDescriptor is a descriptor written by hand: a secret env entry in
+// clear.
+const clearDescriptor = `id: demo
 nodes:
   - {name: n, image: "alpine:3.20", env: ["TOKEN=t0k", "MODE=fast"]}
 `
@@ -30,11 +30,11 @@ func writeSourceFileForTest(t *testing.T, root, rel, body string) {
 	}
 }
 
-// legacyScenario writes scenario demo with a secret in clear in its
+// writeClearScenario writes scenario demo with a secret in clear in its
 // descriptor.
-func legacyScenario(t *testing.T, root string) {
+func writeClearScenario(t *testing.T, root string) {
 	t.Helper()
-	writeSourceFileForTest(t, root, "scenario.yaml", legacyDescriptor)
+	writeSourceFileForTest(t, root, "scenario.yaml", clearDescriptor)
 }
 
 // readSourceFile returns rel under scenario id's src/.
@@ -77,7 +77,7 @@ func assertSecretsLoad(t *testing.T, r *Repository, id string) {
 // in clear only when the export asks for them.
 func TestExportNeverCarriesClearSecrets(t *testing.T) {
 	root := t.TempDir()
-	legacyScenario(t, root)
+	writeClearScenario(t, root)
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 
 	sealed := readArchive(t, exportWith(t, r, false))
@@ -85,7 +85,7 @@ func TestExportNeverCarriesClearSecrets(t *testing.T) {
 	if !strings.Contains(sealed["src/scenario.yaml"], "MODE=fast") {
 		t.Fatalf("archived descriptor lost its plain env entry:\n%s", sealed["src/scenario.yaml"])
 	}
-	if got := readSourceFile(t, root, "demo", "scenario.yaml"); got != legacyDescriptor {
+	if got := readSourceFile(t, root, "demo", "scenario.yaml"); got != clearDescriptor {
 		t.Fatalf("export rewrote the source:\n%s", got)
 	}
 
@@ -100,7 +100,7 @@ func TestExportNeverCarriesClearSecrets(t *testing.T) {
 // loads them whole while keeping its own source sealed.
 func TestExportWithSecretsRestoresTheStoredValues(t *testing.T) {
 	root := t.TempDir()
-	legacyScenario(t, root)
+	writeClearScenario(t, root)
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.sealDir(filepath.Join(root, "demo"), "demo"); err != nil {
 		t.Fatalf("sealDir: %v", err)
@@ -135,7 +135,7 @@ func exportWith(t *testing.T, r *Repository, includeSecrets bool) io.ReadCloser 
 func TestEveryWriteSealsTheSource(t *testing.T) {
 	t.Run("create from a template", func(t *testing.T) {
 		root, template := t.TempDir(), t.TempDir()
-		legacyScenario(t, template)
+		writeClearScenario(t, template)
 		r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 		if err := r.Create(t.Context(), "demo", "Demo", "", "", filepath.Join(template, "demo")); err != nil {
 			t.Fatalf("Create: %v", err)
@@ -145,7 +145,7 @@ func TestEveryWriteSealsTheSource(t *testing.T) {
 	})
 	t.Run("save metadata", func(t *testing.T) {
 		root := t.TempDir()
-		legacyScenario(t, root)
+		writeClearScenario(t, root)
 		r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 		if err := r.SaveMetadata(t.Context(), "demo", "about", "star"); err != nil {
 			t.Fatalf("SaveMetadata: %v", err)
@@ -163,7 +163,7 @@ func TestEveryWriteSealsTheSource(t *testing.T) {
 // is, while the commit view with secrets carries the stored values.
 func TestPublishedFilesWithoutSecrets(t *testing.T) {
 	root := t.TempDir()
-	legacyScenario(t, root)
+	writeClearScenario(t, root)
 	r := NewRepository(root, t.TempDir(), t.TempDir(), nil)
 	if err := r.sealDir(filepath.Join(root, "demo"), "demo"); err != nil {
 		t.Fatalf("sealDir: %v", err)
@@ -193,7 +193,7 @@ func TestPublishedFilesFailures(t *testing.T) {
 		want  string
 	}{
 		{"corrupt store", func(t *testing.T, root string) {
-			legacyScenario(t, root)
+			writeClearScenario(t, root)
 			writeStoreFile(t, root, "{")
 		}, secretsRel},
 		{"descriptor that does not decode", func(t *testing.T, root string) {
@@ -204,7 +204,7 @@ func TestPublishedFilesFailures(t *testing.T) {
 		}, "ghost"},
 		{"no descriptor", func(t *testing.T, root string) {
 			writeSourceFileForTest(t, root, "files/x", "x")
-		}, descriptorFile},
+		}, DescriptorFile},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

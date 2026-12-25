@@ -149,36 +149,6 @@ func TestParseLinkConditioningRejects(t *testing.T) {
 	}
 }
 
-// TestParseWirelessLinkRejectsConditioning checks a wireless link may not
-// carry conditioning: it has no veth for netem to sit on.
-func TestParseWirelessLinkRejectsConditioning(t *testing.T) {
-	const y = `
-id: s
-nodes:
-    - name: ap
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: ap, ssid: plant-wifi, frequency_mhz: 2412}
-    - name: sta
-      image: img
-      interfaces:
-        - name: wlan0
-          radio: {role: station, ssid: plant-wifi, frequency_mhz: 2412}
-links:
-    - endpoints:
-        - node: ap
-          iface: wlan0
-        - node: sta
-          iface: wlan0
-      conditioning:
-        a_to_b: {delay: 5ms}
-`
-	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "wired links only") {
-		t.Fatalf("Parse: err = %v, want the wired-only refusal", err)
-	}
-}
-
 // TestLinkRejectsTapInterfaceNames checks an interface may not take a name in
 // the range the conditioning taps use, on any node.
 func TestLinkRejectsTapInterfaceNames(t *testing.T) {

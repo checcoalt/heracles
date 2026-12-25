@@ -12,8 +12,8 @@ import (
 )
 
 // TestSaveTopologyKeepsTheTypesItsNodesName checks a save writes the type of
-// a new node, leaves its file alone while the client sends the same type,
-// replaces it by another version, and removes one no node names any more.
+// a new node, leaves its file alone while it would be the same, replaces it by
+// another version, and removes the type once no node names it.
 func TestSaveTopologyKeepsTheTypesItsNodesName(t *testing.T) {
 	root := t.TempDir()
 	writeScenarioDir(t, root, "demo")
@@ -24,13 +24,15 @@ func TestSaveTopologyKeepsTheTypesItsNodesName(t *testing.T) {
 	if err := r.SaveTopology(t.Context(), "demo", with); err != nil {
 		t.Fatal(err)
 	}
-	authored := "# mine\nimage: {ref: \"box:1\"}\n"
-	writeFile(t, path, authored)
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := r.SaveTopology(t.Context(), "demo", with); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != authored {
-		t.Fatalf("held type = %q, %v, want it untouched", data, err)
+	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("the same type was written again: %v", err)
 	}
 	with.Types[0].Node.Image = &schema.ImageSource{Ref: "box:2"}
 	if err := r.SaveTopology(t.Context(), "demo", with); err != nil {

@@ -13,14 +13,14 @@ import (
 func TestOptionsSetWhatStartReads(t *testing.T) {
 	edit := func(text string) string { return text + "x" }
 	var o options
-	for _, opt := range []Option{WithGitHub(), AsBrowser(), WithUnreachableAfter("16s"), FromHome(edit)} {
+	for _, opt := range []Option{WithGitHub(), AsBrowser(), WithTutorials("e2e/x"), FromHome(edit)} {
 		opt(&o)
 	}
 	if !o.github || !o.browser || !o.home || o.editConfig == nil || o.editConfig("a") != "ax" {
 		t.Errorf("options = %+v, want github, browser, home and the edit set", o)
 	}
-	if !slices.Equal(o.values, [][2]string{{"unreachable_after", "16s"}}) {
-		t.Errorf("values = %q, want unreachable_after 16s", o.values)
+	if !slices.Equal(o.values, [][2]string{{"tutorials_dir", "e2e/x"}}) {
+		t.Errorf("values = %q, want tutorials_dir e2e/x", o.values)
 	}
 }
 

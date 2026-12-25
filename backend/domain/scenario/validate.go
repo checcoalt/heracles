@@ -4,15 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"heracles/backend/schema"
 )
 
 // validate turns a decoded descriptor into a Scenario: node types, signals,
-// nodes over their types, links and buses one by one, then the rules spanning several of them, then
-// the canvas-only layout and annotations.
+// nodes over their types, links, buses, then the canvas-only layout and
+// annotations. It refuses what no scenario can hold; the conflicts between
+// nodes, links and buses are DeployProblems's.
 func (rs rawScenario) validate(types Types) (*schema.Scenario, error) {
 	if rs.ID == "" {
 		return nil, errors.New("scenario id is required")
@@ -36,9 +36,6 @@ func (rs rawScenario) validate(types Types) (*schema.Scenario, error) {
 		return nil, err
 	}
 	if sc.Buses, err = validateBuses(rs.Buses, byName); err != nil {
-		return nil, err
-	}
-	if err := validateCrossRefs(sc); err != nil {
 		return nil, err
 	}
 	sc.Layout = rs.Layout
@@ -103,23 +100,14 @@ func validateNodes(raw []placedNode, types Types) ([]schema.Node, error) {
 	return out, nil
 }
 
-// validateLinks checks each link against the nodes. A wired interface takes at
-// most one cable; one without a cable is an unplugged card, address and all.
+// validateLinks checks each link against the nodes. A wired interface without
+// one is an unplugged card, address and all.
 func validateLinks(raw []rawLink, byName map[string]schema.Node) ([]schema.Link, error) {
 	var out []schema.Link
-	cabled := map[schema.Endpoint]int{}
 	for i, rl := range raw {
 		link, err := rl.validate(byName)
 		if err != nil {
 			return nil, fmt.Errorf("link %d: %w", i, err)
-		}
-		if !link.Wireless {
-			for _, e := range []schema.Endpoint{link.A, link.B} {
-				if prev, dup := cabled[e]; dup {
-					return nil, fmt.Errorf("link %d: interface %s.%s already terminates link %d; a wired interface takes one cable", i, e.Node, e.Iface, prev)
-				}
-				cabled[e] = i
-			}
 		}
 		out = append(out, link)
 	}
@@ -143,16 +131,6 @@ func validateBuses(raw []rawBus, byName map[string]schema.Node) ([]schema.Bus, e
 		out = append(out, bus)
 	}
 	return out, nil
-}
-
-// validateCrossRefs checks the rules spanning nodes: unique MACs and name
-// targets. CANopen bus references wait for DeployProblems, so a save
-// accepts a half-wired binding.
-func validateCrossRefs(sc *schema.Scenario) error {
-	if err := checkUniqueMACs(sc.Nodes); err != nil {
-		return err
-	}
-	return validateNameTargets(sc.Nodes)
 }
 
 // validateAnnotations checks each canvas annotation; an arrow anchor must
@@ -218,27 +196,6 @@ func fieldBusUses(n schema.Node) []fieldBusUse {
 		return []fieldBusUse{{"controller input", n.Controller.Inputs, true}, {"controller output", n.Controller.Outputs, false}}
 	case n.OpenPLC != nil:
 		return []fieldBusUse{{"openplc input", n.OpenPLC.Inputs, true}, {"openplc output", n.OpenPLC.Outputs, false}}
-	}
-	return nil
-}
-
-// checkUniqueMACs refuses two interfaces of the scenario with the same MAC,
-// authored or derived: on one layer-2 segment they would take each other's
-// frames, and two vm interfaces would share a DHCP reservation.
-func checkUniqueMACs(nodes []schema.Node) error {
-	owner := map[string]string{}
-	for _, n := range nodes {
-		for _, i := range n.Interfaces {
-			mac := strings.ToLower(n.EffectiveMAC(i))
-			if mac == "" {
-				continue
-			}
-			who := n.Name + "." + i.Name
-			if prev, dup := owner[mac]; dup {
-				return fmt.Errorf("interfaces %s and %s have the same MAC %s; give one of them its own mac", prev, who, mac)
-			}
-			owner[mac] = who
-		}
 	}
 	return nil
 }

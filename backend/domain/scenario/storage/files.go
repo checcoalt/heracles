@@ -82,35 +82,43 @@ type FileEntry struct {
 	SizeBytes int64
 }
 
+// The src/-relative paths of the descriptor and of the directory of its node
+// types, one <type id>.yaml each.
+const (
+	DescriptorFile = "scenario.yaml"
+	TypesDir       = "nodes"
+)
+
 // FilesDir is the src/ subfolder the file API may read and write; the
 // descriptor stays off limits.
 const FilesDir = "files"
 
-// safeFilesPath resolves rel, relative to srcDir (the Plant.Script
-// convention, "files/x.py"), refusing a path that leaves srcDir/files/.
-func safeFilesPath(srcDir, rel string) (string, error) {
-	return safeUnder(srcDir, filepath.Join(srcDir, FilesDir), rel)
+// safeFilesPath resolves rel, relative to src/ (the Plant.Script convention,
+// "files/x.py"), to a path relative to src/, refusing one that leaves
+// src/files/.
+func safeFilesPath(rel string) (string, error) {
+	return safeUnder(".", rel)
 }
 
-// safeFilesTreePath resolves rel, relative to srcDir/files/ (the
-// ListFiles convention, "plc/x.py"), refusing a path that leaves it.
-func safeFilesTreePath(srcDir, rel string) (string, error) {
-	filesBase := filepath.Join(srcDir, FilesDir)
-	return safeUnder(filesBase, filesBase, rel)
+// safeFilesTreePath is safeFilesPath for a rel relative to src/files/ (the
+// ListFiles convention, "plc/x.py").
+func safeFilesTreePath(rel string) (string, error) {
+	return safeUnder(FilesDir, rel)
 }
 
-// safeUnder joins rel to base and returns the OS path, refusing an absolute
-// path, a ".." escape, or a result outside limit.
-func safeUnder(base, limit, rel string) (string, error) {
+// safeUnder joins rel to base, a directory of src/, and returns the path
+// relative to src/, refusing an absolute path, a ".." escape, or a result
+// outside src/files/.
+func safeUnder(base, rel string) (string, error) {
 	clean := filepath.Clean(filepath.FromSlash(rel))
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
 		return "", fmt.Errorf("unsafe path %q: %w", rel, ErrUnsafePath)
 	}
-	full := filepath.Join(base, clean)
-	if full != limit && !strings.HasPrefix(full, limit+string(os.PathSeparator)) {
+	path := filepath.Join(base, clean)
+	if path != FilesDir && !strings.HasPrefix(path, FilesDir+string(os.PathSeparator)) {
 		return "", fmt.Errorf("path %q must be under %s/: %w", rel, FilesDir, ErrUnsafePath)
 	}
-	return full, nil
+	return path, nil
 }
 
 // existingScenarioDir returns id's directory, or ErrScenarioNotFound when the
@@ -142,29 +150,15 @@ func openSrcRoot(dir string) (*os.Root, error) {
 	return scenarioRoot.OpenRoot(srcRel)
 }
 
-// srcRelativeOf returns path, an OS path under srcDir, relative to srcDir.
-func srcRelativeOf(srcDir, path string) (string, error) {
-	rel, err := filepath.Rel(srcDir, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return "", fmt.Errorf("path %q is outside %s/: %w", path, srcRel, ErrUnsafePath)
-	}
-	return rel, nil
-}
-
 // filesTarget resolves a file-API path of scenario id with resolve (one of
 // safeFilesPath, safeFilesTreePath) and opens the scenario's src/ root; it
 // returns the root and the path relative to it. The caller closes the root.
-func (r *Repository) filesTarget(id, rel string, resolve func(srcDir, rel string) (string, error)) (*os.Root, string, error) {
+func (r *Repository) filesTarget(id, rel string, resolve func(rel string) (string, error)) (*os.Root, string, error) {
 	dir, err := r.existingScenarioDir(id)
 	if err != nil {
 		return nil, "", err
 	}
-	srcDir := filepath.Join(dir, srcRel)
-	path, err := resolve(srcDir, rel)
-	if err != nil {
-		return nil, "", err
-	}
-	inSrc, err := srcRelativeOf(srcDir, path)
+	path, err := resolve(rel)
 	if err != nil {
 		return nil, "", err
 	}
@@ -172,7 +166,7 @@ func (r *Repository) filesTarget(id, rel string, resolve func(srcDir, rel string
 	if err != nil {
 		return nil, "", fmt.Errorf("scenario %q: %w", id, err)
 	}
-	return root, inSrc, nil
+	return root, path, nil
 }
 
 // ReadFile returns the content of scenario id's file at rel, relative to
@@ -206,7 +200,7 @@ func (r *Repository) WriteFile(ctx context.Context, id, rel, content string, max
 	if err != nil {
 		return err
 	}
-	path, err := safeFilesPath(filepath.Join(dir, srcRel), rel)
+	path, err := safeFilesPath(rel)
 	if err != nil {
 		return err
 	}
@@ -278,7 +272,7 @@ func (r *Repository) UploadFile(ctx context.Context, id, rel string, src io.Read
 	if err != nil {
 		return err
 	}
-	tmpName, err := stageReader(tmpDir, src, maxBytes)
+	tmpName, err := stageReader(tmpDir, src, maxBytes, filePerm)
 	if errors.Is(err, errTooLarge) {
 		return fmt.Errorf("%w: file %q exceeds the %d-byte limit", scenario.ErrInvalidContent, rel, maxBytes)
 	}
@@ -402,7 +396,7 @@ func (r *Repository) RenameFile(ctx context.Context, id, oldRel, newRel string) 
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	newPath, err := safeFilesTreePath(".", newRel)
+	newPath, err := safeFilesTreePath(newRel)
 	if err != nil {
 		return err
 	}

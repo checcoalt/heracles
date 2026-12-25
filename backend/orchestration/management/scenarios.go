@@ -107,12 +107,12 @@ func (o *Library) PutTopology(ctx context.Context, id, expectedRevision string, 
 // Delete moves scenario id to the trash at expectedRevision. Under the
 // scenario's lock it refuses a registered scenario, then asks the guard.
 // Nothing on GitHub is touched.
-func (o *Library) Delete(ctx context.Context, id, expectedRevision, removalToken, editingSession string) error {
+func (o *Library) Delete(ctx context.Context, id, expectedRevision, removalToken string) error {
 	return o.sources.Remove(ctx, id, expectedRevision, func() error {
 		if o.running.IsRunning(id) {
 			return fmt.Errorf("scenario %q: %w", id, ErrScenarioRunning)
 		}
-		if err := o.guard.GuardRemoval(ctx, id, removalToken, editingSession); err != nil {
+		if err := o.guard.GuardRemoval(ctx, id, removalToken); err != nil {
 			return err
 		}
 		_, err := o.repo().Delete(ctx, id)
@@ -142,17 +142,18 @@ func (o *Library) PurgeFromTrash(ctx context.Context, name string) error {
 // then one per change made through the backend, coalesced while emit runs.
 // It returns sources.ErrScenarioRemoved once the scenario is deleted, ctx's
 // error once ctx ends, and emit's error as it is.
-func (o *Library) WatchScenario(ctx context.Context, id string, emit func(sources.Change) error) error {
-	w, change, err := o.sources.Watch(ctx, id)
+func (o *Library) WatchScenario(ctx context.Context, id string, emit func(revision string) error) error {
+	w, err := o.sources.Watch(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer w.Close()
 	for {
-		if err := emit(change); err != nil {
+		revision, err := w.Next(ctx)
+		if err != nil {
 			return err
 		}
-		if change, err = w.Next(ctx); err != nil {
+		if err := emit(revision); err != nil {
 			return err
 		}
 	}

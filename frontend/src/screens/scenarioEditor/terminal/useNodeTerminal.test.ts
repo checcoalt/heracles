@@ -96,6 +96,20 @@ describe('useNodeTerminal', () => {
     expect(logs).toHaveBeenCalledTimes(2);
   });
 
+  it('gives its log back while the page is hidden, and reads it anew when it shows', async () => {
+    const logs = vi.fn(logsOf(['one']));
+    const { result } = following(logs);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(logs.mock.calls[0]?.[3].aborted).toBe(true);
+    visibility.mockRestore();
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(logs).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(result.current.tabs[1]?.text).toEqual(['one']);
+    });
+  });
+
   it('notes a stream that ended with an error, and resumes once the node runs again', async () => {
     vi.useFakeTimers();
     let up = false;
@@ -114,7 +128,7 @@ describe('useNodeTerminal', () => {
     await elapse(10_000);
     expect(logs).toHaveBeenCalledTimes(1);
     up = true;
-    await elapse(3000);
+    await elapse(4000);
     expect(logs).toHaveBeenCalledTimes(2);
     expect(result.current.tabs[1]?.text).toEqual(['last', 'back']);
   });

@@ -29,7 +29,7 @@ func TestControlBuildBuildsCustomImage(t *testing.T) {
 	createScenario(t, srv, id)
 	putTopology(t, srv, id, &heraclesv1.Topology{Nodes: []*heraclesv1.Node{{
 		Name:    node,
-		Runtime: heraclesv1.Runtime_RUNTIME_IMAGE,
+		Runtime: "image",
 		Image: &heraclesv1.ImageSource{Source: &heraclesv1.ImageSource_Build{Build: &heraclesv1.ImageBuild{
 			Dockerfile: "FROM alpine:3.20\nCMD [\"sleep\", \"infinity\"]\n",
 		}}},
@@ -90,21 +90,21 @@ func deployVMScenario(t *testing.T, srv *harness.Server) {
 	if err != nil {
 		t.Fatalf("ListVMImages: %v", err)
 	}
-	accel := heraclesv1.VmAccel_VM_ACCEL_KVM
+	accel := "kvm"
 	if !images.Msg.GetKvmUsable() {
-		accel = heraclesv1.VmAccel_VM_ACCEL_EMULATED
+		accel = "emulated"
 	}
 
 	// The library ships no vm type: the node comes from a custom one
 	const vmType = "e2e_vm"
 	createNodeType(t, srv, vmType, &heraclesv1.Node{
-		Runtime: heraclesv1.Runtime_RUNTIME_VM,
+		Runtime: "vm",
 		Vm: &heraclesv1.VmSource{
-			Disk: diskName, Cpu: 1, MemoryMib: 256, Firmware: heraclesv1.Firmware_FIRMWARE_BIOS, Nic: "e1000", Accel: accel,
+			Disk: diskName, Cpu: 1, MemoryMib: 256, Firmware: "bios", Nic: "e1000", Accel: accel,
 		},
 	})
 	vm := &heraclesv1.Node{
-		Name: node, Type: vmType, Runtime: heraclesv1.Runtime_RUNTIME_VM, Configured: []string{"interfaces"},
+		Name: node, Type: vmType, Runtime: "vm", Configured: []string{"interfaces"},
 		Interfaces: []*heraclesv1.Interface{{Name: "eth1", Address: "10.55.0.5/24"}},
 	}
 	deployTopology(t, srv, scenarioID, &heraclesv1.Topology{

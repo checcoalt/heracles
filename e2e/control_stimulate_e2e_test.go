@@ -116,7 +116,7 @@ func tankTopology() *heraclesv1.Topology {
 		Signals: []*heraclesv1.Signal{{Id: "level"}},
 		Nodes: []*heraclesv1.Node{{
 			Name:    "tank",
-			Runtime: heraclesv1.Runtime_RUNTIME_PLANT,
+			Runtime: "plant",
 			Plant: &heraclesv1.Plant{
 				Source: &heraclesv1.Plant_Script{Script: "files/tank.py"},
 				Step:   durationpb.New(100 * time.Millisecond),

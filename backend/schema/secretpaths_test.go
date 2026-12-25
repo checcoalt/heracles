@@ -5,15 +5,14 @@ import (
 	"testing"
 )
 
-// TestExtractSecretsMovesEverySecretOut checks the copy carries the
+// TestExtractSecretsMovesEverySecretOut checks the value carries the
 // placeholder where each non-empty secret was, the map holds the values by
-// path, and the original is untouched.
+// path, and a value that shared its nodes keeps its secrets.
 func TestExtractSecretsMovesEverySecretOut(t *testing.T) {
 	orig := secretTopology()
-	stripped, secrets, err := ExtractSecrets(orig, testConfigKeys)
-	if err != nil {
-		t.Fatalf("ExtractSecrets: %v", err)
-	}
+	// A copy that shares its nodes with the original
+	stripped := orig
+	secrets := ExtractSecrets(&stripped, testConfigKeys)
 	n := stripped.Nodes[0]
 	if want := []string{"TOKEN=" + RedactedSecret, "PLAIN", "EMPTY=", "MODE=fast", "DB_PASSWORD=", "API_KEY=" + RedactedSecret}; !reflect.DeepEqual(n.Env, want) {
 		t.Errorf("stripped env = %v, want %v", n.Env, want)
@@ -48,17 +47,15 @@ func TestExtractSecretsMovesEverySecretOut(t *testing.T) {
 }
 
 // TestExtractSecretsKeepsExportedAndUnsetSecrets checks a provider key
-// marked ExportKey stays in the copy, and a secret already the placeholder
+// marked ExportKey stays, and a secret already the placeholder
 // stays without a value.
 func TestExtractSecretsKeepsExportedAndUnsetSecrets(t *testing.T) {
 	tp := Topology{Nodes: []Node{{
 		Name:           "actor",
 		ModelProviders: []ModelProvider{{Name: "shared", APIKey: "sk-shared", ExportKey: true}, {Name: "unset", APIKey: RedactedSecret}},
 	}}}
-	stripped, secrets, err := ExtractSecrets(tp, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stripped := tp
+	secrets := ExtractSecrets(&stripped, nil)
 	if !reflect.DeepEqual(stripped, tp) {
 		t.Errorf("stripped = %+v, want unchanged %+v", stripped, tp)
 	}
@@ -79,10 +76,7 @@ func TestExtractSecretsRepeatedEntries(t *testing.T) {
 			{Protocol: "mqtt", Role: "client", Config: map[string]string{"password": "two"}},
 		},
 	}}}
-	_, secrets, err := ExtractSecrets(tp, testConfigKeys)
-	if err != nil {
-		t.Fatal(err)
-	}
+	secrets := ExtractSecrets(&tp, testConfigKeys)
 	want := map[string]string{
 		"Nodes[Name=n].Env[TOKEN#0]":                              "1",
 		"Nodes[Name=n].Env[TOKEN#1]":                              "2",
@@ -92,19 +86,11 @@ func TestExtractSecretsRepeatedEntries(t *testing.T) {
 	if !reflect.DeepEqual(secrets, want) {
 		t.Errorf("secrets = %v, want %v", secrets, want)
 	}
-	if _, secrets, _ = ExtractSecrets(map[string][]OSPFAuth{"a": {{Key: "k"}}}, nil); !reflect.DeepEqual(secrets, map[string]string{"[a][0].Key": "k"}) {
+	if secrets = ExtractSecrets(&map[string][]OSPFAuth{"a": {{Key: "k"}}}, nil); !reflect.DeepEqual(secrets, map[string]string{"[a][0].Key": "k"}) {
 		t.Errorf("map and index paths = %v", secrets)
 	}
-	if _, secrets, _ = ExtractSecrets([]*OSPFAuth{{Key: "k"}}, nil); !reflect.DeepEqual(secrets, map[string]string{"[0].Key": "k"}) {
+	if secrets = ExtractSecrets(&[]*OSPFAuth{{Key: "k"}}, nil); !reflect.DeepEqual(secrets, map[string]string{"[0].Key": "k"}) {
 		t.Errorf("pointer entry path = %v", secrets)
-	}
-}
-
-// TestExtractSecretsRefusesUncopyable checks a value JSON cannot copy is an
-// error.
-func TestExtractSecretsRefusesUncopyable(t *testing.T) {
-	if _, _, err := ExtractSecrets(make(chan int), nil); err == nil {
-		t.Fatal("ExtractSecrets(chan) succeeded, want a copy error")
 	}
 }
 
@@ -113,10 +99,8 @@ func TestExtractSecretsRefusesUncopyable(t *testing.T) {
 func TestFillSecretsRoundTrip(t *testing.T) {
 	orig := secretTopology()
 	orig.Nodes = append(orig.Nodes, Node{Name: "plc", Env: []string{"TOKEN=plc-token"}})
-	stripped, secrets, err := ExtractSecrets(orig, testConfigKeys)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stripped := orig
+	secrets := ExtractSecrets(&stripped, testConfigKeys)
 	stripped.Nodes[0], stripped.Nodes[1] = stripped.Nodes[1], stripped.Nodes[0]
 	if n := FillSecrets(&stripped, secrets); n != len(secrets) {
 		t.Errorf("filled %d, want %d", n, len(secrets))

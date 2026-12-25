@@ -300,8 +300,9 @@ func validateVPN(rv *schema.VpnConfig) (*schema.VpnConfig, error) {
 // isHostPort reports whether s is a hostname or an IPv4 address, a colon and a
 // port.
 func isHostPort(s string) bool {
-	host, port, ok := strings.Cut(s, ":")
-	return ok && validateUpstream(host) == nil && validatePortText("port", s, port) == nil
+	host, port, _ := strings.Cut(s, ":")
+	_, err := schema.ParsePort(port)
+	return err == nil && isHost(host)
 }
 
 // validPort reports whether p is a TCP/UDP port number.
@@ -316,10 +317,9 @@ func isIPv4OrPrefix(s string) bool {
 	return err == nil || checkIPv4(s) == nil
 }
 
-// validate checks a link's two endpoints (distinct nodes, both wired or both
-// radios, compatible radios) and its conditioning, and returns it, marked
-// wireless when it joins two radios. Whether its addresses agree is checked at
-// deploy (linkAddressProblems), since they are set one node at a time.
+// validate checks a link's two endpoints, on distinct nodes, and its
+// conditioning, and returns it, marked wireless when it joins two radios.
+// Whether the two ends agree is linkProblems's.
 func (rl rawLink) validate(byName map[string]schema.Node) (schema.Link, error) {
 	if len(rl.Endpoints) != 2 {
 		return schema.Link{}, fmt.Errorf("a link needs exactly 2 endpoints, got %d", len(rl.Endpoints))
@@ -335,59 +335,11 @@ func (rl rawLink) validate(byName map[string]schema.Node) (schema.Link, error) {
 	if a.Node == b.Node {
 		return schema.Link{}, fmt.Errorf("a link must join two different nodes, both are %q", a.Node)
 	}
-	// Both endpoints must agree on wired or wireless.
-	if ifaceA.Wireless() != ifaceB.Wireless() {
-		return schema.Link{}, errors.New("a link's two endpoints must both be wired or both be radios")
-	}
-	wireless := ifaceA.Wireless()
-	if wireless {
-		if err := checkRadioPair(a, b, *ifaceA.Radio, *ifaceB.Radio); err != nil {
-			return schema.Link{}, err
-		}
-	}
-	// Conditioning is netem on a veth: a wireless link has no veth to carry it
 	aToB, bToA, err := rl.Conditioning.validate()
 	if err != nil {
 		return schema.Link{}, err
 	}
-	link := schema.Link{A: a, B: b, AToB: aToB, BToA: bToA, Wireless: wireless}
-	if wireless && link.Conditioned() {
-		return schema.Link{}, errors.New("conditioning applies to wired links only")
-	}
-	return link, nil
-}
-
-// checkRadioPair checks the two radios a wireless link joins: both simulated
-// (a real radio reaches its clients over the air, which the simulated medium
-// does not carry), one ap and one station or two mesh radios, on the same
-// network and channel.
-func checkRadioPair(a, b schema.Endpoint, radioA, radioB schema.Radio) error {
-	for _, end := range []struct {
-		ep    schema.Endpoint
-		radio schema.Radio
-	}{{a, radioA}, {b, radioB}} {
-		if end.radio.Port != "" {
-			return fmt.Errorf("node %q radio %q is a real radio: it reaches its clients over the air, not through a scenario link", end.ep.Node, end.ep.Iface)
-		}
-	}
-	bothMesh := radioA.Role == schema.RadioRoleMesh && radioB.Role == schema.RadioRoleMesh
-	if radioA.Role == radioB.Role && !bothMesh {
-		return fmt.Errorf("a wireless link must join exactly one ap radio and one station radio, both are %q", radioA.Role)
-	}
-	if !bothMesh && (radioA.Role == schema.RadioRoleMesh || radioB.Role == schema.RadioRoleMesh) {
-		return fmt.Errorf("a mesh radio may only link to another mesh radio, got %q and %q", radioA.Role, radioB.Role)
-	}
-	// The two ends describe the same network on the same channel.
-	if radioA.SSID != radioB.SSID {
-		return fmt.Errorf("wireless link endpoints disagree on ssid: %q vs %q", radioA.SSID, radioB.SSID)
-	}
-	if radioA.FrequencyMHz != radioB.FrequencyMHz {
-		return fmt.Errorf("wireless link endpoints disagree on frequency_mhz: %g vs %g", radioA.FrequencyMHz, radioB.FrequencyMHz)
-	}
-	if !sameScheme(radioA.Security, radioB.Security) {
-		return fmt.Errorf("wireless link endpoints disagree on security mode: %s (pmf %t) vs %s (pmf %t)", radioA.Security.Mode, radioA.Security.Pmf, radioB.Security.Mode, radioB.Security.Pmf)
-	}
-	return nil
+	return schema.Link{A: a, B: b, AToB: aToB, BToA: bToA, Wireless: ifaceA.Wireless() && ifaceB.Wireless()}, nil
 }
 
 // validate checks both directions of a link's conditioning; a nil block is
@@ -459,8 +411,8 @@ func parseConditioningDuration(field, s string) (time.Duration, error) {
 	return d, nil
 }
 
-// validate checks a bus's name, kind, members (declared, unique, of a runtime
-// the kind supports) and line settings, and returns it.
+// validate checks a bus's name, kind, members (declared, unique) and line
+// settings, and returns it.
 func (rb rawBus) validate(byName map[string]schema.Node) (schema.Bus, error) {
 	if rb.Name == "" {
 		return schema.Bus{}, errors.New("a bus needs a name")
@@ -471,19 +423,13 @@ func (rb rawBus) validate(byName map[string]schema.Node) (schema.Bus, error) {
 	}
 	seen := make(map[string]bool, len(rb.Members))
 	for _, member := range rb.Members {
-		node, ok := byName[member]
-		if !ok {
+		if _, ok := byName[member]; !ok {
 			return schema.Bus{}, fmt.Errorf("bus member %q is not a declared node", member)
 		}
 		if seen[member] {
 			return schema.Bus{}, fmt.Errorf("duplicate bus member %q", member)
 		}
 		seen[member] = true
-		// A CAN member's vcan lands in its container's namespace, which a vm
-		// guest kernel cannot see and a hardware envelope runs nothing in.
-		if !node.Runtime.RunsInContainer() {
-			return schema.Bus{}, fmt.Errorf("bus member %q has runtime %q, which cannot use the vcan interface a CAN bus attaches to its container", member, node.Runtime)
-		}
 	}
 	can, err := validateCAN(rb.CAN)
 	if err != nil {
@@ -506,8 +452,7 @@ func validateCAN(rc *schema.CANBus) (*schema.CANBus, error) {
 }
 
 // validateEndpoint checks an endpoint names a node and an interface that node
-// declares, and returns it with that interface. A monitor radio associates
-// with nothing, so it terminates no link.
+// declares, and returns it with that interface.
 func validateEndpoint(re schema.Endpoint, byName map[string]schema.Node) (schema.Endpoint, schema.Interface, error) {
 	if re.Node == "" {
 		return schema.Endpoint{}, schema.Interface{}, errors.New("node is required")
@@ -522,9 +467,6 @@ func validateEndpoint(re schema.Endpoint, byName map[string]schema.Node) (schema
 	iface, ok := node.Interface(re.Iface)
 	if !ok {
 		return schema.Endpoint{}, schema.Interface{}, fmt.Errorf("node %q declares no interface named %q", re.Node, re.Iface)
-	}
-	if iface.Wireless() && iface.Radio.Role == schema.RadioRoleMonitor {
-		return schema.Endpoint{}, schema.Interface{}, fmt.Errorf("node %q radio %q has role monitor and cannot terminate a link", re.Node, re.Iface)
 	}
 	return re, iface, nil
 }

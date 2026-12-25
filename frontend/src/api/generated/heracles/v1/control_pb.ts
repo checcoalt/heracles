@@ -177,7 +177,7 @@ export type ScenarioProblem = Message<"heracles.v1.ScenarioProblem"> & {
   /**
    * section is the configuration section the problem is fixed in: one of
    * general, interfaces, signals, plant, protocols, secrets, bus, container,
-   * actor.
+   * actor, dns.
    *
    * @generated from field: string section = 3;
    */
@@ -228,7 +228,7 @@ export type ProblemTarget = Message<"heracles.v1.ProblemTarget"> & {
 
   /**
    * field optionally narrows the target, such as a secret's path within
-   * its node, a signal id, a host port, bind, file or hardware, or "vm.disk", "vm.usb_image"
+   * its node, a signal id, an interface, a DNS record, a host port, bind, file or hardware, or "vm.disk", "vm.usb_image"
    * and "vm.initrd" for a vm node's image files.
    *
    * @generated from field: string field = 3;
